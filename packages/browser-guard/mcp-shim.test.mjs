@@ -23,16 +23,13 @@ createInterface({ input: process.stdin }).on("line", (l) => {
 });
 `;
 
-// `pages`: the open pages a fake debugging port lists (`/json/list`), so a test does not read the live Chrome on 9391.
-async function withShim(t, env, fn, { pages } = {}) {
-  let cdp = null;
-  if (pages) {
-    cdp = createServer((req, res) => {
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify(pages.map((p, i) => ({ id: `p${i}`, type: "page", url: p.url, title: p.title ?? "" }))));
-    });
-    await new Promise((r) => cdp.listen(0, "127.0.0.1", r));
-  }
+// `pages`: the open pages the fake debugging port lists (`/json/list`); none by default. The shim is always pointed at that fake port, never at the default 9391 of a real Chrome.
+async function withShim(t, env, fn, { pages = [] } = {}) {
+  const cdp = createServer((req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify(pages.map((p, i) => ({ id: `p${i}`, type: "page", url: p.url, title: p.title ?? "" }))));
+  });
+  await new Promise((r) => cdp.listen(0, "127.0.0.1", r));
   const dir = mkdtempSync(join(tmpdir(), "shim-test-"));
   const child = join(dir, "fake-chrome.mjs");
   writeFileSync(child, FAKE_CHROME);
@@ -67,7 +64,7 @@ async function withShim(t, env, fn, { pages } = {}) {
   });
   await new Promise((r) => service.listen(0, "127.0.0.1", r));
   const port = service.address().port;
-  const shim = spawn(process.execPath, [SHIM, "--", process.execPath, child, "--browserUrl", `http://127.0.0.1:${cdp ? cdp.address().port : 9391}`], {
+  const shim = spawn(process.execPath, [SHIM, "--", process.execPath, child, "--browserUrl", `http://127.0.0.1:${cdp.address().port}`], {
     env: { ...process.env, BROWSER_GATE_URL: `http://127.0.0.1:${port}/browser-gate`, BROWSER_BROKER_URL: "http://127.0.0.1:1/ensure", BROWSER_BROKER_TIMEOUT_MS: "300", ...env },
     stdio: ["pipe", "pipe", "ignore"],
   });
@@ -85,7 +82,7 @@ async function withShim(t, env, fn, { pages } = {}) {
   t.after(() => {
     shim.kill();
     service.close();
-    cdp?.close();
+    cdp.close();
     rmSync(dir, { recursive: true, force: true });
   });
   const call = async (id, name, rawArgs) => {
@@ -99,17 +96,17 @@ async function withShim(t, env, fn, { pages } = {}) {
     }
     return replies.get(id).result;
   };
-  return fn({ call, seen, answers, port });
+  return fn({ call, seen, answers, port, cdpPort: cdp.address().port });
 }
 
 const textOf = (result) => result.content.map((c) => c.text).join("\n");
 
 test("a page that serves a challenge raises a handoff request without the model asking, and the model is told to wait", async (t) => {
-  await withShim(t, { BROWSER_INITIATOR: "worker", BROWSER_RUN_ID: "run-5" }, async ({ call, seen }) => {
+  await withShim(t, { BROWSER_INITIATOR: "worker", BROWSER_RUN_ID: "run-5" }, async ({ call, seen, cdpPort }) => {
     const result = await call(1, "take_snapshot", { page: 'uid=1_0 RootWebArea "Just a moment..."\n  uid=1_2 StaticText "Verifica che sei un essere umano"' });
     const requests = seen.filter((s) => s.url.endsWith("/challenge"));
     assert.equal(requests.length, 1);
-    assert.equal(requests[0].body.cdpPort, 9391);
+    assert.equal(requests[0].body.cdpPort, cdpPort);
     assert.equal(requests[0].body.tool, "take_snapshot");
     assert.match(requests[0].body.signal, /^(marker|phrase):/);
     assert.equal(requests[0].body.initiator, "worker");

@@ -21,7 +21,7 @@ name: CI
 #
 # Two runners serve this workflow, `devbox-assistant-1` and `devbox-assistant-2`: the same box, the same `devbox` label, so two jobs (of one run or of two runs) can execute at the same
 # moment. A job that binds a fixed host port or owns a fixed name takes a lock file under `~/.cache/tmp/ci-locks/` (or the Docker-in-Docker lock, `~/.cache/tmp/dind.lock`) with `flock`
-# around that one step, and only that step: `host-ports.lock` (the unit suite's 939x fake debugging ports), `base-image.lock` (the fork's base image), `det-port.lock` (the deterministic
+# around that one step, and only that step: `base-image.lock` (the fork's base image), `det-port.lock` (the deterministic
 # stack's port 3093) and `e2e-ports.lock` (the mock e2e suite's ports, taken after `dind.lock`: the suite and a Docker-in-Docker proof never run together). A queued job counts its wait against its own `timeout-minutes`. Everything else is per job by construction (the
 # workspace, `$RUNNER_TEMP`, a run id in every docker name, an ephemeral port), and the hygiene steps only take down what is older than a live job can be.
 
@@ -131,6 +131,11 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # The host tests that drive a real browser (`packages/escalation/secret-real-chrome.test.mjs`) need the chrome-devtools-mcp the browser image pins. A prerequisite that is
+      # missing fails them in CI (`deploy/test-sandbox/prerequisites.mjs`): the box's Chrome is the other half.
+      - name: Install the pinned chrome-devtools-mcp
+        run: npm ci --prefix deploy/browser-container --ignore-scripts --no-audit --no-fund
+
       # The shipped example tenant must keep loading and rendering: it is what the docs tell an operator to start from.
       - name: Example tenant renders
         run: |
@@ -146,13 +151,9 @@ jobs:
       # The client half of the locale parity guard (LOR-572) is part of `pnpm run check` above:
       # the fork is a directory of this repo now, so it always runs for real.
 
-      # The whole host suite. It starts fake debugging ports in the 939x range (browser-guard, harness-local) and checks pids, so a second run on this box fails with `EADDRINUSE 127.0.0.1:939x`:
-      # the other runner's `check`, or an agent's own `node --test`. The step takes `host-ports.lock` (an agent that runs the whole suite takes the same lock). The wait is short and
-      # counts against this job's timeout.
+      # The whole host suite, no lock: every test that listens takes an ephemeral port (`AGENTS.md`), so two suites on this box, the other runner's `check` or an agent's own `pnpm test`, run side by side.
       - name: Unit tests
-        run: |
-          mkdir -p "$HOME/.cache/tmp/ci-locks"
-          flock "$HOME/.cache/tmp/ci-locks/host-ports.lock" pnpm test
+        run: pnpm test
 
   # The fork's base image (LOR-629), built from `apps/librechat` at this commit and labelled with
   # that directory's git tree hash. `boot` and `det` look it up by the tag the source decides

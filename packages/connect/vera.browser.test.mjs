@@ -11,10 +11,10 @@ import { join } from "node:path";
 import { TICKET, KEY, fakeBrowserHead, fakeRelay, makeRun, makeTestContext, put, snapshot, tempHome } from "./testkit.mjs";
 import { browserPort, browserUrl, connect, disconnect, install, main, rewriteDoorUrls, startDoor } from "./vera.mjs";
 
-/** A range of ports nothing holds right now (a random base, so test files running side by side do not meet). */
+/** A range of ports nothing holds right now: a random base below the kernel's ephemeral range (32768 and up), so the ports other test files get from `listen(0)` never fall inside it, and files running side by side do not meet. */
 async function freeRange(size = 8) {
   for (;;) {
-    const base = 30000 + Math.floor(Math.random() * 20000);
+    const base = 20000 + Math.floor(Math.random() * 10000);
     const probes = [];
     try {
       for (let port = base; port < base + size; port += 1) {

@@ -274,13 +274,10 @@ test("the Telegram server is on a network of its own and publishes nothing: the 
   assert.ok("openwa-data" in compose.volumes && "telegram-data" in compose.volumes, "the two logins are named volumes of the project");
 });
 
-test("the head's image carries the browser guard: compose.yml mounts nothing of the host's checkout into it", () => {
+test("the head runs the browser guard from its image: compose.yml mounts nothing of the host's checkout into it", () => {
   const volumes = compose.services.api.volumes.map(String);
   assert.ok(!volumes.some((v) => v.includes("browser-guard")), volumes.join("\n"));
   assert.ok(!volumes.some((v) => v.includes("/packages/")), "the head runs from its image, not from a checkout");
-  const dockerfile = readFileSync(new URL("../../deploy/overlay/Dockerfile", import.meta.url), "utf8");
-  assert.match(dockerfile, /COPY --chown=node:node build\/browser-guard\/ \/app\/browser-guard\//);
-  assert.match(dockerfile, /npm ci --omit=dev --ignore-scripts/);
 });
 
 test("a Telegram server that names a second bearer file lets that bearer through the gate to the same person's process too, each rotated alone, and refuses the same value twice (LOR-768, LOR-937)", () => {

@@ -19,7 +19,7 @@
     "tool-cost": "node packages/core/tool-cost.mjs",
     "eval:det": "node packages/evals/run-det.mjs",
     "check": "find packages deploy -name '*.mjs' -not -path '*/node_modules/*' -not -path '*/deploy/overlay/build/*' -print0 | xargs -0 -n1 -P8 node --check && node packages/core/i18n-parity.mjs && node packages/skills/lint-trees.mjs",
-    "test": "node --test \"packages/**/*.test.mjs\" \"deploy/**/*.test.mjs\""
+    "test": "node --import ./deploy/test-sandbox/setup.mjs --test \"packages/**/*.test.mjs\" \"deploy/**/*.test.mjs\""
   },
   "devDependencies": {
     "@copilotkit/aimock": "1.43.0"

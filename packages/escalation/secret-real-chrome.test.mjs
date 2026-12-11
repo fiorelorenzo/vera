@@ -2,8 +2,8 @@
 // chrome-devtools-mcp and a real headless Chrome, with the MODEL played as an adversary. Every
 // attack here was reproduced against an earlier version of this feature by one of its two reviews.
 //
-// It needs a Chrome and a chrome-devtools-mcp on the box and is skipped, with the reason, when it
-// finds none (`CHROME_BIN`, `CHROME_DEVTOOLS_MCP` name them; otherwise `google-chrome` on PATH and the
+// It needs a Chrome and a chrome-devtools-mcp and is skipped, with the reason, when a developer's machine has none (it fails in CI,
+// `deploy/test-sandbox/prerequisites.mjs`) (`CHROME_BIN`, `CHROME_DEVTOOLS_MCP` name them; otherwise `google-chrome` on PATH and the
 // package under `deploy/browser-container/node_modules`, or the npx cache). The fake-browser tests in
 // `secret-flow.test.mjs` cover the same attack classes without them.
 //
@@ -23,10 +23,11 @@ import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { KNOWN_TOOLS } from "../browser-guard/secret-tools.mjs";
 import { looseListing } from "../browser-guard/listing.fixture.mjs";
-import { acquireCdpSlot } from "../browser-guard/cdp-slot.fixture.mjs";
+import { freePort } from "../browser-guard/free-port.fixture.mjs";
 import { writeBrowserSecret, writeTenant } from "../dispatch-mcp/multi-user.fixture.mjs";
 import { startListeningServer } from "../core/listening-server.fixture.mjs";
 import { IDENTITY_HEADER, signIdentity } from "@assistant/core/identity.mjs";
+import { needs } from "../../deploy/test-sandbox/prerequisites.mjs";
 
 const GATE_KEY = "e".repeat(64);
 const ID_KEY = "i".repeat(64);
@@ -52,7 +53,7 @@ function findDevtools() {
 }
 const CHROME = process.env.CHROME_BIN || which("google-chrome") || which("chromium") || which("chromium-browser");
 const DEVTOOLS = findDevtools();
-const SKIP = !CHROME ? "no Chrome (set CHROME_BIN)" : !DEVTOOLS ? "no chrome-devtools-mcp (set CHROME_DEVTOOLS_MCP)" : false;
+const SKIP = needs("a Chrome (CHROME_BIN, or google-chrome or chromium on PATH)", Boolean(CHROME)) || needs("chrome-devtools-mcp (CHROME_DEVTOOLS_MCP, or `npm ci` in deploy/browser-container)", Boolean(DEVTOOLS));
 
 function walk(dir, found = []) {
   for (const n of readdirSync(dir)) {
@@ -138,9 +139,7 @@ async function boot(t, { shimEnv = {} } = {}) {
   await new Promise((r) => portal.listen(0, "127.0.0.1", r));
   const portalUrl = `http://127.0.0.1:${portal.address().port}`;
 
-  const lease = await acquireCdpSlot();
-  t.after(() => lease.release());
-  const { port: cdpPort } = lease;
+  const cdpPort = await freePort();
   const chrome = spawn(CHROME, ["--headless=new", "--no-sandbox", "--disable-gpu", `--remote-debugging-port=${cdpPort}`, "--remote-debugging-address=127.0.0.1", `--user-data-dir=${join(root, "chrome")}`, "about:blank"], { stdio: ["ignore", "pipe", "pipe"] });
   chrome.stderr.on("data", (d) => (out.chrome += d));
   procs.push(chrome);
