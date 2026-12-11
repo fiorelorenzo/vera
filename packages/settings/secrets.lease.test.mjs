@@ -18,11 +18,13 @@ secrets:
   keeper-own:
     file: secrets/keeper-own.secret
     owner: ${KEEPER.email}
-    machines: [laptop]
+    grants:
+      - { surface: machine:laptop }
   admin-own:
     file: secrets/admin-own.secret
     owner: ${ADMIN.email}
-    machines: [desktop-2]
+    grants:
+      - { surface: machine:desktop-2 }
 `;
 
 async function setup(t) {

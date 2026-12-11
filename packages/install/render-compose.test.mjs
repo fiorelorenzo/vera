@@ -308,7 +308,7 @@ test("a credential that does not open stops the render with its name; a file tha
     const clients = join(dir, "creds");
     mkdirSync(join(clients, tenant.id), { recursive: true });
     // A vault envelope that cannot be opened (no key, or the wrong one): loud, naming the credential and the service.
-    writeFileSync(join(clients, tenant.id, "pages.token"), "assistant-vault:v1:AAAA\n");
+    writeFileSync(join(clients, tenant.id, "pages.token"), "assistant-vault:v2:0123456789abcdef:AAAA\n");
     const saved = process.env.ASSISTANT_VAULT_KEY_FILE;
     process.env.ASSISTANT_VAULT_KEY_FILE = join(dir, "no-such-key");
     try {

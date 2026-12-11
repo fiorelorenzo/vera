@@ -81,26 +81,26 @@ export function readStore(record, roots) {
 }
 
 /**
- * How a record's value is held now, read from the store: `{ present, scheme, version, kid }`. `scheme` is `vault` (an envelope), `plain` (a bare value),
- * `none` (no value there), `alias` or `container`.
+ * How a record's value is held now, read from the store: `{ present, scheme, kid }`. `scheme` is `vault` (an envelope), `plain` (a bare value),
+ * `none` (no value there), `damaged` (it starts like an envelope but is not one that opens), `alias` or `container`.
  */
 export function inspect(record, roots) {
   const { store } = record;
-  if (store.kind === "alias") return { present: true, scheme: "alias", version: null, kid: null };
+  if (store.kind === "alias") return { present: true, scheme: "alias", kid: null };
   if (store.kind === "container") {
     const file = storePath(store, roots);
-    return { present: file === null ? null : existsSync(file), scheme: "container", version: null, kid: null };
+    return { present: file === null ? null : existsSync(file), scheme: "container", kid: null };
   }
   const found = readStore(record, roots);
-  if (found === null || found.text === null) return { present: false, scheme: "none", version: null, kid: null };
+  if (found === null || found.text === null) return { present: false, scheme: "none", kid: null };
   const info = envelopeInfo(found.text);
-  if (info === null) return { present: true, scheme: isEnvelope(found.text) ? "damaged" : "plain", version: null, kid: null };
-  return { present: true, scheme: "vault", version: info.version, kid: info.kid };
+  if (info === null) return { present: true, scheme: isEnvelope(found.text) ? "damaged" : "plain", kid: null };
+  return { present: true, scheme: "vault", kid: info.kid };
 }
 
 /**
- * Replaces the envelope in a record's store with one sealed under `key`, when it is sealed under another key (or is a v1 envelope). Returns `current` (already a v2 envelope
- * of this key), `rekeyed`, or `skipped` (nothing sealed there). The new envelope is opened again before anything is written; the file is replaced atomically; and a file that
+ * Replaces the envelope in a record's store with one sealed under `key`, when it is sealed under another key. Returns `current` (already sealed under this key),
+ * `rekeyed`, or `skipped` (nothing sealed there). The new envelope is opened again before anything is written; the file is replaced atomically; and a file that
  * changed between the read and the write (a service wrote it meanwhile) is not overwritten: it throws, and the next run reads the new content.
  */
 export function reseal(record, roots, { key, env }) {
@@ -108,7 +108,7 @@ export function reseal(record, roots, { key, env }) {
   if (found === null || found.text === null) return "skipped";
   const info = envelopeInfo(found.text);
   if (info === null) return "skipped";
-  if (info.version === 2 && info.kid === keyId(key)) return "current";
+  if (info.kid === keyId(key)) return "current";
   const { aad } = record.store;
   const plain = openSealed(found.text, { aad, env });
   const next = seal(plain, { key, aad });
@@ -154,11 +154,11 @@ export function openSecretIndex({ file, tenantId, env = process.env }) {
     rewrite(entries) {
       writeFileAtomic(file, `${seal(JSON.stringify(canonical(tenantId, entries)), { key: loadVaultKey({ env, create: true }), aad })}\n`);
     },
-    /** How the index file itself is sealed: `{ version, kid }`, or null when there is no file. */
+    /** How the index file itself is sealed: `{ kid }`, or null when there is no file. */
     sealing() {
       if (!existsSync(file)) return null;
       const info = envelopeInfo(readFileSync(file, "utf8"));
-      return info ? { version: info.version, kid: info.kid } : null;
+      return info ? { kid: info.kid } : null;
     },
   };
 }

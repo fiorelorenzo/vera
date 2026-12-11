@@ -20,29 +20,33 @@ secrets:
     credential: LINEAR_HOMEBASE_API_KEY
     note: Linear API key, Vortex Labs workspace
     owner: ${ADMIN.email}
-    machines: [desktop-2]
+    grants:
+      - { surface: machine:desktop-2 }
   pitchbox-env:
     file: secrets/pitchbox-env.secret
-    kind: env
+    type: env
     path: ~/projects/pitchbox/.env
     owner: ${ADMIN.email}
-    machines: [desktop-2]
+    grants:
+      - { surface: machine:desktop-2 }
   nobody-yet:
     file: secrets/nobody-yet.secret
     owner: ${ADMIN.email}
-    machines: []
   instance-token:
     credential: HINDSIGHT_API_KEY
     owner: ${ADMIN.email}
-    machines: [desktop-2]
+    grants:
+      - { surface: machine:desktop-2 }
   operators-own:
     credential: ORPHAN_REF
     owner: ${ADMIN.email}
-    machines: [desktop-2]
+    grants:
+      - { surface: machine:desktop-2 }
   other-folder:
     credential: SHARED_REF
     owner: ${ADMIN.email}
-    machines: [desktop-2]
+    grants:
+      - { surface: machine:desktop-2 }
 `;
 
 async function setup(t) {
@@ -61,7 +65,7 @@ test("a granted machine and person get the value, and the read is in the audit w
   const { s, read } = await setup(t);
   const answer = await read(ADMIN, "pitchbox-env", { machineId: "desktop-2", owner: ADMIN.email });
   const { lease, ...rest } = answer;
-  assert.deepEqual(rest, { name: "pitchbox-env", kind: "env", type: "env", path: "~/projects/pitchbox/.env", value: ENV_TEXT });
+  assert.deepEqual(rest, { name: "pitchbox-env", type: "env", path: "~/projects/pitchbox/.env", value: ENV_TEXT });
   assert.match(lease.id, /^ls_[0-9a-f]{24}$/);
   assert.ok(Date.parse(lease.expiresAt) > Date.now(), "the value comes with a lease that ends");
   const [entry] = auditOf(s, "secret.read");
@@ -121,7 +125,7 @@ test("a stored value that does not open is a failed read in the audit, not a mis
   // Sealed for another name: the vault refuses it for this one.
   writeVaultCredential(join(s.clients, "homebase", "secrets", "nobody-yet.secret"), VALUE, { aad: "homebase/secrets/another-name", env: s.env });
   const head = await s.store.head();
-  await s.settings.change(ADMIN, { ops: [{ op: "set", path: ["secrets", "nobody-yet", "machines"], value: ["desktop-2"] }], expectedRevision: head });
+  await s.settings.change(ADMIN, { ops: [{ op: "set", path: ["secrets", "nobody-yet", "grants"], value: [{ surface: "machine:desktop-2" }] }], expectedRevision: head });
   await assert.rejects(read(ADMIN, "nobody-yet", { machineId: "desktop-2", owner: ADMIN.email }), (err) => err.status === 500 && err.code === "unreadable");
   assert.deepEqual(auditOf(s, "secret.read").map((e) => [e.outcome, e.detail.reason]), [["failed", "the stored value does not open"]]);
 });
@@ -141,7 +145,7 @@ test("a key that is one of the credentials reads the credential's value, so the 
   writeVaultCredential(join(s.clients, "homebase", "linear-homebase.pat"), VALUE, { aad: "homebase/LINEAR_HOMEBASE_API_KEY", env: s.env });
   const answer = await read(ADMIN, "linear-vortex", { machineId: "desktop-2", owner: ADMIN.email });
   assert.equal(answer.value, VALUE);
-  assert.equal(answer.kind, "value");
+  assert.equal(answer.type, "token");
 });
 
 test("the list says what is set and when it was last read, and holds no value", async (t) => {
@@ -166,21 +170,21 @@ test("a machine's own list holds the names granted to it for its person, and not
   const { api } = await setup(t);
   const mine = await api.listFor(ADMIN, "desktop-2");
   assert.deepEqual(mine.secrets.map((row) => row.name), ["linear-vortex", "pitchbox-env"], "a key whose read would be refused by rule is not offered");
-  assert.deepEqual(mine.secrets.find((row) => row.name === "pitchbox-env"), { name: "pitchbox-env", kind: "env", type: "env", note: null, path: "~/projects/pitchbox/.env" });
+  assert.deepEqual(mine.secrets.find((row) => row.name === "pitchbox-env"), { name: "pitchbox-env", type: "env", note: null, path: "~/projects/pitchbox/.env" });
   assert.deepEqual((await api.listFor(ADMIN, "laptop")).secrets, []);
   assert.deepEqual((await api.listFor(EDITOR, "desktop-2")).secrets, []);
 });
 
 test("a value is set by a holder of secrets.write: a new name is owned by them and granted to the asking machine", async (t) => {
   const { s, api, read } = await setup(t);
-  const made = await api.put(KEEPER, "stripe-pitchbox", { value: NEW_VALUE, machineId: "desktop-2", note: "Stripe test key", kind: "value" });
+  const made = await api.put(KEEPER, "stripe-pitchbox", { value: NEW_VALUE, machineId: "desktop-2", note: "Stripe test key", type: "token" });
   assert.equal(made.created, true);
   const file = join(s.clients, "homebase", "secrets", "stripe-pitchbox.secret");
   assert.ok(isEnvelope(readFileSync(file, "utf8")), "the file holds an envelope, not the value");
   assert.ok(!readFileSync(file, "utf8").includes(NEW_VALUE));
   assert.equal(statSync(file).mode & 0o777, 0o600);
   const yaml = readFileSync(join(s.dir, "tenant.yaml"), "utf8");
-  assert.match(yaml, /stripe-pitchbox:\n\s+file: secrets\/stripe-pitchbox\.secret\n\s+note: Stripe test key\n\s+owner: keeper@example\.com\n\s+machines:\n\s+- desktop-2/);
+  assert.match(yaml, /stripe-pitchbox:\n\s+file: secrets\/stripe-pitchbox\.secret\n\s+note: Stripe test key\n\s+owner: keeper@example\.com\n\s+grants:\n\s+- surface: machine:desktop-2/);
   assert.ok(!yaml.includes(NEW_VALUE));
   assert.equal((await read(KEEPER, "stripe-pitchbox", { machineId: "desktop-2", owner: KEEPER.email })).value, NEW_VALUE);
   // Another machine, another person: refused.
@@ -205,14 +209,14 @@ test("a key made from Settings is in the index of every secret at once, typed an
 
 test("an env value may have several lines, a plain value may not, and a path belongs to an env value", async (t) => {
   const { api } = await setup(t);
-  await api.put(KEEPER, "app-env", { value: ENV_TEXT, kind: "env", path: "~/app/.env", machineId: "desktop-2" });
+  await api.put(KEEPER, "app-env", { value: ENV_TEXT, type: "env", path: "~/app/.env", machineId: "desktop-2" });
   await assert.rejects(api.put(KEEPER, "one-line", { value: "a\nb" }), (err) => err.status === 422);
   await assert.rejects(api.put(KEEPER, "one-path", { value: "a", path: "~/x" }), (err) => err.status === 422);
-  await assert.rejects(api.put(KEEPER, "rel-path", { value: "a", kind: "env", path: "relative/.env" }), (err) => err.status === 422);
-  await assert.rejects(api.put(KEEPER, "up-path", { value: "a", kind: "env", path: "~/../etc/.env" }), (err) => err.status === 422);
+  await assert.rejects(api.put(KEEPER, "rel-path", { value: "a", type: "env", path: "relative/.env" }), (err) => err.status === 422);
+  await assert.rejects(api.put(KEEPER, "up-path", { value: "a", type: "env", path: "~/../etc/.env" }), (err) => err.status === 422);
   await assert.rejects(api.put(KEEPER, "empty-one", { value: "  " }), (err) => err.status === 422);
   await assert.rejects(api.put(KEEPER, "Bad_Name", { value: "a" }), (err) => err.status === 400);
-  await assert.rejects(api.put(KEEPER, "bad-kind", { value: "a", kind: "pem" }), (err) => err.status === 422);
+  await assert.rejects(api.put(KEEPER, "bad-type", { value: "a", type: "pem" }), (err) => err.status === 422);
 });
 
 test("without secrets.write nothing is set or made, and the refusal is audited", async (t) => {
@@ -249,7 +253,7 @@ test("granting a machine is an ordinary change on secrets.*, held by secrets.wri
   const { s, read } = await setup(t);
   await assert.rejects(read(ADMIN, "nobody-yet", { machineId: "laptop", owner: ADMIN.email }), (err) => err.status === 404);
   const head = await s.store.head();
-  await s.settings.change(ADMIN, { ops: [{ op: "set", path: ["secrets", "nobody-yet", "machines"], value: ["laptop"] }], expectedRevision: head });
+  await s.settings.change(ADMIN, { ops: [{ op: "set", path: ["secrets", "nobody-yet", "grants"], value: [{ surface: "machine:laptop" }] }], expectedRevision: head });
   const sealedFile = join(s.clients, "homebase", "secrets", "nobody-yet.secret");
   writeVaultCredential(sealedFile, "granted-value", { aad: "homebase/secrets/nobody-yet", env: s.env });
   assert.equal((await read(ADMIN, "nobody-yet", { machineId: "laptop", owner: ADMIN.email })).value, "granted-value");
@@ -257,13 +261,13 @@ test("granting a machine is an ordinary change on secrets.*, held by secrets.wri
   const refuse = (ops, path) => assert.rejects(s.settings.change(ADMIN, { ops }), (err) => err.status === 403 && err.problems.some((p) => p.path === path), JSON.stringify(ops));
   await refuse([{ op: "set", path: ["secrets", "nobody-yet", "file"], value: "secrets/pitchbox-env.secret" }], "secrets.nobody-yet");
   await refuse([{ op: "set", path: ["secrets", "linear-vortex", "credential"], value: "LINEAR_STUDIO_API_KEY" }], "secrets.linear-vortex");
-  const make = (name, entry) => [{ op: "set", path: ["secrets", name], value: { owner: ADMIN.email, machines: ["desktop-2"], ...entry } }];
+  const make = (name, entry) => [{ op: "set", path: ["secrets", name], value: { owner: ADMIN.email, grants: [{ surface: "machine:desktop-2" }], ...entry } }];
   await refuse(make("taken", { credential: "HINDSIGHT_API_KEY" }), "secrets.taken.credential");
   await refuse(make("orphan", { credential: "ORPHAN_REF" }), "secrets.orphan.credential");
   await refuse(make("shared", { credential: "SHARED_REF" }), "secrets.shared.credential");
   await refuse(make("elsewhere", { file: "secrets/other.secret" }), "secrets.elsewhere.file");
   // Someone with settings.write but not secrets.write cannot grant.
-  await assert.rejects(s.settings.change(EDITOR, { ops: [{ op: "set", path: ["secrets", "nobody-yet", "machines"], value: ["desktop-2", "laptop"] }] }), (err) => err.status === 403);
+  await assert.rejects(s.settings.change(EDITOR, { ops: [{ op: "set", path: ["secrets", "nobody-yet", "grants"], value: [{ surface: "machine:desktop-2" }, { surface: "machine:laptop" }] }] }), (err) => err.status === 403);
 });
 
 test("no other route returns a stored value", async (t) => {

@@ -20,7 +20,7 @@ function usage() {
     "       assistant browser <reset|token> --tenant <id> [--voice <name>]\n" +
     "       assistant self-monitor --tenant <id> [--compose <path>] [--json]\n" +
     "       assistant vault status --tenant <id> [--json]\n" +
-    "       assistant vault rekey --tenant <id> [--same-key] [--drop-old] [--json]\n" +
+    "       assistant vault rekey --tenant <id> [--drop-old] [--json]\n" +
     "       assistant vault drop-old-keys --tenant <id>\n" +
     "       assistant backup|restore ...   (their own options: assistant backup --help)\n" +
     "       assistant version|update|rollback ...   (their own options: assistant update --help)"

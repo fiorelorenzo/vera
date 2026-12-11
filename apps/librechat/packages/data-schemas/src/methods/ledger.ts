@@ -20,7 +20,6 @@ export type UsageGroupBy = (typeof USAGE_GROUP_BY)[number];
  */
 export const SUBSCRIPTION_PROVIDER_KINDS: readonly string[] = [
   'subscription',
-  'omp-gateway',
   'coding-agent',
 ];
 

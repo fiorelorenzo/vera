@@ -64,11 +64,11 @@ export const THINKING_WORDS: Record<(typeof THINKING_LEVELS)[number], Translatio
 };
 
 /**
- * The provider kinds the coding agent reaches inside an assignment's container: an Anthropic, OpenAI or Google key, the omp gateway, and a Claude or a ChatGPT plan of
+ * The provider kinds the coding agent reaches inside an assignment's container: an Anthropic, OpenAI or Google key, and a Claude or a ChatGPT plan of
  * the subscription pool. Bedrock, Vertex and an OpenAI-compatible endpoint have no way in (`ompProviderOf`, `packages/harness-local/omp-config.mjs`, which is what the
  * service refuses on).
  */
-const REACHABLE_KINDS = new Set(['anthropic', 'omp-gateway', 'openai', 'google', 'subscription']);
+const REACHABLE_KINDS = new Set(['anthropic', 'openai', 'google', 'subscription']);
 
 /** The models a role may be given: those of the installation's providers that the coding agent can reach. */
 export const agentModelGroups = (config: Config | undefined): ModelGroup[] =>

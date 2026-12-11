@@ -15,7 +15,7 @@ const URL = 'http://127.0.0.1:8331/v1/messages';
 const MAP = {
   anthropic: {
     'claude-opus-4-8': { providerId: 'claude', providerKind: 'subscription', service: 'claude' },
-    'claude-sonnet-4-6': { providerId: 'gateway', providerKind: 'omp-gateway' },
+    'claude-sonnet-4-6': { providerId: 'gateway', providerKind: 'anthropic' },
   },
   chatgpt: {
     'gpt-5-codex': { providerId: 'chatgpt', providerKind: 'subscription', service: 'codex' },

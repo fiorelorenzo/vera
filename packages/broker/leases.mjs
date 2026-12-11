@@ -108,7 +108,6 @@ export function createBroker({ current, read, audit, ledger, now = Date.now }) {
       id: lease.id,
       name: lease.name,
       type: lease.type,
-      kind: lease.delivery,
       path: lease.path,
       holder: lease.holder,
       issuedAt: iso(lease.issuedAt),
@@ -272,7 +271,7 @@ export function createBroker({ current, read, audit, ledger, now = Date.now }) {
           return found.error === undefined || found.error.code === "egress_only";
         })
         .sort(([a], [b]) => a.localeCompare(b))
-        .map(([name, entry]) => ({ name, type: entry.type, kind: entry.delivery, note: entry.note, path: entry.path, ...(entry.inject ? { inject: { hosts: entry.inject.hosts.map(hostText), header: entry.inject.header, prefix: entry.inject.prefix } } : {}) }));
+        .map(([name, entry]) => ({ name, type: entry.type, note: entry.note, path: entry.path, ...(entry.inject ? { inject: { hosts: entry.inject.hosts.map(hostText), header: entry.inject.header, prefix: entry.inject.prefix } } : {}) }));
       return { secrets };
     },
 
@@ -317,7 +316,6 @@ export function createBroker({ current, read, audit, ledger, now = Date.now }) {
         id: `ls_${randomBytes(12).toString("hex")}`,
         name,
         type: entry.type,
-        delivery: entry.delivery,
         path: entry.path,
         principal,
         holder: holderOf(caller),
@@ -336,7 +334,7 @@ export function createBroker({ current, read, audit, ledger, now = Date.now }) {
       if (!reveal) return { lease: view(lease) };
       record({ actor: { email: caller.person }, action: "lease.use", target: name, outcome: "ok", detail: { ...lease.holder, lease: lease.id } });
       ledger.patchLease(lease.id, { uses: 1, lastUsedAt: now() });
-      return { lease: view(ledger.lease(lease.id)), name, type: entry.type, kind: entry.delivery, path: entry.path, value };
+      return { lease: view(ledger.lease(lease.id)), name, type: entry.type, path: entry.path, value };
     },
 
     /** The value of a lease that is alive, for the caller that holds it. The grant is judged again, on the tenant file as it is now. */
@@ -354,7 +352,7 @@ export function createBroker({ current, read, audit, ledger, now = Date.now }) {
       const value = valueOf(tenant, caller, "lease.use", lease.name, found.entry, { lease: lease.id });
       record({ actor: { email: caller.person }, action: "lease.use", target: lease.name, outcome: "ok", detail: { ...lease.holder, lease: lease.id, ...(lease.scope ? { scope: lease.scope } : {}) } });
       const after = ledger.patchLease(lease.id, { uses: lease.uses + 1, lastUsedAt: now() });
-      return { lease: view(after), name: lease.name, type: found.entry.type, kind: found.entry.delivery, path: found.entry.path, value };
+      return { lease: view(after), name: lease.name, type: found.entry.type, path: found.entry.path, value };
     },
 
     /** The holder gives its lease back. A lease already over is fine: the caller wanted it ended. */

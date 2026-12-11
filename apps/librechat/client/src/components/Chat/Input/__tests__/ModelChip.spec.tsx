@@ -26,7 +26,7 @@ const groups: TModelChoiceGroup[] = [
     id: 'omp',
     providerId: 'omp',
     label: 'Claude',
-    kind: 'omp-gateway',
+    kind: 'anthropic',
     models: [
       { id: 'sonnet', label: 'Sonnet', ref: 'omp/sonnet', endpoint: 'Claude' },
       { id: 'opus', label: 'Opus', ref: 'omp/opus', endpoint: 'Claude' },

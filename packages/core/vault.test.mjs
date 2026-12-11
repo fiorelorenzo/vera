@@ -5,7 +5,6 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, statSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { credentialAad, envelopeInfo, forgetRetiredKeys, isEnvelope, keyId, loadKeyRing, loadVaultKey, open, openSealed, readCredential, rotateVaultKey, seal, vaultKeyFile, vaultRingDir, writeVaultCredential } from "./vault.mjs";
-import { sealV1 } from "./vault-v1.fixture.mjs";
 
 const scratch = () => mkdtempSync(join(tmpdir(), "vault-test-"));
 
@@ -22,7 +21,7 @@ test("a sealed value opens only for the tenant and name it was sealed for", () =
   assert.notEqual(seal("s3cret-value", { key, aad: "x" }), seal("s3cret-value", { key, aad: "x" }), "a fresh IV each time");
   const tampered = `${envelope.slice(0, -4)}AAAA`;
   assert.throws(() => open(tampered, { key, aad: credentialAad("t1", "A") }), /does not open/);
-  assert.throws(() => open("assistant-vault:v1:AAAA", { key, aad: "x" }), /truncated/);
+  assert.throws(() => open(`assistant-vault:v2:${keyId(key)}:AAAA`, { key, aad: "x" }), /truncated/);
 });
 
 test("the key file is created once, 0600, and a loose one is refused", () => {
@@ -87,27 +86,25 @@ test("processes racing to create the key all end up with the same, whole key", a
   assert.equal(Buffer.from(readFileSync(file, "utf8").trim(), "base64").toString("hex"), keys[0]);
 });
 
-// ---- LOR-1148: the envelope names its key, v1 keeps opening, and the ring holds what a rotation retired ------------------------------------------------
+// ---- LOR-1148: the envelope names its key and the ring holds what a rotation retired ------------------------------------------------
 
-test("a v2 envelope names the key that sealed it and refuses another, while a v1 envelope, which names none, still opens", () => {
+test("an envelope names the key that sealed it and refuses another, and text that starts like an envelope but is not one of ours is refused, never read as a bare value", () => {
   const dir = scratch();
   const env = { ASSISTANT_VAULT_KEY_FILE: join(dir, "vault.key") };
   const key = loadVaultKey({ env, create: true });
   const aad = credentialAad("t", "REF");
-  const v2 = seal("value-two", { key, aad });
-  assert.deepEqual({ ...envelopeInfo(v2), body: undefined }, { version: 2, kid: keyId(key), body: undefined });
+  const sealed = seal("value-two", { key, aad });
+  assert.deepEqual({ ...envelopeInfo(sealed), body: undefined }, { kid: keyId(key), body: undefined });
   assert.equal(keyId(key).length, 16);
   assert.notEqual(keyId(key), keyId(Buffer.alloc(32, 1)));
-  assert.throws(() => open(v2, { key: Buffer.alloc(32, 1), aad }), /sealed with key [0-9a-f]{16}, not the key given/);
-  const v1 = sealV1("value-one", { key, aad });
-  assert.deepEqual({ ...envelopeInfo(v1), body: undefined }, { version: 1, kid: null, body: undefined });
-  assert.equal(open(v1, { key, aad }), "value-one");
-  assert.equal(openSealed(v1, { aad, env }), "value-one");
+  assert.throws(() => open(sealed, { key: Buffer.alloc(32, 1), aad }), /sealed with key [0-9a-f]{16}, not the key given/);
   assert.equal(envelopeInfo("assistant-vault:v2:not-a-key-id:AAAA"), null);
   assert.equal(envelopeInfo("a bare value"), null);
-  const file = join(dir, "old.token");
-  writeFileSync(file, `${v1}\n`, { mode: 0o600 });
-  assert.equal(readCredential(file, { aad, env }), "value-one", "a file written by an earlier release is read as before");
+  const other = join(dir, "other.token");
+  writeFileSync(other, "assistant-vault:v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n", { mode: 0o600 });
+  assert.ok(isEnvelope(readFileSync(other, "utf8")));
+  assert.equal(envelopeInfo(readFileSync(other, "utf8")), null);
+  assert.throws(() => readCredential(other, { aad, env }), /not a vault envelope/);
 });
 
 test("rotating the key keeps the old one in the ring: a value sealed under either opens, and the new key seals from then on", () => {
@@ -116,7 +113,6 @@ test("rotating the key keeps the old one in the ring: a value sealed under eithe
   const oldKey = loadVaultKey({ env, create: true });
   const aad = credentialAad("t", "REF");
   const sealedOld = seal("under-old", { key: oldKey, aad });
-  const sealedOldV1 = sealV1("under-old-v1", { key: oldKey, aad });
   const { from, to } = rotateVaultKey({ env });
   assert.equal(from, keyId(oldKey));
   const newKey = loadVaultKey({ env });
@@ -125,13 +121,11 @@ test("rotating the key keeps the old one in the ring: a value sealed under eithe
   assert.deepEqual([...loadKeyRing({ env }).keys()].sort(), [from, to].sort());
   for (const file of [vaultKeyFile(env), ...[from, to].map((kid) => join(vaultRingDir(env), `${kid}.key`))]) assert.equal(statSync(file).mode & 0o777, 0o600, file);
   assert.equal(statSync(vaultRingDir(env)).mode & 0o777, 0o700);
-  assert.equal(openSealed(sealedOld, { aad, env }), "under-old", "a v2 envelope finds its key by id");
-  assert.equal(openSealed(sealedOldV1, { aad, env }), "under-old-v1", "a v1 envelope is tried against the ring");
+  assert.equal(openSealed(sealedOld, { aad, env }), "under-old", "an envelope finds its key by id");
   writeVaultCredential(join(dir, "new.token"), "under-new", { aad, env });
   assert.equal(envelopeInfo(readFileSync(join(dir, "new.token"), "utf8")).kid, to);
   // Forgetting the retired key is the owner's act, and only then does what it sealed stop opening.
   assert.deepEqual(forgetRetiredKeys({ env }), [from]);
   assert.throws(() => openSealed(sealedOld, { aad, env }), new RegExp(`sealed with key ${from}, which this installation does not hold`));
-  assert.throws(() => openSealed(sealedOldV1, { aad, env }), /does not open/);
   assert.equal(openSealed(seal("x", { key: newKey, aad }), { aad, env }), "x");
 });

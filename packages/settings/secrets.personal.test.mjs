@@ -14,18 +14,21 @@ secrets:
   keeper-own:
     file: secrets/keeper-own.secret
     owner: ${KEEPER.email}
-    machines: [laptop]
+    grants:
+      - { surface: machine:laptop }
   admin-own:
     file: secrets/admin-own.secret
     owner: ${ADMIN.email}
-    machines: [desktop-2]
+    grants:
+      - { surface: machine:desktop-2 }
   team-deploy:
     file: secrets/team-deploy.secret
     class: shared
     roles: [member]
     type: ssh-key
     owner: ${ADMIN.email}
-    machines: [ci-1]
+    grants:
+      - { surface: machine:ci-1 }
 `;
 
 async function setup(t) {
@@ -71,9 +74,9 @@ test("an administrator cannot read, set, grant, re-point or remove a personal ke
   await assert.rejects(api.put(ADMIN, "keeper-own", { value: "x", machineId: "laptop" }), (err) => err.status === 404);
   const head = await s.store.head();
   const refuse = (ops) => assert.rejects(s.settings.change(ADMIN, { ops, expectedRevision: head }), (err) => err.status === 403, JSON.stringify(ops));
-  await refuse([{ op: "set", path: ["secrets", "keeper-own", "machines"], value: ["laptop", "desktop-2"] }]);
+  await refuse([{ op: "set", path: ["secrets", "keeper-own", "grants"], value: [{ surface: "machine:laptop" }, { surface: "machine:desktop-2" }] }]);
   await refuse([{ op: "unset", path: ["secrets", "keeper-own"] }]);
-  await refuse([{ op: "set", path: ["secrets", "made-for-keeper"], value: { file: "secrets/made-for-keeper.secret", owner: KEEPER.email, machines: [] } }]);
+  await refuse([{ op: "set", path: ["secrets", "made-for-keeper"], value: { file: "secrets/made-for-keeper.secret", owner: KEEPER.email } }]);
   // Their own owner reads it; the audit holds no value.
   assert.equal((await read(KEEPER, "keeper-own", { machineId: "laptop", owner: KEEPER.email })).value, VALUE);
   assert.ok(!JSON.stringify(s.audit.list({ limit: 500 })).includes(VALUE));
@@ -82,7 +85,7 @@ test("an administrator cannot read, set, grant, re-point or remove a personal ke
 test("a shared key is held by its roles: listed to them and to administrators, read from a granted machine by the people of its roles only", async (t) => {
   const { api, read } = await setup(t);
   const answer = await read(KEEPER, "team-deploy", { machineId: "ci-1", owner: KEEPER.email });
-  assert.deepEqual({ ...answer, lease: undefined }, { name: "team-deploy", kind: "value", type: "ssh-key", path: null, value: KEY_TEXT, lease: undefined });
+  assert.deepEqual({ ...answer, lease: undefined }, { name: "team-deploy", type: "ssh-key", path: null, value: KEY_TEXT, lease: undefined });
   await assert.rejects(read(KEEPER, "team-deploy", { machineId: "laptop", owner: KEEPER.email }), (err) => err.status === 404, "a machine it is not granted to");
   await assert.rejects(read(ADMIN, "team-deploy", { machineId: "ci-1", owner: ADMIN.email }), (err) => err.status === 404, "the administrator holds the admin role, which the key does not name");
   const row = (await api.list(ADMIN)).secrets.find((r) => r.name === "team-deploy");
@@ -101,7 +104,6 @@ test("a new key is typed: its type decides whether it may have several lines, an
   await api.put(KEEPER, "db-url", { value: "postgres://u:p@db.example.test/app", type: "dsn", machineId: "laptop" });
   await assert.rejects(api.put(KEEPER, "db-two-lines", { value: "a\nb", type: "dsn" }), (err) => err.status === 422);
   await assert.rejects(api.put(KEEPER, "bad-type", { value: "a", type: "github-app" }), (err) => err.status === 422);
-  await assert.rejects(api.put(KEEPER, "clash", { value: "a", kind: "env", type: "ssh-key" }), (err) => err.status === 422);
   await assert.rejects(api.put(KEEPER, "no-roles", { value: "a", roles: [] }), (err) => err.status === 422);
   await api.put(KEEPER, "team-token", { value: "tt", roles: ["member"], machineId: "laptop" });
   const rows = Object.fromEntries((await api.list(KEEPER)).secrets.map((r) => [r.name, r]));

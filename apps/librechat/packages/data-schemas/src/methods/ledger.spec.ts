@@ -293,7 +293,7 @@ describe('the spend ledger', () => {
 
   describe('rows written before the tags existed', () => {
     const providers: UsageModelProviders = {
-      claude: { providerId: 'plan', providerKind: 'omp-gateway' },
+      claude: { providerId: 'plan', providerKind: 'subscription' },
     };
     const row = (extra: Record<string, unknown>) => ({
       user: alice,
@@ -390,7 +390,7 @@ describe('the spend ledger', () => {
     });
 
     it('gives an untagged row of an unlisted model to the legacy provider, never a tagged one', async () => {
-      const legacy = { providerId: 'plan', providerKind: 'omp-gateway' };
+      const legacy = { providerId: 'plan', providerKind: 'subscription' };
       const report = await ledger.aggregateUsage({
         ...WIDE,
         groupBy: 'provider',

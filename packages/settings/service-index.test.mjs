@@ -7,8 +7,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse, stringify } from "yaml";
-import { credentialAad, loadVaultKey, readCredential } from "@assistant/core/vault.mjs";
-import { sealV1 } from "@assistant/core/vault-v1.fixture.mjs";
+import { credentialAad, loadVaultKey, readCredential, seal } from "@assistant/core/vault.mjs";
 import { makeTenantDir } from "./test-support.mjs";
 import { indexFileFor } from "./secret-census.mjs";
 
@@ -43,12 +42,12 @@ test("the service's start writes the index and changes no value; the next start 
   doc.credentials.SETTINGS_API_KEY = "settings-api.token";
   writeFileSync(tenantFile, stringify(doc, { lineWidth: 0 }));
   const env = { ASSISTANT_TENANT_DIR: fx.dir, ASSISTANT_CLIENTS_DIR: fx.clients, ASSISTANT_VAULT_KEY_FILE: join(fx.scratch, "config", "vault.key"), ASSISTANT_CONFIG_HOME: join(fx.scratch, "config"), ASSISTANT_STATE_DIR: join(fx.scratch, "state") };
-  // An installation made by the release before: a credential sealed in a v1 envelope, and a bare one.
+  // An installation before its index exists: a sealed credential and a bare one.
   const key = loadVaultKey({ env, create: true });
   const value = `fx-${Math.random().toString(36).slice(2)}`;
   mkdirSync(join(fx.clients, "homebase"), { recursive: true });
   const sealedFile = join(fx.clients, "homebase", "linear-homebase.pat");
-  writeFileSync(sealedFile, `${sealV1(value, { key, aad: credentialAad("homebase", "LINEAR_HOMEBASE_API_KEY") })}\n`, { mode: 0o600 });
+  writeFileSync(sealedFile, `${seal(value, { key, aad: credentialAad("homebase", "LINEAR_HOMEBASE_API_KEY") })}\n`, { mode: 0o600 });
   writeFileSync(join(fx.clients, "homebase", "hindsight.token"), "a-bare-value\n", { mode: 0o600 });
   const digest = (file) => createHash("sha256").update(readFileSync(file)).digest("hex");
   const before = [sealedFile, join(fx.clients, "homebase", "hindsight.token"), join(fx.scratch, "config", "vault.key")].map(digest);

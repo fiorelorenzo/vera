@@ -3,7 +3,7 @@
 // address check, which the caller passes in (`changes.mjs`'s `checkConnectorUrl`: one address policy for connectors, the page reader and
 // here). Nothing here writes anything; `prepareChange` throws what it returns.
 //
-//   policy      what the head may not do at all (403): set up or take away the omp gateway, name a credential that is not a provider's,
+//   policy      what the head may not do at all (403): name a credential that is not a provider's,
 //               send a key to an address that is not a public https address, or take a stored key to another host unseen
 //   integrity   what would leave the installation unable to start or to answer (422): a voice, a routing entry, an internal service's model or
 //               a role's list still using a provider or a model the change removes, a kind whose required field is missing

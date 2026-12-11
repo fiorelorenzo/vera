@@ -115,12 +115,12 @@ describe('GET /secrets', () => {
   it('lists the names granted to this machine for its person, asking the Settings service as that person', async () => {
     answer = () => ({
       status: 200,
-      body: { secrets: [{ name: 'pitchbox-env', kind: 'env', note: null, path: '~/p/.env' }] },
+      body: { secrets: [{ name: 'pitchbox-env', type: 'env', note: null, path: '~/p/.env' }] },
     });
     const res = await get('').expect(200);
     expect(res.headers['cache-control']).toBe('no-store');
     expect(res.body).toEqual({
-      secrets: [{ name: 'pitchbox-env', kind: 'env', note: null, path: '~/p/.env' }],
+      secrets: [{ name: 'pitchbox-env', type: 'env', note: null, path: '~/p/.env' }],
     });
     expect(seen).toHaveLength(1);
     expect(seen[0]).toMatchObject({
@@ -167,11 +167,11 @@ describe('GET /secrets/:name', () => {
   it('answers the value of a key granted to this machine, never cached, asking as this machine and this person', async () => {
     answer = () => ({
       status: 200,
-      body: { name: 'linear-vortex', kind: 'value', path: null, value: VALUE },
+      body: { name: 'linear-vortex', type: 'token', path: null, value: VALUE },
     });
     const res = await get('/linear-vortex').expect(200);
     expect(res.headers['cache-control']).toBe('no-store');
-    expect(res.body).toEqual({ name: 'linear-vortex', kind: 'value', path: null, value: VALUE });
+    expect(res.body).toEqual({ name: 'linear-vortex', type: 'token', path: null, value: VALUE });
     expect(seen).toHaveLength(1);
     expect(seen[0]).toMatchObject({
       method: 'POST',
@@ -183,7 +183,7 @@ describe('GET /secrets/:name', () => {
   });
 
   it('never logs a value: not on success, not when the service fails, not when it answers something else', async () => {
-    answer = () => ({ status: 200, body: { name: 'k', kind: 'value', path: null, value: VALUE } });
+    answer = () => ({ status: 200, body: { name: 'k', type: 'token', path: null, value: VALUE } });
     await get('/k').expect(200);
     answer = () => ({ status: 500, body: { value: VALUE } });
     await get('/k').expect(502);
@@ -242,7 +242,7 @@ describe('PUT /secrets/:name', () => {
     const res = await put('/stripe-pitchbox', {
       value: VALUE,
       note: 'Stripe test key',
-      kind: 'value',
+      type: 'token',
     }).expect(201);
     expect(res.headers['cache-control']).toBe('no-store');
     expect(res.body).toEqual({ name: 'stripe-pitchbox', created: true, set: true });
@@ -250,7 +250,7 @@ describe('PUT /secrets/:name', () => {
       method: 'PUT',
       url: '/v1/secrets/stripe-pitchbox',
       claims: { uid: 'user-ada', email: 'ada@example.com', aud: 'settings' },
-      body: { value: VALUE, note: 'Stripe test key', kind: 'value', machineId: 'ada-devbox' },
+      body: { value: VALUE, note: 'Stripe test key', type: 'token', machineId: 'ada-devbox' },
     });
     expect(JSON.stringify(Object.values(mockLogger).map((fn) => fn.mock.calls))).not.toContain(
       VALUE,
@@ -313,7 +313,6 @@ describe('POST /secrets/:name/lease and DELETE /secrets/leases/:id', () => {
       status: 200,
       body: {
         name: 'linear-vortex',
-        kind: 'value',
         type: 'token',
         path: null,
         value: VALUE,

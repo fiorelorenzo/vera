@@ -461,36 +461,6 @@ describe('editing a provider', () => {
       'https',
     );
   });
-
-  it("lists a managed provider's kind and key as the installation's, and cannot remove the gateway", () => {
-    const gateway = {
-      id: 'gateway',
-      kind: 'omp-gateway',
-      label: 'Gateway',
-      models: [{ id: 'claude-x', label: 'Claude X' }],
-    };
-    setup({
-      state: state({
-        config: {
-          ...config,
-          voices: [],
-          models: {
-            ...config.models,
-            providers: [gateway, ...config.models.providers.slice(1)],
-            routing: { chat: 'box/llama-3', memoryAgent: 'box/llama-3' },
-            titles: { language: 'conversation' },
-            services: { titles: { model: 'box/llama-3' } },
-          },
-        },
-        credentials: [cred({ ref: 'OMP_GATEWAY_TOKEN', editable: false })],
-      }),
-    });
-    openEditor('Gateway');
-    expect(screen.getByText(/This provider is the installation's own/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Replace the key' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Remove the provider' })).toBeDisabled();
-    expect(screen.getByText(/cannot be removed here/)).toBeTruthy();
-  });
 });
 
 describe('removing a provider', () => {

@@ -18,9 +18,9 @@ test("the cleanup calls the memory model chosen in Settings with its provider's 
   assert.equal(sent[0].headers["x-api-key"], "sk-ant-x");
 });
 
-test("a memory model the cleanup cannot call is a reason, never a guess: no model, the omp gateway, a plan with no account reachable, a key the gate is not given", () => {
+test("a memory model the cleanup cannot call is a reason, never a guess: no model, a provider kind with no adapter, a plan with no account reachable, a key the gate is not given", () => {
   assert.match(memoryModel({ id: "t", models: { providers: [], routing: {} } }, { readCredential: () => null }).reason, /no memory model is set/);
-  assert.match(memoryModel(tenant({ kind: "omp-gateway" }), { readCredential: () => null }).reason, /omp-gateway provider, which the cleanup cannot call/);
+  assert.match(memoryModel(tenant({ kind: "bedrock" }), { readCredential: () => null }).reason, /bedrock provider, which the cleanup cannot call/);
   assert.match(memoryModel(tenant({ kind: "subscription", service: "claude" }), { readCredential: () => null }).reason, /on a plan and no account of the memory role/);
   const missing = () => {
     throw new Error("no such file");

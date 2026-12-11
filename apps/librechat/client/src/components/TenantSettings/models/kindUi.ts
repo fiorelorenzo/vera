@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import type { ComponentType } from 'react';
 import { ClaudeIcon } from '@librechat/client';
-import { Cloud, CloudCog, Gem, Router, Server, UserRoundCheck, Zap } from 'lucide-react';
+import { Cloud, CloudCog, Gem, Server, UserRoundCheck, Zap } from 'lucide-react';
 import type { TranslationKeys } from '~/hooks';
 import { isService } from './kinds';
 import type { ProviderKind, Service } from './kinds';
@@ -20,7 +20,6 @@ export const KIND_ICON: Record<ProviderKind, KindIcon> = {
   vertex: CloudCog,
   'openai-compatible': Server,
   subscription: UserRoundCheck,
-  'omp-gateway': Router,
 };
 
 export const KIND_NAME: Record<ProviderKind, TranslationKeys> = {
@@ -31,7 +30,6 @@ export const KIND_NAME: Record<ProviderKind, TranslationKeys> = {
   vertex: 'com_tenant_settings_models_kind_vertex',
   'openai-compatible': 'com_tenant_settings_models_kind_openai_compatible',
   subscription: 'com_tenant_settings_models_kind_subscription',
-  'omp-gateway': 'com_tenant_settings_models_kind_omp_gateway',
 };
 
 export const KIND_HELP: Record<ProviderKind, TranslationKeys> = {
@@ -42,7 +40,6 @@ export const KIND_HELP: Record<ProviderKind, TranslationKeys> = {
   vertex: 'com_tenant_settings_models_kind_vertex_help',
   'openai-compatible': 'com_tenant_settings_models_kind_openai_compatible_help',
   subscription: 'com_tenant_settings_models_kind_subscription_help',
-  'omp-gateway': 'com_tenant_settings_models_kind_omp_gateway_help',
 };
 
 /** A subscription's two plans, named as a person knows them: "Claude plan", "ChatGPT plan". */

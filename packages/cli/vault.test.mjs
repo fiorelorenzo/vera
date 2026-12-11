@@ -4,8 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { credentialAad, keyId, loadKeyRing, loadVaultKey, openSealed, vaultRingDir } from "@assistant/core/vault.mjs";
-import { sealV1 } from "@assistant/core/vault-v1.fixture.mjs";
+import { credentialAad, keyId, loadKeyRing, loadVaultKey, openSealed, seal, vaultRingDir } from "@assistant/core/vault.mjs";
 import { makeTenantDir } from "../settings/test-support.mjs";
 import { runVaultCommand } from "./lib/vault.mjs";
 import { CliError } from "./lib/errors.mjs";
@@ -23,7 +22,7 @@ function setup(t) {
   const value = `fx-${Math.random().toString(36).slice(2)}`;
   const aad = credentialAad("homebase", "LINEAR_HOMEBASE_API_KEY");
   mkdirSync(join(fx.clients, "homebase"), { recursive: true });
-  writeFileSync(join(fx.clients, "homebase", "linear-homebase.pat"), `${sealV1(value, { key, aad })}\n`, { mode: 0o600 });
+  writeFileSync(join(fx.clients, "homebase", "linear-homebase.pat"), `${seal(value, { key, aad })}\n`, { mode: 0o600 });
   writeFileSync(join(fx.clients, "homebase", "hindsight.token"), "a-bare-value\n", { mode: 0o600 });
   const lines = [];
   const run = async (...argv) => ({ code: await runVaultCommand(argv, { out: (line) => lines.push(line), env }), lines: lines.splice(0) });
@@ -35,7 +34,7 @@ test("status lists what the installation holds without changing it, then rekey m
   const before = readFileSync(file, "utf8");
   const status = await run("status", "--tenant", "homebase");
   assert.equal(status.code, 0);
-  assert.ok(status.lines.some((l) => /credential\/LINEAR_HOMEBASE_API_KEY\s+token\s+shared\s+v1 \(no key id\)/.test(l)), status.lines.join("\n"));
+  assert.ok(status.lines.some((l) => /credential\/LINEAR_HOMEBASE_API_KEY\s+token\s+shared\s+key [0-9a-f]{16}/.test(l)), status.lines.join("\n"));
   assert.ok(status.lines.some((l) => /credential\/HINDSIGHT_API_KEY\s.*plain/.test(l)));
   assert.ok(status.lines.some((l) => /index not written yet/.test(l)));
   assert.equal(readFileSync(file, "utf8"), before, "status changes nothing");
@@ -55,7 +54,7 @@ test("status lists what the installation holds without changing it, then rekey m
   const parsed = JSON.parse(again.lines.join("\n"));
   assert.equal(parsed.active, newKid);
   assert.deepEqual(parsed.retired, [oldKid]);
-  assert.equal(parsed.counts.v1, 0);
+  assert.equal(parsed.counts.vault, 1);
   assert.equal(parsed.index.kid, newKid);
 
   const dropped = await run("drop-old-keys", "--tenant", "homebase");
@@ -65,17 +64,14 @@ test("status lists what the installation holds without changing it, then rekey m
   assert.equal(openSealed(readFileSync(file, "utf8").trim(), { aad, env }), value, "the value still opens with the new key alone");
 });
 
-test("rekey --same-key makes v1 envelopes v2 without a new key, and --drop-old on a rotating run removes the old key when everything moved", async (t) => {
+test("rekey --drop-old removes the old key when everything moved", async (t) => {
   const { env, run, value, aad, file } = setup(t);
-  const kid = keyId(loadVaultKey({ env }));
-  const same = await run("rekey", "--tenant", "homebase", "--same-key");
-  assert.equal(same.code, 0);
-  assert.match(same.lines.join("\n"), new RegExp(`kept the active key: ${kid} -> ${kid}`));
-  assert.match(readFileSync(file, "utf8"), new RegExp(`^assistant-vault:v2:${kid}:`));
+  const oldKid = keyId(loadVaultKey({ env }));
   const dropping = await run("rekey", "--tenant", "homebase", "--drop-old");
   assert.equal(dropping.code, 0);
-  assert.match(dropping.lines.join("\n"), /removed from the ring/);
+  assert.match(dropping.lines.join("\n"), new RegExp(`retired key ${oldKid} removed from the ring`));
   assert.equal(loadKeyRing({ env }).size, 1);
+  assert.notEqual(keyId(loadVaultKey({ env })), oldKid);
   assert.equal(openSealed(readFileSync(file, "utf8").trim(), { aad, env }), value);
 });
 
@@ -88,6 +84,6 @@ test("a vault that holds nothing sealed has no key to change, and a mistyped com
   assert.equal(existsSync(vaultRingDir(env)), false);
   await assert.rejects(runVaultCommand(["rekey"], { out: () => {}, env }), (err) => err instanceof CliError && /--tenant <id> is required/.test(err.message));
   await assert.rejects(runVaultCommand(["forget", "--tenant", "homebase"], { out: () => {}, env }), /unknown subcommand/);
-  await assert.rejects(runVaultCommand(["rekey", "--tenant", "homebase", "--same-key", "--drop-old"], { out: () => {}, env }), /nothing to drop/);
+  await assert.rejects(runVaultCommand(["rekey", "--tenant", "homebase", "--same-key"], { out: () => {}, env }), /unexpected argument/);
   await assert.rejects(runVaultCommand(["status", "--tenant", "homebase", "--drop-old"], { out: () => {}, env }), /unexpected argument/);
 });

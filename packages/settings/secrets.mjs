@@ -2,7 +2,7 @@
 //
 // A key a machine may read is declared in the tenant file's `secrets:` section by name (`packages/core/tenant.mjs`): it points at one of the
 // installation's credentials (`credential`, so the connector and the machine read one value) or at a sealed file of its own (`file`, bound to
-// `<tenant>/secrets/<name>` by the vault's additional authenticated data), and says which machines and which person may read it. This reverses, for
+// `<tenant>/secrets/<name>` by the vault's additional authenticated data), and says who may read it and from where. This reverses, for
 // `secrets:` alone, the rule that no route carries a value back (docs/design/DECISIONS.md, 2026-12-01).
 //
 //   - `lease` (and `read`, the same thing under the route older clients call) asks the secrets broker (`packages/broker`) for a short LEASE on the key, for a machine and
@@ -35,7 +35,6 @@ import { CAPABILITY } from "./fields.mjs";
 import { secretFileOf } from "./secret-rules.mjs";
 import { withheldReason } from "./secret-withheld.mjs";
 
-const KINDS = ["value", "env"];
 const MACHINE_PREFIX = machineSurface("");
 const MAX_NOTE = 200;
 /** How long a lease a machine reads a key under lives when the machine does not ask for another time (the broker bounds the most). */
@@ -133,7 +132,6 @@ export function createSecrets({ current, can, audit, credentials, change, stateF
       return {
         name,
         note: secret.note,
-        kind: secret.delivery,
         type: secret.type,
         class: secret.class,
         path: secret.path,
@@ -157,7 +155,7 @@ export function createSecrets({ current, can, audit, credentials, change, stateF
   /** What the broker refused, in this service's own words and statuses (the head's relay passes 400, 403, 404, 409, 413, 422 and 429 on, and turns the rest into "unavailable"). */
   const refusal = (err) => (err instanceof BrokerError ? fail(err.message, err.code, err.status) : err);
 
-  /** The names a machine of the caller may lease: `{ secrets: [{ name, kind, type, note, path }] }`. No capability: the grant on each key is the rule, and the broker judges it. */
+  /** The names a machine of the caller may lease: `{ secrets: [{ name, type, note, path }] }`. No capability: the grant on each key is the rule, and the broker judges it. */
   async function listFor(caller, machineId) {
     checkMachine(machineId);
     const { tenant } = await current();
@@ -192,7 +190,7 @@ export function createSecrets({ current, can, audit, credentials, change, stateF
   }
 
   /**
-   * A lease on a key for a machine of the caller, with the value the broker hands back: `{ name, kind, type, path, value, lease: { id, expiresAt } }`. The broker judges the grant
+   * A lease on a key for a machine of the caller, with the value the broker hands back: `{ name, type, path, value, lease: { id, expiresAt } }`. The broker judges the grant
    * and writes its own entry; this service writes `secret.read` (never the value) and is not answered if it cannot. `body`: `{ machineId, owner, ttlSec? }`.
    */
   async function lease(caller, name, body = {}) {
@@ -209,7 +207,7 @@ export function createSecrets({ current, can, audit, credentials, change, stateF
     // The entry comes first: a read that cannot be recorded is not answered.
     const entry = audit.record({ actor: caller, action, target: name, outcome: "ok", detail: { machine: machineId, person, lease: answer.lease.id } });
     noteRead(name, { at: entry.at, machine: machineId, person });
-    return { name, kind: answer.kind, type: answer.type, path: answer.path, value: answer.value, lease: { id: answer.lease.id, expiresAt: answer.lease.expiresAt } };
+    return { name, type: answer.type, path: answer.path, value: answer.value, lease: { id: answer.lease.id, expiresAt: answer.lease.expiresAt } };
   }
 
   /** The machine gives a lease back when the command that read the key has ended: `body` is `{ machineId, owner }`. */
@@ -351,8 +349,8 @@ export function createSecrets({ current, can, audit, credentials, change, stateF
   }
 
   /**
-   * Sets the value of a key, making the name when it is new. `body`: `{ value, machineId?, note?, kind?, type?, roles?, path? }`. A name that exists keeps its note,
-   * kind, type, roles and path (those change through the configuration) and, when the request comes from a machine, must be granted to it; a personal key
+   * Sets the value of a key, making the name when it is new. `body`: `{ value, machineId?, note?, type?, roles?, path? }`. A name that exists keeps its note,
+   * type, roles and path (those change through the configuration) and, when the request comes from a machine, must be granted to it; a personal key
    * of another person is not there for the caller. A new name is the caller's own (personal), or, with `roles`, shared by those roles, and is granted to the
    * machine that asked.
    */
@@ -371,7 +369,7 @@ export function createSecrets({ current, can, audit, credentials, change, stateF
         audit.record({ actor: caller, action, target: name, outcome: "denied", detail: { machine: machineId ?? null, person: caller.email, reason: "not granted" } });
         throw fail("there is no such key", "not_found", 404);
       }
-      if (["note", "kind", "type", "roles", "path"].some((field) => body[field] !== undefined)) throw fail("this name exists: its note, kind, type, roles and path change through the configuration, not with a value", "conflict", 409);
+      if (["note", "type", "roles", "path"].some((field) => body[field] !== undefined)) throw fail("this name exists: its note, type, roles and path change through the configuration, not with a value", "conflict", 409);
       if (machineId !== undefined && !granted(existing, { person: caller.email, roles: holdsOf(tenant, caller.email).roles, surface: machineSurface(machineId) })) {
         audit.record({ actor: caller, action, target: name, outcome: "denied", detail: { machine: machineId, person: caller.email, reason: "not granted" } });
         throw fail("there is no such key for this machine", "not_found", 404);
@@ -391,11 +389,8 @@ export function createSecrets({ current, can, audit, credentials, change, stateF
       audit.record({ actor: caller, action, target: name, outcome: "ok", detail: { machine: machineId ?? null, person: caller.email, created: false } });
       return { name, created: false, set: true, ...(result.job ? { job: result.job } : {}) };
     }
-    const kind = body.kind ?? "value";
-    if (!KINDS.includes(kind)) throw fail(`kind is one of ${KINDS.join(", ")}`, "invalid", 422);
     if (body.type !== undefined && !SECRET_TYPES.includes(body.type)) throw fail(`type is one of ${SECRET_TYPES.join(", ")}`, "invalid", 422);
-    const type = body.type ?? (kind === "env" ? "env" : "token");
-    if (kind === "env" && type !== "env") throw fail("kind env is the type env: say one of them", "invalid", 422);
+    const type = body.type ?? "token";
     if (body.roles !== undefined && (!Array.isArray(body.roles) || body.roles.length === 0 || body.roles.some((role) => typeof role !== "string" || role === ""))) throw fail("roles is the list of roles that hold a shared key", "invalid", 422);
     if (body.path !== undefined && (type !== "env" || typeof body.path !== "string" || !/^(~\/|\/)[^\0\r\n]{1,300}$/.test(body.path) || body.path.split("/").includes(".."))) {
       throw fail("path is for an env value, and is absolute or starts with ~/", "invalid", 422);
@@ -406,12 +401,12 @@ export function createSecrets({ current, can, audit, credentials, change, stateF
     const value = checkValue(body.value, type, null);
     const entry = {
       file: secretFileOf(name),
-      ...(type === "env" ? { kind: "env" } : type === "token" ? {} : { type }),
+      ...(type === "token" ? {} : { type }),
       ...(body.roles !== undefined ? { class: "shared", roles: body.roles } : {}),
       ...(body.path !== undefined ? { path: body.path } : {}),
       ...(body.note !== undefined ? { note: body.note } : {}),
       owner: normalizeEmail(caller.email),
-      machines: machineId === undefined ? [] : [machineId],
+      ...(machineId === undefined ? {} : { grants: [{ surface: machineSurface(machineId) }] }),
     };
     const guard = (now, verdict) => {
       if (now.config.secrets?.[name] !== undefined) throw fail("someone made this name meanwhile; send the value again", "conflict", 409);

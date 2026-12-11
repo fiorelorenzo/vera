@@ -7,9 +7,8 @@
 // `assistant-vault:v2:<key id>:<base64url(iv | tag | ciphertext)>` (LOR-1148), AES-256-GCM with a fresh 96-bit IV and the
 // additional authenticated data `<tenant id>/<ref>`: the ciphertext of one credential cannot be copied under another name or
 // another tenant and still open. The envelope names the key it was sealed with, so more than one key can be held and each value
-// opens with its own. `assistant-vault:v1:<base64url>` (no key id) is what every release before wrote: it keeps opening (with the
-// active key, else a retired one), and is replaced by a v2 envelope when its value is written again or the vault is rekeyed.
-// `readCredential` reads a bare file or either envelope, so the renderer needs no flag day.
+// opens with its own. `readCredential` reads a bare file or an envelope; text that starts like an envelope but is not a v2 one (an envelope of another
+// version, a damaged key id) is refused, never read as a bare value.
 //
 // The key. `ASSISTANT_VAULT_KEY_FILE`, else `<config home>/vault.key`: 32 random bytes, base64, mode 0600, created the
 // first time a value is sealed (exclusive create, so two processes cannot disagree). A key file readable by group or
@@ -28,8 +27,8 @@ import { chmodSync, closeSync, existsSync, fsyncSync, linkSync, mkdirSync, openS
 import { dirname, join } from "node:path";
 import { configHome } from "./install.mjs";
 
-export const ENVELOPE_V1 = "assistant-vault:v1:";
-export const ENVELOPE_V2 = "assistant-vault:v2:";
+const ENVELOPE_PREFIX = "assistant-vault:";
+export const ENVELOPE_V2 = `${ENVELOPE_PREFIX}v2:`;
 const KEY_ID = /^[0-9a-f]{16}$/;
 const KEY_BYTES = 32;
 const IV_BYTES = 12;
@@ -47,21 +46,16 @@ export function vaultKeyFile(env = process.env) {
 /** The id of a key: a hash of it (the key is not recoverable from it), 16 hex characters. The same key has the same id in every installation and every backup. */
 export const keyId = (key) => createHash("sha256").update("assistant-vault-key-id\0").update(key).digest("hex").slice(0, 16);
 
-/** True when `text` is a vault envelope (either version) rather than a bare credential value. */
-export const isEnvelope = (text) => typeof text === "string" && (text.trimStart().startsWith(ENVELOPE_V1) || text.trimStart().startsWith(ENVELOPE_V2));
+/** True when `text` is a vault envelope (of any version) rather than a bare credential value. */
+export const isEnvelope = (text) => typeof text === "string" && text.trimStart().startsWith(ENVELOPE_PREFIX);
 
-/**
- * What an envelope says about itself: `{ version, kid, body }`, `kid` null for a v1 envelope (which names no key). Null when `text` is not an envelope, or is a
- * v2 one whose key id is not well formed.
- */
+/** What an envelope says about itself: `{ kid, body }`. Null when `text` is not an envelope, or is not a v2 one whose key id is well formed. */
 export function envelopeInfo(text) {
-  if (!isEnvelope(text)) return null;
-  const trimmed = text.trim();
-  if (trimmed.startsWith(ENVELOPE_V1)) return { version: 1, kid: null, body: trimmed.slice(ENVELOPE_V1.length) };
-  const rest = trimmed.slice(ENVELOPE_V2.length);
+  if (!isEnvelope(text) || !text.trimStart().startsWith(ENVELOPE_V2)) return null;
+  const rest = text.trim().slice(ENVELOPE_V2.length);
   const colon = rest.indexOf(":");
   const kid = colon === -1 ? "" : rest.slice(0, colon);
-  return KEY_ID.test(kid) ? { version: 2, kid, body: rest.slice(colon + 1) } : null;
+  return KEY_ID.test(kid) ? { kid, body: rest.slice(colon + 1) } : null;
 }
 
 const decode = (file) => Buffer.from(readFileSync(file, "utf8").trim(), "base64");
@@ -167,7 +161,7 @@ export function seal(value, { key, aad }) {
 export function open(envelope, { key, aad }) {
   const info = envelopeInfo(envelope);
   if (info === null) throw new Error("vault: this is not a vault envelope");
-  if (info.kid !== null && info.kid !== keyId(key)) throw new Error(`vault: the credential was sealed with key ${info.kid}, not the key given`);
+  if (info.kid !== keyId(key)) throw new Error(`vault: the credential was sealed with key ${info.kid}, not the key given`);
   const body = Buffer.from(info.body, "base64url");
   if (body.length <= IV_BYTES + TAG_BYTES) throw new Error("vault: the stored credential is truncated");
   const decipher = createDecipheriv("aes-256-gcm", key, body.subarray(0, IV_BYTES));
@@ -210,35 +204,15 @@ export function loadKeyRing({ env = process.env } = {}) {
   return ring;
 }
 
-/**
- * Decrypts an envelope with the key of the ring it names: the active key when that is it (the one file read, as before), else the retired key of that id. A v1
- * envelope names no key, so each key of the ring is tried (the active one first); the GCM tag says which one is right.
- */
+/** Decrypts an envelope with the key of the ring it names: the active key when that is it (the one file read, as before), else the retired key of that id. */
 export function openSealed(envelope, { aad, env = process.env }) {
   const info = envelopeInfo(envelope);
   if (info === null) throw new Error("vault: this is not a vault envelope");
   const active = loadVaultKey({ env });
-  if (info.kid === null || info.kid === keyId(active)) {
-    try {
-      return open(envelope, { key: active, aad });
-    } catch (err) {
-      if (info.kid !== null) throw err;
-    }
-  }
-  const retired = loadRetiredKeys({ env });
-  if (info.kid !== null) {
-    const key = retired.get(info.kid);
-    if (key === undefined) throw new Error(`vault: the credential was sealed with key ${info.kid}, which this installation does not hold (restore ${vaultRingDir(env)} from your backup, or type the credential again)`);
-    return open(envelope, { key, aad });
-  }
-  for (const key of retired.values()) {
-    try {
-      return open(envelope, { key, aad });
-    } catch {
-      // another key
-    }
-  }
-  throw new Error("vault: the stored credential does not open with this key for this tenant and name (wrong key, or the file was moved)");
+  if (info.kid === keyId(active)) return open(envelope, { key: active, aad });
+  const key = loadRetiredKeys({ env }).get(info.kid);
+  if (key === undefined) throw new Error(`vault: the credential was sealed with key ${info.kid}, which this installation does not hold (restore ${vaultRingDir(env)} from your backup, or type the credential again)`);
+  return open(envelope, { key, aad });
 }
 
 /**

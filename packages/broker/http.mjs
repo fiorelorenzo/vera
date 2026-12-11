@@ -6,8 +6,8 @@
 //                     says nothing about who it is.
 //
 //   GET    /health                          liveness, no auth
-//   POST   /v1/grants                       { caller } the keys the caller may lease: [{ name, type, kind, note, path }], never a value
-//   POST   /v1/leases                       { caller, secret, ttlSec?, reveal?, scope? } a lease (201): { lease }; with `reveal`, also { name, type, kind, path, value }. A key whose grant asks first is a 409 `approval_required` until
+//   POST   /v1/grants                       { caller } the keys the caller may lease: [{ name, type, note, path }], never a value
+//   POST   /v1/leases                       { caller, secret, ttlSec?, reveal?, scope? } a lease (201): { lease }; with `reveal`, also { name, type, path, value }. A key whose grant asks first is a 409 `approval_required` until
 //                                           an approval exists for it (`scope`, `host:<name>` or `repo:<owner/name>`, is what a standing approval is for)
 //   POST   /v1/leases/<id>/value            { caller } the value, while the lease lives and the grant holds
 //   POST   /v1/leases/<id>/release          { caller } the holder gives it back

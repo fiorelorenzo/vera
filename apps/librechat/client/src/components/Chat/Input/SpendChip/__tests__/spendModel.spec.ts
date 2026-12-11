@@ -85,7 +85,6 @@ describe('planServiceOf', () => {
     expect(planServiceOf({ providerKind: 'subscription', providerService: 'codex' })).toBe('codex');
     expect(planServiceOf({ providerKind: 'subscription', providerService: 'other' })).toBeNull();
     expect(planServiceOf({ providerKind: 'anthropic' })).toBeNull();
-    expect(planServiceOf({ providerKind: 'omp-gateway', providerService: 'claude' })).toBeNull();
     expect(planServiceOf(undefined)).toBeNull();
   });
 });

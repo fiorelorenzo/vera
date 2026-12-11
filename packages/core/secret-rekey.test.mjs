@@ -7,14 +7,13 @@ import { join } from "node:path";
 import { canonical, inspect, openSecretIndex } from "./secret-index.mjs";
 import { dropRetiredKeys, pendingRekey, rekey, vaultStatus } from "./secret-rekey.mjs";
 import { credentialAad, envelopeInfo, keyId, loadKeyRing, loadVaultKey, openSealed, seal, stageVaultKey, vaultRingDir, writeFileAtomic } from "./vault.mjs";
-import { sealV1 } from "./vault-v1.fixture.mjs";
 
 const TENANT = "t1";
 // Invented per run: nothing here may be read by a secret scanner as a key.
 const val = (name) => `value-of-${name}-${Math.random().toString(36).slice(2)}`;
 
-/** A small installation of every kind of store: the values it holds, sealed the way an old and a new release sealed them. */
-function install({ v1 = ["a", "b"], v2 = ["c"] } = {}) {
+/** A small installation of every kind of store: the values it holds, sealed under its one key. */
+function install({ names = ["a", "b", "c"] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "rekey-"));
   const env = { ASSISTANT_VAULT_KEY_FILE: join(dir, "config", "vault.key") };
   const key = loadVaultKey({ env, create: true });
@@ -22,15 +21,14 @@ function install({ v1 = ["a", "b"], v2 = ["c"] } = {}) {
   for (const root of Object.values(roots)) mkdirSync(root, { recursive: true });
   const values = new Map();
   const records = [];
-  const file = (name, how) => {
+  const file = (name) => {
     const value = val(name);
     const aad = credentialAad(TENANT, name);
-    writeFileSync(join(roots.credentials, `${name}.token`), `${(how === 1 ? sealV1 : seal)(value, { key, aad })}\n`, { mode: 0o600 });
+    writeFileSync(join(roots.credentials, `${name}.token`), `${seal(value, { key, aad })}\n`, { mode: 0o600 });
     values.set(name, { value, aad });
     records.push({ id: `credential/${name}`, type: "token", class: "shared", owner: null, roles: [], origin: "credential", note: null, store: { kind: "sealed-file", root: "credentials", path: `${name}.token`, aad } });
   };
-  for (const name of v1) file(name, 1);
-  for (const name of v2) file(name, 2);
+  for (const name of names) file(name);
   // A bare value, an alias, a container's own file and an envelope inside a JSON record.
   writeFileSync(join(roots.credentials, "plain.token"), "a-bare-value\n", { mode: 0o600 });
   records.push({ id: "credential/plain", type: "token", class: "shared", owner: null, roles: [], origin: "credential", note: null, store: { kind: "sealed-file", root: "credentials", path: "plain.token", aad: credentialAad(TENANT, "plain") } });
@@ -40,7 +38,7 @@ function install({ v1 = ["a", "b"], v2 = ["c"] } = {}) {
   records.push({ id: "hosted/gws/sign-in", type: "hosted-account", class: "shared", owner: null, roles: [], origin: "hosted", note: null, store: { kind: "container", where: "gws-accounts", root: "data", path: "gws-accounts/me.json" } });
   const appValue = JSON.stringify({ clientSecret: val("client"), privateKey: val("pem") });
   const appAad = credentialAad(TENANT, "github-app");
-  writeFileSync(join(roots.github, "app.json"), `${JSON.stringify({ version: 1, host: "github.com", id: 7, clientId: "Iv1.fixture", secrets: sealV1(appValue, { key, aad: appAad }) }, null, 2)}\n`);
+  writeFileSync(join(roots.github, "app.json"), `${JSON.stringify({ version: 1, host: "github.com", id: 7, clientId: "Iv1.fixture", secrets: seal(appValue, { key, aad: appAad }) }, null, 2)}\n`);
   values.set("github-app", { value: appValue, aad: appAad });
   records.push({ id: "github/app", type: "github-app", class: "shared", owner: null, roles: [], origin: "github", note: null, store: { kind: "sealed-field", root: "github", path: "app.json", field: "secrets", aad: appAad } });
   const index = openSecretIndex({ file: join(dir, "state", "secret-index.sealed"), tenantId: TENANT, env });
@@ -69,8 +67,8 @@ test("a rekey moves every sealed value to the new key, leaves what the vault doe
   const plainBefore = readFileSync(join(fx.roots.credentials, "plain.token"), "utf8");
   const containerBefore = readFileSync(join(fx.roots.data, "gws-accounts", "me.json"), "utf8");
   const before = vaultStatus({ records: fx.records, roots: fx.roots, env: fx.env, index: fx.index });
-  assert.deepEqual([before.counts.vault, before.counts.v1, before.counts.v2, before.counts.plain, before.counts.alias, before.counts.container], [4, 3, 1, 1, 1, 1]);
-  assert.deepEqual(fx.index.sealing(), { version: 2, kid: oldKid });
+  assert.deepEqual([before.counts.vault, before.counts.plain, before.counts.alias, before.counts.container], [4, 1, 1, 1]);
+  assert.deepEqual(fx.index.sealing(), { kid: oldKid });
 
   const report = rekey({ records: fx.records, roots: fx.roots, env: fx.env, index: fx.index });
   const newKid = keyId(loadVaultKey({ env: fx.env }));
@@ -80,8 +78,7 @@ test("a rekey moves every sealed value to the new key, leaves what the vault doe
   expectIntact(fx);
   const after = vaultStatus({ records: fx.records, roots: fx.roots, env: fx.env, index: fx.index });
   assert.deepEqual(after.byKey, { [newKid]: 4 });
-  assert.equal(after.counts.v1, 0);
-  assert.deepEqual(fx.index.sealing(), { version: 2, kid: newKid });
+  assert.deepEqual(fx.index.sealing(), { kid: newKid });
   assert.equal(readFileSync(join(fx.roots.credentials, "plain.token"), "utf8"), plainBefore);
   assert.equal(readFileSync(join(fx.roots.data, "gws-accounts", "me.json"), "utf8"), containerBefore);
   assert.equal(JSON.parse(readFileSync(join(fx.roots.github, "app.json"), "utf8")).clientId, "Iv1.fixture", "the rest of a record is kept");
@@ -94,18 +91,18 @@ test("an envelope sealed under the old key still opens after a rekey, until the 
   const [a] = fx.records;
   const oldText = readFileSync(join(fx.roots.credentials, a.store.path), "utf8").trim();
   rekey({ records: fx.records, roots: fx.roots, env: fx.env, index: fx.index });
-  assert.equal(openSealed(oldText, { aad: a.store.aad, env: fx.env }), fx.values.get("a").value, "a copy taken before the rekey, v1, opens through the ring");
-  const v2Old = seal("old-copy", { key: fx.key, aad: "x/y" });
-  assert.equal(envelopeInfo(v2Old).kid, keyId(fx.key));
-  assert.equal(openSealed(v2Old, { aad: "x/y", env: fx.env }), "old-copy", "a v2 envelope names the old key id and the ring has it");
+  assert.equal(openSealed(oldText, { aad: a.store.aad, env: fx.env }), fx.values.get("a").value, "a copy taken before the rekey opens through the ring");
+  const sealedOld = seal("old-copy", { key: fx.key, aad: "x/y" });
+  assert.equal(envelopeInfo(sealedOld).kid, keyId(fx.key));
+  assert.equal(openSealed(sealedOld, { aad: "x/y", env: fx.env }), "old-copy", "an envelope names the old key id and the ring has it");
   const { dropped, blocked } = dropRetiredKeys({ records: fx.records, roots: fx.roots, env: fx.env, index: fx.index });
   assert.deepEqual([dropped, blocked], [[keyId(fx.key)], []]);
-  assert.throws(() => openSealed(v2Old, { aad: "x/y", env: fx.env }), /does not hold/);
+  assert.throws(() => openSealed(sealedOld, { aad: "x/y", env: fx.env }), /does not hold/);
   expectIntact(fx);
 });
 
 test("a rekey stopped half way loses no entry: every value opens, and running it again finishes the same rekey without a third key", () => {
-  const fx = install({ v1: ["a", "b", "d"], v2: ["c", "e"] });
+  const fx = install({ names: ["a", "b", "c", "d", "e"] });
   const oldKid = keyId(fx.key);
   let handled = 0;
   assert.throws(
@@ -162,16 +159,6 @@ test("a value that does not open stays where it is, is named, keeps the old key 
   assert.equal(read.get("a"), fx.values.get("a").value);
   const blocked = dropRetiredKeys({ records: fx.records, roots: fx.roots, env: fx.env, index: fx.index });
   assert.ok(blocked.blocked.includes("credential/b") && blocked.blocked.includes("a rekey under way"));
-});
-
-test("with no new key, a rekey turns every v1 envelope into a v2 one under the active key and touches nothing else", () => {
-  const fx = install();
-  const report = rekey({ records: fx.records, roots: fx.roots, env: fx.env, index: fx.index, rotate: false });
-  assert.deepEqual([report.rotated, report.from, report.to, report.rekeyed, report.current], [false, keyId(fx.key), keyId(fx.key), 3, 1]);
-  assert.deepEqual(vaultStatus({ records: fx.records, roots: fx.roots, env: fx.env }).byKey, { [keyId(fx.key)]: 4 });
-  assert.equal(existsSync(vaultRingDir(fx.env)), false, "no ring was made");
-  expectIntact(fx);
-  assert.deepEqual(rekey({ records: fx.records, roots: fx.roots, env: fx.env, rotate: false }).rekeyed, 0, "idempotent");
 });
 
 test("an installation that seals nothing has no key to change, and a rekey does not make one", () => {

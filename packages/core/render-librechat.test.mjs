@@ -324,7 +324,7 @@ test("a stdio server's env carries credential refs as placeholders, never values
   assert.equal(rendered.mcpServers.memory.env, undefined);
 });
 
-// LOR-398/LOR-698: anthropic/bedrock/vertex providers. The fixture's own provider ("claude", the omp gateway) keeps every
+// LOR-398/LOR-698: anthropic/bedrock/vertex providers. The fixture's own provider ("claude") keeps every
 // model reference valid when only its kind changes; bedrock swaps in Acme's closed EU model list (the issue's own example ids).
 const bedrockTenant = (extras) => useBedrock(fixtureTenant(), extras);
 const vertexTenant = () => useVertex(fixtureTenant());

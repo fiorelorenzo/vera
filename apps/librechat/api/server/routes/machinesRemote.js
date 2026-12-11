@@ -32,8 +32,8 @@ const {
  *   browser/<profile>/handoff   POST { reason, page?, timeoutMin? } asks the person to take the profile's screen (a gate, pushed to their phone), GET says whether it is still open, DELETE closes the one this machine opened (a key and `browser.use`, LOR-946)
  *   connectors, connectors/<name>/mcp               the connectors the person has in Vera, listed and served as MCP servers to the machine's coding agents (a key and the `connectors` flag, LOR-936)
  *   secrets                                         GET: the names of the keys granted to this machine for its person (a key, LOR-976)
- *   secrets/<name>                                  GET: { name, kind, path, value, lease } of a key granted to this machine and person, `Cache-Control: no-store`, never logged; PUT { value, note?, kind?, path? }: sets a value, from a machine whose person holds `secrets.write`, and grants a new name to this machine (a key)
- *   secrets/<name>/lease                            POST { ttlSec? }: a short lease on a key granted to this machine and person, from the secrets broker, with the value it hands back: { name, kind, type, path, value, lease: { id, expiresAt } } (a key, LOR-1149)
+ *   secrets/<name>                                  GET: { name, type, path, value, lease } of a key granted to this machine and person, `Cache-Control: no-store`, never logged; PUT { value, note?, type?, path? }: sets a value, from a machine whose person holds `secrets.write`, and grants a new name to this machine (a key)
+ *   secrets/<name>/lease                            POST { ttlSec? }: a short lease on a key granted to this machine and person, from the secrets broker, with the value it hands back: { name, type, path, value, lease: { id, expiresAt } } (a key, LOR-1149)
  *   secrets/leases/<id>                             DELETE: the machine gives a lease back when the command that read the key has ended (a key, LOR-1149)
  *
  * A key (`vm_` and 64 hex, handed over once at the end of a pairing) is the only credential on the last four. The relay looks its hash
@@ -942,7 +942,7 @@ router.all('/settings/adopt', (_req, res) => {
 /** A value may be a whole .env or a PEM, which JSON escapes past `JSON_LIMIT`: its own, larger limit (the Settings service stops at 16 KB of value). */
 const secretBody = express.json({ limit: '64kb' });
 const SECRET_NAME_ROUTE = /^[a-z][a-z0-9-]{0,62}$/;
-const SECRET_FIELDS = ['value', 'note', 'kind', 'path'];
+const SECRET_FIELDS = ['value', 'note', 'type', 'path'];
 const LEASE_ID_ROUTE = /^ls_[0-9a-f]{24}$/;
 
 /** What the relay of the keys answers a machine: the Settings service's answer or refusal, never cached. */

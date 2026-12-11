@@ -18,9 +18,9 @@ All JSON, `Cache-Control: no-store`. A body is at most 64 KB. An error is `{ cod
 
 | Route | Who | Does |
 | -- | -- | -- |
-| `POST /v1/grants` `{ caller }` | service, job | the keys the caller may lease: `{ secrets: [{ name, type, kind, note, path }] }`, never a value |
-| `POST /v1/leases` `{ caller, secret, ttlSec?, reveal?, scope? }` | service, job | 201 `{ lease }`; with `reveal`, also `{ name, type, kind, path, value }` (an issue and a first use in one answer, for a caller that holds the lease only so that it can be given back: a machine's command) |
-| `POST /v1/leases/<id>/value` `{ caller }` | service, job | `{ lease, name, type, kind, path, value }` while the lease is alive and the grant still holds |
+| `POST /v1/grants` `{ caller }` | service, job | the keys the caller may lease: `{ secrets: [{ name, type, note, path }] }`, never a value |
+| `POST /v1/leases` `{ caller, secret, ttlSec?, reveal?, scope? }` | service, job | 201 `{ lease }`; with `reveal`, also `{ name, type, path, value }` (an issue and a first use in one answer, for a caller that holds the lease only so that it can be given back: a machine's command) |
+| `POST /v1/leases/<id>/value` `{ caller }` | service, job | `{ lease, name, type, path, value }` while the lease is alive and the grant still holds |
 | `POST /v1/leases/<id>/release` `{ caller }` | service, job | the holder gives the lease back |
 | `POST /v1/leases/revoke` `{ id \| run \| runId \| machine \| person \| job \| secret, by? }` | service | ends every live lease that matches: `{ revoked }` |
 | `GET /v1/leases?state=&run=&machine=&person=&job=&secret=` | service | the leases, never a value |
@@ -31,7 +31,7 @@ All JSON, `Cache-Control: no-store`. A body is at most 64 KB. An error is `{ cod
 | `POST /v1/job-tokens` `{ person, job, secrets, ttlSec? }` | service | 201 `{ token, job, expiresAt, secrets }`; the token is returned once and kept as a hash |
 | `POST /v1/job-tokens/<job>/revoke` | service | ends the job's token and every lease it holds |
 
-A lease is `{ id: "ls_<24 hex>", name, type, kind, path, holder: { kind, person, machine? | run, runId? | job? }, issuedAt, expiresAt, state: "active" | "expired" | "revoked" | "released", endedAt?, reason?, uses, lastUsedAt, scope?, approval? }`.
+A lease is `{ id: "ls_<24 hex>", name, type, path, holder: { kind, person, machine? | run, runId? | job? }, issuedAt, expiresAt, state: "active" | "expired" | "revoked" | "released", endedAt?, reason?, uses, lastUsedAt, scope?, approval? }`.
 
 - **Bounded.** `ttlSec` defaults to 120 s for a machine (at most 600), 900 s for a run (at most 3,600) and 300 s for a job (at most 900); a job token lives at most 900 s. A caller holds at most 32 live leases (429 `too_many`). A lease that ran out is refused (409 `lease_ended`) and recorded; a caller asks again and is judged again.
 - **Judged at every use.** The grant is decided by `packages/core/secret-schema.mjs` on the tenant file as it is now, not as it was when the lease was made: a grant taken away (or a personal key that is no longer the caller's) ends the lease at its next use. A machine is the surface `machine:<id>`, a run is the surface `run` and the run itself (a grant `{ run: "LOR-1149" }` is that assignment's), a job is the surface `sandbox`; a job is further narrowed by its token's list. A personal key is its owner's alone (an administrator's run cannot lease another person's), a shared key belongs to its roles, and what Settings withholds (the installation's own credentials, a person's own connector key) is withheld here too (`packages/settings/secret-withheld.mjs`).

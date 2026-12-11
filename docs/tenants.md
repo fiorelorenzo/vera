@@ -99,7 +99,7 @@ shapes checked lives in the loader itself, not here, so this document does not r
 that would otherwise trip the same check.
 
 A value typed in the head's Settings area (`features.settings`, LOR-635) is stored in that same file, but encrypted: one line,
-`assistant-vault:v1:<...>`, AES-256-GCM bound to the tenant and the credential's name, under a key in
+`assistant-vault:v2:<key id>:<...>`, AES-256-GCM bound to the tenant and the credential's name, under a key in
 `ASSISTANT_VAULT_KEY_FILE` (default `<config home>/vault.key`, 0600, never in the head's database or a git history).
 `readCredential` (`packages/core/vault.mjs`) reads both that and a bare hand-made file, which is what the renderer
 uses, so nothing existing changes. Back the key up beside `install.env`: without it those credentials are typed again.

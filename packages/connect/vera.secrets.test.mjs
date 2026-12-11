@@ -15,10 +15,10 @@ const NODE = process.execPath;
 const VALUE = `kv-${randomBytes(6).toString("hex")}-never-shown`;
 const ENV_TEXT = `# the app\nALPHA=${VALUE}-a\nexport BETA="${VALUE}-b"\nGAMMA='${VALUE}-c'\n`;
 const SECRETS = () => ({
-  "linear-vortex": { kind: "value", note: "Linear API key, Vortex Labs workspace", value: VALUE },
-  "pitchbox-env": { kind: "env", path: "~/projects/pitchbox/.env", note: "pitchbox .env", value: ENV_TEXT.trimEnd() },
-  "no-path-env": { kind: "env", path: null, value: "A=1" },
-  "outside-env": { kind: "env", path: "/tmp/outside.env", value: "A=1" },
+  "linear-vortex": { type: "token", note: "Linear API key, Vortex Labs workspace", value: VALUE },
+  "pitchbox-env": { type: "env", path: "~/projects/pitchbox/.env", note: "pitchbox .env", value: ENV_TEXT.trimEnd() },
+  "no-path-env": { type: "env", path: null, value: "A=1" },
+  "outside-env": { type: "env", path: "/tmp/outside.env", value: "A=1" },
 });
 
 /** A connected machine (its config is the one `vera connect` writes), a fake head that grants some keys, and a context whose standard streams are arrays. */
@@ -50,11 +50,11 @@ const probe = (home) => JSON.parse(readFileSync(probeOf(home), "utf8"));
 
 // ---- list and get -----------------------------------------------------------------------------------------------------------
 
-test("secret list prints the names, kinds and notes this machine is granted, and no value", async () => {
+test("secret list prints the names, types and notes this machine is granted, and no value", async () => {
   await withKeys(async ({ ctx, everything }) => {
     assert.equal(await secretCommand(ctx, ["list"]), 0);
     assert.deepEqual(ctx.lines.map((line) => line.split(/\s{2,}/)[0]), ["linear-vortex", "pitchbox-env", "no-path-env", "outside-env"]);
-    assert.match(ctx.lines[0], /value\s+Linear API key, Vortex Labs workspace/);
+    assert.match(ctx.lines[0], /token\s+Linear API key, Vortex Labs workspace/);
     assert.match(ctx.lines[1], /env\s+pitchbox \.env/);
     assert.ok(!everything().includes(VALUE));
   });
@@ -162,7 +162,7 @@ test("secret run reads every key before it starts anything, so one refusal runs 
 test("secret run refuses a key that would set what a child loads or where it looks", async () => {
   await withKeys(async ({ ctx, home }) => {
     for (const line of ["PATH=/tmp/evil", "LD_PRELOAD=/tmp/x.so", "NODE_OPTIONS=--require=/tmp/x.js", "export HOME=/tmp", "GIT_SSH_COMMAND=evil", "PYTHONPATH=/tmp", "JAVA_TOOL_OPTIONS=-javaagent:/tmp/a.jar", "BASH_FUNC_x=1"]) {
-      const secrets = { bad: { kind: "env", value: `OK=1\n${line}` } };
+      const secrets = { bad: { type: "env", value: `OK=1\n${line}` } };
       await withKeys(async ({ ctx: inner, home: h }) => {
         await assert.rejects(secretCommand(inner, ["run", "bad"], {}, reporter(h)), /which a key may not set/);
         assert.equal(existsSync(probeOf(h)), false);
@@ -222,13 +222,13 @@ test("secret set reads the value from standard input only, sends it in the body 
     assert.equal(ctx.lines.at(-1), "stripe-pitchbox: value replaced.");
     assert.equal(relay.state.secretWrites[1].body.value, "line one\nline two");
     io.stdin = "A=1\nB=2\n";
-    assert.equal(await secretCommand(ctx, ["set", "app-env"], { kind: "env", path: "~/app/.env" }), 0);
-    assert.deepEqual(relay.state.secretWrites[2].body, { value: "A=1\nB=2", kind: "env", path: "~/app/.env" });
+    assert.equal(await secretCommand(ctx, ["set", "app-env"], { type: "env", path: "~/app/.env" }), 0);
+    assert.deepEqual(relay.state.secretWrites[2].body, { value: "A=1\nB=2", type: "env", path: "~/app/.env" });
     assert.ok(!everything().includes(VALUE));
   });
 });
 
-test("secret set refuses a terminal on standard input, an empty value, a bad kind, a path without env, and a value that is too large, before any request", async () => {
+test("secret set refuses a terminal on standard input, an empty value, a bad type, a path without env, and a value that is too large, before any request", async () => {
   await withKeys(async ({ ctx, io, relay }) => {
     io.tty.in = true;
     assert.equal(await secretCommand(ctx, ["set", "k"], {}), 2);
@@ -237,7 +237,7 @@ test("secret set refuses a terminal on standard input, an empty value, a bad kin
     io.stdin = "  \n";
     assert.equal(await secretCommand(ctx, ["set", "k"], {}), 2);
     io.stdin = "v";
-    assert.equal(await secretCommand(ctx, ["set", "k"], { kind: "pem" }), 2);
+    assert.equal(await secretCommand(ctx, ["set", "k"], { type: "pem" }), 2);
     assert.equal(await secretCommand(ctx, ["set", "k"], { path: "~/x" }), 2);
     io.stdin = "x".repeat(17 * 1024);
     assert.equal(await secretCommand(ctx, ["set", "k"], {}), 2);
@@ -306,10 +306,10 @@ test("env with refuses a file that is not Vera's, takes over its own leftover, a
 
 test("env with writes only an env file, and only where the folder really is inside the home folder, even through a link", async () => {
   const secrets = {
-    "dot-profile": { kind: "env", path: "~/projects/pitchbox/.profile", value: "A=1" },
-    "env-local": { kind: "env", path: "~/projects/pitchbox/.env.local", value: "A=1" },
-    "through-link": { kind: "env", path: "~/projects/linked/.env", value: "A=1" },
-    "relative-path": { kind: "env", path: "projects/pitchbox/.env", value: "A=1" },
+    "dot-profile": { type: "env", path: "~/projects/pitchbox/.profile", value: "A=1" },
+    "env-local": { type: "env", path: "~/projects/pitchbox/.env.local", value: "A=1" },
+    "through-link": { type: "env", path: "~/projects/linked/.env", value: "A=1" },
+    "relative-path": { type: "env", path: "projects/pitchbox/.env", value: "A=1" },
   };
   await withKeys(async ({ ctx, home, t }) => {
     await assert.rejects(envCommand(ctx, ["with", "dot-profile"], {}, reporter(home)), /is not an env file/);

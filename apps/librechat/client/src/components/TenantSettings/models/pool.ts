@@ -351,12 +351,7 @@ export function attentionOf(input: AttentionInput): Attention[] {
     .map(({ index }) => roleModels(input.config, input.staged, index))
     .concat([roleModels(input.config, input.staged, 'member')]);
   for (const [index, provider] of providersOf(input.config).entries()) {
-    if (
-      !isKind(provider.kind) ||
-      provider.kind === 'subscription' ||
-      provider.kind === 'omp-gateway'
-    )
-      continue;
+    if (!isKind(provider.kind) || provider.kind === 'subscription') continue;
     const name = String(provider.label);
     const state = keyState(provider, [...input.credentials]);
     const last = input.modelTests?.[String(provider.id)];

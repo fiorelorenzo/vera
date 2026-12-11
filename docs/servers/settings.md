@@ -188,7 +188,7 @@ allowlist, each a refusal with the reason:
 A value typed in the head is encrypted with AES-256-GCM, a fresh 96-bit IV each time and the additional authenticated data
 `<tenant id>/<ref>`, so the ciphertext of one credential cannot be copied under another name or tenant and still open. It is
 written (mode 0600, by temp file and rename) to the file the renderer already reads credentials from, as one line, an envelope,
-`assistant-vault:v2:<key id>:<base64url>` (LOR-1148: it names the key it was sealed with; the `assistant-vault:v1:<base64url>` of every earlier release names none and keeps opening, "The vault, the index and rekey" below). The key is 32 random bytes in `ASSISTANT_VAULT_KEY_FILE` (default `<config home>/vault.key`,
+`assistant-vault:v2:<key id>:<base64url>` (LOR-1148: it names the key it was sealed with, "The vault, the index and rekey" below). The key is 32 random bytes in `ASSISTANT_VAULT_KEY_FILE` (default `<config home>/vault.key`,
 mode 0600, a group- or world-readable key is refused), created the first time a value is sealed, whole, by a temp file linked into place (a racing process gets the same key; an empty or partial file an older version left is replaced once, under a lock), in neither the head's database
 nor any git history.
 
@@ -219,14 +219,12 @@ client file, the key files its container is started with, and its sign-in or ses
 The index holds **no value and no envelope**, so nothing is stored twice: a value is in the store its record names, once. It holds nothing a write changes either (the version of an envelope, the key it
 names): those are read from the store when asked (`assistant vault status`), so it is never stale because someone set a credential. It is itself one sealed file (a v2 envelope bound to
 `<tenant>/secret-index`), in the Settings state that a backup already carries. **The migration is the index**: the service writes it at every start and after a key is made from Settings (and
-`assistant vault` before it uses it), and an index that already says what the installation holds is left alone. It changes no value, no envelope and no key, so a release before keeps reading everything.
+`assistant vault` before it uses it), and an index that already says what the installation holds is left alone. It changes no value, no envelope and no key.
 
-**The envelope and the ring.** A v2 envelope names its key by a hash of it (`keyId`), so more than one key can be held and each value opens with its own: `openSealed` takes the active key (`vault.key`)
-when that is the one named, else the retired key of that id from the ring, `vault-keys/<key id>.key` beside it (0600 in a 0700 directory); a v1 envelope names none, so the active key and then each retired one
-are tried. New values are sealed v2 with the active key; an old v1 value stays v1 until it is written again or rekeyed. **A release before LOR-1148 cannot read a v2 envelope** (it would take the text for the value
-itself): a rollback past this release keeps the values it had and loses the ones written after it, until it is updated again.
+**The envelope and the ring.** An envelope names its key by a hash of it (`keyId`), so more than one key can be held and each value opens with its own: `openSealed` takes the active key (`vault.key`)
+when that is the one named, else the retired key of that id from the ring, `vault-keys/<key id>.key` beside it (0600 in a 0700 directory). New values are sealed with the active key. Text that starts with `assistant-vault:` but is not a v2 envelope is refused (shown as damaged by `vault status`), never read as a bare value.
 
-**Rekey.** `assistant vault rekey --tenant <id>` makes a new key and moves every sealed value, and the index, to it; `--same-key` only turns every v1 envelope into a v2 one under the active key;
+**Rekey.** `assistant vault rekey --tenant <id>` makes a new key and moves every sealed value, and the index, to it;
 `assistant vault status --tenant <id>` lists every secret and how it is sealed; `assistant vault drop-old-keys --tenant <id>` removes the retired keys once no value and not the index names one (it
 refuses, naming what does), and `rekey --drop-old` does the same at the end of a rekey that moved everything. The order is what makes it safe to stop (`packages/core/secret-rekey.mjs`): the new key and the
 old are written to the ring, a marker says a rekey is under way, the new key becomes the active one (so what is left to move only shrinks), and each value is opened with its own key, sealed again, opened again and replaced
@@ -243,23 +241,23 @@ secrets:
     credential: CONN_LINEAR_VORTEX_KEY   # an entry of `credentials:`: one value, two uses, rotated together
     note: Linear API key, Vortex Labs workspace
     owner: owner@example.com
-    machines: [desktop-2]
+    grants:
+      - { surface: machine:desktop-2 }
   pitchbox-env:
     file: secrets/pitchbox-env.secret   # a value of its own, sealed, bound to `<tenant>/secrets/<name>`
-    kind: env                           # a whole .env: KEY=value lines (`value`, the default, is one line)
-    path: ~/projects/pitchbox/.env      # where `vera env with` writes it on the machine; only for kind env
+    type: env                           # a whole .env: KEY=value lines (`token`, the default, is one line)
+    path: ~/projects/pitchbox/.env      # where `vera env with` writes it on the machine; only for type env
     owner: owner@example.com
-    machines: [desktop-2]
+    grants:
+      - { surface: machine:desktop-2 }
 ```
 
 A name is lowercase letters, digits and hyphens. Exactly one of `credential` and `file` is given; a `file` stays under the tenant's credentials folder and no
-two secrets share one. `owner` is the person whose machines may hold a grant (lowercase email) and `machines` lists machine ids; an empty list grants nobody.
+two secrets share one. `owner` is the person the key belongs to (lowercase email) and each grant of a machine names its id (`surface: machine:<id>`); an entry with no grant is read by nobody.
 Both are decided at read time from the file, so a change takes effect on the next call.
 
 **Every secret is a typed entry (LOR-1147, `packages/core/secret-schema.mjs`).** One schema describes all of them: a **type** (what the value is), an owner **class** and
-**grants**. The entries above are the legacy spelling, and they still load unchanged: an entry with none of the new fields is a `personal` key of its `owner`, of type `env`
-when its `kind` is `env` and `token` otherwise, with one grant per machine, `{ person: <owner>, surface: machine:<id> }`: the machine and the person, which is what the
-rule always said. The new fields are optional:
+**grants**. The type is `token` and the class `personal` when they are not said; a grant names where, and for whom, a read is allowed:
 
 ```yaml
 secrets:
@@ -267,29 +265,29 @@ secrets:
     file: secrets/deploy-key.secret
     type: ssh-key               # token (default), env, ssh-key, dsn, cloud or file
     owner: owner@example.com    # a personal key (the default class): its owner's alone
-    grants:                     # more than `machines`: every field a grant names must match the read
+    grants:                     # every field a grant names must match the read
       - { surface: machine:desktop-2 }
       - { surface: run, mode: ask }   # lent to a run only when the person says yes (LOR-1151)
   team-token:
     file: secrets/team-token.secret
     class: shared               # held by the roles it names, not by one person
     roles: [ops]                # a role of this tenant, or admin or member
-    machines: [ci-1]            # a shared key's machine is a grant of the machine alone
+    grants:
+      - { surface: machine:ci-1 }
 ```
 
 - **`inject`** (LOR-1170, a `token` only): `inject: { hosts: [api.linear.app, alt.example.com:8443], header: Authorization, prefix: "Bearer " }` makes the key one that a run uses **without ever holding it**.
   The run's egress proxy adds `<prefix><value>` as `header` to the run's HTTPS requests for exactly those hosts (a host is a lower-case name with a dot, `:443` unless it says another port; no
   address, no wildcard, at most eight) and to no others; the run itself is refused a lease on the key (`egress_only`) and is told where the proxy adds it. `docs/servers/secrets-broker.md`,
   "Injected into a run's requests". A paired machine reads the key as it always did. `Host`, `Content-Length` and the other headers that frame a request cannot carry a key.
-- **Type** is what the value is: `token` and `dsn` are one line, `env` (a whole .env), `ssh-key`, `cloud` (cloud credentials) and `file` may have several. `kind` stays the way a
-  machine delivers a value (`env` writes the file `path` names for the time of a command) and is `env` for the type `env` only; a read answers both `kind` and `type`.
+- **Type** is what the value is: `token` and `dsn` are one line, `env` (a whole .env, which a machine writes to the file `path` names for the time of a command), `ssh-key`, `cloud` (cloud credentials) and `file` may have several; a read answers the `type`.
   `github-app`, `github-token` and `hosted-account` are types the installation holds for itself (the index of every secret, "The vault, the index and rekey" above), never declared here.
 - **Class `personal`** (the default): the key is its owner's alone. An administrator is not shown it: not in `GET /v1/secrets`, not in the configuration Settings returns, not in the
   patch of the history entry that made it (the same `Personal` trailer a personal connector's has), and a read, a value, a grant or a change from anyone else answers as if the name did
   not exist (404, or 403 for a change, which does not name it). **Class `shared`**: the people of its `roles` see it and read it where a grant allows; an administrator sees it
   and reads it only when a role of theirs is one of them.
 - **A grant** names any of `person` (an email), `role`, `surface` (`machine:<id>`; later the sandbox or a container) and `run`; a read must match every field the grant names, and a
-  personal key is first of all its owner's. `legacy machines` and `grants` add up. A grant's `mode` is not a condition: `auto` (the default) lends the key at once, `ask` only against the person's
+  personal key is first of all its owner's. A grant's `mode` is not a condition: `auto` (the default) lends the key at once, `ask` only against the person's
   approval, once or standing for one key and one host or repository for 30 days (LOR-1151, `docs/servers/secrets-broker.md`).
 
 A stored value leaves the installation only as a **lease** from the secrets broker (LOR-1149, `docs/servers/secrets-broker.md`), which reverses, for `secrets:` alone, the rule that no route carries a value back
@@ -312,13 +310,13 @@ returns what the broker hands back with the lease's id and end. The rules, in `p
   of a person's own connector are never given to a machine, whoever names them: a read answers 403, a machine's own list leaves the key out, and a change that names one is refused
   (`secret-rules.mjs`). A stored value that does not open with the vault's key is a `failed` read in the audit (500 `unreadable`), not a missing value.
 - **A grant names a machine id**, and an id is the slug of the name the person gave the machine, so one removed in Connections (its row deleted) can be given again to a later
-  machine of the same name. When a machine is removed for good, take its id out of `machines`.
-- **Setting a value** (`PUT /v1/secrets/:name`) takes `secrets.write`. A name that exists keeps its note, kind, type, roles and path and, from a machine, must be granted to it
+  machine of the same name. When a machine is removed for good, take its grants out of `grants`.
+- **Setting a value** (`PUT /v1/secrets/:name`) takes `secrets.write`. A name that exists keeps its note, type, roles and path and, from a machine, must be granted to it
   (a personal key of someone else is not there for the caller: 404);
   a value for a `credential:` key goes through the credential's own rules (it needs `credentials.write` too, and is applied like any key change). A new name is made as one change
   (`secret.create`): a `file` of `secrets/<name>.secret`, owner the caller, personal (or, with `roles`, shared by those roles), of the `type` asked (`token` by default), granted to the
   machine that asked; the value is then sealed into that file.
-- **Granting** is an ordinary change on `secrets.*` through `POST /v1/changes`, held by `secrets.write`: notes, `machines`, `grants`, `owner`, and new names, for the keys the caller may
+- **Granting** is an ordinary change on `secrets.*` through `POST /v1/changes`, held by `secrets.write`: notes, `grants`, `owner`, and new names, for the keys the caller may
   see (a personal key is changed by its owner alone, an administrator included: `foreignProblems`, `personal.mjs`). What an existing name points at (`file`, `credential`) is not re-pointed from the head.
 - **Removing a name** from `secrets:` does not delete its sealed file; the operator removes it under `<credentials folder>/secrets/`.
 
@@ -386,10 +384,10 @@ every `/v1` call.
 | `GET /v1/connections/jobs/:id` | the apply job of the caller's own change, without the output of its steps; 404 for anyone else's |
 | `GET /v1/connections/browsers` | the caller's own browser profiles (an administrator's too), without `settings.read` |
 | `GET /v1/machine/connectors` | for any signed-in person (no capability): `{ connectors: [{ name, voices: [{ id, label, client, deny, keep }] }] }`, the servers of the tenant file that are not an installation service or a browser mount, that the caller reaches, and that a voice they may use mounts (`machine-connectors.mjs`, LOR-936); `client` is the client a voice works for or null, `deny` and `keep` are that voice's tool lists for the connector. The head's machine relay asks it on every call, as the person a machine's key names (`docs/fork.md`, "Machines: the connectors") |
-| `GET /v1/machine/secrets?machineId=` | for any signed-in person (no capability): `{ secrets: [{ name, kind, type, note, path }] }`, the keys that grant the caller on that machine (a personal key to its owner, a shared one to the people of its roles); never a value (`secrets.mjs`, LOR-975). The head's machine relay asks it, as the person a machine's key names |
-| `GET /v1/secrets` | needs `settings.read`: `{ secrets: [{ name, note, kind, type, class, path, owner, roles[], source, credential, machines[], grants[], set, updatedAt, lastRead }] }` for the keys the caller may see (never another person's personal key); never a value |
-| `PUT /v1/secrets/:name` | needs `secrets.write`: `{ value, machineId?, note?, kind?, type?, roles?, path? }`, 201 for a new name and 200 for a replaced value: `{ name, created, set, job? }`; 409 when `note`, `kind` or `path` come with a name that exists |
-| `POST /v1/machine/secrets/:name/lease` | `{ machineId, owner, ttlSec? }`: `{ name, kind, type, path, value, lease: { id, expiresAt } }`, `Cache-Control: no-store`; 404 for a pair the key does not list, 403 when `owner` is not the signed person or the key is the installation's, 409 `not_set` without a value, 429 at 32 live leases. Audited as `secret.read` (LOR-1149) |
+| `GET /v1/machine/secrets?machineId=` | for any signed-in person (no capability): `{ secrets: [{ name, type, note, path }] }`, the keys that grant the caller on that machine (a personal key to its owner, a shared one to the people of its roles); never a value (`secrets.mjs`, LOR-975). The head's machine relay asks it, as the person a machine's key names |
+| `GET /v1/secrets` | needs `settings.read`: `{ secrets: [{ name, note, type, class, path, owner, roles[], source, credential, machines[], grants[], set, updatedAt, lastRead }] }` (`machines` is the ids the grants name) for the keys the caller may see (never another person's personal key); never a value |
+| `PUT /v1/secrets/:name` | needs `secrets.write`: `{ value, machineId?, note?, type?, roles?, path? }`, 201 for a new name and 200 for a replaced value: `{ name, created, set, job? }`; 409 when `note`, `type`, `roles` or `path` come with a name that exists |
+| `POST /v1/machine/secrets/:name/lease` | `{ machineId, owner, ttlSec? }`: `{ name, type, path, value, lease: { id, expiresAt } }`, `Cache-Control: no-store`; 404 for a pair the key does not list, 403 when `owner` is not the signed person or the key is the installation's, 409 `not_set` without a value, 429 at 32 live leases. Audited as `secret.read` (LOR-1149) |
 | `POST /v1/secrets/:name/read` | `{ machineId, owner }`: the same answer, under a 60 s lease the machine does not give back, for a client that does not know the lease route |
 | `POST /v1/machine/leases/:id/release` | `{ machineId, owner }`: `{ released, lease }`, the machine gives its lease back. Audited as `secret.release` |
 | `GET /v1/leases` | needs `settings.read`: `{ leases: [{ id, name, type, kind, holder, issuedAt, expiresAt, state, uses }] }`, never a value and never a lease on another person's personal key; `?state=active` |
