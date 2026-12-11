@@ -27,10 +27,7 @@ or a pair cannot be captured, say so and why under the same heading.
 
 ## CI and merge
 
-- There are two self-hosted runners on one box and a PR run executes every suite in full (host, fork Jest, e2e: about two hours of a runner, most of it the mock e2e suite), and the isolated install proof is run by hand. A wave of several PRs is integrated into one branch (merge, not
-  rebase, so each PR closes as merged) and run locally first, as `AGENTS.md`'s Traps section
-  says ("There are two CI runners"). Shared-runner failures in files the PR never touched
-  (`EADDRINUSE 127.0.0.1:939x`, a reused pid) are rerun alone before they are called real.
+- CI runs on GitHub-hosted runners, a fresh VM per job: a PR run is `secrets`, `kit`, `check`, `fork-gate` and `image` (the mock e2e suite runs on a push to `main` only), a draft runs `secrets` and `kit` only until it is marked ready, and the isolated install proof is run by hand. PRs do not queue behind one another; a wave of dependent PRs is still integrated into one branch (merge, not rebase, so each PR closes as merged). A failure in a file the PR never touched is rerun alone (`gh run rerun --failed`) before it is called real.
 - The required check is `ci` (`.github/workflows/ci.yml`); `kit` is one of its inputs. This
   private repo cannot enforce it with a ruleset, so waiting for it is discipline: do not merge
   on red or on pending.
