@@ -462,16 +462,21 @@ services:
 `;
 }
 
-/** The bind-mount directories, created before compose starts: docker creates a missing bind
- * source root-owned, and every container here runs `user: "1000:1000"` (this process runs as
- * uid 1000, so what it creates is already owned correctly). */
 /** What this job starts, of the installation's services. */
 export const BOOTED_SERVICES = ["api", "mongodb", "meilisearch"];
 
 export const BIND_DIRS = ["images", "uploads", "logs", "mongo", "meilisearch", "push"];
 
+/** The bind-mount directories, created before compose starts: docker creates a missing bind
+ * source root-owned, and every container here runs `user: "1000:1000"`, which is not always the
+ * uid of this process (a hosted runner's user is 1001). The directories are throwaway and under a
+ * run directory of this process's own, so they are open to any uid rather than owned by one. */
 export function prepareBindMounts(dataDir) {
-  for (const rel of BIND_DIRS) mkdirSync(join(dataDir, rel), { recursive: true });
+  for (const rel of BIND_DIRS) {
+    const dir = join(dataDir, rel);
+    mkdirSync(dir, { recursive: true });
+    chmodSync(dir, 0o777);
+  }
 }
 
 /** Stand-in instance secrets: one line per credential ref the fixture names, plus the four
