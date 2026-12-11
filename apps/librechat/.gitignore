@@ -58,6 +58,10 @@ client/node_modules/
 bower_components/
 *.d.ts
 !vite-env.d.ts
+# Hand-written declarations the type-check needs (upstream force-adds them, which a copy of the tree does not keep).
+!packages/api/types/index.d.ts
+!packages/api/src/types/*.d.ts
+!packages/data-schemas/src/types/*.d.ts
 
 # api/ is JS and resolves the `~` alias through api/jsconfig.json; a tsconfig.json
 # here shadows it (tooling sometimes creates an empty one) and breaks e2e resolution
