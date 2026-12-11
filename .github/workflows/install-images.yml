@@ -68,7 +68,7 @@ jobs:
       FROM_INPUT: ${{ inputs.from }}
       ISOLATION_LOCK_WAIT_SECONDS: 1800
     steps:
-      # Full history: the head's base tag names the nearest upstream `v*` release tag, which `git describe` finds through the fork's history inside this repo.
+      # Full history: the head's base tag is dated by the last commit that changed `apps/librechat`.
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
@@ -78,10 +78,6 @@ jobs:
       - name: Refuse a version that is already published
         if: ${{ inputs.publish }}
         run: node deploy/install/release-exists.mjs --registry "$ASSISTANT_REGISTRY" --version "$VERSION"
-
-      - name: Fetch upstream's release tags
-        if: ${{ inputs.publish }}
-        run: git fetch --quiet --no-recurse-submodules https://github.com/danny-avila/LibreChat.git 'refs/tags/v*:refs/tags/v*'
 
       # A publish engine left by a run the runner killed before the script's own cleanup: only one older than the job's timeout is taken down, never one a running publish owns.
       - name: Take down engines leaked by cancelled runs

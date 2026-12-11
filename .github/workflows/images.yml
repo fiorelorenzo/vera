@@ -47,7 +47,7 @@ on:
         description: >-
           base image ref to stamp onto (e.g. <registry>/librechat:v0.8.8-product.202610191432.a1b2c3d).
           Empty derives <upstream-tag>-product.<yyyymmddHHMM>.<tree7> from apps/librechat of this checkout
-          (the upstream release tags are fetched below) and pulls the base from the registry (docs/fork.md's
+          (the release is the one `deploy/fork/upstream.json` records) and pulls the base from the registry (docs/fork.md's
           tag scheme); set it to a local
           assistant-librechat:<tag> to stamp an overlay over a hand-built base, single-platform
           only - `--platform both` needs a multi-arch base to resolve FROM for arm64.
@@ -78,15 +78,11 @@ jobs:
       # The tenants are not in this repository: the overlay reads the tenant from
       # `ASSISTANT_TENANTS_ROOT` on the runner (a checkout the operator keeps there).
       #
-      # Full history: the base tag names the nearest upstream `v*` release tag, which `git
-      # describe` finds through the fork's history inside this repo. The runner keeps its
-      # workspace, so after the first run this fetches only what is new.
+      # Full history: the base tag is dated by the last commit that changed `apps/librechat`.
+      # The runner keeps its workspace, so after the first run this fetches only what is new.
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-
-      - name: Fetch upstream's release tags
-        run: git fetch --quiet --no-recurse-submodules https://github.com/danny-avila/LibreChat.git 'refs/tags/v*:refs/tags/v*'
 
       - uses: pnpm/action-setup@v4
         with:

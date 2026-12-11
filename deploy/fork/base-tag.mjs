@@ -3,17 +3,13 @@
 //
 //   <upstream-tag>-product.<yyyymmddHHMM>.<tree7>        e.g. v0.8.8-rc3-product.202610191432.a1b2c3d
 //
-// - `<upstream-tag>`: the nearest `v*` release tag reachable from the commit (`--match "v*"`
-//   skips the `chart-*` Helm releases upstream tags on the same day as an app release, which
-//   plain `git describe --abbrev=0` often picks as the nearer tag). It names the release the
-//   line is based on, not a promise that nothing newer from upstream was merged in. The tags
-//   come from the `upstream` remote (`git fetch upstream --tags`, which `upstream.mjs` does):
-//   `origin` carries none, and the fork's history inside this repo is what makes them reachable.
+// - `<upstream-tag>`: the upstream release the fork is on, as `deploy/fork/upstream.json` records it at
+//   the ref (`sync.mjs` rewrites it with each release it merges). It names the release the line is
+//   based on, not a promise that nothing newer from upstream was merged in.
 // - `<yyyymmddHHMM>`: the committer time, in UTC, of the last commit that changed
 //   `apps/librechat` (LOR-629): the time of the source, not of the build, and not of whatever
 //   unrelated commit of this repo happens to be HEAD, so one source always gets one tag.
-// - `<tree7>`: the first seven characters of the git tree hash of `apps/librechat` at the ref.
-//   The fork is part of this repo now, so its "commit" is no longer a thing; the tree is the
+// - `<tree7>`: the first seven characters of the git tree hash of `apps/librechat` at the ref: the
 //   content itself, the same value the image's `org.opencontainers.image.revision` label
 //   carries (`deploy/fork/base-image.mjs`), and the boot job checks the base against it.
 //
@@ -46,6 +42,8 @@ export function formatBaseTag({ upstreamTag, epochSeconds, sha }) {
 }
 
 export const FORK_PREFIX = "apps/librechat";
+/** Where the upstream release the fork is on is recorded: `{ repo, tag, commit, tree }`. */
+export const UPSTREAM_RECORD = "deploy/fork/upstream.json";
 
 function git(repoDir, args, what) {
   const r = spawnSync("git", ["-C", repoDir, ...args], { encoding: "utf8" });
@@ -60,10 +58,18 @@ export function forkTree(repoDir, ref = "HEAD", prefix = FORK_PREFIX) {
   return git(repoDir, ["rev-parse", "--verify", `${ref}:${prefix}`], `the tree of ${prefix}`);
 }
 
-/** The base tag of `ref` (default `HEAD`) in the repo checkout `repoDir`. Needs the `upstream`
- * remote's tags in that repo (`git fetch upstream --tags`). */
+/** The upstream release record at `ref` in the repo checkout `repoDir`. */
+export function readUpstreamRecord(repoDir, ref = "HEAD") {
+  const record = JSON.parse(git(repoDir, ["show", `${ref}:${UPSTREAM_RECORD}`], `the upstream record ${UPSTREAM_RECORD}`));
+  for (const key of ["repo", "tag", "commit", "tree"]) {
+    if (typeof record[key] !== "string" || record[key] === "") throw new Error(`${UPSTREAM_RECORD} at ${ref} has no "${key}"`);
+  }
+  return record;
+}
+
+/** The base tag of `ref` (default `HEAD`) in the repo checkout `repoDir`. */
 export function forkBaseTag(repoDir, ref = "HEAD", prefix = FORK_PREFIX) {
-  const upstreamTag = git(repoDir, ["describe", "--tags", "--abbrev=0", "--match", "v*", ref], "no v* release tag reachable: run `git fetch upstream --tags`");
+  const upstreamTag = readUpstreamRecord(repoDir, ref).tag;
   const tree = forkTree(repoDir, ref, prefix);
   const epoch = git(repoDir, ["log", "-1", "--format=%ct", ref, "--", prefix], `the last commit that changed ${prefix}`);
   if (!epoch) throw new Error(`no commit at ${ref} changed ${prefix}`);
