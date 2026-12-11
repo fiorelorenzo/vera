@@ -8,6 +8,6 @@
     "@assistant/core": "workspace:*",
     "@assistant/dispatch-mcp": "workspace:*",
     "@assistant/skills": "workspace:*",
-    "mongodb": "^6.20.0"
+    "mongodb": "^7.9.0"
   }
 }

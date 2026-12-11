@@ -7,7 +7,7 @@
   "dependencies": {
     "@assistant/harness": "workspace:*",
     "@assistant/omp-rpc": "workspace:*",
-    "mongodb": "^6.20.0",
+    "mongodb": "^7.9.0",
     "yaml": "^2.6.1"
   }
 }
