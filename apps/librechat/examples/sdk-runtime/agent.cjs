@@ -59,36 +59,33 @@ async function createExampleRun(input, { complex = true, stepDelayMs = 0 } = {})
   if (!run.Graph) throw new Error('SDK graph was not initialized');
   if (!live) {
     const model = new FakeChatModel({});
+    const scripted = (messages) => {
+      if (!complex) return { content: 'Hello from the separate SDK runtime.' };
+      if (!messages.some((message) => message.getType() === 'tool')) {
+        return {
+          content: 'I will inspect the fixture.',
+          tool_calls: [
+            {
+              id: 'example-inspection',
+              name: 'inspect_example',
+              args: { topic: 'runtime bridge' },
+            },
+          ],
+        };
+      }
+      const reviewed = messages.some(
+        (message) =>
+          message.getType() === 'human' &&
+          message.content === 'Summarize the reviewed findings concisely.',
+      );
+      return {
+        content: reviewed
+          ? 'Custom graph complete: inspected the fixture, reviewed the findings, and prepared the result.'
+          : 'Inspection complete; reviewing the findings.',
+      };
+    };
     model._generate = async (messages) => ({
-      generations: [
-        {
-          text: '',
-          message: new AIMessageChunk(
-            !complex
-              ? { content: 'Hello from the separate SDK runtime.' }
-              : messages.some((message) => message.getType() === 'tool')
-                ? {
-                    content: messages.some(
-                      (message) =>
-                        message.getType() === 'human' &&
-                        message.content === 'Summarize the reviewed findings concisely.',
-                    )
-                      ? 'Custom graph complete: inspected the fixture, reviewed the findings, and prepared the result.'
-                      : 'Inspection complete; reviewing the findings.',
-                  }
-                : {
-                    content: 'I will inspect the fixture.',
-                    tool_calls: [
-                      {
-                        id: 'example-inspection',
-                        name: 'inspect_example',
-                        args: { topic: 'runtime bridge' },
-                      },
-                    ],
-                  },
-          ),
-        },
-      ],
+      generations: [{ text: '', message: new AIMessageChunk(scripted(messages)) }],
     });
     model._streamResponseChunks = async function* (messages) {
       const { generations } = await this._generate(messages);
