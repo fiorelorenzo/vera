@@ -32,7 +32,7 @@ commit ceiling, no trailer, no rebase onto each tag), and the submodule on the s
   after (the fork's own clone holds 380 MB of packs because it carries every upstream branch; what
   `product` reaches is 222 MB); the working tree adds 77 MB of source (5,497 files, no
   `node_modules`). Every clone and every CI checkout pays the
-  history once; the self-hosted runner keeps its workspace, so it pays it once ever.
+  history once; a hosted runner pays it on every job.
 - **Upstream's tags are not in this repo until you fetch them.** `git fetch upstream --tags`
   (`upstream.mjs` does it) brings the `v*` tags `deploy/fork/base-tag.mjs` names a base image
   after. **This repo never tags a release `v*`**: the names would collide with upstream's.
@@ -74,18 +74,17 @@ it safe to merge into and to extract a patch from without checking what else is 
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs the fork's jobs on this repo's self-hosted runner. A pull request runs every job below except `e2e`; a push to `vera` or `main` and a manual run run all of them. The only required context is `ci`. A release does not wait for any suite: `install-images.yml` proves the release it just published by installing it from the registry in a host that starts empty.
+`.github/workflows/ci.yml` runs every job on a GitHub-hosted `ubuntu-latest` runner: a fresh VM per job, so no job reads another's leftovers and none takes a lock. A pull request runs every job below except `e2e` (a draft runs `secrets` and `kit` only, until it is marked ready); a push to `main` and a manual run run all of them. The only required context is `ci`. A release does not wait for any suite: `install-images.yml` proves the release it just published by installing it from the registry in a host that starts empty.
 
 | Job | What |
 | -- | -- |
-| `base` | builds the fork's image from `apps/librechat` once per source tree (`deploy/fork/base-image.mjs --ensure`): a PR that does not touch the fork finds it already built; the Dockerfile still building is proven here, and the image must hold a non-empty `/app/client/dist/assets` (the Dockerfile's frontend step fails the build on its own failure; `base-image.mjs` checks the result from outside) |
+| `image` | builds the fork's image from `apps/librechat` (`deploy/fork/base-image.mjs`, about three and a half minutes) and runs `boot` and `det` on it in the same job, because the image is 4.4 GB and handing it to two other jobs (`docker save`, an artifact, `docker load`) costs more than the minute each takes; the Dockerfile still building is proven here, and the image must hold a non-empty `/app/client/dist/assets` (the Dockerfile's frontend step fails the build on its own failure; `base-image.mjs` checks the result from outside) |
 | `fork-gate` | in `apps/librechat`: `npm ci`, `npm run build:packages` (which type-checks `packages/*`), ESLint over the whole fork, `npm run typecheck`, and every Jest spec of the seven workspaces (`api`, `client`, `packages/api`, `packages/chat`, `packages/client`, `packages/data-provider`, `packages/data-schemas`), one workspace after the other; on a pull request only the specs jest relates to the files it changed under the fork (`--findRelatedTests`), and nothing when it changed nothing there |
 | `check` | syntax, locale parity, the example tenant, and the whole host suite (`pnpm test`) |
-| `boot`, `det` | boot the artifact on the `base` job's image (below) |
-| `e2e` | the whole mock Playwright suite (`apps/librechat/e2e/specs/mock`) against a throwaway head on this job's own ports (below); about 100 minutes, so not on a pull request |
+| `e2e` | the whole mock Playwright suite (`apps/librechat/e2e/specs/mock`) against a throwaway head (below), in eight shards (`--shard=n/8`), one hosted job each, about 25 minutes of tests per shard; not on a pull request |
 
 `ci` requires every job that ran for the event to have succeeded. A push to main or a manual run is never cancelled and does not wait for the run before it (its concurrency group is its run id); a PR run is cancelled by the next push to the same PR. The fork repo's own workflows
-(`build`, `test`, `ci`, and the weekly `merge-probe`) are retired: `build` is `base`, `test` is
+(`build`, `test`, `ci`, and the weekly `merge-probe`) are retired: `build` is `image`, `test` is
 the gate's Jest run, the merge probe is `.github/workflows/upstream-probe.yml` (Mondays 06:13 UTC: it
 merges the newest upstream `v*` tag into a throwaway branch off `main` with `-X
 subtree=apps/librechat` and files or updates one Linear issue saying whether it is clean or which
@@ -93,9 +92,9 @@ files conflict; it never pushes; the pins of every other tool are bumped by hand
 and can be removed there (`sudo ./svc.sh uninstall`, then `gh api -X DELETE
 repos/<owner>/librechat/actions/runners/<id>`).
 
-### Specs on the shared runner
+### Specs on a loaded machine
 
-The runner is the devbox, which also runs the other CI jobs and every agent's tests. The trunk's full suite
+The specs were written against the devbox, which ran the other CI jobs and every agent's tests beside the gate; a hosted runner is a quiet VM of 4 cores, but the rules below still bound the specs. The trunk's full suite
 failed on five pushes to main on 2026-10-22, each time in other files, and passed alone (LOR-717). The rules it taught bound the specs the gate runs:
 
 - **The gate runs the workspaces one after the other, each with 4 workers** (`--maxWorkers=4`), not the four per workspace `config/jest.workers.cjs` picks on 8 cores. A worker holds about 1 GB (an api worker's heap can pass 3 GB), and the e2e job's stack
@@ -141,17 +140,14 @@ E2E_CODE_API_PORT=18990 E2E_RAG_API_PORT=18991 E2E_MANAGEMENT_OIDC_PORT=18992 E2
 
 - **The ports are all overridable** (`playwright.config.mock.ts` writes the overrides into the generated `librechat.e2e.yaml`; the defaults are 3080
   and 8765 to 8792, which the owner's live install and a developer's own head also use). The `e2e` job uses the 3394 and 189xx/190xx set above, clear
-  of `det` (3093) and the boot jobs. Only one run per set of ports at a time, and one worker: the specs share one signed-in user and one head. That user's session and refresh token last six hours (`e2e/setup/env.ts`): with the hour they had, a long run whose specs retried passed the hour and every spec after it failed on the login page (2026-12-03, 6 of 17 failures). With two runners on the box the job's
-  `Run the suite` step runs under `deploy/fork/e2e-run.mjs` (LOR-909, LOR-809), which takes `~/.cache/tmp/dind.lock` and then `~/.cache/tmp/ci-locks/e2e-ports.lock`: two runs
-  of the job (a PR and a push to main, or two PRs) run it one after the other, and never beside a Docker-in-Docker install proof (the suite is an hour of the box's cores and memory). The wrapper tags every process the
-  suite starts with its own pid and start time, takes them all down when the job is cancelled or times out and when the suite ends, ends the suite 20 s after Playwright's summary if its process
-  has not (a fixture server once held the step open until the job's timeout), and, before it waits for a lock, stops any tagged process whose wrapper no longer exists (a cancelled run once left
-  Playwright and a fixture server on port 18965 for eight days, and every later run failed at start). A process of a live run is never touched. A final `if: always()` step runs
-  `node deploy/fork/e2e-run.mjs --reap` for a job that was cancelled. A hand run on the devbox takes the same locks:
-  `node deploy/fork/e2e-run.mjs --lock ~/.cache/tmp/dind.lock --lock ~/.cache/tmp/ci-locks/e2e-ports.lock -- npx playwright test ...`.
+  of `det` (3093) and the boot jobs. Only one run per set of ports at a time, and one worker: the specs share one signed-in user and one head. That user's session and refresh token last six hours (`e2e/setup/env.ts`): with the hour they had, a long run whose specs retried passed the hour and every spec after it failed on the login page (2026-12-03, 6 of 17 failures). The job's `Run the suite` step runs under `deploy/fork/e2e-run.mjs` (LOR-909, LOR-809), and each of its eight shards (`--shard=n/8`) has a hosted VM of its own, so the ports are the same in every shard. The wrapper tags every process the
+  suite starts with its own pid and start time, takes them all down when the job is cancelled or times out and when the suite ends, and ends the suite 20 s after Playwright's summary if its process
+  has not (a fixture server once held the step open until the job's timeout). It also takes `--lock <file>` options, for a hand run that must not overlap another on one machine, and `--reap` stops a tagged process whose wrapper no longer exists (a cancelled run once left
+  Playwright and a fixture server on port 18965 for eight days, and every later run failed at start): neither is needed on a fresh VM. A hand run on a shared machine takes a lock of its own:
+  `node deploy/fork/e2e-run.mjs --lock ~/.cache/tmp/e2e-ports.lock -- npx playwright test ...`.
 - **Chromium fails a page's requests with `ERR_NETWORK_CHANGED` when the host's network changes, and the suite cannot be isolated from it here.** Any address or link change on any host interface
   aborts what the browser has in flight, and Chromium has no switch to ignore it (Chromium issue 40175348). This box has some 33 interfaces (a bridge per compose project, a veth per container), and
-  the `boot`, `det` and `base` jobs, the other runners' jobs and the owner's containers change them all day. PR #478's run lost `pinned-row-menus` that way: 84 `ERR_NETWORK_CHANGED` failures of the
+  the compose projects of `boot` and `det`, other jobs and the owner's containers change them all day. PR #478's run lost `pinned-row-menus` that way: 84 `ERR_NETWORK_CHANGED` failures of the
   page's own scripts while `goto` loaded `/c/new`, the head's stale-asset recovery (`index.html`) reloaded the page and `getAccessToken`'s `page.evaluate` died with "Execution context was destroyed"
   (a hand run with address churn on an interface of the browser's own network failed the same helper with "Failed to fetch"). A private network namespace (`unshare --user --map-root-user --net`) does
   hide the host's interfaces (a 120-script page: 1562 failures with churn, 0 in a nested namespace), but it has a loopback and no route out, and Monaco's loader fetches the artifact editor from a CDN:
@@ -429,7 +425,7 @@ tag back apart, so a rollback to one is the same `docker tag` or `<state>/image`
 it); `deploy/overlay/build.mjs` calls the same function (`docs/overlay.md`), so the base and the
 overlay agree on the release and the source.
 
-**The CI `base` job builds the same image, and `boot` and `det` refuse a base built from another
+**The CI `image` job builds the same image, and `boot` and `det` refuse a base built from another
 tree** (`packages/cli/lib/ci-boot.mjs`, `assertBaseMatchesSource`, which replaced the check against
 the submodule's gitlink): they read `git rev-parse HEAD:apps/librechat`, look up
 `assistant-librechat:src-<tree12>` and compare its revision label with the full hash. There is no
@@ -439,7 +435,7 @@ to `ci-boot.mjs`, `run-det.mjs` or `build.mjs` to use a different one, the label
 
 **This needs the `upstream` remote's tags.** The repo's own `origin` carries none of upstream's
 `v*` tags; a checkout that never fetched them (CI's `actions/checkout`) cannot derive the release
-name, which is why the `base` job tags only `src-<tree12>`, and why `images.yml` fetches upstream's
+name, which is why the `image` job tags only `src-<tree12>`, and why `images.yml` fetches upstream's
 tags (and the full history `git describe` walks) before it derives one.
 
 Measured 2026-09-19: `npm ci` plus `npm run frontend` inside the image take **7m12s** and produce
