@@ -113,7 +113,7 @@ failed on five pushes to main on 2026-10-22, each time in other files, and passe
   name, the id of the same module mocked any other way is its resolved path, so which spec of a worker asks first
   decides whether a later spec's mock of that module fires. The mock misses with no error: `AuthService`'s CloudFront
   cases and `optionalShareFileAuth` failed their call-count assertions on a cold cache, where the order of the
-  files differs, and passed alone. `deploy/fork/spec-mocks.test.mjs` (`pnpm test`) fails on the option.
+  files differs, and passed alone.
 - **A `beforeAll` that boots the server or a route tree passes `BOOT_TIMEOUT_MS`** (`api/test/bootTimeout.js`, 120 s)
   as its timeout, and requires the heavy module in the hook rather than in the first test. `require('~/server')` took
   34 s with a warm transform cache and 86 s with a cold one on a box at load average 30, against the 30 s every

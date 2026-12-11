@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { hasBinary, needs } from "../../deploy/test-sandbox/prerequisites.mjs";
 import { mergeBanks, validateMap } from "./merge-banks.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -24,9 +25,10 @@ describe("merge-banks map validation", () => {
   });
 });
 
-const dockerOk = spawnSync("docker", ["image", "inspect", IMAGE], { stdio: "ignore" }).status === 0;
+// `docker run` pulls the image when this machine lacks it, so the prerequisite is a container engine that answers.
+const NEEDS_DOCKER = needs("a container engine that answers `docker info`", () => hasBinary("docker") && spawnSync("docker", ["info"], { stdio: "ignore" }).status === 0);
 
-describe("merge-banks on a throwaway Postgres", { skip: dockerOk ? false : `docker or ${IMAGE} is not available` }, () => {
+describe("merge-banks on a throwaway Postgres", { skip: NEEDS_DOCKER }, () => {
   const name = `merge-banks-test-${process.pid}`;
   const DB = "postgresql://postgres:pw@127.0.0.1:5432/hs";
   const psqlCmd = `docker exec -i ${name} psql`;

@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { readLast } from "./decision-log.mjs";
 import { writeBrowserSecret, writeTenant } from "../dispatch-mcp/multi-user.fixture.mjs";
 import { IDENTITY_HEADER, signIdentity } from "@assistant/core/identity.mjs";
-import { acquireCdpSlot } from "../browser-guard/cdp-slot.fixture.mjs";
+import { freePort } from "../browser-guard/free-port.fixture.mjs";
 import { looseListing } from "../browser-guard/listing.fixture.mjs";
 import { startListeningServer } from "../core/listening-server.fixture.mjs";
 
@@ -33,10 +33,8 @@ const ORIGIN = "https://portal.client.example";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function boot(t, { routing = false, pageUrl, env = {}, shimEnv } = {}) {
-  // The fake Chrome sits on a slot's debugging port (`939<slot>`); the slot is locked, because the real-Chrome test needs one too and the files run side by side.
-  const lease = await acquireCdpSlot();
-  t.after(() => lease.release());
-  const { port: cdpPort } = lease;
+  // The fake Chrome sits on a debugging port of its own, so the files that run side by side never meet on one.
+  const cdpPort = await freePort();
 
   const home = mkdtempSync(join(tmpdir(), "assistant-secret-flow-"));
   // The password is asked of the person whose profile it is: the profile `acme` is driven by a mount the installation's owner holds.

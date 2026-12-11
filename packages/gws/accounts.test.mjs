@@ -8,10 +8,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { needsBinary } from "../../deploy/test-sandbox/prerequisites.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const python = spawnSync("python3", ["--version"], { encoding: "utf8" });
-const skip = python.status === 0 ? false : "python3 is not installed";
+const skip = needsBinary("python3");
 
 const run = (code, env = {}) => spawnSync("python3", ["-c", `import sys, json; sys.path.insert(0, ${JSON.stringify(HERE)})\n${code}`], { encoding: "utf8", env: { ...process.env, ...env } });
 

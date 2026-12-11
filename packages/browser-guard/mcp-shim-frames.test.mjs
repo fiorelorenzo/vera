@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FRAME_ID, FRAME_LINE, createFrameStore, discardSavedShot, frameLine, frameRecord, imageKind, probeSite, selectedPageId, probeText } from "./frames.mjs";
-import { acquireCdpSlot } from "./cdp-slot.fixture.mjs";
+import { freePort } from "./free-port.fixture.mjs";
 
 const SHIM = join(dirname(fileURLToPath(import.meta.url)), "mcp-shim.mjs");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -126,17 +126,12 @@ async function withShim(t, { flags = ["--page-frames"], env = {}, cdp = false, s
   });
   await new Promise((r) => service.listen(0, "127.0.0.1", r));
   const port = service.address().port;
-  // With the secret tools on, the shim reads the browser's debugging port for which tabs exist: the fake serves it.
-  let lease = null;
-  if (cdp) {
-    lease = await acquireCdpSlot();
-    t.after(() => lease.release());
-  }
-  const cdpPort = lease ? lease.port : 9391;
+  // The shim is pointed at a debugging port of its own. With the secret tools on it reads that port for which tabs exist, and the fake serves it.
+  const cdpPort = await freePort();
   const shim = spawn(process.execPath, [SHIM, ...flags, "--", process.execPath, join(dir, "fake-browser.mjs"), "--browserUrl", `http://127.0.0.1:${cdpPort}`], {
     env: {
       ...process.env, BROWSER_GATE_URL: `http://127.0.0.1:${port}/browser-gate`, BROWSER_BROKER_URL: "http://127.0.0.1:1/ensure", BROWSER_BROKER_TIMEOUT_MS: "300",
-      BROWSER_INITIATOR: "person", FAKE_DIR: dir, ...(lease ? { FAKE_CDP_PORT: String(lease.port) } : {}), BROWSER_FRAME_DIR: frameDir, BROWSER_SECRET_WAIT_MS: "300", ...env,
+      BROWSER_INITIATOR: "person", FAKE_DIR: dir, ...(cdp ? { FAKE_CDP_PORT: String(cdpPort) } : {}), BROWSER_FRAME_DIR: frameDir, BROWSER_SECRET_WAIT_MS: "300", ...env,
     },
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -183,7 +178,7 @@ async function withShim(t, { flags = ["--page-frames"], env = {}, cdp = false, s
     shim.stdin.end();
     return exited;
   };
-  return fn({ call, calls, seen, answers, setState, files, pics, records, frameDir, rpc, end, stderr, dir });
+  return fn({ call, calls, seen, answers, setState, files, pics, records, frameDir, rpc, end, stderr, dir, cdpPort });
 }
 
 const texts = (result) => result.content.filter((c) => c.type === "text").map((c) => c.text);
@@ -191,7 +186,7 @@ const frameOf = (result) => texts(result).map((l) => FRAME_LINE.exec(l)?.[1]).fi
 const internalCalls = (calls) => calls.filter((c) => c.internal).map((c) => c.name);
 
 test("a page-changing call gets a frame: one extra line, a 0600 file in a 0700 directory, and no image for the model", async (t) => {
-  await withShim(t, {}, async ({ call, calls, files, records, frameDir, seen }) => {
+  await withShim(t, {}, async ({ call, calls, files, records, frameDir, seen, cdpPort }) => {
     const result = await call("click", { pageId: 1, uid: "1_4" });
     assert.equal(result.isError ?? false, false);
     assert.deepEqual(texts(result).slice(0, -1), ["Successfully done"], "the browser server's own text is untouched");
@@ -208,7 +203,7 @@ test("a page-changing call gets a frame: one extra line, a 0600 file in a 0700 d
     assert.deepEqual(readFileSync(join(frameDir, `${id}.jpg`)), JPEG);
     // The record of the tab the picture shows: the page number, the profile's port, the site and title, the tool and the time.
     const record = records()[id];
-    assert.deepEqual({ ...record, ts: typeof record.ts }, { v: 1, port: 9391, pageId: 1, title: "Trattoria Luna", tool: "click", ts: "number" });
+    assert.deepEqual({ ...record, ts: typeof record.ts }, { v: 1, port: cdpPort, pageId: 1, title: "Trattoria Luna", tool: "click", ts: "number" });
     assert.ok(Math.abs(record.ts - Date.now()) < 10_000);
     // What the shim asked the browser server for on its own behalf: which page is selected, the page brought to the front (a
     // screenshot of a page that is not in front is never answered), a screenshot of it, and a page read.
@@ -220,7 +215,7 @@ test("a page-changing call gets a frame: one extra line, a 0600 file in a 0700 d
     // The handoff check was asked as a read (it is no mutation), for this profile.
     const control = seen.filter((s) => s.url.endsWith("/control") && s.body.tool === "browser_frame").at(-1).body;
     assert.equal(control.mutating, false);
-    assert.equal(control.cdpPort, 9391);
+    assert.equal(control.cdpPort, cdpPort);
   });
 });
 

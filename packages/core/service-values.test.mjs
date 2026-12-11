@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { UNITS, UNIT_TENANT_FEATURE, defaultRepoRoot, featuresFromTenant, mergeValues } from "./service-values.mjs";
 
 const enabled = (features) => UNITS.filter((unit) => features[unit.feature] !== false).map((unit) => unit.output);
@@ -87,7 +88,21 @@ test("the notifier and the watch server run only when their flags are on; they p
 test("a credential under the home directory keeps %h in its path, so the values do not depend on whose checkout computed them", () => {
   const v = withClientsDir(join(homedir(), ".config", "assistant", "credentials"), () => mergeValues({}, tenantPosting()));
   assert.equal(v.watchTokenFile, "%h/.config/assistant/credentials/homebase/watch.token");
-  assert.match(defaultRepoRoot(), /^%h(\/|$)/);
+});
+
+test("the repo root is written relative to the home directory when it lives there, wherever the checkout is", () => {
+  const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const saved = process.env.HOME;
+  try {
+    process.env.HOME = dirname(repoRoot);
+    assert.equal(defaultRepoRoot(), `%h/${basename(repoRoot)}`);
+    process.env.HOME = repoRoot;
+    assert.equal(defaultRepoRoot(), "%h");
+    process.env.HOME = join(repoRoot, "elsewhere");
+    assert.equal(defaultRepoRoot(), repoRoot);
+  } finally {
+    process.env.HOME = saved;
+  }
 });
 
 function tenantServingPages({ pagesPort = 8325 } = {}) {

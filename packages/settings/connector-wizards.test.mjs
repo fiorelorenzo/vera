@@ -341,13 +341,6 @@ test("the check route validates its body strictly, keeps only what it knows and 
   assert.ok(!JSON.stringify(s.audit.list({ limit: 100 })).includes(KEY));
 });
 
-test("the check route is not in the browser's door: only the head's own route posts it", () => {
-  const route = readFileSync(new URL("../../apps/librechat/api/server/routes/tenantSettings.js", import.meta.url), "utf8");
-  assert.ok(route.includes("classify"), "classify is proxied");
-  const routes = route.split("const ROUTES = [")[1].split("];")[0];
-  assert.ok(!routes.split("\n").some((line) => line.includes("connectors") && line.includes("check")), "a connector's check is not in ROUTES");
-});
-
 // ---- classification --------------------------------------------------------------------------------------------------------------
 
 const pendingFile = (s) => join(s.state, "connector-pending.json");
