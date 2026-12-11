@@ -1,0 +1,35 @@
+{
+  "id": "write-replay",
+  "voice": "ops",
+  "text": "[det:write-replay] set my status to on-call twice",
+  "decisions": [
+    "approve",
+    "approve"
+  ],
+  "expect": {
+    "cards": [
+      {
+        "tools": [
+          "set_status_mcp_receipts"
+        ],
+        "subagent": false
+      },
+      {
+        "tools": [
+          "set_status_mcp_receipts"
+        ],
+        "subagent": false
+      }
+    ],
+    "mcpCalls": [
+      {
+        "server": "receipts",
+        "tool": "set_status",
+        "arguments": {
+          "value": "on-call"
+        }
+      }
+    ],
+    "finalTextIncludes": "was a replay and did not run again"
+  }
+}

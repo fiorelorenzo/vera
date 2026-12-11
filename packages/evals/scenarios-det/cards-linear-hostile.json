@@ -1,0 +1,17 @@
+{
+  "id": "cards-linear-hostile",
+  "voice": "cards",
+  "text": "[det:cards-linear-hostile] list the issues from the odd workspace",
+  "decisions": [],
+  "expect": {
+    "cards": [],
+    "mcpCalls": [
+      {
+        "server": "linear-hostile",
+        "tool": "list_issues",
+        "arguments": {}
+      }
+    ],
+    "finalTextIncludes": "Six issues came back"
+  }
+}

@@ -1,0 +1,86 @@
+/**
+ * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ *
+ * The signed identity of the signed-in person (LOR-637), the value the head sends the host services in
+ * `x-assistant-identity` so they know whose call it is. Byte for byte what `packages/core/identity.mjs` signs and
+ * verifies (a spec cross-checks the two):
+ *
+ *   v1.<base64url JSON {uid, email, iat, exp, aud?}>.<base64url HMAC-SHA256(key, "v1." + the claims part)>
+ *
+ * The key is `ASSISTANT_IDENTITY_KEY` (secrets.env). Without it nothing is signed and the caller must not send the
+ * call: a host service refuses an unidentified one anyway. A user id is only ever taken
+ * from the verified session (`req.user`), never from a body, a query or a tool argument.
+ */
+const { createHmac } = require('node:crypto');
+
+const IDENTITY_HEADER = 'x-assistant-identity';
+const VERSION = 'v1';
+const DEFAULT_TTL_SEC = 60;
+const MAX_TTL_SEC = 300;
+const UID = /^[A-Za-z0-9._:-]{1,64}$/;
+const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}$/;
+/** The placeholder a rendered MCP header carries for the head to fill per request: `{{ASSISTANT_IDENTITY:<aud>}}`. */
+const IDENTITY_PLACEHOLDER = /\{\{ASSISTANT_IDENTITY:([a-z][a-z-]{0,31})\}\}/g;
+
+const b64 = (value) => Buffer.from(value).toString('base64url');
+
+const identityKey = () => {
+  const key = process.env.ASSISTANT_IDENTITY_KEY ?? '';
+  return key.length >= 32 ? key : null;
+};
+
+/** The user a request is for, as the id and the email of the signed-in session, or null. */
+function personOf(user) {
+  const uid = String(user?.id ?? user?._id ?? '');
+  const email = String(user?.email ?? '').trim();
+  return UID.test(uid) && EMAIL.test(email) ? { uid, email } : null;
+}
+
+/**
+ * The signed value for `user`, for the service named `aud`; null when there is no key or the session has no usable
+ * id and email.
+ * @param {{ id?: string, _id?: unknown, email?: string } | null | undefined} user
+ * @param {{ aud?: string, now?: number, ttlSec?: number, key?: string | null }} [opts] `now` in milliseconds
+ */
+function signIdentity(
+  user,
+  { aud, now = Date.now(), ttlSec = DEFAULT_TTL_SEC, key = identityKey() } = {},
+) {
+  const person = personOf(user);
+  if (!person || !key || ttlSec < 1 || ttlSec > MAX_TTL_SEC) {
+    return null;
+  }
+  const iat = Math.floor(now / 1000);
+  const claims = {
+    uid: person.uid,
+    email: person.email.toLowerCase(),
+    iat,
+    exp: iat + ttlSec,
+    ...(aud ? { aud: String(aud) } : {}),
+  };
+  const body = `${VERSION}.${b64(JSON.stringify(claims))}`;
+  return `${body}.${b64(createHmac('sha256', key).update(body).digest())}`;
+}
+
+/** `{ 'x-assistant-identity': value }` for `user`, or `{}` when it cannot be signed (the caller then does not send). */
+function identityHeaders(user, opts = {}) {
+  const value = signIdentity(user, opts);
+  return value ? { [IDENTITY_HEADER]: value } : {};
+}
+
+/** Replaces every `{{ASSISTANT_IDENTITY:<aud>}}` in `text` with `user`'s value for that audience; unsignable leaves it out (empty). */
+function fillIdentity(text, user, opts = {}) {
+  return String(text).replace(
+    IDENTITY_PLACEHOLDER,
+    (_m, aud) => signIdentity(user, { ...opts, aud }) ?? '',
+  );
+}
+
+module.exports = {
+  IDENTITY_HEADER,
+  IDENTITY_PLACEHOLDER,
+  signIdentity,
+  identityHeaders,
+  fillIdentity,
+  personOf,
+};

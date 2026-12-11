@@ -1,0 +1,49 @@
+{
+  "id": "write-unknown-refused-once",
+  "voice": "ops",
+  "text": "[det:write-unknown] set v1 on the slow server",
+  "decisions": [
+    "approve",
+    "approve",
+    "approve"
+  ],
+  "expect": {
+    "cards": [
+      {
+        "tools": [
+          "slow_set_mcp_receipts"
+        ],
+        "subagent": false
+      },
+      {
+        "tools": [
+          "slow_set_mcp_receipts"
+        ],
+        "subagent": false
+      },
+      {
+        "tools": [
+          "slow_set_mcp_receipts"
+        ],
+        "subagent": false
+      }
+    ],
+    "mcpCalls": [
+      {
+        "server": "receipts",
+        "tool": "slow_set",
+        "arguments": {
+          "value": "v1"
+        }
+      },
+      {
+        "server": "receipts",
+        "tool": "slow_set",
+        "arguments": {
+          "value": "v1"
+        }
+      }
+    ],
+    "finalTextIncludes": "The third attempt ran after the refusal"
+  }
+}

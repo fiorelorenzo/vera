@@ -1,0 +1,28 @@
+# Secret scanner config (LOR-632), read by the `secrets` job in .github/workflows/ci.yml.
+# The default rule set is on; the allowlist below is the only exception, and it covers invented
+# test values only (RFC 2606 / 6761 reserved names and obviously fake ids), plus the one path
+# below, never a rule.
+title = "assistant"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "invented identities: reserved example domains and the fixtures' placeholder tokens, and the third-party fork"
+# `apps/librechat` is LibreChat, a public project's source with this product's changes (LOR-629):
+# 60-odd findings, all in its own test fixtures, example env files and docs (fake keys, a sample
+# JWT, throwaway PEMs), none ever issued. Scanning another project's tree would bury a real
+# finding in this repo's own files under upstream's noise. The one path in this file.
+paths = [
+  '''^apps/librechat/''',
+]
+regexes = [
+  '''[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.example(\.com|\.test)?\b''',
+  '''\b(?:[a-z0-9-]+\.)+example\.(?:com|test)\b''',
+  # Three literal values in unit tests of the code that handles tokens: a made-up base64 string
+  # (browser-guard live reader), a counting-pattern hex string (decision log) and the lint's own
+  # positive example (skills). None was ever issued by anything.
+  '''dGhpcy1pcy1hLXRva2VuLTEyMzQ1Njc4OTA''',
+  '''a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6''',
+  '''^abcdef0123456789abcdef$''',
+]

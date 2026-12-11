@@ -1,0 +1,174 @@
+// LOR-634: applying a change. After a commit the service builds a plan from the restart class of what changed, and runs it
+// one step at a time through an executor, in order, one job at a time (two applies never run over each other). The job is a
+// file the head polls: which steps ran, how each ended, what the last of its output said (credential-shaped text removed).
+//
+//   live      nothing to do: it is read the next time it is used
+//   sync      `assistant apply --class sync`  (agents, then the head restarts), and the roles when roles changed
+//   service   restart the named host units
+//   render    `assistant apply --class render --skip-sync` (= `assistant up` up to the head running what was rendered), the units, the named
+//             units restarted, then `assistant apply --class sync`: the sync asks the head for every server's tools, and a service that reads
+//             the tenant once at start (the browser broker, which a new browser's tools need) has to run the change by then
+//   rebuild   baked into the head's image. `settings.rebuild: queue` renders what can be rendered and says the image must be
+//             rebuilt; `run` builds it, then renders
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const KEEP = 60;
+const OWN_UNIT = "assistant-settings.service";
+const DOCTOR = { kind: "apply", class: "doctor" };
+const RENDER = { kind: "apply", class: "render", roles: false, doctor: false, sync: false };
+
+/**
+ * The steps for a restart class. `roles` adds the roles sync; `rebuild` is `queue` or `run`; `enable` and `disable` are the
+ * units a feature switch adds or takes away (`units.mjs`), installed and started, or stopped and removed, by the `units` step. `doctor: false` leaves the
+ * closing doctor out of a render: a Telegram key saved before anybody signed in (LOR-782) renders and starts everything, and the doctor would fail on the one
+ * thing that is not there yet, the login the person makes next.
+ */
+export function planFor(request) {
+  const plan = basePlan(request);
+  const { enable = [], disable = [] } = request;
+  if ((enable.length > 0 || disable.length > 0) && !plan.some((s) => s.kind === "units")) {
+    // A switch for a unit changed under a class that does not render: still install or remove the unit, before any restart.
+    const at = plan.findIndex((s) => s.kind === "restartUnit");
+    plan.splice(at === -1 ? plan.length : at, 0, { kind: "units", enable, disable });
+  }
+  return plan;
+}
+
+function basePlan({ restart, services = [], roles = false, rebuild = "queue", enable = [], disable = [], doctor = true }) {
+  // Restarting the Settings service from a job it is running would end the job: the operator does that one.
+  const gone = new Set([...disable, OWN_UNIT]);
+  const restarts = services.filter((unit) => !gone.has(unit)).map((unit) => ({ kind: "restartUnit", unit }));
+  const units = { kind: "units", enable, disable };
+  switch (restart) {
+    case "live":
+      return roles ? [{ kind: "apply", class: "sync", roles: true }] : [];
+    case "sync":
+      return [{ kind: "apply", class: "sync", roles }];
+    case "service":
+      return [...restarts, ...(roles ? [{ kind: "apply", class: "sync", roles: true }] : [])];
+    // The doctor is the last step, after the units a feature switch added are installed and started: run inside `up` it would report
+    // the new unit inactive and fail a change that is fine (LOR-659). The sync comes after the restarts: run inside `up` it asked the head
+    // for a new browser's tools while the broker still ran the old tenant, and failed the change (measured renaming a browser, 2026-11-21).
+    case "render":
+      return [{ ...RENDER }, units, ...restarts, { kind: "apply", class: "sync", roles }, ...(doctor ? [DOCTOR] : [])];
+    case "rebuild":
+      return [...(rebuild === "run" ? [{ kind: "rebuild" }] : []), { ...RENDER }, units, ...restarts, { kind: "apply", class: "sync", roles }, DOCTOR];
+    default:
+      throw new Error(`unknown restart class ${restart}`);
+  }
+}
+
+const label = (step) => (step.kind === "apply" ? `apply:${step.class}${step.roles ? "+roles" : ""}${step.doctor === false ? " (no doctor)" : ""}${step.sync === false ? " (no sync)" : ""}` : step.kind === "restartUnit" ? `restart:${step.unit}` : step.kind === "units" ? `units (+${step.enable.length} -${step.disable.length})` : step.kind);
+
+/**
+ * @param {{ dir: string, executor: { run(step: object): Promise<{ok: boolean, code: number|null, output: string}> }, now?: () => Date, rebuild?: "queue"|"run" }} options
+ */
+export function createJobs({ dir, executor, now = () => new Date(), rebuild = "queue" }) {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  let chain = Promise.resolve();
+
+  const fileOf = (id) => join(dir, `${id}.json`);
+  const save = (job) => {
+    const tmp = `${fileOf(job.id)}.tmp`;
+    writeFileSync(tmp, `${JSON.stringify(job, null, 2)}\n`, { mode: 0o600 });
+    renameSync(tmp, fileOf(job.id));
+  };
+  const read = (id) => (/^[0-9a-z-]+$/.test(id) && existsSync(fileOf(id)) ? JSON.parse(readFileSync(fileOf(id), "utf8")) : null);
+
+  // A service that stopped while a job was queued or running left it unfinished: say so rather than show it running forever.
+  for (const name of readdirSync(dir).filter((n) => n.endsWith(".json"))) {
+    const job = read(name.slice(0, -5));
+    if (job && (job.status === "queued" || job.status === "running")) {
+      job.status = "failed";
+      job.message = "the Settings service stopped before this finished; the change is saved, apply it again";
+      job.finishedAt = now().toISOString();
+      save(job);
+    }
+  }
+
+  function prune() {
+    const names = readdirSync(dir).filter((n) => n.endsWith(".json")).sort();
+    for (const name of names.slice(0, Math.max(0, names.length - KEEP))) rmSync(join(dir, name), { force: true });
+  }
+
+  async function execute(job) {
+    job.status = "running";
+    job.startedAt = now().toISOString();
+    save(job);
+    for (const step of job.steps) {
+      step.status = "running";
+      step.startedAt = now().toISOString();
+      save(job);
+      let result;
+      try {
+        result = await executor.run(step.spec);
+      } catch (err) {
+        result = { ok: false, code: null, output: String(err.message ?? err) };
+      }
+      step.endedAt = now().toISOString();
+      step.status = result.ok ? "ok" : "failed";
+      step.code = result.code;
+      step.output = result.output;
+      if (!result.ok) {
+        job.status = "failed";
+        job.message = `${step.label} failed${result.code === null ? "" : ` (exit ${result.code})`}; the change is saved. Fix the cause and apply it again, or undo the change.`;
+        for (const rest of job.steps) if (rest.status === "pending") rest.status = "skipped";
+        job.finishedAt = now().toISOString();
+        save(job);
+        return;
+      }
+    }
+    job.status = job.needsRebuild ? "needs-rebuild" : "done";
+    job.message = job.needsRebuild ? "Saved and applied as far as it goes: this change is part of the head's image, which an operator must rebuild (several minutes)." : job.steps.length === 0 ? "Saved. It takes effect the next time it is used." : "Applied.";
+    if (job.services.includes(OWN_UNIT)) job.message += ` The Settings service itself reads this at start: an operator restarts ${OWN_UNIT}.`;
+    job.finishedAt = now().toISOString();
+    save(job);
+  }
+
+  /**
+   * Queues a job for a restart class. Returns the job (status `queued`, or already `done` when there is nothing to run).
+   * @param {{ restart: string, services?: string[], roles?: boolean, enable?: string[], disable?: string[], commit?: string|null, actor?: object, summary?: string, doctor?: boolean }} request
+   */
+  function enqueue({ restart, services = [], roles = false, enable = [], disable = [], commit = null, actor = null, summary = "", doctor = true }) {
+    const id = `${now().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14)}-${randomBytes(3).toString("hex")}`;
+    const steps = planFor({ restart, services, roles, rebuild, enable, disable, doctor }).map((spec) => ({ label: label(spec), spec, status: "pending" }));
+    const job = {
+      id,
+      createdAt: now().toISOString(),
+      commit,
+      actor: actor ? { email: actor.email ?? null } : null,
+      summary,
+      restart,
+      services,
+      roles,
+      enable,
+      disable,
+      doctor,
+      steps,
+      needsRebuild: restart === "rebuild" && rebuild === "queue",
+      status: "queued",
+      message: "",
+    };
+    save(job);
+    prune();
+    chain = chain.then(() => execute(job)).catch(() => {});
+    return structuredClone(job);
+  }
+
+  return {
+    enqueue,
+    get: read,
+    /** The newest jobs first. */
+    list: (limit = 20) =>
+      readdirSync(dir)
+        .filter((n) => n.endsWith(".json"))
+        .sort()
+        .reverse()
+        .slice(0, limit)
+        .map((n) => JSON.parse(readFileSync(join(dir, n), "utf8"))),
+    /** Resolves when every queued job has finished (tests, shutdown). */
+    idle: () => chain,
+  };
+}

@@ -1,0 +1,229 @@
+// A person's library over HTTP (LOR-919), against a real git working copy and a real server. The person is the one the
+// identity names; a body or a path never chooses whose library is read or written.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createStore } from "./store.mjs";
+import { createLibraryRoutes } from "./library-http.mjs";
+import { serveMcp } from "./mcp-http.mjs";
+
+const A = "65f0c1a2b3c4d5e6f7a8b9c0";
+const B = "65f0c1a2b3c4d5e6f7a8b9c1";
+/** The identity header carries `<user id>:<email>` in these tests; who holds skills.create is the test's tenant. */
+const WRITERS = new Set([A]);
+const authorize = (headers, capability) => {
+  const raw = headers["x-assistant-identity"];
+  if (!raw) return { ok: false, status: 401, reason: "the request names nobody" };
+  const [userId, email] = String(raw).split(":");
+  if (capability && !WRITERS.has(userId)) return { ok: false, status: 403, reason: `this account does not hold ${capability}` };
+  return { ok: true, caller: { userId, email } };
+};
+const skill = {
+  description: "Use when a change is about to be merged and the CI status has not been read this turn.",
+  body: "Read the `ci` check on the PR before saying it is green.",
+};
+
+async function withApi(fn, { usage } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "skills-library-http-"));
+  const store = createStore({ dir, knownVoices: ["chat"] });
+  await store.init();
+  const server = serveMcp({ port: 0, token: "bearer-token", serverName: "skills", tools: [], call: async () => ({ text: "" }), http: createLibraryRoutes({ store, authorize, usage }) });
+  await new Promise((resolve) => server.once("listening", resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const call = async (method, path, { who, body, headers = {} } = {}) => {
+    const res = await fetch(`${base}${path}`, {
+      method,
+      headers: { authorization: "Bearer bearer-token", ...(who ? { "x-assistant-identity": who } : {}), ...(body ? { "content-type": "application/json" } : {}), ...headers },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return { status: res.status, body: await res.json() };
+  };
+  try {
+    await fn({ call, store, dir });
+  } finally {
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("a request with no identity is 401 and changes nothing", async () => {
+  await withApi(async ({ call, store }) => {
+    assert.equal((await call("GET", "/v1/library/skills")).status, 401);
+    assert.equal((await call("PUT", "/v1/library/skills/checking-ci-before-merge", { body: skill })).status, 401);
+    assert.deepEqual(await store.library(A).list(), []);
+  });
+});
+
+test("the person comes from the identity: a body naming another person changes nothing of theirs", async () => {
+  await withApi(async ({ call, store }) => {
+    const r = await call("PUT", "/v1/library/skills/checking-ci-before-merge", { who: `${A}:a@example.com`, body: { ...skill, key: B, person: B, userId: B } });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.action, "create");
+    assert.ok(await store.library(A).get("checking-ci-before-merge"));
+    assert.equal(await store.library(B).get("checking-ci-before-merge"), null);
+    const listB = await call("GET", "/v1/library/skills", { who: `${B}:b@example.com` });
+    assert.deepEqual(listB.body.skills, []);
+  });
+});
+
+test("a person without skills.create reads their library and is refused a write with 403", async () => {
+  await withApi(async ({ call }) => {
+    const read = await call("GET", "/v1/library/skills", { who: `${B}:b@example.com` });
+    assert.equal(read.status, 200);
+    assert.equal(read.body.canWrite, false);
+    const write = await call("PUT", "/v1/library/skills/checking-ci-before-merge", { who: `${B}:b@example.com`, body: skill });
+    assert.equal(write.status, 403);
+    assert.match(write.body.message, /skills\.create/);
+  });
+});
+
+test("a refused write answers 400 with the lint's problems", async () => {
+  await withApi(async ({ call }) => {
+    const r = await call("PUT", "/v1/library/skills/checking-ci-before-merge", { who: `${A}:a@example.com`, body: { ...skill, description: "Merging things." } });
+    assert.equal(r.status, 400);
+    assert.equal(r.body.code, "refused");
+    assert.match(r.body.problems.map((p) => p.message).join("\n"), /Use when/);
+  });
+});
+
+test("rules, a proposal and its approval through the API change the rules file", async () => {
+  await withApi(async ({ call, dir }) => {
+    const who = `${A}:a@example.com`;
+    assert.equal((await call("PUT", "/v1/library/rules/rules.md", { who, body: { text: "Ask before deploying.\n" } })).status, 200);
+    const made = await call("POST", "/v1/library/proposals", { who, body: { target: "rules/rules.md", before: "Ask before deploying.", after: "Ask before deploying to production.", why: "staging is free" } });
+    assert.equal(made.status, 200);
+    const listed = await call("GET", "/v1/library/proposals?state=open", { who });
+    assert.equal(listed.body.proposals.length, 1);
+    const decided = await call("POST", `/v1/library/proposals/${made.body.id}`, { who, body: { decision: "approve" } });
+    assert.equal(decided.body.state, "approved");
+    assert.equal(readFileSync(join(dir, "people", A, "rules", "rules.md"), "utf8"), "Ask before deploying to production.\n");
+    const rules = await call("GET", "/v1/library/rules", { who });
+    assert.equal(rules.body.files.rules, "Ask before deploying to production.\n");
+    assert.equal((await call("PUT", "/v1/library/rules/other.md", { who, body: { text: "x" } })).status, 404);
+  });
+});
+
+test("a request that names a machine writes as that machine's coding agent, and a body cannot change that", async () => {
+  await withApi(async ({ call, store, dir }) => {
+    const who = `${A}:a@example.com`;
+    const made = await call("PUT", "/v1/library/skills/checking-ci-before-merge", {
+      who,
+      body: { ...skill, actor: "person", machine: "other" },
+      headers: { "x-assistant-machine": "devbox", "x-assistant-agent": "omp" },
+    });
+    assert.equal(made.status, 200);
+    const entry = (await store.library(A).history({ name: "checking-ci-before-merge" }))[0];
+    assert.equal(entry.actor, `agent:${A}/devbox/omp`);
+    assert.equal(entry.machine, "devbox");
+    // The agent is `unknown` when the header is missing or is not a name; an agent may not decide a proposal.
+    const edited = await call("PUT", "/v1/library/skills/checking-ci-before-merge", {
+      who,
+      body: { ...skill, body: "Read the `ci` check on the PR before saying it is green, every time." },
+      headers: { "x-assistant-machine": "devbox", "x-assistant-agent": "Not A Name!" },
+    });
+    assert.equal(edited.status, 200);
+    assert.equal((await store.library(A).history({ name: "checking-ci-before-merge" }))[0].actor, `agent:${A}/devbox/unknown`);
+    const proposal = await call("POST", "/v1/library/proposals", {
+      who,
+      headers: { "x-assistant-machine": "devbox" },
+      body: { target: "rules/rules.md", before: "", after: "Ask before deploying.", why: "x" },
+    });
+    assert.equal(proposal.status, 200);
+    const decided = await call("POST", `/v1/library/proposals/${proposal.body.id}`, { who, headers: { "x-assistant-machine": "devbox" }, body: { decision: "approve" } });
+    assert.equal(decided.status, 400);
+    assert.match(decided.body.problems.map((p) => p.message).join("\n"), /only its person decides/);
+    assert.equal((await call("POST", `/v1/library/proposals/${proposal.body.id}`, { who, body: { decision: "approve" } })).status, 200);
+    assert.match(readFileSync(join(dir, "people", A, "rules", "rules.md"), "utf8"), /Ask before deploying/);
+  });
+});
+
+test("a malformed machine header is 400 and changes nothing", async () => {
+  await withApi(async ({ call, store }) => {
+    for (const machine of ["../devbox", "Dev Box", "", "a".repeat(41)]) {
+      const r = await call("PUT", "/v1/library/skills/checking-ci-before-merge", { who: `${A}:a@example.com`, body: skill, headers: { "x-assistant-machine": machine } });
+      assert.equal(r.status, 400, machine);
+    }
+    assert.deepEqual(await store.library(A).list(), []);
+  });
+});
+
+test("the library's history can be filtered by the machine that wrote, and a bad machine id is refused", async () => {
+  await withApi(async ({ call, store }) => {
+    const who = `${A}:a@example.com`;
+    const write = (name, machine) =>
+      call("PUT", `/v1/library/skills/${name}`, { who, body: { ...skill, description: `Use when ${name.replace(/-/g, " ")} comes up.` }, headers: machine ? { "x-assistant-machine": machine, "x-assistant-agent": "omp" } : {} });
+    assert.equal((await write("checking-ci-before-merge", "devbox")).status, 200);
+    assert.equal((await write("reading-the-logs-first", "laptop")).status, 200);
+    assert.equal((await write("writing-by-hand", undefined)).status, 200);
+    const mine = await call("GET", "/v1/library/history?machine=devbox", { who });
+    assert.equal(mine.status, 200);
+    assert.ok(mine.body.entries.length >= 1);
+    assert.ok(mine.body.entries.every((entry) => entry.machine === "devbox"));
+    const limited = await call("GET", "/v1/library/history?machine=devbox&limit=1", { who });
+    assert.equal(limited.body.entries.length, 1);
+    assert.equal((await call("GET", "/v1/library/history?machine=Not_An_Id", { who })).status, 400);
+    // Without the filter every machine and the person show, newest first.
+    const all = await call("GET", "/v1/library/history", { who });
+    assert.ok(all.body.entries.some((entry) => entry.machine === "laptop"));
+    assert.ok(all.body.entries.some((entry) => entry.machine === null));
+    assert.ok((await store.library(A).history({ machine: "laptop" })).every((entry) => entry.machine === "laptop"));
+  });
+});
+
+test("the history of one rules file or one machine's notes is asked with `file`, and a bad one is refused", async () => {
+  await withApi(async ({ call }) => {
+    const who = `${A}:a@example.com`;
+    assert.equal((await call("PUT", "/v1/library/rules/rules.md", { who, body: { text: "Never push to main.\n" } })).status, 200);
+    assert.equal((await call("PUT", "/v1/library/rules/writing.md", { who, body: { text: "Write short.\n" } })).status, 200);
+    assert.equal((await call("PUT", "/v1/library/machines/devbox/notes", { who, body: { text: "Node 22.\n" } })).status, 200);
+    const rules = await call("GET", "/v1/library/history?file=rules/rules.md", { who });
+    assert.equal(rules.status, 200);
+    assert.deepEqual(rules.body.entries.map((entry) => entry.op), ["rules"]);
+    const notes = await call("GET", "/v1/library/history?file=machines/devbox/notes.md&limit=5", { who });
+    assert.deepEqual(notes.body.entries.map((entry) => entry.op), ["notes"]);
+    for (const file of ["skills/x/SKILL.md", "../x", "rules/other.md", "machines/Not_An_Id/notes.md"]) {
+      assert.equal((await call("GET", `/v1/library/history?file=${encodeURIComponent(file)}`, { who })).status, 400, file);
+    }
+  });
+});
+
+test("usage is the signed person's own count of conversations per skill, over a window of 1 to 90 days", async () => {
+  const asked = [];
+  const usage = async ({ key, days }) => {
+    asked.push({ key, days });
+    return {
+      since: "2026-11-01T00:00:00.000Z",
+      byName: new Map([
+        ["revision-pr", { uses: 9, conversations: 4, lastUsed: "2026-11-20T10:00:00.000Z" }],
+        ["note-riunione", { uses: 2, conversations: 6, lastUsed: null }],
+      ]),
+    };
+  };
+  await withApi(
+    async ({ call }) => {
+      assert.equal((await call("GET", "/v1/library/usage")).status, 401, "no identity, no count");
+      const mine = await call("GET", "/v1/library/usage", { who: `${A}:a@example.com` });
+      assert.equal(mine.status, 200);
+      assert.equal(mine.body.days, 30);
+      assert.deepEqual(mine.body.skills.map((one) => [one.name, one.conversations]), [["note-riunione", 6], ["revision-pr", 4]]);
+      assert.deepEqual(asked, [{ key: A, days: 30 }], "the person is the identity's, never a parameter");
+      await call("GET", "/v1/library/usage?days=7", { who: `${B}:b@example.com` });
+      assert.deepEqual(asked[1], { key: B, days: 7 });
+      for (const bad of ["0", "91", "x", "3.5"]) assert.equal((await call("GET", `/v1/library/usage?days=${bad}`, { who: `${A}:a@example.com` })).status, 400, bad);
+    },
+    { usage },
+  );
+});
+
+test("usage that cannot be read is a 503 with its own code, and a service with no usage source says not found", async () => {
+  await withApi(async ({ call }) => {
+    const down = await call("GET", "/v1/library/usage", { who: `${A}:a@example.com` });
+    assert.equal(down.status, 503);
+    assert.equal(down.body.code, "usage_unavailable");
+  }, { usage: async () => { throw new Error("mongo down"); } });
+  await withApi(async ({ call }) => {
+    assert.equal((await call("GET", "/v1/library/usage", { who: `${A}:a@example.com` })).status, 404);
+  });
+});

@@ -1,0 +1,42 @@
+{
+  "id": "write-failed-retry",
+  "voice": "ops",
+  "text": "[det:write-failed-retry] set v1 even if the server fails once",
+  "decisions": [
+    "approve",
+    "approve"
+  ],
+  "expect": {
+    "cards": [
+      {
+        "tools": [
+          "flaky_set_mcp_receipts"
+        ],
+        "subagent": false
+      },
+      {
+        "tools": [
+          "flaky_set_mcp_receipts"
+        ],
+        "subagent": false
+      }
+    ],
+    "mcpCalls": [
+      {
+        "server": "receipts",
+        "tool": "flaky_set",
+        "arguments": {
+          "value": "v1"
+        }
+      },
+      {
+        "server": "receipts",
+        "tool": "flaky_set",
+        "arguments": {
+          "value": "v1"
+        }
+      }
+    ],
+    "finalTextIncludes": "The retry ran after the failed first call"
+  }
+}

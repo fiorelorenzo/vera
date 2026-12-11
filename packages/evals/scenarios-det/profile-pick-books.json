@@ -1,0 +1,22 @@
+{
+  "id": "profile-pick-books",
+  "voice": "browsing",
+  "text": "[det:profile-books] open the Xero ledger",
+  "decisions": [],
+  "expect": {
+    "cards": [],
+    "mcpCalls": [
+      {
+        "server": "profiles",
+        "tool": "list_browser_profiles",
+        "arguments": {}
+      },
+      {
+        "server": "profile-books",
+        "tool": "take_snapshot",
+        "arguments": {}
+      }
+    ],
+    "finalTextIncludes": "I opened the books profile"
+  }
+}

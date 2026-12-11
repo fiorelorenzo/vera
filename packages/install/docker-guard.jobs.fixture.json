@@ -1,0 +1,125 @@
+[
+  {
+    "method": "POST",
+    "url": "/v1.54/containers/create?name=assistant-job-assistant--0a1b2c3d4e5f",
+    "body": {
+      "Hostname": "",
+      "Domainname": "",
+      "User": "1000:1000",
+      "AttachStdin": false,
+      "AttachStdout": true,
+      "AttachStderr": true,
+      "Tty": false,
+      "OpenStdin": false,
+      "StdinOnce": false,
+      "Env": [
+        "MPLBACKEND=Agg",
+        "PYTHONDONTWRITEBYTECODE=1",
+        "LANG=C.UTF-8",
+        "HOME=/tmp",
+        "WORK=/work",
+        "OUT=/out"
+      ],
+      "Cmd": [
+        "python3",
+        "/job/main.py",
+        "Dati/vendite-2026.csv"
+      ],
+      "Image": "assistant-job:dev",
+      "Volumes": {},
+      "WorkingDir": "/work",
+      "Entrypoint": null,
+      "Labels": {
+        "com.assistant.job": "true"
+      },
+      "HostConfig": {
+        "Binds": [
+          "/srv/assistant/home/.local/state/assistant/assistant/workspaces/assistant/65f0a1b2c3d4e5f6a7b8c9d0:/work:ro",
+          "/srv/assistant/home/.local/state/assistant/assistant/jobs/assistant/0a1b2c3d4e5f/out:/out",
+          "/srv/assistant/home/.local/state/assistant/assistant/jobs/assistant/0a1b2c3d4e5f/job:/job:ro"
+        ],
+        "ContainerIDFile": "",
+        "LogConfig": {
+          "Type": "",
+          "Config": {}
+        },
+        "NetworkMode": "none",
+        "PortBindings": {},
+        "RestartPolicy": {
+          "Name": "no",
+          "MaximumRetryCount": 0
+        },
+        "AutoRemove": true,
+        "VolumeDriver": "",
+        "VolumesFrom": null,
+        "ConsoleSize": [
+          0,
+          0
+        ],
+        "CapAdd": null,
+        "CapDrop": [
+          "ALL"
+        ],
+        "CgroupnsMode": "",
+        "Dns": null,
+        "DnsOptions": [],
+        "DnsSearch": [],
+        "ExtraHosts": null,
+        "GroupAdd": null,
+        "IpcMode": "",
+        "Cgroup": "",
+        "Links": null,
+        "OomScoreAdj": 0,
+        "PidMode": "",
+        "Privileged": false,
+        "PublishAllPorts": false,
+        "ReadonlyRootfs": true,
+        "SecurityOpt": [
+          "no-new-privileges:true"
+        ],
+        "Tmpfs": {
+          "/tmp": "rw,noexec,nosuid,nodev,size=256m"
+        },
+        "UTSMode": "",
+        "UsernsMode": "",
+        "ShmSize": 0,
+        "Isolation": "",
+        "CpuShares": 0,
+        "Memory": 1073741824,
+        "NanoCpus": 1000000000,
+        "CgroupParent": "",
+        "BlkioWeight": 0,
+        "BlkioWeightDevice": [],
+        "BlkioDeviceReadBps": [],
+        "BlkioDeviceWriteBps": [],
+        "BlkioDeviceReadIOps": [],
+        "BlkioDeviceWriteIOps": [],
+        "CpuPeriod": 0,
+        "CpuQuota": 0,
+        "CpuRealtimePeriod": 0,
+        "CpuRealtimeRuntime": 0,
+        "CpusetCpus": "",
+        "CpusetMems": "",
+        "Devices": [],
+        "DeviceCgroupRules": null,
+        "DeviceRequests": null,
+        "MemoryReservation": 0,
+        "MemorySwap": 1073741824,
+        "MemorySwappiness": -1,
+        "OomKillDisable": false,
+        "PidsLimit": 256,
+        "Ulimits": [],
+        "CpuCount": 0,
+        "CpuPercent": 0,
+        "IOMaximumIOps": 0,
+        "IOMaximumBandwidth": 0,
+        "MaskedPaths": null,
+        "ReadonlyPaths": null,
+        "Init": true
+      },
+      "NetworkingConfig": {
+        "EndpointsConfig": {}
+      }
+    }
+  }
+]

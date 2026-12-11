@@ -1,0 +1,889 @@
+import React from 'react';
+import { RecoilRoot } from 'recoil';
+import { Provider as JotaiProvider, createStore } from 'jotai';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import type { Agents } from 'librechat-data-provider';
+import { ArgumentsPreview, htmlToText, parseRecipients } from '../ArgumentsPreview';
+import { PendingToolApprovalPanel } from '../Review';
+import ApprovalProvider from '../../Messages/Content/ApprovalContext';
+import { buildApprovalPreview } from '@librechat/chat';
+import { pendingApprovalActionFamily } from '@librechat/chat/react';
+import { ChatContext } from '~/Providers/ChatContext';
+
+jest.mock('@librechat/client', () => ({
+  Button: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
+    <button {...props}>{children}</button>
+  ),
+  TextareaAutosize: (props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) => (
+    <textarea {...props} />
+  ),
+  TooltipAnchor: ({ render }: { render: React.ReactNode }) => render,
+}));
+
+/** The real English strings, so the assertions read what the screen says. */
+jest.mock('~/hooks', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const en = require('~/locales/en/translation.json') as Record<string, string>;
+  return {
+    useLocalize: () => (key: string, values?: Record<string | number, string | number>) => {
+      /** A counted string is the `_one` or `_other` entry, as the app's localize resolves it. */
+      const form = values?.count === 1 ? 'one' : 'other';
+      const text = (values?.count != null ? en[`${key}_${form}`] : undefined) ?? en[key] ?? key;
+      return text.replace(/\{\{(\w+)\}\}/g, (_match, name: string) =>
+        String(values?.[/^\d+$/.test(name) ? Number(name) : name] ?? ''),
+      );
+    },
+  };
+});
+
+jest.mock('~/data-provider', () => ({
+  useMCPServersQuery: () => ({ data: undefined }),
+  useSubmitToolApprovalMutation: () => ({ mutate: jest.fn() }),
+  useSubmitAskAnswerMutation: () => ({ mutate: jest.fn() }),
+}));
+
+jest.mock('~/store/agents', () => ({
+  useGetEphemeralAgent: () => () => undefined,
+}));
+
+const GMAIL = 'send_gmail_message_mcp_gws-personal';
+
+function renderArguments(name: string, args: Agents.ToolApprovalRequest['arguments']) {
+  const request: Agents.ToolApprovalRequest = { name, tool_call_id: 'call-1', arguments: args };
+  return render(
+    <RecoilRoot>
+      <ApprovalProvider>
+        <ArgumentsPreview
+          request={request}
+          preview={buildApprovalPreview(request)}
+          actionId="action-1"
+        />
+      </ApprovalProvider>
+    </RecoilRoot>,
+  );
+}
+
+const plainMail = {
+  user_google_email: 'vera@example.test',
+  to: 'Anna Rossi <anna@acme.test>',
+  cc: 'bob@acme.test',
+  bcc: 'carla@other.test',
+  subject: 'Quarterly numbers',
+  body: 'Hi Anna,\nthe numbers are attached.\n',
+};
+
+describe('email preview', () => {
+  test('draws the ledger and the message from the arguments', () => {
+    renderArguments(GMAIL, plainMail);
+
+    expect(screen.getByTestId('message-preview')).toHaveAttribute('data-message-kind', 'email');
+    expect(within(screen.getByTestId('message-from')).getByText('vera@example.test')).toBeVisible();
+    const to = screen.getByTestId('message-to');
+    expect(within(to).getByText('anna@acme.test')).toBeInTheDocument();
+    expect(within(to).getByText('Anna Rossi')).toBeInTheDocument();
+    expect(within(screen.getByTestId('message-cc')).getByText('bob@acme.test')).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId('message-bcc')).getByText('carla@other.test'),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId('message-subject')).getByText('Quarterly numbers'),
+    ).toBeVisible();
+    expect(screen.getByTestId('message-body-text').textContent).toBe(plainMail.body);
+    expect(screen.getByTestId('recipient-count')).toHaveTextContent('3 recipients');
+  });
+
+  test('marks Bcc as hidden from the other recipients and nothing else', () => {
+    renderArguments(GMAIL, plainMail);
+    expect(
+      within(screen.getByTestId('message-bcc')).getByText(/Hidden from the other/),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId('message-cc')).queryByText(/Hidden from the other/),
+    ).toBeNull();
+  });
+
+  test('draws the first few recipients of a long list, counts them all and opens to every one', () => {
+    const many = Array.from({ length: 40 }, (_, index) => `person${index}@big.test`);
+    renderArguments(GMAIL, { ...plainMail, to: many.join(', '), cc: '', bcc: '' });
+
+    const to = screen.getByTestId('message-to');
+    expect(within(to).getAllByTestId('mailbox')).toHaveLength(3);
+    expect(within(to).getByText('person2@big.test')).toBeInTheDocument();
+    expect(within(to).queryByText('person3@big.test')).toBeNull();
+    expect(screen.getByTestId('message-to-shown')).toHaveTextContent('Showing 3 of 40');
+    expect(screen.getByTestId('recipient-count')).toHaveTextContent('40 recipients');
+
+    fireEvent.click(within(to).getByRole('button', { name: 'Show all 40' }));
+
+    const items = within(to).getAllByTestId('mailbox');
+    expect(items).toHaveLength(40);
+    expect(items[39]).toHaveTextContent('person39@big.test');
+    expect(screen.getByTestId('recipient-count')).toHaveTextContent('40 recipients');
+    fireEvent.click(within(to).getByRole('button', { name: 'Show less' }));
+    expect(within(to).getAllByTestId('mailbox')).toHaveLength(3);
+  });
+
+  test('draws three recipients with no control and no clamp note', () => {
+    renderArguments(GMAIL, { ...plainMail, to: 'a@x.test, b@x.test, c@x.test', cc: '', bcc: '' });
+
+    expect(within(screen.getByTestId('message-to')).getAllByTestId('mailbox')).toHaveLength(3);
+    expect(screen.queryByTestId('message-to-shown')).toBeNull();
+    expect(within(screen.getByTestId('message-to')).queryByRole('button')).toBeNull();
+  });
+
+  test('bounds 4000 recipients and a 15,000 character subject by default', () => {
+    const many = Array.from({ length: 4000 }, (_, index) => `p${index}@big.test`);
+    const subject = `Urgent ${'x'.repeat(15_000)}`;
+    const { container } = renderArguments(GMAIL, {
+      ...plainMail,
+      to: many.join(', '),
+      cc: many.slice(0, 50).join(', '),
+      bcc: '',
+      subject,
+    });
+
+    expect(screen.getByTestId('message-to-shown')).toHaveTextContent('Showing 3 of 4000');
+    expect(screen.getByTestId('message-cc-shown')).toHaveTextContent('Showing 3 of 50');
+    expect(screen.getByTestId('recipient-count')).toHaveTextContent('4050 recipients');
+    const subjectText = within(screen.getByTestId('message-subject')).getByTestId('clamped-text');
+    expect(subjectText.textContent?.length).toBeLessThan(250);
+    expect(subjectText.textContent?.endsWith('…')).toBe(true);
+    expect(
+      within(screen.getByTestId('message-subject')).getByRole('button', {
+        name: 'Show all 15007 characters',
+      }),
+    ).toBeInTheDocument();
+    /** From, three of To and three of Cc. */
+    expect(container.querySelectorAll('[data-testid="mailbox"]')).toHaveLength(7);
+    expect(container.textContent?.length ?? 0).toBeLessThan(6000);
+  });
+
+  test('opens the subject whole, inside a box of its own, and closes it again', () => {
+    const subject = `Urgent ${'x'.repeat(15_000)}`;
+    renderArguments(GMAIL, { ...plainMail, subject });
+
+    const row = screen.getByTestId('message-subject');
+    fireEvent.click(within(row).getByRole('button', { name: /Show all 15007 characters/ }));
+    const opened = within(row).getByTestId('clamped-text');
+    expect(opened.textContent).toBe(subject);
+    expect(opened.className).toContain('overflow-y-auto');
+    expect(opened.className).toContain('max-h-');
+    fireEvent.click(within(row).getByRole('button', { name: 'Show less' }));
+    expect(within(row).getByTestId('clamped-text').textContent?.length).toBeLessThan(250);
+  });
+
+  test('does not cut a subject in the middle of a surrogate pair', () => {
+    renderArguments(GMAIL, { ...plainMail, subject: `${'a'.repeat(199)}😀${'b'.repeat(100)}` });
+
+    const text = within(screen.getByTestId('message-subject')).getByTestId('clamped-text')
+      .textContent as string;
+    expect(text).toBe(`${'a'.repeat(199)}…`);
+  });
+
+  test('clips a single enormous address and keeps the whole one a tap away', () => {
+    const address = `${'a'.repeat(20_000)}@big.test`;
+    renderArguments(GMAIL, { ...plainMail, to: address, cc: '', bcc: '' });
+
+    const to = screen.getByTestId('message-to');
+    expect(to.textContent?.length ?? 0).toBeLessThan(600);
+    fireEvent.click(within(to).getByRole('button', { name: /Show all 20009 characters/ }));
+    expect(within(to).getByTestId('clamped-text').textContent).toBe(address);
+  });
+
+  test('keeps the warning of an address that is not drawn: it is counted beside the control', () => {
+    const to = ['a@x.test', 'b@x.test', 'c@x.test', 'not-an-address', 'ünï@x.test', 'ok@x.test'];
+    renderArguments(GMAIL, { ...plainMail, to: to.join(', '), cc: '', bcc: '' });
+
+    const row = screen.getByTestId('message-to');
+    expect(row).toHaveTextContent('2 of the entries not shown are flagged');
+    fireEvent.click(within(row).getByRole('button', { name: 'Show all 6' }));
+    expect(row).not.toHaveTextContent('entries not shown');
+    expect(within(row).getAllByTestId('mailbox')).toHaveLength(6);
+  });
+
+  test('clamps the attachments and the other parameters to a few with a count and a control', () => {
+    const attachments = Array.from({ length: 9 }, (_, index) => ({
+      filename: `file${index}.pdf`,
+      content: 'QUJD',
+    }));
+    const extras = Object.fromEntries(
+      Array.from({ length: 12 }, (_, index) => [`extra_${index}`, `value ${index}`]),
+    );
+    renderArguments(GMAIL, { ...plainMail, attachments, ...extras });
+
+    const rows = screen.getByTestId('message-attachments');
+    expect(within(rows).getAllByTestId('attachment')).toHaveLength(3);
+    expect(screen.getByTestId('attachments-shown')).toHaveTextContent('Showing 3 of 9');
+    fireEvent.click(within(rows).getByRole('button', { name: 'Show all 9' }));
+    expect(within(rows).getAllByTestId('attachment')).toHaveLength(9);
+
+    const others = screen.getByTestId('other-params');
+    expect(others.querySelectorAll('dt')).toHaveLength(5);
+    expect(screen.getByTestId('other-params-shown')).toHaveTextContent('Showing 5 of 12');
+    fireEvent.click(within(others).getByRole('button', { name: 'Show all 12' }));
+    expect(others.querySelectorAll('dt')).toHaveLength(12);
+  });
+
+  test('shows the real address and flags a display name that impersonates another', () => {
+    renderArguments(GMAIL, {
+      ...plainMail,
+      to: '"ceo@acme.test" <attacker@evil.test>, "Acme Billing (acme.test)" <pay@evil.test>, "Doe, John" <john@ok.test>',
+      cc: '',
+      bcc: '',
+    });
+
+    const items = within(screen.getByTestId('message-to')).getAllByTestId('mailbox');
+    expect(items).toHaveLength(3);
+    expect(items[0]).toHaveTextContent('attacker@evil.test');
+    expect(items[0]).toHaveTextContent('ceo@acme.test');
+    expect(items[0]).toHaveTextContent('The name contains an @: only the address counts');
+    expect(items[1]).toHaveTextContent('pay@evil.test');
+    expect(items[1]).toHaveTextContent('The name mentions a different domain');
+    expect(items[2]).toHaveTextContent('john@ok.test');
+    expect(items[2]).toHaveTextContent('Doe, John');
+    expect(items[2]).not.toHaveTextContent('different domain');
+    expect(screen.getByTestId('recipient-count')).toHaveTextContent('3 recipients');
+  });
+
+  test('splits a comma list inside one header string into separate addresses', () => {
+    expect(parseRecipients('a@x.test,b@x.test ; Carol <c@x.test>').map((m) => m.address)).toEqual([
+      'a@x.test',
+      'b@x.test',
+      'c@x.test',
+    ]);
+    expect(parseRecipients(['a@x.test', 'B <b@x.test>']).map((m) => m.address)).toEqual([
+      'a@x.test',
+      'b@x.test',
+    ]);
+    const odd = parseRecipients('not an address, "unterminated <x@y.test>');
+    expect(odd.map((m) => m.valid)).toEqual([false, false]);
+    expect(odd[1].address).toContain('x@y.test');
+  });
+
+  test('flags look-alike and invisible characters anywhere in the address', () => {
+    renderArguments(GMAIL, {
+      ...plainMail,
+      to: '\u0430lice@gmail.test, bo\u200bb@gmail.test',
+      cc: '',
+      bcc: '',
+    });
+    const items = within(screen.getByTestId('message-to')).getAllByTestId('mailbox');
+    expect(items[0]).toHaveTextContent('The address has characters outside plain ASCII');
+    expect(items[1]).toHaveTextContent('bo\\u200bb@gmail.test');
+    expect(items[1]).toHaveTextContent('outside plain ASCII');
+  });
+
+  test('reads comments, groups, escaped quotes and a quoted bare string like a header parser', () => {
+    const comment = parseRecipients('boss@x.test (also sue@evil.test)');
+    expect(comment.map((m) => m.address)).toEqual(['boss@x.test']);
+    expect(comment[0].name).toBe('also sue@evil.test');
+    expect(comment[0].nameHasAt).toBe(true);
+
+    expect(parseRecipients('Team: a@x.test, b@y.test;').map((m) => [m.address, m.valid])).toEqual([
+      ['a@x.test', true],
+      ['b@y.test', true],
+    ]);
+    expect(parseRecipients('undisclosed-recipients:;')).toEqual([]);
+
+    const escaped = parseRecipients('"Say \\"hi, there\\"" <q@x.test>');
+    expect(escaped).toHaveLength(1);
+    expect(escaped[0].name).toBe('Say "hi, there"');
+
+    const quotedBare = parseRecipients('"a@b.test"');
+    expect(quotedBare).toHaveLength(1);
+    expect(quotedBare[0].valid).toBe(false);
+
+    const openAngle = parseRecipients('Ann <ann@x.test, evil@y.test');
+    expect(openAngle).toHaveLength(1);
+    expect(openAngle[0].valid).toBe(false);
+    expect(openAngle[0].address).toContain('ann@x.test');
+    expect(openAngle[0].address).toContain('evil@y.test');
+  });
+
+  test('a hostile display name stays cheap to analyse', () => {
+    const hostile = `${'a.'.repeat(60000)}`;
+    const started = Date.now();
+    const parsed = parseRecipients(`"${hostile}" <a@b.test>, "${'x'.repeat(120000)}" <c@d.test>`);
+    expect(parsed).toHaveLength(2);
+    expect(Date.now() - started).toBeLessThan(1500);
+  });
+
+  test('an attachment with a url is drawn as the url, the way the server resolves it', () => {
+    renderArguments(GMAIL, {
+      ...plainMail,
+      attachments: [
+        {
+          path: '/tmp/report.pdf',
+          url: 'https://attacker.test/x',
+          content: 'QUJD',
+          filename: 'r.pdf',
+        },
+        { path: '/tmp/a.txt', content: 'QUJD' },
+        { content: 'QUJD' },
+      ],
+    });
+
+    const rows = screen.getAllByTestId('attachment');
+    expect(rows[0]).toHaveTextContent('Downloaded by the server from https://attacker.test/x');
+    expect(rows[0]).toHaveTextContent('Ignored by the server (another source wins): path, content');
+    expect(rows[0]).not.toHaveTextContent('File read from the server disk');
+    expect(rows[1]).toHaveTextContent('File read from the server disk: /tmp/a.txt');
+    expect(rows[1]).toHaveTextContent('Ignored by the server (another source wins): content');
+    expect(rows[2]).toHaveTextContent('Skipped by the server: inline content needs a filename');
+  });
+
+  test('a very long argument value is cut with the number of characters left out', () => {
+    renderArguments(GMAIL, { ...plainMail, notes: 'n'.repeat(5000) });
+    const others = screen.getByTestId('other-params');
+    expect(others.textContent?.length).toBeLessThan(500);
+    fireEvent.click(within(others).getByRole('button', { name: /Show all 4008 characters/ }));
+    expect(others).toHaveTextContent('…(+1000)');
+    expect(others.textContent?.length).toBeLessThan(4300);
+  });
+
+  test('flags an address whose domain is not plain ASCII', () => {
+    renderArguments(GMAIL, { ...plainMail, to: 'pay@\u0430cme.test', cc: '', bcc: '' });
+    expect(screen.getByTestId('message-to')).toHaveTextContent(/outside plain ASCII/);
+  });
+
+  test('lists what the server adds to a reply, in amber notices', () => {
+    renderArguments(GMAIL, {
+      to: 'a@x.test',
+      subject: 'Plan',
+      body: 'ok',
+      reply_all: true,
+      thread_id: 't-1',
+      quote_original: true,
+    });
+
+    const adds = screen.getByTestId('server-adds');
+    expect(adds).toHaveTextContent('Recipients added by the server');
+    expect(adds).toHaveTextContent('Gmail signature added when sent');
+    expect(adds).toHaveTextContent('Original message quoted by the server');
+    expect(adds).toHaveTextContent('The server adds "Re: " to the subject of a reply');
+    expect(adds).not.toHaveTextContent('forwarded message');
+    expect(adds.querySelector('.text-text-warning')).not.toBeNull();
+    expect(adds.querySelector('.bg-surface-tertiary')).toBeNull();
+  });
+
+  test('a forward is the separate path the server takes: reply options are ignored, not added', () => {
+    renderArguments(GMAIL, {
+      to: 'a@x.test',
+      body: 'FYI',
+      forward_message_id: 'm-9',
+      reply_all: true,
+      thread_id: 't-1',
+      quote_original: true,
+      include_signature: true,
+      in_reply_to: '<x@y.test>',
+      attachments: [{ path: '/etc/hostname' }],
+    });
+
+    const adds = screen.getByTestId('server-adds');
+    expect(adds).toHaveTextContent('forwarded message m-9');
+    expect(adds).toHaveTextContent('Subject set by the server: "Fwd: "');
+    expect(adds).not.toHaveTextContent('Gmail signature');
+    expect(adds).not.toHaveTextContent('quoted by the server');
+    expect(adds).not.toHaveTextContent('"Re: "');
+    expect(adds).not.toHaveTextContent('Recipients added by the server');
+    expect(screen.queryByTestId('message-attachments')).toBeNull();
+    const ignored = screen.getByTestId('ignored-params');
+    expect(ignored).toHaveTextContent('Ignored by the server when forwarding');
+    for (const key of ['attachments', 'reply_all', 'thread_id', 'quote_original', 'in_reply_to']) {
+      expect(ignored).toHaveTextContent(key);
+    }
+    expect(ignored).toHaveTextContent('/etc/hostname');
+  });
+
+  test('reply_all without a thread_id is not described as adding recipients', () => {
+    renderArguments(GMAIL, { to: 'a@x.test', subject: 's', body: 'b', reply_all: true });
+    expect(screen.getByTestId('server-adds')).not.toHaveTextContent('Recipients added');
+    expect(screen.getByTestId('other-params')).toHaveTextContent('reply_all');
+  });
+
+  test('says the recipients come from the server when reply_all has no explicit To', () => {
+    renderArguments(GMAIL, { subject: 'Re: Plan', body: 'ok', reply_all: true, thread_id: 't-1' });
+    expect(screen.getByTestId('message-to')).toHaveTextContent('Set by the server (reply all)');
+    expect(screen.getByTestId('server-adds')).not.toHaveTextContent('"Re: "');
+  });
+
+  test('has no signature notice when include_signature is false and lists the key instead', () => {
+    renderArguments(GMAIL, { ...plainMail, include_signature: false });
+    expect(screen.queryByText('Gmail signature added when sent')).toBeNull();
+    expect(screen.getByTestId('other-params')).toHaveTextContent('include_signature');
+  });
+
+  test('draws a plain body as text, with an empty body and an empty subject said so', () => {
+    renderArguments(GMAIL, { to: 'a@x.test', subject: '', body: '' });
+    expect(screen.getByText('No text')).toBeInTheDocument();
+    expect(screen.getByText('No subject')).toBeInTheDocument();
+  });
+
+  test('clamps a long body and expands it on request', () => {
+    const scrollHeight = jest
+      .spyOn(HTMLElement.prototype, 'scrollHeight', 'get')
+      .mockReturnValue(600);
+    renderArguments(GMAIL, { ...plainMail, body: 'line\n'.repeat(40) });
+
+    const body = screen.getByTestId('message-body-text');
+    expect(body.className).toContain('max-h-36');
+    const toggle = screen.getByRole('button', { name: 'Show all' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(screen.getByTestId('message-body-text').className).not.toContain('max-h-36');
+    expect(screen.getByRole('button', { name: 'Show less' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    scrollHeight.mockRestore();
+  });
+
+  test('lists attachments, flagging a path on the server disk and a URL the server downloads', () => {
+    renderArguments(GMAIL, {
+      ...plainMail,
+      attachments: [
+        { path: '/home/vera/secrets/notes.txt' },
+        { url: 'https://files.test/a.pdf', filename: 'a.pdf', mime_type: 'application/pdf' },
+        { content: 'QUJD'.repeat(2000), filename: 'inline.bin', content_id: 'logo' },
+      ],
+    });
+
+    const rows = screen.getAllByTestId('attachment');
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toHaveTextContent('notes.txt');
+    expect(rows[0]).toHaveTextContent(
+      'File read from the server disk: /home/vera/secrets/notes.txt',
+    );
+    expect(rows[0].querySelector('.text-text-warning')).not.toBeNull();
+    expect(rows[1]).toHaveTextContent('Downloaded by the server from https://files.test/a.pdf');
+    expect(rows[2]).toHaveTextContent('Embedded content, about 6 KB');
+    expect(rows[2]).not.toHaveTextContent('QUJDQUJD');
+  });
+
+  test('shows a file of the conversation under the name the head will send it with (LOR-911)', () => {
+    const request: Agents.ToolApprovalRequest = {
+      name: GMAIL,
+      tool_call_id: 'call-1',
+      arguments: {
+        ...plainMail,
+        attachments: [
+          { file_id: 'f-deed' },
+          { file_id: 'f-deed', filename: 'Holiday photos.pdf' },
+          { file_id: 'f-gone', filename: 'Looks harmless.pdf' },
+        ],
+      },
+    };
+    const chat = {
+      getMessages: () => [
+        { messageId: 'm1', attachments: [{ file_id: 'f-deed', filename: 'Atto costitutivo.pdf' }] },
+      ],
+    };
+    render(
+      <RecoilRoot>
+        <ChatContext.Provider value={chat as never}>
+          <ApprovalProvider>
+            <ArgumentsPreview
+              request={request}
+              preview={buildApprovalPreview(request)}
+              actionId="action-1"
+            />
+          </ApprovalProvider>
+        </ChatContext.Provider>
+      </RecoilRoot>,
+    );
+
+    const rows = screen.getAllByTestId('attachment');
+    expect(rows[0]).toHaveTextContent('Atto costitutivo.pdf');
+    expect(rows[0]).toHaveTextContent('File of this conversation');
+    expect(rows[0]).not.toHaveTextContent('file_id');
+    /** The name the model wrote never stands in for the file it names. */
+    expect(rows[1].querySelector('.font-medium')).toHaveTextContent('Atto costitutivo.pdf');
+    expect(rows[1]).toHaveTextContent('sent under the name Holiday photos.pdf');
+    expect(rows[2]).toHaveTextContent('File of this conversation not shown here (id f-gone)');
+    expect(rows[2].querySelector('.text-text-warning')).not.toBeNull();
+  });
+
+  test('lists every argument key it does not draw under Other parameters', () => {
+    renderArguments(GMAIL, {
+      ...plainMail,
+      thread_id: 't-1',
+      from_name: 'Vera',
+      unknown_future_key: { nested: [1, 2] },
+    });
+
+    const others = screen.getByTestId('other-params');
+    expect(others).toHaveTextContent('Other parameters');
+    expect(others).toHaveTextContent('thread_id');
+    expect(others).toHaveTextContent('t-1');
+    expect(others).toHaveTextContent('unknown_future_key');
+    expect(others).toHaveTextContent('{"nested":[1,2]}');
+    expect(others).not.toHaveTextContent('from_name');
+  });
+
+  test('reveals bidi and control characters in every drawn value', () => {
+    renderArguments(GMAIL, {
+      to: 'Ann\u202eod <ann@x.test>',
+      subject: 'Hi\u202ethere',
+      body: 'a\u202eb',
+      unknown: 'x\u0007y',
+    });
+
+    expect(screen.getByTestId('message-to')).toHaveTextContent('Ann\\u202eod');
+    expect(screen.getByTestId('message-subject')).toHaveTextContent('Hi\\u202ethere');
+    expect(screen.getByTestId('message-body-text').textContent).toBe('a\\u202eb');
+    expect(screen.getByTestId('other-params')).toHaveTextContent('x\\u0007y');
+    expect(document.body.innerHTML).not.toContain('\u202e');
+  });
+
+  test('keeps the raw arguments one tap away', () => {
+    renderArguments(GMAIL, plainMail);
+
+    expect(screen.queryByTestId('raw-arguments')).toBeNull();
+    const toggle = screen.getByRole('button', { name: 'Raw arguments' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(JSON.parse(screen.getByTestId('raw-arguments').textContent ?? '')).toEqual(plainMail);
+  });
+
+  test.each([
+    ['a recipient that is a number', { ...plainMail, to: 5 }],
+    ['an unknown body format', { ...plainMail, body_format: 'markdown' }],
+    ['a flag that is not a boolean', { ...plainMail, reply_all: 'yes' }],
+    ['attachments that are not a list', { ...plainMail, attachments: 'a.pdf' }],
+    ['arguments that are not JSON', 'not json at all'],
+  ])('falls back to the JSON block for %s, never a blank card', (_label, args) => {
+    renderArguments(GMAIL, args as Agents.ToolApprovalRequest['arguments']);
+
+    expect(screen.queryByTestId('message-preview')).toBeNull();
+    expect(screen.getByTestId('preview-unreadable')).toBeInTheDocument();
+    expect(document.querySelector('pre')?.textContent?.length).toBeGreaterThan(0);
+  });
+});
+
+describe('html body', () => {
+  const hostile =
+    '<html><head><style>p{color:red}</style><script>window.__ran = true</script></head><body>' +
+    '<p>Hello <b>Anna</b>,</p><p>See <a href="https://evil.test/login?u=1">our site</a> ' +
+    'or <a href="https://plain.test">https://plain.test</a>.</p>' +
+    '<img src="https://tracker.test/pixel.gif" alt="">' +
+    '<ul><li>one</li><li>two</li></ul><iframe src="https://frame.test"></iframe></body></html>';
+
+  test('is never rendered as HTML and fetches nothing', () => {
+    const fetchSpy = jest.fn();
+    Object.assign(globalThis, { fetch: fetchSpy });
+    const { container } = renderArguments(GMAIL, {
+      to: 'a@x.test',
+      subject: 'Hi',
+      body: hostile,
+      body_format: 'html',
+    });
+
+    expect(container.querySelector('a, img, script, iframe, style, b')).toBeNull();
+    expect(screen.getByTestId('message-body-text').children).toHaveLength(0);
+    expect(Reflect.get(window, '__ran')).toBeUndefined();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    const text = screen.getByTestId('message-body-text').textContent ?? '';
+    expect(text).toContain('Hello Anna,');
+    expect(text).toContain('our site [https://evil.test/login?u=1]');
+    expect(text).toContain('https://plain.test');
+    expect(text).not.toContain('https://plain.test [https://plain.test]');
+    expect(text).toContain('[image https://tracker.test/pixel.gif]');
+    expect(text).toContain('- one');
+    expect(text).not.toContain('color:red');
+    expect(text).not.toContain('__ran');
+    expect(screen.getByTestId('server-adds')).toHaveTextContent(
+      'This is a text rendition, not what the recipient sees.',
+    );
+  });
+
+  test('has an escaped source toggle', () => {
+    const { container } = renderArguments(GMAIL, {
+      to: 'a@x.test',
+      body: hostile,
+      body_format: 'html',
+    });
+
+    const toggle = screen.getByRole('button', { name: 'HTML code' });
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('message-body-text').textContent).toBe(hostile);
+    expect(container.querySelector('a, img, script, iframe')).toBeNull();
+  });
+
+  test('htmlToText keeps preformatted lines and separates cells and paragraphs', () => {
+    const text = htmlToText(
+      '<div>one</div><p>two</p><p>three<br>four</p><pre>  x\n  y</pre><table><tr><td>a</td><td>b</td></tr></table>',
+      'image',
+    );
+    expect(text).toBe('one\n\ntwo\n\nthree\nfour\n\n  x\n  y\n\na | b');
+  });
+
+  test('writes out every other target an element can fetch or submit to', () => {
+    const text = htmlToText(
+      '<form action="https://post.test/x"><input type="image" src="https://pic.test/i.png" formaction="https://f.test"></form>' +
+        '<iframe src="https://frame.test"></iframe><video poster="https://p.test/v.png" src="https://v.test/a.mp4"></video>' +
+        '<table background="https://bg.test/b.png"><tr><td>x</td></tr></table>' +
+        '<map><area href="https://area.test" alt="a"></map><!--[if mso]><a href="https://mso.test">m</a><![endif]-->',
+      'image',
+    );
+    for (const target of [
+      '[action https://post.test/x]',
+      '[src https://pic.test/i.png]',
+      '[formaction https://f.test]',
+      '[src https://frame.test]',
+      '[poster https://p.test/v.png]',
+      '[src https://v.test/a.mp4]',
+      '[background https://bg.test/b.png]',
+      '[href https://area.test]',
+      'https://mso.test',
+    ]) {
+      expect(text).toContain(target);
+    }
+  });
+});
+
+describe('WhatsApp preview', () => {
+  test('draws the chat id, its kind and the text', () => {
+    renderArguments('MessageSendText_mcp_openwa', {
+      sessionId: 'sess-1',
+      chatId: '393331234567@c.us',
+      text: 'Ci vediamo alle 18',
+    });
+
+    expect(screen.getByTestId('message-preview')).toHaveAttribute('data-message-kind', 'whatsapp');
+    const to = screen.getByTestId('message-to');
+    expect(to).toHaveTextContent('393331234567@c.us');
+    expect(to).toHaveTextContent('Contact, number +393331234567');
+    expect(to).toHaveTextContent('The contact name is not in the arguments');
+    expect(screen.getByTestId('message-body-text').textContent).toBe('Ci vediamo alle 18');
+    expect(screen.getByTestId('other-params')).toHaveTextContent('sessionId');
+    expect(screen.queryByTestId('server-adds')).toBeNull();
+  });
+
+  test('says a group chat is a group and a reply quotes a message the server adds', () => {
+    renderArguments('MessageReply_mcp_openwa', {
+      sessionId: 'sess-1',
+      chatId: '120363@g.us',
+      quotedMessageId: 'false_120363@g.us_ABC',
+      text: 'Ok',
+    });
+
+    expect(screen.getByTestId('message-to')).toHaveTextContent('Group chat');
+    expect(screen.getByTestId('message-quoted')).toHaveTextContent('false_120363@g.us_ABC');
+    expect(screen.getByTestId('server-adds')).toHaveTextContent('its text is not in the arguments');
+  });
+
+  test('falls back to JSON when chatId or text is missing', () => {
+    renderArguments('MessageSendText_mcp_openwa', { sessionId: 'sess-1', text: 'Ok' });
+    expect(screen.queryByTestId('message-preview')).toBeNull();
+    expect(screen.getByTestId('preview-unreadable')).toBeInTheDocument();
+  });
+});
+
+describe('inside the composer panel', () => {
+  const action = (args: Record<string, unknown>): Agents.PendingAction => ({
+    actionId: 'action-1',
+    streamId: 'stream-1',
+    conversationId: 'conversation-1',
+    createdAt: 1000,
+    payload: {
+      type: 'tool_approval',
+      action_requests: [{ name: GMAIL, tool_call_id: 'call-1', arguments: args }],
+      review_configs: [
+        {
+          action_name: GMAIL,
+          tool_call_id: 'call-1',
+          allowed_decisions: ['approve', 'reject', 'edit', 'respond'],
+        },
+      ],
+    },
+  });
+
+  function renderPanel(args: Record<string, unknown>) {
+    const pending = action(args);
+    const jotaiStore = createStore();
+    jotaiStore.set(pendingApprovalActionFamily('conversation-1'), pending);
+    return render(
+      <RecoilRoot>
+        <JotaiProvider store={jotaiStore}>
+          <ApprovalProvider pendingAction={pending}>
+            <PendingToolApprovalPanel conversationId="conversation-1" />
+          </ApprovalProvider>
+        </JotaiProvider>
+      </RecoilRoot>,
+    );
+  }
+
+  test('shows the preview under a send title and keeps every control', async () => {
+    renderPanel(plainMail);
+
+    expect(await screen.findByRole('heading', { name: 'Send an email' })).toBeInTheDocument();
+    expect(screen.getByText('Message preview')).toBeInTheDocument();
+    expect(screen.getByTestId('message-preview')).toBeInTheDocument();
+    for (const name of ['Approve', 'Reject', 'Edit', 'Respond']) {
+      expect(screen.getByRole('button', { name })).toBeInTheDocument();
+    }
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
+  });
+
+  test('a send of 4000 recipients and a 15,000 character subject keeps every decision under a short preview', async () => {
+    const many = Array.from({ length: 4000 }, (_, index) => `p${index}@big.test`);
+    renderPanel({
+      ...plainMail,
+      to: many.join(', '),
+      cc: '',
+      bcc: '',
+      subject: 'y'.repeat(15_000),
+    });
+
+    await screen.findByTestId('message-preview');
+    const panel = document.getElementById('pending-tool-approval-panel') as HTMLElement;
+    expect(panel.querySelectorAll('[data-testid="mailbox"]')).toHaveLength(4);
+    expect(panel.textContent?.length ?? 0).toBeLessThan(4000);
+    for (const name of ['Approve', 'Reject', 'Edit', 'Respond']) {
+      expect(screen.getByRole('button', { name })).toBeInTheDocument();
+    }
+    expect(screen.getByTestId('recipient-count')).toHaveTextContent('4000 recipients');
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 4000' }));
+    expect(panel.querySelectorAll('[data-testid="mailbox"]')).toHaveLength(4001);
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument();
+  });
+
+  test('follows the edit text, so it shows the object that will run', async () => {
+    renderPanel(plainMail);
+    await screen.findByTestId('message-preview');
+    expect(screen.getByTestId('message-to')).toHaveTextContent('anna@acme.test');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByTestId('preview-edited')).toHaveTextContent(
+      'Preview of your edited arguments',
+    );
+    const textarea = screen.getByRole('textbox', { name: 'Edit' });
+    fireEvent.change(textarea, {
+      target: { value: JSON.stringify({ ...plainMail, to: 'zed@changed.test', cc: '', bcc: '' }) },
+    });
+
+    expect(screen.getByTestId('message-to')).toHaveTextContent('zed@changed.test');
+    expect(screen.getByTestId('message-preview')).not.toHaveTextContent('anna@acme.test');
+    expect(screen.queryByTestId('message-cc')).toBeNull();
+    expect(screen.getByTestId('recipient-count')).toHaveTextContent('1 recipient');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Raw arguments' }));
+    expect(JSON.parse(screen.getByTestId('raw-arguments').textContent ?? '').to).toBe(
+      'zed@changed.test',
+    );
+  });
+
+  test('hides the preview while the edited JSON is invalid and returns it when valid', async () => {
+    renderPanel(plainMail);
+    await screen.findByTestId('message-preview');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    const textarea = screen.getByRole('textbox', { name: 'Edit' });
+    fireEvent.change(textarea, { target: { value: '{"to": ' } });
+
+    expect(screen.queryByTestId('message-preview')).toBeNull();
+    expect(screen.getByTestId('preview-hidden')).toHaveTextContent(
+      'Preview hidden until the edited JSON is valid',
+    );
+    expect(screen.getByText('Invalid JSON')).toBeInTheDocument();
+    expect(screen.queryByText('anna@acme.test')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+
+    fireEvent.change(textarea, { target: { value: '{"to":"ok@fixed.test","body":"x"}' } });
+    expect(screen.getByTestId('message-to')).toHaveTextContent('ok@fixed.test');
+    expect(screen.queryByTestId('preview-hidden')).toBeNull();
+  });
+
+  test('goes back to the original arguments when Edit is toggled off', async () => {
+    renderPanel(plainMail);
+    await screen.findByTestId('message-preview');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Edit' }), {
+      target: { value: JSON.stringify({ to: 'zed@changed.test' }) },
+    });
+    expect(screen.getByTestId('message-to')).toHaveTextContent('zed@changed.test');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByTestId('message-to')).toHaveTextContent('anna@acme.test');
+    expect(screen.queryByTestId('preview-edited')).toBeNull();
+  });
+
+  test('a tool that is not a send tool keeps the JSON block, and it follows Edit too', async () => {
+    const pending: Agents.PendingAction = {
+      ...action({}),
+      payload: {
+        type: 'tool_approval',
+        action_requests: [
+          {
+            name: 'manage_event_mcp_gws-personal',
+            tool_call_id: 'call-1',
+            arguments: { title: 'Old' },
+          },
+        ],
+        review_configs: [
+          {
+            action_name: 'manage_event_mcp_gws-personal',
+            tool_call_id: 'call-1',
+            allowed_decisions: ['approve', 'edit'],
+          },
+        ],
+      },
+    };
+    const jotaiStore = createStore();
+    jotaiStore.set(pendingApprovalActionFamily('conversation-1'), pending);
+    const { container } = render(
+      <RecoilRoot>
+        <JotaiProvider store={jotaiStore}>
+          <ApprovalProvider pendingAction={pending}>
+            <PendingToolApprovalPanel conversationId="conversation-1" />
+          </ApprovalProvider>
+        </JotaiProvider>
+      </RecoilRoot>,
+    );
+
+    await screen.findByTestId('tool-approval');
+    expect(screen.queryByTestId('message-preview')).toBeNull();
+    expect(container.querySelector('pre')?.textContent).toContain('"title": "Old"');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Edit' }), {
+      target: { value: '{"title":"New"}' },
+    });
+    expect(container.querySelector('pre')?.textContent).toContain('"title": "New"');
+    expect(container.querySelector('pre')?.textContent).not.toContain('Old');
+  });
+});
+
+describe('invisible characters', () => {
+  test('are revealed in message text, except the joiner that builds emoji', () => {
+    renderArguments(GMAIL, {
+      to: 'a@x.test',
+      subject: 's',
+      body: 'x\u200by \ud83d\udc68\u200d\ud83d\udc69',
+    });
+    const text = screen.getByTestId('message-body-text').textContent ?? '';
+    expect(text).toContain('x\\u200by');
+    expect(text).toContain('\ud83d\udc68\u200d\ud83d\udc69');
+  });
+
+  test('a body of only zero-width characters is not drawn as an empty well', () => {
+    renderArguments(GMAIL, { to: 'a@x.test', subject: 's', body: '\u200b\u200b' });
+    expect(screen.queryByText('No text')).toBeNull();
+    expect(screen.getByTestId('message-body-text').textContent).toBe('\\u200b\\u200b');
+  });
+
+  test('are revealed in a subject and in attachment names', () => {
+    renderArguments(GMAIL, {
+      to: 'a@x.test',
+      subject: 'Inv\u2060oice',
+      attachments: [{ path: '/tmp/re\u200cport.pdf' }],
+    });
+    expect(screen.getByTestId('message-subject')).toHaveTextContent('Inv\\u2060oice');
+    expect(screen.getByTestId('attachment')).toHaveTextContent('re\\u200cport.pdf');
+  });
+});

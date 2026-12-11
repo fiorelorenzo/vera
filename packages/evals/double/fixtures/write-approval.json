@@ -1,0 +1,16 @@
+{
+  "fixtures": [
+    {
+      "match": { "userMessage": "[det:write-approval]", "hasToolResult": false },
+      "response": {
+        "toolCalls": [
+          { "id": "toolu_det_write_1", "name": "create_note_mcp_double", "arguments": { "title": "standup" } }
+        ]
+      }
+    },
+    {
+      "match": { "userMessage": "[det:write-approval]", "hasToolResult": true },
+      "response": { "content": "Created the note standup." }
+    }
+  ]
+}

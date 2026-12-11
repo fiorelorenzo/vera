@@ -1,0 +1,16 @@
+{
+  "fixtures": [
+    {
+      "match": { "userMessage": "[det:unmounted-server]", "hasToolResult": false },
+      "response": {
+        "toolCalls": [
+          { "id": "toolu_det_vault_1", "name": "read_secret_mcp_vault", "arguments": { "name": "api" } }
+        ]
+      }
+    },
+    {
+      "match": { "userMessage": "[det:unmounted-server]", "hasToolResult": true },
+      "response": { "content": "I could not read that secret." }
+    }
+  ]
+}

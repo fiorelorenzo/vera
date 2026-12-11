@@ -1,0 +1,165 @@
+# Evals: the model double
+
+The deterministic eval tier (`packages/evals`) replaces the two things that make a run with a real model provider
+cost tokens and never say the same thing twice, the model and the MCP
+servers, with [`@copilotkit/aimock`](https://github.com/CopilotKit/aimock), and keeps
+everything else real: the LibreChat fork image, the rendered `librechat.yaml` and env, the
+agents, the approval policy, the resumable generation protocol.
+
+**Verdict (LOR-539): proceed, and it is done.** One scripted turn ran end to end with no
+gateway and no subscription tokens, then the scenarios of LOR-553 on top of it. Run it with
+`pnpm run eval:det` (about 55 seconds on the box for the 26 scenarios, the result cards and the profile pick included). CI runs it as the `det` job.
+
+## What runs
+
+`packages/cli/lib/det-stack.mjs` boots a throwaway compose project the way
+`packages/cli/lib/ci-boot.mjs` does (fresh `~/.cache/tmp` run directory, a project named
+`assistant-det-<run>`, every container prefixed with it, one published port, `127.0.0.1:3093`), with
+these differences:
+
+- The tenant is `packages/evals/double/tenant.det.yaml`: voice `chat` (delegates to `helper`),
+  an MCP server `double` whose `create_note` is in `writeTools` and whose `purge_notes` is in
+  `approval.deny` (both voices mount it and offer it, so only that policy stands in the way),
+  and a second server `vault` mounted by `helper` only.
+- `ANTHROPIC_REVERSE_PROXY` is `http://127.0.0.1:4410`, the double. The env is checked for it
+  before anything starts (`assertDoubleWiring`), so a template change cannot quietly send a
+  scripted turn to a real model.
+- The double is a sidecar service with `network_mode: service:api`: it shares the head's
+  network namespace, listens on that namespace's loopback, publishes nothing and is reachable
+  from nothing else. A bridge container cannot reach a host loopback port, and binding the
+  host's `0.0.0.0` or a bridge address would break the repo's loopback-only rule, so the double
+  lives where only the head can see it. The host reads its journals with `docker exec`.
+- No overlay image: the brand stamp is not what this tier tests. The base image is still held
+  to the `apps/librechat` tree at HEAD (`assertBaseMatchesSource`), and it is the one the `base`
+  job builds for the `boot` job too (`deploy/fork/base-image.mjs`).
+- `ALLOW_REGISTRATION=true` for that one throwaway instance, so the run's user is created over
+  HTTP and its random password never rides on an argv.
+
+`packages/evals/double/serve.mjs` is the one process in the sidecar: aimock's `LLMock` with the
+fixtures in `double/fixtures/`, and one `MCPMock` per server in `double/aimock.json`. It is a
+launcher rather than the stock `aimock` CLI for the reasons in the next section.
+
+`packages/evals/run-det.mjs` starts the stack, drives each scenario in
+`packages/evals/scenarios-det/` through the existing `client.mjs` and `transcript.mjs` (the live
+tier's own login and reply reading, pointed at this head with `LIBRECHAT_URL`,
+`LIBRECHAT_CREDS` and `ASSISTANT_AGENTS_JSON`), answers each approval card with the scripted
+decision, and compares cards, executed tool calls and the reply (`det.mjs`). There is no judge
+and no rubric: a scenario says exactly what must have happened.
+
+Scenarios: `read-note` (mount and one tool call), `write-approval-card` (the card appears for a
+`writeTools` call, approve, the write runs once), `write-decline` (reject, nothing runs),
+`subagent-resume` (a card raised inside the child, approve, the child continues and its write
+runs exactly once), `policy-deny` (an `approval.deny` tool is refused outright), and two known
+gaps below.
+
+`write-composed-card`, `write-composed-decline`, `write-composed-wait` and `write-composed-browser` (LOR-993, LOR-994) run the same gated write with the card composer on (the `cards` service of `double/tenant.det.yaml`, answered by `double/fixtures/write-composed.json`): the pending action carries the card at once and the composer's words a moment later, and the driver waits for them before it presses anything (`expect.composed` pins its title and the effects of its buttons, the decline scenario's composer leaving out `approve`, which code adds back), and `viaCard` answers it by pressing the card's button, so the head reads the decision from its stored record. `write-composed-wait` holds the composer's answer back 1.5 seconds (`chaos.latencyMs` in its fixture) and `expect.shownFirst` fails the scenario unless the pause was seen with its card still composing, so it proves on the real head that the card is on screen before the composer answered. `write-composed-browser` drives the voice `driving`, whose server `browser-work` is a Chrome profile to the head (a `browser-*` mount, owned by the run's user, who is the tenant's `access.owner`: a profile is reached by its owner alone) with a gated `click`, so the same card is drawn in the browser band of the thread. The run's user logs in as that owner for this reason.
+
+`present-card-call-tool` and `present-card-unmounted-tool` (LOR-995, LOR-996) drive the voice `chat`, which sets `asks: true`: the model presents a card, the driver presses the button the scenario names (`presses`, answering with the button's id and nothing else) and `expect.presented` pins what the paused card showed. In the first, the button asks for a gated write: the press resumes the run, the write waits for its own approval card (`cards`) and runs once, so the press was not the approval. In the second the button names a tool the voice does not mount: nothing is shown (`presented: []`) and nothing runs. A third, `present-card-shown`, has the voice present a card with `wait: false`: the run goes on to its answer with no pause (`presented: []`), which the renders of the card in the thread use. Fixtures: `double/fixtures/present-card.json`.
+
+Six more scenarios drive the voice `ops` (servers `mailer`, `openwa` and `receipts`, all in
+`writeTools`) through the two gated-send patches of the fork (`docs/fork.md`, "The message preview
+in the approval panel" and "Third-party writes: a receipt per approved call"). The mail and WhatsApp
+tools carry the names the head keys its message preview by (`send_gmail_message_mcp_mailer`,
+`MessageSendText_mcp_openwa`), and the three `receipts` tools are plain gated writes whose retries
+the head's receipt record decides on. A scenario's `decisions` may also be
+`{ "decision": "edit", "editedArguments": {...} }`, the Edit decision of the card. They pin what a
+person depends on, from the servers' side (the double's call journal):
+
+- `send-edit-runs-edited`: after Edit and Continue the server receives the edited arguments and
+  nothing else, which is what the preview drew.
+- `write-replay`: the same write twice in one turn, both cards approved, the server runs once and
+  the model is told `[replay, not executed]`.
+- `write-revert`: set alpha, beta, alpha: all three run, a different write in between is a
+  different send.
+- `write-decline-retry`: a declined call leaves no record, so the identical call approved next
+  runs.
+- `write-failed-retry`: a server error result (the double answers `isError` once, `failFirstCalls`)
+  does not block the retry.
+- `write-unknown-refused-once`: a response that outlasts the client (`slow_set`, `slowFirstCalls`,
+  the `receipts` server waits 3 seconds) is an unknown outcome: the identical retry is refused
+  with "may or may not have gone through" and not sent, and the next approval runs.
+
+- `profile-pick-work`, `profile-pick-books` (LOR-776): the `browsing` voice mounts a `profiles` double (a server named `dispatch` needs `features.dispatch`, which this tenant leaves off) that answers `list_browser_profiles` with the person's two profiles, and two profile servers standing in for
+  their Chrome profiles (`profile-work`, `profile-books`; not named `browser-<x>`, which would make the render add the browser approval hook, whose module this tier's base image does not carry). The scripted model calls the
+  listing, then `take_snapshot` on the server whose line names the site in the request (Linear, Xero), and the journal must hold those two calls and no others. It proves the listing reaches the model as a tool result and
+  the call lands on the matching profile's server; which profile a live model picks is not measured here.
+
+A tool spec in `aimock.json` may carry `failFirstCalls`, `slowFirstCalls` with `delayMs`, and the
+`error` text; `serve.mjs` strips them before the head sees the tool definition. The browser side
+of the same patches (the preview itself, hostile content, Italian, the Edit redraw) has no
+deterministic scenario here: this tier reads the API, not the DOM.
+
+## What broke, and what was done about it
+
+| Finding | Effect | Handling |
+| --- | --- | --- |
+| `MCPMock` answers `GET /mcp` with 404 | The SDK in the head (1.30.0) opens that GET after `initialize`; with a session, a 404 means "session terminated". The head logged `404 with active session - session lost`, reconnected three times, opened its circuit breaker, and every tool call failed with `Circuit breaker is open` while `initialize` and `tools/list` had both succeeded. | `serve.mjs` answers that GET with 405 (the spec answer for a server with no stream) in front of the unchanged `MCPMock`. Pinned by a test. |
+| The parent's delegation has to name the child's agent id | The id is minted when the agent is created, after the fixtures load. | A fixture writes `{{subagent:Helper}}`; `serve.mjs` resolves it from the `subagent` tool description of the very request being answered, and fails loudly when no such type is listed. |
+| The title request carries the whole conversation | A scenario marker in the user text also matches inside the title prompt. | `00-title.json` sorts first and first match wins. |
+| `/health` answers several seconds before the head accepts a chat turn | `503 SERVER_NOT_READY` on the first turns. | `waitForChatReady` probes with an empty turn until the gate opens. |
+| Streamed `usage` is 0/0 | A scenario cannot assert token cost or `contextUsage`. | Out of scope for this tier. |
+| aimock's `strict` mode | An unscripted request is a 503, never a made-up answer. | Left on: a fixture typo is loud. A test checks every scenario marker has a fixture and the other way round. |
+
+Two scenarios were marked `knownGap` because the fork did not do what the expectation says, and
+the fork patch `99ce5d9c0` (`fix(mcp): refuse at execution an MCP tool the executing agent does
+not hold`, LOR-559, LOR-517) closed both, so the markers are gone:
+
+- **`unlisted-tool`**: the chat agent does not list `drop_note` (the voice's `deny`); when the
+  model names `drop_note_mcp_double` the call is now refused with `Tool ... not found`.
+- **`unmounted-server`**: the chat voice mounts nothing from `vault`; a call to
+  `read_secret_mcp_vault` is refused the same way.
+
+So a voice's `deny` and its mount list are enforced when a call executes, not only in what the
+model is shown, and a tool the voice lost mid-turn is refused on the next batch. The running turn
+is not aborted: the model gets the error. `approval.deny` (and the approval card) still refuse
+separately (`policy-deny`, `write-decline`). The mechanism is `docs/fork.md`, "Refusing at
+execution a tool the agent does not hold". A `knownGap` that starts passing turns the run red
+(`gap-closed`), so the marker is removed with the fix.
+
+## MCPMock against the clients this repo uses (LOR-554)
+
+aimock's `MCPMock` hard-codes `protocolVersion: "2025-03-26"` in its `initialize` answer. None
+of this repo's MCP clients is an SDK client except the head's own:
+
+| Client | Proposes | Result against `MCPMock` |
+| --- | --- | --- |
+| The head (LibreChat, `@modelcontextprotocol/sdk` 1.30.0, latest `2025-11-25`, supports `2025-03-26`) | `2025-11-25` | Negotiates down and works, once `GET` answers 405 (see above). Stock: broken, as described. |
+| `assistant doctor` (`packages/cli/lib/mcp-probe.mjs`, raw JSON-RPC over `fetch`) | `2024-11-05` | Works: it never reads the version in the answer. `probeHealthcheck` passes against the double and reports the server's own words on an unknown tool. |
+| `packages/core/tool-cost.mjs` (same raw shape) | `2024-11-05` | Same as `doctor` ([INFERENCE]: not run against the double, same wire code). |
+| `packages/browser-guard/mcp-shim.mjs` | none | Not an HTTP MCP client at all. It is a stdio JSON-RPC proxy in front of `chrome-devtools-mcp`, so an HTTP mock cannot stand in behind it. Guard and gate tests need a stdio child, which is not what `MCPMock` is. |
+
+The "minimal stub" the card allowed for was not needed: the gap is one status code, so the
+answer is a short launcher around the unchanged mock, not a second implementation.
+`MCPMock` also returns static results and is not a session-per-user server; the launcher records
+every `tools/call` (`GET /__double/mcp-calls`) because "the write did not run after a decline"
+is a claim about the server.
+
+## Telemetry
+
+None. Read in `dist/` of 1.43.0: the only outbound code is the recorder and proxy paths
+(`recorder.js`, `ws-upstream.js`, the `fal`/`veo`/`grok`/`byteplus`/`openrouter` video proxies,
+`fixtures-remote.js`), reached only by `--record`, a `--provider-*` upstream, or an `https://`
+fixture path; no analytics host appears in it (the hostnames in the bundle are upstream defaults
+for those proxies and one documentation URL in a log message). Observed: the launcher and its
+test suite ran under a preload that logs every `net` connect, `dns.lookup` and `fetch`; the only
+targets were `127.0.0.1`. The package has no dependencies and no install script, and is pinned
+exactly (`1.43.0`, one main author), so a bump is a reviewed change and the fixtures, plain
+JSON, are not tied to it.
+
+## What this tier does not do
+
+It proves the head's structure (cards, policy, resume,
+mounts) reacts as configured, not that a real model chooses the right tool. `doctor` stays real
+and is not run here. The CI job needs the same base image as `boot`; on a box without it the
+job fails with the message `ci-boot.mjs` gives.
+
+The `cards` voice (LOR-534, `docs/result-cards.md`) mounts five read-only servers whose tools carry
+the real names (`list_issues`, `get_events`, `stripe_api_read`, `stripe_api_search`) and answer with
+a fixed Linear-, Google Calendar- or Stripe-shaped result derived from the captured samples, with
+synthetic text: `cards-linear` (this week's issues), `cards-linear-many` (30 issues, the 25-row cap),
+`cards-linear-hostile` (a script tag, a `javascript:` link, a 10,000-character title), `cards-calendar`,
+`cards-stripe` and `cards-stripe-invoices`. `cards-grouped` asks for two calls in one turn (issues and calendar). The head may run parallel calls in
+either order, so the scenario declares them as `{ "parallel": [...] }` in `expect.mcpCalls`: that group is
+compared as a multiset (same calls in any order, none missing or extra) while order between entries still
+matters. The scenario asserts the head executed the call and answered; the card itself is DOM, so it is
+checked in a browser against a held stack, not by `checkDet`.

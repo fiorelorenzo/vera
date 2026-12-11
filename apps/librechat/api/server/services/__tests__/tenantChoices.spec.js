@@ -1,0 +1,62 @@
+const { fetchChoices } = require('../tenantChoices');
+
+const KEY = 'k'.repeat(40);
+const SAM = { id: 'u1', email: 'sam@example.com' };
+const GROUPS = [{ id: 'openai', providerId: 'openai', models: [] }];
+
+describe('fetchChoices', () => {
+  let spy;
+  beforeEach(() => {
+    process.env.TENANT_SETTINGS_URL = 'http://127.0.0.1:8340/';
+    process.env.TENANT_SETTINGS_API_KEY = 'settings-key';
+    process.env.ASSISTANT_IDENTITY_KEY = KEY;
+    spy = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(JSON.stringify({ groups: GROUPS })));
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    delete process.env.TENANT_SETTINGS_URL;
+    delete process.env.TENANT_SETTINGS_API_KEY;
+    delete process.env.ASSISTANT_IDENTITY_KEY;
+  });
+
+  it("asks for the signed-in person's own choices, signed, and returns the groups", async () => {
+    expect(await fetchChoices(SAM)).toEqual(GROUPS);
+    const [url, init] = spy.mock.calls[0];
+    expect(url).toBe('http://127.0.0.1:8340/v1/accounts/choices');
+    expect(init.headers.authorization).toBe('Bearer settings-key');
+    const claims = JSON.parse(
+      Buffer.from(init.headers['x-assistant-identity'].split('.')[1], 'base64url').toString(),
+    );
+    expect(claims).toMatchObject({ uid: 'u1', email: 'sam@example.com', aud: 'settings' });
+  });
+
+  it('asks every time: nothing is cached', async () => {
+    await fetchChoices(SAM);
+    await fetchChoices(SAM);
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+
+  it('fails closed: null on a missing address, key or identity, an error status, a failure or a non-list', async () => {
+    spy.mockResolvedValueOnce(new Response('{}', { status: 503 }));
+    expect(await fetchChoices(SAM)).toBeNull();
+    spy.mockResolvedValueOnce(new Response(JSON.stringify({ groups: 'x' })));
+    expect(await fetchChoices(SAM)).toBeNull();
+    spy.mockRejectedValueOnce(new Error('timeout'));
+    expect(await fetchChoices(SAM)).toBeNull();
+    expect(await fetchChoices(null)).toBeNull();
+    for (const name of [
+      'TENANT_SETTINGS_URL',
+      'TENANT_SETTINGS_API_KEY',
+      'ASSISTANT_IDENTITY_KEY',
+    ]) {
+      const before = process.env[name];
+      process.env[name] = '';
+      spy.mockClear();
+      expect(await fetchChoices(SAM)).toBeNull();
+      expect(spy).not.toHaveBeenCalled();
+      process.env[name] = before;
+    }
+  });
+});

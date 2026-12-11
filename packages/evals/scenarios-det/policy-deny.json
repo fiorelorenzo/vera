@@ -1,0 +1,11 @@
+{
+  "id": "policy-deny",
+  "voice": "chat",
+  "text": "[det:policy-deny] purge every note",
+  "decisions": [],
+  "expect": {
+    "cards": [],
+    "mcpCalls": [],
+    "finalTextIncludes": "not allowed to purge"
+  }
+}

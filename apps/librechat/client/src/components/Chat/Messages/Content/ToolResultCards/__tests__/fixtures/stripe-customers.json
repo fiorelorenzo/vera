@@ -1,0 +1,25 @@
+{
+  "object": "search_result",
+  "url": "/v1/customers/search",
+  "has_more": false,
+  "data": [
+    {
+      "id": "cus_NffrFeUfNV2Hab1",
+      "object": "customer",
+      "name": "Acme Srl",
+      "email": "billing@acme.example",
+      "created": 1790000100,
+      "delinquent": false,
+      "livemode": true
+    },
+    {
+      "id": "cus_NffrFeUfNV2Hab2",
+      "object": "customer",
+      "name": null,
+      "email": "solo@example.com",
+      "created": 1790000200,
+      "delinquent": true,
+      "livemode": true
+    }
+  ]
+}

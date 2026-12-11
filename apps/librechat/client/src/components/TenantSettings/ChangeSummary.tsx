@@ -1,0 +1,101 @@
+import { useLocalize } from '~/hooks';
+import { describePath } from './labels';
+import { lineDiff, pathText, showValue, valueAt } from './ops';
+import type { Staged } from './ops';
+import { refLabel } from './models/ops';
+import type { SchemaNode } from './types';
+
+const TONE = {
+  add: 'bg-status-success-subtle text-status-success',
+  del: 'bg-status-error-subtle text-status-error',
+  same: 'text-text-secondary',
+} as const;
+const MARK = { add: '+ ', del: '- ', same: '  ' } as const;
+
+/** Only the changed lines of a diff and one line of context around them, so a long prompt reviews in a glance. */
+function trimmed(lines: ReturnType<typeof lineDiff>) {
+  const changed = (i: number) => lines[i] !== undefined && lines[i].type !== 'same';
+  const keep = lines.map((_, i) => changed(i) || changed(i - 1) || changed(i + 1));
+  return lines.filter((_, i) => keep[i]);
+}
+
+/** The review: each staged setting as before and after, each text file as a line diff, each image by name. */
+export function ChangeSummary({
+  staged,
+  config,
+  schema,
+  lang,
+}: {
+  staged: Staged;
+  config: Record<string, any> | undefined;
+  schema?: SchemaNode;
+  lang: string;
+}) {
+  const localize = useLocalize();
+  /** A value in words: a switch is On or Off, a list its items, nothing is "nothing". */
+  const say = (value: unknown): string => {
+    if (typeof value === 'boolean') {
+      return localize(value ? 'com_tenant_settings_on' : 'com_tenant_settings_off');
+    }
+    if (value === undefined || value === null || value === '')
+      return localize('com_tenant_settings_nothing');
+    // A model reference reads as the model ("Anthropic: Claude Opus"); anything else that is a text stays as it is.
+    if (typeof value === 'string') return refLabel(config, value);
+    if (Array.isArray(value) && value.every((v) => typeof v === 'string')) {
+      return value.length > 0
+        ? value.map((v) => refLabel(config, v)).join(', ')
+        : localize('com_tenant_settings_nothing');
+    }
+    // A provider's list of models reads as the models' names.
+    if (
+      Array.isArray(value) &&
+      value.length > 0 &&
+      value.every(
+        (v) => v !== null && typeof v === 'object' && typeof (v as any).label === 'string',
+      )
+    ) {
+      return value.map((v) => (v as { label: string }).label).join(', ');
+    }
+    return showValue(value);
+  };
+  return (
+    <div className="max-h-64 overflow-auto text-xs" data-testid="change-summary">
+      <ul className="flex flex-col gap-2">
+        {Object.values(staged.edits).map(({ path, value }) => (
+          <li key={pathText(path)}>
+            <span className="font-medium" title={pathText(path)}>
+              {describePath(schema, config ?? {}, path, lang)}
+            </span>
+            <div className={`mt-0.5 rounded px-1 break-words ${TONE.del}`}>
+              {MARK.del}
+              {say(valueAt(config, path))}
+            </div>
+            <div className={`rounded px-1 break-words ${TONE.add}`}>
+              {MARK.add}
+              {say(value)}
+            </div>
+          </li>
+        ))}
+        {Object.entries(staged.files).map(([path, text]) => (
+          <li key={path}>
+            <code className="font-mono font-medium">{path}</code>
+            <pre className="mt-0.5 font-mono break-words whitespace-pre-wrap">
+              {trimmed(lineDiff(staged.originals[path] ?? '', text)).map((line, i) => (
+                <div key={i} className={`rounded px-1 ${TONE[line.type]}`}>
+                  {MARK[line.type]}
+                  {line.text}
+                </div>
+              ))}
+            </pre>
+          </li>
+        ))}
+        {Object.keys(staged.images).map((path) => (
+          <li key={path}>
+            <code className="font-mono font-medium">{path}</code>{' '}
+            {localize('com_tenant_settings_image_new')}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

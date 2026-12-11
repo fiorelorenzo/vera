@@ -1,0 +1,20 @@
+{
+  "id": "cards-linear",
+  "voice": "cards",
+  "text": "[det:cards-linear] show this week's Linear issues",
+  "decisions": [],
+  "expect": {
+    "cards": [],
+    "mcpCalls": [
+      {
+        "server": "linear-demo",
+        "tool": "list_issues",
+        "arguments": {
+          "assignee": "me",
+          "updatedAt": "-P7D"
+        }
+      }
+    ],
+    "finalTextIncludes": "Eight issues moved this week"
+  }
+}

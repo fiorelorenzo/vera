@@ -1,0 +1,438 @@
+#!/usr/bin/env node
+// LOR-1152: `vera-lease`, the worker image's way to use a key it holds a grant on. A run is given no key and no token in its environment: only the ADDRESS of its own channel on the
+// dispatch service (ASSISTANT_RUN_CHANNEL, forwarded by agent-entry.mjs to the channel's socket) and the run's own KEY for it (ASSISTANT_RUN_KEY), which opens that one run's routes until it
+// ends. This asks the channel for a LEASE on a key (`docs/servers/secrets-broker.md`), reads the value under it, turns it into what a tool expects, and gives the lease back. The value is
+// in the memory of this process and, for the command it runs, in that command's environment or in a file that is removed when the command ends: never in the run's own environment, never in a
+// file that outlives its use, never on a command line.
+//
+//   vera-lease list                                          the keys this run may lease
+//   vera-lease get <key> [--show]                            the value on standard output (refused on a terminal unless --show)
+//   vera-lease env [--as NAME] <key>... -- <command>         run the command with each key as a variable (`linear-vortex` is LINEAR_VORTEX; an env key adds its KEY=value lines)
+//   vera-lease file <key> <path> -- <command>                run the command with the value in a 0600 file at <path>, removed when it ends
+//   vera-lease git-credential [--host H] [--username U] <key> <get|store|erase>
+//                                                            a git credential helper: `git config credential.helper '!vera-lease git-credential --host H <key>'`
+//   vera-lease aws-credential-process <key>                  an AWS `credential_process`: the key (type cloud) holds the access key id, secret and optional session token
+//   vera-lease docker-login <registry> <key> [--username U]  makes `docker` ask `docker-credential-vera-lease` for that registry; records the key's NAME, never its value
+//   vera-lease docker-credential <get|store|erase|list>      the Docker credential helper protocol (what `docker-credential-vera-lease` runs)
+//
+// A key whose grant asks first (`mode: ask`) makes the run's task panel ask the person, and a command waits here for the answer (up to ten minutes). `--host <name>` says which host a command is for, which
+// is what a standing approval ("allow this key on that host for 30 days") is tied to; git and Docker say it by themselves. Without it the run's repository is the scope.
+//
+// Every command takes `--ttl <seconds>` (default 60; the broker bounds it). Each use is its own lease, given back as soon as the value has been handed on, so a run holds none while it
+// idles and the audit says what was used and when. It fails closed: no channel, no key, a refusal, or a channel that does not answer gives no value, and nothing falls back to anything
+// else. The error says what to do, never the value.
+import { spawn } from "node:child_process";
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { constants as osConstants } from "node:os";
+import { dirname, join, resolve } from "node:path";
+
+const SECRET_NAME = /^[a-z][a-z0-9-]{0,62}$/;
+const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** Variables a key may not set in a child: the ones that change what it loads, runs or where it looks. */
+const ENV_REFUSED = /^(PATH|HOME|SHELL|IFS|PROMPT_COMMAND|BASH_ENV|BASH_FUNC_.*|ENV|NODE_OPTIONS|NODE_PATH|LD_[A-Z0-9_]+|DYLD_[A-Z0-9_]+|PYTHON(?:PATH|STARTUP|HOME|SAFEPATH)|PERL5(?:OPT|LIB)|RUBY(?:OPT|LIB)|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS|GIT_(?:SSH|SSH_COMMAND|CONFIG.*|EXEC_PATH|ASKPASS)|SSH_ASKPASS|ASSISTANT_[A-Z_]+)$/;
+const DEFAULT_TTL = 60;
+/** How long a command waits for the person to answer a key that asks first: the gate lives as long. */
+const ASK_WAIT_MS = 10 * 60_000;
+const ASK_POLL_MS = Number(process.env.VERA_LEASE_ASK_POLL_MS) || 3000;
+const HOST = /^[A-Za-z0-9][A-Za-z0-9.:-]{0,189}$/;
+
+class Usage extends Error {}
+const fail = (message) => Object.assign(new Error(message), { expected: true });
+
+// ---- the run's channel ------------------------------------------------------------------------------------------------------------
+
+function channel() {
+  const base = process.env.ASSISTANT_RUN_CHANNEL;
+  const key = process.env.ASSISTANT_RUN_KEY;
+  if (!base || !key) throw fail("this run has no channel to lease keys through (ASSISTANT_RUN_CHANNEL and ASSISTANT_RUN_KEY are not set)");
+  return { base: base.replace(/\/+$/, ""), key };
+}
+
+async function call(method, path, body) {
+  const { base, key } = channel();
+  let response;
+  try {
+    response = await fetch(`${base}${path}`, {
+      method,
+      headers: { authorization: `Bearer ${key}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      redirect: "error",
+      signal: AbortSignal.timeout(20_000),
+    });
+  } catch {
+    throw fail("the run's channel does not answer");
+  }
+  let json = null;
+  try {
+    json = await response.json();
+  } catch {
+    /* not JSON */
+  }
+  return { status: response.status, json };
+}
+
+/** The sentence for a refusal of the channel: about a key or a rule, never a value. */
+function refusal(answer, what, name) {
+  const { status, json } = answer;
+  const why = typeof json?.error === "string" ? ` ${json.error}` : "";
+  if (status === 401) return fail("the run's key was refused: it opens one run's channel, and only while that run lives");
+  if (status === 410) return fail("this assignment has ended: it is given no more leases");
+  if (status === 404 && name) return fail(`no key named "${name}" is granted to this run`);
+  if (status === 409 && json?.code === "not_set") return fail(`the key "${name}" has no value yet`);
+  if (status === 403 && json?.code === "declined") return fail(`the person did not allow "${name}"${why ? `:${why}` : ""}`);
+  if (status === 409 && json?.code === "approval_required") return fail(`"${name}" asks the person first, and this run has no way to ask`);
+  if (status === 403 && json?.code === "egress_only") return fail(`"${name}" is not leased to a run: ${json.error ?? "its egress proxy adds it to the requests"}`);
+  if (status === 429) return fail(`this run holds too many leases at once:${why}`);
+  if (status === 502 || status === 503) return fail("the secrets broker does not answer, so no key can be leased now");
+  return fail(`could not ${what} (${status || "no answer"})${why}`);
+}
+
+function checkName(name) {
+  if (typeof name !== "string" || !SECRET_NAME.test(name)) throw fail(`"${name ?? ""}" is not a key name: lowercase letters, digits and hyphens`);
+}
+
+/**
+ * Leases `name`, runs `use` with `{ name, kind, type, value }`, and gives the lease back whatever `use` did. The value is a local of this call.
+ * @template T @param {string} name @param {number} ttlSec @param {(secret: { name: string, kind: string, type: string, value: string }) => Promise<T> | T} use
+ */
+async function leased(name, ttlSec, use, { host } = {}) {
+  checkName(name);
+  if (host !== undefined && !HOST.test(host)) throw fail(`"${host}" is not a host name`);
+  const asked = { secret: name, ttlSec, ...(host === undefined ? {} : { host }) };
+  let issued = await call("POST", "/leases", asked);
+  // A key that asks first: the run's gate is open on the person's panel; ask again with its id until it is answered.
+  const deadline = Date.now() + ASK_WAIT_MS;
+  let said = false;
+  while (issued.status === 202 && typeof issued.json?.ask === "string") {
+    if (!said) {
+      process.stderr.write(`vera-lease: "${name}" asks the person first${host ? ` (for ${host})` : ""}; waiting for their answer in the task panel\n`);
+      said = true;
+    }
+    if (Date.now() > deadline) throw fail(`nobody answered for "${name}" in ten minutes, so it was not leased`);
+    await new Promise((resolveWait) => setTimeout(resolveWait, ASK_POLL_MS));
+    issued = await call("POST", "/leases", { ...asked, ask: issued.json.ask });
+  }
+  if (issued.status !== 201 || typeof issued.json?.lease?.id !== "string") throw refusal(issued, `lease ${name}`, name);
+  const id = issued.json.lease.id;
+  try {
+    const read = await call("POST", `/leases/${id}/value`);
+    if (read.status !== 200 || typeof read.json?.value !== "string") throw refusal(read, `read ${name}`, name);
+    return await use({ name, kind: read.json.kind === "env" ? "env" : "value", type: String(read.json.type ?? "token"), value: read.json.value });
+  } finally {
+    await call("POST", `/leases/${id}/release`).catch(() => {});
+  }
+}
+
+// ---- arguments ---------------------------------------------------------------------------------------------------------------------
+
+/** `{ words, flags, after }`: positional words, `--name value` flags (a value flag is one of `valued`), and what follows a bare `--`. */
+function parse(argv, { valued = [], boolean = [] } = {}) {
+  const words = [];
+  const flags = {};
+  let after = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === "--") {
+      after = argv.slice(i + 1);
+      break;
+    }
+    if (arg.startsWith("--")) {
+      const name = arg.slice(2);
+      if (valued.includes(name)) {
+        if (i + 1 >= argv.length) throw new Usage(`--${name} needs a value`);
+        flags[name] = argv[(i += 1)];
+      } else if (boolean.includes(name)) flags[name] = true;
+      else throw new Usage(`unknown option ${arg}`);
+    } else words.push(arg);
+  }
+  const ttl = flags.ttl === undefined ? DEFAULT_TTL : Number(flags.ttl);
+  if (!Number.isInteger(ttl) || ttl < 1) throw new Usage("--ttl is a whole number of seconds, at least 1");
+  return { words, flags, after, ttl };
+}
+
+// ---- turning a value into what a tool expects --------------------------------------------------------------------------------------
+
+/** `KEY=value` lines: `export` allowed, `#` comments and blank lines skipped, one pair of quotes stripped, no expansion. */
+function parseEnv(text) {
+  const vars = {};
+  for (const raw of String(text).split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line === "" || line.startsWith("#")) continue;
+    const match = /^(?:export\s+)?([^=\s]+)\s*=\s*(.*)$/.exec(line);
+    if (!match || !ENV_KEY.test(match[1])) continue;
+    let value = match[2];
+    if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1).replace(/\\(n|"|\\)/g, (_, c) => (c === "n" ? "\n" : c));
+    else if (value.length >= 2 && value.startsWith("'") && value.endsWith("'")) value = value.slice(1, -1);
+    vars[match[1]] = value;
+  }
+  return vars;
+}
+
+const envNameOf = (name) => name.toUpperCase().replace(/-/g, "_");
+
+function envOf(secrets, names) {
+  const env = {};
+  secrets.forEach((secret, index) => {
+    const pairs = secret.kind === "env" ? parseEnv(secret.value) : { [names[index] ?? envNameOf(secret.name)]: secret.value };
+    for (const [key, value] of Object.entries(pairs)) {
+      if (!ENV_KEY.test(key) || ENV_REFUSED.test(key)) throw fail(`${secret.name} would set ${key}, which a key may not set`);
+      env[key] = value;
+    }
+  });
+  return env;
+}
+
+/** The access key of an AWS key: JSON (`AccessKeyId`, `SecretAccessKey`, `SessionToken`) or lines (`aws_access_key_id=...`, `AWS_ACCESS_KEY_ID=...`). */
+function awsCredentials(value) {
+  let fields = null;
+  try {
+    const parsed = JSON.parse(value);
+    if (parsed && typeof parsed === "object") fields = parsed;
+  } catch {
+    /* lines */
+  }
+  const lines = fields ?? parseEnv(String(value).replace(/^\s*\[[^\]]*\]\s*$/gm, ""));
+  const pick = (...names) => {
+    for (const [key, val] of Object.entries(lines)) if (names.includes(key.toLowerCase().replace(/[^a-z]/g, "")) && typeof val === "string" && val !== "") return val;
+    return undefined;
+  };
+  const AccessKeyId = pick("accesskeyid", "awsaccesskeyid");
+  const SecretAccessKey = pick("secretaccesskey", "awssecretaccesskey");
+  const SessionToken = pick("sessiontoken", "awssessiontoken");
+  const Expiration = pick("expiration");
+  if (!AccessKeyId || !SecretAccessKey) throw fail("this key does not hold an access key id and a secret access key (type cloud: JSON or aws_access_key_id=... lines)");
+  return { Version: 1, AccessKeyId, SecretAccessKey, ...(SessionToken ? { SessionToken } : {}), ...(Expiration ? { Expiration } : {}) };
+}
+
+// ---- running a command ---------------------------------------------------------------------------------------------------------------
+
+/** Runs `argv` with this terminal and `env`; resolves with its exit code (128 plus the number of a signal that ended it). Signals sent here reach the child. */
+function run(argv, env, { cleanup = () => {} } = {}) {
+  return new Promise((resolveCode) => {
+    let child;
+    const handlers = ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"].map((signal) => {
+      const handler = () => child?.kill(signal);
+      process.on(signal, handler);
+      return [signal, handler];
+    });
+    const done = (code) => {
+      for (const [signal, handler] of handlers) process.off(signal, handler);
+      try {
+        cleanup();
+      } finally {
+        resolveCode(code);
+      }
+    };
+    try {
+      child = spawn(argv[0], argv.slice(1), { stdio: "inherit", env });
+    } catch (error) {
+      process.stderr.write(`vera-lease: could not run ${argv[0]}: ${error.message}\n`);
+      return done(127);
+    }
+    child.on("error", (error) => {
+      process.stderr.write(`vera-lease: could not run ${argv[0]}: ${error.code === "ENOENT" ? "no such command" : error.message}\n`);
+      done(127);
+    });
+    child.on("exit", (code, signal) => done(code ?? (signal ? 128 + (osConstants.signals[signal] ?? 0) : 1)));
+  });
+}
+
+// ---- the commands --------------------------------------------------------------------------------------------------------------------------
+
+async function list() {
+  const answer = await call("GET", "/secrets");
+  if (answer.status !== 200 || !Array.isArray(answer.json?.secrets)) throw refusal(answer, "list the keys", null);
+  if (answer.json.secrets.length === 0) return process.stdout.write("No keys are granted to this run.\n");
+  const width = Math.max(...answer.json.secrets.map((row) => row.name.length));
+  for (const row of answer.json.secrets) {
+    // A key the egress proxy adds is not leased to the run: it says where the proxy puts it, which is what the run needs to know.
+    const note = Array.isArray(row.inject?.hosts) ? `added by the egress proxy to requests for ${row.inject.hosts.join(", ")}; never given to the run` : typeof row.note === "string" ? row.note : "";
+    process.stdout.write(`${row.name.padEnd(width)}  ${String(row.type ?? "token").padEnd(7)}  ${note}`.trimEnd() + "\n");
+  }
+}
+
+async function get(args) {
+  const { words, flags, ttl } = parse(args, { valued: ["ttl", "host"], boolean: ["show"] });
+  if (words.length !== 1) throw new Usage("get takes one key name");
+  if (process.stdout.isTTY && flags.show !== true) throw fail("refusing to print a key to a terminal, where it would stay in the scrollback and in any transcript. Use it in a command, `$(vera-lease get <key>)`, or pass --show");
+  await leased(words[0], ttl, ({ value }) => process.stdout.write(value.endsWith("\n") ? value : `${value}\n`), { host: flags.host });
+}
+
+async function withEnv(args) {
+  const { words, flags, after, ttl } = parse(args, { valued: ["ttl", "as", "host"] });
+  if (words.length === 0 || after.length === 0) throw new Usage("env takes key names, then -- and a command");
+  if (flags.as !== undefined && (words.length !== 1 || !ENV_KEY.test(flags.as))) throw new Usage("--as names the variable of one plain key");
+  // Every key is leased before the command starts, so a refusal runs nothing; each lease is given back as soon as its value is read, since the command holds a copy and not the lease.
+  const secrets = [];
+  for (const name of words) await leased(name, ttl, (secret) => secrets.push(secret), { host: flags.host });
+  return await run(after, { ...process.env, ...envOf(secrets, flags.as ? [flags.as] : []) });
+}
+
+async function withFile(args) {
+  const { words, flags, after, ttl } = parse(args, { valued: ["ttl", "host"] });
+  if (words.length !== 2 || after.length === 0) throw new Usage("file takes a key name and a path, then -- and a command");
+  const path = resolve(words[1]);
+  if (existsSync(path)) throw fail(`${path} exists already; it is not replaced`);
+  let written = false;
+  const remove = () => {
+    if (!written) return;
+    written = false;
+    rmSync(path, { force: true });
+  };
+  process.on("exit", remove);
+  try {
+    return await leased(words[0], ttl, async ({ value }) => {
+      mkdirSync(dirname(path), { recursive: true });
+      // Made 0600 from the first byte, exclusively: nothing else can have it open, and it is never readable by another user.
+      const fd = openSync(path, "wx", 0o600);
+      written = true;
+      try {
+        writeSync(fd, value.endsWith("\n") ? value : `${value}\n`);
+      } finally {
+        closeSync(fd);
+      }
+      chmodSync(path, 0o600);
+      return await run(after, { ...process.env }, { cleanup: remove });
+    }, { host: flags.host });
+  } finally {
+    remove();
+    process.off("exit", remove);
+  }
+}
+
+async function gitCredential(args) {
+  const { words, flags, ttl } = parse(args, { valued: ["ttl", "host", "username"] });
+  if (words.length !== 2) throw new Usage("git-credential takes a key name and the action git gives it");
+  const [name, action] = words;
+  // `store` and `erase` are git telling the helper what it did with a credential: a leased key is neither kept nor forgotten here.
+  if (action !== "get") return;
+  const request = {};
+  const input = await new Promise((resolveInput) => {
+    let text = "";
+    process.stdin.setEncoding("utf8");
+    process.stdin.on("data", (chunk) => (text += chunk));
+    process.stdin.on("end", () => resolveInput(text));
+  });
+  for (const line of input.split("\n")) {
+    const at = line.indexOf("=");
+    if (at > 0) request[line.slice(0, at)] = line.slice(at + 1);
+  }
+  // It answers for the host it was set up for and for no other, so a prompt-injected `git clone` of somewhere else is not handed the key.
+  if (flags.host !== undefined && request.host !== flags.host) return;
+  await leased(name, ttl, ({ value }) => {
+    if (/[\r\n]/.test(value.replace(/\r?\n$/, ""))) throw fail(`${name} has several lines: git takes a one-line token`);
+    process.stdout.write(`username=${flags.username ?? "x-access-token"}\npassword=${value.replace(/\r?\n$/, "")}\n`);
+  }, { host: flags.host });
+}
+
+async function awsCredentialProcess(args) {
+  const { words, flags, ttl } = parse(args, { valued: ["ttl", "host"] });
+  if (words.length !== 1) throw new Usage("aws-credential-process takes one key name");
+  await leased(words[0], ttl, ({ value }) => process.stdout.write(`${JSON.stringify(awsCredentials(value))}\n`), { host: flags.host });
+}
+
+const dockerMappingFile = () => join(process.env.HOME ?? "/", ".config", "vera-lease", "docker.json");
+const readJson = (file, fallback) => {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return fallback;
+  }
+};
+/** `https://registry.example.com/v2/` and `registry.example.com` are the same registry. */
+const registryOf = (text) => String(text).trim().replace(/^[a-z]+:\/\//i, "").replace(/\/.*$/, "");
+
+function dockerLogin(args) {
+  const { words, flags } = parse(args, { valued: ["username", "ttl"] });
+  if (words.length !== 2) throw new Usage("docker-login takes a registry and a key name");
+  const [registry, name] = [registryOf(words[0]), words[1]];
+  checkName(name);
+  // Two files, neither with a value: which key serves the registry (this tool's), and that docker is to ask this tool for it.
+  const mapping = readJson(dockerMappingFile(), {});
+  mapping[registry] = { secret: name, ...(flags.username ? { username: flags.username } : {}) };
+  mkdirSync(dirname(dockerMappingFile()), { recursive: true, mode: 0o700 });
+  writeFileSync(dockerMappingFile(), `${JSON.stringify(mapping, null, 2)}\n`, { mode: 0o600 });
+  const config = join(process.env.DOCKER_CONFIG ?? join(process.env.HOME ?? "/", ".docker"), "config.json");
+  const docker = readJson(config, {});
+  docker.credHelpers = { ...(docker.credHelpers ?? {}), [registry]: "vera-lease" };
+  mkdirSync(dirname(config), { recursive: true });
+  writeFileSync(config, `${JSON.stringify(docker, null, 2)}\n`, { mode: 0o600 });
+  process.stdout.write(`docker now asks vera-lease for ${registry} (key ${name}).\n`);
+}
+
+async function dockerCredential(args) {
+  const [action] = args;
+  const mapping = readJson(dockerMappingFile(), {});
+  if (action === "list") return process.stdout.write(`${JSON.stringify(Object.fromEntries(Object.entries(mapping).map(([registry, row]) => [registry, row.username ?? "token"])))}\n`);
+  if (action === "erase") return;
+  if (action === "store") throw fail("vera-lease does not store credentials: docker login is `vera-lease docker-login <registry> <key>`");
+  if (action !== "get") throw new Usage("docker-credential takes get, store, erase or list");
+  const input = await new Promise((resolveInput) => {
+    let text = "";
+    process.stdin.setEncoding("utf8");
+    process.stdin.on("data", (chunk) => (text += chunk));
+    process.stdin.on("end", () => resolveInput(text));
+  });
+  const registry = registryOf(input);
+  const row = mapping[registry];
+  if (!row) {
+    // The words Docker's own helpers use for "I do not have it"; any other text is an error to the user.
+    process.stdout.write("credentials not found in native keychain\n");
+    process.exitCode = 1;
+    return;
+  }
+  await leased(row.secret, DEFAULT_TTL, ({ value }) => process.stdout.write(`${JSON.stringify({ ServerURL: registry, Username: row.username ?? "token", Secret: value.replace(/\r?\n$/, "") })}\n`), { host: registry });
+}
+
+const USAGE = [
+  "usage:",
+  "  vera-lease list",
+  "  vera-lease get <key> [--show] [--host H]",
+  "  vera-lease env [--as NAME] [--host H] <key>... -- <command>",
+  "  vera-lease file [--host H] <key> <path> -- <command>",
+  "  vera-lease git-credential [--host H] [--username U] <key> <get|store|erase>",
+  "  vera-lease aws-credential-process [--host H] <key>",
+  "  vera-lease docker-login <registry> <key> [--username U]",
+  "  vera-lease docker-credential <get|store|erase|list>",
+];
+
+async function main(argv) {
+  const [command, ...args] = argv;
+  switch (command) {
+    case "list":
+      return await list();
+    case "get":
+      return await get(args);
+    case "env":
+      return await withEnv(args);
+    case "file":
+      return await withFile(args);
+    case "git-credential":
+      return await gitCredential(args);
+    case "aws-credential-process":
+      return await awsCredentialProcess(args);
+    case "docker-login":
+      return dockerLogin(args);
+    case "docker-credential":
+      return await dockerCredential(args);
+    case undefined:
+    case "help":
+    case "--help":
+      process.stdout.write(`${USAGE.join("\n")}\n`);
+      return 0;
+    default:
+      throw new Usage(`unknown command ${command}`);
+  }
+}
+
+try {
+  const code = await main(process.argv.slice(2));
+  process.exit(typeof code === "number" ? code : (process.exitCode ?? 0));
+} catch (error) {
+  if (error instanceof Usage) {
+    process.stderr.write(`vera-lease: ${error.message}\n${USAGE.join("\n")}\n`);
+    process.exit(2);
+  }
+  process.stderr.write(`vera-lease: ${error.expected ? error.message : `failed: ${error.message}`}\n`);
+  process.exit(1);
+}

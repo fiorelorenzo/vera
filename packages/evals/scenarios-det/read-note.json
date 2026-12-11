@@ -1,0 +1,11 @@
+{
+  "id": "read-note",
+  "voice": "chat",
+  "text": "[det:read-note] read note n-1",
+  "decisions": [],
+  "expect": {
+    "cards": [],
+    "mcpCalls": [{ "server": "double", "tool": "read_note", "arguments": { "id": "n-1" } }],
+    "finalTextIncludes": "quarterly review is on Thursday"
+  }
+}

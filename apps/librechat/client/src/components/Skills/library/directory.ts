@@ -1,0 +1,52 @@
+import { useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useMachines } from '~/components/Connections/machines/api';
+import { voiceLabel } from '~/components/TenantSettings/labels';
+import { useLibrary, useVoiceLabels } from './api';
+
+export type Directory = {
+  /** The names are known: the voices' and the machines' have been read (or could not be, and the ids stand in). */
+  ready: boolean;
+  /** The voices a person may give a skill to, with the names they read. */
+  voices: Array<{ id: string; label: string }>;
+  /** The person's connected machines: where a coding agent runs. */
+  machines: Array<{ id: string; name: string }>;
+  voiceName: (id: string) => string;
+  machineName: (id: string) => string;
+};
+
+/**
+ * The names the Skills page speaks in: the voices (the Connections state's, else the ids the library lists) and the person's machines
+ * (a memory-only key is not one yet, a disconnected one is gone). Read once for every row, the audience box and the rules view.
+ */
+export function useDirectory(): Directory {
+  const { i18n } = useTranslation();
+  const lang = i18n?.language ?? 'en';
+  const library = useLibrary();
+  const enabled = library.isSuccess;
+  const labelled = useVoiceLabels(enabled);
+  const machines = useMachines(enabled);
+  // Nothing is said by name until the library and, where it is on, the names are read: no id shows for a moment where a name will.
+  const ready =
+    !library.isLoading &&
+    (!enabled || (labelled.status !== 'loading' && machines.status !== 'loading'));
+
+  return useMemo(() => {
+    const labels = (labelled.data ?? []).map((voice) => ({
+      id: String(voice.id),
+      label: voiceLabel(voice, lang),
+    }));
+    const voices =
+      labels.length > 0 ? labels : (library.data?.voices ?? []).map((id) => ({ id, label: id }));
+    const machineList = (machines.data?.machines ?? [])
+      .filter((machine) => !machine.memoryOnly && machine.revokedAt == null)
+      .map((machine) => ({ id: machine.id, name: machine.name }));
+    return {
+      ready,
+      voices,
+      machines: machineList,
+      voiceName: (id: string) => voices.find((voice) => voice.id === id)?.label ?? id,
+      machineName: (id: string) => machineList.find((machine) => machine.id === id)?.name ?? id,
+    };
+  }, [labelled.data, library.data, machines.data, ready, lang]);
+}

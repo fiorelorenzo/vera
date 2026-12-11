@@ -1,0 +1,226 @@
+/**
+ * TENANT-ONLY. The pieces inside the action card's frame (LOR-994, LOR-997): the heading row, the state chip, the facts band, the row of
+ * buttons with the loader in the pressed one, the failure line, the status line and the one line a decided card folds to. Every
+ * string arrives already said in the person's language, so the package holds no wording of its own.
+ */
+import { TriangleAlert } from 'lucide-react';
+import { Button, cn } from '@librechat/client';
+import type { ComponentProps, ReactNode } from 'react';
+import { CARD_CHIP_CLASS, CARD_STATE_ICON } from './state';
+import type { CardState } from './state';
+
+/** The heading row: a mark or a logo, the title, and what sits at its end (the chip, a close button, a countdown). */
+export function CardHeader({
+  titleId,
+  title,
+  leading,
+  trailing,
+  busy = false,
+  titleTestId,
+}: {
+  titleId: string;
+  title: ReactNode;
+  leading?: ReactNode;
+  trailing?: ReactNode;
+  busy?: boolean;
+  titleTestId?: string;
+}): ReactNode {
+  return (
+    <div className="flex items-start gap-2.5">
+      {leading != null && <span className="mt-0.5 shrink-0">{leading}</span>}
+      <h3
+        id={titleId}
+        aria-busy={busy || undefined}
+        className="text-text-primary min-w-0 flex-1 text-sm font-semibold [overflow-wrap:anywhere]"
+        data-testid={titleTestId}
+      >
+        {title}
+      </h3>
+      {trailing}
+    </div>
+  );
+}
+
+/** What became of the card, in a word and its icon. */
+export function CardChip({
+  state,
+  label,
+  testId = 'action-card-chip',
+  className,
+}: {
+  state: CardState;
+  label: string;
+  testId?: string;
+  className?: string;
+}): ReactNode {
+  const Icon = CARD_STATE_ICON[state];
+  return (
+    <span
+      className={cn(
+        'inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium',
+        CARD_CHIP_CLASS[state],
+        className,
+      )}
+      data-testid={testId}
+    >
+      <Icon aria-hidden="true" className="size-3.5" />
+      {label}
+    </span>
+  );
+}
+
+export interface CardFact {
+  key: string;
+  label: string;
+  value: ReactNode;
+  testId?: string;
+  /** A value drawn in the mono face, spaced out: a masked one. */
+  masked?: boolean;
+}
+
+/** The facts band: what the action touches, drawn by code from data and never from a model's words. */
+export function CardFacts({ facts, testId }: { facts: CardFact[]; testId?: string }): ReactNode {
+  if (facts.length === 0) {
+    return null;
+  }
+  return (
+    <dl
+      className="border-border-light bg-surface-primary mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-md border px-3 py-2 text-sm"
+      data-testid={testId}
+    >
+      {facts.map((fact) => (
+        <div key={fact.key} className="contents">
+          <dt className="text-text-secondary">{fact.label}</dt>
+          <dd
+            className={cn(
+              'text-text-primary min-w-0 font-medium [overflow-wrap:anywhere]',
+              fact.masked === true && 'font-mono tracking-wider',
+            )}
+            data-testid={fact.testId}
+          >
+            {fact.value}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** The row the buttons sit in, named by the card's title. */
+export function CardActions({
+  labelledBy,
+  className,
+  children,
+}: {
+  labelledBy: string;
+  className?: string;
+  children: ReactNode;
+}): ReactNode {
+  return (
+    <div
+      className={cn('mt-3 flex flex-wrap items-start gap-x-3 gap-y-2', className)}
+      role="group"
+      aria-labelledby={labelledBy}
+    >
+      {children}
+    </div>
+  );
+}
+
+/** What a button is for: a yes, a no, the one the card hopes for, or any other. */
+export type CardButtonRole = 'approve' | 'decline' | 'primary' | 'secondary' | 'destructive';
+
+const BUTTON_VARIANT: Record<CardButtonRole, ComponentProps<typeof Button>['variant']> = {
+  approve: 'approve',
+  decline: 'reject',
+  primary: 'submit',
+  secondary: 'secondary',
+  destructive: 'destructive-soft',
+};
+
+/**
+ * A card's button. The small V draws inside it while its answer is in flight (`loading`), and every other button of the card is
+ * `disabled` meanwhile, so a second tap sends nothing.
+ */
+export function CardButton({
+  intent = 'secondary',
+  ...props
+}: Omit<ComponentProps<typeof Button>, 'variant'> & { intent?: CardButtonRole }): ReactNode {
+  return <Button type="button" variant={BUTTON_VARIANT[intent]} {...props} />;
+}
+
+/** Why the answer did not go, under the buttons. The buttons stay, so the same answer can be sent again. */
+export function CardFailure({
+  children,
+  testId,
+}: {
+  children: ReactNode;
+  testId?: string;
+}): ReactNode {
+  return (
+    <p
+      role="alert"
+      className="text-status-error mt-2 flex items-start gap-1.5 text-sm"
+      data-testid={testId ?? 'action-card-failure'}
+    >
+      <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      <span>{children}</span>
+    </p>
+  );
+}
+
+/** What became of the question, once it did, in words. */
+export function CardStatus({
+  children,
+  testId,
+}: {
+  children: ReactNode;
+  testId?: string;
+}): ReactNode {
+  return (
+    <p
+      className="text-text-secondary mt-2 text-sm [overflow-wrap:anywhere]"
+      role="status"
+      data-testid={testId}
+    >
+      {children}
+    </p>
+  );
+}
+
+/** The one line a decided card folds to: the outcome, its icon and the time. */
+export function CardFolded({
+  title,
+  state,
+  outcome,
+  stamp,
+}: {
+  title: string;
+  state: CardState;
+  outcome?: string;
+  /** The chip's words and the time, as one short string. */
+  stamp: string;
+}): ReactNode {
+  const Icon = CARD_STATE_ICON[state];
+  return (
+    <div className="flex min-w-0 items-center gap-2 text-sm" data-testid="action-card-folded">
+      <Icon
+        aria-hidden="true"
+        className={cn(
+          'size-4 shrink-0',
+          state === 'done' ? 'text-status-success' : 'text-text-secondary',
+        )}
+      />
+      <span className="text-text-primary min-w-0 flex-1 truncate font-medium">
+        {title}
+        {outcome != null && outcome !== '' && (
+          <span className="text-text-secondary font-normal" data-testid="action-card-outcome">
+            {' · '}
+            {outcome}
+          </span>
+        )}
+      </span>
+      <span className="text-text-secondary shrink-0 text-xs">{stamp}</span>
+    </div>
+  );
+}

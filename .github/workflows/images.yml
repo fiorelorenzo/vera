@@ -1,0 +1,142 @@
+name: Images
+
+# LOR-415: build one tenant's overlay image for both linux/amd64 and linux/arm64 and push it
+# to `<registry>/assistant-<tenant>` (the registry is an install setting, `ASSISTANT_REGISTRY`,
+# the repository variable of the same name here). The fork's base image
+# (`<base tag>`, `deploy/fork/base-tag.mjs`) is built from `apps/librechat` of this repo by
+# `deploy/fork/base-image.mjs` (LOR-629, docs/fork.md, "Building the image"); nothing publishes
+# it to a registry yet, so a `--push` overlay names a local base with `base` below. What this
+# workflow owns is the per-tenant brand layer under `deploy/overlay/`, which is entirely this
+# repo's content.
+#
+# The self-hosted runner needs no native arm64 machine for this: the overlay layer is COPYs plus two
+# dependency-free `RUN node` patch scripts, which qemu executes in seconds - the full two-arch
+# build plus a real arm64 boot against it measured 89s on this box (2026-09-22, PR body). The
+# 7-minute fork `npm ci`/`npm run frontend` base build is the part qemu cannot do (it SIGILLs
+# under qemu here), and that is the base's own workflow, native per arch - upstream reaches the
+# same conclusion for its images (librechat `.github/workflows/docker-publish.yml`: "Building
+# linux/arm64 on an amd64 runner needs QEMU, which measured 5-6x slower").
+#
+# One manual trigger with no `push:`/`schedule:` event on purpose: ghcr tag sequence numbers are
+# shared between hand-built tags and pushed ones (`nextTag` in build.mjs counts both),
+# and publishing an image a deployment can pull belongs to a human decision, not to every
+# merge.
+#
+# Operator prerequisites, one-time and not verifiable from inside a job:
+#   - the fork's base workflow grants this repository read on the fork's ghcr package
+#     (package settings -> Add repository), or the
+#     `FROM` pull below fails with a raw access-denied mid-build.
+#   - `docker login` below writes the job's `GITHUB_TOKEN` into the box's shared docker config
+#     (this runner is the box's own user), and that token dies when the job ends: left there,
+#     it makes every later ghcr.io pull on the box answer `denied`, public images included
+#     (measured 2026-11-02, the fork's base build failed on ghcr.io/astral-sh/uv). The same step
+#     logs out whatever the job's outcome, and holds `overlay-publish.lock` from the login to the
+#     logout: with two runners on the box, a second overlay job (another ref is another concurrency
+#     group) would otherwise log in over the first and lose its token to the first's logout, and
+#     both would count the same next tag from the same local images. A hand build that needs to
+#     push logs in with a PAT first.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tenant:
+        description: tenant id to build the overlay for (a directory under the repository variable ASSISTANT_TENANTS_ROOT)
+        required: true
+        type: string
+      base:
+        description: >-
+          base image ref to stamp onto (e.g. <registry>/librechat:v0.8.8-product.202610191432.a1b2c3d).
+          Empty derives <upstream-tag>-product.<yyyymmddHHMM>.<tree7> from apps/librechat of this checkout
+          (the upstream release tags are fetched below) and pulls the base from the registry (docs/fork.md's
+          tag scheme); set it to a local
+          assistant-librechat:<tag> to stamp an overlay over a hand-built base, single-platform
+          only - `--platform both` needs a multi-arch base to resolve FROM for arm64.
+        required: false
+        type: string
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  overlay:
+    name: overlay ${{ inputs.tenant }}
+    runs-on: [self-hosted, devbox]
+    timeout-minutes: 60
+    env:
+      TENANT: ${{ inputs.tenant }}
+      BASE: ${{ inputs.base }}
+      # Install settings of this runner's box (repository variables, `docs/tenants.md`): where
+      # its tenants checkout is and which registry its images go to.
+      ASSISTANT_TENANTS_ROOT: ${{ vars.ASSISTANT_TENANTS_ROOT }}
+      ASSISTANT_REGISTRY: ${{ vars.ASSISTANT_REGISTRY }}
+    steps:
+      # The tenants are not in this repository: the overlay reads the tenant from
+      # `ASSISTANT_TENANTS_ROOT` on the runner (a checkout the operator keeps there).
+      #
+      # Full history: the base tag names the nearest upstream `v*` release tag, which `git
+      # describe` finds through the fork's history inside this repo. The runner keeps its
+      # workspace, so after the first run this fetches only what is new.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Fetch upstream's release tags
+        run: git fetch --quiet --no-recurse-submodules https://github.com/danny-avila/LibreChat.git 'refs/tags/v*:refs/tags/v*'
+
+      - uses: pnpm/action-setup@v4
+        with:
+          # Not the default `~/setup-pnpm`: the two runners on this box share a home, and two jobs installing pnpm into one
+          # directory at once fail with ENOTEMPTY (measured 2026-11-03, PR #308). `runner.temp` is each runner's own.
+          dest: ${{ runner.temp }}/setup-pnpm
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      # render-avatars.mjs imports `sharp`: the brand render is not dependency-free, only the
+      # in-image patch steps are.
+      - run: pnpm install --frozen-lockfile
+
+      # The overlay's arm64 half executes under qemu-aarch64. The binfmt image exits non-zero
+      # when arm64 is already registered, which is success for us, hence `|| true`.
+      - name: Ensure qemu arm64 binfmt
+        run: docker run --rm --privileged tonistiigi/binfmt --install arm64 || true
+
+      # One step, so that one lock holds from the login to the logout (`overlay-publish.lock`, under `~/.cache/tmp/ci-locks/`; a second overlay job on the box waits for it, and the wait
+      # counts against this job's timeout). The logout is the EXIT trap, so it also runs when a command fails or the runner cancels the step.
+      - name: Log in to ghcr.io, build and push both platforms, show the pushed manifest, log out
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.cache/tmp/ci-locks"
+          exec 9>"$HOME/.cache/tmp/ci-locks/overlay-publish.lock"
+          flock 9
+          trap 'docker logout ghcr.io' EXIT
+          trap 'exit 1' INT TERM HUP
+          echo "${GITHUB_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          # One buildx invocation for both arches: buildx publishes the merged manifest list as
+          # part of the build (the per-arch-leg alternative needs a separate
+          # `docker buildx imagetools create` merge afterwards, and merging indexes drags their
+          # `unknown/unknown` attestation entries along - measured on a local registry,
+          # 2026-09-22). `--state-dir` writes the box's real state file, so after this run
+          # the next `assistant up --tenant <id>` reads the pushed ref into LIBRECHAT_IMAGE
+          # (LOR-415: the same tag a fresh EC2 host pulls). build.mjs derives the sequence
+          # number itself, counting local AND pushed tags.
+          args=(--tenant "$TENANT" --platform both --push
+                --state-dir "$HOME/.local/state/assistant/$TENANT")
+          if [ -n "$BASE" ]; then args+=(--base "$BASE"); fi
+          node deploy/overlay/build.mjs "${args[@]}" | tee build.log
+          # The acceptance check itself, from the runner: both platforms on one tag. build.mjs
+          # prints the ref it recorded in the state file; `docker manifest inspect` reads the
+          # pushed index back from ghcr over HTTPS (no --insecure, which is for plain-HTTP local
+          # registries).
+          ref=$(sed -n 's/^wrote .*image = //p' build.log | tail -n1)
+          echo "$ref"
+          docker manifest inspect "$ref"

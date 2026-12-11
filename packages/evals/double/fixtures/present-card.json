@@ -1,0 +1,139 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "userMessage": "[det:present-card] offer to create the note",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_card_1",
+            "name": "present_card",
+            "arguments": {
+              "title": "Create the note?",
+              "body": "This makes **one** note.",
+              "buttons": [
+                {
+                  "effect": "call_tool",
+                  "label": "Create it",
+                  "tool": "create_note_mcp_double",
+                  "arguments": {
+                    "title": "card note"
+                  }
+                },
+                {
+                  "effect": "dismiss",
+                  "label": "Not now"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:present-card] offer to create the note",
+        "toolCallId": "toolu_det_card_1"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_card_2",
+            "name": "create_note_mcp_double",
+            "arguments": {
+              "title": "card note"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:present-card] offer to create the note",
+        "toolCallId": "toolu_det_card_2"
+      },
+      "response": {
+        "content": "Created the note card note."
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:present-card-unmounted]",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_card_3",
+            "name": "present_card",
+            "arguments": {
+              "title": "Read the vault?",
+              "buttons": [
+                {
+                  "effect": "call_tool",
+                  "label": "Read it",
+                  "tool": "read_secret_mcp_vault",
+                  "arguments": {}
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:present-card-unmounted]",
+        "toolCallId": "toolu_det_card_3"
+      },
+      "response": {
+        "content": "The card was refused: that tool is not mine."
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:present-card-shown] show the next steps",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_card_4",
+            "name": "present_card",
+            "arguments": {
+              "title": "Next steps",
+              "body": "Pick what to do with the **weekly report**.",
+              "wait": false,
+              "buttons": [
+                {
+                  "effect": "reply",
+                  "label": "Summarise it"
+                },
+                {
+                  "effect": "open",
+                  "label": "Open approvals",
+                  "open": "/approvals"
+                },
+                {
+                  "effect": "dismiss",
+                  "label": "Not now"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:present-card-shown] show the next steps",
+        "toolCallId": "toolu_det_card_4"
+      },
+      "response": {
+        "content": "The card is on screen."
+      }
+    }
+  ]
+}

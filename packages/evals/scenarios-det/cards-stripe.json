@@ -1,0 +1,19 @@
+{
+  "id": "cards-stripe",
+  "voice": "cards",
+  "text": "[det:cards-stripe] show the subscriptions",
+  "decisions": [],
+  "expect": {
+    "cards": [],
+    "mcpCalls": [
+      {
+        "server": "stripe-demo",
+        "tool": "stripe_api_read",
+        "arguments": {
+          "path": "/v1/subscriptions"
+        }
+      }
+    ],
+    "finalTextIncludes": "Five subscriptions"
+  }
+}

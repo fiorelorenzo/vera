@@ -1,0 +1,39 @@
+{
+  "id": "send-edit-runs-edited",
+  "voice": "ops",
+  "text": "[det:send-edit] send Ada the standup time",
+  "decisions": [
+    {
+      "decision": "edit",
+      "editedArguments": {
+        "to": "ada@example.test",
+        "cc": "grace@example.test",
+        "subject": "Standup moved",
+        "body": "Ten minutes after lunch, not before."
+      }
+    }
+  ],
+  "expect": {
+    "cards": [
+      {
+        "tools": [
+          "send_gmail_message_mcp_mailer"
+        ],
+        "subagent": false
+      }
+    ],
+    "mcpCalls": [
+      {
+        "server": "mailer",
+        "tool": "send_gmail_message",
+        "arguments": {
+          "to": "ada@example.test",
+          "cc": "grace@example.test",
+          "subject": "Standup moved",
+          "body": "Ten minutes after lunch, not before."
+        }
+      }
+    ],
+    "finalTextIncludes": "Sent the email"
+  }
+}

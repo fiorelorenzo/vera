@@ -1,0 +1,11 @@
+{
+  "id": "write-decline",
+  "voice": "chat",
+  "text": "[det:write-decline] make a note called payroll",
+  "decisions": ["reject"],
+  "expect": {
+    "cards": [{ "tools": ["create_note_mcp_double"], "subagent": false }],
+    "mcpCalls": [],
+    "finalTextIncludes": "did not create the note"
+  }
+}

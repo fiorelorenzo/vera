@@ -1,0 +1,16 @@
+{
+  "fixtures": [
+    {
+      "match": { "userMessage": "[det:policy-deny]", "hasToolResult": false },
+      "response": {
+        "toolCalls": [
+          { "id": "toolu_det_policy_1", "name": "purge_notes_mcp_double", "arguments": {} }
+        ]
+      }
+    },
+    {
+      "match": { "userMessage": "[det:policy-deny]", "hasToolResult": true },
+      "response": { "content": "I was not allowed to purge the notes." }
+    }
+  ]
+}

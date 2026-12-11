@@ -1,0 +1,599 @@
+#!/usr/bin/env node
+// Renders the container's env file and its secrets from a tenant (LOR-372).
+//
+// Two outputs, deliberately kept apart:
+//   - `renderEnv` is a pure function: template text in, rendered text out. It never touches
+//     disk beyond reading the template, and it carries no credential value, only tenant-level
+//     config (title, domain, auth toggles, the providers' model lists).
+//   - `renderSecrets` is the one place a credential value is ever read. It writes directly to
+//     `secrets.env` (0600) and returns only the list of refs it wrote, never a value, so a
+//     caller cannot accidentally log or forward what it resolved.
+//
+// Neither function shells out to docker, matching every other renderer here
+// (`render-librechat.mjs`): deciding to restart anything is the CLI's
+// call (LOR-373), not this module's.
+import { randomBytes } from "node:crypto";
+import { readFileSync, mkdirSync, writeFileSync, existsSync, chmodSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { normalizeClientLocale } from "./client-locales.mjs";
+import { textIn, tenantTextsOf } from "./tenant-text.mjs";
+import { faceConfigOf } from "./face-config.mjs";
+import { SETTINGS_CREDENTIAL } from "./tenant.mjs";
+import { isBrowserMount } from "../browser-guard/gated-tools.mjs";
+import { ensureBrowserGateKey, BROWSER_GATE_KEY_ENV } from "./browser-gate-key.mjs";
+import { ensureIdentityKey, IDENTITY_KEY_ENV } from "./identity-key.mjs";
+import { ensureMemoryGateKey, MEMORY_GATE_KEY_ENV } from "../memory/gate-key.mjs";
+import { hindsightUrlFor } from "../memory/hindsight-compose.mjs";
+import { accessForHead } from "./access-export.mjs";
+import { artifactsPortFor } from "./artifacts-config.mjs";
+import { BROWSER_LIVE_PORT } from "./browser-live.mjs";
+import { clientsDir as installClientsDir, subscriptionProxyPort } from "./install.mjs";
+import { KIND_SPEC, credentialOf, rendersBuiltInAnthropic, modelChoices, modelProviderMap, nativeEndpoints, providerOfKind, quickPromptsModelRef, cardsModelRef, subscriptionProviders } from "./model-providers.mjs";
+import { API_KEY_ENV, ensureProxyKeys, proxyConfig, subscriptionProxyUrl } from "./subscription-proxy.mjs";
+import { PEOPLE_SKILLS_MOUNT, TEAM_SKILLS_MOUNT, containerSkillDirs } from "./skill-trees.mjs";
+import { credentialAad, readCredential } from "./vault.mjs";
+import { BANK_PLACEHOLDER, groupBank, groupServer, personalServer } from "./memory-bank.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+export const DEFAULT_TEMPLATE_PATH = resolve(HERE, "..", "..", "deploy", "compose", "librechat.env.tmpl");
+
+const PLACEHOLDERS = /\{\{(\w+)\}\}/g;
+
+// Marks a block the template only wants under one condition: a `features` flag being on
+// (LOR-397, e.g. `budgetGuard`) or one of the synthetic flags `blockFlags` below computes from
+// `tenant.models.providers`/`tenant.auth.kind` (LOR-398/LOR-400/LOR-698, e.g. `endpointBedrock`,
+// `authGoogleSso`). A block whose flag is off is dropped, markers and all, before generic
+// `{{token}}` substitution ever runs, so an unmatched marker never reaches a caller as a
+// literal `{{#if ...}}` line.
+const CONDITIONAL_BLOCK = /^# \{\{#if (\w+)\}\}\n([\s\S]*?)^# \{\{\/if\}\}\n?/gm;
+
+function stripConditionalBlocks(content, flags) {
+  return content.replace(CONDITIONAL_BLOCK, (_match, flag, body) => (flags[flag] ? body : ""));
+}
+
+/**
+ * Hindsight's own origin, where the memory page reads (LOR-575). The tenant's memory servers point at the memory gate
+ * (port 8333, `packages/memory`), which refuses what the page needs (listing a bank's rows is not an MCP tool), so the page
+ * goes to Hindsight directly, with the real key, on a GET only. The address is the one the gate itself forwards to:
+ * `MEMORY_GATE_HINDSIGHT_URL` (the gate's environment, `packages/memory/server.mjs`), else the install's own Hindsight service
+ * (LOR-763): `hindsightUrlFor`.
+ */
+export function hindsightOrigin(env = process.env) {
+  return new URL(hindsightUrlFor(env)).origin;
+}
+
+/** A memory server the page can read: HTTP, with a bearer `Authorization` credential (the only way the fork's route authenticates). */
+function readableByPage(server) {
+  if (!server || server.transport.kind !== "streamable-http" || server.auth.kind !== "header") return false;
+  return server.auth.header.toLowerCase() === "authorization" && server.auth.scheme.toLowerCase() === "bearer";
+}
+
+/**
+ * The personal archive the head's memory page (LOR-575) is bound to, or `null` when the tenant has none to show: the
+ * tenant's primary personal memory server (`memory: personal`, gated by `features.memory`). The URL is Hindsight's own
+ * bank path with the placeholder the head fills with the signed-in person's bank, by configuration and never by anything
+ * the browser sends. `ref` is the credential the server's own header names, which is Hindsight's key.
+ *
+ * @param {import("./tenant.mjs").Tenant} tenant
+ * @returns {{ url: string, ref: string } | null}
+ */
+export function memoryBank(tenant, env = process.env) {
+  if (!tenant.features.memory) return null;
+  // The page's bank is the signed-in person's own (the head fills the placeholder), so a shared domain login never shows one
+  // person's archive to another.
+  const server = personalServer(tenant);
+  if (!readableByPage(server)) return null;
+  return { url: `${hindsightOrigin(env)}/v1/default/banks/${BANK_PLACEHOLDER}`, ref: server.auth.ref };
+}
+
+/**
+ * Where the memory page reads and starts the cleanup of the signed-in person's archive (LOR-873): the memory gate's `/cleanup/<bank>`, on the origin the
+ * tenant's primary personal memory server names (the gate), with the placeholder the head fills. The head presents `MEMORY_GATE_KEY`, as its memory mounts do.
+ * `null` exactly when `memoryBank` is.
+ */
+export function memoryCleanupUrl(tenant, env = process.env) {
+  if (!memoryBank(tenant, env)) return null;
+  return `${new URL(personalServer(tenant).transport.url).origin}/cleanup/${BANK_PLACEHOLDER}`;
+}
+
+/**
+ * The memory gate's origin, for the head's memory keys (LOR-900): the memory page manages the signed-in person's keys at `<origin>/keys/<bank>` with
+ * `MEMORY_GATE_KEY`, and `/api/memory/remote` forwards a memory key's requests to `<origin>`. `null` exactly when `memoryBank` is.
+ */
+export function memoryGateUrl(tenant, env = process.env) {
+  if (!memoryBank(tenant, env)) return null;
+  return new URL(personalServer(tenant).transport.url).origin;
+}
+
+/**
+ * The group archive the memory page shows beside the person's own, or `null` without a group memory server: one fixed
+ * bank (`groupBank`), the same for everybody, on Hindsight's origin.
+ *
+ * @param {import("./tenant.mjs").Tenant} tenant
+ * @returns {{ url: string, ref: string } | null}
+ */
+export function groupMemoryBank(tenant, env = process.env) {
+  if (!tenant.features.memory) return null;
+  const server = groupServer(tenant);
+  if (!readableByPage(server)) return null;
+  return { url: `${hindsightOrigin(env)}/v1/default/banks/${encodeURIComponent(groupBank(tenant))}`, ref: server.auth.ref };
+}
+
+/**
+ * The boolean flags `{{#if flag}}` blocks in the template test, merging `tenant.features`
+ * (LOR-397) with one flag per provider kind the tenant declares and one for `auth.kind === "google-sso"`
+ * (LOR-398/LOR-400/LOR-698). Every provider-specific env block (BEDROCK_AWS_*, ANTHROPIC_USE_VERTEX/ANTHROPIC_VERTEX_REGION, OPENAI_MODELS, OPENID_*) lives behind exactly
+ * one of these, so a tenant that declares one provider never carries another provider's dead lines.
+ */
+function blockFlags(tenant) {
+  return {
+    ...tenant.features,
+    // ANTHROPIC_MODELS restricts the built-in "anthropic" provider's own catalog
+    // (`getAnthropicModels`, `packages/api/src/endpoints/models.ts`), which direct
+    // `anthropic` and `vertex` both route through (vertex is an env-var switch on that
+    // same provider identity, not a separate one); bedrock reads `BEDROCK_AWS_MODELS` instead.
+    anthropicProviderModels: anthropicIdentityProvider(tenant) !== undefined,
+    anthropicBaseUrl: Boolean(anthropicIdentityProvider(tenant)?.baseURL),
+    endpointBedrock: providerOfKind(tenant, "bedrock") !== undefined,
+    endpointVertex: providerOfKind(tenant, "vertex") !== undefined,
+    endpointOpenai: providerOfKind(tenant, "openai") !== undefined,
+    endpointGoogle: providerOfKind(tenant, "google") !== undefined,
+    authGoogleSso: tenant.auth.kind === "google-sso",
+    // LOR-409: the account menu's Help/FAQ entry. A tenant-level value, not a `features`
+    // boolean, but the same `{{#if}}` machinery: unset, the block (and its `HELP_AND_FAQ_URL`
+    // line) is dropped and the fork's own `https://librechat.ai` default stands, which is
+    // exactly what a whitelabel tenant is paying us to remove.
+    helpUrl: Boolean(tenant.helpUrl),
+    // LOR-575: the read-only memory page. Off for a tenant with no memory, and then
+    // no variable reaches the head, which answers the page's route with 404.
+    memoryBank: memoryBank(tenant) !== null,
+    groupMemoryBank: groupMemoryBank(tenant) !== null,
+    // LOR-571: a tenant that gives welcome, footer or a voice's text in several languages. Off
+    // for a tenant that translates none of them, which then renders no extra line.
+    tenantTexts: tenantTextsOf(tenant) !== undefined,
+    // LOR-1015: the root voice's face. Off for a tenant that turned `features.face` off, and then no variable reaches the head, which draws the mark.
+    face: tenant.features.face === true,
+    // LOR-993: approval cards are composed only where a model is set for them (`models.services.cards`, else the title model).
+    cardComposer: cardsModelRef(tenant) !== undefined,
+    timezone: tenant.locale.timezone !== undefined,
+    // LOR-630: the head loads deployment skills when there is any directory to load (the product's trees, the learned ones, or both).
+    deploymentSkills: containerSkillDirs(tenant).length > 0,
+    // LOR-920: each person's library (the skills service's `people/` directory) is read by the head with the skills feature, and only then.
+    skillsLibrary: Boolean(tenant.features?.skills),
+    // Who may open Settings is read from the file on every installation, so the head is told the owner and the roles
+    // whenever the tenant has an `access` block (always, after the schema's defaults).
+    headAccess: accessForHead(tenant) !== null,
+  };
+}
+
+/** The provider that renders LibreChat's built-in `anthropic` endpoint (the gateway, a direct key or Vertex), if the tenant has one. A plan is a custom endpoint in librechat.yaml and sets no env. */
+const anthropicIdentityProvider = (tenant) => tenant.models.providers.find(rendersBuiltInAnthropic);
+
+/** The comma-separated model ids of `provider`, or "" when there is none (the block that reads it is then dropped). */
+const modelIdsOf = (provider) => provider?.models.map((model) => model.id).join(",") ?? "";
+
+/**
+ * `TENANT_MODEL_PROVIDERS` (LOR-698): `modelProviderMap` (keyed by LibreChat endpoint, then model id) as one JSON object in single quotes, which compose reads literally
+ * (an apostrophe is its `\u0027`, like `TENANT_TEXTS`).
+ */
+const modelProvidersValue = (tenant) => `'${JSON.stringify(modelProviderMap(tenant)).replaceAll("'", "\\u0027")}'`;
+
+/** `TENANT_FACE` (LOR-1015): the root voice's face for the head (`face-config.mjs`), one JSON object in single quotes like `TENANT_TEXTS`. */
+function faceValue(tenant) {
+  const face = faceConfigOf(tenant);
+  return face === undefined ? "" : `'${JSON.stringify(face).replaceAll("'", "\\u0027")}'`;
+}
+
+/** `TENANT_QUICK_PROMPTS` (LOR-762): the maximum, the model that writes the prompts and the tenant's fixed ones, as one JSON object in single quotes like `TENANT_TEXTS`. */
+const quickPromptsValue = (tenant) => `'${JSON.stringify({ max: tenant.quickPrompts?.max ?? 4, model: quickPromptsModelRef(tenant) ?? null, fallback: tenant.quickPrompts?.fallback ?? [] }).replaceAll("'", "\\u0027")}'`;
+
+/** `TENANT_CARD_COMPOSER` (LOR-993): the model that composes approval cards, `{ model }` as one JSON object in single quotes like `TENANT_TEXTS`. */
+const cardComposerValue = (tenant) => `'${JSON.stringify({ model: cardsModelRef(tenant) }).replaceAll("'", "\\u0027")}'`;
+
+/**
+ * `TENANT_VOICE_AGENTS` (LOR-920): the voice each of the head's agents is, `{ "<agent id>": "<voice id>" }`, from the voice -> agent map
+ * the agent sync keeps (`agents.json`). Only voices the tenant has, so a stale entry never names a voice that is gone; the head gives a
+ * person's library skill to the agents whose voice it names.
+ */
+const voiceAgentsValue = (tenant, agentIds) => {
+  const voices = new Set(tenant.voices.map((voice) => voice.id));
+  const byAgent = {};
+  for (const [voice, agent] of Object.entries(agentIds ?? {})) {
+    if (voices.has(voice) && typeof agent === "string" && agent) byAgent[agent] = voice;
+  }
+  return `'${JSON.stringify(byAgent).replaceAll("'", "\\u0027")}'`;
+};
+
+/** `TENANT_MODEL_CHOICES` (LOR-703): `modelChoices` as one JSON array in single quotes, quoted like `TENANT_MODEL_PROVIDERS`. */
+const modelChoicesValue = (tenant) => `'${JSON.stringify(modelChoices(tenant)).replaceAll("'", "\\u0027")}'`;
+
+/**
+ * `TENANT_TEXTS` (LOR-571): the tenant's translated text as one JSON object (`tenantTextsOf`), in
+ * single quotes, which compose reads literally (no `$` interpolation, no escapes). JSON has no
+ * escape for the one character a single-quoted value cannot hold, so an apostrophe is written as
+ * its `\u0027` escape, which parses back to the same text.
+ */
+const MAX_TENANT_TEXTS_LENGTH = 64 * 1024;
+
+function tenantTextsValue(tenant) {
+  const texts = tenantTextsOf(tenant);
+  if (texts === undefined) return "";
+  const json = JSON.stringify(texts).replaceAll("'", "\\u0027");
+  // Linux refuses to start a process whose single environment string passes 128 KiB (E2BIG), and
+  // the fork ignores the variable above 256 KiB, so a size that cannot work fails here, at render.
+  if (json.length > MAX_TENANT_TEXTS_LENGTH) {
+    throw new Error(`render-env: the translated welcome, footer and voice texts are ${json.length} characters as TENANT_TEXTS, over the ${MAX_TENANT_TEXTS_LENGTH} the head can take`);
+  }
+  return `'${json}'`;
+}
+
+/** The env-template values derived from a tenant; see `librechat.env.tmpl`'s `{{token}}`s. */
+function templateValues(tenant, { agentIds = {} } = {}) {
+  const emailOnly = tenant.auth.kind === "email-only";
+  return {
+    appTitle: textIn(tenant, tenant.brand.pwa.name),
+    // LOR-409: `tenant.footer` reaches the container ONLY as this env var. The fork's
+    // `interfaceSchema` has no `customFooter` key and strips one a rendered `librechat.yaml`
+    // carries (verified against `product`: `interfaceSchema.parse({ customFooter: "x" })`
+    // returns no such key), while `api/server/routes/config.js:127` and
+    // `api/server/index.js:294` both read `process.env.CUSTOM_FOOTER`.
+    footer: textIn(tenant, tenant.footer),
+    // LOR-565: the head's own resource code for `tenant.locale.default` (`it-IT` -> `it`), the
+    // one spelling the client resolves without a guess. The schema has already refused a tag the
+    // head cannot show, so this is never undefined for a loaded tenant.
+    defaultLocale: normalizeClientLocale(tenant.locale.default),
+    // LOR-729: only read inside the `timezone` block below, which renders only when the tenant names one.
+    timezone: tenant.locale.timezone ?? "",
+    domain: `https://${tenant.domain}`,
+    allowEmailLogin: String(emailOnly),
+    allowSocialLogin: String(!emailOnly),
+    // LOR-400: SSO auto-provisions a new user on first sign-in (nobody signs up by hand for a
+    // tenant with no email/password login at all); ALLOW_REGISTRATION stays false regardless,
+    // since that gate is the direct email/password signup form, which google-sso never shows.
+    allowSocialRegistration: String(tenant.auth.kind === "google-sso"),
+    anthropicModels: modelIdsOf(anthropicIdentityProvider(tenant)),
+    anthropicBaseUrl: (anthropicIdentityProvider(tenant)?.baseURL ?? "").replace(/\/+$/, ""),
+    bedrockAwsModels: modelIdsOf(providerOfKind(tenant, "bedrock")),
+    bedrockRegion: providerOfKind(tenant, "bedrock")?.region ?? "",
+    vertexRegion: providerOfKind(tenant, "vertex")?.region ?? "",
+    openaiModels: modelIdsOf(providerOfKind(tenant, "openai")),
+    googleModels: modelIdsOf(providerOfKind(tenant, "google")),
+    // `agents` first, then the built-in endpoints the providers render, in provider order.
+    endpointsOrder: ["agents", ...nativeEndpoints(tenant)].join(","),
+    modelProviders: modelProvidersValue(tenant),
+    modelChoices: modelChoicesValue(tenant),
+    // No Meilisearch container unless `features.meilisearch` is on (LOR-401 wires the compose
+    // profile itself; this only makes sure the flag reaches the container, since `SEARCH=true`
+    // with no Meilisearch container behind it is every boot logging a failed connection).
+    searchEnabled: String(tenant.features.meilisearch),
+    // Only read inside the `helpUrl` block above, and only emitted when `tenant.helpUrl` is
+    // set (blockFlags, LOR-409): the raw URL, rendered as given, no derivation.
+    helpUrl: tenant.helpUrl ?? "",
+    // Only read inside the `memoryBank` block, which only renders when `memoryBank()` is set.
+    memoryUrl: memoryBank(tenant)?.url ?? "",
+    // Only read inside the `memoryBank` block too: `memoryCleanupUrl()` is set exactly when `memoryBank()` is (LOR-873).
+    memoryCleanupUrl: memoryCleanupUrl(tenant) ?? "",
+    // Only read inside the `memoryBank` block too (LOR-900).
+    memoryGateUrl: memoryGateUrl(tenant) ?? "",
+    // Only read inside the `groupMemoryBank` block, which only renders when `groupMemoryBank()` is set.
+    groupMemoryUrl: groupMemoryBank(tenant)?.url ?? "",
+    // Only read inside the `artifacts` block (LOR-617), which only renders with `features.artifacts`.
+    artifactsRetentionDays: String(tenant.artifacts?.retentionDays ?? 14),
+    artifactsNoticeDays: String(tenant.artifacts?.noticeDays ?? 10),
+    artifactsUrl: `http://127.0.0.1:${artifactsPortFor(tenant)}`,
+    // Only read inside the `tenantTexts` block, which only renders when `tenantTextsOf()` is set.
+    tenantTexts: tenantTextsValue(tenant),
+    // Only read inside the `face` block (LOR-1015), which only renders with `features.face`.
+    faceJson: faceValue(tenant),
+    // Only read inside the `quickPrompts` block (LOR-762), which only renders with `features.quickPrompts`.
+    quickPromptsJson: quickPromptsValue(tenant),
+    // Only read inside the `cardComposer` block (LOR-993), which only renders when a card model (`models.services.cards`, else the title model) is set.
+    cardComposerJson: cardComposerValue(tenant),
+    // Only read inside the `browserPanel` block: the live browser service's loopback address (`browser-live.mjs`).
+    browserLiveUrl: `http://127.0.0.1:${BROWSER_LIVE_PORT}`,
+    // Only read inside the `browserPanel` block (LOR-932): the browser broker's loopback address, which the machine relay's raw door forwards to.
+    browserBrokerUrl: "http://127.0.0.1:8322",
+    // Only read inside the `deploymentSkills` block: the loader's directories, in order, joined by `:`.
+    deploymentSkillsDir: containerSkillDirs(tenant).join(":"),
+    // Only read inside the `skillsLibrary` block: the team's directory, which may be absent (LOR-707), and where the head reaches the skills service's team-skills API.
+    teamSkillsDir: TEAM_SKILLS_MOUNT,
+    // Only read inside the `skillsLibrary` block (LOR-920): the people directory of the skills service's working copy, and the voice each agent is.
+    peopleSkillsDir: PEOPLE_SKILLS_MOUNT,
+    voiceAgentsJson: voiceAgentsValue(tenant, agentIds),
+    skillsUrl: `http://127.0.0.1:${tenant.skills?.port ?? 8323}`,
+    // Only read inside the `settings` block (`features.settings`, LOR-634): where the head reaches the Settings service.
+    settingsUrl: settingsUrlFor(tenant),
+    // Only read inside the `subscriptionProxy` block: the subscription proxy's loopback address (`ASSISTANT_SUBSCRIPTION_PROXY_PORT`).
+    subscriptionProxyUrl: subscriptionProxyUrl(subscriptionProxyPort()),
+    // Only read inside the `headAccess` block: `access-export.mjs`'s object, in single quotes like `TENANT_TEXTS` (an apostrophe is its `\u0027`).
+    accessJson: `'${JSON.stringify(accessForHead(tenant) ?? {}).replaceAll("'", "\\u0027")}'`,
+  };
+}
+
+/**
+ * Pure substitution: fails loudly on an unknown `{{token}}` rather than shipping an env file
+ * with a literal placeholder some tool then reads as its value.
+ */
+function substitute(content, values) {
+  return content.replace(PLACEHOLDERS, (match, key) => {
+    if (values[key] === undefined) throw new Error(`render-env: no value for placeholder {{${key}}} (from ${match})`);
+    // An env file is one `NAME=value` per line: a value with a line break (or a NUL) would start a new variable of the
+    // writer's choosing. Refused for every value, whoever wrote it (a hand edit of tenant.yaml included).
+    if (/[\r\n\0]/.test(String(values[key]))) throw new Error(`render-env: the value of ${key} contains a line break or a NUL character, which would add a line to the environment file`);
+    return values[key];
+  });
+}
+
+/**
+ * Renders `librechat.env` for `tenant`. Returns the rendered text; never writes a file and
+ * never reads a credential.
+ *
+ * @param {import("./tenant.mjs").Tenant} tenant
+ * @param {{ template?: string, agentIds?: Record<string, string> }} [paths] - `template` is the
+ *   `.tmpl` file, defaulting to this repo's own `deploy/compose/librechat.env.tmpl`.
+ * @returns {string}
+ */
+export function renderEnv(tenant, { template = DEFAULT_TEMPLATE_PATH, agentIds = {} } = {}) {
+  const content = stripConditionalBlocks(readFileSync(template, "utf8"), blockFlags(tenant));
+  return substitute(content, templateValues(tenant, { agentIds }));
+}
+
+/** True when `dir`, or any ancestor up to the filesystem root, contains a `.git` entry. */
+function isInsideGitCheckout(dir) {
+  let current = resolve(dir);
+  while (true) {
+    if (existsSync(join(current, ".git"))) return true;
+    const parent = dirname(current);
+    if (parent === current) return false;
+    current = parent;
+  }
+}
+
+/**
+ * The directory a plain-string `tenant.credentials` ref resolves under (LOR-414): the install's flat `<clients dir>/<id>` layout (`clientsDir()` in install.mjs).
+ */
+export function credentialRootFor(tenant, clientsDir) {
+  return join(clientsDir, tenant.id);
+}
+
+/**
+ * Resolves one `tenant.credentials[ref]` entry to an absolute file path. A plain string is a
+ * filename under `credentialRootFor(tenant, clientsDir)`; `{ path }` is relative to
+ * `clientsDir` itself, for a credential whose real file lives under a different tenant's
+ * directory (LOR-372: a layout that predates the flat-per-tenant convention every new ref
+ * assumes). Only the shared clients directory has any sibling tenants to reach this way, so it
+ * stays anchored there.
+ */
+export function resolveCredentialPath(clientsDir, tenant, value) {
+  return typeof value === "string" ? join(credentialRootFor(tenant, clientsDir), value) : join(clientsDir, value.path);
+}
+
+/**
+ * A `tenant.credentials` ref name is usually the literal env var LibreChat reads
+ * (`HINDSIGHT_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_SERVICE_KEY_FILE`, ...), since `env_file`
+ * entries are isolated sources compose never cross-interpolates (confirmed against
+ * docker/compose#9980: a later `env_file` can only override an earlier one's value for the
+ * SAME key, never expand `${OTHER_REF}`). `google-sso`'s two refs (LOR-400,
+ * `GOOGLE_SSO_CREDENTIAL_REFS` in tenant.mjs) are named for what they hold in `tenant.yaml`
+ * rather than LibreChat's own terser OIDC var names, so this is the one place that bridges the
+ * two: every other ref passes through unchanged.
+ *
+ * LOR-411 adds a second: `GOOGLE_MCP_CLIENT_ID`/`_SECRET` -> `GOOGLE_OAUTH_CLIENT_ID`/`_SECRET`,
+ * the names the gws compose service reads for its own Google OAuth client (upstream
+ * `google-workspace-mcp` reads `GOOGLE_OAUTH_CLIENT_ID`, verified against the v1.28.0 image).
+ * The tenant refs are deliberately NOT those names: the fork's Google social-login strategy reads
+ * bare `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` (`api/server/socialLogins.js:91`), every ref
+ * lands in the one `secrets.env` both containers read, and a shared name would silently hand one
+ * service the other's OAuth client. The `GOOGLE_MCP_` prefix keeps the two clients distinct, and
+ * the aliased lines are inert to `api`: the fork never reads `GOOGLE_OAUTH_CLIENT_*` (grepped
+ * across `product` 2026-09-22).
+ */
+export const CREDENTIAL_ENV_ALIASES = {
+  GOOGLE_OIDC_CLIENT_ID: "OPENID_CLIENT_ID",
+  GOOGLE_OIDC_CLIENT_SECRET: "OPENID_CLIENT_SECRET",
+  GOOGLE_MCP_CLIENT_ID: "GOOGLE_OAUTH_CLIENT_ID",
+  GOOGLE_MCP_CLIENT_SECRET: "GOOGLE_OAUTH_CLIENT_SECRET",
+  // LOR-634: the head's bearer to the Settings service, under the name its route reads.
+  SETTINGS_API_KEY: "TENANT_SETTINGS_API_KEY",
+};
+
+/** LOR-634: the address the head sends Settings requests to (`settings.url`, else the loopback port). */
+export function settingsUrlFor(tenant) {
+  return (tenant.settings.url ?? `http://127.0.0.1:${tenant.settings.port}`).replace(/\/+$/, "");
+}
+
+/** LOR-634: the file holding the head's bearer to the service, or null when the tenant declares none. */
+export function settingsKeyPath(tenant, clientsDir = installClientsDir()) {
+  const value = tenant.credentials[SETTINGS_CREDENTIAL];
+  return value === undefined ? null : resolveCredentialPath(clientsDir, tenant, value);
+}
+
+/**
+ * LOR-634: creates the bearer file (random, 0600) when the tenant turns the Settings service on and it is not there yet, so
+ * the first render has a key to give the head and the service's first start reads the same one. Returns whether it did.
+ */
+export function ensureSettingsKey(tenant, clientsDir = installClientsDir()) {
+  if (!tenant.features.settings) return false;
+  const path = settingsKeyPath(tenant, clientsDir);
+  if (path === null || existsSync(path)) return false;
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  writeFileSync(path, `${randomBytes(32).toString("hex")}\n`, { mode: 0o600, flag: "wx" });
+  chmodSync(path, 0o600);
+  return true;
+}
+
+/** Where the subscription proxy's rendered config and its persisted sign-ins are: `<state>/subscription-proxy.yaml`, `<data>/subscription-proxy`. */
+export const subscriptionProxyConfigPath = (outDir) => join(outDir, "subscription-proxy.yaml");
+export const subscriptionProxyAuthDir = (data) => join(data, "subscription-proxy");
+
+/**
+ * With `features.subscriptionProxy`: makes the proxy's two keys under the tenant's credential root (never rotated), writes its
+ * `config.yaml` (0600, it holds both keys) and creates the directory its sign-ins persist in (0700; the container runs as uid 1000,
+ * so the render user is expected to be 1000, docs/servers/subscription-proxy.md). Returns the paths written, none when the feature is off.
+ */
+export function renderSubscriptionProxy(tenant, { clientsDir = installClientsDir(), outDir, data }) {
+  if (!tenant.features.subscriptionProxy) return [];
+  const { apiKey, managementKey } = ensureProxyKeys(credentialRootFor(tenant, clientsDir));
+  mkdirSync(outDir, { recursive: true });
+  const config = subscriptionProxyConfigPath(outDir);
+  writeFileSync(config, proxyConfig({ port: subscriptionProxyPort(), apiKey, managementKey }), { mode: 0o600 });
+  chmodSync(config, 0o600);
+  const auths = subscriptionProxyAuthDir(data);
+  mkdirSync(auths, { recursive: true, mode: 0o700 });
+  chmodSync(auths, 0o700);
+  return [config, auths];
+}
+
+/**
+ * Writes `secrets.env` into `outDir`: one `REF=value` line per entry in `tenant.credentials`,
+ * plus (LOR-405) one `TENANT_INBOX_TOKENS=<json>` line when `tenant.inbox` is set, mode 0600.
+ * Refuses to write into a git checkout or worktree, since a secret value belongs nowhere near
+ * something `git add -A` could ever reach. Never logs or returns a value: the return is the
+ * list of refs written, nothing else.
+ *
+ * `TENANT_INBOX_TOKENS` carries every sender's token in the clear, one line, because that is
+ * the fork route's env fallback (`api/server/routes/tenant.js`'s `loadTokenMap`) and
+ * `secrets.env` is already the one file this repo ever puts a raw credential value in; there is
+ * no mounted-file wiring here on purpose, since `deploy/compose/compose.yml`'s volumes are
+ * owned by a different LOR-413/414 this wave and env_file (already loaded by `api`) needs no
+ * new mount at all. A deployment that would rather bind-mount the map instead can render
+ * `TENANT_INBOX_TOKENS_FILE` at that same call site later; the route already accepts either.
+ *
+ * @param {import("./tenant.mjs").Tenant} tenant
+ * @param {{ clientsDir?: string, outDir: string }} paths
+ * @returns {{ path: string, refs: string[] }}
+ */
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** A credential's value, read through the vault, which must be one line: a line break would add an environment variable. */
+function readSingleLine(path, tenantId, ref, label = ref) {
+  const value = readCredential(path, { aad: credentialAad(tenantId, ref) });
+  if (/[\r\n\0]/.test(value)) throw new Error(`render-env: credential "${label}" holds a line break or a NUL character; a credential is one line`);
+  return value;
+}
+
+export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir } = {}) {
+  if (!outDir) throw new Error("render-env: outDir is required");
+  if (isInsideGitCheckout(outDir)) {
+    throw new Error(`render-env: refusing to write secrets.env inside a git checkout or worktree (${outDir})`);
+  }
+
+  // An inbox sender's tokenRef is consumed below, folded into the TENANT_INBOX_TOKENS map
+  // instead of its own bare line: the same file backing two output lines under two different
+  // names would put the same secret in the clear twice for no reason.
+  const inboxTokenRefs = new Set((tenant.inbox?.senders ?? []).map((sender) => sender.tokenRef));
+  const plainRefs = Object.keys(tenant.credentials).filter((ref) => !inboxTokenRefs.has(ref));
+
+  for (const ref of plainRefs) {
+    if (!ENV_NAME.test(CREDENTIAL_ENV_ALIASES[ref] ?? ref)) throw new Error(`render-env: the credential name "${ref}" is not a valid environment variable name`);
+  }
+  const refs = plainRefs.map((ref) => CREDENTIAL_ENV_ALIASES[ref] ?? ref);
+  const lines = plainRefs.map((ref) => {
+    const path = resolveCredentialPath(clientsDir, tenant, tenant.credentials[ref]);
+    let value;
+    try {
+      value = readSingleLine(path, tenant.id, ref);
+    } catch (err) {
+      throw new Error(`render-env: credential "${ref}" has no file at ${path} (${err.code ?? err.message})`);
+    }
+    return `${CREDENTIAL_ENV_ALIASES[ref] ?? ref}=${value}`;
+  });
+
+  if (tenant.inbox?.senders?.length) {
+    const resolved = tenant.inbox.senders.map((sender) => {
+      const path = resolveCredentialPath(clientsDir, tenant, tenant.credentials[sender.tokenRef]);
+      let value;
+      try {
+        value = readSingleLine(path, tenant.id, sender.tokenRef, sender.name);
+      } catch (err) {
+        throw new Error(`render-env: inbox sender "${sender.name}" token "${sender.tokenRef}" has no file at ${path} (${err.code ?? err.message})`);
+      }
+      return { name: sender.name, token: value, userId: sender.userId };
+    });
+    // A JSON map keys on the token, so two senders whose files hold the same value would
+    // collapse into one entry and silently delete the other sender's access. Refused rather
+    // than rendered, naming the senders and never a token value. Two refs may legitimately
+    // share one FILE (the Slack app pair does), so the schema cannot catch this: only the
+    // resolved values can.
+    const byToken = new Map();
+    for (const entry of resolved) {
+      const seen = byToken.get(entry.token);
+      if (seen) {
+        throw new Error(`render-env: inbox senders "${seen}" and "${entry.name}" resolve to the same token; every sender needs its own token value`);
+      }
+      byToken.set(entry.token, entry.name);
+    }
+    const tokens = Object.fromEntries(resolved.map((entry) => [entry.token, entry.userId]));
+    lines.push(`TENANT_INBOX_TOKENS=${JSON.stringify(tokens)}`);
+    refs.push("TENANT_INBOX_TOKENS");
+  }
+
+  // LOR-575: the memory page's own name for the key the memory server already uses, so the fork
+  // reads one fixed variable whatever this tenant called the credential. The same value, the same
+  // file, a second name in the one file both containers read; the page's route sends it only in a
+  // `GET` to the bank URL `TENANT_MEMORY_URL` names.
+  // A tenant whose loader accepted the memory server has its ref in `credentials`; a hand-built
+  // one that does not simply gets no key, and the head's page then reports itself unconfigured.
+  // The group archive is read with the same key (LOR-638: one Hindsight, one key), so either archive makes the page configured.
+  const bank = memoryBank(tenant) ?? groupMemoryBank(tenant);
+  const bankCredential = bank ? tenant.credentials[bank.ref] : undefined;
+  if (bankCredential !== undefined) {
+    const path = resolveCredentialPath(clientsDir, tenant, bankCredential);
+    let value;
+    try {
+      value = readSingleLine(path, tenant.id, bank.ref);
+    } catch (err) {
+      throw new Error(`render-env: credential "${bank.ref}" has no file at ${path} (${err.code ?? err.message})`);
+    }
+    lines.push(`TENANT_MEMORY_API_KEY=${value}`);
+    refs.push("TENANT_MEMORY_API_KEY");
+  }
+
+  // LOR-698: a built-in provider whose `credential` is not the variable LibreChat itself reads (`OPENAI_API_KEY`, `GOOGLE_KEY`,
+  // `ANTHROPIC_API_KEY`, ...) gets that variable too: the same file under the second name, in the one file both containers
+  // read. A custom endpoint needs none, its `apiKey` names the credential's own variable.
+  const written = new Set(refs);
+  for (const provider of tenant.models.providers) {
+    const native = KIND_SPEC[provider.kind].credential;
+    const ref = credentialOf(provider);
+    if (native === null || ref === null || ref === native || written.has(native) || tenant.credentials[ref] === undefined) continue;
+    const path = resolveCredentialPath(clientsDir, tenant, tenant.credentials[ref]);
+    let value;
+    try {
+      value = readSingleLine(path, tenant.id, ref);
+    } catch (err) {
+      throw new Error(`render-env: credential "${ref}" has no file at ${path} (${err.code ?? err.message})`);
+    }
+    lines.push(`${native}=${value}`);
+    refs.push(native);
+    written.add(native);
+  }
+
+  // The key the head's chat-approval hook and resume notification send to the escalation service
+  // (`browser-gate-key.mjs`): created next to the rendered files once, never rotated by a render.
+  // The head's question cards (LOR-673) call the escalation service with the same key, so a tenant with the escalation
+  // service gets it even with no browser mount.
+  if (tenant.features.escalation || tenant.servers.some((server) => isBrowserMount(server.name))) {
+    // Not in `refs`: that is the list of credential refs the tenant declared, and this one is generated.
+    lines.push(`${BROWSER_GATE_KEY_ENV}=${ensureBrowserGateKey(outDir)}`);
+  }
+  // The key the head signs a signed-in person's identity with (`identity-key.mjs`, LOR-637): created once next to the
+  // rendered files and never rotated by a render.
+  lines.push(`${IDENTITY_KEY_ENV}=${ensureIdentityKey(tenant.id)}`);
+  // LOR-638: the bearer the head's memory mounts present to the memory gate. Made once under the tenant's credential root (`memory-gate.key`,
+  // 0600, the gate reads the same file), never rotated by a render. Not in `refs`: it is generated, not declared.
+  if (tenant.features.memory) lines.push(`${MEMORY_GATE_KEY_ENV}=${ensureMemoryGateKey(credentialRootFor(tenant, clientsDir))}`);
+  // The client key the head presents to the subscription proxy (the proxy's config carries the same one, `renderSubscriptionProxy`): made here
+  // under the tenant's credential root when a `subscription` provider exists, never rotated by a render.
+  if (subscriptionProviders(tenant).length > 0) lines.push(`${API_KEY_ENV}=${ensureProxyKeys(credentialRootFor(tenant, clientsDir)).apiKey}`);
+
+  mkdirSync(outDir, { recursive: true });
+  const outPath = join(outDir, "secrets.env");
+  writeFileSync(outPath, `${lines.join("\n")}\n`, { mode: 0o600 });
+  // `mode` on `writeFileSync` only applies at file creation (POSIX `open()` semantics): if
+  // `secrets.env` already existed with looser permissions from a previous run, re-asserting
+  // the mode here is what actually narrows it back down.
+  chmodSync(outPath, 0o600);
+  return { path: outPath, refs };
+}

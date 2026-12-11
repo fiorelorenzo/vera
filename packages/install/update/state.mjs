@@ -1,0 +1,130 @@
+// LOR-779: what an installation remembers about its releases, under `<state>/update/`:
+//
+//   release.json     the release this installation runs (`ReleaseRecord`, below), written when an update finishes and by the installer
+//   previous/        what an update replaced, whole enough to go back: `release.json`, `install.env`, `image`, `image.base` and the product's files
+//   plan.json        the update that is running (what the updater container reads: the release, the options, who asked)
+//   status.json      how far it has got, for the Settings service and for `assistant version`
+//   update.log       what the updater printed
+//   build/           where the head's overlay build leaves the `image` file it writes
+//   data-copies.json the volumes an update copied aside while it runs (OpenWA's data, Hindsight's database), removed when it ends
+//
+// Every file is written whole (a temporary file and a rename), so a reader never sees half of one. This module reads and writes them and knows no Docker.
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+export const PRODUCT_DIRS = ["deploy/compose", "packages/gws", "packages/telegram", "skills"];
+
+/** @param {string} stateDir */
+export function updatePaths(stateDir) {
+  const dir = join(stateDir, "update");
+  return {
+    dir,
+    release: join(dir, "release.json"),
+    previousDir: join(dir, "previous"),
+    previousRelease: join(dir, "previous", "release.json"),
+    /** What a rollback restores from: `previous/` as it was before the rollback's own snapshot replaced it. */
+    rollbackSource: join(dir, "rollback-source"),
+    /** What `previous/` held before an update's own snapshot replaced it: put back when the update is undone, so the rollback still goes to the release the last update that stayed replaced. */
+    earlier: join(dir, "earlier"),
+    plan: join(dir, "plan.json"),
+    status: join(dir, "status.json"),
+    log: join(dir, "update.log"),
+    build: join(dir, "build"),
+    lock: join(dir, "lock.json"),
+    /** The copies an update made of a service's data volume, by name, so that a run that did not make them can still remove them (`data.mjs`). */
+    data: join(dir, "data-copies.json"),
+  };
+}
+
+/**
+ * @typedef {Object} ReleaseRecord
+ * @property {string | null} version - the release version, or null for an installation made before releases had versions
+ * @property {{ head?: string, services?: string, worker?: string, browser?: string }} images - what runs, each as the install names it (a digest reference when it came from a release)
+ * @property {string | null} overlay - the head image the install built from `images.head` (what `<state>/image` holds)
+ * @property {string} installedAt - ISO time
+ * @property {string[]} [pending] - parts of the installation an update could not replace yet (`agents`: coding agents were working), to finish with `assistant update`
+ */
+
+export function readJson(file) {
+  try {
+    const data = JSON.parse(readFileSync(file, "utf8"));
+    return data !== null && typeof data === "object" ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Writes `value` whole: a temporary file in the same directory, then a rename. */
+export function writeJson(file, value, { mode = 0o644 } = {}) {
+  mkdirSync(join(file, ".."), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, { mode });
+  renameSync(tmp, file);
+}
+
+const read = (file) => (existsSync(file) ? readFileSync(file, "utf8").trim() : null);
+
+/**
+ * The release an installation runs now: its record when an update or the installer wrote one, else what its own files say (an installation made before this
+ * existed: no version, the images `install.env` names, the head image `<state>/image` holds).
+ * @param {{ state: string, installEnv: Record<string, string>, browserImage?: string | null }} where
+ * @returns {ReleaseRecord}
+ */
+export function currentRecord({ state, installEnv, browserImage = null }) {
+  const written = readJson(updatePaths(state).release);
+  if (written) return written;
+  return {
+    version: null,
+    images: {
+      ...(installEnv.ASSISTANT_HEAD_IMAGE ? { head: installEnv.ASSISTANT_HEAD_IMAGE } : read(join(state, "image.base")) ? { head: read(join(state, "image.base")) } : {}),
+      ...(installEnv.ASSISTANT_SERVICES_IMAGE ? { services: installEnv.ASSISTANT_SERVICES_IMAGE } : {}),
+      ...(installEnv.ASSISTANT_WORKER_IMAGE ? { worker: installEnv.ASSISTANT_WORKER_IMAGE } : {}),
+      ...(browserImage ? { browser: browserImage } : {}),
+    },
+    overlay: read(join(state, "image")),
+    installedAt: "",
+  };
+}
+
+/** The release `rollback` returns to, or null. */
+export const previousRecord = (stateDir) => readJson(updatePaths(stateDir).previousRelease);
+
+/**
+ * Saves what an update is about to change, so it can be put back whole: the record, `install.env`, the head image files and the product's copy of the compose
+ * file, the compose profile's files and the product skills. An earlier snapshot is replaced.
+ */
+export function snapshot({ state, installEnvFile, product, record }) {
+  const p = updatePaths(state);
+  rmSync(p.previousDir, { recursive: true, force: true });
+  mkdirSync(p.previousDir, { recursive: true });
+  writeJson(p.previousRelease, record);
+  if (existsSync(installEnvFile)) cpSync(installEnvFile, join(p.previousDir, "install.env"));
+  for (const name of ["image", "image.base"]) if (existsSync(join(state, name))) cpSync(join(state, name), join(p.previousDir, name));
+  for (const part of PRODUCT_DIRS) if (existsSync(join(product, part))) cpSync(join(product, part), join(p.previousDir, "product", part), { recursive: true });
+}
+
+/** Puts a `snapshot` back (`from`: the snapshot's directory, `previous/` unless a rollback names the copy it set aside): the files it holds replace today's, and a file it does not hold (the head image of a release with none) is removed. */
+export function restoreSnapshot({ state, installEnvFile, product, from: dir = updatePaths(state).previousDir }) {
+  if (!existsSync(join(dir, "release.json"))) throw new Error("there is no snapshot to go back to");
+  if (existsSync(join(dir, "install.env"))) cpSync(join(dir, "install.env"), installEnvFile);
+  for (const name of ["image", "image.base"]) {
+    if (existsSync(join(dir, name))) cpSync(join(dir, name), join(state, name));
+    else rmSync(join(state, name), { force: true });
+  }
+  rmSync(join(state, "image.next"), { force: true });
+  for (const part of PRODUCT_DIRS) {
+    const from = join(dir, "product", part);
+    if (!existsSync(from)) continue;
+    // The directory itself is kept and only its contents replaced: a running container has it bind-mounted, and a mount of a directory deleted and made again is an empty one.
+    mkdirSync(join(product, part), { recursive: true });
+    for (const entry of readdirSync(join(product, part))) rmSync(join(product, part, entry), { recursive: true, force: true });
+    cpSync(from, join(product, part), { recursive: true });
+  }
+}
+
+/** Appends a line to the update's log. */
+export function appendLog(stateDir, line) {
+  const { dir, log } = updatePaths(stateDir);
+  mkdirSync(dir, { recursive: true });
+  appendFileSync(log, `${line}\n`);
+}

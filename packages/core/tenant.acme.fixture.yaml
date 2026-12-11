@@ -1,0 +1,385 @@
+# A test fixture, not a live config: an invented client-shape tenant exercising a
+# bedrock, google-sso, several-connector tenant with no agents and no browser (LOR-408). It lets
+# `tenant-acme.test.mjs` run without any private tenant directory being present.
+#
+# Every credential ref below names a file that is never read in this package's own tests
+# (`renderSecrets`/`checkServer` are exercised elsewhere, against `tenant.homebase.fixture.yaml`);
+# the two ref names themselves are real (`GOOGLE_SSO_CREDENTIAL_REFS` in tenant.mjs enforces
+# them at load), the filenames they point at are not.
+id: acme
+
+persona:
+  name: Ivy
+  pronoun: they/them
+  description: "L'assistente interno di Acme: risponde su mail, calendario e strumenti di lavoro con l'identità di chi lo usa."
+
+brand:
+  # Copied from the homebase fixture's own `acme` palette entry
+  # (an indigo logo colour): `brand-contrast.test.mjs` already proves this exact fg/bg
+  # pair clears 4.5:1 in both themes against the homebase fixture.
+  palette:
+    acme:
+      fg: "#2C1D71"
+      bg: "#EAE5FF"
+      ring: "#2C1D71"
+      dark:
+        fg: "#2C1D71"
+        bg: "#F1F4F8"
+        ring: "#2C1D71"
+  # A `kind: logo` mark (LOR-409).
+  # `tenant-acme.test.mjs` writes a stand-in SVG at this path in its throwaway tenant
+  # dir; the logo the path names in a deployed tenant is the client's own mark.
+  mark:
+    kind: logo
+    logo: brand/logos/acme.svg
+    hue: acme
+  pwa:
+    name: Ivy
+    shortName: Assistente
+    themeColor: "#2C1D71"
+    backgroundColor: "#ffffff"
+
+domain: assistant.acme.example.com
+
+locale: it
+
+legal:
+  privacy: legal/privacy.md
+  terms: legal/terms.md
+
+welcome: "Ciao, sono l'assistente interno di Acme. Chiedimi pure quello che ti serve."
+
+footer: "Ivy · uso interno"
+
+# `/` is the one value the fork's client hides the
+# account menu's Help/FAQ entry for; unset, the fork's own https://librechat.ai stands.
+helpUrl: "/"
+
+auth:
+  kind: google-sso
+  allowedDomain: acme.example.com
+
+access:
+  owner: admin@acme.example.com
+
+models:
+  # SPEC.md section 3.3's own EU inference profile ids (Acme's closed model list): the same
+  # ids `render-env.test.mjs`/`render-librechat.test.mjs`'s own `bedrockTenant()` fixtures use
+  # to exercise the bedrock provider, kept identical here so a reader checking one against the
+  # other finds the same three ids.
+  providers:
+    - id: bedrock
+      kind: bedrock
+      label: AWS Bedrock (EU)
+      region: eu-west-1
+      models:
+        - { id: eu.anthropic.claude-sonnet-5, label: Claude Sonnet 5 }
+        - { id: eu.anthropic.claude-haiku-4-5, label: Claude Haiku 4.5 }
+        - { id: eu.anthropic.claude-opus-5, label: Claude Opus 5 }
+  routing:
+    chat: bedrock/eu.anthropic.claude-sonnet-5
+    memoryAgent: bedrock/eu.anthropic.claude-haiku-4-5
+  titles:
+    language: locale
+  services:
+    translation: { model: bedrock/eu.anthropic.claude-haiku-4-5 }
+    titles: { model: bedrock/eu.anthropic.claude-haiku-4-5 }
+  defaults:
+    maxContextTokens: 200000
+    maxOutputTokens: 32000
+
+# LOR-412: the three vendor connectors. `crm-acme` and `slack-acme` authenticate
+# per user through LibreChat's own OAuth (`auth.kind: oauth`, the S4 shape: each user's
+# token lives in Mongo under their own id, so a salesperson's CRM answers with their own
+# deals and a marketer's Slack with their own channels); `campaigns-acme` cannot be per
+# user. Brevo's official MCP authenticates with one shared API key (developers.brevo.com/
+# docs/mcp-protocol: the key is generated once at account level, and Brevo's own setup
+# page says it "grants full read/write access to your account"), so every action through
+# it is the same account's and no per-user isolation is possible. It is therefore mounted
+# read-only twice over: `approval.deny` refuses every write tool at runtime (the
+# toolApproval list, evaluated outside the model), the voice's own `deny` below keeps the
+# sync from ever putting those tools in front of the model, and the `limit` note renders
+# into the per-server `description` users read. Sources and the
+# re-derivation step for the deny lists: `docs/servers/`.
+servers:
+  - name: crm-acme
+    transport:
+      kind: streamable-http
+      url: https://mcp.hubspot.com/
+    auth:
+      kind: oauth
+      authorizationUrl: https://mcp.hubspot.com/oauth/authorize/user
+      tokenUrl: https://mcp.hubspot.com/oauth/v3/token
+      clientIdRef: CRM_ACME_CLIENT_ID
+      clientSecretRef: CRM_ACME_CLIENT_SECRET
+      tokenExchangeMethod: default_post
+      redirectUri: https://assistant.acme.example.com/api/mcp/crm-acme/oauth/callback
+    chatMenu: false
+    timeout: 60000
+    identity: acme
+    healthcheck:
+      tool: get_user_details
+      args: {}
+    # LOR-422's per-server write declaration. Every write-capable tool on HubSpot's
+    # published list carries the `manage_` prefix (all `get_`/`search_`/`query_`/`read_`/
+    # `render_`/`discover_`/`tool_guidance` are read or display only), so the gate is the
+    # family glob rather than eleven hand-copied names: a `manage_` tool HubSpot ships
+    # tomorrow is confirmed before it runs. The click belongs to the chat, not to HubSpot's
+    # own in-product confirmation - `manage_crm_objects` documents a confirm step of its
+    # own, but that one is inside the server's flow, not a gate this tenant can rely on.
+    writeTools:
+      - manage_*
+    # LOR-557 (mechanism LOR-510): the inverse half. `manage_*` above names the writes HubSpot
+    # ships today; `gateUnclassified` makes anything it ships tomorrow under another name (and
+    # `submit_feedback`, which sends text to HubSpot) a click too, until it is listed here as a
+    # read. Exactly the 19 read/display tools of HubSpot's published list
+    # (developers.hubspot.com/docs/apps/developer-platform/build-apps/integrate-with-the-remote-hubspot-mcp-server,
+    # "Available tools"), by name and not by `get_*`/`search_*` family, so a new tool that
+    # happens to start with `get_` still asks. Unproven against a live tool list: doctor cannot
+    # call the oauth servers (the token is per user, in Mongo).
+    gateUnclassified: true
+    readTools:
+      - get_user_details
+      - get_organization_details
+      - discover_hubspot_schema
+      - search_crm_objects
+      - get_crm_objects
+      - query_crm_data
+      - search_properties
+      - get_properties
+      - search_owners
+      - get_campaign_attribution_reports
+      - read_campaign_data
+      - search_conversations
+      - get_conversation_channel_metadata
+      - search_intent_signals
+      - get_marketing_email_analytics
+      - get_content_analytics_report
+      - get_aeo_metrics
+      - render_asset
+      - tool_guidance
+    limit: "HubSpot: dopo aver collegato il tuo account, vede solo ciò che vede il tuo login HubSpot. Ogni scrittura che propone chiede prima una tua conferma."
+
+  - name: slack-acme
+    transport:
+      kind: streamable-http
+      url: https://mcp.slack.com/mcp
+    auth:
+      kind: oauth
+      authorizationUrl: https://slack.com/oauth/v2_user/authorize
+      tokenUrl: https://slack.com/api/oauth.v2.user.access
+      clientIdRef: SLACK_ACME_CLIENT_ID
+      clientSecretRef: SLACK_ACME_CLIENT_SECRET
+      scope: "canvases:read,channels:history,channels:read,emoji:read,files:read,groups:history,groups:read,im:history,im:read,lists:read,mpim:history,mpim:read,search:read.files,search:read.im,search:read.mpim,search:read.private,search:read.public,search:read.users,users:read,users:read.email"
+      redirectUri: https://assistant.acme.example.com/api/mcp/slack-acme/oauth/callback
+      tokenExchangeMethod: basic_auth_header
+    chatMenu: false
+    timeout: 60000
+    identity: acme
+    healthcheck:
+      tool: slack_search_emojis
+      args: {}
+    # LOR-557 (mechanism LOR-510): every Slack tool not listed here asks. The 13 names are the
+    # read-only tools the 20-scope list above grants (measured, see `tool-cost.mjs`
+    # BUDGET_ONLY); docs.slack.dev/ai/slack-mcp-server documents the tool families but not the
+    # wire names, so a Slack read tool absent from this list (e.g. get reactions) asks until
+    # someone lists it. Unproven against a live tool list: doctor cannot call the oauth servers.
+    gateUnclassified: true
+    readTools:
+      - slack_search_public
+      - slack_search_public_and_private
+      - slack_search_channels
+      - slack_search_users
+      - slack_read_channel
+      - slack_read_thread
+      - slack_read_canvas
+      - slack_read_user_profile
+      - slack_list_channel_members
+      - slack_read_file
+      - slack_read_list
+      - slack_list_user_channels
+      - slack_search_emojis
+    limit: "Slack: dopo aver collegato il tuo account, legge solo i canali e i messaggi che il tuo account può vedere, e non può pubblicare nulla."
+
+  - name: campaigns-acme
+    transport:
+      kind: streamable-http
+      url: https://mcp.brevo.com/v1/brevo/mcp
+    auth:
+      kind: header
+      header: Authorization
+      ref: CAMPAIGNS_ACME_MCP_TOKEN
+      scheme: Bearer
+    chatMenu: false
+    timeout: 60000
+    identity: acme
+    healthcheck:
+      tool: brevo_get_account
+      args: {}
+    approval:
+      # The runtime half of the read-only mount, family globs rather than the exact 24 (the
+      # voice's own `deny` below carries the exact list, and the sync warns loudly when one
+      # of those names stops matching, which a runtime glob never does): the `toolApproval`
+      # matcher globs (`createToolPolicyHook.mjs`'s `globToRegex`). The leading `*` is
+      # deliberate: this box cannot verify the hosted server's wire-name prefix
+      # (`tools/list` needs the token), and an over-broad deny can only ever cost a read
+      # call, while an under-broad one silently unmouts the read-only promise.
+      deny:
+        - "*cancel_scheduled_email"
+        - "*delete_*"
+        - "*import_contacts"
+        - "*link_unlink_*"
+        - "*manage_list_contacts"
+        - "*send_*"
+        - "*unblock_contact"
+        - "*upsert_*"
+    # LOR-557 (mechanism LOR-510): the reads of Brevo's published surface are exactly
+    # `brevo_get_*` (27 of 51 tools, docs/servers/shared-key-readonly.md); everything else asks, and
+    # the `approval.deny` globs above still refuse the writes outright (deny outranks allow).
+    # Brevo publishes no per-tool list in its docs (developers.brevo.com/docs/mcp-protocol names
+    # only the 27 modules), so this family rests on that earlier `tools/list` round.
+    gateUnclassified: true
+    readTools:
+      - brevo_get_*
+    limit: "Brevo: un unico account marketing condiviso per tutta l'azienda; niente di ciò che legge o fa qui è privato, e ogni strumento che modifica campagne o contatti è disattivato."
+# LOR-411: the per-user Google Workspace connector. `auth.kind: oauth-user` means THIS
+# deployment runs the authorization server itself (the `gws` compose service, loopback 8780),
+# and each user authorizes with their own account; the credential refs name the tenant's Google
+# OAuth client for the SERVER, not a token for the head. A deployed tenant
+# may carry the same block commented out until docs/servers/gws.md's isolation runbook passes
+# with two real accounts; this fixture carries it live because the renderers must be proven
+# against the shape the gate turns on.
+  - name: gws
+    transport:
+      kind: streamable-http
+      url: http://127.0.0.1:8780/mcp
+    auth:
+      kind: oauth-user
+      # Required by this arm of the union: the server cannot run without a Google OAuth client
+      # of the tenant's own. NOT named GOOGLE_CLIENT_ID - the fork reads that bare name for its
+      # own social login, and both containers read the same secrets.env.
+      clientIdRef: GOOGLE_MCP_CLIENT_ID
+      clientSecretRef: GOOGLE_MCP_CLIENT_SECRET
+      # `scope` deliberately unset: LibreChat's DCR request then asks for exactly the scopes the
+      # AS advertises, which the gws server derives from its own enabled tool set (upstream's
+      # model). A pinned scope would have to track that set by hand; docs/servers/gws.md owns
+      # the decision.
+    # The composer's picker is the per-user sign-in door: with `chatMenu: false` a user could
+    # only reach the authorize flow through the voice prompt, and this server's whole point is
+    # that the human, not the voice, decides which Google account backs the session.
+    chatMenu: true
+    timeout: 60000
+    identity: acme-workspace
+    serverInstructions: true
+    approval:
+      ask:
+        - send_gmail_message
+        - manage_event
+
+voices:
+  - id: acme
+    label: Assistente
+    description: "La voce condivisa dell'assistente interno di Acme."
+    softDefault: true
+    prompt: "prompts/voice/acme.md"
+    # The same stand-in logo path as
+    # `brand.mark` above, which `tenant-acme.test.mjs` writes into its throwaway tenant
+    # dir so the avatar render has a file to embed.
+    avatar:
+      kind: logo
+      logo: brand/logos/acme.svg
+      hue: acme
+    model: bedrock/eu.anthropic.claude-sonnet-5
+    servers:
+      - crm-acme
+      - slack-acme
+      - campaigns-acme
+      - gws
+    deny:
+      crm-acme: []
+      slack-acme: []
+      gws: []
+      # The same 24 tools `approval.deny` refuses at runtime, denied a second time here so
+      # the sync never puts them in front of the model at all: LOR-412's read-only mount is
+      # belt (surface) and braces (runtime) together, because this server's credential is
+      # shared and an accidental write is every user's accident. `docs/servers/shared-key-readonly.md`
+      # carries the re-derivation step for both lists.
+      campaigns-acme:
+        - brevo_cancel_scheduled_email
+        - brevo_delete_company
+        - brevo_delete_contact
+        - brevo_delete_contact_list
+        - brevo_delete_crm_note
+        - brevo_delete_crm_task
+        - brevo_delete_deal
+        - brevo_delete_email_campaign
+        - brevo_delete_email_template
+        - brevo_import_contacts
+        - brevo_link_unlink_company
+        - brevo_link_unlink_deal
+        - brevo_manage_list_contacts
+        - brevo_send_campaign
+        - brevo_send_email
+        - brevo_unblock_contact
+        - brevo_upsert_company
+        - brevo_upsert_contact
+        - brevo_upsert_contact_list
+        - brevo_upsert_crm_note
+        - brevo_upsert_crm_task
+        - brevo_upsert_deal
+        - brevo_upsert_email_campaign
+        - brevo_upsert_email_template
+    keep: {}
+    eager: []
+    ceiling: 5000
+
+features:
+  dispatch: false
+  escalation: false
+  browser: false
+  memory: false
+  inboxPush: false
+  budgetGuard: false
+  meilisearch: true
+  # LOR-762: suggested first messages under the greeting. On here: the model is the Bedrock title model, an API-key-style provider.
+  quickPrompts: true
+
+# LOR-762: the settings of the quick prompts. A person with no conversation yet sees the fixed prompts, in the tenant's language.
+quickPrompts:
+  max: 4
+  fallback:
+    - Riassumi i punti aperti della settimana
+    - Aiutami a scrivere una bozza di risposta a un cliente
+    - Prepara l'agenda della prossima riunione
+
+credentials:
+  GOOGLE_OIDC_CLIENT_ID: google-oidc-client-id.secret
+  GOOGLE_OIDC_CLIENT_SECRET: google-oidc-client-secret.secret
+  # LOR-412: the two per-user OAuth clients (name and secret of the vendor-registered
+  # apps; the per-user tokens themselves live in Mongo, never on disk here) and Brevo's
+  # one shared account key. Real ref names in the live tenant file; these filenames are not.
+  CRM_ACME_CLIENT_ID: crm-acme-client-id.secret
+  CRM_ACME_CLIENT_SECRET: crm-acme-client-secret.secret
+  SLACK_ACME_CLIENT_ID: slack-acme-client-id.secret
+  SLACK_ACME_CLIENT_SECRET: slack-acme-client-secret.secret
+  CAMPAIGNS_ACME_MCP_TOKEN: campaigns-acme-mcp-token.secret
+  # LOR-411: the gws compose service's own Google OAuth client (the AS's, not the head's -
+  # see the server block above for why the names differ), aliased to the names the image reads
+  # by render-env.mjs's CREDENTIAL_ENV_ALIASES.
+  GOOGLE_MCP_CLIENT_ID: google-mcp-client-id.secret
+  GOOGLE_MCP_CLIENT_SECRET: google-mcp-client-secret.secret
+
+# LOR-419 (absorbs SEN-34): twenty non-technical users sharing one Bedrock account, so a
+# per-user spend ceiling is a tenant concern here in a way it is not for a personal tenant (whose own
+# guard is features.budgetGuard, and whose fixture therefore leaves `spend` unset). The
+# numbers below are LibreChat credits, not euros (see tenant.example.yaml's `spend` comment
+# for what the fork does with them), and they are a placeholder shape: the live
+# deployed client may leave this block out until the real
+# refill value is tuned after a week of measured Transaction rows (the issue's own plan).
+spend:
+  perUser:
+    start: 50000
+    refill: 20000
+    interval:
+      value: 1
+      unit: weeks

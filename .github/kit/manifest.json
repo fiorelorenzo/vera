@@ -1,0 +1,22 @@
+{
+  "kit": "tooling/workflow-kit",
+  "version": "0.2.0",
+  "files": {
+    ".agents/skills/linear-content/SKILL.md": "234fcb9fa34707efc66f59a0756865fd5b60f958faa3a664e4a9261900ba4b67",
+    ".agents/skills/linear-ticket/SKILL.md": "3e19879221e9b1f6aa768ff8213dc97aefedf956e5c319312b22c1f6596173f6",
+    ".agents/skills/pr-creation/SKILL.md": "c1d1b88668da274e0662f76667b9cffff54a3cbdb104bcf1e16e57241c0d56f0",
+    ".github/PULL_REQUEST_TEMPLATE.md": "2183cbb764ee4bab8f014309242dec2163238f2bb36849cae3402de635f04ea3",
+    ".github/kit/README.md": "6a972dbced1507963fc4d32bc53d3ae1ca2e687aecbfbf76df622d0d82a05d07",
+    ".github/kit/bin/kit.py": "1742662befb3aa1e23b904a6aa2debd3aee9759b4f55b9127f50da80f658e8fa",
+    ".github/kit/bin/linear_audit.py": "318fd28f20cd03c73bcc04be96433f02f40818bf146b6b8c2c82a2a9cb3c9cb8",
+    ".github/kit/bin/linear_gate.py": "f7e174a88d463466b587b48b82c4dca5a25098886823f9f286f849b291323404",
+    ".github/kit/bin/pr_lint.py": "1c8df301fc8ea24fe2dbf6a0ae98736748e70fe6928b274498d5759b704ace0e",
+    ".github/kit/bin/preflight": "f129b3389b10d7cf08977cab0873c6e17fe3652884788d42f155f454b9438948",
+    ".omp/hooks/pre/linear-gate.ts": "5d76cc6bce01b2790b40588fd2dc847e9c715c4854191d7ec149188530d5c27c"
+  },
+  "mirror": {
+    "linear-content/SKILL.md": "234fcb9fa34707efc66f59a0756865fd5b60f958faa3a664e4a9261900ba4b67",
+    "linear-ticket/SKILL.md": "3e19879221e9b1f6aa768ff8213dc97aefedf956e5c319312b22c1f6596173f6",
+    "pr-creation/SKILL.md": "c1d1b88668da274e0662f76667b9cffff54a3cbdb104bcf1e16e57241c0d56f0"
+  }
+}

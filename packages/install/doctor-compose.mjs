@@ -1,0 +1,137 @@
+// LOR-641: what `assistant doctor` proves on the compose profile, where the services are containers and not units.
+//
+//   checkComposeServices  every service the tenant's features enable (and the ingress service its `deploy.ingress` asks
+//                         for) is a running container whose health, if the image defines one, is not `unhealthy`
+//   checkIngress          the head answers where a person reaches it: through the proxy on this machine (TLS checked
+//                         against its own certificate for the tenant's name), or through the public name for the
+//                         kinds that have one (the same probe a tunnel tenant gets)
+//
+// Both take the thing that talks to the outside (`psFn`, `probeFn`) as an argument, like the other doctor checks, so a
+// test runs them without Docker.
+import { spawnSync } from "node:child_process";
+import { request } from "node:https";
+import { request as httpRequest } from "node:http";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { hostedServices } from "@assistant/core/hosted-servers.mjs";
+import { profilesFor } from "./render-compose.mjs";
+import { serviceValues } from "./service-spec.mjs";
+
+/** `docker compose ps --all` as a map of service name to `{ state, health }`, or `null` when compose could not be asked. */
+export function defaultPs({ compose, outDir }) {
+  const result = spawnSync("docker", ["compose", "-f", compose, "--project-directory", outDir, "--env-file", join(outDir, "compose.env"), "ps", "--all", "--format", "json"], { encoding: "utf8" });
+  if (result.status !== 0) return null;
+  const text = (result.stdout || "").trim();
+  if (!text) return new Map();
+  const rows = text.startsWith("[") ? JSON.parse(text) : text.split("\n").map((line) => JSON.parse(line));
+  return new Map(rows.map((row) => [row.Service, { state: row.State, health: row.Health || null }]));
+}
+
+/**
+ * LOR-783: the same map from the daemon's own API, through the read-only guard's socket (`docker-guard.mjs`, `DOCKER_GUARD_MODE=monitor`), for a container that has no `docker`
+ * binary and no compose file. One list call, filtered to the project's label; the health is the word in the row's `Status` (`Up 3 minutes (unhealthy)`).
+ *
+ * @param {{ socket: string, project: string, timeoutMs?: number }} args
+ * @returns {Promise<Map<string, { state: string, health: string | null }> | null>} `null` when the daemon could not be asked.
+ */
+export function guardedPs({ socket, project, timeoutMs = 10_000 }) {
+  const filters = encodeURIComponent(JSON.stringify({ label: [`com.docker.compose.project=${project}`] }));
+  return new Promise((resolve) => {
+    const req = httpRequest({ socketPath: socket, path: `/containers/json?all=1&filters=${filters}`, method: "GET", timeout: timeoutMs }, (res) => {
+      const chunks = [];
+      res.on("data", (chunk) => chunks.push(chunk));
+      res.on("end", () => {
+        try {
+          if (res.statusCode !== 200) return resolve(null);
+          const rows = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+          resolve(new Map(rows.filter((row) => row.Labels?.["com.docker.compose.service"]).map((row) => [row.Labels["com.docker.compose.service"], { state: row.State, health: /\((unhealthy|healthy|health: starting)\)\s*$/.exec(row.Status ?? "")?.[1]?.replace("health: ", "") ?? null }])));
+        } catch {
+          resolve(null);
+        }
+      });
+    });
+    req.on("timeout", () => req.destroy(new Error("timed out")));
+    req.on("error", () => resolve(null));
+    req.end();
+  });
+}
+
+/** The compose services this tenant is expected to be running; each guard starts with the service it serves, under its profile. */
+export function expectedServices(tenant, { home = homedir(), repoRoot, tenantDir, clientsDir, installEnv }) {
+  const values = serviceValues(tenant, { repo: repoRoot, home, tenantDir, clientsDir, installEnv });
+  // LOR-766: and the containers of the servers the tenant has the install host (the Google accounts, OpenWA, Telegram's server and its gate).
+  return [...profilesFor(tenant, values).flatMap((name) => (name === "browser-broker" ? [name, "docker-guard"] : name === "dispatch" ? [name, "docker-guard-agents", "agents-probe"] : name === "settings" ? [name, "docker-guard-settings"] : name === "self-monitor" ? [name, "docker-guard-monitor"] : [name])), ...hostedServices(tenant)];
+}
+
+/**
+ * @param {import("@assistant/core/tenant.mjs").Tenant} tenant
+ * @param {{ compose: string, outDir?: string, home?: string, repoRoot: string, tenantDir: string, clientsDir: string, installEnv: string, psFn?: typeof defaultPs }} args
+ * @returns {{ name: string, status: "pass" | "fail", reason?: string }[]}
+ */
+export function checkComposeServices(tenant, { compose, outDir, home = homedir(), repoRoot, tenantDir, clientsDir, installEnv, psFn = defaultPs }) {
+  const state = outDir ?? join(home, ".local", "state", "assistant", tenant.id);
+  return judgeComposeServices(tenant, psFn({ compose, outDir: state }), { home, repoRoot, tenantDir, clientsDir, installEnv });
+}
+
+/** What an unhealthy container of the project means for a person (LOR-816): these are the containers whose health is a path a host firewall used to cut. */
+const UNHEALTHY_MEANS = {
+  "agents-probe": "a coding agent's container cannot reach dispatch, the memory gate or the model relay (`assistant doctor` names which)",
+  "hindsight-relay": "Hindsight cannot reach its model relay (the gate's model-relay.sock is not serving)",
+  dispatch: "the run channel's socket is not serving, so no coding agent can reach its run",
+  "memory-gate": "the gate's socket for run tokens is not serving, so no coding agent can reach its memory",
+};
+
+/** The verdicts, given what `ps` saw (`null` when compose could not be asked). */
+export function judgeComposeServices(tenant, seen, { home = homedir(), repoRoot, tenantDir, clientsDir, installEnv }) {
+  // The door the head is reached at (LOR-779) is there on an installation that has had its first update or was made with one, and not on an older one: a door that exists must be running,
+  // and a head nobody can reach because its door is gone fails the ingress check, which asks for the head where a person does.
+  const wanted = [...expectedServices(tenant, { home, repoRoot, tenantDir, clientsDir, installEnv }), ...(seen?.has("head-switch") ? ["head-switch"] : [])];
+  if (seen === null) return wanted.map((name) => ({ name: `assistant-${name}`, status: "fail", reason: "docker compose could not be asked" }));
+  return wanted.map((name) => {
+    const row = seen.get(name);
+    const label = `assistant-${name}`;
+    if (!row) return { name: label, status: "fail", reason: "container not created" };
+    if (row.state !== "running") return { name: label, status: "fail", reason: `container is ${row.state}` };
+    if (row.health === "unhealthy") return { name: label, status: "fail", reason: `container health is unhealthy${UNHEALTHY_MEANS[name] ? `: ${UNHEALTHY_MEANS[name]}` : ""}` };
+    return { name: label, status: "pass" };
+  });
+}
+
+/** One HTTPS GET against this machine's own port 443 with the tenant's name as SNI and Host: the certificate is the proxy's, not a system root's. */
+export function localTlsProbe(domain, { port = 443, timeoutMs = 10_000 } = {}) {
+  return new Promise((resolve) => {
+    const req = request({ host: "127.0.0.1", port, path: "/health", method: "GET", servername: domain, headers: { host: domain }, rejectUnauthorized: false, timeout: timeoutMs }, (res) => {
+      res.resume();
+      resolve({ status: res.statusCode, issuer: res.socket.getPeerCertificate?.()?.issuer?.CN ?? null });
+    });
+    req.on("timeout", () => req.destroy(new Error("timed out")));
+    req.on("error", (err) => resolve({ error: err.message }));
+    req.end();
+  });
+}
+
+/**
+ * @param {import("@assistant/core/tenant.mjs").Tenant} tenant
+ * @param {{ probeFn?: typeof localTlsProbe, publicFn: (domain: string) => Promise<{ status: string, reason?: string }>, headFn?: () => Promise<number> }} deps
+ */
+export async function checkIngress(tenant, { probeFn = localTlsProbe, publicFn, headFn = headHealth }) {
+  const kind = tenant.deploy.ingress?.kind ?? "acme";
+  if (kind === "none") {
+    const status = await headFn();
+    return status === 200 ? { status: "pass", reason: "no proxy: the head answers on 127.0.0.1:3080" } : { status: "fail", reason: `the head answered ${status || "nothing"} on 127.0.0.1:3080` };
+  }
+  if (kind === "internal") {
+    const got = await probeFn(tenant.domain);
+    if (got.error) return { status: "fail", reason: `the proxy did not answer on 127.0.0.1:443 (${got.error})` };
+    return got.status === 200 ? { status: "pass", reason: `answered through the proxy's own certificate (${got.issuer ?? "unknown authority"})` } : { status: "fail", reason: `the proxy answered ${got.status}` };
+  }
+  return publicFn(tenant.domain);
+}
+
+async function headHealth() {
+  try {
+    return (await fetch("http://127.0.0.1:3080/health", { signal: AbortSignal.timeout(5000) })).status;
+  } catch {
+    return 0;
+  }
+}

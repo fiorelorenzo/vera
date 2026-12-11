@@ -1,0 +1,210 @@
+{
+  "issues": [
+    {
+      "id": "DEM-101",
+      "uuid": "00000000-0000-4000-8000-000000000101",
+      "title": "Say which language wins in the demo voice",
+      "description": "**Observed.** Synthetic fixture text... (truncated, use `get_issue` for full description)",
+      "projectMilestone": {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "name": "Demo milestone"
+      },
+      "priority": {
+        "value": 2,
+        "name": "High"
+      },
+      "estimate": {
+        "value": 1,
+        "name": "1 Point"
+      },
+      "url": "https://linear.app/demo-workspace/issue/DEM-101/say-which-language-wins-in-the-demo-voice",
+      "gitBranchName": "demo/dem-101",
+      "createdAt": "2026-10-05T09:00:00.000Z",
+      "updatedAt": "2026-10-06T16:52:13.589Z",
+      "archivedAt": null,
+      "completedAt": null,
+      "startedAt": null,
+      "canceledAt": null,
+      "dueDate": null,
+      "status": "In Review",
+      "statusType": "started",
+      "labels": ["area:tenant", "area:i18n", "assistant", "fix"],
+      "createdBy": "Ada Rossi",
+      "assignee": "Ada Rossi",
+      "project": "Demo project",
+      "team": "Demo team"
+    },
+    {
+      "id": "DEM-102",
+      "uuid": "00000000-0000-4000-8000-000000000102",
+      "title": "Tighten the receipt store after its audit",
+      "description": "**Observed.** Synthetic fixture text... (truncated, use `get_issue` for full description)",
+      "projectMilestone": {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "name": "Demo milestone"
+      },
+      "priority": {
+        "value": 3,
+        "name": "Medium"
+      },
+      "estimate": {
+        "value": 1,
+        "name": "1 Point"
+      },
+      "url": "https://linear.app/demo-workspace/issue/DEM-102/tighten-the-receipt-store-after-its-audit",
+      "gitBranchName": "demo/dem-102",
+      "createdAt": "2026-10-05T09:00:00.000Z",
+      "updatedAt": "2026-10-06T16:45:47.073Z",
+      "archivedAt": null,
+      "completedAt": null,
+      "startedAt": null,
+      "canceledAt": null,
+      "dueDate": null,
+      "status": "Backlog",
+      "statusType": "backlog",
+      "labels": ["area:mcp", "assistant", "chore"],
+      "createdBy": "Ada Rossi",
+      "assignee": null,
+      "project": "Demo project",
+      "team": "Demo team"
+    },
+    {
+      "id": "DEM-103",
+      "uuid": "00000000-0000-4000-8000-000000000103",
+      "title": "Ship the weekly digest",
+      "description": "**Observed.** Synthetic fixture text... (truncated, use `get_issue` for full description)",
+      "projectMilestone": {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "name": "Demo milestone"
+      },
+      "priority": {
+        "value": 4,
+        "name": "Low"
+      },
+      "estimate": {
+        "value": 1,
+        "name": "1 Point"
+      },
+      "url": "https://linear.app/demo-workspace/issue/DEM-103/ship-the-weekly-digest",
+      "gitBranchName": "demo/dem-103",
+      "createdAt": "2026-10-05T09:00:00.000Z",
+      "updatedAt": "2026-10-04T08:10:00.000Z",
+      "archivedAt": null,
+      "completedAt": null,
+      "startedAt": null,
+      "canceledAt": null,
+      "dueDate": null,
+      "status": "Done",
+      "statusType": "completed",
+      "labels": ["assistant", "feat"],
+      "createdBy": "Ada Rossi",
+      "assignee": "Bruno Bianchi",
+      "project": "Demo project",
+      "team": "Demo team"
+    },
+    {
+      "id": "DEM-104",
+      "uuid": "00000000-0000-4000-8000-000000000104",
+      "title": "Drop the legacy exporter",
+      "description": "**Observed.** Synthetic fixture text... (truncated, use `get_issue` for full description)",
+      "projectMilestone": {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "name": "Demo milestone"
+      },
+      "priority": {
+        "value": 0,
+        "name": "No priority"
+      },
+      "estimate": {
+        "value": 1,
+        "name": "1 Point"
+      },
+      "url": "https://linear.app/demo-workspace/issue/DEM-104/drop-the-legacy-exporter",
+      "gitBranchName": "demo/dem-104",
+      "createdAt": "2026-10-05T09:00:00.000Z",
+      "updatedAt": "2026-10-03T08:10:00.000Z",
+      "archivedAt": null,
+      "completedAt": null,
+      "startedAt": null,
+      "canceledAt": null,
+      "dueDate": null,
+      "status": "Canceled",
+      "statusType": "canceled",
+      "labels": [],
+      "createdBy": "Ada Rossi",
+      "assignee": "Ada Rossi",
+      "project": "Demo project",
+      "team": "Demo team"
+    },
+    {
+      "id": "DEM-105",
+      "uuid": "00000000-0000-4000-8000-000000000105",
+      "title": "Triage the inbound report",
+      "description": "**Observed.** Synthetic fixture text... (truncated, use `get_issue` for full description)",
+      "projectMilestone": {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "name": "Demo milestone"
+      },
+      "priority": {
+        "value": 1,
+        "name": "Urgent"
+      },
+      "estimate": {
+        "value": 1,
+        "name": "1 Point"
+      },
+      "url": "https://linear.app/demo-workspace/issue/DEM-105/triage-the-inbound-report",
+      "gitBranchName": "demo/dem-105",
+      "createdAt": "2026-10-05T09:00:00.000Z",
+      "updatedAt": "2026-10-06T07:00:00.000Z",
+      "archivedAt": null,
+      "completedAt": null,
+      "startedAt": null,
+      "canceledAt": null,
+      "dueDate": null,
+      "status": "Triage",
+      "statusType": "triage",
+      "labels": ["bug"],
+      "createdBy": "Ada Rossi",
+      "assignee": null,
+      "project": "Demo project",
+      "team": "Demo team"
+    },
+    {
+      "id": "DEM-106",
+      "uuid": "00000000-0000-4000-8000-000000000106",
+      "title": "Plan the next cycle",
+      "description": "**Observed.** Synthetic fixture text... (truncated, use `get_issue` for full description)",
+      "projectMilestone": {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "name": "Demo milestone"
+      },
+      "priority": {
+        "value": 3,
+        "name": "Medium"
+      },
+      "estimate": {
+        "value": 1,
+        "name": "1 Point"
+      },
+      "url": "https://linear.app/demo-workspace/issue/DEM-106/plan-the-next-cycle",
+      "gitBranchName": "demo/dem-106",
+      "createdAt": "2026-10-05T09:00:00.000Z",
+      "updatedAt": "2026-10-02T07:00:00.000Z",
+      "archivedAt": null,
+      "completedAt": null,
+      "startedAt": null,
+      "canceledAt": null,
+      "dueDate": null,
+      "status": "Todo",
+      "statusType": "unstarted",
+      "labels": ["plan"],
+      "createdBy": "Ada Rossi",
+      "assignee": "Bruno Bianchi",
+      "project": "Demo project",
+      "team": "Demo team"
+    }
+  ],
+  "hasNextPage": true,
+  "cursor": "00000000-0000-4000-8000-000000000999"
+}

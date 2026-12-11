@@ -1,0 +1,13 @@
+{
+  "id": "present-card-unmounted-tool",
+  "voice": "chat",
+  "text": "[det:present-card-unmounted] offer to read the vault",
+  "decisions": [],
+  "presses": [],
+  "expect": {
+    "cards": [],
+    "presented": [],
+    "mcpCalls": [],
+    "finalTextIncludes": "The card was refused"
+  }
+}

@@ -1,0 +1,121 @@
+import { useId, useState } from 'react';
+import { Button } from '@librechat/client';
+import { useLocalize } from '~/hooks';
+import { Callout } from '~/components/TenantSettings/ui';
+import { problemText } from '~/components/TenantSettings/useTenantSettings';
+import type { Directory } from './directory';
+import { HistoryList } from './HistoryList';
+import { useHistory, useSaveText } from './api';
+/** How many of a text's changes are listed. */
+const HISTORY_ROWS = 10;
+
+/**
+ * One always-on text: a rules file or a machine's notes, an editor with Save and, under it, its history. What the person saves is what
+ * every voice reads from its next answer and every coding agent from its next session (a machine's notes: the agents on that machine).
+ */
+export function TextEditor({
+  label,
+  text,
+  loading,
+  failed,
+  canWrite,
+  savePath,
+  historyFile,
+  directory,
+  hint,
+}: {
+  /** What this text is, for the editor's name. */
+  label: string;
+  /** The text now in the library; undefined while it is read. */
+  text: string | undefined;
+  loading: boolean;
+  failed: boolean;
+  canWrite: boolean;
+  /** The route the text is saved to under `/api/tenant/library`: `/rules/rules.md`, `/machines/<id>/notes`. */
+  savePath: string;
+  /** The text as the service names it, for its history: `rules/<file>.md` or `machines/<id>/notes.md`. */
+  historyFile: string;
+  directory: Directory;
+  hint: string;
+}) {
+  const localize = useLocalize();
+  const id = useId();
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const save = useSaveText();
+  const log = useHistory({ file: historyFile, limit: HISTORY_ROWS });
+  const entries = log.data?.entries ?? [];
+
+  if (loading) {
+    return (
+      <p role="status" className="text-text-secondary text-sm">
+        {localize('com_ui_loading')}
+      </p>
+    );
+  }
+  if (failed || text === undefined) {
+    return <Callout tone="error">{localize('com_skills_rules_unavailable')}</Callout>;
+  }
+  const value = draft ?? text;
+  const dirty = draft !== null && draft !== text;
+
+  return (
+    <div className="flex flex-col gap-3">
+      <label htmlFor={id} className="sr-only">
+        {label}
+      </label>
+      <textarea
+        id={id}
+        value={value}
+        readOnly={!canWrite}
+        spellCheck={false}
+        onChange={(event) => {
+          setSaved(false);
+          setDraft(event.target.value);
+        }}
+        className="border-border-medium bg-surface-secondary text-text-primary min-h-72 w-full resize-y rounded-lg border p-3 font-mono text-sm"
+      />
+      <p className="text-text-secondary text-xs">
+        {canWrite ? hint : localize('com_skills_rules_readonly')}
+      </p>
+      {save.isError ? (
+        <Callout tone="error">
+          {problemText(save.error) || localize('com_skills_rules_save_failed')}
+        </Callout>
+      ) : null}
+      {saved && !dirty ? (
+        <Callout tone="ok" role="status">
+          {localize('com_skills_rules_saved')}
+        </Callout>
+      ) : null}
+      {canWrite ? (
+        <div>
+          <Button
+            type="button"
+            className="min-h-11"
+            disabled={!dirty || save.isLoading}
+            onClick={() =>
+              save.mutate(
+                { path: savePath, text: value },
+                {
+                  onSuccess: () => {
+                    setDraft(null);
+                    setSaved(true);
+                  },
+                },
+              )
+            }
+          >
+            {localize('com_ui_save')}
+          </Button>
+        </div>
+      ) : null}
+      <section aria-label={localize('com_skills_history_title')} className="mt-2">
+        <h2 className="text-text-secondary mb-1 text-xs font-semibold tracking-wide uppercase">
+          {localize('com_skills_history_title')}
+        </h2>
+        <HistoryList entries={entries} directory={directory} />
+      </section>
+    </div>
+  );
+}

@@ -1,0 +1,278 @@
+{
+  "tools": {
+    "omp": {
+      "scope": "dispatch",
+      "source": { "kind": "github-release", "repo": "can1357/oh-my-pi", "tagPrefix": "v" },
+      "hashes": {
+        "amd64": { "url": "https://github.com/can1357/oh-my-pi/releases/download/{tag}/omp-linux-x64" },
+        "arm64": { "url": "https://github.com/can1357/oh-my-pi/releases/download/{tag}/omp-linux-arm64" }
+      },
+      "changelog": "https://github.com/can1357/oh-my-pi/compare/v{from}...v{version}",
+      "notes": "omp is the one coding agent. Read its changelog for anything that touches `omp acp`, `--config` overlays, `tools.approvalMode`, the auth broker and account pool, `skills.customDirectories` and the `hindsight` memory settings, and check that the flags the worker starts it with (`--offline --no-spotlight --no-judge`) still exist (docs/servers/dispatch.md, \"One agent: omp\").",
+      "sites": [
+        { "file": "deploy/install/Dockerfile", "pattern": "^ARG OMP_VERSION=(?<version>\\S+)$" },
+        { "file": "deploy/install/Dockerfile", "pattern": "^ARG OMP_SHA256_AMD64=(?<amd64>[0-9a-f]{64})$" },
+        { "file": "deploy/install/Dockerfile", "pattern": "^ARG OMP_SHA256_ARM64=(?<arm64>[0-9a-f]{64})$" },
+        { "file": "docs/servers/dispatch.md", "pattern": "; v(?<version>\\d+\\.\\d+\\.\\d+), asset `omp-linux-" }
+      ]
+    },
+    "gh": {
+      "scope": "dispatch",
+      "source": { "kind": "github-release", "repo": "cli/cli", "tagPrefix": "v" },
+      "hashes": {
+        "amd64": { "url": "https://github.com/cli/cli/releases/download/{tag}/gh_{version}_linux_amd64.tar.gz" },
+        "arm64": { "url": "https://github.com/cli/cli/releases/download/{tag}/gh_{version}_linux_arm64.tar.gz" }
+      },
+      "changelog": "https://github.com/cli/cli/compare/v{from}...v{version}",
+      "notes": "The `gh` a worker runs is the wrapper `deploy/install/gh` around this binary: check that the wrapper's arguments still mean the same in the release notes.",
+      "sites": [
+        { "file": "deploy/install/Dockerfile", "pattern": "^ARG GH_VERSION=(?<version>\\S+)$" },
+        { "file": "deploy/install/Dockerfile", "pattern": "^ARG GH_SHA256_AMD64=(?<amd64>[0-9a-f]{64})$" },
+        { "file": "deploy/install/Dockerfile", "pattern": "^ARG GH_SHA256_ARM64=(?<arm64>[0-9a-f]{64})$" }
+      ]
+    },
+    "docker-cli": {
+      "scope": "deploy",
+      "source": { "kind": "url-listing", "url": "https://download.docker.com/linux/static/stable/x86_64/", "pattern": "docker-(\\d+\\.\\d+\\.\\d+)\\.tgz" },
+      "hashes": {
+        "amd64": { "url": "https://download.docker.com/linux/static/stable/x86_64/docker-{version}.tgz" },
+        "arm64": { "url": "https://download.docker.com/linux/static/stable/aarch64/docker-{version}.tgz" }
+      },
+      "changelog": "https://docs.docker.com/engine/release-notes/",
+      "notes": "The browser broker reaches the daemon through docker-guard, whose policy and fixtures replay the calls the real CLI sent (`packages/install/docker-guard*.test.mjs`): a CLI that words a call differently fails them here.",
+      "sites": [
+        { "file": "deploy/install/Dockerfile", "pattern": "^ARG DOCKER_VERSION=(?<version>\\S+)$" },
+        { "file": "deploy/install/Dockerfile", "pattern": "^ARG DOCKER_SHA256_AMD64=(?<amd64>[0-9a-f]{64})$" },
+        { "file": "deploy/install/Dockerfile", "pattern": "^ARG DOCKER_SHA256_ARM64=(?<arm64>[0-9a-f]{64})$" }
+      ]
+    },
+    "docker-compose": {
+      "scope": "deploy",
+      "source": { "kind": "github-release", "repo": "docker/compose", "tagPrefix": "v" },
+      "hashes": {
+        "amd64": { "url": "https://github.com/docker/compose/releases/download/{tag}/docker-compose-linux-x86_64" },
+        "arm64": { "url": "https://github.com/docker/compose/releases/download/{tag}/docker-compose-linux-aarch64" }
+      },
+      "changelog": "https://github.com/docker/compose/compare/v{from}...v{version}",
+      "notes": "The settings executor and the installer run `docker compose` from this plugin. The guard's fixtures carry the plugin's version as recorded data (`com.docker.compose.version`); they are examples, not pins.",
+      "sites": [
+        { "file": "deploy/install/Dockerfile", "pattern": "^ARG COMPOSE_VERSION=(?<version>\\S+)$" },
+        { "file": "deploy/install/Dockerfile", "pattern": "^ARG COMPOSE_SHA256_AMD64=(?<amd64>[0-9a-f]{64})$" },
+        { "file": "deploy/install/Dockerfile", "pattern": "^ARG COMPOSE_SHA256_ARM64=(?<arm64>[0-9a-f]{64})$" }
+      ]
+    },
+    "docker-buildx": {
+      "scope": "deploy",
+      "source": { "kind": "github-release", "repo": "docker/buildx", "tagPrefix": "v" },
+      "hashes": {
+        "amd64": { "url": "https://github.com/docker/buildx/releases/download/{tag}/buildx-{tag}.linux-amd64" },
+        "arm64": { "url": "https://github.com/docker/buildx/releases/download/{tag}/buildx-{tag}.linux-arm64" }
+      },
+      "changelog": "https://github.com/docker/buildx/compare/v{from}...v{version}",
+      "notes": "The head image an install or an update stamps (`deploy/overlay/build.mjs`) builds through this plugin.",
+      "sites": [
+        { "file": "deploy/install/Dockerfile", "pattern": "^ARG BUILDX_VERSION=(?<version>\\S+)$" },
+        { "file": "deploy/install/Dockerfile", "pattern": "^ARG BUILDX_SHA256_AMD64=(?<amd64>[0-9a-f]{64})$" },
+        { "file": "deploy/install/Dockerfile", "pattern": "^ARG BUILDX_SHA256_ARM64=(?<arm64>[0-9a-f]{64})$" }
+      ]
+    },
+    "pnpm": {
+      "scope": "deploy",
+      "source": { "kind": "npm", "package": "pnpm", "versionPattern": "^9\\." },
+      "changelog": "https://github.com/pnpm/pnpm/compare/v{from}...v{version}",
+      "notes": "Held to the 9 line: a new major is a decision, and changes what `pnpm install --frozen-lockfile` accepts. `packageManager` in package.json is what CI and a developer's corepack use, and the worker image installs the same version.",
+      "sites": [
+        { "file": "package.json", "pattern": "\"packageManager\": \"pnpm@(?<version>[0-9.]+)\"" },
+        { "file": "deploy/install/Dockerfile", "pattern": "^ARG PNPM_VERSION=(?<version>\\S+)$" },
+        { "file": "deploy/install/Dockerfile", "pattern": "^ARG PNPM_INTEGRITY=(?<integrity>sha512-[A-Za-z0-9+/=]+)$" },
+        { "file": "deploy/install/Dockerfile", "pattern": "pnpm (?<version>[0-9.]+) itself" }
+      ]
+    },
+    "node-trixie-slim": {
+      "scope": "deploy",
+      "source": { "kind": "floating-tag" },
+      "image": { "ref": "node", "tag": "24-trixie-slim" },
+      "changelog": "https://hub.docker.com/_/node/tags?name=24-trixie-slim",
+      "notes": "The base of the services and worker images. The tag does not move: its digest does, with Node's patch releases and Debian's security updates. The Dockerfile refuses a git older than 2.40 and `packages/harness-local/safe-git.test.mjs` reads this line.",
+      "sites": [
+        { "file": "deploy/install/Dockerfile", "pattern": "^ARG NODE_IMAGE=node:24-trixie-slim@sha256:(?<digest>[0-9a-f]{64})$" }
+      ]
+    },
+    "node-bookworm-slim": {
+      "scope": "harness",
+      "source": { "kind": "floating-tag" },
+      "image": { "ref": "node", "tag": "24-bookworm-slim" },
+      "changelog": "https://hub.docker.com/_/node/tags?name=24-bookworm-slim",
+      "notes": "The base of the browser image, which also runs the egress sidecar. The tag does not move: its digest does.",
+      "sites": [
+        { "file": "deploy/browser-container/Dockerfile", "pattern": "^FROM node:24-bookworm-slim@sha256:(?<digest>[0-9a-f]{64})$" }
+      ]
+    },
+    "caddy": {
+      "scope": "deploy",
+      "source": { "kind": "floating-tag" },
+      "image": { "ref": "caddy", "tag": "2.10-alpine" },
+      "changelog": "https://hub.docker.com/_/caddy/tags?name=2.10-alpine",
+      "notes": "The proxy, the head's door and Telegram's gate. The tag is the 2.10 line and does not move: its digest does, with Caddy's patch releases. A new minor is a change of the tag at every site by hand.",
+      "sites": [
+        { "file": "deploy/compose/compose.yml", "pattern": "caddy:2\\.10-alpine@sha256:(?<digest>[0-9a-f]{64})" },
+        { "file": "packages/install/render-compose.mjs", "pattern": "caddy:2\\.10-alpine@sha256:(?<digest>[0-9a-f]{64})" },
+        { "file": "packages/install/service-spec.mjs", "pattern": "caddy:2\\.10-alpine@sha256:(?<digest>[0-9a-f]{64})" }
+      ]
+    },
+    "cloudflared": {
+      "scope": "deploy",
+      "source": { "kind": "github-release", "repo": "cloudflare/cloudflared" },
+      "image": { "ref": "cloudflare/cloudflared", "tag": "{version}" },
+      "changelog": "https://github.com/cloudflare/cloudflared/compare/{from}...{version}",
+      "sites": [
+        { "file": "deploy/compose/compose.yml", "pattern": "cloudflare/cloudflared:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" },
+        { "file": "packages/install/render-compose.mjs", "pattern": "cloudflare/cloudflared:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" }
+      ]
+    },
+    "docker-dind": {
+      "scope": "deploy",
+      "source": { "kind": "floating-tag" },
+      "image": { "ref": "docker", "tag": "29-dind" },
+      "changelog": "https://hub.docker.com/_/docker/tags?name=29-dind",
+      "notes": "The host the isolation proof runs in. CI no longer runs that proof (docs/install.md, \"Proof\"): run it by hand with the new digest before this lands.",
+      "sites": [
+        { "file": "packages/install/isolation-image.mjs", "pattern": "DIND_DIGEST = \"sha256:(?<digest>[0-9a-f]{64})\"" }
+      ]
+    },
+    "mongo": {
+      "scope": "deploy",
+      "source": { "kind": "dockerhub-tags", "repository": "mongo", "name": "8.0.", "versionPattern": "^8\\.0\\." },
+      "changelog": "https://www.mongodb.com/docs/manual/release-notes/8.0-changelog/",
+      "notes": "Held to the 8.0 line: a patch release keeps the data files compatible. A new line is an upgrade with a backup (`assistant backup`) first, changed by hand.",
+      "sites": [
+        { "file": "deploy/compose/compose.yml", "pattern": "mongo:(?<version>8\\.0\\.\\d+)" }
+      ]
+    },
+    "meilisearch": {
+      "scope": "deploy",
+      "source": { "kind": "github-release", "repo": "meilisearch/meilisearch", "tagPrefix": "v", "versionPattern": "^1\\.35\\." },
+      "image": { "ref": "getmeili/meilisearch", "tag": "v{version}" },
+      "changelog": "https://github.com/meilisearch/meilisearch/compare/v{from}...v{version}",
+      "notes": "Held to the 1.35 patches: Meilisearch changes its data format between minors, so a new minor needs a dump and an import and is changed by hand.",
+      "sites": [
+        { "file": "deploy/compose/compose.yml", "pattern": "getmeili/meilisearch:v(?<version>1\\.35\\.\\d+)" }
+      ]
+    },
+    "google-workspace-mcp": {
+      "scope": "mcp",
+      "source": { "kind": "github-release", "repo": "taylorwilsdon/google_workspace_mcp", "tagPrefix": "v" },
+      "image": { "ref": "ghcr.io/taylorwilsdon/google_workspace_mcp", "tag": "{version}" },
+      "changelog": "https://github.com/taylorwilsdon/google_workspace_mcp/compare/v{from}...v{version}",
+      "notes": "Several Google accounts are isolated by one property of one release (the session store's binding of a session to an email), which a bump can undo silently: follow docs/servers/gws.md, \"Upgrade procedure\" (`packages/cli/compose.test.mjs`, then steps 4, 7 and 8 of the runbook) before this lands.",
+      "sites": [
+        { "file": "deploy/compose/compose.yml", "pattern": "google_workspace_mcp:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" },
+        { "file": "packages/core/hosted-servers.mjs", "pattern": "google_workspace_mcp:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" }
+      ]
+    },
+    "cli-proxy-api": {
+      "scope": "providers",
+      "source": { "kind": "github-release", "repo": "router-for-me/CLIProxyAPI", "tagPrefix": "v" },
+      "image": { "ref": "eceasy/cli-proxy-api", "tag": "v{version}" },
+      "changelog": "https://github.com/router-for-me/CLIProxyAPI/compare/v{from}...v{version}",
+      "notes": "The subscription proxy (docs/servers/subscription-proxy.md). Read the notes for the credential file format, `force-model-prefix`, the usage statistics and what it does when a refresh token is revoked.",
+      "sites": [
+        { "file": "deploy/compose/compose.yml", "pattern": "eceasy/cli-proxy-api:v(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" },
+        { "file": "packages/core/subscription-proxy.mjs", "pattern": "eceasy/cli-proxy-api:v(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" }
+      ]
+    },
+    "openwa": {
+      "scope": "mcp",
+      "source": { "kind": "github-release", "repo": "rmyndharis/OpenWA", "tagPrefix": "v" },
+      "image": { "ref": "ghcr.io/rmyndharis/openwa", "tag": "{version}" },
+      "changelog": "https://github.com/rmyndharis/OpenWA/compare/v{from}...v{version}",
+      "notes": "The WhatsApp gateway (docs/servers/openwa.md): read the notes for the session, API key and webhook routes the product calls.",
+      "sites": [
+        { "file": "deploy/compose/compose.yml", "pattern": "openwa:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" },
+        { "file": "packages/core/hosted-servers.mjs", "pattern": "openwa:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" },
+        { "file": "docs/servers/openwa.md", "pattern": "OpenWA\\]\\(https://github.com/rmyndharis/OpenWA\\) (?<version>[0-9.]+) \\(MIT\\)" }
+      ]
+    },
+    "hindsight": {
+      "scope": "memory",
+      "source": { "kind": "github-release", "repo": "vectorize-io/hindsight", "tagPrefix": "v" },
+      "image": { "ref": "ghcr.io/vectorize-io/hindsight", "tag": "{version}" },
+      "changelog": "https://github.com/vectorize-io/hindsight/compare/v{from}...v{version}",
+      "notes": "Memory's database migrates on start and starting the old image again does not undo it: take `assistant backup` first and follow docs/servers/hindsight.md, \"Upgrading\" (the environment names, the REST and MCP routes the memory gate and the head call, the model calls, the data). An update copies Hindsight's data before the new image starts and refuses a later rollback past it (docs/install.md).",
+      "sites": [
+        { "file": "deploy/compose/compose.yml", "pattern": "vectorize-io/hindsight:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" },
+        { "file": "packages/memory/hindsight-compose.mjs", "pattern": "vectorize-io/hindsight:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" }
+      ]
+    },
+    "telegram-mcp": {
+      "scope": "mcp",
+      "source": { "kind": "github-tag", "repo": "chigwell/telegram-mcp", "tagPrefix": "v" },
+      "changelog": "https://github.com/chigwell/telegram-mcp/compare/v{from}...v{version}",
+      "notes": "Upstream publishes no image: compose builds it from the exact commit of the tag, and that container holds Telegram logins. Read the diff of the range: every tool upstream marks destructive must stay unregistered (`TELEGRAM_EXPOSED_TOOLS`, docs/servers/telegram.md) and `packages/telegram/accounts.py` starts upstream's `main.py`.",
+      "sites": [
+        { "file": "deploy/compose/compose.yml", "pattern": "telegram-mcp\\.git#(?<commit>[0-9a-f]{40})" },
+        { "file": "deploy/compose/compose.yml", "pattern": "telegram-mcp:(?<version>\\d+\\.\\d+\\.\\d+)-(?<commit7>[0-9a-f]{7})" },
+        { "file": "deploy/compose/compose.yml", "pattern": "telegram-mcp \\(Apache-2\\.0\\) v(?<version>\\d+\\.\\d+\\.\\d+)" },
+        { "file": "packages/core/hosted-servers.mjs", "pattern": "telegram-mcp\\.git#(?<commit>[0-9a-f]{40})" },
+        { "file": "packages/core/hosted-servers.mjs", "pattern": "telegram-mcp:(?<version>\\d+\\.\\d+\\.\\d+)-(?<commit7>[0-9a-f]{7})" },
+        { "file": "packages/core/hosted-servers.mjs", "pattern": "telegram-mcp \\(Apache-2\\.0\\) v(?<version>\\d+\\.\\d+\\.\\d+)" },
+        { "file": "docs/servers/telegram.md", "pattern": "telegram-mcp\\]\\(https://github.com/chigwell/telegram-mcp\\) v(?<version>\\d+\\.\\d+\\.\\d+) \\(Apache-2\\.0" },
+        { "file": "docs/servers/telegram.md", "pattern": "commit of its v(?<version>\\d+\\.\\d+\\.\\d+) tag" }
+      ]
+    },
+    "chrome-for-testing": {
+      "scope": "harness",
+      "source": { "kind": "json", "url": "https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions.json", "path": "channels.Stable.version" },
+      "hashes": {
+        "sha256": { "url": "https://storage.googleapis.com/chrome-for-testing-public/{version}/linux64/chrome-linux64.zip" }
+      },
+      "changelog": "https://chromereleases.googleblog.com/search/label/Stable%20updates",
+      "notes": "The Chrome of the browser image, whose tag names it (`assistant-browser:<chrome>-mcp<mcp>`): a new tag makes the next update recreate each profile's container (docs/install.md, \"Updating\"). Chrome for Testing keeps every version at a fixed URL, so the archive's sha256 is what the build checks.",
+      "sites": [
+        { "file": "deploy/browser-container/Dockerfile", "pattern": "^ARG CHROME_VERSION=(?<version>\\S+)$" },
+        { "file": "deploy/browser-container/Dockerfile", "pattern": "^ARG CHROME_SHA256=(?<sha256>[0-9a-f]{64})$" },
+        { "file": "deploy/browser-container/Dockerfile", "pattern": "assistant-browser:(?<version>[0-9.]+)-mcp" },
+        { "file": "packages/harness-container/config.mjs", "pattern": "assistant-browser:(?<version>[0-9.]+)-mcp" },
+        { "file": "packages/install/install.mjs", "pattern": "assistant-browser:(?<version>[0-9.]+)-mcp" },
+        { "file": "docs/servers/browser-container.md", "pattern": "assistant-browser:(?<version>[0-9.]+)-mcp" }
+      ]
+    },
+    "chrome-devtools-mcp": {
+      "scope": "harness",
+      "source": { "kind": "npm", "package": "chrome-devtools-mcp" },
+      "changelog": "https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/CHANGELOG.md",
+      "notes": "The guard's table of the server's tools is read from this exact version: `packages/browser-guard/secret-tools.test.mjs` fails until `tools/list` of the new version is read again and `PINNED_VERSION`, `PINNED_TOOLS` and `KNOWN_TOOLS` are updated. That is the proof working: do it on this branch. The version is also in the browser image's tag.",
+      "post": [{ "cwd": "deploy/browser-container", "run": ["npm", "install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"] }],
+      "sites": [
+        { "file": "deploy/browser-container/package.json", "pattern": "\"chrome-devtools-mcp\": \"(?<version>[0-9.]+)\"" },
+        { "file": "deploy/browser-container/Dockerfile", "pattern": "assistant-browser:[0-9.]+-mcp(?<version>[0-9.]+)" },
+        { "file": "packages/harness-container/config.mjs", "pattern": "assistant-browser:[0-9.]+-mcp(?<version>[0-9.]+)" },
+        { "file": "packages/install/install.mjs", "pattern": "assistant-browser:[0-9.]+-mcp(?<version>[0-9.]+)" },
+        { "file": "docs/servers/browser-container.md", "pattern": "assistant-browser:[0-9.]+-mcp(?<version>[0-9.]+)" }
+      ]
+    },
+    "aimock": {
+      "scope": "evals",
+      "source": { "kind": "npm", "package": "@copilotkit/aimock" },
+      "changelog": "https://www.npmjs.com/package/@copilotkit/aimock?activeTab=versions",
+      "notes": "The model double of the deterministic suite, pinned exactly because its outbound code was read: docs/evals-model-double.md (\"Telemetry\") records that audit for the pinned version, so read the new version's code for outbound calls again before this lands and update that section.",
+      "post": [{ "cwd": ".", "run": ["pnpm", "install", "--lockfile-only", "--ignore-scripts"] }],
+      "sites": [
+        { "file": "package.json", "pattern": "\"@copilotkit/aimock\": \"(?<version>[0-9.]+)\"" }
+      ]
+    },
+    "gitleaks": {
+      "scope": "security",
+      "source": { "kind": "github-release", "repo": "gitleaks/gitleaks", "tagPrefix": "v" },
+      "hashes": {
+        "sha256": { "url": "https://github.com/gitleaks/gitleaks/releases/download/{tag}/gitleaks_{version}_linux_x64.tar.gz" }
+      },
+      "changelog": "https://github.com/gitleaks/gitleaks/compare/v{from}...v{version}",
+      "notes": "The `secrets` job of this pull request is the proof: new rules may flag the tree. The change is to a workflow file, which only a token with the workflow permission may push.",
+      "sites": [
+        { "file": ".github/workflows/ci.yml", "pattern": "^      GITLEAKS_VERSION: (?<version>\\S+)$" },
+        { "file": ".github/workflows/ci.yml", "pattern": "^      GITLEAKS_SHA256: (?<sha256>[0-9a-f]{64})$" }
+      ]
+    }
+  }
+}

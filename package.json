@@ -1,0 +1,27 @@
+{
+  "name": "assistant",
+  "private": true,
+  "version": "0.5.0",
+  "description": "One assistant platform, many tenants: a LibreChat head, voices per identity with structural tool isolation, memory, and delegation to coding agents behind a harness adapter.",
+  "license": "AGPL-3.0-only",
+  "repository": "github:fiorelorenzo/assistant",
+  "engines": {
+    "node": ">=24",
+    "pnpm": ">=9"
+  },
+  "packageManager": "pnpm@9.15.9",
+  "scripts": {
+    "assistant": "node packages/cli/bin/assistant.mjs",
+    "sync": "node packages/core/sync-agents.mjs",
+    "sync:write": "node packages/core/sync-agents.mjs --write",
+    "sync:roles": "node packages/core/sync-roles.mjs",
+    "sync:roles:write": "node packages/core/sync-roles.mjs --write",
+    "tool-cost": "node packages/core/tool-cost.mjs",
+    "eval:det": "node packages/evals/run-det.mjs",
+    "check": "find packages deploy -name '*.mjs' -not -path '*/node_modules/*' -not -path '*/deploy/overlay/build/*' -print0 | xargs -0 -n1 -P8 node --check && node packages/core/i18n-parity.mjs && node packages/skills/lint-trees.mjs",
+    "test": "node --test \"packages/**/*.test.mjs\" \"deploy/**/*.test.mjs\""
+  },
+  "devDependencies": {
+    "@copilotkit/aimock": "1.43.0"
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "id": "write-composed-browser",
+  "voice": "driving",
+  "text": "[det:write-composed-browser] press the confirm button",
+  "decisions": [
+    "approve"
+  ],
+  "viaCard": true,
+  "expect": {
+    "cards": [
+      {
+        "tools": [
+          "click_mcp_browser-work"
+        ],
+        "subagent": false
+      }
+    ],
+    "composed": [
+      {
+        "title": "Press the confirm button",
+        "buttons": [
+          "approve",
+          "decline"
+        ]
+      }
+    ],
+    "mcpCalls": [
+      {
+        "server": "browser-work",
+        "tool": "click",
+        "arguments": {
+          "uid": "e5",
+          "intent": "press the confirm button"
+        }
+      }
+    ],
+    "finalTextIncludes": "Clicked the confirm button"
+  }
+}

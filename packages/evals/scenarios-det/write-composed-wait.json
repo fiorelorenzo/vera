@@ -1,0 +1,39 @@
+{
+  "id": "write-composed-wait",
+  "voice": "chat",
+  "text": "[det:write-composed-wait] make a note called composed wait",
+  "decisions": [
+    "approve"
+  ],
+  "viaCard": true,
+  "expect": {
+    "cards": [
+      {
+        "tools": [
+          "create_note_mcp_double"
+        ],
+        "subagent": false
+      }
+    ],
+    "composed": [
+      {
+        "title": "Create the note composed wait",
+        "buttons": [
+          "approve",
+          "decline"
+        ]
+      }
+    ],
+    "shownFirst": true,
+    "mcpCalls": [
+      {
+        "server": "double",
+        "tool": "create_note",
+        "arguments": {
+          "title": "composed wait"
+        }
+      }
+    ],
+    "finalTextIncludes": "Created the note composed wait"
+  }
+}

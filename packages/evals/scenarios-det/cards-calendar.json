@@ -1,0 +1,20 @@
+{
+  "id": "cards-calendar",
+  "voice": "cards",
+  "text": "[det:cards-calendar] what is on my calendar this week",
+  "decisions": [],
+  "expect": {
+    "cards": [],
+    "mcpCalls": [
+      {
+        "server": "gws-demo",
+        "tool": "get_events",
+        "arguments": {
+          "time_min": "2026-10-07T00:00:00+02:00",
+          "time_max": "2026-10-10T00:00:00+02:00"
+        }
+      }
+    ],
+    "finalTextIncludes": "Eight events across three days"
+  }
+}

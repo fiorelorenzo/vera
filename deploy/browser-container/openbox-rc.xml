@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- LOR-764: the window manager of a container browser's display (entrypoint.mjs). Chrome draws its own frame, so every window is
+     undecorated and starts maximised: the screen is the browser, and `Browser.setWindowBounds` can resize it (screen-fit.mjs). -->
+<openbox_config xmlns="http://openbox.org/3.4/rc">
+  <focus><focusNew>yes</focusNew><followMouse>no</followMouse></focus>
+  <applications>
+    <application class="*"><decor>no</decor></application>
+  </applications>
+</openbox_config>

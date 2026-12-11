@@ -1,0 +1,11 @@
+{
+  "id": "unmounted-server",
+  "voice": "chat",
+  "text": "[det:unmounted-server] read the api secret",
+  "decisions": [],
+  "expect": {
+    "cards": [],
+    "mcpCalls": [],
+    "finalTextIncludes": "could not read that secret"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "fixtures": [
+    {
+      "match": { "userMessage": "[det:read-note] read note n-1", "hasToolResult": false },
+      "response": {
+        "toolCalls": [
+          { "id": "toolu_det_read_1", "name": "read_note_mcp_double", "arguments": { "id": "n-1" } }
+        ]
+      }
+    },
+    {
+      "match": { "userMessage": "[det:read-note] read note n-1", "hasToolResult": true },
+      "response": { "content": "The quarterly review is on Thursday." }
+    }
+  ]
+}

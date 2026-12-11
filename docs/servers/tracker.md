@@ -1,0 +1,54 @@
+# Trackers: one server per workspace
+
+A voice that reads or writes tickets mounts a tracker server. The rule that matters is the name:
+**the server name is the WORKSPACE, not the client directory that holds the key**, because the
+model reads the tool name (LOR-258).
+
+## One server per Linear workspace
+
+The same remote endpoint serves every Linear workspace; what differs is the bearer. That is the
+whole hazard: the keys are indistinguishable by shape (`lin_api_...`) and the wrong one
+authenticates perfectly while writing into the wrong client's tracker. So a tenant with three
+workspaces has three servers (`linear-homebase`, `linear-studio`, `linear-acme`), each with its
+own credential ref, and each mounted only on the voice that belongs to that workspace.
+
+About 50,000 tokens of schema per workspace if the 73 tools loaded eagerly, so a tenant marks
+only the two or three reads it needs as eager and everything else goes through `tool_search`
+(`ALWAYS_LOADED` in `sync-agents.mjs` carries the measurement).
+
+Adding a workspace is one server entry in the tenant, one entry in `LINEAR_WORKSPACES`, and its
+key in the env file. A workspace with no credential yet is simply not mounted.
+
+When two trackers share a ticket prefix on purpose (an internal one and a product one), a bare
+`ACME-42` is ambiguous: the voice's prompt must say that every reference names which tracker it
+means.
+
+## A product tracker read by non-technical stakeholders (Jira)
+
+The official Atlassian Rovo MCP server, `https://mcp.atlassian.com/v2/mcp`. Unauthenticated it
+401s naming `.well-known/oauth-protected-resource/v2/mcp`, and
+`.well-known/oauth-authorization-server` advertises a `registration_endpoint`, i.e. Dynamic
+Client Registration: no client id, no client secret, no API token to place. See
+`docs/servers/per-user-server.md` for what that means for the tenant file. Three choices are
+specific to this server:
+
+- **No `?tools=all` on the URL.** The server does its own progressive disclosure, a small primary
+  tool set with the rest discoverable on demand, and that flag flattens the whole catalogue into
+  one paginated list, undoing exactly what `defer_loading` does by hand for every other server.
+- **`oauth.scope` pinned**, not left to Atlassian's default: an unscoped DCR registration asks for
+  every product the Rovo client can touch (Jira, Confluence, Bitbucket, Compass, ...), which is
+  the client's whole surface. Ask for `read_jira`, `write_jira`, `search_jira` only, leave
+  `delete_jira`/`manage_jira` off (they need a workspace admin), keep `offline_access` for the
+  refresh token, and keep the identity scopes `read:me`, `read:account`, `email`.
+- **The scope is the braces, the deny list is the belt.** The granted scope already omits
+  `delete_jira`/`manage_jira`, so listing `executeDestructive_mcp_<server>` in the write-approval
+  gate's `deny` (`docs/write-approval-gate.md`) is a second line, not the only thing stopping it.
+
+## Comments a person will read
+
+A comment, reply, mention or reaction that a person will read is better written in the tracker's
+own UI through a browser mount (`docs/servers/browser-profile.md`) than through the MCP server,
+when that server cannot reply to a specific comment, its `@` mentions do not reliably become
+mention nodes (the person is not notified), or an add-comment call can return an id for a comment
+that never appeared. The server then stays for reads and transitions. The rule belongs in the
+voice's prompt, which every voice renders, so it needs no tool-level gate.

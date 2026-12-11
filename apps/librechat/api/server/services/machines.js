@@ -1,0 +1,930 @@
+const crypto = require('node:crypto');
+const http = require('node:http');
+const https = require('node:https');
+const { logger } = require('@librechat/data-schemas');
+const { HookSettings, Machine, MachinePairing, User } = require('~/db/models');
+const { accessFromEnv, bankFor } = require('~/server/services/tenantBank');
+const { isKeysConfigured, keysRequest } = require('~/server/services/memoryKeys');
+const { identityHeaders } = require('~/server/services/tenantIdentity');
+const { canSee } = require('~/server/services/tenantAccess');
+const { ownersOf } = require('~/server/services/tenantAvatars');
+
+/**
+ * TENANT-ONLY. Never goes upstream: see docs/fork.md ("Machines: pairing and the relay", LOR-922).
+ *
+ * The machines of a person: the records, the pairing that makes one (a ticket the person makes in the head, a request the machine
+ * makes with it, the person's approval of the code both show, the key handed over once) and the lookup of a key for the relay. The
+ * database holds only SHA-256 hashes of the three secrets (ticket, poll token, key); a key exists in the clear for the length of one
+ * answer to the machine's poll.
+ *
+ * Every state change that must happen once is one atomic `findOneAndUpdate` on a state field, so two racing calls cannot both win:
+ * a ticket is spent by the request that moves it from `open` to `requested`, an approval moves `requested` to `approved`, and the
+ * poll that moves `approved` to `collected` is the only one that is given a key.
+ */
+
+const TICKET_TTL_MS = 10 * 60 * 1000;
+const REQUEST_TTL_MS = 10 * 60 * 1000;
+const COLLECT_TTL_MS = 10 * 60 * 1000;
+/** A pairing row is removed long after every deadline above has passed. */
+const PAIRING_KEEP_MS = 2 * 60 * 60 * 1000;
+const MAX_OPEN_TICKETS = 3;
+const MAX_AGENTS = 8;
+const MAX_NAME_CHARS = 60;
+const MAX_TEXT_CHARS = 253;
+
+/** No I, L, O, 0 or 1: a code is read off a terminal and typed or compared by eye. */
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const CODE_LENGTH = 8;
+
+const AGENT_NAME = /^[a-z0-9-]{1,32}$/;
+/** Same shape as `isMachineId` in `packages/core/library-layout.mjs` (a spec cross-checks the two). */
+const MACHINE_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+/**
+ * Ids no machine gets: `/api/machines/<id>` is where a person removes or renames a machine, and `/api/machines/remote` is the relay,
+ * mounted first, so a machine called `remote` could never be reached by its person and its key never revoked.
+ */
+const RESERVED_IDS = new Set(['remote']);
+/** Whether `id` can be the id of a machine of a person (never a reserved one, never the shape of a memory-only id). */
+const isMachineId = (id) =>
+  typeof id === 'string' &&
+  MACHINE_ID.test(id) &&
+  !RESERVED_IDS.has(id) &&
+  !MEMORY_ONLY_ID.test(id);
+/** A machine id the memory page's keys get in the list: they are `memory-<gate key id>`, which a slug never is. */
+const MEMORY_ONLY_ID = /^memory-[a-f0-9]{8,32}$/;
+const KEY_SHAPE = /^vm_[a-f0-9]{64}$/;
+/** Whether `text` has a control character: a name or a hostname is shown on a page and a terminal, so it must not carry one. */
+const hasControl = (text) =>
+  [...text].some((char) => char.charCodeAt(0) < 0x20 || char.charCodeAt(0) === 0x7f);
+/** What a machine may receive (LOR-936 added `connectors`: the connectors the person has in Vera, through the relay's `connectors` routes). */
+const FLAGS = ['memory', 'skills', 'rules', 'connectors'];
+
+/** The hooks the `vera` client installs on a machine, by id, in the order a page lists them (LOR-944). The client's own session-start sync is not one of them. */
+const HOOK_IDS = ['reflect-gate', 'gmail-format-guard', 'ui-render-reminder'];
+/** What a client reports of a hook for an agent. */
+const HOOK_STATES = ['installed', 'edited', 'off', 'absent', 'skipped'];
+const MAX_HOOK_STATES = 24;
+/** A connector name as a hook setting holds it: how Vera names a person's Google account (`google-<whose>`), lower case. */
+const HOOK_SERVER_NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
+const MAX_HOOK_SERVERS = 20;
+
+const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex');
+const randomHex = (bytes) => crypto.randomBytes(bytes).toString('hex');
+
+const idOf = (user) => String(user?.id ?? user?._id ?? '');
+
+/** A name as the person typed it, tidied, or null when it is empty, too long or has control characters. */
+function cleanName(value) {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const name = value.replace(/\s+/g, ' ').trim();
+  return name !== '' && name.length <= MAX_NAME_CHARS && !hasControl(name) ? name : null;
+}
+
+/** Printable text up to `max` characters, or null. `undefined` stays `undefined`. */
+function cleanText(value, max = MAX_TEXT_CHARS) {
+  if (value === undefined) {
+    return undefined;
+  }
+  return typeof value === 'string' && value.length >= 1 && value.length <= max && !hasControl(value)
+    ? value
+    : null;
+}
+
+/** A flag added after the first release: off when a given object does not name it, so a page that predates it still asks for what it always did. */
+const OPT_IN = new Set(['connectors']);
+
+/**
+ * The flags as booleans, `fallback` for an omitted field when it is not null (and for a whole omitted `value`); null when anything is not a
+ * boolean.
+ */
+function parseFlags(value, fallback) {
+  if (value === undefined && fallback !== null) {
+    return Object.fromEntries(FLAGS.map((flag) => [flag, fallback]));
+  }
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return null;
+  }
+  const flags = {};
+  for (const flag of FLAGS) {
+    const named = value[flag];
+    const omitted = OPT_IN.has(flag) ? false : fallback;
+    const given = named === undefined ? omitted : named;
+    if (typeof given !== 'boolean') {
+      return null;
+    }
+    flags[flag] = given;
+  }
+  return flags;
+}
+
+/** The agents a client reports, as `[{ name, version?, configured }]`, or null when the list is not one this accepts. */
+function parseAgents(value) {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value) || value.length > MAX_AGENTS) {
+    return null;
+  }
+  const agents = [];
+  const seen = new Set();
+  for (const entry of value) {
+    if (entry === null || typeof entry !== 'object' || typeof entry.name !== 'string') {
+      return null;
+    }
+    const version = cleanText(entry.version, 64);
+    const configured = parseFlags(entry.configured, false);
+    if (!AGENT_NAME.test(entry.name) || seen.has(entry.name) || version === null || !configured) {
+      return null;
+    }
+    seen.add(entry.name);
+    agents.push({ name: entry.name, ...(version === undefined ? {} : { version }), configured });
+  }
+  return agents;
+}
+
+/** The machine id a name makes: lowercase letters, digits and hyphens, at most 40 characters, never a reserved id or the shape of a memory-only id. */
+function slugOf(name, suffix = 0) {
+  const tail = suffix > 0 ? `-${suffix}` : '';
+  const base =
+    String(name)
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40 - tail.length)
+      .replace(/-+$/, '') || 'machine';
+  const slug = `${base}${tail}`;
+  return RESERVED_IDS.has(slug) || MEMORY_ONLY_ID.test(slug) ? `${slug}-m` : slug;
+}
+
+function newCode() {
+  let code = '';
+  for (let i = 0; i < CODE_LENGTH; i += 1) {
+    code += CODE_ALPHABET[crypto.randomInt(CODE_ALPHABET.length)];
+  }
+  return code;
+}
+
+/** `ABCD-EFGH`, how a code is shown on the terminal and on the page. */
+const showCode = (code) => `${code.slice(0, 4)}-${code.slice(4)}`;
+
+/** The flags a stored `receives` holds, every one as a boolean: a machine made before a flag existed does not receive it. */
+const receivesView = (receives) =>
+  Object.fromEntries(FLAGS.map((flag) => [flag, receives?.[flag] === true]));
+
+/** Whether each hook is on for a machine, every id as a boolean: one the person never switched (and every hook of a machine made before they could be) is on. */
+const hooksView = (machine) => {
+  const stored =
+    machine.hooks instanceof Map ? Object.fromEntries(machine.hooks) : (machine.hooks ?? {});
+  return Object.fromEntries(HOOK_IDS.map((id) => [id, stored[id] !== false]));
+};
+
+/** `{ <id>: boolean }` of known hook ids with at least one entry, or null for anything else (an unknown id, a value that is not a boolean). */
+function parseHookSwitches(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return null;
+  }
+  const ids = Object.keys(value);
+  if (
+    ids.length === 0 ||
+    !ids.every((id) => HOOK_IDS.includes(id) && typeof value[id] === 'boolean')
+  ) {
+    return null;
+  }
+  return Object.fromEntries(ids.map((id) => [id, value[id]]));
+}
+
+/**
+ * The hook states a client reports, `[{ agent, hook, state }]`: an entry that names an agent, a hook or a state this does not know is dropped (an older or newer client
+ * must not fail its whole status for one), the first of a pair wins. Null when it is not a list or holds more than `MAX_HOOK_STATES`.
+ */
+function parseHookStates(value) {
+  if (!Array.isArray(value) || value.length > MAX_HOOK_STATES) {
+    return null;
+  }
+  const states = [];
+  const seen = new Set();
+  for (const entry of value) {
+    const known =
+      entry !== null &&
+      typeof entry === 'object' &&
+      typeof entry.agent === 'string' &&
+      AGENT_NAME.test(entry.agent) &&
+      HOOK_IDS.includes(entry.hook) &&
+      HOOK_STATES.includes(entry.state);
+    if (known && !seen.has(`${entry.agent}/${entry.hook}`)) {
+      seen.add(`${entry.agent}/${entry.hook}`);
+      states.push({ agent: entry.agent, hook: entry.hook, state: entry.state });
+    }
+  }
+  return states;
+}
+
+const machineView = (machine) => ({
+  id: machine.id,
+  name: machine.name,
+  os: machine.os ?? null,
+  hostname: machine.hostname ?? null,
+  createdAt: machine.createdAt,
+  lastSeenAt: machine.lastSeenAt ?? null,
+  lastSyncAt: machine.lastSyncAt ?? null,
+  revokedAt: machine.revokedAt ?? null,
+  skills: machine.skills ? { ...machine.skills, team: machine.skills.team ?? 0 } : null,
+  revision: machine.revision ?? null,
+  clientVersion: machine.clientVersion ?? null,
+  agents: machine.agents ?? [],
+  receives: receivesView(machine.receives),
+  keyPrefix: machine.keyPrefix,
+  memoryOnly: false,
+  hooks: hooksView(machine),
+  hookStates: machine.hookStates ?? [],
+  hooksChangedAt: machine.hooksChangedAt ?? null,
+});
+
+/**
+ * Every machine of every person, newest first, revoked ones included and no memory-only keys (they are not rows of `Machine`), each
+ * with its owner (`owner: { email, name, avatar }`, avatar filtered by `avatarOf`). For the administrators' People view only
+ * (`routes/tenantMachines.js`, `users.manage`); read-only. A row whose person no longer exists has `owner: null`.
+ */
+async function listAllMachines() {
+  const rows = await Machine.find({}).sort({ createdAt: -1 }).lean();
+  const ids = [...new Set(rows.map((row) => String(row.user)))];
+  const owners = await ownersOf(ids);
+  return rows.map((row) => ({ ...machineView(row), owner: owners.get(String(row.user)) ?? null }));
+}
+
+/** A memory key of the memory page, as the machine it is until its person completes the connection (`memory-<key id>`). */
+const memoryOnlyView = (key) => ({
+  id: `memory-${key.id}`,
+  name: key.name,
+  os: null,
+  hostname: null,
+  createdAt: key.createdAt,
+  lastSeenAt: key.lastUsedAt ?? null,
+  lastSyncAt: null,
+  revokedAt: null,
+  skills: null,
+  revision: null,
+  clientVersion: null,
+  agents: [],
+  receives: { memory: true, skills: false, rules: false, connectors: false },
+  keyPrefix: key.prefix,
+  memoryOnly: true,
+});
+
+/** The person's session as `{ id, email }`, from the database, for the gate's bank (the owner's is the bare identity). */
+async function userRecord(userId) {
+  const found = await User.findById(userId).select('email').lean();
+  return found ? { id: String(found._id), email: found.email } : null;
+}
+
+// ----- the person's machines ---------------------------------------------------------------------------------------------------------
+
+/**
+ * The person's machines, newest first, then their memory keys as memory-only machines. `memoryKeysAvailable` is false when the gate
+ * did not answer, so the page can say the list may be missing some.
+ */
+async function listMachines(user) {
+  const machines = await Machine.find({ user: idOf(user) })
+    .sort({ createdAt: -1 })
+    .lean();
+  let memoryOnly = [];
+  let memoryKeysAvailable = true;
+  if (isKeysConfigured()) {
+    try {
+      const { status, body } = await keysRequest('GET', user);
+      memoryOnly = status === 200 && Array.isArray(body?.keys) ? body.keys.map(memoryOnlyView) : [];
+    } catch (error) {
+      logger.error(`[machines] could not list the memory keys: ${error.message}`);
+      memoryKeysAvailable = false;
+    }
+  }
+  return { machines: [...machines.map(machineView), ...memoryOnly], memoryKeysAvailable };
+}
+
+/** The renamed machine's view, or null when the person has no such machine. A rename never changes the id. */
+async function renameMachine(user, id, name) {
+  const machine = await Machine.findOneAndUpdate(
+    { user: idOf(user), id },
+    { $set: { name } },
+    { new: true },
+  ).lean();
+  return machine ? machineView(machine) : null;
+}
+
+/**
+ * The hook settings a person or a client gives, `{ gmail: { typedClosingServers: [name] } }`, cleaned: each name must be a connector name (`HOOK_SERVER_NAME`), at most
+ * `MAX_HOOK_SERVERS` of them, written once. Null for anything else; nothing is trimmed or corrected on the way.
+ */
+function parseHookSettings(value) {
+  const names = value?.gmail?.typedClosingServers;
+  if (
+    !Array.isArray(names) ||
+    names.length > MAX_HOOK_SERVERS ||
+    !names.every((name) => typeof name === 'string' && HOOK_SERVER_NAME.test(name))
+  ) {
+    return null;
+  }
+  return { gmail: { typedClosingServers: [...new Set(names)] } };
+}
+
+const hookSettingsView = (row) => ({
+  gmail: { typedClosingServers: row?.gmail?.typedClosingServers ?? [] },
+});
+
+/** A person's hook settings, or null when they never set any (every hook then runs with its defaults). */
+async function getHookSettings(user) {
+  const row = await HookSettings.findOne({ user: idOf(user) }).lean();
+  return row ? { ...hookSettingsView(row), updatedAt: row.updatedAt ?? null } : null;
+}
+
+/** Stores a person's hook settings (`parseHookSettings`' answer) and answers them. */
+async function setHookSettings(user, settings) {
+  const row = await HookSettings.findOneAndUpdate(
+    { user: idOf(user) },
+    { $set: { gmail: settings.gmail } },
+    { new: true, upsert: true, setDefaultsOnInsert: true },
+  ).lean();
+  return { ...hookSettingsView(row), updatedAt: row.updatedAt ?? null };
+}
+
+/**
+ * Stores a person's hook settings only when they have none: a machine that has a `hooks.json` of its own offers it once, the first offer wins, and the machines whose file
+ * differs follow what is stored. True when this call stored them.
+ */
+async function adoptHookSettings(user, settings) {
+  try {
+    const { upsertedCount } = await HookSettings.updateOne(
+      { user: idOf(user) },
+      { $setOnInsert: { gmail: settings.gmail } },
+      { upsert: true },
+    );
+    return upsertedCount === 1;
+  } catch (error) {
+    /** Two machines offered at the same moment: the other one won. */
+    if (error?.code === 11000) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+/**
+ * Switches some of a machine's hooks (`switches` is `parseHookSwitches`' answer). The client applies them at its next sync, which is why the change is stamped.
+ * The machine's view, or null when the person has no live machine of that id.
+ */
+async function setMachineHooks(user, id, switches) {
+  const machine = await Machine.findOneAndUpdate(
+    { user: idOf(user), id, revokedAt: null },
+    {
+      $set: {
+        ...Object.fromEntries(Object.entries(switches).map(([hook, on]) => [`hooks.${hook}`, on])),
+        hooksChangedAt: new Date(),
+      },
+    },
+    { new: true },
+  ).lean();
+  return machine ? machineView(machine) : null;
+}
+
+/**
+ * Disconnects a machine. A memory-only one is a key at the gate, which is revoked there and gone. A machine with a live key is marked
+ * revoked (the relay looks the hash up on every call and refuses it from that moment) and the row stays, so the page can say its files
+ * are not cleaned up; deleting a row that is already revoked removes it. True when something changed.
+ * @throws when the gate is asked for a memory key and does not answer
+ */
+async function removeMachine(user, id) {
+  if (MEMORY_ONLY_ID.test(id)) {
+    if (!isKeysConfigured()) {
+      return false;
+    }
+    const { status } = await keysRequest('DELETE', user, { id: id.slice('memory-'.length) });
+    return status === 204;
+  }
+  const revoked = await Machine.findOneAndUpdate(
+    { user: idOf(user), id, revokedAt: null },
+    { $set: { revokedAt: new Date() } },
+  ).lean();
+  if (revoked) {
+    return true;
+  }
+  const { deletedCount } = await Machine.deleteOne({
+    user: idOf(user),
+    id,
+    revokedAt: { $ne: null },
+  });
+  return deletedCount === 1;
+}
+
+/** The machine of the person with this id, for the page, or null. */
+async function findMachine(user, id) {
+  const machine = await Machine.findOne({ user: idOf(user), id }).lean();
+  return machine ? machineView(machine) : null;
+}
+
+/** A GET to the skills service as the person: the answer's JSON, or null when the service is not configured or does not answer well. */
+function skillsJson(user, pathAndQuery) {
+  const key = (process.env.SKILLS_API_KEY ?? '').trim();
+  const identity = identityHeaders(user, { aud: 'skills' });
+  let url;
+  try {
+    url = new URL(pathAndQuery, (process.env.TENANT_SKILLS_URL ?? '').trim());
+  } catch {
+    return Promise.resolve(null);
+  }
+  if (key === '' || Object.keys(identity).length === 0) {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    const transport = url.protocol === 'https:' ? https : http;
+    const call = transport.request(
+      url,
+      { method: 'GET', headers: { authorization: `Bearer ${key}`, ...identity }, timeout: 5000 },
+      (answer) => {
+        const chunks = [];
+        answer.on('data', (chunk) => chunks.push(chunk));
+        answer.on('end', () => {
+          try {
+            resolve(
+              answer.statusCode === 200 ? JSON.parse(Buffer.concat(chunks).toString()) : null,
+            );
+          } catch {
+            resolve(null);
+          }
+        });
+        answer.on('error', () => resolve(null));
+      },
+    );
+    call.on('timeout', () => call.destroy());
+    call.on('error', (error) => {
+      logger.error(`[machines] the skills service did not answer: ${error.message}`);
+      resolve(null);
+    });
+    call.end();
+  });
+}
+
+/** The person's open proposals and the library's current revision (its newest commit), each null when the skills service does not say. */
+async function rulesState(user) {
+  const [proposals, history] = await Promise.all([
+    skillsJson(user, '/v1/library/proposals?state=open'),
+    skillsJson(user, '/v1/library/history?limit=1'),
+  ]);
+  return {
+    openProposals: Array.isArray(proposals?.proposals) ? proposals.proposals.length : null,
+    currentRevision: history?.entries?.[0]?.commit ?? null,
+  };
+}
+
+/** What the machine wrote to the person's library: the library's history filtered by the machine; null when the skills service does not answer. */
+async function machineActivity(user, id) {
+  const answer = await skillsJson(user, `/v1/library/history?machine=${id}&limit=20`);
+  return Array.isArray(answer?.entries) ? answer.entries : null;
+}
+
+/** Burns the person's unspent ticket (or the one whose request still waits): its code can no longer be approved. True when one was burned. */
+async function revokeTicket(user, requestId) {
+  const burned = await MachinePairing.findOneAndUpdate(
+    { user: idOf(user), requestId, state: { $in: ['open', 'requested'] } },
+    { $set: { state: 'burned' } },
+  ).lean();
+  return burned !== null;
+}
+
+// ----- pairing -------------------------------------------------------------------------------------------------------------------------
+
+/**
+ * Makes a ticket for `user`: `{ name, receives }`, plus the memory-only machine it completes. Answers `{ ticket, ... }` (the one time
+ * the secret is seen), or `{ refused: 'TOO_MANY_TICKETS' }`. The count is taken after the insert and the new ticket is dropped when it
+ * went over, so two racing calls cannot both slip under the limit by more than they are refused for.
+ */
+async function createTicket(user, { name, receives, replaces }) {
+  const now = Date.now();
+  const ticket = `vt_${randomHex(32)}`;
+  const row = await MachinePairing.create({
+    user: idOf(user),
+    requestId: randomHex(12),
+    ticketHash: sha256(ticket),
+    name,
+    receives,
+    ...(replaces ? { replaces } : {}),
+    state: 'open',
+    ticketExpiresAt: new Date(now + TICKET_TTL_MS),
+    deleteAt: new Date(now + PAIRING_KEEP_MS),
+  });
+  if ((await openTickets(idOf(user), now)) > MAX_OPEN_TICKETS) {
+    await MachinePairing.deleteOne({ _id: row._id });
+    return { refused: 'TOO_MANY_TICKETS' };
+  }
+  return {
+    ticket,
+    ticketId: row.requestId,
+    name,
+    receives,
+    expiresAt: row.ticketExpiresAt,
+    ...(replaces ? { replaces } : {}),
+  };
+}
+
+/** Tickets of the person that have not been spent or burned: not yet used and in time, or used for a request still waiting. */
+function openTickets(userId, now = Date.now()) {
+  const at = new Date(now);
+  return MachinePairing.countDocuments({
+    user: userId,
+    $or: [
+      { state: 'open', ticketExpiresAt: { $gt: at } },
+      { state: 'requested', requestExpiresAt: { $gt: at } },
+    ],
+  });
+}
+
+/**
+ * A machine asks to be connected with a ticket. Spends the ticket (once) and answers `{ code, pollToken }`, or null when the ticket is
+ * unknown, spent, burned or past its time (the same answer for all of them, so a guess learns nothing).
+ */
+async function requestPairing({ ticket, hostname, os, agents }) {
+  const now = Date.now();
+  const ticketHash = sha256(ticket);
+  const known = await MachinePairing.findOne({ ticketHash }).select('user').lean();
+  if (!known) {
+    return null;
+  }
+  /** A code is unique among the person's waiting requests, so two machines asking at once can be told apart by eye. */
+  let code = newCode();
+  for (let i = 0; i < 5; i += 1) {
+    const taken = await MachinePairing.exists({
+      user: known.user,
+      state: 'requested',
+      code,
+      requestExpiresAt: { $gt: new Date(now) },
+    });
+    if (!taken) {
+      break;
+    }
+    code = newCode();
+  }
+  const pollToken = `vp_${randomHex(32)}`;
+  const spent = await MachinePairing.findOneAndUpdate(
+    { ticketHash, state: 'open', ticketExpiresAt: { $gt: new Date(now) } },
+    {
+      $set: {
+        state: 'requested',
+        hostname,
+        os,
+        agents,
+        code,
+        pollTokenHash: sha256(pollToken),
+        requestedAt: new Date(now),
+        requestExpiresAt: new Date(now + REQUEST_TTL_MS),
+      },
+    },
+    { new: true },
+  ).lean();
+  return spent ? { code: showCode(code), pollToken } : null;
+}
+
+const requestView = (row) => ({
+  id: row.requestId,
+  /** The id `POST /tickets` answered: how the page that made the ticket finds the request that spent it. */
+  ticketId: row.requestId,
+  code: showCode(row.code),
+  name: row.name,
+  receives: receivesView(row.receives),
+  hostname: row.hostname ?? null,
+  os: row.os ?? null,
+  agents: row.agents ?? [],
+  createdAt: row.requestedAt,
+  expiresAt: row.requestExpiresAt,
+  ...(row.replaces ? { replaces: row.replaces } : {}),
+});
+
+/** The person's pairing requests that wait for an answer, oldest first. */
+async function listRequests(user) {
+  const rows = await MachinePairing.find({
+    user: idOf(user),
+    state: 'requested',
+    requestExpiresAt: { $gt: new Date() },
+  })
+    .sort({ requestedAt: 1 })
+    .lean();
+  return rows.map(requestView);
+}
+
+/**
+ * The person's answer to one waiting request. Another person's request, one already answered and one past its time are the same
+ * `null`: the id of a request is not something to probe. A refusal burns the ticket (it was spent by the request already; it can
+ * never make another).
+ */
+async function decideRequest(user, requestId, decision) {
+  const now = new Date();
+  const set =
+    decision === 'approve'
+      ? { state: 'approved', approvedAt: now, collectBy: new Date(now.getTime() + COLLECT_TTL_MS) }
+      : { state: 'refused' };
+  const row = await MachinePairing.findOneAndUpdate(
+    { user: idOf(user), requestId, state: 'requested', requestExpiresAt: { $gt: now } },
+    { $set: set },
+    { new: true },
+  ).lean();
+  return row ? { id: row.requestId, state: row.state } : null;
+}
+
+/** Makes the record of a machine with a key of its own, choosing a free id; the unique index decides a race between two ids. */
+async function insertMachine(pairing, key) {
+  const record = {
+    user: pairing.user,
+    name: pairing.name,
+    os: pairing.os,
+    hostname: pairing.hostname,
+    agents: pairing.agents ?? [],
+    receives: pairing.receives,
+    keyHash: sha256(key),
+    keyPrefix: key.slice(0, 11),
+    lastSeenAt: null,
+    lastSyncAt: null,
+  };
+  for (let suffix = 0; suffix < 100; suffix += 1) {
+    const id = slugOf(pairing.name, suffix === 0 ? 0 : suffix + 1);
+    if (await Machine.exists({ user: pairing.user, id })) {
+      continue;
+    }
+    try {
+      return await Machine.create({ ...record, id });
+    } catch (error) {
+      if (error?.code !== 11000) {
+        throw error;
+      }
+    }
+  }
+  throw new Error('no free machine id');
+}
+
+/**
+ * The machine's poll. `{ status: 'pending' | 'refused' | 'expired' }`, or, once and only once after the approval,
+ * `{ status: 'approved', key, machineId }`. An unknown token, a collected one and one past its time all answer `expired`.
+ */
+async function pollPairing(pollToken) {
+  const now = new Date();
+  const row = await MachinePairing.findOne({ pollTokenHash: sha256(pollToken) }).lean();
+  if (!row) {
+    return { status: 'expired' };
+  }
+  if (row.state === 'refused') {
+    return { status: 'refused' };
+  }
+  if (row.state === 'requested') {
+    if (row.requestExpiresAt > now) {
+      return { status: 'pending' };
+    }
+    await MachinePairing.updateOne(
+      { _id: row._id, state: 'requested' },
+      { $set: { state: 'burned' } },
+    );
+    return { status: 'expired' };
+  }
+  if (row.state !== 'approved') {
+    return { status: 'expired' };
+  }
+  const claimed = await MachinePairing.findOneAndUpdate(
+    { _id: row._id, state: 'approved', collectBy: { $gt: now } },
+    { $set: { state: 'collected' } },
+    { new: true },
+  ).lean();
+  if (!claimed) {
+    await MachinePairing.updateOne(
+      { _id: row._id, state: 'approved' },
+      { $set: { state: 'burned' } },
+    );
+    return { status: 'expired' };
+  }
+  const key = `vm_${randomHex(32)}`;
+  try {
+    const machine = await insertMachine(claimed, key);
+    await MachinePairing.updateOne({ _id: claimed._id }, { $set: { machineId: machine.id } });
+    await revokeReplaced(claimed);
+    return {
+      status: 'approved',
+      key,
+      machineId: machine.id,
+      receives: parseFlags(claimed.receives, false),
+    };
+  } catch (error) {
+    logger.error(`[machines] could not make the machine of an approved pairing: ${error.message}`);
+    await MachinePairing.updateOne({ _id: claimed._id }, { $set: { state: 'burned' } });
+    throw error;
+  }
+}
+
+/** The memory-only machine a completed connection replaces loses its key at the gate. Best effort: the new key already works. */
+async function revokeReplaced(pairing) {
+  if (!pairing.replaces || !isKeysConfigured()) {
+    return;
+  }
+  try {
+    const user = await userRecord(pairing.user);
+    if (user) {
+      await keysRequest('DELETE', user, { id: pairing.replaces.slice('memory-'.length) });
+    }
+  } catch (error) {
+    logger.error(
+      `[machines] could not revoke the memory key a connection replaced: ${error.message}`,
+    );
+  }
+}
+
+// ----- the relay's side ----------------------------------------------------------------------------------------------------------------
+
+/**
+ * The machine a key belongs to and the person it belongs to, or null for a key that is malformed, unknown or removed. The lookup is by
+ * the key's hash and stamps `lastSeenAt` in the same write.
+ * @returns {Promise<{ machine: object, user: { id: string, email: string } } | null>}
+ */
+async function authenticateKey(key, { allowRevoked = false } = {}) {
+  if (!KEY_SHAPE.test(key)) {
+    return null;
+  }
+  const machine = await Machine.findOneAndUpdate(
+    { keyHash: sha256(key), ...(allowRevoked ? {} : { revokedAt: null }) },
+    { $set: { lastSeenAt: new Date() } },
+    { new: true },
+  ).lean();
+  if (!machine) {
+    return null;
+  }
+  const user = await userRecord(machine.user);
+  return user ? { machine, user } : null;
+}
+
+/**
+ * Whether the machine still has a live key: its record exists and is not revoked. A stream that stays open is asked again, since removing
+ * or disconnecting the machine must end it.
+ */
+async function machineExists(machine) {
+  return (await Machine.exists({ _id: machine._id, revokedAt: null })) !== null;
+}
+
+/**
+ * The section of the head a person must see for a machine to be given each thing: rules and skills both live on the skills page, and
+ * the connectors are the ones of the Connections page (the page the machines are on, so a person who sees a machine sees them).
+ */
+const SECTION_OF = Object.freeze({
+  memory: 'memory',
+  skills: 'skills',
+  rules: 'skills',
+  connectors: 'connections',
+});
+
+/**
+ * The section `user` cannot see that `what` (`memory`, `skills`, `rules` or `connectors`) needs, or null when they can see it. `what` may be a list
+ * (a path that serves any of them, like the bundle): then it is hidden only when none of its sections is visible.
+ */
+function hiddenSection(user, what) {
+  const needs = [what].flat();
+  return needs.some((need) => canSee(user, SECTION_OF[need])) ? null : SECTION_OF[needs[0]];
+}
+
+/**
+ * What a ticket may give: `{ receives }`, or `{ refused: <section> }` when it asks for something the person cannot see. A ticket that
+ * does not ask (`defaulted`) is given what they can see, and refused only when that is nothing.
+ */
+function limitReceives(user, asked, defaulted) {
+  const receives = {};
+  for (const what of Object.keys(SECTION_OF)) {
+    const hidden = asked[what] ? hiddenSection(user, what) : null;
+    if (hidden && !defaulted) {
+      return { refused: hidden };
+    }
+    receives[what] = asked[what] && !hidden;
+  }
+  if (!Object.values(receives).some(Boolean)) {
+    return { refused: hiddenSection(user, 'memory') ?? 'skills' };
+  }
+  return { receives };
+}
+
+const SKILL_ORIGINS = ['authored', 'agent', 'learned', 'vendored', 'product', 'team'];
+
+/**
+ * `{ authored, agent, learned, vendored, product, team }` as whole counts, or null for anything else. `team` (LOR-923) may be left out by a
+ * client that predates it and counts as 0: the report is never refused for lacking it.
+ */
+function parseSkills(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return null;
+  }
+  const counts = {};
+  for (const origin of SKILL_ORIGINS) {
+    const count = origin === 'team' && value[origin] === undefined ? 0 : value[origin];
+    if (!Number.isInteger(count) || count < 0 || count > 100000) {
+      return null;
+    }
+    counts[origin] = count;
+  }
+  return counts;
+}
+
+/**
+ * What a client reports about itself after a sync (`docs/fork.md`, "Machines"); only these fields are taken, and a time in the future is now.
+ * `{ disconnected: true }` is the client saying it has removed what it set up (after the person disconnected it, or on its own `disconnect`):
+ * the row is deleted and nothing else in the body is read. False for a body this does not accept.
+ */
+async function recordStatus(machine, body) {
+  const { clientVersion, lastSyncAt, agents, skills, revision, hooks, disconnected } = body;
+  if (disconnected !== undefined) {
+    if (disconnected !== true) {
+      return false;
+    }
+    await Machine.deleteOne({ _id: machine._id });
+    return true;
+  }
+  const set = {};
+  const version = cleanText(clientVersion, 64);
+  const parsedAgents = parseAgents(agents);
+  const parsedSkills = skills === undefined ? undefined : parseSkills(skills);
+  const parsedRevision = cleanText(revision, 64);
+  const parsedHooks = hooks === undefined ? undefined : parseHookStates(hooks);
+  const synced = lastSyncAt === undefined ? undefined : Date.parse(lastSyncAt);
+  if (
+    version === null ||
+    parsedAgents === null ||
+    parsedSkills === null ||
+    parsedRevision === null ||
+    parsedHooks === null ||
+    Number.isNaN(synced) ||
+    typeof lastSyncAt === 'number'
+  ) {
+    return false;
+  }
+  if (version !== undefined) {
+    set.clientVersion = version;
+  }
+  if (agents !== undefined) {
+    set.agents = parsedAgents;
+  }
+  if (parsedSkills !== undefined) {
+    set.skills = parsedSkills;
+  }
+  if (parsedRevision !== undefined) {
+    set.revision = parsedRevision;
+  }
+  if (parsedHooks !== undefined) {
+    set.hookStates = parsedHooks;
+  }
+  if (synced !== undefined) {
+    set.lastSyncAt = new Date(Math.min(synced, Date.now()));
+  }
+  await Machine.updateOne({ _id: machine._id }, { $set: set });
+  return true;
+}
+
+/** The bank the head fills for `user`, for the machine's memory calls. */
+const bankOf = (user) => bankFor(accessFromEnv(), user);
+
+module.exports = {
+  MAX_OPEN_TICKETS,
+  TICKET_TTL_MS,
+  REQUEST_TTL_MS,
+  CODE_ALPHABET,
+  isMachineId,
+  MEMORY_ONLY_ID,
+  AGENT_NAME,
+  sha256,
+  cleanName,
+  cleanText,
+  parseFlags,
+  parseAgents,
+  slugOf,
+  showCode,
+  listMachines,
+  listAllMachines,
+  machineView,
+  HOOK_IDS,
+  hooksView,
+  parseHookSwitches,
+  setMachineHooks,
+  parseHookSettings,
+  getHookSettings,
+  setHookSettings,
+  adoptHookSettings,
+  renameMachine,
+  removeMachine,
+  createTicket,
+  requestPairing,
+  listRequests,
+  decideRequest,
+  pollPairing,
+  authenticateKey,
+  machineExists,
+  recordStatus,
+  findMachine,
+  rulesState,
+  machineActivity,
+  revokeTicket,
+  bankOf,
+  hiddenSection,
+  limitReceives,
+  userRecord,
+};

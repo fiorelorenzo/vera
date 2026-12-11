@@ -1,0 +1,9 @@
+{
+  "name": "assistant-browser-image",
+  "private": true,
+  "version": "0.0.0",
+  "description": "What the browser container installs under /opt/mcp. The lockfile beside it pins the whole tree; bump the one dependency here, run `npm install --package-lock-only`, commit both.",
+  "dependencies": {
+    "chrome-devtools-mcp": "1.10.1"
+  }
+}

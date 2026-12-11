@@ -1,0 +1,19 @@
+{
+  "id": "cards-stripe-invoices",
+  "voice": "cards",
+  "text": "[det:cards-stripe-invoices] find the open invoices",
+  "decisions": [],
+  "expect": {
+    "cards": [],
+    "mcpCalls": [
+      {
+        "server": "stripe-demo",
+        "tool": "stripe_api_search",
+        "arguments": {
+          "query": "status:'open'"
+        }
+      }
+    ],
+    "finalTextIncludes": "Four invoices matched"
+  }
+}

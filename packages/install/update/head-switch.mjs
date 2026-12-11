@@ -1,0 +1,90 @@
+// LOR-779: the head's door. On the compose profile everything reaches the head at 127.0.0.1:3080, and the head itself listens on a port of its own: `3081`
+// for the container `api`, `3082` for the container `api-next` that an update starts beside it. Between them is `head-switch` (compose.yml), a Caddy that
+// forwards 3080 to whichever of the two `<state>/head-switch/active` names. Moving the switch is writing that file and reloading Caddy: a request already
+// in flight finishes on the head it started on, and the next one goes to the other. Nothing here starts or stops a container; `run.mjs` orders that.
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+/** The port of the head container `api`, of the candidate `api-next`, and of the door. */
+export const HEAD_PORT = 3081;
+export const NEXT_PORT = 3082;
+export const DOOR_PORT = 3080;
+export const SWITCH_CONTAINER = "assistant-head-switch";
+/** The candidate head's container (`api-next` in compose.yml). */
+export const NEXT_CONTAINER = "assistant-librechat-next";
+/** The head container that runs behind port 3081 (`api` in compose.yml). */
+export const HEAD_CONTAINER = "assistant-librechat";
+/**
+ * Where the head's node process writes its own pid when it starts listening (`apps/librechat/api/server/services/tenantStreams.js`, LOR-963). The container's PID 1 is
+ * docker-init, then npm, then node, so a signal sent to the container never reaches node: the updater runs `kill -USR2` on this pid with `docker exec`.
+ */
+export const HEAD_PID_FILE = "/tmp/librechat-head.pid";
+export const SWITCH_ADMIN = "unix//tmp/head-switch-admin.sock";
+
+/** Where the switch's files are under the state directory. */
+export const switchPaths = (stateDir) => ({ dir: join(stateDir, "head-switch"), caddyfile: join(stateDir, "head-switch", "Caddyfile"), active: join(stateDir, "head-switch", "active") });
+
+/**
+ * The Caddyfile that forwards the door to `port`. A request that carries `X-Assistant-Probe` gets the head's port back in `X-Assistant-Head`, which is how an
+ * update proves the switch moved (a caller that does not ask never sees it). The X-Forwarded-* headers of a proxy in front (the ingress, loopback) are kept, not rewritten.
+ */
+export function renderSwitchCaddyfile({ port }) {
+  if (![HEAD_PORT, NEXT_PORT].includes(port)) throw new Error(`head-switch: ${port} is not one of the two head ports (${HEAD_PORT}, ${NEXT_PORT})`);
+  return [
+    "# Rendered by `assistant render`; moved by `assistant update` (docs/install.md, \"Updating\"). Do not edit: the next render writes `active`'s port back.",
+    "{",
+    `\tadmin ${SWITCH_ADMIN}`,
+    "\tauto_https off",
+    "\tservers {",
+    "\t\ttimeouts {",
+    "\t\t\tread_header 30s",
+    // A model's answer is streamed for as long as it takes; the default idle limit of a connection would cut one.
+    "\t\t\tidle 1h",
+    "\t\t}",
+    "\t\ttrusted_proxies static 127.0.0.1/32 ::1/128",
+    "\t}",
+    "}",
+    "",
+    // No host in the site address: the tunnel and the proxy forward the public hostname, and a site named `127.0.0.1` matches only that Host, so
+    // every public request got Caddy's empty 200 (measured on the owner's install on 2026-11-02). `bind` keeps it on the loopback.
+    `http://:${DOOR_PORT} {`,
+    "\tbind 127.0.0.1",
+    "\t@probe header X-Assistant-Probe 1",
+    `\theader @probe X-Assistant-Head ${port}`,
+    `\treverse_proxy 127.0.0.1:${port} {`,
+    // Server-sent events and the realtime socket: flush every write, hold the connection open.
+    "\t\tflush_interval -1",
+    // A reload closes the sockets of a stream that was upgraded (a WebSocket) at once by default; they are let alone until the head they are on is stopped, which is when they end.
+    "\t\tstream_close_delay 1h",
+    "\t\ttransport http {",
+    "\t\t\tread_timeout 1h",
+    "\t\t\twrite_timeout 1h",
+    // A connection to the head that nobody uses is let go after ten seconds: the head that was running is idle sooner, and an update waits for it to be.
+    "\t\t\tkeepalive 10s",
+    "\t\t}",
+    "\t}",
+    "}",
+    "",
+  ].join("\n");
+}
+
+/** The port the switch forwards to: what `active` says, else the head's own. */
+export function readActive(stateDir) {
+  const { active } = switchPaths(stateDir);
+  if (!existsSync(active)) return HEAD_PORT;
+  const port = Number(readFileSync(active, "utf8").trim());
+  return [HEAD_PORT, NEXT_PORT].includes(port) ? port : HEAD_PORT;
+}
+
+/**
+ * Writes the switch's two files for `port` (the active one defaults to what is recorded). `active` is replaced whole (a rename); the Caddyfile is rewritten in place,
+ * which the bind-mounted directory shows to the container as it is. @returns {number} the port written.
+ */
+export function writeSwitch(stateDir, port = readActive(stateDir)) {
+  const { dir, caddyfile, active } = switchPaths(stateDir);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(`${active}.tmp`, `${port}\n`);
+  renameSync(`${active}.tmp`, active);
+  writeFileSync(caddyfile, renderSwitchCaddyfile({ port }));
+  return port;
+}

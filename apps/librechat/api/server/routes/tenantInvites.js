@@ -1,0 +1,163 @@
+/**
+ * TENANT-ONLY. Never goes upstream: see docs/fork.md ("Invite and reset links").
+ *
+ * Adding a person with a link, and resetting a lost password the same way (LOR-780, `docs/multi-user.md`). Mounted at
+ * `/api/tenant/invites`; every call answers 404 unless the tenant layer is on (`TENANT_ACCESS`).
+ *
+ *   POST   /                { email, kind: 'invite' | 'reset' }   `users.manage`: makes a link, answers `{ link, ... }` once; the
+ *                           token is not stored, only its hash, so the link cannot be shown again
+ *   GET    /                `users.manage`: the links still pending and which listed people have an account
+ *   DELETE /?email=&kind=    `users.manage`: stops a pending link
+ *   POST   /inspect         { token }   no session: who the link is for, so the page can say it; one 404 for any link that does not work
+ *   POST   /redeem          { token, password, name? }   no session: uses the link. An invite signs the person in (the refresh
+ *                           cookie the login sets) and a reset does not
+ *
+ * Who may make a link for whom is `mayManagePerson` (`tenantAccess.js`), checked from the verified session, never from the body.
+ * The role is not in any request: it is read from the tenant file by the address. Nothing here logs a token.
+ */
+const express = require('express');
+const { logger } = require('@librechat/data-schemas');
+const { requireJwtAuth } = require('~/server/middleware');
+const { tenantActive } = require('~/server/services/tenantAccess');
+const { defaultInvites } = require('~/server/services/tenantInvites');
+const tenantInviteLimiter = require('~/server/middleware/limiters/tenantInviteLimiter');
+
+const MAX_BODY = '8kb';
+
+/** The address the link opens on: the install's own (`DOMAIN_CLIENT`), else the one the request came in on. */
+function linkBase(req) {
+  const configured = (process.env.DOMAIN_CLIENT ?? '').trim().replace(/\/+$/, '');
+  return configured || `${req.protocol}://${req.get('host')}`;
+}
+
+const reply = (res, result) =>
+  res.status(result.status).json({ code: result.code, message: result.code });
+
+/**
+ * @param {{ invites?: () => ReturnType<typeof defaultInvites>, signIn?: (userId: unknown, res: object, req: object) => Promise<unknown>, limiter?: import('express').RequestHandler }} [options]
+ *   what a spec replaces: the invites service, the head's sign-in and the rate limit.
+ */
+function createRouter({
+  invites = defaultInvites,
+  signIn = (userId, res, req) =>
+    require('~/server/services/AuthService').setAuthTokens(userId, res, null, req),
+  limiter = tenantInviteLimiter,
+} = {}) {
+  const router = express.Router();
+
+  router.use((_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    if (!tenantActive()) {
+      return res.status(404).json({ code: 'not_found', message: 'not found' });
+    }
+    return next();
+  });
+  router.use(express.json({ limit: MAX_BODY }));
+
+  // ---- no session: the page behind a link ----------------------------------------------------------------------------
+
+  router.post('/inspect', limiter, async (req, res) => {
+    try {
+      const result = await invites().inspect(req.body?.token);
+      if (!result.ok) {
+        return reply(res, result);
+      }
+      const { kind, email, role, passwords, expiresAt } = result;
+      return res.json({ kind, email, role, passwords, expiresAt });
+    } catch (error) {
+      logger.error(`[tenant/invites] a link could not be read: ${error?.message ?? error}`);
+      return res.status(500).json({ code: 'failed', message: 'failed' });
+    }
+  });
+
+  router.post('/redeem', limiter, async (req, res) => {
+    try {
+      const result = await invites().redeem({
+        token: req.body?.token,
+        password: req.body?.password,
+        name: req.body?.name,
+      });
+      if (!result.ok) {
+        return reply(res, result);
+      }
+      let signedIn = false;
+      if (result.kind === 'invite') {
+        try {
+          await signIn(result.userId, res, req);
+          signedIn = true;
+        } catch (error) {
+          // The account exists and the password works: the person signs in by hand.
+          logger.error(
+            `[tenant/invites] the new account was not signed in: ${error?.message ?? error}`,
+          );
+        }
+      }
+      return res.json({ kind: result.kind, email: result.email, signedIn });
+    } catch (error) {
+      logger.error(`[tenant/invites] a link could not be used: ${error?.message ?? error}`);
+      return res.status(500).json({ code: 'failed', message: 'failed' });
+    }
+  });
+
+  // ---- an administrator ------------------------------------------------------------------------------------------------
+
+  router.use(requireJwtAuth);
+
+  router.get('/', async (req, res) => {
+    try {
+      const result = await invites().list(req.user);
+      if (!result.ok) {
+        return reply(res, result);
+      }
+      const { ok: _ok, ...state } = result;
+      return res.json(state);
+    } catch (error) {
+      logger.error(`[tenant/invites] the links could not be listed: ${error?.message ?? error}`);
+      return res.status(500).json({ code: 'failed', message: 'failed' });
+    }
+  });
+
+  router.post('/', async (req, res) => {
+    try {
+      const result = await invites().mint({
+        actor: req.user,
+        email: req.body?.email,
+        kind: req.body?.kind,
+      });
+      if (!result.ok) {
+        return reply(res, result);
+      }
+      return res.status(201).json({
+        link: `${linkBase(req)}/invite#${result.token}`,
+        kind: result.kind,
+        email: result.email,
+        role: result.role,
+        expiresAt: result.expiresAt,
+      });
+    } catch (error) {
+      logger.error(`[tenant/invites] a link could not be made: ${error?.message ?? error}`);
+      return res.status(500).json({ code: 'failed', message: 'failed' });
+    }
+  });
+
+  router.delete('/', async (req, res) => {
+    try {
+      const result = await invites().revoke({
+        actor: req.user,
+        email: req.query?.email,
+        kind: req.query?.kind,
+      });
+      return result.ok ? res.json({ ok: true }) : reply(res, result);
+    } catch (error) {
+      logger.error(`[tenant/invites] a link could not be stopped: ${error?.message ?? error}`);
+      return res.status(500).json({ code: 'failed', message: 'failed' });
+    }
+  });
+
+  return router;
+}
+
+const router = createRouter();
+router.createRouter = createRouter;
+
+module.exports = router;

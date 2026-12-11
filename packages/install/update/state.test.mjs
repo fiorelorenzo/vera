@@ -1,0 +1,134 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { HEAD_PORT, NEXT_PORT, readActive, renderSwitchCaddyfile, switchPaths, writeSwitch } from "./head-switch.mjs";
+import { MIGRATIONS, appliedIds, pendingMigrations, runMigrations } from "./migrations.mjs";
+import { currentRecord, restoreSnapshot, snapshot, updatePaths } from "./state.mjs";
+import { REGISTRY_LOGIN, readRegistryLogin, withDockerLogin } from "./login.mjs";
+
+const scratch = () => mkdtempSync(join(tmpdir(), "update-state-"));
+
+test("an installation made before releases had versions is described by its own files, and a record written by an update wins", () => {
+  const dir = scratch();
+  try {
+    const state = join(dir, "state");
+    mkdirSync(state, { recursive: true });
+    writeFileSync(join(state, "image"), "assistant-librechat:old\n");
+    const legacy = currentRecord({ state, installEnv: { ASSISTANT_SERVICES_IMAGE: "s:1", ASSISTANT_WORKER_IMAGE: "w:1", ASSISTANT_HEAD_IMAGE: "h:1" } });
+    assert.deepEqual(legacy, { version: null, images: { head: "h:1", services: "s:1", worker: "w:1" }, overlay: "assistant-librechat:old", installedAt: "" });
+    mkdirSync(updatePaths(state).dir, { recursive: true });
+    writeFileSync(updatePaths(state).release, JSON.stringify({ version: "1.2.0", images: { services: "s:2" }, overlay: "o", installedAt: "x" }));
+    assert.equal(currentRecord({ state, installEnv: {} }).version, "1.2.0");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a snapshot puts back exactly what an update changed, including a file the release had none of and the product's own directories", () => {
+  const dir = scratch();
+  try {
+    const state = join(dir, "state");
+    const product = join(dir, "product");
+    const installEnv = join(dir, "install.env");
+    mkdirSync(join(product, "deploy/compose"), { recursive: true });
+    mkdirSync(join(product, "skills"), { recursive: true });
+    writeFileSync(join(product, "deploy/compose/compose.yml"), "old compose");
+    writeFileSync(join(product, "skills/a.md"), "old skill");
+    writeFileSync(installEnv, "ASSISTANT_SERVICES_IMAGE=old\n");
+    mkdirSync(state, { recursive: true });
+    writeFileSync(join(state, "image"), "head:old\n");
+    snapshot({ state, installEnvFile: installEnv, product, record: { version: "1.0.0", images: {}, overlay: "head:old", installedAt: "x" } });
+    // What an update does: new files, a new skill, a head image and a next one, and no `image.base` before (so none is to come back).
+    writeFileSync(join(product, "deploy/compose/compose.yml"), "new compose");
+    writeFileSync(join(product, "skills/b.md"), "new skill");
+    writeFileSync(installEnv, "ASSISTANT_SERVICES_IMAGE=new\n");
+    writeFileSync(join(state, "image"), "head:new\n");
+    writeFileSync(join(state, "image.base"), "base:new\n");
+    writeFileSync(join(state, "image.next"), "head:next\n");
+    restoreSnapshot({ state, installEnvFile: installEnv, product });
+    assert.equal(readFileSync(join(product, "deploy/compose/compose.yml"), "utf8"), "old compose");
+    assert.equal(readFileSync(join(product, "skills/a.md"), "utf8"), "old skill");
+    assert.equal(existsSync(join(product, "skills/b.md")), false, "a file the release added is gone");
+    assert.equal(readFileSync(installEnv, "utf8"), "ASSISTANT_SERVICES_IMAGE=old\n");
+    assert.equal(readFileSync(join(state, "image"), "utf8"), "head:old\n");
+    assert.equal(existsSync(join(state, "image.base")), false, "a head image file the snapshot did not have is not left behind");
+    assert.equal(existsSync(join(state, "image.next")), false);
+    assert.throws(() => restoreSnapshot({ state: join(dir, "nowhere"), installEnvFile: installEnv, product }), /no snapshot/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the door's file names one of the two heads, a render keeps where it points, and nothing else is ever forwarded to", () => {
+  const dir = scratch();
+  try {
+    assert.equal(readActive(dir), HEAD_PORT, "none recorded: the head's own");
+    assert.equal(writeSwitch(dir), HEAD_PORT);
+    assert.equal(writeSwitch(dir, NEXT_PORT), NEXT_PORT);
+    assert.equal(writeSwitch(dir), NEXT_PORT, "a render keeps the head the update moved it to");
+    const text = readFileSync(switchPaths(dir).caddyfile, "utf8");
+    assert.match(text, /reverse_proxy 127\.0\.0\.1:3082 \{/);
+    assert.match(text, /header @probe X-Assistant-Head 3082/);
+    assert.match(text, /trusted_proxies static 127\.0\.0\.1\/32/, "the ingress's forwarded headers are kept, not replaced by the loopback address");
+    assert.match(text, /bind 127\.0\.0\.1/);
+    writeFileSync(switchPaths(dir).active, "9999\n");
+    assert.equal(readActive(dir), HEAD_PORT, "an unknown port falls back to the head's own");
+    assert.throws(() => renderSwitchCaddyfile({ port: 8080 }), /not one of the two head ports/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the door's site names no host, so a request carrying the public hostname reaches the head", () => {
+  const text = renderSwitchCaddyfile({ port: HEAD_PORT });
+  const sites = text.split("\n").filter((line) => /^\S.*\{$/.test(line) && line !== "{");
+  assert.deepEqual(sites, ["http://:3080 {"], "one site, on the door's port, for every Host");
+  assert.match(text, /\n\tbind 127\.0\.0\.1\n/, "and only on the loopback");
+});
+
+test("a migration runs once, in order, and a failure leaves the ones before it done and itself to run again", async () => {
+  const dir = scratch();
+  try {
+    const log = [];
+    let failOnce = true;
+    const list = [
+      { id: "a", since: "1.1.0", description: "adds a", run: async () => { log.push("a"); } },
+      { id: "b", since: "1.2.0", description: "adds b", run: async () => { if (failOnce) { failOnce = false; throw new Error("boom"); } log.push("b"); } },
+      { id: "c", since: "1.3.0", description: "adds c", run: async () => { log.push("c"); } },
+    ];
+    assert.deepEqual(pendingMigrations({ list, applied: [], version: "1.2.5" }).map((m) => m.id), ["a", "b"], "c belongs to a release after the one being reached");
+    await assert.rejects(runMigrations({ list, state: dir, version: "1.2.5", context: {} }), /boom/);
+    assert.deepEqual(appliedIds(dir), ["a"]);
+    assert.deepEqual(await runMigrations({ list, state: dir, version: "1.2.5", context: {} }), ["b"]);
+    assert.deepEqual(log, ["a", "b"], "a ran once across both attempts");
+    assert.deepEqual(await runMigrations({ list, state: dir, version: "1.2.5", context: {} }), []);
+    assert.throws(() => pendingMigrations({ list: [list[0], list[0]], applied: [], version: "1.2.0" }), /two migrations are called a/);
+    assert.deepEqual(MIGRATIONS, [], "the product has no data migration yet");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the registry login is read from the credential the installer kept, and a docker login is made in a directory that is removed after", async () => {
+  const dir = scratch();
+  try {
+    assert.equal(readRegistryLogin(dir), null);
+    writeFileSync(join(dir, REGISTRY_LOGIN), "user: puller\ntoken: not-a-real-token\n");
+    assert.deepEqual(readRegistryLogin(dir), { user: "puller", token: "not-a-real-token" });
+    const seen = [];
+    const exec = async (cmd, args, opts) => { seen.push({ args, input: opts.input, config: opts.env.DOCKER_CONFIG }); return { code: 0, stdout: "", stderr: "" }; };
+    let configDir;
+    await withDockerLogin({ registry: "ghcr.io/owner", login: readRegistryLogin(dir), exec }, async (env) => { configDir = env.DOCKER_CONFIG; assert.ok(existsSync(configDir)); });
+    assert.deepEqual(seen[0].args, ["login", "ghcr.io", "-u", "puller", "--password-stdin"]);
+    assert.equal(seen[0].input, "not-a-real-token");
+    assert.equal(existsSync(configDir), false, "the logout: the directory is gone");
+    let bare;
+    await withDockerLogin({ registry: "ghcr.io/owner", login: null, exec }, async (env) => { bare = env; });
+    assert.deepEqual(bare, {}, "no login: none is made");
+    await assert.rejects(withDockerLogin({ registry: "ghcr.io/owner", login: { user: "u", token: "t" }, exec: async () => ({ code: 1, stdout: "", stderr: "unauthorized" }) }, async () => {}), /refused the login of u: unauthorized/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

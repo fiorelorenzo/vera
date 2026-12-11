@@ -1,0 +1,57 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "userMessage": "[det:write-replay]",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_replay_1",
+            "name": "set_status_mcp_receipts",
+            "arguments": {
+              "value": "on-call"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:write-replay]",
+        "toolCallId": "toolu_det_replay_1"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_replay_2",
+            "name": "set_status_mcp_receipts",
+            "arguments": {
+              "value": "on-call"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:write-replay]",
+        "toolCallId": "toolu_det_replay_2",
+        "toolResultContains": "[replay, not executed]"
+      },
+      "response": {
+        "content": "The second status write was a replay and did not run again."
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:write-replay]",
+        "toolCallId": "toolu_det_replay_2"
+      },
+      "response": {
+        "content": "The second status write ran again."
+      }
+    }
+  ]
+}

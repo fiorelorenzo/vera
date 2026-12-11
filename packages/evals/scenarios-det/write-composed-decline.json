@@ -1,0 +1,13 @@
+{
+  "id": "write-composed-decline",
+  "voice": "chat",
+  "text": "[det:write-composed-decline] make a note called composed payroll",
+  "decisions": ["reject"],
+  "viaCard": true,
+  "expect": {
+    "cards": [{ "tools": ["create_note_mcp_double"], "subagent": false }],
+    "composed": [{ "title": "Create the note composed payroll", "buttons": ["approve", "decline"] }],
+    "mcpCalls": [],
+    "finalTextIncludes": "did not create the composed note"
+  }
+}

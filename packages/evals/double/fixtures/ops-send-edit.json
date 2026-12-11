@@ -1,0 +1,32 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "userMessage": "[det:send-edit]",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_send_1",
+            "name": "send_gmail_message_mcp_mailer",
+            "arguments": {
+              "to": "ada@example.test",
+              "subject": "Standup",
+              "body": "Ten minutes after lunch."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:send-edit]",
+        "hasToolResult": true
+      },
+      "response": {
+        "content": "Sent the email."
+      }
+    }
+  ]
+}

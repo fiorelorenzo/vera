@@ -1,0 +1,60 @@
+// The Mongo reads `tick` needs, against the head's `schedules` and `scheduleruns` collections
+// (`packages/data-schemas/src/schema/schedule.ts` and `scheduleRun.ts` in the fork). Read only,
+// and scoped to one owner: the inbox token delivers to exactly one user, so a run of anybody
+// else's must never reach that phone.
+import { ObjectId } from "mongodb";
+import { firstLineOf } from "./result-line.mjs";
+
+const OUTCOMES = ["success", "error", "requires_action", "interrupted"];
+
+export function createStore({ mongo, ownerUserId }) {
+  const owner = new ObjectId(ownerUserId);
+  return {
+    async runsSince(cursor) {
+      const db = await mongo.db();
+      return db
+        .collection("scheduleruns")
+        .find({ user: owner, status: { $in: OUTCOMES }, updatedAt: { $gte: cursor } })
+        .project({ scheduleId: 1, status: 1, error: 1, conversationId: 1, updatedAt: 1 })
+        .sort({ updatedAt: 1 })
+        .limit(200)
+        .toArray();
+    },
+    async disabledSchedules() {
+      const db = await mongo.db();
+      const rows = await db
+        .collection("schedules")
+        .find({ user: owner, enabled: false, deleting: { $ne: true }, disabledReason: { $exists: true, $ne: null } })
+        .project({ id: 1, name: 1, disabledReason: 1 })
+        .toArray();
+      return rows.map((r) => ({ id: r.id, name: r.name, disabledReason: r.disabledReason }));
+    },
+    /**
+     * The first line of the answer each of these conversations holds, newest answer first, by conversation id. `messages.user` is the owner's id as
+     * the head stores it, a string (unlike `scheduleruns.user`, an ObjectId), so a conversation of anybody else's is never read.
+     */
+    async resultLines(conversationIds) {
+      if (conversationIds.length === 0) return {};
+      const db = await mongo.db();
+      const rows = await db
+        .collection("messages")
+        .find({ user: ownerUserId, conversationId: { $in: conversationIds }, isCreatedByUser: false })
+        .project({ conversationId: 1, content: 1, text: 1 })
+        .sort({ createdAt: -1 })
+        .limit(500)
+        .toArray();
+      const lines = {};
+      for (const row of rows) {
+        if (lines[row.conversationId] !== undefined) continue;
+        const line = firstLineOf(row);
+        if (line !== null) lines[row.conversationId] = line;
+      }
+      return lines;
+    },
+    async scheduleNames(ids) {
+      const db = await mongo.db();
+      const rows = await db.collection("schedules").find({ user: owner, id: { $in: ids } }).project({ id: 1, name: 1 }).toArray();
+      return Object.fromEntries(rows.map((r) => [r.id, r.name]));
+    },
+  };
+}

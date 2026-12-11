@@ -1,0 +1,144 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "userMessage": "[det:write-composed]",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_composed_1",
+            "name": "create_note_mcp_double",
+            "arguments": {
+              "title": "composed standup"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:write-composed]",
+        "hasToolResult": true
+      },
+      "response": {
+        "content": "Created the note composed standup."
+      }
+    },
+    {
+      "match": {
+        "userMessage": "{\"title\":\"composed standup\"}"
+      },
+      "response": {
+        "content": "{\"title\":\"Create the note composed standup\",\"note\":\"Adds **one** note to the double server.\",\"buttons\":[{\"effect\":\"approve\",\"label\":\"Create the note\"},{\"effect\":\"decline\",\"label\":\"Leave it\"}]}"
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:write-composed-decline]",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_composed_2",
+            "name": "create_note_mcp_double",
+            "arguments": {
+              "title": "composed payroll"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:write-composed-decline]",
+        "hasToolResult": true
+      },
+      "response": {
+        "content": "Understood, I did not create the composed note."
+      }
+    },
+    {
+      "match": {
+        "userMessage": "{\"title\":\"composed payroll\"}"
+      },
+      "response": {
+        "content": "{\"title\":\"Create the note composed payroll\",\"note\":\"\",\"buttons\":[{\"effect\":\"decline\",\"label\":\"Do not create it\"}]}"
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:write-composed-wait]",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_composed_3",
+            "name": "create_note_mcp_double",
+            "arguments": {
+              "title": "composed wait"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:write-composed-wait]",
+        "hasToolResult": true
+      },
+      "response": {
+        "content": "Created the note composed wait."
+      }
+    },
+    {
+      "match": {
+        "userMessage": "{\"title\":\"composed wait\"}"
+      },
+      "response": {
+        "content": "{\"title\":\"Create the note composed wait\",\"note\":\"The composer was slow, so the card was on screen first.\",\"buttons\":[{\"effect\":\"approve\",\"label\":\"Create the note\"},{\"effect\":\"decline\",\"label\":\"Leave it\"}]}"
+      },
+      "chaos": {
+        "latencyMs": 1500
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:write-composed-browser]",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_composed_4",
+            "name": "click_mcp_browser-work",
+            "arguments": {
+              "uid": "e5",
+              "intent": "press the confirm button"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:write-composed-browser]",
+        "hasToolResult": true
+      },
+      "response": {
+        "content": "Clicked the confirm button."
+      }
+    },
+    {
+      "match": {
+        "userMessage": "\"tool\":\"click_mcp_browser-work\""
+      },
+      "response": {
+        "content": "{\"title\":\"Press the confirm button\",\"note\":\"Clicks **one** element of the page open in the work profile.\",\"buttons\":[{\"effect\":\"approve\",\"label\":\"Press it\"},{\"effect\":\"decline\",\"label\":\"Leave it\"}]}"
+      }
+    }
+  ]
+}

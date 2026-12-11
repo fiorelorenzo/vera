@@ -1,0 +1,458 @@
+/**
+ * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ *
+ * The model a project and a conversation pick for themselves (LOR-703). A model is a reference `<provider id>/<model id>`, as
+ * the tenant names it, or `<provider id>/<model id>#<account id>` when the person picked that plan account's copy of it (an old
+ * reference with no account means any of the person's accounts that grants the model). The head resolves a turn's model in this order: the conversation's choice, the project's, then the
+ * voice's own (its stored agent), which is where the tenant's routing already put it. A choice is honoured only when the
+ * signed-in person was granted it (the Settings service's `choices` for that person, `tenantChoices.js`): the check runs at execution on
+ * every turn, so a value written straight to the database, sent by API, or left over from a grant that was taken away never runs. A Settings service
+ * that cannot be asked grants nothing. A
+ * choice that is refused is skipped for that turn and the run carries a short note, in the person's language, so the reply
+ * says so once.
+ *
+ * What a reference means comes from the two values the host renders:
+ *   - `TENANT_MODEL_PROVIDERS`: `{ "<LibreChat endpoint>": { "<model id>": { providerId, providerKind } } }`, which turns a
+ *     reference into the endpoint (an agent's `provider`) and the model id the run uses;
+ *   - `TENANT_MODEL_CHOICES`: `[{ id, label, kind, endpoint, models: [{ id, label }] }]`, the names of every model (`modelLabelsOf`).
+ * Without the first nothing can be resolved and the feature is inert.
+ *
+ * The provider's own parameters apply: Anthropic-only parameters (prompt caching, thinking) go only to an agent whose client speaks Anthropic (the `anthropic` endpoint or a Claude plan's custom endpoint), the same rule `packages/core/model-providers.mjs` (`agentModelFields`) applies to a voice's stored agent, since
+ * another provider's client would send an unknown parameter to its API. `web_search` is the model's own web search (LOR-721): true
+ * on a provider that answers it (`NATIVE_WEB_SEARCH_KINDS`, `hasNativeWebSearch` there), false on an Anthropic agent that cannot (a
+ * server tool through the omp gateway fails every message), and absent otherwise.
+ */
+const { logger } = require('@librechat/data-schemas');
+const { humanizeModelId } = require('librechat-data-provider');
+const { fetchChoices } = require('./tenantChoices');
+
+/** An account id as the proxy's credential carries it (the same rule `tenantAccounts.js` and `subscriptionPrefix.ts` apply). */
+const ACCOUNT_ID = /^[A-Za-z0-9._@+-]{1,200}$/;
+
+/**
+ * The provider kinds whose models search the web themselves when the agent asks (`model_parameters.web_search: true`): Anthropic's
+ * server tool, the Responses API's `web_search`, and a Claude or ChatGPT plan through the subscription proxy. The same list as
+ * `hasNativeWebSearch` in `packages/core/model-providers.mjs`; `TENANT_MODEL_PROVIDERS` carries the kind of every model.
+ */
+const NATIVE_WEB_SEARCH_KINDS = Object.freeze(['anthropic', 'openai', 'subscription']);
+
+/** Parameters only the Anthropic client understands. */
+const ANTHROPIC_ONLY = Object.freeze([
+  'web_search',
+  'promptCache',
+  'promptCacheTtl',
+  'thinking',
+  'thinkingBudget',
+  'effort',
+  'topK',
+]);
+
+/**
+ * Whether the model's client speaks Anthropic Messages: LibreChat's built-in `anthropic` endpoint (a key, Vertex or the omp gateway) or a
+ * Claude plan, which is a custom endpoint named by its provider's id with `provider: anthropic`. The same rule as `speaksAnthropic` in
+ * `packages/core/model-providers.mjs`.
+ * @param {{ endpoint: string, providerKind?: string, service?: string }} target
+ */
+const speaksAnthropic = (target) =>
+  target.endpoint === 'anthropic' ||
+  (target.providerKind === 'subscription' && target.service === 'claude');
+
+/** The words the note and the refusal are written in, by the person's language (`Accept-Language`, English by default). */
+/** What a refused choice was chosen for, by where it was made. */
+const SUBJECTS = {
+  en: { project: 'project', turn: 'answer' },
+  it: { project: 'questo progetto', turn: 'questa risposta' },
+};
+
+const TEXTS = {
+  en: {
+    refusal: 'This model is not available to you.',
+    note: (source) =>
+      `Model choice: the model chosen for this ${SUBJECTS.en[source] ?? 'conversation'} is not available to this person, so this turn runs on the voice's own model. Say so once, in one short sentence at the start of your reply, and do not repeat it.`,
+  },
+  it: {
+    refusal: 'Questo modello non è disponibile per te.',
+    note: (source) =>
+      `Scelta del modello: il modello scelto per ${SUBJECTS.it[source] ?? 'questa conversazione'} non è disponibile per questa persona, quindi questo turno usa il modello della voce. Dillo una volta sola, in una frase breve all'inizio della risposta, e non ripeterlo.`,
+  },
+};
+
+/** @param {import('express').Request} req */
+const languageOf = (req) =>
+  String(req?.headers?.['accept-language'] ?? '')
+    .toLowerCase()
+    .startsWith('it')
+    ? 'it'
+    : 'en';
+
+/** @type {Record<string, { raw: string | undefined, value: unknown }>} */
+const parsed = {};
+
+/** The JSON value of the environment variable `name`, parsed once per value; null when absent or not JSON. */
+function envJson(name) {
+  const raw = process.env[name];
+  const cached = parsed[name];
+  if (cached != null && cached.raw === raw) {
+    return cached.value;
+  }
+  let value = null;
+  if (typeof raw === 'string' && raw.trim() !== '') {
+    try {
+      value = JSON.parse(raw);
+    } catch {
+      value = null;
+    }
+  }
+  parsed[name] = { raw, value };
+  return value;
+}
+
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/** `TENANT_MODEL_PROVIDERS`, or an empty map. */
+const providerMap = () => {
+  const value = envJson('TENANT_MODEL_PROVIDERS');
+  return isObject(value) ? value : {};
+};
+
+/**
+ * What a reference names: `{ ref, endpoint, modelId, providerId, providerKind, account }`, or null when the registry does not list
+ * it. `account` is the `#<account id>` suffix, split at the LAST `#`, or null. The registry is walked rather than the reference
+ * split at its first `/`, since a model id may hold a `/` itself.
+ * @param {unknown} ref
+ */
+function resolveRef(ref) {
+  if (typeof ref !== 'string' || ref === '') {
+    return null;
+  }
+  const at = ref.lastIndexOf('#');
+  const base = at < 0 ? ref : ref.slice(0, at);
+  const account = at < 0 ? null : ref.slice(at + 1);
+  if (account !== null && !ACCOUNT_ID.test(account)) {
+    return null;
+  }
+  for (const [endpoint, models] of Object.entries(providerMap())) {
+    if (!isObject(models)) {
+      continue;
+    }
+    for (const [modelId, owner] of Object.entries(models)) {
+      if (isObject(owner) && `${owner.providerId}/${modelId}` === base) {
+        return {
+          ref,
+          endpoint,
+          modelId,
+          providerId: owner.providerId,
+          providerKind: owner.providerKind,
+          service: typeof owner.service === 'string' ? owner.service : undefined,
+          account,
+        };
+      }
+    }
+  }
+  return null;
+}
+
+/** The reference of the model an agent carries (`provider` is the LibreChat endpoint), or null when the registry does not list it. */
+function refOfAgent(agent) {
+  const owner = providerMap()?.[agent?.provider]?.[agent?.model];
+  return isObject(owner) ? `${owner.providerId}/${agent.model}` : null;
+}
+
+/**
+ * Whether `groups` hold `ref`: `<provider>/<model>#<account>` only when that exact reference is in a group, `<provider>/<model>`
+ * (an old reference, any account) when any group holds that provider's model.
+ */
+const holds = (groups, ref) =>
+  Array.isArray(groups) &&
+  groups.some(
+    (group) =>
+      Array.isArray(group?.models) &&
+      group.models.some((model) =>
+        ref.includes('#') ? model?.ref === ref : `${group.providerId}/${model?.id}` === ref,
+      ),
+  );
+
+/**
+ * Whether `user` was granted `ref`, from the Settings service's answer for them (`groups`, when the caller has asked already). The
+ * voice's own model needs no listing: it is never an override. Nothing is granted when the service cannot be asked.
+ * @param {{ email?: string } | null | undefined} user
+ * @param {string} ref
+ * @param {object[] | null} [groups]
+ */
+async function mayPick(user, ref, groups) {
+  return holds(groups === undefined ? await fetchChoices(user) : groups, ref);
+}
+
+/**
+ * The refusal text when `user` may not set `ref` as a project's or a conversation's model, else null. Used by the routes that
+ * write the choice, so a person is told at once; execution checks again.
+ * @param {{ email?: string } | null | undefined} user
+ * @param {string} ref
+ * @param {import('express').Request} req
+ * @returns {Promise<string | null>}
+ */
+async function overrideRefusal(user, ref, req) {
+  return resolveRef(ref) != null && (await mayPick(user, ref))
+    ? null
+    : TEXTS[languageOf(req)].refusal;
+}
+
+/**
+ * The picker's groups for `user`, for `/api/config`'s `modelChoices`: the Settings service's groups for them (one per plan account
+ * or key, with the models they hold on it), cut down to the models the registry lists under that provider, a group with none left
+ * omitted. Empty when nothing is granted or the service cannot be asked.
+ * @param {{ email?: string } | null | undefined} user
+ */
+async function modelChoicesOf(user) {
+  const groups = await fetchChoices(user);
+  const listed = providerMap();
+  return (groups ?? []).flatMap((group) => {
+    const models = (Array.isArray(group?.models) ? group.models : [])
+      .filter(
+        (model) =>
+          typeof model?.id === 'string' &&
+          listed?.[model.endpoint]?.[model.id]?.providerId === group.providerId,
+      )
+      .map((model) => ({ ...model, label: displayLabel(model) }));
+    return models.length > 0 ? [{ ...group, models }] : [];
+  });
+}
+
+/**
+ * The name a person reads for a catalog model: its label, unless the catalog only repeats the id there (the live catalog carried
+ * `label: "claude-opus-5-5"` on 2026-10-29), in which case the name is derived from the id, as for a model with no label.
+ * @param {{ id: string, label?: unknown }} model
+ */
+function displayLabel(model) {
+  return typeof model.label === 'string' && model.label !== '' && model.label !== model.id
+    ? model.label
+    : humanizeModelId(model.id);
+}
+
+/**
+ * The display label of every model the head can meet, `{ [endpoint]: { [modelId]: label } }`, whatever `user` may pick: a voice runs
+ * on a model its person's role does not list, and the model chip names it by label, not by its id (LOR-729). The catalog's label
+ * wins; a model the registry lists (`TENANT_MODEL_PROVIDERS`) with no catalog label reads by a name derived from its id
+ * (`claude-opus-5-5` -> "Claude Opus 5.5"), so no model of the registry is left to show a raw id. Names only.
+ */
+function modelLabelsOf() {
+  const choices = envJson('TENANT_MODEL_CHOICES');
+  const labels = {};
+  for (const [endpoint, models] of Object.entries(providerMap())) {
+    if (!isObject(models)) {
+      continue;
+    }
+    for (const id of Object.keys(models)) {
+      labels[endpoint] = { ...labels[endpoint], [id]: humanizeModelId(id) };
+    }
+  }
+  for (const provider of Array.isArray(choices) ? choices : []) {
+    if (typeof provider?.endpoint !== 'string') {
+      continue;
+    }
+    for (const model of Array.isArray(provider.models) ? provider.models : []) {
+      if (typeof model?.id === 'string') {
+        labels[provider.endpoint] = {
+          ...labels[provider.endpoint],
+          [model.id]: displayLabel(model),
+        };
+      }
+    }
+  }
+  return labels;
+}
+
+/**
+ * The agent's parameters for the model it now runs on: the voice's own, with the Anthropic-only ones kept on an Anthropic agent and
+ * dropped on any other, and `web_search` set by what the model's provider can do, as `agentModelFields` does for a stored voice.
+ * @param {{ endpoint: string, providerKind?: string, service?: string }} target the model it runs on: the LibreChat provider the agent now carries, and the kind (and service) of its provider
+ * @param {Record<string, unknown> | undefined} parameters
+ */
+function parametersFor(target, parameters) {
+  const next = { ...parameters };
+  const searches = NATIVE_WEB_SEARCH_KINDS.includes(target.providerKind);
+  if (speaksAnthropic(target)) {
+    return { ...next, web_search: searches };
+  }
+  for (const key of ANTHROPIC_ONLY) {
+    delete next[key];
+  }
+  return searches ? { ...next, web_search: true } : next;
+}
+
+/**
+ * Resolves the model of this turn. `candidates` are the choices in the order of resolution, `[{ source: 'conversation' |
+ * 'project' | 'turn', ref }]` (a missing `ref` is skipped); the first one the registry lists and the person may pick wins, and every
+ * one skipped before it makes the note. The voice's own model needs no choice: a candidate equal to it changes nothing.
+ * Returns `agent` untouched when nothing wins.
+ *
+ * `origin` is what the agent ran on before, kept for what must not follow the override (the title model).
+ * @param {object} params
+ * @param {{ email?: string } | null | undefined} params.user the verified session's user
+ * @param {{ provider?: string, model?: string, model_parameters?: Record<string, unknown> }} params.agent the stored agent
+ * @param {Array<{ source: 'turn' | 'conversation' | 'project', ref?: string | null }>} params.candidates
+ * @param {import('express').Request} params.req
+ * @returns {Promise<{ agent: object, applied: { source: string, ref: string, account: string | null } | null, note: string | null, origin: { provider?: string, model?: string } | null }>}
+ */
+async function applyModelOverride({ user, agent, candidates, req }) {
+  const own = refOfAgent(agent);
+  let skipped = null;
+  /** The person's groups, asked once and only when a candidate needs them. */
+  let groups;
+  const noteOf = () => (skipped == null ? null : TEXTS[languageOf(req)].note(skipped));
+  for (const { source, ref } of candidates) {
+    if (typeof ref !== 'string' || ref === '') {
+      continue;
+    }
+    if (ref === own) {
+      return { agent, applied: null, note: noteOf(), origin: null };
+    }
+    const target = resolveRef(ref);
+    if (target != null && groups === undefined) {
+      groups = await fetchChoices(user);
+    }
+    if (target == null || !holds(groups, ref)) {
+      skipped ??= source;
+      continue;
+    }
+    return {
+      agent: {
+        ...agent,
+        provider: target.endpoint,
+        model: target.modelId,
+        model_parameters: parametersFor(target, {
+          ...agent.model_parameters,
+          model: target.modelId,
+        }),
+      },
+      applied: { source, ref, account: target.account },
+      note: noteOf(),
+      origin: { provider: agent.provider, model: agent.model },
+    };
+  }
+  return {
+    agent,
+    applied: null,
+    note: noteOf(),
+    origin: null,
+  };
+}
+
+/**
+ * The agent as the voice stored it, for what must not follow the override: the title and the activity labels keep the voice's own
+ * model and endpoint (their title model is configured on the voice's provider). `agent` itself when no override ran.
+ * @template {{ modelOverrideOrigin?: { provider?: string, model?: string } | null }} T
+ * @param {T} agent the initialized agent of the run
+ * @returns {T}
+ */
+function withoutModelOverride(agent) {
+  const origin = agent?.modelOverrideOrigin;
+  if (origin == null) {
+    return agent;
+  }
+  return {
+    ...agent,
+    endpoint: origin.provider,
+    provider: origin.provider,
+    model: origin.model,
+    model_parameters: { ...agent.model_parameters, model: origin.model },
+  };
+}
+
+/**
+ * Appends `note` to `config.additional_instructions` (never to `instructions`, which stay the voice's own), like `tenantReach.js`.
+ * @param {{ additional_instructions?: string }} config the initialized agent of this turn
+ * @param {string | null} note
+ */
+function addModelNote(config, note) {
+  if (note != null) {
+    config.additional_instructions = [config.additional_instructions ?? '', note]
+      .filter(Boolean)
+      .join('\n\n');
+  }
+}
+
+/**
+ * TENANT-ONLY (LOR-703): applies the conversation's or the project's model choice to the stored agent of this turn.
+ *
+ * The conversation's choice is the stored one; a conversation that does not exist yet (its first turn) has none, so the
+ * choice the composer sent in the body stands in for it, and `persist` is that value for the save of the new conversation.
+ * Nothing in the body counts for a conversation that exists: it changes through its own route, except one regenerated answer
+ * (LOR-1055): `turnModelOverride`, sent with `isRegenerate`, runs that turn on another model first, is never stored, and goes
+ * through the same checks as any choice. The project is the
+ * conversation's stored project, or, for a new conversation, the one the body names; the lookup is scoped to the person.
+ * `tenantModel.applyModelOverride` does the rest: the registry, the person's allowed list, the provider's own parameters.
+ * @param {object} params
+ * @param {(user: string, projectId: string) => Promise<{ modelOverride?: string } | null>} params.getChatProject
+ * @returns {Promise<{ agent: object, note: string | null, origin: object | null, applied: { source: string, ref: string, account: string | null } | null, persist: string | undefined }>}
+ */
+async function resolveTurnModel({
+  req,
+  endpointOption,
+  requestConversation,
+  storedAgent,
+  getChatProject,
+}) {
+  const isNew = requestConversation == null;
+  const bodyChoice = typeof req.body?.modelOverride === 'string' ? req.body.modelOverride : null;
+  const conversationRef = isNew ? bodyChoice : requestConversation.modelOverride;
+  const turnRef =
+    !isNew && req.body?.isRegenerate === true && typeof req.body?.turnModelOverride === 'string'
+      ? req.body.turnModelOverride
+      : null;
+  const projectId = isNew
+    ? (endpointOption.chatProjectId ?? req.body?.chatProjectId)
+    : requestConversation.chatProjectId;
+  let projectRef = null;
+  if (typeof projectId === 'string' && projectId !== '') {
+    try {
+      projectRef = (await getChatProject(req.user.id, projectId))?.modelOverride ?? null;
+    } catch (error) {
+      logger.warn('[tenantModel] Could not read the project model', error);
+    }
+  }
+  const result = await applyModelOverride({
+    user: req.user,
+    agent: storedAgent,
+    candidates: [
+      { source: 'turn', ref: turnRef },
+      { source: 'conversation', ref: conversationRef },
+      { source: 'project', ref: projectRef },
+    ],
+    req,
+  });
+  const applied = result.applied;
+  /** The account the person picked reaches `subscriptionFetch` through `req.user` (the object the model clients are built from);
+   *  cleared when none was picked, so nothing of an earlier turn stays. It only ever comes from a reference `holds` validated. */
+  if (req.user != null) {
+    if (applied?.account != null) {
+      req.user.subscriptionAccount = applied.account;
+    } else {
+      delete req.user.subscriptionAccount;
+    }
+  }
+  /** A new conversation keeps its choice only when it is the one that ran: a refused one is not stored. */
+  const persist =
+    isNew && bodyChoice != null && applied?.source === 'conversation' ? bodyChoice : undefined;
+  if (result.agent !== storedAgent && endpointOption.model_parameters?.model != null) {
+    endpointOption.model_parameters = {
+      ...endpointOption.model_parameters,
+      model: result.agent.model,
+    };
+  }
+  return { agent: result.agent, note: result.note, origin: result.origin, applied, persist };
+}
+
+module.exports = {
+  resolveTurnModel,
+  resolveRef,
+  mayPick,
+  overrideRefusal,
+  modelChoicesOf,
+  modelLabelsOf,
+  applyModelOverride,
+  addModelNote,
+  withoutModelOverride,
+  parametersFor,
+  languageOf,
+};

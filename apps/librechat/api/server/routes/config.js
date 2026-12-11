@@ -1,0 +1,518 @@
+const express = require('express');
+const {
+  isEnabled,
+  resolveEmailChangeSettings,
+  checkEmailConfig,
+  isLangfuseSettingsAvailable,
+  getLangfuseSettingsAccess,
+  isLangfuseFanoutEnabled,
+  getBalanceConfig,
+  getCloudFrontConfig,
+  getAppConfigOptionsFromUser,
+  resolveBuildInfo,
+  resolveTitleTiming,
+  getConversationTitleCapabilities,
+  sanitizeModelSpecs,
+  excludeHiddenModelSpecs,
+  isFileSnapshotEnabled,
+  getEndpointsDropParamsMap,
+  resolveCodeEnvironmentDecisionVersion,
+  isPasskeyEnabled,
+  buildPreLoginInterface,
+  resolveMaxPasskeysPerUser,
+  resolveCodeEnvironmentMoveCapabilities,
+  resolveCodeWorkspaceInheritanceCapability,
+  resolveCodeEnvironmentTransitionVersion,
+  getTenantTexts,
+  loadConversationListLimits,
+  getClientLimits,
+  resolvePullRequestCapabilities,
+  resolvePreLoginAppConfig,
+  withSafePolicyLinks,
+} = require('@librechat/api');
+const {
+  DEFAULT_MCP_APP_CSP_LIMITS,
+  EModelEndpoint,
+  defaultSocialLogins,
+  resolveMCPAppsPolicy,
+} = require('librechat-data-provider');
+const { logger, SystemCapabilities, configCapability } = require('@librechat/data-schemas');
+const { hasCapability, getHeldCapabilities } = require('~/server/middleware/roles/capabilities');
+const { getLdapConfig } = require('~/server/services/Config/ldap');
+const { getRumConfig } = require('~/server/services/Config/rum');
+const { getAppConfig } = require('~/server/services/Config/app');
+const { filterModelSpecs, filterTenantTexts } = require('~/server/services/tenantVoices');
+const {
+  settingsAccess,
+  sectionsOf,
+  canPickVoice,
+  can,
+  tenantActive,
+} = require('~/server/services/tenantAccess');
+const { modelChoicesOf, modelLabelsOf } = require('~/server/services/tenantModel');
+const { isMemoryBrowserConfigured } = require('~/server/services/memoryBrowser');
+const { isArtifactsConfigured } = require('~/server/services/publishedArtifacts');
+const { isQuickPromptsEnabled } = require('~/server/services/quickPrompts/config');
+const { getTenantFace } = require('~/server/services/tenantFace');
+
+const router = express.Router();
+
+/** Product patch: read the deployment's texts once at boot, so a malformed `TENANT_TEXTS` is
+ *  logged at startup and not at the first request. */
+getTenantTexts();
+const emailLoginEnabled =
+  process.env.ALLOW_EMAIL_LOGIN === undefined || isEnabled(process.env.ALLOW_EMAIL_LOGIN);
+const passwordResetEnabled = isEnabled(process.env.ALLOW_PASSWORD_RESET);
+
+const sharedLinksEnabled =
+  process.env.ALLOW_SHARED_LINKS === undefined || isEnabled(process.env.ALLOW_SHARED_LINKS);
+
+const publicSharedLinksEnabled =
+  sharedLinksEnabled && isEnabled(process.env.ALLOW_SHARED_LINKS_PUBLIC);
+
+const sharePointFilePickerEnabled = isEnabled(process.env.ENABLE_SHAREPOINT_FILEPICKER);
+const openidReuseTokens = isEnabled(process.env.OPENID_REUSE_TOKENS);
+
+/**
+ * Resolve build metadata eagerly at module load so the first `/api/config`
+ * request does not pay the cost of `execFileSync('git', ...)` on the hot path.
+ * The resolver caches its result after the first call.
+ */
+resolveBuildInfo();
+
+function isBirthday() {
+  const today = new Date();
+  return today.getMonth() === 1 && today.getDate() === 11;
+}
+
+/**
+ * Pre-login fields rendered by the unauthenticated login, registration, password-reset,
+ * and email-verification pages. Any field added here is readable by anonymous callers
+ * of `GET /api/config`, so keep this set strictly to what those pages need.
+ *
+ * See client consumers under `client/src/components/Auth/` and `client/src/routes/Layouts/Startup.tsx`.
+ */
+function buildPreLoginPayload() {
+  const isOpenIdEnabled =
+    !!process.env.OPENID_CLIENT_ID &&
+    (isEnabled(process.env.OPENID_USE_PKCE) || !!process.env.OPENID_CLIENT_SECRET?.trim()) &&
+    !!process.env.OPENID_ISSUER &&
+    !!process.env.OPENID_SESSION_SECRET;
+
+  const isSamlEnabled =
+    !!process.env.SAML_ENTRY_POINT &&
+    !!process.env.SAML_ISSUER &&
+    !!process.env.SAML_CERT &&
+    !!process.env.SAML_SESSION_SECRET;
+
+  const ldap = getLdapConfig();
+
+  /** @type {Partial<TStartupConfig>} */
+  const payload = {
+    appTitle: process.env.APP_TITLE || 'LibreChat',
+    discordLoginEnabled: !!process.env.DISCORD_CLIENT_ID && !!process.env.DISCORD_CLIENT_SECRET,
+    facebookLoginEnabled: !!process.env.FACEBOOK_CLIENT_ID && !!process.env.FACEBOOK_CLIENT_SECRET,
+    githubLoginEnabled: !!process.env.GITHUB_CLIENT_ID && !!process.env.GITHUB_CLIENT_SECRET,
+    googleLoginEnabled: !!process.env.GOOGLE_CLIENT_ID && !!process.env.GOOGLE_CLIENT_SECRET,
+    appleLoginEnabled:
+      !!process.env.APPLE_CLIENT_ID &&
+      !!process.env.APPLE_TEAM_ID &&
+      !!process.env.APPLE_KEY_ID &&
+      !!process.env.APPLE_PRIVATE_KEY_PATH,
+    passkeyLoginEnabled: isPasskeyEnabled(),
+    openidLoginEnabled: isOpenIdEnabled,
+    openidLabel: process.env.OPENID_BUTTON_LABEL || 'Continue with OpenID',
+    openidImageUrl: process.env.OPENID_IMAGE_URL,
+    openidAutoRedirect: isEnabled(process.env.OPENID_AUTO_REDIRECT),
+    samlLoginEnabled: !isOpenIdEnabled && isSamlEnabled,
+    samlLabel: process.env.SAML_BUTTON_LABEL,
+    samlImageUrl: process.env.SAML_IMAGE_URL,
+    serverDomain: process.env.DOMAIN_SERVER || 'http://localhost:3080',
+    emailLoginEnabled,
+    registrationEnabled: !ldap?.enabled && isEnabled(process.env.ALLOW_REGISTRATION),
+    socialLoginEnabled: isEnabled(process.env.ALLOW_SOCIAL_LOGIN),
+    emailEnabled: checkEmailConfig(),
+    passwordResetEnabled,
+    twoFactorAuthenticationRequired: isEnabled(process.env.ENFORCE_TWO_FACTOR_AUTHENTICATION),
+  };
+
+  const minPasswordLength = parseInt(process.env.MIN_PASSWORD_LENGTH, 10);
+  if (minPasswordLength && !isNaN(minPasswordLength)) {
+    payload.minPasswordLength = minPasswordLength;
+  }
+
+  if (ldap) {
+    payload.ldap = ldap;
+  }
+
+  return payload;
+}
+
+/**
+ * Fields shared by authenticated chat and share-view config. Anonymous share
+ * views receive these through `/api/share/:shareId/config` after share access
+ * checks, not through the generic startup config endpoint.
+ */
+function buildPublicSharePayload() {
+  /** @type {Partial<TStartupConfig>} */
+  const payload = {
+    analyticsGtmId: process.env.ANALYTICS_GTM_ID,
+  };
+
+  if (typeof process.env.CUSTOM_FOOTER === 'string') {
+    payload.customFooter = process.env.CUSTOM_FOOTER;
+  }
+
+  return payload;
+}
+
+/**
+ * Post-login fields appended only when `req.user` is present. These describe the
+ * authenticated UX (account-settings links, share-link feature flags, birthday icon,
+ * openid token-reuse marker) and are not needed on the pre-login screens, so they
+ * are not exposed to unauthenticated callers.
+ */
+function buildPostLoginPayload(appConfig) {
+  /** @type {Partial<TStartupConfig>} */
+  const payload = {
+    showBirthdayIcon:
+      isBirthday() ||
+      isEnabled(process.env.SHOW_BIRTHDAY_ICON) ||
+      process.env.SHOW_BIRTHDAY_ICON === '',
+    helpAndFaqURL: process.env.HELP_AND_FAQ_URL || 'https://librechat.ai',
+    /** Product patch: the account menu offers the memory view only where one is configured. */
+    memoryBrowserEnabled: isMemoryBrowserConfigured(),
+    /** Product patch: the tenant also has a group memory, so the memory view offers its second tab. */
+    memoryGroupEnabled: isMemoryBrowserConfigured('group'),
+    /** Product patch: the box's artifacts directory is mounted, so the head offers the artifacts page. */
+    artifactsEnabled: isArtifactsConfigured(),
+    /** Product patch (LOR-762): the tenant turned quick prompts on, so the new chat screen asks for them and Account settings offers "Clear suggestions". */
+    quickPromptsEnabled: isQuickPromptsEnabled(),
+    /** Product patch: this deployment has a dispatch layer behind it, so the head lists its runs (the tasks tray and
+     * the run references) and polls `/api/tenant/runs`; a tenant without one never asks. */
+    dispatchEnabled: process.env.TENANT_DISPATCH_ENABLED === 'true',
+    /** Product patch: this deployment has the escalation service behind it, so the head lists and answers the person's
+     * open questions (a password request, a gate no run's panel answers) in cards and polls `/api/tenant/asks`. */
+    escalationEnabled: process.env.TENANT_ESCALATION_ENABLED === 'true',
+    /** Product patch: this deployment has the live browser service, so the page draws the browser panel (a right-hand
+     * column or a sheet) and its header button, and reads `/api/tenant/browser/stream`; off, the per-profile card stays. */
+    browserPanelEnabled: process.env.TENANT_BROWSER_PANEL === 'true',
+    settingsEnabled:
+      (process.env.TENANT_SETTINGS_URL ?? '') !== '' &&
+      (process.env.TENANT_SETTINGS_API_KEY ?? '') !== '',
+    /** Product patch (LOR-707): the skills service is behind this deployment, so the Settings area has a Skills area for
+     * the team's skills (`/api/tenant/team-skills`). */
+    teamSkillsEnabled:
+      (process.env.TENANT_SKILLS_URL ?? '') !== '' && (process.env.SKILLS_API_KEY ?? '') !== '',
+    /** Product patch (LOR-701): the subscription proxy is behind this deployment (`TENANT_SUBSCRIPTION_PROXY_URL`), so the Settings
+     * area has an Accounts area where an administrator connects a plan before any provider spends it. */
+    subscriptionProxyEnabled: (process.env.TENANT_SUBSCRIPTION_PROXY_URL ?? '') !== '',
+    sharedLinksEnabled,
+    publicSharedLinksEnabled,
+    openidReuseTokens,
+    ragEnabled: Boolean(process.env.RAG_API_URL?.trim()),
+    /** Read inline (not module-level) for per-request evaluation and test isolation */
+    allowAccountDeletion:
+      process.env.ALLOW_ACCOUNT_DELETION === undefined ||
+      isEnabled(process.env.ALLOW_ACCOUNT_DELETION),
+    allowEmailChange: resolveEmailChangeSettings(appConfig?.emailChange).enabled,
+    maxPasskeysPerUser: resolveMaxPasskeysPerUser(appConfig?.passkeys),
+  };
+
+  /** Product patch: the text the deployment gives in more than one language. Absent when it
+   *  gives one, so the answer of a one-language deployment is the one it always was. */
+  const tenantTexts = getTenantTexts();
+  if (tenantTexts) {
+    payload.tenantTexts = tenantTexts;
+  }
+
+  return payload;
+}
+
+function buildBuildInfoPayload(interfaceConfig) {
+  if (interfaceConfig?.buildInfo === false) {
+    return undefined;
+  }
+  const info = resolveBuildInfo();
+  if (!info.commit && !info.branch && !info.buildDate) {
+    return undefined;
+  }
+  return {
+    commit: info.commit,
+    commitShort: info.commitShort,
+    branch: info.branch,
+    buildDate: info.buildDate,
+  };
+}
+
+function buildWebSearchConfig(appConfig) {
+  const ws = appConfig?.webSearch;
+  if (!ws) {
+    return undefined;
+  }
+  const { searchProvider, scraperProvider, rerankerType } = ws;
+  if (!searchProvider && !scraperProvider && !rerankerType) {
+    return undefined;
+  }
+  return {
+    ...(searchProvider && { searchProvider }),
+    ...(scraperProvider && { scraperProvider }),
+    ...(rerankerType && { rerankerType }),
+  };
+}
+
+function buildCloudFrontStartupConfig() {
+  const config = getCloudFrontConfig();
+  if (
+    config?.imageSigning !== 'cookies' ||
+    !config.domain ||
+    !config.cookieDomain ||
+    !config.privateKey ||
+    !config.keyPairId
+  ) {
+    return undefined;
+  }
+
+  return {
+    cookieRefresh: {
+      endpoint: '/api/auth/cloudfront/refresh',
+      domain: config.domain,
+    },
+  };
+}
+
+router.get('/', async function (req, res) {
+  try {
+    const preLoginPayload = buildPreLoginPayload();
+    const publicSharePayload = buildPublicSharePayload();
+
+    if (!req.user) {
+      const baseConfig = await resolvePreLoginAppConfig(getAppConfig);
+
+      /** @type {Partial<TStartupConfig>} */
+      const payload = {
+        ...preLoginPayload,
+        socialLogins: baseConfig?.registration?.socialLogins ?? defaultSocialLogins,
+        turnstile: baseConfig?.turnstileConfig,
+        rum: getRumConfig(baseConfig?.config?.telemetry),
+        clientLimits: getClientLimits(baseConfig?.config?.clientLimits),
+      };
+
+      const interfaceConfig = baseConfig?.interfaceConfig;
+      const preLoginInterface = buildPreLoginInterface(interfaceConfig);
+      if (preLoginInterface) {
+        payload.interface = preLoginInterface;
+      }
+
+      const unauthBuildInfo = buildBuildInfoPayload(interfaceConfig);
+      if (unauthBuildInfo) {
+        payload.buildInfo = unauthBuildInfo;
+      }
+
+      return res.status(200).send(payload);
+    }
+
+    const [appConfig, conversationListLimits] = await Promise.all([
+      getAppConfig({
+        ...getAppConfigOptionsFromUser(req.user),
+        failClosed: true,
+      }),
+      loadConversationListLimits(getAppConfig),
+    ]);
+    const codeEnvironmentDecisionVersion = resolveCodeEnvironmentDecisionVersion(
+      process.env.CODE_ENVIRONMENT_DECISION_VERSION,
+    );
+    const codeEnvironmentMoveCapabilities = resolveCodeEnvironmentMoveCapabilities(appConfig);
+    const codeEnvironmentTransitionVersion = resolveCodeEnvironmentTransitionVersion(appConfig);
+
+    const endpointsDropParamsMap = getEndpointsDropParamsMap(appConfig?.endpoints);
+
+    const balanceConfig = getBalanceConfig(appConfig);
+    const cloudFront = buildCloudFrontStartupConfig();
+    const langfuseFanoutEnabled = isLangfuseFanoutEnabled();
+    const langfuseSettingsAvailable = isLangfuseSettingsAvailable();
+    let canManageLangfuse = false;
+    // Running a sync also requires the prompt-management capability.
+    let langfusePromptManageAccess = false;
+
+    if (langfuseSettingsAvailable) {
+      try {
+        const userId = req.user.id ?? req.user._id?.toString();
+        if (userId) {
+          const capabilityUser = {
+            id: userId,
+            role: req.user.role ?? '',
+            tenantId: req.user.tenantId,
+            idOnTheSource: req.user.idOnTheSource ?? null,
+          };
+          const held = await getHeldCapabilities(capabilityUser, [
+            SystemCapabilities.ACCESS_ADMIN,
+            SystemCapabilities.MANAGE_CONFIGS,
+            configCapability('langfuse'),
+            SystemCapabilities.MANAGE_PROMPTS,
+          ]);
+          const hasAdminAccess = held.has(SystemCapabilities.ACCESS_ADMIN);
+          canManageLangfuse =
+            hasAdminAccess &&
+            (held.has(SystemCapabilities.MANAGE_CONFIGS) || held.has(configCapability('langfuse')));
+          langfusePromptManageAccess =
+            canManageLangfuse && held.has(SystemCapabilities.MANAGE_PROMPTS);
+        }
+      } catch (err) {
+        logger.warn(`[config] Langfuse capability check failed: ${err.message}`);
+      }
+    }
+
+    /** @type {TStartupConfig} */
+    const payload = {
+      ...preLoginPayload,
+      ...publicSharePayload,
+      ...buildPostLoginPayload(appConfig),
+      ...getConversationTitleCapabilities(appConfig?.interfaceConfig),
+      conversationListLimits,
+      sharedLinksSnapshotFilesEnabled: sharedLinksEnabled && isFileSnapshotEnabled(appConfig),
+      socialLogins: appConfig?.registration?.socialLogins ?? defaultSocialLogins,
+      projects: appConfig?.projects,
+      interface: withSafePolicyLinks(appConfig?.interfaceConfig),
+      titleGenerationTiming: resolveTitleTiming({
+        appConfig,
+        endpoint: EModelEndpoint.agents,
+      }),
+      turnstile: appConfig?.turnstileConfig,
+      /** TENANT-ONLY: only the voices the signed-in person's role allows (LOR-639). */
+      modelSpecs: sanitizeModelSpecs(
+        excludeHiddenModelSpecs(
+          filterModelSpecs(req.user, appConfig?.modelSpecs, getTenantTexts()),
+        ),
+      ),
+      balance: balanceConfig,
+      bundlerURL: process.env.SANDPACK_BUNDLER_URL,
+      staticBundlerURL: process.env.SANDPACK_STATIC_BUNDLER_URL,
+      sharePointFilePickerEnabled,
+      sharePointBaseUrl: process.env.SHAREPOINT_BASE_URL,
+      sharePointPickerGraphScope: process.env.SHAREPOINT_PICKER_GRAPH_SCOPE,
+      sharePointPickerSharePointScope: process.env.SHAREPOINT_PICKER_SHAREPOINT_SCOPE,
+      conversationImportMaxFileSize: process.env.CONVERSATION_IMPORT_MAX_FILE_SIZE_BYTES
+        ? parseInt(process.env.CONVERSATION_IMPORT_MAX_FILE_SIZE_BYTES, 10)
+        : 0,
+      langfuseFanoutEnabled,
+      ...getLangfuseSettingsAccess(canManageLangfuse),
+      langfusePromptManageAccess,
+      insightsEnabled: isEnabled(process.env.ENABLE_INSIGHTS),
+      /** Lets the client skip the pull request lookup entirely when the feature is off. */
+      ...resolvePullRequestCapabilities(appConfig, process.env),
+      compactionEnabled: appConfig?.summarization?.enabled !== false,
+      ...(codeEnvironmentDecisionVersion != null ? { codeEnvironmentDecisionVersion } : {}),
+      mcpApps: resolveMCPAppsPolicy(
+        appConfig?.mcpSettings?.apps,
+        appConfig?.mcpAppSandbox ?? DEFAULT_MCP_APP_CSP_LIMITS,
+        appConfig?.mcpAppSandbox?.maxPersistedAppBytes,
+        appConfig?.mcpAppSandbox?.maxAdmissionRequestsPerMinute,
+        appConfig?.mcpAppSandbox?.url,
+        appConfig?.mcpAppSandbox?.maxActiveViews,
+        appConfig?.mcpAppSandbox?.maxActionPreviewChars,
+        appConfig?.mcpAppSandbox?.operationLimits,
+      ),
+      ...codeEnvironmentMoveCapabilities,
+      ...resolveCodeWorkspaceInheritanceCapability(process.env.CODE_ENVIRONMENT_DECISION_VERSION),
+      ...(codeEnvironmentTransitionVersion != null ? { codeEnvironmentTransitionVersion } : {}),
+      ...(cloudFront ? { cloudFront } : {}),
+      rum: getRumConfig(appConfig?.config?.telemetry),
+      clientLimits: getClientLimits(appConfig?.config?.clientLimits),
+      fileUploadSseEnabled: isEnabled(process.env.FILE_UPLOAD_SSE_ENABLED),
+      endpointsDropParamsMap: endpointsDropParamsMap,
+      /** TENANT-ONLY: what the Settings area may show this person, each boolean from `can()` (LOR-639). */
+      settingsAccess: settingsAccess(req.user),
+      /**
+       * TENANT-ONLY: the sections of the rail this person sees (LOR-696), from their role in the tenant file and never from the
+       * client. A route of a section answers 403 to a person without it, whatever this list says.
+       */
+      sections: sectionsOf(req.user),
+      /**
+       * TENANT-ONLY (LOR-708): with the tenant layer a database skill is its author's alone, and the head adds a person's own
+       * skills to the catalog of every agent on top of its allowlist (`resolveAgentScopedSkillIds`). The `$` picker reads this to
+       * offer them on an agent whose allowlist does not name them; without the layer the head is plain upstream and adds nothing.
+       */
+      personalSkills: tenantActive(),
+      /**
+       * TENANT-ONLY: the models this person may pick besides their voice's own (LOR-699), from their role in the tenant file:
+       * `['*']` for every model, `[]` for the voice's own only. Read by the model picker; enforced by a later card.
+       */
+      /**
+       * TENANT-ONLY (LOR-761): whether this person sees the voice picker, from their role in the tenant file and never from the client.
+       * `false`: the picker and the voice mention are hidden and every new chat opens on the person's start voice (the spec in
+       * `modelSpecs` marked `default`); the agents chat route refuses a new chat on another voice whatever this says.
+       */
+      voicePicker: canPickVoice(req.user),
+      /**
+       * TENANT-ONLY (LOR-703): the providers and models this person may pick for a project or a conversation, with the names the
+       * picker shows: the Settings service's groups for them (one per plan account or key they may use); `[]` when nothing is granted or the
+       * service cannot be asked.
+       */
+      modelChoices: await modelChoicesOf(req.user),
+      /** TENANT-ONLY (LOR-729): every model's label by endpoint and id, so a voice's own model reads by name, not id, whatever the role lists. */
+      modelLabels: modelLabelsOf(),
+      /** TENANT-ONLY (LOR-729): the time zone a new schedule starts in, when the tenant names one (`locale.timezone`); else the browser's. */
+      ...((process.env.TENANT_TIMEZONE ?? '').trim() !== ''
+        ? { defaultTimezone: process.env.TENANT_TIMEZONE.trim() }
+        : {}),
+      /**
+       * TENANT-ONLY: the tasks tray and the browser panel are this person's only when they hold the capability behind them
+       * (`dispatch.use`, `browser.use`): without it the dispatch and live routes answer 403, so the page would poll a refusal.
+       */
+      dispatchEnabled:
+        process.env.TENANT_DISPATCH_ENABLED === 'true' && can(req.user, 'dispatch.use'),
+      browserPanelEnabled:
+        process.env.TENANT_BROWSER_PANEL === 'true' && can(req.user, 'browser.use'),
+    };
+
+    /** TENANT-ONLY (LOR-1015): the root voice's face (its palette entry and the lines the tenant wrote for it), when the tenant has it on. */
+    const face = getTenantFace();
+    if (face) {
+      payload.face = face;
+    }
+
+    /** TENANT-ONLY (LOR-729): the translated voice texts of the voices this person may use, naming no voice they may not. */
+    if (payload.tenantTexts) {
+      payload.tenantTexts = filterTenantTexts(req.user, payload.tenantTexts, appConfig?.modelSpecs);
+    }
+
+    const webSearch = buildWebSearchConfig(appConfig);
+    if (webSearch) {
+      payload.webSearch = webSearch;
+    }
+
+    const buildInfo = buildBuildInfoPayload(appConfig?.interfaceConfig);
+    if (buildInfo) {
+      payload.buildInfo = buildInfo;
+    }
+
+    const adminPanelURL = process.env.ADMIN_PANEL_URL;
+    if (adminPanelURL || !payload.allowAccountDeletion) {
+      try {
+        const userId = req.user.id ?? req.user._id?.toString();
+        if (userId) {
+          const hasAdminAccess = await hasCapability(
+            { id: userId, role: req.user.role ?? '', tenantId: req.user.tenantId },
+            SystemCapabilities.ACCESS_ADMIN,
+          );
+          if (hasAdminAccess && adminPanelURL) {
+            payload.adminPanelURL = adminPanelURL;
+          }
+          if (hasAdminAccess && !payload.allowAccountDeletion) {
+            payload.allowAccountDeletion = true;
+          }
+        }
+      } catch (err) {
+        logger.warn(`[config] ACCESS_ADMIN capability check failed: ${err.message}`);
+      }
+    }
+
+    return res.status(200).send(payload);
+  } catch (err) {
+    logger.error('Error in startup config', err);
+    return res.status(500).send({ error: 'Failed to load startup config' });
+  }
+});
+
+module.exports = router;

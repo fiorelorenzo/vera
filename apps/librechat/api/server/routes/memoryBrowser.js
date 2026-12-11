@@ -1,0 +1,372 @@
+const express = require('express');
+const { logger } = require('@librechat/data-schemas');
+const {
+  MEMORY_TYPES,
+  ARCHIVES,
+  MAX_FILTER_TAGS,
+  MAX_TAG_CHARS,
+  MAX_SEARCH_CHARS,
+  DEFAULT_LIMIT,
+  MAX_LIMIT,
+  MAX_OFFSET,
+  isMemoryBrowserConfigured,
+  listMemoryItems,
+  listMemoryTags,
+} = require('~/server/services/memoryBrowser');
+const {
+  MemoryRemovalError,
+  removeMemory,
+  restoreMemory,
+} = require('~/server/services/memoryRemoval');
+const { isCleanupConfigured, cleanupRequest } = require('~/server/services/memoryCleanup');
+const { REMOTE_PATH, isKeysConfigured, keysRequest } = require('~/server/services/memoryKeys');
+const {
+  MIN_SEARCH_CHARS,
+  MAX_MEMORIES,
+  NO_THEME,
+  THEME_ID,
+  SAFE_ID,
+  MemoryMapNotFoundError,
+  isMemoryMapConfigured,
+  listThemes,
+  themeEntities,
+  entityMemories,
+  memoryDetail,
+  searchMap,
+} = require('~/server/services/memoryMap');
+const { requireJwtAuth } = require('~/server/middleware');
+const { requireSection } = require('~/server/services/tenantAccess');
+
+/**
+ * Product patch: the read-only memory view's data (docs/fork.md, "The memory view").
+ *
+ * Nothing but `GET` is registered here, with `POST /cleanup` (it starts a cleanup run), `POST /items/:id/remove` and `POST /items/:id/restore` (the memory
+ * gate's invalidation of one memory, `memoryRemoval.js`) and the keys' verbs, so any other verb falls through to the app's 404. The bank
+ * is not a parameter: the query is an allowlist, and a `bank` or `bank_id` is refused like any
+ * other name it does not know. The bank and the key come from the environment the deployment
+ * renders (`TENANT_MEMORY_URL`, `TENANT_MEMORY_API_KEY`).
+ */
+const router = express.Router();
+
+const QUERY_NAMES = new Set(['type', 'q', 'offset', 'limit', 'archive', 'tags', 'from', 'to']);
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** A real calendar day: `2026-02-31` has the right shape and is not one. */
+const validDay = (value) => {
+  if (value === undefined) {
+    return true;
+  }
+  const at = DAY.test(value) ? Date.parse(`${value}T00:00:00Z`) : NaN;
+  return Number.isFinite(at) && new Date(at).toISOString().slice(0, 10) === value;
+};
+const TAG_SHAPE = /^[A-Za-z0-9][A-Za-z0-9:_.-]*$/;
+
+/**
+ * `a,b` as a list of safe tags, or `null` when one is not allowed. Empty is no filter. A `by:<key>` tag names who wrote a group memory, which
+ * only an administrator is shown: filtering by it would tell anyone else who wrote what, so it is not a filter.
+ */
+function parseTags(value) {
+  if (value === undefined || value === '') {
+    return [];
+  }
+  const tags = [...new Set(value.split(','))];
+  return tags.length <= MAX_FILTER_TAGS &&
+    tags.every(
+      (tag) => tag.length <= MAX_TAG_CHARS && TAG_SHAPE.test(tag) && !tag.startsWith('by:'),
+    )
+    ? tags
+    : null;
+}
+
+/** The query as validated values, or `null` when anything in it is not allowed. */
+function parseQuery(query) {
+  const names = Object.keys(query);
+  if (
+    names.some((name) => !QUERY_NAMES.has(name)) ||
+    names.some((n) => typeof query[n] !== 'string')
+  ) {
+    return null;
+  }
+  const integer = (name, fallback, min, max) => {
+    if (query[name] === undefined) {
+      return fallback;
+    }
+    const value = Number(query[name]);
+    return /^\d{1,7}$/.test(query[name]) && value >= min && value <= max ? value : NaN;
+  };
+  const type = query.type === '' ? undefined : query.type;
+  const q = query.q?.trim();
+  const parsed = {
+    type,
+    q: q === '' ? undefined : q,
+    offset: integer('offset', 0, 0, MAX_OFFSET),
+    limit: integer('limit', DEFAULT_LIMIT, 1, MAX_LIMIT),
+    archive: query.archive ?? 'mine',
+    tags: parseTags(query.tags),
+    from: query.from,
+    to: query.to,
+  };
+  if (
+    !ARCHIVES.includes(parsed.archive) ||
+    parsed.tags === null ||
+    !validDay(parsed.from) ||
+    !validDay(parsed.to) ||
+    (parsed.from !== undefined && parsed.to !== undefined && parsed.from > parsed.to) ||
+    (parsed.type !== undefined && !MEMORY_TYPES.includes(parsed.type)) ||
+    (parsed.q !== undefined && parsed.q.length > MAX_SEARCH_CHARS) ||
+    Number.isNaN(parsed.offset) ||
+    Number.isNaN(parsed.limit)
+  ) {
+    return null;
+  }
+  return parsed;
+}
+
+router.get('/items', requireJwtAuth, requireSection('memory'), async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const parsed = parseQuery(req.query);
+  if (parsed == null) {
+    return res.status(400).json({ code: 'INVALID_MEMORY_QUERY' });
+  }
+  if (!isMemoryBrowserConfigured(parsed.archive)) {
+    return res.status(404).json({ code: 'MEMORY_NOT_CONFIGURED' });
+  }
+  try {
+    res.json(await listMemoryItems(parsed, req.user));
+  } catch (error) {
+    logger.error(`[memory-browser] could not list the memory: ${error.message}`);
+    res.status(502).json({ code: 'MEMORY_UNAVAILABLE' });
+  }
+});
+
+router.get('/tags', requireJwtAuth, requireSection('memory'), async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const names = Object.keys(req.query);
+  const archive = req.query.archive ?? 'mine';
+  if (names.some((name) => name !== 'archive') || !ARCHIVES.includes(archive)) {
+    return res.status(400).json({ code: 'INVALID_MEMORY_QUERY' });
+  }
+  if (!isMemoryBrowserConfigured(archive)) {
+    return res.status(404).json({ code: 'MEMORY_NOT_CONFIGURED' });
+  }
+  try {
+    res.json(await listMemoryTags(archive, req.user));
+  } catch (error) {
+    logger.error(`[memory-browser] could not list the tags: ${error.message}`);
+    res.status(502).json({ code: 'MEMORY_UNAVAILABLE' });
+  }
+});
+
+/**
+ * The memory map (LOR-1076): themes, the entities of a theme, the memories around an entity, one memory in full, and a search across them. Every
+ * route is a `GET` on the signed-in person's own bank (`services/memoryMap.js`): no bank, no archive and no key is a parameter, and the query is an
+ * allowlist per route.
+ */
+const MAP_WINDOW = ['from', 'to'];
+
+/** `query` as `{ from, to, ... }` when it holds only `names` and valid values, else `null`. */
+function mapQuery(query, names) {
+  const keys = Object.keys(query);
+  if (keys.some((key) => !names.includes(key) || typeof query[key] !== 'string')) {
+    return null;
+  }
+  const { from, to } = query;
+  if (!validDay(from) || !validDay(to) || (from !== undefined && to !== undefined && from > to)) {
+    return null;
+  }
+  return { from, to };
+}
+
+/** One map route: no cache, the map's own configuration, the answer of `read`, and a code (never the memory's words) on failure. */
+function mapRoute(parse, read) {
+  return async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const parsed = parse(req);
+    if (parsed == null) {
+      return res.status(400).json({ code: 'INVALID_MEMORY_QUERY' });
+    }
+    if (!isMemoryMapConfigured()) {
+      return res.status(404).json({ code: 'MEMORY_NOT_CONFIGURED' });
+    }
+    try {
+      res.json(await read(parsed, req.user));
+    } catch (error) {
+      if (error instanceof MemoryMapNotFoundError) {
+        return res.status(404).json({ code: 'MEMORY_MAP_NOT_FOUND' });
+      }
+      logger.error(`[memory-browser] could not read the map: ${error.message}`);
+      res.status(502).json({ code: 'MEMORY_UNAVAILABLE' });
+    }
+  };
+}
+
+router.get(
+  '/map/themes',
+  requireJwtAuth,
+  requireSection('memory'),
+  mapRoute(
+    (req) => (mapQuery(req.query, []) == null ? null : {}),
+    (_parsed, user) => listThemes(user),
+  ),
+);
+
+router.get(
+  '/map/themes/:id/entities',
+  requireJwtAuth,
+  requireSection('memory'),
+  mapRoute(
+    (req) => {
+      const window = mapQuery(req.query, MAP_WINDOW);
+      const { id } = req.params;
+      return window == null || !(id === NO_THEME || THEME_ID.test(id)) ? null : { id, ...window };
+    },
+    ({ id, ...window }, user) => themeEntities(id, window, user),
+  ),
+);
+
+router.get(
+  '/map/entities/:id/memories',
+  requireJwtAuth,
+  requireSection('memory'),
+  mapRoute(
+    (req) => {
+      const window = mapQuery(req.query, [...MAP_WINDOW, 'offset', 'limit']);
+      const { id } = req.params;
+      const number = (name, fallback, max) => {
+        const value = req.query[name];
+        if (value === undefined) {
+          return fallback;
+        }
+        return /^\d{1,6}$/.test(value) && Number(value) <= max ? Number(value) : NaN;
+      };
+      const offset = number('offset', 0, MAX_OFFSET);
+      const limit = number('limit', MAX_MEMORIES, MAX_MEMORIES);
+      return window == null ||
+        !SAFE_ID.test(id) ||
+        Number.isNaN(offset) ||
+        Number.isNaN(limit) ||
+        limit < 1
+        ? null
+        : { id, offset, limit, ...window };
+    },
+    ({ id, ...rest }, user) => entityMemories(id, rest, user),
+  ),
+);
+
+router.get(
+  '/map/memories/:id',
+  requireJwtAuth,
+  requireSection('memory'),
+  mapRoute(
+    (req) =>
+      mapQuery(req.query, []) == null || !SAFE_ID.test(req.params.id)
+        ? null
+        : { id: req.params.id },
+    ({ id }, user) => memoryDetail(id, user),
+  ),
+);
+
+router.get(
+  '/map/search',
+  requireJwtAuth,
+  requireSection('memory'),
+  mapRoute(
+    (req) => {
+      const names = Object.keys(req.query);
+      const q = req.query.q;
+      return names.some((name) => name !== 'q') ||
+        typeof q !== 'string' ||
+        q.trim().length < MIN_SEARCH_CHARS ||
+        q.trim().length > MAX_SEARCH_CHARS
+        ? null
+        : { q: q.trim() };
+    },
+    ({ q }, user) => searchMap(q, user),
+  ),
+);
+
+/**
+ * Removing a memory (LOR-1077): the gate invalidates it, never deletes it, and `restore` puts it back (the undo the page offers for a few seconds).
+ * `archive` is `mine` (the default) or `group`, an administrator's.
+ */
+function removal(action) {
+  return async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const names = Object.keys(req.query);
+    const archive = req.query.archive ?? 'mine';
+    if (names.some((name) => name !== 'archive') || typeof archive !== 'string') {
+      return res.status(400).json({ code: 'INVALID_MEMORY_REMOVAL' });
+    }
+    try {
+      res.json(await action({ id: req.params.id, archive, user: req.user }));
+    } catch (error) {
+      if (error instanceof MemoryRemovalError) {
+        return res.status(error.status).json({ code: error.code });
+      }
+      logger.error(`[memory-browser] a memory could not be changed: ${error.message}`);
+      res.status(502).json({ code: 'MEMORY_UNAVAILABLE' });
+    }
+  };
+}
+
+router.post('/items/:id/remove', requireJwtAuth, requireSection('memory'), removal(removeMemory));
+router.post('/items/:id/restore', requireJwtAuth, requireSection('memory'), removal(restoreMemory));
+
+/** The cleanup of the person's own bank (LOR-873): the gate's status, and a run on demand. The bank is the session's, never a parameter. */
+function cleanup(method) {
+  return async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!isCleanupConfigured()) {
+      return res.status(404).json({ code: 'MEMORY_CLEANUP_NOT_CONFIGURED' });
+    }
+    try {
+      const { status, body } = await cleanupRequest(method, req.user);
+      res.status(status).json(body);
+    } catch (error) {
+      logger.error(`[memory-browser] memory cleanup ${method} failed: ${error.message}`);
+      res.status(502).json({ code: 'MEMORY_UNAVAILABLE' });
+    }
+  };
+}
+
+router.get('/cleanup', requireJwtAuth, requireSection('memory'), cleanup('GET'));
+router.post('/cleanup', requireJwtAuth, requireSection('memory'), cleanup('POST'));
+
+/**
+ * The person's memory keys (LOR-900): their coding agents reach their own archive with one, through `/api/memory/remote`. The gate holds
+ * and checks the keys; these routes act for the signed-in person's bank only, which is never a parameter. The gate's 400 (bad name),
+ * 404 (unknown key) and 409 (at the limit) are passed through, anything else it does is a 502.
+ */
+const KEY_ID = /^[a-f0-9]{8,32}$/;
+
+function keys(method) {
+  return async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!isKeysConfigured()) {
+      return res.status(404).json({ code: 'MEMORY_KEYS_NOT_CONFIGURED' });
+    }
+    if (method === 'DELETE' && !KEY_ID.test(req.params.id ?? '')) {
+      return res.status(400).json({ code: 'INVALID_MEMORY_KEY_ID' });
+    }
+    try {
+      const options =
+        method === 'POST' ? { body: { name: req.body?.name } } : { id: req.params.id };
+      const { status, bank, body } = await keysRequest(method, req.user, options);
+      if (status === 204) {
+        return res.status(204).end();
+      }
+      if (status >= 400) {
+        return res.status(status).json(body);
+      }
+      return res.status(status).json({ ...body, bank, remotePath: REMOTE_PATH });
+    } catch (error) {
+      logger.error(`[memory-browser] memory keys ${method} failed: ${error.message}`);
+      res.status(502).json({ code: 'MEMORY_UNAVAILABLE' });
+    }
+  };
+}
+
+router.get('/keys', requireJwtAuth, requireSection('memory'), keys('GET'));
+router.post('/keys', requireJwtAuth, requireSection('memory'), keys('POST'));
+router.delete('/keys/:id', requireJwtAuth, requireSection('memory'), keys('DELETE'));
+
+module.exports = router;

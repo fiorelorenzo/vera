@@ -1,0 +1,697 @@
+# A test fixture, not a live config: an invented personal-shape tenant (compose,
+# agents and browsers in containers, one owner, email-only sign-in) that exercises every feature, server kind
+# and voice structure the core tests rely on. `tenant.test.mjs` loads this file and asserts its
+# `voices[].servers` inverted equals `VOICE_OF` from sync-agents.mjs, so a future edit to either
+# one that drifts from the other fails the test instead of silently going stale.
+#
+# All identities here are invented (`example.com` domains, a made-up owner). Credential refs
+# name files that are never read in this package's own tests.
+id: homebase
+
+owner:
+  name: Sam
+
+persona:
+  name: Aria
+  pronoun: they/them
+  description: "Il registro di tutti i giorni: due righe, chiede invece di dare per scontato, ricorda."
+
+brand:
+  # A tinted square carrying one mark per voice. The assistant's ink and pale surface are the
+  # brief's own values; the client voices' `fg`/`ring` are their logo's own colour (fixed, same
+  # in both themes: "the logo colour is theirs, the surface is ours"), and their `bg`/`dark.bg`
+  # are pale surfaces chosen to clear 4.5:1 against that fixed ink (measured by
+  # `packages/core/brand-contrast.test.mjs`).
+  palette:
+    homebase:
+      fg: "#1f2328"
+      bg: "#eaeef2"
+      ring: "#1f2328"
+      dark:
+        fg: "#e6edf3"
+        bg: "#2d333b"
+        ring: "#e6edf3"
+    acme:
+      fg: "#2C1D71"
+      bg: "#EAE5FF"
+      ring: "#2C1D71"
+      dark:
+        fg: "#2C1D71"
+        bg: "#F1F4F8"
+        ring: "#2C1D71"
+    studio:
+      fg: "#2C2C2C"
+      bg: "#ddf4ff"
+      ring: "#2C2C2C"
+      dark:
+        fg: "#2C2C2C"
+        bg: "#a8c7e8"
+        ring: "#2C2C2C"
+    # No voice mounts this hue yet (no "outpost" voice exists in `voices:` below); it is
+    # prepared ahead of one.
+    outpost:
+      fg: "#011936"
+      bg: "#fff8c5"
+      ring: "#011936"
+      dark:
+        fg: "#011936"
+        bg: "#f1f2f3"
+        ring: "#011936"
+  # The assistant's own mark, drawn (not a logo): the built-in check glyph.
+  mark:
+    kind: glyph
+    glyph: check
+    hue: homebase
+  pwa:
+    # APP_TITLE in deploy/compose/librechat.env.example.
+    name: Aria
+    shortName: Aria
+    # Android paints the installed
+    # PWA's status/navigation bars from the manifest, not from CSS, so light and dark need
+    # their own values.
+    themeColor: "#ffffff"
+    backgroundColor: "#ffffff"
+    themeColorDark: "#0d0d0d"
+    backgroundColorDark: "#0d0d0d"
+
+# DOMAIN_CLIENT / DOMAIN_SERVER in librechat.env.example.
+domain: assistant.homebase.example.com
+
+# The picker is written in Italian: it is the one surface here the owner reads rather than an agent.
+locale: it-IT
+
+legal:
+  # legal/{privacy,terms}.md in the tenant directory (LOR-377): short,
+  # honest notices for a single-user personal instance. Rendered to HTML by
+  # render-legal.mjs's `renderLegal`.
+  privacy: legal/privacy.md
+  terms: legal/terms.md
+
+welcome: "Ciao, due righe e ricordo quello che mi dici."
+
+# The line shown at the foot of the interface.
+footer: "Aria · assistant"
+
+# librechat.env.example: ALLOW_EMAIL_LOGIN=true, ALLOW_SOCIAL_LOGIN=false, no Google SSO wired.
+auth:
+  kind: email-only
+
+access:
+  owner: sam@example.com
+
+models:
+  # One provider: Anthropic by API key (ANTHROPIC_API_KEY in secrets.env). A model is always written
+  # `<provider id>/<model id>`.
+  providers:
+    - id: claude
+      kind: anthropic
+      label: Claude
+      # ANTHROPIC_MODELS in librechat.env.example.
+      models:
+        - { id: claude-sonnet-4-5-20250929, label: Claude Sonnet 4.5 }
+        - { id: claude-haiku-4-5-20251001, label: Claude Haiku 4.5 }
+        - { id: claude-opus-4-5-20251101, label: Claude Opus 4.5 }
+        - { id: claude-sonnet-5, label: Claude Sonnet 5 }
+        - { id: claude-opus-5, label: Claude Opus 5 }
+  routing:
+    # sync-agents.mjs: const MODEL = process.env.ASSISTANT_MODEL ?? "claude-opus-5". Nothing
+    # today splits the memory agent onto a different model, so both routes are the same id.
+    chat: claude/claude-opus-5
+    memoryAgent: claude/claude-opus-5
+  # LOR-388: no titleModel/titlePrompt existed before this, so the title model defaulted to
+  # whatever `agent.model` was for the turn (opus-5) with LibreChat's own English default
+  # prompt. `language: conversation` (the default) matches Aria's conversations, which are not
+  # all in the tenant's own `it-IT` picker locale.
+  titles:
+    language: conversation
+  # The internal services' models (`services.titles` is the model titles run on: `claude-haiku-4-5-20251001` is the
+  # cheap/fast tier already in the provider's list above, the same convention LibreChat's own `librechat.example.yaml` ships
+  # (`titleModel: claude-3.5-haiku`) rather than a model this deployment otherwise spends its turn budget on).
+  services:
+    translation: { model: claude/claude-haiku-4-5-20251001 }
+    titles: { model: claude/claude-haiku-4-5-20251001 }
+  # sync-agents.mjs: const MAX_CONTEXT/MAX_OUTPUT, unhomed by LOR-370, homed here by LOR-371.
+  # The long reasoning (why 200,000 not the catalog's 1,000,000, why 32,000 output) lives on
+  # the same fields in a deployed tenant.yaml.
+  defaults:
+    maxContextTokens: 200000
+    maxOutputTokens: 32000
+
+# The 13 servers in deploy/compose/librechat.yaml's `mcpServers:` block (there is no 14th:
+# memory, gws-personal, gws-acme, meetings, dispatch, linear-homebase,
+# linear-studio, linear-acme, slack-acme, jira-acme, staffhub-acme, browser,
+# browser-studio).
+servers:
+  # LOR-638: the person's own archive, through the memory gate (port 8333). `scope: user` gives every person their own bank
+  # (the owner's is `identity`), the URL mounts that one bank, and no tool can name another.
+  - name: memory
+    memory: personal
+    scope: user
+    transport:
+      kind: streamable-http
+      url: http://127.0.0.1:8333/mcp/homebase/
+    auth:
+      kind: header
+      header: Authorization
+      ref: HINDSIGHT_API_KEY
+      scheme: Bearer
+    chatMenu: true
+    timeout: 60000
+    identity: homebase
+    serverInstructions: true
+
+  # LOR-638: the installation's group archive. Everything but a read asks for approval, so an unknown future write tool asks
+  # by construction (`gateUnclassified`); `readTools` may name only Hindsight's read tools.
+  - name: team-memory
+    memory: group
+    scope: install
+    transport:
+      kind: streamable-http
+      url: http://127.0.0.1:8333/mcp/team-homebase/
+    auth:
+      kind: header
+      header: Authorization
+      ref: HINDSIGHT_API_KEY
+      scheme: Bearer
+    chatMenu: false
+    timeout: 60000
+    identity: team-homebase
+    gateUnclassified: true
+    readTools:
+      - recall
+      - reflect
+      - list_memories
+      - get_memory
+      - list_tags
+
+  - name: gws-personal
+    transport:
+      kind: streamable-http
+      url: http://127.0.0.1:8771/mcp
+    # No credential here and none in the container: the loopback endpoint IS the boundary,
+    # the install's own container for this account holds the Google OAuth itself (LOR-766).
+    hosted:
+      kind: google-workspace
+      clientFile: google-client-gws-personal.secret
+    auth:
+      kind: none
+    chatMenu: false
+    timeout: 60000
+    identity: personal
+    serverInstructions: true
+    # LOR-683: the server saves a download and answers with `http://localhost:8771/attachments/<id>`, a link
+    # only it can open; the head turns it into a file of the conversation (docs/servers/gws.md).
+    fileLinks:
+      - /attachments/
+    # toolApproval.ask in librechat.yaml (renderer appends `_mcp_gws-personal`).
+    approval:
+      ask:
+        - send_gmail_message
+        - manage_event
+
+  - name: gws-acme
+    transport:
+      kind: streamable-http
+      url: http://127.0.0.1:8772/mcp
+    hosted:
+      kind: google-workspace
+      clientFile: google-client-gws-acme.secret
+    auth:
+      kind: none
+    chatMenu: false
+    timeout: 60000
+    identity: sam@homebase.example.com
+    serverInstructions: true
+    fileLinks:
+      - /attachments/
+    # Dormant until gws-acme's own OAuth is finished (LOR-255), same shape as gws-personal.
+    approval:
+      ask:
+        - send_gmail_message
+        - manage_event
+
+  - name: meetings
+    transport:
+      kind: streamable-http
+      url: https://meetings.example.com/mcp
+    # Per-user OAuth, Dynamic Client Registration: LibreChat runs the sign-in itself.
+    auth:
+      kind: oauth
+    chatMenu: false
+    timeout: 60000
+    identity: sam
+
+  - name: dispatch
+    transport:
+      kind: streamable-http
+      url: http://127.0.0.1:8319/mcp
+    auth:
+      kind: header
+      header: Authorization
+      ref: DISPATCH_API_KEY
+      scheme: Bearer
+    chatMenu: false
+    timeout: 60000
+    identity: sam
+    # No toolApproval.ask for dispatch (2026-10-05): starting a worker is operational, not
+    # client-facing and not a payment.
+
+  # LOR-560: the URL and price watcher (`assistant-watch.service`, docs/servers/watch.md), on
+  # `chat` only: a watch is a standing outbound GET to a host a model chose. Creating or
+  # deleting one makes the box fetch (or stop fetching) URLs on the owner's behalf, so both ask.
+  # The names are `create` and `delete`, not `watch_create`: the head strips a leading
+  # `<server>_` from a tool's name before it builds the approval key (`create_mcp_watch`), the
+  # same way dispatch's `issue` and `repo_task` above are `dispatch_issue` and `dispatch_repo_task`.
+  - name: watch
+    transport:
+      kind: streamable-http
+      url: http://127.0.0.1:8324/mcp
+    auth:
+      kind: header
+      header: Authorization
+      ref: WATCH_API_KEY
+      scheme: Bearer
+    healthcheck:
+      tool: watch_list
+      args: {}
+    chatMenu: false
+    timeout: 60000
+    identity: sam
+    writeTools:
+      - create
+      - delete
+
+  - name: linear-homebase
+    transport:
+      kind: streamable-http
+      url: https://mcp.linear.app/mcp
+    auth:
+      kind: header
+      header: Authorization
+      ref: LINEAR_HOMEBASE_API_KEY
+      scheme: Bearer
+    chatMenu: false
+    timeout: 60000
+    identity: homebase
+    healthcheck:
+      tool: get_workspace
+      args: {}
+    # toolApproval.ask in librechat.yaml: every create/update/delete on this workspace.
+    approval:
+      ask:
+        - save_*
+        - create_*
+        - delete_*
+        - share_issue
+        - unshare_issue
+        - merge_diff
+        - submit_diff_review
+        - update_diff
+
+  - name: linear-studio
+    transport:
+      kind: streamable-http
+      url: https://mcp.linear.app/mcp
+    auth:
+      kind: header
+      header: Authorization
+      ref: LINEAR_STUDIO_API_KEY
+      scheme: Bearer
+    chatMenu: false
+    timeout: 60000
+    identity: outpost
+    healthcheck:
+      tool: get_workspace
+      args: {}
+    approval:
+      ask:
+        - save_*
+        - create_*
+        - delete_*
+        - share_issue
+        - unshare_issue
+        - merge_diff
+        - submit_diff_review
+        - update_diff
+
+  - name: linear-acme
+    transport:
+      kind: streamable-http
+      url: https://mcp.linear.app/mcp
+    auth:
+      kind: header
+      header: Authorization
+      ref: LINEAR_ACME_API_KEY
+      scheme: Bearer
+    chatMenu: false
+    timeout: 60000
+    identity: acme
+    healthcheck:
+      tool: get_workspace
+      args: {}
+    approval:
+      ask:
+        - save_*
+        - create_*
+        - delete_*
+        - share_issue
+        - unshare_issue
+        - merge_diff
+        - submit_diff_review
+        - update_diff
+
+  - name: slack-acme
+    transport:
+      kind: streamable-http
+      url: https://mcp.slack.com/mcp
+    auth:
+      kind: oauth
+      authorizationUrl: https://slack.com/oauth/v2_user/authorize
+      tokenUrl: https://slack.com/api/oauth.v2.user.access
+      clientIdRef: SLACK_ACME_CLIENT_ID
+      clientSecretRef: SLACK_ACME_CLIENT_SECRET
+      scope: "canvases:read,channels:history,channels:read,emoji:read,files:read,groups:history,groups:read,im:history,im:read,lists:read,mpim:history,mpim:read,search:read.files,search:read.im,search:read.mpim,search:read.private,search:read.public,search:read.users,users:read,users:read.email"
+      redirectUri: https://assistant.homebase.example.com/api/mcp/slack-acme/oauth/callback
+      tokenExchangeMethod: basic_auth_header
+    chatMenu: false
+    timeout: 60000
+    identity: acme
+
+  - name: jira-acme
+    transport:
+      kind: streamable-http
+      url: https://mcp.atlassian.com/v2/mcp
+    # Dynamic Client Registration, same shape as meetings: no client id/secret to place.
+    auth:
+      kind: oauth
+      scope: "read:me read:account offline_access email read:jira:agent-interface write:jira:agent-interface search:jira:agent-interface"
+    chatMenu: false
+    timeout: 60000
+    identity: acme
+    # toolApproval.deny/ask in librechat.yaml: the OAuth scope already omits delete/manage, this
+    # is the belt to that braces plus the four named writes and the generic write escape hatch.
+    approval:
+      deny:
+        - executeDestructive
+      ask:
+        - createJiraIssue
+        - editJiraIssue
+        - transitionJiraIssue
+        - addOrEditJiraIssueComment
+        - executeWrite
+
+  - name: staffhub-acme
+    transport:
+      kind: streamable-http
+      url: https://staffhub.acme.example.com/api/mcp
+    auth:
+      kind: header
+      header: Authorization
+      ref: STAFFHUB_ACME_API_TOKEN
+      scheme: Bearer
+    chatMenu: false
+    timeout: 60000
+    identity: acme
+    healthcheck:
+      tool: attendance_week
+      args: {}
+
+  - name: browser
+    transport:
+      kind: stdio
+      command: node
+      args:
+        - /app/browser-guard/mcp-shim.mjs
+        - "--"
+        - node
+        - /app/browser-guard/mcp-http-client.mjs
+        - --browserUrl
+        - http://127.0.0.1:9391
+      env:
+        BROWSER_TOKEN: BROWSER_TOKEN_PERSONAL
+    auth:
+      kind: none
+    chatMenu: false
+    timeout: 120000
+    identity: personal
+    owner: sam@example.com
+
+  - name: browser-studio
+    transport:
+      kind: stdio
+      command: node
+      args:
+        - /app/browser-guard/mcp-shim.mjs
+        - --handoff-tools # a client voice hands its own screen over through this mount (LOR-832)
+        - "--"
+        - node
+        - /app/browser-guard/mcp-http-client.mjs
+        - --browserUrl
+        - http://127.0.0.1:9394
+      env:
+        BROWSER_TOKEN: BROWSER_TOKEN_STUDIO
+    auth:
+      kind: none
+    chatMenu: false
+    timeout: 120000
+    identity: studio
+    owner: sam@example.com
+
+# Three voices (sync-agents.mjs's VOICES, LOR-275): chat ("Aria"), acme, studio.
+voices:
+  - id: chat
+    label: Aria
+    description: "Memoria, agenda, deleghe, le tue superfici. Chiede invece di dare per scontato, e chiama Acme, Studio o Outpost per una cosa loro."
+    # VOICES' chat entry: softDefault true (the only one). getDefaultModelSpec picks this
+    # voice for a brand-new conversation.
+    softDefault: true
+    prompt: "prompts/voice/chat.md"
+    avatar:
+      kind: glyph
+      glyph: check
+      hue: homebase
+    model: claude/claude-opus-5
+    # VOICE_OF inverted: every server whose voices array includes "chat".
+    servers:
+      - memory
+      - team-memory
+      - gws-personal
+      - meetings
+      - dispatch
+      - linear-homebase
+      - linear-studio
+      - browser
+      - watch
+    # DENY, restricted to the servers chat mounts. memory is on `keep` below instead.
+    deny:
+      gws-personal:
+        - manage_drive_access
+        - set_drive_file_permissions
+        - get_drive_file_permissions
+        - get_drive_shareable_link
+        - check_drive_file_public_access
+        - list_gmail_filters
+        - manage_gmail_filter
+        - start_google_auth
+        - set_publish_settings
+        - get_doc_content
+        - list_docs_in_folder
+      meetings:
+        - search_calendar_events
+        - get_calendar_event
+        - resolve_calendar_link
+      dispatch: []
+      linear-homebase: []
+      linear-studio: []
+      browser: []
+      watch: []
+    # KEEP.memory and KEEP.team-memory: READ_MEMORY + WRITE_MEMORY, the allowlisted servers.
+    keep:
+      memory:
+        - recall_mcp_memory
+        - reflect_mcp_memory
+        - list_tags_mcp_memory
+        - list_memories_mcp_memory
+        - get_bank_stats_mcp_memory
+        - retain_mcp_memory
+        - update_memory_mcp_memory
+        - invalidate_memory_mcp_memory
+      team-memory:
+        - recall_mcp_team-memory
+        - reflect_mcp_team-memory
+        - list_tags_mcp_team-memory
+        - list_memories_mcp_team-memory
+        - retain_mcp_team-memory
+        - update_memory_mcp_team-memory
+        - invalidate_memory_mcp_team-memory
+    # ALWAYS_LOADED, filtered to chat's own mounts. get_workspace_mcp_linear-acme is on
+    # acme's own eager list instead (see the comment on ALWAYS_LOADED in sync-agents.mjs).
+    eager:
+      - recall_mcp_memory
+      - retain_mcp_memory
+      - search_gmail_messages_mcp_gws-personal
+      - list_calendars_mcp_gws-personal
+      - get_events_mcp_gws-personal
+      - list_runs_mcp_dispatch
+      - repo_task_mcp_dispatch
+      - run_output_mcp_dispatch
+      - answer_run_mcp_dispatch
+      - tracker_counts_mcp_dispatch
+      - get_issue_mcp_linear-homebase
+      - list_issues_mcp_linear-homebase
+      - get_workspace_mcp_linear-homebase
+      - get_workspace_mcp_linear-studio
+      - new_page_mcp_browser
+      - navigate_page_mcp_browser
+      - take_snapshot_mcp_browser
+      - click_mcp_browser
+      - type_text_mcp_browser
+      - close_page_mcp_browser
+    # EAGER_CEILING.chat.
+    ceiling: 20000
+    # VOICES' chat entry: childVoices + allowSelib: false.
+    subagents:
+      childVoices:
+        - acme
+        - studio
+      allowSelf: false
+
+  - id: acme
+    label: Acme
+    description: "La voce per Acme: mail, calendario, Jira e Slack del cliente, oltre al suo tracker interno. Prepara sempre, invia solo quando confermi tu."
+    prompt: "prompts/voice/acme.md"
+    avatar:
+      kind: logo
+      logo: brand/logos/acme.svg
+      hue: acme
+    model: claude/claude-opus-5
+    # LOR-934: the client this voice works for: the memory gate tags every memory it writes `client:acme`, through the one `memory` server chat mounts too.
+    client: acme
+    servers:
+      - memory
+      - gws-acme
+      - linear-acme
+      - jira-acme
+      - slack-acme
+      - staffhub-acme
+    deny:
+      gws-acme:
+        - manage_drive_access
+        - set_drive_file_permissions
+        - get_drive_file_permissions
+        - get_drive_shareable_link
+        - check_drive_file_public_access
+        - list_gmail_filters
+        - manage_gmail_filter
+        - start_google_auth
+        - set_publish_settings
+        - get_doc_content
+        - list_docs_in_folder
+      linear-acme: []
+      jira-acme: []
+      slack-acme: []
+      staffhub-acme: []
+    keep:
+      memory:
+        - recall_mcp_memory
+        - reflect_mcp_memory
+        - retain_mcp_memory
+    # The one eager tool acme inherited from the pre-LOR-275 single-voice set.
+    eager:
+      - get_workspace_mcp_linear-acme
+    # EAGER_CEILING.acme.
+    ceiling: 3000
+
+  - id: studio
+    label: Studio
+    description: "La voce per Studio. Non c'è ancora una credenziale sua da montare: lo dice chiaramente invece di improvvisare con l'identità sbagliata."
+    prompt: "prompts/voice/studio.md"
+    avatar:
+      kind: logo
+      logo: brand/logos/studio.svg
+      hue: studio
+    model: claude/claude-opus-5
+    servers:
+      - browser-studio
+    deny:
+      browser-studio: []
+    keep: {}
+    eager:
+      - new_page_mcp_browser-studio
+      - navigate_page_mcp_browser-studio
+      - take_snapshot_mcp_browser-studio
+      - click_mcp_browser-studio
+      - type_text_mcp_browser-studio
+      - close_page_mcp_browser-studio
+      - request_handoff_mcp_browser-studio
+      - end_handoff_mcp_browser-studio
+    # EAGER_CEILING.studio.
+    ceiling: 5000
+
+# v6 (LOR-392, LOR-1126): Aria delegates to coding-agent workers over omp's RPC protocol, each in a container of the worker image, and her client voices' Chrome runs in
+# containers of its own. The deploy profile is `compose`, the only one, so there is no `deploy:` block.
+containerBrowser:
+  secretFile: browser-master.secret
+  prefix: homebase-
+  voices:
+    personal:
+      port: 9391
+    studio:
+      port: 9394
+containerHarness:
+  workerEnv:
+    ANTHROPIC_API_KEY: ANTHROPIC_API_KEY
+
+features:
+  dispatch: true
+  escalation: true
+  browser: true
+  memory: true
+  inboxPush: true
+  budgetGuard: true
+  meilisearch: false
+  # LOR-560: both on in the fixture so the units, the mount and the doctor rows are exercised.
+  routineNotify: true
+  watch: true
+  # LOR-617: the Artifacts page and the push for a new artifact. On for the real tenant; off here so a
+  # test that renders the compose env does not create the box's artifacts directory (a test flips it).
+  artifacts: false
+  # LOR-601: the browser panel in the head (the live reader unit, the head's right panel). On, as on the real tenant.
+  browserPanel: true
+  # LOR-762: suggested first messages under the greeting. Off on the fixture. Its title model sits on a plan (`claude`), which quick prompts may use: each person's own account pays and a
+  # person with none is skipped.
+  quickPrompts: false
+
+# LOR-762: the settings of the quick prompts, read only where the feature is on. The fixed prompts are for a person with no
+# conversation yet.
+quickPrompts:
+  max: 4
+  fallback:
+    - What should I look at first today?
+    - Help me plan the week
+    - Summarise what I did last
+
+# LOR-370's flat, single-tenant credential layout (see the header comment). Actual file
+# migration off today's personal/acme/outpost directories is a separate, later concern.
+credentials:
+  HINDSIGHT_API_KEY: hindsight.token
+  DISPATCH_API_KEY: dispatch.token
+  WATCH_API_KEY: watch.token
+  LINEAR_HOMEBASE_API_KEY: linear-homebase.pat
+  LINEAR_STUDIO_API_KEY: linear-studio.pat
+  LINEAR_ACME_API_KEY: linear-acme.pat
+  SLACK_ACME_CLIENT_ID: slack-acme-app.json
+  SLACK_ACME_CLIENT_SECRET: slack-acme-app.json
+  STAFFHUB_ACME_API_TOKEN: staffhub-acme.token
+  DISPATCH_INBOX_TOKEN: librechat-inbox.token
+  ANTHROPIC_API_KEY: anthropic-api-key.secret
+  # The bearers of the two browser containers (`containerBrowser.voices`), one per mount: a coding agent never holds them.
+  BROWSER_TOKEN_PERSONAL: browser-personal.token
+  BROWSER_TOKEN_STUDIO: browser-studio.token
+
+# LOR-405: the fork's inbox push route, one sender (the host's own dispatch layer).
+inbox:
+  senders:
+    - name: dispatch
+      tokenRef: DISPATCH_INBOX_TOKEN
+      userId: "000000000000000000000001"

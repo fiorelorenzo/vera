@@ -1,0 +1,70 @@
+const express = require('express');
+const { logger, SystemCapabilities, APPROVAL_LEDGER_STATES } = require('@librechat/data-schemas');
+const { hasCapability } = require('~/server/middleware/roles/capabilities');
+const { listApprovalLedger } = require('~/server/services/approvalLedger');
+const { requireJwtAuth } = require('~/server/middleware');
+const { requireSection } = require('~/server/services/tenantAccess');
+
+/**
+ * Product patch: the approval ledger page's data (docs/fork.md, "The approval ledger page").
+ * Read-only: nothing is approved, rejected or retried from here.
+ */
+const router = express.Router();
+
+const MAX_SEARCH_CHARS = 100;
+
+/** One query value as a trimmed string, or `undefined` when absent, or `null` when it is not text. */
+const text = (value) => {
+  if (value === undefined) {
+    return undefined;
+  }
+  return typeof value === 'string' ? value : null;
+};
+
+router.get('/ledger', requireJwtAuth, requireSection('approvals'), async (req, res) => {
+  const state = text(req.query.state);
+  const q = text(req.query.q);
+  const cursor = text(req.query.cursor);
+  const rawLimit = text(req.query.limit);
+  const limit = rawLimit === undefined ? undefined : Number(rawLimit);
+  if (
+    state === null ||
+    q === null ||
+    cursor === null ||
+    rawLimit === null ||
+    (state !== undefined && !APPROVAL_LEDGER_STATES.includes(state)) ||
+    (q !== undefined && q.length > MAX_SEARCH_CHARS) ||
+    (limit !== undefined && !Number.isInteger(limit))
+  ) {
+    return res.status(400).json({ code: 'INVALID_LEDGER_QUERY' });
+  }
+
+  /** Everyone's decisions need what the audit log itself needs, the admin surface and the audit
+   * log capability (`routes/admin/audit.js`: the two are independent, so a role delegated only
+   * the second must not slip past the first); anyone else reads their own. A failed check is a
+   * "no", never a widening. */
+  let canReadAll = false;
+  try {
+    canReadAll =
+      (await hasCapability(req.user, SystemCapabilities.ACCESS_ADMIN)) &&
+      (await hasCapability(req.user, SystemCapabilities.READ_AUDIT_LOG));
+  } catch (error) {
+    logger.warn(
+      `[approvals/ledger] capability check failed, listing own rows only: ${error.message}`,
+    );
+  }
+
+  try {
+    res.json(
+      await listApprovalLedger({ viewerId: req.user.id, canReadAll, state, q, cursor, limit }),
+    );
+  } catch (error) {
+    if (error?.name === 'LedgerCursorError') {
+      return res.status(400).json({ code: 'INVALID_LEDGER_QUERY' });
+    }
+    logger.error('[approvals/ledger] could not list the ledger', error);
+    res.status(500).json({ code: 'LEDGER_UNAVAILABLE' });
+  }
+});
+
+module.exports = router;

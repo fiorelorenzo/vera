@@ -1,0 +1,5 @@
+Successfully retrieved 4 events from calendar 'primary' for someone@example.com:
+- "Train to Torino P.Susa" (Starts: 2026-10-07T07:30:00+02:00, Ends: 2026-10-07T08:18:00+02:00) ID: aaaaaaaaaaaaaaaaaaaaaaaaaa | Link: https://www.google.com/calendar/event?eid=ZGVtbzE
+- "Team offsite" (Starts: 2026-10-07, Ends: 2026-10-09) ID: bbbbbbbbbbbbbbbbbbbbbbbbbb | Link: https://www.google.com/calendar/event?eid=ZGVtbzI
+- "Conference keynote | Day 1" (Starts: 2026-10-07T17:00:00+02:00, Ends: 2026-10-08T01:00:00+02:00) ID: cccccccccccccccccccccccccc | Link: https://www.google.com/calendar/event?eid=ZGVtbzM
+- "Call with New York" (Starts: 2026-10-08T09:00:00-04:00, Ends: 2026-10-08T09:30:00-04:00) Meeting: https://meet.google.com/abc-defg-hij ID: dddddddddddddddddddddddddd | Link: https://www.google.com/calendar/event?eid=ZGVtbzQ

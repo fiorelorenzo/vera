@@ -1,0 +1,267 @@
+[
+  {
+    "method": "POST",
+    "url": "/v1.47/containers/create?name=assistant-browser-assistant--chat",
+    "body": {
+      "Hostname": "",
+      "Domainname": "",
+      "User": "",
+      "AttachStdin": false,
+      "AttachStdout": false,
+      "AttachStderr": false,
+      "Tty": false,
+      "OpenStdin": false,
+      "StdinOnce": false,
+      "Env": [
+        "BROWSER_TOKEN=tok",
+        "BROWSER_PROXY_SERVER=http://assistant-browser-assistant--chat--egress:3128"
+      ],
+      "Cmd": null,
+      "Image": "assistant-browser:158.0.8127.36-mcp1.10.1",
+      "Volumes": {},
+      "WorkingDir": "",
+      "Entrypoint": null,
+      "Labels": {
+        "com.assistant.browser": "true",
+        "com.assistant.browser.profile": "chat",
+        "com.assistant.browser.tenant": "assistant"
+      },
+      "HostConfig": {
+        "Binds": [
+          "assistant-browser-assistant--chat--profile:/data/profile",
+          "assistant-browser-assistant--chat--workspace:/data/workspace"
+        ],
+        "ContainerIDFile": "",
+        "LogConfig": {
+          "Type": "",
+          "Config": {}
+        },
+        "NetworkMode": "assistant-browser-assistant--chat--net",
+        "PortBindings": {},
+        "RestartPolicy": {
+          "Name": "no",
+          "MaximumRetryCount": 0
+        },
+        "AutoRemove": false,
+        "VolumeDriver": "",
+        "VolumesFrom": null,
+        "ConsoleSize": [
+          0,
+          0
+        ],
+        "CapAdd": null,
+        "CapDrop": [
+          "ALL"
+        ],
+        "CgroupnsMode": "",
+        "Dns": [
+          "192.0.2.1"
+        ],
+        "DnsOptions": [],
+        "DnsSearch": [],
+        "ExtraHosts": null,
+        "GroupAdd": null,
+        "IpcMode": "",
+        "Cgroup": "",
+        "Links": null,
+        "OomScoreAdj": 0,
+        "PidMode": "",
+        "Privileged": false,
+        "PublishAllPorts": false,
+        "ReadonlyRootfs": true,
+        "SecurityOpt": [
+          "no-new-privileges:true"
+        ],
+        "Tmpfs": {
+          "/tmp": "rw,nosuid,nodev,size=256m"
+        },
+        "UTSMode": "",
+        "UsernsMode": "",
+        "ShmSize": 1073741824,
+        "Isolation": "",
+        "CpuShares": 0,
+        "Memory": 2147483648,
+        "NanoCpus": 0,
+        "CgroupParent": "",
+        "BlkioWeight": 0,
+        "BlkioWeightDevice": [],
+        "BlkioDeviceReadBps": [],
+        "BlkioDeviceWriteBps": [],
+        "BlkioDeviceReadIOps": [],
+        "BlkioDeviceWriteIOps": [],
+        "CpuPeriod": 0,
+        "CpuQuota": 0,
+        "CpuRealtimePeriod": 0,
+        "CpuRealtimeRuntime": 0,
+        "CpusetCpus": "",
+        "CpusetMems": "",
+        "Devices": [],
+        "DeviceCgroupRules": null,
+        "DeviceRequests": null,
+        "MemoryReservation": 0,
+        "MemorySwap": 2147483648,
+        "MemorySwappiness": -1,
+        "OomKillDisable": false,
+        "PidsLimit": 512,
+        "Ulimits": [],
+        "CpuCount": 0,
+        "CpuPercent": 0,
+        "IOMaximumIOps": 0,
+        "IOMaximumBandwidth": 0,
+        "MaskedPaths": null,
+        "ReadonlyPaths": null,
+        "Init": true
+      },
+      "NetworkingConfig": {
+        "EndpointsConfig": {}
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "url": "/v1.47/containers/create?name=assistant-browser-assistant--chat--egress",
+    "body": {
+      "Hostname": "",
+      "Domainname": "",
+      "User": "",
+      "AttachStdin": false,
+      "AttachStdout": false,
+      "AttachStderr": false,
+      "ExposedPorts": {
+        "8931/tcp": {}
+      },
+      "Tty": false,
+      "OpenStdin": false,
+      "StdinOnce": false,
+      "Env": [
+        "EGRESS_ALLOW=example.com",
+        "FRONT_UPSTREAM=assistant-browser-assistant--chat:8931"
+      ],
+      "Cmd": [
+        "/opt/browser/egress-proxy.mjs"
+      ],
+      "Image": "assistant-browser:158.0.8127.36-mcp1.10.1",
+      "Volumes": {},
+      "WorkingDir": "",
+      "Entrypoint": [
+        "node"
+      ],
+      "Labels": {
+        "com.assistant.browser": "true",
+        "com.assistant.browser.profile": "chat",
+        "com.assistant.browser.tenant": "assistant"
+      },
+      "HostConfig": {
+        "Binds": null,
+        "ContainerIDFile": "",
+        "LogConfig": {
+          "Type": "",
+          "Config": {}
+        },
+        "NetworkMode": "bridge",
+        "PortBindings": {
+          "8931/tcp": [
+            {
+              "HostIp": "127.0.0.1",
+              "HostPort": "9391"
+            }
+          ]
+        },
+        "RestartPolicy": {
+          "Name": "no",
+          "MaximumRetryCount": 0
+        },
+        "AutoRemove": false,
+        "VolumeDriver": "",
+        "VolumesFrom": null,
+        "ConsoleSize": [
+          0,
+          0
+        ],
+        "CapAdd": null,
+        "CapDrop": [
+          "ALL"
+        ],
+        "CgroupnsMode": "",
+        "Dns": null,
+        "DnsOptions": [],
+        "DnsSearch": [],
+        "ExtraHosts": null,
+        "GroupAdd": null,
+        "IpcMode": "",
+        "Cgroup": "",
+        "Links": null,
+        "OomScoreAdj": 0,
+        "PidMode": "",
+        "Privileged": false,
+        "PublishAllPorts": false,
+        "ReadonlyRootfs": true,
+        "SecurityOpt": [
+          "no-new-privileges:true"
+        ],
+        "Tmpfs": {
+          "/tmp": "rw,nosuid,nodev,size=256m"
+        },
+        "UTSMode": "",
+        "UsernsMode": "",
+        "ShmSize": 0,
+        "Isolation": "",
+        "CpuShares": 0,
+        "Memory": 268435456,
+        "NanoCpus": 0,
+        "CgroupParent": "",
+        "BlkioWeight": 0,
+        "BlkioWeightDevice": [],
+        "BlkioDeviceReadBps": [],
+        "BlkioDeviceWriteBps": [],
+        "BlkioDeviceReadIOps": [],
+        "BlkioDeviceWriteIOps": [],
+        "CpuPeriod": 0,
+        "CpuQuota": 0,
+        "CpuRealtimePeriod": 0,
+        "CpuRealtimeRuntime": 0,
+        "CpusetCpus": "",
+        "CpusetMems": "",
+        "Devices": [],
+        "DeviceCgroupRules": null,
+        "DeviceRequests": null,
+        "MemoryReservation": 0,
+        "MemorySwap": 268435456,
+        "MemorySwappiness": -1,
+        "OomKillDisable": false,
+        "PidsLimit": 128,
+        "Ulimits": [],
+        "CpuCount": 0,
+        "CpuPercent": 0,
+        "IOMaximumIOps": 0,
+        "IOMaximumBandwidth": 0,
+        "MaskedPaths": null,
+        "ReadonlyPaths": null,
+        "Init": true
+      },
+      "NetworkingConfig": {
+        "EndpointsConfig": {}
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "url": "/v1.47/volumes/create",
+    "body": {
+      "Driver": "local",
+      "Labels": {
+        "com.assistant.browser": "true",
+        "com.assistant.browser.created": "true",
+        "com.assistant.browser.port": "9600",
+        "com.assistant.browser.profile": "shop",
+        "com.assistant.browser.purpose": "Orders for the shop",
+        "com.assistant.browser.tenant": "assistant"
+      },
+      "Name": "assistant-browser-assistant--shop--profile"
+    }
+  },
+  {
+    "method": "GET",
+    "url": "/v1.47/volumes?filters=%7B%22label%22%3A%7B%22com.assistant.browser.created%3Dtrue%22%3Atrue%2C%22com.assistant.browser.tenant%3Dassistant%22%3Atrue%2C%22com.assistant.browser%3Dtrue%22%3Atrue%7D%7D"
+  }
+]

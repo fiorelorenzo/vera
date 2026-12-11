@@ -1,0 +1,329 @@
+// LOR-594: the snapshot reader, the label cache and the value shapes the browser guard's rules are built from.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { parseSnapshot, splitSnapshot, hasSnapshotLines, createLabelCache, targetFor, uidsOf, isSubmitCall, hasCardNumber, isActionPage, judgeCall } from "./gate-rules.mjs";
+
+const SNAPSHOT = [
+  "## Latest page snapshot",
+  'uid=3_0 RootWebArea "Account - Example" url="https://example.test/account"',
+  '  uid=3_1 heading "Account"',
+  '  uid=3_2 button "Save"',
+  '  uid=3_3 dialog "Confirm"',
+  '    uid=3_4 heading "Delete your account?"',
+  '    uid=3_5 StaticText "This cannot be undone."',
+  '    uid=3_6 button "Confirm" focusable focused',
+  '    uid=3_7 button "Cancel"',
+  '  uid=3_8 form "Checkout"',
+  '    uid=3_9 textbox "Card number" value="4242"',
+  '    uid=3_10 button "Say "hi""',
+  '  uid=3_11 link "Pay invoice"',
+].join("\n");
+
+test("parseSnapshot reads the page, the actionable elements and the dialog or form each sits in", () => {
+  const snap = parseSnapshot(SNAPSHOT);
+  assert.deepEqual(snap.page, { title: "Account - Example", url: "https://example.test/account" });
+  const cache = createLabelCache();
+  assert.equal(cache.add(snap), true);
+  assert.deepEqual(cache.get("3_2"), { role: "button", name: "Save", context: "" });
+  assert.deepEqual(cache.get("3_6"), { role: "button", name: "Confirm", context: "Confirm Delete your account?" });
+  assert.deepEqual(cache.get("3_9"), { role: "textbox", name: "Card number", context: "Checkout" });
+  assert.equal(cache.get("3_10").name, 'Say "hi"');
+  assert.deepEqual(cache.get("3_1"), { role: "heading", name: "Account", context: "" }, "every role is held: a click may land on any node");
+  assert.deepEqual(cache.get("3_11"), { role: "link", name: "Pay invoice", context: "" });
+  assert.equal(cache.get("4_2"), undefined, "the uid is the whole uid, not its suffix");
+});
+
+test("parseSnapshot never throws on text that is not a snapshot", () => {
+  for (const text of ["", "ok", "uid=", undefined, null, "uid=1_1", "\u0000\n\n uid=x"]) assert.doesNotThrow(() => parseSnapshot(text));
+  assert.deepEqual(parseSnapshot("Verify you are human").entries, []);
+});
+
+test("the cache keeps the last snapshots of each page and nothing is cleared by a navigation; reset forgets everything", () => {
+  let t = 0;
+  const cache = createLabelCache({ perPage: 2, now: () => t });
+  assert.equal(cache.snapshotted(), false);
+  const snap = (n, url) => parseSnapshot(`uid=${n}_0 RootWebArea "P${n}" url="${url}"\n  uid=${n}_1 button "B${n}"`);
+  cache.add(snap(1, "https://e.test/a"));
+  assert.equal(cache.snapshotted(), true);
+  cache.add(snap(2, "https://e.test/b"));
+  cache.add(snap(3, "https://e.test/a"));
+  cache.add(snap(4, "https://e.test/a"));
+  assert.equal(cache.get("1_1"), undefined, "the third snapshot of page a pushed the first out");
+  assert.equal(cache.get("2_1").name, "B2", "another page's snapshot stays");
+  assert.equal(cache.get("3_1").name, "B3");
+  assert.equal(cache.page().title, "P4");
+  cache.reset();
+  assert.deepEqual([cache.get("4_1"), cache.page(), cache.snapshotted()], [undefined, null, false]);
+});
+
+test("the cache is bounded by age and by size", () => {
+  let t = 0;
+  const cache = createLabelCache({ maxAgeMs: 1000, maxSnapshots: 3, now: () => t });
+  const snap = (n) => parseSnapshot(`uid=${n}_0 RootWebArea "P" url="https://e.test/${n}"\n  uid=${n}_1 button "B${n}"`);
+  cache.add(snap(1));
+  t = 900;
+  cache.add(snap(2));
+  t = 1500;
+  cache.add(snap(3));
+  assert.equal(cache.get("1_1"), undefined, "older than the age bound");
+  assert.equal(cache.get("2_1").name, "B2");
+  cache.add(snap(4));
+  cache.add(snap(5));
+  assert.equal(cache.get("2_1"), undefined, "more than maxSnapshots");
+  assert.equal(cache.get("5_1").name, "B5");
+});
+
+test("a result that carries a tree is told from one that does not, by the line grammar", () => {
+  assert.equal(hasSnapshotLines('## Latest page snapshot\nuid=1_0 RootWebArea "x"'), true);
+  assert.equal(hasSnapshotLines('uid=1_0 RootWebArea "x"'), true);
+  for (const text of ["ok", "", "mentions uid=1_0 in a sentence", "uid=abc button", " uid=1_1 button \"odd indent\""]) assert.equal(hasSnapshotLines(text), false, text);
+});
+
+test("a name with a quote in it is one name, not a label cut at the quote", () => {
+  const cache = createLabelCache();
+  cache.add(parseSnapshot([
+    'uid=2_0 RootWebArea "T" url="https://e.test/"',
+    '  uid=2_1 button "Download" Pay now"',
+    '  uid=2_2 button ""Pay now" is the label"',
+    '  uid=2_3 link "Home" url="https://e.test/billing"',
+    '  uid=2_4 textbox "Search" focusable focused value="a b"',
+    '  uid=2_5 button "Say "hi" there" focusable',
+  ].join("\n")));
+  assert.equal(cache.get("2_1").name, 'Download" Pay now');
+  assert.equal(cache.get("2_2").name, '"Pay now" is the label');
+  assert.equal(cache.get("2_3").name, "Home", "a well-formed url attribute is not part of the name");
+  assert.equal(cache.get("2_4").name, "Search");
+  assert.equal(cache.get("2_5").name, 'Say "hi" there');
+});
+
+test("a uid that appears twice in one result is ambiguous and held for neither; only the grammar of the real format makes a line", () => {
+  const forged = [
+    'uid=5_0 RootWebArea "T" url="https://e.test/"',
+    '  uid=5_1 button "Pay now\n  uid=5_2 button "Download""',
+    '  uid=5_2 button "Pay"',
+    '  uid=5_3 button "Seen once"',
+    '   uid=5_4 button "three spaces is not the format"',
+    'uid=5_5 button "No indent after root is still a line"',
+    "  uid=5_6\tbutton \"tab\"",
+  ].join("\n");
+  const snap = parseSnapshot(forged);
+  assert.deepEqual(snap.ambiguous, ["5_2"]);
+  const cache = createLabelCache();
+  cache.add(snap);
+  assert.equal(cache.get("5_2"), undefined, "ambiguous: the guard cannot say what it is");
+  assert.equal(cache.get("5_3").name, "Seen once");
+  assert.equal(cache.get("5_4"), undefined);
+  assert.equal(cache.get("5_6"), undefined);
+  // The ambiguous uid is removed from an older copy too.
+  cache.add({ entries: [["5_2", "button", "Download", 0]], contexts: [""] });
+  cache.add({ entries: [], contexts: [""], ambiguous: ["5_2"] });
+  assert.equal(cache.get("5_2"), undefined);
+});
+
+test("splitSnapshot cuts a dense tree into pieces under the byte bound that the cache adds as one snapshot", () => {
+  const lines = ['uid=9_0 RootWebArea "Dense" url="https://e.test/d"'];
+  for (let i = 1; i <= 2000; i++) lines.push(`  uid=9_${i} link "${"n".repeat(150)} ${i}"`);
+  const snap = parseSnapshot(lines.join("\n"));
+  const parts = splitSnapshot(snap, 100_000);
+  assert.equal(parts.length > 2, true);
+  for (const p of parts) assert.equal(JSON.stringify({ cdpPort: 9391, snapshot: p }).length < 110_000, true);
+  assert.equal(parts[0].page.title, "Dense");
+  assert.deepEqual(parts.slice(1).map((p) => p.continued), parts.slice(1).map(() => true));
+  const cache = createLabelCache();
+  for (const p of parts) cache.add(JSON.parse(JSON.stringify(p)));
+  assert.equal(cache.get("9_1").name.endsWith(" 1"), true);
+  assert.equal(cache.get("9_2000").name.endsWith(" 2000"), true);
+  assert.equal(cache.page().title, "Dense");
+  assert.equal(splitSnapshot(parseSnapshot("nothing")).length, 1);
+});
+
+test("dump gives back what add took, so a shim can post its labels again", () => {
+  const cache = createLabelCache();
+  cache.add(parseSnapshot(SNAPSHOT));
+  const again = createLabelCache();
+  for (const s of cache.dump()) again.add(s);
+  for (const uid of ["3_2", "3_6", "3_9", "3_11"]) assert.deepEqual(again.get(uid), cache.get(uid));
+  assert.equal(again.page().title, "Account - Example");
+});
+
+test("the cache refuses a malformed snapshot from the wire and caps what it keeps", () => {
+  const cache = createLabelCache();
+  assert.equal(cache.add(null), false);
+  assert.equal(cache.add({ entries: "x", contexts: [] }), false);
+  assert.equal(cache.add({ entries: [[1, 2, 3], ["1_1", "button", "ok", 9]], contexts: [""], page: { title: 4 } }), true);
+  assert.deepEqual(cache.get("1_1"), { role: "button", name: "ok", context: "" });
+  cache.add({ entries: [["2_1", "button", "x".repeat(1000), 0]], contexts: [""] });
+  assert.equal(cache.get("2_1").name.length, 160);
+});
+
+test("uidsOf and targetFor name the elements a call acts on and mark the ones the cache does not hold", () => {
+  assert.deepEqual(uidsOf({ uid: "1_1" }), ["1_1"]);
+  assert.deepEqual(uidsOf({ from_uid: "1_1", to_uid: "1_2" }), ["1_1", "1_2"]);
+  assert.deepEqual(uidsOf({ elements: [{ uid: "1_1", value: "a" }, { uid: "1_2", value: "b" }, {}] }), ["1_1", "1_2"]);
+  assert.deepEqual(uidsOf({ key: "Enter" }), []);
+  assert.deepEqual(uidsOf(null), []);
+  const cache = createLabelCache();
+  assert.equal(targetFor({ uid: "3_2" }, cache).snapshotted, false);
+  cache.add(parseSnapshot(SNAPSHOT));
+  const t = targetFor({ from_uid: "3_2", to_uid: "9_9" }, cache);
+  assert.deepEqual(t.elements.map((e) => [e.uid, e.found]), [["3_2", true], ["9_9", false]]);
+  assert.equal(t.page.title, "Account - Example");
+  assert.equal(t.snapshotted, true);
+  assert.equal("buttons" in t, false, "the buttons are only for a call that submits");
+  const submit = targetFor({ key: "Enter" }, cache, "press_key");
+  assert.deepEqual(submit.buttons.map((b) => b.name), ["Confirm"], "the browser marked the Confirm button focused: Enter presses that one");
+});
+
+test("which calls submit: Enter, Return, space and a chord of them, and a typed text with a submit key", () => {
+  for (const key of ["Enter", "enter", "Return", "Control+Enter", "Meta+Enter", "NumpadEnter", "Space", " "]) assert.equal(isSubmitCall("press_key", { key }), true, key);
+  for (const key of ["Tab", "ArrowDown", "Escape", "a", ""]) assert.equal(isSubmitCall("press_key", { key }), false, key);
+  assert.equal(isSubmitCall("type_text", { text: "x", submitKey: "Enter" }), true);
+  assert.equal(isSubmitCall("type_text", { text: "x" }), false);
+  assert.equal(isSubmitCall("click", { key: "Enter" }), false);
+});
+
+test("a card number is a Luhn-valid run of 13 to 19 digits", () => {
+  assert.equal(hasCardNumber("4242 4242 4242 4242"), true);
+  assert.equal(hasCardNumber("4242-4242-4242-4242"), true);
+  assert.equal(hasCardNumber("pay with 4111111111111111 please"), true);
+  assert.equal(hasCardNumber("4242 4242 4242 4243"), false);
+  assert.equal(hasCardNumber("+39 333 1234567"), false);
+  assert.equal(hasCardNumber("12345"), false);
+});
+
+test("an action page is read from the path, never the host", () => {
+  for (const url of ["https://e.test/checkout", "https://e.test/a/payouts/new", "https://e.test/bonifici", "https://e.test/settings/danger", "https://e.test/en/delete-account?x=1", "https://e.test/cassa/"]) assert.equal(isActionPage(url), true, url);
+  for (const url of ["https://checkout.e.test/", "https://billing-cost.console.alibabacloud.com/home", "https://e.test/billing", "https://e.test/payments/payment-history", "https://e.test/invoice/home/intl/record", "https://e.test/checkouts-are-fun-to-read-about", "", "not a url"]) assert.equal(isActionPage(url), false, url);
+});
+
+test("judgeCall: navigation and unknown tools are never held, and the old rule keeps three tools", () => {
+  const rules = { classes: [["deletion", /\bdelete\b/i]], risky: [{ name: "billing", re: /\/billing/ }] };
+  assert.deepEqual(judgeCall({ tool: "navigate_page", args: '{"url":"https://e.test/delete"}', surface: "/billing" }, rules), []);
+  assert.deepEqual(judgeCall({ tool: "take_snapshot", args: "{}", surface: "/billing" }, rules), []);
+  assert.deepEqual(judgeCall({ tool: "evaluate_script", args: "{}", surface: "https://e.test/billing x" }, rules).map((h) => h.rule), ["risky:billing"]);
+  assert.deepEqual(judgeCall({ tool: "click", args: '{"uid":"1_1"}', surface: "https://e.test/billing x", target: { elements: [{ uid: "1_1", found: true, role: "button", name: "Delete", context: "" }], page: null } }, rules).map((h) => h.rule), ["class:deletion"]);
+});
+
+const RULES = { classes: [["purchase", /\b(pay\s+now|paga)\b|pagament[oi]/i], ["deletion", /\bdelete\b|elimina/i]], risky: [] };
+const element = (name, over = {}) => ({ uid: "1_1", found: true, role: "button", name, context: "", ...over });
+const judge = (tool, args, target, urls = ["https://e.test/home"]) => judgeCall({ tool, args: JSON.stringify(args), surface: "", pageUrls: urls, target: { page: null, ...target } }, RULES).map((h) => h.rule);
+
+test("a uid the guard holds no label for asks once the profile was snapshotted, and goes through only before the first one on a page that is not an action page", () => {
+  const gone = { elements: [{ uid: "7_7", found: false }] };
+  assert.deepEqual(judge("click", { uid: "7_7" }, { ...gone, snapshotted: true }), ["label:unresolved"]);
+  assert.deepEqual(judge("drag", { from_uid: "7_7", to_uid: "7_8" }, { elements: [{ uid: "7_7", found: false }, element("Card")], snapshotted: true }), ["label:unresolved"]);
+  assert.deepEqual(judge("fill", { uid: "7_7", value: "x" }, { ...gone, snapshotted: true }), [], "a fill commits nothing, so a field the guard cannot read does not ask");
+  assert.deepEqual(judge("click", { uid: "7_7" }, { ...gone, snapshotted: false }), []);
+  assert.deepEqual(judge("click", { uid: "7_7" }, { ...gone, snapshotted: false }, ["https://e.test/checkout"]), ["page:action-path"]);
+  assert.deepEqual(judge("click", { uid: "7_7" }, { ...gone }), [], "a target from before the field existed reads as never snapshotted");
+});
+
+test("Enter, space and a submit key ask when the newest snapshot has a button that would pay or delete, and otherwise go through", () => {
+  const pay = [{ role: "button", name: "Paga ora", context: "" }, { role: "button", name: "Cancel", context: "" }];
+  const calm = [{ role: "button", name: "Save", context: "" }, { role: "button", name: "Pagamenti", context: "" }];
+  assert.deepEqual(judge("press_key", { key: "Enter" }, { elements: [], snapshotted: true, buttons: pay }), ["class:purchase"]);
+  assert.deepEqual(judge("press_key", { key: "Space" }, { elements: [], snapshotted: true, buttons: pay }), ["class:purchase"]);
+  assert.deepEqual(judge("type_text", { text: "hello", submitKey: "Enter" }, { elements: [], snapshotted: true, buttons: [{ role: "button", name: "Delete account", context: "" }] }), ["class:deletion"]);
+  assert.deepEqual(judge("press_key", { key: "Enter" }, { elements: [], snapshotted: true, buttons: calm }), []);
+  assert.deepEqual(judge("press_key", { key: "Tab" }, { elements: [], snapshotted: true, buttons: pay }), [], "only a key that presses a button");
+  assert.deepEqual(judge("type_text", { text: "hello" }, { elements: [], snapshotted: true, buttons: pay }), [], "no submit key");
+  assert.deepEqual(judge("press_key", { key: "Enter" }, { elements: [], snapshotted: true, buttons: [{ role: "button", name: "Send", context: "Nuovo messaggio" }] }), ["label:send"]);
+});
+
+test("a singular money noun is a button that pays; the same word in the plural, or on a link, is a section", () => {
+  for (const name of ["Pagamento", "Payment", "Bonifico", "Ordine", "Order"]) assert.equal(judge("click", { uid: "1_1" }, { elements: [element(name)], snapshotted: true }).length > 0, true, name);
+  for (const name of ["Pagamenti", "Payments", "Bonifici", "Ordini", "Orders", "Fatture"]) assert.deepEqual(judge("click", { uid: "1_1" }, { elements: [element(name)], snapshotted: true }), [], name);
+  for (const name of ["Pagamento", "Payment", "Bonifico", "Ordine", "Order"]) assert.deepEqual(judge("click", { uid: "1_1" }, { elements: [element(name, { role: "link" })], snapshotted: true }), [], `link ${name}`);
+});
+
+// Where the keyboard is decides which buttons an Enter could press.
+const names = (cache, tool = "press_key", args = { key: "Enter" }) => targetFor(args, cache, tool).buttons.map((b) => b.name);
+const treeOf = (lines, id = 1) => parseSnapshot([`uid=${id}_0 RootWebArea "Page" url="https://e.test/"`, ...lines].join("\n"));
+
+const GMAIL = [
+  '  uid=1_1 banner',
+  '    uid=1_2 search',
+  '      uid=1_3 searchbox "Cerca nella posta" focusable focused',
+  '      uid=1_4 button "Cerca"',
+  '  uid=1_5 main',
+  '    uid=1_6 button "Elimina"',
+  '    uid=1_7 button "Archivia"',
+  '    uid=1_8 row "Mail"',
+  '      uid=1_9 button "Elimina"',
+];
+
+test("a focused search box never submits anything, however many Delete buttons the page has", () => {
+  const cache = createLabelCache();
+  cache.add(treeOf(GMAIL));
+  assert.deepEqual(names(cache), []);
+  assert.deepEqual(names(cache, "type_text", { text: "fatture", submitKey: "Enter" }), []);
+  assert.deepEqual(judge("press_key", { key: "Enter" }, targetFor({ key: "Enter" }, cache, "press_key")), []);
+  // A combobox named for a search, and any field inside a search landmark, are the same.
+  const combo = createLabelCache();
+  combo.add(treeOf(['  uid=1_1 combobox "Search the web" focusable focused', '  uid=1_2 button "Delete account"']));
+  assert.deepEqual(names(combo), []);
+  const inside = createLabelCache();
+  inside.add(treeOf(['  uid=1_1 search', '    uid=1_2 textbox "Find" focusable focused', '  uid=1_3 button "Delete account"']));
+  assert.deepEqual(names(inside), []);
+});
+
+const PAYMENT = [
+  '  uid=1_1 main',
+  '    uid=1_2 button "Elimina carta salvata"',
+  '    uid=1_3 form "Pagamento"',
+  '      uid=1_4 heading "Dati della carta"',
+  '      uid=1_5 textbox "Numero di carta" focusable focused',
+  '      uid=1_6 button "Paga"',
+  '    uid=1_7 form "Newsletter"',
+  '      uid=1_8 textbox "Email"',
+  '      uid=1_9 button "Iscriviti"',
+];
+
+test("a focused card field asks through the Paga button of its own form, and the other forms' buttons do not count", () => {
+  const cache = createLabelCache();
+  cache.add(treeOf(PAYMENT));
+  assert.deepEqual(names(cache), ["Paga"]);
+  assert.deepEqual(judge("press_key", { key: "Enter" }, targetFor({ key: "Enter" }, cache, "press_key")), ["class:purchase"]);
+  // The keyboard moved to the newsletter form by a click on its field after the snapshot: its buttons only.
+  cache.touch(["1_8"]);
+  assert.deepEqual(names(cache), ["Iscriviti"]);
+  assert.deepEqual(judge("press_key", { key: "Enter" }, targetFor({ key: "Enter" }, cache, "press_key")), []);
+  // ... and back to the card field.
+  cache.touch(["1_5"]);
+  assert.deepEqual(names(cache), ["Paga"]);
+});
+
+test("a focused button is the only one Enter presses, and a dialog's buttons are its own", () => {
+  const cache = createLabelCache();
+  cache.add(treeOf(['  uid=1_1 button "Elimina" focusable focused', '  uid=1_2 button "Salva"']));
+  assert.deepEqual(names(cache), ["Elimina"]);
+  cache.touch(["1_2"]);
+  assert.deepEqual(names(cache), ["Salva"]);
+  const dialog = createLabelCache();
+  dialog.add(treeOf(['  uid=1_1 button "Elimina tutto"', '  uid=1_2 dialog "Conferma"', '    uid=1_3 region "Corpo"', '      uid=1_4 textbox "Motivo" focusable focused', '    uid=1_5 button "Elimina account"', '    uid=1_6 button "Annulla"']));
+  assert.deepEqual(names(dialog), ["Elimina account", "Annulla"], "buttons of the dialog the region sits in, not of the page");
+});
+
+test("a touch from before the newest snapshot is stale, and with no focus anywhere the whole page counts", () => {
+  const cache = createLabelCache();
+  cache.add(treeOf(['  uid=1_1 textbox "A"', '  uid=1_2 button "Paga ora"']));
+  assert.deepEqual(names(cache), ["Paga ora"], "no focused element: page-wide");
+  cache.touch(["9_9"]);
+  assert.deepEqual(names(cache), ["Paga ora"], "a uid the cache does not hold is no focus");
+  const next = createLabelCache();
+  next.add(treeOf(['  uid=1_1 form "F"', '    uid=1_2 textbox "A"', '    uid=1_3 button "Ok"', '  uid=1_4 button "Elimina"'], 1));
+  next.touch(["1_2"]);
+  assert.deepEqual(names(next), ["Ok"]);
+  next.add(treeOf(['  uid=2_1 textbox "B" focusable focused', '  uid=2_2 button "Elimina"'], 2));
+  assert.deepEqual(names(next), ["Elimina"], "the newer snapshot's focus wins over an older touch");
+});
+
+test("scopes and the focused element survive the wire: split, posted and dumped", () => {
+  const snap = treeOf(PAYMENT);
+  const cache = createLabelCache();
+  for (const part of splitSnapshot(snap, 200)) cache.add(JSON.parse(JSON.stringify(part)));
+  assert.deepEqual(names(cache), ["Paga"]);
+  const again = createLabelCache();
+  for (const d of cache.dump()) again.add(JSON.parse(JSON.stringify(d)));
+  assert.deepEqual(names(again), ["Paga"]);
+});

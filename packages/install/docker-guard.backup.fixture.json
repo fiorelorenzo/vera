@@ -1,0 +1,1539 @@
+[
+ {
+  "method": "GET",
+  "url": "/v1.54/containers/assistant-librechat/json",
+  "label": "is running"
+ },
+ {
+  "method": "GET",
+  "url": "/v1.54/containers/json?filters=%7B%22label%22%3A%7B%22com.assistant.browser.profile%3Dchat%22%3Atrue%2C%22com.assistant.browser.tenant%3Dassistant%22%3Atrue%7D%7D",
+  "label": "running with labels"
+ },
+ {
+  "method": "GET",
+  "url": "/v1.54/volumes?filters=%7B%22label%22%3A%7B%22com.assistant.browser.tenant%3Dassistant%22%3Atrue%2C%22com.assistant.browser%3Dtrue%22%3Atrue%7D%7D",
+  "label": "list browser volumes"
+ },
+ {
+  "method": "GET",
+  "url": "/v1.54/volumes/librechat_librechat-data",
+  "label": "volume labels"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/assistant-librechat/stop?t=30",
+  "label": "stop"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/assistant-librechat/start",
+  "label": "start"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/create?name=assistant-backup-d22cc74768f2ee1a",
+  "body": {
+   "Hostname": "",
+   "Domainname": "",
+   "User": "0",
+   "AttachStdin": false,
+   "AttachStdout": true,
+   "AttachStderr": true,
+   "Tty": false,
+   "OpenStdin": false,
+   "StdinOnce": false,
+   "Env": null,
+   "Cmd": [
+    "-C",
+    "/vol",
+    "--numeric-owner",
+    "-cf",
+    "-",
+    "--",
+    "."
+   ],
+   "Image": "assistant-services:latest",
+   "Volumes": {},
+   "WorkingDir": "",
+   "Entrypoint": [
+    "tar"
+   ],
+   "Labels": {
+    "com.assistant.backup": "true"
+   },
+   "HostConfig": {
+    "Binds": null,
+    "ContainerIDFile": "",
+    "LogConfig": {
+     "Type": "",
+     "Config": {}
+    },
+    "NetworkMode": "none",
+    "PortBindings": {},
+    "RestartPolicy": {
+     "Name": "no",
+     "MaximumRetryCount": 0
+    },
+    "AutoRemove": true,
+    "VolumeDriver": "",
+    "VolumesFrom": null,
+    "ConsoleSize": [
+     0,
+     0
+    ],
+    "CapAdd": [
+     "CAP_DAC_READ_SEARCH"
+    ],
+    "CapDrop": [
+     "ALL"
+    ],
+    "CgroupnsMode": "",
+    "Dns": null,
+    "DnsOptions": [],
+    "DnsSearch": [],
+    "ExtraHosts": null,
+    "GroupAdd": null,
+    "IpcMode": "",
+    "Cgroup": "",
+    "Links": null,
+    "OomScoreAdj": 0,
+    "PidMode": "",
+    "Privileged": false,
+    "PublishAllPorts": false,
+    "ReadonlyRootfs": true,
+    "SecurityOpt": [
+     "no-new-privileges:true"
+    ],
+    "UTSMode": "",
+    "UsernsMode": "",
+    "ShmSize": 0,
+    "Isolation": "",
+    "CpuShares": 0,
+    "Memory": 0,
+    "NanoCpus": 0,
+    "CgroupParent": "",
+    "BlkioWeight": 0,
+    "BlkioWeightDevice": [],
+    "BlkioDeviceReadBps": [],
+    "BlkioDeviceWriteBps": [],
+    "BlkioDeviceReadIOps": [],
+    "BlkioDeviceWriteIOps": [],
+    "CpuPeriod": 0,
+    "CpuQuota": 0,
+    "CpuRealtimePeriod": 0,
+    "CpuRealtimeRuntime": 0,
+    "CpusetCpus": "",
+    "CpusetMems": "",
+    "Devices": [],
+    "DeviceCgroupRules": null,
+    "DeviceRequests": null,
+    "MemoryReservation": 0,
+    "MemorySwap": 0,
+    "MemorySwappiness": -1,
+    "OomKillDisable": false,
+    "PidsLimit": 0,
+    "Ulimits": [],
+    "CpuCount": 0,
+    "CpuPercent": 0,
+    "IOMaximumIOps": 0,
+    "IOMaximumBandwidth": 0,
+    "Mounts": [
+     {
+      "Type": "volume",
+      "Source": "librechat_librechat-data",
+      "Target": "/vol",
+      "ReadOnly": true
+     }
+    ],
+    "MaskedPaths": null,
+    "ReadonlyPaths": null
+   },
+   "NetworkingConfig": {
+    "EndpointsConfig": {}
+   }
+  },
+  "label": "read compose volume"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/ab6662040f1676c44bb3e82c4e07390b14df38053a9984d9d53f5d93544f3904/attach?stderr=1&stdout=1&stream=1",
+  "upgrade": true,
+  "label": "read compose volume"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/ab6662040f1676c44bb3e82c4e07390b14df38053a9984d9d53f5d93544f3904/wait?condition=removed",
+  "label": "read compose volume"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/ab6662040f1676c44bb3e82c4e07390b14df38053a9984d9d53f5d93544f3904/start",
+  "label": "read compose volume"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/create?name=assistant-backup-849ae3d9c8afbf4e",
+  "body": {
+   "Hostname": "",
+   "Domainname": "",
+   "User": "0",
+   "AttachStdin": false,
+   "AttachStdout": true,
+   "AttachStderr": true,
+   "Tty": false,
+   "OpenStdin": false,
+   "StdinOnce": false,
+   "Env": null,
+   "Cmd": [
+    "-C",
+    "/vol",
+    "--numeric-owner",
+    "-cf",
+    "-",
+    "--",
+    "."
+   ],
+   "Image": "assistant-services:latest",
+   "Volumes": {},
+   "WorkingDir": "",
+   "Entrypoint": [
+    "tar"
+   ],
+   "Labels": {
+    "com.assistant.backup": "true"
+   },
+   "HostConfig": {
+    "Binds": null,
+    "ContainerIDFile": "",
+    "LogConfig": {
+     "Type": "",
+     "Config": {}
+    },
+    "NetworkMode": "none",
+    "PortBindings": {},
+    "RestartPolicy": {
+     "Name": "no",
+     "MaximumRetryCount": 0
+    },
+    "AutoRemove": true,
+    "VolumeDriver": "",
+    "VolumesFrom": null,
+    "ConsoleSize": [
+     0,
+     0
+    ],
+    "CapAdd": [
+     "CAP_DAC_READ_SEARCH"
+    ],
+    "CapDrop": [
+     "ALL"
+    ],
+    "CgroupnsMode": "",
+    "Dns": null,
+    "DnsOptions": [],
+    "DnsSearch": [],
+    "ExtraHosts": null,
+    "GroupAdd": null,
+    "IpcMode": "",
+    "Cgroup": "",
+    "Links": null,
+    "OomScoreAdj": 0,
+    "PidMode": "",
+    "Privileged": false,
+    "PublishAllPorts": false,
+    "ReadonlyRootfs": true,
+    "SecurityOpt": [
+     "no-new-privileges:true"
+    ],
+    "UTSMode": "",
+    "UsernsMode": "",
+    "ShmSize": 0,
+    "Isolation": "",
+    "CpuShares": 0,
+    "Memory": 0,
+    "NanoCpus": 0,
+    "CgroupParent": "",
+    "BlkioWeight": 0,
+    "BlkioWeightDevice": [],
+    "BlkioDeviceReadBps": [],
+    "BlkioDeviceWriteBps": [],
+    "BlkioDeviceReadIOps": [],
+    "BlkioDeviceWriteIOps": [],
+    "CpuPeriod": 0,
+    "CpuQuota": 0,
+    "CpuRealtimePeriod": 0,
+    "CpuRealtimeRuntime": 0,
+    "CpusetCpus": "",
+    "CpusetMems": "",
+    "Devices": [],
+    "DeviceCgroupRules": null,
+    "DeviceRequests": null,
+    "MemoryReservation": 0,
+    "MemorySwap": 0,
+    "MemorySwappiness": -1,
+    "OomKillDisable": false,
+    "PidsLimit": 0,
+    "Ulimits": [],
+    "CpuCount": 0,
+    "CpuPercent": 0,
+    "IOMaximumIOps": 0,
+    "IOMaximumBandwidth": 0,
+    "Mounts": [
+     {
+      "Type": "volume",
+      "Source": "assistant-browser-assistant--chat--profile",
+      "Target": "/vol",
+      "ReadOnly": true
+     }
+    ],
+    "MaskedPaths": null,
+    "ReadonlyPaths": null
+   },
+   "NetworkingConfig": {
+    "EndpointsConfig": {}
+   }
+  },
+  "label": "read browser volume"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/f03bb0925c164f8cb801ba74d1260ff016fe02f8a73d407c7479f434a480e48a/attach?stderr=1&stdout=1&stream=1",
+  "upgrade": true,
+  "label": "read browser volume"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/f03bb0925c164f8cb801ba74d1260ff016fe02f8a73d407c7479f434a480e48a/wait?condition=removed",
+  "label": "read browser volume"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/f03bb0925c164f8cb801ba74d1260ff016fe02f8a73d407c7479f434a480e48a/start",
+  "label": "read browser volume"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/create?name=assistant-backup-3bfb005d90ac3654",
+  "body": {
+   "Hostname": "",
+   "Domainname": "",
+   "User": "1000:1000",
+   "AttachStdin": false,
+   "AttachStdout": true,
+   "AttachStderr": true,
+   "Tty": false,
+   "OpenStdin": false,
+   "StdinOnce": false,
+   "Env": null,
+   "Cmd": [
+    "-c",
+    "touch /d/.assistant-probe && rm -f /d/.assistant-probe",
+    "sh"
+   ],
+   "Image": "assistant-services:latest",
+   "Volumes": {},
+   "WorkingDir": "",
+   "Entrypoint": [
+    "sh"
+   ],
+   "Labels": {
+    "com.assistant.backup": "true"
+   },
+   "HostConfig": {
+    "Binds": null,
+    "ContainerIDFile": "",
+    "LogConfig": {
+     "Type": "",
+     "Config": {}
+    },
+    "NetworkMode": "none",
+    "PortBindings": {},
+    "RestartPolicy": {
+     "Name": "no",
+     "MaximumRetryCount": 0
+    },
+    "AutoRemove": true,
+    "VolumeDriver": "",
+    "VolumesFrom": null,
+    "ConsoleSize": [
+     0,
+     0
+    ],
+    "CapAdd": null,
+    "CapDrop": [
+     "ALL"
+    ],
+    "CgroupnsMode": "",
+    "Dns": null,
+    "DnsOptions": [],
+    "DnsSearch": [],
+    "ExtraHosts": null,
+    "GroupAdd": null,
+    "IpcMode": "",
+    "Cgroup": "",
+    "Links": null,
+    "OomScoreAdj": 0,
+    "PidMode": "",
+    "Privileged": false,
+    "PublishAllPorts": false,
+    "ReadonlyRootfs": true,
+    "SecurityOpt": [
+     "no-new-privileges:true"
+    ],
+    "UTSMode": "",
+    "UsernsMode": "",
+    "ShmSize": 0,
+    "Isolation": "",
+    "CpuShares": 0,
+    "Memory": 0,
+    "NanoCpus": 0,
+    "CgroupParent": "",
+    "BlkioWeight": 0,
+    "BlkioWeightDevice": [],
+    "BlkioDeviceReadBps": [],
+    "BlkioDeviceWriteBps": [],
+    "BlkioDeviceReadIOps": [],
+    "BlkioDeviceWriteIOps": [],
+    "CpuPeriod": 0,
+    "CpuQuota": 0,
+    "CpuRealtimePeriod": 0,
+    "CpuRealtimeRuntime": 0,
+    "CpusetCpus": "",
+    "CpusetMems": "",
+    "Devices": [],
+    "DeviceCgroupRules": null,
+    "DeviceRequests": null,
+    "MemoryReservation": 0,
+    "MemorySwap": 0,
+    "MemorySwappiness": -1,
+    "OomKillDisable": false,
+    "PidsLimit": 0,
+    "Ulimits": [],
+    "CpuCount": 0,
+    "CpuPercent": 0,
+    "IOMaximumIOps": 0,
+    "IOMaximumBandwidth": 0,
+    "Mounts": [
+     {
+      "Type": "bind",
+      "Source": "/mnt/offsite/assistant-copies",
+      "Target": "/d"
+     }
+    ],
+    "MaskedPaths": null,
+    "ReadonlyPaths": null
+   },
+   "NetworkingConfig": {
+    "EndpointsConfig": {}
+   }
+  },
+  "label": "target probe"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/532464a29d9972705dc4e403743db6d738feaad49ec29f01cc0d7b5d7a03d9d3/attach?stderr=1&stdout=1&stream=1",
+  "upgrade": true,
+  "label": "target probe"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/532464a29d9972705dc4e403743db6d738feaad49ec29f01cc0d7b5d7a03d9d3/wait?condition=removed",
+  "label": "target probe"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/532464a29d9972705dc4e403743db6d738feaad49ec29f01cc0d7b5d7a03d9d3/start",
+  "label": "target probe"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/create?name=assistant-backup-61185e63b6f32802",
+  "body": {
+   "Hostname": "",
+   "Domainname": "",
+   "User": "1000:1000",
+   "AttachStdin": true,
+   "AttachStdout": true,
+   "AttachStderr": true,
+   "Tty": false,
+   "OpenStdin": true,
+   "StdinOnce": true,
+   "Env": null,
+   "Cmd": [
+    "-c",
+    "umask 077 && cat > \"/d/$1.part\"",
+    "sh",
+    "assistant-assistant-20261101T030000Z.asbk"
+   ],
+   "Image": "assistant-services:latest",
+   "Volumes": {},
+   "WorkingDir": "",
+   "Entrypoint": [
+    "sh"
+   ],
+   "Labels": {
+    "com.assistant.backup": "true"
+   },
+   "HostConfig": {
+    "Binds": null,
+    "ContainerIDFile": "",
+    "LogConfig": {
+     "Type": "",
+     "Config": {}
+    },
+    "NetworkMode": "none",
+    "PortBindings": {},
+    "RestartPolicy": {
+     "Name": "no",
+     "MaximumRetryCount": 0
+    },
+    "AutoRemove": true,
+    "VolumeDriver": "",
+    "VolumesFrom": null,
+    "ConsoleSize": [
+     0,
+     0
+    ],
+    "CapAdd": null,
+    "CapDrop": [
+     "ALL"
+    ],
+    "CgroupnsMode": "",
+    "Dns": null,
+    "DnsOptions": [],
+    "DnsSearch": [],
+    "ExtraHosts": null,
+    "GroupAdd": null,
+    "IpcMode": "",
+    "Cgroup": "",
+    "Links": null,
+    "OomScoreAdj": 0,
+    "PidMode": "",
+    "Privileged": false,
+    "PublishAllPorts": false,
+    "ReadonlyRootfs": true,
+    "SecurityOpt": [
+     "no-new-privileges:true"
+    ],
+    "UTSMode": "",
+    "UsernsMode": "",
+    "ShmSize": 0,
+    "Isolation": "",
+    "CpuShares": 0,
+    "Memory": 0,
+    "NanoCpus": 0,
+    "CgroupParent": "",
+    "BlkioWeight": 0,
+    "BlkioWeightDevice": [],
+    "BlkioDeviceReadBps": [],
+    "BlkioDeviceWriteBps": [],
+    "BlkioDeviceReadIOps": [],
+    "BlkioDeviceWriteIOps": [],
+    "CpuPeriod": 0,
+    "CpuQuota": 0,
+    "CpuRealtimePeriod": 0,
+    "CpuRealtimeRuntime": 0,
+    "CpusetCpus": "",
+    "CpusetMems": "",
+    "Devices": [],
+    "DeviceCgroupRules": null,
+    "DeviceRequests": null,
+    "MemoryReservation": 0,
+    "MemorySwap": 0,
+    "MemorySwappiness": -1,
+    "OomKillDisable": false,
+    "PidsLimit": 0,
+    "Ulimits": [],
+    "CpuCount": 0,
+    "CpuPercent": 0,
+    "IOMaximumIOps": 0,
+    "IOMaximumBandwidth": 0,
+    "Mounts": [
+     {
+      "Type": "bind",
+      "Source": "/mnt/offsite/assistant-copies",
+      "Target": "/d"
+     }
+    ],
+    "MaskedPaths": null,
+    "ReadonlyPaths": null
+   },
+   "NetworkingConfig": {
+    "EndpointsConfig": {}
+   }
+  },
+  "label": "target write+finish"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/87351deba1226daa7141ca5963604a0e709cf2c56218f9502114401817123c2e/attach?stderr=1&stdin=1&stdout=1&stream=1",
+  "upgrade": true,
+  "label": "target write+finish"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/87351deba1226daa7141ca5963604a0e709cf2c56218f9502114401817123c2e/wait?condition=removed",
+  "label": "target write+finish"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/87351deba1226daa7141ca5963604a0e709cf2c56218f9502114401817123c2e/start",
+  "label": "target write+finish"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/create?name=assistant-backup-c004ebb46c7479ff",
+  "body": {
+   "Hostname": "",
+   "Domainname": "",
+   "User": "1000:1000",
+   "AttachStdin": false,
+   "AttachStdout": true,
+   "AttachStderr": true,
+   "Tty": false,
+   "OpenStdin": false,
+   "StdinOnce": false,
+   "Env": null,
+   "Cmd": [
+    "-c",
+    "mv \"/d/$1.part\" \"/d/$1\"",
+    "sh",
+    "assistant-assistant-20261101T030000Z.asbk"
+   ],
+   "Image": "assistant-services:latest",
+   "Volumes": {},
+   "WorkingDir": "",
+   "Entrypoint": [
+    "sh"
+   ],
+   "Labels": {
+    "com.assistant.backup": "true"
+   },
+   "HostConfig": {
+    "Binds": null,
+    "ContainerIDFile": "",
+    "LogConfig": {
+     "Type": "",
+     "Config": {}
+    },
+    "NetworkMode": "none",
+    "PortBindings": {},
+    "RestartPolicy": {
+     "Name": "no",
+     "MaximumRetryCount": 0
+    },
+    "AutoRemove": true,
+    "VolumeDriver": "",
+    "VolumesFrom": null,
+    "ConsoleSize": [
+     0,
+     0
+    ],
+    "CapAdd": null,
+    "CapDrop": [
+     "ALL"
+    ],
+    "CgroupnsMode": "",
+    "Dns": null,
+    "DnsOptions": [],
+    "DnsSearch": [],
+    "ExtraHosts": null,
+    "GroupAdd": null,
+    "IpcMode": "",
+    "Cgroup": "",
+    "Links": null,
+    "OomScoreAdj": 0,
+    "PidMode": "",
+    "Privileged": false,
+    "PublishAllPorts": false,
+    "ReadonlyRootfs": true,
+    "SecurityOpt": [
+     "no-new-privileges:true"
+    ],
+    "UTSMode": "",
+    "UsernsMode": "",
+    "ShmSize": 0,
+    "Isolation": "",
+    "CpuShares": 0,
+    "Memory": 0,
+    "NanoCpus": 0,
+    "CgroupParent": "",
+    "BlkioWeight": 0,
+    "BlkioWeightDevice": [],
+    "BlkioDeviceReadBps": [],
+    "BlkioDeviceWriteBps": [],
+    "BlkioDeviceReadIOps": [],
+    "BlkioDeviceWriteIOps": [],
+    "CpuPeriod": 0,
+    "CpuQuota": 0,
+    "CpuRealtimePeriod": 0,
+    "CpuRealtimeRuntime": 0,
+    "CpusetCpus": "",
+    "CpusetMems": "",
+    "Devices": [],
+    "DeviceCgroupRules": null,
+    "DeviceRequests": null,
+    "MemoryReservation": 0,
+    "MemorySwap": 0,
+    "MemorySwappiness": -1,
+    "OomKillDisable": false,
+    "PidsLimit": 0,
+    "Ulimits": [],
+    "CpuCount": 0,
+    "CpuPercent": 0,
+    "IOMaximumIOps": 0,
+    "IOMaximumBandwidth": 0,
+    "Mounts": [
+     {
+      "Type": "bind",
+      "Source": "/mnt/offsite/assistant-copies",
+      "Target": "/d"
+     }
+    ],
+    "MaskedPaths": null,
+    "ReadonlyPaths": null
+   },
+   "NetworkingConfig": {
+    "EndpointsConfig": {}
+   }
+  },
+  "label": "target write+finish"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/58db721501ebd8f1f77dc955d71d43116e88c4cbf7a3e9d117fa996aca5b8c85/attach?stderr=1&stdout=1&stream=1",
+  "upgrade": true,
+  "label": "target write+finish"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/58db721501ebd8f1f77dc955d71d43116e88c4cbf7a3e9d117fa996aca5b8c85/wait?condition=removed",
+  "label": "target write+finish"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/58db721501ebd8f1f77dc955d71d43116e88c4cbf7a3e9d117fa996aca5b8c85/start",
+  "label": "target write+finish"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/create?name=assistant-backup-6030aaf5d939d4a7",
+  "body": {
+   "Hostname": "",
+   "Domainname": "",
+   "User": "1000:1000",
+   "AttachStdin": false,
+   "AttachStdout": true,
+   "AttachStderr": true,
+   "Tty": false,
+   "OpenStdin": false,
+   "StdinOnce": false,
+   "Env": null,
+   "Cmd": [
+    "-c",
+    "find /d -maxdepth 1 -type f -name 'assistant-*.asbk' -printf '%f\\t%s\\t%T@\\n'",
+    "sh"
+   ],
+   "Image": "assistant-services:latest",
+   "Volumes": {},
+   "WorkingDir": "",
+   "Entrypoint": [
+    "sh"
+   ],
+   "Labels": {
+    "com.assistant.backup": "true"
+   },
+   "HostConfig": {
+    "Binds": null,
+    "ContainerIDFile": "",
+    "LogConfig": {
+     "Type": "",
+     "Config": {}
+    },
+    "NetworkMode": "none",
+    "PortBindings": {},
+    "RestartPolicy": {
+     "Name": "no",
+     "MaximumRetryCount": 0
+    },
+    "AutoRemove": true,
+    "VolumeDriver": "",
+    "VolumesFrom": null,
+    "ConsoleSize": [
+     0,
+     0
+    ],
+    "CapAdd": null,
+    "CapDrop": [
+     "ALL"
+    ],
+    "CgroupnsMode": "",
+    "Dns": null,
+    "DnsOptions": [],
+    "DnsSearch": [],
+    "ExtraHosts": null,
+    "GroupAdd": null,
+    "IpcMode": "",
+    "Cgroup": "",
+    "Links": null,
+    "OomScoreAdj": 0,
+    "PidMode": "",
+    "Privileged": false,
+    "PublishAllPorts": false,
+    "ReadonlyRootfs": true,
+    "SecurityOpt": [
+     "no-new-privileges:true"
+    ],
+    "UTSMode": "",
+    "UsernsMode": "",
+    "ShmSize": 0,
+    "Isolation": "",
+    "CpuShares": 0,
+    "Memory": 0,
+    "NanoCpus": 0,
+    "CgroupParent": "",
+    "BlkioWeight": 0,
+    "BlkioWeightDevice": [],
+    "BlkioDeviceReadBps": [],
+    "BlkioDeviceWriteBps": [],
+    "BlkioDeviceReadIOps": [],
+    "BlkioDeviceWriteIOps": [],
+    "CpuPeriod": 0,
+    "CpuQuota": 0,
+    "CpuRealtimePeriod": 0,
+    "CpuRealtimeRuntime": 0,
+    "CpusetCpus": "",
+    "CpusetMems": "",
+    "Devices": [],
+    "DeviceCgroupRules": null,
+    "DeviceRequests": null,
+    "MemoryReservation": 0,
+    "MemorySwap": 0,
+    "MemorySwappiness": -1,
+    "OomKillDisable": false,
+    "PidsLimit": 0,
+    "Ulimits": [],
+    "CpuCount": 0,
+    "CpuPercent": 0,
+    "IOMaximumIOps": 0,
+    "IOMaximumBandwidth": 0,
+    "Mounts": [
+     {
+      "Type": "bind",
+      "Source": "/mnt/offsite/assistant-copies",
+      "Target": "/d"
+     }
+    ],
+    "MaskedPaths": null,
+    "ReadonlyPaths": null
+   },
+   "NetworkingConfig": {
+    "EndpointsConfig": {}
+   }
+  },
+  "label": "target list"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/a773ee0d8958e767b4d35350826709913f4699e37611b02be2745e9a97bd8397/attach?stderr=1&stdout=1&stream=1",
+  "upgrade": true,
+  "label": "target list"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/a773ee0d8958e767b4d35350826709913f4699e37611b02be2745e9a97bd8397/wait?condition=removed",
+  "label": "target list"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/a773ee0d8958e767b4d35350826709913f4699e37611b02be2745e9a97bd8397/start",
+  "label": "target list"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/create?name=assistant-backup-36e84625c75c2358",
+  "body": {
+   "Hostname": "",
+   "Domainname": "",
+   "User": "1000:1000",
+   "AttachStdin": true,
+   "AttachStdout": true,
+   "AttachStderr": true,
+   "Tty": false,
+   "OpenStdin": true,
+   "StdinOnce": true,
+   "Env": null,
+   "Cmd": [
+    "-c",
+    "umask 077 && cat > \"/d/$1.part\"",
+    "sh",
+    "assistant-assistant-20261102T030000Z.asbk"
+   ],
+   "Image": "assistant-services:latest",
+   "Volumes": {},
+   "WorkingDir": "",
+   "Entrypoint": [
+    "sh"
+   ],
+   "Labels": {
+    "com.assistant.backup": "true"
+   },
+   "HostConfig": {
+    "Binds": null,
+    "ContainerIDFile": "",
+    "LogConfig": {
+     "Type": "",
+     "Config": {}
+    },
+    "NetworkMode": "none",
+    "PortBindings": {},
+    "RestartPolicy": {
+     "Name": "no",
+     "MaximumRetryCount": 0
+    },
+    "AutoRemove": true,
+    "VolumeDriver": "",
+    "VolumesFrom": null,
+    "ConsoleSize": [
+     0,
+     0
+    ],
+    "CapAdd": null,
+    "CapDrop": [
+     "ALL"
+    ],
+    "CgroupnsMode": "",
+    "Dns": null,
+    "DnsOptions": [],
+    "DnsSearch": [],
+    "ExtraHosts": null,
+    "GroupAdd": null,
+    "IpcMode": "",
+    "Cgroup": "",
+    "Links": null,
+    "OomScoreAdj": 0,
+    "PidMode": "",
+    "Privileged": false,
+    "PublishAllPorts": false,
+    "ReadonlyRootfs": true,
+    "SecurityOpt": [
+     "no-new-privileges:true"
+    ],
+    "UTSMode": "",
+    "UsernsMode": "",
+    "ShmSize": 0,
+    "Isolation": "",
+    "CpuShares": 0,
+    "Memory": 0,
+    "NanoCpus": 0,
+    "CgroupParent": "",
+    "BlkioWeight": 0,
+    "BlkioWeightDevice": [],
+    "BlkioDeviceReadBps": [],
+    "BlkioDeviceWriteBps": [],
+    "BlkioDeviceReadIOps": [],
+    "BlkioDeviceWriteIOps": [],
+    "CpuPeriod": 0,
+    "CpuQuota": 0,
+    "CpuRealtimePeriod": 0,
+    "CpuRealtimeRuntime": 0,
+    "CpusetCpus": "",
+    "CpusetMems": "",
+    "Devices": [],
+    "DeviceCgroupRules": null,
+    "DeviceRequests": null,
+    "MemoryReservation": 0,
+    "MemorySwap": 0,
+    "MemorySwappiness": -1,
+    "OomKillDisable": false,
+    "PidsLimit": 0,
+    "Ulimits": [],
+    "CpuCount": 0,
+    "CpuPercent": 0,
+    "IOMaximumIOps": 0,
+    "IOMaximumBandwidth": 0,
+    "Mounts": [
+     {
+      "Type": "bind",
+      "Source": "/mnt/offsite/assistant-copies",
+      "Target": "/d"
+     }
+    ],
+    "MaskedPaths": null,
+    "ReadonlyPaths": null
+   },
+   "NetworkingConfig": {
+    "EndpointsConfig": {}
+   }
+  },
+  "label": "target discard"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/6bdf2145c881e3b570eeebdfba2aef56347a3129751b873c2ee0419e480e1b24/attach?stderr=1&stdin=1&stdout=1&stream=1",
+  "upgrade": true,
+  "label": "target discard"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/6bdf2145c881e3b570eeebdfba2aef56347a3129751b873c2ee0419e480e1b24/wait?condition=removed",
+  "label": "target discard"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/6bdf2145c881e3b570eeebdfba2aef56347a3129751b873c2ee0419e480e1b24/start",
+  "label": "target discard"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/create?name=assistant-backup-01aebf05914964fe",
+  "body": {
+   "Hostname": "",
+   "Domainname": "",
+   "User": "1000:1000",
+   "AttachStdin": false,
+   "AttachStdout": true,
+   "AttachStderr": true,
+   "Tty": false,
+   "OpenStdin": false,
+   "StdinOnce": false,
+   "Env": null,
+   "Cmd": [
+    "-c",
+    "rm -f \"/d/$1.part\"",
+    "sh",
+    "assistant-assistant-20261102T030000Z.asbk"
+   ],
+   "Image": "assistant-services:latest",
+   "Volumes": {},
+   "WorkingDir": "",
+   "Entrypoint": [
+    "sh"
+   ],
+   "Labels": {
+    "com.assistant.backup": "true"
+   },
+   "HostConfig": {
+    "Binds": null,
+    "ContainerIDFile": "",
+    "LogConfig": {
+     "Type": "",
+     "Config": {}
+    },
+    "NetworkMode": "none",
+    "PortBindings": {},
+    "RestartPolicy": {
+     "Name": "no",
+     "MaximumRetryCount": 0
+    },
+    "AutoRemove": true,
+    "VolumeDriver": "",
+    "VolumesFrom": null,
+    "ConsoleSize": [
+     0,
+     0
+    ],
+    "CapAdd": null,
+    "CapDrop": [
+     "ALL"
+    ],
+    "CgroupnsMode": "",
+    "Dns": null,
+    "DnsOptions": [],
+    "DnsSearch": [],
+    "ExtraHosts": null,
+    "GroupAdd": null,
+    "IpcMode": "",
+    "Cgroup": "",
+    "Links": null,
+    "OomScoreAdj": 0,
+    "PidMode": "",
+    "Privileged": false,
+    "PublishAllPorts": false,
+    "ReadonlyRootfs": true,
+    "SecurityOpt": [
+     "no-new-privileges:true"
+    ],
+    "UTSMode": "",
+    "UsernsMode": "",
+    "ShmSize": 0,
+    "Isolation": "",
+    "CpuShares": 0,
+    "Memory": 0,
+    "NanoCpus": 0,
+    "CgroupParent": "",
+    "BlkioWeight": 0,
+    "BlkioWeightDevice": [],
+    "BlkioDeviceReadBps": [],
+    "BlkioDeviceWriteBps": [],
+    "BlkioDeviceReadIOps": [],
+    "BlkioDeviceWriteIOps": [],
+    "CpuPeriod": 0,
+    "CpuQuota": 0,
+    "CpuRealtimePeriod": 0,
+    "CpuRealtimeRuntime": 0,
+    "CpusetCpus": "",
+    "CpusetMems": "",
+    "Devices": [],
+    "DeviceCgroupRules": null,
+    "DeviceRequests": null,
+    "MemoryReservation": 0,
+    "MemorySwap": 0,
+    "MemorySwappiness": -1,
+    "OomKillDisable": false,
+    "PidsLimit": 0,
+    "Ulimits": [],
+    "CpuCount": 0,
+    "CpuPercent": 0,
+    "IOMaximumIOps": 0,
+    "IOMaximumBandwidth": 0,
+    "Mounts": [
+     {
+      "Type": "bind",
+      "Source": "/mnt/offsite/assistant-copies",
+      "Target": "/d"
+     }
+    ],
+    "MaskedPaths": null,
+    "ReadonlyPaths": null
+   },
+   "NetworkingConfig": {
+    "EndpointsConfig": {}
+   }
+  },
+  "label": "target discard"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/b1fefa4a5640db203db03f6295d30e00806a602e05cded0a3f7f5cd6b8dff54a/attach?stderr=1&stdout=1&stream=1",
+  "upgrade": true,
+  "label": "target discard"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/b1fefa4a5640db203db03f6295d30e00806a602e05cded0a3f7f5cd6b8dff54a/wait?condition=removed",
+  "label": "target discard"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/b1fefa4a5640db203db03f6295d30e00806a602e05cded0a3f7f5cd6b8dff54a/start",
+  "label": "target discard"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/create?name=assistant-backup-1bbb75b178114751",
+  "body": {
+   "Hostname": "",
+   "Domainname": "",
+   "User": "1000:1000",
+   "AttachStdin": false,
+   "AttachStdout": true,
+   "AttachStderr": true,
+   "Tty": false,
+   "OpenStdin": false,
+   "StdinOnce": false,
+   "Env": null,
+   "Cmd": [
+    "-c",
+    "for n in \"$@\"; do rm -f \"/d/$n\"; done",
+    "sh",
+    "assistant-assistant-20261101T030000Z.asbk"
+   ],
+   "Image": "assistant-services:latest",
+   "Volumes": {},
+   "WorkingDir": "",
+   "Entrypoint": [
+    "sh"
+   ],
+   "Labels": {
+    "com.assistant.backup": "true"
+   },
+   "HostConfig": {
+    "Binds": null,
+    "ContainerIDFile": "",
+    "LogConfig": {
+     "Type": "",
+     "Config": {}
+    },
+    "NetworkMode": "none",
+    "PortBindings": {},
+    "RestartPolicy": {
+     "Name": "no",
+     "MaximumRetryCount": 0
+    },
+    "AutoRemove": true,
+    "VolumeDriver": "",
+    "VolumesFrom": null,
+    "ConsoleSize": [
+     0,
+     0
+    ],
+    "CapAdd": null,
+    "CapDrop": [
+     "ALL"
+    ],
+    "CgroupnsMode": "",
+    "Dns": null,
+    "DnsOptions": [],
+    "DnsSearch": [],
+    "ExtraHosts": null,
+    "GroupAdd": null,
+    "IpcMode": "",
+    "Cgroup": "",
+    "Links": null,
+    "OomScoreAdj": 0,
+    "PidMode": "",
+    "Privileged": false,
+    "PublishAllPorts": false,
+    "ReadonlyRootfs": true,
+    "SecurityOpt": [
+     "no-new-privileges:true"
+    ],
+    "UTSMode": "",
+    "UsernsMode": "",
+    "ShmSize": 0,
+    "Isolation": "",
+    "CpuShares": 0,
+    "Memory": 0,
+    "NanoCpus": 0,
+    "CgroupParent": "",
+    "BlkioWeight": 0,
+    "BlkioWeightDevice": [],
+    "BlkioDeviceReadBps": [],
+    "BlkioDeviceWriteBps": [],
+    "BlkioDeviceReadIOps": [],
+    "BlkioDeviceWriteIOps": [],
+    "CpuPeriod": 0,
+    "CpuQuota": 0,
+    "CpuRealtimePeriod": 0,
+    "CpuRealtimeRuntime": 0,
+    "CpusetCpus": "",
+    "CpusetMems": "",
+    "Devices": [],
+    "DeviceCgroupRules": null,
+    "DeviceRequests": null,
+    "MemoryReservation": 0,
+    "MemorySwap": 0,
+    "MemorySwappiness": -1,
+    "OomKillDisable": false,
+    "PidsLimit": 0,
+    "Ulimits": [],
+    "CpuCount": 0,
+    "CpuPercent": 0,
+    "IOMaximumIOps": 0,
+    "IOMaximumBandwidth": 0,
+    "Mounts": [
+     {
+      "Type": "bind",
+      "Source": "/mnt/offsite/assistant-copies",
+      "Target": "/d"
+     }
+    ],
+    "MaskedPaths": null,
+    "ReadonlyPaths": null
+   },
+   "NetworkingConfig": {
+    "EndpointsConfig": {}
+   }
+  },
+  "label": "target remove"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/c838fe39d28857881288424e4e423dcb9d3e10283c264ccb0a268271df3cd0f7/attach?stderr=1&stdout=1&stream=1",
+  "upgrade": true,
+  "label": "target remove"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/c838fe39d28857881288424e4e423dcb9d3e10283c264ccb0a268271df3cd0f7/wait?condition=removed",
+  "label": "target remove"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/c838fe39d28857881288424e4e423dcb9d3e10283c264ccb0a268271df3cd0f7/start",
+  "label": "target remove"
+ },
+ {
+  "method": "GET",
+  "url": "/v1.54/containers/assistant-librechat/json",
+  "label": "exec in container"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/assistant-librechat/exec",
+  "body": {
+   "User": "",
+   "Privileged": false,
+   "Tty": false,
+   "AttachStdin": true,
+   "AttachStderr": true,
+   "AttachStdout": true,
+   "DetachKeys": "",
+   "Env": [
+    "MDB=LibreChat",
+    "MUSER=",
+    "MPASS="
+   ],
+   "WorkingDir": "",
+   "Cmd": [
+    "sh",
+    "-c",
+    "echo \"$MDB\""
+   ]
+  },
+  "label": "exec in container"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/exec/4c98161489d12274396862310debf4822cee44d8fa1118dc9e96fc4515868d63/start",
+  "upgrade": true,
+  "label": "exec in container"
+ },
+ {
+  "method": "GET",
+  "url": "/v1.54/exec/4c98161489d12274396862310debf4822cee44d8fa1118dc9e96fc4515868d63/json",
+  "label": "exec in container"
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/create",
+  "body": {
+   "Hostname": "",
+   "Domainname": "",
+   "User": "1000:1000",
+   "AttachStdin": false,
+   "AttachStdout": true,
+   "AttachStderr": true,
+   "Tty": false,
+   "OpenStdin": false,
+   "StdinOnce": false,
+   "Env": null,
+   "Cmd": [
+    "-c",
+    "for p in \"$@\"; do [ -e \"/vol/$p\" ] && echo \"$p\"; done; true",
+    "sh",
+    "a"
+   ],
+   "Image": "assistant-services:latest",
+   "Volumes": {},
+   "WorkingDir": "",
+   "Entrypoint": [
+    "sh"
+   ],
+   "Labels": {},
+   "HostConfig": {
+    "Binds": null,
+    "ContainerIDFile": "",
+    "LogConfig": {
+     "Type": "",
+     "Config": {}
+    },
+    "NetworkMode": "none",
+    "PortBindings": {},
+    "RestartPolicy": {
+     "Name": "no",
+     "MaximumRetryCount": 0
+    },
+    "AutoRemove": true,
+    "VolumeDriver": "",
+    "VolumesFrom": null,
+    "ConsoleSize": [
+     0,
+     0
+    ],
+    "CapAdd": null,
+    "CapDrop": [
+     "ALL"
+    ],
+    "CgroupnsMode": "",
+    "Dns": null,
+    "DnsOptions": [],
+    "DnsSearch": [],
+    "ExtraHosts": null,
+    "GroupAdd": null,
+    "IpcMode": "",
+    "Cgroup": "",
+    "Links": null,
+    "OomScoreAdj": 0,
+    "PidMode": "",
+    "Privileged": false,
+    "PublishAllPorts": false,
+    "ReadonlyRootfs": false,
+    "SecurityOpt": [
+     "no-new-privileges:true"
+    ],
+    "UTSMode": "",
+    "UsernsMode": "",
+    "ShmSize": 0,
+    "Isolation": "",
+    "CpuShares": 0,
+    "Memory": 0,
+    "NanoCpus": 0,
+    "CgroupParent": "",
+    "BlkioWeight": 0,
+    "BlkioWeightDevice": [],
+    "BlkioDeviceReadBps": [],
+    "BlkioDeviceWriteBps": [],
+    "BlkioDeviceReadIOps": [],
+    "BlkioDeviceWriteIOps": [],
+    "CpuPeriod": 0,
+    "CpuQuota": 0,
+    "CpuRealtimePeriod": 0,
+    "CpuRealtimeRuntime": 0,
+    "CpusetCpus": "",
+    "CpusetMems": "",
+    "Devices": [],
+    "DeviceCgroupRules": null,
+    "DeviceRequests": null,
+    "MemoryReservation": 0,
+    "MemorySwap": 0,
+    "MemorySwappiness": -1,
+    "OomKillDisable": false,
+    "PidsLimit": 0,
+    "Ulimits": [],
+    "CpuCount": 0,
+    "CpuPercent": 0,
+    "IOMaximumIOps": 0,
+    "IOMaximumBandwidth": 0,
+    "Mounts": [
+     {
+      "Type": "bind",
+      "Source": "/mnt/offsite/assistant-copies",
+      "Target": "/vol",
+      "ReadOnly": true
+     }
+    ],
+    "MaskedPaths": null,
+    "ReadonlyPaths": null
+   },
+   "NetworkingConfig": {
+    "EndpointsConfig": {}
+   }
+  },
+  "label": "bind read",
+  "refusedByGuard": true
+ },
+ {
+  "method": "POST",
+  "url": "/v1.54/containers/create",
+  "body": {
+   "Hostname": "",
+   "Domainname": "",
+   "User": "1000:1000",
+   "AttachStdin": false,
+   "AttachStdout": true,
+   "AttachStderr": true,
+   "Tty": false,
+   "OpenStdin": false,
+   "StdinOnce": false,
+   "Env": null,
+   "Cmd": [
+    "-C",
+    "/vol",
+    "--numeric-owner",
+    "-cf",
+    "-",
+    "--",
+    "."
+   ],
+   "Image": "assistant-services:latest",
+   "Volumes": {},
+   "WorkingDir": "",
+   "Entrypoint": [
+    "tar"
+   ],
+   "Labels": {},
+   "HostConfig": {
+    "Binds": null,
+    "ContainerIDFile": "",
+    "LogConfig": {
+     "Type": "",
+     "Config": {}
+    },
+    "NetworkMode": "none",
+    "PortBindings": {},
+    "RestartPolicy": {
+     "Name": "no",
+     "MaximumRetryCount": 0
+    },
+    "AutoRemove": true,
+    "VolumeDriver": "",
+    "VolumesFrom": null,
+    "ConsoleSize": [
+     0,
+     0
+    ],
+    "CapAdd": null,
+    "CapDrop": [
+     "ALL"
+    ],
+    "CgroupnsMode": "",
+    "Dns": null,
+    "DnsOptions": [],
+    "DnsSearch": [],
+    "ExtraHosts": null,
+    "GroupAdd": null,
+    "IpcMode": "",
+    "Cgroup": "",
+    "Links": null,
+    "OomScoreAdj": 0,
+    "PidMode": "",
+    "Privileged": false,
+    "PublishAllPorts": false,
+    "ReadonlyRootfs": false,
+    "SecurityOpt": [
+     "no-new-privileges:true"
+    ],
+    "UTSMode": "",
+    "UsernsMode": "",
+    "ShmSize": 0,
+    "Isolation": "",
+    "CpuShares": 0,
+    "Memory": 0,
+    "NanoCpus": 0,
+    "CgroupParent": "",
+    "BlkioWeight": 0,
+    "BlkioWeightDevice": [],
+    "BlkioDeviceReadBps": [],
+    "BlkioDeviceWriteBps": [],
+    "BlkioDeviceReadIOps": [],
+    "BlkioDeviceWriteIOps": [],
+    "CpuPeriod": 0,
+    "CpuQuota": 0,
+    "CpuRealtimePeriod": 0,
+    "CpuRealtimeRuntime": 0,
+    "CpusetCpus": "",
+    "CpusetMems": "",
+    "Devices": [],
+    "DeviceCgroupRules": null,
+    "DeviceRequests": null,
+    "MemoryReservation": 0,
+    "MemorySwap": 0,
+    "MemorySwappiness": -1,
+    "OomKillDisable": false,
+    "PidsLimit": 0,
+    "Ulimits": [],
+    "CpuCount": 0,
+    "CpuPercent": 0,
+    "IOMaximumIOps": 0,
+    "IOMaximumBandwidth": 0,
+    "Mounts": [
+     {
+      "Type": "bind",
+      "Source": "/mnt/offsite/assistant-copies",
+      "Target": "/vol",
+      "ReadOnly": true
+     }
+    ],
+    "MaskedPaths": null,
+    "ReadonlyPaths": null
+   },
+   "NetworkingConfig": {
+    "EndpointsConfig": {}
+   }
+  },
+  "label": "bind tar",
+  "refusedByGuard": true
+ }
+]

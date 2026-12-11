@@ -1,0 +1,13 @@
+{
+  "id": "write-composed-card",
+  "voice": "chat",
+  "text": "[det:write-composed] make a note called composed standup",
+  "decisions": ["approve"],
+  "viaCard": true,
+  "expect": {
+    "cards": [{ "tools": ["create_note_mcp_double"], "subagent": false }],
+    "composed": [{ "title": "Create the note composed standup", "buttons": ["approve", "decline"] }],
+    "mcpCalls": [{ "server": "double", "tool": "create_note", "arguments": { "title": "composed standup" } }],
+    "finalTextIncludes": "Created the note composed standup"
+  }
+}

@@ -1,0 +1,93 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiBaseUrl, request } from 'librechat-data-provider';
+import type { TranslationKeys } from '~/hooks';
+
+/**
+ * The head's invite and reset links (LOR-780, `docs/multi-user.md`, "Adding a person"): what is pending, which listed people have
+ * an account, and making or stopping a link. The server decides who may make one for whom; this only asks, and words what it says.
+ */
+
+export type LinkKind = 'invite' | 'reset';
+
+export type PendingLink = {
+  email: string;
+  kind: LinkKind;
+  role: string | null;
+  expiresAt: string;
+};
+
+export type InviteState = {
+  pending: PendingLink[];
+  /** Lowercase addresses of the listed people who already have an account. */
+  accounts: string[];
+  /** How long each kind of link lives, in hours. */
+  lifetimeHours: Record<LinkKind, number>;
+  /** People sign in with a password here (`email-only`); with Google there is no password to reset. */
+  passwords: boolean;
+};
+
+export type MadeLink = {
+  link: string;
+  kind: LinkKind;
+  email: string;
+  role: string | null;
+  expiresAt: string;
+};
+
+const KEY = ['tenant-invites'] as const;
+const url = () => `${apiBaseUrl()}/api/tenant/invites`;
+
+/** The pending links and the accounts, for someone who manages users; a 403 or 404 means the page offers no link at all. */
+export function useInvites(enabled: boolean) {
+  return useQuery<InviteState>(KEY, () => request.get(url()), {
+    enabled,
+    retry: false,
+    staleTime: 10_000,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** Makes a link. The answer is the only time the link exists in clear: it is shown, never stored by the page. */
+export function useMakeLink() {
+  const queryClient = useQueryClient();
+  return useMutation<MadeLink, unknown, { email: string; kind: LinkKind }>(
+    (body) => request.post(url(), body),
+    { onSuccess: () => queryClient.invalidateQueries(KEY) },
+  );
+}
+
+const CODES = [
+  'forbidden',
+  'owner',
+  'beyond',
+  'no_role',
+  'has_account',
+  'no_account',
+  'passwords_off',
+  'not_local',
+] as const;
+
+/** The key of the sentence for what the server refused with (`data.code`), or the general one. */
+export function linkProblemKey(error: unknown): TranslationKeys {
+  const code = (error as { response?: { data?: { code?: string } } } | null)?.response?.data?.code;
+  const known = CODES.find((candidate) => candidate === code);
+  return `com_tenant_settings_people_link_error_${known ?? 'failed'}` as TranslationKeys;
+}
+
+/** What a person's row offers: the first link of an account that does not exist yet, or a reset for one that does (with a password). */
+export function rowAction(
+  email: string,
+  state: InviteState | undefined,
+): { kind: LinkKind; pending: PendingLink | null } | null {
+  if (!state) {
+    return null;
+  }
+  const hasAccount = state.accounts.includes(email.toLowerCase());
+  if (hasAccount && !state.passwords) {
+    return null;
+  }
+  const kind: LinkKind = hasAccount ? 'reset' : 'invite';
+  const pending =
+    state.pending.find((p) => p.email === email.toLowerCase() && p.kind === kind) ?? null;
+  return { kind, pending };
+}

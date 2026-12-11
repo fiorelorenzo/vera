@@ -1,0 +1,22 @@
+# Build context for deploy/install/Dockerfile (the repo root). Everything the images do not run
+# stays out of the context: the fork submodule and its node_modules, the docs, git history, the
+# tests, local state. deploy/browser-container has its own context and is not affected by this file.
+.git
+.github
+.codex
+.mcp.json
+.gitmodules
+.gitleaks.toml
+apps
+docs
+node_modules
+**/node_modules
+**/*.test.mjs
+deploy/admin-panel
+deploy/fork-hooks
+deploy/overlay/build
+deploy/compose/data
+*.env
+AGENTS.md
+CLAUDE.md
+README.md

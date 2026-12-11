@@ -1,0 +1,323 @@
+/*
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ *
+ * The root voice's face (LOR-1012). Colours: the tenant's palette entry arrives as `--face-fg|bg|ring` (light) and
+ * `--face-fg-dark|bg-dark|ring-dark` on the svg; with none (a spec, a tenant with the face off never gets here) the face takes the
+ * app's own neutral tokens. No colour is written in this file.
+ *
+ * Two kinds of movement. A change of expression is a transition on the motion tokens, written in `Face.tsx` as Tailwind classes
+ * (`duration-motion-enter`, `ease-motion-enter`, behind `motion-safe:`). What an expression does while it lasts (a blink every six
+ * seconds, the eyes scanning while it works) is the face's own rhythm, a loop of a few seconds that is not a UI transition, so its
+ * durations are named here once and not taken from the motion tokens. Every loop is inside `prefers-reduced-motion: no-preference`
+ * and off for a face given `still`; under reduced motion the face stands still in the pose of its expression.
+ */
+.face {
+  --face-ink: var(--face-fg, rgb(var(--text-primary)));
+  --face-surface: var(--face-bg, rgb(var(--surface-tertiary)));
+  --face-line: var(--face-ring, rgb(var(--border-medium)));
+  /* The rhythm of each loop. */
+  --face-blink: 6s;
+  --face-blink-listening: 4.4s;
+  --face-breathe: 6s;
+  --face-breathe-asleep: 4s;
+  --face-look: 2.6s;
+  --face-drift: 2.4s;
+  --face-scan: 1.8s;
+  --face-glance: 3.2s;
+  --face-tilt: 4s;
+  --face-hop: 3.6s;
+  --face-shake: 4.2s;
+  --face-draw: 1.6s;
+  --face-gear: 3s;
+  --face-zz: 3.2s;
+  display: block;
+  flex-shrink: 0;
+}
+.dark .face {
+  --face-ink: var(--face-fg-dark, var(--face-fg, rgb(var(--text-primary))));
+  --face-surface: var(--face-bg-dark, var(--face-bg, rgb(var(--surface-tertiary))));
+  --face-line: var(--face-ring-dark, var(--face-ring, rgb(var(--border-medium))));
+}
+
+.face-tile {
+  fill: var(--face-surface);
+  stroke: var(--face-line);
+}
+.face-fill {
+  fill: var(--face-ink);
+  stroke: none;
+}
+.face-stroke {
+  fill: none;
+  stroke: var(--face-ink);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The pose an expression rests in: where its eyes look and how the whole face sits. */
+.face-eyes {
+  translate: var(--face-eyes-x, 0) var(--face-eyes-y, 0);
+}
+.face-body {
+  translate: 0 var(--face-body-y, 0);
+}
+
+.face-part {
+  opacity: 0;
+}
+.face-part[data-on='true'] {
+  opacity: 1;
+}
+
+/* Every moving part turns about its own centre; the body about the middle of the tile. */
+.face-eye,
+.face-eyes,
+.face-brows,
+.face-gear,
+.face-panel,
+.face-z {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.face-body {
+  transform-box: view-box;
+  transform-origin: 32px 32px;
+}
+.face-mouth {
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes face-blink {
+    0%,
+    90%,
+    100% {
+      transform: scaleY(1);
+    }
+    94% {
+      transform: scaleY(0.08);
+    }
+  }
+  @keyframes face-breathe {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(0.9px);
+    }
+  }
+  @keyframes face-look {
+    0%,
+    12% {
+      transform: translateX(-3px);
+    }
+    50%,
+    62% {
+      transform: translateX(3px);
+    }
+    100% {
+      transform: translateX(-3px);
+    }
+  }
+  @keyframes face-drift {
+    0%,
+    100% {
+      transform: translateX(-1.8px);
+    }
+    50% {
+      transform: translateX(1.8px);
+    }
+  }
+  @keyframes face-scan {
+    0% {
+      transform: translateX(-3px);
+    }
+    45% {
+      transform: translateX(3px);
+    }
+    50% {
+      transform: translate(-3px, 1.6px);
+    }
+    95% {
+      transform: translate(3px, 1.6px);
+    }
+    100% {
+      transform: translateX(-3px);
+    }
+  }
+  @keyframes face-glance {
+    0%,
+    100% {
+      transform: translate(0, 0);
+    }
+    35% {
+      transform: translate(0.8px, -1.2px);
+    }
+    65% {
+      transform: translate(-0.4px, 1px);
+    }
+  }
+  @keyframes face-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @keyframes face-panel-in {
+    0%,
+    8% {
+      transform: translateX(6px);
+      opacity: 0;
+    }
+    22%,
+    80% {
+      transform: none;
+      opacity: 1;
+    }
+    94%,
+    100% {
+      transform: translateX(6px);
+      opacity: 0;
+    }
+  }
+  @keyframes face-brow-up {
+    0%,
+    10%,
+    100% {
+      transform: translateY(0);
+    }
+    28%,
+    70% {
+      transform: translateY(-1.7px);
+    }
+  }
+  @keyframes face-tilt {
+    0%,
+    100% {
+      transform: rotate(0);
+    }
+    30% {
+      transform: rotate(-4.5deg);
+    }
+    68% {
+      transform: rotate(4.5deg);
+    }
+  }
+  @keyframes face-hop {
+    0%,
+    24% {
+      transform: translateY(0);
+    }
+    32% {
+      transform: translateY(-3.2px);
+    }
+    40% {
+      transform: translateY(0);
+    }
+    45% {
+      transform: translateY(-1.6px);
+    }
+    50%,
+    100% {
+      transform: translateY(0);
+    }
+  }
+  @keyframes face-draw-once {
+    0% {
+      stroke-dashoffset: 1;
+    }
+    22%,
+    100% {
+      stroke-dashoffset: 0;
+    }
+  }
+  @keyframes face-shake {
+    0%,
+    30%,
+    100% {
+      transform: translateX(0);
+    }
+    5% {
+      transform: translateX(-0.9px);
+    }
+    10% {
+      transform: translateX(0.9px);
+    }
+    15% {
+      transform: translateX(-0.6px);
+    }
+    20% {
+      transform: translateX(0.6px);
+    }
+  }
+  @keyframes face-zz {
+    0% {
+      opacity: 0;
+      transform: translate(0, 3px);
+    }
+    30%,
+    60% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+      transform: translate(3px, -4px);
+    }
+  }
+
+  .face:not([data-still='true'])[data-expression='idle'] .face-eye,
+  .face:not([data-still='true'])[data-expression='working'] .face-eye,
+  .face:not([data-still='true'])[data-expression='browsing'] .face-eye,
+  .face:not([data-still='true'])[data-expression='waiting'] .face-eye {
+    animation: face-blink var(--face-blink) ease-in-out infinite;
+  }
+  .face:not([data-still='true'])[data-expression='listening'] .face-eye {
+    animation: face-blink var(--face-blink-listening) ease-in-out infinite;
+  }
+  .face:not([data-still='true'])[data-expression='idle'] .face-body {
+    animation: face-breathe var(--face-breathe) ease-in-out infinite;
+  }
+  .face:not([data-still='true'])[data-expression='asleep'] .face-body {
+    animation: face-breathe var(--face-breathe-asleep) ease-in-out infinite;
+  }
+  .face:not([data-still='true'])[data-expression='listening'] .face-eyes {
+    animation: face-look var(--face-look) ease-in-out infinite;
+  }
+  .face:not([data-still='true'])[data-expression='thinking'] .face-eyes {
+    animation: face-drift var(--face-drift) ease-in-out infinite;
+  }
+  .face:not([data-still='true'])[data-expression='working'] .face-eyes {
+    animation: face-scan var(--face-scan) ease-in-out infinite;
+  }
+  .face:not([data-still='true'])[data-expression='browsing'] .face-eyes {
+    animation: face-glance var(--face-glance) ease-in-out infinite;
+  }
+  .face:not([data-still='true'])[data-expression='working'] .face-gear {
+    animation: face-spin var(--face-gear) linear infinite;
+  }
+  .face:not([data-still='true'])[data-expression='browsing'] .face-panel {
+    animation: face-panel-in var(--face-glance) cubic-bezier(0.32, 0.72, 0, 1) infinite;
+  }
+  .face:not([data-still='true'])[data-expression='waiting'] .face-body {
+    animation: face-tilt var(--face-tilt) ease-in-out infinite;
+  }
+  .face:not([data-still='true'])[data-expression='waiting'] .face-brows {
+    animation: face-brow-up var(--face-tilt) ease-in-out infinite;
+  }
+  .face:not([data-still='true'])[data-expression='done'] .face-body {
+    animation: face-hop var(--face-hop) ease-in-out infinite;
+  }
+  .face:not([data-still='true'])[data-expression='done'] .face-mouth {
+    animation: face-draw-once var(--face-hop) ease-out infinite;
+  }
+  .face:not([data-still='true'])[data-expression='sorry'] .face-body {
+    animation: face-shake var(--face-shake) ease-in-out infinite;
+  }
+  .face:not([data-still='true'])[data-expression='asleep'] .face-z1 {
+    animation: face-zz var(--face-zz) ease-in-out infinite;
+  }
+  .face:not([data-still='true'])[data-expression='asleep'] .face-z2 {
+    animation: face-zz var(--face-zz) ease-in-out 1.2s infinite;
+  }
+}

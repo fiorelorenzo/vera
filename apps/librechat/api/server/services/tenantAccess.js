@@ -1,0 +1,543 @@
+/**
+ * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ *
+ * Who may do what on an installation, as the head answers it. The host renders
+ * `TENANT_ACCESS` (`packages/core/access-export.mjs`, `accessForHead`) and this file reads it ONCE per value and
+ * resolves a person's role by the same rule `packages/core/capabilities.mjs` (`accessOf`) applies; a spec cross-checks
+ * the two on a matrix of people so they cannot drift:
+ *
+ *   1. the owner (`owner`) and the members of the role marked `admin` are administrators: every capability, voice and
+ *      connector;
+ *   2. a member of a declared role (`roles[].members`) holds that role's `grants`, `voices`, `connectors`
+ *      (the first role that lists the email wins);
+ *   3. everyone else holds `member`.
+ *
+ * The person is `req.user` (the verified session), by email, never a name taken from a body, a query or a tool
+ * argument. The Settings grants (`settings.*`, `credentials.write`, `users.manage`) are read from `TENANT_ACCESS`, as the host
+ * reads them.
+ *
+ * The tenant layer is active exactly when `TENANT_ACCESS` is set (every rendered tenant sets it, `assistant doctor` checks it):
+ * then every person is checked against roles, and a value that cannot be read fails closed, nobody holds anything. With
+ * `TENANT_ACCESS` unset the head is plain upstream LibreChat and this file checks no one.
+ */
+
+/** In a `voices` or `connectors` list: every voice, every server. */
+const ALL = '*';
+/** The closed list of the product's capabilities (`packages/core/capabilities.mjs`). */
+const CAPABILITIES = Object.freeze([
+  'settings.read',
+  'settings.write',
+  'credentials.write',
+  'users.manage',
+  'dispatch.use',
+  'browser.use',
+  'skills.create',
+  'connectors.add_supported',
+  'connectors.add_custom',
+  'browsers.add',
+  'repositories.add',
+  'secrets.write',
+]);
+/** What a grant holds besides itself (`IMPLIED` in `packages/core/capabilities.mjs`, LOR-770, LOR-940). */
+const IMPLIED = Object.freeze({
+  'settings.write': ['connectors.add_supported', 'connectors.add_custom', 'browsers.add'],
+  'browser.use': ['browsers.add'],
+  'dispatch.use': ['repositories.add'],
+});
+/** `grants` and what they imply, as a set. */
+function withImplied(grants) {
+  const held = new Set(grants);
+  for (const grant of grants) {
+    for (const also of IMPLIED[grant] ?? []) {
+      held.add(also);
+    }
+  }
+  return held;
+}
+/** The sections of the rail a role can see (`SECTIONS` in `packages/core/capabilities.mjs`), in the rail's order. */
+const SECTIONS = Object.freeze([
+  'agents',
+  'skills',
+  'schedules',
+  'files',
+  'connections',
+  'artifacts',
+  'memory',
+  'approvals',
+]);
+
+const normalizeEmail = (email) => (typeof email === 'string' ? email.trim().toLowerCase() : '');
+const listOf = (value) => (Array.isArray(value) && value.length > 0 ? value : [ALL]);
+/** A role's `models` list: the model references it names, `[]` (the voice's own model only) when it names none. */
+const modelList = (value) =>
+  Array.isArray(value) ? value.filter((ref) => typeof ref === 'string') : [];
+const allows = (list, id) => list.includes(ALL) || list.includes(id);
+
+/** @type {{ raw: string | undefined, access: object | null }} */
+let parsed = { raw: undefined, access: null };
+
+/** The rendered `TENANT_ACCESS` object, parsed once per value, or null when absent or not an object. */
+function tenantAccess() {
+  const raw = process.env.TENANT_ACCESS;
+  if (parsed.raw === raw) {
+    return parsed.access;
+  }
+  let access = null;
+  if (typeof raw === 'string' && raw.trim() !== '') {
+    try {
+      const value = JSON.parse(raw);
+      access = value !== null && typeof value === 'object' && !Array.isArray(value) ? value : null;
+    } catch {
+      access = null;
+    }
+  }
+  parsed = { raw, access };
+  return access;
+}
+
+/** Whether the tenant layer is active: `TENANT_ACCESS` is set (to anything, readable or not). */
+const tenantActive = () => {
+  const raw = process.env.TENANT_ACCESS;
+  return typeof raw === 'string' && raw.trim() !== '';
+};
+
+const NOBODY = Object.freeze({
+  kind: 'none',
+  grants: new Set(),
+  voices: [],
+  connectors: [],
+  sections: [],
+  models: [],
+  voicePicker: false,
+});
+
+/**
+ * What `accessOf` answers when the tenant layer is inactive (plain upstream): no Settings grant, the product's own scoping and
+ * skill grants, every voice, connector, model, and every section the rail can show.
+ */
+const PLAIN = Object.freeze({
+  kind: 'member',
+  grants: new Set(['dispatch.use', 'browser.use', 'skills.create']),
+  voices: [ALL],
+  connectors: [ALL],
+  sections: null,
+  models: [ALL],
+  voicePicker: true,
+});
+
+/**
+ * Whether `email` sees the voice picker (LOR-761): the `voicePicker` switch of the first declared role that lists them, an
+ * administrator's included (the owner is an administrator whatever any role says, and still follows the role that lists them), else
+ * the built-in member role's. Off unless a switch says `true`. The same rule as `packages/core/capabilities.mjs` (`canPickVoice`).
+ */
+function pickerOf(access, email) {
+  const listed = email
+    ? (Array.isArray(access.roles) ? access.roles : []).find((role) =>
+        (Array.isArray(role.members) ? role.members : []).some((m) => normalizeEmail(m) === email),
+      )
+    : undefined;
+  return (listed ?? access.member)?.voicePicker === true;
+}
+
+/** The role `user` holds by `access`'s rule: the owner, then the first declared role that lists the email, then member. */
+function roleAccess(access, user) {
+  const email = normalizeEmail(user?.email);
+  const voicePicker = pickerOf(access, email);
+  if (email && email === normalizeEmail(access.owner)) {
+    return {
+      kind: 'admin',
+      grants: new Set(CAPABILITIES),
+      voices: [ALL],
+      connectors: [ALL],
+      sections: null,
+      models: [ALL],
+      voicePicker,
+    };
+  }
+  for (const role of Array.isArray(access.roles) ? access.roles : []) {
+    if (
+      !email ||
+      !(Array.isArray(role.members) ? role.members : []).some((m) => normalizeEmail(m) === email)
+    ) {
+      continue;
+    }
+    if (role.admin === true) {
+      return {
+        kind: 'admin',
+        grants: new Set(CAPABILITIES),
+        voices: [ALL],
+        connectors: [ALL],
+        sections: null,
+        models: [ALL],
+        voicePicker,
+      };
+    }
+    return {
+      kind: 'custom',
+      grants: withImplied(role.grants ?? []),
+      voices: listOf(role.voices),
+      connectors: listOf(role.connectors),
+      sections: Array.isArray(role.sections) ? role.sections : null,
+      models: modelList(role.models),
+      voicePicker,
+    };
+  }
+  const member = access.member ?? {};
+  return {
+    kind: 'member',
+    grants: withImplied(member.grants ?? []),
+    voices: listOf(member.voices),
+    connectors: listOf(member.connectors),
+    sections: Array.isArray(member.sections) ? member.sections : null,
+    models: modelList(member.models),
+    voicePicker,
+  };
+}
+
+/**
+ * What a person holds: `{ kind: 'admin' | 'custom' | 'member' | 'none', grants: Set<string>, voices: string[],
+ * connectors: string[], sections: string[] | null, models: string[] }`. `voices` and `connectors` are `['*']` for everything;
+ * `models` (LOR-699) are the model references the person may pick besides their voice's own: `['*']` for everything, `[]`
+ * for the voice's own model only;
+ * `sections` is `null` for every section (a role that lists none). `none` is the fail-closed answer for an active tenant
+ * layer whose `TENANT_ACCESS` cannot be read; with the layer inactive everyone holds the plain upstream answer (`PLAIN`).
+ * @param {{ email?: string } | null | undefined} user the verified session's user
+ */
+function accessOf(user) {
+  if (!tenantActive()) {
+    return PLAIN;
+  }
+  const access = tenantAccess();
+  return access ? roleAccess(access, user) : NOBODY;
+}
+
+/** Whether `user` holds `capability`. An unknown capability name is a bug and throws. */
+function can(user, capability) {
+  if (!CAPABILITIES.includes(capability)) {
+    throw new Error(`unknown capability "${capability}" (known: ${CAPABILITIES.join(', ')})`);
+  }
+  return accessOf(user).grants.has(capability);
+}
+
+/**
+ * Whether `user` may talk to the voice `voiceId` (LOR-1122): a voice with an owner (`voiceOwners`) is that person's alone, the
+ * installation's owner and every administrator included; any other voice is held by the roles whose `voices` list it.
+ */
+function canUseVoice(user, voiceId) {
+  if (tenantActive()) {
+    const owners = tenantAccess()?.voiceOwners ?? {};
+    const owner = Object.hasOwn(owners, String(voiceId))
+      ? normalizeEmail(owners[String(voiceId)])
+      : '';
+    if (owner) {
+      return owner === normalizeEmail(user?.email);
+    }
+  }
+  return allows(accessOf(user).voices, String(voiceId));
+}
+
+/**
+ * Whether `user` sees the voice picker (LOR-761): the switch of their role, off unless it says so. Off means no picker, a new chat
+ * that starts on the person's start voice (`startVoice`, `tenantVoices.js`) and a refusal for a new chat on another one. With the
+ * tenant layer inactive (plain upstream) everyone has it. A spec cross-checks this against `packages/core/capabilities.mjs`.
+ * @param {{ email?: string } | null | undefined} user the verified session's user
+ */
+function canPickVoice(user) {
+  return accessOf(user).voicePicker === true;
+}
+
+/**
+ * Whether `user` may reach the server `serverName` (a connector, a browser profile, a service of the installation): a server
+ * with an owner (`serverOwners`) is that person's alone, whatever role anyone else holds, an administrator included; one of the
+ * installation's own services (`serviceServers`: dispatch, a handoff mount, skills, artifacts...) is reached by what governs it
+ * (a capability or a section, `packages/core/service-servers.mjs`), not by a role's `connectors`; any other shared server is
+ * reached by the roles whose `connectors` list it.
+ */
+function canReachConnector(user, serverName) {
+  if (!tenantActive()) {
+    return true;
+  }
+  const access = tenantAccess();
+  const owners = access?.serverOwners ?? {};
+  const owner = Object.hasOwn(owners, serverName) ? normalizeEmail(owners[serverName]) : '';
+  if (owner) {
+    return owner === normalizeEmail(user?.email);
+  }
+  const services = access?.serviceServers ?? {};
+  if (Object.hasOwn(services, serverName)) {
+    return passesGate(user, services[serverName]);
+  }
+  return allows(accessOf(user).connectors, String(serverName));
+}
+
+/** Whether `user` passes the gate of an installation service: the capability and the section it names, if any. */
+function passesGate(user, gate) {
+  if (typeof gate?.capability === 'string' && !can(user, gate.capability)) {
+    return false;
+  }
+  return typeof gate?.section !== 'string' || canSee(user, gate.section);
+}
+
+/**
+ * `configs` (a record keyed by server name: the servers a person is shown in the picker and in `/api/mcp/*`) without the
+ * ones `user` cannot reach.
+ * @template T
+ * @param {{ email?: string } | null | undefined} user the verified session's user
+ * @param {Record<string, T> | null | undefined} configs
+ * @returns {Record<string, T> | null | undefined}
+ */
+function reachableServers(user, configs) {
+  if (!tenantActive() || configs == null) {
+    return configs;
+  }
+  return Object.fromEntries(
+    Object.entries(configs).filter(([name]) => canReachConnector(user, name)),
+  );
+}
+
+/** The capabilities `user` holds, in the list's order. */
+const grantsOf = (user) => CAPABILITIES.filter((capability) => can(user, capability));
+
+/** `{ read, write, credentials, users }` booleans for `/api/config`, each only from `can()`. */
+function settingsAccess(user) {
+  return {
+    read: can(user, 'settings.read'),
+    write: can(user, 'settings.write'),
+    credentials: can(user, 'credentials.write'),
+    users: can(user, 'users.manage'),
+  };
+}
+
+/**
+ * The sections of the rail `user` sees, in the rail's order: the role's list (every section when it lists none), and never
+ * `agents` unless the installation lets people build agents (`access.agents: personal`). Nobody sees any when `TENANT_ACCESS` is set
+ * but unreadable. A spec cross-checks this against `packages/core/capabilities.mjs` (`sectionsOf`).
+ * @param {{ email?: string } | null | undefined} user the verified session's user
+ * @returns {string[]}
+ */
+function sectionsOf(user) {
+  const listed = new Set(accessOf(user).sections ?? SECTIONS);
+  const personal = tenantAccess()?.agents === 'personal';
+  return SECTIONS.filter((section) => listed.has(section) && (personal || section !== 'agents'));
+}
+
+/** Whether `user` sees `section`. An unknown section name is a bug and throws. */
+function canSee(user, section) {
+  if (!SECTIONS.includes(section)) {
+    throw new Error(`unknown section "${section}" (known: ${SECTIONS.join(', ')})`);
+  }
+  return sectionsOf(user).includes(section);
+}
+
+/**
+ * Express middleware for a route that belongs to one section (behind the session auth, so `req.user` is the verified person):
+ * refuses (403) a person whose role does not list it, whatever the rail showed. The same 403 for everyone refused, and the
+ * name of the section, so a page can say which one.
+ * @param {string} section
+ */
+function requireSection(section) {
+  if (!SECTIONS.includes(section)) {
+    throw new Error(`unknown section "${section}" (known: ${SECTIONS.join(', ')})`);
+  }
+  return (req, res, next) => {
+    if (canSee(req.user, section)) {
+      return next();
+    }
+    return res.status(403).json({ code: 'SECTION_NOT_GRANTED', section });
+  };
+}
+
+/**
+ * Whether `user` is the installation's owner: the one whose email is `access.owner`, or whose head id is `access.ownerUserId`
+ * (`callerOf` in `packages/core/scope.mjs`).
+ */
+function isOwner(user) {
+  if (!tenantActive()) {
+    return true;
+  }
+  const access = tenantAccess();
+  if (access == null) {
+    return false;
+  }
+  const uid = String(user?.id ?? user?._id ?? '');
+  const email = normalizeEmail(user?.email);
+  return (
+    (email !== '' && email === normalizeEmail(access.owner)) ||
+    (Boolean(access.ownerUserId) && uid === access.ownerUserId)
+  );
+}
+
+/**
+ * Whether `user` resolves the learned skills (the deployment skills of `DEPLOYMENT_SKILLS_OWNER_DIRS`: procedures written from
+ * the owner's conversations): the owner and anyone in an administrator role. Anyone
+ * else, a member with the `skills` section included, gets the product's neutral skills only (`docs/skills.md`). Fails closed
+ * when `TENANT_ACCESS` is set but unreadable; everyone with it unset.
+ */
+function canUseLearnedSkills(user) {
+  if (!tenantActive()) {
+    return true;
+  }
+  return isOwner(user) || accessOf(user).kind === 'admin';
+}
+
+/**
+ * Whether `user` may create a personal skill in the head's own skills feature (LOR-708): the `skills.create` capability of their
+ * role (off for the built-in member role until a role grants it, on for the owner and the admin role). Fails closed when
+ * `TENANT_ACCESS` is set but unreadable; everyone with it unset.
+ */
+function canCreateSkills(user) {
+  return can(user, 'skills.create');
+}
+
+/**
+ * Whether `user` is the author of the database skill `skill` (a personal skill, LOR-708). A personal skill is resolved and
+ * readable by its author alone, whatever role anyone else holds, an administrator included: the ACL that lets a
+ * skill be shared, or made public, does not widen it.
+ * @param {{ id?: string, _id?: unknown } | null | undefined} user the verified session's user
+ * @param {{ author?: unknown } | null | undefined} skill
+ */
+function ownsPersonalSkill(user, skill) {
+  if (!tenantActive()) {
+    return true;
+  }
+  const uid = String(user?._id ?? user?.id ?? '');
+  const author = skill?.author == null ? '' : String(skill.author);
+  return uid !== '' && uid === author;
+}
+
+/**
+ * Express middleware for a route that writes a personal skill (behind the session auth): 403 for a person whose role does not
+ * hold `skills.create`, with the capability named so the page can say which one.
+ */
+function requireSkillCreate(req, res, next) {
+  if (canCreateSkills(req.user)) {
+    return next();
+  }
+  return res.status(403).json({ code: 'CAPABILITY_NOT_GRANTED', capability: 'skills.create' });
+}
+
+/**
+ * Whether `user` owns a record stamped `stampedUserId` (`ownsRecord` in `packages/core/scope.mjs`): a record with no stamp is
+ * the owner's, any other is its stamped user's alone. With `TENANT_ACCESS` set but unreadable the head fails closed: nothing is
+ * anyone's.
+ */
+function ownsRecord(user, stampedUserId) {
+  if (!tenantActive()) {
+    return true;
+  }
+  if (stampedUserId === undefined || stampedUserId === null || stampedUserId === '') {
+    return isOwner(user);
+  }
+  const uid = String(user?.id ?? user?._id ?? '');
+  return uid !== '' && uid === stampedUserId;
+}
+
+/** What the rendered files carry where the head puts the signed-in person's memory bank (`packages/core/memory-bank.mjs`). */
+const BANK_PLACEHOLDER = '{{ASSISTANT_USER_BANK}}';
+/** A head user id restricted to what is safe in a bank name and in a URL path. */
+const USER_KEY = /^[a-z0-9-]{1,64}$/;
+
+/**
+ * The memory bank `user` reads and writes, as `bankFor` in `packages/core/memory-bank.mjs` names it: the installation's
+ * owner keeps the memory server's bare `identity` (the bank that exists today, no migration), anyone else gets
+ * `<identity>-<user id>`. Null, so the caller refuses, when this installation has no per-person memory, the session has
+ * no user id, or the id is not lowercase letters, digits and hyphens: such an id never becomes part of a bank name.
+ * @param {{ id?: string, _id?: unknown, email?: string } | null | undefined} user the verified session's user
+ * @returns {string | null}
+ */
+function bankOf(user) {
+  const identity = tenantAccess()?.memoryServer?.identity;
+  if (typeof identity !== 'string' || identity === '') {
+    return null;
+  }
+  if (isOwner(user)) {
+    return identity;
+  }
+  const uid = String(user?.id ?? user?._id ?? '');
+  const key = uid.toLowerCase();
+  return USER_KEY.test(key) ? `${identity}-${key}` : null;
+}
+
+/** The owner's email, lowercase, or '' when `TENANT_ACCESS` names none. */
+const ownerEmail = () => normalizeEmail(tenantAccess()?.owner);
+
+/**
+ * The declared role (`roles[].members`) that lists `email`, the first one by the same order `roleAccess` reads, as
+ * `{ name, admin }`, or null: the owner, and a person only the built-in member role covers, are in none. The role an invite
+ * gives is this one, read from the file when the link is made and again when it is used, never taken from a request.
+ * @param {string} email
+ * @returns {{ name: string, admin: boolean } | null}
+ */
+function rosterRoleOf(email) {
+  const wanted = normalizeEmail(email);
+  if (!tenantActive() || wanted === '' || wanted === ownerEmail()) {
+    return null;
+  }
+  const roles = Array.isArray(tenantAccess()?.roles) ? tenantAccess().roles : [];
+  const role = roles.find((candidate) =>
+    (Array.isArray(candidate.members) ? candidate.members : []).some(
+      (member) => normalizeEmail(member) === wanted,
+    ),
+  );
+  return role ? { name: String(role.name), admin: role.admin === true } : null;
+}
+
+/**
+ * Whether `actor` may make an invite or a reset link for `email`, and why not: `users.manage` first; never the owner (their
+ * password is the operator's); and the rule the Settings service applies to a role change, "you can only give what you hold":
+ * an administrator may for anyone else, anyone else only for a person who holds nothing they do not hold themselves, so a
+ * link is never a way to become, or to act as, someone with more.
+ * @param {{ email?: string } | null | undefined} actor the verified session's user
+ * @param {string} email the person the link is for
+ * @returns {{ ok: true } | { ok: false, reason: 'forbidden' | 'owner' | 'beyond' }}
+ */
+function mayManagePerson(actor, email) {
+  if (!can(actor, 'users.manage')) {
+    return { ok: false, reason: 'forbidden' };
+  }
+  const target = normalizeEmail(email);
+  if (target === '' || target === ownerEmail()) {
+    return { ok: false, reason: 'owner' };
+  }
+  const mine = accessOf(actor);
+  if (mine.kind === 'admin') {
+    return { ok: true };
+  }
+  const theirs = accessOf({ email: target });
+  if (
+    theirs.kind === 'admin' ||
+    [...theirs.grants].some((capability) => !mine.grants.has(capability))
+  ) {
+    return { ok: false, reason: 'beyond' };
+  }
+  return { ok: true };
+}
+
+module.exports = {
+  CAPABILITIES,
+  ALL,
+  BANK_PLACEHOLDER,
+  tenantAccess,
+  tenantActive,
+  accessOf,
+  can,
+  grantsOf,
+  canUseVoice,
+  canPickVoice,
+  canReachConnector,
+  reachableServers,
+  settingsAccess,
+  SECTIONS,
+  sectionsOf,
+  canSee,
+  requireSection,
+  isOwner,
+  canUseLearnedSkills,
+  canCreateSkills,
+  ownsPersonalSkill,
+  requireSkillCreate,
+  ownsRecord,
+  bankOf,
+  rosterRoleOf,
+  mayManagePerson,
+};

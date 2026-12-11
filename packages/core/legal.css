@@ -1,0 +1,70 @@
+/* The look of the legal pages: the head's font, the page's own light/dark scheme, and the tenant's
+   colours, which `render-legal.mjs` writes into each page as --legal-bg and --legal-accent. Nothing
+   here is a colour: a tenant that gave none gets the browser's own Canvas, CanvasText and LinkText,
+   which follow the scheme. */
+:root {
+  color-scheme: light dark;
+}
+
+html {
+  background: var(--legal-bg, Canvas);
+  color: CanvasText;
+}
+
+body {
+  margin: 0;
+  font-family: Inter, sans-serif;
+  line-height: 1.6;
+  -webkit-text-size-adjust: 100%;
+  overflow-wrap: anywhere;
+}
+
+main {
+  box-sizing: border-box;
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 3rem;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.25;
+}
+
+h1 {
+  font-size: 1.75rem;
+  margin: 0 0 1rem;
+}
+
+h2 {
+  font-size: 1.25rem;
+  margin: 2rem 0 0.5rem;
+}
+
+h3 {
+  font-size: 1.05rem;
+  margin: 1.5rem 0 0.5rem;
+}
+
+p,
+ul {
+  margin: 0 0 1rem;
+}
+
+ul {
+  padding-left: 1.25rem;
+}
+
+a {
+  color: var(--legal-accent, LinkText);
+}
+
+a:focus-visible {
+  outline: 2px solid var(--legal-accent, LinkText);
+  outline-offset: 2px;
+}
+
+nav {
+  margin: 0 0 1.5rem;
+}

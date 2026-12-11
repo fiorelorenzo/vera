@@ -1,0 +1,11 @@
+{
+  "name": "@assistant/websearch-mcp",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    "./web-fetch.mjs": "./web-fetch.mjs",
+    "./url-guard.mjs": "./url-guard.mjs"
+  },
+  "license": "AGPL-3.0-only"
+}

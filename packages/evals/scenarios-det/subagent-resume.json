@@ -1,0 +1,11 @@
+{
+  "id": "subagent-resume",
+  "voice": "chat",
+  "text": "[det:subagent] ask the helper to make a note",
+  "decisions": ["approve"],
+  "expect": {
+    "cards": [{ "tools": ["create_note_mcp_double"], "subagent": true }],
+    "mcpCalls": [{ "server": "double", "tool": "create_note", "arguments": { "title": "handoff" } }],
+    "finalTextIncludes": "The helper created the note"
+  }
+}

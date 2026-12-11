@@ -1,0 +1,29 @@
+{
+  "object": "list",
+  "url": "/v1/payment_intents",
+  "has_more": false,
+  "data": [
+    {
+      "id": "pi_3MtwBwLkdIwHu7ix28a3tqPa",
+      "object": "payment_intent",
+      "amount": 2000,
+      "currency": "usd",
+      "status": "requires_payment_method",
+      "description": "Order 7",
+      "customer": "cus_NffrFeUfNV2Hab1",
+      "created": 1790000600,
+      "livemode": true
+    },
+    {
+      "id": "pi_3MtwBwLkdIwHu7ix28a3tqPb",
+      "object": "payment_intent",
+      "amount": 5000,
+      "currency": "eur",
+      "status": "succeeded",
+      "description": null,
+      "customer": null,
+      "created": 1790000700,
+      "livemode": true
+    }
+  ]
+}

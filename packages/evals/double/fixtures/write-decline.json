@@ -1,0 +1,16 @@
+{
+  "fixtures": [
+    {
+      "match": { "userMessage": "[det:write-decline]", "hasToolResult": false },
+      "response": {
+        "toolCalls": [
+          { "id": "toolu_det_decline_1", "name": "create_note_mcp_double", "arguments": { "title": "payroll" } }
+        ]
+      }
+    },
+    {
+      "match": { "userMessage": "[det:write-decline]", "hasToolResult": true },
+      "response": { "content": "Understood, I did not create the note." }
+    }
+  ]
+}

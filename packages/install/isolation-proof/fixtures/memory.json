@@ -1,0 +1,12 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "userMessage": "sentinel on the second shelf of the green cabinet"
+      },
+      "response": {
+        "content": "{\"facts\": [{\"what\": \"The owner keeps the isolation proof's sentinel on the second shelf of the green cabinet.\", \"when\": \"N/A\", \"where\": \"the green cabinet, second shelf\", \"who\": \"the owner\", \"why\": \"N/A\", \"fact_kind\": \"conversation\", \"fact_type\": \"world\", \"entities\": [\"owner\", \"green cabinet\", \"sentinel\"]}]}"
+      }
+    }
+  ]
+}

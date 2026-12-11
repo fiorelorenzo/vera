@@ -1,0 +1,22 @@
+{
+  "id": "profile-pick-work",
+  "voice": "browsing",
+  "text": "[det:profile-work] open the Linear board",
+  "decisions": [],
+  "expect": {
+    "cards": [],
+    "mcpCalls": [
+      {
+        "server": "profiles",
+        "tool": "list_browser_profiles",
+        "arguments": {}
+      },
+      {
+        "server": "profile-work",
+        "tool": "take_snapshot",
+        "arguments": {}
+      }
+    ],
+    "finalTextIncludes": "I opened the work profile"
+  }
+}

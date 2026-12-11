@@ -1,0 +1,169 @@
+const { SLUG, readManifest } = require('./publishedArtifacts');
+const { callService, refusal, READ_ONLY } = require('./publishedArtifactAnswers');
+
+/**
+ * Product patch: who an artifact is shared with (LOR-759, docs/fork.md, "The artifacts page").
+ *
+ * An artifact is private to the person it was published for until they share it with chosen people of the installation or with
+ * everyone in it. The head never writes the share: it asks the artifacts service, the one writer, as the signed-in person (the
+ * service's bearer and their signed identity), and the service refuses anyone but the owner. This module adds what the service
+ * cannot know, which is who the installation's people are: the ids a share names must be real accounts of this head, and the people
+ * the owner can pick from are the ones whose role shows the Artifacts section (a person who cannot open the list gains nothing from
+ * being named).
+ *
+ * Every function answers `{ status, body }` like the answers module. Another person's artifact is "not found"; one that is only
+ * shared with the caller is a 403 `ARTIFACT_READ_ONLY`, since they already see it.
+ */
+
+const USER_ID = /^[A-Za-z0-9._:-]{1,64}$/;
+const MAX_PEOPLE = 50;
+const SEARCH_MIN = 2;
+const SEARCH_MAX = 64;
+const RESULTS_MAX = 10;
+
+const NOT_FOUND = { status: 404, body: { code: 'ARTIFACT_NOT_FOUND' } };
+const invalid = (code) => ({ status: 400, body: { code } });
+
+const idOf = (user) => String(user?.id ?? user?._id ?? '');
+
+/** A person as the dialog shows them: never more than an id, a name and an address. */
+const personOf = (found) => ({
+  id: String(found.id ?? found._id),
+  name: String(found.name || found.username || found.email || ''),
+  email: String(found.email ?? ''),
+});
+
+/** The accounts of this head among `ids`, as `[{ id, name, email }]`. A value that is not an account id finds nothing. */
+async function peopleByIds(ids, { findUsers }) {
+  if (ids.length === 0) {
+    return [];
+  }
+  try {
+    const found = await findUsers({ _id: { $in: ids } }, 'name username email');
+    return found.map(personOf);
+  } catch {
+    return [];
+  }
+}
+
+/** The artifact `slug` when `user` is its owner, else the answer to give: not found, or read only for a reader. */
+async function ownedArtifact(slug, user) {
+  const manifest = SLUG.test(slug) ? await readManifest(slug, user) : null;
+  if (manifest == null) {
+    return { refused: NOT_FOUND };
+  }
+  return manifest.role === 'owner' ? { manifest } : { refused: READ_ONLY };
+}
+
+/** `{ everyone, people }`: who the owner has shared `slug` with, by name. */
+async function getShare(slug, user, { findUsers }) {
+  const { manifest, refused } = await ownedArtifact(slug, user);
+  if (refused) {
+    return refused;
+  }
+  const people = await peopleByIds(manifest.share.users, { findUsers });
+  return {
+    status: 200,
+    body: { everyone: manifest.share.everyone, people, publicPath: publicPathOf(manifest) },
+  };
+}
+
+/** Where the public view-only link of `manifest` opens on this origin (LOR-760), or `null` while it is off. */
+const publicPathOf = (manifest) =>
+  typeof manifest.publicToken === 'string'
+    ? `/api/artifacts/public/${manifest.slug}/${manifest.publicToken}/`
+    : null;
+
+/**
+ * Turns the public link of `slug` on or off (`enabled`, the one field read from the body). The service mints and removes the secret as
+ * the signed-in person and refuses anyone but the owner; the answer is the link as `getShare` says it.
+ */
+async function setPublicLink(slug, body, user) {
+  const { refused } = await ownedArtifact(slug, user);
+  if (refused) {
+    return refused;
+  }
+  if (typeof body?.enabled !== 'boolean') {
+    return invalid('INVALID_PUBLIC');
+  }
+  const result = await callService(slug, 'public', { enabled: body.enabled }, user);
+  if (result.status < 200 || result.status >= 300) {
+    return refusal(result);
+  }
+  const manifest = await readManifest(slug, user);
+  return manifest == null
+    ? NOT_FOUND
+    : { status: 200, body: { publicPath: publicPathOf(manifest) } };
+}
+
+/**
+ * Deletes `slug` for good (LOR-877). The service does it as the signed-in person and refuses anyone but the owner; another person's
+ * artifact is "not found" and one only shared with the caller a 403, as for every owner-only call. Answers `{ closed: true }`.
+ */
+async function closeArtifact(slug, user) {
+  const { refused } = await ownedArtifact(slug, user);
+  if (refused) {
+    return refused;
+  }
+  const result = await callService(slug, 'close', {}, user);
+  if (result.status < 200 || result.status >= 300) {
+    return refusal(result);
+  }
+  return { status: 200, body: { closed: true } };
+}
+
+/**
+ * Replaces the share of `slug` with `{ everyone, users }` from the body (nothing else in it is read), and answers the new share as
+ * `getShare` does. The owner is never in the list, an id that is not an account of this head is a 400, and the service has the
+ * last word on who may do this at all.
+ */
+async function shareArtifact(slug, body, user, { findUsers }) {
+  const { refused } = await ownedArtifact(slug, user);
+  if (refused) {
+    return refused;
+  }
+  const everyone = body?.everyone ?? false;
+  const asked = body?.users ?? [];
+  if (typeof everyone !== 'boolean' || !Array.isArray(asked) || asked.length > MAX_PEOPLE) {
+    return invalid('INVALID_SHARE');
+  }
+  if (!asked.every((id) => typeof id === 'string' && USER_ID.test(id))) {
+    return invalid('INVALID_SHARE');
+  }
+  const users = [...new Set(asked)].filter((id) => id !== idOf(user));
+  const people = await peopleByIds(users, { findUsers });
+  if (people.length !== users.length) {
+    return invalid('UNKNOWN_PERSON');
+  }
+  const result = await callService(slug, 'share', { everyone, users }, user);
+  if (result.status < 200 || result.status >= 300) {
+    return refusal(result);
+  }
+  const after = await readManifest(slug, user);
+  return {
+    status: 200,
+    body: { everyone, people, publicPath: after == null ? null : publicPathOf(after) },
+  };
+}
+
+/**
+ * The people of this head whose name or address contains `query`, for the owner of `slug` to pick from: not themselves, and only
+ * those whose role shows the Artifacts section. At most ten; nothing for a query shorter than two characters.
+ */
+async function searchPeople(slug, query, user, { searchPrincipals, canSee, userType }) {
+  const { refused } = await ownedArtifact(slug, user);
+  if (refused) {
+    return refused;
+  }
+  const text = typeof query === 'string' ? query.trim().slice(0, SEARCH_MAX) : '';
+  if (text.length < SEARCH_MIN) {
+    return { status: 200, body: { people: [] } };
+  }
+  const found = await searchPrincipals(text, RESULTS_MAX, [userType]);
+  const people = found
+    .filter((person) => String(person.id) !== idOf(user) && canSee(person, 'artifacts'))
+    .map(personOf);
+  return { status: 200, body: { people } };
+}
+
+module.exports = { getShare, shareArtifact, setPublicLink, closeArtifact, searchPeople };

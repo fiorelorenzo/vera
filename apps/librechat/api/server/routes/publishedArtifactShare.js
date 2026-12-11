@@ -1,0 +1,97 @@
+const express = require('express');
+const { logger } = require('@librechat/data-schemas');
+const { PrincipalType } = require('librechat-data-provider');
+const db = require('~/models');
+const { isArtifactsConfigured } = require('~/server/services/publishedArtifacts');
+const {
+  getShare,
+  shareArtifact,
+  setPublicLink,
+  closeArtifact,
+  searchPeople,
+} = require('~/server/services/publishedArtifactShare');
+const { requireJwtAuth } = require('~/server/middleware');
+const { requireSection, canSee } = require('~/server/services/tenantAccess');
+
+/**
+ * Product patch: who an artifact is shared with (LOR-759, docs/fork.md, "The artifacts page").
+ *
+ * Another router of its own, like the answers' (the page's read router stays `GET` only and its spec says so). Session-bound, and
+ * the owner's alone: an artifact that is not theirs is "not found", one that is only shared with them a 403.
+ *
+ *   GET  /items/:slug/share        `{ everyone, people: [{ id, name, email }] }`, who it is shared with now
+ *   POST /items/:slug/share        `{ everyone?: boolean, users?: string[] }` replaces the share at the artifacts service as the signed-in
+ *                                  person; answers the new share as `GET` does
+ *   POST /items/:slug/public       `{ enabled: boolean }` turns the public view-only link on or off (LOR-760); answers `{ publicPath }`, null while off
+ *   POST /items/:slug/close        deletes the artifact for good as the signed-in person, the owner's alone (LOR-877); answers `{ closed: true }`
+ *   GET  /items/:slug/people?q=    the people of this installation to pick from (at most ten)
+ */
+const router = express.Router();
+
+const guard = [
+  requireJwtAuth,
+  requireSection('artifacts'),
+  (_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    if (!isArtifactsConfigured()) {
+      return res.status(404).json({ code: 'ARTIFACTS_NOT_CONFIGURED' });
+    }
+    return next();
+  },
+];
+
+const json = express.json({ limit: '8kb' });
+const deps = {
+  findUsers: (...args) => db.findUsers(...args),
+  searchPrincipals: (...args) => db.searchPrincipals(...args),
+  canSee,
+  userType: PrincipalType.USER,
+};
+
+const answer = (res, { status, body }) => res.status(status).json(body);
+const unavailable = (res, slug, error) => {
+  logger.error(`[artifacts] could not reach the share of ${slug}: ${error.message}`);
+  return res.status(500).json({ code: 'ARTIFACTS_UNAVAILABLE' });
+};
+
+router.get('/items/:slug/share', ...guard, async (req, res) => {
+  try {
+    return answer(res, await getShare(req.params.slug, req.user, deps));
+  } catch (error) {
+    return unavailable(res, req.params.slug, error);
+  }
+});
+
+router.post('/items/:slug/share', ...guard, json, async (req, res) => {
+  try {
+    return answer(res, await shareArtifact(req.params.slug, req.body, req.user, deps));
+  } catch (error) {
+    return unavailable(res, req.params.slug, error);
+  }
+});
+
+router.post('/items/:slug/public', ...guard, json, async (req, res) => {
+  try {
+    return answer(res, await setPublicLink(req.params.slug, req.body, req.user));
+  } catch (error) {
+    return unavailable(res, req.params.slug, error);
+  }
+});
+
+router.post('/items/:slug/close', ...guard, async (req, res) => {
+  try {
+    return answer(res, await closeArtifact(req.params.slug, req.user));
+  } catch (error) {
+    return unavailable(res, req.params.slug, error);
+  }
+});
+
+router.get('/items/:slug/people', ...guard, async (req, res) => {
+  try {
+    return answer(res, await searchPeople(req.params.slug, req.query.q, req.user, deps));
+  } catch (error) {
+    return unavailable(res, req.params.slug, error);
+  }
+});
+
+module.exports = router;

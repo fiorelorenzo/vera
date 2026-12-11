@@ -1,0 +1,13 @@
+{
+  "id": "present-card-shown",
+  "voice": "chat",
+  "text": "[det:present-card-shown] show the next steps",
+  "decisions": [],
+  "presses": [],
+  "expect": {
+    "cards": [],
+    "presented": [],
+    "mcpCalls": [],
+    "finalTextIncludes": "The card is on screen"
+  }
+}

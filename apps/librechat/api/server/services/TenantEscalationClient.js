@@ -1,0 +1,221 @@
+/**
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ *
+ * The head's calls to the escalation service for a dispatched run's Orca gate (LOR-598): resolve
+ * one with an option the person tapped in the task panel, or fetch the single-use address of the
+ * screen or form a handoff or password gate points at. The service decides everything (the run and
+ * the gate must be each other's, the option is read back from Orca, one answer per gate); this file
+ * only carries the request with the key the head shares with it and the signed identity of the signed-in
+ * person (`user`, LOR-637; an unsignable one fails closed, nothing is sent).
+ *
+ * The key is `BROWSER_GATE_KEY` (`x-browser-gate-key`), the one the browser card's chat routes
+ * already use (`browserGateNotify.js`): the model knows ids but not this. Without it nothing is
+ * sent. The service address is the same one `BROWSER_GATE_URL` names (its origin), loopback by
+ * default, reachable because the api container runs on the host's network.
+ */
+const WebSocket = require('ws');
+const { logger } = require('@librechat/data-schemas');
+const { identityHeaders } = require('~/server/services/tenantIdentity');
+
+const DEFAULT_ORIGIN = 'http://127.0.0.1:8321';
+const TIMEOUT_MS = 15_000;
+/** One RFB message is a rectangle update at most: far under this. */
+const MAX_FRAME_BYTES = 16 * 1024 * 1024;
+
+const origin = () => {
+  const configured = process.env.BROWSER_GATE_URL?.trim();
+  if (!configured) {
+    return DEFAULT_ORIGIN;
+  }
+  try {
+    return new URL(configured).origin;
+  } catch {
+    return DEFAULT_ORIGIN;
+  }
+};
+
+/** The key and signed identity every call to the service carries. Rejects before anything is sent when this head
+ * holds no key, or when this user cannot be signed. */
+function authHeaders(user) {
+  const key = process.env.BROWSER_GATE_KEY;
+  if (!key) {
+    throw new Error('BROWSER_GATE_KEY is not set, so the escalation service cannot be asked');
+  }
+  const identity = identityHeaders(user, { aud: 'escalation' });
+  if (Object.keys(identity).length === 0) {
+    throw Object.assign(new Error('no signed identity for this user'), { unidentified: true });
+  }
+  return { 'x-browser-gate-key': key, ...identity };
+}
+
+/** One POST to a `/head/...` route. Resolves to `{ status, body }` whatever the service decided
+ * (a refusal is an answer), and rejects only when the service cannot be reached at all or this
+ * head holds no key. */
+async function post(user, path, payload) {
+  const response = await fetch(`${origin()}${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...authHeaders(user) },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  let body = null;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
+  }
+  return { status: response.status, body };
+}
+
+/** Resolves the gate a run holds with one of its options, by position. */
+async function resolveGate(user, { identifier, gateId, optionIndex, idempotencyKey }) {
+  try {
+    return await post(user, '/head/gate', { identifier, gateId, optionIndex, idempotencyKey });
+  } catch (error) {
+    logger.error('[TenantEscalationClient] /head/gate failed', error);
+    throw error;
+  }
+}
+
+/** The screen a worker's handoff gate points at: `{ ok: true, profile }` when it is open. */
+async function gateLink(user, { identifier, gateId }) {
+  try {
+    return await post(user, '/head/gate/link', { identifier, gateId });
+  } catch (error) {
+    logger.error('[TenantEscalationClient] /head/gate/link failed', error);
+    throw error;
+  }
+}
+
+/** What the agent's plan or its own question looks like (LOR-1117): `{ status, body: { ok, kind, question, form } }`, `form` being `{ title, plan }` or `{ html }`. */
+async function gateForm(user, { identifier, gateId }) {
+  try {
+    return await post(user, '/head/gate/form', { identifier, gateId });
+  } catch (error) {
+    logger.error('[TenantEscalationClient] /head/gate/form failed', error);
+    throw error;
+  }
+}
+
+/** The person's answer to the agent's plan (`{ action: 'approve' }` or `{ action: 'refine', feedback }`) or to its form (`{ data }` or `{ cancel: true }`). */
+async function answerGateForm(user, { identifier, gateId, answer, idempotencyKey }) {
+  try {
+    return await post(user, '/head/gate/answer', { identifier, gateId, answer, idempotencyKey });
+  } catch (error) {
+    logger.error('[TenantEscalationClient] /head/gate/answer failed', error);
+    throw error;
+  }
+}
+
+/**
+ * The head's question cards (LOR-672, LOR-673). Each call is the signed-in person's own tap: the escalation
+ * service checks the key, the signed identity and that the question is theirs. The value of a password rides in
+ * the body of `submitSecret` and nowhere else: this file never logs a body, and a failure is reported by its
+ * error alone.
+ */
+async function askCall(user, path, payload, label) {
+  try {
+    return await post(user, path, payload);
+  } catch (error) {
+    logger.error(`[TenantEscalationClient] ${label} failed`, error);
+    throw error;
+  }
+}
+
+/** The signed-in person's open questions (and ones closed in the last minute). */
+const listAsks = (user) => askCall(user, '/head/asks', {}, '/head/asks');
+
+/**
+ * The escalation service's stream of "your open questions changed" (LOR-988): an event with no body each time a question is
+ * created or closed, so the head's card refetches its list at once instead of at its next poll. The key and the signed
+ * identity ride on the request; the service tells each person's stream apart from another's by the identity. Resolves to the
+ * response, still open; throws, with nothing sent, when there is no key or no signable identity.
+ */
+function openAsksStream(user, signal) {
+  return fetch(`${origin()}/head/asks/stream`, {
+    headers: { ...authHeaders(user), accept: 'text/event-stream' },
+    signal,
+  });
+}
+
+/** A password typed in a request's card. */
+const submitSecret = (user, { gateId, value }) =>
+  askCall(user, '/head/ask/secret', { gateId, value }, '/head/ask/secret');
+
+/** The person declines a password request. */
+const cancelSecret = (user, { gateId }) =>
+  askCall(user, '/head/ask/secret/cancel', { gateId }, '/head/ask/secret/cancel');
+
+/** A gate no run's panel answers, answered with an option by position or a line of text. */
+const answerAsk = (user, { gateId, optionIndex, text, idempotencyKey }) =>
+  askCall(user, '/head/ask/gate', { gateId, optionIndex, text, idempotencyKey }, '/head/ask/gate');
+
+/** Whether the caller's own handoff is open on `profile`: `{ status, body: { ok, open, heldBy, deadline } }`. */
+async function screenStatus(user, { profile }) {
+  try {
+    return await post(user, '/head/screen/status', { profile });
+  } catch (error) {
+    logger.error('[TenantEscalationClient] /head/screen/status failed', error);
+    throw error;
+  }
+}
+
+/** The caller's "I am done" on `profile`: `{ status, body: { ok, closed } }`. */
+async function screenDone(user, { profile }) {
+  try {
+    return await post(user, '/head/screen/done', { profile });
+  } catch (error) {
+    logger.error('[TenantEscalationClient] /head/screen/done failed', error);
+    throw error;
+  }
+}
+
+/** Full screen: the host sizes the profile's desktop and its Chrome window to `{ width, height }`. */
+async function screenFit(user, { profile, width, height }) {
+  try {
+    return await post(user, '/head/screen/fit', { profile, width, height });
+  } catch (error) {
+    logger.error('[TenantEscalationClient] /head/screen/fit failed', error);
+    throw error;
+  }
+}
+
+/** Leaving full screen: the host puts the desktop and the window back. */
+async function screenUnfit(user, { profile }) {
+  try {
+    return await post(user, '/head/screen/unfit', { profile });
+  } catch (error) {
+    logger.error('[TenantEscalationClient] /head/screen/unfit failed', error);
+    throw error;
+  }
+}
+
+/** The upstream WebSocket to the host's screen of `profile` (raw RFB, subprotocol `binary`), still connecting. It
+ * carries the key and the signed identity and no Origin. Throws, with nothing sent, when there is no key or
+ * no signable identity. The caller owns every event, including a refusal (`unexpected-response`). */
+function openScreenSocket(user, { profile }) {
+  const headers = authHeaders(user);
+  const url = `${origin().replace(/^http/, 'ws')}/head/screen/${encodeURIComponent(profile)}`;
+  return new WebSocket(url, ['binary'], {
+    headers,
+    handshakeTimeout: TIMEOUT_MS,
+    maxPayload: MAX_FRAME_BYTES,
+  });
+}
+
+module.exports = {
+  resolveGate,
+  gateLink,
+  gateForm,
+  answerGateForm,
+  listAsks,
+  openAsksStream,
+  submitSecret,
+  cancelSecret,
+  answerAsk,
+  screenStatus,
+  screenDone,
+  screenFit,
+  screenUnfit,
+  openScreenSocket,
+};

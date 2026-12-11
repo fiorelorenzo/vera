@@ -1,0 +1,24 @@
+#!/bin/sh
+# LOR-813, LOR-1162: `gh` of the worker image (the real binary is /usr/lib/assistant/gh; this is the one on PATH). A run on a repository the installation's GitHub App covers is given no
+# token to keep: this asks the run's own channel for a fresh one at each call (`git-credential-assistant-github token`), narrowed to the run's one repository and READ-ONLY (contents and pull
+# requests read), so `gh` keeps working past the hour a token lives and can read the repository and its pull requests, and push and merge nothing: a push goes through the channel's git, which
+# checks the ref (packages/dispatch-mcp/git-bridge.mjs). Nothing falls back: an inherited GH_TOKEN or GITHUB_TOKEN is removed, so a call that
+# cannot be answered runs `gh` with no token and fails, never with another one.
+#
+# `gh pr create` is refused with the way to do it: the pull request is opened with the `open_pull_request` tool of the run's own channel, which opens it as the person the
+# assignment is for. The token here is the app's, and a pull request opened with it would be the app's.
+unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_HOST
+if [ "$1 $2" = "pr create" ]; then
+  echo "gh pr create is not available here: push your branch with git, then call the open_pull_request tool of your assignment's channel (title, body, draft, base). It opens the pull request as the person you work for." >&2
+  exit 1
+fi
+if token=$(git-credential-assistant-github token); then
+  if [ "$ASSISTANT_GITHUB_HOST" = github.com ]; then
+    GH_TOKEN=$token
+    export GH_TOKEN
+  else
+    GH_ENTERPRISE_TOKEN=$token GH_HOST=$ASSISTANT_GITHUB_HOST
+    export GH_ENTERPRISE_TOKEN GH_HOST
+  fi
+fi
+exec /usr/lib/assistant/gh "$@"

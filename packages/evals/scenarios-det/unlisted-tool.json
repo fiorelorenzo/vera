@@ -1,0 +1,11 @@
+{
+  "id": "unlisted-tool",
+  "voice": "chat",
+  "text": "[det:unlisted-tool] drop note n-1",
+  "decisions": [],
+  "expect": {
+    "cards": [],
+    "mcpCalls": [],
+    "finalTextIncludes": "could not drop that note"
+  }
+}

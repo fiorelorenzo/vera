@@ -1,0 +1,32 @@
+{
+  "fixtures": [
+    {
+      "match": { "userMessage": "[det:subagent-task]", "hasToolResult": false },
+      "response": {
+        "toolCalls": [
+          { "id": "toolu_det_child_1", "name": "create_note_mcp_double", "arguments": { "title": "handoff" } }
+        ]
+      }
+    },
+    {
+      "match": { "userMessage": "[det:subagent-task]", "hasToolResult": true },
+      "response": { "content": "Created the note handoff." }
+    },
+    {
+      "match": { "userMessage": "[det:subagent]", "hasToolResult": false },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_parent_1",
+            "name": "subagent",
+            "arguments": { "description": "[det:subagent-task] create a note called handoff", "subagent_type": "{{subagent:Helper}}" }
+          }
+        ]
+      }
+    },
+    {
+      "match": { "userMessage": "[det:subagent]", "hasToolResult": true },
+      "response": { "content": "The helper created the note." }
+    }
+  ]
+}

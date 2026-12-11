@@ -1,0 +1,267 @@
+name: merge-probe
+
+# LOR-404, moved here from the fork repo by LOR-629: security fixes land upstream, not here, and
+# the window between an upstream tag and our merge is how long a fixed vulnerability stays open
+# in `apps/librechat`. This workflow closes the discovery half of that window on a schedule:
+# fetch upstream tags, pick the newest app version (`v*`; `chart-*` Helm releases are
+# deliberately not app bumps, docs/fork.md), and try `git merge --no-commit -X
+# subtree=apps/librechat <new>` into a throwaway branch off main, the same merge
+# `deploy/fork/upstream.mjs release` makes. Nothing is ever pushed or published by this file:
+# the only side effect outside the job is the Linear issue it files or updates.
+#
+# Clean merge -> one issue, "apps/librechat can move to <tag>". Conflicts -> the issue lists the
+# files that conflict: the cost of the upgrade measured before anyone decides to pay it.
+# Already at or past the newest tag -> no new issue, and an active "can move to" issue from
+# an earlier probe is closed: its claim went stale the day a human merged, and leaving it
+# open is a board that lies.
+#
+# Self-hosted for the same reason as ci.yml: this is a private repo and its hosted
+# minutes are metered. The Linear credential is read from the runner's own host filesystem by
+# path (`~/.config/agents-mcp/clients/personal/linear.pat`). The value is never printed; the
+# script below reads it into the request's Authorization header only. Every query shape used
+# here was exercised against the workspace's API before landing (states via
+# `team(id:){states}`, labels via `IssueLabelFilter.name.in`, search via
+# `team{id{eq}}` + `title{eq}` + `state{type{nin}}`).
+
+on:
+  schedule:
+    # Monday 06:13 UTC. Off the top of the hour deliberately: several of this account's
+    # weekly workflows share this box's runner and the round minutes are when they all fire.
+    - cron: '13 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: 'Which branch to probe; leave empty for main'
+        required: false
+        default: ''
+      target:
+        description: 'Override the newest upstream tag to probe toward (LOR-404 acceptance runs); leave empty for the real newest'
+        required: false
+        default: ''
+
+concurrency:
+  group: upstream-probe
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: merge-probe
+    runs-on: [self-hosted, devbox]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # A merge needs the history both sides share, so a shallow checkout would read as
+          # "unrelated histories".
+          fetch-depth: 0
+          # Probe what the branch actually is, never whatever ref a dispatch picked by
+          # default: the subject of this workflow is the trunk. (The workflow FILE still comes
+          # from the ref the dispatch was started on, which is how it gets exercised from a PR
+          # branch before anything lands; `branch` overrides the checkout for exactly those
+          # runs.)
+          ref: ${{ github.event.inputs.branch || 'main' }}
+      - name: Fetch upstream tags
+        run: |
+          set -euo pipefail
+          # A CI checkout has only `origin` (actions/checkout's default remote); the release
+          # tags live on `upstream`, which a CI checkout here does not carry. Add the
+          # fetch URL for this job's own repo copy only: nothing in this workflow can push to
+          # it, a push URL is never even set, and the checkout is destroyed with the runner's
+          # job workspace afterwards.
+          git remote add upstream https://github.com/danny-avila/LibreChat.git 2>/dev/null \
+            || git remote set-url upstream https://github.com/danny-avila/LibreChat.git
+          git fetch --quiet upstream --tags
+
+      - name: Probe the merge
+        id: probe
+        run: |
+          set -euo pipefail
+          CURRENT=$(git describe --tags --abbrev=0 --match 'v*' HEAD)
+          NEWEST="${{ github.event.inputs.target }}"
+          if [ -z "$NEWEST" ]; then
+            # `--sort=-v:refname` over `-creatordate`: version order does not depend on a
+            # re-tagged date, the `v*` glob skips this repo's `chart-*` Helm releases, and
+            # `versionsort.suffix=-rc` puts a release candidate before its final release.
+            NEWEST=$(git -c versionsort.suffix=-rc tag -l 'v*' --sort=-v:refname | head -1)
+          fi
+          echo "current=$CURRENT" >> "$GITHUB_OUTPUT"
+          echo "newest=$NEWEST" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Merge probe"
+            echo "- \`apps/librechat\` sits on: \`$CURRENT\`"
+            echo "- newest upstream app tag: \`$NEWEST\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if git merge-base --is-ancestor "$NEWEST" HEAD; then
+            echo "noop=true" >> "$GITHUB_OUTPUT"
+            echo "apps/librechat already contains \`$NEWEST\`; nothing to probe" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          git checkout -q -B probe-merge HEAD
+          MERGE_LOG=$(mktemp)
+          # `--no-commit --no-ff -X subtree=apps/librechat`: the merge is only ever inspected, never recorded. The
+          # authoritative clean/conflict signal is "are there unmerged paths afterwards", not
+          # the exit code, which is also non-zero for a refusal that is not a conflict.
+          git merge --no-commit --no-ff -X subtree=apps/librechat "$NEWEST" >"$MERGE_LOG" 2>&1 || true
+          cat "$MERGE_LOG"
+          FILES=$(git diff --name-only --diff-filter=U)
+          if [ -z "$FILES" ] && ! grep -q 'refusing to merge\|fatal:' "$MERGE_LOG"; then
+            echo "clean=true" >> "$GITHUB_OUTPUT"
+            echo "- merge of \`$NEWEST\`: clean" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ -z "$FILES" ]; then
+            echo "::error::git refused to start the merge; see the log above"
+            exit 1
+          fi
+          {
+            echo "- merge of \`$NEWEST\`: CONFLICTS"
+            echo '```'
+            echo "$FILES"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "clean=false" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "$FILES" | sed 's/^/- `/; s/$/`/' > conflicts.md
+          # The probe SUCCEEDS at failing: a conflicted merge is information, not a broken
+          # job. The issue it files is the artifact.
+          exit 0
+
+      - name: Report to Linear
+        env:
+          CURRENT: ${{ steps.probe.outputs.current }}
+          NEWEST: ${{ steps.probe.outputs.newest }}
+          NOOP: ${{ steps.probe.outputs.noop }}
+          CLEAN: ${{ steps.probe.outputs.clean }}
+          CONFLICTS_FILE: conflicts.md
+        run: |
+          set -euo pipefail
+          PAT_FILE="$HOME/.config/agents-mcp/clients/personal/linear.pat"
+          if [ ! -f "$PAT_FILE" ]; then
+            echo "::error::no Linear credential at $PAT_FILE on this runner; the probe cannot report itself"
+            exit 1
+          fi
+          node --input-type=module <<'NODE'
+          import { readFileSync, existsSync } from "node:fs";
+          // Pinned ids from the assistant workspace, checked 2026-09-22 (LOR-404). These are
+          // ids, not names, on purpose: a renamed project stays findable, and a change that
+          // DOES alter the id makes the filing fail loudly, which is the honest failure - an
+          // automated filing that silently lands in the wrong place is the thing the audit
+          // exists to catch. An automated filing is not exempt from the audit, so the shape
+          // below is what agent-linear-audit.mjs reads: project, milestone, non-zero
+          // priority, exactly one `type` label, one `repo` label, at least one `area:`.
+          const TEAM = "cc9aa9a2-a446-4a8d-b35a-dc9beb38d200";      // LOR
+          const PROJECT = "a61399db-dcba-4ed2-8517-035acf97fe45";   // assistant v6 - Any harness, any tenant
+          const MILESTONE = "cb589669-9ae3-4040-9836-e1ef43c3e8a9"; // Fork as product branch
+          const LABEL_NAMES = ["assistant", "ci", "area:platform", "area:observability"];
+          const RUN = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;
+          const CURRENT = process.env.CURRENT;
+          const NEWEST = process.env.NEWEST;
+          const NOOP = process.env.NOOP === "true";
+          const CLEAN = process.env.CLEAN === "true";
+          const CONFLICTS = existsSync(process.env.CONFLICTS_FILE ?? "")
+            ? readFileSync(process.env.CONFLICTS_FILE, "utf8").trimEnd()
+            : "";
+          const key = readFileSync(`${process.env.HOME}/.config/agents-mcp/clients/personal/linear.pat`, "utf8").trim();
+          async function gql(query, variables) {
+            const r = await fetch("https://api.linear.app/graphql", {
+              method: "POST",
+              headers: { Authorization: key, "content-type": "application/json" },
+              body: JSON.stringify({ query, variables }),
+            });
+            const j = await r.json();
+            if (j.errors) throw new Error(j.errors.map((e) => e.message).join("; "));
+            return j.data;
+          }
+          const states = await gql(
+            `query($team: ID!) { team(id: $team) { states(first: 50) { nodes { id name type } } } }`,
+            { team: TEAM },
+          );
+          const done = states.team.states.nodes.find((s) => s.type === "completed");
+          const backlog = states.team.states.nodes.find((s) => s.type === "backlog");
+          if (!done || !backlog) throw new Error("team states missing completed/backlog");
+          if (NOOP) {
+            // apps/librechat is at or past the newest tag: no filing, and an active "can move to"
+            // issue from an earlier probe is stale now (a human merged, or the target it
+            // named got superseded). Closing it is what keeps the board honest.
+            const stale = await gql(
+              `query($team: ID!) { issues(first: 20, filter: { team: { id: { eq: $team } }, title: { containsIgnoreCase: "probe, clean" }, state: { type: { nin: ["completed", "canceled"] } } }) { nodes { id identifier url } } }`,
+              { team: TEAM },
+            );
+            for (const s of stale.issues.nodes) {
+              await gql(
+                `mutation($id: String!, $state: String!) { issueUpdate(id: $id, data: { stateId: $state }) { success } }`,
+                { id: s.id, state: done.id },
+              );
+              console.log(`closed stale probe issue ${s.identifier}: ${s.url}`);
+            }
+            if (!stale.issues.nodes.length) console.log("noop: nothing to close, nothing to file");
+            process.exit(0);
+          }
+          const { issueLabels } = await gql(
+            `query($f: IssueLabelFilter!) { issueLabels(filter: $f, first: 250) { nodes { id name } } }`,
+            { f: { name: { in: LABEL_NAMES } } },
+          );
+          const found = new Set(issueLabels.nodes.map((l) => l.name));
+          const missing = LABEL_NAMES.filter((n) => !found.has(n));
+          if (missing.length) throw new Error(`workspace is missing label(s): ${missing.join(", ")}`);
+          const labelIds = issueLabels.nodes.map((l) => l.id);
+          const title = CLEAN
+            ? `chore(fork): apps/librechat can move to ${NEWEST} (merge probe, clean)`
+            : `chore(fork): merging ${NEWEST} into apps/librechat conflicts (merge probe)`;
+          const body = [
+            `Filed by \`.github/workflows/upstream-probe.yml\` ([run](${RUN})); do not edit by hand, the next weekly run updates this issue in place.`,
+            ``,
+            `\`${NEWEST}\` merged into \`apps/librechat\` on a throwaway branch off main (it sits on the \`${CURRENT}\` line):`,
+            ``,
+            CLEAN
+              ? `**Clean merge.** \`node deploy/fork/upstream.mjs release ${NEWEST}\` brings it in, then the checks it prints.`
+              : `**Conflicts.** These files would need resolving (docs/fork.md, "Taking in upstream"):\n\n${CONFLICTS}`,
+            ``,
+            `The window this probe closes is LOR-404's; upgrading stays a human decision, this issue is the measurement, not the order.`,
+          ].join("\n");
+          // One probe issue per (verdict, newest tag): look for an active one carrying this
+          // exact title and update it in place (a weekly series of duplicates is noise the
+          // audit would have to sweep); create only when there is none.
+          const active = await gql(
+            `query($team: ID!, $t: String!) { issues(first: 5, filter: { team: { id: { eq: $team } }, title: { eq: $t }, state: { type: { nin: ["completed", "canceled"] } } }) { nodes { id url } } }`,
+            { team: TEAM, t: title },
+          );
+          if (active.issues.nodes.length) {
+            const existing = active.issues.nodes[0];
+            await gql(
+              `mutation($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, data: $input) { success issue { url } } }`,
+              { id: existing.id, input: { description: body } },
+            );
+            console.log(`updated ${existing.url}`);
+          } else {
+            const created = await gql(
+              `mutation($input: IssueCreateInput!) { issueCreate(data: $input) { issue { identifier url } } }`,
+              {
+                input: {
+                  teamId: TEAM,
+                  title,
+                  description: body,
+                  projectId: PROJECT,
+                  projectMilestoneId: MILESTONE,
+                  labelIds,
+                  priority: 2,
+                  estimate: 1,
+                  stateId: backlog.id,
+                },
+              },
+            );
+            console.log(`created ${created.issueCreate.issue.identifier}: ${created.issueCreate.issue.url}`);
+          }
+          NODE
+
+      - name: Clean up the throwaway branch
+        if: always()
+        run: |
+          git merge --abort 2>/dev/null || true
+          git checkout -q --detach 2>/dev/null || true
+          git branch -D probe-merge 2>/dev/null || true

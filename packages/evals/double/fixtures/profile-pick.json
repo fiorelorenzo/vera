@@ -1,0 +1,82 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "userMessage": "[det:profile-work] open the Linear board",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_work_list",
+            "name": "list_browser_profiles_mcp_profiles",
+            "arguments": {}
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:profile-work] open the Linear board",
+        "toolResultContains": "Linear (acme)"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_work_open",
+            "name": "take_snapshot_mcp_profile-work",
+            "arguments": {}
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:profile-work] open the Linear board",
+        "toolResultContains": "snapshot of the page in the work profile"
+      },
+      "response": {
+        "content": "I opened the work profile, the one signed in to that site."
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:profile-books] open the Xero ledger",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_books_list",
+            "name": "list_browser_profiles_mcp_profiles",
+            "arguments": {}
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:profile-books] open the Xero ledger",
+        "toolResultContains": "Xero (ada-books)"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_books_open",
+            "name": "take_snapshot_mcp_profile-books",
+            "arguments": {}
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:profile-books] open the Xero ledger",
+        "toolResultContains": "snapshot of the page in the books profile"
+      },
+      "response": {
+        "content": "I opened the books profile, the one signed in to that site."
+      }
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+// LOR-779: the data migrations of an update. The release that runs now keeps answering while an update runs, and it keeps answering on whatever the update leaves, so a
+// migration only ADDS: a column, a collection, an index, a file next to the old one. The step that removes what an earlier release added is a later migration, in a
+// release whose manifest says `from` that earlier release (`release.mjs`, `updateRefusal`): nobody reaches it from before, and by then the release that needed the old shape
+// is no longer the one a rollback goes to. A migration is written to be run twice (the update that failed after it is run again).
+//
+//   { id: "<unique>", since: "<the release that brought it>", description: "...", run: async ({ log, exec, state, root, tenantId }) => {} }
+//
+// What a migration may touch is what an installation holds: its files under the root and its database through the head's own container. It is never given the head's
+// own API (nothing is signed in while an update starts), and it never stops a service.
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { compareVersions } from "./release.mjs";
+import { readJson, updatePaths, writeJson } from "./state.mjs";
+
+/** The migrations the product has, oldest first. A migration is added here in the pull request that needs it, with a test that runs it twice. */
+export const MIGRATIONS = Object.freeze([]);
+
+const appliedFile = (state) => join(updatePaths(state).dir, "migrations.json");
+export const appliedIds = (state) => (existsSync(appliedFile(state)) ? readJson(appliedFile(state))?.applied ?? [] : []);
+
+/**
+ * The migrations still to run to reach `version`: the ones that release has or an earlier one had, that this installation has not run.
+ * @param {{ list?: readonly any[], applied: string[], version: string }} args
+ */
+export function pendingMigrations({ list = MIGRATIONS, applied, version }) {
+  const seen = new Set();
+  for (const m of list) {
+    if (typeof m.id !== "string" || typeof m.run !== "function" || typeof m.since !== "string") throw new Error(`a migration needs an id, a since and a run: ${JSON.stringify(m.id)}`);
+    if (seen.has(m.id)) throw new Error(`two migrations are called ${m.id}`);
+    seen.add(m.id);
+  }
+  return list.filter((m) => !applied.includes(m.id) && compareVersions(m.since, version) <= 0);
+}
+
+/**
+ * Runs what `pendingMigrations` says, in order, and remembers each one as it finishes (so a failure in the third leaves the first two done and the third to run again).
+ * @returns {Promise<string[]>} the ids run
+ */
+export async function runMigrations({ list = MIGRATIONS, state, version, context, log = () => {} }) {
+  const done = [];
+  const applied = appliedIds(state);
+  for (const m of pendingMigrations({ list, applied, version })) {
+    log(`migration ${m.id}: ${m.description ?? ""}`.trim());
+    await m.run(context);
+    applied.push(m.id);
+    writeJson(appliedFile(state), { applied });
+    done.push(m.id);
+  }
+  return done;
+}

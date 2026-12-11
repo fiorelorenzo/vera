@@ -1,0 +1,17 @@
+{
+  "id": "cards-linear-many",
+  "voice": "cards",
+  "text": "[det:cards-linear-many] list every open Linear issue",
+  "decisions": [],
+  "expect": {
+    "cards": [],
+    "mcpCalls": [
+      {
+        "server": "linear-many",
+        "tool": "list_issues",
+        "arguments": {}
+      }
+    ],
+    "finalTextIncludes": "Thirty issues are open"
+  }
+}

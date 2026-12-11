@@ -1,0 +1,84 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "userMessage": "[det:write-unknown]",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_unknown_1",
+            "name": "slow_set_mcp_receipts",
+            "arguments": {
+              "value": "v1"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:write-unknown]",
+        "toolCallId": "toolu_det_unknown_1"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_unknown_2",
+            "name": "slow_set_mcp_receipts",
+            "arguments": {
+              "value": "v1"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:write-unknown]",
+        "toolCallId": "toolu_det_unknown_2",
+        "toolResultContains": "may or may not have gone through"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_unknown_3",
+            "name": "slow_set_mcp_receipts",
+            "arguments": {
+              "value": "v1"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:write-unknown]",
+        "toolCallId": "toolu_det_unknown_2"
+      },
+      "response": {
+        "content": "The second attempt was not refused."
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:write-unknown]",
+        "toolCallId": "toolu_det_unknown_3",
+        "toolResultContains": "slow value set"
+      },
+      "response": {
+        "content": "The third attempt ran after the refusal."
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:write-unknown]",
+        "toolCallId": "toolu_det_unknown_3"
+      },
+      "response": {
+        "content": "The third attempt did not run."
+      }
+    }
+  ]
+}

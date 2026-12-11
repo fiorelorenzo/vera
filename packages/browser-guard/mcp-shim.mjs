@@ -1,0 +1,1520 @@
+#!/usr/bin/env node
+// LOR-240, the half that was missing: the gate in the actual call path.
+//
+// `escalation/browser-gate.mjs` was a correct, tested gate that nothing called. The browser
+// tools reach the assistant as an MCP server, so a control that depends on the model choosing
+// to call `guardAction` first is exactly the prompt-only gate that is not a gate: the same
+// model that should ask for confirmation is the one clicking the button.
+//
+// So this sits between LibreChat and `chrome-devtools-mcp` as a stdio proxy. Every JSON-RPC
+// message passes through untouched except a `tools/call` for a tool that can change something,
+// and those are cleared with the escalation service before they are forwarded. A refusal is
+// answered here, as an error result the model reads, and the call never reaches Chrome.
+//
+// It holds no policy of its own, on purpose. It runs inside the LibreChat container, where
+// neither this repo nor the `orca` CLI exists, so it posts the facts it has to
+// `http://127.0.0.1:8321/browser-gate` (loopback, reachable because the container uses host
+// networking) and the escalation service classifies, gates and answers. One copy of the six
+// classes, in the file that also knows how to reach the owner's phone.
+//
+// The facts it sends are the ones the caller cannot lie about:
+//
+//   1. the tool name and its arguments, which is where a script that deletes something, a form
+//      value that says refund, or a navigation to a payouts page actually appears;
+//   2. the pages the profile currently has open, read live from Chrome's own CDP endpoint,
+//      because a click carries an opaque snapshot uid and says nothing by itself while the
+//      surface it lands on says plenty.
+//
+// Fails closed: an unreachable escalation service, a non-200, an unparseable answer or a
+// timeout all refuse. A false refusal costs one tap; a missed one costs money.
+//
+// Usage, from `librechat.yaml`:
+//   node /app/browser-guard/mcp-shim.mjs -- node /app/data/mcp/.../chrome-devtools-mcp.js --browserUrl http://127.0.0.1:9391
+
+import { spawn } from "node:child_process";
+import { onLines } from "./lines.mjs";
+import { detectChallenge } from "./challenge-detect.mjs";
+import { FRAME_TOOLS, frameLine, frameProbeFn, probeText, probeHoldsPassword, probeSite, discardSavedShot, selectedPageId, createFrameStore } from "./frames.mjs";
+import { screenshotArgs, fitScreenshotForModel } from "./model-screenshot.mjs";
+import { PAGE_MUTATING_TOOLS, SECRET_TOOL } from "./gated-tools.mjs";
+import { HANDOFF_TOOL_NAMES, handoffTools, createHandoffClient, childEnv } from "./handoff-tools.mjs";
+import { judgeCall, parseSnapshot, splitSnapshot, hasSnapshotLines, createLabelCache, targetFor, uidsOf } from "./gate-rules.mjs";
+import { randomBytes } from "node:crypto";
+import {
+  secretTools, registerFn, probeFn, fillFn, stateFn, parseEvalResult, parsePagesAgainst, runsScript, isPageTarget, workersFn, pageIdOf, originOfUrl, collectStrings, clearFn, sweepFn, refusalText, createSecretGuard,
+} from "./secret-tools.mjs";
+
+const sep = process.argv.indexOf("--");
+const childArgv = sep >= 0 ? process.argv.slice(sep + 1) : [];
+if (childArgv.length === 0) {
+  console.error("usage: mcp-shim.mjs -- <server command> [args...]");
+  process.exit(2);
+}
+
+// LOR-522 ships DARK. Everything below that belongs to the typed-password tools (request_secret and fill_secret, the egress
+// filter, the taint and tab bookkeeping, the first-call sweep, the listing of pages, the argument check) is behind this
+// switch, and with it off the shim is the one that was here before: its tools/list, its answer to every call, its retry and its
+// timing are unchanged, and the two tool names are simply unknown tools the browser server answers. It is switched on per mount:
+// `BROWSER_SECRET=1` in the process environment, or the flag `--secret-tools` before the `--`, which is the form a tenant can
+// write (a tenant's `env:` takes credential names, never values). The refusal to drive the browser to the service's own ports
+// stays on in both modes: it is cheap and closes a general pattern, not a feature.
+const SHIM_FLAGS = process.argv.slice(2, sep >= 0 ? sep : undefined);
+const SECRET_ON = process.env.BROWSER_SECRET === "1" || SHIM_FLAGS.includes("--secret-tools");
+// LOR-533: a picture of each page the agent changed, for the card in the chat. Off by default, like the secret tools, and
+// switched on per mount by `--page-frames` before the `--` (a tenant's `env:` takes names, never values) or
+// `BROWSER_PAGE_FRAMES=1`. With it off nothing below that mentions a frame runs: no call to the browser server on the
+// shim's own behalf, no file, no extra line in any result (`mcp-shim-dark.test.mjs` compares the bytes).
+const FRAMES_ON = process.env.BROWSER_PAGE_FRAMES === "1" || SHIM_FLAGS.includes("--page-frames");
+// LOR-832: `request_handoff` and `end_handoff` for this mount's own profile, switched on by `--handoff-tools` before the `--` and by nothing else:
+// the profile and the person come from the environment the head's renderer gave this process (`handoff-tools.mjs`), never from an argument of a call.
+// With it off the shim lists and answers exactly what it did before; the two names are then unknown tools of the browser server.
+const HANDOFF_ON = SHIM_FLAGS.includes("--handoff-tools");
+// The shim calls the browser server on its own behalf for either feature; those answers are the shim's, never the model's.
+const INTERNAL_ON = SECRET_ON || FRAMES_ON;
+
+// The profile this shim guards, read from the child's own `--browserUrl`, so the two can never
+// disagree about which Chrome is being driven.
+const urlFlag = childArgv.indexOf("--browserUrl");
+const CDP_URL = (urlFlag >= 0 ? childArgv[urlFlag + 1] : process.env.BROWSER_CDP_URL) || "http://127.0.0.1:9391";
+const GATE_URL = process.env.BROWSER_GATE_URL || "http://127.0.0.1:8321/browser-gate";
+// LOR-514: who started the run this shim serves, for the gate's decision log. It is the
+// environment the launcher gave this process, never a tool argument: the model chooses the
+// arguments of every call it makes and cannot choose the environment of the process serving
+// it. Whatever starts a shim for a dispatched worker, a schedule or a memory pass sets the kind
+// and the run id; the LibreChat mounts set `person` (`deploy/compose/librechat.yaml`, `render-librechat.mjs`). A
+// launcher that sets nothing is logged as `unknown`, never as the most trusted kind. A value
+// outside the kinds is a launcher mistake and stops the shim rather than mislabel rows.
+const INITIATOR = process.env.BROWSER_INITIATOR || "unknown";
+if (!["person", "worker", "scheduled", "memory", "unknown"].includes(INITIATOR)) {
+  console.error(`[browser-guard] BROWSER_INITIATOR=${INITIATOR} is not one of person, worker, scheduled, memory, unknown`);
+  process.exit(2);
+}
+const RUN_ID = process.env.BROWSER_RUN_ID || null;
+// The wait is the human's, not the machine's: a gate sits on his phone until he answers, and
+// the other traffic on this pipe keeps flowing while it does.
+const GATE_TIMEOUT_MS = Number(process.env.BROWSER_GATE_HTTP_TIMEOUT_MS ?? 6 * 60 * 60 * 1000);
+// LOR-347: the profile behind that CDP url is normally STOPPED, and this is what makes sure it
+// is running before a call reaches it. The broker is asked by port rather than by name, so the
+// profile is never named twice in two places that could disagree.
+const BROKER_URL = process.env.BROWSER_BROKER_URL || "http://127.0.0.1:8322/ensure";
+const CDP_PORT = Number(new URL(CDP_URL).port);
+// A server instance whose Chrome was restarted under it heals itself, but not instantly:
+// measured 2026-09-15, a call issued right after the browser came up failed and the same call
+// succeeded 2.06 s later with no restart of anything. So a connection error is retried here
+// rather than handed to the model, which would otherwise be told the browser is unreachable
+// and go looking for another route.
+const RETRY_MAX = Number(process.env.BROWSER_RETRY_MAX ?? 6);
+const RETRY_DELAY_MS = Number(process.env.BROWSER_RETRY_DELAY_MS ?? 400);
+
+// Anything that can change the page, the account behind it, or a file on disk (`gated-tools.mjs`, one list
+// for the shim, the head's hook and the service). `fill_secret` (LOR-522) is a page-changing call like the
+// rest, so a held profile refuses it and it is cleared and logged by the gate; only when the tools exist.
+const MUTATING = new Set([...PAGE_MUTATING_TOOLS, ...(SECRET_ON ? [SECRET_TOOL] : [])]);
+
+// A container browser's front wants the mount's bearer for the open pages too (LOR-777); a devbox's Chrome is behind a door that admits this process by what it is and wants none.
+const cdpReadHeaders = () => (process.env.BROWSER_TOKEN ? { authorization: `Bearer ${process.env.BROWSER_TOKEN}` } : {});
+
+async function fetchTargets(timeoutMs) {
+  const r = await fetch(`${CDP_URL}/json/list`, { headers: cdpReadHeaders(), signal: AbortSignal.timeout(timeoutMs) });
+  const list = await r.json();
+  // Pages, and the two kinds of worker that outlive a tab (staleOnOrigin counts those on a site).
+  return list.filter((t) => ["page", "service_worker", "shared_worker"].includes(t.type) && typeof t.id === "string" && typeof t.url === "string").map((t) => ({ id: t.id, type: t.type, url: t.url, title: t.title }));
+}
+
+async function openPages() {
+  try {
+    const r = await fetch(`${CDP_URL}/json/list`, { headers: cdpReadHeaders(), signal: AbortSignal.timeout(3000) });
+    const list = await r.json();
+    return list.filter((t) => t.type === "page").map((t) => ({ url: t.url, title: t.title }));
+  } catch {
+    // Chrome unreachable means the call is about to fail on its own; do not invent a refusal.
+    return [];
+  }
+}
+
+// The pages the browser itself lists on its debugging port: what exists and at which address, in a form no
+// page and no tool argument can format. LOR-522 trusts this, not the MCP's text, for which tabs there are.
+// A port that did not answer is not asked again for a few seconds by callers that can do without it.
+const CDP_TIMEOUT_MS = Number(process.env.BROWSER_INTERNAL_CDP_TIMEOUT_MS ?? 1000);
+let cdpDownUntil = 0;
+async function cdpTargets({ force = false } = {}) {
+  if (!force && Date.now() < cdpDownUntil) return null;
+  try {
+    return await fetchTargets(CDP_TIMEOUT_MS);
+  } catch {
+    cdpDownUntil = Date.now() + 15_000;
+    return null;
+  }
+}
+
+// The pre-filter, fetched from the same service that owns the patterns. Without it every
+// mutating call would have to round-trip, so a restarting escalation service would stop the
+// browser entirely instead of only stopping the actions that need an answer.
+//
+// LOR-594: it runs the very function the service classifies with (`gate-rules.mjs`'s `judgeCall`) on the
+// patterns the service serves, so a candidate is exactly a call the service would hold. What a click acts on
+// is read from the shim's own copy of the last snapshots (`labels`), and what the service reads on its side is
+// the copy `noteSnapshot` posts to it.
+//
+// Unavailable policy means every mutating call is a candidate, which fails closed rather than
+// open. Loaded lazily and cached, so the shim starts even if the service is not up yet.
+let policy = null;
+const labels = createLabelCache();
+const folded = (text) => String(text ?? "").replace(/[\u2018\u2019\u02bc]/g, "'");
+async function facts(tool, args) {
+  const pages = await openPages();
+  return {
+    pages,
+    tool,
+    args: JSON.stringify(args ?? {}).slice(0, 2000),
+    surface: pages.map((p) => `${p.url} ${p.title}`).join(" | "),
+    pageUrls: pages.map((p) => p.url),
+    target: targetFor(args, labels, tool),
+  };
+}
+async function candidate(tool, args) {
+  if (!policy) {
+    try {
+      const r = await fetch(`${GATE_URL.replace(/\/browser-gate$/, "")}/browser-gate/policy`, { signal: AbortSignal.timeout(3000) });
+      const p = await r.json();
+      policy = {
+        classes: Object.entries(p.classes ?? {}).map(([name, s]) => [name, new RegExp(s, "i")]),
+        risky: (p.risky ?? []).map((s, i) => ({ name: String(i), re: new RegExp(s, "i") })),
+      };
+    } catch {
+      return true;
+    }
+  }
+  const f = await facts(tool, args);
+  return judgeCall({ ...f, args: folded(f.args), surface: folded(f.surface) }, policy).length > 0;
+}
+
+async function clear(tool, args) {
+  const f = await facts(tool, args);
+  const body = JSON.stringify({ tool, args: args ?? {}, pages: f.pages, target: f.target, cdpPort: CDP_PORT, initiator: INITIATOR, runId: RUN_ID });
+  const r = await fetch(GATE_URL, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body,
+    signal: AbortSignal.timeout(GATE_TIMEOUT_MS),
+  });
+  if (!r.ok) throw new Error(`gate answered ${r.status}`);
+  const answer = await r.json();
+  return { approved: answer?.approved === true, gated: answer?.gated === true, declined: answer?.declined === true, askInChat: answer?.askInChat === true, class: answer?.class, reason: answer?.reason, decisionId: answer?.decisionId, labelsStale: answer?.labelsStale === true };
+}
+
+// LOR-594: the labels of every tree the browser server hands the model, kept here for the pre-filter and posted to the service,
+// which judges a click before the tool runs (the head's hook) from the same data. Not only `take_snapshot`: `wait_for` always
+// returns a fresh snapshot, and so do the input tools with `includeSnapshot`, and each one renumbers the uids the model will use
+// next. The tools that can only echo page text (a script's result, the console, the network) are not read: a page writes those.
+// Nothing is cleared on a navigation (a uid is never reused, and the browser server keeps the old tree until the next snapshot of
+// the tab); a restart of this shim is a restart of the browser server's counter, so it tells the service to forget (`resetLabels`).
+// Best effort: a post the service did not hear leaves the head's hook reading a click it cannot label, which it lets through unless
+// the page is an action page; the shim's own check still holds the labels, and when it refuses a call the service says the labels
+// were out of date (`labelsStale`), the shim posts them all again, and the model is told to take a snapshot and repeat.
+const SNAPSHOT_TOOLS = new Set(["take_snapshot", "wait_for", "click", "drag", "hover", "fill", "fill_form", "type_text", "press_key", "handle_dialog", "upload_file", "navigate_page", "new_page", "select_page", "close_page", "resize_page", "emulate"]);
+const TOUCH_TOOLS = new Set(["click", "fill", "fill_form"]);
+const SNAPSHOT_TEXT_MAX = 4_000_000;
+async function noteSnapshot(text) {
+  if (text.length > SNAPSHOT_TEXT_MAX) return;
+  const snap = parseSnapshot(text);
+  labels.add(snap);
+  await postSnapshot(snap);
+}
+async function postSnapshot(snap) {
+  for (const part of splitSnapshot(snap)) await postLabels({ snapshot: part });
+}
+// Forget what the service holds for this profile and tell it everything this shim holds.
+async function repostLabels() {
+  await postLabels({ reset: true });
+  for (const snap of labels.dump()) await postSnapshot(snap);
+}
+async function postLabels(body) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const r = await fetch(`${GATE_URL}/snapshot`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ cdpPort: CDP_PORT, ...body }),
+        signal: AbortSignal.timeout(2000),
+      });
+      if (r.ok) return;
+    } catch (err) {
+      if (attempt === 1) console.error(`[browser-guard] could not report the page labels: ${err.message}`);
+    }
+  }
+}
+postLabels({ reset: true });
+
+// LOR-514: how a call the gate let through ended. Best effort by nature: the action has already
+// happened, so a failure to report it is logged here and nothing can be undone.
+async function reportOutcome(decision, tool, ok) {
+  try {
+    await fetch(`${GATE_URL}/outcome`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ decisionId: decision.id, verdict: decision.verdict, tool, ok, initiator: INITIATOR, runId: RUN_ID }),
+      signal: AbortSignal.timeout(5000),
+    });
+  } catch (err) {
+    console.error(`[browser-guard] could not report the outcome of ${tool}: ${err.message}`);
+  }
+}
+
+// LOR-522: a password the person types outside the chat. `request_secret` and `fill_secret` are
+// not chrome-devtools-mcp's tools: the shim adds them to `tools/list` and answers them itself,
+// using the browser server only for the in-page checks and the one in-page fill
+// (`secret-tools.mjs` has the page code, the guard and why it is not per page). The value reaches
+// this process in one response from the escalation service, goes into one in-page function and is
+// then KEPT here, in memory, for the egress filter: every string that goes back to the model is
+// looked at for it until the page is closed or `BROWSER_SECRET_HOLD_MS` passes. It is never logged,
+// never in a tool result the model reads, and an error from the browser server is withheld rather
+// than relayed, because that text can echo the function that carried it.
+//
+// The shim is the only holder of the CLAIM KEY of a request: it makes one per `request_secret`,
+// sends it with the request (the service keeps only its hash) and presents it on `status` and
+// `claim`. The model, which can reach the service's port with a fetch from a page it drives, never
+// sees it, so a request id alone releases nothing. (It does not protect against another process of
+// the same uid that can read this one's memory: docs/servers/browser.md.)
+const HOLD_MS = Number(process.env.BROWSER_SECRET_HOLD_MS ?? 60 * 60 * 1000);
+const SECRET_WAIT_MS = Number(process.env.BROWSER_SECRET_WAIT_MS ?? 45_000);
+const secretGuard = createSecretGuard({
+  holdMs: HOLD_MS,
+});
+const UUID = /^[0-9a-f-]{36}$/;
+const INTERNAL_PREFIX = "assistant-secret-";
+// How long the shim waits for its own page listing; a browser server stuck on a hung tab must not hold a call for long.
+const LIST_TIMEOUT_MS = Number(process.env.BROWSER_INTERNAL_LIST_TIMEOUT_MS ?? 5000);
+// The service's own ports. A page the model drives that could be made to load them would be the
+// service's origin; the service refuses a request that states an origin or the wrong Host, and the
+// claim key holds regardless, so this only closes the front door the model would try first.
+const SERVICE_PORTS = new Set([Number(new URL(GATE_URL).port)].filter((p) => Number.isInteger(p) && p > 0));
+const secretRequests = new Map(); // requestId -> { claimKey, pid, pageId }
+
+// The shim's own words are written directly: they never carry the value, and a typed word that also
+// appears in them (a short common one) must not withhold them.
+const toolText = (id, text, isError = false) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, result: { isError, content: [{ type: "text", text }] } })}\n`);
+
+// LOR-658: the key the service demands on `/secret/*` and `/challenge`, from the env the head hands the shim
+// (`BROWSER_GATE_KEY`, `render-librechat.mjs`). The head's container mounts only this directory, so nothing from
+// `@assistant/core` can be imported here; the header name is the one `core/browser-gate-key.mjs` exports
+// (`browser-guard-standalone.test.mjs` runs the shim from a copy of this directory alone). Read per call; absent
+// means the service refuses.
+const gateKeyHeaders = () => (process.env.BROWSER_GATE_KEY ? { "x-browser-gate-key": process.env.BROWSER_GATE_KEY } : {});
+
+async function secretCall(path, body, timeoutMs = 10_000) {
+  const r = await fetch(`${GATE_URL}/secret/${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...gateKeyHeaders() },
+    body: JSON.stringify({ ...body, cdpPort: CDP_PORT, initiator: INITIATOR, runId: RUN_ID }),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!r.ok) throw new Error(`escalation service answered ${r.status}`);
+  return r.json();
+}
+
+// One call to the browser server on the shim's own behalf, answered to the shim. Never retried
+// and never relayed: see the note above.
+const internal = new Map();
+let internalSeq = 0;
+function callChild(name, args, timeoutMs = 20_000, onLate = undefined) {
+  const id = `${INTERNAL_PREFIX}${++internalSeq}`;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      internal.delete(id);
+      // An answer that comes after the shim gave up is still looked at by whoever asked (the frame step removes the
+      // temporary file of a screenshot too large to return), and is dropped a minute later if it never comes.
+      if (onLate) {
+        const late = setTimeout(() => internal.delete(id), 60_000);
+        late.unref();
+        internal.set(id, (msg) => {
+          clearTimeout(late);
+          onLate(msg);
+        });
+      }
+      reject(new Error("the browser did not answer"));
+    }, timeoutMs);
+    internal.set(id, (msg) => {
+      clearTimeout(timer);
+      resolve(msg);
+    });
+    forward(JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } }));
+  });
+}
+// chrome-devtools-mcp 1.9 and later require a `pageId` on page-scoped tools unless started with
+// `--no-page-id-routing`. The shim learns whether from the schema it lists, and then carries the
+// page a request was made on, so its own in-page calls land on the page that holds the field.
+let pageRouting = false;
+const inPage = async (fn, args, pageId, timeoutMs) =>
+  parseEvalResult((await callChild("evaluate_script", { function: fn, ...(args ? { args } : {}), ...(pageId !== undefined ? { pageId } : {}), waitForStableDom: false }, timeoutMs)).result);
+
+const resultText = (msg) => (Array.isArray(msg?.result?.content) ? msg.result.content : []).filter((c) => c?.type === "text" && typeof c.text === "string").map((c) => c.text).join("\n");
+
+// The pages as the browser reports them (`list_pages`), believed only as far as the debugging port confirms
+// them (`parsePagesAgainst`): the MCP's text carries strings the model and the page can write (a page title, the
+// `isolatedContext` name), so a listing that does not match the port line for line is "unreadable", and the guard
+// keeps what it had. Never throws. A call that wants the answer (a request, a fill, the first sweep) passes
+// `force`; the others do not wait on a browser server that has just failed to answer.
+let pagesWhy = "";
+let listDownUntil = 0;
+async function browserPages({ force = false, timeoutMs = LIST_TIMEOUT_MS } = {}) {
+  if (!force && Date.now() < listDownUntil) return null;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 80));
+    const targets = await cdpTargets({ force });
+    if (!targets) {
+      pagesWhy = "the debugging port did not answer";
+      return null;
+    }
+    let msg;
+    try {
+      msg = await callChild("list_pages", {}, timeoutMs);
+    } catch {
+      pagesWhy = "the browser server did not answer";
+      listDownUntil = Date.now() + 15_000;
+      return null;
+    }
+    if (msg?.result?.isError === true) {
+      pagesWhy = "the browser server could not list its pages";
+      return null;
+    }
+    const r = parsePagesAgainst(resultText(msg), targets.filter(isPageTarget).map((t) => t.url));
+    if (r.ok) {
+      listDownUntil = 0;
+      secretGuard.seeListing(r.pages);
+      return r.pages;
+    }
+    pagesWhy = r.why; // a page may have navigated or opened one between the two reads: again
+  }
+  console.error(`[browser-guard] the page list was not confirmed: ${pagesWhy}`);
+  return null;
+}
+
+// A shim that died while a value was held (a crash of the browser server, a reconnect, a deploy)
+// leaves the value in the page and, in the page, the record that points at it. The first call of a
+// new shim looks for those on every web page, all of them at once and each for a couple of seconds at
+// most, and clears what they point at before the model can read it or toggle it into view, then deletes
+// them. It is attempted ONCE per shim whatever the outcome, so a browser server that cannot list its pages
+// costs the first call a bounded wait and no other call anything. When the listing failed, script
+// (the one way to read a field) is refused until a sweep succeeds, retried at most once a minute, and only
+// by a call that runs script.
+const SWEEP_TAB_MS = Number(process.env.BROWSER_INTERNAL_SWEEP_TAB_MS ?? 2500);
+const SWEEP_RETRY_MS = Number(process.env.BROWSER_INTERNAL_SWEEP_RETRY_MS ?? 60_000);
+let sweeping = null;
+let sweepOk = false;
+let sweepRetryAt = 0;
+function sweepOrphans() {
+  sweeping ??= (async () => {
+    const pages = await browserPages({ force: true, timeoutMs: SWEEP_TAB_MS });
+    if (!pages) {
+      sweepRetryAt = Date.now() + SWEEP_RETRY_MS;
+      console.error("[browser-guard] the open pages could not be listed, so no earlier session's typed password was looked for");
+      return;
+    }
+    sweepOk = true;
+    const web = [...pages].filter(([, page]) => /^https?:/i.test(page.url)).map(([pid]) => pid);
+    // Without page ids a call lands on the selected tab whatever it names: one call, not one per tab.
+    const targets = pageRouting ? web : web.length > 0 ? [undefined] : [];
+    // The browser server runs its calls one at a time (about 115 ms each measured), so one deadline for the batch, which grows
+    // with the tabs, not one per call that the last tabs of a long list could never meet.
+    const bound = SWEEP_TAB_MS + targets.length * 250;
+    let skipped = 0;
+    await Promise.all(targets.map(async (pid) => {
+      try {
+        const swept = await inPage(sweepFn, undefined, pid, bound);
+        if (swept?.found) console.error(`[browser-guard] cleared ${swept.cleared} field(s) an earlier session left a typed password in (page ${pid ?? "selected"})`);
+      } catch {
+        skipped += 1; // a page that does not answer is skipped
+      }
+    }));
+    if (skipped > 0) console.error(`[browser-guard] the sweep for an earlier session's typed password skipped ${skipped} of ${targets.length} tab(s) that did not answer in ${bound} ms`);
+  })().catch(() => {
+    sweepRetryAt = Date.now() + SWEEP_RETRY_MS;
+  });
+  return sweeping;
+}
+
+// While a value is held the guard has to know a page that was closed by the model, the page itself
+// or the person; throttled, since each check is a call to the browser server.
+let lastSync = 0;
+async function syncPages() {
+  if (Date.now() - lastSync < 1500) return;
+  lastSync = Date.now();
+  await browserPages().catch(() => null);
+}
+
+async function secretRequest(id, args) {
+  const provisional = `provisional-${randomBytes(16).toString("hex")}`;
+  try {
+    return await secretRequestOpen(id, args, provisional);
+  } finally {
+    secretGuard.unpend(provisional); // whatever way out, including a throw: the marker never outlives the call
+  }
+}
+
+async function secretRequestOpen(id, args, provisional) {
+  const uid = typeof args?.uid === "string" ? args.uid.trim() : "";
+  const label = typeof args?.label === "string" ? args.label.trim() : "";
+  if (!uid || !label) return toolText(id, "request_secret needs a uid (the password input, from take_snapshot) and a label.", true);
+  const pageId = Number.isInteger(args?.pageId) ? args.pageId : undefined;
+  if (pageRouting && pageId === undefined) return toolText(id, "request_secret needs the pageId of the page that holds the field (from list_pages), as the other page tools do.", true);
+
+  // The request is open from this tick, before anything is awaited: a script forwarded after it is
+  // refused at the moment it is forwarded, one forwarded before it has already tainted the session,
+  // and both are seen by the checks below. (Checking first and opening later left a window as long
+  // as an await, and for a call waiting on the person's approval, as long as that.)
+  const nonce = randomBytes(16).toString("hex");
+  secretGuard.pend(provisional);
+  const fail = (text) => {
+    secretGuard.unpend(provisional);
+    return toolText(id, text, true);
+  };
+  const refuse = (why) => fail(`Not asked: ${why}. Do not ask for the password in the chat.`);
+  if (secretGuard.isTainted()) return refuse(secretGuard.taintedText);
+  if (secretGuard.traceActive()) return refuse(secretGuard.traceText);
+
+  // The page and its origin come from the browser; the page is only asked to agree.
+  const pages = await browserPages({ force: true });
+  if (!pages) return refuse(`the browser's list of pages could not be confirmed against its debugging port (${pagesWhy})`);
+  const pid = pageIdOf(pages, pageId);
+  if (pid === undefined) return refuse("the browser's own list of pages does not show which page that is");
+  const origin = originOfUrl(pages.get(pid).url);
+  if (!origin) return refuse("the browser's own list of pages did not give a web address for that page, so its origin cannot be confirmed");
+  // Script that outlives its tabs: a service worker an earlier session registered on this site sees the login's own request.
+  // (An idle one has no debugging-port target, so the page is asked; a running one is in the port's list as well.)
+  let workers = null;
+  try {
+    workers = await inPage(workersFn, undefined, pageId);
+  } catch {
+    workers = null;
+  }
+  if (!workers) return fail("The page could not be checked for service workers, so nothing was asked. Take a fresh snapshot and try again.");
+  if (workers.ok !== true) return fail(`Not asked: ${refusalText("SERVICE_WORKER")}.`);
+  const targets = await cdpTargets({ force: true });
+  if (!targets) return refuse("the browser's debugging port did not answer, so the other tabs of the site cannot be checked");
+  const stale = secretGuard.staleOnOrigin(targets, origin);
+  if (stale.length > 0) return refuse(secretGuard.staleText(stale));
+
+  let field;
+  try {
+    field = await inPage(registerFn(nonce), [uid], pageId);
+  } catch {
+    field = null;
+  }
+  if (!field) return fail("The element behind that uid could not be read. Take a fresh snapshot and use the uid of the password input it shows.");
+  if (!field.ok) return fail(`Not asked: ${refusalText(field.code)}.`);
+  if (field.origin !== origin) return fail("Not asked: the page's own idea of its origin does not agree with the address the browser reports for it, so it was not trusted.");
+  // The last look before the person is asked: nothing that taints or records can have got in since the first one.
+  if (secretGuard.isTainted()) return refuse(secretGuard.taintedText);
+  if (secretGuard.traceActive()) return refuse(secretGuard.traceText);
+  const claimKey = randomBytes(24).toString("base64url");
+  let answer;
+  try {
+    answer = await secretCall("request", { nonce, origin, fieldType: field.type, title: field.title, label, reason: args.reason, uid, claimKey });
+  } catch (err) {
+    console.error(`[browser-guard] request_secret: ${err.message}`);
+    return fail("Not asked: the escalation service did not answer, so the person cannot be notified. Tell him you could not ask and stop; do not ask for the password in the chat.");
+  }
+  if (!answer?.ok) return fail(`Not asked: ${answer?.reason ?? "refused"}. Do not ask for the password in the chat.`);
+  secretGuard.unpend(provisional);
+  secretGuard.pend(answer.requestId);
+  secretRequests.set(answer.requestId, { claimKey, pid, pageId, origin, busy: false });
+  if (secretRequests.size > 50) {
+    const oldest = [...secretRequests].find(([, r]) => !r.busy)?.[0];
+    if (oldest !== undefined) {
+      secretRequests.delete(oldest);
+      secretGuard.unpend(oldest);
+    }
+  }
+  console.error(`[browser-guard] request_secret: asked the person for ${origin} (${answer.profile ?? "unknown"} profile)`);
+  return toolText(
+    id,
+    `Asked the person to type the password for "${label}" on ${origin} (${answer.profile} profile). Request id: ${answer.requestId}. `
+      + `He types it in a private form on his phone and you will never see it. Next, call fill_secret with this requestId; it waits for him. `
+      + `Do not ask for the password in the conversation.`,
+  );
+}
+
+async function secretFill(id, args) {
+  const requestId = typeof args?.requestId === "string" ? args.requestId.trim() : "";
+  if (!UUID.test(requestId)) return toolText(id, "fill_secret needs the requestId request_secret returned.", true);
+  const rec = secretRequests.get(requestId);
+  if (!rec) return toolText(id, "No such password request is open in this browser session (the browser guard restarted, or it already finished). Ask again with request_secret if it is still needed.", true);
+  // One fill at a time per request: a second call must not settle the request (or let go of its script ban)
+  // while the first is still typing the value into the page.
+  if (rec.busy) return toolText(id, "A fill_secret for this request is already running. Wait for its answer instead of calling again.", true);
+  rec.busy = true;
+  try {
+    return await secretFillRun(id, requestId, rec);
+  } finally {
+    rec.busy = false;
+  }
+}
+
+async function secretFillRun(id, requestId, rec) {
+  const done = () => {
+    secretGuard.unpend(requestId);
+    secretRequests.delete(requestId);
+  };
+  let st;
+  try {
+    st = await secretCall("status", { requestId, claimKey: rec.claimKey, waitMs: SECRET_WAIT_MS }, SECRET_WAIT_MS + 10_000);
+  } catch (err) {
+    console.error(`[browser-guard] fill_secret: ${err.message}`);
+    return toolText(id, "The escalation service did not answer, so the request cannot be checked. Tell the person and stop; do not ask for the password in the chat.", true);
+  }
+  if (!st?.ok) {
+    done();
+    return toolText(id, `${st?.reason ?? "unknown request"}. Ask again with request_secret if it is still needed.`, true);
+  }
+  if (st.status === "pending") {
+    return toolText(id, "The person has not typed it yet (the request is open in the app for them). Call fill_secret again with the same requestId; do not ask them in the chat.");
+  }
+  if (st.status !== "submitted") {
+    done();
+    return toolText(id, `This request is ${st.status}: nothing will be filled. Ask again with request_secret if it is still needed.`, true);
+  }
+  // A recording that started before the ask would capture the fill function, which carries the value.
+  if (secretGuard.traceActive()) return toolText(id, `Nothing was filled: ${secretGuard.traceText}. Call fill_secret again afterwards; the password is still held.`, true);
+
+  // The gate: a mutating browser call, classified against the page it lands on and logged (LOR-513/514).
+  let verdict;
+  try {
+    verdict = await clear("fill_secret", { requestId });
+  } catch (err) {
+    verdict = { approved: false, gated: true, class: "gateUnreachable", reason: err.message };
+  }
+  if (!verdict.approved) return refuseGate(id, "fill_secret", verdict);
+  const decision = verdict.decisionId ? { id: verdict.decisionId, verdict: verdict.gated ? "approved" : "allowed" } : null;
+  const end = (ok) => decision && reportOutcome(decision, "fill_secret", ok);
+
+  // Where the page is NOW, from the browser, and whether the pinned field still resolves, from the
+  // page. The page's own origin has to agree with the browser's before the service is told the page
+  // is still on the pinned origin.
+  const pages = await browserPages().catch(() => null);
+  const origin = pages && pages.has(rec.pid) ? originOfUrl(pages.get(rec.pid).url) : null;
+  let probe = null;
+  try {
+    probe = await inPage(probeFn(st.nonce), undefined, rec.pageId);
+  } catch {
+    probe = null;
+  }
+  // The page could not be read at all: not a verdict about the field, so nothing is claimed and
+  // the value stays for a retry until it expires.
+  if (!origin || !probe) {
+    end(false);
+    return toolText(id, "The page could not be checked, so nothing was filled. Try fill_secret again.", true);
+  }
+  // The last look, after the gate (which can wait for the person) and the page checks, with nothing claimed yet: what the
+  // request was made under must still be true. An assertion rather than a flow: from the moment a request opens, every
+  // call that taints is refused, so this cannot be reached through the tools; if it ever is, nothing is released, and the
+  // service lets the value expire.
+  if (secretGuard.isTainted()) {
+    end(false);
+    return toolText(id, `Nothing was filled: ${secretGuard.taintedText}.`, true);
+  }
+  if (secretGuard.traceActive()) {
+    end(false);
+    return toolText(id, `Nothing was filled: ${secretGuard.traceText}. Call fill_secret again afterwards; the password is still held.`, true);
+  }
+  const targetsNow = await cdpTargets({ force: true });
+  const staleNow = targetsNow ? secretGuard.staleOnOrigin(targetsNow, rec.origin) : null;
+  if (!targetsNow || staleNow.length > 0) {
+    end(false);
+    return toolText(id, targetsNow ? `Nothing was filled: ${secretGuard.staleText(staleNow)}. Call fill_secret again afterwards; the password is still held.` : "The browser's debugging port did not answer, so nothing was filled. Try fill_secret again.", true);
+  }
+  let claimed;
+  try {
+    claimed = await secretCall("claim", { requestId, claimKey: rec.claimKey, currentOrigin: probe.origin === origin ? origin : "unconfirmed", fieldOk: probe.ok === true });
+  } catch (err) {
+    console.error(`[browser-guard] fill_secret: ${err.message}`);
+    end(false);
+    return toolText(id, "The escalation service did not answer, so nothing was filled. Try fill_secret again.", true);
+  }
+  if (!claimed?.ok) {
+    end(false);
+    done();
+    console.error(`[browser-guard] fill_secret refused (${claimed?.code ?? "unknown"})`);
+    return toolText(id, `Nothing was filled: ${claimed?.reason ?? "refused"}. Ask again with request_secret if it is still needed.`, true);
+  }
+  let value = claimed.value;
+  claimed.value = null;
+  let filled = null;
+  // Held and watched BEFORE the value is sent into the page, and the request stays open until the fill answers
+  // (nothing here lets go of either while it types): a result that follows the fill's own in the same chunk of
+  // output is filtered, and a script call forwarded after the fill started is refused.
+  secretGuard.hold({ key: rec.pid, nonce: claimed.nonce, value });
+  try {
+    filled = await inPage(fillFn(claimed.nonce, claimed.origin, value), undefined, rec.pageId);
+  } catch {
+    filled = null;
+  }
+  done();
+  const ok = filled?.ok === true;
+  // Whatever happened, when the page could have taken the value (it did, or the page's answer is
+  // unknown, or it clamped the value) it stays held and watched; only a clean refusal leaves nothing typed.
+  if (!ok && filled !== null && filled.code !== "NOT_ACCEPTED") secretGuard.retract(claimed.nonce);
+  value = null;
+  end(ok);
+  if (!ok) {
+    console.error(`[browser-guard] fill_secret: the page refused (${filled?.code ?? "no answer"})`);
+    return toolText(id, `Nothing was typed: ${refusalText(filled?.code)}. The password was dropped; ask again with request_secret if it is still needed.`, true);
+  }
+  console.error(`[browser-guard] fill_secret: filled ${filled.length} characters on ${claimed.origin}`);
+  return toolText(
+    id,
+    `Filled the password field on ${claimed.origin} (${filled.length} characters). The value was not shown to you and cannot be read back. `
+      + `Continue by submitting the form (click the sign-in button). While it is held evaluate_script is blocked on every page `
+      + `(close this page to release it), and any result that shows the password is withheld.`,
+  );
+}
+
+// Where the typed value sits in one armed page, from the page: `{ holds, exposed }`, or null when
+// the page could not be asked. Used for the one thing the egress filter cannot read: a picture.
+async function armedState(pid, nonce) {
+  let state = null;
+  try {
+    state = await inPage(stateFn(nonce), undefined, pageRouting ? pid : undefined);
+  } catch {
+    state = null;
+  }
+  // Without page ids the call lands on the selected page, which may not be this one: only a page that
+  // has the record can say the value is gone, and an answer from one that does not is no answer.
+  if (state && state.found === false && !pageRouting) return null;
+  if (state && state.holds === false) secretGuard.release(pid, nonce);
+  return state;
+}
+
+// A result that carries a picture while a typed value is on a page: is the value showing in a field
+// that is not masked? A check that could not run counts as yes.
+async function secretExposed() {
+  for (const { key, nonces } of secretGuard.armed()) {
+    for (const nonce of nonces) {
+      const state = await armedState(key, nonce);
+      if (state === null || state.exposed === true) return true;
+    }
+  }
+  return false;
+}
+
+// A hold that is due is not dropped while the value may still be in the page: the shim clears the field it
+// filled (and any field that took the value) and only then lets go, and when it cannot tell it keeps the
+// hold for another period. A page that closed took its hold with it already (`browserPages` sees that).
+async function endDueHolds() {
+  const due = secretGuard.dueHolds();
+  if (due.length === 0) return;
+  await browserPages().catch(() => null);
+  for (const h of due) {
+    if (!secretGuard.hasHold(h.nonce)) continue;
+    let r = null;
+    try {
+      r = await inPage(clearFn(h.nonce), undefined, pageRouting ? h.key : undefined);
+    } catch {
+      r = null;
+    }
+    // No answer, or an answer from a page that is not this one (no page ids): not known, so kept.
+    if (r === null || (r.found === false && !pageRouting)) secretGuard.extend(h.nonce);
+    else secretGuard.drop(h.nonce);
+  }
+}
+if (SECRET_ON) {
+  const holdTimer = setInterval(() => endDueHolds().catch(() => {}), Math.min(30_000, Math.max(500, Math.floor(HOLD_MS / 2))));
+  holdTimer.unref();
+}
+
+// On a graceful end (the client closed the pipe, a signal) the field is cleared before the browser server
+// goes: a typed value should not outlive the shim that was guarding it. A crash cannot do this, and the next
+// shim's `sweepOrphans` is what finds what it left.
+async function clearHeldFields() {
+  for (const h of secretGuard.allHolds()) {
+    try {
+      await inPage(clearFn(h.nonce), undefined, pageRouting ? h.key : undefined);
+    } catch {
+      // Best effort.
+    }
+  }
+}
+
+// A request the person cancelled, or that expired, no longer holds scripts off every page. The shim
+// learns that from the service (it is told nothing by a cancel), and only when a call would have been
+// refused for it, so an ordinary call costs nothing.
+async function refreshPending() {
+  for (const id of secretGuard.pendingIds()) {
+    const rec = secretRequests.get(id);
+    if (!rec || rec.busy) continue; // a request being made right now, or one being filled right now
+    try {
+      const st = await secretCall("status", { requestId: id, claimKey: rec.claimKey, waitMs: 0 }, 5000);
+      if (!st?.ok || !["pending", "submitted"].includes(st.status)) {
+        secretGuard.unpend(id);
+        secretRequests.delete(id);
+      }
+    } catch {
+      // Unknown: it stays open, which is the safe side.
+    }
+  }
+}
+
+async function secretBlocked(name, args) {
+  if (!sweepOk && runsScript(name, args)) {
+    if (Date.now() >= sweepRetryAt) {
+      sweeping = null;
+      await sweepOrphans();
+    }
+    if (!sweepOk) return "the open pages could not be listed, so a password an earlier session left typed into one of them could not be looked for, and script is refused until that works. Try again in a minute";
+  }
+  if (secretGuard.holding()) await syncPages();
+  const refusal = secretGuard.refuse(name, args);
+  if (refusal && secretGuard.pendingIds().some((id) => secretRequests.has(id))) {
+    await refreshPending();
+    return secretGuard.refuse(name, args);
+  }
+  return refusal;
+}
+
+const loopbackHost = (host) => {
+  const h = host.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  return h === "localhost" || h.endsWith(".localhost") || /^127\./.test(h) || h === "0.0.0.0" || h === "::1" || h === "::" || h.startsWith("::ffff:");
+};
+// An address of the browser guard's own service: its port on this machine, in any loopback spelling. The same port on
+// any other host is an ordinary site.
+function isServiceAddress(url) {
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  return SERVICE_PORTS.has(Number(u.port)) && loopbackHost(u.hostname);
+}
+
+// An answer to the model goes through here. While a typed value is held, one that carries it, in
+// any spelling `secret-tools.mjs` knows, is withheld whole; a notification that carries it is dropped.
+function emit(msg, raw, tool) {
+  const wire = raw ?? JSON.stringify(msg);
+  if (secretGuard.holding()) {
+    // Everything that could be read: every string and key of the message, numbers as text, and the line
+    // exactly as it goes out (which is also what catches a JSON value that is not a JSON-RPC message).
+    const strings = msg && typeof msg === "object" ? collectStrings(msg) : [];
+    strings.push(wire);
+    if (secretGuard.scan(strings)) {
+      console.error("[browser-guard] a message was withheld: it carried the typed password");
+      if (msg && typeof msg === "object" && !Array.isArray(msg) && msg.id !== undefined) {
+        const text = secretGuard.withheldText(tool ?? "tool");
+        const reply = tool && tool !== "tools/list"
+          ? { jsonrpc: "2.0", id: msg.id, result: { isError: true, content: [{ type: "text", text }] } }
+          : { jsonrpc: "2.0", id: msg.id, error: { code: -32000, message: text } };
+        process.stdout.write(`${JSON.stringify(reply)}\n`);
+      }
+      return;
+    }
+  }
+  process.stdout.write(`${wire}\n`);
+}
+function emitRaw(line) {
+  if (secretGuard.holding() && secretGuard.scan([line])) {
+    console.error("[browser-guard] a line was withheld: it carried the typed password");
+    return;
+  }
+  process.stdout.write(`${line}\n`);
+}
+
+// A refusal from the gate, worded for the model: what was classed, that it needs the person's
+// confirmation, and not to retry or reword. One place for every gated tool, the synthetic one included.
+function refuseGate(id, name, verdict) {
+  console.error(`[browser-guard] refused ${name} (${verdict.class ?? "unknown"}): ${verdict.reason ?? "no approval"}`);
+  toolText(
+    id,
+    verdict.labelsStale
+      // The chat could not ask because the service's picture of the page was out of date; the shim has sent it again.
+      ? `Not run: the browser guard could not ask the owner about \`${name}\` (${verdict.class ?? "unknown"}). ${verdict.reason}`
+      : verdict.askInChat
+      // The question is asked in the chat, in the card, before the call is made (`chat-approval-hook.mjs`):
+      // the service's reason already tells the model to call again as before, so no "do not retry" here.
+      ? `Not run yet: the browser guard holds \`${name}\` (${verdict.class ?? "unknown"}) until the owner has answered in the chat. ${verdict.reason}`
+      : verdict.declined
+      // LOR-513: a decline is bound to the action, not to its wording. Say so, or the model
+      // reads "refused" as "phrase it differently".
+      ? `Refused by the browser guard: the owner already declined this action (\`${name}\`, ${verdict.class ?? "unknown"}). `
+        + `Rewording the call does not make it a different action and no new question was sent to them. `
+        + `Stop, tell them what you were trying to do, and let them raise it again if they want it.`
+      : `Refused by the browser guard: \`${name}\` was classed as ${verdict.class ?? "unknown"} through `
+        + `the owner's logged-in profile, so it needs their confirmation and did not get one `
+        + `(${verdict.reason || "no approval"}). Tell them what you were about to do and why, and let them `
+        + `answer. Do not retry it and do not look for another route to the same effect.`,
+    true,
+  );
+}
+
+// LOR-518: a bot challenge is recognised here, in code, not by the model. The tools whose results
+// show what a page says are scanned; a hit asks the escalation service to raise the screen
+// handoff and the model's tool result gets one more line telling it so and that it must wait. The
+// shim never touches the challenge. Fails soft in the one direction that matters: if the service
+// cannot raise a handoff the line still tells the model there is a wall and to stop.
+const CHALLENGE_TOOLS = new Set(["navigate_page", "new_page", "select_page", "take_snapshot", "evaluate_script", "list_pages"]);
+const SCAN_MAX_CHARS = 200_000;
+
+async function challengeNote(tool, msg) {
+  if (msg.error || msg.result?.isError === true) return null;
+  const parts = Array.isArray(msg.result?.content) ? msg.result.content : [];
+  const text = parts.filter((c) => c?.type === "text" && typeof c.text === "string").map((c) => c.text).join("\n").slice(0, SCAN_MAX_CHARS);
+  const found = detectChallenge(text);
+  if (!found.challenged) return null;
+  console.error(`[browser-guard] ${tool}: bot challenge (${found.signal}), asking for a handoff`);
+  try {
+    const r = await fetch(`${GATE_URL}/challenge`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...gateKeyHeaders() },
+      body: JSON.stringify({ tool, signal: found.signal, cdpPort: CDP_PORT, initiator: INITIATOR, runId: RUN_ID }),
+      signal: AbortSignal.timeout(Number(process.env.BROWSER_CHALLENGE_TIMEOUT_MS ?? 120_000)),
+    });
+    const answer = await r.json();
+    if (typeof answer?.message === "string") return answer.message;
+  } catch (err) {
+    console.error(`[browser-guard] challenge handoff request failed: ${err.message}`);
+  }
+  return `Bot challenge detected on this page (${found.signal}), and no handoff could be raised: the escalation service did not answer. `
+    + `Do not try to solve it, click it or look for a way around it. Tell the owner there is a bot challenge and stop.`;
+}
+
+// LOR-533: the picture of the page a page-changing call left, for the card in the chat (`frames.mjs`, docs/servers/browser.md
+// "A picture of each page the agent changed"). One screenshot of the page that call acted on, taken through the browser
+// server the shim already drives, written to a short-lived owner-only file with a small record of the tab it shows (LOR-599),
+// and one line, `frame: <id> page: <n>`, added to the call's result. The image never goes to the model. **A frame is withheld,
+// and the result carries no line, whenever any of these holds**: a typed password is held or a `request_secret` is open (the
+// same guard that withholds an image the model took), a handoff is open on the profile or the service that knows cannot be
+// asked or did not look, the call's own text or the page itself is a bot challenge, a password field of the page holds a
+// value, the page cannot be read, or the shot does not come back as a JPEG or PNG in time. Any
+// failure at all costs the frame and nothing else: the result is the one the browser server gave.
+//
+// LOR-599, measured 2026-10-15 on chrome-devtools-mcp 1.9.0 and Chrome 155: `Page.captureScreenshot` of a tab that is not the
+// one in front is NEVER answered (a tab of a window is drawn only while it is the active one), and the browser server holds
+// its one tool lock while it waits, so the shim's own step gave up after 8 s and the model's next call then stood behind the
+// hung one for minutes. The model acts on any tab by its `pageId` without bringing it to the front, so a click on the second
+// tab of a turn never got a frame and cost the next call its answer. The page a call acted on is therefore brought to the front
+// (`select_page` with `bringToFront`, which is the profile's own business: a handoff withholds every frame before this runs)
+// immediately before its screenshot, and the captures of one shim run one at a time, so two tabs' steps cannot take the front
+// from each other between the two calls.
+const FRAME_TTL_MS = Number(process.env.BROWSER_FRAME_TTL_MS ?? 15 * 60 * 1000);
+const FRAME_TIMEOUT_MS = Number(process.env.BROWSER_FRAME_TIMEOUT_MS ?? 8000);
+const frames = FRAMES_ON
+  ? createFrameStore({
+      dir: process.env.BROWSER_FRAME_DIR || "/tmp/assistant-browser-frames",
+      ttlMs: FRAME_TTL_MS,
+      // 40 at once across every profile: each tab's newest picture is kept before any older one (frames.mjs), and a turn across a
+      // handful of tabs on four profiles is a few dozen at most. At about 100 to 300 KB each that is under 12 MB of /tmp.
+      max: Number(process.env.BROWSER_FRAME_MAX ?? 40),
+      maxBytes: Number(process.env.BROWSER_FRAME_MAX_BYTES ?? 2 * 1024 * 1024),
+    })
+  : null;
+if (frames) {
+  try {
+    frames.sweep();
+  } catch (err) {
+    console.error(`[browser-guard] frames: ${err.message}`);
+  }
+  const frameTimer = setInterval(() => {
+    try {
+      frames.sweep();
+    } catch {
+      // The next write says why.
+    }
+  }, Math.min(60_000, Math.max(500, Math.floor(FRAME_TTL_MS / 2))));
+  frameTimer.unref();
+  process.on("exit", () => frames.clearAll());
+  if (!SECRET_ON) {
+    for (const signal of ["SIGTERM", "SIGINT"]) process.once(signal, () => process.exit(0));
+  }
+}
+
+// The password guard's own answer, from memory: is a typed value held, or is a request for one open?
+const framePasswordOpen = () => secretGuard.holding() || secretGuard.pendingIds().length > 0 || secretGuard.armed().length > 0;
+
+// Whether a person drives the profile now. Unlike the control check of every other call this FAILS CLOSED: a service that
+// does not answer, or answers anything but `allowed: true`, means no frame. The service writes a decision-log row for a
+// refusal, as it does for any other call a handoff holds.
+async function frameHandoffClear() {
+  try {
+    const r = await fetch(`${GATE_URL}/control`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ tool: "browser_frame", cdpPort: CDP_PORT, lastSnapshotAt: null, mutating: false, initiator: INITIATOR, runId: RUN_ID }),
+      signal: AbortSignal.timeout(CONTROL_TIMEOUT_MS),
+    });
+    const answer = await r.json();
+    // `verified: false` is the service saying it allowed the call without looking (an unknown profile, a harness with no
+    // profiles, a check that threw): fine for a click, not for a picture of a page a person may be typing a password into.
+    return r.ok && answer?.allowed === true && answer?.verified !== false;
+  } catch {
+    return false;
+  }
+}
+
+const imageOf = (result) => (Array.isArray(result?.content) ? result.content : []).find((c) => c?.type === "image" && typeof c.data === "string");
+
+async function frameRun(pending, msg, state) {
+  const withheld = (why) => {
+    console.error(`[browser-guard] ${pending.tool}: no frame, ${why}`);
+    return null;
+  };
+  if (state.over) return null; // its turn in the queue came after the deadline
+  if (framePasswordOpen()) return withheld("a password is held or being asked for");
+  if (detectChallenge(resultText(msg).slice(0, SCAN_MAX_CHARS)).challenged) return withheld("the result shows a bot challenge");
+  if (!(await frameHandoffClear())) return withheld("a handoff is open or the service that knows could not be asked");
+  const args = pending.args && typeof pending.args === "object" ? pending.args : {};
+  let pageId = Number.isInteger(args.pageId) ? args.pageId : undefined;
+  if (pending.tool === "new_page") pageId = selectedPageId(resultText(msg));
+  if (pageRouting && pageId === undefined) return withheld("the page the call acted on is not known");
+  const left = () => Math.max(100, state.deadline - Date.now());
+  let prev;
+  let moved = false;
+  let shot;
+  try {
+    if (pageRouting && pageId !== undefined) {
+      // Every check above ran before this: nothing is brought to the front for a frame that is withheld. The page the browser
+      // server had selected is noted first and put back afterwards (the model reads it as `[selected]` in its page lists).
+      prev = await selectedNow(Math.min(1500, left()));
+      moved = true;
+      const front = await callChild("select_page", { pageId, bringToFront: true }, left());
+      if (front.result?.isError === true) return withheld("the page could not be brought to the front");
+      if (state.over) return null;
+    }
+    shot = await callChild("take_screenshot", { format: "jpeg", quality: 70, ...(pageId !== undefined ? { pageId } : {}) }, left(), (late) => discardSavedShot(late.result));
+  } finally {
+    if (moved && prev !== undefined && prev !== pageId) await restoreSelected(prev, pageId);
+  }
+  const image = imageOf(shot.result);
+  if (!image && discardSavedShot(shot.result)) console.error(`[browser-guard] ${pending.tool}: the screenshot was too large to return and its temporary file was removed`);
+  if (shot.result?.isError === true || !image) return withheld("the screenshot did not come back");
+  // The page itself is read here, after the picture was taken and not before it, so a password typed in between is still seen
+  // (it is still in its field), and not trusted from the call's text: a click that lands on a wall says nothing of it.
+  const answer = await inPage(frameProbeFn, undefined, pageId, Math.min(3000, left())).catch(() => null);
+  const probe = probeText(answer);
+  if (probe === null) return withheld("the page could not be read");
+  if (probeHoldsPassword(answer)) return withheld("a password field of the page holds a value");
+  if (detectChallenge(probe).challenged) return withheld("the page is a bot challenge");
+  // Both checks that can change while the picture was taken are asked again before anything is written.
+  if (state.over) return null;
+  if (framePasswordOpen()) return withheld("a password is held or being asked for");
+  if (!(await frameHandoffClear())) return withheld("a handoff is open or the service that knows could not be asked");
+  if (state.over) return null;
+  const site = probeSite(answer);
+  return frameLine(frames.put(Buffer.from(image.data, "base64"), { port: CDP_PORT, pageId, host: site.host, title: site.title, tool: pending.tool }), pageId);
+}
+
+// One page is brought to the front at a time, and kept there until what needed it is done: a frame's capture (select, shot, read)
+// and the model's own screenshot of a page (select, forward, answer), since another page brought forward between the two calls
+// would leave the screenshot of the first to hang. A hold is let go after `maxHoldMs` whatever happens.
+let frontTail = Promise.resolve();
+function takeFront(maxHoldMs = 30_000) {
+  let open;
+  const mine = new Promise((resolve) => (open = resolve));
+  const ready = frontTail;
+  frontTail = ready.then(() => mine);
+  return ready.then(() => {
+    const timer = setTimeout(open, maxHoldMs);
+    return () => {
+      clearTimeout(timer);
+      open();
+    };
+  });
+}
+
+// The page the browser server has selected (the one `[selected]` line of its page list), or undefined.
+async function selectedNow(timeoutMs) {
+  try {
+    const m = await callChild("list_pages", {}, timeoutMs);
+    return m.result?.isError === true ? undefined : selectedPageId(resultText(m));
+  } catch {
+    return undefined;
+  }
+}
+
+// Puts the selected page back to `prev` after the shim moved it to `moved`, unless something else has moved it since (the model's
+// own select_page): then it is left where that put it. Without `bringToFront`, so the page in front stays the one the call used.
+async function restoreSelected(prev, moved) {
+  try {
+    if ((await selectedNow(1500)) === moved) await callChild("select_page", { pageId: prev }, 1500);
+  } catch {
+    // The model's next list shows where it is.
+  }
+}
+
+// The line to add to a result, or null. Bounded as a whole, so a stuck page costs the model its result by at most one deadline,
+// and one capture at a time (above). The deadline counts from the moment the call's result is held, the wait for earlier
+// captures included.
+async function frameFor(pending, msg) {
+  const state = { over: false, deadline: Date.now() + FRAME_TIMEOUT_MS };
+  let timer;
+  try {
+    const turn = takeFront().then(async (done) => {
+      try {
+        return await frameRun(pending, msg, state);
+      } finally {
+        done();
+      }
+    });
+    return await Promise.race([
+      turn,
+      new Promise((resolve) => {
+        timer = setTimeout(() => {
+          state.over = true;
+          console.error(`[browser-guard] ${pending.tool}: no frame, it took longer than ${FRAME_TIMEOUT_MS} ms`);
+          resolve(null);
+        }, FRAME_TIMEOUT_MS);
+      }),
+    ]);
+  } catch (err) {
+    console.error(`[browser-guard] ${pending.tool}: no frame, ${err.message}`);
+    return null;
+  } finally {
+    clearTimeout(timer);
+    state.over = true;
+  }
+}
+
+// Ask the broker for the profile. Every `tools/call` goes through this, not only the mutating
+// ones the gate cares about: `take_snapshot` needs a running browser exactly as much as
+// `click` does, and the model is never told to manage a profile.
+//
+// Fails soft, unlike the gate: an unreachable broker means the call goes through to whatever
+// state the browser is in, because refusing here would take the browser away over a
+// bookkeeping service being down, and a browser that answers is the safe direction for a
+// control whose job is availability. The gate above is the one that fails closed.
+async function ensureProfile() {
+  try {
+    const r = await fetch(BROKER_URL, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...gateKeyHeaders() },
+      body: JSON.stringify({ cdpPort: CDP_PORT }),
+      signal: AbortSignal.timeout(Number(process.env.BROWSER_BROKER_TIMEOUT_MS ?? 90_000)),
+    });
+    const answer = await r.json().catch(() => ({}));
+    if (r.ok && answer?.ok) return { ok: true };
+    return { ok: false, reason: answer?.reason || `broker answered ${r.status}` };
+  } catch (err) {
+    console.error(`[browser-guard] broker unreachable (${err.message}); forwarding anyway`);
+    return { ok: true, brokerDown: true };
+  }
+}
+
+// The browser server's own failure to reach Chrome, which is the START of its error text. Matched anywhere it would be
+// text a script, a page or a console line can write into an error (a script that throws `ECONNREFUSED` re-ran six times
+// for one approval), so only the first text part's beginning counts.
+// What the shim matched before the typed-password tools: the same words anywhere in the serialised answer. Kept for the mounts
+// that have not switched them on; see the switch at the top.
+const CONNECT_ERROR_ANYWHERE = /Could not connect to Chrome|Failed to fetch browser webSocket URL|ECONNREFUSED/;
+const CONNECT_ERROR = /^\s*(?:Error:?\s*)?(?:Could not connect to Chrome|Failed to fetch browser webSocket URL|[^\n]{0,60}\(ECONNREFUSED\))/;
+
+// LOR-832: the handoff client's address, bearer and identity key stay in this process: the browser server below never receives them.
+const child = spawn(childArgv[0], childArgv.slice(1), { stdio: ["pipe", "pipe", "inherit"], env: childEnv() });
+child.on("exit", (code) => process.exit(code ?? 0));
+
+// Two new_page calls at once (a client may issue them together) would both diff the tabs against the same "before", and
+// each would then see two new tabs and vouch for neither. They go one at a time, from the read before to the read after,
+// and a call that never comes back lets go after a while so it cannot block the rest.
+let newPageTail = Promise.resolve();
+async function lockNewPage() {
+  let open;
+  const mine = new Promise((r) => (open = r));
+  const ready = newPageTail;
+  newPageTail = ready.then(() => mine);
+  await ready;
+  const timer = setTimeout(open, 30_000);
+  return () => {
+    clearTimeout(timer);
+    open();
+  };
+}
+const send = (msg, tool) => emit(msg, undefined, tool);
+const handoffClient = HANDOFF_ON ? createHandoffClient() : null;
+const forward = (line) => child.stdin.write(`${line}\n`);
+
+// Calls currently in flight through the child, by JSON-RPC id, so a connection error can be
+// retried with the original request rather than reported. Everything else the child says is
+// passed straight through, so the pipe stays transparent for reads, notifications and
+// anything a future server version adds.
+const inflight = new Map();
+// LOR-522: ids of `tools/list` requests, so the two synthetic tools can be added to the answer.
+const listIds = new Set();
+
+const onChildLine = (line) => {
+  let msg;
+  try {
+    msg = JSON.parse(line);
+  } catch {
+    emitRaw(line);
+    return;
+  }
+  // The shim's own calls to the browser server are answered to the shim, never to the model.
+  const own = INTERNAL_ON && msg?.id !== undefined ? internal.get(msg.id) : undefined;
+  if (own) {
+    internal.delete(msg.id);
+    own(msg);
+    return;
+  }
+  // A late answer to a call the shim made for itself (it timed out and was given up on) is not the
+  // client's to see: its id is one the client never issued.
+  if (INTERNAL_ON && typeof msg?.id === "string" && msg.id.startsWith(INTERNAL_PREFIX)) return;
+  if (msg?.id !== undefined && listIds.delete(msg.id)) {
+    if (Array.isArray(msg.result?.tools) && !msg.result.nextCursor) {
+      pageRouting = msg.result.tools.some((t) => t.name === "evaluate_script" && t.inputSchema?.properties?.pageId);
+      if (SECRET_ON) msg.result.tools.push(...secretTools(pageRouting));
+      if (HANDOFF_ON) msg.result.tools.push(...handoffTools());
+    }
+    send(msg, "tools/list");
+    return;
+  }
+  const pending = msg?.id !== undefined ? inflight.get(msg.id) : undefined;
+  if (!pending) {
+    emit(msg, line);
+    return;
+  }
+  // Only the browser server's own failure is retried: a page's text echoed in a successful result can say anything.
+  const failedCall = Boolean(msg.error) || msg.result?.isError === true;
+  const firstText = msg.error ? String(msg.error.message ?? "") : (Array.isArray(msg.result?.content) ? msg.result.content : []).find((c) => c?.type === "text" && typeof c.text === "string")?.text ?? "";
+  // A call that changes a page, or runs script, passed a gate once and is not run again by the shim: the model is told and
+  // asks again, through the gate again. A read that never reached the browser is safe to repeat.
+  const repeatable = !MUTATING.has(pending.tool) && !runsScript(pending.tool, pending.args);
+  const connectFailure = SECRET_ON
+    ? failedCall && repeatable && CONNECT_ERROR.test(firstText)
+    : CONNECT_ERROR_ANYWHERE.test(JSON.stringify(msg.result ?? msg.error ?? ""));
+  if (connectFailure && pending.attempts < RETRY_MAX) {
+    pending.attempts++;
+    console.error(`[browser-guard] ${pending.tool}: browser not answering yet, retry ${pending.attempts}/${RETRY_MAX}`);
+    setTimeout(() => {
+      // A retry is a forward like any other: the rules are asked again at the moment it runs.
+      const late = SECRET_ON ? secretGuard.refuse(pending.tool, pending.args) : null;
+      if (late) {
+        pending.unlock?.();
+        inflight.delete(msg.id);
+        toolText(msg.id, `Refused by the browser guard: ${late}`, true);
+        return;
+      }
+      if (SECRET_ON) secretGuard.noteForwarded(pending.tool, pending.args);
+      forward(pending.line);
+    }, RETRY_DELAY_MS);
+    return;
+  }
+  // The model's own screenshot of a page the shim brought to the front (LOR-599): the browser server's selected page is put back
+  // before the model sees the answer, so its next page list is not a step behind, and then the front is let go.
+  if (pending.restore) {
+    const again = pending.restore;
+    pending.restore = undefined;
+    restoreSelected(again.prev, again.moved).finally(() => onChildLine(line));
+    return;
+  }
+  inflight.delete(msg.id);
+  pending.releaseFront?.();
+  const succeeded = !msg.error && msg.result?.isError !== true;
+  if (!succeeded) pending.unlock?.(); // a new_page that failed opened nothing: the next one may go
+  if (pending.decision) reportOutcome(pending.decision, pending.tool, succeeded);
+  // LOR-594: held below until the service has the labels, or the model's next call could reach the head's hook first.
+  const snapshotText = succeeded && SNAPSHOT_TOOLS.has(pending.tool) ? resultText(msg) : "";
+  const labelsSent = snapshotText && hasSnapshotLines(snapshotText) ? noteSnapshot(snapshotText) : null;
+  // A picture over the head's budget would be dropped on the way to the model without a word (model-screenshot.mjs).
+  if (succeeded && pending.tool === "take_screenshot" && fitScreenshotForModel(msg.result, pending.args)) line = undefined;
+  // LOR-522: what a successful call tells the guard. The set of open pages is learned ONLY from the browser's
+  // debugging port (`cdpTargets`, and `browserPages` checked against it), never from text this result relays:
+  // a console line, a response body or an error message is the page's to write, and so is a tool argument the
+  // browser server prints back.
+  if (SECRET_ON && succeeded) secretGuard.noteResult(pending.tool, true, pending.args);
+  const refreshAfter = SECRET_ON && succeeded && ["close_page", "select_page", "navigate_page"].includes(pending.tool) && (secretGuard.holding() || secretGuard.pendingIds().length > 0);
+  const markNew = SECRET_ON && succeeded && pending.tool === "new_page";
+  const guardAfter = async () => {
+    // The one tab that appeared during a new_page is the tab this session opened and is fresh; if the read before
+    // it failed, or two appeared (a page opened a window meanwhile), nothing is.
+    if (markNew) secretGuard.noteNewPage(pending.before, await cdpTargets({ force: true }));
+    if (refreshAfter) await browserPages();
+  };
+  // LOR-522: the egress filter reads text; a picture it cannot read, so a result that carries one
+  // is withheld while the typed value shows in a field that is not masked (a "show password"
+  // toggle, a page that re-drew the field).
+  const hasImage = Array.isArray(msg.result?.content) && msg.result.content.some((c) => c?.type === "image");
+  const watched = SECRET_ON && succeeded && hasImage && secretGuard.armed().length > 0;
+  // LOR-533: a successful page-changing call of a mount that keeps frames. Held, like the others, until the checks answer.
+  const framing = FRAMES_ON && succeeded && FRAME_TOOLS.has(pending.tool) && Array.isArray(msg.result?.content);
+  if (!CHALLENGE_TOOLS.has(pending.tool) && !watched && !refreshAfter && !markNew && !framing && !labelsSent) {
+    emit(msg, line, pending.tool);
+    return;
+  }
+  const withhold = () => {
+    console.error(`[browser-guard] ${pending.tool}: result withheld, a password typed from outside the chat could be shown`);
+    toolText(msg.id, secretGuard.exposedText(pending.tool), true);
+  };
+  // Held until the checks answer (a couple of seconds); other ids keep flowing.
+  (async () => {
+    if (labelsSent) await labelsSent;
+    if (refreshAfter || markNew) await guardAfter().finally(() => pending.unlock?.());
+    if (watched && (await secretExposed())) return withhold();
+    const note = CHALLENGE_TOOLS.has(pending.tool) ? await challengeNote(pending.tool, msg) : null;
+    if (note) msg.result.content.push({ type: "text", text: note });
+    // A call that raised a handoff has no frame: the page is a wall.
+    if (framing && !note) {
+      const framed = await frameFor(pending, msg);
+      if (framed) msg.result.content.push({ type: "text", text: framed });
+    }
+    send(msg, pending.tool);
+  })().catch(() => (watched ? withhold() : emit(msg, line, pending.tool)));
+};
+onLines(child.stdout, onChildLine);
+
+onLines(process.stdin, (line) => {
+  let msg;
+  try {
+    msg = JSON.parse(line);
+  } catch {
+    forward(line);
+    return;
+  }
+  if (INTERNAL_ON && typeof msg?.id === "string" && msg.id.startsWith(INTERNAL_PREFIX)) {
+    process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code: -32600, message: "that request id is reserved" } })}\n`);
+    return;
+  }
+  if ((INTERNAL_ON || HANDOFF_ON) && msg?.method === "tools/list" && msg?.id !== undefined) listIds.add(msg.id);
+  if (msg?.method !== "tools/call" || msg?.id === undefined) {
+    forward(line);
+    return;
+  }
+
+  const name = msg.params?.name;
+  // LOR-832: the two handoff tools are the dispatch service's, asked for this mount's own profile; the browser server never sees them, and they
+  // wait for no profile, no snapshot and no gate (a handoff is how a person comes to hold the profile, and the service decides the rest).
+  if (HANDOFF_ON && HANDOFF_TOOL_NAMES.includes(name)) {
+    handoffClient.call(name, msg.params?.arguments, msg.params?._meta).then(
+      ({ isError, text }) => toolText(msg.id, text, isError),
+      (err) => {
+        console.error(`[browser-guard] ${name} failed: ${err.name}`);
+        toolText(msg.id, `${name} could not be completed. Say so; do not tell the person to log in on their own.`, true);
+      },
+    );
+    return;
+  }
+  // The model's own screenshot is asked for as a JPEG small enough to reach it (model-screenshot.mjs).
+  if (name === "take_screenshot") {
+    msg.params.arguments = screenshotArgs(msg.params.arguments);
+    line = JSON.stringify(msg);
+  }
+  // LOR-594: the tree is how the guard reads what a uid is. With a `filePath` the browser server writes it to a file and the result
+  // carries none of it, so the model keeps uids the guard never saw; without one the tree comes back in the result.
+  if (name === "take_snapshot" && msg.params?.arguments && typeof msg.params.arguments === "object" && "filePath" in msg.params.arguments) {
+    // Only the line that is forwarded: the password guard still reads the call as it was made and refuses it while a value is held.
+    const forwarded = JSON.parse(line);
+    delete forwarded.params.arguments.filePath;
+    line = JSON.stringify(forwarded);
+  }
+  // Not awaited inline: every message is id-matched, so a gated call can sit for hours while
+  // snapshots and reads keep flowing through the same pipe.
+  (async () => {
+    inflight.set(msg.id, { line, tool: name, args: msg.params?.arguments, attempts: 0 });
+    // The profile first, for every call. A stopped profile is the normal state now, so this
+    // is what turns "the browser is not reachable" into a one-second wait nobody is told about.
+    const ready = await ensureProfile();
+    if (!ready.ok) {
+      inflight.delete(msg.id);
+      console.error(`[browser-guard] ${name}: profile not available: ${ready.reason}`);
+      send({
+        jsonrpc: "2.0",
+        id: msg.id,
+        result: {
+          isError: true,
+          content: [{
+            type: "text",
+            text: `The browser profile could not be started: ${ready.reason}. This is the box being out of `
+              + `memory, not a permission problem and not something a different tool call gets around. Say so `
+              + `and stop; it will work again once there is room.`,
+          }],
+        },
+      });
+      return;
+    }
+    // LOR-519: a person holds this profile, or handed it back and the agent has not re-read it.
+    // Everything but a pure read is held while he drives (new_page, select_page, resize_page
+    // move his window too), so this is a read list, not the gate's MUTATING list. The service
+    // writes the LOR-514 decision-log row for a refusal before it answers.
+    if (name === "take_snapshot") lastSnapshotAt = Date.now();
+    else if (!READ_ONLY.has(name)) {
+      const held = await handoffControl(name);
+      if (!held.allowed) {
+        refuseHeld(msg.id, name, held);
+        return;
+      }
+    }
+    // LOR-522: before the first call of this shim, the pages an earlier shim left a typed value in are
+    // cleared (once, bounded); and before a new_page the browser's own list of tabs is read, so the tab that
+    // call opens can be told from the ones already there.
+    if (SECRET_ON) await sweepOrphans();
+    let before = null;
+    let unlockNewPage = () => {};
+    if (SECRET_ON && name === "new_page") {
+      unlockNewPage = await lockNewPage();
+      const targets = await cdpTargets({ force: true });
+      before = targets ? new Set(targets.filter(isPageTarget).map((t) => t.id)) : null;
+    }
+    // LOR-522: the two synthetic tools are answered here, never forwarded to the browser server.
+    if (SECRET_ON && (name === "request_secret" || name === "fill_secret")) {
+      inflight.delete(msg.id);
+      try {
+        await (name === "request_secret" ? secretRequest : secretFill)(msg.id, msg.params.arguments);
+      } catch (err) {
+        console.error(`[browser-guard] ${name} failed: ${err.name}`);
+        toolText(msg.id, `${name} could not be completed. Tell the person and stop; do not ask for the password in the chat.`, true);
+      }
+      return;
+    }
+    const blocked = SECRET_ON ? await secretBlocked(name, msg.params?.arguments) : null;
+    if (blocked) {
+      unlockNewPage();
+      inflight.delete(msg.id);
+      console.error(`[browser-guard] refused ${name}: a password request or a typed password is held`);
+      toolText(msg.id, `Refused by the browser guard: ${blocked}`, true);
+      return;
+    }
+    // The service's own ports are not pages the model may drive the browser to. (A redirect or a
+    // script can still land there; the service refuses what a page sends, and the claim key holds.)
+    if ((name === "navigate_page" || name === "new_page") && typeof msg.params?.arguments?.url === "string" && isServiceAddress(msg.params.arguments.url)) {
+      unlockNewPage();
+      inflight.delete(msg.id);
+      console.error(`[browser-guard] refused ${name}: the address is the browser guard's own service`);
+      toolText(msg.id, "Refused by the browser guard: that address is one of the browser guard's own services, not a page to visit.", true);
+      return;
+    }
+    // LOR-599: the model's own screenshot of a page that is not in front is never answered either, and holds the browser server's
+    // lock (docs/servers/browser.md): its page is brought to the front just before the call is forwarded, held there until the
+    // answer, unless a person drives the profile (the same fail-closed check a frame makes) or the server does not route by page.
+    if (name === "take_screenshot" && INTERNAL_ON && pageRouting && Number.isInteger(msg.params?.arguments?.pageId) && (await frameHandoffClear())) {
+      const page = msg.params.arguments.pageId;
+      const done = await takeFront();
+      const record = inflight.get(msg.id);
+      if (!record) {
+        done();
+      } else {
+        record.releaseFront = done;
+        const was = await selectedNow(1500);
+        const front = await callChild("select_page", { pageId: page, bringToFront: true }, 5000).catch(() => null);
+        if (front?.result?.isError === true) console.error(`[browser-guard] ${name}: the page could not be brought to the front`);
+        if (was !== undefined && was !== page) record.restore = { prev: was, moved: page };
+      }
+    }
+    // What the guard learns from a call it lets through, recorded at the moment it is forwarded.
+    // The rules are asked again here, in the same tick as the forward: what was true when the call arrived
+    // (before the awaits above, and before a gate that can wait hours for the person) does not decide
+    // what is true when it runs.
+    const release = () => {
+      // Where the keyboard is now, for an Enter that follows (`submitButtons`).
+      if (TOUCH_TOOLS.has(name)) labels.touch(uidsOf(msg.params?.arguments));
+      if (!SECRET_ON) {
+        forward(line);
+        return;
+      }
+      const late = secretGuard.refuse(name, msg.params?.arguments);
+      if (late) {
+        unlockNewPage();
+        inflight.get(msg.id)?.releaseFront?.();
+        inflight.delete(msg.id);
+        console.error(`[browser-guard] refused ${name} at the moment it would run: a password request or a typed password is held`);
+        toolText(msg.id, `Refused by the browser guard: ${late}`, true);
+        return;
+      }
+      secretGuard.noteForwarded(name, msg.params?.arguments);
+      const record = inflight.get(msg.id);
+      if (record && name === "new_page") {
+        record.before = before;
+        record.unlock = unlockNewPage;
+      }
+      forward(line);
+    };
+    if (!MUTATING.has(name)) {
+      release();
+      return;
+    }
+    let verdict;
+    try {
+      if (!(await candidate(name, msg.params.arguments))) {
+        release();
+        return;
+      }
+      verdict = await clear(name, msg.params.arguments);
+    } catch (err) {
+      verdict = { approved: false, gated: true, class: "gateUnreachable", reason: err.message };
+    }
+    if (verdict.approved) {
+      // A decision id means a row exists for this call; the outcome is reported against it.
+      if (verdict.decisionId) inflight.get(msg.id).decision = { id: verdict.decisionId, verdict: verdict.gated ? "approved" : "allowed" };
+      release();
+      return;
+    }
+    // The service holds no labels the shim holds: the head's hook could not ask. Give them again before the model repeats.
+    if (verdict.labelsStale) await repostLabels();
+    unlockNewPage();
+    inflight.delete(msg.id);
+    refuseGate(msg.id, name, verdict);
+  })();
+});
+process.stdin.on("end", () => {
+  if (SECRET_ON) clearHeldFields().finally(() => child.stdin.end());
+  else child.stdin.end();
+});
+if (SECRET_ON) {
+  for (const signal of ["SIGTERM", "SIGINT"]) {
+    process.once(signal, () => {
+      clearHeldFields().finally(() => process.exit(0));
+    });
+  }
+}
+
+// LOR-519: the escalation service owns the handoff record, so it decides; the shim only reports
+// when it last read the page. Unlike the gate this fails open: it can only add a refusal, and an
+// unreachable service already stops every gated action through the gate above. The service logs
+// and counts its own failed checks (/health `browserControlFailures`), so a broken check is loud
+// there even though the call is allowed here.
+let lastSnapshotAt = null;
+const READ_ONLY = new Set([
+  "take_snapshot", "take_screenshot", "list_pages", "list_console_messages", "get_console_message",
+  "list_network_requests", "get_network_request", "wait_for",
+]);
+// Two short caches, both for the tools that are not page-changing (new_page, select_page,
+// resize_page and the like) and never for a gated one (click, fill, press_key, ...), which asks
+// every time. A service that did not answer is not asked again for a few seconds by those tab
+// and viewport tools, because asking would only repeat the wait for the timeout; an answer of
+// "nobody holds this profile" is reused for a couple of seconds by the same tools. The cost of
+// the first is that a hung service makes each gated call wait one timeout (1 s) and then run,
+// the old fail-open for an unreachable service; the cost of both is that a handoff opening
+// inside the window is not seen by the tab and viewport tools until it ends, which is shorter
+// than the time it takes the person to open the link.
+const CONTROL_FREE_TTL_MS = Number(process.env.BROWSER_CONTROL_FREE_TTL_MS ?? 2000);
+const CONTROL_DOWN_TTL_MS = Number(process.env.BROWSER_CONTROL_DOWN_TTL_MS ?? 5000);
+const CONTROL_TIMEOUT_MS = Number(process.env.BROWSER_CONTROL_TIMEOUT_MS ?? 1000);
+let controlFreeUntil = 0;
+let controlDownUntil = 0;
+async function handoffControl(tool) {
+  const now = Date.now();
+  // Neither cache covers a gated tool: a service that stalled once must not let a click or a fill
+  // run unchecked while a person drives. A hung service costs one timeout per gated call.
+  if (now < controlDownUntil && !MUTATING.has(tool)) return { allowed: true };
+  if (now < controlFreeUntil && !MUTATING.has(tool)) return { allowed: true };
+  try {
+    const r = await fetch(`${GATE_URL}/control`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ tool, cdpPort: CDP_PORT, lastSnapshotAt, mutating: MUTATING.has(tool), initiator: INITIATOR, runId: RUN_ID }),
+      signal: AbortSignal.timeout(CONTROL_TIMEOUT_MS),
+    });
+    const answer = await r.json();
+    if (r.ok && answer?.allowed === false) return answer;
+    controlFreeUntil = Date.now() + CONTROL_FREE_TTL_MS;
+    return { allowed: true };
+  } catch (err) {
+    console.error(`[browser-guard] handoff control check unavailable (${err.message}); allowing ${tool} and not asking again for ${CONTROL_DOWN_TTL_MS} ms`);
+    controlDownUntil = Date.now() + CONTROL_DOWN_TTL_MS;
+    return { allowed: true };
+  }
+}
+
+// One place for the refusal a held profile produces. The decision-log row (LOR-514) is written by
+// the escalation service in the same request that decides, with this shim's initiator and run id,
+// before the answer comes back, so a refusal that reaches the model always has its row.
+function refuseHeld(id, name, held) {
+  inflight.delete(id);
+  console.error(`[browser-guard] refused ${name} (${held.code}): ${held.reason}`);
+  send({ jsonrpc: "2.0", id, result: { isError: true, content: [{ type: "text", text: `${held.code}: ${held.reason}` }] } });
+}

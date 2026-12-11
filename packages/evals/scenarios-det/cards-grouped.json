@@ -1,0 +1,32 @@
+{
+  "id": "cards-grouped",
+  "voice": "cards",
+  "text": "[det:cards-grouped] show this week's Linear issues and my calendar",
+  "decisions": [],
+  "expect": {
+    "cards": [],
+    "mcpCalls": [
+      {
+        "parallel": [
+          {
+            "server": "linear-demo",
+            "tool": "list_issues",
+            "arguments": {
+              "assignee": "me",
+              "updatedAt": "-P7D"
+            }
+          },
+          {
+            "server": "gws-demo",
+            "tool": "get_events",
+            "arguments": {
+              "time_min": "2026-10-07T00:00:00+02:00",
+              "time_max": "2026-10-10T00:00:00+02:00"
+            }
+          }
+        ]
+      }
+    ],
+    "finalTextIncludes": "Eight issues and eight events"
+  }
+}

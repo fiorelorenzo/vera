@@ -1,0 +1,187 @@
+// LOR-672, LOR-673: the questions the head answers in its own cards, for the signed-in person.
+//
+// A push opens the app on a question (`push-path.mjs`), and the card there reads and answers it through the head's
+// tenant route (`api/server/routes/tenantAsks.js`), which calls THIS service with the key the head shares with it
+// and the signed identity of the signed-in session (`server.mjs`). Three kinds of question are served here:
+//
+//   password   a request the browser shim made (`secret-route.mjs`): the card shows the site and the profile the
+//              SERVICE pinned (never the page's or the model's word for it), takes one value and posts it here;
+//              it goes into the secret store exactly as the phone form's value used to (`secret-store.mjs`), so
+//              `fill_secret` is unchanged. The value is never logged, echoed, put in a gate, a run record or a push.
+//   gate       a worker's question that belongs to no run, or one the run's panel cannot answer: options to tap,
+//              or a line of text when it offered none. Answered once (the claim set the run's panel shares).
+//   (a gate a run's panel can answer is that panel's, `head-gate-route.mjs`; it is not listed here.)
+//
+// What it refuses, and why:
+//   - a question that is not the caller's: with several users a gate or a request belongs to the person it was
+//     made for, and one that is not yours is "not found", never "forbidden" (`scope.mjs`);
+//   - a password request that is not pending, and a value that is not 8 to 1024 characters on one line;
+//   - a gate answered by position when it has options, never by free text (an option is read back from the
+//     store here, never from the browser), and free text only for a gate that offered none;
+//   - a second answer: the claim set is shared with the run's panel and a retry with the same idempotency key
+//     gets the first answer's receipt.
+import { ownsRecord } from "@assistant/core/scope.mjs";
+import { decideGate } from "./approval-decisions.mjs";
+
+const GATE_ID = /^[A-Za-z0-9._:-]{1,128}$/;
+const KEY = /^[A-Za-z0-9._:-]{1,80}$/;
+const MAX_TEXT = 2000;
+/** A question that was just closed stays in the list for this long, so a second device sees it end instead of vanishing. */
+const SETTLED_VISIBLE_MS = 60_000;
+const QUESTION_SHOWN = 4000;
+
+/** The key a lease's question is about, as the card says it: only the short strings the service wrote, never anything else the gate holds (LOR-1151). */
+function leaseOf(gate) {
+  const lease = gate.form?.lease;
+  if (lease === null || typeof lease !== "object" || Array.isArray(lease) || typeof lease.secret !== "string") return null;
+  const text = (value) => (typeof value === "string" && value.length > 0 ? value.slice(0, 200) : null);
+  return { secret: lease.secret.slice(0, 200), type: text(lease.type), class: text(lease.class), scope: text(lease.scope), asker: text(lease.asker) };
+}
+
+const refuse = (status, code, reason) => ({ status, body: { ok: false, code, reason } });
+const ok = (extra) => ({ status: 200, body: { ok: true, ...extra } });
+
+const passwordStatus = (status) => ({ pending: "pending", submitted: "answered", filled: "answered", cancelled: "cancelled", expired: "expired", refused: "expired" })[status] ?? "expired";
+
+/**
+ * @param {object} deps
+ * @param {() => object|null} deps.tenant - the tenant file (an access change shows without a restart)
+ * @param {ReturnType<import("./secret-store.mjs").createSecretStore>} deps.secrets
+ * @param {() => Promise<object[]>} deps.listGates - every gate in the store (pending and recently answered), as the broker shapes them
+ * @param {(gateId: string) => Promise<object|null>} deps.getGate
+ * @param {(gate: object) => Promise<{ kind: string, run: string|null, held?: boolean, headAnswerable?: boolean }>} deps.route - `gate-routing.mjs`
+ * @param {(gateId: string, resolution: string) => Promise<void>} deps.resolveGate
+ * @param {(identifier: string, gateId: string, opts: { by: string }) => boolean} [deps.settle] - dispatch.mjs's `settleGate`
+ * @param {{ postedGates: Record<string, object> }} deps.state
+ * @param {Set<string>} deps.claims
+ * @param {() => void} deps.save
+ * @param {(...args: string[]) => void} [deps.log]
+ * @param {() => number} [deps.now]
+ */
+export function createHeadAsks({ tenant, secrets, listGates, getGate, route, resolveGate, settle = () => false, state, claims, save, log = () => {}, now = Date.now }) {
+  const mine = (caller, userId) => ownsRecord(tenant(), caller, userId);
+  const recent = (at) => at !== null && at !== undefined && now() - Number(at) < SETTLED_VISIBLE_MS;
+
+  /** True for a gate the run's own panel answers: that panel, not a card here, is where it is shown. */
+  const forTheRunPanel = (routed) => routed.kind === "dispatch" && routed.held === true && routed.headAnswerable === true;
+
+  /**
+   * The caller's open questions (and ones closed in the last minute, so another device sees them end).
+   * `can` says which kinds the caller's role may see: `{ password, gate }`.
+   */
+  async function list(caller, can = { password: true, gate: true }) {
+    const asks = [];
+    if (can.password) {
+      for (const e of secrets.list()) {
+        if (!mine(caller, e.userId)) continue;
+        const status = passwordStatus(e.status);
+        if (status !== "pending" && !recent(e.settledAt)) continue;
+        asks.push({
+          id: e.gateId, kind: "password", status, profile: e.profile, host: e.host, origin: e.origin,
+          label: e.label, reason: e.reason, title: e.title, initiator: e.initiator, createdAt: new Date(e.createdAt).toISOString(), expiresAt: new Date(e.expiresAt).toISOString(),
+        });
+      }
+    }
+    if (can.gate) {
+      for (const gate of await listGates()) {
+        if (gate.kind !== "gate") continue;
+        if (gate.status !== "pending" && !recent(Date.parse(gate.resolvedAt ?? ""))) continue;
+        const routed = await route(gate);
+        if (!mine(caller, routed.userId ?? gate.userId)) continue;
+        if (gate.status === "pending" && forTheRunPanel(routed)) continue;
+        const status = gate.status === "pending" ? "pending" : String(gate.resolution ?? "").startsWith("expired") ? "expired" : "answered";
+        asks.push({
+          id: gate.id, kind: "gate", status, question: String(gate.question ?? "").slice(0, QUESTION_SHOWN), options: gate.options ?? [], profile: null,
+          run: routed.run ?? null, createdAt: gate.createdAt, ...(leaseOf(gate) ? { lease: leaseOf(gate) } : {}),
+        });
+      }
+    }
+    asks.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+    return ok({ asks });
+  }
+
+  /** The request announced under this gate, if it is the caller's. */
+  const requestOf = (gateId, caller) => {
+    const found = secrets.byGate(gateId);
+    return found && mine(caller, found.userId) ? found : null;
+  };
+
+  /** A password typed in the card. The value is handed to the store and to nothing else: it is not logged, not returned, not kept. */
+  function submitSecret(payload, caller) {
+    const { gateId, value } = payload ?? {};
+    if (typeof gateId !== "string" || !GATE_ID.test(gateId)) return refuse(400, "invalid", "malformed gate id");
+    if (typeof value !== "string") return refuse(400, "invalid", "a password is a string");
+    const found = requestOf(gateId, caller);
+    if (!found) return refuse(404, "no-ask", "there is no such request for you");
+    const result = secrets.submit(found.id, value);
+    if (result.ok) {
+      log(`password request ${found.id.slice(0, 8)} answered from the head`);
+      return ok({ length: result.length });
+    }
+    if (result.code === "badValue") return refuse(422, "badValue", "that value cannot be used: it must be 8 to 1024 characters, on one line");
+    if (result.code === "auditUnavailable") return refuse(503, "busy", "this could not be recorded safely, so nothing was kept");
+    return refuse(409, result.code === "alreadySubmitted" ? "answered" : "closed", "this request is closed");
+  }
+
+  function cancelSecret(payload, caller) {
+    const { gateId } = payload ?? {};
+    if (typeof gateId !== "string" || !GATE_ID.test(gateId)) return refuse(400, "invalid", "malformed gate id");
+    const found = requestOf(gateId, caller);
+    if (!found) return refuse(404, "no-ask", "there is no such request for you");
+    if (!secrets.cancel(found.id, "the person cancelled in the app")) return refuse(409, "closed", "this request is closed");
+    log(`password request ${found.id.slice(0, 8)} cancelled from the head`);
+    return ok({});
+  }
+
+  /** A gate answered with one of its options by position, or with a line of text when it offered none. */
+  async function answerGate(payload, caller) {
+    const { gateId, optionIndex, text } = payload ?? {};
+    const key = payload?.idempotencyKey === undefined || payload?.idempotencyKey === null ? null : String(payload.idempotencyKey);
+    if (typeof gateId !== "string" || !GATE_ID.test(gateId)) return refuse(400, "invalid", "malformed gate id");
+    if (key !== null && !KEY.test(key)) return refuse(400, "invalid", "malformed idempotency key");
+    const hasOption = optionIndex !== undefined && optionIndex !== null;
+    const hasText = text !== undefined && text !== null;
+    if (hasOption === hasText) return refuse(400, "invalid", "send either an option by position or a line of text");
+    if (hasOption && (!Number.isInteger(optionIndex) || optionIndex < 0)) return refuse(400, "invalid", "an option is chosen by position");
+    if (hasText && (typeof text !== "string" || !text.trim() || text.length > MAX_TEXT)) return refuse(400, "invalid", `an answer is some text of at most ${MAX_TEXT} characters`);
+
+    const gate = await getGate(gateId);
+    if (!gate || gate.kind !== "gate") return refuse(404, "no-ask", "there is no such question for you");
+    const routed = await route(gate);
+    // The run's person, else the person the gate itself was made for.
+    if (!mine(caller, routed.userId ?? gate.userId)) return refuse(404, "no-ask", "there is no such question for you");
+    const posted = (state.postedGates[gateId] ??= { runId: gate.runId ?? null, postedAt: new Date(now()).toISOString() });
+    const replay = () => (key && posted.resolvedKey === key ? ok({ replay: true, gateId }) : refuse(409, "answered", "this question was already answered"));
+    if (posted.resolvedAt || gate.status !== "pending") {
+      if (routed.run) settle(routed.run, gateId, { by: "gone" });
+      return replay();
+    }
+    const options = gate.options ?? [];
+    if (options.length > 0 && !hasOption) return refuse(400, "invalid", "this question is answered with one of its options");
+    if (options.length === 0 && !hasText) return refuse(400, "invalid", "this question offered no options: answer with a line of text");
+    if (hasOption && optionIndex >= options.length) return refuse(400, "invalid", "that option does not exist on this question");
+    const resolution = hasOption ? options[optionIndex] : text.trim();
+
+    const verdict = await decideGate({
+      gateId,
+      record: posted,
+      claims,
+      resolve: async () => {
+        await resolveGate(gateId, resolution);
+        posted.resolvedBy = "head";
+        if (key) posted.resolvedKey = key;
+      },
+      save,
+      now: () => new Date(now()).toISOString(),
+    });
+    if (verdict !== "resolved") {
+      if (routed.run && !posted.resolvedBy) settle(routed.run, gateId, { by: "gone" });
+      return replay();
+    }
+    if (routed.run) settle(routed.run, gateId, { by: "user" });
+    log(`gate ${gateId} answered from the head`);
+    return ok({ replay: false, gateId });
+  }
+
+  return { list, submitSecret, cancelSecret, answerGate };
+}

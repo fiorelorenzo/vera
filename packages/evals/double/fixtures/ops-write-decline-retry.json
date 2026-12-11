@@ -1,0 +1,57 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "userMessage": "[det:write-decline-retry]",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_declretry_1",
+            "name": "set_status_mcp_receipts",
+            "arguments": {
+              "value": "alpha"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:write-decline-retry]",
+        "toolCallId": "toolu_det_declretry_1"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_declretry_2",
+            "name": "set_status_mcp_receipts",
+            "arguments": {
+              "value": "alpha"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:write-decline-retry]",
+        "toolCallId": "toolu_det_declretry_2",
+        "toolResultContains": "status set"
+      },
+      "response": {
+        "content": "The status write ran after the earlier decline."
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:write-decline-retry]",
+        "toolCallId": "toolu_det_declretry_2"
+      },
+      "response": {
+        "content": "The status write after the decline did not run."
+      }
+    }
+  ]
+}

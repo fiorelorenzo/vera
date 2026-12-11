@@ -1,0 +1,58 @@
+// LOR-637: two users' notifier passes stay apart: own state file, own schedules, own sender.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, existsSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { resolvePasses, sendFor } from "./passes.mjs";
+import { tick } from "./tick.mjs";
+
+const A = "000000000000000000000001";
+const B = "000000000000000000000002";
+const team = (over = {}) => ({
+  id: "t",
+  access: { owner: "a@example.com", ownerUserId: A },
+  credentials: { TA: "a.token", TB: "b.token" },
+  inbox: { senders: [{ name: "a", userId: A, tokenRef: "TA" }, { name: "b", userId: B, tokenRef: "TB" }] },
+  ...over,
+});
+const T = (min) => new Date(Date.UTC(2026, 9, 5, 9, min));
+
+test("one pass per inbox user, each with its own state file", () => {
+  const passes = resolvePasses({ tenant: team(), stateDir: "/s" });
+  assert.deepEqual(passes, [
+    { ownerUserId: A, statePath: `/s/routine-notify.${A}.json` },
+    { ownerUserId: B, statePath: `/s/routine-notify.${B}.json` },
+  ]);
+  assert.equal(resolvePasses({ tenant: team(), stateDir: "/s", userId: B }).length, 1, "a unit that pins a user runs that user only");
+  assert.throws(() => resolvePasses({ tenant: team(), stateDir: "/s", userId: "nobody" }), /matches no inbox.senders entry/);
+  assert.throws(() => resolvePasses({ tenant: team({ inbox: { senders: [{ name: "x", userId: "../x", tokenRef: "TA" }] } }), stateDir: "/s" }), /cannot name a state file/);
+  assert.throws(() => resolvePasses({ tenant: team({ inbox: { senders: [] } }), stateDir: "/s" }), /no inbox.senders/);
+});
+
+test("two users: each pass reads its own runs and posts to its own user only, each in its own state file", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "notify-multi-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const tenant = team();
+  const posted = [];
+  const say = async (args, deps) => { posted.push({ ...args, tenant: deps?.tenant === tenant }); };
+  const strings = { from: "Schedules" };
+  const runsOf = { [A]: { _id: "ra", scheduleId: "sa", status: "success", updatedAt: T(20), conversationId: "ca" }, [B]: { _id: "rb", scheduleId: "sb", status: "success", updatedAt: T(20), conversationId: "cb" } };
+  const stores = Object.fromEntries([A, B].map((id) => [id, {
+    runsSince: async () => [runsOf[id]],
+    disabledSchedules: async () => [],
+    scheduleNames: async () => ({ sa: "Alpha", sb: "Beta" }),
+  }]));
+  const passes = resolvePasses({ tenant, stateDir: dir });
+  for (const [min, label] of [[10, "first start"], [30, "second"]]) {
+    for (const pass of passes) {
+      await tick({ store: stores[pass.ownerUserId], send: sendFor({ say, strings, tenant, userId: pass.ownerUserId }), statePath: pass.statePath, now: () => T(min), strings: undefined });
+    }
+    if (label === "first start") assert.deepEqual(posted, [], "nothing is replayed on a first start");
+  }
+  assert.deepEqual(posted.map((p) => [p.userId, p.conversationId]).sort(), [[A, "ca"], [B, "cb"]]);
+  assert.ok(posted.every((p) => p.tenant), "the sender is resolved from the tenant, per user");
+  assert.deepEqual(readdirSync(dir).sort(), [`routine-notify.${A}.json`, `routine-notify.${B}.json`]);
+  assert.notEqual(readFileSync(join(dir, `routine-notify.${A}.json`), "utf8"), readFileSync(join(dir, `routine-notify.${B}.json`), "utf8"), "each user's cursor and told set are their own");
+  assert.equal(existsSync(join(dir, "routine-notify.json")), false);
+});

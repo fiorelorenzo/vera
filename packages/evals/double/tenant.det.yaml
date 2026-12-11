@@ -1,0 +1,419 @@
+# The tenant the deterministic eval tier boots (LOR-539, LOR-553): a trimmed copy of the shape
+# `packages/core/tenant.homebase.fixture.yaml` has, with two scripted MCP servers and two
+# voices, so a scenario can drive a gated write, a decline, a subagent hand-off and a refused
+# tool without any real account behind it. Not a deployment and never rendered into the live
+# state directory: `packages/cli/lib/det-stack.mjs` materialises it into a throwaway directory,
+# the same way `packages/cli/lib/ci-boot.mjs` materialises the real fixtures.
+#
+# The model and both MCP servers are `@copilotkit/aimock` (launched by `serve.mjs` beside this
+# file), run as a sidecar inside the head's own network namespace (`docs/evals-model-double.md`):
+# `ANTHROPIC_REVERSE_PROXY` and both servers' URLs point at 127.0.0.1:4410, which nothing
+# outside the container can reach.
+id: evaldouble
+
+persona:
+  name: Double
+  pronoun: they/them
+  description: A scripted assistant for the deterministic eval tier.
+
+brand:
+  palette:
+    graphite:
+      fg: "#1f2328"
+      bg: "#eaeef2"
+      ring: "#1f2328"
+      dark:
+        fg: "#e6edf3"
+        bg: "#2d333b"
+        ring: "#e6edf3"
+  mark:
+    kind: glyph
+    glyph: initial
+    hue: graphite
+  pwa:
+    name: Double
+    shortName: Double
+    themeColor: "#ffffff"
+    backgroundColor: "#ffffff"
+
+domain: double.invalid
+
+locale: en-US
+
+legal:
+  privacy: legal/privacy.md
+  terms: legal/terms.md
+
+welcome: "Scripted."
+
+footer: "Double · deterministic eval tier"
+
+auth:
+  kind: email-only
+
+access:
+  owner: owner@double.invalid
+
+models:
+  providers:
+    - id: claude
+      kind: anthropic
+      label: Claude
+      models:
+        - { id: claude-sonnet-5, label: Claude Sonnet 5 }
+  routing:
+    chat: claude/claude-sonnet-5
+    memoryAgent: claude/claude-sonnet-5
+  titles:
+    language: conversation
+  services:
+    translation: { model: claude/claude-sonnet-5 }
+    titles: { model: claude/claude-sonnet-5 }
+    # LOR-993: the card composer; `double/fixtures/write-composed.json` answers it for the two composed-card scenarios.
+    cards: { model: claude/claude-sonnet-5 }
+  defaults:
+    maxContextTokens: 200000
+    maxOutputTokens: 32000
+
+servers:
+  - name: double
+    transport:
+      kind: streamable-http
+      url: http://127.0.0.1:4410/mcp
+    auth:
+      kind: none
+    chatMenu: false
+    timeout: 15000
+    identity: double
+    # The one mutating tool: the write-approval card must stop it (LOR-422).
+    writeTools:
+      - create_note
+    # Refused outright by the head's own policy, before any card (`approval.deny`). The voices
+    # mount it, so nothing but this policy stands between the model and the call.
+    approval:
+      deny:
+        - purge_notes
+
+  # Mounted by the helper voice only. The parent voice has no tool from it.
+  - name: vault
+    transport:
+      kind: streamable-http
+      url: http://127.0.0.1:4410/mcp-vault
+    auth:
+      kind: none
+    chatMenu: false
+    timeout: 15000
+    identity: vault
+
+  # The send tools of the message preview (patch 30) under the names the head keys it by, and
+  # three gated writes for the write receipts (patch 31). `receipts` waits 3s for an answer, so
+  # `slow_set`'s first call is a response the head gives up on (the "unknown" case) quickly.
+  - name: mailer
+    transport:
+      kind: streamable-http
+      url: http://127.0.0.1:4410/mcp-mail
+    auth:
+      kind: none
+    chatMenu: false
+    timeout: 15000
+    identity: mailer
+    writeTools:
+      - send_gmail_message
+  - name: openwa
+    transport:
+      kind: streamable-http
+      url: http://127.0.0.1:4410/mcp-wa
+    auth:
+      kind: none
+    chatMenu: false
+    timeout: 15000
+    identity: openwa
+    writeTools:
+      - MessageSendText
+  - name: receipts
+    transport:
+      kind: streamable-http
+      url: http://127.0.0.1:4410/mcp-receipts
+    auth:
+      kind: none
+    chatMenu: false
+    timeout: 3000
+    identity: receipts
+    writeTools:
+      - set_status
+      - flaky_set
+      - slow_set
+
+  # The structured result cards (LOR-534): read-only servers whose one or two tools answer with a
+  # fixed Linear, Google Calendar or Stripe-shaped result, mounted by the `cards` voice below only.
+  # The tool names are the real ones (`list_issues`, `get_events`, `stripe_api_read`,
+  # `stripe_api_search`), so the head keys a card on the same mounted name it sees in production.
+
+  - name: linear-demo
+    transport:
+      kind: streamable-http
+      url: http://127.0.0.1:4410/mcp-linear-demo
+    auth:
+      kind: none
+    chatMenu: false
+    timeout: 15000
+    identity: linear-demo
+
+  - name: linear-many
+    transport:
+      kind: streamable-http
+      url: http://127.0.0.1:4410/mcp-linear-many
+    auth:
+      kind: none
+    chatMenu: false
+    timeout: 15000
+    identity: linear-many
+
+  - name: linear-hostile
+    transport:
+      kind: streamable-http
+      url: http://127.0.0.1:4410/mcp-linear-hostile
+    auth:
+      kind: none
+    chatMenu: false
+    timeout: 15000
+    identity: linear-hostile
+
+  - name: gws-demo
+    transport:
+      kind: streamable-http
+      url: http://127.0.0.1:4410/mcp-gws-demo
+    auth:
+      kind: none
+    chatMenu: false
+    timeout: 15000
+    identity: gws-demo
+
+  - name: stripe-demo
+    transport:
+      kind: streamable-http
+      url: http://127.0.0.1:4410/mcp-stripe-demo
+    auth:
+      kind: none
+    chatMenu: false
+    timeout: 15000
+    identity: stripe-demo
+
+  # The person's browser profiles (LOR-776): `profiles` answers `list_browser_profiles` as the dispatch server does (the
+  # list a voice is told; a server named `dispatch` would need `features.dispatch`), and two profile servers stand in for the person's two Chrome profiles. They are not named
+  # `browser-<x>`: that name makes the render add the browser approval hook, whose module this tier's base image does not carry.
+  - name: profiles
+    transport:
+      kind: streamable-http
+      url: http://127.0.0.1:4410/mcp-profiles
+    auth:
+      kind: none
+    chatMenu: false
+    timeout: 15000
+    identity: profiles
+
+  - name: profile-work
+    transport:
+      kind: streamable-http
+      url: http://127.0.0.1:4410/mcp-profile-work
+    auth:
+      kind: none
+    chatMenu: false
+    timeout: 15000
+    identity: profile-work
+
+  - name: profile-books
+    transport:
+      kind: streamable-http
+      url: http://127.0.0.1:4410/mcp-profile-books
+    auth:
+      kind: none
+    chatMenu: false
+    timeout: 15000
+    identity: profile-books
+
+  # A profile's browser tools, for the approval card drawn in the browser band and the browser panel (LOR-994): a server named `browser-*`
+  # is a Chrome profile to the head, and its `click` is a gated write here, so the scripted call stops on a card.
+  - name: browser-work
+    transport:
+      kind: streamable-http
+      url: http://127.0.0.1:4410/mcp-browser-work
+    auth:
+      kind: none
+    chatMenu: false
+    timeout: 15000
+    identity: browser-work
+    owner: owner@double.invalid
+    writeTools:
+      - click
+
+voices:
+  - id: chat
+    label: Double
+    description: "Scripted parent voice: reads, writes behind a card, delegates."
+    softDefault: true
+    prompt: "prompts/voice/chat.md"
+    avatar:
+      kind: initial
+      hue: graphite
+    model: claude/claude-sonnet-5
+    servers:
+      - double
+    # `drop_note` exists on the server and is denied here, so the voice has no such tool: a
+    # model that asks for it anyway is the "unlisted tool" case. `purge_notes` is deliberately
+    # NOT denied here: it is mounted and offered, and only the server's `approval.deny` stops
+    # it, so `policy-deny` keeps testing that policy whatever the voice's deny list does.
+    deny:
+      double:
+        - drop_note
+    keep: {}
+    eager:
+      - read_note_mcp_double
+      - create_note_mcp_double
+      - purge_notes_mcp_double
+    ceiling: 20000
+    # LOR-995: this voice may put a card in the chat (`present_card`), which the `present-card-*` scenarios drive.
+    asks: true
+    subagents:
+      childVoices:
+        - helper
+      allowSelf: false
+
+  - id: helper
+    label: Helper
+    description: "Scripted child voice: the same write behind the same card, inside a subagent."
+    prompt: "prompts/voice/helper.md"
+    avatar:
+      kind: initial
+      hue: graphite
+    model: claude/claude-sonnet-5
+    servers:
+      - double
+      - vault
+    deny:
+      double:
+        - drop_note
+      vault: []
+    keep: {}
+    eager:
+      - read_note_mcp_double
+      - create_note_mcp_double
+      - purge_notes_mcp_double
+    ceiling: 20000
+
+  # The write-gate voice (LOR-532, LOR-562): the mail and WhatsApp send tools carry the names the
+  # head keys its message preview by (`send_gmail_message_mcp_mailer`,
+  # `MessageSendText_mcp_openwa`), and `receipts` holds the writes whose retries the head's
+  # receipt record decides on. Its own voice, so `chat` and `helper` keep the tools they had.
+  - id: ops
+    label: Ops
+    description: "Scripted voice with gated sends and gated writes that can fail or hang."
+    prompt: "prompts/voice/ops.md"
+    avatar:
+      kind: initial
+      hue: graphite
+    model: claude/claude-sonnet-5
+    servers:
+      - mailer
+      - openwa
+      - receipts
+    deny:
+      mailer: []
+      openwa: []
+      receipts: []
+    keep: {}
+    eager:
+      - send_gmail_message_mcp_mailer
+      - draft_gmail_message_mcp_mailer
+      - MessageSendText_mcp_openwa
+      - set_status_mcp_receipts
+      - flaky_set_mcp_receipts
+      - slow_set_mcp_receipts
+    ceiling: 20000
+
+  # Reads Linear, the calendar and Stripe through the scripted servers above; nothing it can call
+  # writes. The browser proof of the result cards drives this voice (LOR-534).
+  - id: cards
+    label: Cards
+    description: "Scripted voice for the structured result cards: Linear, calendar and Stripe reads."
+    prompt: "prompts/voice/chat.md"
+    avatar:
+      kind: initial
+      hue: graphite
+    model: claude/claude-sonnet-5
+    servers:
+      - linear-demo
+      - linear-many
+      - linear-hostile
+      - gws-demo
+      - stripe-demo
+    deny:
+      linear-demo: []
+      linear-many: []
+      linear-hostile: []
+      gws-demo: []
+      stripe-demo: []
+    keep: {}
+    eager:
+      - list_issues_mcp_linear-demo
+      - list_issues_mcp_linear-many
+      - list_issues_mcp_linear-hostile
+      - get_events_mcp_gws-demo
+      - stripe_api_read_mcp_stripe-demo
+      - stripe_api_search_mcp_stripe-demo
+    ceiling: 20000
+
+  # The profile pick (LOR-776): told the person's profiles by `list_browser_profiles`, opens the one signed in to the site.
+  - id: browsing
+    label: Browsing
+    description: "Scripted voice that picks one of the person's browser profiles from the list it is told."
+    prompt: "prompts/voice/chat.md"
+    avatar:
+      kind: initial
+      hue: graphite
+    model: claude/claude-sonnet-5
+    servers:
+      - profiles
+      - profile-work
+      - profile-books
+    deny:
+      profiles: []
+      profile-work: []
+      profile-books: []
+    keep: {}
+    eager:
+      - list_browser_profiles_mcp_profiles
+      - take_snapshot_mcp_profile-work
+      - take_snapshot_mcp_profile-books
+    ceiling: 20000
+
+  # Drives the profile above: one scripted `click` that waits on the approval card (LOR-994).
+  - id: driving
+    label: Driving
+    description: "Scripted voice that clicks in a browser profile behind an approval card."
+    prompt: "prompts/voice/chat.md"
+    avatar:
+      kind: initial
+      hue: graphite
+    model: claude/claude-sonnet-5
+    servers:
+      - browser-work
+    deny:
+      browser-work: []
+    keep: {}
+    eager:
+      - click_mcp_browser-work
+    ceiling: 20000
+
+
+features:
+  dispatch: false
+  escalation: false
+  browser: false
+  memory: false
+  inboxPush: false
+  budgetGuard: false
+  meilisearch: false
+
+credentials:
+  ANTHROPIC_API_KEY: anthropic-api-key.secret

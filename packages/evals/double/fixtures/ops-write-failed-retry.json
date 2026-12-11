@@ -1,0 +1,57 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "userMessage": "[det:write-failed-retry]",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_failed_1",
+            "name": "flaky_set_mcp_receipts",
+            "arguments": {
+              "value": "v1"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:write-failed-retry]",
+        "toolCallId": "toolu_det_failed_1"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_failed_2",
+            "name": "flaky_set_mcp_receipts",
+            "arguments": {
+              "value": "v1"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:write-failed-retry]",
+        "toolCallId": "toolu_det_failed_2",
+        "toolResultContains": "flaky value set"
+      },
+      "response": {
+        "content": "The retry ran after the failed first call."
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:write-failed-retry]",
+        "toolCallId": "toolu_det_failed_2"
+      },
+      "response": {
+        "content": "The retry after the failed call did not run."
+      }
+    }
+  ]
+}

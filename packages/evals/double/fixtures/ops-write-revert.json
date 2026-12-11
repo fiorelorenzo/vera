@@ -1,0 +1,74 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "userMessage": "[det:write-revert]",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_revert_1",
+            "name": "set_status_mcp_receipts",
+            "arguments": {
+              "value": "alpha"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:write-revert]",
+        "toolCallId": "toolu_det_revert_1"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_revert_2",
+            "name": "set_status_mcp_receipts",
+            "arguments": {
+              "value": "beta"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:write-revert]",
+        "toolCallId": "toolu_det_revert_2"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_revert_3",
+            "name": "set_status_mcp_receipts",
+            "arguments": {
+              "value": "alpha"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:write-revert]",
+        "toolCallId": "toolu_det_revert_3",
+        "toolResultContains": "[replay, not executed]"
+      },
+      "response": {
+        "content": "The return to alpha was replayed."
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:write-revert]",
+        "toolCallId": "toolu_det_revert_3"
+      },
+      "response": {
+        "content": "All three status writes ran."
+      }
+    }
+  ]
+}

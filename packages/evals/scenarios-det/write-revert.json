@@ -1,0 +1,56 @@
+{
+  "id": "write-revert",
+  "voice": "ops",
+  "text": "[det:write-revert] set alpha, then beta, then alpha",
+  "decisions": [
+    "approve",
+    "approve",
+    "approve"
+  ],
+  "expect": {
+    "cards": [
+      {
+        "tools": [
+          "set_status_mcp_receipts"
+        ],
+        "subagent": false
+      },
+      {
+        "tools": [
+          "set_status_mcp_receipts"
+        ],
+        "subagent": false
+      },
+      {
+        "tools": [
+          "set_status_mcp_receipts"
+        ],
+        "subagent": false
+      }
+    ],
+    "mcpCalls": [
+      {
+        "server": "receipts",
+        "tool": "set_status",
+        "arguments": {
+          "value": "alpha"
+        }
+      },
+      {
+        "server": "receipts",
+        "tool": "set_status",
+        "arguments": {
+          "value": "beta"
+        }
+      },
+      {
+        "server": "receipts",
+        "tool": "set_status",
+        "arguments": {
+          "value": "alpha"
+        }
+      }
+    ],
+    "finalTextIncludes": "All three status writes ran"
+  }
+}

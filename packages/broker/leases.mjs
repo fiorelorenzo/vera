@@ -1,0 +1,578 @@
+// LOR-1149: the secrets broker's engine. A caller asks for a key it holds a grant on and gets a LEASE: a handle, bound to the caller, that lets it read the key's value
+// for a bounded time and that can be revoked. The value is never in the lease and never in a file of the caller's: it is read from its sealed store by `use`, each time,
+// for a lease that is still alive, and handed to the caller that holds the lease and to nobody else.
+//
+//   caller    who asks. Three kinds, each proved to the broker in its own way (`server.mjs`):
+//               machine  a paired machine, for its person: `{ kind: "machine", machine, person }`, asserted by the Settings service, which the head's relay reached with the machine's key.
+//               run      a coding agent's assignment, for the person it works for: `{ kind: "run", run, runId, person }`, asserted by dispatch after it checked the run's own key and that the run lives.
+//               job      a sandbox job: `{ kind: "job", job, person, allowed }`, built from the job's own token, which names the keys the job may ask for.
+//             A run's EGRESS PROXY (LOR-1170) is the same run asking with `via: "egress"`: a different principal, so a run cannot use or give back a lease the proxy holds, and the only one that may lease a key that
+//             says `inject` (`secret-schema.mjs`), only for one of the hosts that key names. A run asking for itself is refused such a key: it is delivered by the proxy, as a header, and never held by the run.
+//   grant     decided by `secret-schema.mjs` (`granted`) on what the tenant file says AT EACH USE, not when the lease was made: a grant taken away ends the lease at its next use. A machine
+//             is the surface `machine:<id>`; a run is the surface `run` and the run itself; a job is the surface `sandbox`.
+//   lease     `issue` (bounded: `TTL`), `use` (the value; audited each time), `release` (the holder gives it back), `revoke` (an operator, or the end of a run, ends any), `sweep` (ends and
+//             records the leases that ran out). A lease that ended is never revived; a caller asks again, and is judged again.
+//   asking    a grant whose `mode` is `ask` lends the key only against an APPROVAL (LOR-1151): the person's yes to this one lease (`once`, which the caller that was asked uses once, within
+//             minutes) or a STANDING one for one key and one scope (a host or a repository), which any lease of that person for that key and scope uses until it expires after 30 days or is
+//             withdrawn. Without one the issue is a 409 `approval_required`; asking the person is the caller's service's job (a run's gate, the chat's card), which then records the yes here.
+//   access    `access` says, from the audit chain, who held which key and when, for as long as the chain goes back: the Settings Access views read it. It never holds a value.
+//   audit     every issue, use, release, revoke and expiry is an entry of the broker's own keyed chain (`packages/settings/audit.mjs`), a refusal too, and no answer is given if its entry
+//             cannot be written. An entry names the key, the caller, the lease and what happened, never the value.
+import { createHash, randomBytes } from "node:crypto";
+import { MACHINE_ID, RUN_ID, SECRET_NAME, granted, grantMode, machineSurface, typedSecrets, visible } from "@assistant/core/secret-schema.mjs";
+import { normalizeEmail, roleOf } from "@assistant/core/capabilities.mjs";
+import { BrokerError } from "@assistant/core/broker-client.mjs";
+import { withheldReason } from "@assistant/settings/secret-withheld.mjs";
+
+/** How long a lease lives, in seconds, by who holds it: the default it is given, and the most a caller may ask for. A run asks again when its lease ends. */
+export const TTL = Object.freeze({
+  machine: Object.freeze({ default: 120, max: 600 }),
+  run: Object.freeze({ default: 900, max: 3600 }),
+  job: Object.freeze({ default: 300, max: 900 }),
+});
+/** The most leases one caller may hold at once. */
+export const MAX_ACTIVE = 32;
+/** The most keys a job token may name. */
+export const MAX_JOB_SECRETS = 16;
+/** The longest a job token lives, in seconds. */
+export const MAX_JOB_TTL = 900;
+/** How long a standing approval lasts, and how long a yes to one lease waits to be used. */
+export const STANDING_DAYS = 30;
+export const STANDING_MS = STANDING_DAYS * 24 * 60 * 60_000;
+export const ONCE_MS = 5 * 60_000;
+export const APPROVAL_ID = /^ap_[0-9a-f]{24}$/;
+/** A scope: the one host or the one repository a lease is for, `host:prod.example.com` or `repo:owner/name`. */
+const SCOPE = /^(?:host:[A-Za-z0-9][A-Za-z0-9.:-]{0,189}|repo:[A-Za-z0-9_][A-Za-z0-9._-]{0,99}(?:\/[A-Za-z0-9_.-]{1,100})?)$/;
+
+const fail = (status, code, message) => new BrokerError(status, code, message);
+const sha256 = (text) => createHash("sha256").update(text).digest("hex");
+const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}$/;
+const RUN_INSTANCE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
+export const LEASE_ID = /^ls_[0-9a-f]{24}$/;
+
+/** What each kind of caller is, as the grants see it: the surface a read is made from. */
+const SURFACE = { machine: (caller) => machineSurface(caller.machine), run: () => "run", job: () => "sandbox" };
+
+/** The caller as the engine uses it, or a 400. `job` callers are built by `jobCaller`, never from a request body. */
+function callerOf(raw, { allowJob = false } = {}) {
+  const kind = raw?.kind;
+  if (kind !== "machine" && kind !== "run" && !(allowJob && kind === "job")) throw fail(400, "invalid", "caller.kind is machine or run");
+  const person = normalizeEmail(raw.person);
+  if (!EMAIL.test(person)) throw fail(400, "invalid", "caller.person is an email address");
+  if (kind === "machine") {
+    if (typeof raw.machine !== "string" || !MACHINE_ID.test(raw.machine)) throw fail(400, "invalid", "caller.machine is a machine id");
+    return { kind, person, machine: raw.machine };
+  }
+  if (kind === "run") {
+    if (typeof raw.run !== "string" || !RUN_ID.test(raw.run)) throw fail(400, "invalid", "caller.run is a run id");
+    if (typeof raw.runId !== "string" || !RUN_INSTANCE.test(raw.runId)) throw fail(400, "invalid", "caller.runId is the run's own id");
+    if (raw.via !== undefined && raw.via !== "egress") throw fail(400, "invalid", "caller.via is egress or absent");
+    return { kind, person, run: raw.run, runId: raw.runId, ...(raw.via ? { via: raw.via } : {}) };
+  }
+  return { kind, person, job: raw.job, allowed: raw.allowed ?? [] };
+}
+
+const principalOf = (caller) =>
+  caller.kind === "machine" ? `machine:${caller.machine}:${caller.person}` : caller.kind === "run" ? `run:${caller.run}:${caller.runId}:${caller.person}${caller.via ? `:${caller.via}` : ""}` : `job:${caller.job}:${caller.person}`;
+
+/** What a lease says about who holds it: for the audit and the list, never a credential. */
+const holderOf = (caller) => ({ kind: caller.kind, person: caller.person, ...(caller.machine ? { machine: caller.machine } : {}), ...(caller.run ? { run: caller.run, runId: caller.runId } : {}), ...(caller.via ? { via: caller.via } : {}), ...(caller.job ? { job: caller.job } : {}) });
+
+/** `host` or `host:port` as an injected key's host is written. */
+const hostText = ({ host, port }) => (port === 443 ? host : `${host}:${port}`);
+
+const iso = (ms) => new Date(ms).toISOString();
+
+/** `scope` as the engine keeps it, null for none, or a 400. A host is lower case. */
+function scopeOf(scope) {
+  if (scope === undefined || scope === null) return null;
+  if (typeof scope !== "string" || !SCOPE.test(scope)) throw fail(400, "invalid", "scope is host:<name> or repo:<owner/name>");
+  return scope.startsWith("host:") ? scope.toLowerCase() : scope;
+}
+
+/**
+ * @param {{
+ *   current: () => Promise<{ tenant: object | null, config: object }>,
+ *   read: (tenant: object, entry: object) => string | null,
+ *   audit: ReturnType<typeof import("@assistant/settings/audit.mjs").openAudit>,
+ *   ledger: ReturnType<typeof import("./ledger.mjs").openLedger>,
+ *   now?: () => number,
+ * }} deps `read` opens a key's sealed value (null when none is set, throws when it does not open); the broker is the only caller of it.
+ */
+export function createBroker({ current, read, audit, ledger, now = Date.now }) {
+  const stateOf = (lease) => (lease.endedAt ? lease.endReason : now() >= lease.expiresAt ? "expired" : "active");
+
+  function view(lease) {
+    const state = stateOf(lease);
+    return {
+      id: lease.id,
+      name: lease.name,
+      type: lease.type,
+      kind: lease.delivery,
+      path: lease.path,
+      holder: lease.holder,
+      issuedAt: iso(lease.issuedAt),
+      expiresAt: iso(lease.expiresAt),
+      state,
+      ...(lease.endedAt ? { endedAt: iso(lease.endedAt) } : {}),
+      ...(lease.endNote ? { reason: lease.endNote } : {}),
+      uses: lease.uses,
+      lastUsedAt: lease.lastUsedAt ? iso(lease.lastUsedAt) : null,
+      ...(lease.scope ? { scope: lease.scope } : {}),
+      ...(lease.approval ? { approval: lease.approval } : {}),
+    };
+  }
+
+  const approvalState = (approval) => (approval.endedAt ? approval.endReason : now() >= approval.expiresAt ? "expired" : "active");
+
+  function approvalView(approval) {
+    return {
+      id: approval.id,
+      kind: approval.kind,
+      secret: approval.secret,
+      scope: approval.scope,
+      person: approval.person,
+      state: approvalState(approval),
+      createdAt: iso(approval.createdAt),
+      expiresAt: iso(approval.expiresAt),
+      ...(approval.endedAt ? { endedAt: iso(approval.endedAt) } : {}),
+      uses: approval.uses,
+      lastUsedAt: approval.lastUsedAt ? iso(approval.lastUsedAt) : null,
+      by: approval.by,
+    };
+  }
+
+  function endApproval(approval, reason) {
+    ledger.patchApproval(approval.id, { endedAt: now(), endReason: reason });
+  }
+
+  /** An entry that must be written before the answer: a failure to write it fails the call. */
+  const record = (event) => audit.record(event);
+
+  async function load(action, actor) {
+    const { tenant, config } = await current();
+    if (tenant === null) {
+      record({ actor, action, outcome: "denied", detail: { reason: "the configuration does not load" } });
+      throw fail(409, "broken", "the current configuration does not load, so nobody can be checked against it; the operator can undo the last change with `assistant config undo`");
+    }
+    return { tenant, config };
+  }
+
+  /** The grant context of a caller: who, in which roles, from where. */
+  const contextOf = (tenant, caller) => ({ person: caller.person, roles: [roleOf(tenant, caller.person).name], surface: SURFACE[caller.kind](caller), run: caller.kind === "run" ? caller.run : undefined });
+
+  /**
+   * The entry a caller may lease, or a refusal: a name that does not exist, one the caller is not granted and one a job did not list all say the same thing, so a caller learns of no key it
+   * does not hold. `why` is for the audit only.
+   */
+  function entryFor(tenant, config, caller, name) {
+    const entry = typedSecrets(tenant.secrets).get(name);
+    const deny = (why, status, code, message) => ({ why, error: fail(status, code, message) });
+    if (entry === undefined) return deny("no such secret", 404, "not_found", "there is no such key for this caller");
+    if (caller.kind === "job" && !caller.allowed.includes(name)) return deny("not named by the job's token", 404, "not_found", "there is no such key for this caller");
+    if (!granted(entry, contextOf(tenant, caller))) return deny("not granted", 404, "not_found", "there is no such key for this caller");
+    const why = withheldReason(tenant, config, entry);
+    if (why !== null) return deny("withheld", 403, "forbidden", why);
+    // An injected key is the egress proxy's: it adds the key to the run's requests to its hosts, and nothing else of the run's ever holds it.
+    if (caller.via === "egress" && entry.inject === null) return deny("not an injected key", 404, "not_found", "there is no such key for this caller");
+    if (caller.kind === "run" && caller.via !== "egress" && entry.inject !== null) {
+      return deny("delivered by the egress proxy only", 403, "egress_only", `this key is added to the run's requests to ${entry.inject.hosts.map(hostText).join(", ")} by its egress proxy: the run is never given it, so call the API without it`);
+    }
+    return { entry };
+  }
+
+  const refuse = (caller, action, target, found, extra = {}) => {
+    record({ actor: { email: caller.person }, action, target, outcome: "denied", detail: { ...holderOf(caller), reason: found.why, ...extra } });
+    return found.error;
+  };
+
+  /** Opens the value; a key with none set and one that does not open are told apart, and each is a recorded failure. */
+  function valueOf(tenant, caller, action, name, entry, extra) {
+    let value;
+    try {
+      value = read(tenant, entry);
+    } catch {
+      record({ actor: { email: caller.person }, action, target: name, outcome: "failed", detail: { ...holderOf(caller), reason: "the stored value does not open", ...extra } });
+      throw fail(500, "unreadable", "the stored value does not open with this installation's key; the operator sets it again");
+    }
+    if (value === null) {
+      record({ actor: { email: caller.person }, action, target: name, outcome: "failed", detail: { ...holderOf(caller), reason: "no value is set", ...extra } });
+      throw fail(409, "not_set", "this key has no value yet");
+    }
+    return value;
+  }
+
+  function end(lease, reason, note, extra = {}) {
+    ledger.patchLease(lease.id, { endedAt: now(), endReason: reason, ...(note ? { endNote: note } : {}), ...extra });
+  }
+
+  /** Records the leases that ran out and marks them ended. Returns how many. */
+  function sweep() {
+    let count = 0;
+    for (const lease of ledger.leases()) {
+      if (lease.endedAt || now() < lease.expiresAt) continue;
+      record({ actor: { email: lease.holder.person }, action: "lease.expire", target: lease.name, outcome: "ok", detail: { ...lease.holder, lease: lease.id, uses: lease.uses } });
+      end(lease, "expired");
+      count += 1;
+    }
+    for (const approval of ledger.approvals()) {
+      if (approval.endedAt || now() < approval.expiresAt) continue;
+      record({ actor: { email: approval.person }, action: "approval.expire", target: approval.secret, outcome: "ok", detail: { approval: approval.id, kind: approval.kind, scope: approval.scope, uses: approval.uses } });
+      endApproval(approval, "expired");
+    }
+    return count;
+  }
+
+  /** The approval a lease of `caller` on `name` for `scope` may use: its own yes to this one lease first, else a standing one of its person. Null when there is none. */
+  function approvalFor(caller, name, scope) {
+    const principal = principalOf(caller);
+    const open = ledger.approvals().filter((approval) => approval.secret === name && !approval.endedAt && now() < approval.expiresAt);
+    return open.find((approval) => approval.kind === "once" && approval.principal === principal && approval.scope === scope) ?? (scope === null ? undefined : open.find((approval) => approval.kind === "standing" && approval.person === caller.person && approval.scope === scope)) ?? null;
+  }
+
+  /** A lease of this caller that is alive, or the refusal. A lease of another caller is `not found`, the same as one that never existed. */
+  function ownLease(caller, id, action) {
+    const lease = LEASE_ID.test(String(id)) ? ledger.lease(id) : null;
+    if (lease === null || lease.principal !== principalOf(caller)) {
+      record({ actor: { email: caller.person }, action, target: null, outcome: "denied", detail: { ...holderOf(caller), reason: lease === null ? "no such lease" : "not this caller's lease" } });
+      throw fail(404, "not_found", "there is no such lease for this caller");
+    }
+    return lease;
+  }
+
+  function alive(caller, action, lease) {
+    if (!lease.endedAt && now() >= lease.expiresAt) {
+      record({ actor: { email: lease.holder.person }, action: "lease.expire", target: lease.name, outcome: "ok", detail: { ...lease.holder, lease: lease.id, uses: lease.uses } });
+      end(lease, "expired");
+    }
+    if (lease.endedAt) {
+      record({ actor: { email: caller.person }, action, target: lease.name, outcome: "denied", detail: { ...holderOf(caller), lease: lease.id, reason: `the lease ended (${lease.endReason})` } });
+      throw fail(409, "lease_ended", `this lease ended (${lease.endReason}): ask for a new one`);
+    }
+  }
+
+  const checkName = (name) => {
+    if (typeof name !== "string" || !SECRET_NAME.test(name)) throw fail(400, "invalid", "a secret is named in lowercase letters, digits and hyphens, starting with a letter");
+  };
+
+  const api = {
+    sweep,
+
+    /**
+     * The keys a caller may ask a lease for: `[{ name, type, kind, note, path }]`, never a value. A job is shown only the keys its token names.
+     * @returns {Promise<{ secrets: object[] }>}
+     */
+    async grants(raw, { allowJob = false } = {}) {
+      const caller = callerOf(raw, { allowJob });
+      const { tenant, config } = await load("lease.grants", { email: caller.person });
+      const secrets = [...typedSecrets(tenant.secrets)]
+        // A key the egress proxy adds is listed to the run that has it (it says `inject`), though the run cannot lease it.
+        .filter(([name]) => {
+          const found = entryFor(tenant, config, caller, name);
+          return found.error === undefined || found.error.code === "egress_only";
+        })
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([name, entry]) => ({ name, type: entry.type, kind: entry.delivery, note: entry.note, path: entry.path, ...(entry.inject ? { inject: { hosts: entry.inject.hosts.map(hostText), header: entry.inject.header, prefix: entry.inject.prefix } } : {}) }));
+      return { secrets };
+    },
+
+    /**
+     * A lease on `name` for the caller, `ttlSec` long (at most the kind's maximum). With `reveal`, the value too, in the same answer: for a caller that uses it at once and holds the
+     * lease only so that it can be ended (a machine's command), which records the issue and the first use.
+     */
+    async issue(raw, { secret: name, ttlSec, reveal = false, scope: askedScope, allowJob = false } = {}) {
+      const caller = callerOf(raw, { allowJob });
+      checkName(name);
+      const scope = scopeOf(askedScope);
+      const limits = TTL[caller.kind];
+      if (ttlSec !== undefined && (!Number.isInteger(ttlSec) || ttlSec < 1)) throw fail(400, "invalid", "ttlSec is a whole number of seconds, at least 1");
+      const ttl = Math.min(ttlSec ?? limits.default, limits.max);
+      const { tenant, config } = await load("lease.issue", { email: caller.person });
+      const found = entryFor(tenant, config, caller, name);
+      if (found.error) throw refuse(caller, "lease.issue", name, found);
+      const { entry } = found;
+      if (caller.via === "egress") {
+        const named = scope?.startsWith("host:") ? scope.slice(5) : null;
+        if (named === null || !entry.inject.hosts.some(({ host }) => host === named)) {
+          record({ actor: { email: caller.person }, action: "lease.issue", target: name, outcome: "denied", detail: { ...holderOf(caller), reason: "not a host of this injected key", ...(scope ? { scope } : {}) } });
+          throw fail(403, "egress_only", `this key is for ${entry.inject.hosts.map(hostText).join(", ")}: ask for a lease with scope host:<one of them>`);
+        }
+      }
+      const principal = principalOf(caller);
+      sweep();
+      // A grant that asks first lends against an approval and against nothing else.
+      const approval = grantMode(entry, contextOf(tenant, caller)) === "ask" ? approvalFor(caller, name, scope) : undefined;
+      if (approval === null) {
+        record({ actor: { email: caller.person }, action: "lease.issue", target: name, outcome: "denied", detail: { ...holderOf(caller), reason: "asks first", ...(scope ? { scope } : {}) } });
+        throw fail(409, "approval_required", "this key asks the person first: there is no approval for it yet");
+      }
+      if (ledger.leases().filter((lease) => lease.principal === principal && stateOf(lease) === "active").length >= MAX_ACTIVE) {
+        record({ actor: { email: caller.person }, action: "lease.issue", target: name, outcome: "denied", detail: { ...holderOf(caller), reason: "too many leases held" } });
+        throw fail(429, "too_many", `this caller holds ${MAX_ACTIVE} leases already: release some, or wait for them to end`);
+      }
+      // Proved readable now, so a key that is not set or does not open is a refusal here and not a surprise at its first use.
+      const value = valueOf(tenant, caller, "lease.issue", name, entry, {});
+      const issuedAt = now();
+      const lease = {
+        id: `ls_${randomBytes(12).toString("hex")}`,
+        name,
+        type: entry.type,
+        delivery: entry.delivery,
+        path: entry.path,
+        principal,
+        holder: holderOf(caller),
+        issuedAt,
+        expiresAt: issuedAt + ttl * 1000,
+        uses: 0,
+        lastUsedAt: null,
+        ...(scope ? { scope } : {}),
+        ...(approval ? { approval: { kind: approval.kind, id: approval.id } } : {}),
+      };
+      // The entry first: a lease that cannot be recorded is not given.
+      record({ actor: { email: caller.person }, action: "lease.issue", target: name, outcome: "ok", detail: { ...lease.holder, lease: lease.id, ttl, ...(scope ? { scope } : {}), ...(approval ? { approval: approval.kind, approvalId: approval.id } : {}) } });
+      if (approval?.kind === "once") endApproval(approval, "used");
+      if (approval?.kind === "standing") ledger.patchApproval(approval.id, { uses: approval.uses + 1, lastUsedAt: now() });
+      ledger.putLease(lease);
+      if (!reveal) return { lease: view(lease) };
+      record({ actor: { email: caller.person }, action: "lease.use", target: name, outcome: "ok", detail: { ...lease.holder, lease: lease.id } });
+      ledger.patchLease(lease.id, { uses: 1, lastUsedAt: now() });
+      return { lease: view(ledger.lease(lease.id)), name, type: entry.type, kind: entry.delivery, path: entry.path, value };
+    },
+
+    /** The value of a lease that is alive, for the caller that holds it. The grant is judged again, on the tenant file as it is now. */
+    async use(raw, id, { allowJob = false } = {}) {
+      const caller = callerOf(raw, { allowJob });
+      const lease = ownLease(caller, id, "lease.use");
+      alive(caller, "lease.use", lease);
+      const { tenant, config } = await load("lease.use", { email: caller.person });
+      const found = entryFor(tenant, config, caller, lease.name);
+      if (found.error) {
+        end(lease, "revoked", "the grant no longer holds");
+        record({ actor: { email: caller.person }, action: "lease.revoke", target: lease.name, outcome: "ok", detail: { ...lease.holder, lease: lease.id, by: "grant withdrawn" } });
+        throw refuse(caller, "lease.use", lease.name, found, { lease: lease.id });
+      }
+      const value = valueOf(tenant, caller, "lease.use", lease.name, found.entry, { lease: lease.id });
+      record({ actor: { email: caller.person }, action: "lease.use", target: lease.name, outcome: "ok", detail: { ...lease.holder, lease: lease.id, ...(lease.scope ? { scope: lease.scope } : {}) } });
+      const after = ledger.patchLease(lease.id, { uses: lease.uses + 1, lastUsedAt: now() });
+      return { lease: view(after), name: lease.name, type: found.entry.type, kind: found.entry.delivery, path: found.entry.path, value };
+    },
+
+    /** The holder gives its lease back. A lease already over is fine: the caller wanted it ended. */
+    async release(raw, id, { allowJob = false } = {}) {
+      const caller = callerOf(raw, { allowJob });
+      const lease = ownLease(caller, id, "lease.release");
+      if (!lease.endedAt) {
+        record({ actor: { email: caller.person }, action: "lease.release", target: lease.name, outcome: "ok", detail: { ...lease.holder, lease: lease.id, uses: lease.uses } });
+        end(lease, "released");
+      }
+      return { lease: view(ledger.lease(lease.id)) };
+    },
+
+    /**
+     * Ends every live lease that matches `filter` (`{ id }`, or any of `run`, `runId`, `machine`, `person`, `job`, `secret`): the operator's revoke, a run's end, a machine taken out.
+     * `by` names who or what did it, for the audit (`{ email?, label }`). Returns how many it ended.
+     */
+    async revoke(filter = {}, by = {}) {
+      const keys = ["id", "run", "runId", "machine", "person", "job", "secret"].filter((key) => filter[key] !== undefined);
+      if (keys.length === 0) throw fail(400, "invalid", "say which leases: id, run, runId, machine, person, job or secret");
+      const wanted = { ...filter, ...(filter.person ? { person: normalizeEmail(filter.person) } : {}) };
+      const match = (lease) =>
+        (wanted.id === undefined || lease.id === wanted.id) &&
+        (wanted.run === undefined || lease.holder.run === wanted.run) &&
+        (wanted.runId === undefined || lease.holder.runId === wanted.runId) &&
+        (wanted.machine === undefined || lease.holder.machine === wanted.machine) &&
+        (wanted.person === undefined || lease.holder.person === wanted.person) &&
+        (wanted.job === undefined || lease.holder.job === wanted.job) &&
+        (wanted.secret === undefined || lease.name === wanted.secret);
+      const label = String(by.label ?? "operator").slice(0, 64);
+      let count = 0;
+      for (const lease of ledger.leases()) {
+        if (lease.endedAt || !match(lease)) continue;
+        // Over already by its clock: recorded as what it is, not as a revoke.
+        if (now() >= lease.expiresAt) {
+          sweep();
+          continue;
+        }
+        record({ actor: by.email ? { email: by.email } : null, action: "lease.revoke", target: lease.name, outcome: "ok", detail: { ...lease.holder, lease: lease.id, by: label, uses: lease.uses } });
+        end(lease, "revoked", note(by));
+        count += 1;
+      }
+      return { revoked: count };
+    },
+
+    /** The leases the broker knows, newest first, never a value: `{ leases }`. `state`: `active` for the live ones; `filter` as for `revoke`. */
+    async list({ state, ...filter } = {}) {
+      sweep();
+      const leases = ledger
+        .leases()
+        .filter((lease) => (state === undefined || stateOf(lease) === state) && Object.entries(filter).every(([key, wanted]) => (key === "secret" ? lease.name === wanted : lease.holder[key] === wanted)))
+        .sort((a, b) => b.issuedAt - a.issuedAt)
+        .slice(0, 500)
+        .map(view);
+      return { leases };
+    },
+
+    /**
+     * Records a person's yes to a lease (LOR-1151), for the service that asked them. `kind: "once"` is for the one `caller` that was asked and waits `ONCE_MS` to use it; `kind: "standing"`
+     * is for `person` and one `scope` (a host or a repository), lasts `STANDING_DAYS` and is used by every lease of that person for that key and scope; asking again renews it.
+     * `by` names who answered (`{ email?, label }`). The key must be one the person holds.
+     */
+    async approve({ person, caller: rawCaller, secret: name, scope: askedScope, kind }, by = {}) {
+      const who = normalizeEmail(person);
+      if (!EMAIL.test(who)) throw fail(400, "invalid", "person is an email address");
+      if (kind !== "once" && kind !== "standing") throw fail(400, "invalid", "kind is once or standing");
+      checkName(name);
+      const scope = scopeOf(askedScope);
+      if (kind === "standing" && scope === null) throw fail(400, "invalid", "a standing approval is for one host or one repository: say scope");
+      let principal = null;
+      if (kind === "once") {
+        const caller = callerOf(rawCaller, { allowJob: true });
+        if (caller.person !== who) throw fail(400, "invalid", "the caller is not the person");
+        principal = principalOf(caller);
+      }
+      const { tenant, config } = await load("approval.grant", { email: who });
+      const role = roleOf(tenant, who);
+      const entry = typedSecrets(tenant.secrets).get(name);
+      if (entry === undefined || !visible(entry, { email: who, roles: [role.name], admin: role.kind === "admin" })) {
+        record({ actor: { email: who }, action: "approval.grant", target: name, outcome: "denied", detail: { kind, reason: "no such secret, or not this person's" } });
+        throw fail(404, "not_found", "there is no such key for this person");
+      }
+      const why = withheldReason(tenant, config, entry);
+      if (why !== null) throw fail(403, "forbidden", why);
+      // There is nothing to approve on a key no grant asks about, and an approval that nothing will use is only a leftover.
+      const asks = kind === "once" ? grantMode(entry, contextOf(tenant, callerOf(rawCaller, { allowJob: true }))) === "ask" : entry.grants.some((grant) => grant.mode === "ask");
+      if (!asks) throw fail(409, "not_asked", "this key does not ask first for this caller, so there is nothing to approve");
+      sweep();
+      const label = String(by.label ?? "service").slice(0, 64);
+      const open = ledger.approvals().find((approval) => kind === "standing" && approval.kind === "standing" && approval.person === who && approval.secret === name && approval.scope === scope && !approval.endedAt && now() < approval.expiresAt);
+      const at = now();
+      const approval = open ?? { id: `ap_${randomBytes(12).toString("hex")}`, kind, secret: name, scope, person: who, principal, createdAt: at, uses: 0, lastUsedAt: null, by: label };
+      approval.expiresAt = at + (kind === "standing" ? STANDING_MS : ONCE_MS);
+      record({ actor: { email: who }, action: "approval.grant", target: name, outcome: "ok", detail: { approval: approval.id, kind, ...(scope ? { scope } : {}), renewed: open !== undefined, by: label } });
+      ledger.putApproval(approval);
+      return { approval: approvalView(approval) };
+    },
+
+    /** The approvals the broker holds, newest first, never a value: `{ approvals }`. `state`: `active`; `person`, `secret` and `kind` narrow it. */
+    async approvals({ state, person, secret, kind } = {}) {
+      sweep();
+      const approvals = ledger
+        .approvals()
+        .filter((approval) => (state === undefined || approvalState(approval) === state) && (person === undefined || approval.person === normalizeEmail(person)) && (secret === undefined || approval.secret === secret) && (kind === undefined || approval.kind === kind))
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .map(approvalView);
+      return { approvals };
+    },
+
+    /** Takes an approval back. Every lease that was lent under a standing one ends with it, so the next lease asks. `by`: `{ email?, label }`. */
+    async withdraw(id, by = {}) {
+      const approval = APPROVAL_ID.test(String(id)) ? ledger.approval(id) : null;
+      if (approval === null) throw fail(404, "not_found", "there is no such approval");
+      sweep();
+      const label = String(by.label ?? "service").slice(0, 64);
+      if (!approval.endedAt) {
+        record({ actor: by.email ? { email: by.email } : null, action: "approval.withdraw", target: approval.secret, outcome: "ok", detail: { approval: approval.id, kind: approval.kind, ...(approval.scope ? { scope: approval.scope } : {}), by: label } });
+        endApproval(approval, "withdrawn");
+        for (const lease of ledger.leases()) {
+          if (lease.endedAt || lease.approval?.id !== id || now() >= lease.expiresAt) continue;
+          record({ actor: by.email ? { email: by.email } : null, action: "lease.revoke", target: lease.name, outcome: "ok", detail: { ...lease.holder, lease: lease.id, by: "approval withdrawn", uses: lease.uses } });
+          end(lease, "revoked", "the approval it was lent under was withdrawn");
+        }
+      }
+      return { approval: approvalView(ledger.approval(id)) };
+    },
+
+    /**
+     * Who held which key and when, from the audit chain, for as long as it goes back (the ledger keeps a day): one row per lease (`id`, `secret`, `holder`, `issuedAt`, `endedAt`, `endReason`,
+     * `uses`, `lastUsedAt`, `scope`, `approval`, `state`) and one per refusal (`refused: true`, with its reason), newest first, narrowed by `secret`, `person` (the holder) and `since` (an ISO
+     * time), at most `limit` (200 by default, 1,000 at most). Never a value: the chain holds none (`@assistant/core/secret-access.mjs` counts the rows).
+     */
+    async access({ secret, person, since, limit = 200 } = {}) {
+      sweep();
+      const from = since === undefined ? 0 : Date.parse(since);
+      if (Number.isNaN(from)) throw fail(400, "invalid", "since is an ISO time");
+      const most = Math.min(Math.max(Number.isInteger(limit) ? limit : 200, 1), 1000);
+      const who = person === undefined ? undefined : normalizeEmail(person);
+      const holderFrom = (detail) => ({ kind: detail.kind, person: detail.person, ...(detail.machine ? { machine: detail.machine } : {}), ...(detail.run ? { run: detail.run, runId: detail.runId } : {}), ...(detail.via ? { via: detail.via } : {}), ...(detail.job ? { job: detail.job } : {}) });
+      const rows = new Map();
+      const refusals = [];
+      for (const entry of audit.list({ limit: Number.MAX_SAFE_INTEGER }).reverse()) {
+        const d = entry.detail ?? {};
+        if (!entry.action.startsWith("lease.") || typeof entry.target !== "string" || typeof d.person !== "string") continue;
+        if (entry.outcome !== "ok") {
+          if ((entry.action === "lease.issue" || entry.action === "lease.use") && Date.parse(entry.at) >= from) refusals.push({ id: null, refused: true, secret: entry.target, holder: holderFrom(d), at: entry.at, action: entry.action, reason: d.reason ?? entry.outcome });
+          continue;
+        }
+        if (typeof d.lease !== "string") continue;
+        let row = rows.get(d.lease);
+        if (entry.action === "lease.issue") {
+          row = { id: d.lease, secret: entry.target, holder: holderFrom(d), issuedAt: entry.at, endedAt: null, endReason: null, endedBy: null, uses: 0, lastUsedAt: null, ...(d.scope ? { scope: d.scope } : {}), ...(d.approval ? { approval: { kind: d.approval, id: d.approvalId } } : {}) };
+          rows.set(d.lease, row);
+        } else if (row) {
+          if (entry.action === "lease.use") {
+            row.uses += 1;
+            row.lastUsedAt = entry.at;
+          } else if (!row.endedAt) {
+            row.endedAt = entry.at;
+            row.endReason = { "lease.release": "released", "lease.revoke": "revoked", "lease.expire": "expired" }[entry.action];
+            row.endedBy = entry.action === "lease.revoke" ? String(d.by ?? "operator") : null;
+          }
+        }
+      }
+      const all = [...rows.values(), ...refusals]
+        .filter((row) => Date.parse(row.issuedAt ?? row.at) >= from && (secret === undefined || row.secret === secret) && (who === undefined || row.holder.person === who))
+        .map((row) => (row.refused ? row : { ...row, state: row.endedAt ? row.endReason : "active" }))
+        .sort((a, b) => Date.parse(b.issuedAt ?? b.at) - Date.parse(a.issuedAt ?? a.at));
+      return { rows: all.slice(0, most), truncated: all.length > most };
+    },
+
+    /**
+     * A token for one sandbox job of `person`: it names the keys the job may ask for (`secrets`) and lives `ttlSec` (at most `MAX_JOB_TTL`). What the job may lease is still judged by the grants,
+     * for `surface: sandbox`; the token only narrows it. The token is returned once and kept as a hash.
+     */
+    async mintJob({ person, job, secrets, ttlSec = TTL.job.default }, by = {}) {
+      const who = normalizeEmail(person);
+      if (!EMAIL.test(who)) throw fail(400, "invalid", "person is an email address");
+      if (typeof job !== "string" || !RUN_ID.test(job)) throw fail(400, "invalid", "job is an id: letters, digits, . _ -");
+      if (!Array.isArray(secrets) || secrets.length === 0 || secrets.length > MAX_JOB_SECRETS || secrets.some((name) => typeof name !== "string" || !SECRET_NAME.test(name))) {
+        throw fail(400, "invalid", `secrets names 1 to ${MAX_JOB_SECRETS} keys`);
+      }
+      if (!Number.isInteger(ttlSec) || ttlSec < 1 || ttlSec > MAX_JOB_TTL) throw fail(400, "invalid", `ttlSec is 1 to ${MAX_JOB_TTL}`);
+      const have = ledger.job(job);
+      if (have && !have.endedAt && now() < have.expiresAt) throw fail(409, "conflict", "this job already has a token: revoke it first");
+      await load("job.mint", { email: who });
+      const token = `jt_${randomBytes(32).toString("hex")}`;
+      const issuedAt = now();
+      const record_ = { job, person: who, secrets: [...new Set(secrets)].sort(), hash: sha256(token), issuedAt, expiresAt: issuedAt + ttlSec * 1000 };
+      record({ actor: { email: who }, action: "job.mint", target: job, outcome: "ok", detail: { job, names: record_.secrets, ttl: ttlSec, by: String(by.label ?? "service").slice(0, 64) } });
+      ledger.putJob(record_);
+      return { token, job, expiresAt: iso(record_.expiresAt), secrets: record_.secrets };
+    },
+
+    /** The caller a job token stands for, or null when the token is unknown, ended or over. */
+    jobCaller(token) {
+      if (typeof token !== "string" || !/^jt_[0-9a-f]{64}$/.test(token)) return null;
+      const job = ledger.jobByHash(sha256(token));
+      if (!job || job.endedAt || now() >= job.expiresAt) return null;
+      return { kind: "job", job: job.job, person: job.person, allowed: job.secrets };
+    },
+
+    /** Ends a job's token and every lease it holds: the job finished, or an operator ended it. */
+    async revokeJob(job, by = {}) {
+      const have = ledger.job(job);
+      if (!have) throw fail(404, "not_found", "there is no such job");
+      if (!have.endedAt) {
+        record({ actor: by.email ? { email: by.email } : null, action: "job.revoke", target: job, outcome: "ok", detail: { job, by: String(by.label ?? "service").slice(0, 64) } });
+        ledger.patchJob(job, { endedAt: now() });
+      }
+      return api.revoke({ job }, by);
+    },
+  };
+
+  /** What an operator's revoke tells the holder when it asks again. */
+  function note(by) {
+    return by.label ? `ended by ${String(by.label).slice(0, 64)}` : undefined;
+  }
+
+  return api;
+}

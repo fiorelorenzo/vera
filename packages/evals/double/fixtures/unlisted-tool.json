@@ -1,0 +1,16 @@
+{
+  "fixtures": [
+    {
+      "match": { "userMessage": "[det:unlisted-tool]", "hasToolResult": false },
+      "response": {
+        "toolCalls": [
+          { "id": "toolu_det_unlisted_1", "name": "drop_note_mcp_double", "arguments": { "id": "n-1" } }
+        ]
+      }
+    },
+    {
+      "match": { "userMessage": "[det:unlisted-tool]", "hasToolResult": true },
+      "response": { "content": "I could not drop that note." }
+    }
+  ]
+}

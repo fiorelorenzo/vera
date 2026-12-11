@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "tracker": {
+    "kind": "linear",
+    "workspace": "fiorelorenzo",
+    "team": "LOR",
+    "prefix": "LOR",
+    "language": "English",
+    "contract": "AGENTS.md",
+    "labels": {
+      "type": ["feature", "fix", "refactor", "chore", "docs", "test", "ci", "design", "security", "spike"],
+      "area": [
+        "area:platform",
+        "area:tenant",
+        "area:brain",
+        "area:surface",
+        "area:mcp",
+        "area:dispatch",
+        "area:memory",
+        "area:deploy",
+        "area:infra",
+        "area:brand",
+        "area:i18n",
+        "area:harness",
+        "area:web-ux",
+        "area:auth",
+        "area:security",
+        "area:observability",
+        "area:docs",
+        "area:release",
+        "area:trackers",
+        "area:providers",
+        "area:permissions",
+        "area:inbox"
+      ]
+    }
+  },
+  "github": {
+    "merge": "merge",
+    "required_check": "ci",
+    "review_bots": []
+  },
+  "commits": {
+    "types": ["feat", "fix", "refactor", "perf", "test", "docs", "ci", "chore", "style", "revert"],
+    "scope_required": true,
+    "scopes": [
+      "platform",
+      "tenant",
+      "brain",
+      "surface",
+      "mcp",
+      "dispatch",
+      "memory",
+      "deploy",
+      "infra",
+      "brand",
+      "i18n",
+      "harness",
+      "web-ux",
+      "auth",
+      "security",
+      "observability",
+      "docs",
+      "release",
+      "trackers",
+      "providers",
+      "permissions",
+      "inbox",
+      "fork",
+      "head",
+      "design",
+      "settings",
+      "tasks",
+      "escalation",
+      "multi-user",
+      "skills",
+      "integration",
+      "eval",
+      "evals"
+    ]
+  },
+  "pr": {
+    "title_max": 72,
+    "card_line": true,
+    "milestone_card_line": true,
+    "exempt_authors": ["dependabot[bot]", "app/dependabot"],
+    "sections": [
+      {"title": "What this changes", "required": true},
+      {"title": "How I verified it", "required": true},
+      {"title": "Anything a reviewer should look at twice"},
+      {"title": "Screenshots", "required": true}
+    ]
+  },
+  "extras": "docs/agents"
+}

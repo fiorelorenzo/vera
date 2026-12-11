@@ -1,0 +1,58 @@
+{
+  "object": "list",
+  "url": "/v1/charges",
+  "has_more": false,
+  "data": [
+    {
+      "id": "ch_3MmlLrLkdIwHu7ix0snN0B15",
+      "object": "charge",
+      "amount": 4900,
+      "currency": "eur",
+      "status": "succeeded",
+      "description": "Pro plan",
+      "customer": "cus_NffrFeUfNV2Hab1",
+      "created": 1790000300,
+      "refunded": false,
+      "amount_refunded": 0,
+      "billing_details": {
+        "email": "billing@acme.example",
+        "name": null
+      },
+      "livemode": true
+    },
+    {
+      "id": "ch_3MmlLrLkdIwHu7ix0snN0B16",
+      "object": "charge",
+      "amount": 12900,
+      "currency": "eur",
+      "status": "failed",
+      "description": null,
+      "customer": null,
+      "created": 1790000400,
+      "refunded": false,
+      "amount_refunded": 0,
+      "billing_details": {
+        "email": "x@example.com",
+        "name": "X"
+      },
+      "livemode": true
+    },
+    {
+      "id": "ch_3MmlLrLkdIwHu7ix0snN0B17",
+      "object": "charge",
+      "amount": 2000,
+      "currency": "eur",
+      "status": "succeeded",
+      "description": "Refunded order",
+      "customer": null,
+      "created": 1790000500,
+      "refunded": true,
+      "amount_refunded": 2000,
+      "billing_details": {
+        "email": null,
+        "name": "Y"
+      },
+      "livemode": false
+    }
+  ]
+}

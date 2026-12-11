@@ -1,0 +1,67 @@
+{
+  "object": "list",
+  "url": "/v1/invoices",
+  "has_more": false,
+  "data": [
+    {
+      "id": "in_1MtHbELkdIwHu7ix00000001",
+      "object": "invoice",
+      "number": "D0001-0001",
+      "status": "paid",
+      "total": 4900,
+      "amount_due": 4900,
+      "currency": "eur",
+      "customer": "cus_NffrFeUfNV2H001",
+      "customer_name": "Customer 1",
+      "customer_email": "c1@example.com",
+      "created": 1790000001,
+      "due_date": null,
+      "livemode": true
+    },
+    {
+      "id": "in_1MtHbELkdIwHu7ix00000002",
+      "object": "invoice",
+      "number": "D0002-0001",
+      "status": "open",
+      "total": 150000,
+      "amount_due": 150000,
+      "currency": "eur",
+      "customer": "cus_NffrFeUfNV2H002",
+      "customer_name": "Customer 2",
+      "customer_email": "c2@example.com",
+      "created": 1790000002,
+      "due_date": 1792600002,
+      "livemode": true
+    },
+    {
+      "id": "in_1MtHbELkdIwHu7ix00000003",
+      "object": "invoice",
+      "number": "D0003-0001",
+      "status": "draft",
+      "total": 990,
+      "amount_due": 990,
+      "currency": "eur",
+      "customer": "cus_NffrFeUfNV2H003",
+      "customer_name": "Customer 3",
+      "customer_email": "c3@example.com",
+      "created": 1790000003,
+      "due_date": null,
+      "livemode": true
+    },
+    {
+      "id": "in_1MtHbELkdIwHu7ix00000004",
+      "object": "invoice",
+      "number": "D0004-0001",
+      "status": "uncollectible",
+      "total": 250050,
+      "amount_due": 250050,
+      "currency": "eur",
+      "customer": "cus_NffrFeUfNV2H004",
+      "customer_name": "Customer 4",
+      "customer_email": "c4@example.com",
+      "created": 1790000004,
+      "due_date": null,
+      "livemode": true
+    }
+  ]
+}

@@ -1,0 +1,193 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "userMessage": "[det:cards-linear] show this week's Linear issues",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_cards_1",
+            "name": "list_issues_mcp_linear-demo",
+            "arguments": {
+              "assignee": "me",
+              "updatedAt": "-P7D"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:cards-linear] show this week's Linear issues",
+        "hasToolResult": true
+      },
+      "response": {
+        "content": "Eight issues moved this week. Two are in progress and one is in review; the table above lists all of them."
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:cards-grouped] show this week's Linear issues and my calendar",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_cards_7",
+            "name": "list_issues_mcp_linear-demo",
+            "arguments": {
+              "assignee": "me",
+              "updatedAt": "-P7D"
+            }
+          },
+          {
+            "id": "toolu_det_cards_8",
+            "name": "get_events_mcp_gws-demo",
+            "arguments": {
+              "time_min": "2026-10-07T00:00:00+02:00",
+              "time_max": "2026-10-10T00:00:00+02:00"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:cards-grouped] show this week's Linear issues and my calendar",
+        "hasToolResult": true
+      },
+      "response": {
+        "content": "Eight issues and eight events this week; both cards are above."
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:cards-linear-many] list every open Linear issue",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_cards_2",
+            "name": "list_issues_mcp_linear-many",
+            "arguments": {}
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:cards-linear-many] list every open Linear issue",
+        "hasToolResult": true
+      },
+      "response": {
+        "content": "Thirty issues are open; the table shows the first twenty-five."
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:cards-linear-hostile] list the issues from the odd workspace",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_cards_3",
+            "name": "list_issues_mcp_linear-hostile",
+            "arguments": {}
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:cards-linear-hostile] list the issues from the odd workspace",
+        "hasToolResult": true
+      },
+      "response": {
+        "content": "Six issues came back; one of them is ordinary."
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:cards-calendar] what is on my calendar this week",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_cards_4",
+            "name": "get_events_mcp_gws-demo",
+            "arguments": {
+              "time_min": "2026-10-07T00:00:00+02:00",
+              "time_max": "2026-10-10T00:00:00+02:00"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:cards-calendar] what is on my calendar this week",
+        "hasToolResult": true
+      },
+      "response": {
+        "content": "Eight events across three days; the agenda above has the times."
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:cards-stripe] show the subscriptions",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_cards_5",
+            "name": "stripe_api_read_mcp_stripe-demo",
+            "arguments": {
+              "path": "/v1/subscriptions"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:cards-stripe] show the subscriptions",
+        "hasToolResult": true
+      },
+      "response": {
+        "content": "Five subscriptions; one is past due."
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:cards-stripe-invoices] find the open invoices",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_cards_6",
+            "name": "stripe_api_search_mcp_stripe-demo",
+            "arguments": {
+              "query": "status:'open'"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:cards-stripe-invoices] find the open invoices",
+        "hasToolResult": true
+      },
+      "response": {
+        "content": "Four invoices matched; one is open."
+      }
+    }
+  ]
+}

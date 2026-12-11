@@ -1,0 +1,48 @@
+// The servers that are the installation's own services, not connectors (LOR-696). A role's `connectors` list says which of the
+// OUTSIDE services a person's assistant may use (Linear, a mailbox, the web); the installation's own services are not on that list,
+// because something else already decides who reaches them:
+//
+//   dispatch                   the `dispatch.use` capability (and the service itself refuses a call the caller may not make)
+//   skills, artifacts          the section of the same name (`capabilities.mjs`, `SECTIONS`)
+//   watch, pages, escalation   nobody is kept out: each keeps one record per person, so a person only ever sees their own
+//
+// A browser mount is not on the list either, and is not in this file: it names its owner (`servers[].owner`, required with several
+// users), and an owned server is that person's alone whatever any role lists (`canReachServer`, `scope.mjs`), so the list never
+// decided it.
+//
+// Memory is part of the installation too (LOR-638): every server declared `memory: personal | group` is open to every role, because each
+// person's archive is theirs alone and the group archive is written only through an approval card. Pure, no I/O. The web search stays a
+// connector: a role may leave it out.
+import { isBrowserMount } from "../browser-guard/gated-tools.mjs";
+
+/** What decides who reaches each named service: a capability, a section, or `{}` (nothing: everyone does). */
+export const SERVICE_GATES = Object.freeze({
+  dispatch: Object.freeze({ capability: "dispatch.use" }),
+  escalation: Object.freeze({}),
+  watch: Object.freeze({}),
+  pages: Object.freeze({}),
+  skills: Object.freeze({ section: "skills" }),
+  artifacts: Object.freeze({ section: "artifacts" }),
+});
+
+/** Whether the server is one of the installation's memory mounts (`servers[].memory`), whatever its name. */
+export const isMemoryServer = (server) => server?.memory === "personal" || server?.memory === "group";
+
+/** The gate of an installation service (`{ capability }`, `{ section }` or `{}`), or null for a connector. */
+export function serviceGate(server) {
+  if (isMemoryServer(server)) return Object.freeze({});
+  return Object.hasOwn(SERVICE_GATES, server?.name) ? SERVICE_GATES[server.name] : null;
+}
+
+/** `{ <server name>: gate }` for the installation services among `servers`: what the head reads from `TENANT_ACCESS`. */
+export function serviceGates(servers) {
+  const out = {};
+  for (const server of servers ?? []) {
+    const gate = serviceGate(server);
+    if (gate !== null) out[server.name] = gate;
+  }
+  return out;
+}
+
+/** Whether the Settings pickers leave the server out: an installation service or a browser mount is not a connector a role picks. */
+export const isOwnService = (server) => serviceGate(server) !== null || isBrowserMount(server?.name);
