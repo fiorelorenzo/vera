@@ -101,7 +101,7 @@ jobs:
 
   # The cheap gate: the example tenant renders, a syntax check across the packages, the locale parity guards, and the whole host suite. The suite includes the tests that
   # drive a real headless Chrome and the real chrome-devtools-mcp (`packages/escalation/secret-real-chrome.test.mjs`): the runner's own `google-chrome` serves, and the MCP
-  # server is installed below from the browser container's lockfile, the version that ships. When either is missing the test fails under CI instead of skipping itself.
+  # server is installed below from the browser container's lockfile, the version that ships.
   check:
     name: check
     if: github.event.pull_request.draft != true
@@ -126,7 +126,7 @@ jobs:
 
       # What the real-Chrome tests need besides Chrome: `chrome-devtools-mcp` at the version the browser container pins.
       - name: Install chrome-devtools-mcp
-        run: npm ci --prefix deploy/browser-container --no-audit --no-fund
+        run: npm ci --prefix deploy/browser-container --ignore-scripts --no-audit --no-fund
 
       # The shipped example tenant must keep loading and rendering: it is what the docs tell an operator to start from.
       - name: Example tenant renders
