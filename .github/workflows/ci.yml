@@ -1,34 +1,29 @@
 name: CI
 
+# Every job runs on a GitHub-hosted `ubuntu-latest` VM: a fresh machine per job, Docker available, nothing carried from one job to the next, so no job depends on
+# another's leftovers and nothing here takes a lock or cleans up after a cancelled run.
+#
 # Gating jobs. `secrets` scans the tree and the PR's commits with a pinned gitleaks. `kit` checks the workflow kit's copy and the PR's title and body. `check` is the
-# cheap gate: a syntax check across packages/ and the unit suite. `det` boots a head
-# whose model is a scripted double and runs the deterministic scenarios against it. `boot` is
-# the expensive one: it builds the overlay artifact that actually ships and
-# requests every real surface of a booted container, because a green health
-# check has served a stale build before, and nothing `check` runs would ever
-# notice. No hosted runner: this repo is private, so its CI runs on the account's
-# self-hosted runner (the `devbox` label below is that runner's own) rather than on GitHub's
-# metered `ubuntu-latest`. The
-# base image the boot builds on top of is the `base` job's (below).
+# cheap gate: static checks and the whole host suite. `fork-gate` is the LibreChat fork's lint, type-check and Jest specs (the fork is the directory `apps/librechat`).
+# `image` builds the fork's base image from this commit and runs, on top of it, `boot` (the overlay artifact that actually ships, booted with every real surface requested:
+# a green health check has served a stale build before, and nothing `check` runs would ever notice) and `det` (the head booted with a scripted model, and the
+# deterministic scenarios run against it). `e2e` is the fork's mock Playwright suite against a throwaway head, sharded over several jobs; it runs on a push to `main` and on a
+# manual run, not on a pull request. `ci` requires every job that ran for the event to have succeeded, and is the one required check.
 #
-# The LibreChat fork is a directory of this repo (`apps/librechat`), so its jobs are
-# here. A pull request runs `base` (the fork's image, built once per source tree), `fork-gate` (lint, type-check and every Jest spec of the fork), `check` (static checks and the whole host suite),
-# `boot`, `det`, `secrets` and `kit`; `e2e`, the fork's mock Playwright suite against a throwaway head (about 100 minutes on one stack), runs on a push to `vera` or `main` and on a manual run, not on a pull request.
-# `ci` requires every job that ran for the event to have succeeded. A release is proven by its own
-# workflow, which installs the release it just published from the registry in a host that starts empty (`install-images.yml`). The isolated
-# install proof (`deploy/install/isolation-proof.sh`) is not run here: the release's proof covers the install, and the isolation one is run by hand
-# before a change to the install path (`docs/install.md`, "Proof").
+# A draft pull request runs `secrets` and `kit` only; marking it ready for review runs the rest. A new push to a pull request cancels its previous run.
 #
-# Two runners serve this workflow, `devbox-assistant-1` and `devbox-assistant-2`: the same box, the same `devbox` label, so two jobs (of one run or of two runs) can execute at the same
-# moment. A job that binds a fixed host port or owns a fixed name takes a lock file under `~/.cache/tmp/ci-locks/` (or the Docker-in-Docker lock, `~/.cache/tmp/dind.lock`) with `flock`
-# around that one step, and only that step: `host-ports.lock` (the unit suite's 939x fake debugging ports), `base-image.lock` (the fork's base image), `det-port.lock` (the deterministic
-# stack's port 3093) and `e2e-ports.lock` (the mock e2e suite's ports, taken after `dind.lock`: the suite and a Docker-in-Docker proof never run together). A queued job counts its wait against its own `timeout-minutes`. Everything else is per job by construction (the
-# workspace, `$RUNNER_TEMP`, a run id in every docker name, an ephemeral port), and the hygiene steps only take down what is older than a live job can be.
+# A release is proven by its own workflow, which installs the release it just published from the registry in a host that starts empty (`install-images.yml`). The isolated
+# install proof (`deploy/install/isolation-proof.sh`) is not run here: the release's proof covers the install, and the isolation one is run by hand before a change to the
+# install path (`docs/install.md`, "Proof").
+#
+# A pull request from a fork runs this workflow with a read-only token and no secret. Nothing here uses a secret, and no workflow in this repository runs on
+# `pull_request_target`: keep it so, because a workflow that checks out a fork's code must never also hold a credential.
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
-    branches: [main, vera]
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
@@ -104,8 +99,12 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 .github/kit/bin/pr_lint.py --github
 
+  # The cheap gate: the example tenant renders, a syntax check across the packages, the locale parity guards, and the whole host suite. The suite includes the tests that
+  # drive a real headless Chrome and the real chrome-devtools-mcp (`packages/escalation/secret-real-chrome.test.mjs`): the runner's own `google-chrome` serves, and the MCP
+  # server is installed below from the browser container's lockfile, the version that ships. When either is missing the test fails under CI instead of skipping itself.
   check:
     name: check
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -114,15 +113,9 @@ jobs:
       # `examples/tenants/example` are the invented tenants this gate validates against.
       - uses: actions/checkout@v5
 
-      # pnpm/action-setup reads
-      # the version to install from package.json's own "packageManager"
-      # field, and actions/setup-node resolves Node from .nvmrc and
-      # caches the pnpm store keyed on the lockfile.
+      # pnpm/action-setup reads the version to install from package.json's own "packageManager" field, and
+      # actions/setup-node resolves Node from .nvmrc and caches the pnpm store keyed on the lockfile.
       - uses: pnpm/action-setup@v4
-        with:
-          # Not the default `~/setup-pnpm`: the two runners on this box share a home, and two jobs installing pnpm into one
-          # directory at once fail with ENOTEMPTY (measured 2026-11-03, PR #308). `runner.temp` is each runner's own.
-          dest: ${{ runner.temp }}/setup-pnpm
 
       - uses: actions/setup-node@v5
         with:
@@ -130,6 +123,10 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+
+      # What the real-Chrome tests need besides Chrome: `chrome-devtools-mcp` at the version the browser container pins.
+      - name: Install chrome-devtools-mcp
+        run: npm ci --prefix deploy/browser-container --no-audit --no-fund
 
       # The shipped example tenant must keep loading and rendering: it is what the docs tell an operator to start from.
       - name: Example tenant renders
@@ -146,48 +143,15 @@ jobs:
       # The client half of the locale parity guard (LOR-572) is part of `pnpm run check` above:
       # the fork is a directory of this repo now, so it always runs for real.
 
-      # The whole host suite. It starts fake debugging ports in the 939x range (browser-guard, harness-local) and checks pids, so a second run on this box fails with `EADDRINUSE 127.0.0.1:939x`:
-      # the other runner's `check`, or an agent's own `node --test`. The step takes `host-ports.lock` (an agent that runs the whole suite takes the same lock). The wait is short and
-      # counts against this job's timeout.
       - name: Unit tests
-        run: |
-          mkdir -p "$HOME/.cache/tmp/ci-locks"
-          flock "$HOME/.cache/tmp/ci-locks/host-ports.lock" pnpm test
-
-  # The fork's base image (LOR-629), built from `apps/librechat` at this commit and labelled with
-  # that directory's git tree hash. `boot` and `det` look it up by the tag the source decides
-  # (`assistant-librechat:src-<tree12>`) and refuse one whose label names another tree
-  # (`assertBaseMatchesSource`), so they can never run on a stale fork. `--ensure` builds only
-  # when the runner's docker daemon has no image for this tree: the build (`npm ci` plus
-  # `npm run frontend`, 7m12s) is paid once per source, and not at all for a change outside the
-  # fork. This is also what proves the fork's Dockerfile still builds. `--prune` drops the
-  # `src-*` tags older than a week, because each is a 4.4 GB image.
-  base:
-    name: fork base image is built from this source
-    if: needs.check.result == 'success'
-    needs: [check]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/setup-node@v5
-        with:
-          node-version-file: .nvmrc
-
-      # No upstream tags in this checkout, so no release tag: the `src-` tag is the name the jobs
-      # below use, and the release-named one is for a deployment (`docs/fork.md`).
-      # Under `base-image.lock`: two jobs of the same source tree (a PR and the push to main after its merge, on two runners) would both find no image and both pay the 7-minute build, and
-      # one's `--prune` would run beside the other's `--ensure`. The second one waits and finds the image the first built.
-      - run: |
-          mkdir -p "$HOME/.cache/tmp/ci-locks"
-          flock "$HOME/.cache/tmp/ci-locks/base-image.lock" node deploy/fork/base-image.mjs --ensure --prune --no-release-tag
+        run: pnpm test
 
   # The fork's gate: ESLint, the type-check and every Jest spec of the fork's seven workspaces (`apps/librechat`). The workspaces run one after
-  # the other, each with a few workers, because a worker holds about 1 GB and the box also runs the e2e job and the owner's live installation beside this one.
+  # the other, each with a few workers, because a worker holds about 1 GB and the VM has 16 GB.
   # A pull request that changes nothing under `apps/librechat` runs none of it (the job succeeds after the first step); a push runs all of it.
   fork-gate:
     name: fork lint, types and specs
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 150
     defaults:
@@ -233,10 +197,10 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=6144
         run: npm run typecheck
 
-      # The 30 s a spec gets by default is for a quiet machine: this runner also serves other jobs and the owner's installation, and a spec that loads the built package cold there took longer. `--testTimeout` raises it for most workspaces; the api workspace's setup file calls `jest.setTimeout`, which wins over the flag, so it reads `JEST_TEST_TIMEOUT_MS`.
+      # The 30 s a spec gets by default is for a quiet machine, and a spec that loads the built package cold takes longer. `--testTimeout` raises it for most workspaces; the api workspace's setup file calls `jest.setTimeout`, which wins over the flag, so it reads `JEST_TEST_TIMEOUT_MS`.
       # Never `--runInBand`: in band every suite runs in jest's own process, so its leftovers stay there (a heap past 4 GB once died, and a suite that leaves a timer open kept the process alive after
       # every spec passed). A worker that `--workerIdleMemoryLimit` replaces starts over, and jest stops the workers at the end, open handles or not.
-      # A pull request runs, in each workspace, the specs jest relates to the files it changed under the fork (`--findRelatedTests`): the whole suite on this loaded box fails on
+      # A pull request runs, in each workspace, the specs jest relates to the files it changed under the fork (`--findRelatedTests`): the whole suite fails on
       # timing in a different spec each run, and it says nothing about a change that does not reach it. A push runs every spec.
       - name: Jest specs
         if: steps.fork.outputs.changed == 'true'
@@ -259,48 +223,33 @@ jobs:
           done
           [ -z "$failed" ] || { echo "jest failed in:$failed"; exit 1; }
 
-  # The boot gate (LOR-416): renders each tenant fixture the way the compose
-  # installation does (the head's files, `compose.env` with every Compose profile
-  # the tenant's services turn on, the services' credential copies, the proxy's
-  # Caddyfile), stamps the overlay brand layer onto the fork's base image,
-  # resolves the whole compose project with `docker compose config`, boots the
-  # head with an ephemeral Mongo and Meilisearch in a throwaway project, and
-  # requests `/health`, `/`, `/login`, `/manifest.webmanifest`, the two legal
-  # pages and `/api/config` for real, including a served-version check against
-  # the tag the job just built. Vera runs one way, the compose installation
-  # (LOR-1126), so the fixtures differ in what they switch on, not in a profile:
-  # `homebase` is the full installation (the container harness, dispatch,
-  # escalation, the browser, memory, the budget guard: 14 Compose profiles) and
-  # `acme` the smallest (a head with a search service and a proxy). A pull request
-  # boots `homebase` alone, the one whose project resolves the most services; a
-  # push to main and a manual run boot both. The
-  # substitutions a CI job needs live inside `ci-boot.mjs` and are
-  # documented there. `if:` names the dependency explicitly rather than leaving the
-  # default: if `check` fails, `boot` is skipped, and the `ci` job below treats
-  # a skipped boot as the failure it is. Each leg boots, asserts and tears down in
-  # under a minute on this runner.
-  boot:
-    name: production image boots and serves
-    if: needs.check.result == 'success' && needs.base.result == 'success'
-    needs: [check, base]
+  # The image lane. The fork's base image (LOR-629) is built from `apps/librechat` at this commit and labelled with that directory's git tree hash; `boot` and `det` look it up by the
+  # tag the source decides (`assistant-librechat:src-<tree12>`) and refuse one whose label names another tree (`assertBaseMatchesSource`), so they can never run on a stale
+  # fork. The build (`npm ci` plus `npm run frontend`) is also what proves the fork's Dockerfile still builds. A fresh VM has no image, so each run builds it; the two
+  # jobs that use it run in the same job rather than in jobs of their own, because the image is 4.4 GB and handing it over (`docker save`, an artifact, `docker load`, once per
+  # job) costs more than the minute each of them takes.
+  #
+  # `boot` (LOR-416) renders each tenant fixture the way the compose installation does (the head's files, `compose.env` with every Compose profile the tenant's services turn on,
+  # the services' credential copies, the proxy's Caddyfile), stamps the overlay brand layer onto the base image, resolves the whole compose project with `docker compose config`,
+  # boots the head with an ephemeral Mongo and Meilisearch in a throwaway project, and requests `/health`, `/`, `/login`, `/manifest.webmanifest`, the two legal pages and
+  # `/api/config` for real, including a served-version check against the tag it just built. Vera runs one way, the compose installation (LOR-1126), so the fixtures differ in
+  # what they switch on, not in a profile: `homebase` is the full installation (the container harness, dispatch, escalation, the browser, memory, the budget guard: 14 Compose
+  # profiles) and `acme` the smallest (a head with a search service and a proxy). A pull request boots `homebase` alone, the one whose project resolves the most services; a push
+  # to main and a manual run boot both. The substitutions a CI job needs live inside `ci-boot.mjs` and are documented there.
+  #
+  # `det` (LOR-553) is the deterministic eval tier: the head booted with its model and its MCP servers replaced by `@copilotkit/aimock`, and the scenarios that need no judgement
+  # (the approval card, a decline, a subagent resumed after approval, a tool the policy refuses) run against it. It needs no account and no network beyond the VM, and the stack is
+  # a throwaway compose project on loopback 3093 (`packages/cli/lib/det-stack.mjs`). A scenario can carry a `knownGap` marker: it stays green while it fails, and one that starts
+  # passing turns this job red until the marker is removed (none carry one now). `doctor` is not part of it and stays a live-box check.
+  image:
+    name: fork base image, boot and deterministic scenarios
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
-    timeout-minutes: 25
-    strategy:
-      # One leg's failure must not hide the other's. The legs use different
-      # loopback ports (a free port each, `findFreePort` in ci-boot.mjs), so they
-      # can run side by side on one box.
-      fail-fast: false
-      matrix:
-        tenant: ${{ fromJSON(github.event_name == 'pull_request' && '["homebase"]' || '["homebase","acme"]') }}
+    timeout-minutes: 45
     steps:
-      # `ci-boot.mjs` boots the invented package fixtures, never a real tenant.
       - uses: actions/checkout@v5
 
       - uses: pnpm/action-setup@v4
-        with:
-          # Not the default `~/setup-pnpm`: the two runners on this box share a home, and two jobs installing pnpm into one
-          # directory at once fail with ENOTEMPTY (measured 2026-11-03, PR #308). `runner.temp` is each runner's own.
-          dest: ${{ runner.temp }}/setup-pnpm
 
       - uses: actions/setup-node@v5
         with:
@@ -311,91 +260,37 @@ jobs:
       # dependency-free, only the in-image patch steps are.
       - run: pnpm install --frozen-lockfile
 
-      # Hygiene, not safety: `ci-boot.mjs` tears its whole project down in a
-      # `finally`, but a cancelled job kills node before a `finally` can run
-      # and leaves containers behind. Every docker name carries the random run id, so a leak
-      # can never collide with the next run; this only keeps the graveyard from accumulating
-      # between prunes. It takes down only a container older than the job's timeout (25
-      # minutes; docker words an age of 60 minutes or more as "About an hour" or "N hours"),
-      # never one that a boot leg of the other runner is running at this moment.
-      - name: Remove containers leaked by cancelled boots
-        run: |
-          docker ps -a --filter name=ci416- --format '{{.Names}} {{.RunningFor}}' | while read -r leaked age; do
-            case "$age" in *hour*|*day*|*week*|*month*) docker rm -f "$leaked" || true ;; esac
-          done
+      # No upstream tags in this checkout, so no release tag: the `src-` tag is the name the steps below use, and the release-named one is for a deployment (`docs/fork.md`).
+      - name: Build the fork's base image
+        run: node deploy/fork/base-image.mjs --no-release-tag
 
-      - name: Boot ${{ matrix.tenant }} and request every surface
-        run: node packages/cli/lib/ci-boot.mjs --tenant ${{ matrix.tenant }}
+      - name: Boot homebase and request every surface
+        run: node packages/cli/lib/ci-boot.mjs --tenant homebase
 
-  # The deterministic eval tier (LOR-553): the head booted with its model and its MCP servers
-  # replaced by `@copilotkit/aimock`, and the scenarios that need no judgement (the approval
-  # card, a decline, a subagent resumed after approval, a tool the policy refuses) run against
-  # it. Unlike the live nightly tier it needs no account and no network
-  # beyond the box, so it can run here: the base image is the same runner prerequisite `boot`
-  # has, and the stack is a throwaway compose project on loopback 3093 (`packages/cli/lib/
-  # det-stack.mjs`). A scenario can carry a `knownGap` marker: it stays green while it fails,
-  # and one that starts passing turns this job red until the marker is removed (none carry
-  # one now). `doctor` is not part of it and stays a live-box check.
-  det:
-    name: deterministic scenarios against a scripted head
-    if: needs.check.result == 'success' && needs.base.result == 'success'
-    needs: [check, base]
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v5
+      - name: Boot acme and request every surface
+        if: github.event_name != 'pull_request'
+        run: node packages/cli/lib/ci-boot.mjs --tenant acme
 
-      - uses: pnpm/action-setup@v4
-        with:
-          # Not the default `~/setup-pnpm`: the two runners on this box share a home, and two jobs installing pnpm into one
-          # directory at once fail with ENOTEMPTY (measured 2026-11-03, PR #308). `runner.temp` is each runner's own.
-          dest: ${{ runner.temp }}/setup-pnpm
-
-      - uses: actions/setup-node@v5
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      # Same hygiene as `boot`, plus the run directory, but only for what no live run can own.
-      # Two det jobs can run at the same time (a PR run and the run of the push to main after a
-      # merge, on either runner), so the cleanup must never touch a run younger than the job timeout (15
-      # minutes): it once deleted the stack of the run in flight (LOR-561). The run
-      # directory carries the random run id and its mtime is the age; the compose project is
-      # named from the same id. `run-det.mjs` tears its project down on SIGINT/SIGTERM too,
-      # but a runner that gives up waiting kills node outright, and this takes down whatever
-      # such a run left (containers, network, volume, the throwaway Mongo and Meilisearch data).
-      - name: Take down stacks leaked by cancelled runs
-        run: |
-          find "$HOME/.cache/tmp" -maxdepth 1 -name 'assistant-det-*' -mmin +30 2>/dev/null | while read -r dir; do
-            id="${dir##*/assistant-det-}"
-            docker compose -p "assistant-det-$id" down -v --remove-orphans --timeout 10 || true
-            # Best effort: a directory docker made root-owned (a bind source it created itself)
-            # must not turn a hygiene step into a red job.
-            rm -rf "$dir" || true
-          done
-
-      # The stack publishes on the fixed loopback port 3093 (`DET_API_PORT`), so two det jobs on this box would refuse each other (`assertPortIsFree`): the step takes `det-port.lock`.
-      # The wait is one other run's scenarios (about 70 seconds measured).
       - name: Run the deterministic scenarios
-        run: |
-          mkdir -p "$HOME/.cache/tmp/ci-locks"
-          flock "$HOME/.cache/tmp/ci-locks/det-port.lock" pnpm run eval:det
+        run: pnpm run eval:det
 
   # The fork's mock e2e suite (LOR-796): `apps/librechat/e2e/specs/mock`, the head booted in-process with a fake model, a throwaway in-memory Mongo and the
   # suite's own fixture servers, driven by a real Chromium. The suite sets its agents up the way the head does (a voice, not the Agent Builder, which the
-  # head's sidebar does not show) and decides an approval in the composer's review (`docs/fork.md`, LOR-581). It runs every spec, on a push to `vera` or `main` and on a manual run. The ports below
-  # are this job's own (the head 3394, its fixtures in 189xx and 190xx), clear of `det` (3093), the boot jobs, a developer's default 3080/8765/8890 and the owner's live install, so it can run beside
-  # any of them. `CI` is set by the runner, which gives the suite its two retries and `forbidOnly`. It needs only the box's own mongod binary (`~/.cache/mongodb-binaries`, fetched by
-  # `mongodb-memory-server` on first use) and Playwright's Chromium, installed below when the runner lacks the build the lockfile pins.
+  # head's sidebar does not show) and decides an approval in the composer's review (`docs/fork.md`, LOR-581). It runs every spec, on a push to `main` and on a manual run.
+  # One stack runs one spec at a time, so the suite is split in `E2E_SHARDS` parts with Playwright's own `--shard`, each on a VM of its own with its own stack: the ports below are
+  # the same in every shard because no two shards share a machine. `CI` is set by the runner, which gives the suite its two retries and `forbidOnly`. The wrapper
+  # (`deploy/fork/e2e-run.mjs`, LOR-909, LOR-809) takes down every process the suite started when the job is cancelled, times out or the suite ends, and ends the suite shortly after
+  # Playwright's summary, which a fixture server holding the pipe open once delayed until the job's timeout.
   e2e:
-    name: fork mock e2e suite against a throwaway head
-    needs: [check]
-    if: github.event_name != 'pull_request' && needs.check.result == 'success'
+    name: fork mock e2e suite, shard ${{ matrix.shard }} of ${{ strategy.job-total }}
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    # The whole suite is about 100 minutes on one stack, plus the wait for `dind.lock` and `e2e-ports.lock` below: at most one other run's suite, or one Docker-in-Docker proof.
-    timeout-minutes: 300
+    timeout-minutes: 90
+    strategy:
+      # A shard's failure must not hide another's.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
     defaults:
       run:
         working-directory: apps/librechat
@@ -420,35 +315,20 @@ jobs:
 
       - run: npm ci --no-audit --no-fund
 
-      - run: npx playwright install chromium
+      - run: npx playwright install --with-deps chromium
 
-      # `e2e:prepare` builds the four packages and the client the head serves (`npm run frontend`, under a minute here).
+      # `e2e:prepare` builds the four packages and the client the head serves (`npm run frontend`).
       - name: Build what the head serves
         run: npm run e2e:prepare
 
-      # Only this step waits for the locks: the install, the browser and the build above are per workspace and run beside the other runner's. The suite runs under `deploy/fork/e2e-run.mjs`
-      # (LOR-909, LOR-809), which takes the Docker-in-Docker lock first, so the suite never overlaps an install proof, then `e2e-ports.lock`; stops, before
-      # it waits for either, what an earlier run left behind when its wrapper was killed (a cancelled run once left Playwright and a fixture server on port 18965 for eight days, and every later
-      # run failed at start); takes down every process the suite started when the job is cancelled, times out or the suite ends; and ends the suite shortly after Playwright's summary, which a
-      # fixture server holding the pipe open once delayed until the job's timeout.
       - name: Run the suite
-        run: |
-          mkdir -p "$HOME/.cache/tmp/ci-locks"
-          node ../../deploy/fork/e2e-run.mjs \
-            --lock "${XDG_CACHE_HOME:-$HOME/.cache}/tmp/dind.lock" \
-            --lock "$HOME/.cache/tmp/ci-locks/e2e-ports.lock" \
-            -- npx playwright test --config=e2e/playwright.config.mock.ts
-
-      # Runs when the job was cancelled or timed out too, by which time the wrapper is gone: whatever it left is then a leftover of a run that no longer exists.
-      - name: Stop what the suite left running
-        if: always()
-        run: node ../../deploy/fork/e2e-run.mjs --reap
+        run: node ../../deploy/fork/e2e-run.mjs -- npx playwright test --config=e2e/playwright.config.mock.ts --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
       - name: Keep the report of a failed run
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-mock-report
+          name: e2e-mock-report-${{ matrix.shard }}
           path: |
             apps/librechat/e2e/playwright-report*
             apps/librechat/e2e/specs/.test-results*
@@ -456,35 +336,36 @@ jobs:
           if-no-files-found: ignore
 
   # The single required status check (never rename it without updating any
-  # branch ruleset): it aggregates `secrets`, `kit`, `check`, `base`, `boot`, `det`, `fork-gate` and `e2e`, so one name protects the
-  # trunk and the protection list never has to change. `e2e` does not run on a pull request, so its skip is the expected result there and a failure anywhere else. `if: always()` plus an
+  # branch ruleset): it aggregates every job above, so one name protects the
+  # trunk and the protection list never has to change. `if: always()` plus an
   # explicit look at each result exists because the default behaviour of
   # `needs:` with no `if:` is to skip this job when a needed job fails, and
   # a skipped required check satisfies branch protection instead of blocking it,
-  # the opposite of "a failing test turns it red". Every other job runs on every event, so a skipped one
-  # (because `check` failed) is a failure here too.
+  # the opposite of "a failing test turns it red". A job is allowed to be skipped only
+  # where its `if:` says so: `e2e` on a pull request, the heavy jobs on a draft.
   ci:
     name: ci
     if: always()
-    needs: [secrets, kit, check, base, boot, det, e2e, fork-gate]
+    needs: [secrets, kit, check, fork-gate, image, e2e]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Require every job to have succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
+          DRAFT: ${{ github.event.pull_request.draft }}
         run: |
-          for job in secrets kit check base boot det e2e fork-gate; do
-            case "$job" in
-              secrets) result='${{ needs.secrets.result }}' ;;
-              kit) result='${{ needs.kit.result }}' ;;
-              check) result='${{ needs.check.result }}' ;;
-              base) result='${{ needs.base.result }}' ;;
-              boot) result='${{ needs.boot.result }}' ;;
-              det) result='${{ needs.det.result }}' ;;
-              e2e) result='${{ needs.e2e.result }}' ;;
-              fork-gate) result='${{ needs.fork-gate.result }}' ;;
-            esac
+          failed=0
+          for job in $(jq -r 'keys[]' <<<"$NEEDS"); do
+            result=$(jq -r --arg job "$job" '.[$job].result' <<<"$NEEDS")
             echo "$job: $result"
-            [ "$job" = e2e ] && [ "$result" = skipped ] && [ "${{ github.event_name }}" = pull_request ] && continue
+            if [ "$result" = skipped ]; then
+              case "$job" in
+                e2e) [ "$EVENT" = pull_request ] && continue ;;
+                check | fork-gate | image) [ "$DRAFT" = true ] && continue ;;
+              esac
+            fi
             [ "$result" = success ] || failed=1
           done
-          [ -z "${failed:-}" ]
+          exit "$failed"
