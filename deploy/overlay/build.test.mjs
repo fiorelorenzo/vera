@@ -226,11 +226,12 @@ test("with no --base the base tag is derived from the apps/librechat tree by sou
     return r.stdout.trim();
   };
   git("init", "-q", "-b", "main");
-  git("commit", "-q", "--allow-empty", "-m", "upstream release");
-  git("tag", "v1.2.3");
+  // The release the fork is on is the one `deploy/fork/upstream.json` records.
+  mkdirSync(join(repo, "deploy", "fork"), { recursive: true });
+  writeFileSync(join(repo, "deploy", "fork", "upstream.json"), `${JSON.stringify({ repo: "example/upstream", tag: "v1.2.3", commit: "c".repeat(40), tree: "d".repeat(40) })}\n`);
   mkdirSync(join(repo, "apps", "librechat"), { recursive: true });
   writeFileSync(join(repo, "apps", "librechat", "package.json"), "{}\n");
-  git("add", "apps/librechat/package.json");
+  git("add", "deploy/fork/upstream.json", "apps/librechat/package.json");
   git("commit", "-q", "-m", "feat(web-ux): a change");
   // A later commit that does not touch the fork leaves the source, and so the tag, alone.
   env.GIT_COMMITTER_DATE = "2026-10-20T09:00:00Z";

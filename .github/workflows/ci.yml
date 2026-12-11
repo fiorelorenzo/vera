@@ -175,7 +175,7 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      # No upstream tags in this checkout, so no release tag: the `src-` tag is the name the jobs
+      # A depth-one checkout cannot date the source, so no release tag: the `src-` tag is the name the jobs
       # below use, and the release-named one is for a deployment (`docs/fork.md`).
       # Under `base-image.lock`: two jobs of the same source tree (a PR and the push to main after its merge, on two runners) would both find no image and both pay the 7-minute build, and
       # one's `--prune` would run beside the other's `--ensure`. The second one waits and finds the image the first built.

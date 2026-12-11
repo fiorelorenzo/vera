@@ -1,12 +1,11 @@
 # The LibreChat fork: what lives where, and how upstream comes in
 
 `apps/librechat` is LibreChat (MIT, `danny-avila/LibreChat`) with this deployment's changes on
-top, kept as plain files of this repo, **with the fork's whole history** (LOR-629). It was a
-submodule (LOR-498) of a separate repository, which stays as it is, unarchived, as the
-record of what came before; nothing builds from it or pushes to it any more. The point of the
-layout is that the fork's code, its CI, its image build and the config that drives it are one
-checkout and one pull request, and that taking in an upstream release or a single upstream fix is
-one command plus the conflict resolution (`deploy/fork/upstream.mjs`).
+top, kept as plain files of this repo. The point of the layout is that the fork's code, its CI, its
+image build and the config that drives it are one checkout and one pull request, and that taking in
+an upstream release or a single upstream fix is one command plus the conflict resolution
+(`deploy/fork/sync.mjs`). The repo carries none of upstream's history: the release the fork is on is
+recorded in `deploy/fork/upstream.json` (below).
 
 There is no `product` branch any more: the trunk is `main`, like everything else in this repo,
 and a change to the fork is a commit under `apps/librechat/` landing through a PR with the
@@ -16,38 +15,26 @@ commit ceiling, no trailer, no rebase onto each tag), and the submodule on the s
 ## How the fork lives in this repo
 
 - **The files are a plain directory** outside the pnpm workspace: the fork has its own npm
-  lockfile and build (`apps/librechat/package-lock.json`, `npm ci` inside it). The workflow files
-  upstream ships under `apps/librechat/.github/` are inert, GitHub reads only the repository
-  root's, so an upstream merge that adds a workflow needs no "disable it first" step any more.
-- **The history is in this repo's history, not squashed.** `deploy/fork/import.mjs` merged the
-  fork's `product` with `-s ours --allow-unrelated-histories` and put its tree under the
-  directory with `git read-tree --prefix` (what `git subtree add` does without `--squash`). That
-  is load-bearing: upstream tags are merged with `git merge -X subtree=apps/librechat <tag>`, and
-  that merge needs a real merge base, an upstream commit the fork once merged. A squash import
-  would have no merge base, so its first upstream merge would treat every upstream line as new
-  and revert the fork's changes. Verified on the real tree before this landed: merging
-  `v0.8.8` this way reports the same 13 conflicts as the merge in the fork repo itself, and every
-  other file comes out byte-identical to that merge.
-- **What it costs.** A fresh bare clone of `main` was 3.0 MB before the import and is 224 MB
-  after (the fork's own clone holds 380 MB of packs because it carries every upstream branch; what
-  `product` reaches is 222 MB); the working tree adds 77 MB of source (5,497 files, no
-  `node_modules`). Every clone and every CI checkout pays the
-  history once; the self-hosted runner keeps its workspace, so it pays it once ever.
-- **Upstream's tags are not in this repo until you fetch them.** `git fetch upstream --tags`
-  (`upstream.mjs` does it) brings the `v*` tags `deploy/fork/base-tag.mjs` names a base image
-  after. **This repo never tags a release `v*`**: the names would collide with upstream's.
-- **Taking a newer fork tip in** (what `import.mjs` is also for, until the fork repo is fully
-  retired): `node deploy/fork/import.mjs` in a worktree on a branch of this repo fetches
-  `product` from the old fork repository (`--from <url>`, required) and merges it with `-X
-  subtree=apps/librechat`, its merge base being the tip taken last time, so only what the fork
-  changed since arrives and this repo's own edits under the directory stay. `--ref <ref>` picks
-  another branch or commit than `product`. Run from a checkout where `apps/librechat` is still the
-  gitlink it does the first import instead. Exit 2 is a merge conflict left in progress.
+  lockfile and build (`apps/librechat/package-lock.json`, `npm ci` inside it).
+- **The base of every merge is a record, not history.** A three-way merge needs the tree the fork
+  started from. `deploy/fork/upstream.json` holds the release the fork is on (`repo`, `tag`, `commit`
+  and the git `tree` of that tag), and `sync.mjs` rebuilds the base from it each time it runs
+  ("Taking in upstream" below). Nothing depends on how a sync PR lands in the history, so it may be
+  squash-merged.
+- **The files are what the build and the tests use, no more.** `deploy/fork/dropped-paths.txt` lists
+  what this repo does not carry of upstream's tree: its own GitHub workflows, repository and editor
+  setup, its other ways of deploying itself (compose files, Helm chart, collector config), its other
+  Playwright projects and the specs that only test those. `sync.mjs` leaves them out of the base and
+  of the release it merges, so a change upstream makes to one never arrives and never conflicts. A
+  path a kept build step, test or script reads does not belong in the list: add it only together with
+  its readers. `apps/librechat/Dockerfile` is upstream's, byte for byte; what the image needs beyond
+  it is the overlay (`deploy/overlay/`) and the checks of `deploy/fork/base-image.mjs`, which fails
+  when `/app/client/dist/assets` is empty.
 
 | Where | Holds |
 | -- | -- |
 | `main` | everything, the fork included; changes land by PR |
-| `sync/<what>` | made by `deploy/fork/upstream.mjs` off `origin/main` to take in an upstream release or fix; lands by PR, then deleted |
+| `sync/<tag>`, `sync/pick-<sha7>` | made by `deploy/fork/sync.mjs` off `origin/main` to take in an upstream release or fix; lands by PR, then deleted |
 | `pr/<topic>` | a change worth contributing, in a clone of the public fork, never here (below) |
 
 A merge conflicts where the fork edited upstream's own lines, so keeping the diff small is still
@@ -63,9 +50,6 @@ it safe to merge into and to extract a patch from without checking what else is 
 
 ## Guards
 
-- **`upstream` is fetch-only.** `upstream.mjs` adds it with a bogus push URL
-  (`DISABLED-never-push-to-upstream`), so `git push upstream` fails on the URL. Add it by hand the
-  same way if you need it before running the script.
 - **The fork repo's hooks are gone** (`deploy/fork-hooks/`: `commit-msg` checked nothing,
   `pre-push` guarded the fork's `main` mirror and `pr/*` branches against carrying product
   commits). With no mirror branch and no `pr/*` branch in this repo there is nothing for them to
@@ -86,10 +70,8 @@ it safe to merge into and to extract a patch from without checking what else is 
 
 `ci` requires every job that ran for the event to have succeeded. A push to main or a manual run is never cancelled and does not wait for the run before it (its concurrency group is its run id); a PR run is cancelled by the next push to the same PR. The fork repo's own workflows
 (`build`, `test`, `ci`, and the weekly `merge-probe`) are retired: `build` is `base`, `test` is
-the gate's Jest run, the merge probe is `.github/workflows/upstream-probe.yml` (Mondays 06:13 UTC: it
-merges the newest upstream `v*` tag into a throwaway branch off `main` with `-X
-subtree=apps/librechat` and files or updates one Linear issue saying whether it is clean or which
-files conflict; it never pushes; the pins of every other tool are bumped by hand with `deploy/pins/bump.mjs` instead, `docs/install.md`, "Pins", because a fork is taken in by merge and a pin is a value replaced). The repo-level runner of the old fork repository is no longer used
+the gate's Jest run, and nothing probes upstream for a new release (watch the releases of
+`danny-avila/LibreChat` on GitHub, or run `deploy/fork/sync.mjs`, which names the newest one); the pins of every other tool are bumped by hand with `deploy/pins/bump.mjs`, `docs/install.md`, "Pins". The repo-level runner of the old fork repository is no longer used
 and can be removed there (`sudo ./svc.sh uninstall`, then `gh api -X DELETE
 repos/<owner>/librechat/actions/runners/<id>`).
 
@@ -205,40 +187,47 @@ Read the diff once before pushing: a public push cannot be taken back, and nothi
 
 ## Taking in upstream
 
-`deploy/fork/upstream.mjs`, run from a worktree of this repo (it switches branches and rewrites
-files under `apps/librechat`, so never from the checkout the live services run from), merges an
-upstream release or takes one upstream fix into **a fresh branch off `origin/main`**, shifting
-upstream's paths under `apps/librechat` with `-X subtree`. It adds the `upstream` remote when it
-is missing (fetch-only), refuses a checkout with uncommitted changes to tracked files, never
-touches `main` and never pushes.
+This repo holds none of upstream's history, so a merge is given its base from a record.
+`deploy/fork/upstream.json` says which release the fork is on:
 
-```bash
-node deploy/fork/upstream.mjs release              # the newest v* tag (a final sorts after its -rc), into sync/<tag>
-node deploy/fork/upstream.mjs release v0.8.8       # one named tag
-node deploy/fork/upstream.mjs pick <full sha>      # one upstream commit, cherry-picked with -x, into sync/<sha7>
-node deploy/fork/upstream.mjs pick 17101           # one upstream PR (17101, #17101 or its URL), its own commits, into sync/pr-17101
+```json
+{ "repo": "danny-avila/LibreChat", "tag": "v0.8.9", "commit": "d4e85d2205...", "tree": "21c3da8407..." }
 ```
 
-`release` is `git fetch upstream --tags` then `git merge --no-ff -X subtree=apps/librechat <tag>`
-(message `chore(upstream): merge <tag>`). `pick` is `git fetch upstream` then `git cherry-pick -x
--X subtree=apps/librechat`, and `-x` is the record of which upstream commit it came from; it takes
-several shas, skips the commits already in the branch it starts from, and refuses a merge commit
-(take a release instead). A PR is fetched as `pull/<n>/head` and its commits over `upstream/main`
-are picked, oldest first; one merged without a squash is already inside `upstream/main` and has to
-be picked by sha. `--repo <path>` names another checkout, `--from <ref>` another starting point.
+`tree` is the git tree of that tag, the base of the next merge. `deploy/fork/sync.mjs`, run from a worktree of this repo
+(it switches branches and rewrites files under `apps/librechat`, so never from the checkout the live services run from), merges a release or takes
+single upstream commits into **a fresh branch off `origin/main`**. It refuses a checkout with uncommitted changes to tracked files, never touches `main` and never pushes.
 
-- **Clean run** (exit 0): the checkout is on the new branch, and the script prints the commit
-  count and the checks below.
-- **Conflicts** (exit 2): the files are listed (under `apps/librechat/`) and the merge or
-  cherry-pick is left in progress. Resolve them, `git add` each file, then `git commit` (release)
-  or `git cherry-pick --continue` (pick); or give up with `git merge --abort` / `git cherry-pick
-  --abort`, `git switch -`, `git branch -D sync/...`. `main` is untouched either way. A conflicted
-  hunk answers one question first: does the fork's change still exist upstream? Check the tag's tree
-  (`git grep <marker> <tag> -- <file>`), not the changelog, and when upstream absorbed it take
-  upstream's side and say so in the commit message.
-- **Anything else** (exit 1): refused or failed without a conflict (dirty tree, unknown tag, branch
-  name taken, no committer identity, `apps/librechat` still the submodule); a merge that fails
+```bash
+node deploy/fork/sync.mjs                    # the newest v* tag upstream has (a final sorts after its -rc), into sync/<tag>
+node deploy/fork/sync.mjs v0.8.10            # one named tag
+node deploy/fork/sync.mjs pick <full sha>... # single upstream commits, each its own commit here, into sync/pick-<sha7>
+```
+
+For a release it fetches the recorded tag and the new one (shallow, into a scratch repository: this repo never becomes shallow and takes in only the two trees),
+**refuses when the recorded tag no longer has the recorded tree** (upstream moved it, or the record is wrong: merging against another base would revert the fork's
+changes), puts both trees under `apps/librechat/` as two synthetic commits and merges the newer one on a branch whose first commit has the older one as a second parent
+(`chore(fork): merge upstream LibreChat <tag>`, message and `upstream.json` rewritten by the same commit). Nothing depends on the ancestry of what lands on `main`, so a sync
+PR may be squash-merged: the next run rebuilds the base from the record. `pick` does the same with one commit and its parent, takes the commit's message with a
+`(cherry picked from upstream commit <sha>)` line, skips what changes nothing here and leaves the record alone; for an upstream PR list its commits first
+(`gh pr view <n> -R danny-avila/LibreChat --json commits --jq '.commits[].oid'`). `--repo <path>` names another checkout, `--from <ref>` another starting point,
+`--upstream-url` another upstream.
+
+**What is dropped is listed once.** `deploy/fork/dropped-paths.txt` names the paths of upstream's tree this repo does not carry (see "How the fork lives in this repo").
+`sync.mjs` removes them from the base and from what it merges, at every sync, so upstream's changes to them neither arrive nor conflict. To drop another path, add it
+there and delete it in the same PR, together with whatever of the kept tree reads it (`git grep` for it, `package.json` scripts included).
+
+- **Clean run** (exit 0): the checkout is on the new branch, and the script prints the checks below.
+- **Conflicts** (exit 2): the files are listed with a count per kind (`UU`, `DU`, `UD`, `AA`, `UA`) under `apps/librechat/`, and the merge (or the pick, whose message is
+  ready for `git commit --no-edit`) is left in progress. Resolve them, `git add` each file, then `git commit`; or give up with `git merge --abort`, `git switch -`,
+  `git branch -D sync/...`. `main` is untouched either way. A conflicted hunk answers one question first: does the fork's change still exist upstream? Check the tag's tree
+  (`git grep <marker> <tag> -- <file>` in a clone of upstream), not the changelog, and when upstream absorbed it take upstream's side and say so in the commit message.
+- **Anything else** (exit 1): refused or failed without a conflict (dirty tree, unknown tag, a moved tag, branch name taken, no committer identity); a merge that fails
   midway puts the checkout back and removes the branch.
+
+The proof that it merges like a real history does: re-merging v0.8.9 onto a checkout of the tip before the original merge, with `v0.8.8` recorded as its base, reports the
+same 451 conflicts (367 content, 75 modify/delete, 5 file location, 4 add/add) the real merge had, and `sync.test.mjs` runs the same mechanism on two tiny trees
+(a clean merge, conflicts, a squash-merged sync followed by another, a moved tag, picks).
 
 **Resolving a large conflict list** (v0.8.9: 451 files, measured 2026-12-04, LOR-1164):
 
@@ -256,22 +245,18 @@ be picked by sha. `--repo <path>` names another checkout, `--from <ref>` another
 **Checks before the PR**, in `apps/librechat` on the new branch:
 
 1. `npm ci` when `package-lock.json` changed, then `npm run frontend`: it fails fast, and so does
-   `docker build` now (its frontend step is `set -e`, AGENTS.md "Traps"), but a local failure is cheaper.
+   `docker build` does (upstream's `npm run frontend && ...` chain), but a local failure is cheaper.
 2. `npm run test:all`, or the specs of the areas the merge touched.
 3. The seams: every "A merge of upstream must keep" bullet in the sections below names the lines a
    merge must not lose, and "The chat package, the host's slots and what a merge must keep" lists the fork's edits to `packages/chat` and `packages/client`; after a merge that touched those files, read them.
-4. After a release merge, `git describe --tags --abbrev=0 --match 'v*'` must print the tag just merged
-   (the script warns when it does not); otherwise the image would be named for a release it does not
-   contain.
-5. Build the base ("Building the image" below), boot it, grep a string you changed out of the served
+4. Build the base ("Building the image" below), boot it, grep a string you changed out of the served
    client chunk.
-6. `apps/librechat/eslint-suppressions.json` is upstream's record of the design lint rules' existing violations; fork files that the merge
+5. `apps/librechat/eslint-suppressions.json` is upstream's record of the design lint rules' existing violations; fork files that the merge
    brought under those rules are recorded in it with `npm run lint:design:suppress`, and the gate's ESLint step lints with it. Run `prettier --write` on `client/src`, `packages/client/src` and `packages/chat/src` after a merge: the Tailwind class order and the
    line breaks follow the merged config, and ESLint reports each file the CLI would rewrite.
 
 Then push the branch and open a PR into `main`; the PR's own CI runs the cheap gate, the trunk runs
-the suite after the merge. A merge of a release can add workflow files under `apps/librechat/.github/`;
-they are inert.
+the suite after the merge.
 
 ## The chat package, the host's slots and what a merge must keep (v0.8.9, LOR-1164)
 
@@ -378,7 +363,7 @@ can read it.
   persona) is a second `tenants/<id>/tenant.yaml`, built from the same `apps/librechat` and told
   apart only by the overlay's brand render.
 - A client deployment: their own repo, with its own copy of `apps/librechat` brought
-  in by `import.mjs` (or by `git subtree add` without `--squash`) and its own config. Not a
+  in as this repo's does (the tree, `deploy/fork/upstream.json` and `deploy/fork/dropped-paths.txt`, merged with `deploy/fork/sync.mjs`) and its own config. Not a
   directory here, because a client's code should not sit in the owner's private repo, and their
   upstream bumps happen on their schedule.
 
@@ -390,7 +375,6 @@ since LOR-629 it is built from this repo, with two commands from a checkout of `
 is fine, but `docker compose` and the services read the repo path they were started from):
 
 ```bash
-git fetch upstream --tags       # the v* tags the release tag below is read from; add the remote as "Guards" says
 node deploy/fork/base-image.mjs --ensure   # 7 minutes; instant when this source tree was already built
 node deploy/overlay/build.mjs --tenant <id>
 assistant up --tenant <id>      # node packages/cli/bin/assistant.mjs up --tenant <id>
@@ -413,10 +397,8 @@ tagged for this tree already carries it, `--prune` removes `src-*` tags older th
 each), `--no-release-tag` skips the second tag.
 
 **The base tag is `<upstream-tag>-product.<yyyymmddHHMM>.<tree7>`**
-(`v0.8.8-product.202610191432.a1b2c3d`), with no patch count in it: `<upstream-tag>` is the nearest
-`v*` release tag reachable from `HEAD` (`--match 'v*'` matters, upstream also tags Helm chart
-releases under `chart-*`, often on the same day as the app release, and plain `git describe
---abbrev=0` picks whichever is fewer commits away), `<yyyymmddHHMM>` is the committer time in UTC of
+(`v0.8.8-product.202610191432.a1b2c3d`), with no patch count in it: `<upstream-tag>` is the release
+`deploy/fork/upstream.json` records at `HEAD`, `<yyyymmddHHMM>` is the committer time in UTC of
 the last commit that changed `apps/librechat` (the source's time, not the build's and not an
 unrelated commit's, so a rebuild never invents a second name for it) and `<tree7>` is the first
 seven characters of the tree hash, which makes the tag unique and names the exact source. A version
@@ -437,10 +419,8 @@ the submodule's gitlink): they read `git rev-parse HEAD:apps/librechat`, look up
 tree, or by an old `docker build` with no label, fails with both trees named. Pass `--base <image>`
 to `ci-boot.mjs`, `run-det.mjs` or `build.mjs` to use a different one, the label check still holds.
 
-**This needs the `upstream` remote's tags.** The repo's own `origin` carries none of upstream's
-`v*` tags; a checkout that never fetched them (CI's `actions/checkout`) cannot derive the release
-name, which is why the `base` job tags only `src-<tree12>`, and why `images.yml` fetches upstream's
-tags (and the full history `git describe` walks) before it derives one.
+**A shallow checkout cannot date the source.** The tag's time is the last commit that changed `apps/librechat`, which a checkout of depth one does not have: the `base` job tags only
+`src-<tree12>` (`--no-release-tag`), and `images.yml` and `install-images.yml` check out the full history before they derive a release tag.
 
 Measured 2026-09-19: `npm ci` plus `npm run frontend` inside the image take **7m12s** and produce
 **4.4 GB**; the frontend build alone outside the container is 33s on this box. Upstream's
@@ -453,7 +433,7 @@ image with no build step. That stops working the moment a change touches both ha
 message channel does: mounting our own `client/dist` over a published image pairs a client built
 from one upstream commit with an API from another, and nothing reports the mismatch. One build
 from one source is the only shape where the two agree. The price is that an upstream bump is now
-`deploy/fork/upstream.mjs release` plus 7 minutes, instead of `docker pull`.
+`deploy/fork/sync.mjs` plus 7 minutes, instead of `docker pull`.
 
 Publishing the base to a registry (both platforms) is not wired: nothing in
 this repo's workflows pushes it, and the fork repo that was to do it is retired. Until something

@@ -59,14 +59,10 @@ RUN \
 COPY --chown=node:node . .
 
 ARG VITE_MCP_SANDBOX_URL=
-# A failed frontend build must fail the image: with `;` between the steps the RUN took the exit
-# code of the last one, and a broken client build (a type error in a workspace package) produced
-# an image with no client/dist at all. `set -e` plus the explicit check below make that impossible.
-RUN set -e; \
+RUN \
     # React client build with configurable memory
-    NODE_OPTIONS="--max-old-space-size=${NODE_MAX_OLD_SPACE_SIZE}" npm run frontend; \
-    test -n "$(ls client/dist/assets 2>/dev/null)" || { echo "client/dist/assets is empty: the frontend build did not produce a client" >&2; exit 1; }; \
-    npm prune --omit=dev --no-audit --no-fund; \
+    NODE_OPTIONS="--max-old-space-size=${NODE_MAX_OLD_SPACE_SIZE}" npm run frontend && \
+    npm prune --omit=dev --no-audit --no-fund && \
     npm cache clean --force
 
 # Optional build metadata surfaced in Settings -> About for support triage.

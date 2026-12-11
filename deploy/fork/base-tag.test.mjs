@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { forkBaseTag, forkTree, formatBaseTag, utcStamp } from "./base-tag.mjs";
+import { forkBaseTag, forkTree, formatBaseTag, readUpstreamRecord, utcStamp } from "./base-tag.mjs";
 
 const versionSort = (tags) => [...tags].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
 
@@ -57,14 +57,14 @@ function repoWith(t, prefix) {
   return { dir, git, at, touch };
 }
 
-test("forkBaseTag names the nearest v* tag, ignores chart-* tags and gives one source one tag", (t) => {
+const record = (tag) => `${JSON.stringify({ repo: "example/upstream", tag, commit: "c".repeat(40), tree: "d".repeat(40) })}\n`;
+
+test("forkBaseTag names the recorded release and gives one source one tag", (t) => {
   const { dir, git, at, touch } = repoWith(t, "base-tag-");
   at("2026-10-19T14:32:00Z");
-  git("commit", "-q", "--allow-empty", "-m", "release");
-  git("tag", "v1.0.0");
+  touch("deploy/fork/upstream.json", record("v1.0.0"));
   touch("apps/librechat/a.txt", "one\n");
   git("commit", "-q", "-m", "one");
-  git("tag", "chart-9.9.9");
   const one = forkBaseTag(dir);
   assert.equal(one, `v1.0.0-product.202610191432.${git("rev-parse", "HEAD:apps/librechat").slice(0, 7)}`);
 
@@ -82,13 +82,24 @@ test("forkBaseTag names the nearest v* tag, ignores chart-* tags and gives one s
   assert.notEqual(one, two);
   assert.match(two, /^v1\.0\.0-product\.202610211015\.[0-9a-f]{7}$/);
   assert.equal(forkBaseTag(dir, "HEAD~2"), one, "the same source always gets the same tag");
+
+  // A sync that moves the record to a new release names the next base for it, and the old ref keeps its name.
+  at("2026-10-22T08:00:00Z");
+  touch("deploy/fork/upstream.json", record("v1.1.0"));
+  touch("apps/librechat/a.txt", "three\n");
+  git("commit", "-q", "-m", "three");
+  assert.match(forkBaseTag(dir), /^v1\.1\.0-product\.202610220800\.[0-9a-f]{7}$/);
+  assert.equal(forkBaseTag(dir, "HEAD~1"), two);
 });
 
-test("forkBaseTag says to fetch upstream's tags when no v* tag is reachable", (t) => {
+test("forkBaseTag refuses a repo with no upstream record, or an incomplete one", (t) => {
   const { dir, touch, git } = repoWith(t, "base-tag-none-");
   touch("apps/librechat/a.txt", "x\n");
   git("commit", "-q", "-m", "x");
-  assert.throws(() => forkBaseTag(dir), /git fetch upstream --tags/);
+  assert.throws(() => forkBaseTag(dir), /deploy\/fork\/upstream\.json/);
+  touch("deploy/fork/upstream.json", `${JSON.stringify({ repo: "example/upstream", tag: "v1.0.0" })}\n`);
+  git("commit", "-q", "-m", "record");
+  assert.throws(() => readUpstreamRecord(dir), /has no "commit"/);
 });
 
 test("forkTree is the tree hash of apps/librechat, and refuses a repo without it", (t) => {
