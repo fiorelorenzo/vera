@@ -30,8 +30,8 @@ these differences:
   host's `0.0.0.0` or a bridge address would break the repo's loopback-only rule, so the double
   lives where only the head can see it. The host reads its journals with `docker exec`.
 - No overlay image: the brand stamp is not what this tier tests. The base image is still held
-  to the `apps/librechat` tree at HEAD (`assertBaseMatchesSource`), and it is the one the `base`
-  job builds for the `boot` job too (`deploy/fork/base-image.mjs`).
+  to the `apps/librechat` tree at HEAD (`assertBaseMatchesSource`), and it is the one the `image`
+  job builds for the `boot` step too (`deploy/fork/base-image.mjs`).
 - `ALLOW_REGISTRATION=true` for that one throwaway instance, so the run's user is created over
   HTTP and its random password never rides on an argv.
 

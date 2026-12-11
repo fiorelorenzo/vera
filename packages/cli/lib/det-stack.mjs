@@ -22,7 +22,7 @@
 // on the host or the bridge can reach it: no `0.0.0.0` bind anywhere. The cost is that the host
 // cannot talk to it either, so its journals are read with `docker exec` (`double`).
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
@@ -52,6 +52,7 @@ import {
   patchLibrechatYaml,
   prepareBindMounts,
   readForkSourceTree,
+  removeRunDir,
   sh,
   waitForHealth,
   writeStandInCredentialFiles,
@@ -259,7 +260,7 @@ export async function startDetStack({ base = defaultBaseImage(), apiPort = DET_A
     process.off("SIGINT", onSignal);
     process.off("SIGTERM", onSignal);
     if (started) sh("docker", [...composeArgs, "down", "-v", "--remove-orphans", "--timeout", "20"], { allowFail: true });
-    if (!keep) rmSync(runDir, { recursive: true, force: true });
+    if (!keep) removeRunDir(runDir, base);
   };
   process.on("SIGINT", onSignal);
   process.on("SIGTERM", onSignal);
