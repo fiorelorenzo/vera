@@ -153,7 +153,7 @@ jobs:
     name: fork lint, types and specs
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: apps/librechat
@@ -292,7 +292,7 @@ jobs:
     name: fork mock e2e suite, shard ${{ matrix.shard }} of ${{ strategy.job-total }}
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
     strategy:
       # A shard's failure must not hide another's.
       fail-fast: false
