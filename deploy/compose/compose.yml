@@ -153,7 +153,7 @@ services:
       # dispatch layer, which signs and sends. The VAPID private key never enters this
       # container, which runs third-party MCP servers and a browser (LOR-334).
       - ${ASSISTANT_PUSH_STATE:?set by assistant render}:/app/tenant-push
-      # The tenant's learned skills (LOR-497), read-only: `assistant-skills.service` writes the
+      # The tenant's learned skills (LOR-497), read-only: `skills` service writes the
       # working copy on the host and the head only ever reads it (hot-reloaded, see
       # `DEPLOYMENT_SKILLS_DIR` in librechat.env). A tenant without `features.skills` gets an
       # empty directory the head loads nothing from (`compose.env` names it, `render` creates it).
@@ -359,7 +359,7 @@ services:
     # (router-for-me, MIT), a mirror: never forked, never patched. The tag and the digest move together and are the same string as
     # `SUBSCRIPTION_PROXY_IMAGE` in packages/core/subscription-proxy.mjs (a test keeps them equal); the upgrade procedure is in the doc.
     # Behind the `subscription-proxy` profile, which `features.subscriptionProxy` puts into `compose.env` at render time
-    # (`packages/cli/lib/render.mjs`): it is a container with no systemd unit, on every deploy profile.
+    # (`packages/cli/lib/render.mjs`): it is not one of the product's `run-service.mjs` services.
     image: eceasy/cli-proxy-api:v8.0.40@sha256:0a0ed62b20fa48ad9a5321cef1fbe98a6c02237827b04ee30ecceb8fb39b36e0
     container_name: assistant-subscription-proxy
     profiles: [subscription-proxy]
@@ -618,7 +618,7 @@ services:
       start_period: 10s
 
   # ---------------------------------------------------------------------------------------------
-  # The compose profile's services (LOR-641, `deploy.profile: compose`, docs/install.md).
+  # The product's services (LOR-641, docs/install.md).
   #
   # Every service below is one service of the product, each behind a compose profile named after
   # it: `COMPOSE_PROFILES` in compose.env (written by `assistant render`, `packages/cli/lib/render.mjs`) lists

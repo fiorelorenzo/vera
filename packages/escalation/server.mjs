@@ -56,7 +56,7 @@ import { createSecretRoute } from "./secret-route.mjs";
 import { profileRecipient } from "./profile-recipient.mjs";
 import { createGateNotifier } from "./secret-notify.mjs";
 import { createGateRouting } from "./gate-routing.mjs";
-import { createGateDelivery, HEAD_DELIVERY } from "./gate-delivery.mjs";
+import { createGateDelivery } from "./gate-delivery.mjs";
 import { createHeadGateRoute, createHeadGateLink, createHeadGateForm, createHeadGateAnswer } from "./head-gate-route.mjs";
 import { createHeadAsks } from "./head-ask-route.mjs";
 import { createAsksFeed, dirSignature } from "./asks-feed.mjs";
@@ -101,7 +101,7 @@ const gateKeyFile = () => process.env.BROWSER_GATE_KEY_FILE ?? browserGateKeyFil
 
 const HOST = "127.0.0.1";
 // Overridable so a test or a one-off manual run can start its own instance without touching
-// the live `assistant-escalation.service`, which stays bound to 8321.
+// the live `escalation` service, which stays bound to 8321.
 // `ESCALATION_PORT=0` asks for any free port (a test's server); `PORT` is then the number the kernel gave, set once the server listens.
 let PORT = process.env.ESCALATION_PORT === "0" ? 0 : Number(process.env.ESCALATION_PORT) || 8321;
 // Gate polling is a plain trade of freshness against gate broker calls.
@@ -125,9 +125,7 @@ function log(...args) {
 // exists here, so it has to survive a restart. `decisionId` is the field that says "delivered" (it named a link
 // file when a link was minted; it is `head` now, `gate-delivery.mjs`).
 //
-// A record written before LOR-585 named a Linear session and approver. Those fields are dropped on
-// load; a record without a `decisionId` was never pushed, so a gate still pending under one is
-// delivered now (nothing is listening on the Linear side any more).
+// A record without a `decisionId` was never pushed, so a gate still pending under one is delivered now.
 
 function loadState() {
   if (!existsSync(STATE_FILE)) return { postedGates: {} };
@@ -136,13 +134,10 @@ function loadState() {
     const postedGates = {};
     for (const [gateId, rec] of Object.entries(parsed.postedGates ?? {})) {
       const closedAt = closedAtOnLoad(rec, Date.now(), GATE_CLOSE_WINDOW_MS);
-      // LOR-673: a gate pushed before the cutover carries a link to a page that no longer exists. While it is still
-      // pending it is delivered again, as a path of the app; one already answered keeps its record.
-      const legacyLink = rec.decisionId && rec.decisionId !== HEAD_DELIVERY && !rec.resolvedAt;
       postedGates[gateId] = {
         runId: rec.runId,
         postedAt: rec.postedAt,
-        ...(rec.decisionId && !legacyLink ? { decisionId: rec.decisionId } : {}),
+        ...(rec.decisionId ? { decisionId: rec.decisionId } : {}),
         ...(rec.tag ? { tag: rec.tag } : {}),
         ...(rec.silent ? { silent: true } : {}),
         ...(rec.resolvedAt ? { resolvedAt: rec.resolvedAt } : {}),

@@ -297,7 +297,6 @@ test("render all writes librechat.yaml, librechat.env, secrets.env (0600) and th
     assert.ok(existsSync(join(outDir, "compose.env")), "compose.env");
     assert.ok(existsSync(join(outDir, "caddy", "Caddyfile")), "the proxy's Caddyfile");
     assert.match(readFileSync(join(outDir, "compose.env"), "utf8"), new RegExp(`^ASSISTANT_TENANT_DIR=\\S*${basename(tenantDir)}$`, "m"), "compose.env carries the directory the tenant was resolved from");
-    assert.ok(!existsSync(join(outDir, "systemd")) && !existsSync(join(outDir, "nginx")), "no host unit and no nginx vhost: those profiles are gone");
 
     const mode = statSync(join(outDir, "secrets.env")).mode & 0o777;
     assert.equal(mode, 0o600);
@@ -427,7 +426,7 @@ test("render with features.subscriptionProxy: the profile, the port, the proxy's
 
 test("composeEnvContent: features.subscriptionProxy adds its profile", () => {
   const args = { outDir: "/out", repoRoot: "/repo", image: "img:1", data: "/data", pushState: "/push" };
-  const tenant = { id: "homebase", deploy: { profile: "compose" }, features: { meilisearch: true, subscriptionProxy: true }, servers: [] };
+  const tenant = { id: "homebase", deploy: {}, features: { meilisearch: true, subscriptionProxy: true }, servers: [] };
   assert.match(composeEnvContent(tenant, args), /^COMPOSE_PROFILES=meilisearch,subscription-proxy$/m);
 });
 
@@ -596,12 +595,11 @@ test("planFeatureChecks: the skills loop needs only the model of its own service
 
 const skillsTenant = { id: "t", features: { skills: true }, skills: { port: 8323 }, models: { services: { skills: { model: "claude/claude-sonnet-5" } } }, credentials: { SKILLS_API_KEY: "skills.token" }, voices: [{ id: "chat" }, { id: "acme" }] };
 const healthyStatus = {
-  repo: { lastPushOk: true, dirty: false, count: 0 },
+  repo: { lastPushOk: true, dirty: false },
   learner: { model: "m" },
   agents: ["chat", "acme"],
   scope: { updated: [], unchanged: ["chat", "acme"], missing: [], error: null },
   libraries: { people: 1, skills: 2, broken: [] },
-  migration: { complete: true, learned: { moved: [], remaining: [] }, database: { readable: true, error: null, people: {} } },
 };
 const statusOf = (body, ok = true) => async () => ({ ok, status: ok ? 200 : 500, json: async () => body });
 
@@ -661,7 +659,7 @@ test("checkOpenIdConfig: a non-200 discovery response skips, naming the status",
 
 // --- doctor: --offline (LOR-408) -------------------------------------------------------------
 
-test("runDoctor --offline: every live check reports skipped (offline), exit 0, even for a tenant on a domain and units that do not resolve on this box", async () => {
+test("runDoctor --offline: every live check reports skipped (offline), exit 0, even for a tenant on a domain and services that do not resolve on this box", async () => {
   const tenantDir = fixtureTenantDir({ meilisearch: true });
   try {
     const { report, exitCode } = await withEnvOverride({ ASSISTANT_TENANT_DIR: tenantDir }, () =>
@@ -669,7 +667,7 @@ test("runDoctor --offline: every live check reports skipped (offline), exit 0, e
     );
     assert.equal(exitCode, 0);
     assert.deepEqual(report.tunnel, { name: "assistant.homebase.example.com", status: "skipped", reason: "offline" });
-    assert.ok(report.units.every((u) => u.status === "skipped" && u.reason === "offline"));
+    assert.ok(report.services.every((u) => u.status === "skipped" && u.reason === "offline"));
     assert.deepEqual(report.search, [{ name: "meilisearch", status: "skipped", reason: "offline" }]);
     // LOR-411: the gws row is gated by the server list, not a feature flag; this fixture
     // declares no oauth-user server, so offline doctor must carry no gws row at all.
@@ -873,7 +871,7 @@ test("composeEnvContent: ASSISTANT_SKILLS is the working copy with the feature o
 
 test("composeEnvContent: on the compose profile the head mounts the directory the skills service writes, under the services' home", () => {
   const args = { outDir: "/out", repoRoot: "/repo", image: "img:1", data: "/data", pushState: "/push", stack: { lines: [], profiles: [], svcHome: "/srv/home" } };
-  const tenant = { id: "acme", domain: "a.b", features: { skills: true }, skills: {}, deploy: { profile: "compose" } };
+  const tenant = { id: "acme", domain: "a.b", features: { skills: true }, skills: {}, deploy: {} };
   assert.match(composeEnvContent(tenant, args), /^ASSISTANT_SKILLS=\/srv\/home\/\.local\/share\/assistant\/acme\/skills$/m);
 });
 
@@ -927,7 +925,7 @@ test("render compose creates the artifacts mount source for a tenant with the fe
   }
 });
 
-// --- doctor: the watch server and the two LOR-560 units ------------------------------------
+// --- doctor: the watch server and the two LOR-560 services ------------------------------------
 
 test("checkServer: the fixture's watch entry passes a real watch_list call with the right bearer and fails with another", async () => {
   const stateDir = tempDir("cli-test-watch-");
@@ -959,7 +957,7 @@ test("checkServer: the fixture's watch entry passes a real watch_list call with 
   }
 });
 
-test("runDoctor reports the notifier and watch units for a tenant that enables them, and no notifier unit once its flag is off", async () => {
+test("runDoctor reports the notifier and watch services for a tenant that enables them, and no notifier service once its flag is off", async () => {
   const names = async (features) => {
     const tenantDir = fixtureTenantDir(features);
     try {
@@ -972,14 +970,14 @@ test("runDoctor reports the notifier and watch units for a tenant that enables t
     }
   };
   const on = await names({});
-  assert.ok(on.units.some((u) => u.name === "assistant-routine-notify"));
-  assert.ok(on.units.some((u) => u.name === "assistant-watch"));
+  assert.ok(on.services.some((u) => u.name === "assistant-routine-notify"));
+  assert.ok(on.services.some((u) => u.name === "assistant-watch"));
   assert.ok(!on.features.some((f) => f.name === "routineNotify" || f.name === "watch"));
   assert.ok(on.servers.some((srv) => srv.name === "watch"));
   const off = await names({ routineNotify: false });
-  assert.ok(!off.units.some((u) => u.name === "assistant-routine-notify"));
+  assert.ok(!off.services.some((u) => u.name === "assistant-routine-notify"));
   assert.ok(off.features.some((f) => f.name === "routineNotify" && f.status === "skipped"));
-  assert.ok(off.units.some((u) => u.name === "assistant-watch"));
+  assert.ok(off.services.some((u) => u.name === "assistant-watch"));
 });
 
 /** The fixture with `features.artifacts` on, the `ARTIFACTS_API_KEY` credential and an `artifacts` server on `port` (LOR-649). */
@@ -1012,7 +1010,7 @@ function artifactsTenantDir(port = 8327) {
   return dir;
 }
 
-// --- doctor: the pages server and its unit (LOR-545) ----------------------------------------
+// --- doctor: the pages server and its service (LOR-545) ----------------------------------------
 
 /** The fixture with `features.pages` on, the `PAGES_API_KEY` credential and a `pages` server on `port`. */
 function pagesTenantDir(port = 8325) {
@@ -1068,7 +1066,7 @@ test("checkServer: a pages entry passes a real page_list call with the right bea
   }
 });
 
-test("runDoctor reports the pages unit and server row only for a tenant that enables pages, and a skipped feature line otherwise", async () => {
+test("runDoctor reports the pages service and server row only for a tenant that enables pages, and a skipped feature line otherwise", async () => {
   const run = async (tenantDir) => {
     try {
       const { report } = await withEnvOverride({ ASSISTANT_TENANT_DIR: tenantDir }, () =>
@@ -1080,11 +1078,11 @@ test("runDoctor reports the pages unit and server row only for a tenant that ena
     }
   };
   const on = await run(pagesTenantDir());
-  assert.ok(on.units.some((u) => u.name === "assistant-pages"));
+  assert.ok(on.services.some((u) => u.name === "assistant-pages"));
   assert.ok(on.servers.some((srv) => srv.name === "pages"));
   assert.ok(!on.features.some((f) => f.name === "pages"));
   const off = await run(fixtureTenantDir());
-  assert.ok(!off.units.some((u) => u.name === "assistant-pages"));
+  assert.ok(!off.services.some((u) => u.name === "assistant-pages"));
   assert.ok(!off.servers.some((srv) => srv.name === "pages"));
   assert.ok(off.features.some((f) => f.name === "pages" && f.status === "skipped"));
 });

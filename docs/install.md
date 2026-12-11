@@ -171,7 +171,6 @@ project.
   `memory.loopbackPorts: { api, ui }` (off by default) is the older door, for a tool that cannot be pointed at the gate: it publishes Hindsight's API and UI on the host's `127.0.0.1` only, through a small forwarder container on the
   memory bridge (`hindsight-loopback`, compose profile of the same name, ports in `compose.env`), so a coding agent that keeps a
   devbox's `127.0.0.1:8888` and the same API key keeps working against the install's one archive, past the gate (`docs/servers/hindsight.md`). Never on another interface.
-- **Not here.** Moving the banks a devbox already holds into an installation is the migration (LOR-768); this installer starts a new archive.
 
 ## Backup and restore (LOR-778)
 
@@ -221,7 +220,7 @@ conversation, message or uploaded file, no saved artifact, no browser profile ma
 something. In order: the whole file is read first (a wrong passphrase, a damaged or cut-off copy stops it here, with nothing changed), the installation is stopped, the tenant and its history, the
 keys and the credentials are put back, `assistant render` runs with them, then every directory, the database (its data directory is emptied so it starts again with the restored password,
 then loaded), and the volumes; the head's image is built again from the restored brand and `assistant up` starts everything and runs `doctor`. Sign in with the account you had: the
-accounts are the copy's, not the installer's first admin. `--dry-run` reads the copy and says what it would replace; `--skip-up` stops after the files are in.
+accounts are the copy's, not the installer's first admin. Before it renders, restore makes the credentials the tenant names that the copy does not have (a browser voice's bearer from the install's master secret, a generated key, a marker for a vendor's token that it cannot make), and keeps every one the copy has. `--dry-run` reads the copy and says what it would replace; `--skip-up` stops after the files are in.
 
 To prepare the target, run `install.sh --id <the copy's tenant id> [--features full, for a copy with browser profiles] --skip-up`: it writes and renders the installation and builds the images, and starts nothing. `restore` then starts only what it asks questions of, the database, and puts the files, the database and the volumes (browser profiles included) in; it needs no head running.
 
@@ -229,25 +228,6 @@ To prepare the target, run `install.sh --id <the copy's tenant id> [--features f
 written through a container that mounts it, which must be writable by uid 1000), a schedule (every day or week at a time, how many copies to keep) and the key the product holds so that
 a scheduled copy needs nobody. The first copy makes that key (`<config home>/backup/<id>.key`, 0600) and shows it once; it is in no copy, a copy is never written where it is,
 and `restore --key-file` opens every copy made from the area. The copies are restored with `restore`, on a fresh installation, not from the area.
-
-### Moving this box's devbox into a compose installation (one time)
-
-`assistant backup --from-devbox --tenant <id>` reads a devbox layout (`~/.config/assistant`, the credentials directory `install.env` names, `~/.local/state/assistant/<id>`, the head's
-data directory with its database, Hindsight's, OpenWA's and Telegram's volumes, the services' state under `~/.local/state`, and one Chrome user-data directory per profile under
-`~/.local/share/chrome-profiles`) into the same kind of file. It is read-only on the source:
-
-- the database is dumped by the running database container, or, when that is not running, from a **copy** of its data directory opened by a throwaway container;
-- a volume that a running container uses is refused (`--quiesce` stops that container for the copy and starts it again); stop the writers first, as the cutover checklist does;
-- the Google sign-ins of the hosted accounts (`hosted: { kind: google-workspace, email: ... }` servers of the tenant file) are carried too: for each such server, the file the devbox's server wrote when the person signed in, `~/.local/state/agents-mcp/<client>/google*/credentials/<address>.json`
-  (found by the address), is put at `data/gws-accounts/<server name>/credentials/<address>.json`, where the account's container reads it. Each file is read where it is (nothing on the devbox is written); a server with no `email`,
-  or whose address has no sign-in here, is named in the log and carries nothing (sign in again from the head), and an address signed in under two clients is refused;
-- a Chrome profile is copied without its caches and locks (`--profile personal=chat` carries the devbox directory `personal` as the browser profile `chat`, which is how a voice of the compose tenant names its own browser; without `=` the directory's own name is the profile's), and is put into a browser profile volume of the compose installation on restore (`install.sh --features full`, so that the tenant has a
-  `containerBrowser`), owned by the browser's user. Cookies that Chrome encrypted with a keyring of the devbox's login session do not open in the container: sign those profiles in again
-  with a cookie export in Settings. The container's Chrome keeps its secrets in Chrome's basic store (`--password-store=basic`), so a profile whose devbox Chrome used the basic store opens as it is.
-
-On the new machine run `install.sh --id <the tenant's id> ...`, then `install.sh restore <copy>`. A devbox copy brings the devbox's tenant file (`deploy.profile: tunnel`, which no longer loads): restore
-puts everything in place and does **not** start the installation, since that tenant is not a compose one; make it one (`deploy.profile: compose`), run `install.sh` again to make the
-credentials the compose services need (it keeps every credential that exists, derives each browser voice's bearer from the install's master secret, and leaves a marker, reported, for a token it cannot make, such as a vendor's), then `assistant up`. When the tenant the copy carries is already a compose one (the cutover's: its file is taken from the tenants root named when the copy was made), restore does that part itself: before it renders it makes the credentials the tenant names that the copy does not have (a browser voice's bearer from the install's master secret, a generated key, a marker for a vendor's token), keeps every one the copy has, and starts the installation. A volume of the devbox's other projects is read from its own name; `--hindsight-volume`, `--openwa-volume` and `--telegram-volume` name a copy of it instead (a live volume is copied first with `docker run --rm -v <volume>:/src:ro -v <copy>:/dst alpine cp -a /src/. /dst/`, so nothing is stopped). The credentials the installer made that the copy does not have are kept.
 
 Proofs and limits: `docs/design/backup-proof-2026-11-01.md`.
 
@@ -388,8 +368,7 @@ added without a bump for it.
 | gitleaks | `.github/workflows/ci.yml` | version and the sha256 of the tarball |
 
 What is not in the manifest: the Debian packages of the base images (they float with the image's own repository, which the Dockerfiles say), the actions a workflow `uses`, the dependency tree of `apps/librechat` (its own lockfile,
-Dependabot) and `apps/librechat` itself (`upstream-probe.yml` below), the Node version of `.nvmrc`, and the devbox's own compose files under `packages/memory` (held at the Hindsight version its one-time merge script is written
-against), `packages/openwa` and `packages/telegram`, of which only the OpenWA and telegram-mcp lines follow the manifest.
+Dependabot) and `apps/librechat` itself (`upstream-probe.yml` below), the Node version of `.nvmrc`, and the standalone compose files under `packages/openwa` and `packages/telegram`, of which only the OpenWA and telegram-mcp lines follow the manifest.
 
 **The manifest.** One entry per tool, nothing in the code names one. `sites` are the places it is pinned: a file and a regular expression whose named groups (`version`, `digest`, `amd64`, `sha256`, `commit`...) are the values, and
 which is read and rewritten at every place it occurs in the file. `source` says where the newest release is found (a GitHub release or tag, npm, a listing page, a JSON document, Docker Hub's tags, or a floating tag whose digest is the
@@ -513,20 +492,20 @@ the tenant's features decide what runs (`docker compose ps` in `home/.local/stat
 | `skills`, `watch`, `pages`, `routine-notify`, `artifacts` | the learning loop, URL and price watches, saved documents, notices of scheduled chats, the artifacts service | services |
 | `settings`, `docker-guard-settings` | the Settings area's apply path (`features.settings`, on in `standard` and `full`), and the only Docker it may call | services |
 | `memory-gate`, `hindsight` | the memory gate every agent reaches memory through, and Hindsight behind it with its database in a volume (`features.memory`, on in `standard` and `full`; the section above). `hindsight` is a third party's image and a container of the project like `gws`: no `run-service.mjs`, no row in `service-spec.mjs`, a profile from the feature flag, a file of its own rendered by `assistant render` | services, `ghcr.io/vectorize-io/hindsight`, pinned |
-| `budget-guard`, `reap` | the two timers, run by `run-service.mjs` on the schedule of their unit. `reap` is the hourly pass that removes the worktree a killed worker left (a run's own end removes its own at once); it follows `dispatch`, joins its process namespace to tell a live run from a dead one, and holds no credential | worker, worker |
+| `budget-guard`, `reap` | the two scheduled jobs, run by `run-service.mjs` on their own schedule (`packages/install/schedule.mjs`). `reap` is the hourly pass that removes the worktree a killed worker left (a run's own end removes its own at once); it follows `dispatch`, joins its process namespace to tell a live run from a dead one, and holds no credential | worker, worker |
 | `self-monitor`, `docker-guard-monitor` | the installation's own check (`features.selfMonitor`, on in `standard` and `full`; "The installation tells you when a part stops working", below) and the read-only Docker it asks which containers run, a fifth timer on a one-minute schedule | services |
 | `proxy` or `tunnel` | the ingress | `caddy`, `cloudflared` |
-| `subscription-proxy` | each person's own Claude and ChatGPT plan, served to the head with no API key (`features.subscriptionProxy`, off by default; `docs/servers/subscription-proxy.md`). A container of the project like `gws`, not a `run-service.mjs` one: it has no unit, so it is not in `service-spec.mjs`; its profile comes from the feature flag on every deploy profile | `eceasy/cli-proxy-api`, pinned |
+| `subscription-proxy` | each person's own Claude and ChatGPT plan, served to the head with no API key (`features.subscriptionProxy`, off by default; `docs/servers/subscription-proxy.md`). A container of the project like `gws`, not a `run-service.mjs` one: it is not in `service-spec.mjs`; its profile comes from the feature flag on every deploy profile | `eceasy/cli-proxy-api`, pinned |
 | `gws-accounts` | one Google account per `hosted: { kind: google-workspace }` server, each its own process on its own loopback port and pinned to its account by a guard; the accounts' sign-ins are in `data/gws-accounts/` (`docs/servers/gws.md`, "Several accounts") | `ghcr.io/taylorwilsdon/google_workspace_mcp`, pinned |
 | `hindsight-relay`, `agents-probe` | the paths a container takes to the host's services, as containers of their own. `hindsight-relay` (profile of the same name, only with a memory model on a plan) forwards port 8334 at `172.30.6.12` on Hindsight's bridge to the memory gate's `model-relay.sock`; `agents-probe` (profile `dispatch`) is shaped like a coding agent's container (the agents' network, the agents' directory of sockets read-only, `agent-entry.mjs`) and its healthcheck asks each channel of the agents at the loopback address an agent is given. Both are healthchecked, as are `dispatch` (`run.sock` accepts) and `memory-gate` (`memory.sock`) | services |
 | `openwa` | WhatsApp, for the servers with `hosted: { kind: openwa }`: one container, one session and one operator key limited to it for each person who linked theirs (`docs/servers/openwa.md`) | `ghcr.io/rmyndharis/openwa`, pinned |
 | `telegram-mcp`, `telegram-gate`, `telegram-login` | Telegram, for the servers with `hosted: { kind: telegram }`: `telegram-mcp` is a supervisor with one process of upstream's server for each person who signed in (on a network of its own), in front of it a gate on loopback that answers 401 to any request without a person's bearer and sends each bearer to that person's own process, and an idle container of the server's image that the Connections page signs each person's account in with (`docs/servers/telegram.md`) | `telegram-mcp` built from the commit of its v3.3.1 tag, and `caddy` |
 
-The last three rows are the **servers the install hosts** (below): third parties' images, so no `run-service.mjs` and no unit, like `gws` and `subscription-proxy`. They are in `service-spec.mjs` all the same, as `HOSTED_CONTAINERS`,
+The last three rows are the **servers the install hosts** (below): third parties' images, so no `run-service.mjs`, like `gws` and `subscription-proxy`. They are in `service-spec.mjs` all the same, as `HOSTED_CONTAINERS`,
 and a test fails when that table and `compose.yml` disagree on a container's profile, image, published address or state.
 
 What a service runs, and with which environment, is `packages/install/service-spec.mjs`, computed from the tenant
-with the same function the unit renderer uses; a test reads every unit template and fails when the two disagree.
+with the same function the services read it with; a test fails when it and `compose.yml` disagree.
 Every service is confined the same way (`deploy/compose/compose.yml`): uid 1000, a read-only root filesystem with a
 tmpfs `/tmp`, no Linux capability, no privilege gain, the credentials and the tenant mounted read-only over the home.
 
@@ -576,7 +555,7 @@ A tenant's server is an address the head calls (`transport.url`) or a command it
 | A server that used to be | Becomes | Where it lives |
 | --- | --- | --- |
 | a `gws-*.service` on a host port, one per Google account | the same entry with `hosted: { kind: google-workspace, clientFile: <file> }`; the url keeps its port | `gws-accounts`, one process per account, stores in `data/gws-accounts/<server name>/` |
-| `dbhub-*`, started from `/app/data/mcp/node_modules/@bytebase/dbhub` | the same command with `/app/mcp/node_modules/@bytebase/dbhub` | the head's image: the overlay build installs it from `deploy/overlay/mcp/package-lock.json`, so a rebuilt data volume loses nothing. A hand-written `dbhub-*` server becomes the catalog's PostgreSQL connector with `assistant connector migrate-postgres` (LOR-834, `docs/servers/database.md`) |
+| `dbhub-*`, started from `/app/data/mcp/node_modules/@bytebase/dbhub` | the same command with `/app/mcp/node_modules/@bytebase/dbhub` | the head's image: the overlay build installs it from `deploy/overlay/mcp/package-lock.json`, so a rebuilt data volume loses nothing. |
 | `npx -y <package>`, unpinned, fetched into the head's cache at every start | the same command with the package at an exact version (`<package>@1.2.3`): the tenant file refuses it otherwise (LOR-1161) | the head's image: the overlay build fetches each pinned `npx` package into the `npx` cache once (`deploy/overlay/mcp/warm-npx.mjs`), so no start of a head, the running one or the next an update starts beside it, downloads or writes into a shared cache |
 | a browser mount through `/app/browser-guard/mcp-shim.mjs` from the checkout | the same command; the shim is in the head's image (`deploy/overlay/build.mjs` copies `packages/browser-guard`), and compose.yml mounts nothing of the checkout into the head | the head's image |
 | OpenWA, a container of its own compose project | `hosted: { kind: openwa, account }` and an `owner` on each person's server at `http://127.0.0.1:2785/mcp` | `openwa`, each person's WhatsApp login (a session of their own) in the volume `openwa-data` |
@@ -705,9 +684,6 @@ act for them). From then on a run of theirs on a repository works only if their 
 (a run can go on for hours); it pushes its branch, and **the pull request is opened as the person**, with their own GitHub access, which the agent never holds (`docs/servers/dispatch.md`,
 "The GitHub App"). A person disconnects in the same place.
 
-Updating from a release that had the token connection (LOR-781): a tenant file that still names `dispatch.github`, or a key on a repository (`dispatch.repos[].credential`), does not load and
-says which line to delete; delete them (and the credentials they name, `CONN_GITHUB`, `CONN_REPO_*`), then make the app. A migration only adds, so the file is yours to edit.
-
 A GitHub Enterprise server is one more host you name in the tenant file (`dispatch.repoHost`), and the app is then on that host or on github.com, one of the two;
 `docs/servers/dispatch.md`, "Repositories added from Settings".
 
@@ -734,7 +710,6 @@ A `tunnel` is run one of two ways, and the tenant file names one (LOR-768):
 
 ```yaml
 deploy:
-  profile: compose
   ingress:
     kind: tunnel
     tunnelTokenRef: TUNNEL_TOKEN          # remotely managed: the routes are set in Cloudflare's dashboard
@@ -742,7 +717,6 @@ deploy:
 
 ```yaml
 deploy:
-  profile: compose
   ingress:
     kind: tunnel
     tunnelCredentialsRef: TUNNEL_CREDENTIALS   # locally managed: the credential is the file `cloudflared tunnel create` wrote
@@ -754,7 +728,7 @@ credentials:
 A locally managed tunnel is the shape a devbox's `~/.cloudflared/config.yml` plus `<id>.json` already has: copy `<id>.json` to `<clients dir>/<tenant>/cloudflared-tunnel.json` (0600), name it as above, and
 `assistant render` writes the routing table itself, `<state>/tunnel/config.yml`: one rule per hostname of the tenant (`domain`, then `domainAliases`) to the head on `http://127.0.0.1:3080`, and a 404 for any
 other name. The credentials are not in that file: they are `TUNNEL_CRED_CONTENTS` in the 0600 `tunnel.env`, and a file that is not this tunnel's (its `TunnelID` is not `tunnelId`) stops the render. Nothing is set in the
-dashboard: the DNS records of the hostnames already point at the tunnel. A second connector for the same tunnel id shares the traffic with the first, so stop the old one (a devbox's `assistant-tunnel.service`, `deploy/tunnel/config.yml`) before this one starts.
+dashboard: the DNS records of the hostnames already point at the tunnel. A second connector for the same tunnel id shares the traffic with the first, so stop the old one (a devbox's `tunnel` service, `deploy/tunnel/config.yml`) before this one starts.
 
 The proxy sets security headers, upload ceiling and
 long timeouts for a streamed answer, and the authorization server's fixed paths for a tenant with an `oauth-user` server
@@ -800,9 +774,7 @@ To upgrade, `install.sh update` ("Updating, rolling back and the version"). To r
 
 ## One way to run
 
-Vera has one way to run: this installation (LOR-1126). There is no host profile: no `systemd --user` units, no `cloudflared` or nginx on the host, no `~/infra/librechat`, no
-`assistant render systemd`. A tenant file is `deploy.profile: compose` (the default); a file that names the old `tunnel` or
-`ec2-nginx` profile or `deploy.credentialRoot` fails to load with a message saying to use `compose`. `containerHarness` is refused without `features.dispatch`. A box that ran the old devbox layout moves in with the one-time migration above.
+Vera has one way to run: this installation (LOR-1126). Every service is a container of one compose project, nothing runs on the host but Docker, and the tenant file has no key to choose another. `containerHarness` is refused without `features.dispatch`.
 
 ## Proof: the install in a host with nothing of this machine (LOR-769)
 

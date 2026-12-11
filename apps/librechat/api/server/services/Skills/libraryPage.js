@@ -10,7 +10,7 @@
  *    edited and deleted through the library, by its id as everywhere on the page;
  *  - the answer of a write carries the skill, and the registry is reloaded once before it goes out (`checkDeploymentSkillsNow`), so
  *    the page's next list has it instead of waiting for the watch's next tick; with no watch running the answer still carries it;
- *  - once the person's database skills are copied (`databaseCopy.complete`), a database id answers not found.
+ *  - a database id answers not found.
  *
  * The person is always `req.user`. A name or an id in the request only says WHICH of their skills.
  */
@@ -163,7 +163,7 @@ function createLibraryPageHandlers(library) {
             ? await onOwn(req, res, skill)
             : next();
         }
-        if (await library.copyComplete(req.user)) {
+        if (library.enabled()) {
           return res.status(404).json({ error: 'Skill not found' });
         }
         return next();

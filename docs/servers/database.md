@@ -2,8 +2,7 @@
 
 A voice can query a Postgres database through `@bytebase/dbhub`, as a connector a person adds from the Connectors area (LOR-834): the catalog's **PostgreSQL** entry, `id: postgres`,
 `auth.kind: "database"`. Whoever holds `connectors.add_supported` and `credentials.write` fills in a form, the wizard proves the connection, and the connector is a server of the tenant file
-like any other, named after what the person called it (`postgres`, `postgres-2`, ...). Before LOR-834 each database was a hand-written stdio server in `tenant.yaml` (`dbhub-staging-acme`);
-"Moving a hand-written server" below says how those become catalog connectors without anybody typing a connection again.
+like any other, named after what the person called it (`postgres`, `postgres-2`, ...).
 
 ## What the person fills in
 
@@ -68,25 +67,6 @@ list can see it (the `--read-only` argument and `readTools`), never in a credent
 - **Read only** (the default): `search_objects` and `execute_sql` run without asking, and the connector is safe to give to a voice that also reads the web and mail.
 - **Not read only**: `search_objects` runs unasked; `execute_sql` asks first, every time, and a statement that changes data runs with whatever the database user may do. Check what role the user is
   (`has_database_privilege(..., 'CREATE')` and a DML grant): a master role can create, insert, update and delete. The better protection is a dedicated Postgres role with only the grants the voice needs.
-
-## Moving a hand-written server
-
-An update loads a tenant with its old hand-written servers as they are (nothing refuses the old shape, and the head neither edits nor tests it: it is listed under what the installation runs). The move is one command, run by the operator after the
-update, and is one change of the tenant's history (`assistant config undo` takes it back):
-
-```sh
-assistant connector migrate-postgres --tenant <id> --dry-run   # what it would do, nothing written
-assistant connector migrate-postgres --tenant <id>
-```
-
-For every stdio server whose script runs dbhub (`sh -c` writing the TOML with a heredoc or with one `printf` whose format string holds `dsn = "%s"` and, optionally, the literals `ssh_host`, `ssh_port` and `ssh_user` separated by `\n`, the key written from a base64 variable such as `SSH_KEY_B64`, optionally `readonly = true`) it reads the DSN and the key through the vault, splits the DSN
-into host, port, database, user, password and SSL mode (a DSN with no `sslmode` becomes `disable`, which is what dbhub did), writes the connection as the new credential `CONN_<NAME>_CONNECTION` and replaces the server in place **under
-the same name**, so every voice that mounts it, and every `deny` or `keep` that names it, keeps working. A title the server had is kept, otherwise it is `PostgreSQL <the name without dbhub>`. The old DSN and key credentials leave the tenant file when no server uses
-them any more; their files stay in the credential directory until the operator removes them. What changes for the voice: `readTools` and `approval` are now the catalog's (`execute_sql` runs unasked only for a server whose script said `readonly = true`), and `healthcheck`, `limit` and any other field of the old
-entry are dropped.
-
-A server it cannot carry over exactly is left as it was and named with its reason, and the exit code is 1: a DSN with a parameter the form has no field for (`sslrootcert`, `application_name`), a script that does not read its DSN from an environment variable, a credential with no value, a key that is not PEM.
-The conversion is `packages/settings/postgres-migration.mjs` (`migratePostgresServers`, tested on a fixture of the old shape in `postgres-migration.test.mjs`); the command is `packages/cli/lib/connector.mjs`. It never prints a value and is safe to run again (a converted server is no longer the old shape).
 
 `doctor` skips these servers' tool call (no healthcheck, `auth: none`); on a compose install it does check what they name: a command with a path outside the image is a failure naming the server (the launcher and dbhub are inside it).
 The proof is the tool count `assistant sync` prints for the voice and the child processes in the container (`ps | grep dbhub`).

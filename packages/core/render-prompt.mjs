@@ -27,8 +27,6 @@
 //   - The head replaces each body, per run, with the signed-in person's own `rules.md` and `writing.md` (BLOCK 1) and `profile.md`
 //     (BLOCK 2) from their library, when they have them. A person's profile can name their own clients, so it never reaches another
 //     person's prompt: it is read for that person alone.
-//   - Until LOR-920 a tenant could name `rulesFile`, `profileFile` and a `corpus` instead; those are retired (`tenant.mjs`), and the
-//     skills service copied the two files into the owner's library.
 //
 // The boundary for the wording about workers is the voice, not only the tenant: a `local` or a
 // `container` tenant delegates to real coding workers (on the box, or in the worker container), but

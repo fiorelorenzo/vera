@@ -67,7 +67,7 @@ async function fakeAccount({ email = "work@example.com" } = {}) {
 
 const callbackAddress = (world, { host = "localhost", port = world.port, path = "/oauth2callback", state = world.state, code = CODE, extra = "" } = {}) => `http://${host}:${port}${path}?state=${state}&code=${code}&scope=email%20openid${extra}`;
 
-async function rig(t, { account, profiles = [], pagesOf = () => [], compose = true, servers, closePages } = {}) {
+async function rig(t, { account, profiles = [], pagesOf = () => [], servers, closePages } = {}) {
   const world = account ?? (await fakeAccount());
   const dir = mkdtempSync(join(tmpdir(), "google-accounts-"));
   const clients = join(dir, "credentials");
@@ -75,7 +75,6 @@ async function rig(t, { account, profiles = [], pagesOf = () => [], compose = tr
   const env = { ...process.env, ASSISTANT_CLIENTS_DIR: clients, ASSISTANT_VAULT_KEY_FILE: join(dir, "vault.key") };
   const tenant = {
     id: "homebase",
-    deploy: { profile: compose ? "compose" : "tunnel" },
     servers: servers ?? [{ name: "gws-work", transport: { kind: "streamable-http", url: `http://127.0.0.1:${world.port}/mcp` }, auth: { kind: "none" }, hosted: { kind: "google-workspace", clientFile: "google-client-gws-work.secret", email: world.email } }],
   };
   const audited = [];
@@ -202,9 +201,6 @@ test("the list says which accounts answer, the next free port of the range and w
   assert.equal((await r.accounts.list(OTHER)).browsers.canMake, false);
   for (let port = GWS_ACCOUNT_PORTS.from; port <= GWS_ACCOUNT_PORTS.to; port += 1) r.tenant.servers.push({ name: `gws-${port}`, transport: { kind: "streamable-http", url: `http://127.0.0.1:${port}/mcp` } });
   assert.equal((await r.accounts.list(ADMIN)).nextPort, null, "every port of the range is taken");
-  const tunnel = await rig(t, { compose: false });
-  assert.equal((await tunnel.accounts.list(ADMIN)).enabled, false);
-  await assert.rejects(tunnel.accounts.saveClient(ADMIN, { server: "gws-new", file: clientFile() }), (err) => err.code === "not_available");
 });
 
 // ---- the sign-in -----------------------------------------------------------------------------------------------------------------

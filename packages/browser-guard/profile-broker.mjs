@@ -636,7 +636,7 @@ export function createBrokerHandler(broker, logLine = log, { readKey = null, ide
 }
 
 // Guarded so a test can `import { createBroker } from "./profile-broker.mjs"` without also
-// binding this box's live port: `assistant-browser-broker.service` already owns 8322.
+// binding this box's live port: `browser-broker` service already owns 8322.
 if (import.meta.url === `file://${process.argv[1]}`) {
   // The compose service sets `ASSISTANT_TENANT_DIR`; a process with no tenant configured is refused, and so is a tenant with no `containerBrowser` block.
   const tenant = loadTenant(tenantDir());

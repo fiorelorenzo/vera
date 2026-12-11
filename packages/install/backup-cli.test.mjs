@@ -14,7 +14,6 @@ test("a secret is never an argument: no flag takes a passphrase, and the ones th
   assert.throws(() => parseBackupArgs("backup", ["--passphrase", "hunter2hunter2"]), (err) => err instanceof UsageError && /unknown option/.test(err.message));
   assert.throws(() => parseBackupArgs("backup", ["--passphrase-file"]), /needs a value/);
   assert.throws(() => parseBackupArgs("backup", ["--key-file", "a", "--new-key-file", "b"]), /one of/);
-  assert.throws(() => parseBackupArgs("backup", ["--from-devbox"]), /--tenant <id> is required/);
   assert.throws(() => parseBackupArgs("restore", []), /name the archive/);
   assert.throws(() => parseBackupArgs("restore", ["a.asbk", "--out", "x"]), /does not take --out/);
   const { opts, archive } = parseBackupArgs("restore", ["a.asbk", "--force", "--key-file", "k"]);

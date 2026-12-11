@@ -76,8 +76,7 @@ test("a probe container that is not running fails every agent path by name, and 
   assert.ok(silent.every((r) => r.status === "fail" && /the probe said nothing of it \(boom\)/.test(r.reason)));
 });
 
-test("a profile with no containers has no paths to ask, and a key's memory model has no relay to reach", async () => {
-  assert.deepEqual(await checkSocketPaths({ ...onPlan(), deploy: { profile: "tunnel" } }, { where: WHERE, execFn: async () => assert.fail("nothing is asked") }), []);
+test("a key's memory model has no relay to reach", async () => {
   const rows = await checkSocketPaths(composeTenant({ features: "standard" }), { where: WHERE, execFn: async () => ({ code: 0, stdout: "ok run: x: answered 404\nok memory: x: answered 404\n", stderr: "" }) });
   assert.ok(!rows.some((r) => r.name.includes("Hindsight")));
 });

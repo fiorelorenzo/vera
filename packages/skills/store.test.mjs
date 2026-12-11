@@ -75,7 +75,6 @@ test("a refused write leaves nothing on disk", async () => {
 test("a library skill leaves the top level of the store empty", async () => {
   await withStore({}, async (store, dir, changes, lib) => {
     await lib.write(skill(), USER);
-    assert.equal((await store.status()).count, 0, "the top level holds no skill: the library is under people/");
     assert.deepEqual(store.libraryKeys(), [KEY]);
     assert.equal(existsSync(join(dir, "checking-ci-before-merge")), false);
   });

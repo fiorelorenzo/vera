@@ -5,7 +5,6 @@ import { COMPOSE_HINDSIGHT_URL, HINDSIGHT_IMAGE, HINDSIGHT_NETWORK, HINDSIGHT_RE
 const provider = (over) => ({ id: "p", kind: "anthropic", label: "P", models: [{ id: "m1", label: "m1" }], ...over });
 const tenant = (providerOver = {}, over = {}) => ({
   id: "t",
-  deploy: { profile: "compose" },
   features: { memory: true },
   models: { providers: [provider(providerOver)], routing: { chat: "p/m1", memoryAgent: "p/m1" } },
   credentials: { HINDSIGHT_API_KEY: "hindsight.token", ANTHROPIC_API_KEY: "a.secret", OPENAI_API_KEY: "o.secret", GOOGLE_KEY: "k.secret", COMPAT_KEY: "c.secret" },

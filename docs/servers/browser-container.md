@@ -172,8 +172,7 @@ resolved), volumes untouched.
 ## The credential
 
 One master secret per tenant, a file under the tenant's credential root named by
-`containerBrowser.secretFile` (default root `<clients dir>/<tenant>/`, or
-`deploy.credentialRoot`). Each instance's bearer is
+`containerBrowser.secretFile` (root `<clients dir>/<tenant>/`). Each instance's bearer is
 `HMAC-SHA256(master, "assistant-browser:<tenant>:<voice>")`, hex. The pattern is OpenDots'
 per-computer credential: OpenBot's supervisor hands the same token to every computer, so any
 one of them (or anything that can read its environment) opens all the others, and OpenDots

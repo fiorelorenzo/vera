@@ -1,4 +1,4 @@
-// LOR-766: what a tenant's servers may name when the installation has to stand alone (`deploy.profile: compose`). A server is
+// LOR-766: what a tenant's servers may name when the installation has to stand alone (the compose installation). A server is
 // reached at an address or started from a path, and either can belong to the box underneath instead of to the install: a loopback
 // port served by a unit of the host, `~/.config/...`, a package dropped by hand into the head's data volume. On a box that is
 // only Docker none of those exists, so `assistant doctor` names the server that carries one (`checkInstallReach`) before a call
@@ -45,15 +45,15 @@ export function installPorts(tenant) {
   };
   own("dispatch", tenant.dispatch?.port ?? base.dispatch, "the dispatch service");
   own("escalation", base.escalation, "the escalation service");
-  own("browserBroker", base.broker, "the browser broker");
-  own("websearch", base.websearch, "the web search service");
+  own("browser", base.broker, "the browser broker");
+  ports.set(base.websearch, "the web search service");
   own("skills", tenant.skills?.port ?? base.skills, "the skills service");
   own("watch", named("watch") ?? base.watch, "the watch service");
   own("pages", named("pages") ?? base.pages, "the pages service");
   own("artifacts", named("artifacts") ?? base.artifacts, "the artifacts service");
   own("browserPanel", base.live, "the live browser reader");
   own("settings", tenant.settings?.port ?? base.settings, "the settings service");
-  own("memoryGate", MEMORY_GATE_PORT, "the memory gate");
+  own("memory", MEMORY_GATE_PORT, "the memory gate");
   for (const account of hostedAccounts(tenant)) if (account.port) ports.set(account.port, `the hosted Google account "${account.name}"`);
   // The per-user authorization server (`gws`, profile `gws`): a server declaring `auth.kind: oauth-user` turns it on (`composeEnvContent`).
   if ((tenant.servers ?? []).some((server) => server.auth?.kind === "oauth-user")) ports.set(GWS_USER_SERVER_PORT, "the per-user Google authorization server");

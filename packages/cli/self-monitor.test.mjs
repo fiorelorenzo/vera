@@ -92,7 +92,7 @@ const allServices = async (h) => {
   // Every service the tenant expects, as the daemon would show them running.
   const { expectedServices } = await import("@assistant/install/doctor-compose.mjs");
   const { WHERE } = await import("@assistant/install/fixture.mjs");
-  for (const name of expectedServices(h.tenant, { ...WHERE, repoRoot: WHERE.repo })) h.up.add(name);
+  for (const name of expectedServices(h.tenant, WHERE)) h.up.add(name);
 };
 
 test("stopping one service pushes the owner once, and starting it again pushes once more", async () => {

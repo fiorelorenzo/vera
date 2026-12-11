@@ -282,7 +282,7 @@ export async function startDetStack({ base = defaultBaseImage(), apiPort = DET_A
     // port among them, come from `composeProfileLines` against stand-in credential files; only the paths are throwaway.
     const { env: installEnv, ...where } = composeWhere({ runDir, tenantDir });
     writeStandInCredentialFiles(where.clientsDir, tenant);
-    const stack = composeProfileLines(tenant, { ...where, env: installEnv, values: serviceValues(tenant, { repo: REPO_ROOT, ...where }), outDir: stateDir, data: dataDir });
+    const stack = composeProfileLines(tenant, { ...where, env: installEnv, values: serviceValues(tenant, where), outDir: stateDir, data: dataDir });
     writeFileSync(
       join(stateDir, "compose.env"),
       composeEnvContent(tenant, { outDir: stateDir, repoRoot: REPO_ROOT, image: base, data: dataDir, pushState: join(dataDir, "push"), stack }),

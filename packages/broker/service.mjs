@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// LOR-1149: the secrets broker, `assistant-broker.service`: the one process that opens the value of a machine key and hands it out, as a short-lived lease, to a caller that holds a grant
+// LOR-1149: the secrets broker, `secrets-broker` service: the one process that opens the value of a machine key and hands it out, as a short-lived lease, to a caller that holds a grant
 // (`leases.mjs`, `http.mjs`). It runs where the Settings service runs (`features.settings`), holds the vault key and the credentials read-only, and writes only its own directory.
 //
 // Environment (install.env is read first, as for every entry point):

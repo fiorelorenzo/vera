@@ -220,7 +220,7 @@ export function buildTenant(answers) {
     access: { owner: answers.adminEmail.trim().toLowerCase(), ...(answers.adminUserId ? { ownerUserId: answers.adminUserId } : {}) },
     features,
     credentials,
-    deploy: { profile: "compose", ingress: ingressBlock(ingress, credentials, need) },
+    deploy: { ingress: ingressBlock(ingress, credentials, need) },
     ...(features.dispatch ? { containerHarness: containerHarness(baseUrl, need) } : {}),
     ...(features.inboxPush ? { inbox: { senders: [{ name: "dispatch", tokenRef: "DISPATCH_INBOX_TOKEN", userId }] } } : {}),
   };

@@ -256,7 +256,7 @@ servers:
     # No toolApproval.ask for dispatch (2026-10-05): starting a worker is operational, not
     # client-facing and not a payment.
 
-  # LOR-560: the URL and price watcher (`assistant-watch.service`, docs/servers/watch.md), on
+  # LOR-560: the URL and price watcher (`watch` service, docs/servers/watch.md), on
   # `chat` only: a watch is a standing outbound GET to a host a model chose. Creating or
   # deleting one makes the box fetch (or stop fetching) URLs on the owner's behalf, so both ask.
   # The names are `create` and `delete`, not `watch_create`: the head strips a leading
@@ -629,7 +629,7 @@ voices:
     ceiling: 5000
 
 # v6 (LOR-392, LOR-1126): Aria delegates to coding-agent workers over omp's RPC protocol, each in a container of the worker image, and her client voices' Chrome runs in
-# containers of its own. The deploy profile is `compose`, the only one, so there is no `deploy:` block.
+# containers of its own. There is no `deploy:` block: the default way in is `acme`.
 containerBrowser:
   secretFile: browser-master.secret
   prefix: homebase-

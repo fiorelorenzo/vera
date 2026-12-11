@@ -1,7 +1,7 @@
 # settings
 
 LOR-634 (the versioned configuration and the service that applies it), LOR-635 (credentials typed in the head), LOR-636 (the
-Settings area, drawn from the schema). `assistant-settings.service`, `packages/settings`, `features.settings` (default
+Settings area, drawn from the schema). `settings` service, `packages/settings`, `features.settings` (default
 `false`). The head side, the Settings area an administrator uses, is in `docs/design/settings-area.md`.
 
 An administrator changes features, voices (name, prompt, avatar, tools), connectors, credentials, roles and the look from the
@@ -98,8 +98,8 @@ capability:
 | `credentials` (the names and file names, and the values through the vault) | `credentials.write` |
 | `roles`, `access` | `users.manage` |
 
-The operator's: `id`, `domain`, `domainAliases`, `auth`, `harness`, `deploy`, `containerBrowser`, `gates`, `dispatch` (but `dispatch.repos` and `dispatch.agent`; `dispatch.repoHost`, the one host besides GitHub they may come from, is the operator's),
-`skills`, `skillTrees`, `artifacts`, `inbox`, `corpus`, `retention`, `spend` (but `spend.alerts`), `settings`, `features.settings`. They decide where
+The operator's: `id`, `domain`, `domainAliases`, `auth`, `deploy`, `containerBrowser`, `gates`, `dispatch` (but `dispatch.repos` and `dispatch.agent`; `dispatch.repoHost`, the one host besides GitHub they may come from, is the operator's),
+`skills`, `skillTrees`, `artifacts`, `inbox`, `retention`, `spend` (but `spend.alerts`), `settings`, `features.settings`. They decide where
 and as whom the deployment runs, who may sign in, what is spent, or name paths and commands of the host. Rules beyond the
 allowlist, each a refusal with the reason:
 
@@ -155,7 +155,7 @@ allowlist, each a refusal with the reason:
     model, and a list there is a 422). `/api/config` carries `allowedModels` for the signed-in person (`["*"]` for an administrator) and `modelChoices` (the providers and models the person may pick, by name); a project's and a conversation's
     model is checked against it at execution (LOR-703, `docs/multi-user.md`).
   - *Applying it.* `models` is the `render` class (`assistant up`: render, `docker compose up -d`, sync, restart the api, then the doctor): the
-    plan is `apply:render`, `units`, `doctor`. `roles[].models` and `access.member.models` are `render` too (the head reads them from `TENANT_ACCESS`).
+    plan is `apply:render`, `services`, `doctor`. `roles[].models` and `access.member.models` are `render` too (the head reads them from `TENANT_ACCESS`).
 - **Credentials.**
   - A credential's name becomes an environment variable of the head (`secrets.env`), so a new one is named `CONN_` followed by
     capitals, digits or `_`: `JWT_SECRET`, `NODE_OPTIONS` or `TENANT_ACCESS` cannot be created from here. A value is one line (a line
@@ -333,8 +333,8 @@ change wins. A credential change is at least `render`.
 | --- | --- |
 | `live` | none: read the next time it is used |
 | `sync` | `assistant apply --class sync`: `sync --write`, restart the head's api container, wait for it |
-| `service` | restart the named host units |
-| `render` | `assistant apply --class render --skip-doctor --skip-sync` (= `assistant up` up to the head running what was rendered: render, recreate), install and start the units a feature switch added and stop and remove the ones it took away, restart the named units, `assistant apply --class sync` (after the restarts: a sync inside `up` asked the head for a new browser's tools while the broker still ran the old tenant), and **last** `assistant apply --class doctor` (a doctor run inside `up` would report a new unit inactive before it is installed, LOR-659) |
+| `service` | restart the named services |
+| `render` | `assistant apply --class render --skip-doctor --skip-sync` (= `assistant up` up to the head running what was rendered: render, recreate), start the services a feature switch added and stop and remove the ones it took away, restart the named services, `assistant apply --class sync` (after the restarts: a sync inside `up` asked the head for a new browser's tools while the broker still ran the old tenant), and **last** `assistant apply --class doctor` (a doctor run inside `up` would report a new service not running before it is started, LOR-659) |
 | `rebuild` | baked into the head's image (the brand, the legal pages). `settings.rebuild: queue` (default): does the `render` steps and says the image must be rebuilt, which an operator does (`deploy/overlay/build.mjs`, several minutes). `run`: builds first |
 
 `roles` and `access` changes add `sync-roles --write`. A job is one at a time, in order; each step's result and the last of its
@@ -344,9 +344,9 @@ failed on restart rather than running forever.
 
 The history is written in the tenant's language (`locale.default`, Italian or English): the subject of a change names the field with its `tenant-fields.mjs` label, lower-cased as part of the sentence unless its first word is an acronym (`Modifica pannello del browser`, `Modifica URL`; a change of several fields reads `Modifica 2 impostazioni`; `Annulla: ...` for an undo), and a hand edit is credited to `Modificato a mano` (`packages/settings/text.mjs`).
 
-The executor is a small interface (`packages/settings/executors.mjs`): a step is `preflight`, `apply`, `units`, `restartUnit`
-or `rebuild`, chosen from a fixed list, never a command: a request can only pick a step, never what runs. `restartUnit` and
-`units` touch only the units the product renders (not this service's own). The compose executor is the only one (`packages/install/settings-executor.mjs`).
+The executor is a small interface (`packages/settings/executors.mjs`): a step is `preflight`, `apply`, `services`, `restartService`
+or `rebuild`, chosen from a fixed list, never a command: a request can only pick a step, never what runs. `restartService` and
+`services` touch only the services the product runs (not this service's own). The compose executor is the only one (`packages/install/settings-executor.mjs`).
 
 ## The audit trail
 
@@ -501,9 +501,7 @@ provider signed it out: sign in again), `disabled` or `error`, and `windows` are
 (`accountPrefix(identity key, credential name)`: `a` and 24 hex characters of an HMAC, what the head puts before the model of a turn it
 sends to that account, so the proxy serves a prefixed account only for requests that name it) and `note` is
 `{"o":"<head user id of who connected it>","e":"<their email>","v":3,"n":"<name>","g":[<who>, {"w":<who>,"m":["<model id>", ...]}, ...]}`. `g` is the whole list of who
-may spend it (LOR-835): a `<who>` is the email of the verified session, `role:<name>` or `service:<id>`, a bare one with every model, `{"w","m"}` with a subset of model ids; `n` is the name the administrator gave the account; an empty `g` is an account nobody spends. A `v: 2` note (emails only) reads as every model. An account connected before the pool has a
-note with no `v`/`g` and its connector's person prefix (`subscriptionPrefix`): it is the connector's alone, the service hands the head
-that prefix for the connector, and nothing about it changes until an administrator gives it (which restamps it as above). An account
+may spend it (LOR-835): a `<who>` is the email of the verified session, `role:<name>` or `service:<id>`, a bare one with every model, `{"w","m"}` with a subset of model ids; `n` is the name the administrator gave the account; an empty `g` is an account nobody spends. A `v: 2` note (emails only) reads as every model. A note that is not a pool note is an unassigned account. An account
 with no note is **unassigned**: administrators see and may remove it, no one else sees it, and no turn is ever routed to it. The prefix is
 never in an answer a browser can read, a log or the audit trail (`route` is the head's call alone and is not forwarded to a browser).
 
@@ -549,7 +547,7 @@ giving a person access) connects any number of accounts with the same sign-in an
 lowercase email, `role:<name>` (a declared role, or `role:member` for everyone in no declared role) or `service:<id>`, and `models` `["*"]` (every model) or model ids the plan's providers
 list (a bare string in `grants` is that who with every model; at most 200 grants; the previous holders who are not named lose it on the next turn). The account is restamped with its own prefix
 and a v3 note `{o,e,v:3,n:name,g:[who | {w,m}]}`; `name` is what the administrator calls the account (at most 80 characters, left out keeps it, `null` clears it). A v2 note (`g` = emails)
-reads as "these people, every model", a note from before the pool as its connector's alone, every model, so nothing changes until an administrator edits an account. A person may hold several
+reads as "these people, every model". A person may hold several
 accounts per service and an account may have several holders, each with their own models. The list for an administrator carries `grants[]` and `name` on each account, `people[]` (the owner and
 every role's members) and `roles[]` to pick from; a person's list has `name` and `given` (it is given to them) and never `grants`.
 
@@ -1033,12 +1031,11 @@ credited to `--as`; a shell is the operator, so an import is bound by the schema
 1. `features.settings: true` and `credentials: { SETTINGS_API_KEY: settings-api-key.secret }` (the file is created by `render`).
 2. Someone must hold the capabilities: on an installation with one user, `access: { owner: <their email> }` (the owner holds
    all); with several, the `admin` role or a role with `grants`.
-3. `assistant render all --tenant <id>`, copy `<state>/systemd/assistant-settings.service` to `~/.config/systemd/user/`,
-   `systemctl --user daemon-reload && systemctl --user enable --now assistant-settings.service`, then `assistant up` so the head
-   gets `TENANT_SETTINGS_URL` and its key.
+3. `assistant up --tenant <id>`: it starts the `settings` service and gives the head
+   `TENANT_SETTINGS_URL` and its key.
 4. `git` must be on the service's `PATH`, and the tenant directory writable by it.
 
-`assistant doctor` reports the unit like any other the features enable.
+`assistant doctor` reports the service like any other the features enable.
 
 ## The coding agent (LOR-1125)
 
@@ -1055,7 +1052,7 @@ Repositories are each person's own, like connectors (LOR-940), and an administra
 Nothing in this service clones: adding or removing is a change to `dispatch.repos` in the tenant file, made by `POST /v1/repos` through the same
 path as every other change (the schema and the policy rules, the capabilities, the history with an undo, the audit trail and the apply plan), and the
 dispatch service, which owns the installation's repository folder, reads the list and does the difference (`docs/servers/dispatch.md`, "Repositories
-added from Settings"). So it is the same on a box with systemd and on a compose install, on either harness, and a person's own CLI login is never used.
+added from Settings"). A person's own CLI login is never used.
 
 - **The address.** `https://<host>/<owner>/<repository>`, `.git` optional, and nothing else: `<host>` is `github.com` or the one host the operator set
   in `dispatch.repoHost` (a GitHub Enterprise server). Another scheme, a user name or password in the address, a port, a query, a fragment, a page inside

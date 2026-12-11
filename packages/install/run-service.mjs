@@ -3,10 +3,10 @@
 // loads the tenant the container was given (`ASSISTANT_TENANT_DIR`, and the box's `install.env`
 // like every entry point does), asks `service-spec.mjs` what service `<name>` is for that tenant,
 // and runs it: a long-running service as one child process whose exit ends the container (compose's
-// restart policy decides what happens next), a timer-driven job as a loop that runs the command at
-// each tick of its schedule and survives a failed run, the way a systemd timer does.
+// restart policy decides what happens next), a scheduled job as a loop that runs the command at
+// each tick of its schedule and survives a failed run.
 //
-// It adds nothing to the service's environment beyond what its unit would have, except (for the
+// It adds nothing to the service's environment beyond what `service-spec.mjs` names, except (for the
 // services that run omp themselves) the agent environment the tenant's `containerHarness.workerEnv`
 // names, read from the credential files at start.
 import { spawn } from "node:child_process";
@@ -36,7 +36,7 @@ export function resolveRun(name, env = process.env) {
   if (!tenantDir) throw new Error("run-service: ASSISTANT_TENANT_DIR is not set: the container was not given a tenant");
   const home = env.HOME ?? homedir();
   const tenant = loadTenant(tenantDir);
-  const values = serviceValues(tenant, { repo: REPO, home, tenantDir, clientsDir: clientsDir(env, home), installEnv: installEnvFile(env, home) });
+  const values = serviceValues(tenant, { clientsDir: clientsDir(env, home) });
   const spec = serviceSpec(name, values, { repo: REPO, home, node: process.execPath });
   return { spec, tenant, env: { ...env, ...(spec.agentEnv ? containerWorkerEnv(tenant, env) : {}), ...spec.env } };
 }
@@ -67,8 +67,8 @@ async function main() {
     process.exitCode = await runOnce(spec.command, env, state);
     return;
   }
-  // A timer-driven job: wait for the tick, run, wait for the next. A failing run is logged and the
-  // loop goes on (a timer unit whose run failed is run again at its next tick, not retired).
+  // A scheduled job: wait for the tick, run, wait for the next. A failing run is logged and the
+  // loop goes on (a scheduled job whose run failed is run again at its next tick, not retired).
   let firstRun = true;
   while (!state.stopping) {
     const wait = delayUntilNext(spec.schedule, { now: new Date(), firstRun });

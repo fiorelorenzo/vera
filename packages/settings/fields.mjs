@@ -9,9 +9,9 @@
 //
 // What the head may write is deliberately a short allowlist. A field the table does not name is the operator's: it
 // is shown read-only, and a change that touches it is refused whatever the capability. The reasons for the ones left
-// out: `id`, `domain`, `deploy`, `harness` and `containerBrowser` decide where and as whom the
+// out: `id`, `domain`, `deploy` and `containerBrowser` decide where and as whom the
 // deployment runs; `auth` decides who may sign in; `dispatch`, `skills`, `artifacts`,
-// `inbox`, `corpus` and `skillTrees` name paths and commands of the host; `settings` and `features.settings` are
+// `inbox` and `skillTrees` name paths and commands of the host; `settings` and `features.settings` are
 // the service's own switch (turning it off from inside it would lock everyone out). `models` is the head's since LOR-699 (the
 // providers, their models, the defaults and the title model), under the rules of `models.mjs`: a provider's key is a credential
 // and goes through `credentials.write`.
@@ -76,7 +76,7 @@ export function classify(paths) {
     const field = fieldFor(path);
     const restart = field?.restart ?? "render";
     rank = Math.max(rank, CLASS_ORDER.indexOf(restart));
-    for (const unit of field?.services ?? []) services.add(unit);
+    for (const service of field?.services ?? []) services.add(service);
     perPath.push({ path, restart, pattern: field?.pattern ?? null });
   }
   return { restart: CLASS_ORDER[rank] ?? "live", services: [...services], perPath };

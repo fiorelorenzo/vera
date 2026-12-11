@@ -10,7 +10,7 @@ from, and a change made from any other revision is refused without writing.
 Pages make no outbound request, interpret nothing and fetch no URL: content is stored and
 returned as text, and a URL, markup or instruction inside a page is just characters.
 
-**Wiring.** `features.pages` (default off) renders `assistant-pages.service`
+**Wiring.** `features.pages` (default off) renders `pages` service
 (the `pages` compose service): the server on the loopback port of the tenant's
 `pages` server entry, its bearer in the file `PAGES_API_KEY` names, state under
 `~/.local/state/assistant/<tenant>/pages`. The tenant file refuses to load when the flag is on
@@ -18,10 +18,10 @@ without the `PAGES_API_KEY` credential, without a `pages` server entry (`http://
 header auth on `PAGES_API_KEY`, healthcheck `page_list`), or with a `pages` entry whose
 `writeTools` lacks any of `page_create`, `page_edit`, `page_delete`, `page_restore`. Unlike
 watch it posts nothing, so it needs no inbox user. A voice can mount `pages` only while the flag is
-on. `assistant doctor` shows the unit (`is-active`) and the `pages` server row, a real `tools/call`
+on. `assistant doctor` shows the service's container and the `pages` server row, a real `tools/call`
 of `page_list` with the bearer from that file. Port 8325 collides with nothing in the repo or the
-other units (dispatch 8319, websearch 8320, escalation 8321, broker 8322, skills 8323, watch
-8324); a tenant picks another by changing the URL, and the unit follows it.
+other services (dispatch 8319, websearch 8320, escalation 8321, broker 8322, skills 8323, watch
+8324); a tenant picks another by changing the URL, and the service follows it.
 
 **Several users.** Each page (`docs/multi-user.md`) belongs to the person whose conversation created it
 (`userId` on the page in `pages.json`; a page with none, every page written before, is the owner's). The head signs the person
@@ -31,7 +31,7 @@ a `userId` argument is refused as unknown, and a call with no identity, a forged
 pages, and another person's id answers "no page with id", as one that never existed does; a `parentId` has to be the caller's
 own page. The 500-page and 64 MiB caps count the caller's own pages, so one person filling theirs never refuses another. The
 version check is unchanged and is made on the caller's page. The
-unit and the compose service read the tenant (`ASSISTANT_TENANT_DIR`) and the identity key per call; restart the service after
+service reads the tenant (`ASSISTANT_TENANT_DIR`) and the identity key per call; restart the service after
 an access change. `assistant doctor` makes its `page_list` call as the owner.
 
 ## Tools
@@ -160,8 +160,7 @@ does not start with `pages_`, so the key is `page_edit_mcp_pages`.
 write tools ask; `page_read`, `page_list` and `page_history` do not.
 
 Then, on the box (the token first, because `render` reads every credential file and the server
-only creates its own after it starts; `cp` because the units are installed by hand, nothing runs
-`systemctl` for a `tunnel` tenant):
+only creates its own after it starts):
 
 ```
 umask 077; openssl rand -hex 32 > <clients dir>/homebase/pages.token

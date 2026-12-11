@@ -1,6 +1,0 @@
-{
-  "acme-main": ["client:acme", "project:acme"],
-  "acme-legacy": ["client:acme"],
-  "omp-widgets": ["project:widgets"],
-  "renameTags": { "cliente:acme": "client:acme" }
-}

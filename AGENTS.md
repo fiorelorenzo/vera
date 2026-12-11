@@ -89,8 +89,8 @@ packages/
                   the head's browser panel (`live-server.mjs`; `features.browserPanel`, off by default,
                   docs/servers/browser.md)
   memory/         Hindsight compose, the memory defenses and the memory gate (`gate.mjs`, run tokens, the
-                  key every agent reaches Hindsight through; `merge-banks.mjs`, the one-time migration); on
-                  the compose profile Hindsight is a service of the install (`hindsight-compose.mjs`: its
+                  key every agent reaches Hindsight through); Hindsight
+                  is a service of the install (`hindsight-compose.mjs`: its
                   address, its env file; `banks.mjs`: the installer's two archives, docs/servers/hindsight.md)
   openwa/         OpenWA, the WhatsApp gateway behind a person's own `openwa` server (the install runs it itself, one
                   `hosted: { kind: openwa }` server and one session per person, docs/install.md)
@@ -166,8 +166,7 @@ parametric (`name: librechat`, `ASSISTANT_STATE`, `ASSISTANT_DATA`, `ASSISTANT_R
 `ASSISTANT_PUSH_STATE`, `LIBRECHAT_IMAGE`, `TENANT_DOMAIN` since LOR-417) and runs with `--project-directory <state>
 --env-file <state>/compose.env`; `compose.env` turns on one Compose profile per service the tenant's features run. There is one way to run, the compose
 installation (LOR-1126, `docs/install.md`): every service of the product is a service of that project, a proxy of its own terminates TLS, and the data stays under
-the installation's root. There is no hand-made host layout, no `systemd` unit and no `cloudflared` on the host: a tenant file naming the removed
-`tunnel` or `ec2-nginx` profile or `deploy.credentialRoot` does not load.
+the installation's root. There is no hand-made host layout, no `systemd` unit and no `cloudflared` on the host.
 
 `assistant up --tenant <id>` is the one command a fresh machine runs: render, `docker compose ...
 up -d`, wait (bounded) for the containers it started that are not ready, such as a hosted Google account, then for `http://127.0.0.1:3080/health` (not `/api/health`, which 404s on this build),
@@ -275,7 +274,7 @@ cuts the socket within two seconds. `docs/servers/dispatch.md`, "The screen is s
 
 ### The assistant learns from its own conversations (LOR-497)
 
-`packages/skills` is one service per tenant (`assistant-skills.service`, gated by
+`packages/skills` is one service per tenant (`skills` service, gated by
 `features.skills`) that owns a git working copy of skills (the private repo the tenant's `skills.repo` names, pushed after every
 change): each person's **library** (`people/<key>/skills/<name>/SKILL.md`, plus their always-on rules, LOR-919) and the team's skills (`team/`).
 The head reads those directories read-only as hot-reloaded deployment skills, each library for its person alone (a fork patch,
@@ -329,11 +328,11 @@ way to reach these tools in a caller.
 
 ## Installing on a machine with only Docker (LOR-641)
 
-`deploy.profile: compose` is the install that needs nothing but Docker (`docs/install.md`): `deploy/install/install.sh`
+The install needs nothing but Docker (`docs/install.md`): `deploy/install/install.sh`
 gets the two images (`deploy/install/Dockerfile`, targets `services` and `worker`) and runs `assistant install` (`packages/install`) in a
 container, which scaffolds the tenant, makes the credentials, builds the head image, creates the first admin and runs `assistant up`. Every
 service is a compose service of `deploy/compose/compose.yml` (profile = service name) running `packages/install/run-service.mjs`,
-whose command and environment come from `service-spec.mjs`; a test fails when a unit template and that table disagree, so a new unit is
+whose command and environment come from `service-spec.mjs`; a test fails when `compose.yml` and that table disagree, so a new service is
 added in both. The browser broker reaches Docker only through `docker-guard` (`packages/install/docker-guard.mjs`): a change to what the
 browser broker asks the daemon for is a change to the guard's policy and its fixture. `assistant backup` and `assistant restore` (LOR-778, `packages/install/backup`, `docs/install.md`, "Backup and restore") write and restore the whole of such an installation as one encrypted file
 whose key is the owner's, never beside it: a new part of an installation's state is a new entry in `packages/install/backup/sources.mjs` and a place for it in `restore.mjs`'s `treeTarget`, and a
@@ -468,7 +467,7 @@ withheld while a handoff is open (fail closed), on a bot challenge, or while a p
 with `--secret-tools`, while a password is held or asked for (`browser` has none, so that last guard is inert there). LOR-533;
 `docs/servers/browser.md`, "A picture of each page the agent changed".
 With `features.browserPanel` on (LOR-601 to LOR-605, off by default; every browser mount has an `owner` and the panel shows each person only their own profiles, LOR-637/638) the card is replaced by a fixed right panel in the head
-that shows every profile of the tenant live: `assistant-browser-live.service` (`packages/browser-guard/live-server.mjs`) reads each
+that shows every profile of the tenant live: `browser-live` service (`packages/browser-guard/live-server.mjs`) reads each
 profile's own debugging port while a panel is open (tabs, navigation history, a picture of the front tab only, never raising a tab and
 never starting a profile), withholds a picture where the shim withholds a frame and never photographs a non-web tab or a host on a closed list (password managers, banks, account and QR pairing pages), and the chat keeps one line per profile and the approval
 card; the panel's one action is "take control", the same handoff `request_handoff` starts (`docs/servers/browser.md`, "The browser panel").

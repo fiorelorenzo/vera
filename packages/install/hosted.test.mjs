@@ -189,23 +189,20 @@ test("the compose profile gives the accounts' container its client files and no 
     writeFileSync(join(clients, tenant.id, "google-oauth-work.pat"), "{}\n");
     renderComposeProfile(tenant, { outDir: join(dir, "state"), home: join(dir, "home"), data: join(dir, "data"), pushState: join(dir, "push"), clientsDir: clients, services: ["gws-accounts"] });
     assert.deepEqual(readdirSync(join(dir, "state", "svc", "gws-accounts", "credentials", tenant.id)).sort(), ["google-oauth-personal.pat", "google-oauth-work.pat"]);
-    const expected = expectedServices(tenant, { repoRoot: WHERE.repo, tenantDir: WHERE.tenantDir, clientsDir: WHERE.clientsDir, installEnv: WHERE.installEnv });
+    const expected = expectedServices(tenant, { clientsDir: WHERE.clientsDir });
     for (const name of ["gws-accounts", "openwa", "telegram-mcp", "telegram-gate", "telegram-login"]) assert.ok(expected.includes(name), name);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("a hosted server turns its container's profile on, on every deploy profile, and a tenant with none turns none on", () => {
+test("a hosted server turns its container's profile on, and a tenant with none turns none on", () => {
   const lines = (tenant) => composeEnvContent(tenant, { outDir: "/state", repoRoot: "/repo", image: "img", data: "/data", pushState: "/push" }).split("\n");
   const profiles = (tenant) => lines(tenant).find((l) => l.startsWith("COMPOSE_PROFILES="));
   assert.equal(profiles(hostedTenant()), "COMPOSE_PROFILES=gws-accounts,openwa,telegram");
   assert.equal(profiles(composeTenant({ features: "minimal" })), undefined);
   const only = hostedTenant((t) => { t.servers = t.servers.filter((s) => s.name !== "openwa" && s.name !== "telegram"); });
   assert.equal(profiles(only), "COMPOSE_PROFILES=gws-accounts");
-  const devbox = hostedTenant();
-  devbox.deploy = { ...devbox.deploy, profile: "tunnel" };
-  assert.equal(profiles(devbox), "COMPOSE_PROFILES=gws-accounts,openwa,telegram");
 });
 
 // --- the table and the compose file ------------------------------------------------------------------------------------------------

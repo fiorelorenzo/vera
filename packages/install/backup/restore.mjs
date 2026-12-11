@@ -16,7 +16,7 @@
 import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { openArchive, readEntry } from "./format.mjs";
-import { ContextError, installContext, MONGO_CONTAINER, BROWSER_OWNER_LABEL, BROWSER_TENANT_LABEL, readTenantFile } from "./context.mjs";
+import { ContextError, installContext, MONGO_CONTAINER, BROWSER_OWNER_LABEL, BROWSER_TENANT_LABEL } from "./context.mjs";
 import { firstMismatch, validateManifest } from "./manifest.mjs";
 
 /** A restore that cannot go on, with the one thing to do about it. */
@@ -27,8 +27,6 @@ export class RestoreError extends Error {
   }
 }
 
-/** The uid of the user Chrome runs as in the browser image (`deploy/browser-container/Dockerfile`): a profile imported from another machine is made theirs. */
-export const BROWSER_UID = 10001;
 const PHASE_A = new Set(["history:tenant", "tree:tenant", "tree:config", "tree:credentials", "tree:credentials-shared"]);
 const INSTALLER_ACCOUNTS = 2;
 const GIT_IDENTITY = { GIT_AUTHOR_NAME: "Assistant Restore", GIT_AUTHOR_EMAIL: "restore@assistant.invalid", GIT_COMMITTER_NAME: "Assistant Restore", GIT_COMMITTER_EMAIL: "restore@assistant.invalid" };
@@ -135,7 +133,7 @@ export async function restoreBackup({ open, secret, stateDir, docker, deps, forc
   // 1. the archive -----------------------------------------------------------------------------------------------------------
   log("reading the backup to its end before anything is changed ...");
   const { manifest, bytes } = await verifyArchive({ open, secret });
-  log(`the backup is whole: ${manifest.entries.length} entries, taken ${manifest.createdAt}, ${manifest.source.kind === "devbox" ? "imported from a devbox layout" : "from an installation"} of tenant ${manifest.tenantId}`);
+  log(`the backup is whole: ${manifest.entries.length} entries, taken ${manifest.createdAt}, of tenant ${manifest.tenantId}`);
 
   // 2. this installation -----------------------------------------------------------------------------------------------------
   let ctx;
@@ -160,9 +158,6 @@ export async function restoreBackup({ open, secret, stateDir, docker, deps, forc
     return { manifest, applied: [], skipped: [], bytes, dryRun: true };
   }
 
-  // The browser the installation was made with: a devbox's tenant has none, and its Chrome profiles are put into profile volumes made the way this installation makes them.
-  const installedBrowser = readTenantFile(ctx.tenantDir).containerBrowser ?? null;
-
   // 3. stop ------------------------------------------------------------------------------------------------------------------
   log("stopping the installation ...");
   await docker.run([...ctx.composeArgs, "stop"]);
@@ -172,7 +167,7 @@ export async function restoreBackup({ open, secret, stateDir, docker, deps, forc
   // 4. apply -----------------------------------------------------------------------------------------------------------------
   const applied = [];
   const skipped = [];
-  const state = { ctx, rendered: false, historyImported: false, composeProfile: true, installedBrowser };
+  const state = { ctx, rendered: false, historyImported: false };
   const reader = openArchive(open(), secret);
   let first = true;
   for await (const entry of reader.entries()) {
@@ -184,16 +179,14 @@ export async function restoreBackup({ open, secret, stateDir, docker, deps, forc
     const id = `${entry.meta.kind}:${entry.meta.key}`;
     if (!PHASE_A.has(id) && !state.rendered) await boundary(state, deps, log);
     log(`restoring ${id} ...`);
-    const note = await applyEntry(entry, state, manifest, { docker, log, sleep });
+    const note = await applyEntry(entry, state, { docker, log, sleep });
     if (note) skipped.push(`${id}: ${note}`);
     else applied.push(id);
   }
   if (!state.rendered) await boundary(state, deps, log);
 
   // 5. start -----------------------------------------------------------------------------------------------------------------
-  if (!state.composeProfile) {
-    log("the restored tenant is not on the compose profile (it is the devbox's): nothing was started. Make the tenant a compose install (`deploy.profile: compose`), run `install.sh` again to make the credentials it now needs, then `assistant up`.");
-  } else if (skipUp) {
+  if (skipUp) {
     log("--skip-up: everything is restored; nothing was started");
   } else {
     log("building the head's image from the restored brand ...");
@@ -219,18 +212,12 @@ export async function freshnessOf(ctx, docker, { sleep, log = () => {} }) {
 /** After the tenant, the keys and the credentials are in: render with them, and read where everything goes from what the render wrote. */
 async function boundary(state, deps, log) {
   state.rendered = true;
-  const tenant = readTenantFile(state.ctx.tenantDir);
-  state.composeProfile = tenant.deploy?.profile === "compose";
-  if (!state.composeProfile) {
-    log(`the restored tenant's deployment profile is ${tenant.deploy?.profile ?? "not set"}, not compose: it is not rendered`);
-    return;
-  }
   log("rendering with the restored tenant and credentials ...");
   await deps.render();
   state.ctx = installContext({ stateDir: state.ctx.stateDir });
 }
 
-async function applyEntry(entry, state, manifest, { docker, log, sleep }) {
+async function applyEntry(entry, state, { docker, log, sleep }) {
   const { meta } = entry;
   const ctx = state.ctx;
   switch (meta.kind) {
@@ -247,8 +234,7 @@ async function applyEntry(entry, state, manifest, { docker, log, sleep }) {
       }
       mkdirSync(base, { recursive: true, mode: secret ? 0o700 : 0o755 });
       // A tenant's own directory is replaced; with its history in place the files are laid over the committed ones.
-      const replaceAll = meta.whole && !(meta.key === "credentials" && manifest.source.kind === "devbox");
-      if (replaceAll) emptyDir(base);
+      if (meta.whole) emptyDir(base);
       else if (meta.key === "tenant") {
         if (!state.historyImported) rmSync(join(base, ctx.tenantId), { recursive: true, force: true });
       } else for (const p of meta.paths ?? []) rmSync(join(base, p), { recursive: true, force: true });
@@ -264,9 +250,6 @@ async function applyEntry(entry, state, manifest, { docker, log, sleep }) {
     case "volume": {
       await restoreVolume(entry, ctx, docker);
       return null;
-    }
-    case "profile": {
-      return restoreProfile(entry, ctx, docker, { log, state });
     }
     default:
       await entry.drain();
@@ -336,31 +319,4 @@ async function restoreVolume(entry, ctx, docker) {
   const labels = meta.role === "browser" ? meta.labels ?? {} : { "com.docker.compose.project": ctx.project, "com.docker.compose.volume": meta.logical ?? meta.key };
   if ((await docker.volumeLabels(name)) === null) await docker.createVolume(name, labels);
   await docker.tarVolumeIn(name, ctx.helperImage, entry.stream);
-}
-
-async function restoreProfile(entry, ctx, docker, { log, state }) {
-  const { meta } = entry;
-  const containerBrowser = readTenantFile(ctx.tenantDir).containerBrowser ?? state.installedBrowser;
-  if (!containerBrowser) {
-    await entry.drain();
-    return "the installation has no browser (install with --features full): the profile stays in the backup";
-  }
-  const [{ ContainerBrowserSchema, namesFor }, { createBrowserProfiles }, { createDocker: createHarnessDocker }] = await Promise.all([
-    import("@assistant/harness-container/config.mjs"),
-    import("@assistant/harness-container/index.mjs"),
-    import("@assistant/harness-container/docker.mjs"),
-  ]);
-  const config = ContainerBrowserSchema.parse(containerBrowser);
-  // The harness makes the profile (its volume, its labels, its port from the range the tenant names); this only fills it.
-  const profiles = createBrowserProfiles({ tenantId: ctx.tenantId, config, masterSecret: () => "not-used-here", docker: createHarnessDocker() });
-  const names = namesFor({ prefix: config.prefix, tenantId: ctx.tenantId, profile: meta.profile });
-  try {
-    await profiles.create({ name: meta.profile, purpose: meta.purpose ?? "Imported from the devbox" });
-  } catch (err) {
-    if (err.name !== "ProfileExistsError") throw err;
-  }
-  if ((await docker.volumeLabels(names.profileVolume)) === null) await docker.createVolume(names.profileVolume, { [BROWSER_OWNER_LABEL]: "true", [BROWSER_TENANT_LABEL]: ctx.tenantId, "com.assistant.browser.profile": meta.profile });
-  await docker.tarVolumeIn(names.profileVolume, ctx.helperImage, entry.stream, { owner: BROWSER_UID });
-  log(`browser profile ${meta.profile} restored into ${names.profileVolume}`);
-  return null;
 }

@@ -7,8 +7,8 @@ and nothing of the host is involved.
 
 ## Hindsight as a service of the installation (LOR-763)
 
-`deploy.profile: compose` with `features.memory` runs two containers of `deploy/compose/compose.yml` that a devbox does not have: `hindsight` and, in front
-of it, the `memory-gate` the devbox runs as a unit. What differs from `~/infra/hindsight` is only where things are:
+`features.memory` runs two containers of `deploy/compose/compose.yml`: `hindsight` and, in front
+of it, the `memory-gate`. What differs from `~/infra/hindsight` is only where things are:
 
 | | devbox | compose install |
 | --- | --- | --- |
@@ -61,8 +61,7 @@ puts it back if that update is undone; a later `assistant rollback` across it is
   so the relay and the proxy see what they saw. A reflect asks for structured output (`output_config.format`) where 0.9.2 used tools; Hindsight falls back to a schema in the prompt for good when the endpoint answers
   with a 400 that names `output_config`. Only a real call through the proxy shows what it does: after the upgrade, one reflect and one retain, read in `docker logs assistant-hindsight`.
 - **The data.** The migration runs on start. 18 revisions took the database from `d1e2f3a4b5c6` to `05867433a58c` in under 2 seconds (41,741 memories) and only add (`attachments`, `bank_aliases`, a few columns); the
-  API answered `/health` 47 s after the container started. `schema-0.9.2.sql` is the schema `merge-banks.sql` (the one-time LOR-638 merge) is written against; its guard compares the exact column lists, so it refuses a database at
-  1.2.1 (`memory_units` gained `attachment_ids`): the merge has run, and a second use needs the guard and the schema file regenerated for the new version.
+  API answered `/health` 47 s after the container started.
 
 How it was proved: a `pg_dump -Fc` of the live database (read-only, `docker exec assistant-hindsight`), restored into a throwaway container of the old image on a volume of its own, then the new image started on that volume with a
 memory model that cannot be reached (a dead address and a placeholder key, so no plan or key was spent), the counts taken in the old and the new, and the gate's and the head's calls made against both (list, stats, tags, operations,
@@ -111,7 +110,7 @@ Hindsights on one box are two archives). A tool that can name its own address an
 
 ## The memory gate
 
-`packages/memory/gate.mjs` (`assistant-memory-gate.service`, loopback port 8333) sits between every agent and Hindsight. It holds
+`packages/memory/gate.mjs` (`memory-gate` service, loopback port 8333) sits between every agent and Hindsight. It holds
 the real Hindsight key and no caller does. A caller is bound to one bank:
 
 - **The head** presents `MEMORY_GATE_KEY` (`packages/memory/gate-key.mjs`) as a bearer token. The bank is the one in the URL, which the
@@ -244,8 +243,7 @@ the gate's, one bank (`http://127.0.0.1:8333/mcp/<identity>/`, rendered `.../mcp
 refused by the render.
 
 A dispatched worker's bank is its person's own archive, through a run token (`docs/servers/dispatch.md`); there is no per-repository
-bank. The migration of the old banks into one archive is `packages/memory/merge-banks.mjs`, copy-only; the old banks stay, unmounted,
-until the owner confirms.
+bank.
 
 ## Recall latency, and a worker's omp (LOR-748)
 

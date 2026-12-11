@@ -3,23 +3,22 @@
 // (`packages/core/service-values.mjs`), so a port, a token file or a retention changed in the tenant file reaches a container.
 import { posix } from "node:path";
 import { SETTINGS_CREDENTIAL } from "@assistant/core/tenant.mjs";
-import { UNITS, mergeValues } from "@assistant/core/service-values.mjs";
+import { SERVICE_FEATURE, mergeValues } from "@assistant/core/service-values.mjs";
 import { API_KEY_FILE, MANAGEMENT_KEY_FILE } from "@assistant/core/subscription-proxy.mjs";
 import { credentialOf, providerOfRef, serviceModelRef, webSearchToolOffered } from "@assistant/core/model-providers.mjs";
 import { servesAgentsFromPool } from "@assistant/core/agent-pool.mjs";
 import { MEMORY_GATE_KEY_FILE } from "../memory/gate-key.mjs";
 import { GWS_IMAGE, HOSTED_PROFILES, OPENWA_IMAGE, OPENWA_PORT, TELEGRAM_IMAGE, TELEGRAM_PORT, hostedOf } from "@assistant/core/hosted-servers.mjs";
-import { TIMER_SCHEDULES } from "./schedule.mjs";
+import { SCHEDULES } from "./schedule.mjs";
 import { HINDSIGHT_LOOPBACK } from "../memory/hindsight-compose.mjs";
 
 /**
  * @typedef {Object} ServiceDef
- * @property {string} unit - the unit file it replaces (`UNITS[].output`).
  * @property {"services"|"worker"} image - which image runs it: `worker` ships omp and the coding agents.
  * @property {string} script - the entry, relative to the repository root.
  * @property {string} [interpreter] - what runs `script` when it is not a node script (`bash` for a shell one); `node` by default.
  * @property {(v: ReturnType<typeof mergeValues>) => string[]} [args]
- * @property {(v: ReturnType<typeof mergeValues>, home: string) => Record<string, string>} [env] - the unit's own `Environment=` lines beyond the ones every unit has.
+ * @property {(v: ReturnType<typeof mergeValues>, home: string) => Record<string, string>} [env] - the service's own environment beyond the one every service has.
  * @property {boolean} [agentEnv] - also gets the container harness's agent environment (`containerHarness.workerEnv`): it runs omp itself.
  * @property {boolean} [docker] - needs the Docker API (through the guard socket, never the daemon's own).
  * @property {boolean} [push] - sends Web Push to the owner's devices (`pushToEveryDevice`, `pushToSubscribers`): compose.yml gives it the push directory and the VAPID key, and no other service has them.
@@ -35,16 +34,15 @@ const TMP = (v, home) => ({ TMPDIR: `${home}/.cache/tmp` });
 
 /** @type {Record<string, ServiceDef>} */
 export const SERVICES = {
-  dispatch: { unit: "assistant-dispatch.service", image: "worker", script: "packages/dispatch-mcp/server.mjs", push: true },
-  escalation: { unit: "assistant-escalation.service", image: "services", script: "packages/escalation/server.mjs", push: true },
-  "browser-broker": { unit: "assistant-browser-broker.service", image: "services", script: "packages/browser-guard/profile-broker.mjs", env: (v) => ({ ASSISTANT_TENANT: v.tenant }), docker: true },
-  "browser-live": { unit: "assistant-browser-live.service", image: "services", script: "packages/browser-guard/live-server.mjs", env: (v) => ({ ASSISTANT_TENANT: v.tenant, BROWSER_LIVE_PORT: String(v.ports.live) }) },
+  dispatch: { image: "worker", script: "packages/dispatch-mcp/server.mjs", push: true },
+  escalation: { image: "services", script: "packages/escalation/server.mjs", push: true },
+  "browser-broker": { image: "services", script: "packages/browser-guard/profile-broker.mjs", env: (v) => ({ ASSISTANT_TENANT: v.tenant }), docker: true },
+  "browser-live": { image: "services", script: "packages/browser-guard/live-server.mjs", env: (v) => ({ ASSISTANT_TENANT: v.tenant, BROWSER_LIVE_PORT: String(v.ports.live) }) },
   // Runs no omp since LOR-721: a page reader and a call to the research model's provider, so it needs no coding agent and no agent environment.
-  websearch: { unit: "assistant-websearch.service", image: "services", script: "packages/websearch-mcp/server.mjs" },
-  skills: { unit: "assistant-skills.service", image: "services", script: "packages/skills/server.mjs", args: (v) => ["--tenant", v.tenant], env: (v, home) => ({ ...mongoEnv(v), ...TMP(v, home) }) },
-  "routine-notify": { unit: "assistant-routine-notify.service", image: "services", script: "packages/routine-notify/server.mjs", args: (v) => ["--tenant", v.tenant], env: (v, home) => ({ ROUTINE_NOTIFY_USER_ID: v.ownerUserId, ...mongoEnv(v), ...TMP(v, home) }), push: true },
+  websearch: { image: "services", script: "packages/websearch-mcp/server.mjs" },
+  skills: { image: "services", script: "packages/skills/server.mjs", args: (v) => ["--tenant", v.tenant], env: (v, home) => ({ ...mongoEnv(v), ...TMP(v, home) }) },
+  "routine-notify": { image: "services", script: "packages/routine-notify/server.mjs", args: (v) => ["--tenant", v.tenant], env: (v, home) => ({ ROUTINE_NOTIFY_USER_ID: v.ownerUserId, ...mongoEnv(v), ...TMP(v, home) }), push: true },
   watch: {
-    unit: "assistant-watch.service",
     image: "services",
     script: "packages/watch-mcp/server.mjs",
     args: (v) => ["--port", String(v.ports.watch), "--tenant", v.tenant],
@@ -52,14 +50,12 @@ export const SERVICES = {
     push: true,
   },
   pages: {
-    unit: "assistant-pages.service",
     image: "services",
     script: "packages/pages-mcp/server.mjs",
     args: (v) => ["--port", String(v.ports.pages)],
     env: (v, home) => ({ PAGES_TOKEN_FILE: v.pagesTokenFile, ASSISTANT_STATE_DIR: `${home}/.local/state/assistant/${v.tenant}/pages`, ...TMP(v, home) }),
   },
   artifacts: {
-    unit: "assistant-artifacts.service",
     image: "services",
     script: "packages/artifacts/server.mjs",
     args: (v) => ["--port", String(v.ports.artifacts)],
@@ -75,7 +71,6 @@ export const SERVICES = {
   // The Settings area's apply path (LOR-634). It listens on loopback like every service; the compose service block gives it the daemon's
   // socket and the product's host copy (docs/install.md, "What holds the Docker socket").
   settings: {
-    unit: "assistant-settings.service",
     image: "services",
     script: "packages/settings/service.mjs",
     args: (v) => ["--port", String(v.ports.settings)],
@@ -83,23 +78,23 @@ export const SERVICES = {
   },
   // LOR-1149: the secrets broker: the one process that opens the value of a machine key and hands it out as a short-lived lease. Its own state (the ledger of leases, its audit chain) is under the services' home;
   // the vault key, the credentials and the tenant are mounted read-only (compose.yml). It listens on the host's loopback for the Settings service and dispatch, which hold its key.
-  "secrets-broker": { unit: "assistant-secrets-broker.service", image: "services", script: "packages/broker/service.mjs", env: (v, home) => ({ ASSISTANT_STATE_DIR: `${home}/.local/state/assistant/${v.tenant}`, BROKER_PORT: String(v.ports.secretsBroker), ...TMP(v, home) }) },
+  "secrets-broker": { image: "services", script: "packages/broker/service.mjs", env: (v, home) => ({ ASSISTANT_STATE_DIR: `${home}/.local/state/assistant/${v.tenant}`, BROKER_PORT: String(v.ports.secretsBroker), ...TMP(v, home) }) },
   // LOR-638: the gate between every agent and Hindsight. It reads the real key and the head's key from the credentials it is given, never from its command line.
-  "memory-gate": { unit: "assistant-memory-gate.service", image: "services", script: "packages/memory/server.mjs", args: (v) => ["--port", String(v.ports.memoryGate)] },
-  "budget-guard": { unit: "assistant-budget-guard.service", image: "worker", script: "packages/harness-local/budget-guard.mjs", agentEnv: true, push: true },
+  "memory-gate": { image: "services", script: "packages/memory/server.mjs", args: (v) => ["--port", String(v.ports.memoryGate)] },
+  "budget-guard": { image: "worker", script: "packages/harness-local/budget-guard.mjs", agentEnv: true, push: true },
   // LOR-784: the hourly pass of the worktree reaper. The worker image has git, `gh` and the product's tree; `reap.sh` is its entry, which holds the lock and the
   // time limit. It shares dispatch's process namespace (compose.yml): a run's supervisor is a process of the dispatch container, and the reaper
   // keeps a worktree whose supervisor is still alive.
-  reap: { unit: "assistant-reap.service", image: "worker", script: "packages/dispatch-mcp/reap.sh", interpreter: "bash" },
+  reap: { image: "worker", script: "packages/dispatch-mcp/reap.sh", interpreter: "bash" },
   // LOR-783: the installation's own check, once a minute. It asks the daemon for the project's containers through a read-only guard of its own (compose.yml), judges them with `doctor`'s
   // rules, probes the connectors that declare a healthcheck, and pushes the owner through the push directory and key the other pushers hold. It runs no coding agent.
-  "self-monitor": { unit: "assistant-self-monitor.service", image: "services", script: "packages/cli/bin/assistant.mjs", args: (v) => ["self-monitor", "--tenant", v.tenant], push: true },
+  "self-monitor": { image: "services", script: "packages/cli/bin/assistant.mjs", args: (v) => ["self-monitor", "--tenant", v.tenant], push: true },
 };
 
 /**
  * LOR-766: the containers of the servers an install hosts (`hosted` on a server of the tenant file, `packages/core/hosted-servers.mjs`). Third parties' images, so no
- * `run-service.mjs` entry and no unit, like the subscription proxy: this table is what `deploy/compose/compose.yml` must say about each one (profile, image, what it
- * publishes, where its state is), and `service-spec.test.mjs` fails when the file and the table disagree, the same way it does for a unit.
+ * `run-service.mjs` entry, like the subscription proxy: this table is what `deploy/compose/compose.yml` must say about each one (profile, image, what it
+ * publishes, where its state is), and `service-spec.test.mjs` fails when the file and the table disagree, the same way it does for the other services.
  *
  * `publishes` is the loopback address a container with its own network publishes (`ports:`); `network: "host"` is one that binds a loopback port itself. `imageVar` is the
  * install setting that may name another image (compose.yml writes `${VAR:-image}`). `state` is the container path of the mount that holds what the person would lose with
@@ -117,7 +112,7 @@ export const HOSTED_CONTAINERS = {
 };
 
 /**
- * LOR-768: the one container of the install that is neither a unit's nor a third party's: the forwarder that publishes Hindsight on the host's loopback when the tenant asks
+ * LOR-768: the one container of the install that is neither a service of `SERVICES` nor a third party's: the forwarder that publishes Hindsight on the host's loopback when the tenant asks
  * (`memory.loopbackPorts`). It runs the services image (`packages/install/tcp-forward.mjs`), sits on the memory bridge at a fixed address, and publishes only `127.0.0.1` ports; like
  * the hosted containers it is a row here that `deploy/compose/compose.yml` must agree with (`loopback.test.mjs`).
  */
@@ -259,39 +254,28 @@ export const TENANT_INPUTS = {
   "docker-guard-agents": ["dispatch"],
 };
 
-/** Every compose service that carries the inputs label: the units' services and the guards. */
+/** Every compose service that carries the inputs label: the product's services and the guards. */
 export const INPUT_SERVICES = [...new Set([...Object.keys(SERVICES), ...Object.keys(TENANT_INPUTS)])];
 
 /** The variable `compose.env` carries a service's inputs digest in, and compose.yml's label reads. */
 export const inputsVarOf = (name) => `ASSISTANT_INPUTS_${name.toUpperCase().replaceAll("-", "_")}`;
 
-/** The compose service a unit file becomes: `assistant-<name>.service|timer` is `<name>`. */
-export function serviceOfUnit(output) {
-  const match = output.match(/^assistant-(.+)\.(service|timer)$/);
-  if (!match) throw new Error(`install: "${output}" is not an assistant unit file`);
-  return match[1];
-}
-
-/** `%h` as systemd writes it, expanded to the box's home: a path a unit would carry is a plain path here. */
-const expandHome = (text, home) => (typeof text === "string" ? text.replaceAll("%h", home) : text);
-
 /**
- * The values the unit renderer would compute for this tenant, with every path a plain one.
+ * The values the services are given for this tenant.
  *
  * @param {import("@assistant/core/tenant.mjs").Tenant} tenant
- * @param {{ repo: string, home: string, tenantDir: string, clientsDir: string, installEnv: string }} where
+ * @param {{ clientsDir: string }} where
  */
-export function serviceValues(tenant, { repo, home, tenantDir, clientsDir, installEnv }) {
-  const v = mergeValues({ repo, tenantDir, clientsDir, installEnv }, tenant);
+export function serviceValues(tenant, { clientsDir }) {
+  const v = mergeValues({ clientsDir }, tenant);
   // The database password's file, as the service sees it (`<clients dir>/<tenant>/<file>`: the copy `render-compose.mjs` gives it), when the tenant has one.
   const pw = tenant.credentials?.MONGO_PASSWORD;
   if (typeof pw === "string") v.mongoPasswordFile = `${clientsDir}/${tenant.id}/${pw}`;
-  for (const key of ["ownerUserId", "inboxTokenFile", "watchTokenFile", "pagesTokenFile", "artifactsTokenFile", "artifactsDir", "artifactsBaseUrl"]) v[key] = expandHome(v[key], home);
   return v;
 }
 
 /**
- * The compose services this tenant runs: one per enabled unit of `service-values.mjs`'s `UNITS`, without the ingress
+ * The compose services this tenant runs: one per enabled row of `service-values.mjs`'s `SERVICE_FEATURE`, without the ingress
  * (the `proxy`/`tunnel` services), in the table's order.
  *
  * @param {ReturnType<typeof serviceValues>} values
@@ -299,11 +283,10 @@ export function serviceValues(tenant, { repo, home, tenantDir, clientsDir, insta
  */
 export function enabledServices(values) {
   const out = [];
-  for (const unit of UNITS) {
-    if (values.features[unit.feature] === false) continue;
-    const name = serviceOfUnit(unit.output);
-    if (!SERVICES[name]) throw new Error(`install: unit ${unit.output} has no container definition: add "${name}" to SERVICES in packages/install/service-spec.mjs`);
-    if (!out.includes(name)) out.push(name);
+  for (const [name, flag] of Object.entries(SERVICE_FEATURE)) {
+    if (flag !== null && values.features[flag] === false) continue;
+    if (!SERVICES[name]) throw new Error(`install: service ${name} has no container definition: add "${name}" to SERVICES in packages/install/service-spec.mjs`);
+    out.push(name);
   }
   return out;
 }
@@ -327,6 +310,6 @@ export function serviceSpec(name, values, { repo, home, node = "node" }) {
     agentEnv: def.agentEnv === true,
     docker: def.docker === true,
     push: def.push === true,
-    ...(TIMER_SCHEDULES[name] ? { schedule: TIMER_SCHEDULES[name] } : {}),
+    ...(SCHEDULES[name] ? { schedule: SCHEDULES[name] } : {}),
   };
 }

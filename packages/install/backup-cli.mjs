@@ -3,7 +3,6 @@
 // that does not echo it.
 //
 //   assistant backup  [--tenant <id>] [--root <dir>] [--out <dir>] [--passphrase-file <f> | --key-file <f> | --new-key-file <f>] [--dry-run]
-//   assistant backup  --from-devbox --tenant <id> [--out <dir>] <secret flags> [--quiesce] [--mongo-container <name>] [--chrome-dir <dir>] [--profile <dir>[=<name>]]...
 //   assistant restore <archive> [--tenant <id>] [--root <dir>] [<secret flags>] [--force] [--dry-run] [--skip-up]
 import { randomBytes } from "node:crypto";
 import { createReadStream, existsSync, mkdirSync, openSync, readSync, closeSync, readFileSync, statSync, writeFileSync, chmodSync } from "node:fs";
@@ -12,7 +11,6 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Writable } from "node:stream";
 import { createDocker } from "./backup/docker.mjs";
-import { devboxContext, devboxPlan } from "./backup/devbox.mjs";
 import { ArchiveError, keyFingerprint, parseKeyText, secretKindOf } from "./backup/format.mjs";
 import { archiveName } from "./backup/manifest.mjs";
 import { restoreBackup, RestoreError } from "./backup/restore.mjs";
@@ -33,8 +31,6 @@ const DEFAULT_ROOT = "/srv/assistant";
 export const PASSPHRASE_ENV = "ASSISTANT_BACKUP_PASSPHRASE";
 
 export const BACKUP_USAGE = `usage: assistant backup [--tenant <id>] [--root <dir>] [--out <dir>] [--passphrase-file <file> | --key-file <file> | --new-key-file <file>] [--dry-run]
-       assistant backup --from-devbox --tenant <id> [--out <dir>] <the same secret flags> [--quiesce] [--mongo-container <name>] [--chrome-dir <dir>] [--profile <dir>[=<name>]]...
-                        [--hindsight-volume <name>] [--openwa-volume <name>] [--telegram-volume <name>]
        assistant restore <archive> [--tenant <id>] [--root <dir>] [--passphrase-file <file> | --key-file <file>] [--force] [--dry-run] [--skip-up]
 
 A copy is encrypted with a passphrase (from --passphrase-file, ${PASSPHRASE_ENV}, or asked for) or with a key file you hold
@@ -42,12 +38,12 @@ A copy is encrypted with a passphrase (from --passphrase-file, ${PASSPHRASE_ENV}
 
 export class UsageError extends Error {}
 
-const VALUE_FLAGS = ["--tenant", "--root", "--out", "--passphrase-file", "--key-file", "--new-key-file", "--mongo-container", "--chrome-dir", "--profile", "--hindsight-volume", "--openwa-volume", "--telegram-volume"];
-const BOOL_FLAGS = ["--from-devbox", "--quiesce", "--force", "--dry-run", "--skip-up", "--help"];
+const VALUE_FLAGS = ["--tenant", "--root", "--out", "--passphrase-file", "--key-file", "--new-key-file"];
+const BOOL_FLAGS = ["--force", "--dry-run", "--skip-up", "--help"];
 
 /** @param {string[]} argv - the arguments after `backup` or `restore`. */
 export function parseBackupArgs(command, argv) {
-  const opts = { profiles: [] };
+  const opts = {};
   const positionals = [];
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -56,8 +52,7 @@ export function parseBackupArgs(command, argv) {
       if (value === undefined || value.startsWith("--")) throw new UsageError(`${arg} needs a value`);
       i += 1;
       const key = arg.slice(2).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
-      if (arg === "--profile") opts.profiles.push(value);
-      else opts[key] = value;
+      opts[key] = value;
     } else if (BOOL_FLAGS.includes(arg)) {
       opts[arg.slice(2).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = true;
     } else if (arg.startsWith("--")) {
@@ -67,10 +62,9 @@ export function parseBackupArgs(command, argv) {
   if (opts.help) return { command, opts, archive: undefined };
   if (command === "backup") {
     if (positionals.length) throw new UsageError(`backup: unexpected argument "${positionals[0]}"`);
-    if (opts.fromDevbox && !opts.tenant) throw new UsageError("backup --from-devbox: --tenant <id> is required (a devbox may hold several tenants)");
   } else {
     if (positionals.length !== 1) throw new UsageError("restore: name the archive to restore");
-    for (const flag of ["fromDevbox", "quiesce", "out", "newKeyFile", "mongoContainer", "chromeDir"]) if (opts[flag]) throw new UsageError(`restore does not take --${flag.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`);
+    for (const flag of ["out", "newKeyFile"]) if (opts[flag]) throw new UsageError(`restore does not take --${flag.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`);
   }
   const given = [opts.passphraseFile, opts.keyFile, opts.newKeyFile].filter(Boolean).length;
   if (given > 1) throw new UsageError("name one of --passphrase-file, --key-file and --new-key-file");
@@ -171,9 +165,9 @@ const secretKindOfFile = (path) => {
 
 /**
  * @param {string[]} argv - the arguments after `backup`.
- * @param {{ env?: NodeJS.ProcessEnv, log?: (line: string) => void, repoRoot?: string }} [deps]
+ * @param {{ env?: NodeJS.ProcessEnv, log?: (line: string) => void }} [deps]
  */
-export async function runBackupCommand(argv, { env = process.env, log = console.log, repoRoot = CODE_ROOT } = {}) {
+export async function runBackupCommand(argv, { env = process.env, log = console.log } = {}) {
   let parsed;
   try {
     parsed = parseBackupArgs("backup", argv);
@@ -186,22 +180,14 @@ export async function runBackupCommand(argv, { env = process.env, log = console.
   const docker = createDocker({ env: withoutOwned(env) });
   const prompt = process.stdin.isTTY ? makeAsk() : null;
   try {
-    let ctx;
-    let groups;
-    let outDir;
-    if (opts.fromDevbox) {
-      ctx = devboxContext({ tenantId: opts.tenant, repoRoot, env, options: { mongoContainer: opts.mongoContainer, chromeDir: opts.chromeDir, profiles: opts.profiles, volumes: volumeOverrides(opts) } });
-      outDir = resolve(opts.out ?? join(ctx.home, "assistant-backups"));
-    } else {
-      const where = resolveRootAndTenant(opts, env);
-      ctx = installContext({ stateDir: where.stateDir });
-      outDir = resolve(opts.out ?? join(ctx.home, "backups"));
-    }
+    const where = resolveRootAndTenant(opts, env);
+    const ctx = installContext({ stateDir: where.stateDir });
+    const outDir = resolve(opts.out ?? join(ctx.home, "backups"));
     const problem = badBackupDir(outDir);
     if (problem) throw new UsageError(problem);
     // A dry run reads nothing and writes nothing, so it asks for no secret.
     const secret = opts.dryRun ? null : await resolveSecret(opts, { mode: "write", outDir, env, ask: prompt?.ask, log });
-    groups = opts.fromDevbox ? await devboxPlan(ctx, { docker, log }) : await installPlan(ctx, { docker });
+    const groups = await installPlan(ctx, { docker });
     if (opts.dryRun) {
       log(`[dry-run] a backup of tenant ${ctx.tenantId} would hold:`);
       for (const g of groups) for (const s of g.steps) log(`  ${s.meta.kind}:${s.meta.key}${g.quiesce.length ? `   (${g.quiesce.join(", ")} must be stopped while it is read)` : ""}`);
@@ -212,7 +198,7 @@ export async function runBackupCommand(argv, { env = process.env, log = console.
     const sink = dir.open(name);
     let result;
     try {
-      result = await writeBackup({ about: { tenantId: ctx.tenantId, source: { kind: opts.fromDevbox ? "devbox" : "install" } }, groups, sink: sink.stream, secret, docker, whenBusy: opts.fromDevbox && !opts.quiesce ? "refuse" : "stop", log });
+      result = await writeBackup({ about: { tenantId: ctx.tenantId }, groups, sink: sink.stream, secret, docker, log });
     } catch (err) {
       await sink.abort();
       throw err;
@@ -231,8 +217,6 @@ export async function runBackupCommand(argv, { env = process.env, log = console.
     prompt?.close();
   }
 }
-
-const volumeOverrides = (opts) => Object.fromEntries([["hindsight-data", opts.hindsightVolume], ["openwa-data", opts.openwaVolume], ["telegram-data", opts.telegramVolume]].filter(([, v]) => v));
 
 /**
  * @param {string[]} argv - the arguments after `restore`.
@@ -287,7 +271,7 @@ export async function runRestoreCommand(argv, { runUp, runRender, env = process.
 /**
  * The credentials the restored tenant names that the archive did not carry, made the way the installer makes them for a tenant it finds (`credentialPlan`, `ensureCredentials`):
  * a browser voice's bearer is derived from the master secret that came with the copy (one made from another master, the scaffold's, is made again), a key an installation generates is generated, and a vendor's token it cannot make is a marker, reported.
- * A devbox's credentials directory has none of the browser bearers, and the render that follows stops at the first credential with no file. Every credential that exists is kept.
+ * The render that follows stops at the first credential with no file, so none is left out. Every credential that exists is kept.
  *
  * @param {{ tenantDir: string, clientsDir: string, configHome: string }} ctx - the install being restored onto (its tenant file is the restored one by now).
  * @returns {{ created: string[], kept: string[], unset: string[] }}

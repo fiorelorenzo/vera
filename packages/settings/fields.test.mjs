@@ -8,7 +8,7 @@ test("a concrete path finds the metadata of its pattern, or of its nearest ances
   assert.equal(patternFor(["voices", 0, "deny", "hindsight", 2]), "voices[].deny");
   assert.equal(fieldFor(["voices", 0, "label"]).group, "voices");
   assert.equal(fieldFor(["voices", 0, "label"]).restart, "sync");
-  assert.equal(fieldFor(["features", "browserPanel"]).services[0], "assistant-browser-live.service");
+  assert.equal(fieldFor(["features", "browserPanel"]).services[0], "browser-live");
   assert.equal(patternFor(["nothing", "here"]), null);
 });
 
@@ -16,7 +16,7 @@ test("the broadest class of a set of paths wins, and the services are collected"
   assert.equal(classify([["voices", 0, "label"]]).restart, "sync");
   assert.equal(classify([["voices", 0, "label"], ["features", "browserPanel"]]).restart, "render");
   assert.equal(classify([["brand", "pwa", "name"], ["voices", 0, "label"]]).restart, "rebuild");
-  assert.deepEqual(classify([["features", "browserPanel"]]).services, ["assistant-browser-live.service"]);
+  assert.deepEqual(classify([["features", "browserPanel"]]).services, ["browser-live"]);
   assert.equal(classify([["unknown"]]).restart, "render", "a path with no metadata re-renders, the safe middle");
   assert.equal(classify([["domainAliases"]]).restart, "live");
   // The head reads who holds a role from `TENANT_ACCESS` in its environment, which only a render writes (LOR-780: an invite is made for an address the head must already see in its role).

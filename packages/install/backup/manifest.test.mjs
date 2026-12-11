@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { ARCHIVE_NAME, ManifestError, archiveName, buildManifest, firstMismatch, safeRelative, validateManifest } from "./manifest.mjs";
 
 const entry = { kind: "tree", key: "config", paths: ["vault.key"], whole: false };
-const base = { tenantId: "vera", source: { kind: "install" }, entries: [entry, { kind: "mongo", key: "head", db: "LibreChat" }] };
+const base = { tenantId: "vera", entries: [entry, { kind: "mongo", key: "head", db: "LibreChat" }] };
 
 test("a manifest names the tenant, where it came from and the entries in order", () => {
   const m = buildManifest({ ...base, createdAt: "2026-11-01T10:00:00.000Z" });
@@ -18,7 +18,6 @@ test("a manifest that is not this product's, from a newer format, or with no ten
   assert.throws(() => validateManifest({ ...ok, format: 2 }), /update the product first/);
   assert.throws(() => validateManifest({ ...ok, format: 0 }), /no longer reads/);
   assert.throws(() => validateManifest({ ...ok, tenantId: "../x" }), ManifestError);
-  assert.throws(() => validateManifest({ ...ok, source: { kind: "elsewhere" } }), /where the backup came from/);
   assert.throws(() => validateManifest({ ...ok, entries: [] }), /no entries/);
 });
 

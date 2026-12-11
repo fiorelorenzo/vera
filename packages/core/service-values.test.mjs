@@ -1,13 +1,11 @@
 // What each service of the installation is given, from the tenant (service-values.mjs): which services run, on which ports, with which credential files and settings.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { homedir } from "node:os";
-import { join } from "node:path";
-import { UNITS, UNIT_TENANT_FEATURE, defaultRepoRoot, featuresFromTenant, mergeValues } from "./service-values.mjs";
+import { SERVICE_FEATURE, featuresFromTenant, mergeValues } from "./service-values.mjs";
 
-const enabled = (features) => UNITS.filter((unit) => features[unit.feature] !== false).map((unit) => unit.output);
+const enabled = (features) => Object.entries(SERVICE_FEATURE).filter(([, flag]) => flag === null || features[flag] !== false).map(([name]) => name);
 
-// A tenant's own `features` object (LOR-397), not this module's private unit-feature-keyed shape: `featuresFromTenant` translates one into the other via `UNIT_TENANT_FEATURE`.
+// A tenant's own `features` object (LOR-397).
 function tenantWithFeatures(overrides = {}) {
   const { providerKind = "subscription", ...featureOverrides } = overrides;
   return {
@@ -30,22 +28,20 @@ function withClientsDir(dir, fn) {
 
 test("a service is the tenant's own flag's: dispatch and browser off take their services with them, the others stay", () => {
   const out = enabled(mergeValues({}, tenantWithFeatures({ dispatch: false, browser: false })).features);
-  assert.ok(!out.includes("assistant-dispatch.service") && !out.includes("assistant-browser-broker.service"));
-  assert.ok(out.includes("assistant-escalation.service") && out.includes("assistant-budget-guard.service"));
+  assert.ok(!out.includes("dispatch") && !out.includes("browser-broker"));
+  assert.ok(out.includes("escalation") && out.includes("budget-guard"));
 });
 
 test("with every gated feature off only the services with no tenant flag are left (the web search, which always runs)", () => {
   const features = mergeValues({}, tenantWithFeatures({ dispatch: false, escalation: false, browser: false, budgetGuard: false, memory: false })).features;
   const left = enabled(features);
-  for (const unit of UNITS.filter((u) => UNIT_TENANT_FEATURE[u.feature] !== null)) assert.ok(!left.includes(unit.output), `${unit.output} should have been skipped`);
-  assert.deepEqual(left, ["assistant-websearch.service"]);
-  assert.ok(!left.some((name) => /tunnel/.test(name)), "no host tunnel service: the ingress is the compose project's");
+  assert.deepEqual(left, ["websearch"]);
 });
 
 test("the skills service runs only for a tenant that turns the feature on, on that tenant's own port", () => {
-  assert.ok(!enabled(mergeValues({}, tenantWithFeatures({ skills: false })).features).includes("assistant-skills.service"));
+  assert.ok(!enabled(mergeValues({}, tenantWithFeatures({ skills: false })).features).includes("skills"));
   const on = mergeValues({}, { ...tenantWithFeatures({ skills: true }), skills: { port: 8399 } });
-  assert.ok(enabled(on.features).includes("assistant-skills.service"));
+  assert.ok(enabled(on.features).includes("skills"));
   assert.equal(on.ports.skills, 8399);
 });
 
@@ -70,7 +66,7 @@ function tenantPosting({ senders, watchPort = 8324, ...features } = {}) {
 test("the notifier and the watch server run only when their flags are on; they pin no single inbox user or token file, and the watch server's port and bearer are the tenant's", () => {
   assert.ok(!enabled(mergeValues({}, tenantWithFeatures({})).features).some((name) => /routine-notify|assistant-watch/.test(name)));
   const v = withClientsDir("/srv/clients", () => mergeValues({}, tenantPosting({ watchPort: 8377 })));
-  assert.ok(enabled(v.features).includes("assistant-routine-notify.service") && enabled(v.features).includes("assistant-watch.service"));
+  assert.ok(enabled(v.features).includes("routine-notify") && enabled(v.features).includes("watch"));
   assert.equal(v.ports.watch, 8377);
   assert.equal(v.ownerUserId, "");
   assert.equal(v.inboxTokenFile, "");
@@ -84,12 +80,6 @@ test("the notifier and the watch server run only when their flags are on; they p
   assert.throws(() => mergeValues({}, tenantPosting({ senders: [] })), /no inbox\.senders/);
 });
 
-test("a credential under the home directory keeps %h in its path, so the values do not depend on whose checkout computed them", () => {
-  const v = withClientsDir(join(homedir(), ".config", "assistant", "credentials"), () => mergeValues({}, tenantPosting()));
-  assert.equal(v.watchTokenFile, "%h/.config/assistant/credentials/homebase/watch.token");
-  assert.match(defaultRepoRoot(), /^%h(\/|$)/);
-});
-
 function tenantServingPages({ pagesPort = 8325 } = {}) {
   return {
     ...tenantWithFeatures({ pages: true }),
@@ -101,7 +91,7 @@ function tenantServingPages({ pagesPort = 8325 } = {}) {
 test("the pages service runs with features.pages, on the port of the tenant's pages server and its own bearer file, and drags no inbox service in; without the server or the key it is refused", () => {
   assert.ok(!enabled(mergeValues({}, tenantWithFeatures({})).features).some((name) => /assistant-pages/.test(name)));
   const v = withClientsDir("/srv/clients", () => mergeValues({}, tenantServingPages({ pagesPort: 8391 })));
-  assert.ok(enabled(v.features).includes("assistant-pages.service"));
+  assert.ok(enabled(v.features).includes("pages"));
   assert.equal(v.ports.pages, 8391);
   assert.equal(v.pagesTokenFile, "/srv/clients/homebase/pages.token");
   assert.ok(!enabled(v.features).some((name) => /routine-notify|assistant-watch/.test(name)));
@@ -135,9 +125,9 @@ test("the artifacts service runs with features.artifacts, on its server's port, 
 });
 
 test("the live browser reader runs only with features.browserPanel, on the product's own port", () => {
-  assert.ok(!enabled(mergeValues({}, tenantWithFeatures({})).features).includes("assistant-browser-live.service"));
+  assert.ok(!enabled(mergeValues({}, tenantWithFeatures({})).features).includes("browser-live"));
   const v = mergeValues({}, tenantWithFeatures({ browserPanel: true }));
-  assert.ok(enabled(v.features).includes("assistant-browser-live.service"));
+  assert.ok(enabled(v.features).includes("browser-live"));
   assert.equal(v.ports.live, 8326);
 });
 

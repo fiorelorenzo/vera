@@ -1,5 +1,5 @@
 // The loopback port of the live browser service (`packages/browser-guard/live-server.mjs`,
-// `assistant-browser-live.service`, `features.browserPanel`). One number, read by the unit renderer, the head's env
+// `browser-live` service, `features.browserPanel`). One number, read by the unit renderer, the head's env
 // render and the service itself, so the three never disagree. The service listens on 127.0.0.1 only.
 export const BROWSER_LIVE_PORT = 8326;
 

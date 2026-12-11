@@ -167,7 +167,7 @@ export function createBackups({ stateDir, audit, tenantNow, docker = createDocke
       const groups = await installPlan(ctx, { docker, visible: [ctx.home, ctx.svcHome] });
       sink = directory.open(name);
       await writeBackup({
-        about: { tenantId: ctx.tenantId, source: { kind: "install" } },
+        about: { tenantId: ctx.tenantId },
         groups,
         sink: sink.stream,
         secret: { key },

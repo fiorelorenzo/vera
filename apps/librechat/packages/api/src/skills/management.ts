@@ -160,7 +160,7 @@ export interface SkillManagementDeps {
    * LOR-920: whether the person's database skills have all been copied into their library, which is where they are read and
    * written from then on. True answers not found for their own database document, as for one that does not exist. Absent: never.
    */
-  personalSkillsCopied?: (user: ServerRequest['user']) => Promise<boolean>;
+  personalSkillsInLibrary?: (user: ServerRequest['user']) => Promise<boolean>;
   /** LOR-708: whether the person may write a personal skill (`skills.create`); absent: anyone the role bits allow. */
   canCreateSkills?: (user: ServerRequest['user']) => boolean;
   getRoleByName: AgentManagementReadDeps['getRoleByName'];
@@ -309,7 +309,7 @@ export function createSkillManagementHandlers(
           const personal = !deployment && deps.personalSkillsOnly?.() === true;
           if (personal && deps.ownsPersonalSkill?.(req.user, skill) !== true)
             return sendError(res, 'not_found');
-          if (personal && (await deps.personalSkillsCopied?.(req.user)) === true)
+          if (personal && (await deps.personalSkillsInLibrary?.(req.user)) === true)
             return sendError(res, 'not_found');
           if (
             !deployment &&

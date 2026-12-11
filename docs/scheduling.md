@@ -14,7 +14,7 @@ LibreChat ships "scheduled chats" (upstream, experimental, default off). Paths a
 | --- | --- |
 | Where created | The head's Chat pianificate page (a page of the left rail, `/schedules`; the form is in its 720 px side panel, opened empty or from a person's message with Rendi ricorrente) and `POST/PATCH/DELETE /api/schedules` (`api/server/routes/schedules.js`). There is no agent tool: a voice cannot create a schedule, unlike OpenBot's `create_routine`. |
 | Cadences | hourly, daily, weekdays, weekly on chosen days, or a raw cron expression (`packages/data-provider/src/types/schedules.ts`). One-time and monthly are listed as missing in `packages/api/src/schedules/FOLLOWUPS.md`. |
-| Where they run | In the api process. `initializeScheduleEngine` arms a 30 s tick in `api/server/index.js`; each fire is a loopback `POST /api/agents/chat/agents` carrying a trigger token for the owner (`services/Agents/triggers.js`). Nothing runs while the api container is down, and the budget guard stops that container when the shared window runs out (`assistant-budget-guard.service`). |
+| Where they run | In the api process. `initializeScheduleEngine` arms a 30 s tick in `api/server/index.js`; each fire is a loopback `POST /api/agents/chat/agents` carrying a trigger token for the owner (`services/Agents/triggers.js`). Nothing runs while the api container is down, and the budget guard stops that container when the shared window runs out (`budget-guard` service). |
 | Multi-replica | Refuses to arm without Redis unless `SCHEDULES_SINGLE_PROCESS=true`, which `deploy/compose/librechat.env.tmpl` sets. The same assertion is what lets a run that can pause for an approval start (`isTopologySafeToArm`, used by `AgentClient`): one instance with the in-memory job store is enough, Redis streams are needed only for several instances (LOR-742). Before 2026-10-29 the fork demanded Redis for every such run, so on this deployment (one instance, no Redis) every scheduled run of a voice with write tools failed at once. |
 | Identity | The schedule's owner: the run is the owner's user, on the chosen agent (a voice), with that voice's own mounted tools, in a new conversation (`target` is always `new`). So a scheduled run has exactly the voice and tools an interactive run of that voice has. |
 | Browser initiator | Every LibreChat browser mount sets `BROWSER_INITIATOR=person`, scheduled runs included, so the browser guard's decision log and its refusal of unattended initiators for a typed password (LOR-522, `docs/servers/browser.md`) cannot tell a scheduled run from a conversation: a scheduled chat can still ask the owner's phone for a password. |
@@ -97,18 +97,18 @@ picks the target user from the token alone; a user with no sender, or a tenant w
 and no choice, is refused at start.
 
 Run it by hand: `node packages/routine-notify/server.mjs --tenant <id>`. As a service it is
-`features.routineNotify` (default off, LOR-560), which renders `assistant-routine-notify.service`
-(`Type=simple`, same shape as `assistant-skills.service`, no port). The unit pins
+`features.routineNotify` (default off, LOR-560), which runs the `routine-notify` service
+(no port). The service is given
 `ROUTINE_NOTIFY_USER_ID` to the tenant's one inbox user, so the sender, the token and the user whose
 schedules are read cannot disagree. A tenant with several inbox users is refused with the reason,
 at load time and again at render time, because the package would refuse to start there; a tenant with
-no `inbox.senders` is refused too. `assistant doctor` shows the unit (`is-active`); there is no
+no `inbox.senders` is refused too. `assistant doctor` shows the service's container; there is no
 other probe because the process has no port. The real lines to add and the commands that apply them
 are the last section of `docs/servers/watch.md`, which enables both services in one go.
 
 Test overrides: `SKILLS_MONGO_URI`, `LIBRECHAT_INBOX_URL` and `LIBRECHAT_PUSH_FILE` must ALL point at
 throwaway values in any proof run, and the tenant must be a throwaway one whose
-`deploy.credentialRoot` holds the token; leaving the URL or the push file unset reaches the live
+credentials directory holds the token; leaving the URL or the push file unset reaches the live
 inbox and the live push subscriptions.
 
 Messages are written in the tenant's `locale` (`en` or `it`; `chatStrings(locale).routine` in
@@ -122,7 +122,7 @@ The notifier runs one pass per inbox sender user (`passes.mjs`), in one process.
 state file, `routine-notify.<userId>.json`, reads only that
 user's schedules and runs (`createStore({ mongo, ownerUserId })`) and posts through that user's own sender with
 `say({ userId })`, so the summary reaches that user's chat and devices only. A pass that fails does not stop the others. A
-unit pinned with `ROUTINE_NOTIFY_USER_ID` runs that user only; the rendered unit leaves it empty
+service given `ROUTINE_NOTIFY_USER_ID` runs that user only; the install leaves it empty
 (the services' values do not refuse several inbox users).
 
 ## Decisions

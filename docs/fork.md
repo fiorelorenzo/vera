@@ -559,8 +559,8 @@ audience `skills`; `enabled()` also needs `DEPLOYMENT_SKILLS_PEOPLE_DIR`, so a h
 import is the skill, a zip or `.skill` is its SKILL.md plus `references/*.md`, and anything else in it is refused with a sentence. After a
 write the answer carries the skill and the registry is reloaded once (`checkDeploymentSkillsNow` in `deploymentWatch.ts`), so the list does
 not wait for the watch's next tick. The page tells the client a library skill is the person's own (`author` is the person; the client's
-`classifySkill` reads `sourceMetadata.person` as personal). `ownSkillIds` (`Skills/personal.js`) reads no database skill of a person once
-the service's `databaseCopy.complete` is true for them. The GitHub skill sync is off with the tenant layer (`Skills/sync.js`, the admin
+`classifySkill` reads `sourceMetadata.person` as personal). `ownSkillIds` (`Skills/personal.js`) reads no database skill of a person while
+the library is wired. The GitHub skill sync is off with the tenant layer (`Skills/sync.js`, the admin
 `/sync` routes). A merge of upstream must keep: the `libraryPage.*` handlers in the routes of `routes/skills.js`, the `tenantActive()`
 guards in `sync.js` and `routes/admin/skills.js`, the early return in `ownSkillIds`, the `export` of `serializeSkill` (`handlers.ts`),
 `personSkillId` (`deployment.ts`) and `checkDeploymentSkillsNow` (`deploymentWatch.ts`), and the person branch of `classifySkill`.
@@ -573,7 +573,7 @@ agents' proposals as a pinned entry at the top (`docs/design/DECISIONS.md`, 2026
 below is `TENANT-ONLY`, under `client/src/components/Skills/library/` and `api/server/routes/tenantLibrary.js`.
 
 - **The routes** (`routes/tenantLibrary.js`, mounted at `/api/tenant/library`, behind `requireJwtAuth` and `requireSection('skills')`, `Cache-Control:
-  no-store`, 404 unless `library.enabled()`): a call of the skills service's `/v1/library/` API through the client of the cutover
+  no-store`, 404 unless `library.enabled()`): a call of the skills service's `/v1/library/` API through the library client
   (`services/Skills/library.js`, whose `request(user, method, path, body)` is the one door), signed for `req.user` (audience `skills`). The
   person is the session's: no query, body or header names another, no header of the caller is forwarded (the machine headers are the
   machine relay's alone), and every part of a request is checked against its own shape and rebuilt before it is sent (a body carries
@@ -2349,7 +2349,7 @@ route is unchanged. Tests: `browserSessions.test.ts` (per-tab frames and steps, 
 
 Three commits on branch `feat/browser-panel` (plain Conventional Commits: the `Product-patch:` trailer and the ceiling are going away,
 LOR-622; the patch count line is the integrator's). Tenant-only files, behind `features.browserPanel` (`docs/servers/browser.md`, "The
-browser panel"). The host side is `assistant-browser-live.service`; this section is the head's.
+browser panel"). The host side is `browser-live` service; this section is the head's.
 
 When `TENANT_BROWSER_PANEL=true` the head replaces the per-profile `BrowserSessionCard` with a fixed right-hand browser panel. It is a 400 px
 column beside the artifacts slot on a desktop (the artifacts slot is untouched) and a bottom sheet under 768 px, opened by a "Browser" pill in
@@ -3067,9 +3067,7 @@ says so in its header comment, nothing goes upstream) and is one module, `packag
 
 - **What the proxy needs.** It runs with `force-model-prefix`: an account stamped with a prefix is served only for a request whose
   model is `<prefix>/<model>`. An account's prefix is `accountPrefix(identity key, credential name)` (`a` and the first 24 hex
-  characters of HMAC-SHA256 of `subscription-account-prefix\0<name>`, computed by the host services only, see "The pool" below); an
-  account connected before the pool still carries its connector's person prefix (`u`, `subscriptionPrefix`), which the Settings service
-  hands the head for that connector alone. The person is the verified session's (`req.user.id`, the identity claim `uid`).
+  characters of HMAC-SHA256 of `subscription-account-prefix\0<name>`, computed by the host services only, see "The pool" below). The person is the verified session's (`req.user.id`, the identity claim `uid`).
 - **Where it is applied: the last step.** `subscriptionFetch({ endpoint, user, baseFetch })` answers a `fetch` for the model client of
   an endpoint that has a subscription model, `undefined` for any other. At every call it reads the JSON body, replaces `model` with
   `<prefix>/<model>`, drops a stale `content-length` and sends through `baseFetch` (default `globalThis.fetch`, read per call).

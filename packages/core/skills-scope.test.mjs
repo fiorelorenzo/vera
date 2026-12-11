@@ -67,11 +67,10 @@ test("the working copy defaults under the tenant's own data directory, and honou
   assert.equal(skillsDirFor({ id: "acme", skills: { dir: "/srv/skills" } }), "/srv/skills");
 });
 
-test("on the compose profile the working copy resolves under the services' home", () => {
-  const tenant = { id: "acme", deploy: { profile: "compose" } };
-  assert.equal(skillsDirFor(tenant, skillsHomeFor(tenant, { ASSISTANT_SVC_HOME: "/srv/home" })), "/srv/home/.local/share/assistant/acme/skills");
-  assert.equal(skillsHomeFor(tenant, {}, "/home/admin"), "/home/home");
-  assert.equal(skillsHomeFor({ id: "acme", deploy: { profile: "ec2-nginx" } }, { ASSISTANT_SVC_HOME: "/x" }, "/home/admin"), "/home/admin");
+test("the working copy resolves under the services' home", () => {
+  const tenant = { id: "acme" };
+  assert.equal(skillsDirFor(tenant, skillsHomeFor({ ASSISTANT_SVC_HOME: "/srv/home" })), "/srv/home/.local/share/assistant/acme/skills");
+  assert.equal(skillsHomeFor({}, "/home/admin"), "/home/home");
 });
 
 test("a team skill (LOR-707) goes to every voice of the tenant, and a learned skills directory never lists the team directory as a skill", () => {

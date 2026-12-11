@@ -254,7 +254,6 @@ test("declining the move leaves the account as it was; an administrator may shar
   const r = await rig();
   try {
     const held = r.proxy.add({ provider: "claude", email: "zed@example.com", note: pooled(ANN, [ANN]), prefix: accountPrefixOf("claude-zed@example.com.json") });
-    const legacy = r.proxy.add({ provider: "claude", email: "old@example.com", note: noted(BOB), prefix: prefixOf(BOB) });
     const own = r.proxy.add({ provider: "claude", email: "mine@example.com", note: pooled(CAT, [CAT, DAN]), prefix: accountPrefixOf("claude-mine@example.com.json") });
     const finish = async (person, code) => {
       const started = await r.accounts.startSignIn(person, { service: "claude" });
@@ -276,13 +275,6 @@ test("declining the move leaves the account as it was; an administrator may shar
     assert.deepEqual(await r.accounts.confirmSignIn(OWNER, { state: shared.state, choice: "share" }), { status: "ok", accountId: held });
     assert.deepEqual((await r.accounts.route(ANN, "claude")).accounts.map((a) => a.id), [held]);
     assert.deepEqual((await r.accounts.route(OWNER, "claude")).accounts.map((a) => a.id), [held]);
-
-    // An account connected before the pool is asked about the same way, and put back with its connector's person prefix.
-    const old = await finish(CAT, "old");
-    assert.equal(old.status, "confirm");
-    assert.equal(r.proxy.prefixes.get(legacy), prefixOf(BOB));
-    assert.equal(r.proxy.credentials.get(legacy).note, noted(BOB));
-    assert.deepEqual((await r.accounts.route(BOB, "claude")).accounts.map((a) => a.id), [legacy]);
 
     // Cat's own account, signed in again: no question, it still is Cat's and Dan's.
     assert.deepEqual(await finish(CAT, "mine").then(({ state, ...rest }) => rest), { status: "ok", accountId: own });
@@ -677,16 +669,13 @@ test("one account given to two people with different models: each route and each
   }
 });
 
-test("a note from before grants (emails only, every model) and a connector's own note keep working; a person who holds an account may sign in to one of their own", async () => {
+test("a note from before grants (emails only, every model) keeps working; a person who holds an account may sign in to one of their own", async () => {
   const r = await rig();
   try {
     const v2 = r.proxy.add({ provider: "claude", email: "v2@example.com", note: JSON.stringify({ o: OWNER.userId, e: OWNER.email, v: 2, g: [ANN.email, "service:skills"] }) });
-    const legacy = r.proxy.add({ provider: "claude", email: "old@example.com", note: noted(BOB), prefix: prefixOf(BOB) });
     assert.deepEqual((await r.accounts.route(ANN, "claude", { model: SONNET })).accounts.map((a) => a.id), [v2]);
-    assert.deepEqual((await r.accounts.route(BOB, "claude", { model: OPUS })).accounts.map((a) => a.id), [legacy]);
-    assert.equal((await r.accounts.route(BOB, "claude")).accounts[0].prefix, prefixOf(BOB), "the connector's account keeps its person prefix");
-    assert.deepEqual((await r.accounts.choices(BOB)).groups.filter((g) => g.kind === "subscription").map((g) => [g.label, g.models.length]), [["old@example.com", 2]]);
     assert.deepEqual((await r.accounts.list(OWNER)).accounts.find((a) => a.id === v2).grants, [{ who: ANN.email, models: ["*"] }, { who: "service:skills", models: ["*"] }]);
+    r.proxy.add({ provider: "claude", email: "for-bob@example.com", note: pooled(OWNER, [BOB]) });
     // Bob's role lists no model, but an account is given to him: he may sign in to one of his own for that plan, and for no other.
     const started = await r.accounts.startSignIn(BOB, { service: "codex" }).catch((error) => error);
     assert.equal(started.code, "forbidden", "a person with no model and no account of the service may not");

@@ -62,7 +62,7 @@ const tenant = loadTenant(TENANT_DIR);
 const SKILL_SCOPE = tenant.features.skills || tenant.skillTrees.head
   ? skillIdsByVoice(
       // LOR-707: the team's skills (`<working copy>/team`) go to every voice.
-      [...(tenant.features.skills ? readTeamSkillScopes(skillsDirFor(tenant, skillsHomeFor(tenant)), tenant.voices.map((v) => v.id)) : []), ...headSkillScopes(tenant)],
+      [...(tenant.features.skills ? readTeamSkillScopes(skillsDirFor(tenant, skillsHomeFor()), tenant.voices.map((v) => v.id)) : []), ...headSkillScopes(tenant)],
       tenant.voices.map((v) => v.id),
     )
   : null;
@@ -454,7 +454,7 @@ for (const voice of ORDERED_VOICES) {
     ...(subagents ? { subagents } : {}),
     // LOR-497: the structural skill scope. `selected` with this voice's own ids, never the
     // default `all`: an empty list under `selected` is an empty catalog, not everyone's skills.
-    // `assistant-skills.service` keeps the same field in step between syncs, from the same helper.
+    // `skills` service keeps the same field in step between syncs, from the same helper.
     ...(SKILL_SCOPE ? { skills_enabled: true, skills_scope: "selected", skills: SKILL_SCOPE[voice.id] ?? [] } : {}),
   };
   // Id from the config first (by voice id, then by label for a block written before the id

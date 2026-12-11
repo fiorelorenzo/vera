@@ -67,7 +67,7 @@ servers:
    Google login, not LibreChat's `/api/auth/openid/callback`, which LOR-400 already registered).
    Other Google settings: none needed beyond enabling the Workspace APIs the tool set uses.
 2. `<clients dir>/<tenant>/google-mcp-client-id.secret` and
-   `google-mcp-client-secret.secret` (or the tenant's `deploy.credentialRoot`), mode 0600,
+   `google-mcp-client-secret.secret`, mode 0600,
    matching the `clientIdRef`/`clientSecretRef` names.
 3. The state directory the container writes into must belong to uid 1000 before first boot:
    `install -d -o 1000 -g 1000 <ASSISTANT_DATA>/gws`. Measured the failure the other way: a

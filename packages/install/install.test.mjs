@@ -130,7 +130,6 @@ test("a full install, in order: layout, tenant, credentials, image, head, first 
     assert.ok(!existsSync(join(L.svcHome, ".config")) && !existsSync(join(L.svcHome, ".local/state/assistant")));
     // The tenant loads with the real schema, and the admin's id is in its inbox.
     const tenant = loadTenant(L.tenantDir);
-    assert.equal(tenant.deploy.profile, "compose");
     assert.equal(tenant.inbox.senders[0].userId, "65f0000000000000000000cc");
     assert.notEqual(tenant.inbox.senders[0].userId, PLACEHOLDER_USER_ID);
     assert.equal(tenant.access.owner, "ada@example.test");

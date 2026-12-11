@@ -1,14 +1,12 @@
-// The systemd timers of a devbox (`OnBootSec`/`OnUnitActiveSec`, `OnCalendar=*-*-* HH:MM`,
-// `OnCalendar=Mon *-*-* HH:MM`), as data a container can run without systemd: the compose profile's
-// `run-service.mjs` loops over a schedule and runs the job's command at each tick (LOR-641).
+// The schedules of the services that run a job on a clock, as data: `run-service.mjs` loops over a schedule in the service's container and runs the job's
+// command at each tick (LOR-641).
 //
 //   { every: 600, first: 120 }       run `first` seconds after start, then every `every` seconds after the
-//                                    previous run ENDED (OnUnitActiveSec counts from the unit's last activation)
+//                                    previous run ENDED
 //   { at: "03:17" }                  every day at 03:17, the container's local time
 //   { at: "07:00", weekday: 1 }      every Monday at 07:00 (0 is Sunday)
 //
-// `Persistent=true` of the calendar timers (a run missed while the box was off happens at the next
-// boot) is not reproduced: a container that was down has no record of the miss, and the next run is the right time for it.
+// A run missed while the container was down is not made up: the container has no record of the miss, and the next run is the right time for it.
 
 /** @typedef {{ every: number, first?: number } | { at: string, weekday?: number }} Schedule */
 
@@ -47,8 +45,8 @@ export function delayUntilNext(schedule, { now, firstRun }) {
   return next.getTime() - now.getTime();
 }
 
-/** The schedules of the timer units, one place, so the unit templates and the container agree (`service-spec.test.mjs` reads both). */
-export const TIMER_SCHEDULES = {
+/** The schedules of the services that run a job on a clock, in one place (`service-spec.test.mjs` reads them against compose.yml). */
+export const SCHEDULES = {
   "budget-guard": { every: 600, first: 120 },
   // LOR-784: the reaper's hourly pass (a run's own end already reaps its worktree; this is the retry).
   reap: { every: 3600, first: 300 },

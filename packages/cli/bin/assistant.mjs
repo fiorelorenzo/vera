@@ -13,11 +13,8 @@ import { runDoctor } from "../lib/doctor.mjs";
 import { runUp } from "../lib/up.mjs";
 import { runApply } from "../lib/apply.mjs";
 import { runConfig } from "../lib/config.mjs";
-import { runConnector } from "../lib/connector.mjs";
 import { runBrowser } from "../lib/browser.mjs";
 import { runSelfMonitor } from "../lib/self-monitor.mjs";
-import { runSkillsForgetDatabaseCopies } from "../lib/skills.mjs";
-import { runLibraryImport } from "../lib/library-import.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 // `packages/cli/bin` -> the repo root, three levels up. Overridable so a test (or a checkout
@@ -33,10 +30,10 @@ async function main(argv) {
     const { runInstallCommand } = await import("@assistant/install/cli.mjs");
     return runInstallCommand(argv.slice(1), { runUp, runRender: (a) => runRender(a) });
   }
-  // LOR-778: `backup` and `restore` have a parser of their own as well (a secret is never an argument, and `--from-devbox` names no tenant of the CLI's tenants root).
+  // LOR-778: `backup` and `restore` have a parser of their own as well (a secret is never an argument).
   if (argv[0] === "backup" || argv[0] === "restore") {
     const { runBackupCommand, runRestoreCommand } = await import("@assistant/install/backup-cli.mjs");
-    return argv[0] === "backup" ? runBackupCommand(argv.slice(1), { repoRoot: REPO_ROOT }) : runRestoreCommand(argv.slice(1), { runUp, runRender: (a) => runRender(a) });
+    return argv[0] === "backup" ? runBackupCommand(argv.slice(1)) : runRestoreCommand(argv.slice(1), { runUp, runRender: (a) => runRender(a) });
   }
   // LOR-1148: `vault status` and `vault rekey` (the installation's vault key and what it has sealed) parse their own arguments too.
   if (argv[0] === "vault") {
@@ -75,27 +72,13 @@ async function main(argv) {
       const { exitCode } = await runConfig({ tenant: args.tenant, subcommand: args.subcommand, file: args.file, commit: args.commit, as: args.as, limit: args.limit, json: args.json, dryRun: args.dryRun });
       return exitCode;
     }
-    case "connector": {
-      const { exitCode } = await runConnector({ tenant: args.tenant, subcommand: args.subcommand, dryRun: args.dryRun, as: args.as });
-      return exitCode;
-    }
     case "self-monitor": {
-      // LOR-783: one pass of the installation's own check (the compose service and the devbox timer run it every minute).
+      // LOR-783: one pass of the installation's own check (the `self-monitor` service runs it every minute).
       const { exitCode } = await runSelfMonitor({ repoRoot: REPO_ROOT, tenant: args.tenant, compose: args.compose, json: args.json });
       return exitCode;
     }
     case "browser": {
       const { exitCode } = await runBrowser({ repoRoot: REPO_ROOT, tenant: args.tenant, subcommand: args.subcommand, voice: args.voice });
-      return exitCode;
-    }
-    case "skills": {
-      // LOR-920: `assistant skills forget-database-copies`; parseArgs already checked the subcommand is the one it knows.
-      const { exitCode } = await runSkillsForgetDatabaseCopies({ tenant: args.tenant, dryRun: args.dryRun, discardFiles: args.discardFiles });
-      return exitCode;
-    }
-    case "library": {
-      // LOR-925: `assistant library import`; parseArgs already checked the subcommand and that --person and --from are present.
-      const { exitCode } = await runLibraryImport({ tenant: args.tenant, person: args.person, from: args.from, machine: args.machine, machineSkills: args.machineSkills, notes: args.notes, dryRun: args.dryRun });
       return exitCode;
     }
     default:

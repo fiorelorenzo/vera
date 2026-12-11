@@ -56,7 +56,7 @@ const FIXED_REFS = ["SETTINGS_API_KEY", "WATCH_API_KEY", "PAGES_API_KEY", "ARTIF
 export { isInstallServer, refsOfServer };
 
 /**
- * The credential names a host service reads straight from the file (a unit's token file, an installed server's bearer) or
+ * The credential names a service reads straight from the file (its token file, an installed server's bearer) or
  * that the installation uses for itself: the head may list them as set or not set, never write them. Everything else is what a
  * hosted connector or a sign-in needs, which is read by the renderer only, through the vault.
  */

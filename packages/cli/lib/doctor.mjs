@@ -25,7 +25,7 @@
 //   (h) bedrock only: no `AWS_ACCESS_KEY_ID` anywhere a rendered env or credential ref could
 //       carry one (LOR-414) - bedrock's own credential is always the instance role;
 //   (i) when `features.escalation` is on, the escalation service reports no gate that has been
-//       failing to deliver for over a minute (LOR-493, LOR-585): an active unit says nothing about
+//       failing to deliver for over a minute (LOR-493, LOR-585): a running service says nothing about
 //       whether a handoff link or a confirmation reaches his phone, and a push no device took
 //       (no subscription recorded, every one refused) is a gate nobody can answer.
 // Plus, ahead of all nine, one "feature <name>: skipped (feature disabled)" line per `features`
@@ -75,7 +75,7 @@ const TUNNEL_TIMEOUT_MS = 10000;
 /** Pure, no docker/network call: one line per `features` flag that is off (LOR-397), so a
  * caller (or a test, or `doctor --json`) can see which checks below were skipped
  * without a running deployment. A flag that is on produces no line here;
- * its own real check runs through the servers/units below instead. A browser with no `containerBrowser` block never gets this far: the tenant file does not load. */
+ * its own real check runs through the servers/services below instead. A browser with no `containerBrowser` block never gets this far: the tenant file does not load. */
 export function planFeatureChecks(tenant) {
   return FEATURE_KEYS.filter((name) => !tenant.features[name]).map((name) => ({
     name,
@@ -328,7 +328,7 @@ export async function checkEscalationGates(tenant, fetchFn = fetch, port = Numbe
   return { name, status: "fail", reason: `${stuck.length} gate(s) could not be delivered to his phone, oldest since ${first.since}: ${first.error}` };
 }
 
-/** LOR-497: `assistant-skills.service` being active proves neither that its repo reaches the
+/** LOR-497: `skills` service being active proves neither that its repo reaches the
  * remote nor that every voice's agent carries a skill scope. `/status` answers both, to the same
  * bearer token the tool calls use. A push that failed, a working copy left dirty, a voice whose
  * agent id is unknown (its scope is never written, so it would see every skill) and a learner
@@ -364,32 +364,10 @@ export async function checkSkills(tenant, { clientsDir = installClientsDir(), fe
   if (body.scope.error) return { name, status: "fail", reason: `the last scope write failed: ${body.scope.error}` };
   if (body.scope.missing?.length) return { name, status: "fail", reason: `no agent document for voice(s) ${body.scope.missing.join(", ")}, so their skill scope is not written (stale agents.json? run \`assistant sync --write\`)` };
   if (tenant.models.services.skills && !body.learner) return { name, status: "fail", reason: "the learner is not running" };
-  // LOR-920: every person's library parses, nothing is left at the learned top level, and the move into the libraries is complete or says what is not.
+  // LOR-920: every person's library parses.
   const broken = body.libraries?.broken ?? [];
   if (broken.length) return { name, status: "fail", reason: `${broken.length} library skill(s) do not parse: ${broken.slice(0, 3).map((b) => `${b.key}/${b.name} (${b.error})`).join("; ")}${broken.length > 3 ? ` and ${broken.length - 3} more` : ""}` };
-  if (body.repo?.count > 0) return { name, status: "fail", reason: `${body.repo.count} learned skill(s) are still at the top level of the skills repo, where nothing reads them (the migration into the libraries reports why: \`/status\`, migration.learned)` };
-  const unfinished = migrationUnfinished(body.migration);
-  if (unfinished) return { name, status: "fail", reason: unfinished };
   return { name, status: "pass" };
-}
-
-/** What the skills service's move into the libraries has not finished (LOR-920), in one sentence, or null when it is complete. */
-function migrationUnfinished(migration) {
-  if (!migration) return "the skills service reports no migration status, so it is older than the move into the libraries (update it)";
-  if (migration.complete) return null;
-  const parts = [];
-  if (migration.error) parts.push(migration.error);
-  const left = migration.learned?.remaining ?? [];
-  if (left.length) parts.push(`learned skill(s) not moved: ${left.slice(0, 3).map((r) => `${r.name} (${r.reason})`).join("; ")}`);
-  if (migration.database?.error) parts.push(migration.database.error);
-  const skipped = migration.rules?.skipped ?? [];
-  if (skipped.length) parts.push(`prompt file(s) not copied into the owner's rules: ${skipped.map((s) => `${s.file} (${s.reason})`).join("; ")}`);
-  for (const [key, person] of Object.entries(migration.database?.people ?? {})) {
-    if (person.complete) continue;
-    const named = [...(person.missing ?? [])].slice(0, 3).join(", ");
-    parts.push(`${key}: ${named ? `no library copy of ${named}` : "the copy is not finished"}${person.error ? ` (${person.error})` : ""}`);
-  }
-  return `the move into the libraries is not complete: ${parts.join("; ") || "see the skills service's /status, migration"}`;
 }
 
 /** `docker compose ps <service> --format json` prints one JSON row per container, either as a
@@ -527,7 +505,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   const tunnel = offline
     ? { status: "skipped", reason: "offline" }
     : await checkIngress(tenant, { publicFn: checkTunnel });
-  const units = offline
+  const services = offline
     ? expectedServices(tenant, where).map((name) => skip(`assistant-${name}`))
     : checkComposeServices(tenant, where);
   const gates = offline ? skip("escalation-gates") : await checkEscalationGates(tenant);
@@ -549,15 +527,15 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   const installServers = checkInstallServers(tenant);
   // LOR-816: the paths a host firewall cuts, each asked from inside a container, the way an agent and Hindsight reach it.
   const paths = offline ? [{ name: "paths", status: "skipped", reason: "offline" }] : await checkSocketPaths(tenant, { where });
-  const anyFail = [...features, ...servers, tunnel, ...units, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, openid, awsStaticKey].some((c) => c.status === "fail");
-  const report = { features, servers, tunnel: { name: tenant.domain, ...tunnel }, units, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, awsStaticKey };
+  const anyFail = [...features, ...servers, tunnel, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, openid, awsStaticKey].some((c) => c.status === "fail");
+  const report = { features, servers, tunnel: { name: tenant.domain, ...tunnel }, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, awsStaticKey };
   if (json) {
     log(JSON.stringify(report, null, 2));
   } else {
     for (const f of features) log(`feature ${f.name}: ${f.status} (${f.reason})`);
     for (const s of servers) log(`server ${s.name}: ${s.status}${s.reason ? ` (${s.reason})` : ""}`);
     log(`head https://${tenant.domain}: ${tunnel.status}${tunnel.reason ? ` (${tunnel.reason})` : ""}`);
-    for (const u of units) log(`unit ${u.name}: ${u.status}${u.reason ? ` (${u.reason})` : ""}`);
+    for (const u of services) log(`service ${u.name}: ${u.status}${u.reason ? ` (${u.reason})` : ""}`);
     log(`gates ${gates.name}: ${gates.status}${gates.reason ? ` (${gates.reason})` : ""}`);
     log(`handoffs ${handoffs.name}: ${handoffs.status}${handoffs.reason ? ` (${handoffs.reason})` : ""}`);
     for (const a of access) log(`access ${a.name}: ${a.status}${a.reason ? ` (${a.reason})` : ""}`);

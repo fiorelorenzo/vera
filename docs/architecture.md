@@ -126,4 +126,3 @@ back on a fresh installation of the same tenant id; the third column is what is 
 | `admin/.config/assistant/credentials/<id>/registry-login` | the pull token for the registry releases come from | an update cannot pull until it is given again (`ASSISTANT_REGISTRY_USER`/`ASSISTANT_REGISTRY_TOKEN` to `install.sh update`) |
 
 Not in a copy, because each can be made again from the product: the images, the search index, caches, a coding agent's worktrees and the repositories under `home/projects`.
-A box that ran the old devbox layout moves in once: `assistant backup --from-devbox` reads the rows of a devbox (and the Chrome profiles of `~/.local/share/chrome-profiles`) from where that layout kept them.

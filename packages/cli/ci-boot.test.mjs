@@ -338,10 +338,9 @@ test("materializeTenantDir turns each fixture into a compose tenant that loads, 
       assert.equal(shape.features.dispatch, dispatch);
       assert.equal(shape.features.meilisearch, true);
       // loadTenant re-reads what was written: the throwaway directory is a real tenant the same
-      // loader the CLI uses accepts, on the one deploy profile there is.
+      // loader the CLI uses accepts.
       const tenant = loadTenant(tenantDir);
       assert.equal(tenant.id, id);
-      assert.equal(tenant.deploy.profile, "compose");
       // Every file the renderers read relative to the tenant directory exists now. A missing one
       // is a boot that dies in `renderLegal`, and this is the cheap proof it will not.
       for (const rel of ["tenant.yaml", "legal/privacy.md", "legal/terms.md", "prompts/memory.md", "prompts/surfaces.md"]) {
@@ -408,7 +407,7 @@ test("the boot's own render turns on every profile the fixture's services need, 
       const tenant = loadTenant(tenantDir);
       const { env, ...where } = composeWhere({ runDir: dir, tenantDir });
       writeStandInCredentialFiles(where.clientsDir, tenant);
-      const stack = composeProfileLines(tenant, { ...where, env, values: serviceValues(tenant, { repo: REPO_ROOT, ...where }), outDir: join(dir, "state"), data: join(dir, "data") });
+      const stack = composeProfileLines(tenant, { ...where, env, values: serviceValues(tenant, where), outDir: join(dir, "state"), data: join(dir, "data") });
       const text = composeEnvContent(tenant, { outDir: join(dir, "state"), repoRoot: REPO_ROOT, image: "x:y", data: join(dir, "data"), pushState: join(dir, "data", "push"), stack });
       const profiles = composeProfilesOf(text);
       for (const profile of expected) assert.ok(profiles.includes(profile), `${id}: ${profile} is not turned on (${profiles.join(", ")})`);

@@ -69,21 +69,21 @@ test("a voice's prompt and name change: committed with the admin as author, appl
   await rejects(s.settings.undo(ADMIN, { commit: history.entries[0].id }), { status: 409, match: /already undone/ });
 });
 
-test("a feature switch: render class, the unit it gates is removed, comments in the file survive", async (t) => {
+test("a feature switch: render class, the service it gates is removed, comments in the file survive", async (t) => {
   const s = await makeSettings();
   t.after(s.cleanup);
   const result = await s.settings.change(ADMIN, { ops: [{ op: "set", path: ["features", "browserPanel"], value: false }] });
   assert.equal(result.restart, "render");
   const kinds = result.job.steps.map((x) => x.spec.kind);
-  assert.deepEqual(kinds.slice(0, 2), ["apply", "units"]);
-  assert.deepEqual(result.job.steps[1].spec.disable, ["assistant-browser-live.service"]);
+  assert.deepEqual(kinds.slice(0, 2), ["apply", "services"]);
+  assert.deepEqual(result.job.steps[1].spec.disable, ["browser-live"]);
   assert.deepEqual(result.job.steps[1].spec.enable, []);
   const yaml = readFileSync(join(s.dir, "tenant.yaml"), "utf8");
   assert.match(yaml, /# LOR-560: both on in the fixture/, "a comment the change did not touch is still there");
   assert.match(yaml, /browserPanel: false/);
   const on = await s.settings.change(ADMIN, { ops: [{ op: "set", path: ["features", "browserPanel"], value: true }] });
-  assert.deepEqual(on.job.steps[1].spec.enable, ["assistant-browser-live.service"]);
-  assert.ok(!on.job.steps.some((x) => x.spec.kind === "restartUnit" && x.spec.unit === "assistant-browser-live.service" && x.spec.disable), "a unit just enabled is started by the units step");
+  assert.deepEqual(on.job.steps[1].spec.enable, ["browser-live"]);
+  assert.ok(!on.job.steps.some((x) => x.spec.kind === "restartService" && x.spec.service === "browser-live" && x.spec.disable), "a service just enabled is started by the services step");
 });
 
 test("who may do what: a reader reads, an editor writes but not credentials, a stranger is refused, every refusal is audited", async (t) => {
@@ -383,7 +383,7 @@ test("two changes at once are applied one after the other", async (t) => {
   assert.equal(git(s.dir, "status", "--porcelain"), "");
 });
 
-test("the unit changes of a switch come from the parsed features, so a default is not mistaken for a change", async (t) => {
+test("the service changes of a switch come from the parsed features, so a default is not mistaken for a change", async (t) => {
   const s = await makeSettings();
   t.after(s.cleanup);
   // `eval` is false in the fixture; turning on `pages` needs a server and a credential, which the schema refuses.

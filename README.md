@@ -46,7 +46,7 @@ deploy/
   compose/        compose.yml (parametric) and the env template the renderer fills in
   overlay/        brand assets stamped onto the fork image, per tenant
   fork/           import, upstream merge, base image and gate scripts for apps/librechat
-  tunnel/         Cloudflare tunnel unit and config
+  install/        the installer, the services image and the install proofs
 apps/librechat    the LibreChat clone with this product's changes, a plain directory (`docs/fork.md`)
 examples/         tenants/example: a complete invented tenant directory (tenant.yaml, prompts, legal, brand)
 docs/             architecture, the fork contract, decisions, design brief

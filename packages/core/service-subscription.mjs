@@ -60,7 +60,7 @@ export function createServiceSubscription({ tenant, serviceId, clientsDir = inst
       const given = accounts
         .filter((account) => account.service === plan && account.state === "ok")
         .map((account) => ({ account, pool: poolOfNote(account.note) }))
-        .filter(({ pool }) => pool !== null && !pool.legacy && pool.holders.includes(holder))
+        .filter(({ pool }) => pool !== null && pool.holders.includes(holder))
         .sort((a, b) => String(a.account.addedAt).localeCompare(String(b.account.addedAt)) || a.account.name.localeCompare(b.account.name));
       if (given.length === 0) {
         throw new ServiceUnavailableError(`no ${plan === "claude" ? "Claude" : "ChatGPT"} account is given to the "${serviceId}" service: give it one in Settings, Models and accounts, or choose a model on an API key`, "no_account");

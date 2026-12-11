@@ -36,7 +36,7 @@ its browser mounts front the browser container's own HTTP face through `/app/bro
 
 It is not spawned directly: `browser-guard/mcp-shim.mjs` sits in front of it as a stdio proxy (the head's image carries `/app/browser-guard`, copied from `packages/browser-guard` by the overlay build, LOR-766; nothing of a checkout is mounted into the head),
 so every mutating call (`click`, `fill_form`, `evaluate_script`, `upload_file`, `navigate_page`,
-...) is cleared with `assistant-escalation.service` before it reaches Chrome, and a refusal
+...) is cleared with `escalation` service before it reaches Chrome, and a refusal
 comes back as a tool error the model has to report instead of a click it already made
 (LOR-240). Reads pass straight through, so the assistant's eyes cost nothing. Without the shim
 the gate would depend on the model choosing to ask, which is not a gate.
@@ -274,7 +274,7 @@ below covers handoffs, password requests and a worker's questions.
 
 Every question that must reach the owner outside the chat (a screen handoff, a password request, a
 gate a dispatched worker opened) is a gate in the escalation service's own store (one file per gate under
-`~/.local/state/agent-escalation/gates/`), and `assistant-escalation.service` turns each new
+`~/.local/state/agent-escalation/gates/`), and `escalation` service turns each new
 pending one into a Web Push. Nothing is written to Linear and nothing is read back from it: the
 an earlier tracker integration's OAuth apps, their webhooks and the `/escalation/` tunnel
 route are gone.
@@ -1069,7 +1069,7 @@ for it under the same capture rules. Under reduced motion the panel simply appea
 *Motion (LOR-989).* The frame keeps the right panel's width easing (`motion.panelMs`, `motion.panelEasing`); tabs and chips fade in, the live dot and the chips change colour on `motion.fastMs`, and while the assistant drives the profile a light runs round the picture's blue edge (LOR-1153: a conic gradient in `--status-info` over a thin `--status-info-border` frame,
 the `browser-edge-running` class in `style.css`, a 2.4 s loop that stops with the drive; a still blue edge under `prefers-reduced-motion`). The waiting pill for an approval or a handoff stays. The dock rule is the right panel's (`rightPanelModel.ts`: a column only while the chat keeps 560 px beside the panel's width, 440 by default); the browser model keeps no copy.
 
-**Where it reads from.** `assistant-browser-live.service` (`packages/browser-guard/live-server.mjs`, `live-reader.mjs`) reads each
+**Where it reads from.** `browser-live` service (`packages/browser-guard/live-server.mjs`, `live-reader.mjs`) reads each
 browser mount's own debugging port (the one in its `--browserUrl`) from the host: `/json/list` for the tabs, one CDP connection per
 profile for each tab's `Page.getNavigationHistory`, and the front tab's picture. A container browser is read the same way
 through its front: the front scrubs the websocket address from `/json/version`, so when that answer has none the reader asks the raw door,
@@ -1232,7 +1232,7 @@ and the mount's `title`, without the word "Chrome" and the words that only joine
 `live-policy.test.mjs`, `live-server.test.mjs`: the closed door (schemes, hosts, words, the per-profile switch, the one-time-code, card and processor-frame reads, a tab that moved before the shot), a withheld tab's host-only shape, token path segments; the tabs, history and addresses; a stopped profile stays stopped and is only read by one GET; only the front
 tab is shot and only with a panel asking; the withholding for a password, a challenge, an unreadable page, a person holding the
 profile (before and during the shot) and an unanswered check; a hung screenshot; everything dropped when the last panel leaves;
-the cap and the expiry; and the key, Host and `Origin` checks. The unit's rendering, the schema flag and the head's env lines have
+the cap and the expiry; and the key, Host and `Origin` checks. The service's configuration, the schema flag and the head's env lines have
 their own tests (`service-values.test.mjs`, `tenant.test.mjs`, `render-env.test.mjs`).
 
 #### Logos in the panel (LOR-785)
@@ -1248,7 +1248,7 @@ site with no logo is chosen from by name; Settings has the palette in its own st
 
 #### Several users (LOR-637, LOR-638)
 
-The panel service (`assistant-browser-live.service`) asks for more than the
+The panel service (`browser-live` service) asks for more than the
 head key. Every request (`/live/stream`, `/live/picture/<profile>/<tab>`) must also carry the head-signed identity
 (`x-assistant-identity`, audience `browser-live`) of a person who holds `browser.use`: no identity is 401, a person
 without the capability is 403, and the key is still checked first. `/health` stays open on loopback and says only how

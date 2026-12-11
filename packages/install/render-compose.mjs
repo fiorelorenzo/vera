@@ -1,4 +1,4 @@
-// LOR-641: what `assistant render` adds for a tenant on the compose profile (`deploy.profile: compose`):
+// LOR-641: what `assistant render` adds for the compose installation:
 //
 //   compose.env   the interpolation variables the service block of `deploy/compose/compose.yml` reads: where the
 //                 box's home, the tenant and the credentials are, which images run, the Docker group, and the
@@ -105,10 +105,10 @@ export const DEFAULT_IMAGES = {
  */
 export function profilesFor(tenant, values) {
   const profiles = enabledServices(values);
-  // LOR-763: the memory gate's own Hindsight is a service of the project with no unit and no `run-service.mjs` (a third party's image), started with the gate.
-  if (values.features.memoryGate && runsHindsight(tenant)) profiles.push("hindsight");
+  // LOR-763: the memory gate's own Hindsight is a service of the project with no `run-service.mjs` (a third party's image), started with the gate.
+  if (values.features.memory && runsHindsight(tenant)) profiles.push("hindsight");
   // LOR-816: a memory model on a plan is reached through the gate's relay socket, which this service puts on a port of Hindsight's bridge.
-  if (values.features.memoryGate && memoryPlan(tenant)) profiles.push(HINDSIGHT_RELAY_SERVICE.profile);
+  if (values.features.memory && memoryPlan(tenant)) profiles.push(HINDSIGHT_RELAY_SERVICE.profile);
   // LOR-768: the opt-in publication of that Hindsight on the host's loopback.
   if (loopbackPortsOf(tenant) && profiles.includes("hindsight")) profiles.push(HINDSIGHT_LOOPBACK.profile);
   const kind = tenant.deploy.ingress?.kind ?? "acme";
@@ -163,7 +163,7 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
   if (hostedOf(tenant, "telegram").length) lines.push(`ASSISTANT_TELEGRAM_GATE_DIGEST=${telegramGateDigest(tenant)}`);
   for (const name of INPUT_SERVICES) lines.push(`${inputsVarOf(name)}=${serviceInputsDigest(name, tenant, { clientsDir })}`);
   const profiles = [...profilesFor(tenant, values), "head-switch"];
-  // The subscription proxy is a container with no unit: `COMPOSE_PROFILES` gets its profile from `features.subscriptionProxy`
+  // The subscription proxy is a third party's container with no `SERVICES` row: `COMPOSE_PROFILES` gets its profile from `features.subscriptionProxy`
   // (`packages/cli/lib/render.mjs`), not from here, and its port is what compose.yml interpolates.
   if (tenant.features.subscriptionProxy) lines.push(`ASSISTANT_SUBSCRIPTION_PROXY_PORT=${subscriptionProxyPort(env)}`);
   // The services that get a credentials directory of their own: every one that runs from the services or worker image.
@@ -171,7 +171,7 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
   const channels = [...(profiles.includes("dispatch") ? ["run"] : []), ...(profiles.includes("memory-gate") ? ["memory"] : []), ...(profiles.includes("dispatch") && servesAgentsFromPool(tenant) ? ["relay"] : [])];
   if (channels.length) lines.push(`ASSISTANT_AGENT_PATHS=${channels.join(",")}`);
   const services = profiles.filter((n) => !["proxy", "tunnel", "settings", "hindsight", "head-switch", HINDSIGHT_LOOPBACK.profile, HINDSIGHT_RELAY_SERVICE.profile].includes(n));
-  // LOR-766: the hosted Google accounts' container is not a unit's, but it is given its own copy of the OAuth client files like one.
+  // LOR-766: the hosted Google accounts' container is not one of `SERVICES`, but it is given its own copy of the OAuth client files like one.
   if (hostedOf(tenant, "google-workspace").length) services.push("gws-accounts");
   return { lines, profiles, svcHome, services };
 }

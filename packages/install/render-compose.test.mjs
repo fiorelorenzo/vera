@@ -270,7 +270,7 @@ test("Mongo authenticates on a new database, remembers it, and leaves an existin
     // An existing database made without it (no marker, data present) keeps --noauth: --auth over it would lock the head out.
     rmSync(join(out, "mongo-auth"));
     assert.deepEqual(mongoAuthLines(tenant, { clientsDir: clients, outDir: out, data }), ["ASSISTANT_DB_AUTH_MODE=--noauth", "ASSISTANT_DB_URI=mongodb://127.0.0.1:27018/LibreChat"], "said explicitly, not left to a default");
-    // A tenant with no database password credential (a devbox) gets nothing.
+    // A tenant with no database password credential gets nothing.
     assert.deepEqual(mongoAuthLines({ id: "t", credentials: {} }, { clientsDir: clients, outDir: out, data }), ["ASSISTANT_DB_AUTH_MODE=--noauth", "ASSISTANT_DB_URI=mongodb://127.0.0.1:27018/LibreChat"]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -282,7 +282,7 @@ test("a service builds the database address from its password file when it reads
   try {
     const file = join(dir, "pw");
     writeFileSync(file, "s3cret value\n");
-    assert.equal(mongoUri({}), "mongodb://127.0.0.1:27018/LibreChat", "the devbox: unauthenticated loopback");
+    assert.equal(mongoUri({}), "mongodb://127.0.0.1:27018/LibreChat", "no password file: unauthenticated loopback");
     assert.equal(mongoUri({ MONGO_PASSWORD_FILE: file }), "mongodb://assistant:s3cret%20value@127.0.0.1:27018/LibreChat?authSource=admin");
     assert.equal(mongoUri({ MONGO_PASSWORD_FILE: file, SKILLS_MONGO_URI: "mongodb://elsewhere/x" }), "mongodb://elsewhere/x");
     writeFileSync(file, "\n");

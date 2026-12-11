@@ -130,19 +130,6 @@ function withTenant(fixtureName, { edit } = {}, fn) {
   }
 }
 
-/** Runs `fn` with `console.warn` captured, and returns what it warned. */
-function warningsOf(fn) {
-  const warned = [];
-  const original = console.warn;
-  console.warn = (...args) => warned.push(args.join(" "));
-  try {
-    fn();
-  } finally {
-    console.warn = original;
-  }
-  return warned;
-}
-
 test("a tenant with agents renders the five blocks: the neutral rules and the persona between the markers, for every voice", () => {
   withTenant("tenant.homebase.fixture.yaml", {}, (tenant, tenantDir) => {
     assert.equal(tenant.features.dispatch, true);
@@ -318,40 +305,3 @@ test("dewrap keeps each marker on a line of its own, and still joins the wrapped
   assert.ok(tight.includes("profile line one profile line two"));
 });
 
-// LOR-920: `rulesFile`, `profileFile` and `corpus` are retired. A tenant file that still names them loads (a later release refuses
-// it), says so once per field, keeps what they named on `tenant.retiredFiles`, and renders exactly as a tenant without them.
-test("a tenant file that still names rulesFile, profileFile and corpus loads with a warning, keeps them on retiredFiles, and renders as one without", () => {
-  const withoutDir = fixtureTenantDirFrom("tenant.homebase.fixture.yaml");
-  const namingDir = fixtureTenantDirFrom("tenant.homebase.fixture.yaml", (tenant) => {
-    tenant.rulesFile = "prompts/rules.md";
-    tenant.profileFile = "prompts/profile.md";
-    tenant.corpus = "/nonexistent-corpus-dir";
-  });
-  try {
-    const plain = loadTenant(withoutDir);
-    assert.deepEqual(plain.retiredFiles, {});
-    assert.ok(Object.isFrozen(plain.retiredFiles));
-
-    let naming;
-    const warned = warningsOf(() => {
-      naming = loadTenant(namingDir);
-    });
-    assert.deepEqual(naming.retiredFiles, { rulesFile: "prompts/rules.md", profileFile: "prompts/profile.md", corpus: "/nonexistent-corpus-dir" });
-    assert.ok(Object.isFrozen(naming.retiredFiles));
-    assert.equal(warned.length, 3, warned.join("\n"));
-    for (const field of ["rulesFile", "profileFile", "corpus"]) assert.ok(warned.some((message) => message.includes(` ${field}: `)), field);
-    // Not part of the tenant the schema describes: a copy of it (a serialisation, a spread) does not carry them.
-    for (const field of ["rulesFile", "profileFile", "corpus", "retiredFiles"]) {
-      assert.equal(JSON.stringify(naming).includes(`"${field}"`), false, field);
-    }
-    // Neither prompt file exists, and no corpus does either: the render reads none of them.
-    for (const voice of naming.voices) {
-      assert.equal(renderPrompt(naming, voice.id, { tenantDir: namingDir }), renderPrompt(plain, voice.id, { tenantDir: withoutDir }), `voice ${voice.id}`);
-    }
-    // Loading the same file again does not repeat a warning that was already given.
-    assert.deepEqual(warningsOf(() => loadTenant(namingDir)), []);
-  } finally {
-    rmSync(withoutDir, { recursive: true, force: true });
-    rmSync(namingDir, { recursive: true, force: true });
-  }
-});

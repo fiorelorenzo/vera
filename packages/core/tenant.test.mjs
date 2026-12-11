@@ -714,43 +714,40 @@ test("TenantSchema is exported for direct use", () => {
   assert.equal(typeof TenantSchema.safeParse, "function");
 });
 
-test("a tenant with no deploy block is a compose installation, the only way Vera runs (LOR-1126)", () => {
+test("a tenant with no deploy block has no ingress set", () => {
   const tenant = parseYaml(readFileSync(join(HERE, "tenant.example.yaml"), "utf8"));
   delete tenant.deploy;
   const dir = tenantDirWith(stringifyYaml(tenant));
   try {
-    assert.deepEqual(loadTenant(dir).deploy, { profile: "compose" });
+    assert.deepEqual(loadTenant(dir).deploy, {});
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("a tenant file naming a host profile, or the host path of one, fails to load and says to use compose (LOR-1126)", () => {
-  for (const [deploy, want] of [
-    [{ profile: "tunnel" }, /deploy\.profile "tunnel" was removed.*Set deploy\.profile to "compose"/],
-    [{ profile: "ec2-nginx", credentialRoot: "/srv/assistant/example/secrets" }, /deploy\.profile "ec2-nginx" was removed.*"compose"/],
-    [{ profile: "devbox-tunnel" }, /deploy\.profile "devbox-tunnel" was removed.*"compose"/],
-    [{ profile: "compose", credentialRoot: "/srv/assistant/example/secrets" }, /deploy\.credentialRoot was removed/],
-  ]) {
-    const tenant = parseYaml(readFileSync(join(HERE, "tenant.example.yaml"), "utf8"));
-    tenant.deploy = deploy;
-    const dir = tenantDirWith(stringifyYaml(tenant));
+test("a key the schema does not know is refused, one that used to exist included", () => {
+  const cases = [
+    [["deploy", "profile"], "compose"],
+    [["deploy", "credentialRoot"], "/srv/assistant/example/secrets"],
+    [["dispatch", "sandbox"], "bubblewrap"],
+    [["dispatch", "protectedBranches"], ["main"]],
+    [["skills", "groups"], []],
+    [["features", "answerFromHead"], true],
+    [["gates", "publicUrl"], "https://gates.example.test"],
+    [["rulesFile"], "prompts/rules.md"],
+    [["corpus"], "/srv/corpus"],
+  ];
+  for (const [path, value] of cases) {
+    const dir = exampleWith((tenant) => {
+      let at = tenant;
+      for (const key of path.slice(0, -1)) at = at[key] ??= {};
+      at[path.at(-1)] = value;
+    });
     try {
-      assert.throws(() => loadTenant(dir), want);
+      assert.throws(() => loadTenant(dir), /Unrecognized key/, path.join("."));
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  }
-});
-
-test("an unknown deploy.profile fails to load", () => {
-  const tenant = parseYaml(readFileSync(join(HERE, "tenant.example.yaml"), "utf8"));
-  tenant.deploy = { profile: "bare-metal" };
-  const dir = tenantDirWith(stringifyYaml(tenant));
-  try {
-    assert.throws(() => loadTenant(dir), /deploy\.profile/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -1098,21 +1095,6 @@ test("features.skills with a skills block and the credential loads, with the ser
   }
 });
 
-test("skills.groups is retired: a tenant file that still names it loads with a warning and the field is gone", () => {
-  const dir = exampleWith((t) => { skillsOn(t); t.skills.groups = [["chat", "ghost"]]; });
-  const warned = [];
-  const original = console.warn;
-  console.warn = (m) => warned.push(String(m));
-  try {
-    const loaded = loadTenant(dir);
-    assert.equal("groups" in loaded.skills, false);
-    assert.ok(warned.some((m) => /skills\.groups: it no longer has any effect/.test(m)));
-  } finally {
-    console.warn = original;
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 test("the skills feature, the skills block and the credential are each required by the others", () => {
   const cases = [
     [(t) => { skillsOn(t); delete t.skills; }, /requires a `skills` block/],
@@ -1380,23 +1362,6 @@ test("quick prompts (LOR-762) may sit on a plan: the title model is the default 
   }
 });
 
-test("features.answerFromHead is retired (LOR-673): a tenant file that still names it loads, true or false, and it needs nothing", () => {
-  for (const value of [true, false]) {
-    const old = exampleWith((t) => { t.features.answerFromHead = value; t.features.dispatch = false; t.features.escalation = false; });
-    try {
-      assert.doesNotThrow(() => loadTenant(old), String(value));
-    } finally {
-      rmSync(old, { recursive: true, force: true });
-    }
-  }
-  const absent = exampleWith((t) => { delete t.features.answerFromHead; });
-  try {
-    assert.equal(loadTenant(absent).features.answerFromHead, undefined);
-  } finally {
-    rmSync(absent, { recursive: true, force: true });
-  }
-});
-
 const panelOn = (t) => { t.features.browserPanel = true; t.features.browser = true; t.features.escalation = true; t.features.dispatch = true; t.containerBrowser = { secretFile: "browser-master", voices: { chat: { port: 19700 } } }; };
 
 test("features.browserPanel defaults off and needs browser, escalation and dispatch", () => {
@@ -1596,22 +1561,6 @@ test("locale: a regional tag and its resource code are the same language", () =>
   assert.ok(result.success, JSON.stringify(result.error?.issues));
 });
 
-// LOR-645, retired (LOR-673, LOR-674): there is no gate page left to serve on a public hostname.
-test("a tenant file that still names gates.publicUrl loads, and the value is dropped", () => {
-  const dir = exampleWith((t) => { t.features.escalation = true; t.gates = { publicUrl: "https://gate.example.test" }; });
-  try {
-    assert.equal("publicUrl" in loadTenant(dir).gates, false);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-  const same = exampleWith((t) => { t.gates = { publicUrl: `https://${t.domain}` }; });
-  try {
-    assert.doesNotThrow(() => loadTenant(same), "the retired value is not validated");
-  } finally {
-    rmSync(same, { recursive: true, force: true });
-  }
-});
-
 test("domainAliases is a list of hostnames", () => {
   const ok = exampleWith((t) => { t.domainAliases = ["old.example.test"]; });
   try {
@@ -1624,22 +1573,6 @@ test("domainAliases is a list of hostnames", () => {
     assert.throws(() => loadTenant(bad), /hostname/);
   } finally {
     rmSync(bad, { recursive: true, force: true });
-  }
-});
-
-test("a value renamed since an earlier release is refused with the rename, not accepted as an alias", () => {
-  for (const [mutate, want] of [
-    [(t) => { t.brand.mark = { kind: "glyph", glyph: "vera", hue: Object.keys(t.brand.palette)[0] }; }, /brand\.mark\.glyph: "vera" was renamed "check"/],
-    [(t) => { t.voices[0].avatar = { kind: "glyph", glyph: "vera", hue: Object.keys(t.brand.palette)[0] }; }, /voices\[0\]\.avatar\.glyph: "vera" was renamed "check"/],
-  ]) {
-    const tenant = parseYaml(readFileSync(join(HERE, "tenant.example.yaml"), "utf8"));
-    mutate(tenant);
-    const dir = tenantDirWith(stringifyYaml(tenant));
-    try {
-      assert.throws(() => loadTenant(dir), want);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
   }
 });
 
@@ -1708,20 +1641,6 @@ test("features.face (LOR-1015): on by default, off when the file says so", () =>
   } finally {
     rmSync(off, { recursive: true, force: true });
   }
-});
-
-// LOR-832: a screen handoff is a tool of the browser mount (`--handoff-tools`), not a server of its own.
-test("a tenant that still declares a handoff server is refused, and told to add --handoff-tools to the browser mount", () => {
-  const retired = (t) => {
-    t.servers.push({ name: "handoff-studio", transport: { kind: "streamable-http", url: "http://127.0.0.1:8319/handoff/studio" }, auth: { kind: "header", header: "Authorization", ref: "DISPATCH_API_KEY", scheme: "Bearer" }, chatMenu: false, timeout: 60000, identity: "studio" });
-  };
-  loadFails(retired, /server "handoff-studio" is a screen-handoff server \(\/handoff\/studio\), which is no longer a kind of server: remove it and add "--handoff-tools" to the args of the browser mount that drives that profile/);
-  // The path on another host is somebody's own server, not ours.
-  const tenant = loads((t) => {
-    retired(t);
-    server(t, "handoff-studio").transport.url = "https://mcp.example.com/handoff/studio";
-  });
-  assert.ok(server(tenant, "handoff-studio"));
 });
 
 test("--handoff-tools is for a browser mount, among the shim's own flags, with a dispatch server to ask", () => {

@@ -87,12 +87,11 @@ export async function checkAgentPaths(tenant, expected, { execFn = dockerExec } 
 }
 
 /**
- * The rows of the report: compose profile only (the other profiles have no containers to ask from).
+ * The rows of the report.
  * @param {import("@assistant/core/tenant.mjs").Tenant} tenant
  * @param {{ where: Parameters<typeof expectedServices>[1], execFn?: typeof dockerExec }} args
  */
 export async function checkSocketPaths(tenant, { where, execFn = dockerExec }) {
-  if (tenant.deploy?.profile !== "compose") return [];
   const expected = expectedServices(tenant, where);
   return [...(await checkAgentPaths(tenant, expected, { execFn })), ...(await checkHindsightRelay(tenant, { execFn }))];
 }
