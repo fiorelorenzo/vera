@@ -190,6 +190,13 @@ jobs:
         if: steps.fork.outputs.changed == 'true'
         run: npx eslint --pass-on-unpruned-suppressions .
 
+      # The type-check is `bun check` (TypeScript 7's checker, in Bun) when Bun provides it, and the repository's `tsc` otherwise; the two do not agree on every workspace (`tsc` has no
+      # declarations for `bcryptjs` or `proxy-from-env`, and a `lib` without `String.isWellFormed`), and the fork is held to the first, at the version it pins in `.bun-version`.
+      - uses: oven-sh/setup-bun@v2
+        if: steps.fork.outputs.changed == 'true'
+        with:
+          bun-version-file: apps/librechat/.bun-version
+
       # `packages/api` holds a type graph past node's default 4 GB heap; the fork's own workflows give it 6 GB too.
       - name: Type-check
         if: steps.fork.outputs.changed == 'true'
