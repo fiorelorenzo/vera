@@ -30,7 +30,7 @@ function getOnce(target, { transport, resolver, signal, maxBytes }) {
         agent: false,
         signal,
         lookup: pinnedLookup(resolver),
-        headers: { "user-agent": "assistant-websearch/1.0", accept: "text/html,text/plain,application/json;q=0.9,*/*;q=0.1", "accept-encoding": "identity" },
+        headers: { "user-agent": "vera-websearch/1.0", accept: "text/html,text/plain,application/json;q=0.9,*/*;q=0.1", "accept-encoding": "identity" },
       },
       (res) => {
         const status = res.statusCode ?? 0;

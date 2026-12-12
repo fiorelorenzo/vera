@@ -24,13 +24,13 @@ const onPlan = () => composeTenant({ features: "standard" }, (t) => {
   Object.assign(old, { id, kind: "subscription", service: "claude", label: "Claude plan", models: [...models, { id: "claude-haiku-5-5", label: "Haiku" }] });
   t.models.routing.memoryAgent = `${id}/claude-haiku-5-5`;
 });
-const lines = (tenant, env = {}) => composeProfileLines(tenant, { home: "/srv/assistant/admin", tenantDir: "/t", clientsDir: "/c", env, values: serviceValues(tenant, WHERE) });
+const lines = (tenant, env = {}) => composeProfileLines(tenant, { home: "/srv/vera/admin", tenantDir: "/t", clientsDir: "/c", env, values: serviceValues(tenant, WHERE) });
 
 test("compose.env names the two socket directories under the install's root, and nothing of the install's own addresses is among its lines", () => {
   const { lines: out } = lines(onPlan());
-  assert.ok(out.includes("ASSISTANT_AGENT_SOCKETS=/srv/assistant/run/sockets/agents") && out.includes("ASSISTANT_MEMORY_SOCKETS=/srv/assistant/run/sockets/memory"));
-  assert.ok(lines(onPlan(), { ASSISTANT_ROOT: "/data/a" }).lines.includes("ASSISTANT_AGENT_SOCKETS=/data/a/run/sockets/agents"));
-  assert.deepEqual(socketDirsOf("/srv/assistant"), { agents: "/srv/assistant/run/sockets/agents", memory: "/srv/assistant/run/sockets/memory" });
+  assert.ok(out.includes("VERA_AGENT_SOCKETS=/srv/vera/run/sockets/agents") && out.includes("VERA_MEMORY_SOCKETS=/srv/vera/run/sockets/memory"));
+  assert.ok(lines(onPlan(), { VERA_ROOT: "/data/a" }).lines.includes("VERA_AGENT_SOCKETS=/data/a/run/sockets/agents"));
+  assert.deepEqual(socketDirsOf("/srv/vera"), { agents: "/srv/vera/run/sockets/agents", memory: "/srv/vera/run/sockets/memory" });
 });
 
 test("the directories are made by the installer's and `up`'s call, readable by anyone who may open them and writable by the owner alone", () => {
@@ -61,11 +61,11 @@ test("Hindsight reaches a plan at the relay service's address on its own bridge,
   const service = compose.services["hindsight-relay"];
   assert.deepEqual(service.profiles, ["hindsight-relay"]);
   assert.deepEqual(service.networks, { memory: { ipv4_address: HINDSIGHT_RELAY_SERVICE.address } });
-  assert.equal(service.environment.FORWARD, `${HINDSIGHT_RELAY_SERVICE.port}=\${ASSISTANT_MEMORY_SOCKETS:-/nonexistent}/${HINDSIGHT_RELAY.socket}`);
+  assert.equal(service.environment.FORWARD, `${HINDSIGHT_RELAY_SERVICE.port}=\${VERA_MEMORY_SOCKETS:-/nonexistent}/${HINDSIGHT_RELAY.socket}`);
   assert.deepEqual(service.command, ["node", "src/install/socket-forward.mjs"]);
-  assert.deepEqual(service.volumes, ["${ASSISTANT_MEMORY_SOCKETS:-/nonexistent}:${ASSISTANT_MEMORY_SOCKETS:-/nonexistent}:ro"]);
+  assert.deepEqual(service.volumes, ["${VERA_MEMORY_SOCKETS:-/nonexistent}:${VERA_MEMORY_SOCKETS:-/nonexistent}:ro"]);
   assert.deepEqual(service.cap_drop, ["ALL"]);
-  assert.ok(service.read_only === true && service.security_opt.includes("no-new-privileges:true") && service.healthcheck.test.includes(`\${ASSISTANT_MEMORY_SOCKETS:-/nonexistent}/${HINDSIGHT_RELAY.socket}`));
+  assert.ok(service.read_only === true && service.security_opt.includes("no-new-privileges:true") && service.healthcheck.test.includes(`\${VERA_MEMORY_SOCKETS:-/nonexistent}/${HINDSIGHT_RELAY.socket}`));
   assert.equal(service.ports, undefined, "it publishes nothing");
   // Hindsight's own container holds nothing of this: recreating it leaves the path as it was.
   const hindsight = compose.services.hindsight;
@@ -75,17 +75,17 @@ test("Hindsight reaches a plan at the relay service's address on its own bridge,
 });
 
 test("each socket is made by the service that listens on it, in the directory its readers are given, and the health of each is the container's", () => {
-  const dir = "${ASSISTANT_AGENT_SOCKETS:-/nonexistent}";
-  const mem = "${ASSISTANT_MEMORY_SOCKETS:-/nonexistent}";
+  const dir = "${VERA_AGENT_SOCKETS:-/nonexistent}";
+  const mem = "${VERA_MEMORY_SOCKETS:-/nonexistent}";
   assert.deepEqual(Object.values(AGENT_CHANNELS).map((c) => c.socket), ["run.sock", "memory.sock", "relay.sock"]);
   const dispatch = compose.services.dispatch;
   const gate = compose.services["memory-gate"];
   assert.ok(dispatch.volumes.includes(`${dir}:${dir}`) && gate.volumes.includes(`${dir}:${dir}`) && gate.volumes.includes(`${mem}:${mem}`));
-  assert.ok(!dispatch.volumes.some((v) => String(v).includes("ASSISTANT_MEMORY_SOCKETS")), "dispatch never sees Hindsight's directory");
+  assert.ok(!dispatch.volumes.some((v) => String(v).includes("VERA_MEMORY_SOCKETS")), "dispatch never sees Hindsight's directory");
   assert.ok(dispatch.healthcheck.test.includes(`${dir}/run.sock`));
   assert.ok(gate.healthcheck.test.includes(`${dir}/memory.sock`));
   // The settings guard knows the two directories as bind roots, and not the install's whole root.
   const roots = String(compose.services["docker-guard-settings"].environment.DOCKER_GUARD_BIND_ROOTS);
   assert.ok(roots.includes(dir) && roots.includes(mem), "the settings guard lets a container of the project mount these two directories");
-  assert.ok(!roots.includes("${ASSISTANT_ROOT"), "and not the install's whole root");
+  assert.ok(!roots.includes("${VERA_ROOT"), "and not the install's whole root");
 });

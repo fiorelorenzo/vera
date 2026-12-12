@@ -1,4 +1,4 @@
-// LOR-641: `assistant install`, the one command a machine with nothing but Docker runs. It is idempotent: a second run
+// LOR-641: `veractl install`, the one command a machine with nothing but Docker runs. It is idempotent: a second run
 // keeps the tenant, every credential and the admin it finds, and brings the project to what the tenant file says.
 //
 //   1  the box's directories under the root, and a copy of the parts of the product the compose project mounts
@@ -36,7 +36,7 @@ import { updatePaths, writeJson } from "./update/state.mjs";
 export function layoutFor(root, id) {
   const home = join(root, "admin");
   const svcHome = join(root, "home");
-  const configHome = join(home, ".config", "assistant");
+  const configHome = join(home, ".config", "vera");
   return {
     root,
     home,
@@ -48,7 +48,7 @@ export function layoutFor(root, id) {
     clientsDir: join(configHome, "credentials"),
     credentialDir: join(configHome, "credentials", id),
     vapidFile: join(configHome, "librechat-vapid.json"),
-    state: join(home, ".local", "state", "assistant", id),
+    state: join(home, ".local", "state", "vera", id),
     product: join(root, "product"),
   };
 }
@@ -75,13 +75,13 @@ export function copyProductParts(from, to) {
 export function installEnvText(existing, given) {
   const merged = { ...existing };
   for (const [key, value] of Object.entries(given)) if (value !== undefined && value !== "") merged[key] = value;
-  const lines = ["# Written by `assistant install`; read by the CLI and by every service of the project. Absolute paths only: a service's env file expands no home shorthand."];
+  const lines = ["# Written by `veractl install`; read by the CLI and by every service of the project. Absolute paths only: a service's env file expands no home shorthand."];
   for (const key of Object.keys(merged).sort()) lines.push(`${key}=${merged[key]}`);
   return `${lines.join("\n")}\n`;
 }
 
 /** The install.env keys an installer run takes from its own environment. */
-export const INSTALL_ENV_KEYS = ["ASSISTANT_SVC_HOME", "ASSISTANT_SERVICES_IMAGE", "ASSISTANT_WORKER_IMAGE", "ASSISTANT_PROXY_IMAGE", "ASSISTANT_TUNNEL_IMAGE", "ASSISTANT_REGISTRY", "ASSISTANT_HEAD_IMAGE", "DOCKER_GID"];
+export const INSTALL_ENV_KEYS = ["VERA_SVC_HOME", "VERA_SERVICES_IMAGE", "VERA_WORKER_IMAGE", "VERA_PROXY_IMAGE", "VERA_TUNNEL_IMAGE", "VERA_REGISTRY", "VERA_HEAD_IMAGE", "DOCKER_GID"];
 
 export function parseEnvFile(text) {
   const out = {};
@@ -134,7 +134,7 @@ async function must(io, cmd, args, what, opts) {
  * @param {Io} args.io
  */
 export async function runInstall({ parsed, opts, io }) {
-  const id = parsed.answers.id ?? "assistant";
+  const id = parsed.answers.id ?? "vera";
   const L = layoutFor(opts.root, id);
   const { log } = io;
   const result = { layout: L, tenantId: id, adminPassword: undefined, unset: [], created: [], url: undefined, caCert: undefined };
@@ -198,20 +198,20 @@ export async function runInstall({ parsed, opts, io }) {
 
   // 5. the head's image ----------------------------------------------------------------------------
   const nodeBin = opts.nodeBin ?? "node";
-  const headBase = parsed.headImage ?? installEnv.ASSISTANT_HEAD_IMAGE;
+  const headBase = parsed.headImage ?? installEnv.VERA_HEAD_IMAGE;
   const imageFile = join(L.state, "image");
   const baseFile = join(L.state, "image.base");
   const recordedBase = existsSync(baseFile) ? readFileSync(baseFile, "utf8").trim() : null;
   // The head is built again when there is no image yet, or when the base it was built on is not the one this run names (a new --head-image, or
-  // a new ASSISTANT_HEAD_IMAGE in install.env): a second install with a new version must update the head, not keep the old one.
+  // a new VERA_HEAD_IMAGE in install.env): a second install with a new version must update the head, not keep the old one.
   const baseChanged = Boolean(headBase) && recordedBase !== headBase;
   if (!existsSync(imageFile) || baseChanged) {
-    if (!headBase) throw new Error("install: no head image: pass --head-image <ref> or set ASSISTANT_HEAD_IMAGE (the base image the product's head is built from, docs/install.md)");
+    if (!headBase) throw new Error("install: no head image: pass --head-image <ref> or set VERA_HEAD_IMAGE (the base image the product's head is built from, docs/install.md)");
     // A reference under the registry is pulled every time (a tag may have moved); any other is used as it is when it is already here.
-    const registryRef = Boolean(installEnv.ASSISTANT_REGISTRY) && headBase.startsWith(`${installEnv.ASSISTANT_REGISTRY}/`);
+    const registryRef = Boolean(installEnv.VERA_REGISTRY) && headBase.startsWith(`${installEnv.VERA_REGISTRY}/`);
     if (registryRef || (await io.exec("docker", ["image", "inspect", headBase])).code !== 0) await must(io, "docker", ["pull", headBase], `pulling ${headBase}`, { inherit: true });
     await must(io, nodeBin, [join(opts.imageRepo, "deploy/overlay/build.mjs"), "--tenant", id, "--base", headBase, "--state-dir", L.state], "stamping the tenant's brand on the head image", {
-      env: { ASSISTANT_OVERLAY_WORKDIR: join(L.state, "overlay") },
+      env: { VERA_OVERLAY_WORKDIR: join(L.state, "overlay") },
       inherit: true,
     });
     writeFileSync(baseFile, `${headBase}\n`);
@@ -222,11 +222,11 @@ export async function runInstall({ parsed, opts, io }) {
   // 6. the browser image ---------------------------------------------------------------------------
   // By content, never by the tag's presence: a tag that already exists here may be an older build (an install updated in place kept the old front until the image was
   // rebuilt, LOR-779). From a registry the tag is pulled every time and points at what the registry holds now; from a checkout the image is built every time, which costs
-  // seconds when nothing changed. `ASSISTANT_BROWSER_IMAGE_REF` (a digest reference, set by `install.sh` when it installs a release) is what the tag is pointed at, by digest.
+  // seconds when nothing changed. `VERA_BROWSER_IMAGE_REF` (a digest reference, set by `install.sh` when it installs a release) is what the tag is pointed at, by digest.
   if (tenant.containerBrowser) {
-    const image = tenant.containerBrowser.image ?? "assistant-browser:158.0.8127.36-mcp1.10.1";
-    const registry = installEnv.ASSISTANT_REGISTRY;
-    const pinned = opts.env.ASSISTANT_BROWSER_IMAGE_REF;
+    const image = tenant.containerBrowser.image ?? "vera-browser:158.0.8127.36-mcp1.10.1";
+    const registry = installEnv.VERA_REGISTRY;
+    const pinned = opts.env.VERA_BROWSER_IMAGE_REF;
     const source = pinned || (registry ? `${registry}/${image}` : null);
     const pulled = source ? await io.exec("docker", ["pull", source], { inherit: true }) : { code: 1 };
     if (pulled.code === 0) await must(io, "docker", ["tag", source, image], "tagging the browser image");
@@ -236,19 +236,19 @@ export async function runInstall({ parsed, opts, io }) {
 
   // 6b. the release this installation runs, and the login it reads the next one with (LOR-779) ----------------
   // `install.sh --release <version>` names the release and its images by digest; an install from a checkout or from tags has no version, and says none. A record written by an
-  // earlier update is the better witness and is kept. The registry login is the pull token the person gave the script: kept in the credentials, 0600, so that `assistant update`
+  // earlier update is the better witness and is kept. The registry login is the pull token the person gave the script: kept in the credentials, 0600, so that `veractl update`
   // and the Settings area can look for and pull the next release without it being given again.
   const recordFile = updatePaths(L.state).release;
-  if (opts.env.ASSISTANT_RELEASE_VERSION && !existsSync(recordFile)) {
+  if (opts.env.VERA_RELEASE_VERSION && !existsSync(recordFile)) {
     writeJson(recordFile, {
-      version: opts.env.ASSISTANT_RELEASE_VERSION,
-      images: { head: headBase, services: installEnv.ASSISTANT_SERVICES_IMAGE, worker: installEnv.ASSISTANT_WORKER_IMAGE, ...(opts.env.ASSISTANT_BROWSER_IMAGE_REF ? { browser: opts.env.ASSISTANT_BROWSER_IMAGE_REF } : {}) },
+      version: opts.env.VERA_RELEASE_VERSION,
+      images: { head: headBase, services: installEnv.VERA_SERVICES_IMAGE, worker: installEnv.VERA_WORKER_IMAGE, ...(opts.env.VERA_BROWSER_IMAGE_REF ? { browser: opts.env.VERA_BROWSER_IMAGE_REF } : {}) },
       overlay: existsSync(imageFile) ? readFileSync(imageFile, "utf8").trim() : null,
       installedAt: new Date().toISOString(),
     });
-    log(`release ${opts.env.ASSISTANT_RELEASE_VERSION} recorded`);
+    log(`release ${opts.env.VERA_RELEASE_VERSION} recorded`);
   }
-  if (opts.env.ASSISTANT_REGISTRY_USER && opts.env.ASSISTANT_REGISTRY_TOKEN) writeSecretFile(join(L.credentialDir, REGISTRY_LOGIN), `user: ${opts.env.ASSISTANT_REGISTRY_USER}\ntoken: ${opts.env.ASSISTANT_REGISTRY_TOKEN}`);
+  if (opts.env.VERA_REGISTRY_USER && opts.env.VERA_REGISTRY_TOKEN) writeSecretFile(join(L.credentialDir, REGISTRY_LOGIN), `user: ${opts.env.VERA_REGISTRY_USER}\ntoken: ${opts.env.VERA_REGISTRY_TOKEN}`);
 
   // 7. the head and its database -------------------------------------------------------------------
   const compose = join(L.product, "deploy/compose/compose.yml");
@@ -272,7 +272,7 @@ export async function runInstall({ parsed, opts, io }) {
   if (!password) { password = generatePassword(); result.adminPassword = password; }
   const recorded = parseYaml(readFileSync(tenantFile, "utf8"))?.access ?? {};
   const knownUserId = recorded.owner?.trim().toLowerCase() === adminEmail.trim().toLowerCase() && recorded.ownerUserId ? String(recorded.ownerUserId) : undefined;
-  const admin = await ensureAdmin({ base, container: "assistant-librechat", email: adminEmail, name: parsed.admin.name ?? adminEmail.split("@")[0], password, docker: dockerOf(io), fetchImpl: io.fetch, knownUserId });
+  const admin = await ensureAdmin({ base, container: "vera-librechat", email: adminEmail, name: parsed.admin.name ?? adminEmail.split("@")[0], password, docker: dockerOf(io), fetchImpl: io.fetch, knownUserId });
   if (admin.unverified) log(`the admin ${adminEmail} already exists: left as it is (the password given is not theirs, so the stored login is kept)`);
   else {
     log(admin.created ? `created the first admin ${adminEmail}` : `the admin ${adminEmail} already exists and signs in`);
@@ -308,7 +308,7 @@ export async function runInstall({ parsed, opts, io }) {
   const t = parseYaml(readFileSync(tenantFile, "utf8"));
   result.url = `https://${t.domain}`;
   const kind = t.deploy?.ingress?.kind ?? "acme";
-  if (kind === "internal") result.caCert = "docker cp assistant-proxy:/data/caddy/pki/authorities/local/root.crt ./assistant-root.crt";
+  if (kind === "internal") result.caCert = "docker cp vera-proxy:/data/caddy/pki/authorities/local/root.crt ./vera-root.crt";
   return result;
 }
 
@@ -337,7 +337,7 @@ async function gitInit(io, dir, message) {
 }
 
 async function gitCommit(io, dir, message) {
-  const env = { GIT_AUTHOR_NAME: "Assistant Install", GIT_AUTHOR_EMAIL: "install@assistant.invalid", GIT_COMMITTER_NAME: "Assistant Install", GIT_COMMITTER_EMAIL: "install@assistant.invalid" };
+  const env = { GIT_AUTHOR_NAME: "Vera Install", GIT_AUTHOR_EMAIL: "install@vera.invalid", GIT_COMMITTER_NAME: "Vera Install", GIT_COMMITTER_EMAIL: "install@vera.invalid" };
   await must(io, "git", ["add", "-A", "."], "git add", { cwd: dir, env });
   const staged = await io.exec("git", ["diff", "--cached", "--quiet"], { cwd: dir, env });
   if (staged.code !== 0) await must(io, "git", ["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", message], "git commit", { cwd: dir, env });

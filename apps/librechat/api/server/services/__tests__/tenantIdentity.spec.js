@@ -44,16 +44,16 @@ describe('tenantIdentity', () => {
   });
 
   it('fills a placeholder per audience, from the session only', () => {
-    process.env.ASSISTANT_IDENTITY_KEY = KEY;
+    process.env.VERA_IDENTITY_KEY = KEY;
     try {
-      const out = fillIdentity('{{ASSISTANT_IDENTITY:watch}}', user, { now: NOW });
+      const out = fillIdentity('{{VERA_IDENTITY:watch}}', user, { now: NOW });
       expect(out).toMatch(/^v1\./);
       expect(identityHeaders(user, { aud: 'escalation', now: NOW })[IDENTITY_HEADER]).toMatch(
         /^v1\./,
       );
-      expect(fillIdentity('{{ASSISTANT_IDENTITY:watch}}', null, { now: NOW })).toBe('');
+      expect(fillIdentity('{{VERA_IDENTITY:watch}}', null, { now: NOW })).toBe('');
     } finally {
-      delete process.env.ASSISTANT_IDENTITY_KEY;
+      delete process.env.VERA_IDENTITY_KEY;
     }
   });
 });

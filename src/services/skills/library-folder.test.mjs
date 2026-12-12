@@ -244,7 +244,7 @@ test("the view is what a person's coding agents get: their agent skills with eve
 
 const WRITERS = new Set([A, B]);
 const authorize = (headers, capability) => {
-  const raw = headers["x-assistant-identity"];
+  const raw = headers["x-vera-identity"];
   if (!raw) return { ok: false, status: 401, reason: "the request names nobody" };
   const [userId, email] = String(raw).split(":");
   if (capability && !WRITERS.has(userId)) return { ok: false, status: 403, reason: `this account does not hold ${capability}` };
@@ -261,7 +261,7 @@ async function withApi(fn) {
   const call = async (method, path, { who = `${A}:a@example.com`, body, headers = {} } = {}) => {
     const res = await fetch(`${root}${path}`, {
       method,
-      headers: { authorization: "Bearer bearer-token", "x-assistant-identity": who, ...(body ? { "content-type": "application/json" } : {}), ...headers },
+      headers: { authorization: "Bearer bearer-token", "x-vera-identity": who, ...(body ? { "content-type": "application/json" } : {}), ...headers },
       body: body ? JSON.stringify(body) : undefined,
     });
     return { status: res.status, body: await res.json() };
@@ -302,7 +302,7 @@ test("the API carries the folder in and out: PUT files, GET them back, and a fol
 
 test("a call with the run header writes as that run", async () => {
   await withApi(async ({ call, dir, store }) => {
-    const run = (id) => ({ "x-assistant-run": id });
+    const run = (id) => ({ "x-vera-run": id });
     // Each run skill has its own description: skills of one description are one subject to the check that keeps a run from writing a second one (LOR-929).
     const w = (name, id) => call("PUT", `/v1/library/skills/${name}`, { headers: run(id), body: { description: `Use when ${name.replace(/-/g, " ")} comes up.`, body: base.body, why: "a run's lesson" } });
     assert.equal((await w("first-run-skill", "task-aaaa1111")).status, 200);
@@ -382,7 +382,7 @@ test("the view is read under the store's lock and stops at the library's own tot
     const server = serveMcp({ port: 0, token: "t", serverName: "skills", tools: [], call: async () => ({ text: "" }), http: createLibraryRoutes({ store: few, authorize }) });
     await new Promise((resolve) => server.once("listening", resolve));
     try {
-      const res = await fetch(`http://127.0.0.1:${server.address().port}/v1/library/view`, { headers: { authorization: "Bearer t", "x-assistant-identity": `${A}:a@example.com` } });
+      const res = await fetch(`http://127.0.0.1:${server.address().port}/v1/library/view`, { headers: { authorization: "Bearer t", "x-vera-identity": `${A}:a@example.com` } });
       assert.equal(res.status, 413);
       assert.match(JSON.stringify(await res.json()), /3 skills \(limit 2\)/);
     } finally {

@@ -19,7 +19,7 @@ const log = (line) => process.stdout.write(`${line}\n`);
 const read = (file) => (existsSync(file) ? readFileSync(file, "utf8") : "");
 const occurrences = (text, list = needles) => list.reduce((sum, needle) => sum + (needle === "" ? 0 : text.split(needle).length - 1), 0);
 
-const { values } = parseArgs({ options: { root: { type: "string" }, tenant: { type: "string", default: "assistant" } } });
+const { values } = parseArgs({ options: { root: { type: "string" }, tenant: { type: "string", default: "vera" } } });
 const L = layoutFor(values.root, values.tenant);
 const needles = [...new Set(read(`${PROOF}/token`).split("\n").map((l) => l.trim()).filter((l) => l.length >= 16))];
 if (needles.length === 0) throw new Error("no secret to look for");
@@ -51,12 +51,12 @@ for (const name of names) {
   const [c] = JSON.parse(read(`${agentsDir}/${name}.inspect.json`));
   const env = c?.Config?.Env ?? [];
   const ghNames = env.map((e) => e.split("=")[0]).filter((n) => n.startsWith("GH_")).sort();
-  const assistantNames = env.map((e) => e.split("=")[0]).filter((n) => /^ASSISTANT_(RUN|GITHUB)/.test(n)).sort();
+  const veraNames = env.map((e) => e.split("=")[0]).filter((n) => /^VERA_(RUN|GITHUB)/.test(n)).sort();
   const inEnv = env.filter((e) => needles.some((n) => e.includes(n))).map((e) => e.split("=")[0]);
   const inCommand = occurrences(JSON.stringify([c.Path, c.Args, c.Config?.Cmd, c.Config?.Entrypoint, c.Config?.Labels, c.HostConfig?.Binds]));
   const inLog = occurrences(read(`${agentsDir}/${name}.log`));
   if (inEnv.length > 0) withToken += 1;
-  log(`  ${name.replace(/^assistant-agent-[a-z0-9-]*--/, "")}: ASSISTANT_*/GH_* in Env: [${assistantNames.concat(ghNames).join(", ")}]; a secret or token is in Env of: [${inEnv.join(", ")}]; Path/Args/Cmd/Entrypoint/labels/binds: ${inCommand}; logs (${read(`${agentsDir}/${name}.log`).length} bytes): ${inLog}`);
+  log(`  ${name.replace(/^vera-agent-[a-z0-9-]*--/, "")}: VERA_*/GH_* in Env: [${veraNames.concat(ghNames).join(", ")}]; a secret or token is in Env of: [${inEnv.join(", ")}]; Path/Args/Cmd/Entrypoint/labels/binds: ${inCommand}; logs (${read(`${agentsDir}/${name}.log`).length} bytes): ${inLog}`);
   if (inCommand > 0 || inLog > 0) problems.push(`${name}: command ${inCommand}, log ${inLog}`);
 }
 expect(`agent containers whose Env holds a secret or a token (${names.length} inspected)`, withToken);
@@ -72,7 +72,7 @@ for (const f of logFiles) {
   logHits += n;
   perLog.push(`${f.replace(/\.log$/, "")}=${n}`);
 }
-expect(`docker logs of ${logFiles.length} containers (${perLog.filter((p) => /^assistant-(dispatch|settings)=/.test(p)).join(", ")})`, logHits);
+expect(`docker logs of ${logFiles.length} containers (${perLog.filter((p) => /^vera-(dispatch|settings)=/.test(p)).join(", ")})`, logHits);
 const agentLogHits = names.reduce((sum, name) => sum + occurrences(read(`${agentsDir}/${name}.log`)), 0);
 expect(`docker logs of the ${names.length} agent containers`, agentLogHits);
 
@@ -88,7 +88,7 @@ for (const service of ["dispatch", "settings"]) {
   info(`${service}: ${passes} passes over the process table, ${argv.length} distinct argv lines, ${gitLines.length} of git, ${dockerRuns.length} of \`docker run\``, hits, "lines holding the token");
   if (hits > 0) problems.push(`argv of ${service}: ${hits}`);
   if (service === "dispatch") {
-    for (const l of gitLines.filter((x) => /\b(clone|fetch|push)\b/.test(x)).slice(0, 6)) log(`        git argv: ${l.replace(/^.* (?=(clone|fetch|push)\b)/, "git … ").replace(/\/srv\/assistant\/home\/projects\//g, "<projects>/").slice(0, 260)}`);
+    for (const l of gitLines.filter((x) => /\b(clone|fetch|push)\b/.test(x)).slice(0, 6)) log(`        git argv: ${l.replace(/^.* (?=(clone|fetch|push)\b)/, "git … ").replace(/\/srv\/vera\/home\/projects\//g, "<projects>/").slice(0, 260)}`);
     for (const l of dockerRuns.slice(0, 2)) log(`        docker run argv: ${l.replace(/-v [^ ]+/g, "-v …").slice(0, 420)}`);
     const names = [...new Set(dockerRuns.flatMap((l) => [...l.matchAll(/(?:^| )-e (GH_[A-Z_]+)/g)].map((m) => m[1])))];
     log(`        the environment variables \`docker run\` was given by name, GH_* among them: ${names.join(", ") || "none"}`);
@@ -128,7 +128,7 @@ const swept = [...new Set(read(`${PROOF}/sweep.log`).split("\n").map((l) => l.tr
 for (const path of swept) expect(path.replace(values.root, "<root>"), 1);
 info("files of the install root holding one (run records, event logs, supervisor configs, the audit trail, the Settings service's github directory, the vault's files, the tenant's files, the services' state)", swept.length, "must be 0");
 const settingsGithub = join(L.state, "settings", "github");
-log(`        the app's and the people's records, sealed by the vault ("assistant-vault:v2:..."): ${existsSync(settingsGithub) ? readdirSync(settingsGithub, { recursive: true }).filter((f) => f.endsWith(".json")).join(", ") : "none"}`);
+log(`        the app's and the people's records, sealed by the vault ("vera-vault:v2:..."): ${existsSync(settingsGithub) ? readdirSync(settingsGithub, { recursive: true }).filter((f) => f.endsWith(".json")).join(", ") : "none"}`);
 
 // ---- the tenant's history ------------------------------------------------------------------------------------------------------------
 log("the tenant's git history and its working file:");

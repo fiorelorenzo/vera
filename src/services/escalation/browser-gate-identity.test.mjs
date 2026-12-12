@@ -23,7 +23,7 @@ async function start(t, mutate) {
   writeFileSync(join(tenantDir, "tenant.yaml"), stringifyYaml(tenant), "utf8");
   writeFileSync(join(home, "browser-gate.key"), `${KEY}\n`, { mode: 0o600 });
   writeFileSync(join(home, "identity.key"), `${ID_KEY}\n`, { mode: 0o600 });
-  const { child, base } = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "ESCALATION_PORT", env: { HOME: home, ASSISTANT_TENANT_DIR: tenantDir, ASSISTANT_TENANT: "t", BROWSER_GATE_KEY_FILE: join(home, "browser-gate.key"), ASSISTANT_IDENTITY_KEY_FILE: join(home, "identity.key"), BROWSER_DECISION_LOG: join(home, "d.jsonl") } });
+  const { child, base } = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "ESCALATION_PORT", env: { HOME: home, VERA_TENANT_DIR: tenantDir, VERA_TENANT: "t", BROWSER_GATE_KEY_FILE: join(home, "browser-gate.key"), VERA_IDENTITY_KEY_FILE: join(home, "identity.key"), BROWSER_DECISION_LOG: join(home, "d.jsonl") } });
   t.after(() => { child.kill("SIGTERM"); rmSync(home, { recursive: true, force: true }); });
   return async (path, identity) => {
     const res = await fetch(`${base}/browser-gate/${path}`, { method: "POST", headers: { "content-type": "application/json", "x-browser-gate-key": KEY, ...(identity ? { [IDENTITY_HEADER]: identity } : {}) }, body: JSON.stringify({}) });

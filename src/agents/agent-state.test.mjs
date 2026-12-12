@@ -26,5 +26,5 @@ test("an installation that does not serve its agents from the pool runs them on 
 test("with no worker image no run can start, whatever the person holds", () => {
   const s = ompState({ env: { ...env, ANTHROPIC_API_KEY: "k" }, image: false, poolHeld: { claude: true, codex: true } });
   assert.deepEqual([s.state, s.installed], ["not-installed", false]);
-  assert.match(s.detail, /No worker image.*ASSISTANT_AGENT_IMAGE.*ASSISTANT_AGENT_NETWORK/);
+  assert.match(s.detail, /No worker image.*VERA_AGENT_IMAGE.*VERA_AGENT_NETWORK/);
 });

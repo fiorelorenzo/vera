@@ -402,7 +402,7 @@ export function createBrowserProfiles({
     return { name, container: Boolean(existing), profileVolume: volumeLabels !== null };
   }
 
-  /** The derived bearer for one profile (a voice of the tenant file or a made one). Used by `assistant browser token` to provision the mount; never logged. */
+  /** The derived bearer for one profile (a voice of the tenant file or a made one). Used by `veractl browser token` to provision the mount; never logged. */
   async function token(name) {
     await instanceOf(name);
     return tokenFor(name);

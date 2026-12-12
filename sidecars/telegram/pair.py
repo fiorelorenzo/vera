@@ -83,7 +83,7 @@ async def main():
     os.makedirs(os.path.dirname(session), mode=0o700, exist_ok=True)
     expected = (os.environ.get("TELEGRAM_EXPECTED_USERNAME") or "").lower().lstrip("@")
     loop = asyncio.get_running_loop()
-    client = TelegramClient(working, api_id, api_hash, device_model=os.environ.get("TELEGRAM_DEVICE_MODEL") or "Assistant")
+    client = TelegramClient(working, api_id, api_hash, device_model=os.environ.get("TELEGRAM_DEVICE_MODEL") or "Vera")
 
     def clean():
         for suffix in (".session", ".session-journal"):

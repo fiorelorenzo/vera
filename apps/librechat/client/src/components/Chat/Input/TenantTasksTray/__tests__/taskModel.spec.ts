@@ -3,7 +3,7 @@ import { formatElapsed, formatUsage, optionTone, hasLongSubject, taskDuration } 
 
 const run = (overrides: Partial<TenantRun> & { identifier: string }): TenantRun => ({
   kind: 'task',
-  repo: 'assistant',
+  repo: 'vera',
   subject: null,
   status: 'running',
   waitingOn: null,
@@ -28,7 +28,7 @@ describe('time', () => {
     expect(formatElapsed(-5_000)).toBe('0 s');
   });
 
-  // The chat note of a finished run is written by `packages/core/duration.mjs` with the same table (`duration.test.mjs`):
+  // The chat note of a finished run is written by `src/shared/duration.mjs` with the same table (`duration.test.mjs`):
   // the panel and the note must never disagree about how long a run took.
   it('agrees with the host formatter on every case of its table', () => {
     const cases: Array<[number, string]> = [

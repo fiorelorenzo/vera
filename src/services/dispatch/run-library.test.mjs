@@ -31,7 +31,7 @@ const describeSkill = (what) => `Use when ${what}, and the steps are not in fron
 
 /** The identity the library service verifies is the one the run signed: nothing else says who the person is. */
 function authorize(headers) {
-  const checked = verifyIdentity(headers["x-assistant-identity"], IDENTITY_KEY, { aud: "skills" });
+  const checked = verifyIdentity(headers["x-vera-identity"], IDENTITY_KEY, { aud: "skills" });
   if (!checked.ok) return { ok: false, status: 401, reason: checked.reason };
   return { ok: true, caller: { userId: checked.identity.userId, email: checked.identity.email } };
 }
@@ -112,9 +112,9 @@ test("the run asks as its person: the identity is signed for the skills audience
     assert.deepEqual(b.rules, { profile: "", rules: "B asks before deploying.\n", writing: "" });
     // The owner when the run has no person recorded (a one-user installation).
     assert.deepEqual((await library.view("task-cccc3333", null)).skills.map((s) => s.name), ["making-a-page"]);
-    assert.equal(seen[0].headers["x-assistant-run"], "task-aaaa1111");
+    assert.equal(seen[0].headers["x-vera-run"], "task-aaaa1111");
     assert.equal(seen[0].headers.authorization, "Bearer bearer");
-    const claims = verifyIdentity(seen[0].headers["x-assistant-identity"], IDENTITY_KEY, { aud: "skills" });
+    const claims = verifyIdentity(seen[0].headers["x-vera-identity"], IDENTITY_KEY, { aud: "skills" });
     assert.deepEqual([claims.ok, claims.identity.userId, claims.identity.email], [true, KEY_A, "a@example.com"]);
     // A person that cannot be identified is not asked for anybody's library.
     await assert.rejects(library.view("run-x", "unknown-user"), /cannot be identified to the skills service/);

@@ -63,13 +63,13 @@ export function policyFromTenant(tenant) {
  * roots the tenant's dispatch settings name, and the same confinement as the browsers'. Nothing else of the API. The one bind that is not under those roots is the agents' socket
  * directory (`socketsDir`, LOR-816): that directory itself, at `AGENT_SOCKETS_TARGET`, read-only, and nothing above or below it.
  *
- * LOR-1170: with `egressNetwork` (the route-out network, `ASSISTANT_AGENT_EGRESS_NETWORK`) `network` is the INTERNAL one the agents are on, and the guard also lets one egress sidecar per run be made on the route-out
+ * LOR-1170: with `egressNetwork` (the route-out network, `VERA_AGENT_EGRESS_NETWORK`) `network` is the INTERNAL one the agents are on, and the guard also lets one egress sidecar per run be made on the route-out
  * network (`checkEgressCreate`) and joined to the internal one: the only container that is on both. An agent's container then must be given the resolver that routes nowhere.
  *
  * @param {{ id: string, dispatch?: { worktreeRoot?: string, repoRoots?: string[], extraRepos?: string[] } }} tenant
  */
 export function agentsPolicyFromTenant(tenant, { image, network, egressNetwork, home = homedir(), socketsDir }) {
-  if (!image || !network) throw new Error("docker-guard: the agents policy needs ASSISTANT_AGENT_IMAGE and ASSISTANT_AGENT_NETWORK");
+  if (!image || !network) throw new Error("docker-guard: the agents policy needs VERA_AGENT_IMAGE and VERA_AGENT_NETWORK");
   const expand = (p) => (p === "~" ? home : p.startsWith("~/") ? join(home, p.slice(2)) : p);
   const d = tenant.dispatch ?? {};
   const clean = (p) => normalize(expand(p)).replace(/\/+$/, "");
@@ -259,8 +259,8 @@ export function checkCreateBody(policy, name, body) {
   return null;
 }
 
-/** LOR-813: the three names a run on a repository the GitHub App covers is given, an address and a key for its own channel and the host (`run-github.mjs`): the one exception to the product's `ASSISTANT_` names. Never a token. */
-const AGENT_ENV_ALLOWED = /^(?:ASSISTANT_RUN_CHANNEL|ASSISTANT_RUN_KEY|ASSISTANT_GITHUB_HOST)=/;
+/** LOR-813: the three names a run on a repository the GitHub App covers is given, an address and a key for its own channel and the host (`run-github.mjs`): the one exception to the product's `VERA_` names. Never a token. */
+const AGENT_ENV_ALLOWED = /^(?:VERA_RUN_CHANNEL|VERA_RUN_KEY|VERA_GITHUB_HOST)=/;
 /**
  * LOR-1162: and the three kinds of `GIT_CONFIG_*` that point a covered run's git at its channel (`github-run-env.mjs`): the count, and `url.<the run's channel>/git/<repo>.git.insteadOf` set to the repository's
  * own https address. Nothing else of git's environment (a program git would run, a proxy, a config file) is one a run may set.
@@ -271,7 +271,7 @@ const AGENT_GIT_ROUTE_ENV = [
   /^GIT_CONFIG_VALUE_[0-9]=https:\/\/[A-Za-z0-9.:-]{1,253}\/[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/,
 ];
 // A digit is part of a name (`GIT_CONFIG_KEY_0`, which names any setting git has): `[A-Z0-9_]`, not `[A-Z_]`.
-const AGENT_ENV_FORBIDDEN = /^(PATH|HOME|LD_[A-Z0-9_]+|DYLD_[A-Z0-9_]+|NODE_[A-Z0-9_]+|NPM_[A-Z0-9_]+|GIT_[A-Z0-9_]+|DOCKER_[A-Z0-9_]+|ASSISTANT_[A-Z0-9_]+)=/;
+const AGENT_ENV_FORBIDDEN = /^(PATH|HOME|LD_[A-Z0-9_]+|DYLD_[A-Z0-9_]+|NODE_[A-Z0-9_]+|NPM_[A-Z0-9_]+|GIT_[A-Z0-9_]+|DOCKER_[A-Z0-9_]+|VERA_[A-Z0-9_]+)=/;
 const BIND = /^([^:]+):([^:]+)(?::(ro|rw))?$/;
 
 /**
@@ -457,9 +457,9 @@ export function decideAgents(policy, { method, path, query = new URLSearchParams
 // chat voice wrote, in a container that has no network, one person's files read-only, one empty directory to write results into, and nothing
 // else. Its own mode and its own guard container, so the service that can start a job cannot start a coding agent and dispatch cannot start a job.
 
-/** The label every job container carries, and the prefix of its name (`assistant-job-<tenant>--<12 hex>`). */
-export const JOB_LABEL = "com.assistant.job";
-export const JOB_PREFIX = (tenantId) => `assistant-job-${tenantId}--`;
+/** The label every job container carries, and the prefix of its name (`vera-job-<tenant>--<12 hex>`). */
+export const JOB_LABEL = "com.vera.job";
+export const JOB_PREFIX = (tenantId) => `vera-job-${tenantId}--`;
 /** What a job may be given, whatever the service asks: the ceilings of the guard, above the service's own defaults (`docs/servers/workspace.md`, "A job"). */
 export const JOB_CAPS = Object.freeze({ memory: 2 * 1024 ** 3, nanoCpus: 2_000_000_000, pids: 512, tmpfs: 512 * 1024 ** 2 });
 const JOB_ENV = /^(?:HOME=\/tmp|WORK=\/work|OUT=\/out|MPLBACKEND=Agg|PYTHONDONTWRITEBYTECODE=1|LANG=C\.UTF-8|TZ=[A-Za-z0-9_+\-/]{1,40})$/;
@@ -478,7 +478,7 @@ const JOB_PROGRAMS = new Map([["python3", "/job/main.py"], ["bash", "/job/main.s
  * @param {{ image: string, workspacesRoot: string, jobsRoot: string }} options absolute directories, outside one another
  */
 export function jobsPolicyFromTenant(tenant, { image, workspacesRoot, jobsRoot }) {
-  if (!image || !workspacesRoot || !jobsRoot) throw new Error("docker-guard: the jobs policy needs ASSISTANT_JOB_IMAGE, ASSISTANT_WORKSPACES_ROOT and ASSISTANT_JOBS_ROOT");
+  if (!image || !workspacesRoot || !jobsRoot) throw new Error("docker-guard: the jobs policy needs VERA_JOB_IMAGE, VERA_WORKSPACES_ROOT and VERA_JOBS_ROOT");
   const clean = (p) => normalize(p).replace(/\/+$/, "");
   const [workspaces, jobs] = [clean(workspacesRoot), clean(jobsRoot)];
   for (const dir of [workspaces, jobs]) if (!isAbsolute(dir) || dir === "/") throw new Error(`docker-guard: ${dir} is not an absolute directory of its own`);
@@ -602,7 +602,7 @@ export function decideJobs(policy, { method, path, query = new URLSearchParams()
 //     READ-ONLY, and `tar` of it to stdout;
 //   - a directory helper: uid 1000, no capability, no network, a read-only root, ONE bind of the directory the owner configured (read-write), and one of the fixed commands
 //     of `TARGET_COMMANDS` (write, rename, discard, list and remove the copies this product names): never a shell command of the caller's choosing.
-// From one image, the one the install runs for its services; named `assistant-backup-<16 hex>` and labelled `com.assistant.backup=true`, which the daemon is asked
+// From one image, the one the install runs for its services; named `vera-backup-<16 hex>` and labelled `com.vera.backup=true`, which the daemon is asked
 // for before a verb changes one. A volume is never mounted read-write here: a restore is the owner's command line on the machine, with the daemon's own socket.
 const BACKUP_CHECKED = new Set(["Image", "User", "Cmd", "Entrypoint", "Labels", "HostConfig", "NetworkingConfig", "AttachStdin", "AttachStdout", "AttachStderr", "OpenStdin", "StdinOnce"]);
 const BACKUP_HOST_NONZERO = new Set(["NetworkMode", "RestartPolicy", "AutoRemove", "CapAdd", "CapDrop", "ReadonlyRootfs", "SecurityOpt", "Mounts"]);
@@ -689,7 +689,7 @@ export function checkBackupCreate(policy, body) {
   return "a backup container runs tar (a volume read) or sh (a fixed command on the backup directory), nothing else";
 }
 
-/** The verdict for the backup's own calls (`claimed`: a request that names an `assistant-backup-...` container is this policy's to explain, not the project's). */
+/** The verdict for the backup's own calls (`claimed`: a request that names an `vera-backup-...` container is this policy's to explain, not the project's). */
 function decideBackup(policy, { method, path, query = new URLSearchParams(), body }) {
   let claimed = false;
   const no = (reason) => ({ allow: false, reason, claimed });
@@ -734,13 +734,13 @@ function decideBackup(policy, { method, path, query = new URLSearchParams(), bod
 }
 
 // -- the updater (LOR-779) ----------------------------------------------------------------------------
-// "Update now" in Settings starts ONE kind of container through this guard: the updater, a throwaway container of the services image that runs `assistant update` or
-// `assistant rollback` for the install (`src/install/update/helper.mjs` is the one definition of its shape, and this guard imports it). It mounts the install's root and
+// "Update now" in Settings starts ONE kind of container through this guard: the updater, a throwaway container of the services image that runs `veractl update` or
+// `veractl rollback` for the install (`src/install/update/helper.mjs` is the one definition of its shape, and this guard imports it). It mounts the install's root and
 // the daemon's own socket: the one place this guard hands a container the socket, so the create is pinned to the letter there (`updaterCreateProblem`). Once made, it is
 // started, waited on, inspected, read for its logs and removed; never exec'd into, stopped or killed from here: an update is not interrupted from the service it replaces,
 // the updater ends itself.
 
-/** The verdict for the updater's own calls (`claimed`: a request that names an `assistant-update-...` container is this policy's to explain, not the project's). */
+/** The verdict for the updater's own calls (`claimed`: a request that names an `vera-update-...` container is this policy's to explain, not the project's). */
 function decideUpdate(policy, { method, path, query = new URLSearchParams(), body }) {
   let claimed = false;
   const no = (reason) => ({ allow: false, reason, claimed });
@@ -809,7 +809,7 @@ const EXEC_KEYS = new Set(["AttachStdin", "AttachStdout", "AttachStderr", "Tty",
  * @param {{ project?: string, images?: string[], imageRepos?: string[], bindRoots?: string[], guards?: string[], self?: string }} [options]
  *   `images` are exact references (a pinned digest, a local tag); `imageRepos` are repositories whose tag may move (the head's overlay image is retagged by a rebuild).
  */
-export function settingsPolicyFromTenant(tenant, { project = "librechat", images = [], imageRepos = [], bindRoots = [], guards = ["assistant-docker-guard", "assistant-docker-guard-agents", "assistant-docker-guard-monitor"], self = "assistant-docker-guard-settings", backupImage, backupRecord, backupDefaultDir, backupKeepOut = [], updateImage, updateRoot } = {}) {
+export function settingsPolicyFromTenant(tenant, { project = "librechat", images = [], imageRepos = [], bindRoots = [], guards = ["vera-docker-guard", "vera-docker-guard-agents", "vera-docker-guard-monitor"], self = "vera-docker-guard-settings", backupImage, backupRecord, backupDefaultDir, backupKeepOut = [], updateImage, updateRoot } = {}) {
   if (!/^[a-z0-9][a-z0-9_-]*$/.test(project)) throw new Error(`docker-guard: ${JSON.stringify(project)} is not a compose project name`);
   const roots = bindRoots.filter((r) => typeof r === "string" && isAbsolute(r)).map((r) => normalize(r).replace(/\/+$/, "")).filter((r) => r !== "" && r !== "/");
   return {
@@ -829,8 +829,8 @@ export function settingsPolicyFromTenant(tenant, { project = "librechat", images
       roots,
       guards: new Set(guards),
       self,
-      container: new RegExp(`^(?:[0-9a-f]{12}_)?(?:assistant-[a-z0-9][a-z0-9-]*|${escapeRe(project)}-[a-z0-9][a-z0-9-]*-[0-9]+)$`),
-      network: new RegExp(`^(?:${escapeRe(project)}_[a-z0-9][a-z0-9_.-]*|assistant-[a-z0-9][a-z0-9-]*)$`),
+      container: new RegExp(`^(?:[0-9a-f]{12}_)?(?:vera-[a-z0-9][a-z0-9-]*|${escapeRe(project)}-[a-z0-9][a-z0-9-]*-[0-9]+)$`),
+      network: new RegExp(`^(?:${escapeRe(project)}_[a-z0-9][a-z0-9_.-]*|vera-[a-z0-9][a-z0-9-]*)$`),
       volume: new RegExp(`^${escapeRe(project)}_[a-z0-9][a-z0-9_.-]*$`),
     },
   };
@@ -1441,9 +1441,9 @@ export function settingsOptionsFromEnv(env = process.env) {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   loadInstallEnv();
-  const tenant = loadTenant(process.env.ASSISTANT_TENANT_DIR);
+  const tenant = loadTenant(process.env.VERA_TENANT_DIR);
   const mode = process.env.DOCKER_GUARD_MODE;
-  const policy = mode === "agents" ? agentsPolicyFromTenant(tenant, { image: process.env.ASSISTANT_AGENT_IMAGE, network: process.env.ASSISTANT_AGENT_NETWORK, egressNetwork: process.env.ASSISTANT_AGENT_EGRESS_NETWORK, socketsDir: process.env[AGENT_SOCKETS_ENV] }) : mode === "jobs" ? jobsPolicyFromTenant(tenant, { image: process.env.ASSISTANT_JOB_IMAGE, workspacesRoot: process.env.ASSISTANT_WORKSPACES_ROOT, jobsRoot: process.env.ASSISTANT_JOBS_ROOT }) : mode === "settings" ? settingsPolicyFromTenant(tenant, settingsOptionsFromEnv()) : mode === "monitor" ? monitorPolicyFromTenant(tenant, { project: process.env.DOCKER_GUARD_PROJECT || undefined }) : policyFromTenant(tenant);
+  const policy = mode === "agents" ? agentsPolicyFromTenant(tenant, { image: process.env.VERA_AGENT_IMAGE, network: process.env.VERA_AGENT_NETWORK, egressNetwork: process.env.VERA_AGENT_EGRESS_NETWORK, socketsDir: process.env[AGENT_SOCKETS_ENV] }) : mode === "jobs" ? jobsPolicyFromTenant(tenant, { image: process.env.VERA_JOB_IMAGE, workspacesRoot: process.env.VERA_WORKSPACES_ROOT, jobsRoot: process.env.VERA_JOBS_ROOT }) : mode === "settings" ? settingsPolicyFromTenant(tenant, settingsOptionsFromEnv()) : mode === "monitor" ? monitorPolicyFromTenant(tenant, { project: process.env.DOCKER_GUARD_PROJECT || undefined }) : policyFromTenant(tenant);
   serve({ policy, socket: process.env.DOCKER_GUARD_SOCKET ?? "/var/run/docker-guard/docker.sock", upstream: process.env.DOCKER_GUARD_UPSTREAM ?? "/var/run/docker.sock" });
 }
 

@@ -51,7 +51,7 @@ export function askDispatch({ tenant, caller, env = process.env, identityKey, re
     }
     if (!bearer || !key) return resolve(null);
     const identity = signIdentity({ uid: caller.userId ?? "settings", email: caller.email, aud: "dispatch" }, key);
-    const req = request({ host: "127.0.0.1", port: dispatchPort(tenant.dispatch), path: "/repos", method: "GET", headers: { authorization: `Bearer ${bearer}`, "x-assistant-identity": identity }, timeout: STATUS_TIMEOUT_MS }, (res) => {
+    const req = request({ host: "127.0.0.1", port: dispatchPort(tenant.dispatch), path: "/repos", method: "GET", headers: { authorization: `Bearer ${bearer}`, "x-vera-identity": identity }, timeout: STATUS_TIMEOUT_MS }, (res) => {
       const chunks = [];
       res.on("data", (chunk) => chunks.push(chunk));
       res.on("end", () => {

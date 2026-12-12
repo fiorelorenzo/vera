@@ -29,7 +29,7 @@ test("the dispatch and watch mounts carry the identity placeholder the head fill
   const signed = identityServers(tenant);
   assert.deepEqual({ dispatch: signed.dispatch, watch: signed.watch }, { dispatch: "dispatch", watch: "watch" });
   for (const [name, entry] of Object.entries(servers)) {
-    assert.equal(entry.headers?.["x-assistant-identity"], signed[name] ? `{{ASSISTANT_IDENTITY:${signed[name]}}}` : undefined, name);
+    assert.equal(entry.headers?.["x-vera-identity"], signed[name] ? `{{VERA_IDENTITY:${signed[name]}}}` : undefined, name);
   }
   assert.match(servers.dispatch.headers.Authorization, /DISPATCH_API_KEY/, "the bearer is still there beside it");
 });
@@ -48,8 +48,8 @@ test("the pages and artifacts mounts carry the placeholder for their own audienc
     return tenant;
   };
   const servers = parseYaml(renderLibrechat(build())).mcpServers;
-  assert.equal(servers.pages.headers["x-assistant-identity"], "{{ASSISTANT_IDENTITY:pages}}");
-  assert.equal(servers.artifacts.headers["x-assistant-identity"], "{{ASSISTANT_IDENTITY:artifacts}}");
+  assert.equal(servers.pages.headers["x-vera-identity"], "{{VERA_IDENTITY:pages}}");
+  assert.equal(servers.artifacts.headers["x-vera-identity"], "{{VERA_IDENTITY:artifacts}}");
   assert.match(servers.pages.headers.Authorization, /PAGES_API_KEY/, "the bearer is still there beside it");
 });
 
@@ -64,6 +64,6 @@ test("a server named skills is signed for the skills audience, and its mount car
   });
   assert.equal(identityServers(tenant).skills, "skills");
   const servers = parseYaml(renderLibrechat(tenant)).mcpServers;
-  assert.equal(servers.skills.headers["x-assistant-identity"], "{{ASSISTANT_IDENTITY:skills}}");
+  assert.equal(servers.skills.headers["x-vera-identity"], "{{VERA_IDENTITY:skills}}");
   assert.match(servers.skills.headers.Authorization, /SKILLS_API_KEY/, "the bearer is still there beside it");
 });

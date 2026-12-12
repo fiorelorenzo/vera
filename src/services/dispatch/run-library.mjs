@@ -8,7 +8,7 @@
 //     a change to the always-on text; only the person applies it.
 //
 // How the service is reached is how the artifacts service is (`run-artifacts.mjs`): its own origin and bearer (`SKILLS_API_KEY`), the person's identity signed for the audience
-// `skills` with the identity key this server already holds, and the run's id in `x-assistant-run`, set here and never taken from the model's arguments.
+// `skills` with the identity key this server already holds, and the run's id in `x-vera-run`, set here and never taken from the model's arguments.
 import { signIdentity } from "../../secrets/identity.mjs";
 import { ownerEmail } from "../../tenant/capabilities.mjs";
 import { ownerUserIdOf } from "../../tenant/scope.mjs";
@@ -22,7 +22,7 @@ const FILE = { type: "object", properties: { path: { type: "string" }, content: 
 export const RUN_LIBRARY_TOOLS = [
   {
     name: "list_skills",
-    description: "List the skills of the library of the person this assignment is for: name, description, who gets each (coding agents, which machines, which voices of the assistant), where it came from and its files. Optionally filter by a word.",
+    description: "List the skills of the library of the person this assignment is for: name, description, who gets each (coding agents, which machines, which voices of Vera), where it came from and its files. Optionally filter by a word.",
     inputSchema: { type: "object", properties: { query: { type: "string", description: "Case-insensitive word to look for in the name or the description" } }, additionalProperties: false },
   },
   {
@@ -113,7 +113,7 @@ export function createRunLibrary({ baseUrl, token, tenant, identityKey = () => n
     const uid = userId ?? ownerUserIdOf(current);
     const key = identityKey();
     if (!email || !uid || !key) throw new Error("this assignment's person cannot be identified to the skills service");
-    return { authorization: `Bearer ${token()}`, "content-type": "application/json", "x-assistant-run": runId, "x-assistant-identity": signIdentity({ uid, email, aud: "skills" }, key) };
+    return { authorization: `Bearer ${token()}`, "content-type": "application/json", "x-vera-run": runId, "x-vera-identity": signIdentity({ uid, email, aud: "skills" }, key) };
   }
   async function request(method, path, runId, userId, body) {
     const origin = typeof baseUrl === "function" ? baseUrl() : baseUrl;

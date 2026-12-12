@@ -1,6 +1,6 @@
 // Which tenant the running process serves. No tenant is the default: a deployment names its own,
-// either as a directory (`ASSISTANT_TENANT_DIR`, what the rendered unit and the CLI set) or as an
-// id under the tenants root (`ASSISTANT_TENANT`, see install.mjs). Called lazily, so a module that
+// either as a directory (`VERA_TENANT_DIR`, what the rendered unit and the CLI set) or as an
+// id under the tenants root (`VERA_TENANT`, see install.mjs). Called lazily, so a module that
 // is imported where no tenant is configured (a dry run, a test) only fails when it needs one.
 import { basename, join } from "node:path";
 import { clientsDir, tenantDirFor } from "./install.mjs";
@@ -8,18 +8,18 @@ import { defaultStateDir } from "../secrets/browser-gate-key.mjs";
 import { loadTenant } from "./tenant.mjs";
 import { resolveCredentialPath } from "../render/render-env.mjs";
 
-export const NO_TENANT_MESSAGE = "no tenant configured: set ASSISTANT_TENANT_DIR (a directory holding tenant.yaml) or ASSISTANT_TENANT (a tenant id under the tenants root)";
+export const NO_TENANT_MESSAGE = "no tenant configured: set VERA_TENANT_DIR (a directory holding tenant.yaml) or VERA_TENANT (a tenant id under the tenants root)";
 
 /** The directory holding the served tenant's `tenant.yaml`. */
 export function tenantDir(env = process.env) {
-  if (env.ASSISTANT_TENANT_DIR) return env.ASSISTANT_TENANT_DIR;
-  if (env.ASSISTANT_TENANT) return tenantDirFor(env.ASSISTANT_TENANT, env);
+  if (env.VERA_TENANT_DIR) return env.VERA_TENANT_DIR;
+  if (env.VERA_TENANT) return tenantDirFor(env.VERA_TENANT, env);
   throw new Error(NO_TENANT_MESSAGE);
 }
 
-/** The served tenant's id: `ASSISTANT_TENANT`, else the name of its directory (`<tenants root>/<id>`). */
+/** The served tenant's id: `VERA_TENANT`, else the name of its directory (`<tenants root>/<id>`). */
 export function tenantId(env = process.env) {
-  return env.ASSISTANT_TENANT || basename(tenantDir(env));
+  return env.VERA_TENANT || basename(tenantDir(env));
 }
 
 /**
@@ -33,7 +33,7 @@ export function librechatLoginFile(id, env = process.env) {
   return join(clientsDir(env), typeof id === "function" ? id() : id, "librechat-login");
 }
 
-/** The rendered `librechat.yaml` the sync and cost scripts read: `LIBRECHAT_CONFIG`, else the one `assistant render` wrote in the tenant's state dir. `id` may be a function, as for `librechatLoginFile`. */
+/** The rendered `librechat.yaml` the sync and cost scripts read: `LIBRECHAT_CONFIG`, else the one `veractl render` wrote in the tenant's state dir. `id` may be a function, as for `librechatLoginFile`. */
 export function librechatConfigFile(id, env = process.env) {
   if (env.LIBRECHAT_CONFIG) return env.LIBRECHAT_CONFIG;
   return join(defaultStateDir(typeof id === "function" ? id() : id), "librechat.yaml");

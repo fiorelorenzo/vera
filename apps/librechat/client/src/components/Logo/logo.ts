@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * What a logo is for the page (LOR-785, `docs/design/DECISIONS.md` 2026-10-30): a reference to a connector or to a site, the address the
  * head answers it at, and the picture fetched with the session and kept as a data URL (an `<img src>` cannot carry the session, and a data

@@ -12,8 +12,8 @@ import { join } from "node:path";
 const TOKEN = /^[0-9a-f]{64}$/;
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 
-/** `~/.local/state/assistant/<tenant id>/memory-runs`: where the dispatch service writes run tokens and the gate reads them. */
-export const defaultRunsDir = (tenantId, home = homedir()) => join(home, ".local", "state", "assistant", tenantId, "memory-runs");
+/** `~/.local/state/vera/<tenant id>/memory-runs`: where the dispatch service writes run tokens and the gate reads them. */
+export const defaultRunsDir = (tenantId, home = homedir()) => join(home, ".local", "state", "vera", tenantId, "memory-runs");
 
 /** A new token for `runId`, valid for `ttlMs` from now, reaching `bank` only and adding `tags` to every write. */
 export function issueRunToken({ runsDir, runId, bank, tags = [], ttlMs, now = Date.now() }) {

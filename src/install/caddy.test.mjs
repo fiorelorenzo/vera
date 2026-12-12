@@ -2,11 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { renderCaddyfile } from "./caddy.mjs";
 
-const tenant = (over = {}) => ({ domain: "assistant.example.test", servers: [], deploy: { ingress: { kind: "acme" } }, ...over });
+const tenant = (over = {}) => ({ domain: "vera.example.test", servers: [], deploy: { ingress: { kind: "acme" } }, ...over });
 
 test("acme: the site is the tenant's domain, certificates are automatic, the contact is the one given", () => {
   const text = renderCaddyfile(tenant({ deploy: { ingress: { kind: "acme", email: "ops@example.test" } } }));
-  assert.match(text, /^assistant\.example\.test \{$/m);
+  assert.match(text, /^vera\.example\.test \{$/m);
   assert.match(text, /^\temail ops@example\.test$/m);
   assert.doesNotMatch(text, /tls internal/);
 });

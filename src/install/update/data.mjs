@@ -10,8 +10,8 @@ import { parse as parseYaml } from "yaml";
  * @type {readonly { service: string, container: string, mount: string, what: string }[]}
  */
 export const DATA_COMPONENTS = Object.freeze([
-  { service: "openwa", container: "assistant-openwa", mount: "/app/data", what: "OpenWA's data (its main.sqlite and the WhatsApp logins)" },
-  { service: "hindsight", container: "assistant-hindsight", mount: "/home/hindsight/.pg0", what: "Hindsight's database (the memory)" },
+  { service: "openwa", container: "vera-openwa", mount: "/app/data", what: "OpenWA's data (its main.sqlite and the WhatsApp logins)" },
+  { service: "hindsight", container: "vera-hindsight", mount: "/home/hindsight/.pg0", what: "Hindsight's database (the memory)" },
 ]);
 
 /** The image each service of a compose file names, by service. A file that does not parse names none. @param {string | null} text */
@@ -57,7 +57,7 @@ export function rollbackRefusal(fromText, toText, { leaving }) {
 /** The name of the copy an update makes of a volume. A volume name may hold letters, digits, `_`, `.` and `-`. */
 export const snapshotVolume = (volume) => `${volume}.pre-update`;
 
-export const COPY_LABEL = "com.assistant.update-copy";
+export const COPY_LABEL = "com.vera.update-copy";
 
 /**
  * `docker run` arguments that copy one volume's files into another, owners and modes as they were: root in a container with no network and only the capabilities `cp -a` needs, the

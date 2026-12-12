@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * What the browser panel shows inside the right panel slot (`components/RightPanel`, LOR-678, LOR-679): the agent's
  * Chrome profiles as chips, the questions a profile is waiting on, one large picture of the chosen tab that follows the

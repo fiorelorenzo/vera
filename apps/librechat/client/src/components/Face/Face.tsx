@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The root voice's face (LOR-1012; `docs/design/DECISIONS.md`, 2026-12-01, option A2): the mark family's tile with two eyes and the
  * open check as the mouth, painted from the tenant's palette entry (`palette`, light and dark) and never from a colour of its own.

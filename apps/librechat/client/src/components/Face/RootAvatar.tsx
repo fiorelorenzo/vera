@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The root voice's face where a surface draws a voice's avatar from an image address (LOR-1014): the picker, the header, the
  * sidebar rows, the chat bubbles. When the address is the root voice's own avatar and this person sees the face, it is the face in

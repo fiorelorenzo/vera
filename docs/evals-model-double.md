@@ -14,7 +14,7 @@ gateway and no subscription tokens, then the scenarios of LOR-553 on top of it. 
 
 `tools/det-stack.mjs` boots a throwaway compose project the way
 `tools/ci-boot.mjs` does (fresh `~/.cache/tmp` run directory, a project named
-`assistant-det-<run>`, every container prefixed with it, one published port, `127.0.0.1:3093`), with
+`vera-det-<run>`, every container prefixed with it, one published port, `127.0.0.1:3093`), with
 these differences:
 
 - The tenant is `tools/evals/double/tenant.det.yaml`: voice `chat` (delegates to `helper`),
@@ -42,7 +42,7 @@ launcher rather than the stock `aimock` CLI for the reasons in the next section.
 `tools/evals/run-det.mjs` starts the stack, drives each scenario in
 `tools/evals/scenarios-det/` through the existing `client.mjs` and `transcript.mjs` (the live
 tier's own login and reply reading, pointed at this head with `LIBRECHAT_URL`,
-`LIBRECHAT_CREDS` and `ASSISTANT_AGENTS_JSON`), answers each approval card with the scripted
+`LIBRECHAT_CREDS` and `VERA_AGENTS_JSON`), answers each approval card with the scripted
 decision, and compares cards, executed tool calls and the reply (`det.mjs`). There is no judge
 and no rubric: a scenario says exactly what must have happened.
 
@@ -124,7 +124,7 @@ of this repo's MCP clients is an SDK client except the head's own:
 | Client | Proposes | Result against `MCPMock` |
 | --- | --- | --- |
 | The head (LibreChat, `@modelcontextprotocol/sdk` 1.30.0, latest `2025-11-25`, supports `2025-03-26`) | `2025-11-25` | Negotiates down and works, once `GET` answers 405 (see above). Stock: broken, as described. |
-| `assistant doctor` (`src/cli/lib/mcp-probe.mjs`, raw JSON-RPC over `fetch`) | `2024-11-05` | Works: it never reads the version in the answer. `probeHealthcheck` passes against the double and reports the server's own words on an unknown tool. |
+| `veractl doctor` (`src/cli/lib/mcp-probe.mjs`, raw JSON-RPC over `fetch`) | `2024-11-05` | Works: it never reads the version in the answer. `probeHealthcheck` passes against the double and reports the server's own words on an unknown tool. |
 | `src/shared/tool-cost.mjs` (same raw shape) | `2024-11-05` | Same as `doctor` ([INFERENCE]: not run against the double, same wire code). |
 | `guard/mcp-shim.mjs` | none | Not an HTTP MCP client at all. It is a stdio JSON-RPC proxy in front of `chrome-devtools-mcp`, so an HTTP mock cannot stand in behind it. Guard and gate tests need a stdio child, which is not what `MCPMock` is. |
 

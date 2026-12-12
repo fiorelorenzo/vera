@@ -1,4 +1,4 @@
-// What `assistant up` waits for after `docker compose up -d`: the containers it just started that are not ready yet. `up -d` returns as soon as the containers are
+// What `veractl up` waits for after `docker compose up -d`: the containers it just started that are not ready yet. `up -d` returns as soon as the containers are
 // started, and a hosted server (the Google accounts take about 45 s to answer their healthcheck) is not ready then. The agent sync asks the head for the servers' tools, so
 // one that comes first finds a server that is not there: `gws-a exposes no tools after three attempts` (LOR-798). The head is not restarted for a server that came up late:
 // the sync's reinitialize connects it (LOR-799, `src/tenant/head-tools.mjs`).

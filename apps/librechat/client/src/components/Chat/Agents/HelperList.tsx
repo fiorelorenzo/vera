@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The helpers an assignment started (LOR-1116): when the agent fans a job out to several agents of its own (omp's `task` call), each
  * one is a row here while it runs, in the order omp numbered them: its kind, what it is doing, what it has cost, its state, and, once it

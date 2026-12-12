@@ -1,7 +1,7 @@
 // LOR-779: the Settings area's Updates: what this installation runs, whether the registry has a newer release, and an administrator's "Update" and "Go back".
 //
 // What it cannot do itself, it asks the Docker guard for. An update replaces the very services this one runs in, so it does not run here: it is the install's own
-// `assistant update` (`src/install/update-cli.mjs`) in one throwaway container of the install's services image that this service starts through its guard
+// `veractl update` (`src/install/update-cli.mjs`) in one throwaway container of the install's services image that this service starts through its guard
 // (`src/install/update/helper.mjs` is the one definition of that container, and the guard imports it). That container pulls the release, runs the rest in the release's
 // own image and outlives everything it restarts. What this service shows of it is the file the updater keeps (`<state>/update/status.json`), read, never a socket held open.
 //
@@ -41,18 +41,18 @@ export function createUpdates({ stateDir, audit, can, tenantNow, env = process.e
   function where() {
     const compose = composeEnv();
     if (!compose) return { why: "This installation is not one made by the installer (it has no compose.env), so there is nothing here to update from Settings. `install.sh update` on the machine does the same job." };
-    for (const name of ["ASSISTANT_HOME", "ASSISTANT_CONFIG_HOME", "ASSISTANT_TENANT_ID", "ASSISTANT_CLIENTS_DIR", "ASSISTANT_SERVICES_IMAGE"]) {
+    for (const name of ["VERA_HOME", "VERA_CONFIG_HOME", "VERA_TENANT_ID", "VERA_CLIENTS_DIR", "VERA_SERVICES_IMAGE"]) {
       if (!compose[name]) return { why: `This installation's compose.env does not name ${name}: it was made by an older version. Update it once with \`install.sh\` on the machine; after that this area does it.` };
     }
-    const root = compose.ASSISTANT_ROOT || compose.ASSISTANT_HOME.replace(/\/admin$/, "");
-    return { compose, root, installEnvFile: join(compose.ASSISTANT_CONFIG_HOME, "install.env"), credentialDir: join(compose.ASSISTANT_CLIENTS_DIR, compose.ASSISTANT_TENANT_ID), tenantId: compose.ASSISTANT_TENANT_ID };
+    const root = compose.VERA_ROOT || compose.VERA_HOME.replace(/\/admin$/, "");
+    return { compose, root, installEnvFile: join(compose.VERA_CONFIG_HOME, "install.env"), credentialDir: join(compose.VERA_CLIENTS_DIR, compose.VERA_TENANT_ID), tenantId: compose.VERA_TENANT_ID };
   }
 
   async function allowed(caller, action) {
     const tenant = await tenantNow();
     if (tenant === null) {
       audit.record({ actor: caller, action, outcome: "denied", detail: { reason: "the configuration does not load" } });
-      throw fail("the current configuration does not load, so nobody can be checked against it; the operator can undo the last change with `assistant config undo`", "broken", 409);
+      throw fail("the current configuration does not load, so nobody can be checked against it; the operator can undo the last change with `veractl config undo`", "broken", 409);
     }
     if (!caller?.email || !can(tenant, caller.email, CAPABILITY.write)) {
       audit.record({ actor: caller, action, outcome: "denied", detail: { capability: CAPABILITY.write } });
@@ -68,7 +68,7 @@ export function createUpdates({ stateDir, audit, can, tenantNow, env = process.e
     let { outcome, message } = s;
     if (outcome === "running" && now().getTime() - Date.parse(s.heartbeat ?? 0) > DEAD_AFTER_MS) {
       outcome = "failed";
-      message = "The update stopped answering before it finished. Its log is `update/update.log` in the installation's state directory; `assistant version` says what runs.";
+      message = "The update stopped answering before it finished. Its log is `update/update.log` in the installation's state directory; `veractl version` says what runs.";
     }
     return { id: s.id ?? null, kind: s.kind === "rollback" ? "rollback" : "update", to: s.to ?? null, startedAt: s.startedAt ?? null, finishedAt: s.finishedAt ?? null, phase: s.phase ?? "starting", outcome, message: message ?? null, agentsRunning: Number(s.agentsRunning) || 0 };
   }
@@ -81,7 +81,7 @@ export function createUpdates({ stateDir, audit, can, tenantNow, env = process.e
     looking = (async () => {
       const installEnv = installSettings(w.installEnvFile, env);
       const registry = registryOf({ installEnv, credentialDir: w.credentialDir, env, fetch: fetchImpl });
-      const result = registry ? await newestOf(registry) : { error: "This installation names no registry to read releases from (ASSISTANT_REGISTRY in install.env)." };
+      const result = registry ? await newestOf(registry) : { error: "This installation names no registry to read releases from (VERA_REGISTRY in install.env)." };
       const kept = { checkedAt: now().toISOString(), version: result.version ?? null, error: result.error ?? null };
       mkdirSync(p.dir, { recursive: true });
       writeJson(newestFile(stateDir), kept);
@@ -142,7 +142,7 @@ export function createUpdates({ stateDir, audit, can, tenantNow, env = process.e
     const gid = w.compose.DOCKER_GID;
     if (!gid || !/^\d+$/.test(gid)) throw fail("This installation's compose.env does not name DOCKER_GID, so the updater cannot be given the engine's socket: run `install.sh` once on the machine.", "unsupported", 409);
     const id = randomBytes(8).toString("hex");
-    const args = updaterArgs({ name: updaterName(), image: w.compose.ASSISTANT_SERVICES_IMAGE, root: w.root, tenant: w.tenantId, gid, kind, to });
+    const args = updaterArgs({ name: updaterName(), image: w.compose.VERA_SERVICES_IMAGE, root: w.root, tenant: w.tenantId, gid, kind, to });
     mkdirSync(p.dir, { recursive: true });
     const startedAt = now().toISOString();
     writeJson(p.status, { id, kind, to: to ?? null, from: null, startedAt, finishedAt: null, phase: "starting", step: "resolve", outcome: "running", message: null, agentsRunning: 0, heartbeat: startedAt, launching: true });
@@ -176,7 +176,7 @@ export function createUpdates({ stateDir, audit, can, tenantNow, env = process.e
     }
     // The release is read here too (a small HTTP read), so a refusal comes back as a sentence to this request and not as a failed status a moment later.
     const registry = registryOf({ installEnv, credentialDir: w.credentialDir, env, fetch: fetchImpl });
-    if (!registry) throw fail("This installation names no registry to read releases from (ASSISTANT_REGISTRY in install.env).", "invalid", 400);
+    if (!registry) throw fail("This installation names no registry to read releases from (VERA_REGISTRY in install.env).", "invalid", 400);
     let found;
     try {
       found = await registry.release(to);

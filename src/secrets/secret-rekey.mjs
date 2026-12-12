@@ -1,4 +1,4 @@
-// LOR-1148: `assistant vault rekey`, and `status`. Moving every secret the installation holds to a new vault key without losing one.
+// LOR-1148: `veractl vault rekey`, and `status`. Moving every secret the installation holds to a new vault key without losing one.
 //
 // The order is what makes it safe to stop at any point:
 //   1. the new key and the old one are written to the ring (`stageVaultKey`), and a marker `vault-keys/rekey.json` says which rekey is under way;

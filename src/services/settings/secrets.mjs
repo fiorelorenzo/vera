@@ -82,7 +82,7 @@ export function createSecrets({ current, can, audit, credentials, change, stateF
 
   function broken(caller, action) {
     audit.record({ actor: caller, action, outcome: "denied", detail: { reason: "the configuration does not load" } });
-    return fail("the current configuration does not load, so nobody can be checked against it; the operator can undo the last change with `assistant config undo`", "broken", 409);
+    return fail("the current configuration does not load, so nobody can be checked against it; the operator can undo the last change with `veractl config undo`", "broken", 409);
   }
 
   function needWrite(caller, tenant, action, target) {
@@ -416,7 +416,7 @@ export function createSecrets({ current, can, audit, credentials, change, stateF
     const file = fileOf(tenant, entry);
     if (file === null) throw fail("this secret's file is outside the credentials folder", "invalid", 422);
     writeVaultCredential(file, value, { aad: aadOf(tenant, name), env });
-    // A failure to refresh the index is not a failure to make the key: the next start, or `assistant vault status`, makes it right.
+    // A failure to refresh the index is not a failure to make the key: the next start, or `veractl vault status`, makes it right.
     await reindex().catch(() => {});
     audit.record({ actor: caller, action, target: name, outcome: "ok", detail: { machine: machineId ?? null, person: caller.email, created: true } });
     return { name, created: true, set: true, ...(result.job ? { job: result.job } : {}) };

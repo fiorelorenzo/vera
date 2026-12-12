@@ -57,7 +57,7 @@ describe('/api/tenant/team-skills', () => {
     upstream = await startUpstream();
     process.env.TENANT_SKILLS_URL = `${upstream.url}/`;
     process.env.SKILLS_API_KEY = KEY;
-    process.env.ASSISTANT_IDENTITY_KEY = IDENTITY_KEY;
+    process.env.VERA_IDENTITY_KEY = IDENTITY_KEY;
   });
   afterEach(() => {
     upstream.server.close();
@@ -92,7 +92,7 @@ describe('/api/tenant/team-skills', () => {
     expect(call.url).toBe('/v1/team/skills');
     expect(call.headers.authorization).toBe(`Bearer ${KEY}`);
     expect(call.headers.cookie).toBeUndefined();
-    const [, claims] = call.headers['x-assistant-identity'].split('.');
+    const [, claims] = call.headers['x-vera-identity'].split('.');
     expect(JSON.parse(Buffer.from(claims, 'base64url').toString())).toMatchObject({
       uid: 'user-1',
       email: 'ada@example.com',

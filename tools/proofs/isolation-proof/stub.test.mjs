@@ -62,10 +62,10 @@ const tool = (title, text, status = "completed") => {
 };
 
 test("the stub agent's events are read for the three things a real agent uses of its container, and each missing one is named", () => {
-  assert.equal(STUB_AGENT.scripts[0].filter((s) => s.mcp).map((s) => `${s.mcp.server}.${s.mcp.name}`).join(), "assistant.run_status");
+  assert.equal(STUB_AGENT.scripts[0].filter((s) => s.mcp).map((s) => `${s.mcp.server}.${s.mcp.name}`).join(), "vera.run_status");
   assert.equal(STUB_AGENT.scripts[0].filter((s) => s.recall).length, 1, "the recall goes the way omp's own memory backend asks the gate");
   const exec = `$ echo "agent address: run channel and memory gate are at the loopback of this container"; relay`;
-  const good = [tool("mcp__assistant_run_status", '{"identifier":"TASK-7","state":"running"}'), tool("recall", "200 {}"), tool(exec, "exit 0\nrelay: 401\nbase=http://127.0.0.1:8335 token=set")];
+  const good = [tool("mcp__vera_run_status", '{"identifier":"TASK-7","state":"running"}'), tool("recall", "200 {}"), tool(exec, "exit 0\nrelay: 401\nbase=http://127.0.0.1:8335 token=set")];
   assert.deepEqual(missingOf(good, { identifier: "task-7", pooled: true }), []);
   assert.deepEqual(missingOf(good.slice(0, 2), { identifier: "task-7", pooled: false }), [], "without the pool there is no relay to meet");
   assert.match(missingOf(good.slice(1), { identifier: "task-7", pooled: false }).join(), /run's channel did not answer/);

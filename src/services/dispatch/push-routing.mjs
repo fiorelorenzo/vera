@@ -1,4 +1,4 @@
-// Who gets a notification, and when: the routing half of the assistant's Web Push.
+// Who gets a notification, and when: the routing half of Vera's Web Push.
 //
 // The rule is Slack's. A phone that buzzes while you are typing on the desktop is noise, so
 // the phone is the second wave, not the first:

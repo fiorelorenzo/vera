@@ -1,4 +1,4 @@
-// LOR-637: what `assistant doctor` proves about the access model, beyond "the unit is active": that the
+// LOR-637: what `veractl doctor` proves about the access model, beyond "the unit is active": that the
 // identity key exists and is private, and that the dispatch server really refuses a call that names no one and really
 // accepts one the head's key signed (a request with the shared bearer alone is the thing the installation must
 // stop answering). Every installation has several people, so it always runs.
@@ -34,7 +34,7 @@ export async function checkAccess(tenant, { clientsDir, fetchFn = fetch, keyFile
   const name = "access";
   const file = keyFile ?? process.env[IDENTITY_KEY_FILE_ENV] ?? identityKeyFile(tenant.id);
   const key = readIdentityKey(file);
-  if (!key) return { name, status: "fail", reason: `no identity key at ${file}: run \`assistant render\` (the head signs identities with it)` };
+  if (!key) return { name, status: "fail", reason: `no identity key at ${file}: run \`veractl render\` (the head signs identities with it)` };
   try {
     if ((statSync(file).mode & 0o077) !== 0) return { name, status: "fail", reason: `${file} is readable by other users: chmod 600` };
   } catch (error) {

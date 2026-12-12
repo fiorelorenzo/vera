@@ -12,14 +12,14 @@ const result = (name, ok, reason = "container is exited") => ({ name, group: "co
 const fold = (state, name, ok, minute) => step(state, [result(name, ok)], { now: T(minute), ran: ["containers"] });
 
 test("a check must fail twice in a row to be broken, and a single failed pass is never told", () => {
-  let state = fold(emptyState(), "assistant-pages", true, 0);
-  state = fold(state, "assistant-pages", false, 1);
+  let state = fold(emptyState(), "vera-pages", true, 0);
+  state = fold(state, "vera-pages", false, 1);
   assert.deepEqual(owed(state), []);
-  state = fold(state, "assistant-pages", true, 2);
-  state = fold(state, "assistant-pages", false, 3);
+  state = fold(state, "vera-pages", true, 2);
+  state = fold(state, "vera-pages", false, 3);
   assert.deepEqual(owed(state), [], "a pass in between starts the count again");
-  state = fold(state, "assistant-pages", false, 4);
-  assert.deepEqual(owed(state).map((e) => [e.name, e.kind, e.reason]), [["assistant-pages", "down", "container is exited"]]);
+  state = fold(state, "vera-pages", false, 4);
+  assert.deepEqual(owed(state).map((e) => [e.name, e.kind, e.reason]), [["vera-pages", "down", "container is exited"]]);
 });
 
 test("a break is owed until it is told, then never again while it lasts; the recovery needs two passes and is owed once", () => {
@@ -52,19 +52,19 @@ test("a check that is no longer asked about is forgotten, and one of a group not
 
 test("the words: one check in the check's own sentence, several as one list, in the tenant's language", () => {
   const en = chatStrings("en").health;
-  const one = messagesFor([{ name: "assistant-pages", kind: "down", reason: "container is exited" }], { words: en, persona: "Vera", now: 1 });
+  const one = messagesFor([{ name: "vera-pages", kind: "down", reason: "container is exited" }], { words: en, persona: "Vera", now: 1 });
   assert.equal(one.length, 1);
-  assert.equal(one[0].payload.text, "assistant-pages is not working: container is exited.");
+  assert.equal(one[0].payload.text, "vera-pages is not working: container is exited.");
   assert.equal(one[0].payload.from, "Vera · installation check");
   assert.equal(one[0].payload.path, "/settings?area=features");
-  const back = messagesFor([{ name: "assistant-pages", kind: "up", reason: null }], { words: en, persona: "Vera", now: 1 });
-  assert.equal(back[0].payload.text, "assistant-pages is working again.");
+  const back = messagesFor([{ name: "vera-pages", kind: "up", reason: null }], { words: en, persona: "Vera", now: 1 });
+  assert.equal(back[0].payload.text, "vera-pages is working again.");
   assert.equal(back[0].payload.tag, one[0].payload.tag, "the recovery replaces the break on the device");
   const many = messagesFor(["a", "b", "c", "d", "e", "f"].map((name) => ({ name, kind: "down", reason: "container is exited" })), { words: en, persona: "Vera", now: 1 });
   assert.equal(many.length, 1);
   assert.equal(many[0].payload.text, "6 parts of the installation are not working:\n- a: container is exited\n- b: container is exited\n- c: container is exited\n- d: container is exited\n- and 2 more");
-  const it = messagesFor([{ name: "assistant-pages", kind: "down", reason: "container is exited" }], { words: chatStrings("it").health, persona: "Vera", now: 1 });
-  assert.equal(it[0].payload.text, "assistant-pages non funziona: container is exited.");
+  const it = messagesFor([{ name: "vera-pages", kind: "down", reason: "container is exited" }], { words: chatStrings("it").health, persona: "Vera", now: 1 });
+  assert.equal(it[0].payload.text, "vera-pages non funziona: container is exited.");
 });
 
 /** The whole pass, with the daemon and the push stubbed: what the owner's phone receives over a sequence of passes. */
@@ -79,9 +79,9 @@ function harness(over = {}) {
     minute += 1;
     const seen = new Map([...up].map((name) => [name, { state: "running", health: null }]));
     await runSelfMonitor({
-      repoRoot: "/opt/assistant",
+      repoRoot: "/opt/vera",
       tenant: tenant.id,
-      env: { ASSISTANT_CLIENTS_DIR: "/nonexistent" },
+      env: { VERA_CLIENTS_DIR: "/nonexistent" },
       deps: { resolved: { tenant, tenantDir: "/nonexistent" }, stateDir: dir, now: new Date(Date.UTC(2026, 10, 1, 10, minute)), ps: async () => seen, ingress: async () => ({ status: "pass" }), server: async () => ({ status: "skipped" }), log: () => {}, push: async (payload, opts) => { pushed.push({ payload, opts }); return state.push(payload); } },
     }, () => {});
   };
@@ -107,7 +107,7 @@ test("stopping one service pushes the owner once, and starting it again pushes o
     assert.equal(h.pushed.length, 0, "one failed pass is not enough");
     await h.pass();
     assert.equal(h.pushed.length, 1);
-    assert.equal(h.pushed[0].payload.text, "assistant-pages is not working: container not created.");
+    assert.equal(h.pushed[0].payload.text, "vera-pages is not working: container not created.");
     assert.equal(h.pushed[0].opts.tenant.id, h.tenant.id);
     await h.pass();
     await h.pass();
@@ -117,11 +117,11 @@ test("stopping one service pushes the owner once, and starting it again pushes o
     assert.equal(h.pushed.length, 1, "one passing pass is not a recovery");
     await h.pass();
     assert.equal(h.pushed.length, 2);
-    assert.equal(h.pushed[1].payload.text, "assistant-pages is working again.");
+    assert.equal(h.pushed[1].payload.text, "vera-pages is working again.");
     await h.pass();
     assert.equal(h.pushed.length, 2);
     const last = readState(h.dir);
-    assert.equal(last.checks["assistant-pages"].status, "ok");
+    assert.equal(last.checks["vera-pages"].status, "ok");
   } finally {
     h.done();
   }
@@ -170,13 +170,13 @@ test("a daemon that cannot be asked is one check of its own and the containers k
     await allServices(h);
     await h.pass();
     const { dir, tenant } = h;
-    const run = (ps, minute) => runSelfMonitor({ repoRoot: "/opt/assistant", tenant: tenant.id, env: { ASSISTANT_CLIENTS_DIR: "/nonexistent" }, deps: { resolved: { tenant, tenantDir: "/nonexistent" }, stateDir: dir, now: new Date(Date.UTC(2026, 10, 1, 11, minute)), ps, ingress: async () => ({ status: "pass" }), server: async () => ({ status: "skipped" }), log: () => {}, push: async (payload) => { h.pushed.push({ payload }); return { sent: 1, failed: [] }; } } }, () => {});
+    const run = (ps, minute) => runSelfMonitor({ repoRoot: "/opt/vera", tenant: tenant.id, env: { VERA_CLIENTS_DIR: "/nonexistent" }, deps: { resolved: { tenant, tenantDir: "/nonexistent" }, stateDir: dir, now: new Date(Date.UTC(2026, 10, 1, 11, minute)), ps, ingress: async () => ({ status: "pass" }), server: async () => ({ status: "skipped" }), log: () => {}, push: async (payload) => { h.pushed.push({ payload }); return { sent: 1, failed: [] }; } } }, () => {});
     await run(async () => null, 1);
     await run(async () => null, 2);
     assert.equal(h.pushed.length, 1);
     assert.equal(h.pushed[0].payload.text, "docker is not working: the daemon could not be asked which containers run.");
-    assert.ok(Object.keys(readState(dir).checks).includes("assistant-websearch"));
-    assert.equal(readState(dir).checks["assistant-websearch"].status, "ok");
+    assert.ok(Object.keys(readState(dir).checks).includes("vera-websearch"));
+    assert.equal(readState(dir).checks["vera-websearch"].status, "ok");
   } finally {
     h.done();
   }
@@ -190,7 +190,7 @@ test("with no owner user id nothing is pushed and the change stays owed", async 
     const pushed = [];
     const ps = async () => new Map();
     for (const minute of [1, 2, 3]) {
-      await runSelfMonitor({ repoRoot: "/opt/assistant", tenant: tenant.id, env: { ASSISTANT_CLIENTS_DIR: "/nonexistent" }, deps: { resolved: { tenant, tenantDir: "/nonexistent" }, stateDir: dir, now: new Date(Date.UTC(2026, 10, 1, 10, minute)), ps, ingress: async () => ({ status: "pass" }), server: async () => ({ status: "skipped" }), log: () => {}, push: async (p) => { pushed.push(p); return { sent: 1, failed: [] }; } } }, () => {});
+      await runSelfMonitor({ repoRoot: "/opt/vera", tenant: tenant.id, env: { VERA_CLIENTS_DIR: "/nonexistent" }, deps: { resolved: { tenant, tenantDir: "/nonexistent" }, stateDir: dir, now: new Date(Date.UTC(2026, 10, 1, 10, minute)), ps, ingress: async () => ({ status: "pass" }), server: async () => ({ status: "skipped" }), log: () => {}, push: async (p) => { pushed.push(p); return { sent: 1, failed: [] }; } } }, () => {});
     }
     assert.equal(pushed.length, 0);
     assert.ok(owed(readState(dir)).length > 0);

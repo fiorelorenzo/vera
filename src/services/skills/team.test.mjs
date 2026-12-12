@@ -154,7 +154,7 @@ test("every voice's allowlist gets a team skill, and a skill in a person's libra
 /** Who may do what, as the tenant file says it, for the two people of the test. */
 const GRANTS = { "admin@example.com": ["settings.read", "settings.write"], "reader@example.com": ["settings.read"] };
 const authorize = (headers, capability) => {
-  const email = headers["x-assistant-identity"];
+  const email = headers["x-vera-identity"];
   if (!email) return { ok: false, status: 401, reason: "the request names nobody" };
   return (GRANTS[email] ?? []).includes(capability) ? { ok: true, caller: { email } } : { ok: false, status: 403, reason: `this account does not hold ${capability}` };
 };
@@ -167,7 +167,7 @@ async function withApi(fn) {
     const call = async (method, path, { who, body, bearer = "bearer-token" } = {}) => {
       const res = await fetch(`${base}${path}`, {
         method,
-        headers: { ...(bearer ? { authorization: `Bearer ${bearer}` } : {}), ...(who ? { "x-assistant-identity": who } : {}), ...(body ? { "content-type": "application/json" } : {}) },
+        headers: { ...(bearer ? { authorization: `Bearer ${bearer}` } : {}), ...(who ? { "x-vera-identity": who } : {}), ...(body ? { "content-type": "application/json" } : {}) },
         body: body ? JSON.stringify(body) : undefined,
       });
       return { status: res.status, body: await res.json() };
@@ -300,11 +300,11 @@ test("the team API takes agents in a PUT, answers it, and refuses a value that i
   const routes = createTeamRoutes({ store, authorize: () => ({ ok: true, caller: { email: "admin@example.com" } }) });
   const server = serveMcp({ port: 0, token: "t", serverName: "skills", tools: [], call: async () => ({ text: "" }), http: routes });
   await new Promise((resolve) => server.once("listening", resolve));
-  const put = (body) => fetch(`http://127.0.0.1:${server.address().port}/v1/team/skills/greeting-new-clients`, { method: "PUT", headers: { authorization: "Bearer t", "content-type": "application/json", "x-assistant-identity": "x" }, body: JSON.stringify({ description: skill().description, body: skill().body, ...body }) });
+  const put = (body) => fetch(`http://127.0.0.1:${server.address().port}/v1/team/skills/greeting-new-clients`, { method: "PUT", headers: { authorization: "Bearer t", "content-type": "application/json", "x-vera-identity": "x" }, body: JSON.stringify({ description: skill().description, body: skill().body, ...body }) });
   try {
     assert.equal((await put({ agents: "yes" })).status, 400);
     assert.equal((await put({ agents: true })).status, 200);
-    const got = await (await fetch(`http://127.0.0.1:${server.address().port}/v1/team/skills`, { headers: { authorization: "Bearer t", "x-assistant-identity": "x" } })).json();
+    const got = await (await fetch(`http://127.0.0.1:${server.address().port}/v1/team/skills`, { headers: { authorization: "Bearer t", "x-vera-identity": "x" } })).json();
     assert.equal(got.skills[0].agents, true);
   } finally {
     server.close();

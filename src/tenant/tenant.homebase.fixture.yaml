@@ -17,7 +17,7 @@ persona:
   description: "Il registro di tutti i giorni: due righe, chiede invece di dare per scontato, ricorda."
 
 brand:
-  # A tinted square carrying one mark per voice. The assistant's ink and pale surface are the
+  # A tinted square carrying one mark per voice. Vera's ink and pale surface are the
   # brief's own values; the client voices' `fg`/`ring` are their logo's own colour (fixed, same
   # in both themes: "the logo colour is theirs, the surface is ours"), and their `bg`/`dark.bg`
   # are pale surfaces chosen to clear 4.5:1 against that fixed ink (measured by
@@ -57,7 +57,7 @@ brand:
         fg: "#011936"
         bg: "#f1f2f3"
         ring: "#011936"
-  # The assistant's own mark, drawn (not a logo): the built-in check glyph.
+  # Vera's own mark, drawn (not a logo): the built-in check glyph.
   mark:
     kind: glyph
     glyph: check
@@ -75,7 +75,7 @@ brand:
     backgroundColorDark: "#0d0d0d"
 
 # DOMAIN_CLIENT / DOMAIN_SERVER in librechat.env.example.
-domain: assistant.homebase.example.com
+domain: vera.homebase.example.com
 
 # The picker is written in Italian: it is the one surface here the owner reads rather than an agent.
 locale: it-IT
@@ -114,7 +114,7 @@ models:
         - { id: claude-sonnet-5, label: Claude Sonnet 5 }
         - { id: claude-opus-5, label: Claude Opus 5 }
   routing:
-    # sync-agents.mjs: const MODEL = process.env.ASSISTANT_MODEL ?? "claude-opus-5". Nothing
+    # sync-agents.mjs: const MODEL = process.env.VERA_MODEL ?? "claude-opus-5". Nothing
     # today splits the memory agent onto a different model, so both routes are the same id.
     chat: claude/claude-opus-5
     memoryAgent: claude/claude-opus-5
@@ -371,7 +371,7 @@ servers:
       clientIdRef: SLACK_ACME_CLIENT_ID
       clientSecretRef: SLACK_ACME_CLIENT_SECRET
       scope: "canvases:read,channels:history,channels:read,emoji:read,files:read,groups:history,groups:read,im:history,im:read,lists:read,mpim:history,mpim:read,search:read.files,search:read.im,search:read.mpim,search:read.private,search:read.public,search:read.users,users:read,users:read.email"
-      redirectUri: https://assistant.homebase.example.com/api/mcp/slack-acme/oauth/callback
+      redirectUri: https://vera.homebase.example.com/api/mcp/slack-acme/oauth/callback
       tokenExchangeMethod: basic_auth_header
     chatMenu: false
     timeout: 60000

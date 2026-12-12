@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The worker's end of the question channel (asked for on 2026-09-12): a dispatched run that
-// needs the owner asks HERE and blocks, the assistant sees the question in `list_runs`, carries
+// needs the owner asks HERE and blocks, Vera sees the question in `list_runs`, carries
 // it into the chat he already has open, and writes his answer back with `answer_run`. This
 // process wakes up with that answer and the run continues instead of guessing or dying.
 //
@@ -96,7 +96,7 @@ while (Date.now() < deadline) {
       try {
         await closeGate({ gateId, resolution: answered.answer });
       } catch { /* the gate outlived its usefulness; the answer is what matters */ }
-      settleGate(identifier, gateId, { by: answered.answeredBy ?? "assistant" });
+      settleGate(identifier, gateId, { by: answered.answeredBy ?? "vera" });
     }
     process.stdout.write(has("json")
       ? `${JSON.stringify({ identifier, questionId: question.id, ...answered }, null, 2)}\n`

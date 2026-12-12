@@ -79,7 +79,7 @@ async function postOnce(msg) {
   if (sid) session = sid;
   if (res.status === 202) return;
   const text = await res.text();
-  if (res.status === 401) throw new Error("the browser instance refused the bearer (credential rotated? run `assistant browser token`)");
+  if (res.status === 401) throw new Error("the browser instance refused the bearer (credential rotated? run `veractl browser token`)");
   if (!res.ok) throw new Error(`browser instance answered ${res.status}: ${text.slice(0, 200)}`);
   // Written verbatim: the front already restored the caller's own id.
   process.stdout.write(`${text}\n`);

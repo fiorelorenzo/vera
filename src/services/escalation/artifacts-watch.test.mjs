@@ -16,7 +16,7 @@ function box() {
   return { root, dir, statePath, done: () => fs.rmSync(root, { recursive: true, force: true }) };
 }
 
-function publish(dir, slug, { createdAt = new Date(START).toISOString(), title = `Title of ${slug}`, project = "assistant", manifestSlug = slug, userId, share } = {}) {
+function publish(dir, slug, { createdAt = new Date(START).toISOString(), title = `Title of ${slug}`, project = "vera", manifestSlug = slug, userId, share } = {}) {
   fs.mkdirSync(path.join(dir, slug), { recursive: true });
   fs.writeFileSync(path.join(dir, slug, "index.html"), "<h1>x</h1>");
   fs.writeFileSync(path.join(dir, slug, "artifact.json"), JSON.stringify({ slug: manifestSlug, title, project, question: "q", createdAt, by: "omp", ...(userId === undefined ? {} : { userId }), ...(share === undefined ? {} : { share }) }));
@@ -42,12 +42,12 @@ function watch(b, { now = () => START, startedAt = START, push, close } = {}) {
 test("a new artifact is pushed once, tagged for the cross-device close, linking to its page", async () => {
   const b = box();
   try {
-    publish(b.dir, "aria-browser-panel", { title: "Browser panel", project: "assistant" });
+    publish(b.dir, "aria-browser-panel", { title: "Browser panel", project: "vera" });
     const { w, pushes } = watch(b);
     await w.tick();
     await w.tick();
     assert.equal(pushes.length, 1, "the second pass finds it already pushed");
-    assert.deepEqual(pushes[0], { from: "Aria · new", text: "Browser panel (assistant)", tag: "artifact-aria-browser-panel", path: "/artifacts/aria-browser-panel" });
+    assert.deepEqual(pushes[0], { from: "Aria · new", text: "Browser panel (vera)", tag: "artifact-aria-browser-panel", path: "/artifacts/aria-browser-panel" });
     assert.ok(isTag(pushes[0].tag), "the tag has the shape LOR-600's close accepts");
   } finally {
     b.done();

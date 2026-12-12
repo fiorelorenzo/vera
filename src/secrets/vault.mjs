@@ -4,13 +4,13 @@
 //
 // What the file holds. A hand-made credential file is the bare value (what every deployment already has, and what the
 // services that read their own token file expect). A credential written through the vault is one line, an ENVELOPE:
-// `assistant-vault:v2:<key id>:<base64url(iv | tag | ciphertext)>` (LOR-1148), AES-256-GCM with a fresh 96-bit IV and the
+// `vera-vault:v2:<key id>:<base64url(iv | tag | ciphertext)>` (LOR-1148), AES-256-GCM with a fresh 96-bit IV and the
 // additional authenticated data `<tenant id>/<ref>`: the ciphertext of one credential cannot be copied under another name or
 // another tenant and still open. The envelope names the key it was sealed with, so more than one key can be held and each value
 // opens with its own. `readCredential` reads a bare file or an envelope; text that starts like an envelope but is not a v2 one (an envelope of another
 // version, a damaged key id) is refused, never read as a bare value.
 //
-// The key. `ASSISTANT_VAULT_KEY_FILE`, else `<config home>/vault.key`: 32 random bytes, base64, mode 0600, created the
+// The key. `VERA_VAULT_KEY_FILE`, else `<config home>/vault.key`: 32 random bytes, base64, mode 0600, created the
 // first time a value is sealed (exclusive create, so two processes cannot disagree). A key file readable by group or
 // others is refused. Its id is a hash of it (`keyId`). Losing the key loses the vault's credentials, which are then typed
 // again; nothing else breaks.
@@ -27,7 +27,7 @@ import { chmodSync, closeSync, existsSync, fsyncSync, linkSync, mkdirSync, openS
 import { dirname, join } from "node:path";
 import { configHome } from "../tenant/install.mjs";
 
-const ENVELOPE_PREFIX = "assistant-vault:";
+const ENVELOPE_PREFIX = "vera-vault:";
 export const ENVELOPE_V2 = `${ENVELOPE_PREFIX}v2:`;
 const KEY_ID = /^[0-9a-f]{16}$/;
 const KEY_BYTES = 32;
@@ -38,13 +38,13 @@ export const MAX_CREDENTIAL_BYTES = 16 * 1024;
 /** The additional authenticated data that binds a sealed value to one tenant's one credential. */
 export const credentialAad = (tenantId, ref) => `${tenantId}/${ref}`;
 
-/** Where the master key lives: `ASSISTANT_VAULT_KEY_FILE`, else `<config home>/vault.key`. */
+/** Where the master key lives: `VERA_VAULT_KEY_FILE`, else `<config home>/vault.key`. */
 export function vaultKeyFile(env = process.env) {
-  return env.ASSISTANT_VAULT_KEY_FILE || join(configHome(env), "vault.key");
+  return env.VERA_VAULT_KEY_FILE || join(configHome(env), "vault.key");
 }
 
 /** The id of a key: a hash of it (the key is not recoverable from it), 16 hex characters. The same key has the same id in every installation and every backup. */
-export const keyId = (key) => createHash("sha256").update("assistant-vault-key-id\0").update(key).digest("hex").slice(0, 16);
+export const keyId = (key) => createHash("sha256").update("vera-vault-key-id\0").update(key).digest("hex").slice(0, 16);
 
 /** True when `text` is a vault envelope (of any version) rather than a bare credential value. */
 export const isEnvelope = (text) => typeof text === "string" && text.trimStart().startsWith(ENVELOPE_PREFIX);

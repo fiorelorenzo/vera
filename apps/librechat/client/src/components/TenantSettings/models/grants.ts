@@ -7,7 +7,7 @@ import { pickableRoles, providersOf, roleModels, roleModelsPath, splitRef } from
 
 /**
  * Who uses an account or a key, with which models (LOR-835): the pure rules the access grid and the account rows share. A grant is
- * `{ who, models }` (`packages/core/model-grants.mjs`); the Settings service judges every list again and its refusal is shown in its own
+ * `{ who, models }` (`src/providers/model-grants.mjs`); the Settings service judges every list again and its refusal is shown in its own
  * words. No React, so each rule is unit tested.
  */
 
@@ -90,7 +90,7 @@ export function ownGrants(config: Config, staged: Staged, index: number): Grant[
 /**
  * What the role model lists (`roles[].models`, `access.member.models`) always said about one provider, as grants to those roles: the
  * ids of its models a role lists, read as `role:<name>` (and `role:member` for everyone else). Mirrors `providerGrants` of
- * `packages/core/model-access.mjs`; an administrator's role has no list of its own (it has every model).
+ * `src/providers/model-access.mjs`; an administrator's role has no list of its own (it has every model).
  */
 export function legacyGrants(config: Config, staged: Staged, providerId: string): Grant[] {
   const read = (who: string, refs: readonly string[]): Grant[] => {

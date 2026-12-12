@@ -1,5 +1,5 @@
 // LOR-1125: the `config.yml` a run is staged is accepted by the real omp, and omp reports the model and the thinking level the settings name. Runs only where a real omp is named
-// (`ASSISTANT_REAL_OMP=/path/to/omp`, the binary the worker image pins: `OMP_VERSION` in `deploy/install/Dockerfile`); the scripted fake omp (`src/agents/omp-rpc`) cannot say what the real one accepts.
+// (`VERA_REAL_OMP=/path/to/omp`, the binary the worker image pins: `OMP_VERSION` in `deploy/install/Dockerfile`); the scripted fake omp (`src/agents/omp-rpc`) cannot say what the real one accepts.
 // omp is started the way a run starts it (`ompLaunch`), in an empty home of its own with a key that is never used: `get_state` makes no model call.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -15,8 +15,8 @@ import { stageOmpContainerDir } from "./agent-stage.mjs";
 import { ompLaunch, sessionModelRef } from "./harnesses.mjs";
 import { removeStaged } from "./worker-skills.mjs";
 
-const REAL_OMP = process.env.ASSISTANT_REAL_OMP;
-const OMP_TIER = optIn("ASSISTANT_REAL_OMP", "the path of the real omp binary");
+const REAL_OMP = process.env.VERA_REAL_OMP;
+const OMP_TIER = optIn("VERA_REAL_OMP", "the path of the real omp binary");
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = readFileSync(join(HERE, "..", "tenant", "tenant.homebase.fixture.yaml"), "utf8");
 const tenantWith = (agent) => parseTenantText(`${FIXTURE}\ndispatch:\n  agent: ${JSON.stringify(agent)}\n`);

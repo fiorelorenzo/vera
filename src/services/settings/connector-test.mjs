@@ -131,11 +131,11 @@ export function createConnectorTest({ resolveHost = (host) => dnsLookup(host, { 
     if (unsendable) return unsendable;
     const target = parseTarget(url);
     const signal = AbortSignal.timeout(timeoutMs);
-    const base = { accept: "application/json, text/event-stream", "content-type": "application/json", "user-agent": "assistant-settings/1.0", ...(key ? { [header.toLowerCase()]: scheme === "" ? key : `${scheme} ${key}` } : {}) };
+    const base = { accept: "application/json, text/event-stream", "content-type": "application/json", "user-agent": "vera-settings/1.0", ...(key ? { [header.toLowerCase()]: scheme === "" ? key : `${scheme} ${key}` } : {}) };
     const call = (extra, message, limit) => post(target, { transport, resolver: resolveHost, signal, headers: { ...base, ...extra }, payload: JSON.stringify(message), limit });
 
     try {
-      const init = await call({}, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "assistant-settings", version: "1.0" } } });
+      const init = await call({}, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "vera-settings", version: "1.0" } } });
       if (init.status === 401 || init.status === 403) return { ok: false, status: init.status, code: "auth", reason: "The address answers, but it asked for a sign-in key" };
       if (init.status >= 300 && init.status < 400) return { ok: false, status: init.status, code: "redirect", reason: "The address sends you to another address; use the address the service gives for its MCP endpoint" };
       if (init.status < 200 || init.status >= 300) return { ok: false, status: init.status, code: "not_mcp", reason: `The address answers, but it is not an MCP endpoint (it replied ${init.status})` };

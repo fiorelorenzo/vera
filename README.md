@@ -31,9 +31,9 @@ git clone https://github.com/fiorelorenzo/vera vera && cd vera
 node deploy/fork/base-image.mjs
 
 # the installer builds the other images from this checkout and starts everything;
-# use the tag that the previous command prints, assistant-librechat:<tag>
+# use the tag that the previous command prints, vera-librechat:<tag>
 ANTHROPIC_API_KEY=sk-ant-... ./deploy/install/install.sh --source . \
-    --head-image assistant-librechat:<tag> \
+    --head-image vera-librechat:<tag> \
     --domain vera.example.com --admin-email you@example.com
 ```
 
@@ -41,7 +41,7 @@ When it ends the head answers on your domain. If you did not give the first admi
 
 Presets (`--features minimal|standard|full`), TLS choices, backups, updates, rollbacks and installing a published release from a registry are in [docs/install.md](docs/install.md).
 
-Some names in the code and the commands still say `assistant`, the project's earlier name. They are being renamed to Vera, and the commands in these documents are the ones that work today.
+Some names in the code and the commands still say `vera`, the project's earlier name. They are being renamed to Vera, and the commands in these documents are the ones that work today.
 
 ## Documentation
 
@@ -49,7 +49,7 @@ Some names in the code and the commands still say `assistant`, the project's ear
 - [docs/architecture.md](docs/architecture.md): the layers, what talks to what, and where state lives.
 - [docs/tenants.md](docs/tenants.md): a tenant is one deployment; its file, its credentials and the install-time settings. [examples/tenants/example/](examples/tenants/example/) is a complete invented one to copy.
 - [docs/cli.md](docs/cli.md): the command-line tool that renders, syncs, checks and starts a deployment.
-- [docs/skills.md](docs/skills.md): the skills the assistant uses and the loop that learns new ones.
+- [docs/skills.md](docs/skills.md): the skills Vera uses and the loop that learns new ones.
 - [docs/write-approval-gate.md](docs/write-approval-gate.md), [docs/servers/browser.md](docs/servers/browser.md), [docs/servers/hindsight.md](docs/servers/hindsight.md) and [docs/servers/settings.md](docs/servers/settings.md): the approval gate, the browser guard, the memory gate and the secrets broker.
 - [docs/servers/dispatch.md](docs/servers/dispatch.md): how an assignment runs and how a coding agent asks back.
 - [docs/fork.md](docs/fork.md): the LibreChat fork and how upstream comes in.

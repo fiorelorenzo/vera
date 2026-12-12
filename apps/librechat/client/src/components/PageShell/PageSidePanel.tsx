@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The side panel of a page on the shared frame (2026-12-01, one frame): a form or a detail that opens beside a list, up to 720 px wide
  * (`PAGE_FORM`), the whole width of a phone. It is a modal dialog, so focus stays inside it and Escape closes it, except while a menu or a

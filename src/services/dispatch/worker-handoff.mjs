@@ -2,11 +2,11 @@
 // The worker's end of a screen handoff (LOR-248/LOR-249): a dispatched run that hits a login
 // wall, a 2FA or one-time code, a CAPTCHA, or needs a confirmation it cannot give itself while
 // driving an `chrome-profiles` profile runs HERE and blocks until the owner answers on his phone or the
-// window expires. Same channel and the same box-wide ration as the assistant's own request
+// window expires. Same channel and the same box-wide ration as Vera's own request
 // (`escalation/handoff.mjs`, imported directly rather than over HTTP: a worker runs on this
-// same box, unlike the assistant, which only reaches the escalation service from inside the
+// same box, unlike Vera, which only reaches the escalation service from inside the
 // LibreChat container). One open handoff at a time across the whole box, assistant and workers
-// together: a worker's request is refused exactly like the assistant's would be if one is
+// together: a worker's request is refused exactly like Vera's would be if one is
 // already open, with the same reason.
 //
 // Usage, from inside a dispatched worktree:

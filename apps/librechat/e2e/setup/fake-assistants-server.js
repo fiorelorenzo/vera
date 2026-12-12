@@ -320,7 +320,7 @@ function sendAssistantStream(res, { assistant, thread }) {
 }
 
 /**
- * `E2E_ASSISTANT_SLOW` streams one delta every 250ms for about thirty seconds, so a test can stop
+ * `E2E_VERA_SLOW` streams one delta every 250ms for about thirty seconds, so a test can stop
  * the run mid-stream. The run stays `in_progress` until it finishes or is cancelled.
  */
 function sendSlowAssistantStream(res, { assistant, thread }) {
@@ -577,11 +577,11 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       const prompt = latestUserText(thread);
-      if (prompt.includes('E2E_ASSISTANT_ERROR')) {
+      if (prompt.includes('E2E_VERA_ERROR')) {
         sendError(res, 400, 'E2E assistant run failed');
         return;
       }
-      if (prompt.includes('E2E_ASSISTANT_SLOW')) {
+      if (prompt.includes('E2E_VERA_SLOW')) {
         sendSlowAssistantStream(res, { assistant, thread });
         return;
       }

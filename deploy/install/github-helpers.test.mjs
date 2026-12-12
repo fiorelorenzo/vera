@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const HELPER = join(HERE, "git-credential-assistant-github");
+const HELPER = join(HERE, "git-credential-vera-github");
 const GH = join(HERE, "gh");
 const KEY = "run-key-123";
 
@@ -41,7 +41,7 @@ const run = (script, args, input, env) => new Promise((resolve) => {
   child.stdin.on("error", () => {}); // a helper that answers `store` and `erase` without reading its input closes the pipe first
   child.stdin.end(input);
 });
-const ENV = () => ({ ASSISTANT_RUN_CHANNEL: channel, ASSISTANT_RUN_KEY: KEY, ASSISTANT_GITHUB_HOST: "github.com" });
+const ENV = () => ({ VERA_RUN_CHANNEL: channel, VERA_RUN_KEY: KEY, VERA_GITHUB_HOST: "github.com" });
 
 test("git asks the helper: the run's channel gets the run's key and nothing is asked of anyone, GitHub's host and any other host get nothing, and nothing is stored (LOR-1162)", async () => {
   const channelHost = new URL(channel).host;
@@ -57,25 +57,25 @@ test("git asks the helper: the run's channel gets the run's key and nothing is a
   assert.equal((await run(HELPER, ["get"], "protocol=https\nhost=127.0.0.1:1\n\n", ENV())).stdout, "", "another port of the same address is another host");
   assert.equal(asked.length, before, "and nobody is asked");
   for (const verb of ["store", "erase"]) assert.equal((await run(HELPER, [verb], `protocol=http\nhost=${channelHost}\n\n`, ENV())).stdout, "");
-  const ghe = await run(HELPER, ["get"], "protocol=https\nhost=ghe.example.com\n\n", { ...ENV(), ASSISTANT_GITHUB_HOST: "ghe.example.com" });
+  const ghe = await run(HELPER, ["get"], "protocol=https\nhost=ghe.example.com\n\n", { ...ENV(), VERA_GITHUB_HOST: "ghe.example.com" });
   assert.equal(ghe.stdout, "", "a GitHub Enterprise host is no different");
 });
 
 test("it fails closed: a channel with no key, no channel and no key, print nothing, and no token from the environment is used instead", async () => {
   const input = `protocol=http\nhost=${new URL(channel).host}\n\n`;
   const fallback = { GH_TOKEN: "ghp_inherited", GITHUB_TOKEN: "ghp_inherited" };
-  const { ASSISTANT_RUN_KEY: _key, ...noKey } = ENV();
+  const { VERA_RUN_KEY: _key, ...noKey } = ENV();
   assert.equal((await run(HELPER, ["get"], input, { ...noKey, ...fallback })).stdout, "");
   assert.equal((await run(HELPER, ["get"], input, { ...fallback })).stdout, "");
   assert.equal((await run(HELPER, ["get"], "protocol=https\nhost=github.com\n\n", { ...fallback })).stdout, "", "a run with no channel has no GitHub credential, whatever its environment holds");
-  assert.equal((await run(HELPER, ["token"], "", { ...ENV(), ...fallback, ASSISTANT_RUN_CHANNEL: "http://127.0.0.1:9/worker/task-a" })).stdout, "", "`token` against a channel that is not there");
+  assert.equal((await run(HELPER, ["token"], "", { ...ENV(), ...fallback, VERA_RUN_CHANNEL: "http://127.0.0.1:9/worker/task-a" })).stdout, "", "`token` against a channel that is not there");
 });
 
 test("`token` prints the token alone for the gh wrapper, and fails (non-zero, empty) when it cannot", async () => {
   const ok = await run(HELPER, ["token"], "", ENV());
   assert.equal(ok.status, 0);
   assert.equal(ok.stdout, "ghs_narrow_token");
-  const refused = await run(HELPER, ["token"], "", { ...ENV(), ASSISTANT_RUN_KEY: "wrong" });
+  const refused = await run(HELPER, ["token"], "", { ...ENV(), VERA_RUN_KEY: "wrong" });
   assert.notEqual(refused.status, 0);
   assert.equal(refused.stdout, "");
 });

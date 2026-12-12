@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The data layer of the question cards (LOR-672, LOR-673): the questions that reach the signed-in person
  * through a push (or the chat) and are answered inside the app. Two kinds belong here; a dispatched run's own

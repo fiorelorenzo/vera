@@ -152,7 +152,7 @@ export function createBroker({ current, read, audit, ledger, now = Date.now }) {
     const { tenant, config } = await current();
     if (tenant === null) {
       record({ actor, action, outcome: "denied", detail: { reason: "the configuration does not load" } });
-      throw fail(409, "broken", "the current configuration does not load, so nobody can be checked against it; the operator can undo the last change with `assistant config undo`");
+      throw fail(409, "broken", "the current configuration does not load, so nobody can be checked against it; the operator can undo the last change with `veractl config undo`");
     }
     return { tenant, config };
   }

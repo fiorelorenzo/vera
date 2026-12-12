@@ -43,7 +43,7 @@ function publish(root, slug, over = {}) {
     JSON.stringify({
       slug,
       title: `Title of ${slug}`,
-      project: 'assistant',
+      project: 'vera',
       question: 'Which layout?',
       createdAt: '2026-10-19T08:00:00Z',
       by: 'omp',
@@ -68,7 +68,7 @@ describe('POST /api/artifacts/items/:slug/answers', () => {
     'TENANT_ARTIFACTS_URL',
     'ARTIFACTS_API_KEY',
     'TENANT_ACCESS',
-    'ASSISTANT_IDENTITY_KEY',
+    'VERA_IDENTITY_KEY',
   ].map((name) => [name, process.env[name]]);
 
   /** The artifacts service, just enough of it: it files answers and the post record in the manifest the head reads. */
@@ -110,7 +110,7 @@ describe('POST /api/artifacts/items/:slug/answers', () => {
       member: { grants: [], voices: ['*'], connectors: ['*'] },
       roles: [],
     });
-    process.env.ASSISTANT_IDENTITY_KEY = 'k'.repeat(64);
+    process.env.VERA_IDENTITY_KEY = 'k'.repeat(64);
     serviceCalls = [];
     fetchSpy = jest
       .spyOn(global, 'fetch')
@@ -330,7 +330,7 @@ describe('POST /api/artifacts/items/:slug/answers', () => {
 
     beforeEach(() => {
       process.env.TENANT_ACCESS = JSON.stringify(ACCESS);
-      process.env.ASSISTANT_IDENTITY_KEY = 'k'.repeat(64);
+      process.env.VERA_IDENTITY_KEY = 'k'.repeat(64);
     });
 
     it("answers another person's artifact exactly as one that does not exist, and calls nothing", async () => {
@@ -355,7 +355,7 @@ describe('POST /api/artifacts/items/:slug/answers', () => {
       expect(res.body.delivery).toBe('sent');
       const claims = JSON.parse(
         Buffer.from(
-          serviceCalls[0].headers['x-assistant-identity'].split('.')[1],
+          serviceCalls[0].headers['x-vera-identity'].split('.')[1],
           'base64url',
         ).toString(),
       );

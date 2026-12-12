@@ -3,7 +3,7 @@
 //   release.json     the release this installation runs (`ReleaseRecord`, below), written when an update finishes and by the installer
 //   previous/        what an update replaced, whole enough to go back: `release.json`, `install.env`, `image`, `image.base` and the product's files
 //   plan.json        the update that is running (what the updater container reads: the release, the options, who asked)
-//   status.json      how far it has got, for the Settings service and for `assistant version`
+//   status.json      how far it has got, for the Settings service and for `veractl version`
 //   update.log       what the updater printed
 //   build/           where the head's overlay build leaves the `image` file it writes
 //   data-copies.json the volumes an update copied aside while it runs (OpenWA's data, Hindsight's database), removed when it ends
@@ -42,7 +42,7 @@ export function updatePaths(stateDir) {
  * @property {{ head?: string, services?: string, worker?: string, browser?: string }} images - what runs, each as the install names it (a digest reference when it came from a release)
  * @property {string | null} overlay - the head image the install built from `images.head` (what `<state>/image` holds)
  * @property {string} installedAt - ISO time
- * @property {string[]} [pending] - parts of the installation an update could not replace yet (`agents`: coding agents were working), to finish with `assistant update`
+ * @property {string[]} [pending] - parts of the installation an update could not replace yet (`agents`: coding agents were working), to finish with `veractl update`
  */
 
 export function readJson(file) {
@@ -76,9 +76,9 @@ export function currentRecord({ state, installEnv, browserImage = null }) {
   return {
     version: null,
     images: {
-      ...(installEnv.ASSISTANT_HEAD_IMAGE ? { head: installEnv.ASSISTANT_HEAD_IMAGE } : read(join(state, "image.base")) ? { head: read(join(state, "image.base")) } : {}),
-      ...(installEnv.ASSISTANT_SERVICES_IMAGE ? { services: installEnv.ASSISTANT_SERVICES_IMAGE } : {}),
-      ...(installEnv.ASSISTANT_WORKER_IMAGE ? { worker: installEnv.ASSISTANT_WORKER_IMAGE } : {}),
+      ...(installEnv.VERA_HEAD_IMAGE ? { head: installEnv.VERA_HEAD_IMAGE } : read(join(state, "image.base")) ? { head: read(join(state, "image.base")) } : {}),
+      ...(installEnv.VERA_SERVICES_IMAGE ? { services: installEnv.VERA_SERVICES_IMAGE } : {}),
+      ...(installEnv.VERA_WORKER_IMAGE ? { worker: installEnv.VERA_WORKER_IMAGE } : {}),
       ...(browserImage ? { browser: browserImage } : {}),
     },
     overlay: read(join(state, "image")),

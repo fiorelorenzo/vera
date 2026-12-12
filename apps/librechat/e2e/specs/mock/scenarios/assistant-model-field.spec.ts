@@ -11,7 +11,7 @@ import { openSidebar } from './sidebar';
 
 type CreatedAssistant = { id: string };
 
-const ASSISTANT_NAME = 'E2E model field assistant';
+const VERA_NAME = 'E2E model field assistant';
 const SECOND_MODEL = 'e2e-assistants-second-model';
 
 /** The mock lists one assistants model; a second one gives the keyboard somewhere to move. */
@@ -31,7 +31,7 @@ async function createAssistant(page: Page): Promise<CreatedAssistant> {
     path: '/api/assistants/v2',
     token,
     method: 'POST',
-    body: { endpoint: 'assistants', model: 'gpt-4o-mini', name: ASSISTANT_NAME },
+    body: { endpoint: 'assistants', model: 'gpt-4o-mini', name: VERA_NAME },
   });
 }
 

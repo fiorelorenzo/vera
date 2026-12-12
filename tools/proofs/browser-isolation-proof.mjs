@@ -12,8 +12,8 @@
 // What is not: the compose install around it (the head, the services) and the agents' network's own definition, which here is a bridge with the compose file's subnet.
 //
 // Options:
-//   --browser-image <ref>    the browser image to prove (default: built from this checkout as assistant-browser:lor777-<id>, removed afterwards)
-//   --worker-image <ref>     the image the workers run, any with node (default assistant-services:cut, the services image)
+//   --browser-image <ref>    the browser image to prove (default: built from this checkout as vera-browser:lor777-<id>, removed afterwards)
+//   --worker-image <ref>     the image the workers run, any with node (default vera-services:cut, the services image)
 //   --only proxy             run only the check that the egress sidecar's proxy port cuts a peer that is not its browser
 //   --keep                   leave the dind running at the end (named in the last line); remove it with `docker rm -fv <name>`
 //   --log <file>             also write the whole log there
@@ -35,7 +35,7 @@ if (process.argv.includes("--help") || process.argv.includes("-h")) {
   process.exit(0);
 }
 
-const { values: opts } = parseArgs({ options: { "browser-image": { type: "string" }, "worker-image": { type: "string", default: "assistant-services:cut" }, keep: { type: "boolean", default: false }, only: { type: "string" }, log: { type: "string" } } });
+const { values: opts } = parseArgs({ options: { "browser-image": { type: "string" }, "worker-image": { type: "string", default: "vera-services:cut" }, keep: { type: "boolean", default: false }, only: { type: "string" }, log: { type: "string" } } });
 const runId = randomBytes(4).toString("hex");
 const name = `browseriso-${runId}`;
 const network = `${name}-net`;
@@ -77,7 +77,7 @@ async function cleanup() {
 }
 
 async function main() {
-  const browserImage = opts["browser-image"] ?? `assistant-browser:lor777-${runId}`;
+  const browserImage = opts["browser-image"] ?? `vera-browser:lor777-${runId}`;
   if (!opts["browser-image"]) {
     out(`building ${browserImage} from deploy/browser-container (cached layers make this quick)`);
     await docker(["build", "-q", "-t", browserImage, join(REPO, "deploy/browser-container")], { must: true });
@@ -113,7 +113,7 @@ async function main() {
   // the same files one by one: the packages' `node_modules` (symlinks into this checkout's store) stays the image's own.
   const overlay = [];
   for (const dir of ["src/browsers", "src/agents"]) {
-    for (const file of readdirSync(join(REPO, dir)).filter((f) => f.endsWith(".mjs") && !/\.(test|fixture)\.mjs$/.test(f))) overlay.push([join(REPO, dir, file), `/proof/pkg/${dir.split("/")[1]}/${file}`, `/opt/assistant/${dir}/${file}`]);
+    for (const file of readdirSync(join(REPO, dir)).filter((f) => f.endsWith(".mjs") && !/\.(test|fixture)\.mjs$/.test(f))) overlay.push([join(REPO, dir, file), `/proof/pkg/${dir.split("/")[1]}/${file}`, `/opt/vera/${dir}/${file}`]);
   }
   await dx(["mkdir", "-p", "/proof/pkg/harness-container", "/proof/pkg/harness"], { must: true });
   await run("sh", ["-c", 'tar -C "$1" -c . | docker exec -i "$2" tar -x -C /proof', "sh", join(HERE, "browser-isolation-proof"), name], { must: true });
@@ -121,7 +121,7 @@ async function main() {
   out("");
   const inner = await run(
     "docker",
-    ["exec", name, "docker", "run", "--rm", "--network", "host", "--user", "0", "-w", "/opt/assistant", "-v", "/var/run/docker.sock:/var/run/docker.sock", "-v", "/proof:/proof:ro",
+    ["exec", name, "docker", "run", "--rm", "--network", "host", "--user", "0", "-w", "/opt/vera", "-v", "/var/run/docker.sock:/var/run/docker.sock", "-v", "/proof:/proof:ro",
       ...overlay.flatMap(([, copy, target]) => ["-v", `${copy}:${target}:ro`]),
       "-e", `PROOF_ONLY=${opts.only ?? ""}`, "-e", `PROOF_BROWSER_IMAGE=${browserImage}`, "-e", `PROOF_WORKER_IMAGE=${opts["worker-image"]}`, "--entrypoint", "node", opts["worker-image"], "/proof/inner.mjs"],
     { echo: true },

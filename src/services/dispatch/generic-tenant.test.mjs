@@ -26,8 +26,8 @@ test("a tenant with no dispatch block gets the neutral defaults: no commit ident
 
 test("the tenant directory is named by the environment, never defaulted to a tenant", () => {
   assert.throws(() => tenantDir({}), /no tenant configured/);
-  assert.equal(tenantDir({ ASSISTANT_TENANT_DIR: "/x/y" }), "/x/y");
-  assert.match(tenantDir({ ASSISTANT_TENANT: "acme" }), /tenants[\\/]acme$/);
+  assert.equal(tenantDir({ VERA_TENANT_DIR: "/x/y" }), "/x/y");
+  assert.match(tenantDir({ VERA_TENANT: "acme" }), /tenants[\\/]acme$/);
 });
 
 test("port and token file come from the tenant, not from a constant", () => {
@@ -45,15 +45,15 @@ test("the worker's permission question is worded in the tenant's language", () =
 
 test("the closing project update step names a command only when the installation provides one", async () => {
   const { projectUpdateStep } = await import("./dispatch.mjs");
-  const saved = process.env.ASSISTANT_PROJECT_UPDATE_COMMAND;
+  const saved = process.env.VERA_PROJECT_UPDATE_COMMAND;
   try {
-    delete process.env.ASSISTANT_PROJECT_UPDATE_COMMAND;
+    delete process.env.VERA_PROJECT_UPDATE_COMMAND;
     assert.match(projectUpdateStep(), /no project-update command/);
-    process.env.ASSISTANT_PROJECT_UPDATE_COMMAND = "/opt/tools/project-update";
+    process.env.VERA_PROJECT_UPDATE_COMMAND = "/opt/tools/project-update";
     assert.match(projectUpdateStep(), /Run\n\s+`\/opt\/tools\/project-update <client> "<project name>" --open-cards`/);
   } finally {
-    if (saved === undefined) delete process.env.ASSISTANT_PROJECT_UPDATE_COMMAND;
-    else process.env.ASSISTANT_PROJECT_UPDATE_COMMAND = saved;
+    if (saved === undefined) delete process.env.VERA_PROJECT_UPDATE_COMMAND;
+    else process.env.VERA_PROJECT_UPDATE_COMMAND = saved;
   }
 });
 

@@ -32,7 +32,7 @@ test("an open handoff refuses, and says who has the screen", () => {
 
 test("the verdict says whether the person's own tap opened the handoff, and names no one else", () => {
   assert.equal(controlVerdict({ record: { ...open, requestedBy: "person" }, lastSnapshotAt: null }).heldBy, "person");
-  for (const requestedBy of ["assistant", "worker:task-7", undefined]) {
+  for (const requestedBy of ["vera", "worker:task-7", undefined]) {
     assert.equal(controlVerdict({ record: { ...open, requestedBy }, lastSnapshotAt: null }).heldBy, "other");
   }
 });

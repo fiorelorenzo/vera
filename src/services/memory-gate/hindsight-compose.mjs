@@ -16,7 +16,7 @@ import { HINDSIGHT_RELAY } from "../../shared/agent-sockets.mjs";
 export const HINDSIGHT_IMAGE = "ghcr.io/vectorize-io/hindsight:1.2.1@sha256:d2bc230a714e933affd63753e181a0579328fdcbbc021800a76e0bc7b6e76b31";
 
 /** The bridge the service sits on: fixed, so the gate and the head name an address and not a container (host networking has no compose DNS). */
-export const HINDSIGHT_NETWORK = { name: "assistant-memory", subnet: "172.30.6.0/24", gateway: "172.30.6.1", address: "172.30.6.10" };
+export const HINDSIGHT_NETWORK = { name: "vera-memory", subnet: "172.30.6.0/24", gateway: "172.30.6.1", address: "172.30.6.10" };
 export const HINDSIGHT_PORT = 8888;
 
 /**
@@ -44,7 +44,7 @@ export const HINDSIGHT_LOOPBACK = { service: "hindsight-loopback", profile: "hin
 /** `{ api, ui }` host ports when this install publishes its Hindsight on loopback (memory on, the setting present), else `null`. */
 export const loopbackPortsOf = (tenant) => (tenant.features?.memory === true && tenant.memory?.loopbackPorts ? tenant.memory.loopbackPorts : null);
 
-/** The file `assistant render` writes under the state directory, the container's `env_file`. */
+/** The file `veractl render` writes under the state directory, the container's `env_file`. */
 export const HINDSIGHT_ENV_FILE = "hindsight.env";
 
 /** How many recall candidates Hindsight's local cross-encoder reranks (its default is 300, whatever the budget): the one setting that decides how long a recall takes on a CPU. */
@@ -140,7 +140,7 @@ export function hindsightEnv(tenant, { read }) {
   const target = extractionTarget(tenant);
   const key = read(target.credential);
   const lines = [
-    "# Written by `assistant render` (src/services/memory-gate/hindsight-compose.mjs); never edit, the next render replaces it. 0600: it holds two keys.",
+    "# Written by `veractl render` (src/services/memory-gate/hindsight-compose.mjs); never edit, the next render replaces it. 0600: it holds two keys.",
     // Without this Hindsight runs with no authentication at all (upstream's default). The gate holds the same value (`HINDSIGHT_API_KEY`).
     envLine("HINDSIGHT_API_TENANT_EXTENSION", "hindsight_api.extensions.builtin.tenant:ApiKeyTenantExtension"),
     envLine("HINDSIGHT_API_TENANT_API_KEY", read("HINDSIGHT_API_KEY")),

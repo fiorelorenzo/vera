@@ -63,7 +63,7 @@ describe('/api/tenant/accounts', () => {
     upstream = await startUpstream();
     process.env.TENANT_SETTINGS_URL = `${upstream.url}/`;
     process.env.TENANT_SETTINGS_API_KEY = KEY;
-    process.env.ASSISTANT_IDENTITY_KEY = IDENTITY_KEY;
+    process.env.VERA_IDENTITY_KEY = IDENTITY_KEY;
   });
   afterEach(() => {
     upstream.server.close();
@@ -99,7 +99,7 @@ describe('/api/tenant/accounts', () => {
     expect(call.url).toBe('/v1/accounts');
     expect(call.headers.authorization).toBe(`Bearer ${KEY}`);
     expect(call.headers.cookie).toBeUndefined();
-    const [version, claims] = call.headers['x-assistant-identity'].split('.');
+    const [version, claims] = call.headers['x-vera-identity'].split('.');
     expect(version).toBe('v1');
     expect(JSON.parse(Buffer.from(claims, 'base64url').toString())).toMatchObject({
       uid: 'user-1',
@@ -302,9 +302,9 @@ describe('/api/tenant/accounts', () => {
   });
 
   it('answers 401 and sends nothing when the session cannot be signed', async () => {
-    delete process.env.ASSISTANT_IDENTITY_KEY;
+    delete process.env.VERA_IDENTITY_KEY;
     await request(app).get('/api/tenant/accounts').expect(401);
-    process.env.ASSISTANT_IDENTITY_KEY = IDENTITY_KEY;
+    process.env.VERA_IDENTITY_KEY = IDENTITY_KEY;
     mockUser = { id: 'user-1' };
     const res = await request(app).delete('/api/tenant/accounts/claude-a.json').expect(401);
     expect(res.body.code).toBe('identity_unavailable');

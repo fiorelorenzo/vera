@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { decide, monitorPolicyFromTenant, serve } from "./docker-guard.mjs";
 import { guardedPs } from "./doctor-compose.mjs";
 
-const policy = monitorPolicyFromTenant({ id: "assistant" }, { project: "librechat" });
+const policy = monitorPolicyFromTenant({ id: "vera" }, { project: "librechat" });
 const filters = (label) => encodeURIComponent(JSON.stringify({ label }));
 const list = (query) => decide(policy, { method: "GET", path: "/v1.56/containers/json", query: new URLSearchParams(query) });
 
@@ -19,7 +19,7 @@ test("the project's own list and the ping are allowed; nothing else is", () => {
   assert.equal(list("all=1").allow, false, "an unfiltered list is every project's");
   assert.equal(list(`filters=${filters(["com.docker.compose.project=other"])}`).allow, false, "another project's");
   assert.equal(list(`filters=${filters(["com.docker.compose.service=pages"])}`).allow, false, "a label that is not the project's");
-  for (const [method, path] of [["POST", "/containers/json"], ["GET", "/containers/assistant-pages/json"], ["GET", "/containers/assistant-pages/logs"], ["POST", "/containers/assistant-pages/stop"], ["POST", "/containers/create"], ["POST", "/containers/assistant-pages/exec"], ["GET", "/volumes"], ["GET", "/info"], ["DELETE", "/containers/assistant-pages"]]) {
+  for (const [method, path] of [["POST", "/containers/json"], ["GET", "/containers/vera-pages/json"], ["GET", "/containers/vera-pages/logs"], ["POST", "/containers/vera-pages/stop"], ["POST", "/containers/create"], ["POST", "/containers/vera-pages/exec"], ["GET", "/volumes"], ["GET", "/info"], ["DELETE", "/containers/vera-pages"]]) {
     assert.equal(decide(policy, { method, path, query: new URLSearchParams(`filters=${filters(["com.docker.compose.project=librechat"])}`), body: {} }).allow, false, `${method} ${path}`);
   }
 });
@@ -28,12 +28,12 @@ test("guardedPs reads each service's state and the health word of its status thr
   const dir = mkdtempSync(join(tmpdir(), "guard-monitor-"));
   const upstream = join(dir, "daemon.sock");
   const rows = [
-    { Names: ["/assistant-pages"], State: "running", Status: "Up 2 minutes", Labels: { "com.docker.compose.service": "pages" } },
-    { Names: ["/assistant-hindsight"], State: "running", Status: "Up 3 hours (unhealthy)", Labels: { "com.docker.compose.service": "hindsight" } },
-    { Names: ["/assistant-proxy"], State: "running", Status: "Up 3 hours (healthy)", Labels: { "com.docker.compose.service": "proxy" } },
-    { Names: ["/assistant-openwa"], State: "running", Status: "Up 4 seconds (health: starting)", Labels: { "com.docker.compose.service": "openwa" } },
-    { Names: ["/assistant-watch"], State: "exited", Status: "Exited (1) 5 minutes ago", Labels: { "com.docker.compose.service": "watch" } },
-    { Names: ["/assistant-unlabelled"], State: "running", Status: "Up 1 hour", Labels: {} },
+    { Names: ["/vera-pages"], State: "running", Status: "Up 2 minutes", Labels: { "com.docker.compose.service": "pages" } },
+    { Names: ["/vera-hindsight"], State: "running", Status: "Up 3 hours (unhealthy)", Labels: { "com.docker.compose.service": "hindsight" } },
+    { Names: ["/vera-proxy"], State: "running", Status: "Up 3 hours (healthy)", Labels: { "com.docker.compose.service": "proxy" } },
+    { Names: ["/vera-openwa"], State: "running", Status: "Up 4 seconds (health: starting)", Labels: { "com.docker.compose.service": "openwa" } },
+    { Names: ["/vera-watch"], State: "exited", Status: "Exited (1) 5 minutes ago", Labels: { "com.docker.compose.service": "watch" } },
+    { Names: ["/vera-unlabelled"], State: "running", Status: "Up 1 hour", Labels: {} },
   ];
   const seen = [];
   const daemon = createServer((req, res) => {
@@ -58,7 +58,7 @@ test("guardedPs reads each service's state and the health word of its status thr
     assert.equal(await guardedPs({ socket: guardSocket, project: "other" }), null, "the guard refuses another project's list");
     assert.equal(seen.length, 1, "and the daemon was not asked");
     const refused = await new Promise((resolve, reject) => {
-      const req = request({ socketPath: guardSocket, method: "POST", path: "/containers/assistant-pages/stop" }, (res) => { res.resume(); res.on("end", () => resolve(res.statusCode)); });
+      const req = request({ socketPath: guardSocket, method: "POST", path: "/containers/vera-pages/stop" }, (res) => { res.resume(); res.on("end", () => resolve(res.statusCode)); });
       req.on("error", reject);
       req.end();
     });

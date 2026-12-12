@@ -11,14 +11,14 @@ test("no open handoff passes", async () => {
 });
 
 test("an open handoff inside its window is listed, not failed", async () => {
-  const open = [{ profile: "outpost", requestedBy: "assistant", requestedAt: "2026-10-05T11:50:00Z", deadline: "2026-10-05T12:10:00Z" }];
+  const open = [{ profile: "outpost", requestedBy: "vera", requestedAt: "2026-10-05T11:50:00Z", deadline: "2026-10-05T12:10:00Z" }];
   const r = await checkOpenHandoffs(tenant, health({ openHandoffs: open }), 1, NOW);
   assert.equal(r.status, "pass");
   assert.match(r.reason, /outpost/);
 });
 
 test("a handoff still open past its deadline fails", async () => {
-  const open = [{ profile: "outpost", requestedBy: "assistant", requestedAt: "2026-10-05T11:00:00Z", deadline: "2026-10-05T11:20:00Z" }];
+  const open = [{ profile: "outpost", requestedBy: "vera", requestedAt: "2026-10-05T11:00:00Z", deadline: "2026-10-05T11:20:00Z" }];
   const r = await checkOpenHandoffs(tenant, health({ openHandoffs: open }), 1, NOW);
   assert.equal(r.status, "fail");
   assert.match(r.reason, /past their deadline/);

@@ -24,10 +24,10 @@ test("a process gets a home, temp dir and roots of its own, removed when it ends
   for (let i = 0; i < 2; i++) {
     const { status, out } = underSandbox(
       `import fs from "node:fs"; import os from "node:os"; const e = process.env;
-       console.log(JSON.stringify({ home: e.HOME, tmp: os.tmpdir(), xdg: [e.XDG_CONFIG_HOME, e.XDG_CACHE_HOME, e.XDG_DATA_HOME, e.XDG_STATE_HOME, e.XDG_RUNTIME_DIR], roots: [e.ASSISTANT_CONFIG_HOME, e.ASSISTANT_TENANTS_ROOT, e.ASSISTANT_CLIENTS_DIR],
-         leaked: ["ASSISTANT_TENANT_DIR", "ASSISTANT_VAULT_KEY_FILE", "GH_TOKEN", "SSH_AUTH_SOCK", "ANTHROPIC_API_KEY", "LIBRECHAT_URL", "BROWSER_GATE_KEY"].filter((n) => n in e),
+       console.log(JSON.stringify({ home: e.HOME, tmp: os.tmpdir(), xdg: [e.XDG_CONFIG_HOME, e.XDG_CACHE_HOME, e.XDG_DATA_HOME, e.XDG_STATE_HOME, e.XDG_RUNTIME_DIR], roots: [e.VERA_CONFIG_HOME, e.VERA_TENANTS_ROOT, e.VERA_CLIENTS_DIR],
+         leaked: ["VERA_TENANT_DIR", "VERA_VAULT_KEY_FILE", "GH_TOKEN", "SSH_AUTH_SOCK", "ANTHROPIC_API_KEY", "LIBRECHAT_URL", "BROWSER_GATE_KEY"].filter((n) => n in e),
          kept: [e.CI, e.LANG, e.TZ], writable: fs.statSync(e.HOME).isDirectory() && fs.statSync(os.tmpdir()).isDirectory() }))`,
-      { HOME: "/home/real", ASSISTANT_TENANT_DIR: "/home/real/tenant", ASSISTANT_VAULT_KEY_FILE: "/home/real/vault.key", GH_TOKEN: "x", SSH_AUTH_SOCK: "/run/agent", ANTHROPIC_API_KEY: "k", LIBRECHAT_URL: "http://real", BROWSER_GATE_KEY: "k", XDG_CONFIG_HOME: "/home/real/.config", CI: "true", LANG: "C", TZ: "UTC" },
+      { HOME: "/home/real", VERA_TENANT_DIR: "/home/real/tenant", VERA_VAULT_KEY_FILE: "/home/real/vault.key", GH_TOKEN: "x", SSH_AUTH_SOCK: "/run/agent", ANTHROPIC_API_KEY: "k", LIBRECHAT_URL: "http://real", BROWSER_GATE_KEY: "k", XDG_CONFIG_HOME: "/home/real/.config", CI: "true", LANG: "C", TZ: "UTC" },
     );
     assert.equal(status, 0);
     assert.notEqual(out.home, "/home/real");
@@ -60,8 +60,8 @@ test("a process a test file starts keeps the variables the test sets for it, eve
     for (const name of ["a", "b"]) {
       writeFileSync(join(dir, `${name}.test.mjs`), `import { test } from "node:test"; import { spawnSync } from "node:child_process"; import { appendFileSync } from "node:fs";
         test("x", () => {
-          process.env.ASSISTANT_TENANT_DIR = "/tenant-of-the-test"; delete process.env.NODE_TEST_CONTEXT;
-          const child = spawnSync(process.execPath, ["-e", "console.log(JSON.stringify([process.env.HOME, process.env.ASSISTANT_TENANT_DIR]))"], { encoding: "utf8" });
+          process.env.VERA_TENANT_DIR = "/tenant-of-the-test"; delete process.env.NODE_TEST_CONTEXT;
+          const child = spawnSync(process.execPath, ["-e", "console.log(JSON.stringify([process.env.HOME, process.env.VERA_TENANT_DIR]))"], { encoding: "utf8" });
           appendFileSync(${JSON.stringify(join(dir, "seen.jsonl"))}, JSON.stringify({ file: ${JSON.stringify(name)}, home: process.env.HOME, child: JSON.parse(child.stdout) }) + "\\n");
         });`);
     }
@@ -128,8 +128,8 @@ test("a missing prerequisite is a skip with its reason on a developer machine an
 });
 
 test("an opt-in tier is off with its reason until named, in CI too", () => {
-  assert.match(optIn("ASSISTANT_REAL_OMP", "the omp binary", { CI: "true" }), /opt-in tier, off: set ASSISTANT_REAL_OMP/);
-  assert.equal(optIn("ASSISTANT_REAL_OMP", "the omp binary", { ASSISTANT_REAL_OMP: "/usr/bin/omp" }), false);
+  assert.match(optIn("VERA_REAL_OMP", "the omp binary", { CI: "true" }), /opt-in tier, off: set VERA_REAL_OMP/);
+  assert.equal(optIn("VERA_REAL_OMP", "the omp binary", { VERA_REAL_OMP: "/usr/bin/omp" }), false);
 });
 
 test("the test script of the repo runs through the preload", () => {

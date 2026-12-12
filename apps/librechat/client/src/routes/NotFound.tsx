@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * An address the head does not know (LOR-1060): a calm page inside the shared page frame, so the sidebar stays, with one
  * sentence and one way back to the chat. No stack, no log: nothing broke.

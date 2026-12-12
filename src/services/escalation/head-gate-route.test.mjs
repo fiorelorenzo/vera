@@ -236,7 +236,7 @@ test("/head/gate answers nobody without the key, and a keyed request is answered
   const ID_KEY = "i".repeat(64);
   writeFileSync(idKeyFile, `${ID_KEY}\n`, { mode: 0o600 });
   writeTenant(join(home, "tenant"));
-  const { child, base } = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "ESCALATION_PORT", env: { HOME: home, BROWSER_GATE_KEY_FILE: keyFile, BROWSER_DECISION_LOG: join(home, "d.jsonl"), ASSISTANT_TENANT_DIR: join(home, "tenant"), ASSISTANT_IDENTITY_KEY_FILE: idKeyFile } });
+  const { child, base } = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "ESCALATION_PORT", env: { HOME: home, BROWSER_GATE_KEY_FILE: keyFile, BROWSER_DECISION_LOG: join(home, "d.jsonl"), VERA_TENANT_DIR: join(home, "tenant"), VERA_IDENTITY_KEY_FILE: idKeyFile } });
   t.after(() => { child.kill("SIGTERM"); rmSync(home, { recursive: true, force: true }); });
   const KEY = "e".repeat(64);
   const post = async (path, { key, headers } = {}) => {

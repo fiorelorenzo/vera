@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // LOR-1152: `vera-lease`, the worker image's way to use a key it holds a grant on. A run is given no key and no token in its environment: only the ADDRESS of its own channel on the
-// dispatch service (ASSISTANT_RUN_CHANNEL, forwarded by agent-entry.mjs to the channel's socket) and the run's own KEY for it (ASSISTANT_RUN_KEY), which opens that one run's routes until it
+// dispatch service (VERA_RUN_CHANNEL, forwarded by agent-entry.mjs to the channel's socket) and the run's own KEY for it (VERA_RUN_KEY), which opens that one run's routes until it
 // ends. This asks the channel for a LEASE on a key (`docs/servers/secrets-broker.md`), reads the value under it, turns it into what a tool expects, and gives the lease back. The value is
 // in the memory of this process and, for the command it runs, in that command's environment or in a file that is removed when the command ends: never in the run's own environment, never in a
 // file that outlives its use, never on a command line.
@@ -29,7 +29,7 @@ import { dirname, join, resolve } from "node:path";
 const SECRET_NAME = /^[a-z][a-z0-9-]{0,62}$/;
 const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** Variables a key may not set in a child: the ones that change what it loads, runs or where it looks. */
-const ENV_REFUSED = /^(PATH|HOME|SHELL|IFS|PROMPT_COMMAND|BASH_ENV|BASH_FUNC_.*|ENV|NODE_OPTIONS|NODE_PATH|LD_[A-Z0-9_]+|DYLD_[A-Z0-9_]+|PYTHON(?:PATH|STARTUP|HOME|SAFEPATH)|PERL5(?:OPT|LIB)|RUBY(?:OPT|LIB)|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS|GIT_(?:SSH|SSH_COMMAND|CONFIG.*|EXEC_PATH|ASKPASS)|SSH_ASKPASS|ASSISTANT_[A-Z_]+)$/;
+const ENV_REFUSED = /^(PATH|HOME|SHELL|IFS|PROMPT_COMMAND|BASH_ENV|BASH_FUNC_.*|ENV|NODE_OPTIONS|NODE_PATH|LD_[A-Z0-9_]+|DYLD_[A-Z0-9_]+|PYTHON(?:PATH|STARTUP|HOME|SAFEPATH)|PERL5(?:OPT|LIB)|RUBY(?:OPT|LIB)|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS|GIT_(?:SSH|SSH_COMMAND|CONFIG.*|EXEC_PATH|ASKPASS)|SSH_ASKPASS|VERA_[A-Z_]+)$/;
 const DEFAULT_TTL = 60;
 /** How long a command waits for the person to answer a key that asks first: the gate lives as long. */
 const ASK_WAIT_MS = 10 * 60_000;
@@ -42,9 +42,9 @@ const fail = (message) => Object.assign(new Error(message), { expected: true });
 // ---- the run's channel ------------------------------------------------------------------------------------------------------------
 
 function channel() {
-  const base = process.env.ASSISTANT_RUN_CHANNEL;
-  const key = process.env.ASSISTANT_RUN_KEY;
-  if (!base || !key) throw fail("this run has no channel to lease keys through (ASSISTANT_RUN_CHANNEL and ASSISTANT_RUN_KEY are not set)");
+  const base = process.env.VERA_RUN_CHANNEL;
+  const key = process.env.VERA_RUN_KEY;
+  if (!base || !key) throw fail("this run has no channel to lease keys through (VERA_RUN_CHANNEL and VERA_RUN_KEY are not set)");
   return { base: base.replace(/\/+$/, ""), key };
 }
 

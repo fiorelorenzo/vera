@@ -1,5 +1,5 @@
 // LOR-1148: what the installation holds, found where it is kept, as the records of the secret index (`src/secrets/secret-index.mjs`). Reads the tenant and the
-// directories; writes nothing. Run at the Settings service's start (`reconcileIndex`, which writes the index and nothing else) and by `assistant vault`.
+// directories; writes nothing. Run at the Settings service's start (`reconcileIndex`, which writes the index and nothing else) and by `veractl vault`.
 //
 // Where each kind of secret is (and so what this reads):
 //   - the tenant's credentials (`credentials:`): a file of the tenant's credentials folder, or a `{ path }` of the shared folder; bare or an envelope bound to `<tenant>/<ref>`
@@ -21,7 +21,7 @@ import { isPersonal, ownerOf } from "./personal.mjs";
 import { refsOfServer } from "./servers.mjs";
 
 /** The Settings service's own state directory for a tenant (`<state>/settings`, where `wire.mjs` keeps its audit trail and jobs and `github.mjs` its records). */
-export const settingsDirOf = (tenantId, env = process.env) => join(env.ASSISTANT_STATE_DIR ?? defaultStateDir(tenantId), "settings");
+export const settingsDirOf = (tenantId, env = process.env) => join(env.VERA_STATE_DIR ?? defaultStateDir(tenantId), "settings");
 
 /** The directories the records' stores are under, for this tenant, this environment and this Settings state directory. */
 export function secretRoots({ tenant, env = process.env, settingsDir }) {
@@ -29,7 +29,7 @@ export function secretRoots({ tenant, env = process.env, settingsDir }) {
     credentials: credentialRootFor(tenant, clientsDir(env)),
     clients: clientsDir(env),
     github: join(settingsDir, "github"),
-    data: env.ASSISTANT_DATA ?? join(dirname(settingsDir), "data"),
+    data: env.VERA_DATA ?? join(dirname(settingsDir), "data"),
   };
 }
 

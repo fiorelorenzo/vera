@@ -8,7 +8,7 @@ import { useRenameBrowser } from '../useBrowsers';
 import type { BrowserProfile } from '../useBrowsers';
 import { browserName } from './browserName';
 
-/** The longest name the service keeps (`MAX_LABEL` in `packages/settings/browsers.mjs`). */
+/** The longest name the service keeps (`MAX_LABEL` in `src/services/settings/browsers.mjs`). */
 const MAX_LABEL = 60;
 
 /**

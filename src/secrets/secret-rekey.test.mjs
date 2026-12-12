@@ -15,7 +15,7 @@ const val = (name) => `value-of-${name}-${Math.random().toString(36).slice(2)}`;
 /** A small installation of every kind of store: the values it holds, sealed under its one key. */
 function install({ names = ["a", "b", "c"] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "rekey-"));
-  const env = { ASSISTANT_VAULT_KEY_FILE: join(dir, "config", "vault.key") };
+  const env = { VERA_VAULT_KEY_FILE: join(dir, "config", "vault.key") };
   const key = loadVaultKey({ env, create: true });
   const roots = { credentials: join(dir, "cred"), clients: join(dir, "clients"), github: join(dir, "github"), data: join(dir, "data") };
   for (const root of Object.values(roots)) mkdirSync(root, { recursive: true });
@@ -163,7 +163,7 @@ test("a value that does not open stays where it is, is named, keeps the old key 
 
 test("an installation that seals nothing has no key to change, and a rekey does not make one", () => {
   const dir = mkdtempSync(join(tmpdir(), "rekey-none-"));
-  const env = { ASSISTANT_VAULT_KEY_FILE: join(dir, "vault.key") };
+  const env = { VERA_VAULT_KEY_FILE: join(dir, "vault.key") };
   const roots = { credentials: dir };
   writeFileSync(join(dir, "plain.token"), "bare\n");
   const records = [{ id: "credential/plain", type: "token", class: "shared", owner: null, roles: [], origin: "credential", note: null, store: { kind: "sealed-file", root: "credentials", path: "plain.token", aad: "t/plain" } }];

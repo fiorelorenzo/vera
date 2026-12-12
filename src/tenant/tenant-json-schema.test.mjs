@@ -70,7 +70,7 @@ test("every group and every restart class is used, and ids are unique", () => {
 test("the exported JSON Schema carries the metadata on every property node", () => {
   const schema = tenantJsonSchema();
   assert.equal(schema.$schema, "https://json-schema.org/draft/2020-12/schema");
-  assert.deepEqual(schema["x-assistant"].groups.map((g) => g.id), GROUPS.map((g) => g.id));
+  assert.deepEqual(schema["x-vera"].groups.map((g) => g.id), GROUPS.map((g) => g.id));
 
   const missing = [];
   const visit = (node, path) => {
@@ -78,7 +78,7 @@ test("the exported JSON Schema carries the metadata on every property node", () 
     if (node.properties) {
       for (const [key, child] of Object.entries(node.properties)) {
         const childPath = path ? `${path}.${key}` : key;
-        const meta = child["x-assistant"];
+        const meta = child["x-vera"];
         if (!meta || !meta.label?.en || !meta.label?.it || !meta.help?.en || !meta.help?.it || !meta.group || !meta.restart) missing.push(childPath);
         visit(child, childPath);
       }
@@ -94,9 +94,9 @@ test("the exported JSON Schema carries the metadata on every property node", () 
   assert.equal(dispatch.maxLiveRuns.default, 2);
   assert.equal(dispatch.maxLiveRuns.maximum, 16);
   assert.equal(dispatch.maxLiveRuns.type, "integer");
-  assert.equal(dispatch.maxLiveRuns["x-assistant"].help.en, "How many runs may be live at once on this machine.", "the zod .describe() text is the English help");
-  assert.equal(dispatch.maxLiveRuns.description, dispatch.maxLiveRuns["x-assistant"].help.en);
-  assert.deepEqual(schema.properties.features.properties.dispatch["x-assistant"].services, ["dispatch"]);
+  assert.equal(dispatch.maxLiveRuns["x-vera"].help.en, "How many runs may be live at once on this machine.", "the zod .describe() text is the English help");
+  assert.equal(dispatch.maxLiveRuns.description, dispatch.maxLiveRuns["x-vera"].help.en);
+  assert.deepEqual(schema.properties.features.properties.dispatch["x-vera"].services, ["dispatch"]);
   assert.ok(schema.required.includes("persona") && !schema.required.includes("owner"));
 });
 

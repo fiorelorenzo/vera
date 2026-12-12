@@ -1,4 +1,4 @@
-// `assistant browser <reset|token> --tenant <id> [--voice <name>]` (LOR-529): the operator's two
+// `veractl browser <reset|token> --tenant <id> [--voice <name>]` (LOR-529): the operator's two
 // levers on a tenant's browsers (`features.browser`).
 //
 //   reset  removes the voice's browser container and deletes its profile volume, so the next

@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The root voice's face where its mark would be (LOR-1015). With the tenant's switch and the person's both on it is the `Face`,
  * painted from the tenant's palette; with either off it is `fallback`, the mark the surface drew before the face existed, so

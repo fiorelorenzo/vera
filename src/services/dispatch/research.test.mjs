@@ -21,7 +21,7 @@ const tenantDir = join(home, "tenant");
 writeTenant(tenantDir);
 const keyFile = join(home, "identity.key");
 writeFileSync(keyFile, `${KEY}\n`);
-Object.assign(process.env, { HOME: home, TMPDIR: join(home, ".cache/tmp"), ASSISTANT_TENANT_DIR: tenantDir, DISPATCH_DRY_RUN: "1", ASSISTANT_IDENTITY_KEY_FILE: keyFile });
+Object.assign(process.env, { HOME: home, TMPDIR: join(home, ".cache/tmp"), VERA_TENANT_DIR: tenantDir, DISPATCH_DRY_RUN: "1", VERA_IDENTITY_KEY_FILE: keyFile });
 // The detached materializer a dry run starts is a child of this test process: it must not inherit the runner's test context.
 delete process.env.NODE_TEST_CONTEXT;
 const dispatch = await import("./dispatch.mjs");
@@ -152,7 +152,7 @@ const listTools = async (who) => {
 };
 
 before(async () => {
-  const started = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "DISPATCH_PORT", env: { HOME: home, ASSISTANT_CLIENTS_DIR: join(home, "clients") } });
+  const started = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "DISPATCH_PORT", env: { HOME: home, VERA_CLIENTS_DIR: join(home, "clients") } });
   child = started.child;
   serverOutput = started.output;
   base = started.base;

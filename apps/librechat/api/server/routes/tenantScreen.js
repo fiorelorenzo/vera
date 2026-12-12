@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The person's take-over of a Chrome profile's screen, inside the head (LOR-674). The host's escalation service
  * serves the screen as a WebSocket carrying raw RFB, but only to a caller that has its own handoff open on the

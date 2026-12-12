@@ -420,7 +420,7 @@ describe('listMemoryItems with a bank per person (LOR-638)', () => {
   beforeEach(() => {
     saved.url = process.env.TENANT_MEMORY_URL;
     saved.access = process.env.TENANT_ACCESS;
-    process.env.TENANT_MEMORY_URL = `${base()}/v1/default/banks/{{ASSISTANT_USER_BANK}}`;
+    process.env.TENANT_MEMORY_URL = `${base()}/v1/default/banks/{{VERA_USER_BANK}}`;
     process.env.TENANT_ACCESS = JSON.stringify({
       owner: 'owner@example.com',
       ownerUserId: owner.id,

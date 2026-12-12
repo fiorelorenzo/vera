@@ -9,7 +9,7 @@ import { renderEnv, renderSecrets, memoryBank, groupMemoryBank, hindsightOrigin,
 import { useAnthropic, useBedrock, useVertex } from "../tenant/tenant-models.fixture.mjs";
 
 // The identity key is created under the config home (LOR-637): a scratch one, never the real one.
-process.env.ASSISTANT_CONFIG_HOME = (await import("node:fs")).mkdtempSync((await import("node:path")).join((await import("node:os")).tmpdir(), "render-config-home-"));
+process.env.VERA_CONFIG_HOME = (await import("node:fs")).mkdtempSync((await import("node:path")).join((await import("node:os")).tmpdir(), "render-config-home-"));
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -24,7 +24,7 @@ function fixtureTenant() {
 }
 
 /** The generated keys (browser gate, identity) are not credentials this tenant declared; these tests are about the declared ones. */
-const GENERATED_KEYS = ["BROWSER_GATE_KEY=", "ASSISTANT_IDENTITY_KEY=", "MEMORY_GATE_KEY="];
+const GENERATED_KEYS = ["BROWSER_GATE_KEY=", "VERA_IDENTITY_KEY=", "MEMORY_GATE_KEY="];
 const withoutGateKey = (text) => text.split("\n").filter((line) => !GENERATED_KEYS.some((key) => line.startsWith(key))).join("\n");
 
 /** A scratch directory with credential files laid out the way `renderSecrets` expects. */
@@ -40,9 +40,9 @@ function scratchClientsDir(files) {
 
 test("renderEnv resolves every {{token}} the template declares", () => {
   const text = renderEnv(fixtureTenant());
-  assert.doesNotMatch(text, /\{\{(?!ASSISTANT_USER_BANK)/);
+  assert.doesNotMatch(text, /\{\{(?!VERA_USER_BANK)/);
   assert.match(text, /APP_TITLE=Aria\n/);
-  assert.match(text, /DOMAIN_CLIENT=https:\/\/assistant\.homebase\.example\.com\n/);
+  assert.match(text, /DOMAIN_CLIENT=https:\/\/vera\.homebase\.example\.com\n/);
   assert.match(text, /ALLOW_EMAIL_LOGIN=true\n/);
   assert.match(text, /ALLOW_SOCIAL_LOGIN=false\n/);
   assert.match(text, /ANTHROPIC_MODELS=claude-sonnet-4-5-20250929,claude-haiku-4-5-20251001/);
@@ -56,7 +56,7 @@ test("CUSTOM_FOOTER carries tenant.footer; HELP_AND_FAQ_URL only when the tenant
   const withoutHelp = renderEnv(fixtureTenant());
   assert.match(withoutHelp, /^CUSTOM_FOOTER=Aria · assistant$/m);
   assert.doesNotMatch(withoutHelp, /^HELP_AND_FAQ_URL=/m);
-  assert.doesNotMatch(withoutHelp, /\{\{(?!ASSISTANT_USER_BANK)/);
+  assert.doesNotMatch(withoutHelp, /\{\{(?!VERA_USER_BANK)/);
 
   const tenant = fixtureTenant();
   tenant.helpUrl = "https://homebase.example.com/guida";
@@ -143,7 +143,7 @@ test("endpoint anthropic: the key ref lives in secrets.env, not a placeholder li
   assert.match(text, /^ANTHROPIC_MODELS=claude-sonnet-4-5-20250929/m);
   assert.doesNotMatch(text, /^BEDROCK_AWS_MODELS=/m);
   assert.doesNotMatch(text, /^ANTHROPIC_USE_VERTEX=/m);
-  assert.doesNotMatch(text, /\{\{(?!ASSISTANT_USER_BANK)/);
+  assert.doesNotMatch(text, /\{\{(?!VERA_USER_BANK)/);
 });
 
 test("endpoint bedrock: BEDROCK_AWS_MODELS/BEDROCK_AWS_DEFAULT_REGION from the provider's models/region, no static AWS key anywhere", () => {
@@ -153,7 +153,7 @@ test("endpoint bedrock: BEDROCK_AWS_MODELS/BEDROCK_AWS_DEFAULT_REGION from the p
   assert.doesNotMatch(text, /AWS_ACCESS_KEY_ID/);
   assert.doesNotMatch(text, /^ANTHROPIC_API_KEY=/m);
   assert.doesNotMatch(text, /^ANTHROPIC_MODELS=/m);
-  assert.doesNotMatch(text, /\{\{(?!ASSISTANT_USER_BANK)/);
+  assert.doesNotMatch(text, /\{\{(?!VERA_USER_BANK)/);
 });
 
 // LOR-399: guardrail/inferenceProfileArn are `endpoints.bedrock` (librechat.yaml) fields, not
@@ -170,7 +170,7 @@ test("endpoint bedrock: a guardrail and an application inference profile change 
   assert.match(text, /^BEDROCK_AWS_DEFAULT_REGION=eu$/m);
   assert.doesNotMatch(text, /guardrail/i);
   assert.doesNotMatch(text, /inference-profile/i);
-  assert.doesNotMatch(text, /\{\{(?!ASSISTANT_USER_BANK)/);
+  assert.doesNotMatch(text, /\{\{(?!VERA_USER_BANK)/);
 });
 
 test("endpoint vertex: ANTHROPIC_VERTEX_REGION from the provider's region, not GOOGLE_LOC (which drives the separate google/Gemini endpoint upstream)", () => {
@@ -181,7 +181,7 @@ test("endpoint vertex: ANTHROPIC_VERTEX_REGION from the provider's region, not G
   assert.match(text, /^ANTHROPIC_MODELS=claude-sonnet-4-5-20250929/m);
   assert.doesNotMatch(text, /^ANTHROPIC_API_KEY=/m);
   assert.doesNotMatch(text, /^BEDROCK_AWS_MODELS=/m);
-  assert.doesNotMatch(text, /\{\{(?!ASSISTANT_USER_BANK)/);
+  assert.doesNotMatch(text, /\{\{(?!VERA_USER_BANK)/);
 });
 
 // An Anthropic provider with a `baseURL` (a proxy or a test double in front of it) is the head's `ANTHROPIC_REVERSE_PROXY`, trailing slash dropped; without one there is no line.
@@ -191,7 +191,7 @@ test("endpoint anthropic with a baseURL: ANTHROPIC_REVERSE_PROXY carries it, and
   tenant.models.providers[0].baseURL = "http://198.51.100.7:9000/";
   const text = renderEnv(tenant);
   assert.match(text, /^ANTHROPIC_REVERSE_PROXY=http:\/\/198\.51\.100\.7:9000$/m);
-  assert.doesNotMatch(text, /\{\{(?!ASSISTANT_USER_BANK)/);
+  assert.doesNotMatch(text, /\{\{(?!VERA_USER_BANK)/);
 });
 
 test("auth.kind google-sso: OPENID_* plus ALLOW_SOCIAL_REGISTRATION=true, never ALLOW_EMAIL_LOGIN=true", () => {
@@ -202,7 +202,7 @@ test("auth.kind google-sso: OPENID_* plus ALLOW_SOCIAL_REGISTRATION=true, never 
   assert.match(text, /^ALLOW_SOCIAL_REGISTRATION=true$/m);
   assert.match(text, /^ALLOW_EMAIL_LOGIN=false$/m);
   assert.doesNotMatch(text, /^ALLOW_EMAIL_LOGIN=true$/m);
-  assert.doesNotMatch(text, /\{\{(?!ASSISTANT_USER_BANK)/);
+  assert.doesNotMatch(text, /\{\{(?!VERA_USER_BANK)/);
 });
 
 test("auth.kind email-only never renders the OPENID_* block", () => {
@@ -250,7 +250,7 @@ test("the checked-in template has no leftover {{ once every declared token is su
   const text = readFileSync(DEFAULT_TEMPLATE_PATH, "utf8");
   const rendered = renderEnv(fixtureTenant());
   assert.ok(text.includes("{{appTitle}}"));
-  assert.doesNotMatch(rendered, /\{\{(?!ASSISTANT_USER_BANK)/);
+  assert.doesNotMatch(rendered, /\{\{(?!VERA_USER_BANK)/);
 });
 
 test("renderSecrets writes the browser-gate key for a tenant with a browser mount, once: a second render keeps it", async () => {
@@ -473,7 +473,7 @@ test("DEPLOYMENT_SKILLS_DIR lists the product's trees, then the team's skills, a
   assert.doesNotMatch(both, /DEPLOYMENT_SKILLS_OWNER_DIRS/, "no directory of the working copy is a person's own any more");
   assert.match(both, /^DEPLOYMENT_SKILLS_OPTIONAL_DIRS=\/skills\/team$/m, "the head starts before the service has made the team directory");
   assert.match(both, /^TENANT_SKILLS_URL=http:\/\/127\.0\.0\.1:\d+$/m);
-  assert.doesNotMatch(both, /\{\{(?!ASSISTANT_USER_BANK)/);
+  assert.doesNotMatch(both, /\{\{(?!VERA_USER_BANK)/);
   const teamOnly = fixtureTenant();
   teamOnly.features = { ...teamOnly.features, skills: true };
   teamOnly.skillTrees = { ...teamOnly.skillTrees, head: false };
@@ -502,7 +502,7 @@ test("the people directory and the voice map are rendered only with the skills f
   assert.deepEqual(JSON.parse(line.slice("TENANT_VOICE_AGENTS='".length, -1)), { agent_first: first.id, agent_second: second.id });
   // a first render, before the agent sync ran: an empty map, still valid JSON
   assert.match(renderEnv(tenant), /^TENANT_VOICE_AGENTS='\{\}'$/m);
-  assert.doesNotMatch(text, /\{\{(?!ASSISTANT_USER_BANK)/);
+  assert.doesNotMatch(text, /\{\{(?!VERA_USER_BANK)/);
 });
 
 // LOR-597: the head lists dispatched runs (the tasks tray) only for a tenant that has a dispatch layer.
@@ -511,7 +511,7 @@ test("TENANT_DISPATCH_ENABLED is rendered for a tenant with features.dispatch an
   assert.equal(tenant.features.dispatch, true);
   const on = renderEnv(tenant);
   assert.match(on, /^TENANT_DISPATCH_ENABLED=true$/m);
-  assert.doesNotMatch(on, /\{\{(?!ASSISTANT_USER_BANK)/);
+  assert.doesNotMatch(on, /\{\{(?!VERA_USER_BANK)/);
 
   tenant.features.dispatch = false;
   assert.doesNotMatch(renderEnv(tenant), /TENANT_DISPATCH_ENABLED/);
@@ -523,7 +523,7 @@ test("TENANT_ESCALATION_ENABLED is rendered for a tenant with features.escalatio
   assert.equal(tenant.features.escalation, true);
   const on = renderEnv(tenant);
   assert.match(on, /^TENANT_ESCALATION_ENABLED=true$/m);
-  assert.doesNotMatch(on, /\{\{(?!ASSISTANT_USER_BANK)/);
+  assert.doesNotMatch(on, /\{\{(?!VERA_USER_BANK)/);
 
   tenant.features.escalation = false;
   assert.doesNotMatch(renderEnv(tenant), /TENANT_ESCALATION_ENABLED/);
@@ -541,7 +541,7 @@ test("TENANT_ARTIFACTS_DIR appears only when features.artifacts is on", () => {
   assert.match(on, /^TENANT_ARTIFACTS_URL=http:\/\/127\.0\.0\.1:8327$/m, "the default port when the tenant has no artifacts server entry");
   tenant.artifacts = { retentionDays: 30, noticeDays: 21 };
   assert.match(renderEnv(tenant), /^TENANT_ARTIFACTS_RETENTION_DAYS=30$/m);
-  assert.doesNotMatch(on, /\{\{(?!ASSISTANT_USER_BANK)/);
+  assert.doesNotMatch(on, /\{\{(?!VERA_USER_BANK)/);
   tenant.features.artifacts = false;
   assert.doesNotMatch(renderEnv(tenant), /TENANT_ARTIFACTS_DIR/);
 });
@@ -551,7 +551,7 @@ test("TENANT_BROWSER_PANEL and the live service's address appear only when featu
   const on = renderEnv(fixtureTenant());
   assert.match(on, /^TENANT_BROWSER_PANEL=true$/m);
   assert.match(on, /^TENANT_BROWSER_LIVE_URL=http:\/\/127\.0\.0\.1:8326$/m);
-  assert.doesNotMatch(on, /\{\{(?!ASSISTANT_USER_BANK)/);
+  assert.doesNotMatch(on, /\{\{(?!VERA_USER_BANK)/);
   const tenant = fixtureTenant();
   tenant.features.browserPanel = false;
   assert.doesNotMatch(renderEnv(tenant), /TENANT_BROWSER/);
@@ -609,13 +609,13 @@ test("TENANT_TIMEZONE is rendered only when tenant.locale.timezone is set", () =
 test("the memory page's bank is the signed-in person's, at the personal memory server's own origin", () => {
   const tenant = fixtureTenant();
   assert.deepEqual(memoryBank(tenant), {
-    url: "http://172.30.6.10:8888/v1/default/banks/{{ASSISTANT_USER_BANK}}",
+    url: "http://172.30.6.10:8888/v1/default/banks/{{VERA_USER_BANK}}",
     ref: "HINDSIGHT_API_KEY",
   });
   const text = renderEnv(tenant);
-  assert.match(text, /^TENANT_MEMORY_URL=http:\/\/172\.30\.6\.10:8888\/v1\/default\/banks\/\{\{ASSISTANT_USER_BANK\}\}$/m);
+  assert.match(text, /^TENANT_MEMORY_URL=http:\/\/172\.30\.6\.10:8888\/v1\/default\/banks\/\{\{VERA_USER_BANK\}\}$/m);
   assert.doesNotMatch(text, /^TENANT_MEMORY_API_KEY=/m);
-  assert.doesNotMatch(text, /\{\{(?!ASSISTANT_USER_BANK)/);
+  assert.doesNotMatch(text, /\{\{(?!VERA_USER_BANK)/);
 });
 
 test("a tenant without memory renders no bank, no URL and no key", () => {
@@ -648,7 +648,7 @@ test("the bank is the placeholder the head fills, not a path the server URL carr
       ? { ...server, identity: "a bank/with ../odd chars", transport: { kind: "streamable-http", url: "http://127.0.0.1:8333/mcp/bank-path/" } }
       : server,
   );
-  assert.equal(memoryBank(tenant).url, "http://172.30.6.10:8888/v1/default/banks/{{ASSISTANT_USER_BANK}}");
+  assert.equal(memoryBank(tenant).url, "http://172.30.6.10:8888/v1/default/banks/{{VERA_USER_BANK}}");
 });
 
 test("a memory server that is not an HTTP header-authenticated one gives no bank", () => {
@@ -676,10 +676,10 @@ test("the identity key is rendered for every tenant, 64 hex characters, and a se
   tenant.credentials = { HINDSIGHT_API_KEY: "hindsight.token" };
   try {
     const first = readFileSync(renderSecrets(tenant, { clientsDir, outDir }).path, "utf8");
-    const key = /^ASSISTANT_IDENTITY_KEY=([0-9a-f]{64})$/m.exec(first)?.[1];
+    const key = /^VERA_IDENTITY_KEY=([0-9a-f]{64})$/m.exec(first)?.[1];
     assert.ok(key, "the key line is there");
     assert.notEqual(key, /^BROWSER_GATE_KEY=(.*)$/m.exec(first)?.[1], "it is not the browser gate's key");
-    assert.match(readFileSync(renderSecrets(tenant, { clientsDir, outDir }).path, "utf8"), new RegExp(`^ASSISTANT_IDENTITY_KEY=${key}$`, "m"));
+    assert.match(readFileSync(renderSecrets(tenant, { clientsDir, outDir }).path, "utf8"), new RegExp(`^VERA_IDENTITY_KEY=${key}$`, "m"));
   } finally {
     rmSync(clientsDir, { recursive: true, force: true });
     rmSync(outDir, { recursive: true, force: true });
@@ -706,12 +706,12 @@ test("TENANT_ACCESS is rendered for every tenant, carrying no secret, and TENANT
 test("a per-user memory server renders the page URL with the bank placeholder, google-sso included", () => {
   const tenant = fixtureTenant();
   tenant.auth = { ...tenant.auth, kind: "google-sso" };
-  assert.equal(memoryBank(tenant).url, "http://172.30.6.10:8888/v1/default/banks/{{ASSISTANT_USER_BANK}}");
+  assert.equal(memoryBank(tenant).url, "http://172.30.6.10:8888/v1/default/banks/{{VERA_USER_BANK}}");
 });
 
 test("the rendered env of a per-user memory tenant carries TENANT_MEMORY_URL with the placeholder intact", () => {
   const tenant = fixtureTenant();
-  assert.match(renderEnv(tenant), /^TENANT_MEMORY_URL=http:\/\/172\.30\.6\.10:8888\/v1\/default\/banks\/\{\{ASSISTANT_USER_BANK\}\}$/m);
+  assert.match(renderEnv(tenant), /^TENANT_MEMORY_URL=http:\/\/172\.30\.6\.10:8888\/v1\/default\/banks\/\{\{VERA_USER_BANK\}\}$/m);
 });
 
 // LOR-638: the page reads Hindsight itself (not the gate the memory servers point at), personal and group. LOR-873: its one write, the cleanup, is the gate's.
@@ -720,14 +720,14 @@ test("the memory page reads on Hindsight's origin, cleans up and manages memory 
   const tenant = fixtureTenant();
   const text = renderEnv(tenant);
   assert.match(text, /^TENANT_GROUP_MEMORY_URL=http:\/\/172\.30\.6\.10:8888\/v1\/default\/banks\/team-homebase$/m);
-  assert.deepEqual(text.match(/^[A-Z_]+=.*:8333.*$/gm), ["TENANT_MEMORY_CLEANUP_URL=http://127.0.0.1:8333/cleanup/{{ASSISTANT_USER_BANK}}", "TENANT_MEMORY_GATE_URL=http://127.0.0.1:8333"], "the cleanup and the keys are what the page asks the gate");
+  assert.deepEqual(text.match(/^[A-Z_]+=.*:8333.*$/gm), ["TENANT_MEMORY_CLEANUP_URL=http://127.0.0.1:8333/cleanup/{{VERA_USER_BANK}}", "TENANT_MEMORY_GATE_URL=http://127.0.0.1:8333"], "the cleanup and the keys are what the page asks the gate");
   assert.deepEqual(groupMemoryBank(tenant), { url: "http://172.30.6.10:8888/v1/default/banks/team-homebase", ref: "HINDSIGHT_API_KEY" });
 });
 
 test("Hindsight's origin follows MEMORY_GATE_HINDSIGHT_URL, the address the gate forwards to", () => {
   const env = { MEMORY_GATE_HINDSIGHT_URL: "http://10.0.0.5:9000/some/path" };
   assert.equal(hindsightOrigin(env), "http://10.0.0.5:9000");
-  assert.equal(memoryBank(fixtureTenant(), env).url, "http://10.0.0.5:9000/v1/default/banks/{{ASSISTANT_USER_BANK}}");
+  assert.equal(memoryBank(fixtureTenant(), env).url, "http://10.0.0.5:9000/v1/default/banks/{{VERA_USER_BANK}}");
   // LOR-763: an install's own Hindsight is at its fixed address on the memory bridge.
   assert.equal(hindsightOrigin({}), "http://172.30.6.10:8888");
 });

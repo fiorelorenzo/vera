@@ -30,7 +30,7 @@ const dispatchLines = [
   "    owners: [alice@example.com, carol@example.com]",
 ];
 writeTenant(tenantDir, { dispatch: dispatchLines });
-Object.assign(process.env, { HOME: home, TMPDIR: join(home, ".cache/tmp"), ASSISTANT_TENANT_DIR: tenantDir, ASSISTANT_CLIENTS_DIR: join(home, "clients") });
+Object.assign(process.env, { HOME: home, TMPDIR: join(home, ".cache/tmp"), VERA_TENANT_DIR: tenantDir, VERA_CLIENTS_DIR: join(home, "clients") });
 // The tenant of the fixture has harness `local`: a real runner lists the folders, and nothing here starts an agent.
 const dispatch = await import("./dispatch.mjs");
 after(() => rmSync(home, { recursive: true, force: true }));
@@ -55,7 +55,7 @@ test("a personal repository is offered to its owners only, an administrator incl
 
 test("a repository being removed is offered to nobody", async () => {
   const file = repoSyncStateFile(home);
-  mkdirSync(join(home, ".local/state/assistant-repos"), { recursive: true });
+  mkdirSync(join(home, ".local/state/vera-repos"), { recursive: true });
   const record = (state) => writeFileSync(file, JSON.stringify({ version: 1, repos: { diary: { url: "https://github.com/acme/diary", state }, open: { url: "https://github.com/acme/open", state } } }));
   record("removing");
   assert.deepEqual(await names(caller(USERS.alice)), ["hand-placed", "shared-diary", "widgets"], "diary and open are on their way out");

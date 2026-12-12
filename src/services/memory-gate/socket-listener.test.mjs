@@ -42,5 +42,5 @@ test("a socket a killed service left behind is replaced, and a file that is not 
 
 test("a directory that is not there says so, with the path and who makes it", async () => {
   const path = join(dir, "nope", "a.sock");
-  await assert.rejects(listenOnSocket({ create: answer, path }), (err) => err.message.includes(path) && /directory does not exist \(the installer and `assistant up` make it\)/.test(err.message));
+  await assert.rejects(listenOnSocket({ create: answer, path }), (err) => err.message.includes(path) && /directory does not exist \(the installer and `veractl up` make it\)/.test(err.message));
 });

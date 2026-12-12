@@ -72,7 +72,7 @@ test("the agents' environment names credentials that exist, and never a variable
   const withEnv = (workerEnv) => (d) => { agentsOn(d); d.containerHarness = { workerEnv }; };
   assert.deepEqual(load((d) => { withEnv({ OPENAI_API_KEY: "CRM_ACME_CLIENT_ID" })(d); }).containerHarness.workerEnv, { OPENAI_API_KEY: "CRM_ACME_CLIENT_ID" });
   assert.throws(() => load(withEnv({ OPENAI_API_KEY: "NOPE" })), /names undefined credential "NOPE"/);
-  for (const name of ["PATH", "HOME", "LD_PRELOAD", "NODE_OPTIONS", "GIT_SSH_COMMAND", "ASSISTANT_TENANT_DIR", "DOCKER_HOST", "NPM_CONFIG_REGISTRY"]) {
+  for (const name of ["PATH", "HOME", "LD_PRELOAD", "NODE_OPTIONS", "GIT_SSH_COMMAND", "VERA_TENANT_DIR", "DOCKER_HOST", "NPM_CONFIG_REGISTRY"]) {
     assert.throws(() => load(withEnv({ [name]: "CRM_ACME_CLIENT_ID" })), /cannot be set for a coding agent/, name);
   }
   assert.throws(() => load(withEnv({ "lower-case": "CRM_ACME_CLIENT_ID" })), /an environment variable name/);

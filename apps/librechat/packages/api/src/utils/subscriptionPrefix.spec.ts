@@ -25,7 +25,7 @@ const MAP = {
 
 const saved = {
   providers: process.env.TENANT_MODEL_PROVIDERS,
-  key: process.env.ASSISTANT_IDENTITY_KEY,
+  key: process.env.VERA_IDENTITY_KEY,
   settingsUrl: process.env.TENANT_SETTINGS_URL,
   settingsKey: process.env.TENANT_SETTINGS_API_KEY,
 };
@@ -35,13 +35,13 @@ const sentBody = (fetchMock: jest.Mock, call = 0) =>
 
 beforeEach(() => {
   process.env.TENANT_MODEL_PROVIDERS = JSON.stringify(MAP);
-  process.env.ASSISTANT_IDENTITY_KEY = KEY;
+  process.env.VERA_IDENTITY_KEY = KEY;
 });
 
 afterEach(() => {
   for (const [name, value] of [
     ['TENANT_MODEL_PROVIDERS', saved.providers],
-    ['ASSISTANT_IDENTITY_KEY', saved.key],
+    ['VERA_IDENTITY_KEY', saved.key],
     ['TENANT_SETTINGS_URL', saved.settingsUrl],
     ['TENANT_SETTINGS_API_KEY', saved.settingsKey],
   ] as const) {
@@ -141,7 +141,7 @@ describe('subscriptionFetch', () => {
     const base = ok();
     await make(base)(URL, {
       method: 'POST',
-      headers: { 'x-assistant-prefix': 'uforged' },
+      headers: { 'x-vera-prefix': 'uforged' },
       body: JSON.stringify({ model: 'claude-opus-4-8', prefix: 'uforged', user: 'user-2' }),
     });
     expect(sentBody(base).model).toBe(`${PREFIX}/claude-opus-4-8`);
@@ -211,7 +211,7 @@ describe('subscriptionFetch', () => {
       routes,
     )(URL, {
       method: 'POST',
-      headers: { 'x-assistant-prefix': 'uforged', 'x-user': 'user-2' },
+      headers: { 'x-vera-prefix': 'uforged', 'x-user': 'user-2' },
       body: JSON.stringify({
         model: 'gpt-5-codex',
         user: 'user-2',
@@ -433,7 +433,7 @@ describe('accountPrefixes', () => {
     const headers = init.headers as Record<string, string>;
     expect(headers.authorization).toBe('Bearer settings-key');
     /** The identity is the host's own format: `v1.<claims>.<HMAC>` under the identity key, audience `settings`. */
-    const [version, claims, signature] = headers['x-assistant-identity'].split('.');
+    const [version, claims, signature] = headers['x-vera-identity'].split('.');
     expect(version).toBe('v1');
     expect(signature).toBe(createHmac('sha256', KEY).update(`v1.${claims}`).digest('base64url'));
     const decoded = JSON.parse(Buffer.from(claims, 'base64url').toString('utf8')) as Record<
@@ -457,7 +457,7 @@ describe('accountPrefixes', () => {
     for (const [name, value] of [
       ['TENANT_SETTINGS_URL', ''],
       ['TENANT_SETTINGS_API_KEY', ''],
-      ['ASSISTANT_IDENTITY_KEY', 'short'],
+      ['VERA_IDENTITY_KEY', 'short'],
     ] as const) {
       const before = process.env[name];
       process.env[name] = value;

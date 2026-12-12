@@ -13,12 +13,12 @@ import { parseArgs } from "node:util";
 import { layoutFor } from "../../../src/install/install.mjs";
 
 const PROOF = "/proof";
-const HEAD = "assistant-librechat";
+const HEAD = "vera-librechat";
 const log = (line) => process.stdout.write(`${line}\n`);
 const read = (file) => (existsSync(file) ? readFileSync(file, "utf8") : "");
 const occurrences = (text, needle) => (needle === "" ? 0 : text.split(needle).length - 1);
 
-const { values } = parseArgs({ options: { root: { type: "string" }, tenant: { type: "string", default: "assistant" } } });
+const { values } = parseArgs({ options: { root: { type: "string" }, tenant: { type: "string", default: "vera" } } });
 const L = layoutFor(values.root, values.tenant);
 const key = read(`${PROOF}/key`).trim();
 if (key === "") throw new Error("no key to look for");
@@ -55,7 +55,7 @@ for (const f of logFiles) {
   logHits += n;
   perLog.push(`${f.replace(/\.log$/, "")}=${n}`);
 }
-expect(`docker logs of ${logFiles.length} containers (${perLog.filter((p) => /^(assistant-(settings|librechat)|mcp-stub)=/.test(p)).join(", ")})`, logHits);
+expect(`docker logs of ${logFiles.length} containers (${perLog.filter((p) => /^(vera-(settings|librechat)|mcp-stub)=/.test(p)).join(", ")})`, logHits);
 
 // ---- files ---------------------------------------------------------------------------------------------------------------------------
 const auditLines = read(`${L.state}/settings/audit.jsonl`).split("\n").filter(Boolean);
@@ -70,7 +70,7 @@ if (!found) problems.push("the sweep did not find its own control file");
 const swept = [...new Set(read(`${PROOF}/sweep.log`).split("\n").map((l) => l.trim()).filter(Boolean))].sort();
 const allowed = (path) => /\/secrets\.env$/.test(path);
 for (const path of swept) {
-  if (allowed(path)) info(path.replace(values.root, "<root>"), 1, "by design: the plain file compose hands the head as its environment, rendered from the credentials directory by `assistant render`");
+  if (allowed(path)) info(path.replace(values.root, "<root>"), 1, "by design: the plain file compose hands the head as its environment, rendered from the credentials directory by `veractl render`");
   else expect(path.replace(values.root, "<root>"), 1);
 }
 if (!swept.some(allowed)) problems.push("the sweep did not find the key in secrets.env: the head would not have had it");

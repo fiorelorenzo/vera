@@ -57,7 +57,7 @@ export function createScreenRoute({ tenant, keyRefusal, authorize, openHandoffOn
   const live = new Map(); // handoff id -> sockets to cut when it closes
   const refuse = (status, code, reason) => ({ status, body: { ok: false, code, reason } });
 
-  const heldBy = (record) => (record.requestedBy === "person" ? "person" : String(record.requestedBy).startsWith("worker:") ? "worker" : String(record.requestedBy).startsWith("machine:") ? "machine" : record.requestedBy === "assistant" ? "assistant" : null);
+  const heldBy = (record) => (record.requestedBy === "person" ? "person" : String(record.requestedBy).startsWith("worker:") ? "worker" : String(record.requestedBy).startsWith("machine:") ? "machine" : record.requestedBy === "vera" ? "vera" : null);
 
   /** The caller's open handoff on `profile`, or null: none, or somebody else's (indistinguishable on purpose). */
   function handoffOf(profile, caller) {
@@ -102,7 +102,7 @@ export function createScreenRoute({ tenant, keyRefusal, authorize, openHandoffOn
     if (typeof profile !== "string" || !PROFILE.test(profile)) return refuse(400, "invalid", "malformed profile");
     const record = handoffOf(profile, caller);
     if (!record) return refuse(404, "no-handoff", "no handoff of yours is open on this profile");
-    // The person's own take-control closes at once. Anybody else's (the assistant's, a worker's) is answered as its gate
+    // The person's own take-control closes at once. Anybody else's (Vera's, a worker's) is answered as its gate
     // says, "I'm done", which is what resumes whoever waits; the screen closes with it within a few seconds.
     if (record.requestedBy === "person") {
       const closed = await endHandoff({ profile, requester: "person", caller });

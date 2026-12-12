@@ -46,7 +46,7 @@ environment and never in its argv:
 | --- | --- | --- |
 | `BROWSER_HANDOFF_URL` | the origin of the `dispatch` server plus `/handoff/<the mount's profile>` | which profile, fixed by the head |
 | `BROWSER_HANDOFF_KEY` | `${<the dispatch server's credential>}` | the bearer `dispatch` already uses: no credential is added |
-| `ASSISTANT_IDENTITY_KEY` | `${ASSISTANT_IDENTITY_KEY}` | signs the person's identity for the dispatch service, as the approval hook does for the escalation service |
+| `VERA_IDENTITY_KEY` | `${VERA_IDENTITY_KEY}` | signs the person's identity for the dispatch service, as the approval hook does for the escalation service |
 | `BROWSER_USER_ID`, `BROWSER_USER_EMAIL` | `{{LIBRECHAT_USER_ID}}`, `{{LIBRECHAT_USER_EMAIL}}` | the signed-in user the head starts this process for |
 
 A server whose environment carries a per-user placeholder is user-scoped in the head (`docs/fork.md`,

@@ -1,5 +1,5 @@
 # The one door to telegram-mcp: a request carrying one of the two bearer tokens from
-# telegram.env (the assistant's, the user-scope bridge's) is proxied, anything else gets 401.
+# telegram.env (Vera's, the user-scope bridge's) is proxied, anything else gets 401.
 # Plain HTTP on loopback, so no certificates and no admin API. Two lines on one header field
 # are OR-ed, so either token passes and each can be rotated alone.
 {
@@ -10,7 +10,7 @@
 
 :2786 {
 	@authorized {
-		header Authorization "Bearer {$TELEGRAM_MCP_TOKEN_ASSISTANT}"
+		header Authorization "Bearer {$TELEGRAM_MCP_TOKEN_VERA}"
 		header Authorization "Bearer {$TELEGRAM_MCP_TOKEN_USER}"
 	}
 	handle @authorized {

@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * Lets a list play an exit: an item that left `items` stays in the returned list, flagged `leaving`, for `ms`, in the
  * place it had, so its row can collapse and fade instead of vanishing. With `ms` 0 (a reduced-motion preference) an item

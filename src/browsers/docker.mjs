@@ -16,18 +16,18 @@ import { PUBLIC_EGRESS } from "./config.mjs";
 
 const execFileAsync = promisify(execFile);
 
-export const OWNER_LABEL = "com.assistant.browser";
-export const TENANT_LABEL = "com.assistant.browser.tenant";
-export const PROFILE_LABEL = "com.assistant.browser.profile";
+export const OWNER_LABEL = "com.vera.browser";
+export const TENANT_LABEL = "com.vera.browser.tenant";
+export const PROFILE_LABEL = "com.vera.browser.profile";
 // A hash of everything about the instance that, if it changed, means the running container is
 // not what this configuration asks for: the image id, the credential digest and every flag.
-export const SPEC_LABEL = "com.assistant.browser.spec";
+export const SPEC_LABEL = "com.vera.browser.spec";
 // LOR-765: a profile made from Settings is its profile volume and nothing else on disk: these three labels on that volume are the whole record of
 // it (that it was made, the loopback port it answers on, and the one line its maker gave for it), so every process that reaches the daemon sees
 // the same profiles and there is no second place that can disagree.
-export const CREATED_LABEL = "com.assistant.browser.created";
-export const PORT_LABEL = "com.assistant.browser.port";
-export const PURPOSE_LABEL = "com.assistant.browser.purpose";
+export const CREATED_LABEL = "com.vera.browser.created";
+export const PORT_LABEL = "com.vera.browser.port";
+export const PURPOSE_LABEL = "com.vera.browser.purpose";
 
 /** The port the front listens on inside the container (deploy/browser-container/entrypoint.mjs). */
 export const FRONT_PORT = 8931;

@@ -72,7 +72,7 @@ async function rig(t, { account, profiles = [], pagesOf = () => [], servers, clo
   const dir = mkdtempSync(join(tmpdir(), "google-accounts-"));
   const clients = join(dir, "credentials");
   mkdirSync(join(clients, "homebase"), { recursive: true });
-  const env = { ...process.env, ASSISTANT_CLIENTS_DIR: clients, ASSISTANT_VAULT_KEY_FILE: join(dir, "vault.key") };
+  const env = { ...process.env, VERA_CLIENTS_DIR: clients, VERA_VAULT_KEY_FILE: join(dir, "vault.key") };
   const tenant = {
     id: "homebase",
     servers: servers ?? [{ name: "gws-work", transport: { kind: "streamable-http", url: `http://127.0.0.1:${world.port}/mcp` }, auth: { kind: "none" }, hosted: { kind: "google-workspace", clientFile: "google-client-gws-work.secret", email: world.email } }],
@@ -402,11 +402,11 @@ test("the link is only read from the account's own answer and only when it is Go
 test("the routes answer as the module does", async (t) => {
   const r = await rig(t);
   const { createServer: createSettingsServer } = await import("./http.mjs");
-  const http = createSettingsServer({ settings: {}, googleAccounts: r.accounts, bearer: () => "k".repeat(40), identify: (headers) => (headers["x-assistant-identity"] === "ada" ? { ok: true, caller: ADMIN } : { ok: false, status: 401, reason: "nobody" }) });
+  const http = createSettingsServer({ settings: {}, googleAccounts: r.accounts, bearer: () => "k".repeat(40), identify: (headers) => (headers["x-vera-identity"] === "ada" ? { ok: true, caller: ADMIN } : { ok: false, status: 401, reason: "nobody" }) });
   await new Promise((resolve) => http.listen(0, "127.0.0.1", resolve));
   t.after(() => http.close());
   const call = async (path, { method = "GET", body } = {}) => {
-    const res = await fetch(`http://127.0.0.1:${http.address().port}${path}`, { method, headers: { authorization: `Bearer ${"k".repeat(40)}`, "x-assistant-identity": "ada", ...(body === undefined ? {} : { "content-type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await fetch(`http://127.0.0.1:${http.address().port}${path}`, { method, headers: { authorization: `Bearer ${"k".repeat(40)}`, "x-vera-identity": "ada", ...(body === undefined ? {} : { "content-type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: res.status, json: await res.json() };
   };
   assert.equal((await call("/v1/google-accounts")).json.accounts[0].server, "gws-work");

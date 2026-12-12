@@ -5,7 +5,7 @@
 //
 // Anything that can change the page, the account behind it, or a file on disk. The reads
 // (`take_snapshot`, `take_screenshot`, `list_pages`, the console and network tools) are absent
-// on purpose: they are the assistant's eyes, and gating them would make it useless while
+// on purpose: they are Vera's eyes, and gating them would make it useless while
 // protecting nothing.
 
 /** The chrome-devtools-mcp tools that act on a page. */

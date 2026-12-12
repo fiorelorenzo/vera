@@ -12,7 +12,7 @@ import { dirname } from "node:path";
  */
 export function listenOnSocket({ create, path, mode = 0o660 }) {
   // Node answers EACCES, not ENOENT, for a socket in a directory that is not there.
-  if (!existsSync(dirname(path))) return Promise.reject(new Error(`cannot listen on ${path}: its directory does not exist (the installer and \`assistant up\` make it)`));
+  if (!existsSync(dirname(path))) return Promise.reject(new Error(`cannot listen on ${path}: its directory does not exist (the installer and \`veractl up\` make it)`));
   try {
     if (lstatSync(path).isSocket()) unlinkSync(path);
   } catch (err) {
@@ -20,7 +20,7 @@ export function listenOnSocket({ create, path, mode = 0o660 }) {
   }
   const server = create();
   return new Promise((resolve, reject) => {
-    const onError = (err) => reject(new Error(`cannot listen on ${path}: ${err.code === "ENOENT" ? "its directory does not exist (the installer and `assistant up` make it)" : err.code === "EACCES" ? "its directory is not writable by this service (it belongs to uid 1000)" : err.message}`));
+    const onError = (err) => reject(new Error(`cannot listen on ${path}: ${err.code === "ENOENT" ? "its directory does not exist (the installer and `veractl up` make it)" : err.code === "EACCES" ? "its directory is not writable by this service (it belongs to uid 1000)" : err.message}`));
     server.once("error", onError);
     server.listen(path, () => {
       server.off("error", onError);

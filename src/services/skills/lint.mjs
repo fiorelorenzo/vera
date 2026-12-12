@@ -196,7 +196,7 @@ const PII_PATTERNS = [
 
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** The two patterns that name the owner (the person the assistant answers to), built from the tenant's `owner.name`. */
+/** The two patterns that name the owner (the person Vera answers to), built from the tenant's `owner.name`. */
 function ownerPatterns(ownerName) {
   const name = typeof ownerName === "string" ? ownerName.trim() : "";
   if (!name) return [];

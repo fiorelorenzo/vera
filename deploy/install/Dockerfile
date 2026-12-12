@@ -1,8 +1,8 @@
 # LOR-641: the images a compose install runs the product's host services from.
 #
 # Build from the repo root (the build context is the repository, trimmed by .dockerignore):
-#   docker build -f deploy/install/Dockerfile --target services -t assistant-services:dev .
-#   docker build -f deploy/install/Dockerfile --target worker   -t assistant-worker:dev .
+#   docker build -f deploy/install/Dockerfile --target services -t vera-services:dev .
+#   docker build -f deploy/install/Dockerfile --target worker   -t vera-worker:dev .
 #
 # Two targets, one lockfile:
 #   services  every host service of the product (dispatch, escalation, the browser broker and live
@@ -27,7 +27,7 @@
 # repository, which is the one thing here that is not byte-pinned (git is checked to be 2.40 or newer, below).
 #
 # Runtime contract: the code is root-owned and read-only to the runtime user (uid/gid 1000), nothing
-# is written under /opt/assistant or the image's HOME, so the image runs with `--read-only`, a tmpfs
+# is written under /opt/vera or the image's HOME, so the image runs with `--read-only`, a tmpfs
 # /tmp, `--cap-drop ALL`, `--security-opt no-new-privileges` and HOME pointed at a bind mount.
 # No ENTRYPOINT: compose sets `command` per service.
 
@@ -54,12 +54,12 @@ RUN cd /tmp \
 FROM base AS install
 COPY --from=pnpm /usr/local/lib/node_modules/pnpm /usr/local/lib/node_modules/pnpm
 RUN ln -s ../lib/node_modules/pnpm/bin/pnpm.cjs /usr/local/bin/pnpm
-WORKDIR /opt/assistant
+WORKDIR /opt/vera
 COPY package.json pnpm-lock.yaml ./
 # Readable by everyone, writable by nobody but root.
 RUN pnpm install --frozen-lockfile --prod --ignore-scripts --store-dir /tmp/pnpm-store \
     && rm -rf /tmp/pnpm-store /root/.cache /root/.local \
-    && chmod -R go-w,a+rX /opt/assistant
+    && chmod -R go-w,a+rX /opt/vera
 COPY src ./src
 COPY guard ./guard
 COPY connect ./connect
@@ -68,7 +68,7 @@ COPY skills ./skills
 COPY deploy ./deploy
 COPY examples ./examples
 # What was copied keeps the checkout's modes, and a checkout made under a strict umask has directories only its owner can open: the same rule as above, for the rest of the tree.
-RUN chmod -R go-w,a+rX /opt/assistant
+RUN chmod -R go-w,a+rX /opt/vera
 
 # ---------------------------------------------------------------------------------------------
 FROM base AS services
@@ -117,11 +117,11 @@ RUN set -eu; \
 # ownership included, which is what lets the guard (uid 1000) create the socket the browser broker connects to.
 RUN mkdir -p /run/docker-guard && chown 1000:1000 /run/docker-guard
 
-COPY --from=install /opt/assistant /opt/assistant
-WORKDIR /opt/assistant
-ENV ASSISTANT_REPO_ROOT=/opt/assistant
+COPY --from=install /opt/vera /opt/vera
+WORKDIR /opt/vera
+ENV VERA_REPO_ROOT=/opt/vera
 USER 1000:1000
-CMD ["node", "src/cli/bin/assistant.mjs", "--help"]
+CMD ["node", "src/cli/bin/veractl.mjs", "--help"]
 
 # ---------------------------------------------------------------------------------------------
 FROM services AS worker
@@ -138,7 +138,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends openssh-client ripgrep \
     && rm -rf /var/lib/apt/lists/*
 
-# gh from the release tarball (the apt repository serves only the newest build, which no digest can pin), installed under /usr/lib/assistant: the `gh` on PATH is the wrapper below.
+# gh from the release tarball (the apt repository serves only the newest build, which no digest can pin), installed under /usr/lib/vera: the `gh` on PATH is the wrapper below.
 # omp, the one coding agent, a binary, below.
 RUN set -eu; \
     case "${TARGETARCH}" in \
@@ -148,25 +148,25 @@ RUN set -eu; \
     esac; \
     curl -fsSL -o /tmp/gh.tgz "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_${gh_arch}.tar.gz"; \
     echo "${gh_sha}  /tmp/gh.tgz" | sha256sum -c -; \
-    mkdir -p /usr/lib/assistant; \
-    tar -xzf /tmp/gh.tgz --strip-components=2 -C /usr/lib/assistant "gh_${GH_VERSION}_linux_${gh_arch}/bin/gh"; \
+    mkdir -p /usr/lib/vera; \
+    tar -xzf /tmp/gh.tgz --strip-components=2 -C /usr/lib/vera "gh_${GH_VERSION}_linux_${gh_arch}/bin/gh"; \
     rm /tmp/gh.tgz; \
     curl -fsSL -o /usr/local/bin/omp "https://github.com/can1357/oh-my-pi/releases/download/v${OMP_VERSION}/omp-linux-${omp_arch}"; \
     echo "${omp_sha}  /usr/local/bin/omp" | sha256sum -c -; \
     chmod 755 /usr/local/bin/omp
 
-# LOR-813: a run on a repository the GitHub App covers is given no token to keep, only its channel's address and a key (ASSISTANT_RUN_CHANNEL, ASSISTANT_RUN_KEY). The git credential
+# LOR-813: a run on a repository the GitHub App covers is given no token to keep, only its channel's address and a key (VERA_RUN_CHANNEL, VERA_RUN_KEY). The git credential
 # helper answers `git push` and `git fetch` by asking that channel for a fresh installation token (git's system configuration, so the agent's own home, a tmpfs, holds nothing of
-# it), and the `gh` wrapper, which is the `gh` on PATH (the real binary is /usr/lib/assistant/gh), does the same before it runs `gh`. Both use curl, which the services image has.
-RUN install -m 0755 /opt/assistant/deploy/install/git-credential-assistant-github /usr/local/bin/git-credential-assistant-github \
-    && install -m 0755 /opt/assistant/deploy/install/gh /usr/local/bin/gh \
-    && git config --system credential.helper assistant-github
+# it), and the `gh` wrapper, which is the `gh` on PATH (the real binary is /usr/lib/vera/gh), does the same before it runs `gh`. Both use curl, which the services image has.
+RUN install -m 0755 /opt/vera/deploy/install/git-credential-vera-github /usr/local/bin/git-credential-vera-github \
+    && install -m 0755 /opt/vera/deploy/install/gh /usr/local/bin/gh \
+    && git config --system credential.helper vera-github
 
 # LOR-1152: `vera-lease`, the way a run uses a key it holds a grant on: it asks the same channel for a short LEASE and turns it into a git credential, an AWS `credential_process`, a Docker
 # login, a variable or a file for one command (`docs/servers/secrets-broker.md`, "Using a leased key from a run"). Nothing is configured system-wide: a run says which key serves which tool.
 # A node script of one file: the image's node runs it. The sandbox image of the plan does not exist yet; it takes the same two files.
-RUN install -m 0755 /opt/assistant/deploy/install/vera-lease /usr/local/bin/vera-lease \
-    && install -m 0755 /opt/assistant/deploy/install/docker-credential-vera-lease /usr/local/bin/docker-credential-vera-lease
+RUN install -m 0755 /opt/vera/deploy/install/vera-lease /usr/local/bin/vera-lease \
+    && install -m 0755 /opt/vera/deploy/install/docker-credential-vera-lease /usr/local/bin/docker-credential-vera-lease
 
 # pnpm for a repo's `setupCommands`.
 COPY --from=pnpm /usr/local/lib/node_modules/pnpm /usr/local/lib/node_modules/pnpm

@@ -18,7 +18,7 @@
 //   run_output({ identifier, tail }) -> the tail of what that worker wrote, its final report
 //     included. Read-only, and the only place an ad-hoc task's answer exists.
 //
-// Bound to loopback only. The `assistant-librechat` container runs with
+// Bound to loopback only. The `vera-librechat` container runs with
 // `network_mode: host`, so loopback is reachable from it (verified separately); nothing
 // else on the box needs a route to this port, and UFW's default-deny does not apply to
 // loopback traffic anyway. The bearer token is the only thing standing between "on this
@@ -141,7 +141,7 @@ function loadOrCreateToken() {
 const TOKEN = loadOrCreateToken();
 
 // --- who is calling (LOR-637) ---------------------------------------------------------------
-// The bearer says "a caller the head or the assistant's mount trusts"; the signed identity header says which
+// The bearer says "a caller the head or Vera's mount trusts"; the signed identity header says which
 // person. No header is a 401, and every tool names the capability it needs. /worker/<id> is not behind this: it is a
 // run's own surface, bound to the URL it was handed, not to a person.
 const authorize = createAuthorizer({ tenant: currentTenant, tenantId: tenantId(), aud: "dispatch" });
@@ -333,11 +333,11 @@ const TOOLS = [
     // rule `dispatch_issue` -> `issue` and `dispatch_repo_task` -> `repo_task` already follow
     // (measured against /api/mcp/tools, see the comment on `dispatch_repo_task` above).
     name: "dispatch_create_issue",
-    description: "File a new Linear issue for the assistant's own backlog with every field agent-linear-audit.mjs checks for filled in: it resolves a project and a milestone when you name neither (the currently open release under the tenant's configured initiative and that release's active milestone; refuses rather than create the issue if neither can be resolved), defaults priority to Medium, and always carries the tenant's configured repo label. Use this instead of the raw Linear server's save_issue, which enforces none of that. Pass startNow: true only when the owner explicitly asked, in this same message, to start it now: it then immediately calls dispatch_issue on the new issue.",
+    description: "File a new Linear issue for Vera's own backlog with every field agent-linear-audit.mjs checks for filled in: it resolves a project and a milestone when you name neither (the currently open release under the tenant's configured initiative and that release's active milestone; refuses rather than create the issue if neither can be resolved), defaults priority to Medium, and always carries the tenant's configured repo label. Use this instead of the raw Linear server's save_issue, which enforces none of that. Pass startNow: true only when the owner explicitly asked, in this same message, to start it now: it then immediately calls dispatch_issue on the new issue.",
     inputSchema: {
       type: "object",
       properties: {
-        repo: { type: "string", description: "Repo name as `list_repos` shows it, e.g. assistant, or its absolute path" },
+        repo: { type: "string", description: "Repo name as `list_repos` shows it, e.g. vera, or its absolute path" },
         title: { type: "string", description: "Issue title" },
         body: { type: "string", description: "Issue description, in Linear-flavored markdown" },
         type: { type: "string", description: "One member of Linear's `type` label group, e.g. feature, fix, chore, docs, test, refactor, design, security, spike, ci" },
@@ -353,7 +353,7 @@ const TOOLS = [
   },
 ];
 
-// `conversationId` is the thread the assistant was in when it called the tool. It arrives in
+// `conversationId` is the thread Vera was in when it called the tool. It arrives in
 // the call's own `_meta` (`librechat/conversationId`), which the clone adds for loopback
 // servers only (one tenant patch in packages/api/src/mcp/MCPManager.ts). It is recorded with
 // the run so the worker's notes and its outcome land back in that thread rather than in
@@ -412,7 +412,7 @@ async function callTool(name, args, conversationId = null, caller) {
     if (!args?.identifier) return { isError: true, text: "identifier is required" };
     if (!args?.answer) return { isError: true, text: "answer is required" };
     try {
-      return { isError: false, text: JSON.stringify(answerRun(args.identifier, { answer: args.answer, by: "assistant", caller })) };
+      return { isError: false, text: JSON.stringify(answerRun(args.identifier, { answer: args.answer, by: "vera", caller })) };
     } catch (e) {
       return { isError: true, text: String(e.message || e) };
     }
@@ -437,7 +437,7 @@ async function callTool(name, args, conversationId = null, caller) {
     if (!args?.identifier) return { isError: true, text: "identifier is required" };
     if (!args?.message) return { isError: true, text: "message is required" };
     try {
-      return { isError: false, text: JSON.stringify(postToRun(args.identifier, { text: args.message, from: "assistant", caller })) };
+      return { isError: false, text: JSON.stringify(postToRun(args.identifier, { text: args.message, from: "vera", caller })) };
     } catch (e) {
       return { isError: true, text: String(e.message || e) };
     }
@@ -463,7 +463,7 @@ async function callTool(name, args, conversationId = null, caller) {
     const refused = profileRefusal(caller, args.profile);
     if (refused) return { isError: false, text: JSON.stringify({ granted: false, reason: refused }) };
     try {
-      const result = await requestHandoff({ profile: args.profile, reason: args.reason, requestedBy: "assistant", conversationId, page: args.page, userId: caller.userId });
+      const result = await requestHandoff({ profile: args.profile, reason: args.reason, requestedBy: "vera", conversationId, page: args.page, userId: caller.userId });
       if (!result.granted) return { isError: false, text: JSON.stringify({ granted: false, reason: result.reason }) };
       // Deliberately not awaited past this point: `result.outcome` can run for the length of
       // the handoff window, and holding this tool call open for it would hit the same MCP
@@ -525,7 +525,7 @@ const WORKER_TOOLS = [
   },
   {
     name: "check_messages",
-    description: "Read notes the assistant has sent down to you (a correction, a constraint that appeared after you started, something the owner just said). You normally do not need this: unread notes are injected into your context automatically. Use it when you want to confirm nothing arrived before doing something expensive or irreversible.",
+    description: "Read notes Vera has sent down to you (a correction, a constraint that appeared after you started, something the owner just said). You normally do not need this: unread notes are injected into your context automatically. Use it when you want to confirm nothing arrived before doing something expensive or irreversible.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
@@ -683,7 +683,7 @@ const HEAD_TOOLS = [
   },
   {
     name: "head_message_run",
-    description: "Send the signed-in user's own note to an agent that is going. It is delivered to the agent the way the assistant's notes are. Refused for an assignment that is not theirs or not going. A retry with the same `idempotencyKey` is the first note, not a second one. Returns { ok, id, at } or { ok: false, code, reason }.",
+    description: "Send the signed-in user's own note to an agent that is going. It is delivered to the agent the way Vera's notes are. Refused for an assignment that is not theirs or not going. A retry with the same `idempotencyKey` is the first note, not a second one. Returns { ok, id, at } or { ok: false, code, reason }.",
     inputSchema: {
       type: "object",
       properties: { identifier: { type: "string" }, text: { type: "string", maxLength: 4000 }, idempotencyKey: { type: "string", maxLength: 80 } },
@@ -864,7 +864,7 @@ async function callWorkerTool(identifier, name, args) {
   try {
     if (name === "tell_owner") {
       if (!args?.message) return { isError: true, text: "message is required" };
-      /** Two destinations, and both are needed. The run record is what the assistant reads
+      /** Two destinations, and both are needed. The run record is what Vera reads
        * when he next asks about this run; the chat is where he already is. Only the second
        * reaches him while nobody is typing, which is the whole point of the tool. */
       const posted = postToRun(identifier, { text: args.message, from: "worker" });
@@ -1074,7 +1074,7 @@ const server = createServer(async (req, res) => {
     }
     return;
   }
-  // Four surfaces: /mcp is the assistant's, /worker/<identifier> is one run's own,
+  // Four surfaces: /mcp is Vera's, /worker/<identifier> is one run's own,
   // /handoff/<profile> is one client voice's screen handoff, and /head is the head's own routes
   // acting for the signed-in person. The identifier and the profile live in the URL so a worker
   // or a voice can only ever address itself.
@@ -1129,11 +1129,11 @@ const server = createServer(async (req, res) => {
   }
 
   // LOR-946: the head's machine relay names the machine whose agent asks, on the handoff surface alone (`machine-handoff.mjs`).
-  const machineHeader = handoffProfile ? req.headers["x-assistant-machine"] : undefined;
+  const machineHeader = handoffProfile ? req.headers["x-vera-machine"] : undefined;
   const machine = machineHeader === undefined ? null : machineRequester(machineHeader) ? machineHeader : false;
   if (machine === false) {
     res.writeHead(400, { "content-type": "application/json" });
-    res.end(JSON.stringify(rpcError(null, -32600, "x-assistant-machine is not a machine id")));
+    res.end(JSON.stringify(rpcError(null, -32600, "x-vera-machine is not a machine id")));
     return;
   }
 
@@ -1219,7 +1219,7 @@ server.listen(PORT, HOST, () => {
   try { repoSync = startRepoSync(SERVED_TENANT); } catch (e) { process.stderr.write(`repo sync did not start: ${e.message}\n`); }
 });
 
-// LOR-641, LOR-816: a coding agent in its own container reaches a run's channel through a Unix socket in the directory its container is given (`ASSISTANT_AGENT_SOCKETS`), never at an
+// LOR-641, LOR-816: a coding agent in its own container reaches a run's channel through a Unix socket in the directory its container is given (`VERA_AGENT_SOCKETS`), never at an
 // address of the host: a host firewall drops a container's packets to the host, and a file is not one. That listener serves /worker/<identifier> (its github-token route, its git channel, LOR-1162, and its lease routes, LOR-1149) and nothing
 // else: /mcp, /head and /handoff stay on loopback. This service stops when the socket cannot be made: an install whose agents cannot reach their run is not one that is running.
 const AGENT_SOCKETS = process.env[AGENT_SOCKETS_ENV];

@@ -140,7 +140,7 @@ function buildInterface(tenant) {
 const MEMORY_TAGS_HEADER = "X-Memory-Tags";
 
 /** The tag a group memory's writes carry for who made them; the head fills the key from the verified session (`tenantMcp.js`). */
-const AUTHOR_TAG = "by:{{ASSISTANT_USER_KEY}}";
+const AUTHOR_TAG = "by:{{VERA_USER_KEY}}";
 
 /**
  * LOR-638: the memory mount of a server declared `scope: user`. The URL must mount ONE bank (`.../mcp/<identity>/`), and
@@ -185,7 +185,7 @@ function buildServerEntry(server, tenant) {
         ...entry.env,
         BROWSER_HANDOFF_URL: `${new URL(dispatch.transport.url).origin}/handoff/${profileOfMount(server)}`,
         BROWSER_HANDOFF_KEY: `\${${dispatch.auth.ref}}`,
-        ASSISTANT_IDENTITY_KEY: "${ASSISTANT_IDENTITY_KEY}",
+        VERA_IDENTITY_KEY: "${VERA_IDENTITY_KEY}",
         BROWSER_USER_ID: "{{LIBRECHAT_USER_ID}}",
         BROWSER_USER_EMAIL: "{{LIBRECHAT_USER_EMAIL}}",
       };

@@ -1,4 +1,4 @@
-// `assistant install`: the entry the bootstrap script runs inside the installer container (LOR-641). It parses the
+// `veractl install`: the entry the bootstrap script runs inside the installer container (LOR-641). It parses the
 // command line, asks for what is missing on a terminal, runs the install (`install.mjs`) with the real Docker, `git`
 // and the head's HTTP API behind it, and prints what the person needs afterwards: where to sign in, the one-time
 // password if one was generated, what to do about a certificate, and what is left to provide in Settings.

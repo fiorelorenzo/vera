@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * What a chat message keeps of one Chrome profile when the live browser panel exists: one line ("Browser · Personal, 4
  * steps · show"), where the per-profile card used to be. "Show" opens the panel (or the phone sheet) on that profile and,

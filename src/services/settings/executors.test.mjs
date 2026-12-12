@@ -15,7 +15,7 @@ const recorder = () => {
 
 test("a step is a fixed program with arguments: nothing in a request reaches a shell", async () => {
   const r = recorder();
-  const ex = executorFor({ tenantId: "t1", repoRoot: "/repo", stateDir: "/state", env: { PATH: "/bin", ASSISTANT_IDENTITY_KEY: "secret", SETTINGS_PORT: "1", ASSISTANT_TENANT_DIR: "/x", ASSISTANT_HEAD_IMAGE: "base:1" }, run: r.run });
+  const ex = executorFor({ tenantId: "t1", repoRoot: "/repo", stateDir: "/state", env: { PATH: "/bin", VERA_IDENTITY_KEY: "secret", SETTINGS_PORT: "1", VERA_TENANT_DIR: "/x", VERA_HEAD_IMAGE: "base:1" }, run: r.run });
   await ex.run({ kind: "preflight", tenantsRoot: "/tmp/root", out: "/tmp/out" });
   await ex.run({ kind: "apply", class: "sync", roles: true });
   await ex.run({ kind: "apply", class: "render", roles: false });
@@ -23,15 +23,15 @@ test("a step is a fixed program with arguments: nothing in a request reaches a s
   await ex.run({ kind: "rebuild" });
   const [pre, sync, render, restart, build] = r.calls;
   assert.deepEqual(pre.args.slice(1), ["render", "all", "--tenant", "t1", "--out", "/tmp/out", "--preflight"]);
-  assert.equal(pre.opts.env.ASSISTANT_TENANTS_ROOT, "/tmp/root");
-  assert.ok(!("ASSISTANT_TENANT_DIR" in pre.opts.env), "the copy is found by id, not by the live directory");
+  assert.equal(pre.opts.env.VERA_TENANTS_ROOT, "/tmp/root");
+  assert.ok(!("VERA_TENANT_DIR" in pre.opts.env), "the copy is found by id, not by the live directory");
   assert.deepEqual(sync.args.slice(1), ["apply", "--tenant", "t1", "--class", "sync", "--roles"]);
   assert.deepEqual(render.args.slice(1), ["apply", "--tenant", "t1", "--class", "render"]);
   assert.equal(restart.file, "docker");
   assert.deepEqual(restart.args.slice(-2), ["restart", "watch"]);
   assert.match(build.args[0], /deploy\/overlay\/build\.mjs$/);
   for (const c of r.calls) {
-    assert.ok(!("ASSISTANT_IDENTITY_KEY" in c.opts.env) && !("SETTINGS_PORT" in c.opts.env), "the child does not inherit the service's own settings");
+    assert.ok(!("VERA_IDENTITY_KEY" in c.opts.env) && !("SETTINGS_PORT" in c.opts.env), "the child does not inherit the service's own settings");
     assert.equal(c.opts.shell, undefined);
   }
 });
@@ -90,7 +90,7 @@ test("a job never restarts the service that runs it: the operator is told", asyn
 
 test("the compose profile applies through docker, with this service's own container refused (LOR-641)", async () => {
   const calls = [];
-  const exec = executorFor({ tenantId: "t", env: { ASSISTANT_REPO_ROOT: "/p" }, run: async (file, args) => { calls.push([file, ...args]); return { ok: true, code: 0, output: "" }; } });
+  const exec = executorFor({ tenantId: "t", env: { VERA_REPO_ROOT: "/p" }, run: async (file, args) => { calls.push([file, ...args]); return { ok: true, code: 0, output: "" }; } });
   assert.equal(typeof exec.run, "function");
   assert.equal((await exec.run({ kind: "restartService", service: "settings" })).ok, false);
   assert.equal(calls.length, 0);

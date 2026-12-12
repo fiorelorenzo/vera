@@ -129,7 +129,7 @@ describe('tenant screen: the in-head take-over of a profile', () => {
       TENANT_BROWSER_PANEL: 'true',
       BROWSER_GATE_URL: upstream.url,
       BROWSER_GATE_KEY: KEY,
-      ASSISTANT_IDENTITY_KEY: IDENTITY_KEY,
+      VERA_IDENTITY_KEY: IDENTITY_KEY,
     };
     const app = express();
     app.use(express.json());
@@ -228,7 +228,7 @@ describe('tenant screen: the in-head take-over of a profile', () => {
       expect(seen.url).toBe('/head/screen/status');
       expect(seen.body).toEqual({ profile: 'personal' });
       expect(seen.headers['x-browser-gate-key']).toBe(KEY);
-      expect(verifyIdentity(seen.headers['x-assistant-identity'])).toMatchObject({
+      expect(verifyIdentity(seen.headers['x-vera-identity'])).toMatchObject({
         uid: 'user-ada',
         aud: 'escalation',
       });
@@ -256,7 +256,7 @@ describe('tenant screen: the in-head take-over of a profile', () => {
     });
 
     it('an unsignable session is a 401 and nothing is sent upstream', async () => {
-      delete process.env.ASSISTANT_IDENTITY_KEY;
+      delete process.env.VERA_IDENTITY_KEY;
       expect((await ticketFor('personal')).status).toBe(401);
       expect(upstream.seen.requests).toHaveLength(0);
       expect(tickets.size()).toBe(0);
@@ -295,7 +295,7 @@ describe('tenant screen: the in-head take-over of a profile', () => {
       await until(() => upstream.seen.upgrades.length === 1);
       const [up] = upstream.seen.upgrades;
       expect(up.headers['x-browser-gate-key']).toBe(KEY);
-      const claims = verifyIdentity(up.headers['x-assistant-identity']);
+      const claims = verifyIdentity(up.headers['x-vera-identity']);
       expect(claims).toMatchObject({
         uid: 'user-ada',
         email: 'ada@example.com',
@@ -433,7 +433,7 @@ describe('tenant screen: the in-head take-over of a profile', () => {
       expect(seen.url).toBe('/head/screen/done');
       expect(seen.body).toEqual({ profile: 'personal' });
       expect(seen.headers['x-browser-gate-key']).toBe(KEY);
-      expect(verifyIdentity(seen.headers['x-assistant-identity'])).toMatchObject({
+      expect(verifyIdentity(seen.headers['x-vera-identity'])).toMatchObject({
         uid: 'user-bob',
       });
     });
@@ -458,7 +458,7 @@ describe('tenant screen: the in-head take-over of a profile', () => {
     });
 
     it('answers 404 with the switch off and 401 with an unsignable session', async () => {
-      delete process.env.ASSISTANT_IDENTITY_KEY;
+      delete process.env.VERA_IDENTITY_KEY;
       expect((await done()).status).toBe(401);
       expect(upstream.seen.requests).toHaveLength(0);
       process.env.TENANT_BROWSER_PANEL = 'false';
@@ -480,7 +480,7 @@ describe('tenant screen: the in-head take-over of a profile', () => {
       const [seen] = upstream.seen.requests;
       expect(seen.url).toBe('/head/screen/fit');
       expect(seen.body).toEqual({ profile: 'personal', width: 1440, height: 800 });
-      expect(verifyIdentity(seen.headers['x-assistant-identity'])).toMatchObject({
+      expect(verifyIdentity(seen.headers['x-vera-identity'])).toMatchObject({
         uid: 'user-bob',
       });
     });

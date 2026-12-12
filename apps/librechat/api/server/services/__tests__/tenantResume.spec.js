@@ -41,7 +41,7 @@ const request = (over = {}) =>
   parseResume({
     kind: 'handoff',
     conversationId: 'conv-1',
-    requestedBy: 'assistant',
+    requestedBy: 'vera',
     profile: 'personal',
     handoffId: 'h-1',
     mount: 'browser',

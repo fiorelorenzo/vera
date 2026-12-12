@@ -1,7 +1,7 @@
 // The shared secret between the head and the escalation service for the two routes that can start
 // or grant a browser action from the chat (`/browser-gate/preflight`, `/browser-gate/chat-decision`).
 //
-// `assistant render` creates `<state>/browser-gate.key` (0600, 32 random bytes as hex) when it is
+// `veractl render` creates `<state>/browser-gate.key` (0600, 32 random bytes as hex) when it is
 // absent and never replaces one that exists, and writes its value into the rendered `secrets.env` as
 // `BROWSER_GATE_KEY`, which the head's hook and its resume notification send as `x-browser-gate-key`.
 // The escalation service reads the same file. A process of the same user can read the file and the
@@ -15,9 +15,9 @@ import { join } from "node:path";
 export const BROWSER_GATE_KEY_HEADER = "x-browser-gate-key";
 export const BROWSER_GATE_KEY_ENV = "BROWSER_GATE_KEY";
 
-/** `<state dir>/browser-gate.key`; the state dir is `~/.local/state/assistant/<tenant id>` unless `render` was given another. */
+/** `<state dir>/browser-gate.key`; the state dir is `~/.local/state/vera/<tenant id>` unless `render` was given another. */
 export const browserGateKeyFile = (stateDir) => join(stateDir, "browser-gate.key");
-export const defaultStateDir = (tenantId) => join(homedir(), ".local", "state", "assistant", tenantId);
+export const defaultStateDir = (tenantId) => join(homedir(), ".local", "state", "vera", tenantId);
 
 /** The key, or null when the file is absent or empty. */
 export function readBrowserGateKey(file) {

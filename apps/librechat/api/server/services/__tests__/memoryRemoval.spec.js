@@ -37,7 +37,7 @@ beforeAll(async () => {
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${server.address().port}/v1/default/banks`;
-  process.env.TENANT_MEMORY_URL = `${origin}/{{ASSISTANT_USER_BANK}}`;
+  process.env.TENANT_MEMORY_URL = `${origin}/{{VERA_USER_BANK}}`;
   process.env.TENANT_GROUP_MEMORY_URL = `${origin}/team`;
   process.env.TENANT_MEMORY_API_KEY = KEY;
   process.env.TENANT_ACCESS = JSON.stringify({

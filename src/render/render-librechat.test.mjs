@@ -264,7 +264,7 @@ test("a mount with --handoff-tools gets the dispatch address of its own profile,
     BROWSER_GATE_KEY: "${BROWSER_GATE_KEY}",
     BROWSER_HANDOFF_URL: "http://127.0.0.1:8319/handoff/studio",
     BROWSER_HANDOFF_KEY: "${DISPATCH_API_KEY}",
-    ASSISTANT_IDENTITY_KEY: "${ASSISTANT_IDENTITY_KEY}",
+    VERA_IDENTITY_KEY: "${VERA_IDENTITY_KEY}",
     BROWSER_USER_ID: "{{LIBRECHAT_USER_ID}}",
     BROWSER_USER_EMAIL: "{{LIBRECHAT_USER_EMAIL}}",
   });
@@ -625,7 +625,7 @@ function perUserMemory(url = "http://127.0.0.1:8333/mcp/homebase/") {
 
 test("a per-user memory server renders the bank as the placeholder in the mount's path", () => {
   const rendered = parseYaml(renderLibrechat(perUserMemory()));
-  assert.equal(rendered.mcpServers.memory.url, "http://127.0.0.1:8333/mcp/{{ASSISTANT_USER_BANK}}/");
+  assert.equal(rendered.mcpServers.memory.url, "http://127.0.0.1:8333/mcp/{{VERA_USER_BANK}}/");
 });
 
 test("a per-user memory server on a multi-bank endpoint is refused: the model could name any bank", () => {
@@ -644,7 +644,7 @@ test("a memory mount sends the head's gate key and nothing of its voice: the gat
 test("the group memory mount names its author by the verified user's key", () => {
   const { mcpServers } = parseYaml(renderLibrechat(fixtureTenant()));
   assert.equal(mcpServers["team-memory"].headers.Authorization, "Bearer ${MEMORY_GATE_KEY}");
-  assert.equal(mcpServers["team-memory"].headers["X-Memory-Tags"], "by:{{ASSISTANT_USER_KEY}}");
+  assert.equal(mcpServers["team-memory"].headers["X-Memory-Tags"], "by:{{VERA_USER_KEY}}");
 });
 
 test("the group memory goes through the unclassified gate: reads allowed, the rest asks, saying it is shared with everyone", () => {

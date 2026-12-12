@@ -160,7 +160,7 @@ describe('tenant runs: answering from the head (LOR-598)', () => {
         questionId: 'q1',
         optionIndex: 1,
         idempotencyKey: KEY,
-        by: 'assistant',
+        by: 'vera',
       });
 
       expect(res.status).toBe(200);

@@ -83,7 +83,7 @@ test.describe('assistants stream', () => {
     const label = uniqueLabel('assistant-stop');
     const assistant = await createAssistant(page, `E2E stop ${label}`);
     try {
-      await sendToAssistant(page, assistant.id, `E2E_ASSISTANT_SLOW:${label}`);
+      await sendToAssistant(page, assistant.id, `E2E_VERA_SLOW:${label}`);
       await expect(messagesView(page).getByText(/achunk-005/)).toBeVisible({ timeout: 20_000 });
 
       await page.getByRole('button', { name: 'Stop generating' }).click();
@@ -105,12 +105,12 @@ test.describe('assistants stream', () => {
     const label = uniqueLabel('assistant-error');
     const assistant = await createAssistant(page, `E2E error ${label}`);
     try {
-      await sendToAssistant(page, assistant.id, `E2E_ASSISTANT_ERROR:${label}`);
+      await sendToAssistant(page, assistant.id, `E2E_VERA_ERROR:${label}`);
       /** The Assistants error handler answers a failed run with its own settled message. */
       await expect(
         messagesView(page).getByText(/The Assistant run failed to initialize/),
       ).toBeVisible({ timeout: 30_000 });
-      await expect(messagesView(page).getByText(`E2E_ASSISTANT_ERROR:${label}`)).toBeVisible();
+      await expect(messagesView(page).getByText(`E2E_VERA_ERROR:${label}`)).toBeVisible();
       await expect(page.getByRole('button', { name: 'Stop generating' })).toHaveCount(0);
       await expect(page.getByRole('textbox', { name: 'Message input' })).toBeEnabled();
       /** The error stays: nothing rebuilds the pane into a conversation that never saved it. */

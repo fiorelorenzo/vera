@@ -56,7 +56,7 @@ reaching a queue, a hook injecting context, a webhook reaching a handler.
 provenance, because provenance is not what it was attending to. The evidence is the sender's record: a
 delivery counter, a `readAt` timestamp, a log line written by the code that performed the delivery.
 
-Measured once, on the first real run of a worker-to-assistant channel. A note was sent while the worker was
+Measured once, on the first real run of a worker-to-vera channel. A note was sent while the worker was
 inside a 90-second `sleep`. Its final report was explicit and wrong: the note "was not auto-injected into my
 context during the run", it had only seen it because it polled for messages. The run record disagreed: three
 deliveries, the first 23 seconds after the send, all before the worker's first decision after the sleep.

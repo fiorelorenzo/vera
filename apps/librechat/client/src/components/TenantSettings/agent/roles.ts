@@ -5,7 +5,7 @@ import type { ModelGroup } from '../models/ops';
 type Config = Record<string, any>;
 
 /**
- * The roles of the coding agent a model is chosen for (`dispatch.agent.models`, `packages/harness-local/omp-config.mjs`'s `OMP_MODEL_ROLES`: the
+ * The roles of the coding agent a model is chosen for (`dispatch.agent.models`, `src/agents/omp-config.mjs`'s `OMP_MODEL_ROLES`: the
  * service refuses any other), in the order they are read: the one that does the work first.
  */
 export const AGENT_ROLES = ['default', 'smol', 'slow', 'plan', 'commit', 'task', 'vision'] as const;
@@ -65,7 +65,7 @@ export const THINKING_WORDS: Record<(typeof THINKING_LEVELS)[number], Translatio
 
 /**
  * The provider kinds the coding agent reaches inside an assignment's container: an Anthropic, OpenAI or Google key, and a Claude or a ChatGPT plan of
- * the subscription pool. Bedrock, Vertex and an OpenAI-compatible endpoint have no way in (`ompProviderOf`, `packages/harness-local/omp-config.mjs`, which is what the
+ * the subscription pool. Bedrock, Vertex and an OpenAI-compatible endpoint have no way in (`ompProviderOf`, `src/agents/omp-config.mjs`, which is what the
  * service refuses on).
  */
 const REACHABLE_KINDS = new Set(['anthropic', 'openai', 'google', 'subscription']);

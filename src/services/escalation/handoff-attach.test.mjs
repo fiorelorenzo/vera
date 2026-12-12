@@ -1,4 +1,4 @@
-// LOR-1210: a handoff opened for a person (by their agent on a connected machine, the assistant, a worker) is the person's to take. Their
+// LOR-1210: a handoff opened for a person (by their agent on a connected machine, Vera, a worker) is the person's to take. Their
 // "take control" on the profile is attached to it, not a second handoff the first one refuses; answering it ends the agent's wait; a profile
 // held by somebody else, or by anyone but the person, still refuses and says who holds it. Drives the real `requestHandoff` in a child process
 // against a fake browser front (the container adapter's own door, over a real socket), a fake health endpoint and a real gate store.
@@ -32,7 +32,7 @@ async function runChild(t, script) {
   const gates = join(home, "gates");
   const out = await new Promise((resolve, reject) => {
     const p = spawn(process.execPath, ["--input-type=module", "-e", script], {
-      env: { ...process.env, HOME: home, ASSISTANT_TENANT_DIR: tenantDir, ASSISTANT_CLIENTS_DIR: join(home, "clients"), ESCALATION_PORT: String(health.address().port), ESCALATION_GATES_DIR: gates, NODE_TEST_CONTEXT: "", LIBRECHAT_INBOX_URL: "http://127.0.0.1:1/api/tenant/inbox", LIBRECHAT_PUSH_FILE: join(home, "push.json") },
+      env: { ...process.env, HOME: home, VERA_TENANT_DIR: tenantDir, VERA_CLIENTS_DIR: join(home, "clients"), ESCALATION_PORT: String(health.address().port), ESCALATION_GATES_DIR: gates, NODE_TEST_CONTEXT: "", LIBRECHAT_INBOX_URL: "http://127.0.0.1:1/api/tenant/inbox", LIBRECHAT_PUSH_FILE: join(home, "push.json") },
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stdout = "";
@@ -58,7 +58,7 @@ test("the person's take-control attaches to the handoff their agent opened; nobo
     const takenAgain = await ask({ requestedBy: "person", userId: ${JSON.stringify(alice)} });
     const byBob = await ask({ requestedBy: "person", userId: ${JSON.stringify(bob)} });
     const elsewhere = await requestHandoff({ profile: "studio", reason: "Mine", requestedBy: "person", userId: ${JSON.stringify(alice)} });
-    const byAssistant = await ask({ requestedBy: "assistant", userId: ${JSON.stringify(alice)} });
+    const byAssistant = await ask({ requestedBy: "vera", userId: ${JSON.stringify(alice)} });
     process.stdout.write(JSON.stringify({ agent: strip(agent), taken, takenAgain, byBob, elsewhere, byAssistant }));
     process.exit(0);
   `;
@@ -115,7 +115,7 @@ test("a handoff with no stamp (an install that has no user ids) is the owner's: 
   const script = `
     const { requestHandoff } = await import(${JSON.stringify(join(HERE, "handoff.mjs"))});
     const ask = (over) => requestHandoff({ profile: "personal", reason: "Sign in to Buffer", ...over });
-    const agent = await ask({ requestedBy: "assistant" });
+    const agent = await ask({ requestedBy: "vera" });
     const byOwner = await ask({ requestedBy: "person", userId: ${JSON.stringify(USERS.owner.uid)} });
     const byAlice = await ask({ requestedBy: "person", userId: ${JSON.stringify(alice)} });
     process.stdout.write(JSON.stringify({ agent: agent.id, byOwner, byAlice }));

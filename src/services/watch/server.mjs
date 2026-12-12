@@ -2,14 +2,14 @@
 // Watch a URL or a price and alert once per change (LOR-551). A streamable-HTTP MCP server on
 // 127.0.0.1 (the six `watch_*` tools) plus the loop that runs the checks.
 // Usage: node server.mjs [--port 8324] --tenant <id>
-// `--tenant` (or ASSISTANT_TENANT) names the tenant: its `locale` picks the language the alerts are written in and its
+// `--tenant` (or VERA_TENANT) names the tenant: its `locale` picks the language the alerts are written in and its
 // `access` says whose each watch is.
 //
 // Same posture as websearch and skills: loopback only, bearer from a 0600 file outside the repo
 // (`WATCH_TOKEN_FILE`, else the file the tenant's `WATCH_API_KEY` credential names; created on
 // first start, never printed). Alerts go through the inbox push route with `librechat-say.mjs`; a
 // refused send is kept on the watch and retried on the next pass. State: `watch.json` in
-// `ASSISTANT_STATE_DIR` (default `~/.local/state/assistant/watch`), 0600.
+// `VERA_STATE_DIR` (default `~/.local/state/vera/watch`), 0600.
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
@@ -30,7 +30,7 @@ const argv = process.argv.slice(2);
 const portArg = argv.indexOf("--port");
 const PORT = Number(portArg === -1 ? process.env.WATCH_PORT ?? 8324 : argv[portArg + 1]);
 const tenantArg = argv.indexOf("--tenant");
-const tenantId = tenantArg === -1 ? process.env.ASSISTANT_TENANT : argv[tenantArg + 1];
+const tenantId = tenantArg === -1 ? process.env.VERA_TENANT : argv[tenantArg + 1];
 if (!tenantId || tenantId.startsWith("--")) {
   console.error("usage: server.mjs [--port 8324] --tenant <id>");
   process.exit(2);
@@ -39,7 +39,7 @@ const tenantLocale = loadTenant(tenantDirFor(tenantId)).locale.default;
 const strings = chatStrings(tenantLocale).watch;
 const TICK_MS = Number(process.env.WATCH_TICK_MS ?? 30_000);
 const tokenFile = serverTokenFile("WATCH_API_KEY", "WATCH_TOKEN_FILE");
-const stateDir = process.env.ASSISTANT_STATE_DIR ?? join(homedir(), ".local", "state", "assistant", "watch");
+const stateDir = process.env.VERA_STATE_DIR ?? join(homedir(), ".local", "state", "vera", "watch");
 
 if (!existsSync(tokenFile)) {
   mkdirSync(dirname(tokenFile), { recursive: true, mode: 0o700 });

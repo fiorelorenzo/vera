@@ -14,7 +14,7 @@ const seed = (overrides: Partial<LaunchSeed> = {}): LaunchSeed => ({
   identifier: 'LOR-1',
   kind: 'issue',
   title: 'Fix the login',
-  repo: 'assistant',
+  repo: 'vera',
   branch: 'agent/lor-1',
   state: 'starting',
   conversationId: null,
@@ -24,7 +24,7 @@ const seed = (overrides: Partial<LaunchSeed> = {}): LaunchSeed => ({
 const run = (overrides: Partial<TenantRun> = {}): TenantRun => ({
   identifier: 'LOR-1',
   kind: 'issue',
-  repo: 'assistant',
+  repo: 'vera',
   subject: 'Fix the login (live)',
   status: 'running',
   waitingOn: null,
@@ -63,7 +63,7 @@ describe('seedFromStructured', () => {
         identifier: 'LOR-714',
         kind: 'issue',
         title: 'Chips over the composer',
-        repo: 'assistant',
+        repo: 'vera',
         branch: 'agent/lor-714',
         state: 'starting',
         conversationId: '11111111-1111-4111-8111-111111111111',
@@ -72,7 +72,7 @@ describe('seedFromStructured', () => {
       identifier: 'LOR-714',
       kind: 'issue',
       title: 'Chips over the composer',
-      repo: 'assistant',
+      repo: 'vera',
       branch: 'agent/lor-714',
       state: 'starting',
       conversationId: '11111111-1111-4111-8111-111111111111',
@@ -243,7 +243,7 @@ describe('cardView', () => {
       identifier: 'LOR-1',
       state: 'running',
       title: 'Fix the login',
-      repo: 'assistant',
+      repo: 'vera',
       branch: 'agent/lor-1',
       line: { key: 'com_ui_agents_card_line_starting' },
       canOpen: false,
@@ -301,7 +301,7 @@ describe('cardView', () => {
 
     it('falls back to the seed repo and branch when the run has none', () => {
       const view = cardView(seed(), run({ repo: null, branch: null }), true);
-      expect(view.repo).toBe('assistant');
+      expect(view.repo).toBe('vera');
       expect(view.branch).toBe('agent/lor-1');
     });
 
@@ -445,8 +445,8 @@ describe('cardView', () => {
 
     it('has no repo and no branch line, whatever the record says', () => {
       const view = cardView(
-        seed({ kind: 'research', repo: 'assistant', branch: 'agent/x' }),
-        research({ repo: 'assistant', branch: 'agent/x' }),
+        seed({ kind: 'research', repo: 'vera', branch: 'agent/x' }),
+        research({ repo: 'vera', branch: 'agent/x' }),
         true,
       );
       expect(view).toMatchObject({ kind: 'research', repo: null, branch: null });

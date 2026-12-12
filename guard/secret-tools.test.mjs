@@ -344,7 +344,7 @@ test("the sweep finds every record an earlier shim left, clears what it points a
   p.run(registerFn(other), second);
   p.run(fillFn(other, ORIGIN, "another-secret"));
   // A page forging a record with a throwing getter and one with nothing in it.
-  vm.runInContext(`Object.defineProperty(window, Symbol.for("assistant.secret.forged"), { get() { throw new Error("no") }, configurable: true }); window[Symbol.for("assistant.secret.empty")] = {}; window[Symbol.for("something.else")] = 1;`, p.ctx);
+  vm.runInContext(`Object.defineProperty(window, Symbol.for("vera.secret.forged"), { get() { throw new Error("no") }, configurable: true }); window[Symbol.for("vera.secret.empty")] = {}; window[Symbol.for("something.else")] = 1;`, p.ctx);
   const r = p.run(sweepFn);
   assert.equal(r.found, 4, "ours, the second, the forged and the empty one; not the unrelated symbol");
   assert.equal(r.cleared, 2);

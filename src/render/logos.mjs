@@ -178,7 +178,7 @@ function once(target, { transport, resolver, signal, maxBytes, accept, typeOk })
     try {
       req = transport(
         target.url,
-        { method: "GET", agent: false, signal, lookup: pinnedLookup(resolver), headers: { accept, "accept-encoding": "identity", "user-agent": "assistant-logo/1.0" } },
+        { method: "GET", agent: false, signal, lookup: pinnedLookup(resolver), headers: { accept, "accept-encoding": "identity", "user-agent": "vera-logo/1.0" } },
         (res) => {
           const status = res.statusCode ?? 0;
           if (status >= 300 && status < 400 && res.headers.location) {

@@ -1,15 +1,15 @@
 #!/usr/bin/env node
-// Post a message into the assistant's own chat, as the assistant, from outside it.
+// Post a message into Vera's own chat, as Vera, from outside it.
 //
 // Moved here from the corpus (LOR-405): it speaks the tenant-push route's own protocol
 // (`api/server/routes/tenant.js` in the fork), so it belongs with the product code that route
 // serves, the same reasoning LOR-393 already applied to dispatch.mjs. Everything under packages/ imports
 // this file directly as a sibling.
 //
-// Why this exists: the assistant does not exist between turns (measured 2026-09-12), so
+// Why this exists: Vera does not exist between turns (measured 2026-09-12), so
 // anything a headless worker learns while the owner is not typing used to wait for his next
 // message. `tell_owner` only wrote it into the run record, which nothing reads until the
-// assistant is asked something. This is the other half: the note lands in the conversation
+// Vera is asked something. This is the other half: the note lands in the conversation
 // immediately, the open tab renders it within a couple of seconds, and a device he is not
 // looking at gets a system notification (routing: `push-routing.mjs`).
 //
@@ -95,18 +95,18 @@ function fallbackTitle() {
 const ENDPOINT = process.env.LIBRECHAT_INBOX_URL ?? "http://127.0.0.1:3080/api/tenant/inbox";
 /** The head's resume route beside the inbox (LOR-1154): same host, same sender token. */
 const RESUME_ENDPOINT = process.env.LIBRECHAT_RESUME_URL ?? ENDPOINT.replace(/\/inbox$/, "/resume");
-/** The host side of the Web Push volume the head's container mounts (`ASSISTANT_PUSH_STATE`,
+/** The host side of the Web Push volume the head's container mounts (`VERA_PUSH_STATE`,
  * `<state dir>/push` unless `render` was given another). Resolved on use, so importing this file
  * needs no tenant. */
-const pushStateDir = () => process.env.ASSISTANT_PUSH_STATE ?? path.join(defaultStateDir(tenantId()), "push");
+const pushStateDir = () => process.env.VERA_PUSH_STATE ?? path.join(defaultStateDir(tenantId()), "push");
 /** Why there is nothing to send to, when the cause is a missing setting rather than a head with no devices: the
  * volume the head writes subscriptions to is not where this process looks. Without it a service started with a
- * different `ASSISTANT_PUSH_STATE` than `assistant render` used would go silent and say "no subscriptions". */
+ * different `VERA_PUSH_STATE` than `veractl render` used would go silent and say "no subscriptions". */
 function noSubscriptionsReason() {
-  if (process.env.LIBRECHAT_PUSH_FILE || process.env.ASSISTANT_PUSH_STATE) return "no subscriptions recorded";
+  if (process.env.LIBRECHAT_PUSH_FILE || process.env.VERA_PUSH_STATE) return "no subscriptions recorded";
   const dir = pushStateDir();
   if (fs.existsSync(dir)) return "no subscriptions recorded";
-  const reason = `no subscriptions recorded: the push state directory ${dir} does not exist; set ASSISTANT_PUSH_STATE to the directory the head mounts (install.env)`;
+  const reason = `no subscriptions recorded: the push state directory ${dir} does not exist; set VERA_PUSH_STATE to the directory the head mounts (install.env)`;
   console.error(`[librechat-say] ${reason}`);
   return reason;
 }
@@ -489,7 +489,7 @@ export async function sayQuietly(args) {
 
 /**
  * Asks the head to start a conversation's next turn because the person handed a browser back (LOR-1154,
- * `api/server/services/tenantResume.js` in the fork). `requestedBy` is the handoff's: `assistant` always resumes, `person` (a
+ * `api/server/services/tenantResume.js` in the fork). `requestedBy` is the handoff's: `vera` always resumes, `person` (a
  * take-control from the panel) only when the conversation's latest turn used `mount`. Answers the head's `{ resumed, reason? }`,
  * a conversation that is gone or has no agent included; a refused token or a failing head throws.
  */

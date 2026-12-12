@@ -34,7 +34,7 @@ describe('the public view-only link (LOR-760)', () => {
       JSON.stringify({
         slug,
         title: 'A public page',
-        project: 'assistant',
+        project: 'vera',
         question: 'Which one?',
         createdAt: '2026-10-19T08:00:00Z',
         by: 'omp',

@@ -50,8 +50,8 @@ import { STUB_AGENT } from "./isolation-proof/stub-agent-script.mjs";
 import { NFLOG_FORWARD, NFLOG_INPUT, NFLOG_OUTPUT, describeRefusal, egressRules, firewallRules, hostAddresses, refusedConnections, tcpdumpArgs } from "./isolation-egress.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const ROOT = "/srv/assistant";
-const TENANT = "assistant";
+const ROOT = "/srv/vera";
+const TENANT = "vera";
 const DOUBLE_PORT = 4410;
 const ALL_STEPS = ["doctor", "chat", "plan", "memory", "handoff", "repo-task", "accounts", "profile-wizard"];
 /** The longest a proof may take before it is cut off and cleaned up: the ticket's 30 minutes of work, plus the time to tear down and a margin for a cold image cache. */
@@ -166,14 +166,14 @@ async function cleanup() {
 
 // ---- images ---------------------------------------------------------------------------------------------------------------------------
 
-const servicesImage = `assistant-services:${tag}`;
-const workerBase = `assistant-worker-base:${tag}`;
-const workerImage = `assistant-worker:${tag}`;
+const servicesImage = `vera-services:${tag}`;
+const workerBase = `vera-worker-base:${tag}`;
+const workerImage = `vera-worker:${tag}`;
 
 function browserImage() {
   const chrome = readFileSync(join(REPO, "deploy/browser-container/Dockerfile"), "utf8").match(/^ARG CHROME_VERSION=(\S+)/m)?.[1];
   const mcp = JSON.parse(readFileSync(join(REPO, "deploy/browser-container/package.json"), "utf8")).dependencies["chrome-devtools-mcp"];
-  return `assistant-browser:${chrome}-mcp${mcp}`;
+  return `vera-browser:${chrome}-mcp${mcp}`;
 }
 
 /** The worker image with `omp` replaced by the stub agent: the one thing of the install that is not the product, since a real agent needs a model and an account. */
@@ -225,7 +225,7 @@ async function startDind() {
   for (let i = 0; i < 40 && !subnet; i++) {
     const third = 100 + Math.floor(Math.random() * 150);
     const candidate = `192.168.${third}`;
-    const made = await docker(["network", "create", `${name}-net`, "--subnet", `${candidate}.0/24`, "--label", "assistant-isolation-proof=1"]);
+    const made = await docker(["network", "create", `${name}-net`, "--subnet", `${candidate}.0/24`, "--label", "vera-isolation-proof=1"]);
     if (made.code === 0) subnet = candidate;
   }
   if (!subnet) throw new ProofFailure("no free 192.168.x.0/24 for the dind's network");
@@ -237,7 +237,7 @@ async function startDind() {
   if (needsPull(held.code === 0 ? held.stdout.trim() : "")) await docker(["pull", "-q", DIND_IMAGE], { must: true });
   else out(`${DIND_IMAGE} is already here: no pull`);
   await docker(["run", "-d", "--name", name, "--privileged", "--network", state.network, "--ip", state.dindIp, "--dns", "1.1.1.1", "--dns", "8.8.8.8",
-    "--sysctl", "net.ipv6.conf.all.disable_ipv6=1", "--label", "assistant-isolation-proof=1", "-e", "DOCKER_TLS_CERTDIR=", "-v", "/var/lib/docker", DIND_IMAGE], { must: true });
+    "--sysctl", "net.ipv6.conf.all.disable_ipv6=1", "--label", "vera-isolation-proof=1", "-e", "DOCKER_TLS_CERTDIR=", "-v", "/var/lib/docker", DIND_IMAGE], { must: true });
   state.dind = true;
   for (let i = 0; i < 60; i++) {
     if ((await dx(["docker", "info", "--format", "{{.ServerVersion}}"])).code === 0) break;
@@ -422,7 +422,7 @@ async function settled(container) {
 /**
  * LOR-816: the installation as one whose memory model is on a plan (`isolation-steps.mjs plan`), which is where Hindsight reaches the host and the agents are served from the pool. The
  * subscription proxy is the one thing of it that is a stand-in (it signs in to a person's plan, which a proof has no account of): a container on the dind's host network at the proxy's
- * own port, forwarding the model call to the double. Then render again and bring up what changed, exactly as `assistant up` does, and ask the doctor's path checks.
+ * own port, forwarding the model call to the double. Then render again and bring up what changed, exactly as `veractl up` does, and ask the doctor's path checks.
  */
 async function planSetup() {
   let r = await inInstall(["node", "tools/proofs/isolation-steps.mjs", "plan", "--root", ROOT, "--tenant", TENANT]);
@@ -436,13 +436,13 @@ async function planSetup() {
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
   out("the stand-in subscription proxy answers on 127.0.0.1:8331 of the dind");
-  const state = `${ROOT}/admin/.local/state/assistant/${TENANT}`;
+  const state = `${ROOT}/admin/.local/state/vera/${TENANT}`;
   const compose = `docker compose -f ${ROOT}/product/deploy/compose/compose.yml --project-directory ${state} --env-file ${state}/compose.env`;
-  r = await inInstall(["sh", "-c", `node src/cli/bin/assistant.mjs render all --tenant ${TENANT} && ${compose} up -d --no-deps hindsight hindsight-relay memory-gate dispatch agents-probe docker-guard-agents`]);
+  r = await inInstall(["sh", "-c", `node src/cli/bin/veractl.mjs render all --tenant ${TENANT} && ${compose} up -d --no-deps hindsight hindsight-relay memory-gate dispatch agents-probe docker-guard-agents`]);
   if (r.code !== 0) throw new ProofFailure("rendering again and bringing up what changed failed");
   // What reads the tenant file at its start reads it again; the head is not restarted (nothing of it is asked after this).
-  await dx(["docker", "restart", "assistant-memory-gate", "assistant-dispatch", "assistant-settings"], { must: true });
-  const wanted = ["assistant-hindsight", "assistant-hindsight-relay", "assistant-memory-gate", "assistant-dispatch", "assistant-agents-probe", "assistant-settings"];
+  await dx(["docker", "restart", "vera-memory-gate", "vera-dispatch", "vera-settings"], { must: true });
+  const wanted = ["vera-hindsight", "vera-hindsight-relay", "vera-memory-gate", "vera-dispatch", "vera-agents-probe", "vera-settings"];
   const deadline = Date.now() + 8 * 60_000;
   for (;;) {
     const states = await Promise.all(wanted.map(async (name) => [name, await settled(name)]));
@@ -458,7 +458,7 @@ async function planSetup() {
 async function inInstall(command, { echo = true } = {}) {
   const args = ["docker", "run", "--rm", "--network", "host", "--user", "1000:1000", "--group-add", dockerGid,
     "-v", `${ROOT}:${ROOT}`, "-v", "/var/run/docker.sock:/var/run/docker.sock",
-    "-e", `HOME=${ROOT}/admin`, "-e", `ASSISTANT_SVC_HOME=${ROOT}/home`, "-e", `ASSISTANT_ROOT=${ROOT}`, "-e", `ASSISTANT_REPO_ROOT=${ROOT}/product`,
+    "-e", `HOME=${ROOT}/admin`, "-e", `VERA_SVC_HOME=${ROOT}/home`, "-e", `VERA_ROOT=${ROOT}`, "-e", `VERA_REPO_ROOT=${ROOT}/product`,
     servicesImage, ...command];
   return dx(args, { echo });
 }
@@ -491,7 +491,7 @@ async function assertNoReach() {
 async function injectReach(target) {
   heading(`inject: a container of the installation connects to ${target}`);
   const ip = target === "gateway" ? state.gateway : target;
-  const r = await dx(["docker", "exec", "assistant-dispatch", "node", "-e", `require("net").connect({ host: ${JSON.stringify(ip)}, port: 80, timeout: 3000 }).on("error", (e) => { console.log(e.code); process.exit(0); }).on("timeout", () => { console.log("timeout"); process.exit(0); });`]);
+  const r = await dx(["docker", "exec", "vera-dispatch", "node", "-e", `require("net").connect({ host: ${JSON.stringify(ip)}, port: 80, timeout: 3000 }).on("error", (e) => { console.log(e.code); process.exit(0); }).on("timeout", () => { console.log("timeout"); process.exit(0); });`]);
   out(`the connection ended with: ${r.stdout.trim() || r.stderr.trim()}`);
 }
 
@@ -541,7 +541,7 @@ async function main() {
   heading("5. what a person does with it");
   const stepsToRun = {
     doctor: () => check("doctor --compose", async () => {
-      const r = await inInstall(["node", "src/cli/bin/assistant.mjs", "doctor", "--tenant", TENANT, "--compose", `${ROOT}/product/deploy/compose/compose.yml`]);
+      const r = await inInstall(["node", "src/cli/bin/veractl.mjs", "doctor", "--tenant", TENANT, "--compose", `${ROOT}/product/deploy/compose/compose.yml`]);
       if (r.code !== 0) throw new ProofFailure(`doctor --compose exited ${r.code}`);
     }),
     chat: () => check("chat turn answered by the model double", async () => {

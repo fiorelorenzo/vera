@@ -86,10 +86,10 @@ const readable = (p, c) => inWorktree(p, c) || inScratch(p, c) || c.readRoots.so
  * and no directory above one, is among the mounts of a run (LOR-1162).
  */
 export const CREDENTIAL_PLACES = Object.freeze([
-  ".ssh", ".gnupg", ".aws", ".config/assistant", ".config/gh", ".config/gcloud", ".kube", ".docker/config.json", ".netrc", ".npmrc", ".config/orca-service", ".claude/.credentials.json", ".omp/agent",
+  ".ssh", ".gnupg", ".aws", ".config/vera", ".config/gh", ".config/gcloud", ".kube", ".docker/config.json", ".netrc", ".npmrc", ".config/orca-service", ".claude/.credentials.json", ".omp/agent",
   // The installation's own state: run records, gates, the shared keys the head and the services trust each other with
   // (LOR-637). A worker that could read or edit these could sign as a user or rewrite whose run is whose.
-  ".local/state/assistant", ".local/state/agent-pickup", ".local/state/agent-escalation", ".local/state/librechat-push",
+  ".local/state/vera", ".local/state/agent-pickup", ".local/state/agent-escalation", ".local/state/librechat-push",
 ]);
 
 /**
@@ -100,7 +100,7 @@ function secretPlace(p, c) {
   if (c.worktree && inWorktree(p, c)) return false;
   const secret = CREDENTIAL_PLACES;
   // An install that keeps its config or credentials elsewhere says so in the environment (install.env).
-  const roots = [...secret.map((s) => join(c.home, s)), ...[process.env.ASSISTANT_CONFIG_HOME, process.env.ASSISTANT_CLIENTS_DIR, process.env.ASSISTANT_STATE_DIR, process.env.ASSISTANT_VAULT_KEY_FILE, process.env.DISPATCH_STATE_DIR, process.env.ESCALATION_GATES_DIR, process.env.ASSISTANT_PUSH_STATE, process.env.ASSISTANT_IDENTITY_KEY_FILE].filter(Boolean).map((d) => normalize(d))];
+  const roots = [...secret.map((s) => join(c.home, s)), ...[process.env.VERA_CONFIG_HOME, process.env.VERA_CLIENTS_DIR, process.env.VERA_STATE_DIR, process.env.VERA_VAULT_KEY_FILE, process.env.DISPATCH_STATE_DIR, process.env.ESCALATION_GATES_DIR, process.env.VERA_PUSH_STATE, process.env.VERA_IDENTITY_KEY_FILE].filter(Boolean).map((d) => normalize(d))];
   return roots.some((root) => within(p, root));
 }
 
@@ -265,7 +265,7 @@ const DEPLOY = [
   [/^(cargo)$/, (a) => a[0] === "publish" || a[0] === "yank"],
   [/^(twine|poetry|flit|gem|mvn|gradle)$/, (a) => a.some((x) => /^(upload|publish|push|deploy|release)$/.test(x))],
   [/^(docker|podman)$/, (a) => a[0] === "push" || (a[0] === "buildx" && a.includes("--push")) || (a[0] === "build" && a.includes("--push"))],
-  [/^(assistant)$/, (a) => a[0] === "up"],
+  [/^(veractl)$/, (a) => a[0] === "up"],
   [/^(eas|expo|fastlane|gh-pages)$/, (a) => a.some((x) => /^(submit|publish|deploy|release|build)$/.test(x))],
   [/^(rsync|scp|sftp)$/, (a) => a.some((x) => /^[\w.@-]+:/.test(x) && !x.startsWith("/") && !x.startsWith("./"))],
   [/^(ssh)$/, () => true],
@@ -392,8 +392,8 @@ function classifySimple({ words, redirects }, state, c) {
   }
   if (!head) return null;
   if (head.startsWith("$")) return risk("opaque", "a command held in a variable");
-  if (/(^|\/)assistant(\.mjs)?$/.test(head) && args[0] === "up" || (head === "node" || head === "pnpm") && /(^|\/)assistant(\.mjs)?$/.test(args[0] ?? "") && args[1] === "up") {
-    return risk("deploy", "assistant up redeploys the live stack");
+  if (/(^|\/)veractl(\.mjs)?$/.test(head) && args[0] === "up" || (head === "node" || head === "pnpm") && /(^|\/)veractl(\.mjs)?$/.test(args[0] ?? "") && args[1] === "up") {
+    return risk("deploy", "veractl up redeploys the live stack");
   }
 
   if (head === "cd" || head === "pushd") {
@@ -524,7 +524,7 @@ function classifyLine(line, c, state, depth) {
 
 /**
  * @typedef {Object} ToolCall
- * @property {string} name - omp's name for the tool: `bash`, `edit`, `mcp__assistant_tell_owner`.
+ * @property {string} name - omp's name for the tool: `bash`, `edit`, `mcp__vera_tell_owner`.
  * @property {unknown} [input] - its raw input.
  */
 
@@ -544,7 +544,7 @@ const KINDS = {
 export const kindOf = (name) => KINDS[name] ?? "other";
 
 /** The name `dispatch.mjs` gives the run's own MCP server (the only server a worker has: `omp-mcp.mjs`). */
-export const RUN_CHANNEL_SERVER = "assistant";
+export const RUN_CHANNEL_SERVER = "vera";
 const CHANNEL_TOOL = new RegExp(`^mcp__${RUN_CHANNEL_SERVER}_[A-Za-z0-9_.-]+$`);
 
 /**

@@ -1,4 +1,4 @@
-// LOR-1148: `assistant vault status|rekey|drop-old-keys`.
+// LOR-1148: `veractl vault status|rekey|drop-old-keys`.
 import "./scratch-home.fixture.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -12,7 +12,7 @@ import { CliError } from "./lib/errors.mjs";
 function setup(t) {
   const fx = makeTenantDir();
   t.after(() => fx.cleanup());
-  const env = { ...process.env, ASSISTANT_TENANT_DIR: fx.dir, ASSISTANT_CLIENTS_DIR: fx.clients, ASSISTANT_VAULT_KEY_FILE: join(fx.scratch, "config", "vault.key"), ASSISTANT_STATE_DIR: join(fx.scratch, "state") };
+  const env = { ...process.env, VERA_TENANT_DIR: fx.dir, VERA_CLIENTS_DIR: fx.clients, VERA_VAULT_KEY_FILE: join(fx.scratch, "config", "vault.key"), VERA_STATE_DIR: join(fx.scratch, "state") };
   const saved = { ...process.env };
   Object.assign(process.env, env);
   t.after(() => {

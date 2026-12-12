@@ -69,6 +69,6 @@ test("pushTitle: the persona's name, else the phrasebook's word in the tenant's 
   const { pushTitle } = await import("./librechat-say.mjs");
   assert.equal(pushTitle({ persona: { name: "Aria" }, locale: "it-IT" }), "Aria");
   assert.equal(pushTitle({ locale: { default: "it-IT", supported: ["it-IT"] } }), "Assistente");
-  assert.equal(pushTitle({ locale: { default: "en-US", supported: ["en-US"] } }), "Assistant");
-  assert.equal(pushTitle(null), "Assistant");
+  assert.equal(pushTitle({ locale: { default: "en-US", supported: ["en-US"] } }), "Vera");
+  assert.equal(pushTitle(null), "Vera");
 });

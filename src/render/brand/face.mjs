@@ -1,6 +1,6 @@
 // The root voice's face (LOR-1012; `docs/design/DECISIONS.md`, rows of 2026-12-01: "A face for the root voice",
 // "Which face, where, and its character" and "The face's proportions", option A2 of the sheet
-// `assistant-root-voice-face-v2`). The mark family's tile carrying two eyes and the open check as the mouth, in the
+// `vera-root-voice-face-v2`). The mark family's tile carrying two eyes and the open check as the mouth, in the
 // tenant's own palette: this file resolves a named hue against `brand.palette` like `avatar.mjs` does and writes no
 // colour of its own.
 //

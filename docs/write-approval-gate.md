@@ -163,10 +163,10 @@ stays off the list on purpose:
   own version history, so an ordinary content edit or a label change is recoverable through the
   platform itself, not through this policy.
 - Out-of-office/focus-time change only the owner's own status; they auto-decline, but the decline
-  is a side effect of a change to their own calendar, not a message the assistant composes and
+  is a side effect of a change to their own calendar, not a message Vera composes and
   sends to someone.
 - Residual gap, stated rather than hidden: a Doc or Sheet **already shared** with someone
-  outside this policy's reach (shared by hand, before or outside the assistant) is still
+  outside this policy's reach (shared by hand, before or outside Vera) is still
   editable by the un-gated content tools, and the policy cannot see that sharing state — it
   only sees the tool name. Same shape as the browser gap below, smaller blast radius.
 
@@ -216,9 +216,9 @@ chosen to avoid, for a verb class Linear itself calls reversible.
 - **`hindsight`** (memory: `retain`, `update_memory`, `invalidate_memory` are the only writes
   actually mounted on this agent — `delete_bank`, `clear_memories`, every knowledge-base/mental-
   model/directive CRUD tool are on the server but never mounted here at all). This is the owner's
-  own memory substrate, not a client system, and it is the literal reason the assistant is worth
+  own memory substrate, not a client system, and it is the literal reason Vera is worth
   talking to ("that remembers"). `invalidate_memory` is explicitly reversible ("restore a
-  previously retired one"). Gating it would pause the chat on every fact the assistant is told
+  previously retired one"). Gating it would pause the chat on every fact Vera is told
   to remember, which defeats the point of choosing `bypass` in the first place.
 - **`browser`.** No `*_mcp_browser` pattern appears anywhere in `ask`/`deny`, and this is a
   decision, not a gap. `click`, `fill`, `type_text`, `navigate_page`, `evaluate_script` are the
@@ -262,10 +262,10 @@ straight JSON-RPC to `127.0.0.1:8771/mcp`) for `in:sent subject:"<the test subje
 queried independently, confirms nothing left.
 
 **Approve executes exactly once.** A second send, same shape, clicked Approve on the card:
-the assistant reported "Ran send_gmail_message… Inviata." A direct `search_gmail_messages` for
+Vera reported "Ran send_gmail_message… Inviata." A direct `search_gmail_messages` for
 `in:sent subject:"<that subject>"` found **exactly one** message. One click, one send.
 
-**Reject leaves it unexecuted.** A third send, clicked Reject: the assistant answered
+**Reject leaves it unexecuted.** A third send, clicked Reject: Vera answered
 *"Rifiutato: l'invio è stato bloccato dal gate di approvazione"* ("Rejected: the approval gate
 blocked the send"). A direct search for that subject, across all mail and not only Sent, found
 nothing at all.
@@ -292,7 +292,7 @@ was run underneath it, on purpose, as the actual test. After the restart:
 
 **So the honest description is:** the pause is real and reliable — proven three times over —
 but it does not survive the api process itself. Not this restart specifically: any restart,
-crash, or redeploy of the single `assistant-librechat` container loses the in-memory job
+crash, or redeploy of the single `vera-librechat` container loses the in-memory job
 registry that gatekeeps `resume`, while the durable checkpoint it should have rebuilt from sits
 in Mongo, unread. The condition is precise: **no durable job registry sits in front of the
 checkpointer in this deployment**, and fixing that for real means adding a service (Redis) to
@@ -311,11 +311,11 @@ durable half already works: Redis would only restore the index to a checkpoint a
 was searched across the *entire* mailbox after the restart, not only Sent — not a trace. A lost
 pause means the action never happened, not "happened and we lost track of it."
 
-**What this means for the assistant's own behaviour, today:** a `Cancelled` tool call is "not
+**What this means for Vera's own behaviour, today:** a `Cancelled` tool call is "not
 done", never "probably went through." Since the prompt corpus now trusts the structural card as
 the *only* confirmation for a named write (surfaces.md's softened rule, this same day), a
 restart mid-pause means the write silently did not happen — safe, but not obvious from the
-chat alone. The assistant must say exactly that ("that was cancelled, not sent — ask again") and
+chat alone. Vera must say exactly that ("that was cancelled, not sent — ask again") and
 must not claim success from the absence of an error, and a human re-reading this thread should
 expect to just ask again rather than dig for the message.
 
@@ -587,9 +587,9 @@ it) are untouched. A card is a way to answer the question the gate asks, never a
 3. Edit the tenant's `tenant.yaml` (the server's `approval.ask`/`approval.deny`, or its `writeTools`) and write down *why*, in the same voice as
    every other entry — a bare tool name with no reasoning is the thing this file exists to
    prevent.
-4. Apply: `assistant render all --tenant <id>`, recreate the api container (`assistant up --tenant <id>`),
-   then `assistant sync --write --tenant <id>`.
-   **Since LOR-344 (2026-09-15) a bare `assistant sync`, with no `--write` at all, is a
+4. Apply: `veractl render all --tenant <id>`, recreate the api container (`veractl up --tenant <id>`),
+   then `veractl sync --write --tenant <id>`.
+   **Since LOR-344 (2026-09-15) a bare `veractl sync`, with no `--write` at all, is a
    true dry run: it prints what would change and PATCHes nothing.** Before that fix it silently
    PATCHed the live agents' tool lists and instructions regardless
    of the flag. Still announce any `--write` invocation: it is the one that

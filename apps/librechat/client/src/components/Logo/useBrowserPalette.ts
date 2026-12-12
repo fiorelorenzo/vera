@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The tenant's palette for the letter marks of the browser panel, which sits outside the Settings area (that area has the palette
  * in its own state): the live service answers it for anyone the panel is for (`/api/tenant/browser/palette`). Without it the marks are

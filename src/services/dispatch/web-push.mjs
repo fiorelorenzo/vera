@@ -13,7 +13,7 @@
 //     be prepended to the ciphertext rather than sent as metadata;
 //   - the plaintext's trailing 0x02 delimiter, which marks the last record.
 //
-// Keys live in `librechat-vapid.json` in the assistant's config home (0600): a P-256 pair whose public half
+// Keys live in `librechat-vapid.json` in Vera's config home (0600): a P-256 pair whose public half
 // the browser needs at subscribe time, and which is never printed by anything here.
 import fs from "node:fs";
 import path from "node:path";

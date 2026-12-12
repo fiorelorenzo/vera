@@ -402,7 +402,7 @@ function processSingleValue({
   if (!dbSourced) {
     value = extractEnvVariable(value);
     /**
-     * TENANT-ONLY: `{{ASSISTANT_IDENTITY:<aud>}}` and `{{ASSISTANT_USER_BANK}}`, filled from the verified session's
+     * TENANT-ONLY: `{{VERA_IDENTITY:<aud>}}` and `{{VERA_USER_BANK}}`, filled from the verified session's
      * user on the admin-authored template, before any user-controlled value (custom vars, profile fields) is
      * substituted, so none of them can name or smuggle one (utils/tenantPlaceholders.ts).
      */

@@ -2,14 +2,14 @@
 // The service hands each step of an apply plan to an executor (`{ run(step) }`, `executors.mjs`), and this is
 // the only one (LOR-1126). Five steps:
 //
-//   preflight    render a copy of the changed tenant to see that it renders (`assistant render all --preflight`)
-//   apply        `assistant apply --class sync|render|doctor`, which runs `docker compose up`
+//   preflight    render a copy of the changed tenant to see that it renders (`veractl render all --preflight`)
+//   apply        `veractl apply --class sync|render|doctor`, which runs `docker compose up`
 //   restartService  `docker compose restart <service>`: a service reads the tenant once at start, and restarting the
 //                container starts it again
 //   services     a feature switch turned services on or off: `up -d` the ones it added (those the render put in
 //                COMPOSE_PROFILES), `stop` and remove the ones it took away
 //   rebuild      stamp the tenant's brand on the head's base image (`deploy/overlay/build.mjs`, with the base the install recorded
-//                in `ASSISTANT_HEAD_IMAGE`, since a box with nothing but Docker has no fork checkout)
+//                in `VERA_HEAD_IMAGE`, since a box with nothing but Docker has no fork checkout)
 //
 // Nothing here is a shell. Every command is `docker` and an argument list, a service is a name
 // from the allowlist and never a path or an option, and the one thing a request chooses is which fixed step runs.
@@ -26,7 +26,7 @@ const CODE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const TAIL = 4096;
 const TIMEOUT_MS = { preflight: 5 * 60_000, apply: 20 * 60_000, restartService: 120_000, services: 300_000, rebuild: 60 * 60_000 };
 // What a child must not inherit: the service's own key to the identity signing and its listening settings.
-const STRIP = ["ASSISTANT_IDENTITY_KEY", "SETTINGS_HOST", "SETTINGS_PORT", "SETTINGS_ALLOW_NON_LOOPBACK"];
+const STRIP = ["VERA_IDENTITY_KEY", "SETTINGS_HOST", "SETTINGS_PORT", "SETTINGS_ALLOW_NON_LOOPBACK"];
 const SERVICE_NAME = /^[a-z][a-z0-9-]*$/;
 
 /** The last bytes of a command's output with any line that looks like a credential taken out. */
@@ -63,13 +63,13 @@ export function renderedProfiles(stateDir) {
  * @param {{ tenantId: string, repoRoot?: string, env?: NodeJS.ProcessEnv, run?: typeof spawnRun, services?: Set<string>, stateDir?: string }} options
  */
 export function composeExecutor({ tenantId, repoRoot = CODE_ROOT, env = process.env, run = spawnRun, services, stateDir = defaultStateDir(tenantId) }) {
-  const cli = join(repoRoot, "src", "cli", "bin", "assistant.mjs");
+  const cli = join(repoRoot, "src", "cli", "bin", "veractl.mjs");
   const baseEnv = () => {
     const out = { ...env };
     for (const name of STRIP) delete out[name];
     return out;
   };
-  const product = env.ASSISTANT_REPO_ROOT ?? repoRoot;
+  const product = env.VERA_REPO_ROOT ?? repoRoot;
   const project = ["compose", "-f", join(product, "deploy", "compose", "compose.yml"), "--project-directory", stateDir, "--env-file", join(stateDir, "compose.env")];
   const childEnv = () => {
     const out = withoutOwned(env);
@@ -90,8 +90,8 @@ export function composeExecutor({ tenantId, repoRoot = CODE_ROOT, env = process.
       switch (step.kind) {
         case "preflight": {
           const childEnv = baseEnv();
-          delete childEnv.ASSISTANT_TENANT_DIR; // a copy under `tenantsRoot` is what is rendered, found by id
-          childEnv.ASSISTANT_TENANTS_ROOT = step.tenantsRoot;
+          delete childEnv.VERA_TENANT_DIR; // a copy under `tenantsRoot` is what is rendered, found by id
+          childEnv.VERA_TENANTS_ROOT = step.tenantsRoot;
           return run(process.execPath, [cli, "render", "all", "--tenant", tenantId, "--out", step.out, "--preflight"], { env: childEnv, timeoutMs: TIMEOUT_MS.preflight, cwd: repoRoot });
         }
         case "apply": {
@@ -130,10 +130,10 @@ export function composeExecutor({ tenantId, repoRoot = CODE_ROOT, env = process.
           return { ok: true, code: 0, output: lines.join("\n") || "services are up to date" };
         }
         case "rebuild": {
-          const base_ = env.ASSISTANT_HEAD_IMAGE;
-          if (!base_) return { ok: false, code: null, output: "refused: ASSISTANT_HEAD_IMAGE (the head's base image, install.env) is not set, so there is nothing to stamp the brand on" };
+          const base_ = env.VERA_HEAD_IMAGE;
+          if (!base_) return { ok: false, code: null, output: "refused: VERA_HEAD_IMAGE (the head's base image, install.env) is not set, so there is nothing to stamp the brand on" };
           return run(process.execPath, [join(repoRoot ?? CODE_ROOT, "deploy", "overlay", "build.mjs"), "--tenant", tenantId, "--base", base_, "--state-dir", stateDir], {
-            env: { ...childEnv(), ASSISTANT_OVERLAY_WORKDIR: join(stateDir, "overlay") },
+            env: { ...childEnv(), VERA_OVERLAY_WORKDIR: join(stateDir, "overlay") },
             timeoutMs: TIMEOUT_MS.rebuild,
             cwd: product,
           });

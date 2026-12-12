@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
- * Which voices a person may talk to (LOR-639). A voice is an agent the assistant syncs (`packages/core/sync-agents.mjs`)
+ * Which voices a person may talk to (LOR-639). A voice is an agent the assistant syncs (`src/render/sync-agents.mjs`)
  * and is listed in the rendered `modelSpecs`: the spec's `name` is the voice id and `preset.agent_id` is its agent. The role of
  * the signed-in person (`tenantAccess.js`) decides:
  *
@@ -411,7 +411,7 @@ function voiceAgentIds(modelSpecs) {
 /**
  * Express middleware for the routes that make or change an agent (the head's builder): the person needs the `agents` section
  * (`access.agents: personal` and a role that lists it), so with `central` (the default) nobody builds an agent. The one exception
- * is LibreChat's ADMIN role: the sync (`packages/core/sync-agents.mjs`) signs in as an administrator and writes the voices through
+ * is LibreChat's ADMIN role: the sync (`src/render/sync-agents.mjs`) signs in as an administrator and writes the voices through
  * these same routes, so an administrator keeps the API, while the builder is shown to no one (`disableBuilder`, the rail).
  * @param {import('express').Request} req
  * @param {import('express').Response} res

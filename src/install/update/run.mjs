@@ -1,8 +1,8 @@
-// LOR-779: what `assistant update` and `assistant rollback` do, in the order `plan.mjs` gives (read its header first). This file is the only one of the update that touches
+// LOR-779: what `veractl update` and `veractl rollback` do, in the order `plan.mjs` gives (read its header first). This file is the only one of the update that touches
 // the machine; every effect goes through `io` (`exec`, `fetch`, `sleep`, `now`, `procNet`), so the tests drive the whole sequence against a script of what Docker answers and
 // check the order the head was moved in, and the proof runs the same code against a real engine.
 //
-// It runs in a container of the release being put in place (`assistant update --apply`), started by `assistant update` or by the Settings service, with the installation's root
+// It runs in a container of the release being put in place (`veractl update --apply`), started by `veractl update` or by the Settings service, with the installation's root
 // and the engine's socket mounted at the paths they have on the machine, like the installer. The steps that depend on the release (the product's files, the head's image, the render,
 // the sync, `doctor`) run in a container of the target's services image, so a rollback renders with the code of the release it goes back to.
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -126,9 +126,9 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
 
   const dockerGid = env.DOCKER_GID ?? "0";
   /** A command in a container of `image`, with the installation's root and the engine's socket mounted at their own paths, as `install.sh` starts the installer. */
-  const runIn = (image, argv, extraEnv = {}) => docker(containerArgs({ root: L.root, image, gid: dockerGid, env: { ...(env.ASSISTANT_REGISTRY ? { ASSISTANT_REGISTRY: env.ASSISTANT_REGISTRY } : {}), ...extraEnv }, argv }));
-  const cli = (argv) => ["node", "src/cli/bin/assistant.mjs", ...argv];
-  const imageEnv = (images) => ({ ...(images.services ? { ASSISTANT_SERVICES_IMAGE: images.services } : {}), ...(images.worker ? { ASSISTANT_WORKER_IMAGE: images.worker } : {}), ...(images.head ? { ASSISTANT_HEAD_IMAGE: images.head } : {}) });
+  const runIn = (image, argv, extraEnv = {}) => docker(containerArgs({ root: L.root, image, gid: dockerGid, env: { ...(env.VERA_REGISTRY ? { VERA_REGISTRY: env.VERA_REGISTRY } : {}), ...extraEnv }, argv }));
+  const cli = (argv) => ["node", "src/cli/bin/veractl.mjs", ...argv];
+  const imageEnv = (images) => ({ ...(images.services ? { VERA_SERVICES_IMAGE: images.services } : {}), ...(images.worker ? { VERA_WORKER_IMAGE: images.worker } : {}), ...(images.head ? { VERA_HEAD_IMAGE: images.head } : {}) });
 
   const renderWith = async (images) => {
     const r = await runIn(images.services, cli(["render", "all", "--tenant", L.tenantId]), imageEnv(images));
@@ -184,9 +184,9 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     let seen = "no answer";
     for (let i = 0; i < 15; i++) {
       try {
-        const res = await io.fetch(`http://127.0.0.1:${DOOR_PORT}/health`, { headers: { "x-assistant-probe": "1" } });
-        seen = `${res.status} from ${res.headers.get("x-assistant-head") ?? "no head"}`;
-        if (res.status === 200 && res.headers.get("x-assistant-head") === String(port)) return;
+        const res = await io.fetch(`http://127.0.0.1:${DOOR_PORT}/health`, { headers: { "x-vera-probe": "1" } });
+        seen = `${res.status} from ${res.headers.get("x-vera-head") ?? "no head"}`;
+        if (res.status === 200 && res.headers.get("x-vera-head") === String(port)) return;
       } catch (err) {
         seen = err.cause?.code ?? err.message;
       }
@@ -351,13 +351,13 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
   async function buildHead(base, what) {
     say(what);
     const listed = await docker(["images", "--format", "{{.Repository}}:{{.Tag}}"]);
-    const prefix = `assistant-librechat:${target.version ?? "dev"}-${L.tenantId}.`;
+    const prefix = `vera-librechat:${target.version ?? "dev"}-${L.tenantId}.`;
     let n = 0;
     for (const line of listed.stdout.split("\n")) if (line.startsWith(prefix) && Number.isInteger(Number(line.slice(prefix.length)))) n = Math.max(n, Number(line.slice(prefix.length)));
     const tag = `${prefix}${n + 1}`;
     rmSync(p.build, { recursive: true, force: true });
     mkdirSync(p.build, { recursive: true });
-    const built = await runIn(target.images.services, ["node", "deploy/overlay/build.mjs", "--tenant", L.tenantId, "--base", base, "--tag", tag, "--state-dir", p.build], { ASSISTANT_OVERLAY_WORKDIR: join(L.state, "overlay"), ...imageEnv(target.images) });
+    const built = await runIn(target.images.services, ["node", "deploy/overlay/build.mjs", "--tenant", L.tenantId, "--base", base, "--tag", tag, "--state-dir", p.build], { VERA_OVERLAY_WORKDIR: join(L.state, "overlay"), ...imageEnv(target.images) });
     if (built.code !== 0) throw new UpdateError(`stamping the brand on the head image failed (exit ${built.code}): ${tail(built)}`);
     state.built = tag;
     return tag;
@@ -416,7 +416,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
         await pointBrowserAt(target.images.browser);
         return;
       }
-      const copied = await runIn(target.images.services, ["node", "-e", `import('/opt/assistant/src/install/install.mjs').then((m) => m.copyProductParts('/opt/assistant', ${JSON.stringify(L.product)}))`]);
+      const copied = await runIn(target.images.services, ["node", "-e", `import('/opt/vera/src/install/install.mjs').then((m) => m.copyProductParts('/opt/vera', ${JSON.stringify(L.product)}))`]);
       if (copied.code !== 0) throw new UpdateError(`copying the release's product files failed (exit ${copied.code}): ${tail(copied)}`);
       writeFileSync(L.installEnv, installEnvText(existingEnv, imageEnv(target.images)));
       writeFileSync(join(L.state, "image.next"), `${await buildHead(target.images.head, `building the head image from ${target.images.head}`)}\n`);
@@ -574,7 +574,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
         write({ agentsRunning: working.length });
         if (working.length === 0) break;
         if (io.now() >= deadline) {
-          throw new UpdateError(`${working.length} coding agent run(s) are still working: the agent service keeps the previous release until they end (run \`assistant update --to ${target.version}\` again)`, { code: "agents" });
+          throw new UpdateError(`${working.length} coding agent run(s) are still working: the agent service keeps the previous release until they end (run \`veractl update --to ${target.version}\` again)`, { code: "agents" });
         }
         if (round % 12 === 0) say(`${working.length} coding agent run(s) are working: the agent service is replaced when they end`);
         await io.sleep(5000);
@@ -701,7 +701,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
       write({ outcome, message, finishedAt: finished() });
       return { outcome, message };
     } catch (undo) {
-      const final = `${message}; putting the installation back failed at ${undo.message}. The head that was running was not stopped before the new one passed its check; \`assistant rollback\`, or the previous release's install.sh, restores the rest`;
+      const final = `${message}; putting the installation back failed at ${undo.message}. The head that was running was not stopped before the new one passed its check; \`veractl rollback\`, or the previous release's install.sh, restores the rest`;
       say(final);
       write({ outcome: "failed", message: final, finishedAt: finished() });
       return { outcome: "failed", message: final };

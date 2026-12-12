@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // LOR-752: the install from a private registry and nothing else. `docker:dind` that starts empty, `install.sh --registry <prefix> --release <version>` run in it with the login a person
-// gives it (`ASSISTANT_REGISTRY_USER`, `ASSISTANT_REGISTRY_TOKEN`), and then what a person does with the result: doctor, a sign-in as the administrator and a chat turn answered by the
+// gives it (`VERA_REGISTRY_USER`, `VERA_REGISTRY_TOKEN`), and then what a person does with the result: doctor, a sign-in as the administrator and a chat turn answered by the
 // model double. Nothing of this checkout's product is built or loaded into the host: the head's base image, the services, the worker and the browser are pulled from the registry
 // by the digests the release names, and the proof fails when any of them is on the host by another way.
 //
 //   deploy/install/registry-proof.sh --registry ghcr.io/<owner> --release <version> [options]        (takes the box's DinD lock, then runs this)
 //
 // The release has to be published already (`.github/workflows/install-images.yml`, or `node deploy/install/release.mjs publish`). Options:
-//   --registry <prefix>  where the release is (default: $ASSISTANT_REGISTRY)
+//   --registry <prefix>  where the release is (default: $VERA_REGISTRY)
 //   --release <version>  the release to install
 //   --keep               leave the dind running at the end (it is named in the last line)
 //   --log <file>         also write the whole log there
@@ -22,8 +22,8 @@ import { DIND_IMAGE, digestsOf, needsPull } from "./isolation-image.mjs";
 import { imagesFound, leaks, notPulledFromRegistry, registryCredentials, registryHost } from "./registry-proof-checks.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const ROOT = "/srv/assistant";
-const TENANT = "assistant";
+const ROOT = "/srv/vera";
+const TENANT = "vera";
 const DOUBLE_PORT = 4410;
 const WATCHDOG_MIN = 60;
 
@@ -33,7 +33,7 @@ if (process.argv.includes("--help") || process.argv.includes("-h")) {
   process.exit(0);
 }
 
-const { values: opts } = parseArgs({ options: { registry: { type: "string", default: process.env.ASSISTANT_REGISTRY }, release: { type: "string" }, keep: { type: "boolean", default: false }, log: { type: "string" } } });
+const { values: opts } = parseArgs({ options: { registry: { type: "string", default: process.env.VERA_REGISTRY }, release: { type: "string" }, keep: { type: "boolean", default: false }, log: { type: "string" } } });
 const runId = randomBytes(4).toString("hex");
 const name = `registry-${runId}`;
 const started = Date.now();
@@ -110,7 +110,7 @@ async function startDind() {
   const held = await docker(["image", "inspect", "--format", "{{json .RepoDigests}}", DIND_IMAGE]);
   if (needsPull(held.code === 0 ? held.stdout.trim() : "")) await docker(["pull", "-q", DIND_IMAGE], { must: true });
   else out(`${DIND_IMAGE} is already here: no pull`);
-  await docker(["run", "-d", "--name", name, "--privileged", "--label", "assistant-registry-proof=1", "-e", "DOCKER_TLS_CERTDIR=", "-v", "/var/lib/docker", DIND_IMAGE], { must: true });
+  await docker(["run", "-d", "--name", name, "--privileged", "--label", "vera-registry-proof=1", "-e", "DOCKER_TLS_CERTDIR=", "-v", "/var/lib/docker", DIND_IMAGE], { must: true });
   state.dind = true;
   for (let i = 0; i < 60; i++) {
     if ((await dx(["docker", "info", "--format", "{{.ServerVersion}}"])).code === 0) break;
@@ -168,7 +168,7 @@ async function startDouble() {
   // None of it is a product image; the registry's are pulled by `install.sh`.
   const compose = readFileSync(join(REPO, "deploy/compose/compose.yml"), "utf8");
   for (const ref of [...new Set([...compose.matchAll(/^\s+image:\s+(\S+)\s*$/gm)].map((m) => m[1]).filter((r) => !r.includes("$") && !r.includes("@")))]) {
-    if (ref.startsWith("assistant-")) continue;
+    if (ref.startsWith("vera-")) continue;
     if ((await docker(["image", "inspect", ref])).code === 0) await load(ref);
   }
 }
@@ -185,16 +185,16 @@ async function install() {
   await dxMust(["sh", "-c", "umask 022; cat > /root/secrets/anthropic-key"], { input: `double-${randomBytes(9).toString("hex")}\n` });
   const r = await dx(["sh", "/root/install.sh", "--registry", opts.registry, "--release", opts.release, "--root", ROOT, "--id", TENANT, "--domain", "proof.example.test", "--ingress", "none", "--features", "standard", "--no-memory",
     "--anthropic-base-url", `http://127.0.0.1:${DOUBLE_PORT}`, "--anthropic-api-key-file", "/root/secrets/anthropic-key", "--admin-email", "admin@example.test", "--admin-password-file", "/root/secrets/admin-password", "--yes"],
-  { echo: true, pass: ["ASSISTANT_REGISTRY_USER", "ASSISTANT_REGISTRY_TOKEN"] });
+  { echo: true, pass: ["VERA_REGISTRY_USER", "VERA_REGISTRY_TOKEN"] });
   assert(r.code === 0, `install.sh exited ${r.code}`);
   out("install.sh exited 0 (it runs doctor as its last step and fails when doctor does)");
 }
 
 async function readRelease() {
-  const labels = JSON.parse((await dxMust(["docker", "image", "inspect", "--format", "{{json .Config.Labels}}", `${opts.registry}/assistant-release:${opts.release}`])).stdout);
-  for (const kind of Object.keys(release)) release[kind] = labels[`com.assistant.release.${kind}`] ?? "";
-  out(`release ${labels["com.assistant.release.version"]} names:\n${Object.entries(release).map(([k, v]) => `    ${k.padEnd(9)} ${v}`).join("\n")}`);
-  assert(labels["com.assistant.release.version"] === opts.release, `the image tagged ${opts.release} is release ${labels["com.assistant.release.version"]}`);
+  const labels = JSON.parse((await dxMust(["docker", "image", "inspect", "--format", "{{json .Config.Labels}}", `${opts.registry}/vera-release:${opts.release}`])).stdout);
+  for (const kind of Object.keys(release)) release[kind] = labels[`com.vera.release.${kind}`] ?? "";
+  out(`release ${labels["com.vera.release.version"]} names:\n${Object.entries(release).map(([k, v]) => `    ${k.padEnd(9)} ${v}`).join("\n")}`);
+  assert(labels["com.vera.release.version"] === opts.release, `the image tagged ${opts.release} is release ${labels["com.vera.release.version"]}`);
   for (const [kind, ref] of Object.entries(release)) assert(ref === "" ? kind === "browser" : /@sha256:[0-9a-f]{64}$/.test(ref) && ref.startsWith(`${opts.registry}/`), `the release's ${kind} image is not pinned by digest under ${opts.registry}: ${ref}`);
 }
 
@@ -214,7 +214,7 @@ async function assertFromRegistry() {
 // ---- what a person does with it ---------------------------------------------------------------------------------------------------------
 
 const inInstall = (command, o = {}) => dx(["docker", "run", "--rm", "--network", "host", "--user", "1000:1000", "--group-add", state.dockerGid, "-v", `${ROOT}:${ROOT}`, "-v", "/var/run/docker.sock:/var/run/docker.sock",
-  "-e", `HOME=${ROOT}/admin`, "-e", `ASSISTANT_SVC_HOME=${ROOT}/home`, "-e", `ASSISTANT_ROOT=${ROOT}`, "-e", `ASSISTANT_REPO_ROOT=${ROOT}/product`, release.services, ...command], { echo: true, ...o });
+  "-e", `HOME=${ROOT}/admin`, "-e", `VERA_SVC_HOME=${ROOT}/home`, "-e", `VERA_ROOT=${ROOT}`, "-e", `VERA_REPO_ROOT=${ROOT}/product`, release.services, ...command], { echo: true, ...o });
 
 async function check(label, fn) {
   const t0 = Date.now();
@@ -231,7 +231,7 @@ async function check(label, fn) {
 
 async function main() {
   assert(opts.release, "--release <version> is required");
-  assert(opts.registry, "--registry <prefix> (or ASSISTANT_REGISTRY) is required");
+  assert(opts.registry, "--registry <prefix> (or VERA_REGISTRY) is required");
   opts.registry = registryHost(opts.registry);
   const credentials = registryCredentials(process.env);
   out(`registry proof ${runId}: release ${opts.release} from ${opts.registry}, as ${credentials.user}`);
@@ -244,7 +244,7 @@ async function main() {
     assert(r.code === 0 && new RegExp(`Running ${opts.release.replaceAll(".", "\\.")}`).test(r.stdout), `version does not say it runs ${opts.release}`);
   });
   await check("doctor --compose", async () => {
-    const r = await inInstall(["node", "src/cli/bin/assistant.mjs", "doctor", "--tenant", TENANT, "--compose", `${ROOT}/product/deploy/compose/compose.yml`]);
+    const r = await inInstall(["node", "src/cli/bin/veractl.mjs", "doctor", "--tenant", TENANT, "--compose", `${ROOT}/product/deploy/compose/compose.yml`]);
     assert(r.code === 0, `doctor --compose exited ${r.code}`);
   });
   await check("the administrator signs in and a chat turn is answered by the model double", async () => {

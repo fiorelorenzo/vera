@@ -7,7 +7,7 @@
 //   person  the library's own person, from the head: everything, including choosing which voices get a skill and undoing
 //   agent   one of the person's coding agents on a machine: write, edit and delete skills (never choosing voices), within a
 //           daily budget per machine; always-on text only by proposal
-//   run     a coding agent the assistant dispatched for the person: as an agent, with one budget all the person's runs share
+//   run     a coding agent Vera dispatched for the person: as an agent, with one budget all the person's runs share
 //   learner the reflection loop, for one voice of the person: skills only, `origin: learned`, a new skill's audience is that voice
 //           alone (`agents: false`) and is never widened; it changes or deletes only a skill it learned (`origin: learned`) that
 //           names its voice, and a skill another voice also gets is deleted by its person alone

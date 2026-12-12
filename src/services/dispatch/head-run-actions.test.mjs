@@ -1,7 +1,7 @@
 // LOR-1050, LOR-1051: what a person does about their own agent from the head: stop it, write to it, give it again, read what it changed. Contracts:
 //   - each action is the signed-in person's, on their own run: another person's run is answered as one that does not exist and nothing of it changes;
 //   - a stop ends the supervisor's turn (SIGTERM), is idempotent, closes a run whose process is already gone, and refuses one that is not going or has not started;
-//   - a note is the person's own, delivered to the worker like the assistant's, idempotent by key, refused once the run is over;
+//   - a note is the person's own, delivered to the worker like Vera's, idempotent by key, refused once the run is over;
 //   - a retry is a new assignment with the same request, agent and conversation, idempotent by key, refused for a run that is going or did not fail;
 //   - the branch's changes are git's, whole, by file, with the pull request's state, from the worktree or, once it is gone, from the repository;
 //   - the four are on the `/head` surface and not on `/mcp`, the model's door.
@@ -28,7 +28,7 @@ const tenantDir = join(home, "tenant");
 writeTenant(tenantDir, { dispatch: ["maxLiveRuns: 16"] });
 const keyFile = join(home, "identity.key");
 writeFileSync(keyFile, `${KEY}\n`);
-Object.assign(process.env, { HOME: home, TMPDIR: join(home, ".cache/tmp"), ASSISTANT_TENANT_DIR: tenantDir, DISPATCH_DRY_RUN: "1", ASSISTANT_IDENTITY_KEY_FILE: keyFile });
+Object.assign(process.env, { HOME: home, TMPDIR: join(home, ".cache/tmp"), VERA_TENANT_DIR: tenantDir, DISPATCH_DRY_RUN: "1", VERA_IDENTITY_KEY_FILE: keyFile });
 // The detached materializer a dry reservation starts is a child of this process: it must not inherit the runner's test context.
 delete process.env.NODE_TEST_CONTEXT;
 const dispatch = await import("./dispatch.mjs");
@@ -104,7 +104,7 @@ test("a stop refuses a run that is over or has not started, and closes a run who
   assert.ok(closed.finishedAt, "an agent nobody can stop is closed, not left working");
 });
 
-test("a note is the person's own, reaches the worker the way the assistant's does, and a repeat with the same key is the first note", () => {
+test("a note is the person's own, reaches the worker the way Vera's does, and a repeat with the same key is the first note", () => {
   writeRun("task-note", alice);
   const first = dispatch.messageRun("task-note", { text: "  leave the staging data alone  ", idempotencyKey: "tap-0001-abcd", caller: alice });
   assert.deepEqual([first.ok, first.repeated], [true, false]);
@@ -267,7 +267,7 @@ const call = async (path, name, args, who) => {
 };
 
 before(async () => {
-  const started = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "DISPATCH_PORT", env: { HOME: home, ASSISTANT_CLIENTS_DIR: join(home, "clients") } });
+  const started = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "DISPATCH_PORT", env: { HOME: home, VERA_CLIENTS_DIR: join(home, "clients") } });
   child = started.child;
   base = started.base;
   token = readFileSync(join(home, "clients", "homebase", "dispatch.token"), "utf8").trim();

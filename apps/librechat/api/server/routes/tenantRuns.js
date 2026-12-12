@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The live run panel (LOR-334) and the task tray's data (LOR-596, LOR-598): a window onto a
  * dispatched worker's own output and what it waits on, and the signed-in person's way to answer,
@@ -52,7 +52,7 @@
  * this server (it reaches dispatch through the `dispatch` mount's URL, a different surface) and `by` is
  * never read from the request. They are not a barrier against a dispatch worker, which runs as the same
  * user and can read the dispatch bearer and the gate key (docs/servers/dispatch.md). Every call
- * carries the signed identity of the signed-in session (`x-assistant-identity`,
+ * carries the signed identity of the signed-in session (`x-vera-identity`,
  * LOR-637): dispatch and escalation stamp a run, its question and
  * its gate with their user and answer only their own, a session that cannot be signed is a 401, and the
  * stream's "is this run listed" check is against the caller's own list.

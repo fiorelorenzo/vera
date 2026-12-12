@@ -37,7 +37,7 @@ const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const CODE_LENGTH = 8;
 
 const AGENT_NAME = /^[a-z0-9-]{1,32}$/;
-/** Same shape as `isMachineId` in `packages/core/library-layout.mjs` (a spec cross-checks the two). */
+/** Same shape as `isMachineId` in `src/tenant/library-layout.mjs` (a spec cross-checks the two). */
 const MACHINE_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 /**
  * Ids no machine gets: `/api/machines/<id>` is where a person removes or renames a machine, and `/api/machines/remote` is the relay,

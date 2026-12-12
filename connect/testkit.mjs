@@ -197,7 +197,7 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
         if (name === "list_skills") return reply([...state.bundle.skills.map((s) => s.name), ...state.libraryOnly].map((n) => `- ${n} [authored; every coding agent]: A skill.`).join("\n"));
         if (name === "write_skill") {
           if (state.refusals[args.name]) return reply(`${state.refusals[args.name]}`, true);
-          state.written.push({ args, agent: req.headers["x-assistant-agent"] });
+          state.written.push({ args, agent: req.headers["x-vera-agent"] });
           const md = `---\nname: ${args.name}\ndescription: ${args.description}\n---\n${args.body}`;
           state.bundle.skills.push({ name: args.name, origin: "agent", files: [{ path: "SKILL.md", content: md }, ...(args.files ?? [])] });
           state.library = createHash("sha1").update(`${state.library}${args.name}`).digest("hex");

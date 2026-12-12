@@ -829,7 +829,7 @@ const AGENT_INSTALL = {
     }
     const mcp = join(dir, "mcp.json");
     if (receives.skills || receives.rules) {
-      const server = { type: "http", url: skillsMcpUrl(origin), headers: { Authorization: `!${authCommand(ctx)}`, "x-assistant-agent": "omp" } };
+      const server = { type: "http", url: skillsMcpUrl(origin), headers: { Authorization: `!${authCommand(ctx)}`, "x-vera-agent": "omp" } };
       writeJsonServer(ctx, manifest, { file: mcp, agent: "omp", name: "skills", server, notes, what: "omp's mcp.json" });
     }
     // An earlier client also wrote a disabled `memory` here, to shadow the one omp imports from Claude Code's ~/.claude.json; nothing writes that one now.

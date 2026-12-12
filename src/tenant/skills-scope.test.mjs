@@ -63,13 +63,13 @@ test("a voice named in a skill that the tenant does not have is ignored, and a m
 });
 
 test("the working copy defaults under the tenant's own data directory, and honours a configured one", () => {
-  assert.match(skillsDirFor({ id: "acme" }), /\/\.local\/share\/assistant\/acme\/skills$/);
+  assert.match(skillsDirFor({ id: "acme" }), /\/\.local\/share\/vera\/acme\/skills$/);
   assert.equal(skillsDirFor({ id: "acme", skills: { dir: "/srv/skills" } }), "/srv/skills");
 });
 
 test("the working copy resolves under the services' home", () => {
   const tenant = { id: "acme" };
-  assert.equal(skillsDirFor(tenant, skillsHomeFor({ ASSISTANT_SVC_HOME: "/srv/home" })), "/srv/home/.local/share/assistant/acme/skills");
+  assert.equal(skillsDirFor(tenant, skillsHomeFor({ VERA_SVC_HOME: "/srv/home" })), "/srv/home/.local/share/vera/acme/skills");
   assert.equal(skillsHomeFor({}, "/home/admin"), "/home/home");
 });
 

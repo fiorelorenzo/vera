@@ -22,7 +22,7 @@ import { createSources } from "./sources.mjs";
 
 const exec = promisify(execFile);
 const TEAM_ROUTE_NAMES = ["history", "undo", "catalog"];
-const DEFAULT_IDENTITY = Object.freeze({ name: "assistant-skills", email: "assistant-skills@users.noreply.github.com" });
+const DEFAULT_IDENTITY = Object.freeze({ name: "vera-skills", email: "vera-skills@users.noreply.github.com" });
 
 /** A refused operation. `problems` is the list a model or a human reads to fix the input. */
 export class SkillError extends Error {
@@ -40,7 +40,7 @@ export const teamActor = (who) => Object.freeze({ kind: "team", who: String(who)
 /** The reflection loop acting for one voice of one person: it writes into that person's library only, skills only, and may change
  * only what it learned itself for that voice (`library.mjs`). */
 export const learnerActor = (key, voice) => Object.freeze({ kind: "learner", key: String(key), voice: String(voice) });
-/** Who writes in a person's library (LOR-919): the person, from the head; one of their coding agents on a machine; a run the assistant
+/** Who writes in a person's library (LOR-919): the person, from the head; one of their coding agents on a machine; a run Vera
  * dispatched for them. `key` is the person's key; a library refuses an actor of another key. */
 export const personActor = (key) => Object.freeze({ kind: "person", key: String(key) });
 export const agentActor = (key, { machine, agent }) => Object.freeze({ kind: "agent", key: String(key), machine: String(machine), agent: String(agent) });

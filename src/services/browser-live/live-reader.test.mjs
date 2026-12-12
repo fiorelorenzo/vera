@@ -736,7 +736,7 @@ test("a container browser: the reader connects through the front's raw door with
   assert.deepEqual(c.refused, [], "the front turned nothing away");
   const allowed = new Set(["Target.attachToTarget", "Runtime.evaluate", "Page.getNavigationHistory", "Page.captureScreenshot"]);
   assert.deepEqual([...new Set(c.methods())].filter((m) => !allowed.has(m)), [], "through the front too, nothing that opens, closes, focuses or navigates a tab");
-  // Another tab comes to the front (the person, or the assistant, activated it): the front and the picture follow.
+  // Another tab comes to the front (the person, or Vera, activated it): the front and the picture follow.
   c.tabs[0].visible = false;
   c.tabs[1].visible = true;
   await reader.tick();

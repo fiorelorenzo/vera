@@ -218,7 +218,7 @@ async function createAgents(origin, headers, tenant) {
  *
  * Returns `{ origin, project, creds, credsFile, agentsFile, agentIds, tenant, double, stop }`.
  * `credsFile` and `agentsFile` are in the shape `client.mjs` reads (`LIBRECHAT_CREDS`,
- * `ASSISTANT_AGENTS_JSON`), so the existing client drives this head unchanged.
+ * `VERA_AGENTS_JSON`), so the existing client drives this head unchanged.
  */
 export async function startDetStack({ base = defaultBaseImage(), apiPort = DET_API_PORT, keep = false, extraEnv = {} } = {}) {
   assertPortIsFree(apiPort);
@@ -230,8 +230,8 @@ export async function startDetStack({ base = defaultBaseImage(), apiPort = DET_A
   assertBaseMatchesSource({ base, revision, source: readForkSourceTree() });
 
   const runId = randomUUID().slice(0, 8);
-  const project = `assistant-det-${runId}`;
-  const runDir = join(homedir(), ".cache", "tmp", `assistant-det-${runId}`);
+  const project = `vera-det-${runId}`;
+  const runDir = join(homedir(), ".cache", "tmp", `vera-det-${runId}`);
   const stateDir = join(runDir, "state");
   const dataDir = join(runDir, "data");
   const origin = `http://127.0.0.1:${apiPort}`;

@@ -1,6 +1,6 @@
 // LOR-652: the line the chat gets when a handoff window ends with no answer. One the person started
 // from the browser panel is worded for the panel (the profile's display name, nobody left blocked);
-// one the assistant or a worker asked for keeps the wording that says whatever asked is blocked.
+// one Vera or a worker asked for keeps the wording that says whatever asked is blocked.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -45,8 +45,8 @@ test("a handoff the person started names the profile as the panel does, and bloc
   assert.doesNotMatch(en, /blocked|`/);
 });
 
-test("a handoff the assistant or a worker asked for keeps the wording that says whatever asked is blocked", async () => {
-  for (const requestedBy of ["assistant", "worker:run_1", "unknown", "cli"]) {
+test("a handoff Vera or a worker asked for keeps the wording that says whatever asked is blocked", async () => {
+  for (const requestedBy of ["vera", "worker:run_1", "unknown", "cli"]) {
     assert.equal(
       await expiredLine({ profile: "personal", requestedBy }, deps("it")),
       "Handoff su `personal` scaduto senza risposta; lo schermo è chiuso. Chi lo aveva richiesto resta bloccato.",

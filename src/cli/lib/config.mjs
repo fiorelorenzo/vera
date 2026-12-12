@@ -1,4 +1,4 @@
-// `assistant config export|import|history|undo --tenant <id>` (LOR-634): the operator's side of the versioned tenant
+// `veractl config export|import|history|undo --tenant <id>` (LOR-634): the operator's side of the versioned tenant
 // configuration. `tenant.yaml` is the same file the head's Settings area changes; every change either way is a commit in the
 // tenant's own history, so an export is just the current file, an import is one more change (validated against the schema,
 // credited to `--as`, applied like any other), and history and undo read the same commits the head shows.

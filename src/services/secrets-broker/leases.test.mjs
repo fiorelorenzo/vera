@@ -119,7 +119,7 @@ test("a personal key is its owner's alone, a shared key belongs to its roles, an
   await assert.rejects(f.broker.issue(MACHINE(), { secret: "unset-key" }), refused(409, "not_set"));
   // An envelope that does not open is a failure, not a missing value.
   f.seal("unset-key", "x");
-  writeFileSync(`${f.clients}/homebase/secrets/unset-key.secret`, "assistant-vault:v2:0123456789abcdef:AAAA\n");
+  writeFileSync(`${f.clients}/homebase/secrets/unset-key.secret`, "vera-vault:v2:0123456789abcdef:AAAA\n");
   await assert.rejects(f.broker.issue(MACHINE(), { secret: "unset-key" }), refused(500, "unreadable"));
   // A grant to one run is that run's.
   assert.equal((await f.broker.issue(RUN({ run: "LOR-1149" }), { secret: "run-only" })).lease.name, "run-only");

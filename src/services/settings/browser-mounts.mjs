@@ -106,7 +106,7 @@ export function planProfile({ config, profile, cdpUrl, made, mount, owner, voice
     const created = mountFor({ config, profile, owner, cdpUrl, withToken: token !== null });
     if (servers.some((server) => server?.name === created.name)) return none("name_taken", `a server named ${created.name} exists and does not drive this profile`);
     if (needsToken(created)) {
-      if (token === null) return none("token_unavailable", "this installation cannot derive the profile's bearer from here, so the operator runs `assistant browser token` and adds the mount");
+      if (token === null) return none("token_unavailable", "this installation cannot derive the profile's bearer from here, so the operator runs `veractl browser token` and adds the mount");
       if (config.credentials?.[tokenRefOf(profile)] === undefined) {
         ops.push({ op: "set", path: ["credentials", tokenRefOf(profile)], value: tokenFileOf(profile) });
         credentials.push({ ref: tokenRefOf(profile), action: "set", value: token });

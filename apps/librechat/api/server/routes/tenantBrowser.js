@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The live browser panel's server half: a window onto what the agent's Chrome profiles have open, proxied from the
  * host's live browser service (`TENANT_BROWSER_LIVE_URL`, loopback) so the page never talks to it and never holds its

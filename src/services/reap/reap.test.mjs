@@ -16,7 +16,7 @@ process.env.HOME = home;
 const tenantDir = join(home, "tenant");
 mkdirSync(tenantDir, { recursive: true });
 writeFileSync(join(tenantDir, "tenant.yaml"), readFileSync(join(HERE, "..", "..", "tenant", "tenant.homebase.fixture.yaml"), "utf8"));
-process.env.ASSISTANT_TENANT_DIR = tenantDir;
+process.env.VERA_TENANT_DIR = tenantDir;
 const { workerRunner, researchScratchRoot } = await import("../dispatch/dispatch.mjs");
 const reap = await import("./reap.mjs");
 

@@ -5,7 +5,7 @@ import { getTenantId, SYSTEM_TENANT_ID } from '~/config/tenantContext';
 import { buildFilter, type FieldMap } from '~/utils/criteria';
 import { createIndexesWithRetry } from '~/utils/retry';
 
-const ASSISTANT_FIELDS: FieldMap<AssistantQuery> = {
+const VERA_FIELDS: FieldMap<AssistantQuery> = {
   assistantId: 'assistant_id',
   user: 'user',
   avatarFilepath: 'avatar.filepath',
@@ -13,7 +13,7 @@ const ASSISTANT_FIELDS: FieldMap<AssistantQuery> = {
 
 /** Translates domain assistant criteria into a Mongo filter. */
 function assistantFilter(query: AssistantQuery): FilterQuery<IAssistant> {
-  return buildFilter<AssistantQuery, FilterQuery<IAssistant>>(query, ASSISTANT_FIELDS);
+  return buildFilter<AssistantQuery, FilterQuery<IAssistant>>(query, VERA_FIELDS);
 }
 
 export function createAssistantMethods(mongoose: typeof import('mongoose')): {

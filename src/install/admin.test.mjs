@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { BROWSER_UA, createUserArgs, ensureAdmin, generatePassword, usernameOf } from "./admin.mjs";
 
 test("the create-user call takes the password on stdin: no argument carries it", () => {
-  const args = createUserArgs({ container: "assistant-librechat", email: "Ada.Lovelace@example.test", name: "Ada" });
-  assert.deepEqual(args, ["exec", "-i", "assistant-librechat", "npm", "run", "--silent", "create-user", "--", "Ada.Lovelace@example.test", "Ada", "ada.lovelace", "--email-verified=true"]);
+  const args = createUserArgs({ container: "vera-librechat", email: "Ada.Lovelace@example.test", name: "Ada" });
+  assert.deepEqual(args, ["exec", "-i", "vera-librechat", "npm", "run", "--silent", "create-user", "--", "Ada.Lovelace@example.test", "Ada", "ada.lovelace", "--email-verified=true"]);
   assert.equal(usernameOf("a+b@example.test"), "ab");
   assert.equal(usernameOf("@example.test"), "admin");
 });

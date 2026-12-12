@@ -7,7 +7,7 @@ import { AGENT_SECCOMP_FILE, agentContainerFromEnv, agentSecurityOptSent, contai
 import { realWorktree } from "./git-fixture.mjs";
 import { CREDENTIAL_PLACES } from "./run-guards.mjs";
 
-const container = { image: "assistant-worker:dev", network: "assistant-agents", tenantId: "assistant", passEnv: ["ANTHROPIC_API_KEY"] };
+const container = { image: "vera-worker:dev", network: "vera-agents", tenantId: "vera", passEnv: ["ANTHROPIC_API_KEY"] };
 
 function worktree() {
   return realWorktree();
@@ -15,28 +15,28 @@ function worktree() {
 
 test("the environment turns the isolation on only when the compose service names an image and a network", () => {
   assert.equal(agentContainerFromEnv({}, "t"), null);
-  assert.equal(agentContainerFromEnv({ ASSISTANT_AGENT_IMAGE: "i" }, "t"), null);
-  assert.deepEqual(agentContainerFromEnv({ ASSISTANT_AGENT_IMAGE: "i", ASSISTANT_AGENT_NETWORK: "n" }, "t"), { image: "i", network: "n", tenantId: "t" });
+  assert.equal(agentContainerFromEnv({ VERA_AGENT_IMAGE: "i" }, "t"), null);
+  assert.deepEqual(agentContainerFromEnv({ VERA_AGENT_IMAGE: "i", VERA_AGENT_NETWORK: "n" }, "t"), { image: "i", network: "n", tenantId: "t" });
   // LOR-1170: a route-out network named is what puts a run behind its egress sidecar: `network` is then the internal one.
-  assert.deepEqual(agentContainerFromEnv({ ASSISTANT_AGENT_IMAGE: "i", ASSISTANT_AGENT_NETWORK: "n", ASSISTANT_AGENT_EGRESS_NETWORK: "out", ASSISTANT_AGENT_SOCKETS: "/s" }, "t"), { image: "i", network: "n", tenantId: "t", sockets: "/s", egress: { network: "out" } });
+  assert.deepEqual(agentContainerFromEnv({ VERA_AGENT_IMAGE: "i", VERA_AGENT_NETWORK: "n", VERA_AGENT_EGRESS_NETWORK: "out", VERA_AGENT_SOCKETS: "/s" }, "t"), { image: "i", network: "n", tenantId: "t", sockets: "/s", egress: { network: "out" } });
 });
 
 test("an agent with an egress proxy is given its address by name, the resolver that routes nowhere, and is on the one network it was named (LOR-1170)", () => {
   const w = worktree();
   try {
-    const proxy = `http://run:${"d".repeat(48)}@assistant-agent-assistant--lor-9-abc123--egress:3128`;
-    const out = containerLaunch({ command: "omp", args: [], env: {} }, { container: { ...container, network: "assistant-agent-runs", egress: { network: "assistant-agents", proxy } }, cwd: w.wt, identifier: "LOR-9", rand: () => "abc123" });
+    const proxy = `http://run:${"d".repeat(48)}@vera-agent-vera--lor-9-abc123--egress:3128`;
+    const out = containerLaunch({ command: "omp", args: [], env: {} }, { container: { ...container, network: "vera-agent-runs", egress: { network: "vera-agents", proxy } }, cwd: w.wt, identifier: "LOR-9", rand: () => "abc123" });
     const a = out.args;
     const at = (flag) => a[a.indexOf(flag) + 1];
-    assert.equal(at("--network"), "assistant-agent-runs", "the internal network, never the route-out one");
+    assert.equal(at("--network"), "vera-agent-runs", "the internal network, never the route-out one");
     assert.equal(at("--dns"), "192.0.2.1");
-    assert.ok(a.includes("ASSISTANT_EGRESS_PROXY"));
+    assert.ok(a.includes("VERA_EGRESS_PROXY"));
     assert.ok(!a.join(" ").includes("dddd"), "the token is in the docker CLI's environment, not an argument");
-    assert.equal(out.env.ASSISTANT_EGRESS_PROXY, proxy);
+    assert.equal(out.env.VERA_EGRESS_PROXY, proxy);
     // Without a proxy nothing of it is there.
     const plain = containerLaunch({ command: "omp", args: [], env: {} }, { container, cwd: w.wt, identifier: "LOR-9", rand: () => "abc123" });
-    assert.ok(!plain.args.includes("--dns") && !plain.args.includes("ASSISTANT_EGRESS_PROXY"));
-    assert.equal(plain.env.ASSISTANT_EGRESS_PROXY, undefined);
+    assert.ok(!plain.args.includes("--dns") && !plain.args.includes("VERA_EGRESS_PROXY"));
+    assert.equal(plain.env.VERA_EGRESS_PROXY, undefined);
   } finally { rmSync(w.dir, { recursive: true, force: true }); }
 });
 
@@ -44,7 +44,7 @@ test("the agent's container has its own network, no capability, a read-only root
   const w = worktree();
   try {
     const out = containerLaunch(
-      { command: "/usr/local/bin/node", args: ["/opt/assistant/agent.mjs", "--rpc"], env: { OMP_AUTH_BROKER_ACCOUNT_POOL_FILE: "/x", PATH: "/evil" } },
+      { command: "/usr/local/bin/node", args: ["/opt/vera/agent.mjs", "--rpc"], env: { OMP_AUTH_BROKER_ACCOUNT_POOL_FILE: "/x", PATH: "/evil" } },
       { container, cwd: w.wt, identifier: "LOR-9", skills: {}, rand: () => "abc123" },
     );
     assert.equal(out.command, "docker");
@@ -52,8 +52,8 @@ test("the agent's container has its own network, no capability, a read-only root
     const at = (flag) => a[a.indexOf(flag) + 1];
     assert.equal(a[0], "run");
     assert.ok(a.includes("-i") && a.includes("--rm") && a.includes("--init"));
-    assert.equal(at("--name"), "assistant-agent-assistant--lor-9-abc123");
-    assert.equal(at("--network"), "assistant-agents");
+    assert.equal(at("--name"), "vera-agent-vera--lor-9-abc123");
+    assert.equal(at("--network"), "vera-agents");
     assert.equal(at("--user"), "1000:1000");
     assert.equal(at("--cap-drop"), "ALL");
     // LOR-822: the user namespaces and the mounts a sandbox inside the container makes (seccomp profile by its file, AppArmor off), on top of no new privileges, and nothing else of the confinement relaxed.
@@ -69,7 +69,7 @@ test("the agent's container has its own network, no capability, a read-only root
     const envs = a.flatMap((x, i) => (x === "-e" ? [a[i + 1]] : []));
     assert.deepEqual(envs, ["HOME=/tmp", "OMP_AUTH_BROKER_ACCOUNT_POOL_FILE", "ANTHROPIC_API_KEY"]);
     assert.ok(!a.join(" ").includes("/evil"));
-    assert.deepEqual(a.slice(a.indexOf("--") + 1), ["assistant-worker:dev", "/usr/local/bin/node", "/opt/assistant/agent.mjs", "--rpc"]);
+    assert.deepEqual(a.slice(a.indexOf("--") + 1), ["vera-worker:dev", "/usr/local/bin/node", "/opt/vera/agent.mjs", "--rpc"]);
     assert.deepEqual(out.env, { OMP_AUTH_BROKER_ACCOUNT_POOL_FILE: "/x" }, "the CLI's own environment carries the values; passEnv names without a value pass through from the supervisor's environment");
   } finally { rmSync(w.dir, { recursive: true, force: true }); }
 });
@@ -117,19 +117,19 @@ test("only omp's /tmp may hold code to run: it unpacks its native addon there an
 });
 
 test("the socket directory comes from the compose service's environment, and the container is given that one directory read-only and starts the forwarders before the agent (LOR-816)", () => {
-  const env = { ASSISTANT_AGENT_IMAGE: "i", ASSISTANT_AGENT_NETWORK: "n", ASSISTANT_AGENT_SOCKETS: "/srv/assistant/run/sockets/agents" };
-  assert.deepEqual(agentContainerFromEnv(env, "t"), { image: "i", network: "n", tenantId: "t", sockets: "/srv/assistant/run/sockets/agents" });
+  const env = { VERA_AGENT_IMAGE: "i", VERA_AGENT_NETWORK: "n", VERA_AGENT_SOCKETS: "/srv/vera/run/sockets/agents" };
+  assert.deepEqual(agentContainerFromEnv(env, "t"), { image: "i", network: "n", tenantId: "t", sockets: "/srv/vera/run/sockets/agents" });
   const w = worktree();
   try {
-    const sockets = "/srv/assistant/run/sockets/agents";
+    const sockets = "/srv/vera/run/sockets/agents";
     const a = containerLaunch({ command: "omp", args: ["--x"], env: {} }, { container: { ...container, sockets }, cwd: w.wt, identifier: "LOR-9", rand: () => "abc123" }).args;
     const mounts = a.flatMap((x, i) => (x === "-v" ? [a[i + 1]] : []));
-    assert.ok(mounts.includes(`${sockets}:/run/assistant/agent-sockets:ro`), "the one directory of sockets, read-only, at the fixed path the forwarder looks in");
+    assert.ok(mounts.includes(`${sockets}:/run/vera/agent-sockets:ro`), "the one directory of sockets, read-only, at the fixed path the forwarder looks in");
     assert.equal(mounts.filter((m) => m.includes("/run/")).length, 1, "nothing else of the host's run directory");
-    assert.deepEqual(a.slice(a.indexOf("--") + 1), ["assistant-worker:dev", "node", "/opt/assistant/src/agents/agent-entry.mjs", "omp", "--x"]);
+    assert.deepEqual(a.slice(a.indexOf("--") + 1), ["vera-worker:dev", "node", "/opt/vera/src/agents/agent-entry.mjs", "omp", "--x"]);
     assert.ok(!a.join(" ").includes("172.30"), "no address of the host or of a bridge");
     // An install without sockets (nothing of this change reaches it) runs the agent as before.
-    assert.deepEqual(containerLaunch({ command: "c", args: [], env: {} }, { container, cwd: w.wt, identifier: "LOR-9" }).args.slice(-3), ["--", "assistant-worker:dev", "c"]);
+    assert.deepEqual(containerLaunch({ command: "c", args: [], env: {} }, { container, cwd: w.wt, identifier: "LOR-9" }).args.slice(-3), ["--", "vera-worker:dev", "c"]);
   } finally { rmSync(w.dir, { recursive: true, force: true }); }
 });
 
@@ -140,7 +140,7 @@ test("a research run is given its scratch directory and no git mount: it has no 
     assert.throws(() => containerLaunch(launch, { container, cwd: scratch, identifier: "RES-1" }), /has no record of its git directory/, "a worktree run needs its record, and a scratch directory has none");
     const a = containerLaunch(launch, { container: { ...container, sockets: "/s/agents" }, cwd: scratch, identifier: "RES-1", research: true, rand: () => "abc123" }).args;
     const mounts = a.flatMap((x, i) => (x === "-v" ? [a[i + 1]] : []));
-    assert.deepEqual(mounts, [`${scratch}:${scratch}`, "/s/agents:/run/assistant/agent-sockets:ro"]);
+    assert.deepEqual(mounts, [`${scratch}:${scratch}`, "/s/agents:/run/vera/agent-sockets:ro"]);
     assert.equal(a[a.indexOf("--workdir") + 1], scratch);
   } finally { rmSync(scratch, { recursive: true, force: true }); }
 });

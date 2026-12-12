@@ -26,7 +26,7 @@ function scratch(t) {
       OUTSIDE: { path: "../../etc/passwd" },
     },
   };
-  const credentials = createCredentials({ env: { ...process.env, ASSISTANT_CLIENTS_DIR: clients } });
+  const credentials = createCredentials({ env: { ...process.env, VERA_CLIENTS_DIR: clients } });
   return { clients, tenant, credentials, row: (ref) => credentials.list(tenant).find((r) => r.ref === ref) };
 }
 

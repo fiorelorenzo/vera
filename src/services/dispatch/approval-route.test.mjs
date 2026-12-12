@@ -28,7 +28,7 @@ test("the question is the Settings service's own route, asked as the run's perso
   assert.equal(calls[0].url, "http://127.0.0.1:8328/v1/approvals");
   assert.equal(calls[0].init.headers.authorization, `Bearer ${"b".repeat(40)}`);
   assert.equal(calls[0].init.redirect, "error");
-  const identity = verifyIdentity(calls[0].init.headers["x-assistant-identity"], KEY, { aud: "settings", now: 1_700_000_000_000 });
+  const identity = verifyIdentity(calls[0].init.headers["x-vera-identity"], KEY, { aud: "settings", now: 1_700_000_000_000 });
   assert.deepEqual([identity.ok, identity.identity.userId, identity.identity.email, identity.identity.aud], [true, "u-ann", "ann@example.com", "settings"]);
 });
 

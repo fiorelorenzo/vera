@@ -14,7 +14,7 @@ import { unroute } from '../fixtures';
 type CreatedAssistant = { id: string };
 type AssistantList = { data: { id: string }[] };
 
-const ASSISTANT_NAME = 'E2E delete dialog assistant';
+const VERA_NAME = 'E2E delete dialog assistant';
 const ENDPOINT_QUERY = 'endpoint=assistants&model=gpt-4o-mini';
 
 async function createAssistant(page: Page): Promise<CreatedAssistant> {
@@ -24,7 +24,7 @@ async function createAssistant(page: Page): Promise<CreatedAssistant> {
     path: '/api/assistants/v2',
     token,
     method: 'POST',
-    body: { endpoint: 'assistants', model: 'gpt-4o-mini', name: ASSISTANT_NAME },
+    body: { endpoint: 'assistants', model: 'gpt-4o-mini', name: VERA_NAME },
   });
 }
 
@@ -62,7 +62,7 @@ async function openDeleteTrigger(page: Page): Promise<Locator> {
     await page.getByRole('button', { name: 'Assistant Builder' }).first().click();
   }
   await expect(
-    page.getByTestId('select-dropdown-button').first().getByText(ASSISTANT_NAME, { exact: true }),
+    page.getByTestId('select-dropdown-button').first().getByText(VERA_NAME, { exact: true }),
   ).toBeVisible();
   const trigger = page.getByRole('button', { name: 'Delete Assistant', exact: true });
   await expect(trigger).toBeVisible();

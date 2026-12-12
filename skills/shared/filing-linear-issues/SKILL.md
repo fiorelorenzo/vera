@@ -13,7 +13,7 @@ before the first write (`list_issue_labels`, `list_templates`, `list_projects`).
 is the shape they are normally a variant of, plus the traps that cost a debugging round each.
 Linear is the durable record of a run: what was asked, the branch, the PR and the evidence
 hang off one card. It is a record, never a trigger: no label, state or comment starts or
-resumes work, and nothing polls the board. Work starts from the assistant.
+resumes work, and nothing polls the board. Work starts from Vera.
 
 ## Where work belongs
 
@@ -81,7 +81,7 @@ commit and never "working on it". Two or three sentences plus the evidence bulle
 
 A comment written through the owner's key is the owner's own, and Linear never notifies the
 author of an action. So a comment is the card's history and reaches nobody. A question, or
-anything the owner has to see, goes through the assistant's channel (`tell_owner`, or the
+anything the owner has to see, goes through Vera's channel (`tell_owner`, or the
 blocking question of an agent), never through a comment.
 
 ## Read it back

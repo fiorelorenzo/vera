@@ -17,7 +17,7 @@ test("it finds the newest release among the tags, over more than one page, and r
     assert.deepEqual((await client.versions()).sort(), ["1.10.0", "1.2.0", "1.9.0"]);
     const newest = await client.newest();
     assert.equal(newest.release.version, "1.10.0");
-    assert.equal(newest.release.images.services, `r/assistant-services@${digest("2")}`);
+    assert.equal(newest.release.images.services, `r/vera-services@${digest("2")}`);
     assert.match(newest.digest, /^sha256:9+$/);
   } finally {
     await reg.close();

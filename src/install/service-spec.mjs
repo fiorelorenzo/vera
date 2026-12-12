@@ -36,8 +36,8 @@ const TMP = (v, home) => ({ TMPDIR: `${home}/.cache/tmp` });
 export const SERVICES = {
   dispatch: { image: "worker", script: "src/services/dispatch/server.mjs", push: true },
   escalation: { image: "services", script: "src/services/escalation/server.mjs", push: true },
-  "browser-broker": { image: "services", script: "src/services/browser-broker/profile-broker.mjs", env: (v) => ({ ASSISTANT_TENANT: v.tenant }), docker: true },
-  "browser-live": { image: "services", script: "src/services/browser-live/live-server.mjs", env: (v) => ({ ASSISTANT_TENANT: v.tenant, BROWSER_LIVE_PORT: String(v.ports.live) }) },
+  "browser-broker": { image: "services", script: "src/services/browser-broker/profile-broker.mjs", env: (v) => ({ VERA_TENANT: v.tenant }), docker: true },
+  "browser-live": { image: "services", script: "src/services/browser-live/live-server.mjs", env: (v) => ({ VERA_TENANT: v.tenant, BROWSER_LIVE_PORT: String(v.ports.live) }) },
   // Runs no omp since LOR-721: a page reader and a call to the research model's provider, so it needs no coding agent and no agent environment.
   websearch: { image: "services", script: "src/services/websearch/server.mjs" },
   skills: { image: "services", script: "src/services/skills/server.mjs", args: (v) => ["--tenant", v.tenant], env: (v, home) => ({ ...mongoEnv(v), ...TMP(v, home) }) },
@@ -46,14 +46,14 @@ export const SERVICES = {
     image: "services",
     script: "src/services/watch/server.mjs",
     args: (v) => ["--port", String(v.ports.watch), "--tenant", v.tenant],
-    env: (v, home) => ({ WATCH_TOKEN_FILE: v.watchTokenFile, LIBRECHAT_INBOX_TOKEN_FILE: v.inboxTokenFile, ASSISTANT_STATE_DIR: `${home}/.local/state/assistant/${v.tenant}/watch`, ...TMP(v, home) }),
+    env: (v, home) => ({ WATCH_TOKEN_FILE: v.watchTokenFile, LIBRECHAT_INBOX_TOKEN_FILE: v.inboxTokenFile, VERA_STATE_DIR: `${home}/.local/state/vera/${v.tenant}/watch`, ...TMP(v, home) }),
     push: true,
   },
   pages: {
     image: "services",
     script: "src/services/pages/server.mjs",
     args: (v) => ["--port", String(v.ports.pages)],
-    env: (v, home) => ({ PAGES_TOKEN_FILE: v.pagesTokenFile, ASSISTANT_STATE_DIR: `${home}/.local/state/assistant/${v.tenant}/pages`, ...TMP(v, home) }),
+    env: (v, home) => ({ PAGES_TOKEN_FILE: v.pagesTokenFile, VERA_STATE_DIR: `${home}/.local/state/vera/${v.tenant}/pages`, ...TMP(v, home) }),
   },
   artifacts: {
     image: "services",
@@ -74,11 +74,11 @@ export const SERVICES = {
     image: "services",
     script: "src/services/settings/service.mjs",
     args: (v) => ["--port", String(v.ports.settings)],
-    env: (v, home) => ({ ASSISTANT_STATE_DIR: `${home}/.local/state/assistant/${v.tenant}`, ...TMP(v, home) }),
+    env: (v, home) => ({ VERA_STATE_DIR: `${home}/.local/state/vera/${v.tenant}`, ...TMP(v, home) }),
   },
   // LOR-1149: the secrets broker: the one process that opens the value of a machine key and hands it out as a short-lived lease. Its own state (the ledger of leases, its audit chain) is under the services' home;
   // the vault key, the credentials and the tenant are mounted read-only (compose.yml). It listens on the host's loopback for the Settings service and dispatch, which hold its key.
-  "secrets-broker": { image: "services", script: "src/services/secrets-broker/service.mjs", env: (v, home) => ({ ASSISTANT_STATE_DIR: `${home}/.local/state/assistant/${v.tenant}`, BROKER_PORT: String(v.ports.secretsBroker), ...TMP(v, home) }) },
+  "secrets-broker": { image: "services", script: "src/services/secrets-broker/service.mjs", env: (v, home) => ({ VERA_STATE_DIR: `${home}/.local/state/vera/${v.tenant}`, BROKER_PORT: String(v.ports.secretsBroker), ...TMP(v, home) }) },
   // LOR-638: the gate between every agent and Hindsight. It reads the real key and the head's key from the credentials it is given, never from its command line.
   "memory-gate": { image: "services", script: "src/services/memory-gate/server.mjs", args: (v) => ["--port", String(v.ports.memoryGate)] },
   "budget-guard": { image: "worker", script: "src/services/budget-guard/budget-guard.mjs", agentEnv: true, push: true },
@@ -88,7 +88,7 @@ export const SERVICES = {
   reap: { image: "worker", script: "src/services/reap/reap.sh", interpreter: "bash" },
   // LOR-783: the installation's own check, once a minute. It asks the daemon for the project's containers through a read-only guard of its own (compose.yml), judges them with `doctor`'s
   // rules, probes the connectors that declare a healthcheck, and pushes the owner through the push directory and key the other pushers hold. It runs no coding agent.
-  "self-monitor": { image: "services", script: "src/cli/bin/assistant.mjs", args: (v) => ["self-monitor", "--tenant", v.tenant], push: true },
+  "self-monitor": { image: "services", script: "src/cli/bin/veractl.mjs", args: (v) => ["self-monitor", "--tenant", v.tenant], push: true },
 };
 
 /**
@@ -104,11 +104,11 @@ export const HOSTED_CONTAINERS = {
   "gws-accounts": { kind: "google-workspace", profile: HOSTED_PROFILES["google-workspace"], image: GWS_IMAGE, network: "host", publishes: [], state: "/app/store_creds" },
   openwa: { kind: "openwa", profile: HOSTED_PROFILES.openwa, image: OPENWA_IMAGE, publishes: [`127.0.0.1:${OPENWA_PORT}:${OPENWA_PORT}`], state: "/app/data" },
   // telegram-mcp is on a network of its own with the gate and publishes nothing: upstream's HTTP transport has no authentication, so the gate is the one door.
-  "telegram-mcp": { kind: "telegram", profile: HOSTED_PROFILES.telegram, image: TELEGRAM_IMAGE, imageVar: "ASSISTANT_TELEGRAM_IMAGE", publishes: [], state: "/app/data" },
+  "telegram-mcp": { kind: "telegram", profile: HOSTED_PROFILES.telegram, image: TELEGRAM_IMAGE, imageVar: "VERA_TELEGRAM_IMAGE", publishes: [], state: "/app/data" },
   // The gate is the same Caddy image the install's proxy runs.
-  "telegram-gate": { kind: "telegram", profile: HOSTED_PROFILES.telegram, image: "caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d", imageVar: "ASSISTANT_PROXY_IMAGE", publishes: [`127.0.0.1:${TELEGRAM_PORT}:${TELEGRAM_PORT}`], state: null },
+  "telegram-gate": { kind: "telegram", profile: HOSTED_PROFILES.telegram, image: "caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d", imageVar: "VERA_PROXY_IMAGE", publishes: [`127.0.0.1:${TELEGRAM_PORT}:${TELEGRAM_PORT}`], state: null },
   // LOR-782: the idle container the Settings area runs the Telegram sign-in in (`sidecars/telegram/pair.py`): the server's own image and volume, nothing published.
-  "telegram-login": { kind: "telegram", profile: HOSTED_PROFILES.telegram, image: TELEGRAM_IMAGE, imageVar: "ASSISTANT_TELEGRAM_IMAGE", publishes: [], state: "/app/data" },
+  "telegram-login": { kind: "telegram", profile: HOSTED_PROFILES.telegram, image: TELEGRAM_IMAGE, imageVar: "VERA_TELEGRAM_IMAGE", publishes: [], state: "/app/data" },
 };
 
 /**
@@ -117,7 +117,7 @@ export const HOSTED_CONTAINERS = {
  * the hosted containers it is a row here that `deploy/compose/compose.yml` must agree with (`loopback.test.mjs`).
  */
 export const LOOPBACK_CONTAINERS = {
-  [HINDSIGHT_LOOPBACK.service]: { profile: HINDSIGHT_LOOPBACK.profile, imageVar: "ASSISTANT_SERVICES_IMAGE", image: "assistant-services:latest", address: HINDSIGHT_LOOPBACK.address, publishes: [`127.0.0.1:\${ASSISTANT_HINDSIGHT_LOOPBACK_API:-8888}:${HINDSIGHT_LOOPBACK.forwards.api}`, `127.0.0.1:\${ASSISTANT_HINDSIGHT_LOOPBACK_UI:-9999}:${HINDSIGHT_LOOPBACK.forwards.ui}`] },
+  [HINDSIGHT_LOOPBACK.service]: { profile: HINDSIGHT_LOOPBACK.profile, imageVar: "VERA_SERVICES_IMAGE", image: "vera-services:latest", address: HINDSIGHT_LOOPBACK.address, publishes: [`127.0.0.1:\${VERA_HINDSIGHT_LOOPBACK_API:-8888}:${HINDSIGHT_LOOPBACK.forwards.api}`, `127.0.0.1:\${VERA_HINDSIGHT_LOOPBACK_UI:-9999}:${HINDSIGHT_LOOPBACK.forwards.ui}`] },
 };
 
 /** The Google OAuth client files of the tenant's hosted accounts: the one credential `gws-accounts` is given (each its own file, never a `credentials:` entry, so the head's `secrets.env` never holds them). */
@@ -131,10 +131,10 @@ const inboxRefs = (t) => (t.inbox?.senders ?? []).map((s) => s.tokenRef);
 const agentRefs = (t) => Object.values(t.containerHarness?.workerEnv ?? {});
 /**
  * The Linear key dispatch reads (`dispatch.linearTokenFile`), when the tenant names it as a file of the credentials the service is given
- * (`/run/assistant/credentials/<tenant>/<file>`): the one place a path of the tenant file is a path of the container, so the file is handed over by name.
+ * (`/run/vera/credentials/<tenant>/<file>`): the one place a path of the tenant file is a path of the container, so the file is handed over by name.
  */
 const linearFiles = (t) => {
-  const prefix = `/run/assistant/credentials/${t.id}/`;
+  const prefix = `/run/vera/credentials/${t.id}/`;
   const file = t.dispatch?.linearTokenFile;
   const name = typeof file === "string" && file.startsWith(prefix) ? file.slice(prefix.length) : "";
   return name && !name.includes("/") && name !== "." && name !== ".." ? [{ file: name }] : [];
@@ -205,7 +205,7 @@ export const SERVICE_CREDENTIALS = {
 
 /**
  * `{ file, ref?, target }` for each credential file a service is given; `ref` is the credential's name when it is a `credentials:` entry (the vault's additional data is `<tenant>/<ref>`),
- * and `target` is where the service's copy goes, relative to the directory the service resolves credentials under (`ASSISTANT_CLIENTS_DIR`): `<tenant>/<file>` for a plain name, and a
+ * and `target` is where the service's copy goes, relative to the directory the service resolves credentials under (`VERA_CLIENTS_DIR`): `<tenant>/<file>` for a plain name, and a
  * `{ path }` entry's own path, which `resolveCredentialPath` reads relative to that directory, not to the tenant's folder. `file` is the name a render reports: the plain name, or that path.
  */
 export function credentialEntriesOf(name, tenant) {
@@ -240,7 +240,7 @@ export function credentialFilesOf(name, tenant) {
 /**
  * LOR-904, LOR-917: the blocks of the tenant file a service reads once, when it starts, beyond the credential files it is given (`SERVICE_CREDENTIALS`). `up -d` recreates a container only when its
  * compose definition changed, so `render-compose.mjs` folds each of these, with the content of the service's credential copies, into one digest the service carries as a label
- * (`com.assistant.inputs`, compose.yml): a service whose input changed is started again by the next `up`, and one whose input did not is left running. The docker guards are compose services with no
+ * (`com.vera.inputs`, compose.yml): a service whose input changed is started again by the next `up`, and one whose input did not is left running. The docker guards are compose services with no
  * `SERVICES` row: the browser guard and the settings guard build their policy from `containerBrowser`, the agents guard from `dispatch`.
  */
 export const TENANT_INPUTS = {
@@ -258,7 +258,7 @@ export const TENANT_INPUTS = {
 export const INPUT_SERVICES = [...new Set([...Object.keys(SERVICES), ...Object.keys(TENANT_INPUTS)])];
 
 /** The variable `compose.env` carries a service's inputs digest in, and compose.yml's label reads. */
-export const inputsVarOf = (name) => `ASSISTANT_INPUTS_${name.toUpperCase().replaceAll("-", "_")}`;
+export const inputsVarOf = (name) => `VERA_INPUTS_${name.toUpperCase().replaceAll("-", "_")}`;
 
 /**
  * The values the services are given for this tenant.

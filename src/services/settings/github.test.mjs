@@ -55,7 +55,7 @@ test("an administrator makes the app through the manifest flow: the manifest nam
   const record = model.state.apps[0];
   const sealed = readFileSync(join(s.state, "github", "app.json"), "utf8");
   for (const secret of [record.clientSecret, record.pem, record.pem.split("\n")[1]]) assert.equal(sealed.includes(secret), false, "the app's secrets are sealed, not written");
-  assert.match(sealed, /assistant-vault:v2:/);
+  assert.match(sealed, /vera-vault:v2:/);
 
   const view = await gh.show(ADMIN);
   assert.equal(view.app.state, "ok");
@@ -72,9 +72,9 @@ test("an administrator makes the app through the manifest flow: the manifest nam
   assert.match(started.action, /^https:\/\/github\.com\/organizations\/acme-inc\/settings\/apps\/new\?state=/);
   assert.equal(started.manifest.public, true);
   assert.deepEqual(started.manifest.default_permissions, { contents: "write", pull_requests: "write", metadata: "read" });
-  assert.equal(started.manifest.redirect_url, "https://assistant.homebase.example.com/api/tenant/github/app/callback");
-  assert.deepEqual(started.manifest.callback_urls, ["https://assistant.homebase.example.com/api/tenant/github/user/callback"]);
-  assert.equal(started.manifest.setup_url, "https://assistant.homebase.example.com/api/tenant/github/installed");
+  assert.equal(started.manifest.redirect_url, "https://vera.homebase.example.com/api/tenant/github/app/callback");
+  assert.deepEqual(started.manifest.callback_urls, ["https://vera.homebase.example.com/api/tenant/github/user/callback"]);
+  assert.equal(started.manifest.setup_url, "https://vera.homebase.example.com/api/tenant/github/installed");
   assert.equal(started.manifest.hook_attributes, undefined, "no webhook");
 });
 
@@ -150,7 +150,7 @@ test("a person's callback: another person's state or binding completes nothing, 
   assert.equal(files.length, 2);
   const text = [...files, JSON.stringify(mine), ...everything(s)].join("\n");
   for (const token of tokens) assert.equal(text.includes(token), false, "no token of a person is readable outside the vault");
-  assert.ok(files.every((file) => file.includes("assistant-vault:v2:")));
+  assert.ok(files.every((file) => file.includes("vera-vault:v2:")));
   // a person is not offered a flow without the app, and a person with no right to use agents is refused
   await rejects(gh.startUser({ email: "stranger@example.com", userId: "u-x" }, {}), { status: 403 });
 });
@@ -250,7 +250,7 @@ test("after the vault's key is rotated the app's key and a person's tokens still
   assert.equal(view.app.state, "ok");
   // A write made now is sealed with the new key and the old records keep opening beside it.
   await (await connect(BOB, "bob-gh")).finish();
-  const kids = new Set(readdirSync(join(s.state, "github", "users")).map((name) => /assistant-vault:v2:([0-9a-f]{16}):/.exec(readFileSync(join(s.state, "github", "users", name), "utf8"))?.[1]));
+  const kids = new Set(readdirSync(join(s.state, "github", "users")).map((name) => /vera-vault:v2:([0-9a-f]{16}):/.exec(readFileSync(join(s.state, "github", "users", name), "utf8"))?.[1]));
   assert.equal(kids.size, 2, "Alice's tokens are still under the old key and Bob's are under the new one");
 });
 

@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * Chat pianificate as a page of the left rail on the shared frame (LOR-1080, 2026-12-01, scheduled chats): the person's schedules as a table (name,
  * voice, cadence, next run as a time, last outcome, the switch as the row's action and a three-dot menu), the form in a 720 px side panel, and per

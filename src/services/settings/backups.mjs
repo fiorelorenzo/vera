@@ -1,4 +1,4 @@
-// LOR-778: the owner's backup, from the Settings area. The same code `assistant backup` runs (`src/install/backup`), started from the service the
+// LOR-778: the owner's backup, from the Settings area. The same code `veractl backup` runs (`src/install/backup`), started from the service the
 // head already talks to, for the one person whose copy it is: a backup holds every credential and the vault key, so it is the installation's
 // owner's alone (`access.owner`), never an administrator's.
 //
@@ -52,7 +52,7 @@ export function createBackups({ stateDir, audit, tenantNow, docker = createDocke
   let timer = null;
   let current = null;
 
-  const supportedWhy = () => (existsSync(join(stateDir, "compose.env")) ? null : "This installation is not one made by the installer (it has no compose.env), so there is nothing here to copy the way the installer lays it out. `assistant backup` on the machine does the same job.");
+  const supportedWhy = () => (existsSync(join(stateDir, "compose.env")) ? null : "This installation is not one made by the installer (it has no compose.env), so there is nothing here to copy the way the installer lays it out. `veractl backup` on the machine does the same job.");
   const context = () => installContext({ stateDir });
 
   function readRecord() {

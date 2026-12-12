@@ -14,16 +14,16 @@ const CONFIG_SUBCOMMANDS = ["export", "import", "history", "undo"];
 
 function usage() {
   return (
-    "usage: assistant <render [librechat|env|compose|avatars|all]|sync|doctor|up> --tenant <id> [--out <dir>] [--compose <path>] [--write] [--record] [--json] [--dry-run] [--offline] [--preflight]\n" +
-    "       assistant apply --tenant <id> --class <sync|render|doctor> [--roles] [--skip-doctor] [--skip-sync] [--compose <path>] [--dry-run]\n" +
-    "       assistant config <export|import|history|undo> --tenant <id> [--file <path>] [--commit <id>] [--as <email>] [--limit <n>] [--json] [--dry-run]\n" +
-    "       assistant browser <reset|token> --tenant <id> [--voice <name>]\n" +
-    "       assistant self-monitor --tenant <id> [--compose <path>] [--json]\n" +
-    "       assistant vault status --tenant <id> [--json]\n" +
-    "       assistant vault rekey --tenant <id> [--drop-old] [--json]\n" +
-    "       assistant vault drop-old-keys --tenant <id>\n" +
-    "       assistant backup|restore ...   (their own options: assistant backup --help)\n" +
-    "       assistant version|update|rollback ...   (their own options: assistant update --help)"
+    "usage: veractl <render [librechat|env|compose|avatars|all]|sync|doctor|up> --tenant <id> [--out <dir>] [--compose <path>] [--write] [--record] [--json] [--dry-run] [--offline] [--preflight]\n" +
+    "       veractl apply --tenant <id> --class <sync|render|doctor> [--roles] [--skip-doctor] [--skip-sync] [--compose <path>] [--dry-run]\n" +
+    "       veractl config <export|import|history|undo> --tenant <id> [--file <path>] [--commit <id>] [--as <email>] [--limit <n>] [--json] [--dry-run]\n" +
+    "       veractl browser <reset|token> --tenant <id> [--voice <name>]\n" +
+    "       veractl self-monitor --tenant <id> [--compose <path>] [--json]\n" +
+    "       veractl vault status --tenant <id> [--json]\n" +
+    "       veractl vault rekey --tenant <id> [--drop-old] [--json]\n" +
+    "       veractl vault drop-old-keys --tenant <id>\n" +
+    "       veractl backup|restore ...   (their own options: veractl backup --help)\n" +
+    "       veractl version|update|rollback ...   (their own options: veractl update --help)"
   );
 }
 

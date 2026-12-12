@@ -6,7 +6,7 @@ image, with the rendered `gws-accounts.json`:
     {
       "tenant": "<id>",
       "tools": ["gmail", "drive", ...],
-      "credentialsDir": "/run/assistant/credentials",
+      "credentialsDir": "/run/vera/credentials",
       "storeDir": "/app/store_creds",
       "accounts": [
         { "name": "gws-personal", "port": 8771, "clientFile": "google-oauth-personal.pat", "email": null }
@@ -64,7 +64,7 @@ def plan(config: dict) -> list[dict]:
     accounts = config["accounts"]
     store = Path(config.get("storeDir", "/app/store_creds"))
     tenant = config["tenant"]
-    credentials_dir = Path(config.get("credentialsDir", "/run/assistant/credentials")) / tenant
+    credentials_dir = Path(config.get("credentialsDir", "/run/vera/credentials")) / tenant
     seen: set[int] = set()
     out = []
     for account in accounts:

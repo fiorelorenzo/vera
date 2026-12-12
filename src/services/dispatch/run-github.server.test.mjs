@@ -43,12 +43,12 @@ before(async () => {
   const text = readFileSync(file, "utf8");
   assert.match(text, /^credentials:\n/m);
   writeFileSync(file, `${text.replace(/^credentials:\n/m, "credentials:\n  SETTINGS_API_KEY: settings.token\n")}\nsettings:\n  url: ${fake.url}\n`);
-  Object.assign(process.env, { HOME: home, TMPDIR: join(home, ".cache/tmp"), ASSISTANT_TENANT_DIR: tenantDir, ASSISTANT_CLIENTS_DIR: clients, ASSISTANT_IDENTITY_KEY_FILE: identityKeyFile, ANTHROPIC_API_KEY: "test", ASSISTANT_AGENT_IMAGE: "assistant-worker:test", ASSISTANT_AGENT_NETWORK: "assistant-agents" });
+  Object.assign(process.env, { HOME: home, TMPDIR: join(home, ".cache/tmp"), VERA_TENANT_DIR: tenantDir, VERA_CLIENTS_DIR: clients, VERA_IDENTITY_KEY_FILE: identityKeyFile, ANTHROPIC_API_KEY: "test", VERA_AGENT_IMAGE: "vera-worker:test", VERA_AGENT_NETWORK: "vera-agents" });
   delete process.env.NODE_TEST_CONTEXT;
   // LOR-816: the agents' containers reach a run's channel through a Unix socket in a directory, never an address of the host.
   const sockets = join(home, "run-sockets");
   mkdirSync(sockets, { recursive: true });
-  const { child, port } = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "DISPATCH_PORT", env: { ...process.env, ASSISTANT_AGENT_SOCKETS: sockets } });
+  const { child, port } = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "DISPATCH_PORT", env: { ...process.env, VERA_AGENT_SOCKETS: sockets } });
   children.push(child);
   const bearer = readFileSync(join(clients, "homebase", "dispatch.token"), "utf8").trim();
   const rpc = async (base, path, method, params, session) => {

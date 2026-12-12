@@ -49,7 +49,7 @@ createInterface({ input: process.stdin }).on("line", async (l) => {
   const reply = (result) => console.log(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }));
   if (m.method === "tools/list") { const props = state().noRouting ? {} : { pageId: { type: "number" } }; return reply({ tools: [{ name: "evaluate_script", inputSchema: { type: "object", properties: props } }, { name: "click", inputSchema: { type: "object", properties: props } }] }); }
   if (m.method !== "tools/call") return;
-  const isInternal = String(m.id).startsWith("assistant-secret-");
+  const isInternal = String(m.id).startsWith("vera-secret-");
   appendFileSync(dir + "/calls.jsonl", JSON.stringify({ name, args: a, internal: isInternal }) + "\\n");
   const s = state();
   if (s.strictFront && stuck) return;

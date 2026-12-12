@@ -22,7 +22,7 @@
 const fs = require('node:fs');
 const { logger } = require('@librechat/data-schemas');
 
-/** Where the head writes its own pid when it starts listening. The updater (`packages/install/update/head-switch.mjs`, `HEAD_PID_FILE`) reads the same path. */
+/** Where the head writes its own pid when it starts listening. The updater (`src/install/update/head-switch.mjs`, `HEAD_PID_FILE`) reads the same path. */
 const HEAD_PID_FILE = '/tmp/librechat-head.pid';
 
 /** @type {Set<{ end: () => void }>} */

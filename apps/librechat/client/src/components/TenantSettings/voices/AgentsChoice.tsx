@@ -4,7 +4,7 @@ import { useLocalize } from '~/hooks';
 
 export type AgentsMode = 'central' | 'personal';
 
-/** `access.agents` as the file holds it: anything but `personal` is `central`, the default (`packages/core/capabilities.mjs`). */
+/** `access.agents` as the file holds it: anything but `personal` is `central`, the default (`src/tenant/capabilities.mjs`). */
 export const agentsModeOf = (value: unknown): AgentsMode =>
   value === 'personal' ? 'personal' : 'central';
 

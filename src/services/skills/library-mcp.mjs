@@ -1,7 +1,7 @@
 // The `skills` MCP server a machine's coding agent talks to (LOR-923), on the skills service's loopback port at
 // `/v1/library/mcp`, behind the same bearer and the same signed identity as the library's HTTP routes. The head's machine relay is its
-// only caller (`/api/machines/remote/skills/mcp`): it sets `x-assistant-machine` after checking the machine's key, `x-assistant-agent`
-// from the client's header of that name and `x-assistant-receives` from the machine's record, and a caller can set none of them.
+// only caller (`/api/machines/remote/skills/mcp`): it sets `x-vera-machine` after checking the machine's key, `x-vera-agent`
+// from the client's header of that name and `x-vera-receives` from the machine's record, and a caller can set none of them.
 // Every tool is the library's own function acting as that machine's agent, so the lint, the daily budget, the history and the rule that
 // an agent proposes a change to the always-on text instead of making it are the library's, not this file's.
 //
@@ -17,7 +17,7 @@ const REFERENCES = { type: "array", description: "The whole set of reference fil
 const FILE = { type: "object", properties: { path: { type: "string" }, content: { type: "string" }, contentBase64: { type: "string" } }, required: ["path"], additionalProperties: false };
 const FILES = { type: "array", description: "The whole folder besides SKILL.md: { path, content } or { path, contentBase64 }; paths of letters, digits, . _ - in at most 4 folders, no dotfiles, no two paths that differ only by case; leave it out to keep the files the skill has", items: FILE };
 
-/** `needs` is what the machine must receive (`x-assistant-receives`) to use the tool. */
+/** `needs` is what the machine must receive (`x-vera-receives`) to use the tool. */
 const TOOLS = [
   {
     name: "list_skills",
@@ -35,7 +35,7 @@ const TOOLS = [
     name: "write_skill",
     needs: "skills",
     description:
-      "Create a skill or replace one in the person's library. Check list_skills first and prefer edit_skill on an existing skill: a new skill that repeats skills you already get (the library's, the product's, the team's) is refused, naming them. It passes the same lint as every skill and may be refused with reasons: read them and write it again. It reaches this machine's skills folder at the next sync (a few minutes, or at the next session start). A skill you write goes to the person's coding agents, on every machine unless you name machines; only the person chooses which voices of the assistant get it.",
+      "Create a skill or replace one in the person's library. Check list_skills first and prefer edit_skill on an existing skill: a new skill that repeats skills you already get (the library's, the product's, the team's) is refused, naming them. It passes the same lint as every skill and may be refused with reasons: read them and write it again. It reaches this machine's skills folder at the next sync (a few minutes, or at the next session start). A skill you write goes to the person's coding agents, on every machine unless you name machines; only the person chooses which voices of Vera get it.",
     inputSchema: {
       type: "object",
       properties: {
@@ -98,10 +98,10 @@ const ok = (text) => ({ text });
 const fail = (text) => ({ isError: true, text });
 const describeAudience = (a) => `${a.agents ? `coding agents (${a.machines === null ? "every machine" : a.machines.join(", ")})` : "no coding agents"}${a.voices.length ? `; voices: ${a.voices.join(", ")}` : ""}`;
 
-/** The receives a request carries, from `x-assistant-receives` (`memory,skills,rules`); a request without it is refused. */
+/** The receives a request carries, from `x-vera-receives` (`memory,skills,rules`); a request without it is refused. */
 function receivesOf(headers) {
-  const raw = headers["x-assistant-receives"];
-  if (typeof raw !== "string") throw new HttpError(400, "x-assistant-receives is required", "invalid");
+  const raw = headers["x-vera-receives"];
+  if (typeof raw !== "string") throw new HttpError(400, "x-vera-receives is required", "invalid");
   const have = new Set(raw.split(",").map((s) => s.trim()));
   return { memory: have.has("memory"), skills: have.has("skills"), rules: have.has("rules") };
 }
@@ -117,7 +117,7 @@ export function createLibraryMcp({ resolve, log = () => {} }) {
   async function call(name, args, { headers }) {
     if (!needsOf.has(name)) return fail(`unknown tool: ${name}`);
     try {
-      if (typeof headers["x-assistant-machine"] !== "string") return fail("This server is for a machine's coding agent.");
+      if (typeof headers["x-vera-machine"] !== "string") return fail("This server is for a machine's coding agent.");
       if (!receivesOf(headers)[needsOf.get(name)]) return fail(`This machine was not given ${needsOf.get(name)}.`);
       const write = name === "write_skill" || name === "edit_skill" || name === "delete_skill" || name === "propose_rule_change";
       const { lib, actor } = resolve(headers, write ? "skills.create" : undefined);

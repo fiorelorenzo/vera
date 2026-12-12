@@ -9,4 +9,4 @@ import { join } from "node:path";
 export const SCRATCH_ROOT = mkdtempSync(join(tmpdir(), "cli-test-root-"));
 mkdirSync(join(SCRATCH_ROOT, "admin"), { recursive: true });
 process.env.HOME = join(SCRATCH_ROOT, "admin");
-for (const key of ["ASSISTANT_ROOT", "ASSISTANT_SVC_HOME", "ASSISTANT_DATA", "ASSISTANT_PUSH_STATE"]) delete process.env[key];
+for (const key of ["VERA_ROOT", "VERA_SVC_HOME", "VERA_DATA", "VERA_PUSH_STATE"]) delete process.env[key];

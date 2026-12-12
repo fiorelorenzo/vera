@@ -8,7 +8,7 @@ const KEY_VARIABLES = ["ANTHROPIC_API_KEY", "ANTHROPIC_OAUTH_TOKEN", "OPENAI_API
 
 /**
  * @typedef {Object} AgentState
- * @property {boolean} installed - the installation has the worker image every run starts in (`ASSISTANT_AGENT_IMAGE` and `ASSISTANT_AGENT_NETWORK`).
+ * @property {boolean} installed - the installation has the worker image every run starts in (`VERA_AGENT_IMAGE` and `VERA_AGENT_NETWORK`).
  * @property {boolean} signedIn - the person has an account of the pool to spend, or the installation gave omp a key.
  * @property {"ready"|"not-installed"|"not-signed-in"} state - `ready` is installed and signed in: the only state omp can be given a run in.
  * @property {string} detail - one sentence of why, for the refusal; empty when ready.
@@ -33,7 +33,7 @@ export function ompState({ env = process.env, image, poolHeld }) {
     state === "ready"
       ? ""
       : state === "not-installed"
-        ? "No worker image is set for this installation (ASSISTANT_AGENT_IMAGE and ASSISTANT_AGENT_NETWORK), and every assignment runs in a container of it, so none can start."
+        ? "No worker image is set for this installation (VERA_AGENT_IMAGE and VERA_AGENT_NETWORK), and every assignment runs in a container of it, so none can start."
         : poolHeld === undefined
           ? "omp has no key to spend: this installation does not serve agents from the subscription pool and sets no API key for it."
           : typeof poolHeld.unavailable === "string" && poolHeld.unavailable !== ""

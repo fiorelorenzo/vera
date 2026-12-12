@@ -1,5 +1,5 @@
 // The product's skills for a dispatched worker (LOR-630): the `shared` and `worker` trees of
-// `<assistant checkout>/skills` (`src/tenant/skill-trees.mjs`), put in front of omp the way it reads skills
+// `<vera checkout>/skills` (`src/tenant/skill-trees.mjs`), put in front of omp the way it reads skills
 // natively, without writing anything into the run's worktree (a file there would show up in `git status` and
 // could be committed into somebody's repo).
 //

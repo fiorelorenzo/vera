@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * Whether the person's last input was a key or a pointer. A panel that closes hands focus back to the control that opened
  * it, and the browser shows that control's focus ring and its tooltip for a focus it did not see arrive by a pointer: a

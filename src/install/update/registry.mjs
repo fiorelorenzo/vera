@@ -125,7 +125,7 @@ export function createRegistry({ registry, user, token, fetch: fetchImpl = fetch
   return {
     host,
     path,
-    /** The release published as `assistant-release:<version>`, and the digest of its manifest image. */
+    /** The release published as `vera-release:<version>`, and the digest of its manifest image. */
     async release(version) {
       if (!isVersion(version)) throw new RegistryError(`"${version}" is not a release version`, { code: "invalid" });
       const { labels, digest } = await labelsOf(RELEASE_REPO, version).catch((err) => {

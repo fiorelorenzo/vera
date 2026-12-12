@@ -132,8 +132,8 @@ jobs:
       - name: Example tenant renders
         run: |
           out="$RUNNER_TEMP/example-render"
-          ASSISTANT_TENANTS_ROOT="$PWD/examples/tenants" ASSISTANT_CLIENTS_DIR="$RUNNER_TEMP/no-credentials" \
-            node src/cli/bin/assistant.mjs render librechat --tenant example --out "$out"
+          VERA_TENANTS_ROOT="$PWD/examples/tenants" VERA_CLIENTS_DIR="$RUNNER_TEMP/no-credentials" \
+            node src/cli/bin/veractl.mjs render librechat --tenant example --out "$out"
 
       # Cheapest first: a syntax error in any package fails in well
       # under a second, before any test spawns.
@@ -231,7 +231,7 @@ jobs:
           [ -z "$failed" ] || { echo "jest failed in:$failed"; exit 1; }
 
   # The image lane. The fork's base image (LOR-629) is built from `apps/librechat` at this commit and labelled with that directory's git tree hash; `boot` and `det` look it up by the
-  # tag the source decides (`assistant-librechat:src-<tree12>`) and refuse one whose label names another tree (`assertBaseMatchesSource`), so they can never run on a stale
+  # tag the source decides (`vera-librechat:src-<tree12>`) and refuse one whose label names another tree (`assertBaseMatchesSource`), so they can never run on a stale
   # fork. The build (`npm ci` plus `npm run frontend`) is also what proves the fork's Dockerfile still builds. A fresh VM has no image, so each run builds it; the two
   # jobs that use it run in the same job rather than in jobs of their own, because the image is 4.4 GB and handing it over (`docker save`, an artifact, `docker load`, once per
   # job) costs more than the minute each of them takes.

@@ -10,7 +10,7 @@ test("defaults are filled and unknown keys are rejected", () => {
   const cfg = ContainerBrowserSchema.parse(base);
   assert.equal(cfg.memory, "2g");
   assert.equal(cfg.pidsLimit, 512);
-  assert.match(cfg.image, /^assistant-browser:/);
+  assert.match(cfg.image, /^vera-browser:/);
   assert.throws(() => ContainerBrowserSchema.parse({ ...base, privileged: true }));
   assert.throws(() => ContainerBrowserSchema.parse({ ...base, voices: { alpha: { port: 19601, host: "0.0.0.0" } } }), "a voice cannot choose its bind address");
 });
@@ -119,7 +119,7 @@ test("image is an image reference: a value docker would read as an option is ref
   for (const image of ["--privileged", "-v/:/host", "-", "my image", "img\t:1", ""]) {
     assert.throws(() => ContainerBrowserSchema.parse({ ...base, image }), undefined, JSON.stringify(image));
   }
-  for (const image of ["assistant-browser:154-mcp1", "registry.example.com:5000/team/browser@sha256:" + "a".repeat(64), "Img_1"]) {
+  for (const image of ["vera-browser:154-mcp1", "registry.example.com:5000/team/browser@sha256:" + "a".repeat(64), "Img_1"]) {
     assert.equal(ContainerBrowserSchema.parse({ ...base, image }).image, image);
   }
 });
@@ -141,7 +141,7 @@ test("load-time check: a tenant id the docker names cannot be built from is refu
 });
 
 test("load-time check: a sidecar name over the 63-character DNS label limit is refused, 63 exactly is accepted", () => {
-  const prefix = "assistant-browser-";
+  const prefix = "vera-browser-";
   // name = prefix + tenant + "--" + voice + "--egress"
   const room = MAX_DNS_LABEL - prefix.length - "----egress".length; // tenant + voice together
   const tenant = "t".repeat(Math.floor(room / 2));

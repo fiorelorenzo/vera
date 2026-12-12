@@ -156,7 +156,7 @@ function annotate(node, pattern) {
   const out = { ...node };
   if (pattern) {
     const policy = policyOfPattern(pattern);
-    if (out["x-assistant"]) out["x-assistant"] = { ...out["x-assistant"], editable: policy.editable, capability: policy.capability };
+    if (out["x-vera"]) out["x-vera"] = { ...out["x-vera"], editable: policy.editable, capability: policy.capability };
   }
   if (out.properties) {
     out.properties = Object.fromEntries(Object.entries(out.properties).map(([k, v]) => [k, annotate(v, pattern ? `${pattern}.${k}` : k)]));
@@ -167,7 +167,7 @@ function annotate(node, pattern) {
   return out;
 }
 
-/** `tenantJsonSchema()` with `x-assistant.editable` and `x-assistant.capability` on every property that has metadata. */
+/** `tenantJsonSchema()` with `x-vera.editable` and `x-vera.capability` on every property that has metadata. */
 export function annotateSchema() {
   return annotate(tenantJsonSchema(), "");
 }

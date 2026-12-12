@@ -1,7 +1,7 @@
 // Resolves `--tenant <id>` to a directory and a loaded, validated tenant (LOR-373), the one
 // place every command (render, sync, doctor, up) goes through so all four fail the same way on
 // the same states docs/tenants.md names, instead of each command inventing its own ENOENT
-// message. Where the tenants live is an install-time setting (`ASSISTANT_TENANTS_ROOT`,
+// message. Where the tenants live is an install-time setting (`VERA_TENANTS_ROOT`,
 // `src/tenant/install.mjs`), never a directory of this repository.
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -9,7 +9,7 @@ import { loadTenant } from "../../tenant/tenant.mjs";
 import { tenantDirFor as installTenantDirFor, tenantsRoot } from "../../tenant/install.mjs";
 import { CliError } from "./errors.mjs";
 
-/** The directory `loadTenant` reads `tenant.yaml` from (`ASSISTANT_TENANT_DIR` wins, else `<tenants root>/<id>`). */
+/** The directory `loadTenant` reads `tenant.yaml` from (`VERA_TENANT_DIR` wins, else `<tenants root>/<id>`). */
 export function tenantDirFor(tenantId) {
   return installTenantDirFor(tenantId);
 }
@@ -25,13 +25,13 @@ function tenantIdsUnder(root) {
  * Loads `<tenants root>/<id>/tenant.yaml`. Distinguishes the ways it can be absent (no tenants
  * root at all, a root with no directory for this id) from a schema failure, and never lets
  * either reach the caller as a bare ENOENT or zod stack trace. Skipped entirely when
- * `ASSISTANT_TENANT_DIR` overrides the directory: that env var points at one tenant directory
+ * `VERA_TENANT_DIR` overrides the directory: that env var points at one tenant directory
  * on purpose, so "is the tenants root populated" no longer applies.
  *
  * @returns {{ tenant: import("../../tenant/tenant.mjs").Tenant, tenantDir: string }}
  */
 export function resolveTenant(tenantId) {
-  const overridden = Boolean(process.env.ASSISTANT_TENANT_DIR);
+  const overridden = Boolean(process.env.VERA_TENANT_DIR);
   const tenantDir = tenantDirFor(tenantId);
 
   if (!overridden) {
@@ -39,9 +39,9 @@ export function resolveTenant(tenantId) {
     const existingIds = tenantIdsUnder(root);
     if (existingIds.length === 0) {
       throw new CliError(
-        `${root} has no tenant directories. Point ASSISTANT_TENANTS_ROOT (or install.env) at the directory ` +
+        `${root} has no tenant directories. Point VERA_TENANTS_ROOT (or install.env) at the directory ` +
           `that holds one <tenant id>/tenant.yaml per tenant, or make the first one with: ` +
-          `assistant install (examples/tenants/example/ is a complete tenant to copy)`,
+          `veractl install (examples/tenants/example/ is a complete tenant to copy)`,
         { exitCode: 2 },
       );
     }

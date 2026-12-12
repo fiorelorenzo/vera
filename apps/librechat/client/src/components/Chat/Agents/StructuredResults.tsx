@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The `structuredContent` of the tool calls of the message being rendered (LOR-713). The fork keeps an MCP tool result's
  * `structuredContent` as an attachment of type `structured_content` tied to the call (`toolCallId`); a card that draws

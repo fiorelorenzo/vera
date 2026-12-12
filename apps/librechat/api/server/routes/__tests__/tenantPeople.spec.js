@@ -47,7 +47,7 @@ const MEMBER = { id: 'c'.repeat(24), email: 'member@example.com' };
 const ENV = { ...process.env };
 const ACCESS = JSON.stringify({
   owner: OWNER.email,
-  memoryServer: { identity: 'assistant' },
+  memoryServer: { identity: 'vera' },
   roles: [{ id: 'viewers', grants: ['settings.read'], members: [VIEWER.email] }],
   member: {},
 });
@@ -146,7 +146,7 @@ describe('/api/tenant/people', () => {
     });
 
     it('counts each person from one limit=0 read of their bank, and a failed bank is null', async () => {
-      process.env.TENANT_MEMORY_URL = 'http://memory.test/v1/default/banks/{{ASSISTANT_USER_BANK}}';
+      process.env.TENANT_MEMORY_URL = 'http://memory.test/v1/default/banks/{{VERA_USER_BANK}}';
       process.env.TENANT_MEMORY_API_KEY = 'memory-key';
       mockUsers = [row(1), row(2), row(3)];
       const calls = [];

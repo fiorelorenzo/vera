@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * "Rivedi le modifiche" (LOR-1051): everything an assignment changed on its branch, by file, in one place. A file is a row with
  * its counts that opens on its patch. The patches are git's (`useRunChanges`); when git can no longer read the branch (merged and

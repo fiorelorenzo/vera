@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The header's toggle for the browser panel (LOR-678, LOR-969), at the right end of the header with every other way into
  * a right panel: a globe icon on every layout (it says what the panel shows, not where it opens), a label on a desktop,

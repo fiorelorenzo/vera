@@ -153,7 +153,7 @@ export function showValue(value: unknown): string {
   return JSON.stringify(value);
 }
 
-// ---- palette contrast (the rule `packages/core/brand/contrast.mjs` enforces: ink on its surface, 4.5:1) ---------
+// ---- palette contrast (the rule `src/render/brand/contrast.mjs` enforces: ink on its surface, 4.5:1) ---------
 
 export const MIN_CONTRAST = 4.5;
 /**
@@ -210,7 +210,7 @@ export function paletteProblems(config: unknown, staged: Staged) {
   return out;
 }
 
-// ---- the eager budget (the arithmetic `packages/core/tool-cost.mjs` `estimateSet` does) ---------------------------
+// ---- the eager budget (the arithmetic `src/shared/tool-cost.mjs` `estimateSet` does) ---------------------------
 
 export type ToolCost = { name: string; key: string; cost: number };
 export type ToolCatalog = { servers: Record<string, ToolCost[]>; own: Record<string, number> };

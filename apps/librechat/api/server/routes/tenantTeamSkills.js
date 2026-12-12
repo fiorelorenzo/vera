@@ -22,7 +22,7 @@ const router = express.Router();
 const AUDIENCE = 'skills';
 const MAX_BODY_BYTES = 1024 * 1024;
 const TIMEOUT_MS = 30_000;
-/** A skill name: lowercase words joined by hyphens, at most 48 characters (`isValidSkillName` in `packages/skills/lint.mjs`). */
+/** A skill name: lowercase words joined by hyphens, at most 48 characters (`isValidSkillName` in `src/services/skills/lint.mjs`). */
 const NAME_SOURCE = '(?=.{1,48}$)[a-z][a-z0-9]*(?:-[a-z0-9]+){0,5}';
 const NAME = new RegExp(`^${NAME_SOURCE}$`);
 /** The pages of this API that sit next to `/<name>`: the service refuses them as skill names, so no name route takes them. */

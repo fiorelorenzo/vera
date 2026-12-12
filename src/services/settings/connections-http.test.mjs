@@ -31,7 +31,7 @@ async function start(t) {
     settings: s.settings,
     bearer: () => KEY,
     identify: (headers) => {
-      const who = IDENTITIES[headers["x-assistant-identity"]];
+      const who = IDENTITIES[headers["x-vera-identity"]];
       return who ? { ok: true, caller: who } : { ok: false, status: 401, reason: "the request names nobody" };
     },
   });
@@ -42,7 +42,7 @@ async function start(t) {
   });
   const base = `http://127.0.0.1:${server.address().port}`;
   const call = async (path, { method = "GET", body, as = "ann" } = {}) => {
-    const res = await fetch(base + path, { method, headers: { authorization: `Bearer ${KEY}`, "x-assistant-identity": as, ...(body === undefined ? {} : { "content-type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await fetch(base + path, { method, headers: { authorization: `Bearer ${KEY}`, "x-vera-identity": as, ...(body === undefined ? {} : { "content-type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body) });
     const text = await res.text();
     return { status: res.status, json: text ? JSON.parse(text) : null };
   };

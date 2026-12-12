@@ -56,7 +56,7 @@ test("models is the head's: an editor changes a label, a price and the default m
     ],
   });
   assert.equal(result.restart, "render");
-  // `assistant apply --class render --skip-sync` is `assistant up` up to the head running what was rendered; the sync follows the restarts, the doctor runs last.
+  // `veractl apply --class render --skip-sync` is `veractl up` up to the head running what was rendered; the sync follows the restarts, the doctor runs last.
   assert.deepEqual(result.job.steps.map((x) => x.spec).filter((x) => x.kind === "apply" || x.kind === "services"), [{ kind: "apply", class: "render", roles: false, doctor: false, sync: false }, { kind: "services", enable: [], disable: [] }, { kind: "apply", class: "sync", roles: false }, { kind: "apply", class: "doctor" }]);
   const saved = parseYaml(readFileSync(join(s.dir, "tenant.yaml"), "utf8"));
   assert.equal(saved.models.routing.memoryAgent, "local/local-2");
@@ -75,7 +75,7 @@ test("a provider and its key are one change: the key is sealed in the vault, nam
   assert.deepEqual([row.set, row.source, row.editable], [true, "vault", true]);
   assert.deepEqual(row.usedBy, ["models.providers[1].credential"]);
   const onDisk = readFileSync(join(s.clients, "homebase", "conn-local-key.secret"), "utf8");
-  assert.ok(onDisk.startsWith("assistant-vault:v2:") && !onDisk.includes(KEY));
+  assert.ok(onDisk.startsWith("vera-vault:v2:") && !onDisk.includes(KEY));
   for (const text of [JSON.stringify(result), JSON.stringify(state), readFileSync(join(s.state, "audit.jsonl"), "utf8"), readFileSync(join(s.dir, "tenant.yaml"), "utf8"), git(s.dir, "log", "-p", "-3")]) assert.ok(!text.includes(KEY));
 });
 

@@ -15,8 +15,8 @@
 // schema, LOR-371's mechanical swap): this script has no per-tenant fact of its own left in it.
 //
 // The prompt is NOT written here. It is rendered by `render-prompt.mjs` (LOR-367; it used to
-// shell out to the corpus's own `bin/render-assistant-prompt.sh` before that script moved into
-// this package), which still opens with the corpus's own prohibitions so the assistant reads
+// shell out to the corpus's own `bin/render-vera-prompt.sh` before that script moved into
+// this package), which still opens with the corpus's own prohibitions so Vera reads
 // the same bytes every coding agent on this box reads. This script only carries the result
 // across.
 //
@@ -50,8 +50,8 @@ import { ALL_TOOLS_PIN, isOpenEnded, isOthersConnector, isPinnedPersonal } from 
 import { BROWSER_UA, headSession, headSessionFile } from "../tenant/head-session.mjs";
 import { toolsOf as listTools } from "../tenant/head-tools.mjs";
 
-// The tenant this run syncs: `ASSISTANT_TENANT_DIR` (what `assistant sync` sets), else
-// `ASSISTANT_TENANT` under the tenants root. A second tenant is a second directory there, not a
+// The tenant this run syncs: `VERA_TENANT_DIR` (what `veractl sync` sets), else
+// `VERA_TENANT` under the tenants root. A second tenant is a second directory there, not a
 // second copy of this script.
 const TENANT_DIR = tenantDir();
 const MEASUREMENTS_PATH = join(TENANT_DIR, "measurements.json");
@@ -68,8 +68,8 @@ const SKILL_SCOPE = tenant.features.skills || tenant.skillTrees.head
   : null;
 
 const BASE = process.env.LIBRECHAT_URL ?? "http://127.0.0.1:3080";
-// The rendered config this script edits: `LIBRECHAT_CONFIG` (`assistant sync` sets it), else the
-// `librechat.yaml` `assistant render` wrote in the tenant's state dir (the art it uploads is
+// The rendered config this script edits: `LIBRECHAT_CONFIG` (`veractl sync` sets it), else the
+// `librechat.yaml` `veractl render` wrote in the tenant's state dir (the art it uploads is
 // generated straight from `TENANT_DIR`, see `ensureAvatar` below).
 const CONFIG = librechatConfigFile(tenant.id);
 // The compose project of that state dir, for the one `docker compose exec` that parses a config.
@@ -79,12 +79,12 @@ const COMPOSE_ARGS = ["compose", "-f", join(dirname(fileURLToPath(import.meta.ur
 // only memory of the mapping: without this file the first sync after a render would look the
 // voice up by label and, after a rename, create a second agent.
 // Lives next to the config, in the state dir, never in a repo.
-const AGENTS_STATE = process.env.ASSISTANT_AGENTS_STATE ?? join(dirname(CONFIG), "agents.json");
+const AGENTS_STATE = process.env.VERA_AGENTS_STATE ?? join(dirname(CONFIG), "agents.json");
 const rememberedAgents = existsSync(AGENTS_STATE) ? JSON.parse(readFileSync(AGENTS_STATE, "utf8")) : {};
 const CREDS = librechatLoginFile(tenant.id);
 
-const MAX_CONTEXT = Number(process.env.ASSISTANT_MAX_CONTEXT ?? tenant.models.defaults.maxContextTokens);
-const MAX_OUTPUT = Number(process.env.ASSISTANT_MAX_OUTPUT ?? tenant.models.defaults.maxOutputTokens);
+const MAX_CONTEXT = Number(process.env.VERA_MAX_CONTEXT ?? tenant.models.defaults.maxContextTokens);
+const MAX_OUTPUT = Number(process.env.VERA_MAX_OUTPUT ?? tenant.models.defaults.maxOutputTokens);
 
 // The corpus's own guard (LOR-342 addendum, 2026-09-15). Once the corpus drafts and calls a
 // NAMED write tool in the same turn, trusting `endpoints.agents.toolApproval` to be the actual

@@ -3,10 +3,10 @@
 // file the head polls: which steps ran, how each ended, what the last of its output said (credential-shaped text removed).
 //
 //   live      nothing to do: it is read the next time it is used
-//   sync      `assistant apply --class sync`  (agents, then the head restarts), and the roles when roles changed
+//   sync      `veractl apply --class sync`  (agents, then the head restarts), and the roles when roles changed
 //   service   restart the named services
-//   render    `assistant apply --class render --skip-sync` (= `assistant up` up to the head running what was rendered), the services a feature switch added or took away, the named
-//             services restarted, then `assistant apply --class sync`: the sync asks the head for every server's tools, and a service that reads
+//   render    `veractl apply --class render --skip-sync` (= `veractl up` up to the head running what was rendered), the services a feature switch added or took away, the named
+//             services restarted, then `veractl apply --class sync`: the sync asks the head for every server's tools, and a service that reads
 //             the tenant once at start (the browser broker, which a new browser's tools need) has to run the change by then
 //   rebuild   baked into the head's image. `settings.rebuild: queue` renders what can be rendered and says the image must be
 //             rebuilt; `run` builds it, then renders
