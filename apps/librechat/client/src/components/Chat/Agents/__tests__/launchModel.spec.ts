@@ -46,11 +46,11 @@ describe('AGENT_START_TOOL', () => {
     expect(AGENT_START_TOOL.test('repo_task_mcp_dispatch')).toBe(true);
     expect(AGENT_START_TOOL.test('research_mcp_dispatch')).toBe(true);
     expect(AGENT_START_TOOL.test('dispatch_research_mcp_dispatch')).toBe(true);
-    expect(AGENT_START_TOOL.test('research_mcp_linear-fiorelorenzo')).toBe(false);
+    expect(AGENT_START_TOOL.test('research_mcp_linear-example')).toBe(false);
     expect(AGENT_START_TOOL.test('list_research_mcp_dispatch')).toBe(false);
     expect(AGENT_START_TOOL.test('dispatch_repo_task_mcp_dispatch')).toBe(true);
     expect(AGENT_START_TOOL.test('list_runs_mcp_dispatch')).toBe(false);
-    expect(AGENT_START_TOOL.test('issue_mcp_linear-fiorelorenzo')).toBe(false);
+    expect(AGENT_START_TOOL.test('issue_mcp_linear-example')).toBe(false);
     expect(AGENT_START_TOOL.test('get_issue_mcp_dispatch')).toBe(false);
   });
 });

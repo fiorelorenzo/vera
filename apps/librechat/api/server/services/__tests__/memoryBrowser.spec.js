@@ -17,7 +17,7 @@ const {
   listMemoryTags,
 } = require('../memoryBrowser');
 
-const BANK = '/v1/default/banks/lorenzo';
+const BANK = '/v1/default/banks/luca';
 const KEY = 'test-key-not-a-secret';
 
 /** The keys Hindsight returns for an item of `memories/list`, as read from a real bank on 2026-10-07. */
@@ -52,12 +52,12 @@ const FACT = listItem({
   text: 'Never claim a tool limit without looking first.',
   context: 'general',
   document_id: '67ae9333-c7ff-4626-a83e-cccc1316d808',
-  chunk_id: 'lorenzo_67ae9333',
+  chunk_id: 'luca_67ae9333',
   tags: ['lesson'],
 });
 const OBSERVATION = listItem({
   id: 'obs-1',
-  text: 'Lorenzo wants a draft before any send.',
+  text: 'Luca wants a draft before any send.',
   fact_type: 'observation',
   source_memory_ids: ['fact-1', 'fact-2'],
 });
@@ -172,7 +172,7 @@ describe('listMemoryItems', () => {
     const { items, bank: name } = await listMemoryItems({});
     const fact = items.find((i) => i.id === 'fact-1');
 
-    expect(name).toBe('lorenzo');
+    expect(name).toBe('luca');
     expect(fact).toMatchObject({
       type: 'world',
       tags: ['lesson'],
@@ -424,7 +424,7 @@ describe('listMemoryItems with a bank per person (LOR-638)', () => {
     process.env.TENANT_ACCESS = JSON.stringify({
       owner: 'owner@example.com',
       ownerUserId: owner.id,
-      memoryServer: { name: 'hindsight', identity: 'lorenzo' },
+      memoryServer: { name: 'hindsight', identity: 'luca' },
     });
     handler = (url, res) => json(res, 200, { items: [], total: 0, limit: 1, offset: 0 });
   });
@@ -436,14 +436,12 @@ describe('listMemoryItems with a bank per person (LOR-638)', () => {
 
   it("reads the owner's bare bank for the owner and another person's own bank for them", async () => {
     await listMemoryItems({}, owner);
-    expect(requests.every((r) => r.path.startsWith('/v1/default/banks/lorenzo/'))).toBe(true);
+    expect(requests.every((r) => r.path.startsWith('/v1/default/banks/luca/'))).toBe(true);
     requests = [];
     await listMemoryItems({}, sam);
     expect(requests.length).toBeGreaterThan(0);
     expect(
-      requests.every((r) =>
-        r.path.startsWith('/v1/default/banks/lorenzo-65f0c0ffee0123456789abce/'),
-      ),
+      requests.every((r) => r.path.startsWith('/v1/default/banks/luca-65f0c0ffee0123456789abce/')),
     ).toBe(true);
   });
 

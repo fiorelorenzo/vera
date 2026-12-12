@@ -1,7 +1,7 @@
 // TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
 //
 // Imported into the generated service worker (`workbox.importScripts` in vite.config.ts) so a
-// message from the dispatch layer reaches Lorenzo with the chat closed or in the background.
+// message from the dispatch layer reaches Luca with the chat closed or in the background.
 // This is the only system notification the chat raises: the page (useTenantInbox) reports
 // whether the device is being looked at, and the sender skips a device that is, so a push that
 // arrives here is one that should be shown. Every push that is not a close MUST end in

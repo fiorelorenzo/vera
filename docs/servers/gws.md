@@ -185,7 +185,7 @@ servers:
 
 ### Measured
 
-See `docs/design/install-proof-2026-11-01.md`: two accounts in the real image, the guard refusing in both directions, and the container healthy under `docker compose`.
+Proved with two accounts in the real image, the guard refusing in both directions, and the container healthy under `docker compose`.
 
 ## Adding an account from the Settings area (LOR-800)
 
@@ -203,7 +203,7 @@ On a compose install an administrator adds a Google account from the Connectors 
    signed in to that Google account, LOR-843) and paste the address it ended on. Signing in as another Google account than the pinned one is refused (`wrong_account`).
 5. **A check** calls `list_calendars` as the person over the head's own connection; the tools of this connector that only read run freely, the others (send, create, share, change) ask first.
 
-Measured in `docs/design/google-wizard-proof-2026-11-02.md`: a second account added with a stand-in for Google's sign-in, the container recreated, the sign-in completed and `tools/list` answered.
+Proved with a second account added with a stand-in for Google's sign-in, the container recreated, the sign-in completed and `tools/list` answered.
 
 ## Files the server hands back (LOR-683)
 

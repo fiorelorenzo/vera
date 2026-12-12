@@ -22,7 +22,7 @@ const { clearSourceCache } = require('../memoryBrowser');
 const owner = { id: '65f0c0ffee0123456789abcd', email: 'owner@example.com' };
 const user = { id: '65f0c0ffee0123456789abce', email: 'sam@example.com' };
 /** Sam is not the owner, so his bank carries his user id: whatever a request names, only this bank may be read. */
-const BANK = 'lorenzo-65f0c0ffee0123456789abce';
+const BANK = 'luca-65f0c0ffee0123456789abce';
 const HINDSIGHT = `/v1/default/banks/${BANK}`;
 const THEMES = `/themes/${BANK}`;
 const GATE_KEY = 'gate-key-not-a-secret';
@@ -223,7 +223,7 @@ beforeEach(() => {
   process.env.TENANT_ACCESS = JSON.stringify({
     owner: owner.email,
     ownerUserId: owner.id,
-    memoryServer: { name: 'hindsight', identity: 'lorenzo' },
+    memoryServer: { name: 'hindsight', identity: 'luca' },
   });
 });
 afterEach(() => {

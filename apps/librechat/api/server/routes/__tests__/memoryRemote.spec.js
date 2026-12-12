@@ -54,10 +54,10 @@ beforeEach(() => {
 
 describe('/api/memory/remote', () => {
   it.each([
-    ['/api/memory/remote/mcp/lorenzo/'],
-    ['/api/memory/remote/mcp/lorenzo'],
-    ['/api/memory/remote/v1/default/banks/lorenzo'],
-    ['/api/memory/remote/v1/default/banks/lorenzo/memories/recall?x=1'],
+    ['/api/memory/remote/mcp/luca/'],
+    ['/api/memory/remote/mcp/luca'],
+    ['/api/memory/remote/v1/default/banks/luca'],
+    ['/api/memory/remote/v1/default/banks/luca/memories/recall?x=1'],
   ])('relays %s for a key', async (url) => {
     const res = await request(app).get(url).set('Authorization', AUTH);
     expect(res.status).toBe(200);
@@ -67,16 +67,16 @@ describe('/api/memory/remote', () => {
   });
 
   it('normalises /mcp/<bank> to a trailing slash and keeps the query', async () => {
-    await request(app).get('/api/memory/remote/mcp/lorenzo?a=b').set('Authorization', AUTH);
-    expect(seen[0].url).toBe('/mcp/lorenzo/?a=b');
+    await request(app).get('/api/memory/remote/mcp/luca?a=b').set('Authorization', AUTH);
+    expect(seen[0].url).toBe('/mcp/luca/?a=b');
     await request(app)
-      .get('/api/memory/remote/v1/default/banks/lorenzo/memories?limit=2')
+      .get('/api/memory/remote/v1/default/banks/luca/memories?limit=2')
       .set('Authorization', AUTH);
-    expect(seen[1].url).toBe('/v1/default/banks/lorenzo/memories?limit=2');
+    expect(seen[1].url).toBe('/v1/default/banks/luca/memories?limit=2');
   });
 
   it.each([
-    ['/api/memory/remote/keys/lorenzo'],
+    ['/api/memory/remote/keys/luca'],
     ['/api/memory/remote/cleanup'],
     ['/api/memory/remote/'],
     ['/api/memory/remote/mcp/'],
@@ -84,7 +84,7 @@ describe('/api/memory/remote', () => {
     ['/api/memory/remote/v1/default/banks/'],
     ['/api/memory/remote/v1/default/other'],
     ['/api/memory/remote/mcp/..%2Fkeys/'],
-    ['/api/memory/remote/v1/default/banks/lorenzo/../../../keys/x'],
+    ['/api/memory/remote/v1/default/banks/luca/../../../keys/x'],
   ])('is 404 for %s without contacting the gate', async (url) => {
     const res = await request(app).get(url).set('Authorization', AUTH);
     expect(res.status).toBe(404);
@@ -100,7 +100,7 @@ describe('/api/memory/remote', () => {
     [`bearer ${TOKEN}`],
     [`Basic ${TOKEN}`],
   ])('is 401 for the Authorization %p without contacting the gate', async (auth) => {
-    let req = request(app).get('/api/memory/remote/mcp/lorenzo/');
+    let req = request(app).get('/api/memory/remote/mcp/luca/');
     if (auth !== undefined) {
       req = req.set('Authorization', auth);
     }
@@ -116,7 +116,7 @@ describe('/api/memory/remote', () => {
     };
     const body = '{"a": 1,\n  "b":"é"}';
     const res = await request(app)
-      .post('/api/memory/remote/v1/default/banks/lorenzo/memories')
+      .post('/api/memory/remote/v1/default/banks/luca/memories')
       .set('Authorization', AUTH)
       .set('Content-Type', 'application/json')
       .send(body);
@@ -129,7 +129,7 @@ describe('/api/memory/remote', () => {
 
   it('strips hop-by-hop headers, the host, the cookie, the identity, the tags and x-forwarded-*', async () => {
     await request(app)
-      .get('/api/memory/remote/mcp/lorenzo/')
+      .get('/api/memory/remote/mcp/luca/')
       .set('Authorization', AUTH)
       .set('Cookie', 'refreshToken=secret')
       .set('X-Assistant-Identity', 'someone')
@@ -181,7 +181,7 @@ describe('/api/memory/remote', () => {
           {
             port: server.address().port,
             host: '127.0.0.1',
-            path: '/api/memory/remote/mcp/lorenzo/',
+            path: '/api/memory/remote/mcp/luca/',
             headers: { Authorization: AUTH, Accept: 'text/event-stream' },
           },
           (res) => {
@@ -225,9 +225,7 @@ describe('/api/memory/remote', () => {
     const saved = process.env.TENANT_MEMORY_GATE_URL;
     process.env.TENANT_MEMORY_GATE_URL = `http://127.0.0.1:${port}`;
     try {
-      const res = await request(app)
-        .get('/api/memory/remote/mcp/lorenzo/')
-        .set('Authorization', AUTH);
+      const res = await request(app).get('/api/memory/remote/mcp/luca/').set('Authorization', AUTH);
       expect(res.status).toBe(502);
       expect(res.body).toEqual({ code: 'MEMORY_UNAVAILABLE' });
     } finally {

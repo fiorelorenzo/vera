@@ -699,7 +699,7 @@ describe("the person's machines", () => {
     const core = path.resolve(__dirname, '../../../../../../packages/core/library-layout.mjs');
     const names = [
       'Work laptop',
-      'Lorenzo’s MacBook Pro',
+      'Luca’s MacBook Pro',
       '  ---  ',
       'ÉTÉ 2026',
       'x'.repeat(80),

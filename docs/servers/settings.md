@@ -2,7 +2,7 @@
 
 LOR-634 (the versioned configuration and the service that applies it), LOR-635 (credentials typed in the head), LOR-636 (the
 Settings area, drawn from the schema). `settings` service, `src/services/settings`, `features.settings` (default
-`false`). The head side, the Settings area an administrator uses, is in `docs/design/settings-area.md`.
+`false`). The head side, the Settings area an administrator uses, is in `docs/fork.md`.
 
 An administrator changes features, voices (name, prompt, avatar, tools), connectors, credentials, roles and the look from the
 head. The head never writes a host file: it sends each change to this service, on loopback, with a key and the signed identity

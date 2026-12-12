@@ -449,14 +449,14 @@ describe('GET /api/config', () => {
 
       expect((await request(app).get('/api/config')).body.memoryBrowserEnabled).toBe(false);
 
-      process.env.TENANT_MEMORY_URL = 'http://127.0.0.1:8888/v1/default/banks/lorenzo';
+      process.env.TENANT_MEMORY_URL = 'http://127.0.0.1:8888/v1/default/banks/luca';
       expect((await request(app).get('/api/config')).body.memoryBrowserEnabled).toBe(false);
 
       process.env.TENANT_MEMORY_API_KEY = 'a-key';
       const response = await request(app).get('/api/config');
       expect(response.body.memoryBrowserEnabled).toBe(true);
       expect(JSON.stringify(response.body)).not.toContain('a-key');
-      expect(JSON.stringify(response.body)).not.toContain('banks/lorenzo');
+      expect(JSON.stringify(response.body)).not.toContain('banks/luca');
       expect(response.body.memoryGroupEnabled).toBe(false);
 
       process.env.TENANT_GROUP_MEMORY_URL = 'http://127.0.0.1:8888/v1/default/banks/team';
@@ -601,7 +601,7 @@ describe('GET /api/config', () => {
     });
 
     it('should not tell an unauthenticated caller whether a memory view exists', async () => {
-      process.env.TENANT_MEMORY_URL = 'http://127.0.0.1:8888/v1/default/banks/lorenzo';
+      process.env.TENANT_MEMORY_URL = 'http://127.0.0.1:8888/v1/default/banks/luca';
       process.env.TENANT_MEMORY_API_KEY = 'a-key';
       mockGetAppConfig.mockResolvedValue(baseAppConfig);
 

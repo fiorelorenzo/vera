@@ -418,7 +418,7 @@ export async function prepareChange({ text, ops = [], afterText: given, files = 
     .map(({ server, index }) => ({ path: `servers[${index}]`, message: `the connector "${server.name}" is used by no voice: add it to a voice in the same change, or remove it` }));
   if (unmounted.length > 0) throw new ChangeError(unmounted[0].message, { code: "invalid", status: 422, problems: unmounted });
 
-  // The palette's own rule (docs/design/brief.md): ink on its surface measures at least 4.5:1, light and dark.
+  // The palette's own rule: ink on its surface measures at least 4.5:1, light and dark.
   const low = [];
   for (const [name, entry] of Object.entries(tenant.brand?.palette ?? {})) {
     for (const [label, pair] of [["", entry], [" (dark)", entry.dark]]) {

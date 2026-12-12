@@ -1,6 +1,6 @@
 // The mark generator (LOR-375): one construction for every voice and for the tenant's own
 // mark, so a new voice gets an avatar from the tenant file and no designer
-// (`docs/design/brief.md`, `docs/design/DECISIONS.md`, row of 2026-09-17, construction B). A
+// (`docs/design/DECISIONS.md`, row of 2026-09-17, construction B). A
 // spec is `{ kind: "glyph" | "logo" | "initial", glyph?, logo?, letter?, hue }` (the shape
 // `src/tenant/tenant.mjs` validates for `brand.mark` and `voices[].avatar`, plus `letter`
 // and the loaded logo markup/raster that `render-avatars.mjs` attaches before calling in
