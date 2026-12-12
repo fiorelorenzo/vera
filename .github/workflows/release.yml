@@ -16,7 +16,6 @@ name: Release
 on:
   push:
     tags: ["v*"]
-    branches: [lor-1194-tag-release]
   workflow_dispatch:
     inputs:
       dry_run:
