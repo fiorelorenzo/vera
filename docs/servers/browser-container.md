@@ -459,3 +459,7 @@ seccomp profile that would let Chrome's own sandbox run; anything the allowlist 
 
 `veractl doctor` shows `service vera-browser-broker` and `service vera-docker-guard`. A profile's own state is `GET /health` on its published port (200 once Chrome answers) and the broker's `/state`. `veractl browser reset` empties a profile, and `veractl browser token` writes a mount's bearer.
 
+
+## The Docker guard's jobs mode
+
+The Docker guard (`src/install/docker-guard.mjs`) also has a jobs mode (`DOCKER_GUARD_MODE=jobs`) for running a short script over one person's files. It accepts only the job image, user 1000, `NetworkMode: none`, every capability dropped, a read-only root with one tmpfs `/tmp`, bounded memory, CPU and processes, a fixed command (`python3 /job/main.py` or `bash /job/main.sh`) and exactly three binds: the person's tree read-only at `/work`, an output directory at `/out`, and the staged script read-only at `/job`. No service uses it yet; `src/install/docker-guard-jobs.test.mjs` replays the request and every widening of it.
