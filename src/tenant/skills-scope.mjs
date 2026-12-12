@@ -59,7 +59,7 @@ export function readSkillScopes(dir) {
 }
 
 /**
- * The team's skills (LOR-707), `<learned working copy>/team/<name>/SKILL.md`, as `{name, voices}` entries for `skillIdsByVoice`:
+ * The team's skills, `<learned working copy>/team/<name>/SKILL.md`, as `{name, voices}` entries for `skillIdsByVoice`:
  * every one goes to every voice of the tenant, because an administrator wrote it for everyone. A skill that does not parse is
  * reported with `error`, as `readSkillScopes` does.
  * @param {string} skillsDir the learned skills' working copy

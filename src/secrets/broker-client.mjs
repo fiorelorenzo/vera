@@ -1,4 +1,4 @@
-// LOR-1149: how a service of the installation (Settings, dispatch) asks the secrets broker (`src/services/secrets-broker`), in core so that neither depends on the broker's own package. One function per route of `http.mjs`, each answering the broker's own body or throwing a
+// How a service of the installation (Settings, dispatch) asks the secrets broker (`src/services/secrets-broker`), in core so that neither depends on the broker's own package. One function per route of `http.mjs`, each answering the broker's own body or throwing a
 // `BrokerError` with its status, code and sentence; an unreachable broker is a 503 `unavailable`, which the callers turn into their own "try again" and never into a value read from elsewhere.
 import { readFileSync } from "node:fs";
 import { brokerKeyPathFor, brokerUrlFor } from "./broker-key.mjs";
@@ -56,7 +56,7 @@ export function createBrokerClient({ env = process.env, url = brokerUrlFor(env),
     release: (caller, id) => call("POST", `/v1/leases/${encodeURIComponent(id)}/release`, { caller }),
     revoke: (filter, by) => call("POST", "/v1/leases/revoke", { ...filter, ...(by ? { by } : {}) }),
     list: (filter = {}) => call("GET", `/v1/leases${Object.keys(filter).length ? `?${new URLSearchParams(filter)}` : ""}`),
-    /** LOR-1151: a person's yes to a lease (`once` for `caller`, or `standing` for a scope), the approvals, one taken back, and who held which key (from the audit chain). */
+    /** A person's yes to a lease (`once` for `caller`, or `standing` for a scope), the approvals, one taken back, and who held which key (from the audit chain). */
     approve: (approval, by) => call("POST", "/v1/approvals", { ...approval, ...(by ? { by } : {}) }),
     approvals: (filter = {}) => call("GET", `/v1/approvals${Object.keys(filter).length ? `?${new URLSearchParams(filter)}` : ""}`),
     withdraw: (id, by) => call("POST", `/v1/approvals/${encodeURIComponent(id)}/withdraw`, by ? { by } : {}),

@@ -1,11 +1,11 @@
-// The root voice's face (LOR-1012; `docs/decisions.md`, rows of 2026-12-01: "A face for the root voice",
+// The root voice's face (`docs/decisions.md`, rows of 2026-12-01: "A face for the root voice",
 // "Which face, where, and its character" and "The face's proportions", option A2 of the sheet
 // `vera-root-voice-face-v2`). The mark family's tile carrying two eyes and the open check as the mouth, in the
 // tenant's own palette: this file resolves a named hue against `brand.palette` like `avatar.mjs` does and writes no
 // colour of its own.
 //
 // Two consumers read the same drawing. This module writes the static still of each expression (the render sheets, the
-// icons LOR-1064 will decide on, anything outside the head). The head draws the live face from its own copy of the
+// icons still to be decided, anything outside the head). The head draws the live face from its own copy of the
 // geometry, `apps/librechat/client/src/components/Face/faceSpec.js`, which cannot import from here (the fork builds
 // from its own directory); `face.test.mjs` fails when the two copies differ by a coordinate.
 //

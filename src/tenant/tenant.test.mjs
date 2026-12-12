@@ -21,7 +21,7 @@ function tenantDirWith(content) {
 // src/render/sync-agents.mjs's VOICE_OF. This is the independent source of truth the fixture
 // is checked against: if the fixture and this object ever disagree, one of them drifted.
 const EXPECTED_VOICE_OF = {
-  // LOR-934: the one personal memory server is mounted by the chat voice and by the client voice, which says it works for `acme`.
+  // The one personal memory server is mounted by the chat voice and by the client voice, which says it works for `acme`.
   memory: ["chat", "acme"],
   "team-memory": ["chat"],
   "gws-personal": ["chat"],
@@ -30,7 +30,7 @@ const EXPECTED_VOICE_OF = {
   "linear-homebase": ["chat"],
   "linear-studio": ["chat"],
   browser: ["chat"],
-  // LOR-560: not in sync-agents.mjs's constant (it predates the watch server); the fixture mounts
+  // Not in sync-agents.mjs's constant (it predates the watch server); the fixture mounts
   // it on chat alone, which is what a watch being the owner's standing fetch needs.
   watch: ["chat"],
   "gws-acme": ["acme"],
@@ -103,7 +103,7 @@ test("an unknown top-level key fails the load, naming the key", () => {
   }
 });
 
-// LOR-940: a repository is shared with roles (or everyone) or owned by people, never both.
+// A repository is shared with roles (or everyone) or owned by people, never both.
 test("owners and roles on one repository fail the load", () => {
   const tenant = parseYaml(readFileSync(join(HERE, "tenant.example.yaml"), "utf8"));
   const load = (repos) => {
@@ -244,7 +244,7 @@ test("a voice mounting a feature-gated server whose feature is off fails, naming
   }
 });
 
-// LOR-638: memory servers are told by field, not by name.
+// memory servers are told by field, not by name.
 function homebaseWith(mutate) {
   const tenant = parseYaml(readFileSync(join(HERE, "tenant.homebase.fixture.yaml"), "utf8"));
   mutate(tenant);
@@ -301,7 +301,7 @@ test("a group memory server is install scope with a fixed bank and asks for ever
   loadFails((t) => { delete server(t, "team-memory").gateUnclassified; delete server(t, "team-memory").readTools; }, /must set gateUnclassified: true/);
   loadFails((t) => { server(t, "team-memory").readTools.push("retain"); }, /lists "retain" in readTools, which is not a Hindsight read tool/);
   loadFails((t) => { server(t, "team-memory").readTools.push("delete_bank"); }, /"delete_bank"/);
-  // Hindsight 1.2.1 renamed the knowledge tools to page tools (LOR-888): the new names are reads, and a name only 0.9.2 had is no tool of the pinned image.
+  // Hindsight 1.2.1 renamed the knowledge tools to page tools: the new names are reads, and a name only 0.9.2 had is no tool of the pinned image.
   loads((t) => { server(t, "team-memory").readTools.push("search_pages", "get_page_tree", "get_page"); });
   loadFails((t) => { server(t, "team-memory").readTools.push("get_knowledge_page"); }, /"get_knowledge_page" in readTools, which is not a Hindsight read tool/);
   const tenant = loads(() => {});
@@ -631,7 +631,7 @@ test("a server's approval object rejects an unknown key", () => {
   }
 });
 
-// LOR-422: `writeTools` is the per-server declarative half of the write gate; its pattern
+// `writeTools` is the per-server declarative half of the write gate; its pattern
 // shape follows the same convention as `approval` above (bare names or globs, the `_mcp_`
 // suffix added by the renderer), so the schema only proves it takes strings and defaults to
 // empty.
@@ -663,7 +663,7 @@ test("a server's writeTools reject a non-string entry, naming the field", () => 
   }
 });
 
-// LOR-683: `fileLinks` names the path prefixes whose links in a result are files; the head locks the
+// `fileLinks` names the path prefixes whose links in a result are files; the head locks the
 // fetch to the server's own origin, so the schema accepts only prefixes that cannot lead off it.
 test("a server's fileLinks default to empty and accept path prefixes", () => {
   const tenant = parseYaml(readFileSync(join(HERE, "tenant.example.yaml"), "utf8"));
@@ -773,7 +773,7 @@ test("a { path } credential ref containing .. fails to load, naming the ref", ()
   }
 });
 
-// --- retention (LOR-421) ---------------------------------------------------------------
+// --- retention ---------------------------------------------------------------
 
 test("retention is optional: a tenant that omits it still loads", () => {
   const raw = readFileSync(join(HERE, "tenant.example.yaml"), "utf8");
@@ -796,7 +796,7 @@ test("a retention block with conversationsDays and mode loads", () => {
   }
 });
 
-// LOR-419: the per-user spend cap.
+// The per-user spend cap.
 test("a tenant with spend.perUser loads it intact", () => {
   const tenant = parseYaml(readFileSync(join(HERE, "tenant.example.yaml"), "utf8"));
   tenant.spend = { perUser: { start: 50000, refill: 20000, interval: { value: 1, unit: "weeks" } } };
@@ -809,7 +809,7 @@ test("a tenant with spend.perUser loads it intact", () => {
   }
 });
 
-// --- roles (LOR-418) ------------------------------------------------------------------------
+// --- roles ------------------------------------------------------------------------
 
 /** The example tenant with `roles` set to `value`, loaded (or the load error thrown). */
 function loadWithRoles(value) {
@@ -888,7 +888,7 @@ test("a non-positive spend.start fails to load, naming the field", () => {
   }
 });
 
-// LOR-706: the alert thresholds.
+// The alert thresholds.
 test("spend.alerts loads alone (no allowance) and refuses a bad list, naming the field", () => {
   const load = (spend) => {
     const tenant = parseYaml(readFileSync(join(HERE, "tenant.example.yaml"), "utf8"));
@@ -1027,7 +1027,7 @@ test("an admin role carrying grants fails to load, and a second admin role fails
   );
 });
 
-// --- LOR-411: the `oauth-user` arm of ServerAuthSchema --------------------------------------
+// --- the `oauth-user` arm of ServerAuthSchema --------------------------------------
 
 test("an oauth-user server without its two client refs fails, naming both", () => {
   const tenant = parseYaml(readFileSync(join(HERE, "tenant.example.yaml"), "utf8"));
@@ -1068,7 +1068,7 @@ test("an oauth-user server rejects the oauth arm's keys", () => {
   }
 });
 
-// LOR-497: `features.skills` and the `skills` block have to arrive together, with the credential
+// `features.skills` and the `skills` block have to arrive together, with the credential
 // the service's own MCP server authenticates with, or the tenant fails to load naming what is
 // missing instead of failing at the first tool call.
 function exampleWith(mutate) {
@@ -1113,7 +1113,7 @@ test("the skills feature, the skills block and the credential are each required 
   }
 });
 
-// LOR-630: the product's skill trees load for the head and for workers unless the tenant says otherwise.
+// The product's skill trees load for the head and for workers unless the tenant says otherwise.
 test("skillTrees defaults to both on with every voice, and names only voices the tenant has", () => {
   const dir = exampleWith(() => {});
   try {
@@ -1142,7 +1142,7 @@ test("skillTrees defaults to both on with every voice, and names only voices the
   }
 });
 
-// LOR-560: the routine notifier and the watch server are off unless a tenant asks, and each one
+// The routine notifier and the watch server are off unless a tenant asks, and each one
 // refuses a tenant that cannot satisfy what the process needs at start.
 const OWNER = "000000000000000000000001";
 const inboxFor = (t, users = [OWNER]) => {
@@ -1167,7 +1167,7 @@ const watchOn = (t) => {
   t.servers.push(watchServer());
 };
 
-// LOR-545: the pages server needs no inbox user; it needs its credential and a loopback entry
+// The pages server needs no inbox user; it needs its credential and a loopback entry
 // with the page_list healthcheck and the four write tools asking for approval.
 const pagesServer = (url = "http://127.0.0.1:8325/mcp") => ({
   name: "pages",
@@ -1220,7 +1220,7 @@ test("features.pages defaults off, needs its credential and a loopback pages ser
   }
 });
 
-// LOR-649: the artifacts service needs its credential and a loopback `artifacts` server with the list_artifacts
+// The artifacts service needs its credential and a loopback `artifacts` server with the list_artifacts
 // healthcheck and close_artifact asking for approval.
 const artifactsServer = (url = "http://127.0.0.1:8327/mcp") => ({
   name: "artifacts",
@@ -1290,7 +1290,7 @@ test("the artifacts block defaults to 14 days kept and a notice from day 10, tak
   }
 });
 
-test("the card composer's model (LOR-992): its own entry, else the title model, else none", () => {
+test("the card composer's model: its own entry, else the title model, else none", () => {
   const own = exampleWith((t) => { t.models.services = { titles: { model: "claude/claude-sonnet-5" }, cards: { model: "claude/claude-opus-5" } }; });
   const inherited = exampleWith((t) => { t.models.services = { titles: { model: "claude/claude-sonnet-5" } }; });
   const none = exampleWith((t) => { t.models.services = {}; });
@@ -1313,7 +1313,7 @@ test("the card composer's model (LOR-992): its own entry, else the title model, 
   }
 });
 
-test("quick prompts (LOR-762): off by default, a maximum of 4 and no fixed prompts, bounded settings, the title model as the default writer", () => {
+test("quick prompts: off by default, a maximum of 4 and no fixed prompts, bounded settings, the title model as the default writer", () => {
   const plain = exampleWith((t) => { delete t.quickPrompts; });
   try {
     const loaded = loadTenant(plain);
@@ -1346,7 +1346,7 @@ test("quick prompts (LOR-762): off by default, a maximum of 4 and no fixed promp
   }
 });
 
-test("quick prompts (LOR-762) may sit on a plan: the title model is the default writer and each person's own account pays", () => {
+test("quick prompts may sit on a plan: the title model is the default writer and each person's own account pays", () => {
   const onPlan = (t) => {
     t.features.subscriptionProxy = true;
     t.models.providers.push({ id: "plan", kind: "subscription", service: "codex", label: "Plan", models: [{ id: "gpt-mini", label: "Mini" }] });
@@ -1504,7 +1504,7 @@ test("owner.name is optional, read as given, and nothing else is accepted under 
   assert.equal(TenantSchema.safeParse({ ...fixture, owner: { name: "L", email: "x" } }).success, false);
 });
 
-// LOR-565: `locale` is `{ default, supported }`, checked against the languages the head ships.
+// `locale` is `{ default, supported }`, checked against the languages the head ships.
 function localeTenant(locale) {
   const tenant = parseYaml(readFileSync(join(HERE, "tenant.example.yaml"), "utf8"));
   tenant.locale = locale;
@@ -1523,7 +1523,7 @@ test("locale: the object form loads and keeps what the tenant wrote", () => {
   assert.deepEqual(result.data.locale, { default: "it", supported: ["it", "en"] });
 });
 
-test("locale: an optional time zone loads when it is an IANA name and is refused otherwise (LOR-729)", () => {
+test("locale: an optional time zone loads when it is an IANA name and is refused otherwise", () => {
   const ok = TenantSchema.safeParse(localeTenant({ default: "it", supported: ["it"], timezone: "Europe/Rome" }));
   assert.ok(ok.success, JSON.stringify(ok.error?.issues));
   assert.equal(ok.data.locale.timezone, "Europe/Rome");
@@ -1576,7 +1576,7 @@ test("domainAliases is a list of hostnames", () => {
   }
 });
 
-test("features.selfMonitor (LOR-783): off by default, accepted when set", () => {
+test("features.selfMonitor: off by default, accepted when set", () => {
   const plain = exampleWith(() => {});
   try {
     assert.equal(loadTenant(plain).features.selfMonitor, false);
@@ -1591,8 +1591,8 @@ test("features.selfMonitor (LOR-783): off by default, accepted when set", () => 
   }
 });
 
-// LOR-1011: the root voice's personality. Every field has the product's neutral default, so a tenant that writes none or one of them loads.
-test("persona.personality (LOR-1011): the neutral default when absent, per field when partly written, refused when malformed", () => {
+// The root voice's personality. Every field has the product's neutral default, so a tenant that writes none or one of them loads.
+test("persona.personality: the neutral default when absent, per field when partly written, refused when malformed", () => {
   const plain = exampleWith((t) => { delete t.persona.personality; });
   try {
     const { personality } = loadTenant(plain).persona;
@@ -1627,8 +1627,8 @@ test("persona.personality (LOR-1011): the neutral default when absent, per field
   refused((t) => { t.persona.personality = { statusWords: { done: { en: "Done.", fr: "Fait." } } }; }, /not in locale\.supported/);
 });
 
-// LOR-1015: the face is on for every tenant unless the file turns it off.
-test("features.face (LOR-1015): on by default, off when the file says so", () => {
+// The face is on for every tenant unless the file turns it off.
+test("features.face: on by default, off when the file says so", () => {
   const plain = exampleWith((t) => { delete t.features.face; });
   try {
     assert.equal(loadTenant(plain).features.face, true);
@@ -1659,14 +1659,14 @@ test("--handoff-tools is for a browser mount, among the shim's own flags, with a
   loadFails((t) => { server(t, "browser-studio").identity = "Studio_Profile"; }, /not a profile name the handoff service takes/);
 });
 
-// LOR-934: one personal memory server, whatever the number of voices and clients: a second is refused, naming every one.
+// One personal memory server, whatever the number of voices and clients: a second is refused, naming every one.
 test("two personal memory servers are refused whatever their URL or their identity, and the message names them", () => {
   const copy = (name) => (t) => { t.servers.push({ ...structuredClone(server(t, "memory")), name, chatMenu: false }); };
   loadFails((t) => { copy("memory-acme")(t); copy("memory-acme-two")(t); }, /found 3 with memory: personal \("memory", "memory-acme", "memory-acme-two"\)/);
   loadFails((t) => { copy("memory-acme")(t); }, /found 2 with memory: personal \("memory", "memory-acme"\)/);
 });
 
-// LOR-935: `logo` is a server's own mark, an SVG file inside the tenant directory.
+// `logo` is a server's own mark, an SVG file inside the tenant directory.
 test("a server's logo is an optional relative .svg path that cannot leave the tenant directory", () => {
   const load = (logo) => {
     const tenant = parseYaml(readFileSync(join(HERE, "tenant.example.yaml"), "utf8"));
@@ -1683,7 +1683,7 @@ test("a server's logo is an optional relative .svg path that cannot leave the te
   for (const bad of ["/etc/x.svg", "../x.svg", "brand/../../x.svg", "brand/logo.png", "brand\\logo.svg", ""]) assert.throws(() => load(bad), /logo/, bad);
 });
 
-// LOR-975: `secrets:` names the keys a paired machine may read; a value is never in the file.
+// `secrets:` names the keys a paired machine may read; a value is never in the file.
 test("secrets: a credential or a sealed file of its own, a grant per machine and person, and nothing that leaves the credentials folder", () => {
   const example = parseYaml(readFileSync(join(HERE, "tenant.example.yaml"), "utf8"));
   const credential = Object.keys(example.credentials)[0];
@@ -1720,7 +1720,7 @@ test("secrets: a credential or a sealed file of its own, a grant per machine and
   assert.throws(() => load({ a: { file: "secrets/x.secret", owner }, b: { file: "secrets/x.secret", owner } }), /share the file/);
 });
 
-// LOR-1147: a secret is typed, personal or shared by role, and has grants; 
+// A secret is typed, personal or shared by role, and has grants; 
 test("secrets: type, class, roles and grants load, a shared secret names roles the tenant has, and an entry gains no field it did not say", () => {
   const example = parseYaml(readFileSync(join(HERE, "tenant.example.yaml"), "utf8"));
   const owner = "owner@example.com";
@@ -1749,7 +1749,7 @@ test("secrets: type, class, roles and grants load, a shared secret names roles t
   bad({}, /is personal, so it names its owner/);
 });
 
-// LOR-1161: a stdio server that runs a package from a registry names its version, so the head's image carries it and no start of the head downloads it.
+// A stdio server that runs a package from a registry names its version, so the head's image carries it and no start of the head downloads it.
 function loadWithStdio(command, args, name = "discord-test") {
   const tenant = parseYaml(readFileSync(join(HERE, "tenant.example.yaml"), "utf8"));
   tenant.servers.push({ name, transport: { kind: "stdio", command, args }, auth: { kind: "none" }, chatMenu: false, timeout: 60000, identity: "example-profile" });
@@ -1761,14 +1761,14 @@ function loadWithStdio(command, args, name = "discord-test") {
   }
 }
 
-test("a stdio server that runs an unpinned package does not load, and the message says how to pin it (LOR-1161)", () => {
+test("a stdio server that runs an unpinned package does not load, and the message says how to pin it", () => {
   assert.throws(() => loadWithStdio("npx", ["-y", "mcp-discord"]), (err) => /server "discord-test"/.test(err.message) && /npx/.test(err.message) && /"mcp-discord"/.test(err.message) && /no exact version/.test(err.message) && /mcp-discord@<version>/.test(err.message) && /npm view mcp-discord version/.test(err.message) && /full commit/.test(err.message));
   assert.throws(() => loadWithStdio("npx", ["-y", "@scope/tool@latest"]), /`@scope\/tool@<version>`/);
   assert.throws(() => loadWithStdio("uvx", ["some-mcp"]), /`some-mcp==<version>`/);
   assert.throws(() => loadWithStdio("npx", ["-y", "github:owner/repo#main"]), /pin the location to a full commit/);
 });
 
-test("a pinned stdio package loads, as do a commit-pinned URL and a server that runs no package (LOR-1161)", () => {
+test("a pinned stdio package loads, as do a commit-pinned URL and a server that runs no package", () => {
   for (const [command, args] of [
     ["npx", ["-y", "mcp-discord@1.5.4"]],
     ["npx", ["-y", "@scope/tool@2.0.0-rc.1"]],

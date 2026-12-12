@@ -1,12 +1,12 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
- * Which voices a person may talk to (LOR-639). A voice is an agent the assistant syncs (`src/render/sync-agents.mjs`)
+ * Which voices a person may talk to. A voice is an agent the assistant syncs (`src/render/sync-agents.mjs`)
  * and is listed in the rendered `modelSpecs`: the spec's `name` is the voice id and `preset.agent_id` is its agent. The role of
  * the signed-in person (`tenantAccess.js`) decides:
  *
  *  - the picker (`/api/config`'s `modelSpecs`) lists only the voices the role allows, and, where the role has the picker off
- *    (`voicePicker`, LOR-761), marks the person's start voice as the default every new chat opens on;
+ *    (`voicePicker`), marks the person's start voice as the default every new chat opens on;
  *  - a chat request that names a voice the role does not allow, by `spec` or by `agent_id` (a scheduled run posts the
  *    agent with no spec), is refused before anything runs, whatever the picker showed; with the picker off, so is a request
  *    that starts a NEW conversation on a voice other than the start voice.
@@ -25,13 +25,13 @@ const REFUSAL = {
   it: 'Questa voce non è disponibile per te.',
 };
 
-/** What a new chat on another voice is refused with when the person's role has the voice picker off (LOR-761). */
+/** What a new chat on another voice is refused with when the person's role has the voice picker off. */
 const PICKER_OFF = {
   en: 'New chats start with your assistant. Reload the page and try again.',
   it: 'Le nuove chat partono con il tuo assistente. Ricarica la pagina e riprova.',
 };
 
-/** What saving a schedule on another voice is refused with under the same role setting (LOR-788): the form offers the start voice only, so a reload is not the fix. */
+/** What saving a schedule on another voice is refused with under the same role setting: the form offers the start voice only, so a reload is not the fix. */
 const SCHEDULE_PICKER_OFF = {
   en: 'A schedule runs with your assistant. Choose it as the voice and save again.',
   it: 'Una pianificazione parte con il tuo assistente. Scegli lui come voce e salva di nuovo.',
@@ -40,7 +40,7 @@ const SCHEDULE_PICKER_OFF = {
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
- * `text` with the names of the voices that are not `visible` taken out (LOR-729). A voice's own description may say which other voices
+ * `text` with the names of the voices that are not `visible` taken out. A voice's own description may say which other voices
  * it calls ("... e chiama Seaview, Vortex, Harbor o Initech per una cosa loro."), and a person whose role holds none of them must
  * not read the owner's list of clients. A run of voice names joined by commas and "o", "e", "or" or "and" is rebuilt with the visible
  * ones; when none is left the whole clause the run sat in goes (from the comma before it to the end of the sentence). A text that
@@ -146,7 +146,7 @@ function filterModelSpecs(user, modelSpecs, tenantTexts = null) {
       .filter((spec) => canUseVoice(user, spec?.name))
       .flatMap((spec) => voiceLabels(spec, tenantTexts)),
   );
-  // LOR-761: a person with the picker off starts every new chat on their start voice, whatever they used last: that spec is the
+  // A person with the picker off starts every new chat on their start voice, whatever they used last: that spec is the
   // hard default the head's `getDefaultModelSpec` returns ahead of the soft default and of the last conversation's spec.
   const start = canPickVoice(user) ? null : startVoice(user, modelSpecs);
   return {
@@ -172,7 +172,7 @@ function voiceLabels(spec, tenantTexts) {
 
 /**
  * The translated texts for `user`: the voices the person may not use are dropped, and a kept voice's description loses the names of
- * those voices (LOR-729). Without voice texts, the same object.
+ * those voices. Without voice texts, the same object.
  * @param {{ email?: string } | null | undefined} user
  * @param {{ voices?: Record<string, { label?: Record<string, string>, description?: Record<string, string> }> } | null | undefined} tenantTexts
  * @param {{ list?: Array<{ name?: string, label?: string }> } | undefined} modelSpecs the full list, before the role's cut
@@ -244,7 +244,7 @@ function voicesNamed(modelSpecs, { spec, agentIds = [] }) {
 }
 
 /**
- * The voice a new chat starts on for `user` (LOR-761): the tenant's default voice (the spec marked `softDefault`) when the role holds
+ * The voice a new chat starts on for `user`: the tenant's default voice (the spec marked `softDefault`) when the role holds
  * it, else the first voice the role holds, in the picker's order; `null` when the role holds none. The one answer the picker's
  * default (`filterModelSpecs`) and the refusal of a new chat on another voice (`createVoiceGate`) both read.
  * @param {{ email?: string } | null | undefined} user the verified session's user
@@ -298,7 +298,7 @@ async function continuesConversation(req, voices, modelSpecs, getConvo) {
  * The agents chat chain's gate, over `getConvo(userId, conversationId)` (the conversation as its owner stored it).
  *
  * It refuses (403) a request that names a voice the signed-in person's role does not allow (`tenant_voice_forbidden`), and, for a
- * person whose role has the voice picker off (`canPickVoice`, LOR-761), a request that starts a NEW conversation on a voice other
+ * person whose role has the voice picker off (`canPickVoice`), a request that starts a NEW conversation on a voice other
  * than their start voice (`tenant_voice_picker_off`): refused and not moved to the start voice, because a request that names a voice
  * (a stale tab, a scheduled run, an API call) gets that voice's tools and persona or an answer saying it did not, never another's
  * under its name. A conversation that already exists and is on that voice keeps working, whatever the switch says. The person is
@@ -345,7 +345,7 @@ const tenantVoiceGate = createVoiceGate((userId, conversationId) =>
 );
 
 /**
- * Express middleware for saving a schedule (`POST /api/schedules`, `PATCH /api/schedules/:id`), LOR-761: a person whose role has the
+ * Express middleware for saving a schedule (`POST /api/schedules`, `PATCH /api/schedules/:id`): a person whose role has the
  * voice picker off may not give a routine a voice other than their start voice, which is the choice the schedule form is limited to.
  * Refused with 403 `tenant_voice_picker_off` where it is saved, whatever the form showed. A routine that already has the voice
  * keeps it (an edit that names its stored agent again passes), and an agent that is no voice is not judged. Fails closed when the
@@ -425,7 +425,7 @@ function tenantAgentBuilder(req, res, next) {
 }
 
 /**
- * Express middleware for the routes that open an agent to be edited, or edit it (LOR-695): refuses (403) a request whose route
+ * Express middleware for the routes that open an agent to be edited, or edit it: refuses (403) a request whose route
  * parameter `param` names a voice unless the caller is the voice's author. A voice belongs to the sync account and the next
  * sync overwrites an edit made anywhere else, so its prompt, tools and subagents are edited in Settings only; the sync account
  * itself is the author and is the one that writes it. An administrator who is not the author is refused as everyone else is

@@ -1,4 +1,4 @@
-// LOR-600: every push is tagged, and a close reaches every device whatever the presence file says.
+// Every push is tagged, and a close reaches every device whatever the presence file says.
 import { test, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -85,8 +85,8 @@ test("a chat message is pushed under its conversation's tag", async () => {
 
 test("a dispatch run's own words are pushed under the run's tag, not the conversation's", async () => {
   const r = recorder();
-  await say({ text: "started", from: "LOR-600", run: "LOR-600" }, { send: r.send, now: NOW });
-  assert.ok(r.sent.every((s) => s.payload.tag === "run-LOR-600"));
+  await say({ text: "started", from: "ENG-600", run: "ENG-600" }, { send: r.send, now: NOW });
+  assert.ok(r.sent.every((s) => s.payload.tag === "run-ENG-600"));
 });
 
 test("a run identifier that cannot be a tag falls back to the conversation's tag rather than failing a posted message", async () => {
@@ -95,15 +95,15 @@ test("a run identifier that cannot be a tag falls back to the conversation's tag
   assert.ok(r.sent.every((s) => s.payload.tag === "chat-conv-77"));
 });
 
-test("the run is sent to the head, so it never writes the note into a conversation that is not the run's (LOR-671)", async () => {
+test("the run is sent to the head, so it never writes the note into a conversation that is not the run's", async () => {
   const r = recorder();
-  await say({ text: "started", from: "LOR-600", run: "LOR-600" }, { send: r.send, now: NOW });
-  assert.equal(inboxBodies.at(-1).run, "LOR-600");
+  await say({ text: "started", from: "ENG-600", run: "ENG-600" }, { send: r.send, now: NOW });
+  assert.equal(inboxBodies.at(-1).run, "ENG-600");
   await say({ text: "from a person's terminal", from: "usage" }, { send: r.send, now: NOW });
   assert.equal("run" in inboxBodies.at(-1), false, "a sender that is not a run names none");
 });
 
-test("a run with no conversation is pushed to open the tray on it, never a thread (LOR-671)", async () => {
+test("a run with no conversation is pushed to open the tray on it, never a thread", async () => {
   inboxConversation = null;
   const r = recorder();
   const result = await say({ text: "finished", from: "task-9", run: "task-9" }, { send: r.send, now: NOW });
@@ -148,13 +148,13 @@ test("a close goes to EVERY subscription even while a desktop is active, as a cl
 test("a close for a conversation names every tag it holds but a gate's, and the conversation; and also ignores an active phone", async () => {
   setPresence({ phone: { kind: "mobile", active: true, at: NOW - 1_000 } });
   await pushed("chat-conv-5", "conv-5");
-  await pushed("run-LOR-1", "conv-5");
+  await pushed("run-ENG-1", "conv-5");
   await pushed("gate-g9", "conv-5");
   await pushed("chat-other", "other");
   const r = recorder();
   await closeNotifications({ conversationId: "conv-5" }, { send: r.send, now: NOW });
   assert.equal(r.sent.length, 3);
-  assert.deepEqual(r.sent[0].payload, { type: "close", tags: ["chat-conv-5", "run-LOR-1"], conversationId: "conv-5", at: NOW });
+  assert.deepEqual(r.sent[0].payload, { type: "close", tags: ["chat-conv-5", "run-ENG-1"], conversationId: "conv-5", at: NOW });
   const gate = recorder();
   await closeNotifications({ tags: ["gate-g9"] }, { send: gate.send, now: NOW });
   assert.equal(gate.sent.length, 3, "the gate is still pending, and closes under its own tag");
@@ -262,11 +262,11 @@ test("a close goes only to the devices that took the push, not to one it was hel
 
 test("each device is sent a close for exactly the tags it holds", async () => {
   await pushed("chat-c1", "c1", NOW - 1000, ["https://push/mac", "https://push/phone"]);
-  await pushed("run-LOR-1", "c1", NOW - 900, ["https://push/mac"]);
+  await pushed("run-ENG-1", "c1", NOW - 900, ["https://push/mac"]);
   const r = recorder();
   await closeNotifications({ conversationId: "c1" }, { send: r.send, now: NOW });
   const byDevice = Object.fromEntries(r.sent.map((s) => [s.endpoint, s.payload.tags]));
-  assert.deepEqual(byDevice, { "https://push/mac": ["chat-c1", "run-LOR-1"], "https://push/phone": ["chat-c1"] });
+  assert.deepEqual(byDevice, { "https://push/mac": ["chat-c1", "run-ENG-1"], "https://push/phone": ["chat-c1"] });
 });
 
 test("a delayed wave to the phone adds it to the tag's devices instead of replacing the desktop", async () => {

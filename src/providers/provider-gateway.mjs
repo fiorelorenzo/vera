@@ -1,4 +1,4 @@
-// LOR-700: the model calls of the internal services (`translate`, `complete`) through the provider registry.
+// The model calls of the internal services (`translate`, `complete`) through the provider registry.
 //
 // A service's model is the one `models.services.<id>.model` names (a `<provider id>/<model id>` reference), and the call goes where THAT
 // MODEL sits, as the tenant's registry says (`models.providers[]`):

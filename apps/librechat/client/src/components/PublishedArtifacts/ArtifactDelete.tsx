@@ -13,7 +13,7 @@ import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
 /**
- * The owner's way to delete an artifact (LOR-877): a button, a confirmation naming the artifact that says it cannot be undone, and
+ * The owner's way to delete an artifact: a button, a confirmation naming the artifact that says it cannot be undone, and
  * only then the call. `onDeleted` runs once it is gone (the viewer goes back to the list). Shown to the owner only, by the caller.
  */
 export default function ArtifactDelete({

@@ -7,14 +7,14 @@
 // and the tool set. The modelSpec then just points at it, which is what makes one pick in the
 // picker set both.
 //
-// A voice can spawn other voices as isolated subagents (LOR-275): a root persona holds its own
+// A voice can spawn other voices as isolated subagents: a root persona holds its own
 // life surfaces and can reach a bounded set of DIFFERENT personas, each running in its own
 // isolated context with only the tools that persona owns. Every constant this file used to
 // hardcode (which servers a voice mounts, what is denied or kept, what is eager, its budget
-// ceiling, its subagent wiring, its model and window) is now read from a tenant file (LOR-370's
-// schema, LOR-371's mechanical swap): this script has no per-tenant fact of its own left in it.
+// ceiling, its subagent wiring, its model and window) is now read from a tenant file (the
+// schema's mechanical swap): this script has no per-tenant fact of its own left in it.
 //
-// The prompt is NOT written here. It is rendered by `render-prompt.mjs` (LOR-367; it used to
+// The prompt is NOT written here. It is rendered by `render-prompt.mjs` (it used to
 // shell out to the corpus's own `bin/render-vera-prompt.sh` before that script moved into
 // this package), which still opens with the corpus's own prohibitions so Vera reads
 // the same bytes every coding agent on this box reads. This script only carries the result
@@ -57,11 +57,11 @@ const TENANT_DIR = tenantDir();
 const MEASUREMENTS_PATH = join(TENANT_DIR, "measurements.json");
 
 const tenant = loadTenant(TENANT_DIR);
-// LOR-630: the product's own head skills are in each eligible voice's allowlist next to the team's, so a
-// tenant that turns the skills feature off but keeps the product trees still gets a `selected` list. A person's library skills are in no allowlist (LOR-920).
+// The product's own head skills are in each eligible voice's allowlist next to the team's, so a
+// tenant that turns the skills feature off but keeps the product trees still gets a `selected` list. A person's library skills are in no allowlist.
 const SKILL_SCOPE = tenant.features.skills || tenant.skillTrees.head
   ? skillIdsByVoice(
-      // LOR-707: the team's skills (`<working copy>/team`) go to every voice.
+      // The team's skills (`<working copy>/team`) go to every voice.
       [...(tenant.features.skills ? readTeamSkillScopes(skillsDirFor(tenant, skillsHomeFor()), tenant.voices.map((v) => v.id)) : []), ...headSkillScopes(tenant)],
       tenant.voices.map((v) => v.id),
     )
@@ -86,7 +86,7 @@ const CREDS = librechatLoginFile(tenant.id);
 const MAX_CONTEXT = Number(process.env.VERA_MAX_CONTEXT ?? tenant.models.defaults.maxContextTokens);
 const MAX_OUTPUT = Number(process.env.VERA_MAX_OUTPUT ?? tenant.models.defaults.maxOutputTokens);
 
-// The corpus's own guard (LOR-342 addendum, 2026-09-15). Once the corpus drafts and calls a
+// The corpus's own guard (2026-09-15). Once the corpus drafts and calls a
 // NAMED write tool in the same turn, trusting `endpoints.agents.toolApproval` to be the actual
 // pause, a config with that policy off deploys a prompt whose only confirmation was never real:
 // no prose "confermi?" (the corpus stopped asking one), and no structural card either. So this
@@ -114,7 +114,7 @@ function enforceToolApprovalEnabled(configPath) {
     throw new Error(
       `refusing to sync: endpoints.agents.toolApproval.enabled is not true in ${configPath}, but this tenant's ` +
       `own prompt (${join(TENANT_DIR, "prompts", "surfaces.md")}) drafts and calls a named write tool in the ` +
-      `same turn, trusting the structural pause to be the confirmation (LOR-342). Turning the policy off with ` +
+      `same turn, trusting the structural pause to be the confirmation. Turning the policy off with ` +
       `that prompt live means a send goes out with no confirmation at all. Fix the config, or soften the prompt ` +
       `back to its own prose confirmation first.`,
     );
@@ -208,9 +208,9 @@ async function resolveLife(headers, costs) {
     }
     const keepList = keepOwners[0]?.keep[server.name];
     const denyList = denyOwners[0]?.deny[server.name] ?? [];
-    // LOR-838: a connector a person added for themselves is reached by that person alone, the sync account included, so its tools cannot be listed here and asking
+    // A connector a person added for themselves is reached by that person alone, the sync account included, so its tools cannot be listed here and asking
     // would only wait out three attempts and stop the sync. Its voices mount the pin, as for a connector each person signs in to. The sync account's own
-    // connectors are listed like shared ones (`isOthersConnector`, LOR-839).
+    // connectors are listed like shared ones (`isOthersConnector`).
     if (isOthersConnector(server, email)) {
       if (!isPinnedPersonal(server, keepOwners, denyOwners)) {
         throw new Error(`${server.name} is a connector of ${server.owner}, reached by them alone, so its tools cannot be listed here: it is mounted as a whole, asking first for every tool nobody classified (gateUnclassified), and no voice narrows it by name`);
@@ -226,7 +226,7 @@ async function resolveLife(headers, costs) {
       tools = await toolsOf(server.name, headers);
     } catch (err) {
       if (!isOpenEnded(server, keepOwners, denyOwners)) throw err;
-      // A connector each person signs in to, added from Settings (LOR-772, LOR-773): the sync account has not signed in to it, so its tools cannot
+      // A connector each person signs in to, added from Settings: the sync account has not signed in to it, so its tools cannot
       // be listed here, and refusing to sync would leave the whole installation on its last voices for want of one sign-in. Its voices mount the
       // server's pin instead (the head expands it, at run time, into the tools of the connection of whoever is asking), which is safe only because the
       // server asks first for every tool nobody classified (`gateUnclassified`) and no voice narrows it by name.
@@ -274,13 +274,13 @@ async function resolveLife(headers, costs) {
   return life;
 }
 
-// LOR-639: who may see each voice's agent (`voice-sharing.mjs`). On a multi-user installation a voice is shared, as a
+// Who may see each voice's agent (`voice-sharing.mjs`). On a multi-user installation a voice is shared, as a
 // viewer, with the head roles whose people hold it and taken back from every other role; a one-user installation takes
 // back whatever a multi-user run shared. Without a share a member is refused every agent (measured 2026-10-20: an empty
 // picker, 403 on the agent); with a share for every role a member read the client voices' prompts.
 async function shareWithMembers(agent, voice, headers) {
   if (!agent._id) throw new Error(`${voice.label}: the head answered without the agent's _id, so who may see it cannot be set`);
-  // LOR-1122: a voice of one person is shared with that person's head user alone, so the head user is looked up by email and any other user the agent carries is taken back.
+  // A voice of one person is shared with that person's head user alone, so the head user is looked up by email and any other user the agent carries is taken back.
   let owned = {};
   const owner = voiceOwner(tenant, voice.id);
   if (owner !== null) {
@@ -295,7 +295,7 @@ async function shareWithMembers(agent, voice, headers) {
   if (!res.ok) throw new Error(`${voice.label}: setting who may see it answered ${res.status} ${(await res.text()).slice(0, 200)}`);
 }
 
-// The guard (LOR-278). An assistant whose context is full of tool definitions does not crash:
+// The guard. An assistant whose context is full of tool definitions does not crash:
 // it quietly stops being able to answer, which is what an empty message budget was. So the
 // eager cost is computed BEFORE anything is written, and over the ceiling this throws with
 // the expensive tools named rather than writing an agent that is over.
@@ -360,7 +360,7 @@ const idInConfig = new Map(
     .map((m) => [JSON.parse(`"${(m[1] ?? m[2] ?? "").replace(/"/g, '\\"')}"`), m[3] ?? m[4]]),
 );
 
-// Art is generated from the tenant file, not hand-edited (LOR-375):
+// Art is generated from the tenant file, not hand-edited:
 // `src/render/brand/render-avatars.mjs`'s `renderAvatars` writes `<tenantDir>/build/
 // avatars/<voice>.svg` and `.png` (512, what LibreChat is given, since it stores an uploaded
 // raster and does not rasterise anything itself) from `voices[].avatar` and `brand.palette`.
@@ -388,7 +388,7 @@ async function ensureAvatar(agent, voice, headers, force) {
 // A bare invocation used to PATCH the live agents anyway, which made the safe-looking call the
 // dangerous one: three agents can be working in a deployment at once, and a run meant as "let
 // me see how the denylist resolves" can silently rewrite the ones others are measuring,
-// invalidating their baselines with nothing to notice it by (LOR-344). So now the flag means
+// invalidating their baselines with nothing to notice it by. So now the flag means
 // what it says: without it nothing is written anywhere, and every check still runs, because a
 // check that only fires on write is a check that never stops a mistake before it is made.
 const WRITE = process.argv.includes("--write");
@@ -396,7 +396,7 @@ const WRITE = process.argv.includes("--write");
 const synced = [];
 for (const voice of ORDERED_VOICES) {
   const instructions = renderPrompt(tenant, voice.id, { tenantDir: TENANT_DIR });
-  // The websearch server's `web_search` is offered only to a voice whose model cannot search the web itself (LOR-721).
+  // The websearch server's `web_search` is offered only to a voice whose model cannot search the web itself.
   const mounted = offeredToolKeys(tenant, voice, LIFE.get(voice.id) ?? []);
   // The voice's own eager list intersected with what it actually mounts: a key the tenant
   // file names as eager but that is not (or is no longer) mounted cannot be eager on this
@@ -404,7 +404,7 @@ for (const voice of ORDERED_VOICES) {
   // rename or reshuffle requiring a matching edit here.
   const autoEager = autoEagerKeys(voice);
   const eager = mounted.filter((t) => voice.eager.includes(t) || autoEager.includes(t));
-  // A voice that spawns children (LOR-275): their ids are read from `synced`, which this loop
+  // A voice that spawns children: their ids are read from `synced`, which this loop
   // has already filled in by the time it reaches a parent, since `ORDERED_VOICES` guarantees
   // children come first. Resolved BEFORE pricing, not after, because whether the spawn tool
   // exists on this agent at all (see `ownTools` below) depends on whether this resolves to a
@@ -452,7 +452,7 @@ for (const voice of ORDERED_VOICES) {
       ...(voice.describeIntent ? { "*": { describe_intent: true } } : {}),
     },
     ...(subagents ? { subagents } : {}),
-    // LOR-497: the structural skill scope. `selected` with this voice's own ids, never the
+    // The structural skill scope. `selected` with this voice's own ids, never the
     // default `all`: an empty list under `selected` is an empty catalog, not everyone's skills.
     // `skills` service keeps the same field in step between syncs, from the same helper.
     ...(SKILL_SCOPE ? { skills_enabled: true, skills_scope: "selected", skills: SKILL_SCOPE[voice.id] ?? [] } : {}),

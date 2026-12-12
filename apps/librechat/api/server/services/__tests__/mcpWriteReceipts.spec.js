@@ -593,8 +593,8 @@ describe('createWriteReceipts', () => {
   });
 
   describe('a different write in between supersedes a recorded one', () => {
-    const x = { toolArguments: { issue: 'LOR-1', state: 'In Progress' } };
-    const y = { toolArguments: { issue: 'LOR-1', state: 'Blocked' } };
+    const x = { toolArguments: { issue: 'ENG-1', state: 'In Progress' } };
+    const y = { toolArguments: { issue: 'ENG-1', state: 'Blocked' } };
     const timeout = Object.assign(new Error('timed out'), { name: 'McpError', code: -32001 });
 
     it('runs set X, set Y, set X (new call ids) as three sends', async () => {
@@ -934,10 +934,10 @@ describe('createWriteReceipts', () => {
 });
 
 /**
- * The three findings of the independent audit of the first receipt store (LOR-577), each as the
+ * The three findings of the independent audit of the first receipt store, each as the
  * reproduction that failed against it.
  */
-describe('the store after its audit (LOR-577)', () => {
+describe('the store after its audit', () => {
   let dir;
   let clock;
 
@@ -1108,11 +1108,11 @@ describe('the store after its audit (LOR-577)', () => {
 });
 
 /**
- * LOR-653: a browser mount's click or fill is approved in the chat card (asked by the head's
+ * A browser mount's click or fill is approved in the chat card (asked by the head's
  * `PreToolUse` hook), not by `toolApproval.ask`, so no receipt is opened for it. 42 of 45 ledger
  * rows since 2026-10-15 stayed "pending" because nothing told the ledger how those calls ended.
  */
-describe('a call approved in the chat that no policy gates (LOR-653)', () => {
+describe('a call approved in the chat that no policy gates', () => {
   const policy = { enabled: true, mode: 'bypass', ask: ['send_gmail_message_mcp_gws-personal'] };
   const settled = () => new Promise((resolve) => setImmediate(resolve));
   const open = (extra = {}) => {

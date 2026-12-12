@@ -29,7 +29,7 @@ describe('model selector utilities', () => {
   });
 });
 
-describe('getDisplayValue for a conversation a schedule started (LOR-729)', () => {
+describe('getDisplayValue for a conversation a schedule started', () => {
   const localize = ((key: string) => key) as ReturnType<typeof useLocalize>;
   const selected = { endpoint: 'agents', model: 'agent_chat', modelSpec: '' };
   const specs = [

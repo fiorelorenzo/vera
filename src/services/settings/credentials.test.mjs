@@ -1,4 +1,4 @@
-// LOR-689: what the Settings area is told about a credential whose value is a file in another folder of the clients directory
+// What the Settings area is told about a credential whose value is a file in another folder of the clients directory
 // (`credentials: { REF: { path: other/file.pat } }`). The head only ever learns whether the file is there and has bytes.
 import test from "node:test";
 import assert from "node:assert/strict";

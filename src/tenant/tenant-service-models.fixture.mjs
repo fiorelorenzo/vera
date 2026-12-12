@@ -1,4 +1,4 @@
-// Test helper (LOR-700): the homebase fixture re-pointed at the providers a test names, loaded through the real loader, so a service
+// Test helper: the homebase fixture re-pointed at the providers a test names, loaded through the real loader, so a service
 // test (translation, the websearch tool) runs against a tenant the schema accepted.
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

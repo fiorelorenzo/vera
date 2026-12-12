@@ -8,7 +8,7 @@ import { loadTenant } from "../tenant/tenant.mjs";
 import { renderEnv, renderSecrets, memoryBank, groupMemoryBank, hindsightOrigin, DEFAULT_TEMPLATE_PATH } from "./render-env.mjs";
 import { useAnthropic, useBedrock, useVertex } from "../tenant/tenant-models.fixture.mjs";
 
-// The identity key is created under the config home (LOR-637): a scratch one, never the real one.
+// The identity key is created under the config home: a scratch one, never the real one.
 process.env.VERA_CONFIG_HOME = (await import("node:fs")).mkdtempSync((await import("node:path")).join((await import("node:os")).tmpdir(), "render-config-home-"));
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -48,7 +48,7 @@ test("renderEnv resolves every {{token}} the template declares", () => {
   assert.match(text, /ANTHROPIC_MODELS=claude-sonnet-4-5-20250929,claude-haiku-4-5-20251001/);
 });
 
-// LOR-409: the footer reaches LibreChat ONLY through this env var (the fork's
+// The footer reaches LibreChat ONLY through this env var (the fork's
 // `interfaceSchema` strips `interface.customFooter` from librechat.yaml), and the Help/FAQ
 // line appears only for a tenant that sets `helpUrl`, since the fork's own
 // `https://librechat.ai` default answers a whitelabel tenant exactly as badly as no line.
@@ -64,7 +64,7 @@ test("CUSTOM_FOOTER carries tenant.footer; HELP_AND_FAQ_URL only when the tenant
   assert.match(withHelp, /^HELP_AND_FAQ_URL=https:\/\/homebase\.example\.com\/guida$/m);
 });
 
-test("TENANT_QUICK_PROMPTS is rendered only with the feature on, and names the maximum, the writer and the fixed prompts (LOR-762)", () => {
+test("TENANT_QUICK_PROMPTS is rendered only with the feature on, and names the maximum, the writer and the fixed prompts", () => {
   const off = fixtureTenant();
   assert.equal(renderEnv(off).includes("TENANT_QUICK_PROMPTS="), false);
   const on = fixtureTenant();
@@ -78,7 +78,7 @@ test("TENANT_QUICK_PROMPTS is rendered only with the feature on, and names the m
   assert.ok(!line.slice("TENANT_QUICK_PROMPTS='".length, -1).includes("'"));
 });
 
-test("TENANT_CARD_COMPOSER names the card model, the title model when none is set, and is absent with neither (LOR-993)", () => {
+test("TENANT_CARD_COMPOSER names the card model, the title model when none is set, and is absent with neither", () => {
   const line = (tenant) => renderEnv(tenant).split("\n").find((l) => l.startsWith("TENANT_CARD_COMPOSER="));
   const own = fixtureTenant();
   own.models.services = { ...own.models.services, cards: { model: own.models.services.titles.model } };
@@ -93,7 +93,7 @@ test("TENANT_CARD_COMPOSER names the card model, the title model when none is se
   assert.equal(line(none), undefined);
 });
 
-test("TENANT_FACE carries the root voice's palette entry and words, and is absent with features.face off (LOR-1015)", () => {
+test("TENANT_FACE carries the root voice's palette entry and words, and is absent with features.face off", () => {
   const on = fixtureTenant();
   on.persona.personality.statusWords = { done: { it: "Fatto, l'ho finito.", en: "Done." } };
   const line = renderEnv(on).split("\n").find((l) => l.startsWith("TENANT_FACE="));
@@ -125,7 +125,7 @@ test("renderEnv writes no assignment line for an MCP credential: those live in t
   }
 });
 
-// LOR-398/LOR-400/LOR-698: anthropic/bedrock/vertex providers and auth.kind google-sso.
+// anthropic/bedrock/vertex providers and auth.kind google-sso.
 const anthropicTenant = () => useAnthropic(fixtureTenant());
 const bedrockTenant = (extras) => useBedrock(fixtureTenant(), extras);
 const vertexTenant = () => useVertex(fixtureTenant());
@@ -156,7 +156,7 @@ test("endpoint bedrock: BEDROCK_AWS_MODELS/BEDROCK_AWS_DEFAULT_REGION from the p
   assert.doesNotMatch(text, /\{\{(?!VERA_USER_BANK)/);
 });
 
-// LOR-399: guardrail/inferenceProfileArn are `endpoints.bedrock` (librechat.yaml) fields, not
+// guardrail/inferenceProfileArn are `endpoints.bedrock` (librechat.yaml) fields, not
 // env vars (initializeBedrock in the fork reads them off `appConfig`, never `process.env`
 // beyond the existing BEDROCK_AWS_* names), so a tenant that sets either renders the exact
 // same env as one that sets neither; see render-librechat.test.mjs for the yaml assertions.
@@ -457,7 +457,7 @@ test("renderSecrets reads a plain ref under <clientsDir>/<id>", () => {
   }
 });
 
-// LOR-497, LOR-630, LOR-920: the lines that make the head read its skill directories and hot-reload them. The product's
+// The lines that make the head read its skill directories and hot-reload them. The product's
 // own trees come first (a name there wins), then the team's skills; each person's own skills are served from their library, so the
 // working copy's top level is no directory the head reads. With no trees at all, the fork's one-load-at-startup behaviour stands.
 test("DEPLOYMENT_SKILLS_DIR lists the product's trees, then the team's skills, and is absent with neither", () => {
@@ -485,7 +485,7 @@ test("DEPLOYMENT_SKILLS_DIR lists the product's trees, then the team's skills, a
   assert.doesNotMatch(renderEnv(neither), /DEPLOYMENT_SKILLS/);
 });
 
-// LOR-920: the head reads each person's library only with the skills feature, and tells each agent which voice it is.
+// The head reads each person's library only with the skills feature, and tells each agent which voice it is.
 test("the people directory and the voice map are rendered only with the skills feature", () => {
   const without = fixtureTenant();
   const off = renderEnv(without, { agentIds: { [without.voices[0].id]: "agent_x" } });
@@ -505,7 +505,7 @@ test("the people directory and the voice map are rendered only with the skills f
   assert.doesNotMatch(text, /\{\{(?!VERA_USER_BANK)/);
 });
 
-// LOR-597: the head lists dispatched runs (the tasks tray) only for a tenant that has a dispatch layer.
+// The head lists dispatched runs (the tasks tray) only for a tenant that has a dispatch layer.
 test("TENANT_DISPATCH_ENABLED is rendered for a tenant with features.dispatch and for no other", () => {
   const tenant = fixtureTenant();
   assert.equal(tenant.features.dispatch, true);
@@ -517,7 +517,7 @@ test("TENANT_DISPATCH_ENABLED is rendered for a tenant with features.dispatch an
   assert.doesNotMatch(renderEnv(tenant), /TENANT_DISPATCH_ENABLED/);
 });
 
-// LOR-673: the head's question cards exist only for a tenant that has the escalation service.
+// The head's question cards exist only for a tenant that has the escalation service.
 test("TENANT_ESCALATION_ENABLED is rendered for a tenant with features.escalation and for no other", () => {
   const tenant = fixtureTenant();
   assert.equal(tenant.features.escalation, true);
@@ -529,7 +529,7 @@ test("TENANT_ESCALATION_ENABLED is rendered for a tenant with features.escalatio
   assert.doesNotMatch(renderEnv(tenant), /TENANT_ESCALATION_ENABLED/);
 });
 
-// LOR-617: the Artifacts page's directory inside the container. Absent for a tenant with the feature off,
+// The Artifacts page's directory inside the container. Absent for a tenant with the feature off,
 // where the route answers 404 and the nav has no entry.
 test("TENANT_ARTIFACTS_DIR appears only when features.artifacts is on", () => {
   const tenant = fixtureTenant();
@@ -546,7 +546,7 @@ test("TENANT_ARTIFACTS_DIR appears only when features.artifacts is on", () => {
   assert.doesNotMatch(renderEnv(tenant), /TENANT_ARTIFACTS_DIR/);
 });
 
-// LOR-601: the browser panel's two variables reach the head only for a tenant that turns it on.
+// The browser panel's two variables reach the head only for a tenant that turns it on.
 test("TENANT_BROWSER_PANEL and the live service's address appear only when features.browserPanel is on", () => {
   const on = renderEnv(fixtureTenant());
   assert.match(on, /^TENANT_BROWSER_PANEL=true$/m);
@@ -583,7 +583,7 @@ test("the head's key is rendered for escalation even with no browser mount, and 
   }
 });
 
-// LOR-565: the head opens in the tenant's language for a person with no choice of their own, and
+// The head opens in the tenant's language for a person with no choice of their own, and
 // the value is the head's own resource code, not the tag as the tenant wrote it.
 test("TENANT_DEFAULT_LOCALE is the head's resource code for tenant.locale.default", () => {
   const tenant = fixtureTenant();
@@ -595,7 +595,7 @@ test("TENANT_DEFAULT_LOCALE is the head's resource code for tenant.locale.defaul
   assert.match(renderEnv(tenant), /^TENANT_DEFAULT_LOCALE=pt-PT$/m);
 });
 
-// LOR-729: a tenant that names a time zone tells the head, and one that does not renders no line at all.
+// A tenant that names a time zone tells the head, and one that does not renders no line at all.
 test("TENANT_TIMEZONE is rendered only when tenant.locale.timezone is set", () => {
   const tenant = fixtureTenant();
   assert.doesNotMatch(renderEnv(tenant), /^TENANT_TIMEZONE=/m);
@@ -603,7 +603,7 @@ test("TENANT_TIMEZONE is rendered only when tenant.locale.timezone is set", () =
   assert.match(renderEnv(tenant), /^TENANT_TIMEZONE=Europe\/Rome$/m);
 });
 
-// LOR-575: the read-only memory page is bound to one bank by what the deployment renders. The URL
+// The read-only memory page is bound to one bank by what the deployment renders. The URL
 // is the bank's own, taken from the tenant's memory server (its origin plus its `identity`), never
 // anything a browser sends; the key is the credential that server already uses.
 test("the memory page's bank is the signed-in person's, at the personal memory server's own origin", () => {
@@ -667,7 +667,7 @@ test("a memory server the route cannot authenticate to gives no bank", () => {
   assert.equal(memoryBank(tenant), null);
 });
 
-// LOR-637..639: the identity key every install gets, and the access object only an installation with several users renders.
+// The identity key every install gets, and the access object only an installation with several users renders.
 test("the identity key is rendered for every tenant, 64 hex characters, and a second render keeps it", () => {
   const clientsDir = scratchClientsDir({ "homebase/hindsight.token": "v\n" });
   const outDir = mkdtempSync(join(tmpdir(), "render-env-out-"));
@@ -701,7 +701,7 @@ test("TENANT_ACCESS is rendered for every tenant, carrying no secret, and TENANT
   assert.deepEqual(access.member.grants, ["browser.use"]);
 });
 
-// LOR-638: with `servers[].scope: user` the memory page's bank is the signed-in user's: the URL carries the placeholder
+// With `servers[].scope: user` the memory page's bank is the signed-in user's: the URL carries the placeholder
 // the head fills, and a shared google-sso login may show it (each user sees their own bank).
 test("a per-user memory server renders the page URL with the bank placeholder, google-sso included", () => {
   const tenant = fixtureTenant();
@@ -714,8 +714,8 @@ test("the rendered env of a per-user memory tenant carries TENANT_MEMORY_URL wit
   assert.match(renderEnv(tenant), /^TENANT_MEMORY_URL=http:\/\/172\.30\.6\.10:8888\/v1\/default\/banks\/\{\{VERA_USER_BANK\}\}$/m);
 });
 
-// LOR-638: the page reads Hindsight itself (not the gate the memory servers point at), personal and group. LOR-873: its one write, the cleanup, is the gate's.
-// LOR-900: the memory keys are the gate's too, at its origin.
+// The page reads Hindsight itself (not the gate the memory servers point at), personal and group. Its one write, the cleanup, is the gate's.
+// The memory keys are the gate's too, at its origin.
 test("the memory page reads on Hindsight's origin, cleans up and manages memory keys through the gate, and the group's bank is fixed", () => {
   const tenant = fixtureTenant();
   const text = renderEnv(tenant);
@@ -728,7 +728,7 @@ test("Hindsight's origin follows MEMORY_GATE_HINDSIGHT_URL, the address the gate
   const env = { MEMORY_GATE_HINDSIGHT_URL: "http://10.0.0.5:9000/some/path" };
   assert.equal(hindsightOrigin(env), "http://10.0.0.5:9000");
   assert.equal(memoryBank(fixtureTenant(), env).url, "http://10.0.0.5:9000/v1/default/banks/{{VERA_USER_BANK}}");
-  // LOR-763: an install's own Hindsight is at its fixed address on the memory bridge.
+  // An install's own Hindsight is at its fixed address on the memory bridge.
   assert.equal(hindsightOrigin({}), "http://172.30.6.10:8888");
 });
 

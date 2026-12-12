@@ -1,4 +1,4 @@
-// The hooks' settings, kept in Vera instead of on each machine (LOR-945): the client writes `~/.config/vera/hooks.json` (what the hooks read) from the person's
+// The hooks' settings, kept in Vera instead of on each machine: the client writes `~/.config/vera/hooks.json` (what the hooks read) from the person's
 // settings at every sync, offers an existing file once when Vera has none (the first offer wins), and overwrites a differing file afterwards, saying what changed.
 // Everything runs against a temporary HOME and a fake head; the real `~/.config/vera/hooks.json` is never read or written.
 import { test } from "node:test";

@@ -1,4 +1,4 @@
-// LOR-601, LOR-602, LOR-603: the live reader against a fake debugging port (`fake-cdp.fixture.mjs`, a real WebSocket
+// The live reader against a fake debugging port (`fake-cdp.fixture.mjs`, a real WebSocket
 // server): which tabs and history it reports, that a stopped profile stays stopped, that it captures only the tab in
 // front and only while a panel asks for pictures, and that it withholds a picture exactly where the shim withholds a frame.
 import { test, after } from "node:test";
@@ -28,7 +28,7 @@ const getJson = async (url) => {
   return r.json();
 };
 
-/** A port that answers nobody: a profile that is not running. The test holds it (a released port could be taken by another process before it is used, LOR-966). */
+/** A port that answers nobody: a profile that is not running. The test holds it (a released port could be taken by another process before it is used). */
 async function closedPort() {
   const dead = await startDeadPort();
   opened.push(dead);
@@ -124,7 +124,7 @@ test("only the tab in front is captured, only while a panel asks for pictures, a
   leave();
 });
 
-test("one front tab per profile: of several windows that all read visible, the one with focus is in front (LOR-656)", async () => {
+test("one front tab per profile: of several windows that all read visible, the one with focus is in front", async () => {
   const c = await chrome([tab("a", { visible: true }), tab("b", { visible: true, focused: true }), tab("c", { visible: true })]);
   const { reader } = build({ chromes: { browser: c.port } });
   const { state, leave } = await observe(reader);
@@ -140,7 +140,7 @@ test("one front tab per profile: of several windows that all read visible, the o
   leave();
 });
 
-test("no window has focus (the person is in another app): still exactly one front tab, the first visible one in the list (LOR-656)", async () => {
+test("no window has focus (the person is in another app): still exactly one front tab, the first visible one in the list", async () => {
   const c = await chrome([tab("a"), tab("b", { visible: true }), tab("c", { visible: true })]);
   const { reader } = build({ chromes: { browser: c.port } });
   const { state, leave } = await observe(reader);
@@ -148,7 +148,7 @@ test("no window has focus (the person is in another app): still exactly one fron
   leave();
 });
 
-test("a profile whose tabs are all hidden has no front tab (LOR-656)", async () => {
+test("a profile whose tabs are all hidden has no front tab", async () => {
   const c = await chrome([tab("a"), tab("b")]);
   const { reader } = build({ chromes: { browser: c.port } });
   const { state, leave } = await observe(reader);
@@ -330,7 +330,7 @@ test("a tab that closes takes its picture and its history with it", async () => 
   leave();
 });
 
-// --- LOR-601 review: what a live picture of a logged-in Chrome must never show -------------------------------------------
+// --- review: what a live picture of a logged-in Chrome must never show -------------------------------------------
 
 const defaults = { neverPicture: { hosts: DEFAULT_NEVER_PICTURE_HOSTS, words: DEFAULT_NEVER_PICTURE_WORDS } };
 const shot = (c, i = 0) => c.commands.filter((x) => x.method === "Page.captureScreenshot" && x.sessionId === `S-${c.tabs[i].id}`).length;
@@ -369,7 +369,7 @@ test("a host on the closed list is never photographed and is shown as its site a
     "https://www.paypal.com/myaccount", "https://dashboard.stripe.com/payments", "https://www.mybank.example/login", "https://home.banca-esempio.it/", "https://youweb.bancobpm.it/x",
     "https://accounts.google.com/signin", "https://myaccount.google.com/security", "https://appleid.apple.com/", "https://login.microsoftonline.com/common",
     "https://web.whatsapp.com/", "https://web.telegram.org/k/",
-    // LOR-746: the AWS sign-in confirmation and device-code pages carry the code that takes over a session.
+    // The AWS sign-in confirmation and device-code pages carry the code that takes over a session.
     "https://signin.aws.amazon.com/oauth?client_id=devtools", "https://device.sso.eu-west-1.amazonaws.com/?user_code=ABCD-EFGH", "https://d-1234567890.awsapps.com/start/#/device",
   ];
   for (const url of urls) {
@@ -470,7 +470,7 @@ test("a withheld tab sends the site and a fixed title and no history; a shown ta
   leave();
 });
 
-// --- LOR-679: near live -------------------------------------------------------------------------------------------------
+// --- near live -------------------------------------------------------------------------------------------------
 // The capture loop: the front tab about every `frameMs` while a panel asks for pictures, a tab in a window of its own now
 // and then, and nothing at all once the last such panel has left. Every withholding rule above holds in the loop too.
 
@@ -644,7 +644,7 @@ test("a profile made while a panel is open joins its list on the next refresh, a
   leave();
 });
 
-test("the live reader's JSON reads carry the bearer of the profile that answers on the port, and a front's refusal is an error (LOR-777)", async () => {
+test("the live reader's JSON reads carry the bearer of the profile that answers on the port, and a front's refusal is an error", async () => {
   const { jsonReader } = await import("./live-server.mjs");
   const seen = [];
   const fetchImpl = async (url, init) => (seen.push(init.headers?.authorization ?? null), init.headers?.authorization === "Bearer ok" ? new Response("[1]") : new Response("{}", { status: 401 }));
@@ -654,7 +654,7 @@ test("the live reader's JSON reads carry the bearer of the profile that answers 
   assert.deepEqual(seen, ["Bearer ok", null]);
 });
 
-test("the activity feed (LOR-983): who runs, who holds it and when the tabs last moved, with no address, title, history or picture, and no capture ever", async () => {
+test("the activity feed: who runs, who holds it and when the tabs last moved, with no address, title, history or picture, and no capture ever", async () => {
   const c = await chrome([tab("a", { visible: true }), tab("b")]);
   const { reader } = build({ chromes: { browser: c.port }, frameMs: 800, captureMs: 0 });
   let state = null;
@@ -727,7 +727,7 @@ async function frontBuild(tabs, { authFor = async () => `Bearer ${TOKEN}`, readA
   return { c, reader, logs };
 }
 
-test("a container browser: the reader connects through the front's raw door with the bearer, marks the tab in front and keeps its picture (LOR-1132)", async () => {
+test("a container browser: the reader connects through the front's raw door with the bearer, marks the tab in front and keeps its picture", async () => {
   const { c, reader } = await frontBuild([tab("a", { visible: true }), tab("b")]);
   const { state, leave } = await observe(reader);
   assert.deepEqual(profileOf(state()).tabs.map((t) => [t.title, t.front, t.picture !== null]), [["Tab a", true, true], ["Tab b", false, false]]);
@@ -746,7 +746,7 @@ test("a container browser: the reader connects through the front's raw door with
   leave();
 });
 
-test("a container browser with no bearer for its socket: tabs are listed, none is in front, no picture is kept, and the reason is logged once (LOR-1132)", async () => {
+test("a container browser with no bearer for its socket: tabs are listed, none is in front, no picture is kept, and the reason is logged once", async () => {
   const { c, reader, logs } = await frontBuild([tab("a", { visible: true })], { authFor: async () => null });
   const { state, leave } = await observe(reader);
   await reader.tick();
@@ -760,7 +760,7 @@ test("a container browser with no bearer for its socket: tabs are listed, none i
   leave();
 });
 
-test("a container browser whose front refuses the bearer at the socket: no connection, no picture, the refusal is logged (LOR-1132)", async () => {
+test("a container browser whose front refuses the bearer at the socket: no connection, no picture, the refusal is logged", async () => {
   const { c, reader, logs } = await frontBuild([tab("a", { visible: true })], { authFor: async () => "Bearer wrong" });
   const { state, leave } = await observe(reader);
   assert.deepEqual(profileOf(state()).tabs.map((t) => [t.front, t.picture]), [[false, null]]);
@@ -769,7 +769,7 @@ test("a container browser whose front refuses the bearer at the socket: no conne
   leave();
 });
 
-test("a raw door that names a socket on another host or port never gets the bearer (LOR-1132)", async () => {
+test("a raw door that names a socket on another host or port never gets the bearer", async () => {
   const sent = [];
   const reader = createLiveReader({
     profiles: [{ name: "browser", label: { it: "b", en: "b" }, port: 19999 }],
@@ -785,7 +785,7 @@ test("a raw door that names a socket on another host or port never gets the bear
   leave();
 });
 
-test("a devbox Chrome keeps its websocket in /json/version: read as before, no bearer asked for, the raw door never visited (LOR-1132)", async () => {
+test("a devbox Chrome keeps its websocket in /json/version: read as before, no bearer asked for, the raw door never visited", async () => {
   const c = await chrome([tab("a", { visible: true })]);
   const asked = [];
   const { reader, seen } = build({ chromes: { browser: c.port }, authFor: async (port) => (asked.push(port), "Bearer unused") });

@@ -1,4 +1,4 @@
-// LOR-1170: a run calls an API with a key it never sees, the same call to another host goes out without it, and the lease ending cuts it off mid-run.
+// A run calls an API with a key it never sees, the same call to another host goes out without it, and the lease ending cuts it off mid-run.
 //
 // The real dispatch service and the real broker (`lease-stack.fixture.mjs`) behind the real egress proxy of a run (`egress-sidecar.mjs`, in this process on a port of its own), a fake API that answers two host
 // names on one port over TLS, and the run's own tools as they would call it: `curl` through the proxy with the run's proxy address and the run's authority's certificate. Only the address of the proxy is the run's;
@@ -19,7 +19,7 @@ import { proxyAuthorization } from "../../agents/egress-proxy.mjs";
 import { VALUE } from "../secrets-broker/broker.fixture.mjs";
 import { OWNER, startLeaseStack } from "./lease-stack.fixture.mjs";
 
-const RUN = "LOR-1170";
+const RUN = "ENG-1170";
 const KEY = `${VALUE}-linear`;
 const A = "api-a.vera.test";
 const B = "api-b.vera.test";
@@ -245,9 +245,9 @@ test("the lease ending cuts it off mid-run: a connection already open is refused
 
 test("a lease that ran out is made again quietly, and a run that has ended takes the proxy with it", async (t) => {
   // A fresh run, so the cut of the one above is not what is measured: its lease is asked for, runs out by the broker's clock, and the next request makes another.
-  stack.writeRun("LOR-1171");
+  stack.writeRun("ENG-1171");
   const second = await startEgressSidecar({
-    token: PROXY_TOKEN, run: "LOR-1171", key: stack.egressKeyOf("LOR-1171"), channel: `http://127.0.0.1:${forward.ports[0]}`, port: 0, log: () => {},
+    token: PROXY_TOKEN, run: "ENG-1171", key: stack.egressKeyOf("ENG-1171"), channel: `http://127.0.0.1:${forward.ports[0]}`, port: 0, log: () => {},
     resolve: async () => ["127.0.0.1"], isPublic: () => true, upstreamTls: { ca: api.authority.certPem }, pollMs: 50, now: stack.broker.now,
     onEnded: () => { ended = true; },
   });
@@ -266,9 +266,9 @@ test("a lease that ran out is made again quietly, and a run that has ended takes
   assert.equal(await viaSecond(A), 200);
   stack.broker.tick(60 * 60 * 1000);
   assert.equal(await viaSecond(A), 200, "after its clock ran out the proxy asked for another lease");
-  const leases = (await stack.client.list({ run: "LOR-1171" })).leases;
+  const leases = (await stack.client.list({ run: "ENG-1171" })).leases;
   assert.deepEqual(leases.map((l) => l.state).sort(), ["active", "expired"]);
-  stack.writeRun("LOR-1171", { state: "done" });
+  stack.writeRun("ENG-1171", { state: "done" });
   const until = Date.now() + 5000;
   while (!ended && Date.now() < until) await new Promise((r) => setTimeout(r, 25));
   assert.ok(ended, "the proxy sees the run end");

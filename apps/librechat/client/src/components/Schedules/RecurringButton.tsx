@@ -9,12 +9,12 @@ import { hidesFavorite } from '~/components/Nav/Favorites/voiceFavorites';
 import { useSchedulesEnabled } from './useSchedulesEntry';
 
 /**
- * Rendi ricorrente, on a person's own message (LOR-1081, 2026-12-01): opens Chat pianificate on a new schedule prefilled with the voice the chat was
+ * Rendi ricorrente, on a person's own message (2026-12-01): opens Chat pianificate on a new schedule prefilled with the voice the chat was
  * with and the words of the message, to be named, timed and saved by the person. It saves nothing and spends nothing: a voice never creates a
  * schedule by itself, because the spend is the person's to choose. Shown only where the person may create schedules.
  *
  * With the voice picker off, a chat can have been with a voice the form's picker hides (the head refuses to save a schedule on it): the form then
- * opens on the start voice, the one the person has, so it saves (LOR-1145).
+ * opens on the start voice, the one the person has, so it saves.
  */
 export default function RecurringButton({
   text,

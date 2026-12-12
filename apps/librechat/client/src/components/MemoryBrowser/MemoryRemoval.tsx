@@ -5,7 +5,7 @@ import { useLocalize } from '~/hooks';
 import { cleanMemoryText } from './text';
 import type { MemoryArchive, MemoryItem } from './types';
 
-/** How long Annulla stays: a few seconds, as the owner asked (LOR-1077). */
+/** How long Annulla stays: a few seconds, as the owner asked. */
 export const UNDO_MS = 8000;
 
 /**

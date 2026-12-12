@@ -372,7 +372,7 @@ describe('the ledger listing', () => {
     expect(page.startedAt).toEqual(at(2));
   });
 
-  describe('an approved call whose outcome can no longer arrive (LOR-653)', () => {
+  describe('an approved call whose outcome can no longer arrive', () => {
     const now = new Date(Date.UTC(2026, 9, 19, 12, 0));
     const hoursAgo = (hours: number) => new Date(now.getTime() - hours * 3_600_000);
     const code = { name: 'execute_code', tool: 'execute_code', server: undefined };

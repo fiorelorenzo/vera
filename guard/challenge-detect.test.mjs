@@ -1,4 +1,4 @@
-// LOR-518: the challenge detector, as a table. Positives are what the walls actually say, in
+// The challenge detector, as a table. Positives are what the walls actually say, in
 // English and Italian; the negatives are the pages a careless detector would ring his phone for.
 import { test } from "node:test";
 import assert from "node:assert/strict";

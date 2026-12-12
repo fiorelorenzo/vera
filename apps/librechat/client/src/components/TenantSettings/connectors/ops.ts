@@ -51,7 +51,7 @@ export function serverNameFor(title: string, taken: readonly string[]): string {
   return firstFree(base, new Set(taken), '-', MAX_SERVER_NAME);
 }
 
-/** What a generated credential name ends in: the one key of a connector, the two halves of an app registered with its vendor, or the connection of a database (LOR-834). */
+/** What a generated credential name ends in: the one key of a connector, the two halves of an app registered with its vendor, or the connection of a database. */
 export type RefPart = 'KEY' | 'CLIENT_ID' | 'CLIENT_SECRET' | 'CONNECTION';
 
 /**
@@ -137,7 +137,7 @@ export function hostOfAddress(raw: string): string {
 type Config = Record<string, any>;
 
 /**
- * The credential a head connector signs in with, or null when it needs none: its key, or (LOR-834) the one credential that holds the
+ * The credential a head connector signs in with, or null when it needs none: its key, or the one credential that holds the
  * connection of a database connector, which its launcher reads from its environment.
  */
 export const credentialRefOf = (server: Config): string | null => {
@@ -147,8 +147,8 @@ export const credentialRefOf = (server: Config): string | null => {
 };
 
 /**
- * `person`: each person signs in with their own account (OAuth), so there is no key to keep here. `account`: a Google account of the installation
- * (LOR-800), signed in once for the account itself, with its client file kept by the service and no key of the page's to manage.
+ * `person`: each person signs in with their own account (OAuth), so there is no key to keep here. `account`: a Google account of the installation,
+ * signed in once for the account itself, with its client file kept by the service and no key of the page's to manage.
  */
 export type KeyStatus = 'set' | 'unset' | 'none' | 'person' | 'account';
 
@@ -229,7 +229,7 @@ export function moveTool(
 // ---- voices ------------------------------------------------------------------------------------------------------------
 
 /**
- * A voice that works for one of the installation's clients (`voices[].client`, LOR-934): a connector added to it would sit beside a different client's tools.
+ * A voice that works for one of the installation's clients (`voices[].client`): a connector added to it would sit beside a different client's tools.
  * The tenant's servers are not read any more (what makes a voice a client's is its own field, not the memory server it mounts); the callers' signature is unchanged.
  */
 export function isClientVoice(voice: Config, _servers: readonly Config[]): boolean {

@@ -6,7 +6,7 @@ import { problemText } from '../useTenantSettings';
 import { removeAccount } from '../useLinkedAccounts';
 
 /**
- * Removing one's own WhatsApp or Telegram account (LOR-937), in one request: the service signs the account out, deletes its session and
+ * Removing one's own WhatsApp or Telegram account, in one request: the service signs the account out, deletes its session and
  * takes its server away, which is why it does not go through the generic connector removal. The job it returns is followed by the page's foot.
  */
 export function RemoveAccountDialog({

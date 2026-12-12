@@ -1,4 +1,4 @@
-// LOR-617: the push for a new artifact. An agent publishes a sketch, a set of options or a diagram
+// The push for a new artifact. An agent publishes a sketch, a set of options or a diagram
 // through the artifacts service into the box's artifacts directory, one subdirectory per
 // artifact holding `index.html` and `artifact.json`; this finds the ones nobody was told about and
 // sends one Web Push each, which opens `/artifacts/<slug>` in the head.
@@ -16,12 +16,12 @@
 //     restarting still announce itself.
 //   - a push that reached nobody (no subscription, every device refusing) is retried on the next
 //     pass until `RETRY_MS` after the artifact was created, then given up on.
-//   - tagged `artifact-<slug>`, the shape LOR-600's cross-device close names: handling it on one
+//   - tagged `artifact-<slug>`, the shape the cross-device close names: handling it on one
 //     device clears it on the others, and the artifact being closed (its directory gone) clears it
 //     everywhere.
 //
 // The manifest names the person an artifact is for (`userId`, stamped by the artifacts service from the signed identity) and,
-// once they share it (LOR-759), the people it is shared with (`share`: `everyone`, or the `users` named, read with the same
+// once they share it, the people it is shared with (`share`: `everyone`, or the `users` named, read with the same
 // rules as the service, `src/tenant/artifact-share.mjs`). The audience is the owner, then the named people, then (shared with
 // everyone) every person that has a push subscription. Each is pushed once; the ledger keeps who was pushed (`userIds`, and the
 // single `userId` an older ledger holds still reads). A person added later is pushed on the next pass, a person taken off the

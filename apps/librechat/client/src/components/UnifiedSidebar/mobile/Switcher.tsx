@@ -56,7 +56,7 @@ function Switcher({
     if (admin.length === 0) {
       return common.map(row);
     }
-    /** The administration group: a hairline and a heading the menu cannot act on, then its entries (LOR-680). */
+    /** The administration group: a hairline and a heading the menu cannot act on, then its entries. */
     return [
       ...common.map(row),
       { separate: true },

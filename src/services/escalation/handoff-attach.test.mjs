@@ -1,4 +1,4 @@
-// LOR-1210: a handoff opened for a person (by their agent on a connected machine, Vera, a worker) is the person's to take. Their
+// A handoff opened for a person (by their agent on a connected machine, Vera, a worker) is the person's to take. Their
 // "take control" on the profile is attached to it, not a second handoff the first one refuses; answering it ends the agent's wait; a profile
 // held by somebody else, or by anyone but the person, still refuses and says who holds it. Drives the real `requestHandoff` in a child process
 // against a fake browser front (the container adapter's own door, over a real socket), a fake health endpoint and a real gate store.

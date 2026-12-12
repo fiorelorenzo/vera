@@ -8,7 +8,7 @@ import { removeStaged } from "./worker-skills.mjs";
 import { runSlug } from "./agent-container.mjs";
 
 /**
- * The omp configuration of a run in a container of its own (LOR-795, LOR-1125): a directory `dispatch-<run slug>.omp-agent` in the stage directory
+ * The omp configuration of a run in a container of its own: a directory `dispatch-<run slug>.omp-agent` in the stage directory
  * holding the run's `mcp.json` (its MCP servers, `omp-mcp.mjs`), its `models.yml` (the ChatGPT plan's provider) and one `config.yml`, which is `config` (`ompConfigOf`, built from the tenant's
  * `dispatch.agent` settings and what the run alone knows) and nothing of the box's. The container mounts that directory read-only, at the same path, and omp is started with `--config <dir>/config.yml`, an overlay over its own
  * agent directory (which is the container's, writable, empty: omp keeps its sessions and caches there), after the files it holds that omp reads from its agent directory itself

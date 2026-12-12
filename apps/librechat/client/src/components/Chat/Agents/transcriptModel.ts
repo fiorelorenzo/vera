@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The rules of a coding agent's transcript that have nothing to do with React (LOR-716, "Coding agents in their conversation" in docs/decisions.md): how the typed
+ * The rules of a coding agent's transcript that have nothing to do with React ("Coding agents in their conversation" in docs/decisions.md): how the typed
  * events of a run (`src/agents/run-events.mjs`) fold into rows, when a run of tool calls folds into
  * one burst, when a thought is still being thought, how a diff is drawn and counted, and what the end
  * strip adds up. Pure, so each rule is a unit test and not a render. The shapes of the burst and the
@@ -54,9 +54,9 @@ export type TranscriptItem =
   | ToolItem
   | { kind: 'plan'; id: string; entries: PlanEntry[] }
   | { kind: 'permission'; id: string; title: string; status: string; outcome: string | null }
-  /** What the person wrote to the agent or to one of its helpers (LOR-1116): `to` is `agent` or the helper's id. */
+  /** What the person wrote to the agent or to one of its helpers: `to` is `agent` or the helper's id. */
   | { kind: 'person'; id: string; to: string; text: string; via: string }
-  /** The agent's plan waiting for the person, and what became of it (LOR-1117). */
+  /** The agent's plan waiting for the person, and what became of it. */
   | {
       kind: 'plan-proposal';
       id: string;
@@ -64,7 +64,7 @@ export type TranscriptItem =
       status: 'asked' | 'approved' | 'refine' | 'cancelled' | 'expired';
       feedback: string | null;
     }
-  /** The agent's own question, and what became of it (LOR-1117): `answers` is the person's answers, one line per question. */
+  /** The agent's own question, and what became of it: `answers` is the person's answers, one line per question. */
   | {
       kind: 'ask';
       id: string;
@@ -339,7 +339,7 @@ export function foldTranscript(
   return { items, ended, truncated };
 }
 
-/** One helper of the agent: a sub-agent omp started inside the assignment (a `task` call fans out to several), as its `subagent` events fold (LOR-1116). */
+/** One helper of the agent: a sub-agent omp started inside the assignment (a `task` call fans out to several), as its `subagent` events fold. */
 export interface HelperView {
   id: string;
   index: number;

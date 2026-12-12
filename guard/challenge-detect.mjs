@@ -1,4 +1,4 @@
-// LOR-518: does this tool result show a bot challenge?
+// Does this tool result show a bot challenge?
 //
 // Whether to ask for a handoff on a Cloudflare or captcha wall used to be the model's call, and
 // a model that does not recognise the wall tries to click through it or reports "the page is

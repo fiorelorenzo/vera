@@ -13,7 +13,7 @@ export interface IChatProject {
   conversationCount: number;
   lastConversationAt?: Date | null;
   lastConversationId?: string | null;
-  /** TENANT-ONLY (LOR-703): the `<provider id>/<model id>` the project's conversations default to. */
+  /** TENANT-ONLY: the `<provider id>/<model id>` the project's conversations default to. */
   modelOverride?: string;
   createdAt?: Date;
   updatedAt?: Date;

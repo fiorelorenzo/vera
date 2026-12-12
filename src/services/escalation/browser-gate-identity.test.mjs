@@ -1,4 +1,4 @@
-// LOR-637: the head's chat routes need the signed identity as well as the key.
+// The head's chat routes need the signed identity as well as the key.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";

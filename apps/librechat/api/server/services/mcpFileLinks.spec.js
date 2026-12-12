@@ -1,5 +1,5 @@
 /**
- * A file a mounted MCP server hands back by link becomes a file of the conversation (LOR-683).
+ * A file a mounted MCP server hands back by link becomes a file of the conversation.
  * The server is a throwaway HTTP server on a loopback ephemeral port standing in for gws; nothing
  * here touches a real server, and the file pipeline's own pieces (storage, database, document
  * parser) are the specs' fakes, so what is under test is the policy: which links are fetched, from
@@ -281,7 +281,7 @@ describe('absorbFileLinks: a link becomes a file of the conversation', () => {
       source: 'local',
       bytes: 33,
     });
-    /** The chat shows the file as one chip; its text is the model's alone (LOR-912). */
+    /** The chat shows the file as one chip; its text is the model's alone. */
     expect(stored.text).toBeUndefined();
     expect(text).toContain(`{"file_id": "${stored.file_id}"}`);
     expect(kept.saved).toHaveLength(1);

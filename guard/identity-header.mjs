@@ -1,4 +1,4 @@
-// The signed identity header, minted where only this directory exists (LOR-637).
+// The signed identity header, minted where only this directory exists.
 //
 // The head's PreToolUse hook runs inside the head's container, which mounts `/app/browser-guard` and nothing of
 // `src/tenant`, so it cannot import `../src/secrets/identity.mjs`. This is the signing half of that file, kept to

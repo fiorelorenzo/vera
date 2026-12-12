@@ -3,7 +3,7 @@
  *
  * What the head does as a PERSON over its own MCP connections, shared by the two routes that act for one: the connector wizards' Check step
  * (`routes/tenantConnectorCheck.js`, the person's session) and a connected machine's connector relay (`routes/machinesRemote.js`, the person
- * its key names, `services/machineConnectors.js`, LOR-936). No connection logic of its own: the head's status logic, its reinitialize and its
+ * its key names, `services/machineConnectors.js`). No connection logic of its own: the head's status logic, its reinitialize and its
  * `callTool`.
  *
  *   `connect({ req, server, setup })`   the person's connection state and `tools/list`, never throws

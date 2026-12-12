@@ -1,4 +1,4 @@
-// LOR-1170: what the agents guard lets through for a run's egress sidecar, as the docker CLI sends it (`docker-guard.egress.fixture.json`: the bodies the CLI made for `egressCreateArgs`, `docker network connect` and
+// What the agents guard lets through for a run's egress sidecar, as the docker CLI sends it (`docker-guard.egress.fixture.json`: the bodies the CLI made for `egressCreateArgs`, `docker network connect` and
 // `containerLaunch` with a proxy, captured from a CLI of the box). The sidecar is the one container that is on the route-out network and the one that joins the agents' internal network after it is made; an agent
 // is on the internal network alone, with the resolver that routes nowhere.
 import { test } from "node:test";
@@ -16,8 +16,8 @@ const SOCKETS = "/srv/vera/run/sockets/agents";
 const tenant = { id: "vera", dispatch: { worktreeRoot: "~/.local/state/agent-pickup/worktrees", repoRoots: ["~/projects"], extraRepos: [] } };
 const policy = agentsPolicyFromTenant(tenant, { image: "vera-worker:dev", network: "vera-agent-runs", egressNetwork: "vera-agents", home: HOME, socketsDir: SOCKETS });
 const legacy = agentsPolicyFromTenant(tenant, { image: "vera-worker:dev", network: "vera-agents", home: HOME, socketsDir: SOCKETS });
-const NAME = "vera-agent-vera--lor-9-abc123--egress";
-const AGENT_NAME = "vera-agent-vera--lor-9-abc123";
+const NAME = "vera-agent-vera--eng-9-abc123--egress";
+const AGENT_NAME = "vera-agent-vera--eng-9-abc123";
 const create = (name, body, p = policy) => decide(p, { method: "POST", path: "/v1.54/containers/create", query: new URLSearchParams({ name }), body });
 const sidecarRefused = (mutate, name = NAME) => { const b = clone(SIDECAR.body); mutate(b); const v = create(name, b); assert.equal(v.allow, false, JSON.stringify(v)); return v.reason; };
 const agentRefused = (mutate) => { const b = clone(AGENT.body); mutate(b); const v = create(AGENT_NAME, b); assert.equal(v.allow, false, JSON.stringify(v)); return v.reason; };
@@ -64,9 +64,9 @@ test("the sidecar holds no privilege, no port and no mount but the agents' socke
 });
 
 test("a name that is not a sidecar's is not made with a sidecar's shape, and a sidecar is not made as an agent", () => {
-  assert.match(sidecarRefused(() => {}, "vera-agent-vera--lor-9-abc123"), /agent|labelled|label|network|environment|command/i, "an agent's name is judged as an agent");
+  assert.match(sidecarRefused(() => {}, "vera-agent-vera--eng-9-abc123"), /agent|labelled|label|network|environment|command/i, "an agent's name is judged as an agent");
   assert.equal(create("other-prefix--egress", SIDECAR.body).allow, false);
-  assert.equal(create("vera-agent-vera--lor-9-abc123--egress--x", SIDECAR.body).allow, false);
+  assert.equal(create("vera-agent-vera--eng-9-abc123--egress--x", SIDECAR.body).allow, false);
   const asAgent = clone(AGENT.body);
   assert.equal(create(NAME, asAgent).allow, false, "an agent's body under a sidecar's name is judged as a sidecar's");
   assert.equal(create(NAME, SIDECAR.body, legacy).allow, false, "an installation with no route-out network makes none");
@@ -96,12 +96,12 @@ test("an agent with a sidecar is on the internal network alone, with the resolve
   assert.match(agentRefused((b) => { b.HostConfig.DnsSearch = ["evil.test"]; }), /refused/);
   assert.match(agentRefused((b) => { b.HostConfig.ExtraHosts = ["registry.test:10.0.0.1"]; }), /refused/);
   for (const proxy of [
-    "http://run:short@vera-agent-vera--lor-9-abc123--egress:3128",
+    "http://run:short@vera-agent-vera--eng-9-abc123--egress:3128",
     `http://run:${"c".repeat(48)}@evil.example:3128`,
-    `http://run:${"c".repeat(48)}@vera-agent-vera--lor-9-abc123--egress:80`,
-    `http://run:${"c".repeat(48)}@vera-agent-other--lor-9-abc123--egress:3128`,
-    `http://run:${"c".repeat(48)}@vera-agent-vera--lor-9-abc123:3128`,
-    `https://run:${"c".repeat(48)}@vera-agent-vera--lor-9-abc123--egress:3128`,
+    `http://run:${"c".repeat(48)}@vera-agent-vera--eng-9-abc123--egress:80`,
+    `http://run:${"c".repeat(48)}@vera-agent-other--eng-9-abc123--egress:3128`,
+    `http://run:${"c".repeat(48)}@vera-agent-vera--eng-9-abc123:3128`,
+    `https://run:${"c".repeat(48)}@vera-agent-vera--eng-9-abc123--egress:3128`,
   ]) assert.match(agentRefused((b) => { b.Env = b.Env.map((e) => (e.startsWith("VERA_EGRESS_PROXY=") ? `VERA_EGRESS_PROXY=${proxy}` : e)); }), /VERA_EGRESS_PROXY is not one a run may set/, proxy);
   assert.match(agentRefused((b) => { b.Env.push("VERA_EGRESS_KEY=" + "b".repeat(64)); }), /VERA_EGRESS_KEY is not one a run may set/, "the run is never given the proxy's key");
 });

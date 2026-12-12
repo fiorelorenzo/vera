@@ -1,4 +1,4 @@
-// LOR-937: the supervisor that runs each person's own telegram-mcp inside the telegram-mcp image. It is Python and runs in that image, so this runs it with the box's own python3 and a stand-in for
+// The supervisor that runs each person's own telegram-mcp inside the telegram-mcp image. It is Python and runs in that image, so this runs it with the box's own python3 and a stand-in for
 // upstream's `main.py` that records what it was started with: the plan, then the supervisor itself (a process is started only for an account that is signed in, again when it is signed in again,
 // stopped when its account leaves the file, and never given a bearer of the gate).
 import { test } from "node:test";

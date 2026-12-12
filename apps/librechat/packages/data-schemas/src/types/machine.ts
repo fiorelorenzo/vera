@@ -1,11 +1,11 @@
 import type { Document, Types } from 'mongoose';
 
-/** TENANT-ONLY (LOR-922, docs/head/machines.md, "Machines"). What a machine of a person receives, and what its client configured for one agent. */
+/** TENANT-ONLY (docs/head/machines.md, "Machines"). What a machine of a person receives, and what its client configured for one agent. */
 export interface IMachineReceives {
   memory: boolean;
   skills: boolean;
   rules: boolean;
-  /** LOR-936: the connectors the person has in Vera. Absent on a machine made before this existed, which does not receive them. */
+  /** The connectors the person has in Vera. Absent on a machine made before this existed, which does not receive them. */
   connectors?: boolean;
 }
 
@@ -15,7 +15,7 @@ export interface IMachineAgent {
   configured: IMachineReceives;
 }
 
-/** LOR-944: what a client reports of a hook for an agent. `skipped`: on, but not installed on purpose (no python3, a file of that name that is not the client's, no skills or rules to point at). */
+/** What a client reports of a hook for an agent. `skipped`: on, but not installed on purpose (no python3, a file of that name that is not the client's, no skills or rules to point at). */
 export type MachineHookState = 'installed' | 'edited' | 'off' | 'absent' | 'skipped';
 
 export interface IMachineHookState {
@@ -51,7 +51,7 @@ export interface IMachine {
     team: number;
   };
   revision?: string;
-  /** LOR-944: the hooks the person switched, by id; an id that is absent is on. */
+  /** The hooks the person switched, by id; an id that is absent is on. */
   hooks?: Map<string, boolean>;
   hooksChangedAt?: Date;
   hookStates?: IMachineHookState[];

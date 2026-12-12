@@ -294,7 +294,7 @@ const BaseOptionsSchema = z.object({
    */
   serverInstructions: z.union([z.boolean(), z.string()]).optional(),
   /**
-   * Product patch (LOR-683): path prefixes (`/attachments/`) under this server's own origin whose
+   * Product patch: path prefixes (`/attachments/`) under this server's own origin whose
    * links in a tool result are files, not pages. The head fetches them from that origin only and
    * turns each into a file of the conversation (`api/server/services/mcpFileLinks.js`). Unset: a
    * link in a result stays as the server wrote it.
@@ -308,12 +308,12 @@ const BaseOptionsSchema = z.object({
     )
     .optional(),
   /**
-   * Product patch (LOR-1139): calls to this server within one model step run one at a time in the
+   * Product patch: calls to this server within one model step run one at a time in the
    * order the model wrote them. Unset: they run at once.
    */
   sequential: z.boolean().optional(),
   /**
-   * Product patch (LOR-1140): this server carries a message's media inline, as base64 in the result
+   * Product patch: this server carries a message's media inline, as base64 in the result
    * (a hosted WhatsApp gateway). The head turns each into a file of the conversation
    * (`api/server/services/mcpInlineFiles.js`). Unset: the result stays as the server wrote it.
    */

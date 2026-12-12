@@ -1,4 +1,4 @@
-// LOR-779: what the update proof asks of a running installation, run INSIDE it (`update-proof.mjs` starts this in a container of the services image with the installation's root
+// What the update proof asks of a running installation, run INSIDE it (`update-proof.mjs` starts this in a container of the services image with the installation's root
 // mounted at its own path, as `install.sh` starts the installer). Each step prints what it saw and ends with one line, `RESULT <json>`, which the proof reads.
 //
 //   baseline            one chat turn answered by the model double: the conversation the update must leave as it was

@@ -132,7 +132,7 @@ const checkShareAccessUnlessAgentAdmin = (req, res, next) => {
 };
 
 /**
- * TENANT-ONLY (LOR-708): with the tenant layer active a skill is personal, its author's alone (`ownsPersonalSkill` in `tenantAccess.js`),
+ * TENANT-ONLY: with the tenant layer active a skill is personal, its author's alone (`ownsPersonalSkill` in `tenantAccess.js`),
  * so it is not shared with a person, a group or the public: a grant would give nothing and promise something.
  */
 const refusePersonalSkillSharing = (req, res, next) => {

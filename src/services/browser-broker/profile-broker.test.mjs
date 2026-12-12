@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { createBroker, createBrokerHandler } from "./profile-broker.mjs";
 
 // A fake `BrowserProfiles` plus the two broker-only helpers `src/browsers/
-// profiles.mjs` exports beside it: enough to prove the two behaviours LOR-395's own
+// profiles.mjs` exports beside it: enough to prove the two behaviours the broker's own
 // acceptance criteria name (started by us, stopped after the idle window) without a real
 // Chrome or a real 15-minute wait. `up`/`stop` mutate `up` on the fake registry entry, so
 // `list()` reflects whatever the broker itself last did, the same as the real CDP-backed
@@ -69,7 +69,7 @@ test("ensure on a cold profile calls the harness's up() and records startedByUs:
   ]);
 });
 
-test("ensure says how long it waited for memory before it started the profile, so a slow start can be told from a slow Chrome (LOR-1091)", async () => {
+test("ensure says how long it waited for memory before it started the profile, so a slow start can be told from a slow Chrome", async () => {
   const harness = fakeHarness();
   const clock = fakeClock();
   let reads = 0;
@@ -228,7 +228,7 @@ test("POST /ensure starts a made profile by name and refuses an unknown one", as
   });
 });
 
-test("with a service key configured every call needs it: /ensure, /state and /made are refused without it, and nothing is started (LOR-777)", async () => {
+test("with a service key configured every call needs it: /ensure, /state and /made are refused without it, and nothing is started", async () => {
   const harness = fakeHarness();
   const broker = createBroker({ browserProfiles: harness.browserProfiles, stop: harness.stop, isPinned: harness.isPinned, made: async () => [] });
   const KEY = `service-${"k".repeat(40)}`;
@@ -256,7 +256,7 @@ test("with a service key configured every call needs it: /ensure, /state and /ma
   }
 });
 
-test("a call that names a person is held to the profiles that person may use: another's profile is 'no such profile' and starts nothing (LOR-777)", async () => {
+test("a call that names a person is held to the profiles that person may use: another's profile is 'no such profile' and starts nothing", async () => {
   const harness = fakeHarness();
   const broker = createBroker({ browserProfiles: harness.browserProfiles, stop: harness.stop, isPinned: harness.isPinned });
   const KEY = `service-${"k".repeat(40)}`;
@@ -276,7 +276,7 @@ test("a call that names a person is held to the profiles that person may use: an
   }
 });
 
-test("the page cap reads and closes pages with the bearer a container browser's front wants, and a refusal is an error (LOR-777)", async () => {
+test("the page cap reads and closes pages with the bearer a container browser's front wants, and a refusal is an error", async () => {
   const { listPages, closePage } = await import("./profile-policy.mjs");
   const seen = [];
   const server = createServer((req, res) => {

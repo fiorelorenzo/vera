@@ -195,7 +195,7 @@ export function localizeAgent<T extends Pick<Agent, 'id' | 'name' | 'description
   const name = texts && voice ? pickTenantText(texts, voice.label, lang) : undefined;
   /**
    * The voice's description in the person's language, else the spec's: the head cut the spec's down to the voices this person's
-   * role may use (a voice that calls other voices names only theirs, LOR-729), where the agent record is the owner's whole text.
+   * role may use (a voice that calls other voices names only theirs), where the agent record is the owner's whole text.
    */
   const description =
     (texts && voice ? pickTenantText(texts, voice.description, lang) : undefined) ??

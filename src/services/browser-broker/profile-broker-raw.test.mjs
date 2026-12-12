@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createServer, request as httpRequest } from "node:http";
 import { createBroker, createBrokerHandler, createBrokerUpgrade } from "./profile-broker.mjs";
 
-// LOR-932: the broker's raw door, against a fake front that speaks the contract (`/cdp-raw/...`, bearer auth, WebSocket upgrade whose bytes come back upper-cased).
+// The broker's raw door, against a fake front that speaks the contract (`/cdp-raw/...`, bearer auth, WebSocket upgrade whose bytes come back upper-cased).
 const KEY = `service-${"k".repeat(40)}`;
 const BEARER = "Bearer front-bearer";
 const ID = { "x-browser-gate-key": KEY, "x-vera-identity": "alice" };

@@ -1,4 +1,4 @@
-// `veractl sync [--write] [--record] --tenant <id>` (LOR-373). A thin wrapper: it resolves
+// `veractl sync [--write] [--record] --tenant <id>`. A thin wrapper: it resolves
 // the tenant the same way every other command does (so the same three absent-submodule states
 // are reported the same way, before ever spawning a subprocess), then hands
 // `src/render/sync-agents.mjs` its own `VERA_TENANT_DIR` and forwards the two flags it

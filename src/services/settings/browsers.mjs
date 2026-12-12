@@ -11,13 +11,13 @@
 //
 // Who may manage a profile (`mayManage`, the one rule): whoever holds `settings.write`, or whoever holds `browser.use`
 // and is the profile's owner. Listing needs `settings.read` like the rest of /v1 and shows a caller
-// without `settings.write` only the profiles they may manage. Who may MAKE one (`mayCreate`) is the `browsers.add` capability (LOR-770), which
+// without `settings.write` only the profiles they may manage. Who may MAKE one (`mayCreate`) is the `browsers.add` capability, which
 // `settings.write` and `browser.use` hold already.
 //
 // A cookie's name and value pass through this file once, on their way to the harness: they are never written to the record, the
 // audit trail, a log or an answer. What is kept is counts and domain names.
 //
-// What each profile is signed in to (LOR-775) is worked out from what the browser shows of itself (`readSession`: cookie names, domains and
+// What each profile is signed in to is worked out from what the browser shows of itself (`readSession`: cookie names, domains and
 // expiry, never a value, and the open tabs' addresses and titles; `browser-signins.mjs`, `known-services.mjs`) and kept in the profile's record
 // as `accounts: { checkedAt, items }`, where an item is a service or a site, an account where a tab showed it, when its session ends and when it was
 // first seen. It is refreshed by `start` (every minute while a profile is running), by a person's `refresh`, and from the store an import reports.
@@ -71,7 +71,7 @@ export function mayManage({ tenant, can, email, owner }) {
 }
 
 /**
- * Whether `email` may make a profile (LOR-770): the `browsers.add` capability of their role. `settings.write` and `browser.use` hold it
+ * Whether `email` may make a profile: the `browsers.add` capability of their role. `settings.write` and `browser.use` hold it
  * (`IMPLIED` in `src/tenant/capabilities.mjs`), so nobody who could before cannot now.
  */
 export function mayCreate({ tenant, can, email }) {
@@ -97,7 +97,7 @@ export function mountsOf(tenant) {
     }
     if (!port) continue;
     // The panel's own name for the profile (`live-server.mjs`'s `profilesOf`, `profileLabel`): the connector's title without "Chrome", else the mount's name, so
-    // a profile with no name of its own reads the same in Settings and in the panel (LOR-844).
+    // a profile with no name of its own reads the same in Settings and in the panel.
     const fallback = server.name.replace(/^browser-?/, "") || "main";
     const label = { it: profileLabel(server.title?.it, fallback), en: profileLabel(server.title?.en, fallback) };
     mounts.set(port, { server: server.name, label, owner: normalizeEmail(server.owner) || normalizeEmail(tenant?.access?.owner) || null });
@@ -215,7 +215,7 @@ export function createBrowsers({ file, audit, tenantNow, can, adapterFor, curren
       createdHere,
       kind: createdHere ? "made" : "operator",
       purpose: typeof record?.purpose === "string" && record.purpose !== "" ? record.purpose : null,
-      // The name a person gave it (LOR-844), or null; `mountLabel` is the panel's name for the connector that drives it, which the list falls back to. The id never changes.
+      // The name a person gave it, or null; `mountLabel` is the panel's name for the connector that drives it, which the list falls back to. The id never changes.
       label: typeof record?.label === "string" && record.label !== "" ? record.label : null,
       mountLabel: mount?.label && (mount.label.it || mount.label.en) ? { it: mount.label.it ?? null, en: mount.label.en ?? null } : null,
       // Removable from Settings: made here and no mount names it. A voice of the tenant file is the operator's, and a mounted profile would leave its voice pointing at nothing.
@@ -234,7 +234,7 @@ export function createBrowsers({ file, audit, tenantNow, can, adapterFor, curren
   // ---- reading -------------------------------------------------------------------------------------------------------
 
   /**
-   * The profiles the caller manages (`settings.read`). With `own` (the Connections page, LOR-838) the caller's own profiles only, an administrator's too, and no
+   * The profiles the caller manages (`settings.read`). With `own` (the Connections page) the caller's own profiles only, an administrator's too, and no
    * `settings.read`: a person who works with profiles at all sees theirs.
    */
   async function list(caller, { own = false } = {}) {
@@ -253,7 +253,7 @@ export function createBrowsers({ file, audit, tenantNow, can, adapterFor, curren
     return { enabled: true, canCreate: mayCreate({ tenant, can, email }), profiles };
   }
 
-  // ---- a site's logo (LOR-785) ------------------------------------------------------------------------------------------------------
+  // ---- a site's logo ------------------------------------------------------------------------------------------------------
 
   /**
    * The logo of one of the sites a profile is signed in to (`accounts[].host` of `list`): only for a person who may manage the profile, and only for
@@ -407,7 +407,7 @@ export function createBrowsers({ file, audit, tenantNow, can, adapterFor, curren
     });
   }
 
-  // ---- what each profile is signed in to (LOR-775) -----------------------------------------------------------------------
+  // ---- what each profile is signed in to -----------------------------------------------------------------------
 
   const signInId = (i) => `${i.key}|${i.account ?? ""}`;
 
@@ -484,7 +484,7 @@ export function createBrowsers({ file, audit, tenantNow, can, adapterFor, curren
   }
 
   /**
-   * A site the person says they are signed in to, which the browser could not show (the wizard's "That is me", LOR-774): kept in the profile's record as a
+   * A site the person says they are signed in to, which the browser could not show (the wizard's "That is me"): kept in the profile's record as a
    * note (`source: "confirmed"` in the list), with the account the person typed when they typed one. The person is never blocked from finishing for a site that
    * does not expose its account. It claims nothing about the site: the list draws it differently from a verified sign-in.
    */
@@ -516,7 +516,7 @@ export function createBrowsers({ file, audit, tenantNow, can, adapterFor, curren
   }
 
   /**
-   * Gives a profile a display name (LOR-844), or takes it back with an empty one. Only the record changes: the id, the container and the mounts do not, and
+   * Gives a profile a display name, or takes it back with an empty one. Only the record changes: the id, the container and the mounts do not, and
    * nothing restarts. Whoever may manage the profile may name it.
    */
   async function rename(caller, name, body = {}) {
@@ -550,7 +550,7 @@ export function createBrowsers({ file, audit, tenantNow, can, adapterFor, curren
   }
 
   /**
-   * Changes who a profile belongs to, which voices use it and what it is for (LOR-932): `{ owner?, voices?, purpose?, label? }`.
+   * Changes who a profile belongs to, which voices use it and what it is for: `{ owner?, voices?, purpose?, label? }`.
    *
    * Whoever may manage the profile may name it, describe it (`purpose`, a line of their own: never the operator's notes) and choose its `voices` among the voices they may
    * use (a voice they may not use keeps what it has). Giving it to somebody else (`owner`, a person of the installation) is `settings.write`'s. The mount and the voices
@@ -595,7 +595,7 @@ export function createBrowsers({ file, audit, tenantNow, can, adapterFor, curren
         if (typeof change !== "function" || typeof current !== "function") throw fail("this service cannot change the configuration", "not_enabled", 409);
         if (owner === null) throw refuse("give the profile an owner before voices use it", "no_owner");
         const cur = await current();
-        // An administrator may touch every shared voice, never one that belongs to another person (LOR-1122).
+        // An administrator may touch every shared voice, never one that belongs to another person.
         const mayTouch = (id) => canUseVoice(tenant, caller.email, id) || (writer && voiceOwner(tenant, id) === null);
         let token = null;
         if (oldMount === null && keys.includes("voices") && body.voices.length > 0 && typeof adapter.token === "function") {

@@ -1,4 +1,4 @@
-// LOR-601, LOR-602, LOR-603: the live reader behind the head's browser panel.
+// The live reader behind the head's browser panel.
 //
 // The shim (`mcp-shim.mjs`) knows a profile's pages only when the model calls it. The panel wants them as they are now,
 // so this reads each profile's own debugging port directly: the list of tabs (`/json/list`), each tab's navigation
@@ -12,9 +12,9 @@
 //     (flattened, so one connection serves every tab), `Runtime.evaluate` of read-only expressions,
 //     `Page.getNavigationHistory` and `Page.captureScreenshot`.
 //   - It never captures a tab that is not in front. `Page.captureScreenshot` of a background tab is never answered
-//     (LOR-599, `mcp-shim.mjs`) and the shim's fix was to bring the page to the front; a reader that did that would take
+//     (`mcp-shim.mjs`) and the shim's fix was to bring the page to the front; a reader that did that would take
 //     the window from a person driving the profile, so a background tab simply keeps the last picture it had while it was
-//     in front (dropped when its address changes). The front tab is ONE per profile (LOR-656): a tab opened over CDP gets a window of
+//     in front (dropped when its address changes). The front tab is ONE per profile: a tab opened over CDP gets a window of
 //     its own and every window's tab reads `visibilityState` "visible" (measured 2026-10-19, headful Chrome, three windows), so
 //     visibility alone marks all of them. `document.hasFocus()` is true only in the window that has focus and follows
 //     `/json/activate` (`/json/list` and `Target.getTargets` order do not follow it across windows). The front tab is the visible
@@ -26,7 +26,7 @@
 //     shim's in-memory "a request_secret is open" (that state lives in the shim's process in the head's container);
 //     what it covers is the page itself, a field holding a value, which is what a typed password leaves behind.
 //
-// Near live (LOR-679, which supersedes the 2026-10-19 "no screencast" choice): while a panel asks for pictures, the front tab of
+// Near live (which supersedes the 2026-10-19 "no screencast" choice): while a panel asks for pictures, the front tab of
 // a profile is captured in a loop of its own (`frameMs`, about a second or better, a shot never starts before the last one
 // ended) rather than once per poll, and a tab that was not in front gets its picture when it first is (the loop shoots the
 // new front tab at once). A tab that is shown in a window of its own (visible, not in front, which is where a tab opened over
@@ -36,7 +36,7 @@
 //
 // Pictures stay in memory (never on disk), as JPEG, at most `maxPictures` and `pictureTtlMs`, newest of each tab last to go.
 //
-// The activity feed (LOR-983) is a second kind of subscriber (`activity: true`): the head keeps one open for as long as it
+// The activity feed is a second kind of subscriber (`activity: true`): the head keeps one open for as long as it
 // is open, panel or no panel, so it can tell that a browser is in use. It is the light read and nothing else: whether each
 // profile runs, who holds it and when its tabs last changed (an address or the front tab moved), with no title, no address,
 // no history and no picture. A profile is read for it with the visibility of each tab alone (no `Page.getNavigationHistory`),
@@ -117,7 +117,7 @@ export function createLiveReader({
     lastShotTab: null, // the tab the last front capture was of: a new front tab is shot at once
     lastBackgroundAt: 0,
     blocked: new Map(), // tab id -> the address it was at when a shot of it was not answered: not tried again until that moves
-    // What the activity feed says (LOR-983). `sig` is what the last read saw of the profile's tabs (front tab, ids and addresses; never sent):
+    // What the activity feed says. `sig` is what the last read saw of the profile's tabs (front tab, ids and addresses; never sent):
     // `undefined` before any read, `null` after a read that found the profile off. A change of it, or a profile that came on, moves `changedAt`.
     sig: undefined,
     changedAt: null,
@@ -176,7 +176,7 @@ export function createLiveReader({
   }
 
   /** The browser-level debugging connection of a profile. A devbox Chrome names its websocket in `/json/version`. A container
-   * browser's front scrubs it there and keeps the real one behind its raw door (`/cdp-raw`, LOR-777), which wants the same bearer
+   * browser's front scrubs it there and keeps the real one behind its raw door (`/cdp-raw`), which wants the same bearer
    * for the page and for the socket; that bearer is `authFor(port)`, and it goes only to the loopback port the profile is on. */
   async function connect(p, rt) {
     if (rt.conn && !rt.conn.closed) return rt.conn;
@@ -412,7 +412,7 @@ export function createLiveReader({
     return candidates.sort((a, b) => age(a) - age(b))[0] ?? null;
   }
 
-  /** The capture loop of one profile (LOR-679): the front tab about every `frameMs`, a window-of-its-own tab every
+  /** The capture loop of one profile: the front tab about every `frameMs`, a window-of-its-own tab every
    * `backgroundMs`. It ends by itself when no panel that asks for pictures sees the profile, and the poll starts it. */
   function startLoop(p, rt) {
     if (!frameMs || rt.loop) return;
@@ -494,7 +494,7 @@ export function createLiveReader({
   }
 
   /**
-   * What the activity feed is sent (LOR-983): per profile whether it runs, who holds it and when its tabs last changed (`changedAt`, the
+   * What the activity feed is sent: per profile whether it runs, who holds it and when its tabs last changed (`changedAt`, the
    * service's clock, `null` before anything moved since it was first read). No title, address, history or picture is here.
    */
   function activitySnapshot(sees = null) {
@@ -636,7 +636,7 @@ export function createLiveReader({
       };
     },
     /**
-     * The sites a profile has open or has just been to that a logo may be looked up for (LOR-785), by host, each with the icon address the open page itself
+     * The sites a profile has open or has just been to that a logo may be looked up for, by host, each with the icon address the open page itself
      * named when it did. Never a blank tab, a page on the closed list or a step of a tab's history that is hidden: the panel shows those by name only, and
      * nothing is fetched for a site it will not describe. Empty for a profile that is off.
      * @returns {Map<string, string|null>}

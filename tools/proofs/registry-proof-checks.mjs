@@ -1,4 +1,4 @@
-// LOR-752: the judgements the registry proof (`registry-proof.mjs`) makes about what it read, apart from the docker calls, so that they are tested on their own.
+// The judgements the registry proof (`registry-proof.mjs`) makes about what it read, apart from the docker calls, so that they are tested on their own.
 
 /** The two environment variables an install reads a private registry's login from. Throws naming the variable that is missing, never a value. */
 export function registryCredentials(env) {

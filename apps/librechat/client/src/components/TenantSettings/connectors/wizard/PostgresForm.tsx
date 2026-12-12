@@ -24,7 +24,7 @@ const SSL_TEXT: Record<string, TranslationKeys> = {
 };
 
 /**
- * The Connect step of a PostgreSQL connector (LOR-834): how to reach the database, and, when it is only reachable through a jump host, the SSH
+ * The Connect step of a PostgreSQL connector: how to reach the database, and, when it is only reachable through a jump host, the SSH
  * tunnel. Whatever is typed is held by the wizard, sent in the one change the Add step makes (as one credential, never in the configuration) and
  * cleared the moment that call settles. A problem is shown under a field once something is typed in it; an empty field says nothing until the
  * step cannot be left.

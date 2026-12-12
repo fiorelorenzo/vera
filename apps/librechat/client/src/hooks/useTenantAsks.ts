@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The data layer of the question cards (LOR-672, LOR-673): the questions that reach the signed-in person
+ * The data layer of the question cards: the questions that reach the signed-in person
  * through a push (or the chat) and are answered inside the app. Two kinds belong here; a dispatched run's own
  * gate is the task panel's (`useTenantRuns`):
  *
@@ -51,7 +51,7 @@ export interface PasswordAsk extends AskBase {
   expiresAt: string;
 }
 
-/** The key a lease's question is about (LOR-1151), as the service says it: the card draws it instead of the question's text. */
+/** The key a lease's question is about, as the service says it: the card draws it instead of the question's text. */
 export interface LeaseFacts {
   secret: string;
   type: string | null;
@@ -147,7 +147,7 @@ export function useTenantAsks() {
   const escalation = useEscalationEnabled();
   const queryClient = useQueryClient();
   const keys = useRef(new Map<string, string>());
-  // While the head's stream of questions is connected it says when the list changed (LOR-988); the poll is the path without it.
+  // While the head's stream of questions is connected it says when the list changed; the poll is the path without it.
   const streaming = useAsksStreamLive();
 
   const query = useQuery<TenantAsk[]>(ASKS_QUERY_KEY, () => fetchAsks(token), {

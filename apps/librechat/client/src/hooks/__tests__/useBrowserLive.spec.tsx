@@ -107,7 +107,7 @@ describe('useBrowserPanelEnabled', () => {
   });
 });
 
-describe('useBrowserActivityStream (LOR-983)', () => {
+describe('useBrowserActivityStream', () => {
   beforeEach(() => {
     mockStreams.length = 0;
     jest.useFakeTimers();
@@ -156,7 +156,7 @@ describe('useBrowserActivityStream (LOR-983)', () => {
     expect(result.current.state).toBeNull();
   });
 
-  it('a hidden page pauses the feed and keeps what it held (LOR-1157)', () => {
+  it('a hidden page pauses the feed and keeps what it held', () => {
     const { result, rerender } = renderHook(
       ({ paused }) => useBrowserActivityStream(true, paused),
       { wrapper: withToken('tok'), initialProps: { paused: false } },
@@ -231,7 +231,7 @@ describe('useBrowserLiveStream', () => {
     expect(mockStreams).toHaveLength(2);
   });
 
-  it('a hidden page (paused) closes the connection but keeps the last state and its status, and the return reopens it behind them (LOR-1157)', () => {
+  it('a hidden page (paused) closes the connection but keeps the last state and its status, and the return reopens it behind them', () => {
     const { result, rerender } = renderHook(
       ({ on, paused }) => useBrowserLiveStream(on, true, paused),
       { wrapper: withToken('tok'), initialProps: { on: true, paused: false } },

@@ -1,4 +1,4 @@
-// What a running browser shows of its sign-ins, read over the DevTools Protocol, for the Settings area's account detection (LOR-775).
+// What a running browser shows of its sign-ins, read over the DevTools Protocol, for the Settings area's account detection.
 // Read-only: `Storage.getCookies` and `Target.getTargets`, nothing that changes the browser.
 //
 // A cookie leaves here as `{ domain, name, path, secure, httpOnly, expires }` and nothing else: its value is never copied out of the browser's answer,

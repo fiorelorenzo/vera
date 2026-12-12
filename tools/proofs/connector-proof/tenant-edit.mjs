@@ -1,4 +1,4 @@
-// LOR-772, LOR-773: what the connector proof changes in the tenant file between `install.sh --skip-up` and the install that starts the services. The trimming (memory, the watch, the
+// What the connector proof changes in the tenant file between `install.sh --skip-up` and the install that starts the services. The trimming (memory, the watch, the
 // pages and the other services the proof does not use, and the voice's mounts of them) is the GitHub proof's, imported as it is. The roles are this proof's: who may add what.
 //
 // Pure functions on a `yaml` Document, so the same code runs in the installation (`steps.mjs`) and is tested against a scaffolded tenant.

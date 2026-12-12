@@ -1,4 +1,4 @@
-// The deterministic scenario tier (LOR-553): scenarios that run against a head whose model and
+// The deterministic scenario tier: scenarios that run against a head whose model and
 // MCP servers are scripted doubles (`double/`, `tools/det-stack.mjs`), so the result
 // is a function of the code under test and nothing else. Separate from the live tier on
 // purpose: no rubric, no judge, no subscription, no nightly. A scenario here states exactly
@@ -11,9 +11,9 @@
 //   text      the user message; it starts with the `[det:<marker>]` its fixtures match on
 //   decisions one per approval card the turn is expected to raise, in order: `approve`, `reject`,
 //             or `{ "decision": "edit", "editedArguments": {...} }` (Edit in the card, then continue)
-//   viaCard   optional, true: each card is answered by pressing the button of the composed approval card (LOR-993) whose effect matches the
+//   viaCard   optional, true: each card is answered by pressing the button of the composed approval card whose effect matches the
 //             scripted decision, posting the card and button instead of a decision of its own, so the head reads the decision from its record
-//   presses   optional, one button label per card the voice presents (`present_card`, LOR-995), in order: the driver answers each paused card by
+//   presses   optional, one button label per card the voice presents (`present_card`), in order: the driver answers each paused card by
 //             pressing the button with that label, posting the button's id as the person's answer, which is all a click carries
 //   expect    { cards, mcpCalls, finalTextIncludes }, every key required, and optionally `composed` and `presented`
 //     cards              the cards raised, in order: `[{ tools: [name], subagent: bool }]`

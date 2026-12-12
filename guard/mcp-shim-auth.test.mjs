@@ -1,4 +1,4 @@
-// LOR-777: the broker wants the head's service key before it starts anything, so the shim sends it with every ask.
+// The broker wants the head's service key before it starts anything, so the shim sends it with every ask.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";

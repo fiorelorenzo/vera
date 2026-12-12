@@ -21,7 +21,7 @@ import { cn, getSpecAgentAvatarURL } from '~/utils';
 import { useLocalize } from '~/hooks';
 
 /**
- * LOR-1055. The chevron beside Regenerate: `Rigenera con` lists the installation's voices by their marks and the models the person may
+ * The chevron beside Regenerate: `Rigenera con` lists the installation's voices by their marks and the models the person may
  * use by their logos, from the same lists as the header's voice picker and the composer's model chip. A pick regenerates this answer
  * once; the first answer stays beside the new one under the sibling switch. A bottom sheet under 768px. Drawn only when there is
  * something to choose: more than one voice, or any model.

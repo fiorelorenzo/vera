@@ -1,4 +1,4 @@
-"""Account-pinning guard for workspace-mcp (LOR-345, LOR-766).
+"""Account-pinning guard for workspace-mcp.
 
 `accounts.py` starts every hosted Google account through this file instead of the bare
 `main.py` of the Google Workspace MCP image. It is a wrapper around the image's own
@@ -6,7 +6,7 @@ package, not a patch to it: the image is mirrored (pinned by tag and digest, nev
 and this file re-applies the guard to whatever copy of the package it finds before handing
 control to the real entry point (`main.main()`).
 
-Why it exists (measured 2026-09-15, LOR-255; closed 2026-09-16, LOR-345): a server that
+Why it exists (measured 2026-09-15; closed 2026-09-16): a server that
 holds the sign-in of one Google account still exposes the `user_google_email` parameter on
 every tool, unrestricted by schema. The first live cross-account probe called one mount with
 the address of another; since the first held no credential for that address it answered with

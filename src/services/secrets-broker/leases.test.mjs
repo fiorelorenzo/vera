@@ -1,4 +1,4 @@
-// LOR-1149: the lease engine, one test per promise: a caller of each kind gets a lease, uses it and loses it (at its end, on revoke, when it runs out, when the grant goes), and a lease never
+// The lease engine, one test per promise: a caller of each kind gets a lease, uses it and loses it (at its end, on revoke, when it runs out, when the grant goes), and a lease never
 // outlives the run it was made for, nor opens for anyone but the caller that holds it.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -20,15 +20,15 @@ test("a run asks for a key it holds a grant on, gets a lease with no value in it
   const { lease, ...rest } = await f.broker.issue(RUN(), { secret: "deploy-token" });
   assert.deepEqual(rest, {}, "the lease carries no value");
   assert.equal(lease.state, "active");
-  assert.equal(lease.holder.run, "LOR-1149");
+  assert.equal(lease.holder.run, "ENG-1149");
   assert.equal(Date.parse(lease.expiresAt) - f.now(), TTL.run.default * 1000);
   const used = await f.broker.use(RUN(), lease.id);
   assert.equal(used.value, DEPLOY);
   assert.equal(used.lease.uses, 1);
   // The run ends: dispatch revokes what the run holds.
-  assert.deepEqual(await f.broker.revoke({ run: "LOR-1149" }, { label: "run ended" }), { revoked: 1 });
+  assert.deepEqual(await f.broker.revoke({ run: "ENG-1149" }, { label: "run ended" }), { revoked: 1 });
   await assert.rejects(f.broker.use(RUN(), lease.id), refused(409, "lease_ended"));
-  assert.equal((await f.broker.list({ run: "LOR-1149" })).leases[0].state, "revoked");
+  assert.equal((await f.broker.list({ run: "ENG-1149" })).leases[0].state, "revoked");
   const trail = actions(f).map((e) => e.action);
   assert.deepEqual(trail.filter((a) => a.startsWith("lease.")), ["lease.issue", "lease.use", "lease.revoke", "lease.use"]);
   assert.ok(!f.auditText().includes(VALUE), "no audit entry holds a value");
@@ -43,7 +43,7 @@ test("a lease does not outlive its run: the next run of the same assignment cann
   // A run that died without anyone revoking: the clock ends the lease.
   f.tick(31_000);
   await assert.rejects(f.broker.use(RUN({ runId: "run_1" }), lease.id), refused(409, "lease_ended"));
-  assert.equal((await f.broker.list({ run: "LOR-1149" })).leases[0].state, "expired");
+  assert.equal((await f.broker.list({ run: "ENG-1149" })).leases[0].state, "expired");
   assert.ok(actions(f).some((e) => e.action === "lease.expire" && e.detail.lease === lease.id), "the end is an entry of the chain");
   // A run asks for what it cannot be granted at its longest.
   const long = (await f.broker.issue(RUN(), { secret: "deploy-token", ttlSec: 999_999 })).lease;
@@ -122,8 +122,8 @@ test("a personal key is its owner's alone, a shared key belongs to its roles, an
   writeFileSync(`${f.clients}/homebase/secrets/unset-key.secret`, "vera-vault:v2:0123456789abcdef:AAAA\n");
   await assert.rejects(f.broker.issue(MACHINE(), { secret: "unset-key" }), refused(500, "unreadable"));
   // A grant to one run is that run's.
-  assert.equal((await f.broker.issue(RUN({ run: "LOR-1149" }), { secret: "run-only" })).lease.name, "run-only");
-  await assert.rejects(f.broker.issue(RUN({ run: "LOR-9" }), { secret: "run-only" }), refused(404, "not_found"));
+  assert.equal((await f.broker.issue(RUN({ run: "ENG-1149" }), { secret: "run-only" })).lease.name, "run-only");
+  await assert.rejects(f.broker.issue(RUN({ run: "ENG-9" }), { secret: "run-only" }), refused(404, "not_found"));
 });
 
 test("a grant taken away from the tenant file ends the lease at its next use", async (t) => {
@@ -132,7 +132,7 @@ test("a grant taken away from the tenant file ends the lease at its next use", a
   assert.equal((await f.broker.use(RUN(), lease.id)).value, DEPLOY);
   f.edit((text) => text.replace("      - { person: admin@example.com, surface: run }\n", ""));
   await assert.rejects(f.broker.use(RUN(), lease.id), refused(404, "not_found"));
-  assert.equal((await f.broker.list({ run: "LOR-1149" })).leases[0].state, "revoked");
+  assert.equal((await f.broker.list({ run: "ENG-1149" })).leases[0].state, "revoked");
   await assert.rejects(f.broker.use(RUN(), lease.id), refused(409, "lease_ended"));
 });
 

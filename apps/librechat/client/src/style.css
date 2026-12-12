@@ -57,7 +57,7 @@ html {
 
 /* transitions-dev tokens: semantic names shared by every t-* class below. */
 :root {
-  /* Motion tokens (LOR-1017): the same values as packages/client/src/theme/utils/motion.js, which motion.spec.ts pins. */
+  /* Motion tokens: the same values as packages/client/src/theme/utils/motion.js, which motion.spec.ts pins. */
   --motion-fast: 120ms;
   --motion-enter: 200ms;
   --motion-panel: 300ms;
@@ -2116,7 +2116,7 @@ html[data-input-modality='keyboard']
   animation: gradient-x 15s ease infinite;
 }
 
-/* LOR-762: the quick prompts' first paint: 120ms of opacity, no movement. */
+/* The quick prompts' first paint: 120ms of opacity, no movement. */
 @keyframes quickPromptsFade {
   from {
     opacity: 0;

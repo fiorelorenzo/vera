@@ -1,4 +1,4 @@
-// LOR-1170: the process of a run's egress sidecar (`egress-proxy.mjs` is what it runs). The run's supervisor starts one container of the worker image per run, on the route-out network and on the
+// The process of a run's egress sidecar (`egress-proxy.mjs` is what it runs). The run's supervisor starts one container of the worker image per run, on the route-out network and on the
 // internal one the agent's container is on, with `node agent-entry.mjs node egress-sidecar.mjs`: agent-entry forwards the run channel's socket to 127.0.0.1:8319 as it does for an agent, and this asks it,
 // with the run's EGRESS key (never the agent's), which keys the run holds that the proxy adds and for which hosts. Those hosts are the ones its authority is permitted for, and the ones it ends TLS for.
 //

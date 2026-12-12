@@ -1,4 +1,4 @@
-// A small client for omp's RPC mode (`omp --mode rpc`, protocol v2) over stdio, for dispatch's workers (LOR-1115).
+// A small client for omp's RPC mode (`omp --mode rpc`, protocol v2) over stdio, for dispatch's workers.
 //
 // What a headless dispatch run needs and nothing else: the `ready` frame and `negotiate_protocol`, `open_session` (a run's session
 // directory, so a resumed run reopens its conversation), `set_event_filter`, `prompt` (answered once, by the `prompt_result` frame that

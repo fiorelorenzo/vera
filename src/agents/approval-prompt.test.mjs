@@ -1,4 +1,4 @@
-// LOR-1120: omp's approval prompt as the supervisor reads it. The samples are the text of `requestApproval` in omp 19.4.1 (`tools/approval.ts`) for a host with no approval dialog (RPC).
+// omp's approval prompt as the supervisor reads it. The samples are the text of `requestApproval` in omp 19.4.1 (`tools/approval.ts`) for a host with no approval dialog (RPC).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseApprovalPrompt } from "./approval-prompt.mjs";

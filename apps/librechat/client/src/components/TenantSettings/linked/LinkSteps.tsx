@@ -9,7 +9,7 @@ import { QR_GIVE_UP, QR_REFRESH_S, clearsOnSend, clock, softError } from './ops'
 import type { Flow, FlowErrorCode, InputField } from './ops';
 
 /**
- * What each step of the pairing wizard shows (LOR-782). The dialog decides which step it is from the flow; these draw it. A code, a
+ * What each step of the pairing wizard shows. The dialog decides which step it is from the flow; these draw it. A code, a
  * password and an API hash are held by the field that takes them only until it sends them: the field is emptied as the request goes out
  * and nothing else here keeps, logs or puts them in an address.
  */

@@ -1,4 +1,4 @@
-// LOR-975: the keys a paired machine reads through the head, and the only code that hands a stored value back to anyone.
+// The keys a paired machine reads through the head, and the only code that hands a stored value back to anyone.
 //
 // A key a machine may read is declared in the tenant file's `secrets:` section by name (`src/tenant/tenant.mjs`): it points at one of the
 // installation's credentials (`credential`, so the connector and the machine read one value) or at a sealed file of its own (`file`, bound to
@@ -7,17 +7,17 @@
 //
 //   - `lease` (and `read`, the same thing under the route older clients call) asks the secrets broker (`src/services/secrets-broker`) for a short LEASE on the key, for a machine and
 //     the person whose identity signed the request, and returns the value the broker hands back with the lease's id and end. This service never opens a sealed value to
-//     give it on (LOR-1149): the broker is the only reader, judges the grant (the key's grants, personal keys of others, what is withheld) at every lease and use, and writes
+//     give it on: the broker is the only reader, judges the grant (the key's grants, personal keys of others, what is withheld) at every lease and use, and writes
 //     its own audit entry for each; this service adds its own entry (`secret.read`: the name, the machine, the person and the lease, never the value). A name that does not
 //     exist and one that is not granted look the same to the caller. `release` gives the lease back when the command that read it ended.
 //   - `list` is the Settings area's view: names, notes, grants, whether a value is set and when it was last read. `listFor` is a machine's own list:
 //     the names it may read.
-//   - `access`, `approvals` and `withdrawApproval` are the Access views and the standing approvals of Settings (LOR-1150, LOR-1151): who held which key and when, from the broker's access
+//   - `access`, `approvals` and `withdrawApproval` are the Access views and the standing approvals of Settings: who held which key and when, from the broker's access
 //     record; the approvals a person gave for a key that asks first; and taking one back. Never a value. A person sees their own rows and their own approvals whoever they are;
 //     whoever reads settings also sees the rows and approvals of every key they may see, so a personal key of someone else is not there for an administrator.
 //   - `put` sets a value, and makes the name when it is new, owned by the caller and granted to the machine that asked. It takes `secrets.write`.
 //
-// LOR-1147: every key is a typed entry (`src/secrets/secret-schema.mjs`): its type, its class (personal to its owner, or shared by role) and its grants.
+// Every key is a typed entry (`src/secrets/secret-schema.mjs`): its type, its class (personal to its owner, or shared by role) and its grants.
 // A key a paired machine read before is read as one grant per machine for its owner, so no tenant file changed. A personal key is invisible to everyone
 // but its owner: an administrator is not shown its name, and cannot read, set or grant it.
 //

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The `veractl` binary (LOR-373): render, sync, doctor, up (and install, backup, restore, version, update and rollback, which parse their own arguments). This file only parses argv and
+// The `veractl` binary: render, sync, doctor, up (and install, backup, restore, version, update and rollback, which parse their own arguments). This file only parses argv and
 // dispatches; every actual decision (what a tenant looks like, how to render one, what "healthy"
 // means) lives in src/tenant's own modules or in this package's lib/, never duplicated here.
 import { dirname, join } from "node:path";
@@ -24,23 +24,23 @@ const REPO_ROOT = process.env.VERA_REPO_ROOT ?? join(HERE, "..", "..", "..");
 async function main(argv) {
   // The box's own settings (tenants root, credentials dir, data dirs): `<config home>/install.env`.
   loadInstallEnv();
-  // LOR-641: `install` is the one command that runs before a tenant exists, with a parser of its own (its flags are
+  // `install` is the one command that runs before a tenant exists, with a parser of its own (its flags are
   // answers, and its secrets are never arguments): it hands the CLI's own render and up to the installer.
   if (argv[0] === "install") {
     const { runInstallCommand } = await import("../../install/cli.mjs");
     return runInstallCommand(argv.slice(1), { runUp, runRender: (a) => runRender(a) });
   }
-  // LOR-778: `backup` and `restore` have a parser of their own as well (a secret is never an argument).
+  // `backup` and `restore` have a parser of their own as well (a secret is never an argument).
   if (argv[0] === "backup" || argv[0] === "restore") {
     const { runBackupCommand, runRestoreCommand } = await import("../../install/backup-cli.mjs");
     return argv[0] === "backup" ? runBackupCommand(argv.slice(1)) : runRestoreCommand(argv.slice(1), { runUp, runRender: (a) => runRender(a) });
   }
-  // LOR-1148: `vault status` and `vault rekey` (the installation's vault key and what it has sealed) parse their own arguments too.
+  // `vault status` and `vault rekey` (the installation's vault key and what it has sealed) parse their own arguments too.
   if (argv[0] === "vault") {
     const { runVaultCommand } = await import("../lib/vault.mjs");
     return runVaultCommand(argv.slice(1));
   }
-  // LOR-779: `version`, `update` and `rollback` (a release is a set of images by digest; docs/install.md, "Updating, rolling back and the version") parse their own arguments too.
+  // `version`, `update` and `rollback` (a release is a set of images by digest; docs/install.md, "Updating, rolling back and the version") parse their own arguments too.
   if (argv[0] === "version" || argv[0] === "update" || argv[0] === "rollback") {
     const { runUpdateCommand } = await import("../../install/update-cli.mjs");
     return runUpdateCommand(argv[0], argv.slice(1));
@@ -73,7 +73,7 @@ async function main(argv) {
       return exitCode;
     }
     case "self-monitor": {
-      // LOR-783: one pass of the installation's own check (the `self-monitor` service runs it every minute).
+      // One pass of the installation's own check (the `self-monitor` service runs it every minute).
       const { exitCode } = await runSelfMonitor({ repoRoot: REPO_ROOT, tenant: args.tenant, compose: args.compose, json: args.json });
       return exitCode;
     }

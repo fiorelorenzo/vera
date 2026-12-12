@@ -4,7 +4,7 @@ import { listPollInterval } from './linked/ops';
 import type { Account, LinkedAnswer } from './linked/ops';
 
 /**
- * The linked accounts' one read (LOR-782, LOR-937): the caller's own WhatsApp and Telegram accounts, and for an administrator everyone's, each as the server answers right now, with what the caller may add and the state of the installation's Telegram application. The list is read when the
+ * The linked accounts' one read: the caller's own WhatsApp and Telegram accounts, and for an administrator everyone's, each as the server answers right now, with what the caller may add and the state of the installation's Telegram application. The list is read when the
  * area opens and when the window is focused again, and every five seconds while a service is being started with a key just saved.
  */
 export const LINKED_KEY = ['tenant-settings', 'linked-accounts'] as const;

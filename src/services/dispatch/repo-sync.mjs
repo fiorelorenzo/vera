@@ -1,4 +1,4 @@
-// LOR-794: the repositories an administrator adds from Settings (`dispatch.repos`), cloned into the installation's own repository folder
+// The repositories an administrator adds from Settings (`dispatch.repos`), cloned into the installation's own repository folder
 // (the first of `dispatch.repoRoots`: the services' `home/projects` on a compose install) and kept fetched, so `list_repos` offers them
 // like any repository a person put there by hand.
 //
@@ -14,8 +14,8 @@
 //     first; the next pass tries again). A folder it did not make is never touched: a name already taken by someone's own checkout is a
 //     refusal that says so.
 //
-// A repository is cloned and fetched with a READ-ONLY installation token of the GitHub App narrowed to that one repository (`clone-token` of the Settings service,
-// LOR-813; no person is asked, the sync has none), or without a token when the app cannot make one: a public repository still clones, and a private one fails with the
+// A repository is cloned and fetched with a READ-ONLY installation token of the GitHub App narrowed to that one repository (`clone-token` of the Settings service;
+// no person is asked, the sync has none), or without a token when the app cannot make one: a public repository still clones, and a private one fails with the
 // code `app`, which says to install the app on it. After a clone the repository's setup command is read, from the same source a run uses
 // (`setupCommandSource`: the tenant's `setupCommands`, else the checkout's lockfile), and shown with the repository.
 //
@@ -96,7 +96,7 @@ const readdirSafe = (dir) => {
 export const repoSyncStateFile = (home) => join(home, ".local", "state", "vera-repos", "repo-sync.json");
 
 /**
- * The folders the sync is taking away (LOR-940): the record says `removing`, because the entry left the list (or its last owner did) and an assignment still works
+ * The folders the sync is taking away: the record says `removing`, because the entry left the list (or its last owner did) and an assignment still works
  * in the folder. Read from the file at each call, so a folder is never offered to anybody once the sync has said it is leaving; a missing or unreadable file is no folder.
  * @param {string} stateFile
  * @returns {Set<string>}

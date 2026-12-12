@@ -146,7 +146,7 @@ export async function createAndSelectApprovalAgent(page: Page): Promise<string> 
 /**
  * Sends the prompt and returns the composer's review. The head decides in the composer: the panel
  * opens by itself above the message box, and the thread's card under the call is the record only
- * while the panel is open (upstream v0.8.8) and is held while it is collapsed (LOR-581).
+ * while the panel is open (upstream v0.8.8) and is held while it is collapsed.
  */
 export async function startApproval(
   page: Page,

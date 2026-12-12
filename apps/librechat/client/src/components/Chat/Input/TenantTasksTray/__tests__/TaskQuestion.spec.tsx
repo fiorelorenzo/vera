@@ -48,7 +48,7 @@ const run = (overrides: Partial<TenantRun> & { identifier: string }): TenantRun 
 
 const questionRun = (overrides: Partial<TenantRun['waitingOn'] & object> = {}) =>
   run({
-    identifier: 'LOR-1',
+    identifier: 'ENG-1',
     subject: 'Fatture Twilio e Alibaba',
     status: 'waiting',
     waitingOn: {
@@ -92,7 +92,7 @@ describe('answering', () => {
   it('sends the position of the option he taps, never its text', async () => {
     const { user } = open(questionRun());
     await user.click(screen.getByRole('button', { name: 'October' }));
-    expect(mockAnswer).toHaveBeenCalledWith('LOR-1', { questionId: 'q1', optionIndex: 1 });
+    expect(mockAnswer).toHaveBeenCalledWith('ENG-1', { questionId: 'q1', optionIndex: 1 });
   });
 
   it('offers a free-text reply only when the question has no options', async () => {
@@ -101,7 +101,7 @@ describe('answering', () => {
     expect(send).toBeDisabled();
     await user.type(screen.getByRole('textbox', { name: 'Your answer' }), '  ottobre ');
     await user.click(send);
-    expect(mockAnswer).toHaveBeenCalledWith('LOR-1', { questionId: 'q1', answer: 'ottobre' });
+    expect(mockAnswer).toHaveBeenCalledWith('ENG-1', { questionId: 'q1', answer: 'ottobre' });
   });
 
   it('does not offer a free-text reply beside options', () => {
@@ -119,7 +119,7 @@ describe('answering', () => {
       }),
     );
     await user.click(screen.getByRole('button', { name: 'No' }));
-    expect(mockResolveGate).toHaveBeenCalledWith('LOR-1', 'g1', 1);
+    expect(mockResolveGate).toHaveBeenCalledWith('ENG-1', 'g1', 1);
     expect(mockAnswer).not.toHaveBeenCalled();
   });
 
@@ -159,7 +159,7 @@ describe('answering', () => {
     expect(screen.getByTestId('tenant-task-not-here')).toBeInTheDocument();
   });
 
-  it("opens the browser panel on the handoff's profile in control mode, and finishes it with the handoff's own option (LOR-674)", async () => {
+  it("opens the browser panel on the handoff's profile in control mode, and finishes it with the handoff's own option", async () => {
     const { user } = open(
       questionRun({
         kind: 'handoff',
@@ -169,14 +169,14 @@ describe('answering', () => {
       }),
     );
     await user.click(screen.getByRole('button', { name: 'Open the screen' }));
-    expect(mockGateScreenProfile).toHaveBeenCalledWith('LOR-1', 'h1');
+    expect(mockGateScreenProfile).toHaveBeenCalledWith('ENG-1', 'h1');
     await waitFor(() =>
       expect(screen.getByTestId('where')).toHaveTextContent('/c/abc?browser=outpost&control=1'),
     );
     // Opening the screen leaves the question as it was: no settling, the option is still usable.
     expect(screen.getByRole('button', { name: 'Ho fatto' })).toBeEnabled();
     await user.click(screen.getByRole('button', { name: 'Ho fatto' }));
-    expect(mockResolveGate).toHaveBeenCalledWith('LOR-1', 'h1', 0);
+    expect(mockResolveGate).toHaveBeenCalledWith('ENG-1', 'h1', 0);
   });
 
   it('offers nothing for a password request: it is typed in its own card', () => {

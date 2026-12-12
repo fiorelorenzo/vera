@@ -63,7 +63,7 @@ test("serversFromConfig signs the owner into an identity placeholder, and drops 
   }
 });
 
-// LOR-789: the group memory mount's tag header carries the author placeholder the head fills per user, and the memory gate refuses it as
+// The group memory mount's tag header carries the author placeholder the head fills per user, and the memory gate refuses it as
 // a tag, so every sync warned "schemas unreadable" for a server that was fine. The probe sends the owner's bank and key instead.
 test("serversFromConfig fills the per-user memory placeholders with the owner's bank and key, in the url and in a tag header", () => {
   const dir = mkdtempSync(join(tmpdir(), "tool-cost-memory-"));
@@ -112,7 +112,7 @@ test("a memory mount whose per-user placeholder the owner cannot fill is reporte
   }
 });
 
-// LOR-766: the browser mount is launched with `BROWSER_TOKEN` in its env; probed without it the client printed its usage line and the sync
+// The browser mount is launched with `BROWSER_TOKEN` in its env; probed without it the client printed its usage line and the sync
 // warned "schemas unreadable" for a healthy container. The probe passes the mount's env through `docker exec -e`.
 test("a stdio mount is probed with the env the head launches it with, so a token-gated client answers", async () => {
   const dir = mkdtempSync(join(tmpdir(), "tool-cost-stdio-"));

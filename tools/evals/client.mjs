@@ -1,4 +1,4 @@
-// Talks to a live Vera deployment as a real logged-in user (LOR-451): log in once, cache the
+// Talks to a live Vera deployment as a real logged-in user: log in once, cache the
 // bearer token, POST a scripted turn to a named voice's agent. `appHeaders()` is copied
 // verbatim from `src/shared/tool-cost.mjs`'s own helper (down to the literal user-agent
 // string) rather than re-derived, so this file's login behavior can never drift from the one

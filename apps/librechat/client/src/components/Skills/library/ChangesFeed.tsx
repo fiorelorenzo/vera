@@ -25,7 +25,7 @@ const KIND_WORDS: Record<Change['kind'], TranslationKeys> = {
 };
 
 /**
- * The Modifiche tab (LOR-1079, answer A): what the learner and the coding agents changed across the skills while the person was not looking, newest
+ * The Modifiche tab (answer A): what the learner and the coding agents changed across the skills while the person was not looking, newest
  * first, each with the reason in its own words and an undo (Annulla, or Ripristina for a skill it deleted), and the proposals of the agents with
  * Applica and Rifiuta. What has not been seen is marked, and Segna come viste clears the mark and the count.
  */

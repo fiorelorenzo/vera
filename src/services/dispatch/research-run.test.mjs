@@ -1,4 +1,4 @@
-// LOR-719: a research run from the start tool to the reaper, against a fake omp in a fake container (`docker` is a script on PATH that runs what follows the image of `docker run`, and
+// A research run from the start tool to the reaper, against a fake omp in a fake container (`docker` is a script on PATH that runs what follows the image of `docker run`, and
 // `omp --mode rpc-ui` is a script that runs `src/agents/omp-rpc/fake-omp.fixture.mjs`, which asks the permission gate the way omp's extension does), in a fresh $HOME. The whole path is the real one:
 // the reservation under the lock, the detached materializer, the scratch directory, the container's command line, the supervisor with the research permission policy, the end-of-run
 // finish and the reaper. No model, no repository, no Linear, no chat (its address is a closed port).

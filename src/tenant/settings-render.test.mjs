@@ -1,4 +1,4 @@
-// LOR-634/635: what the Settings feature does to the schema and the renderers: the flag and the block load with their defaults,
+// What the Settings feature does to the schema and the renderers: the flag and the block load with their defaults,
 // the key credential is required, the head is told where the service is and given its key, a vault credential is decrypted into
 // `secrets.env`, and the unit is rendered only when the feature is on.
 import { test } from "node:test";

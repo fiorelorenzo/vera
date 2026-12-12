@@ -1,4 +1,4 @@
-// LOR-778: a directory read through a throwaway container that the guard in front of the engine refuses is an error to report, not a directory with nothing in it
+// A directory read through a throwaway container that the guard in front of the engine refuses is an error to report, not a directory with nothing in it
 // (a backup would otherwise leave the credentials out of the copy and say it had finished).
 import { test } from "node:test";
 import assert from "node:assert/strict";

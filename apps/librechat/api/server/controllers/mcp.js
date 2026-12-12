@@ -141,7 +141,7 @@ const getMCPTools = async (req, res) => {
       return res.status(401).json({ message: 'Unauthorized' });
     }
 
-    /** TENANT-ONLY: only the connectors the signed-in person's role reaches (LOR-639). */
+    /** TENANT-ONLY: only the connectors the signed-in person's role reaches. */
     const mcpConfig = reachableServers(req.user, await resolveAllMcpConfigs(userId, req.user));
     const mcpApps = resolveMCPAppsPolicy(
       req.config?.mcpSettings?.apps,
@@ -360,7 +360,7 @@ const getMCPServersList = async (req, res) => {
       return res.status(401).json({ message: 'Unauthorized' });
     }
 
-    /** TENANT-ONLY: only the connectors the signed-in person's role reaches (LOR-639). */
+    /** TENANT-ONLY: only the connectors the signed-in person's role reaches. */
     const serverConfigs = reachableServers(req.user, await resolveAllMcpConfigs(userId, req.user));
     const canEditByServer = await computeCanEditByServer(req, serverConfigs, {
       skipCapabilityWithoutDbIds: true,

@@ -1,4 +1,4 @@
-// LOR-394: proves `src/services/escalation` runs the exact same code paths for a tenant with no browser as for one with it, instead of crashing the first
+// proves `src/services/escalation` runs the exact same code paths for a tenant with no browser as for one with it, instead of crashing the first
 // time a browser call would have happened. The served tenant (`served.mjs`) decides the profiles; everything else about the process
 // (credentials, state paths, `PORT`) is left exactly as production configures it, isolated into a fresh `$HOME` so this never touches
 // `vera-escalation.service`'s own state.
@@ -62,7 +62,7 @@ test("server.mjs starts, serves /health, and a handoff to a profile that does no
   // bookkeeping, because `browserProfiles.handoff()` is checked first. Importing it here, in
   // this same process, with the identical `ESCALATION_PORT`/`HOME` the
   // spawned server above was given, exercises the exact same code path that process resolved.
-  // The tenant has the browser panel on (a handoff is refused without it, LOR-674), so the browser containers' own answer is the one read.
+  // The tenant has the browser panel on (a handoff is refused without it), so the browser containers' own answer is the one read.
   writeTenant(join(home, "tenant"));
   process.env.HOME = home;
   process.env.VERA_TENANT_DIR = join(home, "tenant");
@@ -82,15 +82,15 @@ test("server.mjs starts, serves /health, and a handoff to a profile that does no
   }
 });
 
-// LOR-585: a state file written while gates went to Linear (a session and an approver per gate) is
+// A state file written while gates went to Linear (a session and an approver per gate) is
 // still read; nothing there is needed any more, and the service starts.
-test("server.mjs starts on a state file in the pre-LOR-585 shape and counts its gates", async (t) => {
+test("server.mjs starts on a state file in the pre-ENG-585 shape and counts its gates", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "escalation-oldstate-"));
   mkdirSync(join(home, ".local/state/agent-escalation"), { recursive: true });
   writeFileSync(
     join(home, ".local/state/agent-escalation/state.json"),
     JSON.stringify({
-      postedGates: { gate_old: { sessionId: "s1", issueIdentifier: "LOR-1", runId: "r1", approverId: "u1", postedAt: "2026-10-01T00:00:00.000Z", resolvedAt: "2026-10-01T00:05:00.000Z" } },
+      postedGates: { gate_old: { sessionId: "s1", issueIdentifier: "ENG-1", runId: "r1", approverId: "u1", postedAt: "2026-10-01T00:00:00.000Z", resolvedAt: "2026-10-01T00:05:00.000Z" } },
       sessionToGate: { s1: "gate_old" },
     }),
   );
@@ -110,7 +110,7 @@ test("server.mjs starts on a state file in the pre-LOR-585 shape and counts its 
   assert.equal(gone.status, 404, "no inbound webhook is served any more");
 });
 
-// LOR-600: the head cannot sign a push, so it leaves close requests in the push state directory and
+// The head cannot sign a push, so it leaves close requests in the push state directory and
 // this service sends them. With no subscription recorded nothing is sent, but the request must be
 // taken out (deleted before it is acted on) within a few seconds of arriving.
 test("server.mjs takes the head's close requests out of the push state directory", async (t) => {
@@ -129,7 +129,7 @@ test("server.mjs takes the head's close requests out of the push state directory
   assert.deepEqual(readdirSync(requests), [], "the request was drained");
 });
 
-// LOR-674: the screen's doors on the real service. Without the head's key nothing opens (a service with no key answers nobody), and the
+// The screen's doors on the real service. Without the head's key nothing opens (a service with no key answers nobody), and the
 // upgrade refuses a Host that is not the service's own loopback name before it reads anything else.
 test("/head/screen answers nobody without the head's key, and an upgrade with a foreign Host or no key is cut", async (t) => {
   const { connect } = await import("node:net");

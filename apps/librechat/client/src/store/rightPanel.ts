@@ -1,11 +1,11 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The right panel slot (LOR-678): one place at the right of the chat holds at most one panel, so which one is a single
+ * The right panel slot: one place at the right of the chat holds at most one panel, so which one is a single
  * atom, and opening one closes the other by construction. The browser panel stays remembered open on a desktop, as the
  * left conversations column is (the key the browser panel always used); the tasks panel is never remembered.
  *
- * The head also opens the browser panel by itself while the assistant drives a browser (LOR-985 to LOR-987). That is not the
+ * The head also opens the browser panel by itself while the assistant drives a browser. That is not the
  * person's choice and never becomes the remembered one: the head announces each such change (`announceAutoPanelChange`) just
  * before making it, and the change that follows is not written to the remembered key.
  */

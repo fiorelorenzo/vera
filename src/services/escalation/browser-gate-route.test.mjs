@@ -1,4 +1,4 @@
-// LOR-513: the gate route, driven without HTTP, a broker or a phone. A gated browser call is
+// The gate route, driven without HTTP, a broker or a phone. A gated browser call is
 // asked in the chat: `preflight` (the head's hook) asks, `chatDecision` records the answer as a
 // ONE-SHOT approval for that exact call, and `decide` (the shim's check) is the one that holds.
 import { test } from "node:test";
@@ -30,7 +30,7 @@ function tempLog(t) {
 
 const PAGES = [{ url: "https://dashboard.example.test/settings", title: "Settings" }];
 
-// LOR-594: what is gated is now decided by what a call acts on (`browser-gate.it.test.mjs` pins that, and the last
+// What is gated is now decided by what a call acts on (`browser-gate.it.test.mjs` pins that, and the last
 // tests here drive it through the route). These tests are about the route's own mechanics (asks, replays, one-shot
 // yes, the log), so they drive it with a stand-in that gates on the words a typed value or a script carries.
 const classify = (f) => classifyAction(`${f.tool} ${f.args}`);
@@ -115,7 +115,7 @@ test("preflight asks once per toolUseId: the same reply byte for byte, one push,
 });
 
 test("a gated navigation's host is where it is going, not the page it leaves", async (t) => {
-  // The real rules never gate a navigation (LOR-594); the stand-in does, to pin how the card names the host.
+  // The real rules never gate a navigation; the stand-in does, to pin how the card names the host.
   const { route } = harness({ audit: tempLog(t) });
   const out = await route.preflight(pre({ tool: "navigate_page", args: { url: "https://bank.example/refund" } }));
   assert.equal(out.decision, "ask");
@@ -141,7 +141,7 @@ test("a yes in the chat is one-shot: decide approves that call once and refuses 
   assert.deepEqual(readLast(audit.file, 10).map((r) => [r.event, r.verdict]), [["call", "gated"], ["answer", "approved"], ["call", "approved"], ["call", "refused"]]);
 });
 
-test("an answer in the card closes the question's push on every device, once, under the tag it was pushed with (LOR-600)", async (t) => {
+test("an answer in the card closes the question's push on every device, once, under the tag it was pushed with", async (t) => {
   const { route, pushes, closes } = harness({ audit: tempLog(t) });
   await route.preflight(pre());
   await new Promise((resolve) => setImmediate(resolve));
@@ -225,7 +225,7 @@ test("a no is a decline of that call: preflight denies it and decide says declin
   assert.equal((await route.decide(fill("refund order 1234"))).declined, true);
 });
 
-test("LOR-595: preflight and resume replayed twice for one call put exactly one question", async (t) => {
+test("preflight and resume replayed twice for one call put exactly one question", async (t) => {
   const audit = tempLog(t);
   const { route, pushes } = harness({ audit });
   assert.equal((await route.preflight(pre())).decision, "ask");
@@ -246,7 +246,7 @@ test("LOR-595: preflight and resume replayed twice for one call put exactly one 
   assert.equal(readLast(audit.file, 20).filter((r) => r.verdict === "gated").length, 1, "one gated row");
 });
 
-test("LOR-595: two tool-use ids for one action share one question while it is unanswered", async (t) => {
+test("two tool-use ids for one action share one question while it is unanswered", async (t) => {
   const audit = tempLog(t);
   const { route, pushes } = harness({ audit });
   const [a, b] = await Promise.all([route.preflight(pre({ toolUseId: "toolu_a" })), route.preflight(pre({ toolUseId: "toolu_b" }))]);
@@ -304,7 +304,7 @@ test("an approval expires, and an ask older than its window is forgotten", async
   assert.equal(route.chatDecision(answer("approve")).ok, false, "six hours");
 });
 
-test("LOR-595: an unanswered ask older than the dedupe window is superseded, not a deadlock", async (t) => {
+test("an unanswered ask older than the dedupe window is superseded, not a deadlock", async (t) => {
   let now = 1_000_000;
   const pushes = [];
   const route = createRoute({
@@ -323,7 +323,7 @@ test("LOR-595: an unanswered ask older than the dedupe window is superseded, not
   assert.equal(pushes.length, 2);
 });
 
-test("LOR-595: the hooks of a batch run before any call executes, so a resumed batch is allowed whole and a spent yes is only met after the run", async (t) => {
+test("the hooks of a batch run before any call executes, so a resumed batch is allowed whole and a spent yes is only met after the run", async (t) => {
   const { route } = harness({ audit: tempLog(t) });
   const a = { toolUseId: "toolu_a", args: { uid: "1_3", value: "refund order 1" } };
   const b = { toolUseId: "toolu_b", args: { uid: "1_4", value: "refund order 2" } };
@@ -385,7 +385,7 @@ test("a push that fails does not fail the ask", async (t) => {
   assert.equal((await route.preflight(pre())).decision, "ask");
 });
 
-// --- LOR-514 ---------------------------------------------------------------------------------
+// --- the audit listing ---------------------------------------------------------------------------------
 
 test("a worker-run refusal and a person-run approval from the chat are both listed, each with its own initiator", async (t) => {
   const audit = tempLog(t);
@@ -448,7 +448,7 @@ test("a failed outcome is a second row against the decision that allowed it", as
   assert.equal(rows[1].decisionId, allowed.decisionId);
 });
 
-// --- LOR-518 ---------------------------------------------------------------------------------
+// --- the challenge route ---------------------------------------------------------------------------------
 
 function challengeRoute(t, { profile = "main", handoff, cooldownMs = 0 } = {}) {
   const audit = tempLog(t);
@@ -600,7 +600,7 @@ test("the challenge answer follows the tenant's language and owner name, and a t
 });
 
 
-// --- LOR-594: the real rules, through the route ------------------------------------------------
+// --- the real rules, through the route ------------------------------------------------
 
 const SNAPSHOT = [
   'uid=7_0 RootWebArea "Billing - Example" url="https://example.test/billing"',
@@ -726,7 +726,7 @@ test("Enter in a Gmail-like search box does not ask; Enter in a payment form's c
   assert.equal((await route.preflight(pre({ tool: "press_key", args: { key: "Enter" }, toolUseId: "g5" }))).decision, "allow");
 });
 
-test("the open pages are read with the bearer of the profile that answers on the port, and a refusal is an error, not an empty list (LOR-777)", async () => {
+test("the open pages are read with the bearer of the profile that answers on the port, and a refusal is an error, not an empty list", async () => {
   const { makeListPages } = await import("./browser-gate-route.mjs");
   const seen = [];
   const fetchImpl = async (url, init) => {

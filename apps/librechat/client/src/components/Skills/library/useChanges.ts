@@ -7,7 +7,7 @@ import { useChangesSeen } from './seen';
 
 /**
  * What the learner and the coding agents changed, read once for the Skill page: the tab's count (what the person has not seen, and the proposals
- * that wait for their yes) and the feed itself (LOR-1079) share it.
+ * that wait for their yes) and the feed itself share it.
  */
 export function useChanges(enabled: boolean) {
   const { user } = useAuthContext();

@@ -1,4 +1,4 @@
-// What the skills service's two HTTP APIs (the team's skills, LOR-707, and each person's library, LOR-919) share: the error
+// What the skills service's two HTTP APIs (the team's skills, and each person's library) share: the error
 // they answer with, how a JSON body is read and bounded, and how a field is checked before it reaches the store.
 
 const MAX_BODY = 1_000_000;

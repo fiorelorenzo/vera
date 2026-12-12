@@ -1,7 +1,7 @@
 import { Navigate, useLocation } from 'react-router-dom';
 
 /**
- * `/connections` was a page of its own until Connessioni moved into Impostazioni (LOR-1078). Every old link keeps working: a tab, a wizard's place, a
+ * `/connections` was a page of its own until Connessioni moved into Impostazioni. Every old link keeps working: a tab, a wizard's place, a
  * machine to connect, whatever the address carried comes along, to the person's Connessioni section.
  */
 export function connectionsAddress(search: string, hash = ''): string {

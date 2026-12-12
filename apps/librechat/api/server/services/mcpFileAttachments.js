@@ -1,5 +1,5 @@
 /**
- * Product patch (LOR-911, docs/head/tool-files.md, "A file of the conversation sent by a tool"): the other half
+ * Product patch (docs/head/tool-files.md, "A file of the conversation sent by a tool"): the other half
  * of `mcpFileLinks.js`. A server that declares `fileLinks` hands files back by a link only it can
  * open, and the head turns each into a file of the conversation, so the model never holds a link it
  * could pass back. This is how it passes the file back instead: an entry of the call's `attachments`
@@ -239,7 +239,7 @@ async function attachConversationFiles({
 
 /**
  * The line the model reads under a message the person attached files to: each file's name, type
- * and id, so it can send one on with `attachments: [{ "file_id": ... }]` (LOR-911). The files reach
+ * and id, so it can send one on with `attachments: [{ "file_id": ... }]`. The files reach
  * the model as they always did; this only names them. Null when no file has an id.
  *
  * @param {Array<{ file_id?: string, filename?: string, type?: string }>} attachments

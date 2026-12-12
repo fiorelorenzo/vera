@@ -1,4 +1,4 @@
-// LOR-529: PID 1 of a client voice's browser container. Starts a display (LOR-764), Chrome on it
+// PID 1 of a client voice's browser container. Starts a display, Chrome on it
 // and on the container's own loopback, waits until it answers CDP, then opens the one published
 // listener (front.mjs). Chrome or the display dying takes the container down with it: a half-alive instance (an MCP front with no
 // browser behind it) is worse than a stopped one, because the broker's `up` would see the

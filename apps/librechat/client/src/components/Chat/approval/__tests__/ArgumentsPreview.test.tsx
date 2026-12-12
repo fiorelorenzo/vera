@@ -460,7 +460,7 @@ describe('email preview', () => {
     expect(rows[2]).not.toHaveTextContent('QUJDQUJD');
   });
 
-  test('shows a file of the conversation under the name the head will send it with (LOR-911)', () => {
+  test('shows a file of the conversation under the name the head will send it with', () => {
     const request: Agents.ToolApprovalRequest = {
       name: GMAIL,
       tool_call_id: 'call-1',

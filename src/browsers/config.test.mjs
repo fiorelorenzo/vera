@@ -25,7 +25,7 @@ test("egress entries: hostnames, wildcards and ports are accepted lowercased; ad
   }
 });
 
-test("egress: public is an explicit opt-in for a voice and for made profiles; any other word, and a mix with a list, are refused (LOR-768)", () => {
+test("egress: public is an explicit opt-in for a voice and for made profiles; any other word, and a mix with a list, are refused", () => {
   const voice = (egress) => ContainerBrowserSchema.parse({ ...base, voices: { alpha: { port: 19601, egress } } }).voices.alpha.egress;
   assert.equal(voice("public"), "public");
   for (const bad of ["any", "all", "*", "Public ", "", ["public"], ["example.com", "public"]]) assert.throws(() => voice(bad), undefined, JSON.stringify(bad));
@@ -159,7 +159,7 @@ const mount = (name, port, identity) => ({
   transport: { kind: "stdio", command: "node", args: ["/app/browser-guard/mcp-shim.mjs", "--", "node", "/app/browser-guard/mcp-http-client.mjs", "--browserUrl", `http://127.0.0.1:${port}`] },
 });
 
-test("load-time check (LOR-914): a browser may be named after the profile a mount drives rather than a voice, and a name that is neither is refused", () => {
+test("load-time check: a browser may be named after the profile a mount drives rather than a voice, and a name that is neither is refused", () => {
   const voices = [{ id: "chat" }, { id: "vortex" }];
   const containerBrowser = block({ voices: { personal: { port: 19601 }, vortex: { port: 19602 } } });
   const servers = [mount("browser", 19601, "personal"), mount("browser-vortex", 19602)];
@@ -168,7 +168,7 @@ test("load-time check (LOR-914): a browser may be named after the profile a moun
   assert.match(msg, /names "personal", which is neither a voice nor the profile a browser mount drives/);
 });
 
-test("load-time check (LOR-914): a browser mount pointed at another profile's browser is refused naming the mount, the port and both profiles", () => {
+test("load-time check: a browser mount pointed at another profile's browser is refused naming the mount, the port and both profiles", () => {
   const voices = [{ id: "chat" }, { id: "vortex" }];
   const containerBrowser = block({ voices: { chat: { port: 19601 }, vortex: { port: 19602 } } });
   const msgs = issues({ id: "acme", features: { browser: true }, voices, servers: [mount("browser", 19601, "personal"), mount("browser-vortexlabs", 19602, "vortexlabs")], containerBrowser });

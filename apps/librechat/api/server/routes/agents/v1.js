@@ -24,7 +24,7 @@ const checkAgentCreate = generateCheckAccess({
 });
 
 /**
- * TENANT-ONLY (LOR-695): the routes that make, open for editing or change an agent. The person needs the `agents` section
+ * TENANT-ONLY: the routes that make, open for editing or change an agent. The person needs the `agents` section
  * (never with `access.agents: central`; an administrator, the sync account's role, keeps the API), and a voice is edited only
  * by its author, the sync, so an edit made in the builder is never overwritten by the next sync.
  */

@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
- * The limit windows as bars (LOR-706): each plan's 5-hour and weekly window and each person's allowance, how much is used and when
+ * The limit windows as bars: each plan's 5-hour and weekly window and each person's allowance, how much is used and when
  * it resets. A bar is a colour, an icon and a sentence, never only one: success under the first alert threshold, warning at it,
  * error at the second. The same thresholds the host's guard alerts at, so the bar and the notification agree. Nothing here stops
  * anything: a full window is a fact the page states.

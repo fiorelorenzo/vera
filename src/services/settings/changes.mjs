@@ -1,4 +1,4 @@
-// LOR-634: from a request (operations on `tenant.yaml`, files, and the text now on disk) to a verdict: the new text, what
+// From a request (operations on `tenant.yaml`, files, and the text now on disk) to a verdict: the new text, what
 // changed, what it needs to take effect, and every reason it must be refused. Nothing here writes anything.
 //
 // A change is refused, in this order of cheapness, when: an operation is malformed (`ops.mjs`); the result changes a path
@@ -69,7 +69,7 @@ export function managedRefs(tenant) {
 
 /**
  * The credentials the head may set, replace or remove: those a connector of the head's own (plain HTTPS, not the installation's)
- * signs in with, and the keys of the model providers (LOR-699), and no other. A sign-in's, a head variable's or an orphan's value is the
+ * signs in with, and the keys of the model providers, and no other. A sign-in's, a head variable's or an orphan's value is the
  * operator's.
  */
 export function editableRefs(tenant) {
@@ -148,7 +148,7 @@ async function connectorProblems(before, after, resolve, replaced = new Set(), c
       problems.push({ path: "servers", message: `${at} is run by the installation and is changed by the operator, not from the head` });
       continue;
     }
-    // LOR-834: a PostgreSQL connector exactly as the catalog's entry produces it (the image's launcher on one credential `CONN_*`, nobody signing in, `execute_sql` free only when it is read only) is what the supported door adds.
+    // A PostgreSQL connector exactly as the catalog's entry produces it (the image's launcher on one credential `CONN_*`, nobody signing in, `execute_sql` free only when it is read only) is what the supported door adds.
     // Its process is the image's and what it reaches is the database the person typed, so the public-address policy below does not apply to it; it carries a credential (its connection), so adding it takes `credentials.write` too.
     // One already there may change what asks (`approval`) and nothing of how it starts; anything else that runs a command is the operator's.
     if (isDatabaseServer(server)) {
@@ -166,7 +166,7 @@ async function connectorProblems(before, after, resolve, replaced = new Set(), c
       problems.push({ path: "servers", message: `${at} is not an HTTP connector; one that starts a process on the machine is set up by the operator` });
       continue;
     }
-    // LOR-937: a WhatsApp or Telegram account exactly as its catalog entry produces it is what the supported door adds (the person's own, linked from the Connections page by the service itself, which writes it and its key:
+    // A WhatsApp or Telegram account exactly as its catalog entry produces it is what the supported door adds (the person's own, linked from the Connections page by the service itself, which writes it and its key:
     // nothing in it is typed), and its address is the installation's own container's, so the public-address policy below does not apply. One already there may change what asks (`approval`, the tool lists) and
     // nothing of its address, its door or its `hosted` block; any other is the operator's.
     const own = catalog.match(server);
@@ -177,14 +177,14 @@ async function connectorProblems(before, after, resolve, replaced = new Set(), c
       }
       continue;
     }
-    // LOR-800: a hosted account exactly as the catalog's entry produces it (its loopback address in the range the catalog gives, its client file named after it, no key) is what the supported
+    // A hosted account exactly as the catalog's entry produces it (its loopback address in the range the catalog gives, its client file named after it, no key) is what the supported
     // door adds, and its address is the installation's own container's, so the public-address policy below does not apply to it. One that is not exactly that falls through to the policy and is refused.
     // It carries a client file (a credential made with `credentials.write`), so adding or changing it takes that capability too.
     if (own && catalog.get?.(own)?.auth?.kind === "hosted") {
       needsCredentials = true;
       continue;
     }
-    // A new connector needs `credentials.write` when it names a key (LOR-770: a connector that signs in with the person's own account names none, and
+    // A new connector needs `credentials.write` when it names a key (a connector that signs in with the person's own account names none, and
     // adding it holds nothing secret); one already there, when its address or sign-in moves.
     if (prior ? JSON.stringify(prior.transport) !== JSON.stringify(server.transport) || JSON.stringify(prior.auth) !== JSON.stringify(server.auth) : refsOfServer(server).length > 0) needsCredentials = true;
     // Re-pointing a connector keeps the key it already has, which would then be sent to the new host: only to the same host, or
@@ -365,9 +365,9 @@ export async function prepareChange({ text, ops = [], afterText: given, files = 
   let modelIntegrity = [];
   const capabilities = new Set();
   if (!trusted) {
-    // LOR-838: a change of a person's own connectors is judged by what it did to the file; any other change may not touch another person's.
+    // A change of a person's own connectors is judged by what it did to the file; any other change may not touch another person's.
     const own = personal ? personalVerdict(before, after, actor, catalog) : null;
-    // LOR-770: the paths that add a connector (and mount it) are judged by the kind of the connector, not by `settings.write`.
+    // The paths that add a connector (and mount it) are judged by the kind of the connector, not by `settings.write`.
     const additions = additionsOf(before, after, catalog);
     for (const path of paths) {
       const policy = policyFor(path);
@@ -384,7 +384,7 @@ export async function prepareChange({ text, ops = [], afterText: given, files = 
     problems.push(...credentialProblems(before, after, managed), ...connectors.problems, ...fileReferenceProblems(paths, after));
     problems.push(...secretProblems(before, after, { credentials: after.credentials, managed, editable: editableRefs(after), personal: refsOfPersonal(after, "", { others: true }), newRef: NEW_REF }));
     problems.push(...(own !== null ? own.problems : foreignProblems(before, after, actor)));
-    // LOR-699: the providers, their models and what may pick them. A reference to a provider or model that was never there is the schema's.
+    // The providers, their models and what may pick them. A reference to a provider or model that was never there is the schema's.
     if (paths.some((path) => ["models", "voices", "roles", "access"].includes(path[0]) || (path[0] === "dispatch" && path[1] === "agent"))) {
       const models = await modelProblems({ before, after, managed, newRef: NEW_REF, checkUrl: (url) => checkConnectorUrl(url, resolve), replaced: new Set(replacedRefs) });
       if (models.needsCredentials) capabilities.add(CAPABILITY.credentials);

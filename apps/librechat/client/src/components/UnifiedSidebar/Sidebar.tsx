@@ -52,7 +52,7 @@ function Sidebar({
           )}
           style={{ transition: expanded ? 'opacity 200ms ease 80ms' : 'opacity 150ms ease' }}
           aria-hidden={!expanded}
-          /** Hidden by opacity only, the search box and buttons would stay in the tab order (axe aria-hidden-focus, LOR-729). */
+          /** Hidden by opacity only, the search box and buttons would stay in the tab order (axe aria-hidden-focus). */
           inert={!expanded ? '' : undefined}
         >
           <SidePanelNav links={links} />

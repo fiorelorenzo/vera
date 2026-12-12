@@ -1,4 +1,4 @@
-// Resolves `--tenant <id>` to a directory and a loaded, validated tenant (LOR-373), the one
+// Resolves `--tenant <id>` to a directory and a loaded, validated tenant, the one
 // place every command (render, sync, doctor, up) goes through so all four fail the same way on
 // the same states docs/tenants.md names, instead of each command inventing its own ENOENT
 // message. Where the tenants live is an install-time setting (`VERA_TENANTS_ROOT`,

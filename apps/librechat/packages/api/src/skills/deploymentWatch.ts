@@ -130,7 +130,7 @@ export async function computeDeploymentSkillsSignature(directory: string): Promi
 }
 
 /**
- * The change signature of the people directory (LOR-920): each person's `skills/` directory, signed like any skills directory,
+ * The change signature of the people directory: each person's `skills/` directory, signed like any skills directory,
  * keyed by the person, so a person's edit reloads the catalog and a directory that is not a person key is ignored as the loader does.
  */
 export async function computePeopleSkillsSignature(peopleDirectory: string): Promise<string> {
@@ -206,7 +206,7 @@ function carryOverCodeEnvRefs(previous: DeploymentSkill[], next: DeploymentSkill
 let activeWatcher: DeploymentSkillsWatcher | null = null;
 
 /**
- * TENANT-ONLY (LOR-920). Runs the running watcher's check at once instead of at its next tick, so a write the head has just made
+ * TENANT-ONLY. Runs the running watcher's check at once instead of at its next tick, so a write the head has just made
  * (a person's library skill, through the skills service) is in the registry when the answer goes out. `'not_watching'` when no
  * watch is running: nothing reloads by itself then, and the caller must not wait for it.
  */

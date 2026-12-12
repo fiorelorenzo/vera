@@ -591,7 +591,7 @@ describe('Remove without the capability the server checks', () => {
   });
 });
 
-describe('the owner of each repository (LOR-943)', () => {
+describe('the owner of each repository', () => {
   const personal = (name: string, owners: string[]) =>
     repo({ name, url: `https://github.com/acme/${name}`, owners, mine: false, roles: null });
   const others = (name: string, owners: string[]) => ({ name, owners, personal: true as const });

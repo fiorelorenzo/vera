@@ -25,7 +25,7 @@ const retry = (count: number, error: unknown) => {
 
 /**
  * An account, a grant or a switch preference changed (or a sign-in ended with an account): the accounts list is read again, and so is
- * what the head offers this person (the model picker's groups come from the startup config, LOR-959).
+ * what the head offers this person (the model picker's groups come from the startup config).
  */
 export function useRefreshAccounts() {
   const queryClient = useQueryClient();

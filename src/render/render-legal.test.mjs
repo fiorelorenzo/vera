@@ -150,7 +150,7 @@ test("a list item wrapped across lines for readability stays one <li>, not trunc
   }
 });
 
-// --- retention token (LOR-421) -----------------------------------------------------------
+// --- retention token -----------------------------------------------------------
 
 test("{{retentionDays}} in the privacy page renders the tenant's decided number", () => {
   const tenantDir = tenantDirWithLegal({

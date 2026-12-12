@@ -81,7 +81,7 @@ const addTitle = async (
       }
     }
     /** A scheduled run is named by its schedule (the verified trigger's `_scheduleTitle`, never the body): nothing to ask a model, and a
-     *  run nobody opened would otherwise stay "New Chat" (LOR-729). */
+     *  run nobody opened would otherwise stay "New Chat". */
     if (typeof req?._scheduleTitle === 'string' && req._scheduleTitle !== '') {
       titlePromise = Promise.resolve(req._scheduleTitle);
     } else if (client && typeof client.titleConvo === 'function') {

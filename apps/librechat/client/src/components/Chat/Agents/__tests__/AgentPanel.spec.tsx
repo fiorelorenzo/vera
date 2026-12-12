@@ -162,31 +162,31 @@ beforeEach(() => {
 
 describe('opening', () => {
   it('opens on the event a chip or a card sends, and mounts the transcript of that run', async () => {
-    rows = [summary({ identifier: 'LOR-1' }), summary({ identifier: 'LOR-2' })];
+    rows = [summary({ identifier: 'ENG-1' }), summary({ identifier: 'ENG-2' })];
     mount();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    act(() => openAgentRun('LOR-2'));
+    act(() => openAgentRun('ENG-2'));
     await dialog();
     const shown = await transcript();
-    expect(shown).toHaveAttribute('data-run-id', 'LOR-2');
+    expect(shown).toHaveAttribute('data-run-id', 'ENG-2');
     expect(shown).toHaveAttribute('data-status', 'running');
-    expect(shown).toHaveAttribute('data-subject', 'Subject of LOR-2');
+    expect(shown).toHaveAttribute('data-subject', 'Subject of ENG-2');
     expect(screen.getAllByTestId('run-transcript')).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Close the agent panel' })).toBeInTheDocument();
     expect(listReads()).toEqual([`/api/tenant/runs?conversationId=${CONV}`]);
   });
 
   it('finds the run whatever the case of the identifier it is asked for', async () => {
-    rows = [summary({ identifier: 'LOR-2' })];
+    rows = [summary({ identifier: 'ENG-2' })];
     mount();
-    act(() => openAgentRun('lor-2'));
-    expect(await transcript()).toHaveAttribute('data-run-id', 'LOR-2');
+    act(() => openAgentRun('eng-2'));
+    expect(await transcript()).toHaveAttribute('data-run-id', 'ENG-2');
   });
 
   it('opens on ?task=<id> and drops the parameter from the address, keeping the others', async () => {
-    rows = [summary({ identifier: 'LOR-1' })];
-    mount({ entry: `/c/${CONV}?task=LOR-1&projectId=p1` });
-    expect(await transcript()).toHaveAttribute('data-run-id', 'LOR-1');
+    rows = [summary({ identifier: 'ENG-1' })];
+    mount({ entry: `/c/${CONV}?task=ENG-1&projectId=p1` });
+    expect(await transcript()).toHaveAttribute('data-run-id', 'ENG-1');
     await waitFor(() =>
       expect(screen.getByTestId('where')).toHaveTextContent(`/c/${CONV}?projectId=p1`),
     );
@@ -194,15 +194,15 @@ describe('opening', () => {
   });
 
   it('opens from a push link, /c/<conversation>?task=<id>', async () => {
-    rows = [summary({ identifier: 'LOR-1' })];
-    mount({ entry: `/c/${CONV}?task=LOR-1` });
+    rows = [summary({ identifier: 'ENG-1' })];
+    mount({ entry: `/c/${CONV}?task=ENG-1` });
     await dialog();
-    expect(await transcript()).toHaveAttribute('data-run-id', 'LOR-1');
+    expect(await transcript()).toHaveAttribute('data-run-id', 'ENG-1');
     await waitFor(() => expect(screen.getByTestId('where').textContent).toBe(`/c/${CONV}`));
   });
 
   it('does not open for a ?task= that is not a run identifier, and still cleans it from the address', async () => {
-    rows = [summary({ identifier: 'LOR-1' })];
+    rows = [summary({ identifier: 'ENG-1' })];
     mount({ entry: `/c/${CONV}?task=../x` });
     await waitFor(() => expect(screen.getByTestId('where').textContent).toBe(`/c/${CONV}`));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -210,52 +210,52 @@ describe('opening', () => {
   });
 
   it('does not open at all on a deployment with no dispatch layer', async () => {
-    rows = [summary({ identifier: 'LOR-1' })];
-    mount({ entry: `/c/${CONV}?task=LOR-1`, dispatchEnabled: false });
+    rows = [summary({ identifier: 'ENG-1' })];
+    mount({ entry: `/c/${CONV}?task=ENG-1`, dispatchEnabled: false });
     await waitFor(() => expect(screen.getByTestId('where').textContent).toBe(`/c/${CONV}`));
-    act(() => openAgentRun('LOR-1'));
+    act(() => openAgentRun('ENG-1'));
     await act(async () => undefined);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
   it("keeps the run the panel is on as the store's agent run while open, and forgets it on close", async () => {
-    rows = [summary({ identifier: 'LOR-1' })];
+    rows = [summary({ identifier: 'ENG-1' })];
     mount();
     expect(state()).toBe('null|null');
-    act(() => openAgentRun('LOR-1'));
+    act(() => openAgentRun('ENG-1'));
     await transcript();
-    expect(state()).toBe('tasks|LOR-1');
+    expect(state()).toBe('tasks|ENG-1');
     fireEvent.click(screen.getByRole('button', { name: 'Close the agent panel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(state()).toBe('null|null');
   });
 
   it('switches to another agent when asked while open', async () => {
-    rows = [summary({ identifier: 'LOR-1' }), summary({ identifier: 'LOR-2' })];
+    rows = [summary({ identifier: 'ENG-1' }), summary({ identifier: 'ENG-2' })];
     mount();
-    act(() => openAgentRun('LOR-1'));
-    expect(await transcript()).toHaveAttribute('data-run-id', 'LOR-1');
-    act(() => openAgentRun('LOR-2'));
+    act(() => openAgentRun('ENG-1'));
+    expect(await transcript()).toHaveAttribute('data-run-id', 'ENG-1');
+    act(() => openAgentRun('ENG-2'));
     await waitFor(() =>
-      expect(screen.getByTestId('run-transcript')).toHaveAttribute('data-run-id', 'LOR-2'),
+      expect(screen.getByTestId('run-transcript')).toHaveAttribute('data-run-id', 'ENG-2'),
     );
-    expect(state()).toBe('tasks|LOR-2');
+    expect(state()).toBe('tasks|ENG-2');
   });
 });
 
 describe('an agent that is not in this conversation', () => {
   it('reads as missing and never mounts a transcript, even if the answer carried it', async () => {
-    rows = [summary({ identifier: 'LOR-9', conversationId: OTHER })];
+    rows = [summary({ identifier: 'ENG-9', conversationId: OTHER })];
     mount();
-    act(() => openAgentRun('LOR-9'));
+    act(() => openAgentRun('ENG-9'));
     await dialog();
     expect(await screen.findByText('This agent is not in this conversation.')).toBeInTheDocument();
     expect(screen.queryByTestId('run-transcript')).not.toBeInTheDocument();
   });
 
   it('reads as missing for an identifier the list has never heard of', async () => {
-    rows = [summary({ identifier: 'LOR-1' })];
+    rows = [summary({ identifier: 'ENG-1' })];
     mount({ entry: `/c/${CONV}?task=NOPE-1` });
     expect(await screen.findByText('This agent is not in this conversation.')).toBeInTheDocument();
     expect(screen.queryByTestId('run-transcript')).not.toBeInTheDocument();
@@ -263,7 +263,7 @@ describe('an agent that is not in this conversation', () => {
 
   it("asks only for this conversation's agents", async () => {
     rows = [];
-    mount({ entry: `/c/${CONV}?task=LOR-1` });
+    mount({ entry: `/c/${CONV}?task=ENG-1` });
     await screen.findByText('This agent is not in this conversation.');
     expect(listReads()).toEqual([`/api/tenant/runs?conversationId=${CONV}`]);
   });
@@ -298,7 +298,7 @@ describe('a new chat, which has no conversation yet', () => {
 
 describe('no agent chosen', () => {
   it('asks to pick one and puts the focus of the ask stack where ?ask= pointed', async () => {
-    rows = [summary({ identifier: 'LOR-1' })];
+    rows = [summary({ identifier: 'ENG-1' })];
     mount({ entry: `/c/${CONV}?ask=gate-3` });
     await dialog();
     expect(
@@ -311,8 +311,8 @@ describe('no agent chosen', () => {
   });
 
   it('keeps the ask stack above a transcript, with the same focus', async () => {
-    rows = [summary({ identifier: 'LOR-1' })];
-    mount({ entry: `/c/${CONV}?task=LOR-1&ask=gate-4` });
+    rows = [summary({ identifier: 'ENG-1' })];
+    mount({ entry: `/c/${CONV}?task=ENG-1&ask=gate-4` });
     await transcript();
     expect(screen.getByTestId('ask-stack')).toHaveAttribute('data-focus', 'gate-4');
     const stack = screen.getByTestId('ask-stack');
@@ -321,9 +321,9 @@ describe('no agent chosen', () => {
   });
 
   it('shows no ask focus when the panel is opened by a chip', async () => {
-    rows = [summary({ identifier: 'LOR-1' })];
+    rows = [summary({ identifier: 'ENG-1' })];
     mount();
-    act(() => openAgentRun('LOR-1'));
+    act(() => openAgentRun('ENG-1'));
     await transcript();
     expect(screen.getByTestId('ask-stack')).toHaveAttribute('data-focus', '');
   });
@@ -410,19 +410,19 @@ describe('while the list loads, and when it cannot', () => {
       release = resolve;
     });
     mockFetch.mockImplementation(async () => ({ ok: true, status: 200, json: () => pending }));
-    mount({ entry: `/c/${CONV}?task=LOR-1` });
+    mount({ entry: `/c/${CONV}?task=ENG-1` });
     await dialog();
     expect(await screen.findByTestId('loading')).toHaveTextContent('Loading the agent');
     expect(screen.queryByTestId('run-transcript')).not.toBeInTheDocument();
     expect(screen.queryByText('This agent is not in this conversation.')).not.toBeInTheDocument();
-    release([summary({ identifier: 'LOR-1' })]);
-    expect(await transcript()).toHaveAttribute('data-run-id', 'LOR-1');
+    release([summary({ identifier: 'ENG-1' })]);
+    expect(await transcript()).toHaveAttribute('data-run-id', 'ENG-1');
     expect(screen.queryByTestId('loading')).not.toBeInTheDocument();
   });
 
   it('says it could not reach the server, and tries again on request', async () => {
     mockFetch.mockImplementation(async () => ({ ok: false, status: 502, json: async () => [] }));
-    mount({ entry: `/c/${CONV}?task=LOR-1` });
+    mount({ entry: `/c/${CONV}?task=ENG-1` });
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent("Couldn't reach the server. Try again.");
     expect(screen.queryByTestId('run-transcript')).not.toBeInTheDocument();
@@ -430,10 +430,10 @@ describe('while the list loads, and when it cannot', () => {
     mockFetch.mockImplementation(async () => ({
       ok: true,
       status: 200,
-      json: async () => [summary({ identifier: 'LOR-1' })],
+      json: async () => [summary({ identifier: 'ENG-1' })],
     }));
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await transcript()).toHaveAttribute('data-run-id', 'LOR-1');
+    expect(await transcript()).toHaveAttribute('data-run-id', 'ENG-1');
     expect(listReads().length).toBeGreaterThan(reads);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
@@ -449,21 +449,21 @@ describe('while the list loads, and when it cannot', () => {
 
 describe('closing returns the focus', () => {
   it('goes back to the chip of the agent that was open, after a key', async () => {
-    rows = [summary({ identifier: 'LOR-1' })];
+    rows = [summary({ identifier: 'ENG-1' })];
     const user = userEvent.setup();
-    mount({ chip: 'LOR-1' });
-    act(() => openAgentRun('LOR-1'));
+    mount({ chip: 'ENG-1' });
+    act(() => openAgentRun('ENG-1'));
     await transcript();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(document.getElementById(agentChipId('LOR-1'))).toHaveFocus();
+    expect(document.getElementById(agentChipId('ENG-1'))).toHaveFocus();
   });
 
   it('goes to the message box when the chip of that agent is gone', async () => {
-    rows = [summary({ identifier: 'LOR-1' })];
+    rows = [summary({ identifier: 'ENG-1' })];
     const user = userEvent.setup();
-    mount({ chip: 'LOR-2' });
-    act(() => openAgentRun('LOR-1'));
+    mount({ chip: 'ENG-2' });
+    act(() => openAgentRun('ENG-1'));
     await transcript();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -472,7 +472,7 @@ describe('closing returns the focus', () => {
 
   it('goes to the message box when the panel was opened on no agent at all', async () => {
     const user = userEvent.setup();
-    mount({ entry: `/c/${CONV}?ask=gate-3`, chip: 'LOR-1' });
+    mount({ entry: `/c/${CONV}?ask=gate-3`, chip: 'ENG-1' });
     await dialog();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());

@@ -1,4 +1,4 @@
-// LOR-516: a write tool call that is retried must not run twice, and one whose outcome nobody
+// A write tool call that is retried must not run twice, and one whose outcome nobody
 // saw must not be silently re-run. A turn that resumes after a restart, or a client that
 // re-sends a call it never got an answer to, repeats the same call; for `dispatch_create_issue`
 // that is two issues, for `dispatch_send_to_run` two messages to a worker, for `dispatch_issue`
@@ -12,7 +12,7 @@
 //                    is refused with that said plainly, so the person decides; never auto re-run.
 //
 // The key is the tool-call id when the caller supplies one (`_meta["librechat/toolCallId"]`,
-// which the LibreChat clone does not send yet: see docs/servers/dispatch.md, LOR-516) and is
+// which the LibreChat clone does not send yet: see docs/servers/dispatch.md) and is
 // otherwise derived from the tool, its canonical arguments and the conversation, honoured for a
 // short window so two deliberately identical writes minutes apart are not merged.
 import { createHash } from "node:crypto";
@@ -146,7 +146,7 @@ export function createReceipts({ dir = join(homedir(), ".local/state/agent-recei
 export function withReceipts(call, receipts, { log = () => {} } = {}) {
   return async function receipted(name, args, conversationId, toolCallId, caller) {
     if (!WRITE_TOOLS.has(name)) return call(name, args, conversationId, caller);
-    // The person is part of the key (LOR-637): two people's identical writes are two writes, and one never gets the other's receipt.
+    // The person is part of the key: two people's identical writes are two writes, and one never gets the other's receipt.
     const derived = receiptKey({ tool: name, args, conversationId, toolCallId, userId: caller?.userId });
     if (!derived) return call(name, args, conversationId, caller);
     const { key, windowMs } = derived;

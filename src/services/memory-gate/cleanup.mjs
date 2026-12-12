@@ -1,8 +1,8 @@
-// LOR-873: the memory cleanup. One pass over one Hindsight bank that leaves it tidier and never loses a fact for good:
+// The memory cleanup. One pass over one Hindsight bank that leaves it tidier and never loses a fact for good:
 //
 //   - failed consolidation is reset so the next consolidation picks it up (`POST /consolidation/recover`);
 //   - a failed or cancelled retain is NEVER retried, and its record is kept: a retain carries a whole document under its id and Hindsight
-//     replaces the document on every retain, so retrying an old one puts back an older copy of a document sent again since (LOR-881: a first
+//     replaces the document on every retain, so retrying an old one puts back an older copy of a document sent again since (a first
 //     run on a live archive cut four sessions back to their copy of two weeks before). The record is the only place its text still is;
 //   - any other operation record older than a month that has finished, failed or been cancelled is dropped (the list Hindsight keeps only grows);
 //   - a mental model still at Hindsight's placeholder a day after it was last refreshed is refreshed, and removed a week after it was made; one whose
@@ -11,9 +11,9 @@
 //   - a fact (world or experience) that repeats another with the same tags (case, accents and most punctuation aside), one with fewer than six
 //     letters and digits, and an experience last seen longer ago than the tenant's `memory.cleanup.staleExperienceDays` are INVALIDATED, never
 //     deleted: Hindsight moves the row to its archive, keeps it, and can revert it.
-//   - with the memory model (LOR-889, `consolidate.mjs`): facts that state the same thing are merged into one new memory and the sources are
+//   - with the memory model (`consolidate.mjs`): facts that state the same thing are merged into one new memory and the sources are
 //     invalidated, and facts that only narrate what an assistant did in a past session are invalidated.
-//   - with the memory model too (LOR-1075, `themes.mjs`): the archive's catalogue of themes, with a canonical name and aliases for each, is brought up to date. Entities and
+//   - with the memory model too (`themes.mjs`): the archive's catalogue of themes, with a canonical name and aliases for each, is brought up to date. Entities and
 //     memories are assigned to themes (mechanically where a theme already takes them), the model names the new subjects and says which themes are one subject, and the
 //     catalogue is written to the cleanup's own directory, from where the memory gate serves it to the head. Nothing is written to Hindsight.
 //

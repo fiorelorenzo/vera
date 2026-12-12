@@ -1,4 +1,4 @@
-// A fake of the Settings service's GitHub App routes for the tests of LOR-813 (no GitHub, no real Settings): a real HTTP listener on loopback that checks what a real one checks of the
+// A fake of the Settings service's GitHub App routes for the GitHub App tests (no GitHub, no real Settings): a real HTTP listener on loopback that checks what a real one checks of the
 // caller (the bearer, a signed identity for audience `settings`) and answers the four routes dispatch uses with values that are DISTINCT on purpose, so a test can tell which one reached
 // where: `ghs_narrow_<n>_<repo>` is the run's write token (only the push bridge holds it), `ghs_read_<n>_<repo>` the read-only one an agent can reach, `ghs_clone_<n>_<repo>` the clone token, and `USER_TOKEN` / `APP_SECRET` are what the real service holds and
 // must never be given to anything of dispatch's. Not a test.

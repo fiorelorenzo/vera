@@ -1,4 +1,4 @@
-// Reads back what a live turn actually did (LOR-451). `GET /api/messages/:conversationId`
+// Reads back what a live turn actually did. `GET /api/messages/:conversationId`
 // (api/server/routes/messages.js:490-514) returns a plain array, not `{ messages }`; each
 // row's shape (content[] tool_call/text parts, metadata.contextUsage.breakdown) is exactly
 // what `src/shared/tool-cost.mjs`'s own `newestBreakdown()` already reads from this same
@@ -22,7 +22,7 @@ export async function fetchMessages(conversationId) {
  * message.ts:92-95, default false) is the field the fork itself uses to mean "still writing",
  * so a reply is done exactly when an assistant message exists and that field is not true.
  *
- * Default raised from 60s to 120s (LOR-452, measured running two real client-voice
+ * Default raised from 60s to 120s (measured running two real client-voice
  * handoff scenarios): a subagent handoff is a nested agent call that itself makes
  * several tool calls before answering, and 60s cut off a real, still-in-progress reply twice
  * in a row, not a hang - the same conversation had a normal, complete answer within about 90s

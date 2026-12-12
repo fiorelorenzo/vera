@@ -2,7 +2,7 @@ const http = require('node:http');
 const express = require('express');
 const request = require('supertest');
 
-/** LOR-976: the keys a connected machine may read, set and list through the relay; every decision is the Settings service's, the relay only carries it. */
+/** The keys a connected machine may read, set and list through the relay; every decision is the Settings service's, the relay only carries it. */
 
 const ADA_KEY = `vm_${'a'.repeat(64)}`;
 const BOB_KEY = `vm_${'b'.repeat(64)}`;
@@ -300,7 +300,7 @@ describe('PUT /secrets/:name', () => {
   });
 });
 
-/** LOR-1149: a key is read under a short lease the secrets broker makes, which the machine gives back when its command ended. */
+/** A key is read under a short lease the secrets broker makes, which the machine gives back when its command ended. */
 describe('POST /secrets/:name/lease and DELETE /secrets/leases/:id', () => {
   const LEASE = `ls_${'1'.repeat(24)}`;
   const post = (path, body, key = ADA_KEY) =>

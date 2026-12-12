@@ -57,7 +57,7 @@ describe('tool-approval hook registry', () => {
       expect(buildToolApprovalHooks({ userId: 'admin' })).toHaveLength(1);
     });
 
-    test('hands each factory the signed-in person id and email (TENANT, LOR-637)', () => {
+    test('hands each factory the signed-in person id and email (TENANT)', () => {
       const seen: Array<{ userId?: string; userEmail?: string }> = [];
       registerToolApprovalHook((ctx) => {
         seen.push({ userId: ctx.userId, userEmail: ctx.userEmail });

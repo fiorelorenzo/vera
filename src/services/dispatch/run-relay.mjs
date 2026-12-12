@@ -1,4 +1,4 @@
-// A dispatched run's way to the subscription pool (LOR-811): what the dispatch service decides about it, as pure functions over the tenant and the run's record, so a test
+// A dispatched run's way to the subscription pool: what the dispatch service decides about it, as pure functions over the tenant and the run's record, so a test
 // reads them without a run or a Settings service. The relay that serves it is `agent-relay.mjs`; the tokens it checks are `relay-tokens.mjs`.
 //
 // On a compose install (`features.dispatch`, `features.subscriptionProxy`) omp spends the accounts of the subscription pool its person holds, through the relay on
@@ -67,7 +67,7 @@ export function plansHeldSync({ route, person }) {
 }
 
 /**
- * For a person who holds no usable account of either plan: the sentence that names the account they hold that is not usable right now (LOR-823), or `null` when the route lists
+ * For a person who holds no usable account of either plan: the sentence that names the account they hold that is not usable right now, or `null` when the route lists
  * none held, so the caller says that none is given. Asked of the route again, only on the refusal path.
  * @returns {string|null}
  */

@@ -73,7 +73,7 @@ test("the working copy resolves under the services' home", () => {
   assert.equal(skillsHomeFor({}, "/home/admin"), "/home/home");
 });
 
-test("a team skill (LOR-707) goes to every voice of the tenant, and a learned skills directory never lists the team directory as a skill", () => {
+test("a team skill goes to every voice of the tenant, and a learned skills directory never lists the team directory as a skill", () => {
   const dir = mkdtempSync(join(tmpdir(), "skills-team-"));
   try {
     mkdirSync(join(dir, "own-habit"), { recursive: true });

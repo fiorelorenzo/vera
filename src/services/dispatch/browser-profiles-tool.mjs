@@ -1,4 +1,4 @@
-// `list_browser_profiles` (LOR-776): what the voice is told about the browser profiles of the person it speaks to. The person is the signed identity
+// `list_browser_profiles`: what the voice is told about the browser profiles of the person it speaks to. The person is the signed identity
 // the head put on the call (`caller`), never an argument, so a voice can only ever read its own person's profiles: the answer is built by
 // `src/services/browser-broker/profile-listing.mjs` from the profiles that caller may use, and a profile of anyone else is not in it, not even by name.
 // It is read at every call, so a sign-in the browser shows a minute ago is in the next answer.

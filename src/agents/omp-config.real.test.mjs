@@ -1,4 +1,4 @@
-// LOR-1125: the `config.yml` a run is staged is accepted by the real omp, and omp reports the model and the thinking level the settings name. Runs only where a real omp is named
+// The `config.yml` a run is staged is accepted by the real omp, and omp reports the model and the thinking level the settings name. Runs only where a real omp is named
 // (`VERA_REAL_OMP=/path/to/omp`, the binary the worker image pins: `OMP_VERSION` in `deploy/install/Dockerfile`); the scripted fake omp (`src/agents/omp-rpc`) cannot say what the real one accepts.
 // omp is started the way a run starts it (`ompLaunch`), in an empty home of its own with a key that is never used: `get_state` makes no model call.
 import { test } from "node:test";
@@ -62,7 +62,7 @@ async function startedOn(launch, env) {
   }
 }
 
-// LOR-1117: omp resolves `--plan-yolo-into` before it starts, and `@default` is the `default` role, which an installation that names none leaves unset (omp 19.4.3 then ended the run at start).
+// omp resolves `--plan-yolo-into` before it starts, and `@default` is the `default` role, which an installation that names none leaves unset (omp 19.4.3 then ended the run at start).
 test("the real omp starts in plan mode with no model role set, on the model a first omp picked, and that model is what the session runs on", { skip: OMP_TIER, timeout: 120_000 }, async () => {
   const gate = join(HERE, "omp-gate-extension.mjs");
   const env = { ANTHROPIC_API_KEY: "unused" };
@@ -76,7 +76,7 @@ test("the real omp given no account does not start: the failure is one the super
   await assert.rejects(startedOn(ompLaunch({ ompGate: join(HERE, "omp-gate-extension.mjs") }), {}), (e) => e.authRequired === true);
 });
 
-// LOR-1163: a repository's own `.omp/config.yml` or `.omp/settings.json` is a layer of omp's settings above the run's overlay, and the gate extension pins the run's approval above it (`pinApproval`). What decides whether a
+// A repository's own `.omp/config.yml` or `.omp/settings.json` is a layer of omp's settings above the run's overlay, and the gate extension pins the run's approval above it (`pinApproval`). What decides whether a
 // call asks is the effective value of those settings, so a throwaway extension (the gate with one command added) reads them back through omp's own registry on a slash command, which runs locally: no model, no account.
 // (The same repository files, with a real model asked to run a command, made a run on `always-ask` run it without asking before the pin and ask after it; `docs/servers/dispatch.md`.)
 const READER = `

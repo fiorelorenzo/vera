@@ -6,7 +6,7 @@ import { flowPollInterval, isFlowActive } from './linked/ops';
 import type { Flow, InputField } from './linked/ops';
 
 /**
- * One pairing of WhatsApp or Telegram, from the service's start to its answer (LOR-782): the flow it opens, what the person types into
+ * One pairing of WhatsApp or Telegram, from the service's start to its answer: the flow it opens, what the person types into
  * it (a number, a code, a password), the flow read every two seconds while it goes on, and the cancel of one left open. What is typed is
  * only ever the body of the request that sends it: it is sent with a plain call (no mutation, which would keep the variables), it is not
  * in a query key, a URL, this state or a log, and an error keeps the service's sentence, not the request.

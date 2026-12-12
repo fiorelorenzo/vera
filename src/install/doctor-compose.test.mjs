@@ -46,7 +46,7 @@ test("ingress: kind none asks the head directly, internal asks the proxy for the
   }
 });
 
-test("the installation's own check is expected with the guard it reads the containers through (LOR-783)", () => {
+test("the installation's own check is expected with the guard it reads the containers through", () => {
   const on = composeTenant({ features: "standard", ingress: { kind: "none" } });
   assert.ok(on.features.selfMonitor);
   const names = expectedServices(on, where);

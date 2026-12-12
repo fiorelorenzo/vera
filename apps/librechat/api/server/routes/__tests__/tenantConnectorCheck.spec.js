@@ -413,7 +413,7 @@ describe('POST /api/tenant/connectors/:server/check', () => {
     expect(upstream.seen).toHaveLength(1);
   });
 
-  it('answers recorded:false when the service accepts the check but does not keep it (a person who only signs in to the connector, LOR-838)', async () => {
+  it('answers recorded:false when the service accepts the check but does not keep it (a person who only signs in to the connector)', async () => {
     upstream.behaviour.body = { ok: true, recorded: false };
     const res = await post().expect(200);
     expect(res.body).toMatchObject({ ok: true, state: 'connected', recorded: false });

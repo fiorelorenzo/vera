@@ -123,9 +123,9 @@ function readJsonOrDamaged(path) {
  * @property {string} question - the text shown to whoever resolves the gate.
  * @property {string[]} [options] - the named choices a resolution is usually one of (a typed reply is allowed too).
  * @property {"gate"|"handoff"|"password"|"plan"|"ask"} [kind] - what kind of answer it asks for; `gate` by default. A `plan` is the agent's plan waiting for approval and an `ask` is the agent's own form
- *   waiting for the person's answers (LOR-1117): both are answered in the run's task panel only, with a structured resolution (a JSON text, `src/tenant/gate-form.mjs` says which), never by a tapped option.
- * @property {object|null} [form] - for a `plan` or an `ask` (or `{ lease }` on a `gate`, the key a lease's question is about, LOR-1151): what the panel draws (`{ title, plan }` or `{ html }`), kept in the gate's file so it survives a restart of any service.
- * @property {string|null} [userId] - the user the gate is for (LOR-637): the stamp of the run it blocks, or of the
+ *   waiting for the person's answers: both are answered in the run's task panel only, with a structured resolution (a JSON text, `src/tenant/gate-form.mjs` says which), never by a tapped option.
+ * @property {object|null} [form] - for a `plan` or an `ask` (or `{ lease }` on a `gate`, the key a lease's question is about): what the panel draws (`{ title, plan }` or `{ html }`), kept in the gate's file so it survives a restart of any service.
+ * @property {string|null} [userId] - the user the gate is for: the stamp of the run it blocks, or of the
  *   person who asked for a handoff or a password. Null or absent is an unstamped gate (the owner's).
  * @property {boolean} [silent] - the person is looking at the question already (a screen they took from the panel themselves): the
  *   service announces it with no push to any device. Absent is a gate that is pushed.
@@ -213,7 +213,7 @@ export function createGateBroker({ dir = defaultGatesDir, now = Date.now } = {})
       throw new Error(`a gate's options are at most ${MAX_OPTIONS} non-empty strings of ${MAX_OPTION} characters`);
     }
     if (form !== null && form !== undefined) {
-      // A plan and an ask carry what the panel draws; a lease's question (LOR-1151) carries which key is asked for, and for what, so the head's card can say it.
+      // A plan and an ask carry what the panel draws; a lease's question carries which key is asked for, and for what, so the head's card can say it.
       if (kind !== "plan" && kind !== "ask" && !(kind === "gate" && form !== null && typeof form === "object" && !Array.isArray(form) && Object.keys(form).join() === "lease")) {
         throw new Error("only a plan or an ask gate carries a form (and a lease's question, its key)");
       }

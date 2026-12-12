@@ -1,4 +1,4 @@
-// LOR-813, LOR-1162: the worker image's git credential helper answers git for the run's channel with the run's key (and for no other host, GitHub's included), and its `token` and the `gh` wrapper ask the
+// The worker image's git credential helper answers git for the run's channel with the run's key (and for no other host, GitHub's included), and its `token` and the `gh` wrapper ask the
 // channel's `github-token` route (a read-only token). Proven here against a stand-in for that route: nothing (fail closed) for a refused key or a channel that is not there, and the key on curl's standard input, not a command line.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -43,7 +43,7 @@ const run = (script, args, input, env) => new Promise((resolve) => {
 });
 const ENV = () => ({ VERA_RUN_CHANNEL: channel, VERA_RUN_KEY: KEY, VERA_GITHUB_HOST: "github.com" });
 
-test("git asks the helper: the run's channel gets the run's key and nothing is asked of anyone, GitHub's host and any other host get nothing, and nothing is stored (LOR-1162)", async () => {
+test("git asks the helper: the run's channel gets the run's key and nothing is asked of anyone, GitHub's host and any other host get nothing, and nothing is stored", async () => {
   const channelHost = new URL(channel).host;
   const before = asked.length;
   const got = await run(HELPER, ["get"], `protocol=http\nhost=${channelHost}\npath=worker/task-a/git/acme/widgets.git/info/refs\n\n`, ENV());

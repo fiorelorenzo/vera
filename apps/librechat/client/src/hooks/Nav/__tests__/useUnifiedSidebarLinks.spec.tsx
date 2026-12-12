@@ -66,7 +66,7 @@ describe('useUnifiedSidebarLinks page entries', () => {
     expect(ids()).toEqual(expect.arrayContaining(['insights', 'memory-browser', 'approvals']));
   });
 
-  it('offers Impostazioni to every signed-in person, in the common list and never in the administration group (LOR-1048)', () => {
+  it('offers Impostazioni to every signed-in person, in the common list and never in the administration group', () => {
     for (const config of [{}, { settingsEnabled: true }, { sections: [] }]) {
       mockStartupConfig = config;
       const entry = links().find((l) => l.id === 'tenant-settings');
@@ -75,7 +75,7 @@ describe('useUnifiedSidebarLinks page entries', () => {
     }
   });
 
-  it("puts the entries only an administrator is given in a group of their own, below everyone's (LOR-680)", () => {
+  it("puts the entries only an administrator is given in a group of their own, below everyone's", () => {
     mockStartupConfig = {
       memoryBrowserEnabled: true,
       insightsEnabled: true,
@@ -110,14 +110,14 @@ describe('useUnifiedSidebarLinks page entries', () => {
     mockInsightsAccess = true;
   });
 
-  it('has no Connections entry: it is a section of Impostazioni (LOR-1078)', () => {
+  it('has no Connections entry: it is a section of Impostazioni', () => {
     mockStartupConfig = { settingsEnabled: true, sections: ['connections'] };
     expect(ids()).toEqual(['conversations', 'tenant-settings']);
     mockStartupConfig = { settingsEnabled: true };
     expect(ids()).not.toContain('connections');
   });
 
-  it('hides memory, artifacts and approvals from a member whose role lists none of them (LOR-696)', () => {
+  it('hides memory, artifacts and approvals from a member whose role lists none of them', () => {
     mockStartupConfig = {
       memoryBrowserEnabled: true,
       artifactsEnabled: true,
@@ -148,7 +148,7 @@ describe('useUnifiedSidebarLinks page entries', () => {
     expect(ids()).toEqual(['conversations', 'approvals', 'tenant-settings']);
   });
 
-  describe('Chat pianificate (LOR-1080)', () => {
+  describe('Chat pianificate', () => {
     afterEach(() => {
       mockSchedules = [];
       mockScheduleAccess = true;

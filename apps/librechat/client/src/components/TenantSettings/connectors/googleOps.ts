@@ -6,7 +6,7 @@ import type { BrowserProfile } from '../useBrowsers';
 import type { CatalogEntry } from './wizard/api';
 
 /**
- * The Google account wizard's pure logic (LOR-800): the address and short name a person types, the server name they become, the checks on
+ * The Google account wizard's pure logic: the address and short name a person types, the server name they become, the checks on
  * the client file Google gives (done before it leaves the page), the one server and the one change the wizard sends, which step the
  * address and the installation's state put the person on, and what leaving does. No React, so every rule here is unit tested; the
  * service still judges each one.

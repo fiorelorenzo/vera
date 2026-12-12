@@ -1,7 +1,7 @@
 // What a translation of a worker's report needs apart from the model call (`provider-gateway.mjs` makes that): the language tag, the check that a text is
 // already in its target language, the check that a model's answer is a translation and not a remark about one, and the prompt.
 //
-// `translate` never throws: every failure resolves to the original text, because LOR-460 exists to keep translation from ever standing between a worker and the
+// `translate` never throws: every failure resolves to the original text, because translation must never stand between a worker and the
 // line it is about to post. The model of a translation is the one the tenant configured (`models.services.translation`).
 
 // A hung-provider guard, not a length limit: past it the caller posts the untranslated original, which is complete, so a stuck provider costs the language and
@@ -22,7 +22,7 @@ const ratio = (words, list) => (words.length ? words.filter((w) => list.includes
 
 /**
  * Whether `text` is already in the language of `tag`: a deterministic stopword count, for the languages a tenant uses (Italian; anything else answers false and is sent to the model). A report written in
- * the owner's language is not sent to a model at all: asked to translate it, a model answers with a remark about it ("the text is already in Italian") in place of it, or in front of it (LOR-1143).
+ * the owner's language is not sent to a model at all: asked to translate it, a model answers with a remark about it ("the text is already in Italian") in place of it, or in front of it.
  */
 export function isAlreadyIn(tag, text) {
   if (tag !== "it") return false;
@@ -47,7 +47,7 @@ export function translationSystemPrompt(tag) {
   const languageName = new Intl.DisplayNames(["en"], { type: "language" }).of(tag) ?? tag;
   return [
     `Translate the user's message into ${languageName}.`,
-    "Preserve verbatim any backtick-quoted code span or block, file path, Linear issue id (e.g. LOR-123), URL, and number.",
+    "Preserve verbatim any backtick-quoted code span or block, file path, Linear issue id (e.g. ENG-123), URL, and number.",
     "Reply with the translated text only: no commentary, no note, no preface, no surrounding quotes. If the message is already in that language, reply with it unchanged, word for word.",
   ].join(" ");
 }

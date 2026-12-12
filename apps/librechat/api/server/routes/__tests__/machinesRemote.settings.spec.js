@@ -3,7 +3,7 @@ const request = require('supertest');
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 
-/** LOR-944: `GET /api/machines/remote/settings`, what a machine is told besides its skills: which of the product's hooks are on for it. */
+/** `GET /api/machines/remote/settings`, what a machine is told besides its skills: which of the product's hooks are on for it. */
 
 jest.mock('~/server/middleware', () => ({
   requireJwtAuth: (req, res, next) => {
@@ -140,7 +140,7 @@ describe('GET /settings', () => {
   });
 });
 
-describe('the hook settings (LOR-945)', () => {
+describe('the hook settings', () => {
   const put = (user, body) =>
     request(app).put('/api/machines/hook-settings').set(asUser(user)).send(body);
   const mailboxes = (...names) => ({ gmail: { typedClosingServers: names } });

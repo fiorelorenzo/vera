@@ -1,6 +1,6 @@
-// `veractl render [librechat|env|compose|avatars|all] --tenant <id> [--out <dir>]` (LOR-373). Every
+// `veractl render [librechat|env|compose|avatars|all] --tenant <id> [--out <dir>]`. Every
 // actual rendering decision lives in src/tenant's own renderers
-// (render-librechat.mjs/render-env.mjs, LOR-372) and in src/install (the compose project): this only resolves
+// (render-librechat.mjs/render-env.mjs) and in src/install (the compose project): this only resolves
 // the tenant, decides where the result lands, and writes it. It never shells out to docker.
 import { clientsDir as installClientsDir, installEnvFile, subscriptionProxyPort } from "../../tenant/install.mjs";
 import { chmodSync, mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs";
@@ -36,7 +36,7 @@ function rememberedAgentIds(outDir, env = process.env) {
 export const RENDER_TARGETS = ["librechat", "env", "compose", "avatars", "all"];
 
 // Which `features` flags gate a `deploy/compose/compose.yml` service behind a Compose profile
-// (LOR-401: `meilisearch`; `subscriptionProxy`, a container with no unit). Keyed by feature name,
+// (`meilisearch`; `subscriptionProxy`, a container with no unit). Keyed by feature name,
 // valued by the compose profile name. One entry here is one
 // name in `composeEnvContent`'s own `COMPOSE_PROFILES`; a flag absent from this list drives
 // nothing in compose.yml today, the same "none" a row in `docs/tenants.md`'s features table
@@ -68,7 +68,7 @@ export function defaultOutDir(tenantId) {
  * `runRender` so a test can see the line set for either flag value without touching disk.
  * `COMPOSE_PROFILES` is omitted entirely when no gated feature is on, the same "absent, not an
  * empty assignment" shape `renderEnv` already uses for an unmounted MCP credential.
- * `TENANT_DOMAIN` (LOR-417) is the bare hostname (`tenant.domain`, no scheme): the
+ * `TENANT_DOMAIN` is the bare hostname (`tenant.domain`, no scheme): the
  * `gws` service interpolates it into the absolute URL its container must advertise
  * (WORKSPACE_EXTERNAL_URL, `https://<domain>`), the same value
  * `render-env.mjs` writes into librechat.env as `DOMAIN_CLIENT`/`DOMAIN_SERVER` with the
@@ -78,35 +78,35 @@ export function composeEnvContent(tenant, { outDir, repoRoot, image, data, pushS
   const profiles = Object.entries(COMPOSE_PROFILE_FEATURES)
     .filter(([feature]) => tenant.features[feature])
     .map(([, profile]) => profile);
-  // LOR-411: the `gws` profile is not keyed by a `features` flag. Its gate is the tenant's own
+  // The `gws` profile is not keyed by a `features` flag. Its gate is the tenant's own
   // server list: any server declaring `auth.kind: oauth-user` means this deployment runs its own
   // OAuth 2.1 authorization server (the compose service), and that service needs its profile on.
   // A tenant with no such server never sees the container, the same "absent, not an empty
   // assignment" shape every other line here keeps.
   if ((tenant.servers ?? []).some((server) => server.auth?.kind === "oauth-user")) profiles.push("gws");
-  // LOR-766: the same shape for the servers the install hosts: a server that says `hosted` turns its own container on, on every install.
+  // The same shape for the servers the install hosts: a server that says `hosted` turns its own container on, on every install.
   profiles.push(...hostedProfiles(tenant));
   const lines = [
     `VERA_STATE=${outDir}`,
     `VERA_REPO=${repoRoot}`,
     `VERA_DATA=${data}`,
     `VERA_PUSH_STATE=${pushState}`,
-    // LOR-497: what compose bind-mounts at /skills. A tenant without the feature gets an empty
+    // What compose bind-mounts at /skills. A tenant without the feature gets an empty
     // directory in its own state dir (`runRender` creates it), so the mount always resolves.
     `VERA_SKILLS=${tenant.features?.skills ? skillsDirFor(tenant, stack?.svcHome ?? skillsHomeFor()) : join(outDir, "skills-none")}`,
-    // LOR-630: what compose bind-mounts read-only at /skills-product: the repo's own `skills/` (the head loads `shared`
+    // What compose bind-mounts read-only at /skills-product: the repo's own `skills/` (the head loads `shared`
     // and `head` from it), or the same empty directory when the tenant turns the head's product skills off.
     `VERA_SKILLS_PRODUCT=${tenant.skillTrees?.head === false ? join(outDir, "skills-none") : skillTreesRoot(repoRoot)}`,
-    // LOR-617: what compose bind-mounts read-only at /artifacts, the same way: the box's artifacts
+    // What compose bind-mounts read-only at /artifacts, the same way: the box's artifacts
     // directory with `features.artifacts`, an empty folder in the state dir without.
     `VERA_ARTIFACTS=${tenant.features?.artifacts ? artifacts : join(outDir, "artifacts-none")}`,
     `LIBRECHAT_IMAGE=${image}`,
     `TENANT_DOMAIN=${tenant.domain}`,
-    // LOR-1131: the zone the containers that tell a model the date run in (the subscription proxy's "Today's date is"): the tenant's
+    // The zone the containers that tell a model the date run in (the subscription proxy's "Today's date is"): the tenant's
     // `locale.timezone`, else UTC, never an image's own default.
     `VERA_TIMEZONE=${tenant.locale?.timezone ?? "UTC"}`,
   ];
-  // LOR-641: every service of the product is a compose service, and the box's own paths and
+  // Every service of the product is a compose service, and the box's own paths and
   // images are what the service block of compose.yml interpolates (`src/install/render-compose.mjs`).
   if (stack) {
     lines.push(...stack.lines);
@@ -127,7 +127,7 @@ export async function runRender({ repoRoot, tenant: tenantId, target = "all", ou
   mkdirSync(outDir, { recursive: true });
 
   // render-env.mjs's own `renderSecrets` has no flag for where a credential's real file lives;
-  // this env var is the thin wrapper LOR-373 adds instead of editing that module, so a test (or
+  // this env var is the thin wrapper added instead of editing that module, so a test (or
   // an operator with a non-default clients layout) can point it elsewhere without ever needing
   // this CLI to accept a raw credential path on its own command line.
   const clientsDir = installClientsDir();
@@ -138,7 +138,7 @@ export async function runRender({ repoRoot, tenant: tenantId, target = "all", ou
     const path = join(outDir, "librechat.yaml");
     writeFileSync(path, renderLibrechat(tenant, { agentIds: rememberedAgentIds(outDir), subscriptionProxyPort: subscriptionProxyPort() }));
     wrote.push(path);
-    // LOR-412: a per-user OAuth server backed by a REGISTERED client (a vendor app someone
+    // A per-user OAuth server backed by a REGISTERED client (a vendor app someone
     // has to create and paste this URL into) is the only case where printing a redirect
     // URL is actionable: a Dynamic Client Registration server (an `oauth` server with no client id, such as a hosted meetings or Jira server)
     // registers its own client at first use and needs no console edit. The value is the
@@ -181,8 +181,8 @@ export async function runRender({ repoRoot, tenant: tenantId, target = "all", ou
     // The subscription proxy's config and persisted sign-ins.
     // `preflight` writes no credential, and the keys and the config hold two.
     if (!preflight) wrote.push(...renderSubscriptionProxy(tenant, { clientsDir, outDir, data }));
-    // LOR-641: the install's own variables and rendered files.
-    // LOR-766: the files of the servers the install hosts (the accounts, OpenWA's and Telegram's settings); the copies of each service's credentials are the compose render's.
+    // The install's own variables and rendered files.
+    // The files of the servers the install hosts (the accounts, OpenWA's and Telegram's settings); the copies of each service's credentials are the compose render's.
     if (!preflight) wrote.push(...renderHosted(tenant, { outDir, data, clientsDir }));
     const home = homedir();
     const where = { home, tenantDir: resolvedTenantDir, clientsDir, installEnv: installEnvFile() };

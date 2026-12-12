@@ -1,4 +1,4 @@
-// LOR-766: what `veractl render` writes for the servers an install hosts (`hosted` on a server of the tenant file, `src/tenant/hosted-servers.mjs`). Every file is under
+// What `veractl render` writes for the servers an install hosts (`hosted` on a server of the tenant file, `src/tenant/hosted-servers.mjs`). Every file is under
 // the state directory, which no service of the project mounts; a container reads only the file its compose block names.
 //
 //   gws-accounts.json   the accounts `sidecars/gws/accounts.py` starts: a name, a port and the name of an OAuth client file each (0644: names and ports, no secret)

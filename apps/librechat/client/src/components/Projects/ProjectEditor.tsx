@@ -29,7 +29,7 @@ export type ProjectEditorProps = {
   savingRef?: MutableRefObject<boolean>;
 };
 
-/** TENANT-ONLY (LOR-703): the account's refusal of a model the person may not pick for a project. */
+/** TENANT-ONLY: the account's refusal of a model the person may not pick for a project. */
 const isModelRefusal = (error: unknown): boolean => {
   const response = (error as { response?: { status?: number; data?: { error?: string } } } | null)
     ?.response;

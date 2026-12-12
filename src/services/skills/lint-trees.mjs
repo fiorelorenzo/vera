@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// The one lint for the product's three skill trees (`skills/shared`, `skills/head`, `skills/worker`,
-// LOR-630). It is the same gate every learned skill passes (`lintSkill`: a `Use when` trigger, bounded
+// The one lint for the product's three skill trees (`skills/shared`, `skills/head`, `skills/worker`).
+// It is the same gate every learned skill passes (`lintSkill`: a `Use when` trigger, bounded
 // size, no credentials, no addresses, no em dashes, no crude injection payloads) plus what only a
 // product skill has to satisfy:
 //

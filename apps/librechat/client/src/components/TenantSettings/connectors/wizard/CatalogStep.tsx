@@ -26,8 +26,8 @@ const CARD =
 /**
  * The first step of the wizard from the list: a search over the cards of what the product supports (its logo, its name, one line of what
  * it lets the assistant do, how it signs in in words), one more card for an address when the person may add by address. An added one
- * reads "Added" and cannot be picked, except a Google account (LOR-800) and a PostgreSQL database (LOR-834): several of them are several runs,
- * so the card keeps saying "Added" with how many there are and can be picked again. A WhatsApp or Telegram account (LOR-937) is one per person: its card reads "Added" and is not picked again. The list that cannot load is an error with a retry, never an empty page.
+ * reads "Added" and cannot be picked, except a Google account and a PostgreSQL database: several of them are several runs,
+ * so the card keeps saying "Added" with how many there are and can be picked again. A WhatsApp or Telegram account is one per person: its card reads "Added" and is not picked again. The list that cannot load is an error with a retry, never an empty page.
  */
 export function CatalogStep({
   entries,
@@ -119,10 +119,10 @@ export function CatalogStep({
       <ul className="grid gap-3 md:grid-cols-2">
         {shown.map((entry) => {
           const added = entry.added.length > 0;
-          // An account of one's own (LOR-937) saves no key: the installation's Telegram application is an administrator's, entered elsewhere.
+          // An account of one's own saves no key: the installation's Telegram application is an administrator's, entered elsewhere.
           const needsKeys =
             entry.auth.kind !== 'oauth' && entry.auth.kind !== 'messaging' && !canKeys;
-          // Several accounts (LOR-800) and several databases (LOR-834) are several runs of the same wizard: those cards stay open once one is added.
+          // Several accounts and several databases are several runs of the same wizard: those cards stay open once one is added.
           const several = entry.auth.kind === 'hosted' || entry.auth.kind === 'database';
           const blocked = (added && !several) || needsKeys;
           const on = chosen === entry.id;

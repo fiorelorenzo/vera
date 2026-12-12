@@ -1,5 +1,5 @@
 // The schedules of the services that run a job on a clock, as data: `run-service.mjs` loops over a schedule in the service's container and runs the job's
-// command at each tick (LOR-641).
+// command at each tick.
 //
 //   { every: 600, first: 120 }       run `first` seconds after start, then every `every` seconds after the
 //                                    previous run ENDED
@@ -48,8 +48,8 @@ export function delayUntilNext(schedule, { now, firstRun }) {
 /** The schedules of the services that run a job on a clock, in one place (`service-spec.test.mjs` reads them against compose.yml). */
 export const SCHEDULES = {
   "budget-guard": { every: 600, first: 120 },
-  // LOR-784: the reaper's hourly pass (a run's own end already reaps its worktree; this is the retry).
+  // The reaper's hourly pass (a run's own end already reaps its worktree; this is the retry).
   reap: { every: 3600, first: 300 },
-  // LOR-783: the installation's own check, once a minute; a break is told after two checks in a row fail.
+  // The installation's own check, once a minute; a break is told after two checks in a row fail.
   "self-monitor": { every: 60, first: 60 },
 };

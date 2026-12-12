@@ -11,7 +11,7 @@ import { mapAskUserAnswers } from './resume';
 
 /**
  * A real run with the approval gate on: a presented card pauses on the ask interrupt, and what a press of its button asks for is an
- * ordinary call that meets the gate (LOR-995, LOR-996). The write tool counts its executions, so "the click approved nothing" is a
+ * ordinary call that meets the gate. The write tool counts its executions, so "the click approved nothing" is a
  * number.
  */
 let sends = 0;

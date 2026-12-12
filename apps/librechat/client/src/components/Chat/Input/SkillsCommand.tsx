@@ -44,7 +44,7 @@ export function isUserInvocable(skill: TSkillSummary): boolean {
  *      without a `skills` field configured).
  *    - `[]` → explicit opt-out, nothing passes.
  *    - non-empty → intersection with the agent's configured skill ids.
- *    `isOwn` (LOR-708) names the skills that pass whatever the allowlist
+ *    `isOwn` names the skills that pass whatever the allowlist
  *    says: the person's own, which the head adds to the catalog of an
  *    agent on top of its allowlist (`withPersonalSkills`), so `[]` offers
  *    those and nothing else. The caller leaves it out for an agent that
@@ -118,8 +118,7 @@ function SkillsCommandContent({
      `agentsMap` hydration window so the user cannot pick a skill the
      backend will then refuse, and again when the map is authoritative
      but the agent isn't in it (deleted, or VIEW revoked mid-session).
-     A Selected scope also keeps the person's own skills (`selected`,
-     LOR-708): the head adds them to the allowlist, so an empty one offers
+     A Selected scope also keeps the person's own skills (`selected`): the head adds them to the allowlist, so an empty one offers
      those alone. `agentId` is threaded in as a prop so this component stays
      memoizable. */
   const { agentSkillIds, selected } = useMemo<{

@@ -19,7 +19,7 @@ const open = (address: string) =>
     </MemoryRouter>,
   );
 
-describe('the old Connections page address (LOR-1078)', () => {
+describe('the old Connections page address', () => {
   it.each([
     ['/connections', '/settings?area=my-connections'],
     ['/connections?tab=machines', '/settings?area=my-connections&tab=machines'],

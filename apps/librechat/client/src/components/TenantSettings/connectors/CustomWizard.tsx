@@ -122,7 +122,7 @@ const pendingShape = (server: Record<string, any> | undefined): boolean =>
   (server.readTools ?? []).length === 0;
 
 /**
- * Wizard 2, a connector by its address (LOR-773): Address, Access, Tools, Who uses it, Add, Check. For an OAuth server that lists no
+ * Wizard 2, a connector by its address: Address, Access, Tools, Who uses it, Add, Check. For an OAuth server that lists no
  * tools before a sign-in the order is Address, Access, Who uses it, Add, Sign in, Tools: the tools are read after the head restarted
  * and the last step is a second apply. The place is in the address (an address with a query is not: it may carry a secret), what a
  * key, a client id or a client secret was is never anywhere but its field, and the wizard sends one change with the revision it loaded.
@@ -176,7 +176,7 @@ export function CustomWizard({
   const servers: Array<Record<string, any>> = state.config.servers ?? [];
   const voices: Array<Record<string, any>> = state.config.voices ?? [];
   const roles: Array<Record<string, any>> = state.config.roles ?? [];
-  // A key, or an app's secret, is a credential: saving one needs the right to manage keys (LOR-770).
+  // A key, or an app's secret, is a credential: saving one needs the right to manage keys.
   const canKeys = state.capabilities.includes('credentials.write');
 
   const server = params.get('server') ?? '';

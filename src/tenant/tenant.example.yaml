@@ -13,7 +13,7 @@
 # directory (`~/.config/vera/credentials/<id>/`).
 id: example
 
-# Optional (LOR-568). The name Vera uses for the person it answers to, in the texts it
+# Optional. The name Vera uses for the person it answers to, in the texts it
 # writes to a voice and to that person's phone ("Tell Giulia you are waiting"). Leave it out and
 # those texts say "the owner"; they never borrow another tenant's name.
 # owner:
@@ -27,7 +27,7 @@ persona:
   # One line: what Vera is, for anywhere a short description is needed (an about
   # page, a picker tooltip).
   description: A daily-driver assistant that asks instead of assuming, and remembers.
-  # Optional (LOR-1011): the character of the root voice (the voice a new chat opens on, or the tenant's only voice). Every field
+  # Optional: the character of the root voice (the voice a new chat opens on, or the tenant's only voice). Every field
   # has a neutral default (calm and precise), so a tenant that writes none of this still has one, and a tenant that writes one
   # field keeps the default of the others. `tone`, `traits` and `status` are written into that voice's prompt, in one language.
   personality:
@@ -103,7 +103,7 @@ welcome: "Hi. Ask me anything, or tell me what you'd like me to remember."
 # The line shown at the foot of the interface, naming the tenant and the product.
 footer: "Vera · a daily-driver agent platform"
 
-# The account menu's Help/FAQ link, rendered as `HELP_AND_FAQ_URL` in librechat.env (LOR-409).
+# The account menu's Help/FAQ link, rendered as `HELP_AND_FAQ_URL` in librechat.env.
 # Optional: unset, the fork's own `https://librechat.ai` stands, which a whitelabel tenant
 # rarely wants. `/` is the one value that HIDES the entry entirely (the client treats it as
 # absent); a tenant with no help page of its own yet sets this to `/` rather than leaving it
@@ -115,7 +115,7 @@ footer: "Vera · a daily-driver agent platform"
 auth:
   kind: email-only
 
-# Required (LOR-637..639, docs/multi-user.md). How the installation tells its users apart: every run, question,
+# Required (docs/multi-user.md). How the installation tells its users apart: every run, question,
 # notification, memory and browser profile belongs to the person it was made for, a call with no signed identity is
 # refused, and what a person may do is what their role grants. `owner` is an administrator and the person
 # everything recorded before the installation had several users belongs to.
@@ -130,7 +130,7 @@ access:
 #     grants: []
 #     voices: ["*"]
 #     connectors: ["*"]
-#     # LOR-761: whether the voice picker is shown (off unless set): a role and `member` each carry the switch, the administrator
+#     # Whether the voice picker is shown (off unless set): a role and `member` each carry the switch, the administrator
 #     # role's too. Off: every new chat starts on the default voice. See docs/multi-user.md.
 #     voicePicker: false
 #
@@ -159,7 +159,7 @@ models:
     chat: claude/claude-opus-5
     # Model the memory layer's own agent (recall/retain summarisation) runs on.
     memoryAgent: claude/claude-opus-5
-  # LOR-388: the LibreChat config `render-librechat.mjs` writes for conversation titles
+  # The LibreChat config `render-librechat.mjs` writes for conversation titles
   # (`titleConvo`/`titleModel`/`titlePrompt` on each endpoint). `language` is
   # one of `conversation` (the default: write the title in whatever language the
   # conversation itself is in) or `locale` (always write it in this tenant's own `locale`
@@ -202,7 +202,7 @@ servers:
     # The account/workspace/profile this server acts as, so a guard has something to check a
     # call against.
     identity: example-workspace
-    # Optional (LOR-372). The write-approval gate's per-server `deny`/`ask` patterns, mirrored
+    # Optional. The write-approval gate's per-server `deny`/`ask` patterns, mirrored
     # into `endpoints.agents.toolApproval` in the rendered `librechat.yaml`. Bare tool names or
     # `tool_search`-style globs, WITHOUT the `_mcp_<server>` suffix: the renderer appends that
     # itself. `deny` refuses the call outright even under `mode: bypass`; `ask` pauses it for an
@@ -210,7 +210,7 @@ servers:
     approval:
       ask:
         - delete_workspace
-    # Optional (LOR-422). This server's mutating tools, declared once per server for the rule
+    # Optional. This server's mutating tools, declared once per server for the rule
     # "a write must not happen without an explicit click": merged into the same
     # `toolApproval.ask` list as the `approval` block above (deduplicated), with the card
     # `reason` the renderer supplies. Use this for the common case (a tenant with no curated
@@ -221,7 +221,7 @@ servers:
     # writeTools:
     #   - create_note
     #   - update_*
-    # Optional (LOR-510). Set `gateUnclassified: true` to make every tool of this server that
+    # Optional. Set `gateUnclassified: true` to make every tool of this server that
     # `readTools` does not name raise the same card, so a tool the server ships tomorrow is a
     # write until listed. `readTools` takes the same pattern shape as `writeTools` and is a
     # load error without `gateUnclassified`. Opting in moves the whole endpoint from
@@ -243,7 +243,7 @@ servers:
     chatMenu: false
     timeout: 60000
     identity: example-user
-    # Optional (LOR-372). `true` sends the server's own advertised usage instructions on first
+    # Optional. `true` sends the server's own advertised usage instructions on first
     # tool selection; a string overrides them verbatim; omitted (the default) sends none.
     serverInstructions: true
 
@@ -260,17 +260,17 @@ servers:
     chatMenu: false
     timeout: 120000
     identity: example-profile
-    # Optional. LOR-373 calls `tool` with `args` before trusting a server is up.
+    # Optional. The doctor calls `tool` with `args` before trusting a server is up.
     healthcheck:
       tool: ping
       args: {}
-    # Optional (LOR-412). A short, plain-language caveat about what this server can and
+    # Optional. A short, plain-language caveat about what this server can and
     # cannot do, rendered as the per-server `description` LibreChat shows in its own MCP
     # picker. Its namesake use is a server whose credential is NOT per user (Brevo's shared
     # API key, `docs/servers/shared-key-readonly.md`): the one sentence a user reads before
     # reaching for it, in the language they read everything else in.
 
-  # Example 4 (LOR-411): a server THIS deployment runs itself, authorizing per user. The
+  # Example 4: a server THIS deployment runs itself, authorizing per user. The
   # compose service is its own OAuth 2.1 authorization server (DCR, PKCE, session-to-email
   # binding on disk); LibreChat registers its own client with it at runtime, so no client pair
   # lands in the rendered config. The two refs are the SERVER's own upstream OAuth credential
@@ -299,7 +299,7 @@ voices:
     # Relative path (from this tenant's own directory) to the voice's own prompt file.
     # `render-prompt.mjs` appends it last, after this tenant's `prompts/surfaces.md` and
     # `prompts/memory.md` and the opening rules block (a tenant-neutral set, which each person's own
-    # rules replace in the head, LOR-920).
+    # rules replace in the head).
     prompt: "prompts/voice/chat.md"
     # `kind: glyph` on a voice only accepts a name the generator can actually draw
     # (`KNOWN_GLYPHS` in tenant.mjs); `kind: logo` (shown here) takes any path, relative to
@@ -375,43 +375,43 @@ features:
   budgetGuard: false
   # Local full-text search over conversations.
   meilisearch: false
-  # LOR-560: tells the owner on his phone what his scheduled chats did
+  # tells the owner on his phone what his scheduled chats did
   # (`routine-notify` service). Needs one inbox user (see `inbox:` below); refused
   # when `inbox.senders` names several. docs/scheduling.md.
   routineNotify: false
-  # LOR-560: watch a URL or a price and push one alert per change (`watch` service).
+  # watch a URL or a price and push one alert per change (`watch` service).
   # Needs a `watch` server entry on http://127.0.0.1:<port>/mcp, the `WATCH_API_KEY`
   # credential and one inbox user. docs/servers/watch.md.
   watch: false
-  # LOR-545: saved drafts and documents with version-checked writes
+  # saved drafts and documents with version-checked writes
   # (`pages` service). Needs a `pages` server entry on http://127.0.0.1:<port>/mcp
   # and the `PAGES_API_KEY` credential; no inbox user. docs/servers/pages.md.
   pages: false
-  # LOR-783: the installation checks itself every minute and pushes the owner once when a part stops working and once when it works
+  # The installation checks itself every minute and pushes the owner once when a part stops working and once when it works
   # again (`vera-self-monitor`). It asks the compose project which containers run. docs/install.md.
   selfMonitor: false
-  # LOR-617, LOR-649: the head's Artifacts page and the artifacts service (`artifacts` service, an HTTP API and
+  # The head's Artifacts page and the artifacts service (`artifacts` service, an HTTP API and
   # an MCP endpoint over the artifacts directory). Needs an `artifacts` server entry on http://127.0.0.1:<port>/mcp (header
   # auth on `ARTIFACTS_API_KEY`, healthcheck `list_artifacts`, `close_artifact` in `writeTools`) and that credential. The
   # `artifacts:` block holds the directory, the days kept and the size cap. docs/servers/artifacts.md.
   artifacts: false
-  # LOR-601: the browser panel in the head: a fixed, collapsible panel with every browser profile, its
+  # The browser panel in the head: a fixed, collapsible panel with every browser profile, its
   # tabs, the front tab's picture and each tab's history, live (`browser-live` service).
   # Needs `browser`, `escalation` and `dispatch`, and `auth.kind: email-only` (no per-user scoping yet). Settings: the
   # `browserPanel:` block (`neverPicture`, `neverPictureWords`, `pictures`), every field defaulted. Off, the chat draws a card per browser profile as before.
   browserPanel: false
-  # LOR-762: suggested first messages under the greeting of a new chat, written for each person in the background from their own
+  # suggested first messages under the greeting of a new chat, written for each person in the background from their own
   # conversations, open runs, schedules and memory. The model is `models.services.quickPrompts`, by default the title model; it
   # must not sit on a `subscription` provider. The `quickPrompts:` block holds the maximum and the fixed prompts for a new person.
   quickPrompts: false
-  # LOR-1015: the root voice's animated face, drawn from `brand.palette`. On by default; off, the head draws the mark.
+  # The root voice's animated face, drawn from `brand.palette`. On by default; off, the head draws the mark.
   face: true
   # Each person signs in to their own Claude or ChatGPT plan from Settings (the subscription proxy, a container on loopback);
   # a `subscription` provider spends only the plan of the person whose turn it is. A `subscription` provider needs it.
   # docs/servers/subscription-proxy.md.
   subscriptionProxy: false
 
-# LOR-762: read only with `features.quickPrompts`. `max` is the most prompts one person sees (4 by default); `fallback` is what a
+# Read only with `features.quickPrompts`. `max` is the most prompts one person sees (4 by default); `fallback` is what a
 # person with no conversation yet sees, the same for everyone, in the tenant's language.
 quickPrompts:
   max: 4
@@ -425,7 +425,7 @@ quickPrompts:
 credentials:
   ANTHROPIC_API_KEY: anthropic.key
   EXAMPLE_TRACKER_API_KEY: example-tracker.pat
-  # LOR-411: the two refs example-workspace's `oauth-user` auth requires (the server's own
+  # The two refs example-workspace's `oauth-user` auth requires (the server's own
   # upstream OAuth client, bridged to the names the compose service reads by
   # render-env.mjs's CREDENTIAL_ENV_ALIASES).
   EXAMPLE_WORKSPACE_CLIENT_ID: example-workspace-client-id.secret
@@ -433,12 +433,12 @@ credentials:
 
 # Optional, per ref: instead of a bare filename (resolved under this tenant's own
 # `~/.config/vera/credentials/<id>/`), an explicit `{ path: "<rel-to-clients-root>" }` for a
-# credential whose real file lives elsewhere under `~/.config/vera/credentials/` (LOR-372, for
+# credential whose real file lives elsewhere under `~/.config/vera/credentials/` (for
 # a layout that predates the flat-per-tenant convention above).
 #   SOME_OTHER_REF:
 #     path: personal/some-file.token
 
-# Optional (LOR-641, LOR-1126). Vera runs only as a compose installation: every
+# Optional. Vera runs only as a compose installation: every
 # service of the product is a container of one compose project and a reverse proxy of its own terminates TLS.
 # `ingress` is how the head is reached from outside (docs/install.md): `acme` (the default: a public
 # certificate, ports 80 and 443 reachable), `internal` (the proxy's own CA, for a LAN or a test), `tunnel` (a Cloudflare
@@ -447,7 +447,7 @@ credentials:
 #   ingress:
 #     kind: acme
 #     email: ops@example.com
-# Optional (LOR-405). One row per sender the fork's inbox push route accepts a token from,
+# Optional. One row per sender the fork's inbox push route accepts a token from,
 # each mapped to the LibreChat user it delivers into; a tenant that never sets `inboxPush`
 # on omits this entirely. `tokenRef` names an entry in `credentials` above, never a value.
 # inbox:
@@ -456,7 +456,7 @@ credentials:
 #       tokenRef: EXAMPLE_INBOX_TOKEN
 #       userId: "000000000000000000000000"
 
-# Optional (LOR-421). How long a conversation survives, decided before the data exists rather
+# Optional. How long a conversation survives, decided before the data exists rather
 # than after: LibreChat's own defaults (`retentionMode: temporary`, 720 hours) apply to a
 # tenant that omits this, which is a decision nobody made, so a company tenant should set it.
 # `conversationsDays` is in days here and renders as `interface.temporaryChatRetention` in
@@ -468,7 +468,7 @@ credentials:
 # retention:
 #   conversationsDays: 90
 #   mode: all
-# Optional (LOR-419). The per-user spend cap, rendered into LibreChat's own credit balance
+# Optional. The per-user spend cap, rendered into LibreChat's own credit balance
 # (the `balance:` block in `librechat.yaml`). Credits are LibreChat's internal unit, not
 # euros: a turn costs its prompt tokens times the model's price multiplier, so tune `start`
 # and `refill` after a week of measurement rather than from a currency figure. Semantics:
@@ -476,7 +476,7 @@ credentials:
 # auto-refill ADDS `refill` every `interval` (no clamp against `start`), so the sustained
 # ceiling is `refill` per `interval`. A tenant that omits the block renders no `balance:`
 # key, LibreChat's own "balance off" default; `homebase` omits it on purpose because its
-# single-user ceiling is `features.budgetGuard`'s job (LOR-396). The message a user sees at
+# single-user ceiling is `features.budgetGuard`'s job. The message a user sees at
 # the cap is LibreChat's own `com_error_token_balance` locale string, Italian in the fork's
 # `client/src/locales/it/translation.json:425`, not an HTTP error page.
 # spend:
@@ -486,7 +486,7 @@ credentials:
 #     interval:
 #       value: 1
 #       unit: weeks
-# Optional (LOR-418). The tenant's own roles: one entry per area, with the per-feature
+# Optional. The tenant's own roles: one entry per area, with the per-feature
 # capabilities its members hold, the admin-surface capabilities (the second axis,
 # `SystemCapabilities` grants; every admin route in LibreChat requires `access:admin` on
 # top of its own capability, so a nonempty list must include it), and the members' emails.

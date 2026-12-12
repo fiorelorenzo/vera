@@ -39,7 +39,7 @@ afterEach(() => {
   mockLang.current = 'en';
 });
 
-describe('the page of a public artifact link that no longer opens (LOR-879)', () => {
+describe('the page of a public artifact link that no longer opens', () => {
   it('tells a visitor who is not signed in what happened and what to do, with a quiet way in', () => {
     renderAs({ isAuthenticated: false });
     expect(screen.getByRole('heading').textContent).toBe('This link no longer works');

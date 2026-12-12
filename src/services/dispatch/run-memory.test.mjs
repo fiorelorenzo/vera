@@ -1,4 +1,4 @@
-// LOR-638: a dispatched worker reaches its person's archive through the memory gate with a token of its own.
+// A dispatched worker reaches its person's archive through the memory gate with a token of its own.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -17,7 +17,7 @@ const tenant = loadTenant(tenantDir);
 const runsDir = join(home, "memory-runs");
 after(() => rmSync(home, { recursive: true, force: true }));
 
-const issue = (record, identifier = "LOR-1") => issueRunMemory({ tenant, record, identifier, runsDir });
+const issue = (record, identifier = "ENG-1") => issueRunMemory({ tenant, record, identifier, runsDir });
 
 test("the owner's run reads and writes the owner's bank, and an issue or repo run tags its writes with the repository", () => {
   const forIssue = issue({ kind: "issue", repoName: "Vera" });

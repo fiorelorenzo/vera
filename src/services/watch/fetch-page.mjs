@@ -1,6 +1,6 @@
 // `fetchPage(url) -> { url, text }`: the one function the watch engine reads the web through.
 //
-// It is the web reader's own fetch (`src/services/websearch/web-fetch.mjs`, LOR-523), so a watch
+// It is the web reader's own fetch (`src/services/websearch/web-fetch.mjs`), so a watch
 // is held to exactly the policy `web_fetch` is: http(s) only, public addresses only judged on
 // the address the socket really connects to, every redirect hop judged again, no credentials or
 // cookies, a 15 s timeout and a 2 MiB cap. There is no second guard here on purpose. What this

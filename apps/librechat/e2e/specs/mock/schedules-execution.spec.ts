@@ -54,7 +54,7 @@ async function readSchedule(page: Page, token: string, id: string): Promise<Sche
   return list.schedules.find((s) => s.id === id);
 }
 
-/** Scheduled chats are a page of their own (LOR-1067): its table lists one row per schedule. */
+/** Scheduled chats are a page of their own: its table lists one row per schedule. */
 async function openSchedulesPage(page: Page) {
   await page.getByRole('button', { name: 'Scheduled chats' }).click();
   await expect(page).toHaveURL(/\/schedules/, { timeout: 15000 });

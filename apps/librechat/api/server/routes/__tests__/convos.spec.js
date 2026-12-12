@@ -2194,7 +2194,7 @@ describe('Convos Routes', () => {
     });
   });
 
-  describe('PUT /convos/:conversationId/model-override (LOR-703)', () => {
+  describe('PUT /convos/:conversationId/model-override', () => {
     const { setConvoModelOverride } = require('~/models');
     const registry = {
       anthropic: { sonnet: { providerId: 'claude', providerKind: 'anthropic' } },

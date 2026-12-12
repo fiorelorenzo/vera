@@ -1,6 +1,6 @@
-// LOR-641: how the Settings service (src/services/settings) applies a change to the compose installation, whose services are containers.
+// How the Settings service (src/services/settings) applies a change to the compose installation, whose services are containers.
 // The service hands each step of an apply plan to an executor (`{ run(step) }`, `executors.mjs`), and this is
-// the only one (LOR-1126). Five steps:
+// the only one. Five steps:
 //
 //   preflight    render a copy of the changed tenant to see that it renders (`veractl render all --preflight`)
 //   apply        `veractl apply --class sync|render|doctor`, which runs `docker compose up`

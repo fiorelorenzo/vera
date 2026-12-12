@@ -719,7 +719,7 @@ router.post('/pin', validateConvoAccess, async (req, res) => {
 });
 
 /**
- * TENANT-ONLY (LOR-703): sets or clears the model this conversation is pinned to, a `<provider id>/<model id>` reference. A
+ * TENANT-ONLY: sets or clears the model this conversation is pinned to, a `<provider id>/<model id>` reference. A
  * dedicated route, not the generic update, so the person's allowed list is checked before the choice is stored; the head checks
  * it again on every turn.
  * @route PUT /:conversationId/model-override

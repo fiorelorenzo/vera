@@ -1,4 +1,4 @@
-// LOR-779: which coding-agent runs are working right now, read from the run records the dispatch service keeps in the services' home
+// Which coding-agent runs are working right now, read from the run records the dispatch service keeps in the services' home
 // (`<svc home>/.local/state/agent-pickup/runs/<slug>.json`), with the same rules dispatch counts a live run by (`internalReserve` in src/services/dispatch/dispatch.mjs): a record
 // that says `starting` or `running`, that is not a dry run, whose worktree still exists once it is running, and that did not sit in `starting` for ten minutes (its child died).
 // An update replaces the services a run lives in only when this says there are none (`plan.mjs`, `AGENT_GROUP`).

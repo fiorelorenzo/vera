@@ -1,11 +1,11 @@
 #!/bin/sh
-# Installs Vera on a machine that has nothing but Docker (LOR-641, docs/install.md).
+# Installs Vera on a machine that has nothing but Docker (docs/install.md).
 #
 #   ./install.sh --registry ghcr.io/<owner> --head-image <ref> [installer options]
 #   ./install.sh --source <checkout of this repository> --head-image <ref> [installer options]
-#   ./install.sh [--root <dir>] backup  [--out <dir>] [--passphrase-file <f> | --key-file <f> | --new-key-file <f>]   (LOR-778, docs/install.md)
+#   ./install.sh [--root <dir>] backup  [--out <dir>] [--passphrase-file <f> | --key-file <f> | --new-key-file <f>]   (docs/install.md)
 #   ./install.sh [--root <dir>] restore <archive> [--passphrase-file <f> | --key-file <f>] [--force]
-#   ./install.sh --registry <prefix> --release <version> [installer options]                       (a release: images pinned by digest, LOR-779)
+#   ./install.sh --registry <prefix> --release <version> [installer options]                       (a release: images pinned by digest)
 #   ./install.sh [--root <dir>] version [--check]                                                    (what runs, and the newest release)
 #   ./install.sh [--root <dir>] update [--to <version>] [--dry-run]                                  (no downtime, goes back by itself when its own check fails)
 #   ./install.sh [--root <dir>] rollback [--allow-downtime]                                          (back to the release the last update replaced)
@@ -115,7 +115,7 @@ if [ -n "$SOURCE" ]; then
   docker build -f "$SOURCE/deploy/install/Dockerfile" --target services -t "$SERVICES_IMAGE" "$SOURCE"
   docker build -f "$SOURCE/deploy/install/Dockerfile" --target worker -t "$WORKER_IMAGE" "$SOURCE"
 elif [ -n "$RELEASE" ]; then
-  # A release (LOR-779): one small image of labels names the head, services, worker and browser images, each by digest. What runs is those digests, and the installation
+  # A release: one small image of labels names the head, services, worker and browser images, each by digest. What runs is those digests, and the installation
   # records the version, so `veractl update` knows what it is updating from.
   [ -n "$REGISTRY" ] || die "--release needs --registry <prefix> (or VERA_REGISTRY)"
   REGISTRY="${REGISTRY%/}"

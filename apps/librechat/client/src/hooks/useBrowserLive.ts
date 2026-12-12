@@ -139,7 +139,7 @@ function useLiveSse<T>(
         setStream({ state, receivedAt: Date.now(), status: 'live' });
       });
       // Once per stream: an `error` or an `abort` is followed by the close `onSseClosed` reports too, and a stream the head
-      // ended on purpose (an update's drain, LOR-963) reports only that close.
+      // ended on purpose (an update's drain) reports only that close.
       const current = sse;
       const reconnect = (failure?: SSEvent) => {
         if (closed || sse !== current) {
@@ -179,7 +179,7 @@ function useLiveSse<T>(
 /**
  * `GET /api/tenant/browser/stream?pictures=0|1`: the panel's stream. Connected only while the panel is on screen (`enabled`) and
  * the page is visible (`paused` false): a closed panel or a hidden page keeps nothing connected, so the host takes no picture for
- * nobody. A closed panel forgets what it held; a hidden page does not (LOR-1157). `pictures` is asked for with it, and flipping it
+ * nobody. A closed panel forgets what it held; a hidden page does not. `pictures` is asked for with it, and flipping it
  * opens a new connection.
  */
 export function useBrowserLiveStream(
@@ -197,7 +197,7 @@ export function useBrowserLiveStream(
 }
 
 /**
- * `GET /api/tenant/browser/activity` (LOR-983): the light feed the head keeps open for as long as it is open, panel or no panel:
+ * `GET /api/tenant/browser/activity`: the light feed the head keeps open for as long as it is open, panel or no panel:
  * per profile whether it runs, who holds it and when its tabs last moved, with no picture, title or address. It is what tells
  * the head, with the panel closed, that a browser is in use.
  */

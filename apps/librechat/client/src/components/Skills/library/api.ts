@@ -106,7 +106,7 @@ export function useHistory(
   );
 }
 
-/** In how many conversations of the person each skill was reached for over a window, from the skills service (LOR-1079). A skill never reached for is absent. */
+/** In how many conversations of the person each skill was reached for over a window, from the skills service. A skill never reached for is absent. */
 export type SkillUsage = {
   days: number;
   since: string | null;

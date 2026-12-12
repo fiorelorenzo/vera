@@ -38,18 +38,18 @@ const summary = (
   startedAt: '2026-10-22T10:00:00.000Z',
   finishedAt: null,
   exitCode: null,
-  branch: 'agent/lor-1',
+  branch: 'agent/eng-1',
   conversationId: CONV,
   ...overrides,
 });
 
 const start = (overrides: Record<string, unknown> = {}) => ({
   runId: 'run-1',
-  identifier: 'LOR-1',
+  identifier: 'ENG-1',
   kind: 'issue',
   title: 'Fix the login',
   repo: 'vera',
-  branch: 'agent/lor-1',
+  branch: 'agent/eng-1',
   state: 'starting',
   conversationId: CONV,
   ...overrides,
@@ -128,7 +128,7 @@ describe("the card from the start tool's own result", () => {
     expect(within(card()).getByTestId('agent-state-pill')).toHaveTextContent('Working');
     expect(line()).toHaveTextContent('Starting up');
     expect(card()).toHaveTextContent('vera');
-    expect(card()).toHaveTextContent('agent/lor-1');
+    expect(card()).toHaveTextContent('agent/eng-1');
     expect(card().className).toContain('border-border-light');
     // Nothing to open yet: the run is not in the list.
     expect(screen.queryByTestId('agent-launch-open')).not.toBeInTheDocument();
@@ -149,7 +149,7 @@ describe("the card from the start tool's own result", () => {
     expect(card()).toHaveAttribute('data-source', 'seed');
     release([
       summary({
-        identifier: 'LOR-1',
+        identifier: 'ENG-1',
         waitingOn: {
           question: 'Which month?',
           options: null,
@@ -183,7 +183,7 @@ describe("the card from the start tool's own result", () => {
     (_name, waitingOn, text) => {
       const client = newClient();
       client.setQueryData(runsOfConversationKey(CONV), [
-        summary({ identifier: 'LOR-1', waitingOn: { ...waitingOn } }),
+        summary({ identifier: 'ENG-1', waitingOn: { ...waitingOn } }),
       ]);
       mount(client);
       expect(line().textContent).toBe(text);
@@ -194,7 +194,7 @@ describe("the card from the start tool's own result", () => {
     const client = newClient();
     client.setQueryData(runsOfConversationKey(CONV), [
       summary({
-        identifier: 'LOR-1',
+        identifier: 'ENG-1',
         waitingOn: { question: 'Go?', options: null, askedAt: 'x', kind: 'gate' },
       }),
     ]);
@@ -205,7 +205,7 @@ describe("the card from the start tool's own result", () => {
     expect(line().className).toContain('text-status-warning');
     expect(line()).toHaveTextContent('Asks for permission: Go?');
     await act(async () => {
-      client.setQueryData(runsOfConversationKey(CONV), [summary({ identifier: 'LOR-1' })]);
+      client.setQueryData(runsOfConversationKey(CONV), [summary({ identifier: 'ENG-1' })]);
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(card()).toHaveAttribute('data-state', 'running');
@@ -226,7 +226,7 @@ describe("the card from the start tool's own result", () => {
   ])('follows the run to the end: %s', (_name, patch, pill, text) => {
     const client = newClient();
     client.setQueryData(runsOfConversationKey(CONV), [
-      summary({ identifier: 'LOR-1', finishedAt: '2026-10-22T10:30:00.000Z', ...patch }),
+      summary({ identifier: 'ENG-1', finishedAt: '2026-10-22T10:30:00.000Z', ...patch }),
     ]);
     mount(client);
     expect(within(card()).getByTestId('agent-state-pill')).toHaveTextContent(pill);
@@ -237,14 +237,14 @@ describe("the card from the start tool's own result", () => {
 
   it('finds its run in the list whatever the case of the identifier', () => {
     const client = newClient();
-    client.setQueryData(runsOfConversationKey(CONV), [summary({ identifier: 'lor-1' })]);
+    client.setQueryData(runsOfConversationKey(CONV), [summary({ identifier: 'eng-1' })]);
     mount(client);
     expect(card()).toHaveAttribute('data-source', 'live');
   });
 
   it('does not take another agent of the conversation for its own', () => {
     const client = newClient();
-    client.setQueryData(runsOfConversationKey(CONV), [summary({ identifier: 'LOR-99' })]);
+    client.setQueryData(runsOfConversationKey(CONV), [summary({ identifier: 'ENG-99' })]);
     mount(client);
     expect(card()).toHaveAttribute('data-state', 'closed');
     expect(card()).toHaveAttribute('data-source', 'seed');
@@ -254,7 +254,7 @@ describe("the card from the start tool's own result", () => {
 describe('Open', () => {
   it('asks the panel to open that agent', () => {
     const client = newClient();
-    client.setQueryData(runsOfConversationKey(CONV), [summary({ identifier: 'LOR-1' })]);
+    client.setQueryData(runsOfConversationKey(CONV), [summary({ identifier: 'ENG-1' })]);
     const opened = jest.fn();
     const listener = (event: Event) => opened((event as CustomEvent<string>).detail);
     window.addEventListener(OPEN_AGENT_EVENT, listener);
@@ -264,7 +264,7 @@ describe('Open', () => {
     fireEvent.click(open);
     window.removeEventListener(OPEN_AGENT_EVENT, listener);
     expect(opened).toHaveBeenCalledTimes(1);
-    expect(opened).toHaveBeenCalledWith('LOR-1');
+    expect(opened).toHaveBeenCalledWith('ENG-1');
   });
 });
 
@@ -282,7 +282,7 @@ describe('a run the list does not have', () => {
   });
 
   it('never shows the run of another conversation: the list drops it, and the card reads closed', async () => {
-    answerWith([summary({ identifier: 'LOR-1', conversationId: OTHER })]);
+    answerWith([summary({ identifier: 'ENG-1', conversationId: OTHER })]);
     mount(newClient());
     await waitFor(() => expect(card()).toHaveAttribute('data-state', 'closed'));
     expect(screen.queryByTestId('agent-launch-open')).not.toBeInTheDocument();
@@ -298,7 +298,7 @@ describe('a run the list does not have', () => {
 describe('what the card refuses to draw', () => {
   it('draws nothing for a start that was made in another conversation', () => {
     const client = newClient();
-    client.setQueryData(runsOfConversationKey(CONV), [summary({ identifier: 'LOR-1' })]);
+    client.setQueryData(runsOfConversationKey(CONV), [summary({ identifier: 'ENG-1' })]);
     mount(client, { attachments: [attachment(start({ conversationId: OTHER }))] });
     expect(screen.queryByTestId('agent-launch-card')).not.toBeInTheDocument();
   });
@@ -328,8 +328,8 @@ describe('what the card refuses to draw', () => {
 describe('a message saved before the head carried structured content', () => {
   const output = JSON.stringify({
     runId: 'run-1',
-    identifier: 'LOR-1',
-    branch: 'agent/lor-1',
+    identifier: 'ENG-1',
+    branch: 'agent/eng-1',
   });
 
   it("falls back to the identifier and branch in the tool's text", () => {
@@ -337,14 +337,14 @@ describe('a message saved before the head carried structured content', () => {
     mount(newClient(), { attachments: [], output });
     expect(card()).toHaveAttribute('data-source', 'seed');
     expect(card()).toHaveAccessibleName('Assignment given to omp');
-    expect(screen.getByTestId('agent-launch-title')).toHaveTextContent('LOR-1');
-    expect(card()).toHaveTextContent('agent/lor-1');
+    expect(screen.getByTestId('agent-launch-title')).toHaveTextContent('ENG-1');
+    expect(card()).toHaveTextContent('agent/eng-1');
     expect(line()).toHaveTextContent('Starting up');
   });
 
   it('takes its title from the run once the list has it', () => {
     const client = newClient();
-    client.setQueryData(runsOfConversationKey(CONV), [summary({ identifier: 'LOR-1' })]);
+    client.setQueryData(runsOfConversationKey(CONV), [summary({ identifier: 'ENG-1' })]);
     mount(client, { attachments: [], output });
     expect(card()).toHaveAttribute('data-source', 'live');
     expect(screen.getByTestId('agent-launch-title')).toHaveTextContent('Live subject');
@@ -421,7 +421,7 @@ describe('the agent logo and the kind label', () => {
   it('follows a finished research to its end with no repo line, then says what it finished', async () => {
     answerWith([
       summary({
-        identifier: 'LOR-1',
+        identifier: 'ENG-1',
         kind: 'research',
         repo: null,
         branch: null,
@@ -445,13 +445,13 @@ describe('the agent logo and the kind label', () => {
   });
 });
 
-describe("the agent's cost on its card (LOR-724)", () => {
+describe("the agent's cost on its card", () => {
   const cost = () => screen.getByTestId('agent-launch-cost');
 
   it('shows what a running agent reports so far, live', () => {
     const client = newClient();
     client.setQueryData(runsOfConversationKey(CONV), [
-      summary({ identifier: 'LOR-1', liveUsage: { costUsd: 0.4321 } }),
+      summary({ identifier: 'ENG-1', liveUsage: { costUsd: 0.4321 } }),
     ]);
     mount(client);
     expect(cost()).toHaveTextContent('Cost so far $0.43');
@@ -462,7 +462,7 @@ describe("the agent's cost on its card (LOR-724)", () => {
     const client = newClient();
     client.setQueryData(runsOfConversationKey(CONV), [
       summary({
-        identifier: 'LOR-1',
+        identifier: 'ENG-1',
         state: 'done',
         finishedAt: '2026-10-22T10:30:00.000Z',
         usage: { costUsd: 0.5 },
@@ -479,7 +479,7 @@ describe("the agent's cost on its card (LOR-724)", () => {
     const client = newClient();
     client.setQueryData(runsOfConversationKey(CONV), [
       summary({
-        identifier: 'LOR-1',
+        identifier: 'ENG-1',
         state: 'done',
         finishedAt: '2026-10-22T10:30:00.000Z',
         usage: { inputTokens: 10, costUsd: null },
@@ -493,7 +493,7 @@ describe("the agent's cost on its card (LOR-724)", () => {
 
   it('says none is reported yet while a running agent has said no cost', () => {
     const client = newClient();
-    client.setQueryData(runsOfConversationKey(CONV), [summary({ identifier: 'LOR-1' })]);
+    client.setQueryData(runsOfConversationKey(CONV), [summary({ identifier: 'ENG-1' })]);
     mount(client);
     expect(cost()).toHaveTextContent('No cost reported yet');
   });
@@ -502,7 +502,7 @@ describe("the agent's cost on its card (LOR-724)", () => {
     const client = newClient();
     client.setQueryData(runsOfConversationKey(CONV), [
       summary({
-        identifier: 'LOR-1',
+        identifier: 'ENG-1',
         state: 'done',
         finishedAt: '2026-10-22T10:30:00.000Z',
         usage: { costUsd: 0 },

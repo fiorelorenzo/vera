@@ -1,4 +1,4 @@
-// LOR-529: the one listener a client voice's browser container publishes.
+// The one listener a client voice's browser container publishes.
 //
 // chrome-devtools-mcp speaks stdio only (1.10.1 has no HTTP transport), and the Chrome it
 // drives must stay private to the container. This file sits between the two and the host:
@@ -11,17 +11,17 @@
 // browser and has no authentication of its own. Everything that can change the browser goes
 // through `/mcp`, which needs the per-instance bearer, and `/mcp` is what the guard shim
 // fronts on the other side (`guard/mcp-http-client.mjs`). The one other door
-// that needs the same bearer is `POST /cdp` (LOR-765), which carries `Storage.setCookies` and
+// that needs the same bearer is `POST /cdp`, which carries `Storage.setCookies` and
 // `Storage.getCookies` for the cookie import a person starts in Settings, the three window calls the full-screen fit makes
 // (`Target.getTargets`, `Browser.getWindowForTarget`, `Browser.setWindowBounds`), and the two that close the tabs a Google sign-in left
-// (LOR-1134: `Target.closeTarget`, and `Target.createTarget` for the blank tab that keeps the browser's last window open), and nothing else.
+// (`Target.closeTarget`, and `Target.createTarget` for the blank tab that keeps the browser's last window open), and nothing else.
 //
-// The screen a person takes over (LOR-764, `screen.mjs`): `POST /screen` (bearer) opens and closes it and runs the six `xrandr`
+// The screen a person takes over (`screen.mjs`): `POST /screen` (bearer) opens and closes it and runs the six `xrandr`
 // calls the fit makes, and `GET /websockify` (a WebSocket upgrade, bearer required like every door that can change the browser,
 // then refused unless a handoff opened it and unless it comes from outside the container's own loopback) carries the display's VNC
-// stream (LOR-777: until then the upgrade took no bearer, so anything that reached the port during a handoff could drive the screen).
+// stream (until then the upgrade took no bearer, so anything that reached the port during a handoff could drive the screen).
 //
-// The raw debugging door (LOR-932), `/cdp-raw`: Chrome's own DevTools HTTP endpoints (`/json/version`, `/json/list`, `/json`, `/json/new`, `/json/close/<id>`, `/json/activate/<id>`) and its
+// The raw debugging door, `/cdp-raw`: Chrome's own DevTools HTTP endpoints (`/json/version`, `/json/list`, `/json`, `/json/new`, `/json/close/<id>`, `/json/activate/<id>`) and its
 // WebSocket endpoints (`/devtools/browser/<id>`, `/devtools/page/<id>`), proxied to the container's own loopback port, for a person's coding agents that drive the profile with a
 // DevTools client. It is full control of the browser, so every path of it, the WebSocket upgrade included, needs the same bearer `/mcp` takes, and nothing else of Chrome's port is
 // served. The addresses in Chrome's answers (`webSocketDebuggerUrl`, `devtoolsFrontendUrl`) are rewritten to the front's own base as the caller reached it (its `Host` header and
@@ -30,7 +30,7 @@
 // One unauthenticated path exists:
 //   GET /health        200 once Chrome answers CDP, nothing else in the body
 // `GET /json/version` (Chrome's own answer, minus the websocket URLs) and `GET /json/list` (the open pages: url, title, id) need the bearer like everything else
-// (LOR-777: until then a process that merely reached the port read another person's open pages). Their callers send it: the shim from its mount's `BROWSER_TOKEN`, the
+// (until then a process that merely reached the port read another person's open pages). Their callers send it: the shim from its mount's `BROWSER_TOKEN`, the
 // services that hold the master secret from the bearer they derive for the profile.
 //
 // One child serves every client. chrome-devtools-mcp requires an explicit `pageId` on its
@@ -65,7 +65,7 @@ function onLines(stream, onLine) {
 
 const MAX_BODY = 1024 * 1024;
 
-// The one door to the browser's own protocol, for the cookie import (LOR-765): a cookie export of a few thousand cookies is larger than an MCP call,
+// The one door to the browser's own protocol, for the cookie import: a cookie export of a few thousand cookies is larger than an MCP call,
 // and the only two commands it carries. Anything else is refused: the bearer opens the MCP surface already, and this is not a way around it.
 const MAX_CDP_BODY = 4 * 1024 * 1024;
 const CDP_METHODS = new Set(["Storage.setCookies", "Storage.getCookies", "Target.getTargets", "Browser.getWindowForTarget", "Browser.setWindowBounds", "Target.closeTarget", "Target.createTarget"]);
@@ -315,7 +315,7 @@ export function createFront({ token, cdpUrl, mcp, screen = null }) {
         }
       }
       if (req.method === "GET" && (url.pathname === "/json/version" || url.pathname === "/json/list")) {
-        // The open pages' addresses and titles are the person's: the profile's bearer (LOR-777). The answer still carries no websocket address.
+        // The open pages' addresses and titles are the person's: the profile's bearer. The answer still carries no websocket address.
         if (!bearerMatches(req.headers.authorization, token)) return reply(401, { error: "unauthorized" });
         try {
           return reply(200, scrub(await cdpGet(url.pathname)));

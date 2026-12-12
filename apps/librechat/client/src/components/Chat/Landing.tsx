@@ -78,8 +78,8 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
     isTemporary || startupConfig?.interface?.landingHeading === 'greeting'
       ? ''
       : (entity?.name ?? brandedSpecLabel);
-  /** Only the temporary chat keeps a line under its heading. A voice's own description is no longer shown on the new chat screen
-   *  (LOR-762): what sits under the greeting is the person's quick prompts. */
+  /** Only the temporary chat keeps a line under its heading. A voice's own description is no longer shown on the new chat screen:
+   * what sits under the greeting is the person's quick prompts. */
   const description = isTemporary ? localize('com_ui_temporary_description') : '';
   /** The conversation names a voice but the list of voices has not answered yet: who is speaking is not known, so the heading
    *  holds its place instead of showing the tenant's greeting and then swapping it for the voice's name. */
@@ -92,7 +92,7 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
       : undefined;
 
   const scheduledGreeting = useGreeting(user?.name);
-  /** The root voice's face, large above its greeting: it takes the mark's place where this person sees it (LOR-1014). */
+  /** The root voice's face, large above its greeting: it takes the mark's place where this person sees it. */
   const faceOnLanding = useIsRootAgent(conversation?.agent_id) && !isTemporary && !identityPending;
 
   /** A heading that wraps switches the block to a column, which gives the text its full width, so it fits on one line again; the row

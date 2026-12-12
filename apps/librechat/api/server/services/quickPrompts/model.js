@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Quick prompts").
  *
- * The one model call the quick prompts job makes (LOR-762): a short completion on the model the tenant names
+ * The one model call the quick prompts job makes: a short completion on the model the tenant names
  * (`models.services.quickPrompts`, by default the title model), reached the way the head reaches any model: the LibreChat endpoint
  * the reference names (`TENANT_MODEL_PROVIDERS`, `tenantModel.resolveRef`), its own credentials and options (`getProviderConfig`,
  * what a conversation's title uses), with no person's request behind it. The request handed to the endpoint is a plain object
@@ -29,7 +29,7 @@ const db = require('~/models');
 /**
  * The answer is a handful of short lines (about 200 tokens at four prompts), but a model that thinks before it answers spends the
  * same ceiling on its thinking: at 600, Haiku 5.5 on a plan spent all of it thinking and returned no text at all (measured
- * 2026-11-30, LOR-973, `stop_reason: max_tokens`; with room it used about 1,000). The ceiling is room, not a target.
+ * 2026-11-30, `stop_reason: max_tokens`; with room it used about 1,000). The ceiling is room, not a target.
  */
 const MAX_OUTPUT_TOKENS = 4096;
 const TIMEOUT_MS = 60_000;
@@ -77,7 +77,7 @@ function usageOf(response) {
  * One completion for `user`.
  * @param {{ system: string, user: string, model: string, context?: string, signal?: AbortSignal }} request `model` is a reference,
  * `<provider id>/<model id>`; `context` names the ledger row (`quick-prompts` by default) and the service in a refusal; `signal`
- * stops the call early (the approval card composer's budget, LOR-993), on top of the 60 second ceiling
+ * stops the call early (the approval card composer's budget), on top of the 60 second ceiling
  * @param {{ _id?: unknown, id?: string, email?: string, role?: string }} person
  * @param {Function} [routes] the accounts a person may spend (the Settings service's route), injectable for a spec
  * @returns {Promise<{ text: string, usage: { promptTokens: number, completionTokens: number } }>}

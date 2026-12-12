@@ -43,7 +43,7 @@ export default function useUnifiedSidebarLinks() {
   );
   const insightsFeatureEnabled = startupConfig?.insightsEnabled === true;
   const isInsightsRoute = location.pathname.startsWith('/insights');
-  /** Product patch (LOR-696): what the server says this person's role sees; a page the role lacks is not offered, and its
+  /** Product patch: what the server says this person's role sees; a page the role lacks is not offered, and its
    * routes answer 403 whatever the rail shows. */
   const { sees } = useTenantSections();
   /** Product patch: the artifacts page's entry, only where the deployment mounts the artifacts. */
@@ -52,7 +52,7 @@ export default function useUnifiedSidebarLinks() {
   const memoryBrowserEnabled = startupConfig?.memoryBrowserEnabled === true && sees('memory');
   const approvalsEnabled = sees('approvals');
   const openArtifacts = useOpenArtifactsCount(artifactsEnabled && !!user);
-  /** Chat pianificate (LOR-1080): a page of the rail, with a count of the results the person has not opened. */
+  /** Chat pianificate: a page of the rail, with a count of the results the person has not opened. */
   const schedules = useSchedulesEntry(interfaceConfig);
   const { data: insightsAccess, isLoading: isInsightsAccessLoading } = useInsightsAccessQuery(
     user?.id,
@@ -177,8 +177,8 @@ export default function useUnifiedSidebarLinks() {
             } as NavLink,
           ]
         : []),
-      /** Impostazioni (LOR-1048): one page for everyone, the person's own sections and, for an administrator, the Amministrazione group inside it.
-       * Connections moved into it (LOR-1078), so it is the last of the common list and never of the administration group. */
+      /** Impostazioni: one page for everyone, the person's own sections and, for an administrator, the Amministrazione group inside it.
+       * Connections moved into it, so it is the last of the common list and never of the administration group. */
       {
         title: 'com_tenant_settings_title',
         label: '',
@@ -192,7 +192,7 @@ export default function useUnifiedSidebarLinks() {
       } as NavLink,
     ];
 
-    /** The administration group (LOR-680): what only a person who holds an administration capability is given. Each entry
+    /** The administration group: what only a person who holds an administration capability is given. Each entry
      * is shown on what the server answered for this person (the Settings service's `/state` for `settings.read`, the
      * insights access route for insights), so a member's sidebar is the list above and nothing else. */
     const showInsights =

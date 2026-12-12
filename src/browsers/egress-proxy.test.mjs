@@ -176,7 +176,7 @@ test("the forwarder pipes bytes both ways to the upstream and closes the client 
   fwd.close();
 });
 
-// ---- `egress: public` (LOR-768): any host, judged by the address it resolves to ---------------------------------------------------------------------------
+// ---- `egress: public`: any host, judged by the address it resolves to ---------------------------------------------------------------------------
 
 /** A public-mode proxy whose names resolve through `answers` (name -> addresses). `loopbackIsPublic` lets a tunnelled request reach the local origin. */
 async function startPublic(answers, { loopbackIsPublic = false, ...over } = {}) {
@@ -271,7 +271,7 @@ test("the default is still the allowlist: no mode and no list reaches nothing, a
   assert.throws(() => createEgressProxy({ mode: "everything" }), /neither allowlist nor public/);
 });
 
-test("the proxy answers only the browser it serves: a peer that is not that browser is cut before a byte is read, even for a host on the allowlist (LOR-777)", async () => {
+test("the proxy answers only the browser it serves: a peer that is not that browser is cut before a byte is read, even for a host on the allowlist", async () => {
   const asked = [];
   // Every test peer is on loopback: the browser's address is the one `allowPeer` is told to accept.
   await startProxy([`allowed.example:${originPort}`], { allowPeer: async (remote) => (asked.push(remote), remote === "10.9.9.9") });

@@ -32,11 +32,11 @@ const { renderShell, injectReset, themeOf } = require('~/server/services/artifac
  *   GET /items/:slug/thumb        one artifact's thumbnail (session; fetched with the Bearer token, drawn from a blob)
  *   GET /items/:slug/ticket       a short-lived ticket for one artifact (session); opening an artifact is asking for
  *                                 its ticket, so an unseen one is marked seen at the artifacts service here
- *   GET /view/:ticket/            the frame (LOR-758): a small shell document with the standard sheet, whose one child is the
+ *   GET /view/:ticket/            the frame: a small shell document with the standard sheet, whose one child is the
  *                                 artifact's page; what the head's viewer frames and what "Open in a new tab" opens
  *   GET /view/:ticket/*path       the artifact's own files, under the ticket and no session; a page (`text/html`) is sent whole
  *                                 with one rule put in that zeroes its own `html` and `body` margin
- *   GET /public/:slug/:token/     the same frame, for anyone holding the public link the owner turned on (LOR-760); `*path` as above
+ *   GET /public/:slug/:token/     the same frame, for anyone holding the public link the owner turned on; `*path` as above
  *
  * The public link has no session and no ticket: the credential is a 192-bit secret the artifacts service wrote into the manifest, read
  * on every request (`isPublicLink`), so turning it off or closing the artifact ends it with the next one. It is served by the same
@@ -352,13 +352,13 @@ async function serveTicket(req, res) {
   return serveArtifact(req, res, verifyTicket(req.params.ticket), segmentsOf(req));
 }
 
-/** The public link (LOR-760): `slug` when `token` is that artifact's link right now, else `null`. */
+/** The public link: `slug` when `token` is that artifact's link right now, else `null`. */
 async function publicSlug(req) {
   const { slug, token } = req.params;
   return SLUG.test(slug) && (await isPublicLink(slug, token)) ? slug : null;
 }
 
-/** The head's public page for a public link that no longer opens (LOR-879); `client/src/routes/index.tsx` holds the route. */
+/** The head's public page for a public link that no longer opens; `client/src/routes/index.tsx` holds the route. */
 const UNAVAILABLE_PAGE = '/artifact-unavailable';
 
 /** A person following a link in a tab: the browser's own navigation of a top-level document, never a frame, a fetch or a file. */

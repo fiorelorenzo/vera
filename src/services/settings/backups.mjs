@@ -1,4 +1,4 @@
-// LOR-778: the owner's backup, from the Settings area. The same code `veractl backup` runs (`src/install/backup`), started from the service the
+// The owner's backup, from the Settings area. The same code `veractl backup` runs (`src/install/backup`), started from the service the
 // head already talks to, for the one person whose copy it is: a backup holds every credential and the vault key, so it is the installation's
 // owner's alone (`access.owner`), never an administrator's.
 //

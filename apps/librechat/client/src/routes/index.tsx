@@ -115,7 +115,7 @@ export const router = createBrowserRouter(
       element: <ShareEntry />,
       errorElement: <RouteErrorBoundary />,
     },
-    /** A public artifact link that no longer opens lands here, signed in or not (LOR-879). */
+    /** A public artifact link that no longer opens lands here, signed in or not. */
     {
       path: 'artifact-unavailable',
       element: <ArtifactUnavailableRoute />,
@@ -153,7 +153,7 @@ export const router = createBrowserRouter(
           element: <ResetPassword />,
         },
         {
-          /** TENANT-ONLY (LOR-780): an invite or reset link an administrator made; the token is in the fragment. */
+          /** TENANT-ONLY: an invite or reset link an administrator made; the token is in the fragment. */
           path: 'invite',
           element: <AcceptInvite />,
         },
@@ -241,7 +241,7 @@ export const router = createBrowserRouter(
                   lazy: loadApprovalLedgerView,
                 },
                 {
-                  /** Connessioni is a section of Impostazioni (LOR-1078): the old address and its `?tab=` and wizard links redirect. */
+                  /** Connessioni is a section of Impostazioni: the old address and its `?tab=` and wizard links redirect. */
                   path: 'connections',
                   element: <ConnectionsRedirect />,
                 },
@@ -270,7 +270,7 @@ export const router = createBrowserRouter(
                   lazy: loadSkillsView,
                 },
                 {
-                  /** TENANT-ONLY (LOR-924): the always-on rules, the first entry of the skills list. */
+                  /** TENANT-ONLY: the always-on rules, the first entry of the skills list. */
                   path: 'skills/rules',
                   lazy: loadSkillsView,
                 },
@@ -291,7 +291,7 @@ export const router = createBrowserRouter(
                   lazy: loadProjectWorkspace,
                 },
                 {
-                  /** An address that matches nothing: a calm page inside the frame, not the crash page (LOR-1060). */
+                  /** An address that matches nothing: a calm page inside the frame, not the crash page. */
                   path: '*',
                   element: <NotFound />,
                 },

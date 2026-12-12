@@ -1,4 +1,4 @@
-// What omp in a container is given to spend the person's accounts of the subscription pool (LOR-811): the agents' relay's origin and the run's own token, by the names
+// What omp in a container is given to spend the person's accounts of the subscription pool: the agents' relay's origin and the run's own token, by the names
 // it reads. The relay is `src/services/dispatch/agent-relay.mjs`; the token is bound to the run and its person and is never the proxy's key, and no prefix goes into any of it.
 // A value reaches the container by NAME (`agent-container.mjs`): it is in the supervisor's environment and the docker CLI's, never in an argument or a file.
 

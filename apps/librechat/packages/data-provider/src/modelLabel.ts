@@ -1,7 +1,7 @@
 const ACRONYMS = new Set(['gpt', 'llm', 'ai', 'glm']);
 
 /**
- * TENANT-ONLY (LOR-729): a readable name for a model id no catalog labels, so a chip never shows a raw id:
+ * TENANT-ONLY: a readable name for a model id no catalog labels, so a chip never shows a raw id:
  * `claude-opus-5-5` -> "Claude Opus 5.5", `gpt-5-mini` -> "GPT 5 mini". A trailing date (`-20251001`) is dropped, a vendor
  * prefix (`anthropic/`) too, and two short numbers in a row read as a version (`5-5` -> `5.5`).
  */

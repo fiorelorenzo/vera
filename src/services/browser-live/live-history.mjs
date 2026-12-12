@@ -1,4 +1,4 @@
-// LOR-601, LOR-602: what the live browser panel shows of a tab, reduced from what Chrome reports.
+// What the live browser panel shows of a tab, reduced from what Chrome reports.
 //
 // Pure functions, no I/O. Two rules run through all of them. The address the panel shows is the origin and the path,
 // never the query, the fragment or credentials (an OAuth redirect or a magic link carries its secret there, and the

@@ -14,7 +14,7 @@ import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
 /**
- * The few shapes every settings area is made of (LOR-681): a drawn card, a titled block, a callout, a pick-from-a-set list, an
+ * The few shapes every settings area is made of: a drawn card, a titled block, a callout, a pick-from-a-set list, an
  * "Advanced" disclosure, a step-by-step dialog and the skeleton an area shows while it loads. Colours and radii are the
  * fork's own tokens; every motion is behind `motion-safe`, so `prefers-reduced-motion` gets none of it.
  */
@@ -490,7 +490,7 @@ export function FormRow({
 }
 
 /**
- * Copies a sign-in link, so the person can open it in another browser or Chrome profile than this one (LOR-843). Where the page has no
+ * Copies a sign-in link, so the person can open it in another browser or Chrome profile than this one. Where the page has no
  * clipboard, or the browser refuses the copy, the link is shown in a field to copy by hand.
  */
 export function CopyLink({ link }: { link: string }) {

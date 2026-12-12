@@ -185,7 +185,7 @@ function Mode({
 }
 
 /**
- * How the person's own assignments ask them for approval (LOR-1120), on their own settings page: omp's approval mode, the shell commands that always ask or never ask and the
+ * How the person's own assignments ask them for approval, on their own settings page: omp's approval mode, the shell commands that always ask or never ask and the
  * folders that always ask. Saved at once, as a service call. The Settings service keeps it per person and holds it to their role: what the role does not allow is greyed
  * out and said, and a choice looser than the role allows is shown with what an assignment is actually started with.
  */

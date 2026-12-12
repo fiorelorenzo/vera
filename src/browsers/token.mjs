@@ -1,4 +1,4 @@
-// LOR-529: one bearer per browser instance, derived from one master secret.
+// One bearer per browser instance, derived from one master secret.
 //
 // `HMAC-SHA256(master, "vera-browser:<tenant>:<profile>")`, hex. The pattern is OpenDots'
 // per-computer credential (`deployment/computers/harden-supervisor.mjs`, MIT): a supervisor

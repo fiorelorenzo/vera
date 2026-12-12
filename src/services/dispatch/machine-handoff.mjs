@@ -1,4 +1,4 @@
-// LOR-946: a connected machine's coding agent asks for a screen handoff.
+// A connected machine's coding agent asks for a screen handoff.
 //
 // The head's machine relay (`apps/librechat/.../machinesRemote.js`) calls dispatch's `/handoff/<profile>` surface as the machine's person and
 // names the machine in `x-vera-machine`, which it sets only after the machine's key was checked. The handoff is then the same one

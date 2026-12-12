@@ -1,4 +1,4 @@
-// LOR-932: the half of "who owns a browser profile and which voices use it" that is a change to the tenant file. A profile's browser mount
+// The half of "who owns a browser profile and which voices use it" that is a change to the tenant file. A profile's browser mount
 // (`browser-<profile>`, a server whose `--browserUrl` names the profile's debugging port) carries its `owner`, and the voices that use it
 // are the voices whose `servers` list names the mount (`docs/servers/browser-container.md`, "tenant.yaml"). This file turns "this
 // profile is now Alice's, and these voices use it" into the operations of one change on `tenant.yaml`; `browsers.mjs` decides who may ask and makes the change

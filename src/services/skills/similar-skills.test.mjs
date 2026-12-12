@@ -1,4 +1,4 @@
-// The comparison that keeps a writer from creating a second skill of a subject (LOR-929), on the descriptions of real skills of the owner's
+// The comparison that keeps a writer from creating a second skill of a subject, on the descriptions of real skills of the owner's
 // library: pairs that are one subject are flagged, unrelated ones and pairs that only point at each other are not.
 import { test } from "node:test";
 import assert from "node:assert/strict";

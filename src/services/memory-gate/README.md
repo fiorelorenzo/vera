@@ -1,8 +1,8 @@
 # Memory Defense: every bank protected
 
-Verified 2026-09-11 (LOR-212): `GET /v1/default/banks/<id>/config` returns
+Verified 2026-09-11: `GET /v1/default/banks/<id>/config` returns
 `memory_defense.enabled: true` for **every bank on the tenant**, eleven of them, not the nine
-the issue was filed against. The owner's own bank already carried the policy from LOR-211; the API listing
+the issue was filed against. The owner's own bank already carried the policy from before; the API listing
 also turned up one more bank, created after the 2026-09-10 measurement the issue was based
 on, so it went through `apply-memory-defense.sh` alongside the nine named banks
 (the per-project banks).

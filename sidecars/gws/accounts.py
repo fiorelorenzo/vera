@@ -1,4 +1,4 @@
-"""The hosted Google accounts of an installation, one process each (LOR-766).
+"""The hosted Google accounts of an installation, one process each.
 
 Runs as the entrypoint of the `gws-accounts` compose service, inside the Google Workspace MCP
 image, with the rendered `gws-accounts.json`:

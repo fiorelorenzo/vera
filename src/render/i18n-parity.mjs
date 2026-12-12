@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A key one language has and the other lost (LOR-572, `docs/i18n.md`). Two tables, held to the
+// A key one language has and the other lost (`docs/i18n.md`). Two tables, held to the
 // same rule from a step in `pnpm run check`:
 //
 //   - the fork's client locales, `apps/librechat/client/src/locales/{en,it}/translation.json`:
@@ -15,7 +15,7 @@
 // is a language fact, not a loss (`keysMissingFrom` has the exact rule). A phrasebook leaf that
 // is a function on one side and a list or a string on the other fails too.
 //
-// The fork is a directory of this repo (LOR-629), so both halves always run. `--fork-locales
+// The fork is a directory of this repo, so both halves always run. `--fork-locales
 // <dir>` points the fork half at another directory holding `en/translation.json` and
 // `it/translation.json` (a scratch copy, a checkout elsewhere). A directory missing either file
 // is a failure, never a skip.

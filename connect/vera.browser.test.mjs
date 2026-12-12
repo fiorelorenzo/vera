@@ -1,4 +1,4 @@
-// The browser door (LOR-932): `vera browser list` and `url` against a fake head, a stable port per profile, the token file, and the door itself
+// The browser door: `vera browser list` and `url` against a fake head, a stable port per profile, the token file, and the door itself
 // forwarding a JSON call and a WebSocket to the head with the machine's key while rewriting the head's addresses to its own. Nothing here
 // reaches a real head, browser or service.
 import { test } from "node:test";
@@ -281,7 +281,7 @@ test("install puts the door next to the timer as a user service, once, and disco
   }
 });
 
-// ===== vera browser handoff (LOR-946) =============================================================================================
+// ===== vera browser handoff =============================================================================================
 
 const handoffsAsked = (head) => head.state.requests.filter((r) => r.url.endsWith("/handoff"));
 

@@ -1,4 +1,4 @@
-// LOR-1149: a run's leases, in one place. A coding agent in its container asks its own channel (`/worker/<id>/...`, `server.mjs`) for a lease on a key and reads it, and this file is where
+// A run's leases, in one place. A coding agent in its container asks its own channel (`/worker/<id>/...`, `server.mjs`) for a lease on a key and reads it, and this file is where
 // that request meets the secrets broker (`src/services/secrets-broker`), the only holder of the value.
 //
 //   the credential  the run's own key (`run-key.mjs`, `Authorization: Bearer <key>`), which names one run: a wrong key, an unknown run and the key of an earlier run of the same
@@ -6,10 +6,10 @@
 //                   lease it gets is bound to that run instance and person.
 //   the end         a run that is not live gets no lease and cannot read one it holds (410), whatever the broker says; and when a run ends dispatch ends every lease the run holds
 //                   (`endRun`). A lease also ends by its own clock, so a run that died without a word loses it within the lease's few minutes.
-//   the egress key  the run's egress proxy (LOR-1170) asks the same routes with a key of its own (`egressKeyFor`), and then the broker is told `via: "egress"`: it may lease the keys that say `inject`, for one of their
+//   the egress key  the run's egress proxy asks the same routes with a key of its own (`egressKeyFor`), and then the broker is told `via: "egress"`: it may lease the keys that say `inject`, for one of their
 //                   hosts, and no others; the run's own key may not lease those. Either key opens only these lease routes: the other routes of the channel check the run's key alone.
 //   the person      the person the run works for: the record's stamp, else the owner. Never a value the agent sends.
-//   the ask         a key whose grant asks first (LOR-1151) is not lent until the person says yes. The broker answers 409 `approval_required`; this file opens a GATE on the run (the task panel's own
+//   the ask         a key whose grant asks first is not lent until the person says yes. The broker answers 409 `approval_required`; this file opens a GATE on the run (the task panel's own
 //                   question, options to tap: allow once, allow for 30 days on this host or repository, deny) and answers the agent 202 `{ ask }`, which it asks again with until the gate is answered.
 //                   A yes is recorded in the broker as the person's (once, or standing for this key and scope), then the lease is made as for any other key. The scope is what the approval is for: the host
 //                   the agent names (`host`), else the run's repository, which comes from the run's record and never from the agent.
@@ -123,7 +123,7 @@ export function createRunLeases({ broker, tenant, bearer, readRun, gates = null 
     },
 
     /**
-     * What a run that is not on a covered repository is given so that it can lease keys (LOR-1152): its channel's address and its own key, never a value. `vera-lease` in the worker
+     * What a run that is not on a covered repository is given so that it can lease keys: its channel's address and its own key, never a value. `vera-lease` in the worker
      * image asks the channel with them. A run on a covered repository is given the same two with its GitHub host (`run-github.mjs`, `runStart`).
      */
     handleFor(record, { channel }) {

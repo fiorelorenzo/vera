@@ -78,7 +78,7 @@ test("a dollar sign in a key stays one when compose reads the file; a value comp
 
 const PLAN = (service, over = {}) => tenant({ kind: "subscription", service }, { features: { memory: true, subscriptionProxy: true }, ...over });
 
-test("a plan memory model on the compose install goes through the relay behind the `hindsight-relay` neighbour on the memory bridge, with Hindsight's own key, never the proxy's key or an account (LOR-816: no packet to the host's own address)", () => {
+test("a plan memory model on the compose install goes through the relay behind the `hindsight-relay` neighbour on the memory bridge, with Hindsight's own key, never the proxy's key or an account (no packet to the host's own address)", () => {
   const relay = `http://${HINDSIGHT_RELAY_SERVICE.address}:${HINDSIGHT_RELAY_SERVICE.port}`;
   assert.equal(relay, "http://172.30.6.12:8334");
   assert.ok(HINDSIGHT_RELAY_SERVICE.address.startsWith("172.30.6.") && ![HINDSIGHT_NETWORK.gateway, HINDSIGHT_NETWORK.address].includes(HINDSIGHT_RELAY_SERVICE.address), "a neighbour on the bridge, not its gateway (the host) and not Hindsight itself");

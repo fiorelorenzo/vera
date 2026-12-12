@@ -3,7 +3,7 @@
  *
  * The in-process fan-out behind `GET /api/tenant/inbox/stream`, shared by the two routes that publish
  * on it: the inbox (`routes/tenant.js`, a message the host posted: event `message`) and the runs
- * (`routes/tenantRuns.js`, the list of a person's runs changed: event `runs`, LOR-675).
+ * (`routes/tenantRuns.js`, the list of a person's runs changed: event `runs`).
  *
  * One replica, one process: a queue here would be ceremony. A `runs` event carries no run, only who
  * it is for: the client refetches its own list, which dispatch scopes to the signed identity, so a

@@ -6,7 +6,7 @@ deploy/compose/data/
 deploy/compose/librechat.env
 # Build output of tenant assets
 examples/tenants/*/build/
-# Build output of the overlay image (LOR-376): rendered brand + legal, rebuilt every run
+# Build output of the overlay image: rendered brand + legal, rebuilt every run
 deploy/overlay/build/
 # Build output of the fork packages (a linked worktree may symlink it)
 apps/librechat/packages/*/dist

@@ -16,7 +16,7 @@ Tenant-only files; upstream's own pages (skills, prompts, the agents marketplace
   long one do not move the frame by a scrollbar's width. Projects' list uses it; the project's own page keeps its layout and only
   the frame.
 - **`client/src/components/Loading/`.** `Loading` is the one loader of a page, a panel or a card that waits (superseding
-  the skeletons of LOR-693): the tenant mark's own open check (`src/render/brand/avatar.mjs`, `drawCheck`) drawn stroke by
+  the earlier skeletons): the tenant mark's own open check (`src/render/brand/avatar.mjs`, `drawCheck`) drawn stroke by
   stroke along its path and rubbed out from its start (the `mark-draw` keyframe in `tailwind.config.cjs`, `pathLength` 1, never a
   pulse of the whole mark), 56px, centred in the room it fills, alone (no skeleton, no spinner, no `children`), and one line in
   words that fades in after `LOADING_LATE_MS` (1s). Under `prefers-reduced-motion: reduce` the mark is whole and still and the
@@ -72,11 +72,11 @@ No schema of `data-schemas` is added (nothing shared is rebuilt): a link is a re
   for a voice's avatar; the `path` query may now start with `brand/`). `Choices.tsx` (segmented control, choice
   cards), `VoiceAvatar.tsx` (the picture composed from the palette and a logo through an `<img>`), `connectors/TestResult.tsx` (the
   connection test shared by the add dialog and every saved connector), and `areas/History.tsx` as a ledger.
-  LOR-785: `GET /logos/connector/:name` and `GET /logos/site/:profile/:host` are the proxy's two answers that are pictures, not JSON
+  `GET /logos/connector/:name` and `GET /logos/site/:profile/:host` are the proxy's two answers that are pictures, not JSON
   (`services/tenantLogo.js`: six image types, 128 KB, always `nosniff` and a sandboxing policy, else 404), and `components/Logo/` is the one
   component that draws a connector's or a site's logo (a letter mark in one hue of the tenant's palette until it arrives, and for good when there is
-  none; LOR-935: one of Vera's own tools is an icon of the lucide set, `Logo/ownTools.ts`, never a letter), used by the Connectors, Browsers, Voices and People areas and the browser panel (`/api/tenant/browser/logo/<profile>/<host>`, `/palette`).
-- LOR-932: the People view's own head reads are `api/server/routes/tenantPeople.js` and `tenantMachines.js` (see "The People view reads" and "Machines: everyone's, for the administrators").
+  none; One of Vera's own tools is an icon of the lucide set, `Logo/ownTools.ts`, never a letter), used by the Connectors, Browsers, Voices and People areas and the browser panel (`/api/tenant/browser/logo/<profile>/<host>`, `/palette`).
+- The People view's own head reads are `api/server/routes/tenantPeople.js` and `tenantMachines.js` (see "The People view reads" and "Machines: everyone's, for the administrators").
 - Specs: `api/server/routes/__tests__/tenantSettings.spec.js`, `client/src/components/TenantSettings/__tests__/`, and the
   sidebar specs (`hooks/Nav/__tests__/useUnifiedSidebarLinks.spec.tsx`, `components/UnifiedSidebar/__tests__/ExpandedPanel.spec.tsx`).
 - **Connector check.** `api/server/routes/tenantConnectorCheck.js` at `POST /api/tenant/connectors/:server/check`
@@ -194,7 +194,7 @@ routes (`docs/servers/settings.md`, "Connectors and browsers of one's own"); it 
 answer 403 `SECTION_NOT_GRANTED`. `routes/agents/v1.js` gates the builder routes (`tenantAgentBuilder`: ADMIN role passes, everyone
 else needs the `agents` section) and refuses a voice to anyone but its author (`tenantVoiceReadOnly`). `AdminSettingsDialog` returns
 null (`ADMIN_SETTINGS_DIALOGS_ENABLED`), the admin footers of the memory, skills, prompts and MCP panels are removed, and the MCP
-panel offered add/edit/remove to the ADMIN role only (LOR-838: it is no longer drawn at all, the Connections page replaces it). The rail hooks read `useTenantSections`.
+panel offered add/edit/remove to the ADMIN role only (it is no longer drawn at all, the Connections page replaces it). The rail hooks read `useTenantSections`.
 
 ## The spend ledger, tagged, and the Usage API
 
@@ -253,7 +253,7 @@ says so in its header comment, nothing goes upstream) and is one module, `packag
   as it is with its errors untouched. A call with no body (a model list) passes through and spends no account.
 - **Its wirings.** (1) `initializeAnthropic` (`endpoints/anthropic/initialize.ts`) sets `llmConfig.clientOptions.fetch` (the Anthropic
   SDK's own option; `ChatAnthropic` spreads `clientOptions` into the client) for the built-in endpoint when its models are subscription ones (an install
-  from before LOR-960; a Claude plan is a custom endpoint now). (2) `initializeCustom` (`endpoints/custom/initialize.ts`) sets `options.configOptions.fetch` for a custom
+  from before then; a Claude plan is a custom endpoint now). (2) `initializeCustom` (`endpoints/custom/initialize.ts`) sets `options.configOptions.fetch` for a custom
   endpoint (ChatGPT, `endpoints.custom[]` named by the provider id), over the `fetch` `directEndpoint` may have set, and, for a Claude plan (`provider: anthropic`
   in the entry), `llmConfig.clientOptions.fetch` the way (1) does, over the one the Anthropic client set. Every path that
   builds those clients goes through them: the agent, titles (`titleConvo`), the activity labels and the memory agent, all inside

@@ -1,22 +1,22 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The band a task that waits on him draws (LOR-597): the
+ * The band a task that waits on him draws: the
  * question, and buttons that name the answer. Which buttons depends on what the run is blocked on:
  *
  *   question   a worker's `worker-ask`: its options by index, or a free-text reply when it has none
  *   gate       an Orca gate: its options, only when the head may resolve it (`headResolvable`)
  *   handoff    a login wall: "Open the screen" (opens the browser panel on that profile in control mode) plus its options
  *   password   a password request: typed in its own card (`Chat/Asks`), so nothing here but the question
- *   plan       the agent's plan, waiting for the person (LOR-1117): read in full, approved or refined with words (`Chat/Agents/GateForms`)
- *   ask        the agent's own question (LOR-1117): its form drawn in the panel, answered with the form's values (`Chat/Agents/GateForms`)
+ *   plan       the agent's plan, waiting for the person: read in full, approved or refined with words (`Chat/Agents/GateForms`)
+ *   ask        the agent's own question: its form drawn in the panel, answered with the form's values (`Chat/Agents/GateForms`)
  *
- * Drawn on the action card's frame (LOR-997): the question is its title, the chip says waiting, working (the V in the pressed button, the others
+ * Drawn on the action card's frame: the question is its title, the chip says waiting, working (the V in the pressed button, the others
  * off) or failed, and the buttons are the card's: a recognised yes is the green one, a recognised no the red outline.
  *
  * What is sent is an option's INDEX, never its text, so the browser cannot answer a question
  * with a string the run did not offer. A gate takes no free text at all. A handoff's screen is shown inside the app over the
- * signed-in session (`?browser=<profile>&control=1`, LOR-674): there is no address to fetch or keep.
+ * signed-in session (`?browser=<profile>&control=1`): there is no address to fetch or keep.
  */
 import { useEffect, useId, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -78,7 +78,7 @@ function TaskQuestionBody({ run }: { run: TenantRun }) {
   const localize = useLocalize();
   const { answer, resolveGate, gateScreenProfile } = useTenantRunActions();
   const navigate = useNavigate();
-  /** A worker's handoff opens inside the app (LOR-674): the browser panel on that profile, in control mode. */
+  /** A worker's handoff opens inside the app: the browser panel on that profile, in control mode. */
   const openScreen = async (identifier: string, gateId: string) => {
     const profile = await gateScreenProfile(identifier, gateId);
     navigate({ search: `?browser=${encodeURIComponent(profile)}&control=1` });
@@ -104,7 +104,7 @@ function TaskQuestionBody({ run }: { run: TenantRun }) {
     return null;
   }
   const gate = wait.gate;
-  // A dispatch older than LOR-598 only ever recorded worker questions and sent no kind.
+  // An older dispatch only ever recorded worker questions and sent no kind.
   const kind = wait.kind ?? 'question';
   const busy = pending != null || settling;
 
@@ -129,7 +129,7 @@ function TaskQuestionBody({ run }: { run: TenantRun }) {
       ? wait.questionId != null
       : (kind === 'gate' || kind === 'handoff') && gate?.headResolvable === true;
   // Only a handoff has a screen the head opens for him; a password is typed on the form its push
-  // carries, which the head never hands out (LOR-598).
+  // carries, which the head never hands out.
   const canOpenLink = kind === 'handoff' && gate != null;
   const freeText = kind === 'question' && wait.questionId != null && options.length === 0;
   // A plan and the agent's own question carry what the person is shown in the gate itself, read when the card opens.

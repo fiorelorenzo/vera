@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The turn the head starts by itself when the person hands a browser back (LOR-1154) arrives as a user message whose text the
+ * The turn the head starts by itself when the person hands a browser back arrives as a user message whose text the
  * model reads: one fixed English line, then one JSON line. The chat draws it as a system line, never as words the person
  * wrote, the way upstream draws a subagent wake-up (`wakeup.ts`). Header and payload must both match, so a person who quotes
  * the line mid-message still sees their own message.

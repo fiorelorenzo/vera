@@ -1,4 +1,4 @@
-// LOR-1170: the certificate authority of one run's egress proxy, and the certificates it makes.
+// The certificate authority of one run's egress proxy, and the certificates it makes.
 //
 // To add a header to a request the proxy terminates the TLS of the hosts a lease names, so the run must trust a certificate the proxy makes for them. That trust is narrow on purpose:
 //

@@ -1,5 +1,5 @@
-// Milestones into the chat, from the run's typed events (LOR-334, moved off the text renderer by
-// LOR-607). `dispatch.mjs` hands this module's path to the worker's supervisor, which loads it
+// Milestones into the chat, from the run's typed events (moved off the text renderer).
+// `dispatch.mjs` hands this module's path to the worker's supervisor, which loads it
 // and gives every event it writes to `onEvent` as it writes it: the supervisor is the one process
 // that sees the events while they happen, which is the only reason a milestone can be posted in
 // the middle of a run.
@@ -54,7 +54,7 @@ export function create({ identifier }, deps = {}) {
       // trace, and this file also loads where no tenant is checked out.
       const say = deps.say ?? (await import(pathToFileURL(join(HERE, "librechat-say.mjs")).href)).sayQuietly;
       const chatTarget = deps.chatTarget ?? (await import(pathToFileURL(join(HERE, "dispatch.mjs")).href)).chatTargetOf;
-      // LOR-460: the worker's own narration is never seen by a model, so it is English whatever
+      // The worker's own narration is never seen by a model, so it is English whatever
       // the tenant's language. Best-effort: any error keeps the English text.
       let text = body;
       try {
@@ -71,7 +71,7 @@ export function create({ identifier }, deps = {}) {
       } catch {
         // text stays the original
       }
-      // What a run says on its own behalf goes to the person it is for (LOR-637); null is the owner.
+      // What a run says on its own behalf goes to the person it is for; null is the owner.
       const userOf = deps.userOf ?? (await import(pathToFileURL(join(HERE, "dispatch.mjs")).href)).runUserOf;
       await say({ text: `**${identifier}** ${text}`, from: identifier, run: identifier, conversationId: chatTarget(identifier), userId: userOf(identifier) });
     } catch {

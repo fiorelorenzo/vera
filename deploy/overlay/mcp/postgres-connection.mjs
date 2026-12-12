@@ -1,4 +1,4 @@
-// LOR-834: what a PostgreSQL connector (the catalog's `postgres` entry) hands to the database server of the head's image, shared by the launcher that runs in the image
+// What a PostgreSQL connector (the catalog's `postgres` entry) hands to the database server of the head's image, shared by the launcher that runs in the image
 // (`postgres-launch.mjs`, copied beside this file to `/app/mcp`) and by the code of the product that makes, reads and migrates one (the Settings service, the CLI). Pure: no I/O, and no import
 // outside this file, because the image carries it alone.
 //

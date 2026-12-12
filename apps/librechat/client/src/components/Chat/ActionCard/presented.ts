@@ -1,5 +1,5 @@
 /**
- * The card a voice presented (`present_card`, LOR-995), read back from what the message holds: the live pause's questions, or the
+ * The card a voice presented (`present_card`), read back from what the message holds: the live pause's questions, or the
  * tool call's stored arguments and output. The server checks a card before it is shown; the client checks the same rules again
  * (`isActionableCardButton`) because a card that does not wait is the model's own arguments, and a reload reads them from the
  * message, not from the server's check.

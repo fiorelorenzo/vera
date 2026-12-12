@@ -1312,7 +1312,7 @@ describe('Conversation Operations', () => {
       });
     });
 
-    describe('setConvoModelOverride (LOR-703)', () => {
+    describe('setConvoModelOverride', () => {
       const seed = async (user = 'user123') => {
         const conversationId = uuidv4();
         await Conversation.collection.insertOne({

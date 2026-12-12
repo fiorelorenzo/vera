@@ -1,12 +1,12 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The head's calls to the escalation service for a dispatched run's Orca gate (LOR-598): resolve
+ * The head's calls to the escalation service for a dispatched run's Orca gate: resolve
  * one with an option the person tapped in the task panel, or fetch the single-use address of the
  * screen or form a handoff or password gate points at. The service decides everything (the run and
  * the gate must be each other's, the option is read back from Orca, one answer per gate); this file
  * only carries the request with the key the head shares with it and the signed identity of the signed-in
- * person (`user`, LOR-637; an unsignable one fails closed, nothing is sent).
+ * person (`user`; an unsignable one fails closed, nothing is sent).
  *
  * The key is `BROWSER_GATE_KEY` (`x-browser-gate-key`), the one the browser card's chat routes
  * already use (`browserGateNotify.js`): the model knows ids but not this. Without it nothing is
@@ -87,7 +87,7 @@ async function gateLink(user, { identifier, gateId }) {
   }
 }
 
-/** What the agent's plan or its own question looks like (LOR-1117): `{ status, body: { ok, kind, question, form } }`, `form` being `{ title, plan }` or `{ html }`. */
+/** What the agent's plan or its own question looks like: `{ status, body: { ok, kind, question, form } }`, `form` being `{ title, plan }` or `{ html }`. */
 async function gateForm(user, { identifier, gateId }) {
   try {
     return await post(user, '/head/gate/form', { identifier, gateId });
@@ -108,7 +108,7 @@ async function answerGateForm(user, { identifier, gateId, answer, idempotencyKey
 }
 
 /**
- * The head's question cards (LOR-672, LOR-673). Each call is the signed-in person's own tap: the escalation
+ * The head's question cards. Each call is the signed-in person's own tap: the escalation
  * service checks the key, the signed identity and that the question is theirs. The value of a password rides in
  * the body of `submitSecret` and nowhere else: this file never logs a body, and a failure is reported by its
  * error alone.
@@ -126,7 +126,7 @@ async function askCall(user, path, payload, label) {
 const listAsks = (user) => askCall(user, '/head/asks', {}, '/head/asks');
 
 /**
- * The escalation service's stream of "your open questions changed" (LOR-988): an event with no body each time a question is
+ * The escalation service's stream of "your open questions changed": an event with no body each time a question is
  * created or closed, so the head's card refetches its list at once instead of at its next poll. The key and the signed
  * identity ride on the request; the service tells each person's stream apart from another's by the identity. Resolves to the
  * response, still open; throws, with nothing sent, when there is no key or no signable identity.

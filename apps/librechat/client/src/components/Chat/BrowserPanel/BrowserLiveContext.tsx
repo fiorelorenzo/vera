@@ -8,8 +8,8 @@
  * consumer that finds no context draws the browser as it always did.
  *
  * The panel's stream is connected only while the panel is on screen (open, or on a phone its strip, and the page visible), with
- * pictures: no picture is taken of the host's browsers for a panel nobody is looking at. A second stream, the activity feed (LOR-983), is connected
- * whenever the page is visible (a hidden page pauses both and keeps what they held, LOR-1157): per profile whether it runs, who holds it and when its tabs last moved, with no picture,
+ * pictures: no picture is taken of the host's browsers for a panel nobody is looking at. A second stream, the activity feed, is connected
+ * whenever the page is visible (a hidden page pauses both and keeps what they held): per profile whether it runs, who holds it and when its tabs last moved, with no picture,
  * title or address. It is how the head knows a browser is in use while the panel is closed, and it feeds the activity state.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
@@ -73,7 +73,7 @@ function LiveBrowser({ children }: { children: ReactNode }) {
   // host reads no browser (and takes no picture) for nobody. A closed panel forgets what it held, so the header button has no
   // count while it is closed and says so by showing no status at all (`BrowserPanelButton`), not "nothing running". A hidden page
   // only pauses: both streams keep their last state, so what the person sees, and what the head derives from it (a handoff held,
-  // a profile driven), is the same when they come back (LOR-1157).
+  // a profile driven), is the same when they come back.
   const stream = useBrowserLiveStream(open || strip, true, !visible);
   const feed = useBrowserActivityStream(true, !visible);
   // The feed's ages are read at the moment the page was hidden, until its first event after the return: nobody was listening

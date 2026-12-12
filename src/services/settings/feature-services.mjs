@@ -1,4 +1,4 @@
-// LOR-634: turning a feature on or off from the Settings area changes which compose services should run. A render puts the services the
+// turning a feature on or off from the Settings area changes which compose services should run. A render puts the services the
 // tenant's features call for in `COMPOSE_PROFILES`, so applying a feature switch also has to start the service it adds and take away the
 // one it removes. This module decides which, from the features that changed; the executor does it (`executors.mjs`, step `services`).
 //

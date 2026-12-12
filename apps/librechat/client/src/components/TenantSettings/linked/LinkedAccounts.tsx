@@ -10,7 +10,7 @@ import { KIND_TITLE, LINKED_LOOK, LINKED_STATE_TEXT } from './ops';
 import type { Account, LinkedAnswer } from './ops';
 
 /**
- * The linked accounts block of the Connectors area (LOR-782, LOR-937): everyone's WhatsApp and Telegram accounts, read only. Each person links their own from the
+ * The linked accounts block of the Connectors area: everyone's WhatsApp and Telegram accounts, read only. Each person links their own from the
  * Connections page, so an administrator sees here whose account it is and what state it is in, and links or removes none from here. The one thing the block may
  * do is take the installation's Telegram application (API id and hash), entered once for everybody, while an administrator who may save it finds it missing.
  */

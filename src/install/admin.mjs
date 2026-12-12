@@ -1,4 +1,4 @@
-// LOR-641: the first admin of a fresh head. LibreChat makes the first account created on an empty database
+// The first admin of a fresh head. LibreChat makes the first account created on an empty database
 // an ADMIN (`registerUser`'s `isFirstRegisteredUser`, AuthService.js), so "create the first admin" is "create
 // the first account and prove it signs in as one". The account is made by the head's own `create-user` script
 // inside the head's container, with the password on stdin (never in an argument another process could read),

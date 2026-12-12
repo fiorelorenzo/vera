@@ -136,7 +136,7 @@ const ROWS = [
   row('product-b', 'product'),
 ];
 
-describe('the Skill page on the shared frame (LOR-1059, LOR-1079)', () => {
+describe('the Skill page on the shared frame', () => {
   beforeEach(() => {
     mockRows = ROWS;
     mockUnseen = 3;

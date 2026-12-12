@@ -1,4 +1,4 @@
-// The budget guard measures and logs, and tells people once per window: it never touches `docker` or a container (LOR-440: it used to pause Vera near the wall of a
+// The budget guard measures and logs, and tells people once per window: it never touches `docker` or a container (it used to pause Vera near the wall of a
 // shared subscription and never does again). Every provider's windows and the alert that goes once per window are read against a fake subscription proxy (an in-process server
 // answering the management API: src/providers/fake-subscription-proxy.fixture.mjs).
 import { test } from "node:test";

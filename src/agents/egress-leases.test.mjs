@@ -1,4 +1,4 @@
-// LOR-1170: how the proxy holds the leases of the keys it adds: made when first needed, made again quietly when their clock runs out, and cut for the rest of the run when they were ended before it.
+// How the proxy holds the leases of the keys it adds: made when first needed, made again quietly when their clock runs out, and cut for the rest of the run when they were ended before it.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Denied, createKeeper } from "./egress-leases.mjs";
@@ -10,7 +10,7 @@ const lease = (n, expiresAt) => ({ lease: { id: `ls_${String(n).padStart(24, "0"
 function channel(answer) {
   const calls = [];
   const fetchFn = async (url, init) => {
-    const call = { method: init.method, path: new URL(url).pathname.replace("/worker/LOR-1", ""), body: init.body ? JSON.parse(init.body) : undefined, auth: init.headers.authorization };
+    const call = { method: init.method, path: new URL(url).pathname.replace("/worker/ENG-1", ""), body: init.body ? JSON.parse(init.body) : undefined, auth: init.headers.authorization };
     calls.push(call);
     const made = await answer(call, calls.length);
     if (made === "down") throw new Error("ECONNREFUSED");
@@ -21,7 +21,7 @@ function channel(answer) {
 const keeper = (answer, extra = {}) => {
   const c = channel(answer);
   let clock = 1_000_000;
-  const k = createKeeper({ base: "http://127.0.0.1:8319/worker/LOR-1", key: "egress-key", fetchFn: c.fetchFn, now: () => clock, ...extra });
+  const k = createKeeper({ base: "http://127.0.0.1:8319/worker/ENG-1", key: "egress-key", fetchFn: c.fetchFn, now: () => clock, ...extra });
   return { k, calls: c.calls, tick: (ms) => { clock += ms; }, now: () => clock };
 };
 const rejectsWith = async (promise, check) => {

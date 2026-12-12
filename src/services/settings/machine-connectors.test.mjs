@@ -1,4 +1,4 @@
-// LOR-936: the connectors a connected machine receives (`machine-connectors.mjs`).
+// The connectors a connected machine receives (`machine-connectors.mjs`).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { clientOfVoice, createMachineConnectors, holdsTool, machineConnectors } from "./machine-connectors.mjs";

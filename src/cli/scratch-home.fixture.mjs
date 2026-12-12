@@ -1,4 +1,4 @@
-// LOR-1126: the compose installation's render makes directories under the administrator's home and its sibling (the services' home, the sockets' root,
+// The compose installation's render makes directories under the administrator's home and its sibling (the services' home, the sockets' root,
 // the data and push directories). A test that renders must never make them in the real home of whoever runs it: importing this file, first,
 // points HOME at a scratch installation root (`<root>/admin`, the shape `composeProfileLines` derives the others from) and forgets the one the
 // environment names.

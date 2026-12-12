@@ -1,4 +1,4 @@
-// LOR-785: the two small files of the connector wizards (the last check of each connector, and the connectors waiting for their tools to be classified).
+// The two small files of the connector wizards (the last check of each connector, and the connectors waiting for their tools to be classified).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";

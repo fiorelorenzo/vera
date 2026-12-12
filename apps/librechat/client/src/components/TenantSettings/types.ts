@@ -136,7 +136,7 @@ export type ConnectorCheckRecord = {
   call?: { ok: boolean; count?: number };
 };
 
-/** A connector one person added for themselves, as an administrator sees it: its name and its owner, and `mine` when it is the reader's own (LOR-839). */
+/** A connector one person added for themselves, as an administrator sees it: its name and its owner, and `mine` when it is the reader's own. */
 export type PersonalConnector = { name: string; owner: string; mine?: boolean };
 
 export type SettingsState = {
@@ -147,18 +147,18 @@ export type SettingsState = {
   modelCatalog?: ModelCatalog;
   /** The last test of each provider that still exists; a provider never tested has no entry. */
   modelTests?: Record<string, ModelTestRecord>;
-  /** The last check of each connector that still exists (LOR-772); absent from a service that predates it. */
+  /** The last check of each connector that still exists; absent from a service that predates it. */
   connectorChecks?: Record<string, ConnectorCheckRecord>;
   jobs: Job[];
   capabilities: string[];
-  /** The connectors people added for themselves, by name and owner only (LOR-838); their entries in `config.servers` are stubs flagged `personal`. Administrators only. */
+  /** The connectors people added for themselves, by name and owner only; their entries in `config.servers` are stubs flagged `personal`. Administrators only. */
   personal?: PersonalConnector[];
   /** The servers that are the installation's own services or a person's browser: not connectors a role picks. */
   ownServices?: string[];
 };
 
 /**
- * What `GET /connections` answers (the person's own page, LOR-838): the settings state as the wizards read it, narrowed to what this person
+ * What `GET /connections` answers (the person's own page): the settings state as the wizards read it, narrowed to what this person
  * may see (no voice and no role: the service mounts the connectors a person adds), and what the page draws.
  */
 export type ConnectionsState = SettingsState & {
@@ -166,7 +166,7 @@ export type ConnectionsState = SettingsState & {
   mine: string[];
   /** The installation's shared connectors the person signs in to with their own account, and may reach. */
   signIns: string[];
-  /** The voices the person may use (LOR-839): a connector of theirs is given to some of these. `client` is a voice that works for a client. */
+  /** The voices the person may use: a connector of theirs is given to some of these. `client` is a voice that works for a client. */
   voices?: Array<{ id: string; label?: unknown; client: boolean }>;
   /** For each connector of theirs, the ids of those voices that use it. */
   mounts?: Record<string, string[]>;

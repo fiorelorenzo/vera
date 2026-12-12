@@ -154,7 +154,7 @@ test("the tenant's egress list reaches the sidecar and nothing else carries it; 
   assert.ok(!runOf(docker, "t-acme--alpha")[0].args.join(" ").includes("example.com"), "the browser container never sees the list");
 });
 
-test("egress: public reaches the sidecar as a mode and no list, for a voice and for a profile made in Settings; every other voice stays on its list (LOR-768)", async () => {
+test("egress: public reaches the sidecar as a mode and no list, for a voice and for a profile made in Settings; every other voice stays on its list", async () => {
   const docker = fakeDocker();
   const cfg = ContainerBrowserSchema.parse({ secretFile: "s", prefix: "t-", image: "img:1", voices: { alpha: { port: 19601, egress: "public" }, beta: { port: 19602, egress: ["example.com"] } }, created: { egress: "public", portFrom: 19610, portTo: 19619 } });
   const profiles = createBrowserProfiles(opts(docker, { config: cfg }));
@@ -478,7 +478,7 @@ test("a master shorter than 24 characters is refused rather than used", async ()
   await assert.rejects(profiles.up({ name: "alpha" }), /at least 24 characters/);
 });
 
-// ---- profiles made from Settings (LOR-765) ------------------------------------------------------------------------------------
+// ---- profiles made from Settings ------------------------------------------------------------------------------------
 
 import { CREATED_LABEL, PORT_LABEL, PROFILE_LABEL, PURPOSE_LABEL, TENANT_LABEL } from "./docker.mjs";
 import { ProfileExistsError, ProfileNameError } from "./profiles.mjs";
@@ -606,7 +606,7 @@ test("a made profile starts like a voice, on its own port, behind the hosts the 
   assert.equal(await profiles.has("alpha"), true);
 });
 
-test("a volume still labelled with the retired Google sign-in egress is listed, started and removed like any made profile, reaching the tenant's list and nothing more (LOR-1135)", async () => {
+test("a volume still labelled with the retired Google sign-in egress is listed, started and removed like any made profile, reaching the tenant's list and nothing more", async () => {
   const docker = fakeDocker();
   const profiles = createBrowserProfiles(madeOpts(docker));
   await profiles.create({ name: "shop" });
@@ -849,7 +849,7 @@ test("the broker is not asked while the daemon answers", async () => {
   assert.deepEqual(await profiles.listMade(), [{ name: "shop", port: 19610, purpose: "Created from Settings" }], "what the broker hands out is the daemon's own labels");
 });
 
-test("readSession (LOR-775) does not start a profile that is down, and on one that is up reads names, domains and expiry through its door, never a value", async () => {
+test("readSession does not start a profile that is down, and on one that is up reads names, domains and expiry through its door, never a value", async () => {
   const docker = fakeDocker();
   const door = madeOpts(docker);
   const profiles = createBrowserProfiles(door);
@@ -868,7 +868,7 @@ test("readSession (LOR-775) does not start a profile that is down, and on one th
   await assert.rejects(profiles.readSession({ name: "ghost" }), /no profile "ghost"/);
 });
 
-test("closePages (LOR-1134) does not start a profile that is down, and on one that is up closes through its door only the tabs carrying the flow's state", async () => {
+test("closePages does not start a profile that is down, and on one that is up closes through its door only the tabs carrying the flow's state", async () => {
   const docker = fakeDocker();
   const door = madeOpts(docker);
   const state = "k3f9x0aB7q-Zr_1w";

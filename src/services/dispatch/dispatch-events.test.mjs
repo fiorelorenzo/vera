@@ -1,4 +1,4 @@
-// LOR-607: what a run's typed event log gives dispatch, in place of the `EXIT=` / `=== REPORT ===`
+// What a run's typed event log gives dispatch, in place of the `EXIT=` / `=== REPORT ===`
 // text it used to parse. Every path is a fresh $HOME (dispatch.mjs reads its state directory at
 // import), so the live run records are never touched, and the chat is pointed at a closed port.
 import { test, after } from "node:test";
@@ -127,24 +127,24 @@ test("--internal-finish: an ad-hoc task is finished or failed by its exit code",
 });
 
 test("--internal-finish: an issue run that ended on its own stays until its PR merges; one that did not stops holding its slot", () => {
-  writeRun("LOR-9001", { kind: "issue", title: "t" }, ENDED);
-  finish("LOR-9001", 0);
-  assert.equal(readRun("LOR-9001").state, "running", "the reaper closes it after the merge");
-  writeRun("LOR-9002", { kind: "issue", title: "t" }, [{ type: "run.ended", ok: false, stopReason: "needs-login", exitCode: 3, report: null, error: "not signed in" }]);
-  finish("LOR-9002", 3);
-  assert.deepEqual([readRun("LOR-9002").state, readRun("LOR-9002").exitCode], ["failed", 3]);
+  writeRun("ENG-9001", { kind: "issue", title: "t" }, ENDED);
+  finish("ENG-9001", 0);
+  assert.equal(readRun("ENG-9001").state, "running", "the reaper closes it after the merge");
+  writeRun("ENG-9002", { kind: "issue", title: "t" }, [{ type: "run.ended", ok: false, stopReason: "needs-login", exitCode: 3, report: null, error: "not signed in" }]);
+  finish("ENG-9002", 3);
+  assert.deepEqual([readRun("ENG-9002").state, readRun("ENG-9002").exitCode], ["failed", 3]);
 });
 
-// LOR-710: the usage the agent reported goes on the run's record, for every run that reports one.
+// The usage the agent reported goes on the run's record, for every run that reports one.
 test("--internal-finish: the usage of run.ended goes on the record, also for an issue run that stays until its PR merges; a run that reported none gets none", () => {
   writeRun("task-use", {}, ENDED);
   finish("task-use", 0);
   assert.deepEqual([readRun("task-use").usage.costUsd, readRun("task-use").state], [0.5, "finished"]);
-  writeRun("LOR-9003", { kind: "issue", title: "t" }, [{ type: "run.ended", ok: true, stopReason: "end_turn", exitCode: 0, report: "r", usage: { inputTokens: 100, outputTokens: 7, cachedTokens: 40, costUsd: null, model: "m1" } }]);
-  finish("LOR-9003", 0);
-  assert.equal(readRun("LOR-9003").state, "running", "the state is still the reaper's to move");
-  assert.deepEqual(readRun("LOR-9003").usage, { inputTokens: 100, outputTokens: 7, cachedTokens: 40, costUsd: null, model: "m1" });
-  assert.equal(dispatch.listRuns({ forHead: true }).find((r) => r.identifier === "LOR-9003").usage.model, "m1", "the head's list carries it");
+  writeRun("ENG-9003", { kind: "issue", title: "t" }, [{ type: "run.ended", ok: true, stopReason: "end_turn", exitCode: 0, report: "r", usage: { inputTokens: 100, outputTokens: 7, cachedTokens: 40, costUsd: null, model: "m1" } }]);
+  finish("ENG-9003", 0);
+  assert.equal(readRun("ENG-9003").state, "running", "the state is still the reaper's to move");
+  assert.deepEqual(readRun("ENG-9003").usage, { inputTokens: 100, outputTokens: 7, cachedTokens: 40, costUsd: null, model: "m1" });
+  assert.equal(dispatch.listRuns({ forHead: true }).find((r) => r.identifier === "ENG-9003").usage.model, "m1", "the head's list carries it");
   writeRun("task-nouse", {}, [{ type: "run.ended", ok: false, stopReason: "error", exitCode: 1, report: null, usage: { inputTokens: null, outputTokens: null, costUsd: null, model: null } }]);
   finish("task-nouse", 1);
   assert.equal("usage" in readRun("task-nouse"), false);

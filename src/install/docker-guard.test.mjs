@@ -9,7 +9,7 @@ import { ContainerBrowserSchema } from "../browsers/config.mjs";
 import { checkCreateBody, decide, foldCollision, foldKey, policyFromTenant, serve } from "./docker-guard.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-// What the real `docker` CLI sent, captured against a fake daemon: the two create bodies of `buildRunArgs` and `buildProxyRunArgs`, then (LOR-765) the volume
+// What the real `docker` CLI sent, captured against a fake daemon: the two create bodies of `buildRunArgs` and `buildProxyRunArgs`, then the volume
 // create of a profile made from Settings and the volume list that finds the made profiles again.
 const [BROWSER, SIDECAR, MADE_VOLUME, VOLUME_LIST] = JSON.parse(readFileSync(join(HERE, "docker-guard.fixture.json"), "utf8"));
 const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -81,7 +81,7 @@ test("the sidecar may publish the front's port on a tenant browser's loopback po
   assert.equal(sidecar((b) => { b.HostConfig.NetworkMode = "host"; }).allow, false);
 });
 
-test("the sidecar's mode is the one word the harness sets, `public`: any other mode is an environment the guard refuses (LOR-768)", () => {
+test("the sidecar's mode is the one word the harness sets, `public`: any other mode is an environment the guard refuses", () => {
   const sidecar = (mode) => {
     const body = clone(SIDECAR.body);
     body.Env = [...body.Env.filter((e) => !e.startsWith("EGRESS_ALLOW=")), mode];

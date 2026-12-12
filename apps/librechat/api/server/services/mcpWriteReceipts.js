@@ -221,7 +221,7 @@ function provesNotRun(error) {
     return error.code !== MCP_TIMEOUT && error.code !== MCP_CONNECTION_CLOSED;
   }
   return (
-    /** LOR-911: a file of the conversation the head could not attach; nothing was sent. */
+    /** A file of the conversation the head could not attach; nothing was sent. */
     error?.name === 'ConversationFileError' ||
     error?.name === 'MCPAuthenticationRefreshError' ||
     error?.name === 'MCPAuthenticationRejectedError' ||
@@ -797,7 +797,7 @@ async function notify(call, result) {
 /**
  * A call the person approved in the chat card that the receipts do not gate: a browser mount's
  * click or fill is asked by the head's `PreToolUse` hook (`chat-approval-hook.mjs`), not by
- * `toolApproval.ask`, so no receipt is opened for it and, until LOR-653, nothing ever told the
+ * `toolApproval.ask`, so no receipt is opened for it and, until a later change, nothing ever told the
  * ledger how it ended (42 of 45 rows were still "pending" after four days). Nothing is stored
  * and nothing is refused or replayed here: the call runs as it would, and its end is classified
  * with the receipts' own words and handed to the ledger, `done` for a result, `failed` for a tool

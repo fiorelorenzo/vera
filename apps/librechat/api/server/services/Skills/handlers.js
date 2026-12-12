@@ -35,7 +35,7 @@ function getSkillsHandlers() {
     updateSkillFileContent: skillDbMethods.updateSkillFileContent,
     getStrategyFunctions: getSkillStrategyFunctions,
     canUseLearnedSkills,
-    // LOR-708: with the tenant layer active a personal skill is its author's alone: no sharing, no public list, no tenant-wide listing.
+    // With the tenant layer active a personal skill is its author's alone: no sharing, no public list, no tenant-wide listing.
     personalSkillsOnly: tenantActive,
     findAccessibleResources: async (params) =>
       params.resourceType === 'skill' && params.requiredPermissions === PermissionBits.VIEW

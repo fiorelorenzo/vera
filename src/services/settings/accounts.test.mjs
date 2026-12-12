@@ -685,7 +685,7 @@ test("a note from before grants (emails only, every model) keeps working; a pers
   }
 });
 
-test("a person who holds an account that is not working is told so by the route, and one who holds none is not (LOR-823)", async () => {
+test("a person who holds an account that is not working is told so by the route, and one who holds none is not", async () => {
   const r = await rig();
   try {
     const broken = r.proxy.add({ provider: "claude", email: "tech@example.com", note: pooled(OWNER, [ANN]), prefix: accountPrefixOf("x"), status: "error" });

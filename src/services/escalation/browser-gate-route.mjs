@@ -1,5 +1,5 @@
 // The decision behind `POST /browser-gate`, lifted out of `server.mjs` so it can be driven
-// without an HTTP listener, a gate broker or a phone (LOR-513).
+// without an HTTP listener, a gate broker or a phone.
 //
 // The shim in front of `chrome-devtools-mcp` posts the facts it has (the tool, its arguments and
 // the pages the profile has open); this answers, immediately and never blocking, because an MCP
@@ -11,7 +11,7 @@
 // the shim's own check and the one that actually holds: a gated call with no such approval is
 // refused on the spot, with no question of its own, so a model that skips the hook is still stopped.
 //
-// Audit-before-act (LOR-514): every decision is written to the decision log before the answer
+// Audit-before-act: every decision is written to the decision log before the answer
 // leaves, and a row that cannot be written turns the answer into a refusal, whatever it was going
 // to be. The initiator and run id come from the shim's own environment (the launcher set them),
 // never from the call's arguments.
@@ -131,7 +131,7 @@ export function createBrowserGateRoute({
     if (asks.size > 2000) asks.delete(asks.keys().next().value);
   };
 
-  // LOR-594: what the shim read of each profile's snapshots (element labels by uid), by debugging port. The shim posts them
+  // What the shim read of each profile's snapshots (element labels by uid), by debugging port. The shim posts them
   // as it returns a tree to the model (`snapshot` below), so a click is judged here by what it clicks, in `preflight` before
   // the tool runs and in `decide` from the shim's own copy, the same data either way.
   const labelStores = new Map();
@@ -411,7 +411,7 @@ export function createBrowserGateRoute({
     }
     e.answer = decision;
     e.answeredAt = now();
-    // LOR-600: answered in the card, so its push is off every device. Not awaited, like the push it undoes.
+    // answered in the card, so its push is off every device. Not awaited, like the push it undoes.
     Promise.resolve()
       .then(() => close([browserAskTag(toolUseId)], { userId: e.userId }))
       .catch((err) => log(`browser gate: closing the push for ${toolUseId.slice(0, 12)} failed (${err.message})`));
@@ -454,7 +454,7 @@ export function createBrowserGateRoute({
     }
   }
 
-  // LOR-518: the shim saw a bot challenge in a tool result (`browser-guard/challenge-detect.mjs`)
+  // The shim saw a bot challenge in a tool result (`browser-guard/challenge-detect.mjs`)
   // and asks for the handoff itself, so the model's recognition of the wall is not what the phone
   // notification depends on. The handoff is the existing one (`handoff.mjs`, one open on the box
   // at a time); this never solves or touches the challenge. The answer carries the text the model
@@ -495,7 +495,7 @@ export function createBrowserGateRoute({
     }
     // Claimed before any await, so two reports arriving together raise one handoff.
     holdUntil.set(profile, now() + 60_000);
-    // LOR-637: the screen is the profile's owner's to take, and nobody else's.
+    // The screen is the profile's owner's to take, and nobody else's.
     const to = await challengeDeps.recipientOf(profile).catch((err) => ({ ok: false, reason: err.message }));
     if (!to.ok) {
       holdUntil.delete(profile);
@@ -525,7 +525,7 @@ export function createBrowserGateRoute({
     return { raised: true, message: wall(s.challengeRaised(ownerRef), true) };
   }
 
-  // LOR-519: a call refused because a person holds the profile, or because the page changed
+  // A call refused because a person holds the profile, or because the page changed
   // under the agent since its last snapshot (`handoff-control.mjs`). Not a gate decision, but it
   // is a refused browser call and "what was refused while I was away" has to include it. Written
   // before the refusal is returned. A throw means the row was not written; the caller still
@@ -548,7 +548,7 @@ export function createBrowserGateRoute({
 // The pages a profile has open, read from its own debugging port the way the shim reads them
 // (`openPages` in `browser-guard/mcp-shim.mjs`): type `page`, address and title.
 /**
- * `listPages`, reading with the bearer a container browser's front wants for its open pages (LOR-777). `authFor(port)` answers an `Authorization` header value or null (a devbox's
+ * `listPages`, reading with the bearer a container browser's front wants for its open pages. `authFor(port)` answers an `Authorization` header value or null (a devbox's
  * Chrome has a door that admits this service by what it is and wants none).
  */
 export function makeListPages({ authFor, fetchImpl = fetch }) {

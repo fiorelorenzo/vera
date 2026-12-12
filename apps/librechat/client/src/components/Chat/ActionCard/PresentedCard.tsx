@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. A card a voice put in the chat on purpose (`present_card`, LOR-995, LOR-996), drawn on the action card's frame.
+ * TENANT-ONLY. A card a voice put in the chat on purpose (`present_card`), drawn on the action card's frame.
  *
  * A card that waits is a live `ask_user_question` pause: a press that decides something answers it with the button's id and the
  * run resumes; the effect it carries is read from the card the tool built from its own arguments, never from what this component

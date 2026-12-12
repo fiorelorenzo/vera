@@ -1,5 +1,5 @@
 #!/bin/sh
-# LOR-800: the Google wizard's proof. Runs tools/proofs/google-proof.mjs under the box's one Docker-in-Docker lock, so two proofs
+# The Google wizard's proof. Runs tools/proofs/google-proof.mjs under the box's one Docker-in-Docker lock, so two proofs
 # (this one, the connector proof, the GitHub proof, the isolation proof, a backup proof, a CI run) never share the machine's 16 GB. The lock is held for the whole run and released by the shell that took it, also when
 # the proof fails or is interrupted.
 #

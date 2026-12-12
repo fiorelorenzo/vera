@@ -5,7 +5,7 @@ const { requireSection } = require('~/server/services/tenantAccess');
 const machines = require('~/server/services/machines');
 
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/machines.md ("Machines: pairing and the relay", LOR-922).
+ * TENANT-ONLY. Never goes upstream: see docs/head/machines.md ("Machines: pairing and the relay").
  *
  * The signed-in person's machines, behind the session and the `connections` section. Whose machines these are is the session's, never a
  * parameter: another person's machine, ticket or request is "not found". The routes the machines themselves call (pairing, the relay)

@@ -1,7 +1,7 @@
 import { classifySkill, readersOf } from '~/components/TenantSettings/skills/origin';
 
 /**
- * What the Skills page knows about a person's library and how it reads it (LOR-924). The shapes are the head's own
+ * What the Skills page knows about a person's library and how it reads it. The shapes are the head's own
  * (`routes/tenantLibrary.js`, which passes the skills service's answers through, `docs/skills.md`); where a skill came from and who
  * gets it is worked out here from them and from the page's own list, never sent by the head.
  */
@@ -116,7 +116,7 @@ export function originOf(skill: Listed, entry: LibrarySkill | undefined): Origin
 }
 
 /**
- * The Skill page's origin tabs (LOR-1079): yours (what you wrote and what your coding agents wrote), what was learned from your chats, the team's,
+ * The Skill page's origin tabs: yours (what you wrote and what your coding agents wrote), what was learned from your chats, the team's,
  * the product's, and the external sources'. `changes` is the sixth, a feed rather than a list.
  */
 export const SKILL_TABS = ['mine', 'learned', 'team', 'product', 'vendored', 'changes'] as const;

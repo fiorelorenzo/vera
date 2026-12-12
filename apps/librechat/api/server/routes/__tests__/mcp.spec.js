@@ -3341,7 +3341,7 @@ describe('MCP Routes', () => {
     });
 
     /**
-     * TENANT-ONLY (LOR-799): the circuit breaker is process-wide per server name and counts the failures of the
+     * TENANT-ONLY: the circuit breaker is process-wide per server name and counts the failures of the
      * time the server was down. A reinitialize is somebody asking for a retry, so it must reach the server
      * instead of being refused by what the last attempts left behind, and it must do so before the connection
      * (or the re-inspection of a stub that failed at start) is tried.

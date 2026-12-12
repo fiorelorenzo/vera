@@ -27,7 +27,7 @@ import { askRun, answerRun, readAnswer, runByWorktree, runUserOf, chatTargetOf, 
 // The `--gate` path opens a gate in the gate store (`src/agents/gate-broker.mjs`), the directory of files the escalation service owns.
 import { gateBroker } from "../../agents/gate-broker.mjs";
 
-// The gate takes the run's stamp (LOR-637): it is answered by, and pushed to, the person the run is for.
+// The gate takes the run's stamp: it is answered by, and pushed to, the person the run is for.
 const openGate = async ({ runId, question, options }) => (await gateBroker.create({ runId, kind: "gate", question, options, userId: runUserOf(runId) })).gateId;
 const readGate = async (gateId) => (await gateBroker.list({ gateId })).gates[0] ?? null;
 const closeGate = async ({ gateId, resolution }) => {
@@ -70,13 +70,13 @@ const question = askRun(identifier, { text, options });
 // The gate is opened AFTER the question is recorded, so a failure here costs the second
 // surface and not the question itself. A run with no conversation (started from the dispatch
 // service) has no chat to carry its question to the owner, so the gate, which reaches his devices
-// as a push and is answered in the head's question card, is its only way to him (LOR-1196).
+// as a push and is answered in the head's question card, is its only way to him.
 let gateId = null;
 if (has("gate") || chatTargetOf(identifier) == null) {
   try {
     gateId = await openGate({ runId: identifier, question: text, options });
     // The run keeps the gate's id (and its options), so the head can show what this run waits on
-    // and the escalation service knows which run the gate belongs to (LOR-598). A failure to
+    // and the escalation service knows which run the gate belongs to. A failure to
     // record it costs the head's view of the gate, not the question or the gate itself.
     if (gateId) {
       try { attachGate(identifier, { id: gateId, kind: "gate", question: text, options }); } catch { /* the gate is open either way */ }

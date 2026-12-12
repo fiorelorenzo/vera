@@ -1,4 +1,4 @@
-// LOR-813: the key one run is given to ask its own channel for a GitHub token (`GET /worker/<id>/github-token`).
+// The key one run is given to ask its own channel for a GitHub token (`GET /worker/<id>/github-token`).
 //
 // It is an HMAC-SHA256 of the run, under a key derived from the dispatch bearer, and not the bearer itself, for three reasons:
 //   - The bearer opens every route of the service (any run's channel, `/mcp` with a signed identity). What an agent holds in its environment to push with must open one route of one run:
@@ -25,7 +25,7 @@ export function runKeyMatches(bearer, run, presented) {
   return given.length === wanted.length && timingSafeEqual(given, wanted);
 }
 
-// LOR-1170: the key a run's EGRESS PROXY (the sidecar the supervisor starts beside the agent's container) asks the run's channel with. It names the same run, under a derivation of its own, so the agent's own key
+// The key a run's EGRESS PROXY (the sidecar the supervisor starts beside the agent's container) asks the run's channel with. It names the same run, under a derivation of its own, so the agent's own key
 // does not open what the proxy's does: the broker lends an injected key only to the proxy, and the proxy's key is in the sidecar's environment and in the supervisor's, never the agent's.
 const EGRESS_DERIVATION = "vera/dispatch/run-key/egress/v1";
 

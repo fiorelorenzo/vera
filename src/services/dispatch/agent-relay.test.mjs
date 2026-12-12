@@ -1,4 +1,4 @@
-// LOR-811: the agents' model relay. Real HTTP on loopback between an "agent" (the test's fetch), the relay, a stand-in subscription proxy that records what it receives, and a stand-in
+// The agents' model relay. Real HTTP on loopback between an "agent" (the test's fetch), the relay, a stand-in subscription proxy that records what it receives, and a stand-in
 // Settings service that verifies the signed identity it is asked with, exactly as the real one does. Nothing here spends an account.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -227,7 +227,7 @@ test("an account given or taken away applies to the agent's next request: nothin
   } finally { await w.close(); }
 });
 
-test("a person who holds an account that is not usable right now is told which one and when it resets, not that none is given (LOR-823)", async () => {
+test("a person who holds an account that is not usable right now is told which one and when it resets, not that none is given", async () => {
   const unavailable = { [ANN.userId]: { claude: [{ id: "acct-a", label: "tech@example.com", state: "error", resetsAt: "2026-11-04T14:30:00.000Z" }] } };
   const w = await world({ pools: {}, unavailable });
   try {

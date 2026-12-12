@@ -1,5 +1,5 @@
 /**
- * Product patch: the one standard frame around every artifact (LOR-758, docs/head/artifacts.md,
+ * Product patch: the one standard frame around every artifact (docs/head/artifacts.md,
  * "The artifacts page").
  *
  * An artifact is a page an agent wrote, so its margins, width and background are its own. The frame is a small shell document the
@@ -11,7 +11,7 @@
  * page's own `html` and `body` (`injectReset`), because a margin the agent put there sits inside the page's own document, where only
  * that document can change it. What the page paints inside the sheet stays the agent's.
  *
- * The sheet is as tall as the page, so the head's page is what scrolls (LOR-878). The page has an opaque origin, so only the page can
+ * The sheet is as tall as the page, so the head's page is what scrolls. The page has an opaque origin, so only the page can
  * measure itself: `injectReset` adds a small script that posts the page's height to the top window, and nothing else. The head
  * accepts it only from the shell's one child frame. A page that cannot run it (a UTF-16 page, or a policy of its own that refuses
  * inline script) keeps a sheet that fills the height and scrolls inside.
@@ -34,7 +34,7 @@ const TOKENS = Object.freeze({
   }),
 });
 
-/** `PAGE_FRAME_FULL`'s numbers (`w-full px-4 md:px-6`, no width cap: LOR-878) and the sheet's own, in px. */
+/** `PAGE_FRAME_FULL`'s numbers (`w-full px-4 md:px-6`, no width cap) and the sheet's own, in px. */
 const FRAME = Object.freeze({
   sideInset: 16,
   sideInsetWide: 24,

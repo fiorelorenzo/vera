@@ -1,4 +1,4 @@
-// LOR-594: the snapshot reader, the label cache and the value shapes the browser guard's rules are built from.
+// The snapshot reader, the label cache and the value shapes the browser guard's rules are built from.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseSnapshot, splitSnapshot, hasSnapshotLines, createLabelCache, targetFor, uidsOf, isSubmitCall, hasCardNumber, isActionPage, judgeCall } from "./gate-rules.mjs";

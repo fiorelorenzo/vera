@@ -8,7 +8,7 @@ import { useHookSettings, useSetHookSettings } from './api';
 export type GoogleAccount = { name: string; title?: string };
 
 /**
- * The hooks' settings (LOR-945), one set for all of the person's machines: today the Gmail check's mailboxes whose signature carries no name, picked from the
+ * The hooks' settings, one set for all of the person's machines: today the Gmail check's mailboxes whose signature carries no name, picked from the
  * Google accounts the person has connected, never typed. Saved at once; every machine takes the change at its next sync. A name kept in the settings that is
  * no longer one of the person's accounts is shown as such, with Remove.
  */

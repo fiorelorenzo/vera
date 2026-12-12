@@ -1,5 +1,5 @@
 // The chat's skills tools, driven through the same JSON-RPC handler the socket uses, against a real git store: every call acts as
-// the person the head signed into it, on that person's own library (LOR-920).
+// the person the head signed into it, on that person's own library.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";

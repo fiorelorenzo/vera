@@ -1,4 +1,4 @@
-// What a host service needs to check a request's identity (LOR-637): the key, read per request (a render that
+// What a host service needs to check a request's identity: the key, read per request (a render that
 // creates it after the service started is picked up), and an `authorize(headers, capability)` bound to the tenant
 // and to the service's own name (the audience a head-signed value may name).
 //

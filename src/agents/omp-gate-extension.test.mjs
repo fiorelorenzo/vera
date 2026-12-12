@@ -120,7 +120,7 @@ test("a question is one line of JSON after the prefix, so a command with newline
   assert.equal(questionOf(title).input.command, command);
 });
 
-// --- the plan a `propose` call names (LOR-1117) ---
+// --- the plan a `propose` call names ---
 
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -185,7 +185,7 @@ test("a plan's propose call is told apart however omp makes it: a tool of its ow
   assert.equal(proposeInputOf({ toolName: "read", input: { path: "propose" } }), null);
 });
 
-test("the run's approval is set above the repository's files: its mode, commands and folders replace the repository's, and a repository's own policy for a tool is hidden (LOR-1163)", async () => {
+test("the run's approval is set above the repository's files: its mode, commands and folders replace the repository's, and a repository's own policy for a tool is hidden", async () => {
   const fake = fakeRegistry({
     "tools.approvalMode": "yolo",
     "tools.approval": { bash: "allow", write: "allow" },

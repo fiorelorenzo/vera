@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// LOR-752: the install from a private registry and nothing else. `docker:dind` that starts empty, `install.sh --registry <prefix> --release <version>` run in it with the login a person
+// The install from a private registry and nothing else. `docker:dind` that starts empty, `install.sh --registry <prefix> --release <version>` run in it with the login a person
 // gives it (`VERA_REGISTRY_USER`, `VERA_REGISTRY_TOKEN`), and then what a person does with the result: doctor, a sign-in as the administrator and a chat turn answered by the
 // model double. Nothing of this checkout's product is built or loaded into the host: the head's base image, the services, the worker and the browser are pulled from the registry
 // by the digests the release names, and the proof fails when any of them is on the host by another way.

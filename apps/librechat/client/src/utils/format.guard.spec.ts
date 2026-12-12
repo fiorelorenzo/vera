@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 
 /**
- * LOR-1037: a date, a number or an amount is written by `utils/format.ts` and nowhere else, so one kind of value has one
+ * A date, a number or an amount is written by `utils/format.ts` and nowhere else, so one kind of value has one
  * format. A product file that builds its own `Intl` formatter or calls `toLocale*String` is a fifth way to write the same date.
  * The files below are the ones that need `Intl` for something that is not the person's display of a value, each with why.
  */

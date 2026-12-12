@@ -78,7 +78,7 @@ beforeEach(() => {
 
 const listCalls = () => fetchMock.mock.calls.filter(([url]) => url === '/api/tenant/asks').length;
 
-describe('the head holds a stream of its questions (LOR-988)', () => {
+describe('the head holds a stream of its questions', () => {
   it('opens it with the session, and a question made later shows as soon as the stream says so, not at the poll', async () => {
     const { result } = setup();
     expect(mockStreams).toHaveLength(1);

@@ -586,7 +586,7 @@ describe('subagent activity stream authorization', () => {
     res.emit('close');
   });
 
-  it('registers the open stream with what ends streams from outside, and that ends the response and releases the subscription (LOR-963)', async () => {
+  it('registers the open stream with what ends streams from outside, and that ends the response and releases the subscription', async () => {
     const transport = new TestTransport();
     const stream = new SubagentActivityStream(transport);
     const ends: Array<() => void> = [];

@@ -1,4 +1,4 @@
-// LOR-778: the file a backup is. One encrypted stream, written once and read twice by a restore (a pass that only checks it, then the pass
+// The file a backup is. One encrypted stream, written once and read twice by a restore (a pass that only checks it, then the pass
 // that applies it), so that nothing of a machine is touched by an archive that cannot be read to its end.
 //
 //   "ASBK1\n"  u32be length  header (JSON, plain)  then frames until the end of the file

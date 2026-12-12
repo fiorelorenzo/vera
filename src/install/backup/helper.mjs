@@ -1,4 +1,4 @@
-// LOR-778: the throwaway containers a backup starts, and the fixed set of commands they run. Two kinds, and nothing else:
+// The throwaway containers a backup starts, and the fixed set of commands they run. Two kinds, and nothing else:
 //
 //   - a volume read: the files of one volume of the project (or a browser profile's) as a tar on the container's stdout, the volume mounted read-only, as root with
 //     the one capability that lets root read a file another user made 0600;

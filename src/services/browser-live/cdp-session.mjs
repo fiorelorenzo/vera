@@ -1,9 +1,9 @@
-// LOR-601: a small Chrome DevTools Protocol client over one WebSocket, for the live browser panel's reader
+// A small Chrome DevTools Protocol client over one WebSocket, for the live browser panel's reader
 // (`live-reader.mjs`). It only ever speaks to a loopback debugging port, sends commands and waits for their answers;
 // it does not subscribe to events and it opens nothing but its own socket.
 //
 // `send` rejects after `timeoutMs` and forgets the command. That is the point: `Page.captureScreenshot` of a tab that
-// is not the one in front is never answered (docs/servers/browser.md, LOR-599), so a caller must be able to give up on
+// is not the one in front is never answered (docs/servers/browser.md), so a caller must be able to give up on
 // one without leaving its connection waiting forever.
 
 const OPEN = 1;

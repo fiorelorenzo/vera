@@ -1,4 +1,4 @@
-// LOR-834: starts the database server (`@bytebase/dbhub`) of a PostgreSQL connector from the head's image: `node /app/mcp/postgres-launch.mjs [--read-only]`, with the connection in the
+// starts the database server (`@bytebase/dbhub`) of a PostgreSQL connector from the head's image: `node /app/mcp/postgres-launch.mjs [--read-only]`, with the connection in the
 // environment variable `POSTGRES_CONNECTION` (`postgres-connection.mjs`: a credential of the tenant, base64 of a JSON document).
 //
 // It writes the TOML dbhub needs (and, for an SSH tunnel, the private key) into a directory only this process can read, runs dbhub over stdio on it, and removes the directory when dbhub ends or is

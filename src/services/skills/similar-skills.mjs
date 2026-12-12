@@ -1,4 +1,4 @@
-// Whether a skill an automatic writer is about to create says what a skill its person's agents already get says (LOR-929). A coding agent
+// Whether a skill an automatic writer is about to create says what a skill its person's agents already get says. A coding agent
 // that did not look first writes `speeding-up-ci-runs` next to `speeding-up-slow-ci`, and two skills of one subject load into every session
 // and drift apart. The check is deterministic and explainable, not a judgement: the significant words of the name and of the description are
 // compared, and it names the skills that share enough of them so the writer can improve one of those or say how its own differs.

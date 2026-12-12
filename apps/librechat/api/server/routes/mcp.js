@@ -119,7 +119,7 @@ const checkMCPUseBit = generateCheckAccess({
 });
 
 /**
- * TENANT-ONLY (LOR-696): the personal connections panel is a section of the tenant file's roles as well as the role's USE bit.
+ * TENANT-ONLY: the personal connections panel is a section of the tenant file's roles as well as the role's USE bit.
  * The bit is re-seeded from `interface.mcpServers.use` whenever the head starts, so the section is what keeps a person whose
  * role lacks it out between a start and the next `sync-roles`.
  */
@@ -969,7 +969,7 @@ router.post(
         });
       }
       /**
-       * TENANT-ONLY (LOR-799): a reinitialize is somebody asking for a retry, and the connection layer's circuit breaker is
+       * TENANT-ONLY: a reinitialize is somebody asking for a retry, and the connection layer's circuit breaker is
        * process-wide per server name. Failures it counted while the server was down (the head's own start, a catalog read
        * before the server was ready) kept answering "unreachable" for minutes after the server came up, and every retry a
        * caller made while it was open deepened the backoff (30 s doubling to 5 min). Only a restart of the head cleared it.

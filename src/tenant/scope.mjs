@@ -1,4 +1,4 @@
-// Whose is it (LOR-637, LOR-638): the caller of a host service and the ownership checks every surface
+// Whose is it: the caller of a host service and the ownership checks every surface
 // applies to a record (a run, a gate, a push subscription, a browser profile, a memory bank).
 //
 // The caller comes from the signed identity header (`identity.mjs`), never from a body, a query or a tool

@@ -21,7 +21,7 @@ beforeEach(() => {
   mockCache.clear();
 });
 
-describe('the title of a conversation a schedule started (LOR-729)', () => {
+describe('the title of a conversation a schedule started', () => {
   it('is the schedule’s name, without asking a model', async () => {
     const titleConvo = jest.fn(async () => 'A model title');
     await run(

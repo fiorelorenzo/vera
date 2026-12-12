@@ -116,7 +116,7 @@ function runner(box, gh, state, extra = {}) {
       resolve: releases(state),
       gh,
       lint: lintPr(box.work),
-      card: "LOR-1128",
+      card: "LOR-123",
       log: () => {},
       // a lockfile regenerated from what the rewrite wrote, as `npm install --package-lock-only` would
       post: (_argv, cwd) => writeFileSync(join(cwd, "a.lock"), `locked-${/alpha=(\S+)/.exec(readFileSync(join(cwd, "a.txt"), "utf8"))[1]}\n`),
@@ -138,7 +138,7 @@ test("a newer release opens one pull request: the pin, its regenerated lockfile 
   assert.equal(show(box, "bump/alpha-1.1.0", "a.txt"), "alpha=1.1.0");
   assert.equal(show(box, "bump/alpha-1.1.0", "a.lock"), "locked-1.1.0", "the post step ran after the rewrite and its file is in the commit");
   assert.equal(git(box.origin, "log", "-1", "--format=%an <%ae>", "bump/alpha-1.1.0"), `${BOT.name} <${BOT.email}>`);
-  assert.equal(git(box.origin, "log", "-1", "--format=%B", "bump/alpha-1.1.0"), "chore(deploy): bump alpha to 1.1.0\n\nLOR-1128.");
+  assert.equal(git(box.origin, "log", "-1", "--format=%B", "bump/alpha-1.1.0"), "chore(deploy): bump alpha to 1.1.0\n\nLOR-123.");
   assert.equal(git(box.origin, "rev-list", "--count", "main..bump/alpha-1.1.0"), "1");
   assert.equal(gh.prs.length, 1);
   const pr = gh.prs[0];
@@ -148,7 +148,7 @@ test("a newer release opens one pull request: the pin, its regenerated lockfile 
   assert.match(pr.body, /\| `a\.txt` \| version \| `1\.0\.0` \| `1\.1\.0` \|/);
   assert.match(pr.body, /Read alpha's migration notes first\./);
   assert.match(pr.body, /docs\/alpha\.md:1:alpha 1\.0\.0 is what the page describes/, "the places that still say the old version are listed for the reviewer");
-  assert.match(pr.body, /\nLinear: LOR-1128\.\n$/);
+  assert.match(pr.body, /\nLinear: LOR-123\.\n$/);
   assert.equal(git(box.work, "status", "--porcelain"), "");
   assert.equal(git(box.work, "rev-parse", "HEAD"), git(box.work, "rev-parse", "origin/main"), "the checkout is left where it was");
 });

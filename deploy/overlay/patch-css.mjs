@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// LOR-406: rewrites the built CSS's tenant-facing accent - `--accent-primary`/`-hover`
+// rewrites the built CSS's tenant-facing accent - `--accent-primary`/`-hover`
 // (links, focus rings, gradients) and `--surface-submit`/`-hover` (the send/sign-in button's
 // own background) - from `tenant.brand.theme`, once for the light rule and once for dark.
 // Runs inside the overlay image's `RUN` step, after the fork's own build has already

@@ -1,4 +1,4 @@
-// LOR-617: where a tenant's published artifacts live on the host (`tenant.yaml`'s `artifacts.dir`,
+// Where a tenant's published artifacts live on the host (`tenant.yaml`'s `artifacts.dir`,
 // default `artifacts` in the tenant's state dir). One function, two callers
 // (`src/cli/lib/render.mjs` bind-mounts it read-only into the head,
 // `src/services/escalation/artifacts-watch.mjs` watches it for a new one), so they cannot disagree.

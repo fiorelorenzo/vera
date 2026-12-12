@@ -1,4 +1,4 @@
-// LOR-800: the Google OAuth clients the Google wizard proof makes for itself, at run time. Nothing here is a literal: a client id and a secret have the shape Google's have (an id ending
+// The Google OAuth clients the Google wizard proof makes for itself, at run time. Nothing here is a literal: a client id and a secret have the shape Google's have (an id ending
 // `.apps.googleusercontent.com`, a secret with the `GOCSPX` prefix) and are drawn when the proof starts, held in the file the stand-in for Google reads (`clients.json`, in the Docker-in-Docker
 // host) and sent to the installation only as a person sends them: the JSON file Google gives, through the Settings route.
 import { randomBytes } from "node:crypto";

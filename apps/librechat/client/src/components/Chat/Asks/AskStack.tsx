@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. The question cards of one surface (LOR-672, LOR-673): every open question of the signed-in person
+ * TENANT-ONLY. The question cards of one surface: every open question of the signed-in person
  * that belongs there, as cards that grow in, say what happened, and fold away.
  *
  *   <AskStack scope={{ profile: 'personal' }} focusId={intent.browser?.ask} />   the browser panel / a profile's card

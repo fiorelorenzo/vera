@@ -1,4 +1,4 @@
-// LOR-1161: `mcp/warm-npx.mjs` fetches a package into the directory `npx -y <spec>` starts it from.
+// `mcp/warm-npx.mjs` fetches a package into the directory `npx -y <spec>` starts it from.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";

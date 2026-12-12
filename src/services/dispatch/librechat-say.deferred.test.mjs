@@ -1,4 +1,4 @@
-// LOR-655: the head holds an announcement posted from inside a running turn until that turn's
+// The head holds an announcement posted from inside a running turn until that turn's
 // answer is saved, so the message follows the answer instead of sitting beside it. It answers the
 // sender at once with 202 and the id the message will have; the sender must treat that as a
 // delivered post (the turn can be waiting on the very call that posted), push for it as usual and
@@ -50,7 +50,7 @@ beforeEach(() => {
 });
 
 test("a held announcement (202) is a delivered post: the id comes back and the head says it was held", async () => {
-  const result = await say({ text: "Task started: LOR-1", from: "task-a1b2", push: false });
+  const result = await say({ text: "Task started: ENG-1", from: "task-a1b2", push: false });
   assert.equal(result.messageId, "held-1");
   assert.equal(result.conversationId, "conv-9");
   assert.equal(result.deferred, true);
@@ -60,7 +60,7 @@ test("a held announcement (202) is a delivered post: the id comes back and the h
 test("the push for a held announcement goes out at once, on the conversation the head chose", async () => {
   const sent = [];
   const result = await say(
-    { text: "Task started: LOR-1", from: "task-a1b2" },
+    { text: "Task started: ENG-1", from: "task-a1b2" },
     { send: async (s, p) => { sent.push({ endpoint: s.endpoint, tag: p.tag, text: p.text }); return { ok: true, gone: false, status: 201, detail: "" }; } },
   );
   assert.equal(result.deferred, true);
@@ -69,7 +69,7 @@ test("the push for a held announcement goes out at once, on the conversation the
 });
 
 test("sayQuietly reports a held announcement as ok, not as a failure", async () => {
-  const outcome = await sayQuietly({ text: "Task started: LOR-1", from: "task-a1b2", push: false });
+  const outcome = await sayQuietly({ text: "Task started: ENG-1", from: "task-a1b2", push: false });
   assert.equal(outcome.ok, true);
   assert.equal(outcome.result.deferred, true);
 });

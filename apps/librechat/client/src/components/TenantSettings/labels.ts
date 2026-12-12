@@ -56,7 +56,7 @@ export function parseUsedBy(entry: string): UsedBy {
 }
 
 /**
- * A Google account added from the catalog (LOR-800): a container of the installation that listens on its own loopback port, named by `hosted`. It is a
+ * A Google account added from the catalog: a container of the installation that listens on its own loopback port, named by `hosted`. It is a
  * connector a person added and manages like any other, though its address is not HTTPS; the installation's other services on that kind of address are not.
  */
 export const isHostedAccount = (server: Server): boolean =>
@@ -65,7 +65,7 @@ export const isHostedAccount = (server: Server): boolean =>
   /^http:\/\/127\.0\.0\.1:\d+\/mcp$/.test(server.transport?.url ?? '');
 
 /**
- * A person's own WhatsApp or Telegram account (LOR-937): a container of the installation named by `hosted`. It is linked, signed out and removed through the
+ * A person's own WhatsApp or Telegram account: a container of the installation named by `hosted`. It is linked, signed out and removed through the
  * linked accounts service (the Connections page's rows), never by the Google wizard or the generic connector ops, so it is told apart from a Google account here.
  */
 export const isMessagingAccount = (server: Server): boolean =>
@@ -75,7 +75,7 @@ export const isMessagingAccount = (server: Server): boolean =>
 const DATABASE_LAUNCHER = '/app/mcp/postgres-launch.mjs';
 
 /**
- * A PostgreSQL connector added from the catalog (LOR-834): a process of the head's image started over stdio on the launcher, with its connection in one credential.
+ * A PostgreSQL connector added from the catalog: a process of the head's image started over stdio on the launcher, with its connection in one credential.
  * It is a connector a person added and manages like any other, though it has no address; any other command the installation runs is not.
  */
 export const isDatabaseConnector = (server: Server): boolean => {
@@ -100,10 +100,10 @@ export const isHeadConnector = (server: Server): boolean =>
     isDatabaseConnector(server));
 
 /**
- * What a connector's logo is looked up by (LOR-935): a mark the tenant gave the server (`servers[].logo`) first, answered by the head; else one of Vera's own tools (memory, dispatch, pages, ...) is an icon of the head's own icon set, chosen by
+ * What a connector's logo is looked up by: a mark the tenant gave the server (`servers[].logo`) first, answered by the head; else one of Vera's own tools (memory, dispatch, pages, ...) is an icon of the head's own icon set, chosen by
  * what the server is (`ownToolOf`), never by a name the person gave it; a database wears the catalog's PostgreSQL mark, and a WhatsApp or Telegram account the
  * catalog's own; every other connector is asked of the head by its name, which answers with the official mark of the service it recognises (by its catalog
- * entry, its address, its package, its hosted kind or because it is a browser mount, LOR-825), else the icon its server declares or its host's favicon, else
+ * entry, its address, its package, its hosted kind or because it is a browser mount), else the icon its server declares or its host's favicon, else
  * the letter mark.
  */
 export const connectorLogo = (server: Server): LogoRef | null => {
@@ -148,7 +148,7 @@ export const CAPABILITIES = [
 ] as const;
 
 /**
- * What a grant holds besides itself (`IMPLIED` in `src/tenant/capabilities.mjs`, LOR-770): `settings.write` holds the three
+ * What a grant holds besides itself (`IMPLIED` in `src/tenant/capabilities.mjs`): `settings.write` holds the three
  * additions, `browser.use` holds making a browser profile and `dispatch.use` holds adding a repository of one's own, so a role that has either is shown with those ticked and fixed.
  */
 export const IMPLIED: Partial<Record<Capability, readonly Capability[]>> = {

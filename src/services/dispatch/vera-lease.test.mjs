@@ -1,4 +1,4 @@
-// LOR-1152: a run uses a leased key through the worker image's `vera-lease`, the way an agent does: only the address of its channel and its own key in its environment, the channel reached
+// A run uses a leased key through the worker image's `vera-lease`, the way an agent does: only the address of its channel and its own key in its environment, the channel reached
 // through the same port forward `agent-entry.mjs` makes to the channel's socket, the real dispatch service and the real broker behind it. A run uses a leased token through git and
 // through an environment variable (and a file, an AWS credential process and a Docker login), and nothing of the value is in what the run was given at its start or on disk after.
 import { test, before, after } from "node:test";
@@ -23,13 +23,13 @@ let agentEnv;
 
 before(async () => {
   stack = await startLeaseStack();
-  stack.writeRun("LOR-1152");
+  stack.writeRun("ENG-1152");
   // The forward the agent's container has: a port on its loopback to the run channel's socket (`agent-entry.mjs`).
   forward = await listenForwards([{ port: 0, socketPath: stack.server.socket }], { host: "127.0.0.1" });
   agentHome = join(stack.home, "agent-home");
   mkdirSync(agentHome, { recursive: true });
   // What a run is given at its start: an address and a key, a home of its own and nothing of any key's value.
-  agentEnv = { PATH: `${INSTALL}:${NODE_DIR}:${process.env.PATH}`, HOME: agentHome, GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", VERA_RUN_CHANNEL: `http://127.0.0.1:${forward.ports[0]}/worker/LOR-1152`, VERA_RUN_KEY: stack.keyOf("LOR-1152") };
+  agentEnv = { PATH: `${INSTALL}:${NODE_DIR}:${process.env.PATH}`, HOME: agentHome, GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", VERA_RUN_CHANNEL: `http://127.0.0.1:${forward.ports[0]}/worker/ENG-1152`, VERA_RUN_KEY: stack.keyOf("ENG-1152") };
 });
 
 after(async () => {
@@ -50,7 +50,7 @@ const run = (command, args, { env = agentEnv, input } = {}) =>
     child.stdin.end(input ?? "");
   });
 const lease = (args, options) => run(join(INSTALL, "vera-lease"), args, options);
-const leasesOf = async () => (await stack.client.list({ run: "LOR-1152" })).leases;
+const leasesOf = async () => (await stack.client.list({ run: "ENG-1152" })).leases;
 
 /** A git server of one repository that wants the token as a password, and records what it was asked with. */
 async function startGitServer(t, wanted) {
@@ -142,7 +142,7 @@ test("an AWS credential process answers the key's access key as JSON; a Docker l
 async function answerGate(resolution) {
   const gates = createGateBroker({ dir: () => join(stack.home, ".local/state/agent-escalation/gates") });
   for (let i = 0; i < 400; i += 1) {
-    const [gate] = (await gates.list({ runId: "LOR-1152", status: "pending" })).gates;
+    const [gate] = (await gates.list({ runId: "ENG-1152", status: "pending" })).gates;
     if (gate) {
       await gates.resolve({ gateId: gate.id, resolution });
       return gate;
@@ -168,7 +168,7 @@ test("a key that asks first waits for the person's answer in the run's gate; a s
   // Unattended: the same key for the same host is leased with no gate and no waiting.
   const again = await lease(["get", "ask-key", "--show", "--host", "prod.example.com"], { env });
   assert.deepEqual([again.code, again.out.trim(), again.err], [0, `${VALUE}-ask`, ""]);
-  assert.equal((await createGateBroker({ dir: () => join(stack.home, ".local/state/agent-escalation/gates") }).list({ runId: "LOR-1152", status: "pending" })).gates.length, 0);
+  assert.equal((await createGateBroker({ dir: () => join(stack.home, ".local/state/agent-escalation/gates") }).list({ runId: "ENG-1152", status: "pending" })).gates.length, 0);
   // Another host is another question, and "Deny" is the end of it.
   const other = lease(["get", "ask-key", "--show", "--host", "staging.example.com"], { env });
   await answerGate("Deny");
@@ -195,12 +195,12 @@ test("it fails closed: no channel, a key that is not granted, a wrong run key an
   assert.equal((await lease(["get", "Bad_Name"])).code, 1);
   assert.equal((await lease(["env", "deploy-token"])).code, 2, "a usage mistake is exit 2");
   // The run ends: the same key opens nothing.
-  const key = stack.keyOf("LOR-1152");
-  stack.writeRun("LOR-1152", { state: "done" });
+  const key = stack.keyOf("ENG-1152");
+  stack.writeRun("ENG-1152", { state: "done" });
   const ended = await lease(["get", "deploy-token", "--show"], { env: { ...agentEnv, VERA_RUN_KEY: key } });
   assert.deepEqual([ended.code, ended.out], [1, ""]);
   assert.match(ended.err, /this assignment has ended/);
-  stack.writeRun("LOR-1152");
+  stack.writeRun("ENG-1152");
 });
 
 test("nothing of any value is in what the run was given, in any file of its home or of the service's, or in the broker's audit once it is done", async () => {

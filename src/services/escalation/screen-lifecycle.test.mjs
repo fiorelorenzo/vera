@@ -1,4 +1,4 @@
-// LOR-674: the handoff's life as the head drives it, with the real `requestHandoff`/`endHandoff` and the real screen route against a
+// The handoff's life as the head drives it, with the real `requestHandoff`/`endHandoff` and the real screen route against a
 // fake browser front (the container adapter's door and the screen's websocket, over real sockets): a person's take-control (started, screen opened, "Done", closed at once, the socket
 // cut, the browser guard told SNAPSHOT_REQUIRED afterwards), and Vera's (its push path, "Done" answering its gate, the
 // screen closed, the record resumed). Nothing touches a real profile: HOME and the gate store are throwaway.

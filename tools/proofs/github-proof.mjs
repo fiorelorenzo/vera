@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// LOR-813: the installation's GitHub App, proven in a Docker-in-Docker host: an administrator makes the app through GitHub's manifest flow, two people connect their own GitHub, the
+// The installation's GitHub App, proven in a Docker-in-Docker host: an administrator makes the app through GitHub's manifest flow, two people connect their own GitHub, the
 // installation clones with a token of the app, a coding agent works on a repository with an installation token narrowed to that one repository (renewed while it works, past the token's
 // own lifetime), opens its pull request through the run's own channel as the person who asked, a person is refused a repository she cannot push to or the app is not on, and none of the
 // secrets or tokens is anywhere it should not be.

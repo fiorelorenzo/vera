@@ -1,5 +1,5 @@
 // The note a run's end puts in the chat (`--internal-finish` in dispatch.mjs), built from what the run left: a heading, why it failed when it did, and the report, which for a research run
-// is the answer the person asked for (LOR-1143). Pure, so what the person is shown is one tested thing.
+// is the answer the person asked for. Pure, so what the person is shown is one tested thing.
 //
 // What the person is shown, on every surface, is the answer and not the question that asked for it. The chat message is the heading and then the report whole (a report longer than
 // `REPORT_IN_CHAT_CHARS` is cut at a paragraph, says so, and says where the whole of it is: the agents panel). The heading carries the question as a marked excerpt, never cut bare

@@ -192,7 +192,7 @@ describe('the owner’s Backup area', () => {
   });
 });
 
-describe('an administrator area before anything has arrived (LOR-1124)', () => {
+describe('an administrator area before anything has arrived', () => {
   it('keeps loading while the startup config is on its way, and never says there is no access', () => {
     mockStartup = undefined as unknown as Record<string, unknown>;
     mockState = { data: undefined, isError: false, isSuccess: false };
@@ -210,7 +210,7 @@ describe('an administrator area before anything has arrived (LOR-1124)', () => {
   });
 });
 
-describe('an address that names an area offered only after its own query (LOR-1133)', () => {
+describe('an address that names an area offered only after its own query', () => {
   it.each([
     ['updates', 'updates-area', () => (mockUpdates = { isSuccess: true })],
     ['backup', 'backup-area', () => (mockBackups = { isSuccess: true })],
@@ -248,7 +248,7 @@ describe('an address that names an area offered only after its own query (LOR-11
   });
 });
 
-describe('a startup config that never arrives (LOR-1133)', () => {
+describe('a startup config that never arrives', () => {
   beforeEach(() => {
     mockStartup = undefined as unknown as Record<string, unknown>;
     mockStartupError = true;
@@ -267,7 +267,7 @@ describe('a startup config that never arrives (LOR-1133)', () => {
   );
 });
 
-describe('the coding agent area (LOR-1125)', () => {
+describe('the coding agent area', () => {
   it('is listed only where the installation delegates work', () => {
     const before = open('/settings?area=models');
     expect(areaNames().some((name) => name.startsWith('Coding agent'))).toBe(false);
@@ -399,7 +399,7 @@ describe('the landmarks of the People area', () => {
   });
 });
 
-describe('the one Impostazioni page (LOR-1048, LOR-1078)', () => {
+describe('the one Impostazioni page', () => {
   it("gives an administrator the person's sections first and the Amministrazione group below, no name twice", () => {
     open('/settings');
     const [person, admin] = groups();

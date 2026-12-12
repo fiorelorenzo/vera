@@ -72,11 +72,11 @@ function getSkillDbMethods() {
 /**
  * `ids` (what the ACL gives `user`) narrowed to their own personal skills, plus the deployment skills `user` may use: the
  * product's neutral skills and the team's for everyone, the learned ones only for the owner and administrators
- * (`canUseLearnedSkills`), and the person's own library skills (LOR-920). `user` is the verified session's person, never anything the request carries.
+ * (`canUseLearnedSkills`), and the person's own library skills. `user` is the verified session's person, never anything the request carries.
  */
 async function withDeploymentSkillIds(ids = [], user) {
   const own = await ownSkillIds(ids, user);
-  // LOR-920: the person's own library skills ride in the list; `resolveAgentScopedSkillIds` keeps each one to the voices it names.
+  // The person's own library skills ride in the list; `resolveAgentScopedSkillIds` keeps each one to the voices it names.
   const merged = mergeDeploymentSkillIds(own, {
     includeOwnerOnly: canUseLearnedSkills(user),
     personKey: userKeyOf(user) ?? undefined,
@@ -115,7 +115,7 @@ function getSkillManagementFileSaver() {
 }
 
 function canCreateSkill({ req }) {
-  // LOR-708: creating a personal skill (the agent's own authoring tool included) is the `skills.create`
+  // creating a personal skill (the agent's own authoring tool included) is the `skills.create`
   // capability of the person's role, on top of the head's role bits.
   if (!canCreateSkills(req.user)) {
     return Promise.resolve(false);

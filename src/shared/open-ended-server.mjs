@@ -1,4 +1,4 @@
-// LOR-772, LOR-773: which servers the agent sync may mount without listing their tools.
+// Which servers the agent sync may mount without listing their tools.
 //
 // The sync lists a server's tools through the sync account's own connection and gives each voice the keys of the ones it keeps. A connector each person
 // signs in to (`auth.kind` `oauth` or `oauth-user`) that a person has just added from Settings has no such list yet: the sync account has not signed in
@@ -22,7 +22,7 @@ export const isOpenEnded = (server, keepOwners, denyOwners) =>
   (server.auth?.kind === "oauth" || server.auth?.kind === "oauth-user") && server.gateUnclassified === true && keepOwners.length === 0 && denyOwners.length === 0;
 
 /**
- * A connector a person added for themselves (LOR-838): a server with an owner that is not a browser mount (those belong to the installation and are
+ * A connector a person added for themselves: a server with an owner that is not a browser mount (those belong to the installation and are
  * listed through the sync account's own connection). The head answers each person only for the servers they reach, and the sync account does not reach
  * another person's: its tools are listed by its owner's connection alone.
  */
@@ -30,7 +30,7 @@ export const isPersonalConnector = (server) => Boolean(server.owner) && !isBrows
 
 /**
  * Whether the sync cannot list a server's tools because it is somebody else's own connector. The sync signs in to the head as one account; the head answers
- * it for that account's own connectors as for a shared one (LOR-839: the owner's own accounts, moved to the Connections page, keep their voices' tool lists,
+ * it for that account's own connectors as for a shared one (the owner's own accounts, moved to the Connections page, keep their voices' tool lists,
  * eager tools and deny lists), and for nobody else's.
  * @param {{ name?: string, owner?: string }} server
  * @param {string} syncEmail the account the sync signs in as

@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream.
  *
- * The PostgreSQL wizard's check before the connector is saved (LOR-834): `POST /api/tenant/connectors/postgres/test`, body
+ * The PostgreSQL wizard's check before the connector is saved: `POST /api/tenant/connectors/postgres/test`, body
  * `{ connection, readOnly? }` where `connection` is the base64 JSON document the wizard would save as the connector's credential
  * (`deploy/overlay/mcp/postgres-connection.mjs`). The database server only exists in this container's image, so this is where the proof runs:
  * the same launcher the saved connector starts is started with that connection, asked for its tools and for one `search_objects` call (a

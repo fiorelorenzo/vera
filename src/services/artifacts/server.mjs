@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The artifacts service (LOR-649): the one writer of the box's artifacts directory, with an HTTP API and
+// The artifacts service: the one writer of the box's artifacts directory, with an HTTP API and
 // an MCP endpoint over it (docs/servers/artifacts.md). Loopback only.
 // Usage: node server.mjs [--port 8327]
 //

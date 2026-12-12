@@ -1,4 +1,4 @@
-// LOR-779: the one container an in-place update starts, and the exact shape of it. "Update now" in Settings cannot run an update itself: it replaces the very
+// The one container an in-place update starts, and the exact shape of it. "Update now" in Settings cannot run an update itself: it replaces the very
 // services it runs in. So the Settings service asks its Docker guard (`src/install/docker-guard.mjs`, `DOCKER_GUARD_MODE=settings`) for one throwaway container of the
 // install's services image, which runs `veractl update` (or `veractl rollback`) against the install's root and outlives the services it restarts.
 //

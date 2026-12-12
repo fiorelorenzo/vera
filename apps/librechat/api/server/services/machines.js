@@ -10,7 +10,7 @@ const { canSee } = require('~/server/services/tenantAccess');
 const { ownersOf } = require('~/server/services/tenantAvatars');
 
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/machines.md ("Machines: pairing and the relay", LOR-922).
+ * TENANT-ONLY. Never goes upstream: see docs/head/machines.md ("Machines: pairing and the relay").
  *
  * The machines of a person: the records, the pairing that makes one (a ticket the person makes in the head, a request the machine
  * makes with it, the person's approval of the code both show, the key handed over once) and the lookup of a key for the relay. The
@@ -56,10 +56,10 @@ const KEY_SHAPE = /^vm_[a-f0-9]{64}$/;
 /** Whether `text` has a control character: a name or a hostname is shown on a page and a terminal, so it must not carry one. */
 const hasControl = (text) =>
   [...text].some((char) => char.charCodeAt(0) < 0x20 || char.charCodeAt(0) === 0x7f);
-/** What a machine may receive (LOR-936 added `connectors`: the connectors the person has in Vera, through the relay's `connectors` routes). */
+/** What a machine may receive (`connectors` are the connectors the person has in Vera, through the relay's `connectors` routes). */
 const FLAGS = ['memory', 'skills', 'rules', 'connectors'];
 
-/** The hooks the `vera` client installs on a machine, by id, in the order a page lists them (LOR-944). The client's own session-start sync is not one of them. */
+/** The hooks the `vera` client installs on a machine, by id, in the order a page lists them. The client's own session-start sync is not one of them. */
 const HOOK_IDS = ['reflect-gate', 'gmail-format-guard', 'ui-render-reminder'];
 /** What a client reports of a hook for an agent. */
 const HOOK_STATES = ['installed', 'edited', 'off', 'absent', 'skipped'];
@@ -808,7 +808,7 @@ function limitReceives(user, asked, defaulted) {
 const SKILL_ORIGINS = ['authored', 'agent', 'learned', 'vendored', 'product', 'team'];
 
 /**
- * `{ authored, agent, learned, vendored, product, team }` as whole counts, or null for anything else. `team` (LOR-923) may be left out by a
+ * `{ authored, agent, learned, vendored, product, team }` as whole counts, or null for anything else. `team` may be left out by a
  * client that predates it and counts as 0: the report is never refused for lacking it.
  */
 function parseSkills(value) {

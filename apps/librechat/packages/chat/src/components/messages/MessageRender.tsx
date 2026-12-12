@@ -138,7 +138,7 @@ const MessageRender: NamedExoticComponent<MessageRenderProps> = memo(function Me
 
   const { hasParallelContent } = useContentMetadata(msg);
   const wakeupDisplay = useMemo(() => parseWakeupMessage(msg), [msg]);
-  /** TENANT-ONLY (LOR-1154): the turn the head started because a browser came back reads as a system line. */
+  /** TENANT-ONLY: the turn the head started because a browser came back reads as a system line. */
   const browserReturned = useMemo(
     () => (msg?.isCreatedByUser === true ? (host.renderBrowserReturned?.(msg) ?? null) : null),
     [host, msg],

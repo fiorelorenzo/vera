@@ -1,4 +1,4 @@
-// LOR-529: the `containerBrowser` block of a tenant.yaml that turns `features.browser` on.
+// The `containerBrowser` block of a tenant.yaml that turns `features.browser` on.
 //
 // It lives here and not in `src/tenant/tenant.mjs` so the shape and the code that reads it
 // are one file's worth of distance apart; `tenant.mjs` imports `ContainerBrowserSchema` and
@@ -17,7 +17,7 @@ import { profileOfMount } from "../services/browser-broker/profile-mount.mjs";
 
 export const DEFAULT_IMAGE = "vera-browser:158.0.8127.36-mcp1.10.1";
 export const DEFAULT_PREFIX = "vera-browser-";
-// LOR-765: the loopback ports a profile made from Settings is published on, when the tenant names none. A tenant's own voices keep the ports
+// The loopback ports a profile made from Settings is published on, when the tenant names none. A tenant's own voices keep the ports
 // the tenant file gives them; a made profile takes the first free one in this range.
 export const DEFAULT_CREATED_PORTS = { from: 9600, to: 9699 };
 
@@ -56,7 +56,7 @@ const VoiceBrowserSchema = z
     // because the voice's own MCP mount names it (`--browserUrl http://127.0.0.1:<port>`),
     // which is also how the guard shim and the broker find the instance.
     port: z.number().int().min(1024).max(65535),
-    // The hosts this voice's browser may reach (LOR-544), and nothing else: default deny. A bare
+    // The hosts this voice's browser may reach, and nothing else: default deny. A bare
     // host allows ports 80 and 443; `host:port` allows exactly that port; `*.suffix` allows any
     // subdomain but not the apex. Enforced at the network level by the egress sidecar, not by a
     // setting the browser could ignore (docs/servers/browser-container.md).
@@ -160,13 +160,13 @@ function mountPort(server) {
 /**
  * The cross-field rules `tenant.mjs` runs after its own: the block is required once the tenant turns `features.browser` on (the broker has no browser to start without it) and refused
  * while the feature is off, and every browser it configures is named after a profile the
- * tenant uses (LOR-914): a voice's id, or the profile a browser mount drives (its `identity`, or
+ * tenant uses: a voice's id, or the profile a browser mount drives (its `identity`, or
  * the `<profile>` of `browser-<profile>`), so the owner's own browser can be `personal` while the
  * voice that uses it is `chat`. A name neither is a typo that would otherwise surface as a
  * container nobody can reach. And a browser mount whose `--browserUrl` is one of these browsers'
  * ports must drive that same profile: the handoff, the browser panel and a profile's owner are
  * found by the profile a mount drives, so a mount that says `vortexlabs` on the `vortex` browser's
- * port loads, browses, and then finds no profile when it hands the screen over. A tenant with no browser (a stack that only delegates work) carries no block at all (LOR-641).
+ * port loads, browses, and then finds no profile when it hands the screen over. A tenant with no browser (a stack that only delegates work) carries no block at all.
  *
  * @param {{ containerBrowser?: unknown, voices: { id: string }[], servers?: { name: string, identity?: string, transport?: unknown }[], features?: { browser?: boolean } }} tenant
  * @param {import("zod").RefinementCtx} ctx

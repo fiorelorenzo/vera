@@ -16,7 +16,7 @@ export interface ScheduleFireContext {
   scheduledFor: string;
   manual: boolean;
   configRevision?: number;
-  /** The schedule's name, as the conversation title its run is given (LOR-729). */
+  /** The schedule's name, as the conversation title its run is given. */
   title?: string;
 }
 

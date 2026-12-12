@@ -140,7 +140,7 @@ export function buildTurn({
     overrideTurnModel,
   } = options;
   const regenerateShaped = isRegenerate || compact;
-  /** LOR-1055: one regenerated answer written by another voice. The submission carries it, so the answer's author and
+  /** One regenerated answer written by another voice. The submission carries it, so the answer's author and
    *  icon follow, and the thread keeps the first answer as a sibling. */
   if (conversation != null && overrideVoice != null && isRegenerate) {
     conversation.agent_id = overrideVoice.agentId;
@@ -168,7 +168,7 @@ export function buildTurn({
 
   const chatProjectId =
     conversationId === Constants.NEW_CONVO ? routeProjectId : (conversation?.chatProjectId ?? null);
-  /* LOR-703: a new conversation has no row to hold the choice yet, so it rides the first submit and the server persists it. */
+  /* A new conversation has no row to hold the choice yet, so it rides the first submit and the server persists it. */
   const newConvoModelOverride =
     conversationId === Constants.NEW_CONVO ? (conversation?.modelOverride ?? null) : null;
   const conversationForPayload =

@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * What a surface needs to decide about the root voice's face (LOR-1011, LOR-1015): whether this person sees it, in which palette,
+ * What a surface needs to decide about the root voice's face: whether this person sees it, in which palette,
  * and the line it says for an expression. The face is shown only when both switches are on: the tenant's (`features.face`: no
  * `face` in the startup config means off) and the person's own (`store.showFace`, per device). Either off, the surface draws the
  * mark it drew before.

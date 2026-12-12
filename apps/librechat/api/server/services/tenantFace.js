@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("The root voice's face").
  *
- * The root voice's face (LOR-1015), read from `TENANT_FACE`, which `render-env.mjs` writes only where `features.face` is on:
+ * The root voice's face, read from `TENANT_FACE`, which `render-env.mjs` writes only where `features.face` is on:
  * `{ default, palette, words? }`. `palette` is the one palette entry the face is drawn in (the tenant's own colours, light and dark),
  * `words` the lines the tenant wrote for the face's expressions by language code. Absent or unreadable, there is no face: the config
  * answer carries none and the head draws the mark as before.

@@ -486,7 +486,7 @@ describe('the spend ledger', () => {
     });
   });
 
-  describe('a conversation with agents started from it (LOR-724)', () => {
+  describe('a conversation with agents started from it', () => {
     const agentRows = (runId: string, conversationId: string, kind: string, tokenValue: number) =>
       (['prompt', 'completion'] as const).map((tokenType) => ({
         user: alice,

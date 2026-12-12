@@ -348,7 +348,7 @@ const HoverButtons = ({
         />
       )}
 
-      {/* Rendi ricorrente: a person's own message becomes a schedule they name, time and save (LOR-1081) */}
+      {/* Rendi ricorrente: a person's own message becomes a schedule they name, time and save */}
       {isCreatedByUser &&
         !isEditing &&
         !isSubagentThreadReadOnly &&
@@ -387,7 +387,7 @@ const HoverButtons = ({
             concealed={!regenerateEnabled}
             dataTestId={isLast ? 'regenerate-generation-button' : undefined}
           />
-          {/* TENANT-ONLY (LOR-1055): regenerate once with another voice or model. */}
+          {/* TENANT-ONLY: regenerate once with another voice or model. */}
           {regenerateEnabled &&
             renderRegenerateChoices?.({ message, conversation, onRegenerate: regenerate, isLast })}
         </>

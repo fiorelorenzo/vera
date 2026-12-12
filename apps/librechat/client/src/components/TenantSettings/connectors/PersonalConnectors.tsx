@@ -9,9 +9,9 @@ import { usePeopleProfiles } from '../usePeople';
 import type { PersonalConnector } from '../types';
 
 /**
- * The connectors people added for themselves (LOR-838), as an administrator sees them: the name and the owner, nothing else. They are
+ * The connectors people added for themselves, as an administrator sees them: the name and the owner, nothing else. They are
  * the owner's: an administrator cannot use, test, edit or remove them, so the rows carry no control and do not open. The reader's own
- * (LOR-839) are not listed as somebody else's: one line says how many there are and leads to the Connections page, where they are managed.
+ * are not listed as somebody else's: one line says how many there are and leads to the Connections page, where they are managed.
  */
 export function PersonalConnectors({ people }: { people: PersonalConnector[] }) {
   const t = useLocalize();

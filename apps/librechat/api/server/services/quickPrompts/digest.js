@@ -1,11 +1,11 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Quick prompts").
  *
- * What the job tells the model about ONE person (LOR-762), built before any model call and bounded in every part:
+ * What the job tells the model about ONE person, built before any model call and bounded in every part:
  *
  *   topic     the titles of the person's conversations with their root voice in the last 30 days, grouped, newest first, with how
  *             many conversations carried the title and the date of the last one; at most 15. The newest 8 of the last 14 days also
- *             carry where they stand (LOR-973, the owner's choice of 2026-11-30): the person's first request (`asked`, 240
+ *             carry where they stand (the owner's choice of 2026-11-30): the person's first request (`asked`, 240
  *             characters) and the end of the assistant's last reply (`ended`, its last 400 characters). No other message is read.
  *   run       an open dispatch run (title and whether it waits on the person); at most 5
  *   schedule  a schedule of the person's that failed, stopped or is due within a day; at most 5

@@ -1,4 +1,4 @@
-// LOR-600: which gates are due a close, and that it goes out once.
+// Which gates are due a close, and that it goes out once.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { closedAtOnLoad, gatesDueForClose, closeGates } from "./gate-close.mjs";
@@ -34,12 +34,12 @@ test("due: a delivered gate that is no longer pending and not yet closed; never 
 });
 
 test("closing sends the record's own tag (or the gate's), stamps closedAt, saves, and a second pass has nothing due", async () => {
-  const posted = { g1: { decisionId: "d1", tag: "run-LOR-9" }, g2: { decisionId: "d2" } };
+  const posted = { g1: { decisionId: "d1", tag: "run-ENG-9" }, g2: { decisionId: "d2" } };
   const sent = [];
   let saved = 0;
   const closed = await closeGates(gatesDueForClose(posted, new Set()), { close: async (tags) => sent.push(tags), save: () => { saved += 1; }, now: () => "T" });
   assert.equal(closed, 2);
-  assert.deepEqual(sent, [["run-LOR-9", "gate-g2"]]);
+  assert.deepEqual(sent, [["run-ENG-9", "gate-g2"]]);
   assert.equal(posted.g1.closedAt, "T");
   assert.equal(posted.g2.closedAt, "T");
   assert.equal(saved, 1);

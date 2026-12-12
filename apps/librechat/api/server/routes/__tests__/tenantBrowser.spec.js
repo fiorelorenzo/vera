@@ -267,7 +267,7 @@ describe('tenant browser: the live browser panel routes', () => {
   });
 
   describe('GET /activity', () => {
-    it('relays the light activity feed with the key and the signed identity, and aborts upstream when the page leaves (LOR-983)', async () => {
+    it('relays the light activity feed with the key and the signed identity, and aborts upstream when the page leaves', async () => {
       upstream.behaviour.stream = (_req, res) => {
         res.writeHead(200, { 'Content-Type': 'text/event-stream' });
         res.write('event: activity\ndata: {"at":1,"profiles":[]}\n\n');
@@ -426,7 +426,7 @@ describe('tenant browser: the live browser panel routes', () => {
       expect(JSON.stringify(res.body)).not.toContain('ECONNREFUSED');
     });
   });
-  describe('logos and the palette (LOR-785)', () => {
+  describe('logos and the palette', () => {
     it("passes a site's logo on as a picture, from the live service, served inert", async () => {
       const res = await request(app)
         .get('/api/tenant/browser/logo/browser/app.example.com')

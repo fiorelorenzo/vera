@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // `node deploy/overlay/build.mjs --tenant <id> [--base <image>] [--tag <tag>] [--repo <path>]
-// [--platform <arch|both>] [--push [--registry <prefix>]] [--state-dir <dir>] [--dry-run]` (LOR-376):
+// [--platform <arch|both>] [--push [--registry <prefix>]] [--state-dir <dir>] [--dry-run]`:
 // renders one tenant's brand into `deploy/overlay/build/` (gitignored), then builds the overlay
 // image on top of the fork's own base (`docs/fork.md`: the fork holds code, this holds brand and
 // config, the tenant file holds the values). Never shells out to `docker build` for the fork
@@ -8,7 +8,7 @@
 // publishing is not wired yet: `--base` names a locally built tag, `docs/fork.md`) - only for
 // this thin layer on top of an image.
 //
-// `--platform` (LOR-415) routes the build through `docker buildx build`: one arch builds and
+// `--platform` routes the build through `docker buildx build`: one arch builds and
 // `--load`s the result, so an EC2 (arm64, Graviton) overlay can be stamped from an amd64 build
 // host under qemu; `both` builds both arches in one invocation and can only export a push. `--push`
 // publishes the same tag under `<registry>/vera-<tenant>`, where `<registry>` is the install
@@ -18,8 +18,7 @@
 // path). The state `image` file then records the registry ref, the name a fresh host can pull.
 // Without either flag the flow is unchanged: a plain local `docker build` and a local tag.
 //
-// `--dry-run` still renders for real (the render step is what LOR-376's own tests and this
-// issue's acceptance check), it only prints the `docker build` command instead of running it.
+// `--dry-run` still renders for real (the render step is what the tests check), it only prints the `docker build` command instead of running it.
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -106,7 +105,7 @@ export function parseArgs(argv) {
   return flags;
 }
 
-// Registry conventions LOR-415: the fork's base image publishes as `<registry>/librechat:<base tag>`
+// Registry conventions: the fork's base image publishes as `<registry>/librechat:<base tag>`
 // and a tenant's overlay as `<registry>/vera-<tenant>`, both private (a package created by a
 // workflow on a private repo starts private). `<registry>` is an install setting, never a constant
 // of this repo: `--registry`, else `VERA_REGISTRY`, else nothing, and a push with nothing is refused. `--base`/`--push-repo` redirect either
@@ -140,12 +139,12 @@ export function tagOfRef(ref) {
 /** `vera-librechat:<forkBaseTag>-<tenant>.<m>`, `m` one past the highest tag already built
  * for this exact base+tenant pair - so rebuilding after a brand-only tweak (no fork change)
  * never collides with, or silently reuses, a tag `docker compose` might already be pinned to.
- * With `pushRepo` (LOR-415) `m` also counts that registry's own tags for the same base+tenant
+ * With `pushRepo` `m` also counts that registry's own tags for the same base+tenant
  * suffix, through `gh api` (the package of `<owner>/vera-<t>` is named
  * `vera-<t>`, the repo's last path segment): once CI has published `.2` for a base, a box
  * holding no local copy of it must not build its own `.2`. Any failure in the probe - no `gh`,
  * no credential, a package that does not exist yet, a push target outside GitHub - degrades to
- * counting local tags only, which is exactly the pre-LOR-415 rule. */
+ * counting local tags only, which is exactly the rule before pushing existed. */
 function nextTag(baseTag, tenantId, pushRepo) {
   const suffix = `${baseTag}-${tenantId}.`;
   const prefix = `vera-librechat:${suffix}`;
@@ -182,7 +181,7 @@ function nextTag(baseTag, tenantId, pushRepo) {
   return `${prefix}${max + 1}`;
 }
 
-/** The docker/docker-buildx argv for one overlay build (LOR-415). Three shapes:
+/** The docker/docker-buildx argv for one overlay build. Three shapes:
  *   - no `--platform`: exactly the plain local `docker build` that has always been the default. With
  *     `--push` the registry name rides along as a second `-t`, and `main` daemon-pushes it
  *     after the build (plain `docker build` has no `--push` of its own).
@@ -199,8 +198,8 @@ function nextTag(baseTag, tenantId, pushRepo) {
  *     it is built, so there is nothing half-published to merge, and deliberately no
  *     `--load`: loading a multi-arch index needs a containerd-snapshotter daemon (a build host
  *     has one, measured 2026-09-22; a stock docker install does not), so a `both` build's
- *     only output is the pushed tag, and `docker manifest inspect` of it is what LOR-415's
- *     acceptance uses to prove the two platforms. */
+ *     only output is the pushed tag, and `docker manifest inspect` of it is what
+ *     proves the two platforms. */
 export function buildCommand({ platform, base, localTag, pushedRef, dockerfile, context = HERE }) {
   const tags = [];
   if (platform === "both") tags.push("-t", pushedRef);
@@ -242,7 +241,7 @@ async function main(argv) {
   const pushedRef = pushedRepo ? registryRef(pushedRepo, localTag) : null;
 
   const tenant = loadTenant(tenantDir);
-  // `VERA_OVERLAY_WORKDIR` (LOR-641): where the build context is assembled when this checkout is read-only, as the
+  // `VERA_OVERLAY_WORKDIR`: where the build context is assembled when this checkout is read-only, as the
   // installer's image is. Unset, the context is this directory, as it has always been.
   const work = process.env.VERA_OVERLAY_WORKDIR ? resolve(process.env.VERA_OVERLAY_WORKDIR) : HERE;
   if (work !== HERE) {
@@ -252,10 +251,10 @@ async function main(argv) {
   }
   const buildRoot = join(work, "build");
   mkdirSync(buildRoot, { recursive: true });
-  // LOR-766: what the image carries of the product's own tree (the browser guard); from this tree, not `--repo`, which is the fork's source.
+  // What the image carries of the product's own tree (the browser guard); from this tree, not `--repo`, which is the fork's source.
   stageBrowserGuard(buildRoot, REPO_ROOT);
   stageConnect(buildRoot, REPO_ROOT);
-  // LOR-1161: the packages the tenant's `npx` servers run, fetched into the image once (the Dockerfile's last RUN of `/app/mcp`).
+  // The packages the tenant's `npx` servers run, fetched into the image once (the Dockerfile's last RUN of `/app/mcp`).
   stageStdioPackages(buildRoot, tenant);
 
   await renderAvatars(tenant, { outDir: buildRoot, tenantDir });
@@ -273,7 +272,7 @@ async function main(argv) {
     return 0;
   }
 
-  // buildx (the services image carries it, LOR-962) keeps its state under `$DOCKER_CONFIG/buildx`, and the installer mounts DOCKER_CONFIG read-only (the registry
+  // buildx (the services image carries it) keeps its state under `$DOCKER_CONFIG/buildx`, and the installer mounts DOCKER_CONFIG read-only (the registry
   // login): the build then failed with `mkdir .../buildx: read-only file system` (the registry proof of 0.1.0-rc.54). Unless the caller chose one, a build gets a
   // directory of its own for that state, removed when it ends; the login stays where it is.
   const buildxConfig = process.env.BUILDX_CONFIG ? null : mkdtempSync(join(tmpdir(), "overlay-buildx-"));
@@ -292,7 +291,7 @@ async function main(argv) {
   }
   // The tag the deployment should run: `veractl render` reads it into LIBRECHAT_IMAGE from
   // the tenant's state dir, so a build is followed by `veractl up` and nothing else has to be
-  // typed. With `--push` (LOR-415) that is the registry ref - the name an EC2 host can pull,
+  // typed. With `--push` that is the registry ref - the name an EC2 host can pull,
   // and under `--platform both` the only name that exists anywhere as one image. Without, the
   // local tag, unchanged from the plain local flow.
   const stateDir = args.stateDir ?? join(homedir(), ".local", "state", "vera", args.tenant);

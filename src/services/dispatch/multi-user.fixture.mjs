@@ -1,4 +1,4 @@
-// A tenant with several users, for the tests of LOR-637: the homebase fixture with an owner,
+// A tenant with several users, for the multi-user tests: the homebase fixture with an owner,
 // two people in a role that holds `dispatch.use` and `browser.use` (Alice and Bob), one (Dan) in a role that holds
 // `browser.use` alone, and one person (Carol) in no role, who holds what the built-in `member` role holds: nothing. The browser mounts each name an owner. Not a test: the helper the dispatch and escalation tests share.
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";

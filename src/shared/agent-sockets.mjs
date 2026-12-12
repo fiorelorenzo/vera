@@ -1,4 +1,4 @@
-// The Unix sockets of the compose install (LOR-816): how a container reaches a service of the host.
+// The Unix sockets of the compose install: how a container reaches a service of the host.
 //
 // A service of the host's network namespace (dispatch, the memory gate) used to listen on the gateway address of a docker bridge for the containers on it. A host
 // firewall (UFW's default is "deny incoming") drops every packet from a container to the host's own addresses, the gateway included, so those paths were dead on

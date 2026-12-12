@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { appPath, isAppPath } from "./push-path.mjs";
 
 test("a path of this app is accepted", () => {
-  for (const ok of ["/", "/c/new", "/c/abc?task=LOR-1", "/artifacts/a-b", "/c/new?browser=personal&ask=gate-1"]) assert.equal(isAppPath(ok), true, ok);
+  for (const ok of ["/", "/c/new", "/c/abc?task=ENG-1", "/artifacts/a-b", "/c/new?browser=personal&ask=gate-1"]) assert.equal(isAppPath(ok), true, ok);
 });
 
 test("anything that leaves this origin or carries a control character is refused", () => {
@@ -13,8 +13,8 @@ test("anything that leaves this origin or carries a control character is refused
 });
 
 test("deep links are built in the shape the panels read", () => {
-  assert.equal(appPath({ conversationId: "c1", task: "LOR-5" }), "/c/c1?task=LOR-5");
-  assert.equal(appPath({ task: "LOR-5" }), "/c/new?task=LOR-5");
+  assert.equal(appPath({ conversationId: "c1", task: "ENG-5" }), "/c/c1?task=ENG-5");
+  assert.equal(appPath({ task: "ENG-5" }), "/c/new?task=ENG-5");
   assert.equal(appPath({ browser: "personal" }), "/c/new?browser=personal");
   assert.equal(appPath({ browser: "personal", control: true }), "/c/new?browser=personal&control=1");
   assert.equal(appPath({ browser: "personal", ask: "gate-1" }), "/c/new?browser=personal&ask=gate-1");

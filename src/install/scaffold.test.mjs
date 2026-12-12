@@ -49,7 +49,7 @@ test("the defaults are neutral: a generic id and persona, the standard preset, t
   assert.equal(tenant.deploy.ingress.kind, "acme");
 });
 
-test("memory is in the standard and full presets: the owner's archive, the group's, Hindsight's key and a prompt that says what is true (LOR-763)", () => {
+test("memory is in the standard and full presets: the owner's archive, the group's, Hindsight's key and a prompt that says what is true", () => {
   for (const features of ["standard", "full"]) {
     const tenant = load({ ...base, features, browserEgress: features === "full" ? ["example.com"] : [] });
     assert.equal(tenant.features.memory, true, features);
@@ -128,7 +128,7 @@ test("every credential the tenant names has a recipe, and no value is ever in th
   }
 });
 
-test("LOR-768: the plan of a tenant that came from elsewhere keeps its own file names, derives each browser voice's bearer, and leaves a `path:` ref alone", () => {
+test("the plan of a tenant that came from elsewhere keeps its own file names, derives each browser voice's bearer, and leaves a `path:` ref alone", () => {
   const tenant = buildTenant({ ...base, features: "full", browserEgress: ["example.com"] });
   tenant.containerBrowser.voices.client = { port: 9392, egress: [] };
   tenant.servers.push({ name: "browser-client", transport: { kind: "stdio", command: "node", args: ["/app/browser-guard/mcp-http-client.mjs", "--browserUrl", "http://127.0.0.1:9392"], env: { BROWSER_TOKEN: "BROWSER_TOKEN_CLIENT" } } });

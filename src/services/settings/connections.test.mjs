@@ -1,4 +1,4 @@
-// LOR-838: a connector a person adds is theirs. What the Connections page's routes do for a person without `settings.read` or `settings.write`, and
+// A connector a person adds is theirs. What the Connections page's routes do for a person without `settings.read` or `settings.write`, and
 // what nobody else (an administrator included) can do with the result.
 import test from "node:test";
 import assert from "node:assert/strict";

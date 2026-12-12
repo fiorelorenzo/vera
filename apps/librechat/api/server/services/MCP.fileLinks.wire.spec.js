@@ -1,6 +1,6 @@
 /**
- * A file a server hands back by link, on a real MCP wire (LOR-683), and the same file sent back to
- * the server by its id (LOR-911). A stub Streamable HTTP server (the SDK's own `McpServer`, on a
+ * A file a server hands back by link, on a real MCP wire, and the same file sent back to
+ * the server by its id. A stub Streamable HTTP server (the SDK's own `McpServer`, on a
  * loopback ephemeral port) stands in for gws: it answers `get_gmail_attachment_content` the way
  * workspace-mcp does, with a `localhost` link to a file it serves itself, logs every request, and
  * keeps what its `draft_gmail_message` receives. The tool is the real `createMCPTool` instance
@@ -454,7 +454,7 @@ describe('a file a server links to, on a real MCP wire', () => {
     ]);
     expect(mockGetFiles).not.toHaveBeenCalled();
   });
-  it('a server that declares inlineFiles: the media a message carries becomes a file and its base64 is gone (LOR-1140)', async () => {
+  it('a server that declares inlineFiles: the media a message carries becomes a file and its base64 is gone', async () => {
     tools = await buildTools({
       type: 'streamable-http',
       url: stub.url,

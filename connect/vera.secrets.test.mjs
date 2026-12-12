@@ -1,4 +1,4 @@
-// The keys a machine reads through the head (LOR-977): `vera secret list|get|run|file|set` and `vera env with`. Everything runs against a temporary HOME and a
+// The keys a machine reads through the head: `vera secret list|get|run|file|set` and `vera env with`. Everything runs against a temporary HOME and a
 // fake head. A key's value is invented per run and must never reach an error line, a listing or a file the person did not ask for.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -70,7 +70,7 @@ test("secret get writes the value to standard output and nothing else, for $(...
     assert.deepEqual(io.stdout, [`${VALUE}\n`]);
     assert.deepEqual(ctx.lines, []);
     assert.deepEqual(ctx.errLines, []);
-    // The key is read under a lease (LOR-1149) and the lease is given back; the old read route is not used.
+    // The key is read under a lease and the lease is given back; the old read route is not used.
     assert.deepEqual(relay.secretRequests().map((r) => `${r.method} ${r.url.replace("/api/machines/remote", "")}`), ["POST /secrets/linear-vortex/lease", `DELETE /secrets/leases/${relay.state.leases[0].id}`]);
     assert.equal(relay.secretRequests()[0].headers.authorization, `Bearer ${KEY}`);
     assert.deepEqual(relay.state.leases.map((l) => l.state), ["released"]);
@@ -393,7 +393,7 @@ test("an env value is read as dotenv lines, with comments and odd lines left out
   assert.equal(envNameOf("stripe-pitchbox-test"), "STRIPE_PITCHBOX_TEST");
 });
 
-// ---- leases (LOR-1149) ------------------------------------------------------------------------------------------------------
+// ---- leases ------------------------------------------------------------------------------------------------------
 
 test("every key a command takes is leased for it and given back when the command ends, whatever its exit code", async () => {
   await withKeys(async ({ ctx, relay, home }) => {

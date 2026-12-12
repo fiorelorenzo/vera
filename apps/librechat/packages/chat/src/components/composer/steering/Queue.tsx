@@ -543,7 +543,7 @@ function QueueRow({
     </IconButton>
   );
 
-  /** On the row itself the action is a word beside Edit (LOR-1028); in the portal there is room for the icon alone. */
+  /** On the row itself the action is a word beside Edit; in the portal there is room for the icon alone. */
   const removeTextButton = (
     <Button
       variant="outline"

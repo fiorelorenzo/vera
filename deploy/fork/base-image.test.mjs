@@ -1,4 +1,4 @@
-// LOR-752: what `base-image.mjs --push` may be asked, and the label layer a pushed base carries.
+// What `base-image.mjs --push` may be asked, and the label layer a pushed base carries.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { REVISION_LABEL, parseArgs, publishedBase, registryRef, relabelDockerfile } from "./base-image.mjs";

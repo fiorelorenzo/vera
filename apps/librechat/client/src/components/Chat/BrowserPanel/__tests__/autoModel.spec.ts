@@ -15,7 +15,7 @@ const feed = (...moves: Array<[string, number | null]>): ActivityFeed => ({
 });
 const ended = (patch: Partial<ActivityState>): ActivityState => ({ ...IDLE_ACTIVITY, ...patch });
 
-describe('whose move keeps the head from closing the panel (LOR-1158)', () => {
+describe('whose move keeps the head from closing the panel', () => {
   it("the chat's own last move, still busy in the feed, does not count; a later move of the same profile does", () => {
     const state = ended({ touched: ['browser'], driven: ['browser'] });
     const baseline = baselineOf(state, feed(['browser', 99_000]));

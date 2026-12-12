@@ -6,7 +6,7 @@ import type { CatalogSkill } from '../useTeamSkills';
 import { OriginTag, UsedBy } from './UsedBy';
 
 /**
- * A skill the administrator reads and does not edit here (LOR-727): a product skill ships with the product, a learned one is
+ * A skill the administrator reads and does not edit here: a product skill ships with the product, a learned one is
  * the assistant's and is managed from chat. Name, its "Use when" line, the origin tag, the Used by pair and one line saying why
  * there is no Edit.
  */

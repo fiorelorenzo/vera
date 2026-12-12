@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// LOR-240: the classifier behind the confirmation gate for an irreversible or money-moving action
+// The classifier behind the confirmation gate for an irreversible or money-moving action
 // taken through a logged-in browser profile.
 //
 // "That rule exists already and Vera cannot ask it of itself" is the whole problem
@@ -21,11 +21,11 @@ import { judgeCall } from "../../../guard/gate-rules.mjs";
 // Read when asked, not at load: a server started on port 0 learns its port only once it listens.
 const escalationHealthUrl = () => `http://127.0.0.1:${Number(process.env.ESCALATION_PORT) || 8321}/health`;
 
-// The six classes LOR-240 names, verbatim. Reading and test-mode work matches none of these
+// The six classes the policy names, verbatim. Reading and test-mode work matches none of these
 // and passes through untouched, which is the point: nothing here is an allowlist that has to
 // enumerate every safe action, only a denylist of the ones that are not.
 //
-// Each class carries the Italian wording next to the English one (LOR-528): the profiles are
+// Each class carries the Italian wording next to the English one: the profiles are
 // logged into Italian banks and shops, where the button says "Conferma bonifico", not "Confirm
 // transfer". Patterns that would also match harmless text are anchored on purpose: a bare
 // `ordina` is the sort menu ("Ordina per prezzo") as often as the place-order button, so it
@@ -57,7 +57,7 @@ export function classifyAction(description) {
   return { gated: false, class: null };
 }
 
-// A money or destructive surface, matched against the pages the profile has open. LOR-594: this no longer decides
+// A money or destructive surface, matched against the pages the profile has open. This no longer decides
 // a click, a keystroke or a navigation; it reads only for the three tools that carry no label and can do anything
 // (`evaluate_script`, `upload_file`, `fill_secret`, see `browser-guard/gate-rules.mjs`). It was the cause of a
 // question for every click while a billing tab was open, and a navigation to an invoice page was asked about
@@ -77,7 +77,7 @@ const RISKY_SURFACE = [
   { name: "ai-console-billing", re: /(app|api|platform)\.(anthropic|openai)\.com\/settings\/(billing|keys)/i },
   { name: "cloud-console", re: /console\.(aws|cloud)\./i },
   { name: "api-keys", re: /\/api-?keys?\b|\/credentials\b/i },
-  // Italian (LOR-528): banks and payment apps by name, the same paths and page titles in the
+  // Italian: banks and payment apps by name, the same paths and page titles in the
   // language the profiles' pages actually use. `\b` here is ASCII-only, so every word is bare
   // ASCII; `pagina`, `ordinamento` and `acquisti recenti` stay out on purpose.
   { name: "it-bank-names", re: /\b(intesa\s*sanpaolo|poste\s*italiane|postepay|bancoposta|fineco|bper|mediolanum|monte\s+dei\s+paschi|satispay|nexi|home\s*banking|internet\s*banking)\b/i },
@@ -110,7 +110,7 @@ export function browserPolicy() {
 // Every rule that matches this call, as stable names (`class:<name>`, `risky:<name>`, `page:action-path`,
 // `value:card`, `field:payment`, `label:send`, `label:commit-on-action-page`, see `gate-rules.mjs`). `classifyBrowserAction` answers with the
 // first hit only; this is the whole set, which is what a remembered approval is checked against
-// (`call-binding.mjs`, LOR-513): a yes covers a call only if every rule matching it also matched the call he said
+// (`call-binding.mjs`): a yes covers a call only if every rule matching it also matched the call he said
 // yes to, so an approved `sendOnBehalf` never covers a call that also says `buy now`.
 export function matchedRules(facts = {}) {
   return [...new Set(judgeCall(facts, judgement()).map((h) => h.rule))];

@@ -43,7 +43,7 @@ test("the admin's id replaces the inbox placeholder only, and the admin becomes 
 function machine({ imageBuilt = false } = {}) {
   const calls = [];
   const accounts = {};
-  // The installation's own Hindsight (LOR-763): the banks made in it, the key each request carried, and the policy each bank holds.
+  // The installation's own Hindsight: the banks made in it, the key each request carried, and the policy each bank holds.
   const hindsight = { banks: {}, keys: new Set(), calls: [] };
   let headUp = false;
   const exec = async (cmd, args, opts = {}) => {
@@ -157,7 +157,7 @@ test("a full install, in order: layout, tenant, credentials, image, head, first 
     assert.deepEqual(order, ["render all", "up"]);
     assert.ok(at("up -d hindsight memory-gate") > at("exec -i vera-librechat npm run --silent create-user"), "Hindsight starts after the head and the admin, before the stack's sync");
 
-    // Memory (LOR-763): the owner's archive and the group's are made in the installation's own Hindsight, with its own key, and Memory Defense on, after the stack is up.
+    // Memory: the owner's archive and the group's are made in the installation's own Hindsight, with its own key, and Memory Defense on, after the stack is up.
     assert.deepEqual(Object.keys(m.hindsight.banks).sort(), ["vera-owner", "vera-team"]);
     for (const bank of Object.values(m.hindsight.banks)) assert.deepEqual(bank.memory_defense, { enabled: true, rules: [{ on: "sensitive_data", action: "redact" }] });
     assert.deepEqual([...m.hindsight.keys], [`Bearer ${readFileSync(join(L.credentialDir, "hindsight.token"), "utf8").trim()}`], "Hindsight's own key, never the head's or the gate's");
@@ -270,7 +270,7 @@ test("a second install with a new head image builds the head again; with the sam
   }
 });
 
-test("the browser voices are asked for after the services are up and before anything reads their tools, each by name, and a tenant with no container browser starts nothing (LOR-768)", async () => {
+test("the browser voices are asked for after the services are up and before anything reads their tools, each by name, and a tenant with no container browser starts nothing", async () => {
   const events = [];
   const asked = new Map();
   const io = {

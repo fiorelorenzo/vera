@@ -1,4 +1,4 @@
-// LOR-1147: a personal key is its owner's alone. An administrator is not shown it, cannot read, set or grant it, and a shared key belongs to its roles.
+// A personal key is its owner's alone. An administrator is not shown it, cannot read, set or grant it, and a shared key belongs to its roles.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";

@@ -1,4 +1,4 @@
-// LOR-834: the service side of the catalog's PostgreSQL connector: what a person who may add a supported connector can write, the server and the credential that come out, and what the
+// The service side of the catalog's PostgreSQL connector: what a person who may add a supported connector can write, the server and the credential that come out, and what the
 // service refuses (a server that runs a command and is not exactly the catalog's, a change that gives a credential away).
 import test from "node:test";
 import assert from "node:assert/strict";

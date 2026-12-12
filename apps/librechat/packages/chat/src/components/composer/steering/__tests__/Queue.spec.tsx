@@ -228,7 +228,7 @@ describe('Queue', () => {
     expect(firstRow.getByLabelText('com_ui_queue_disable')).toBeInTheDocument();
   });
 
-  it('says it is queued, and offers Edit and Cancel as words rather than icons (LOR-1028)', () => {
+  it('says it is queued, and offers Edit and Cancel as words rather than icons', () => {
     renderQueue([queued({ id: 'q-chip', text: 'also compare Vortex' })]);
 
     const row = screen.getByTestId('queued-message-row');

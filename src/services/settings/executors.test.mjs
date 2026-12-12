@@ -64,7 +64,7 @@ test("the plan of a restart class", () => {
   assert.deepEqual(planFor({ restart: "rebuild", rebuild: "queue" }).map((s) => s.kind), ["apply", "services", "apply", "apply"]);
   assert.deepEqual(planFor({ restart: "rebuild", rebuild: "run" }).map((s) => s.kind), ["rebuild", "apply", "services", "apply", "apply"]);
   assert.deepEqual(planFor({ restart: "service", services: ["dispatch"], enable: ["watch"] }).map((s) => s.kind), ["services", "restartService"], "a switch is applied even under a class that does not render");
-  assert.deepEqual(planFor({ restart: "render", doctor: false }).map((s) => s.class ?? s.kind), ["render", "services", "sync"], "a render that leaves the closing doctor out (LOR-782: a Telegram key saved before the first sign-in)");
+  assert.deepEqual(planFor({ restart: "render", doctor: false }).map((s) => s.class ?? s.kind), ["render", "services", "sync"], "a render that leaves the closing doctor out (a Telegram key saved before the first sign-in)");
   assert.throws(() => planFor({ restart: "reboot" }), /unknown restart class/);
 });
 
@@ -88,7 +88,7 @@ test("a job never restarts the service that runs it: the operator is told", asyn
   assert.match(jobs.get(job.id).message, /operator restarts it/);
 });
 
-test("the compose profile applies through docker, with this service's own container refused (LOR-641)", async () => {
+test("the compose profile applies through docker, with this service's own container refused", async () => {
   const calls = [];
   const exec = executorFor({ tenantId: "t", env: { VERA_REPO_ROOT: "/p" }, run: async (file, args) => { calls.push([file, ...args]); return { ok: true, code: 0, output: "" }; } });
   assert.equal(typeof exec.run, "function");
@@ -96,7 +96,7 @@ test("the compose profile applies through docker, with this service's own contai
   assert.equal(calls.length, 0);
 });
 
-test("the doctor runs last: after the services a switch added are started, never inside the render (LOR-659)", async () => {
+test("the doctor runs last: after the services a switch added are started, never inside the render", async () => {
   const plan = planFor({ restart: "render", services: ["dispatch"], enable: ["usage-report"] });
   assert.deepEqual(plan.map((s) => (s.kind === "apply" ? `apply:${s.class}${s.doctor === false ? ":nodoctor" : ""}${s.sync === false ? ":nosync" : ""}` : s.kind)), ["apply:render:nodoctor:nosync", "services", "restartService", "apply:sync", "apply:doctor"]);
   assert.equal(plan.at(-1).class, "doctor");

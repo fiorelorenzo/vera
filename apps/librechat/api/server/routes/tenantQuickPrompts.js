@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Quick prompts").
  *
- * The quick prompts of the signed-in person (LOR-762):
+ * The quick prompts of the signed-in person:
  *
  *   GET    /api/tenant/quick-prompts    { prompts: [{ text, source }], origin }: the set the job wrote for this person, or the tenant's
  *                                       fixed prompts for a person with no conversation yet. One document read; no model is called.

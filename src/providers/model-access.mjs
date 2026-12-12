@@ -1,4 +1,4 @@
-// Which models a person may use on which account or key (LOR-835, LOR-836, LOR-837): the one function that answers it for the Settings
+// Which models a person may use on which account or key: the one function that answers it for the Settings
 // service (the per-turn route, the preview, the picker the head draws) and the one reading of a grant (`model-grants.mjs`) against the
 // people of the tenant file. Pure: the accounts of the subscription proxy come in as plain data.
 //
@@ -86,7 +86,7 @@ const isPlan = (provider) => provider.kind === "subscription";
 const modelsOfProvider = (provider) => (Array.isArray(provider.models) ? provider.models : []);
 
 /**
- * The model picker of `email`, one group per account, plan or key they may use (LOR-836):
+ * The model picker of `email`, one group per account, plan or key they may use:
  * `[{ id, providerId, accountId?, label, name, detail, kind, service?, endpoint, models: [{ id, label, ref, endpoint, alsoOn? }] }]`, in
  * provider order, a plan's accounts in the order given. A model is in a group when the grant says so; a group with none is left out.
  *

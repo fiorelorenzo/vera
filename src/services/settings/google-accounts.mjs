@@ -1,4 +1,4 @@
-// The Google accounts an installation hosts, added from Settings (docs/servers/settings.md, "A Google account from the catalog", LOR-800). One account is a server of the tenant file that says
+// The Google accounts an installation hosts, added from Settings (docs/servers/settings.md, "A Google account from the catalog"). One account is a server of the tenant file that says
 // `hosted: { kind: google-workspace }`, served by the `gws-accounts` container (docs/servers/gws.md, "Several accounts"): its own process, its own loopback port, pinned to one Google
 // account, signing in with the Google OAuth client of that account (a Desktop app the person makes in their own Google Cloud project).
 //
@@ -143,7 +143,7 @@ export function createGoogleAccounts({ audit, can, tenantNow, browserProfilesFor
     const action = "google-account.list";
     const tenant = await tenantOrThrow(caller, action);
     need(tenant, caller, action);
-    // LOR-838: an account a person added for themselves is theirs alone, in the list too (an administrator is shown it by name and owner in Settings, not here).
+    // An account a person added for themselves is theirs alone, in the list too (an administrator is shown it by name and owner in Settings, not here).
     const visible = (server) => lower(server.owner) === "" || lower(server.owner) === ownerOf(caller);
     const accounts = await Promise.all(
       hostedOf(tenant, "google-workspace").filter(visible).map(async (server) => ({ server: server.name, email: server.hosted.email ?? null, port: portOf(server), ready: await answers(portOf(server)) })),

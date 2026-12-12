@@ -1,6 +1,6 @@
 /**
  * A file a hosted WhatsApp gateway carries inline, as base64 in a result's JSON, becomes a file of
- * the conversation (LOR-1140). The file pipeline's pieces (storage, database, document parser) are
+ * the conversation. The file pipeline's pieces (storage, database, document parser) are
  * fakes; what is under test is the policy: which objects are taken, what the rewritten result says,
  * and that base64 never stays in it.
  */

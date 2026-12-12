@@ -1,4 +1,4 @@
-// LOR-641: the tenant an install starts from. `veractl install` asks a handful of questions
+// The tenant an install starts from. `veractl install` asks a handful of questions
 // (domain, how the head is reached, the model, the first admin) and this turns the answers into
 // the tenant directory (`tenant.yaml`, prompts, legal stubs, a mark) and the list of credentials
 // the tenant names, which `secrets.mjs` then generates. Everything else about the deployment is a
@@ -67,7 +67,7 @@ export function presetFeatures(preset) {
   // Every flag the schema knows, off: a flag the schema gains is off here until a preset names it.
   const base = Object.fromEntries(FEATURE_KEYS.map((flag) => [flag, false]));
   if (preset === "minimal") return base;
-  // Memory (LOR-763) is Hindsight, a service of the install with its database in a volume of its own, and the tenant's memory model to extract with.
+  // Memory is Hindsight, a service of the install with its database in a volume of its own, and the tenant's memory model to extract with.
   const standard = { ...base, settings: true, dispatch: true, escalation: true, inboxPush: true, pages: true, artifacts: true, watch: true, routineNotify: true, memory: true, selfMonitor: true };
   if (preset === "standard") return standard;
   // `full`: every service that needs nothing from outside the box. The skills loop (a private git repository to push to) is left to Settings.

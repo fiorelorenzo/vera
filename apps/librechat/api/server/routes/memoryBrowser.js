@@ -157,7 +157,7 @@ router.get('/tags', requireJwtAuth, requireSection('memory'), async (req, res) =
 });
 
 /**
- * The memory map (LOR-1076): themes, the entities of a theme, the memories around an entity, one memory in full, and a search across them. Every
+ * The memory map: themes, the entities of a theme, the memories around an entity, one memory in full, and a search across them. Every
  * route is a `GET` on the signed-in person's own bank (`services/memoryMap.js`): no bank, no archive and no key is a parameter, and the query is an
  * allowlist per route.
  */
@@ -285,7 +285,7 @@ router.get(
 );
 
 /**
- * Removing a memory (LOR-1077): the gate invalidates it, never deletes it, and `restore` puts it back (the undo the page offers for a few seconds).
+ * Removing a memory: the gate invalidates it, never deletes it, and `restore` puts it back (the undo the page offers for a few seconds).
  * `archive` is `mine` (the default) or `group`, an administrator's.
  */
 function removal(action) {
@@ -311,7 +311,7 @@ function removal(action) {
 router.post('/items/:id/remove', requireJwtAuth, requireSection('memory'), removal(removeMemory));
 router.post('/items/:id/restore', requireJwtAuth, requireSection('memory'), removal(restoreMemory));
 
-/** The cleanup of the person's own bank (LOR-873): the gate's status, and a run on demand. The bank is the session's, never a parameter. */
+/** The cleanup of the person's own bank: the gate's status, and a run on demand. The bank is the session's, never a parameter. */
 function cleanup(method) {
   return async (req, res) => {
     res.set('Cache-Control', 'no-store');
@@ -332,7 +332,7 @@ router.get('/cleanup', requireJwtAuth, requireSection('memory'), cleanup('GET'))
 router.post('/cleanup', requireJwtAuth, requireSection('memory'), cleanup('POST'));
 
 /**
- * The person's memory keys (LOR-900): their coding agents reach their own archive with one, through `/api/memory/remote`. The gate holds
+ * The person's memory keys: their coding agents reach their own archive with one, through `/api/memory/remote`. The gate holds
  * and checks the keys; these routes act for the signed-in person's bank only, which is never a parameter. The gate's 400 (bad name),
  * 404 (unknown key) and 409 (at the limit) are passed through, anything else it does is a 502.
  */

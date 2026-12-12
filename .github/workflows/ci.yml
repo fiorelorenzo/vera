@@ -52,7 +52,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      # The secret scanner (LOR-632). Pinned gitleaks, checksum-verified, run over the working tree and over the commits this PR adds, with `.gitleaks.toml` (the default rule
+      # The secret scanner. Pinned gitleaks, checksum-verified, run over the working tree and over the commits this PR adds, with `.gitleaks.toml` (the default rule
       # set plus an allowlist for the invented `example.com`/`example.test` fixture values and nothing else). A credential that reached the trunk is already burned.
       - name: Install the pinned gitleaks
         run: |
@@ -66,7 +66,7 @@ jobs:
       - name: Scan the tree
         run: '"$RUNNER_TEMP/gitleaks/gitleaks" dir . --config .gitleaks.toml --redact --no-banner'
 
-      # `--first-parent`: the commits this PR adds on its own line, each merge as one diff against its first parent. The fork's imported history (`apps/librechat`, LOR-629)
+      # `--first-parent`: the commits this PR adds on its own line, each merge as one diff against its first parent. The fork's imported history (`apps/librechat`)
       # comes in through such a merge, so its thousands of upstream commits are not walked one by one (their paths have no `apps/librechat/` prefix, so the allowlist could
       # not cover them), and the import itself is scanned as one diff under the prefix.
       - name: Scan the commits this PR adds
@@ -114,7 +114,7 @@ jobs:
           VERA_TENANTS_ROOT="$PWD/examples/tenants" VERA_CLIENTS_DIR="$RUNNER_TEMP/no-credentials" \
             node src/cli/bin/veractl.mjs render librechat --tenant example --out "$out"
 
-      # Cheapest first: a syntax error in any package fails in well under a second, before any test spawns. The client half of the locale parity guard (LOR-572) is part of it.
+      # Cheapest first: a syntax error in any package fails in well under a second, before any test spawns. The client half of the locale parity guard is part of it.
       - name: Syntax and locale checks
         if: env.HEAVY == 'true'
         run: pnpm run check
@@ -216,7 +216,7 @@ jobs:
           done
           [ -z "$failed" ] || { echo "jest failed in:$failed"; exit 1; }
 
-  # The fork's mock e2e suite (LOR-796): `apps/librechat/e2e/specs/mock`, the head booted in-process with a fake model, a throwaway in-memory Mongo and the suite's own fixture
+  # The fork's mock e2e suite: `apps/librechat/e2e/specs/mock`, the head booted in-process with a fake model, a throwaway in-memory Mongo and the suite's own fixture
   # servers, driven by a real Chromium. This job runs the smoke list and the specs the change edited; the whole suite runs at night, in shards (`nightly.yml`).
   e2e:
     name: smoke e2e

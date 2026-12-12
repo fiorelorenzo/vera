@@ -1,4 +1,4 @@
-// LOR-635: the credentials of a tenant as the Settings area sees them, and the only code that writes one.
+// The credentials of a tenant as the Settings area sees them, and the only code that writes one.
 //
 // What the head can learn about a credential is whether it is set, when it last changed, whether it is the head's to change
 // and what uses it, never its value: `list` has no path that reads one (it looks at the file's existence, size and time, and for
@@ -104,7 +104,7 @@ export function createCredentials({ env = process.env } = {}) {
       .map((ref) => {
         const own = fileOf(tenant, ref);
         // A `{ path }` entry is a file another folder of the clients directory keeps: the installation's, never the head's. Its state is
-        // read from the file's existence, size and time only; the head never opens it (LOR-689).
+        // read from the file's existence, size and time only; the head never opens it.
         const shared = own === null ? sharedFileOf(tenant, ref) : null;
         const file = own ?? shared;
         let stat = null;

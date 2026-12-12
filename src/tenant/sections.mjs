@@ -1,4 +1,4 @@
-// The head's role permission bits a role's sections need (LOR-695, LOR-696).
+// The head's role permission bits a role's sections need.
 //
 // A role carries two things that reach the head's own role documents: `capabilities` (the raw bits, written by hand, an
 // Advanced setting) and `sections` (what the role's people see of Vera, `capabilities.mjs`). `sync-roles.mjs` writes one map
@@ -66,10 +66,10 @@ export function sectionPermissions(tenant, source) {
   for (const [section, types] of Object.entries(sectionBits(tenant))) {
     for (const [type, bits] of Object.entries(types)) for (const bit of bits) set(type, bit, held.has(section));
   }
-  // LOR-708: with several users, writing a skill of one's own is the `skills.create` capability, not the section's: the page opens
+  // With several users, writing a skill of one's own is the `skills.create` capability, not the section's: the page opens
   // with the section (SKILLS.USE) and a person without the capability cannot create one.
   out.SKILLS.CREATE = held.has("skills") && (source?.grants ?? []).includes("skills.create");
-  // LOR-721: a provider's own web search is gated by the head on WEB_SEARCH.USE, and that bit follows the web connector, not a section.
+  // A provider's own web search is gated by the head on WEB_SEARCH.USE, and that bit follows the web connector, not a section.
   out.WEB_SEARCH = { USE: holdsWeb(tenant, source) };
   return out;
 }

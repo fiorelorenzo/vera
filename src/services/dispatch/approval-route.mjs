@@ -1,4 +1,4 @@
-// How the dispatch service learns how a run's person wants their assignment to ask for approval (LOR-1120). There is ONE place that decides it, the Settings service's
+// How the dispatch service learns how a run's person wants their assignment to ask for approval. There is ONE place that decides it, the Settings service's
 // `GET /v1/approvals` (the signed identity of the person, audience `settings`): their own choice, or the installation's default where they made none, cut to what their role allows
 // (`src/tenant/approval.mjs`). A run is started with the answer's `effective`; nothing a request, a body or a model said is part of it, and a person reads and sets their own and nobody else's.
 //

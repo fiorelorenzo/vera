@@ -1,4 +1,4 @@
-// LOR-825: which service a connector is, and so which official mark it wears: by catalog entry, then by the host of its address, then by its hosted kind.
+// Which service a connector is, and so which official mark it wears: by catalog entry, then by the host of its address, then by its hosted kind.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -113,7 +113,7 @@ test("what the live tenant has: every connector of its shape resolves to a mark 
   assert.equal(catalog.logoOf(https("https://crm.client.example/mcp")), null, "a client's own site is for its favicon, not for a mark");
 });
 
-test("LOR-935: a browser mount wears Chrome's mark whatever the profile is called, and a server that only has the word in its name does not", () => {
+test("a browser mount wears Chrome's mark whatever the profile is called, and a server that only has the word in its name does not", () => {
   const mount = (name) => ({ name, transport: { kind: "stdio", command: "node", args: ["/app/browser-guard/mcp-shim.mjs"] } });
   for (const name of ["browser", "browser-studio", "browser-acme_2"]) {
     assert.equal(markFor(mount(name)), "chrome", name);
@@ -123,7 +123,7 @@ test("LOR-935: a browser mount wears Chrome's mark whatever the profile is calle
   assert.equal(markFor(https("https://mcp.slack.com/mcp", { name: "browser" })), "chrome", "what a server is by kind decides before its address");
 });
 
-test("LOR-935: Intercom, Wix, Discord and Svelte are recognised by their address", () => {
+test("Intercom, Wix, Discord and Svelte are recognised by their address", () => {
   for (const [host, id] of [
     ["mcp.intercom.com", "intercom"],
     ["mcp.eu.intercom.com", "intercom"],
@@ -137,7 +137,7 @@ test("LOR-935: Intercom, Wix, Discord and Svelte are recognised by their address
   for (const host of ["wix.com.example.com", "mydiscord.com", "svelte.dev.example"]) assert.equal(markOfHost(host), null, host);
 });
 
-test("LOR-935: a local process that bridges to a remote address is judged by that address, and one started from a service's package by the package", () => {
+test("a local process that bridges to a remote address is judged by that address, and one started from a service's package by the package", () => {
   const local = (args, extra = {}) => ({ name: "x", transport: { kind: "stdio", command: "npx", args }, ...extra });
   assert.equal(markFor(local(["-y", "mcp-remote", "https://mcp.wix.com/sse"])), "wix");
   assert.equal(markFor(local(["-y", "wix-mcp-remote@latest", "--url", "https://example.com/x"])), "wix", "the package decides where the address is no service's");
@@ -149,7 +149,7 @@ test("LOR-935: a local process that bridges to a remote address is judged by tha
   assert.equal(markFor({ name: "x", transport: { kind: "streamable-http", url: "http://127.0.0.1:1/mcp", args: ["wix-mcp-remote"] } }), null, "only a local process has a package");
 });
 
-test("LOR-935: the installation's own tools have no mark: the page draws an icon of its own for them", () => {
+test("the installation's own tools have no mark: the page draws an icon of its own for them", () => {
   const own = (name, extra = {}) => ({ name, transport: { kind: "streamable-http", url: "http://127.0.0.1:8319/mcp" }, ...extra });
   for (const server of [own("dispatch"), own("pages"), own("skills"), own("artifacts"), own("watch"), own("websearch"), own("team-memory", { memory: "group" }), own("notes", { memory: "personal" })]) {
     assert.equal(markFor(server), null, server.name);

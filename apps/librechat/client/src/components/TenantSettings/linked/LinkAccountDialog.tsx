@@ -31,7 +31,7 @@ import {
 import type { Account, Flow, Method, StepId } from './ops';
 
 /**
- * Linking one's own WhatsApp or Telegram account (LOR-782, LOR-937), as one dialog in the frame of the other wizards that follows the
+ * Linking one's own WhatsApp or Telegram account, as one dialog in the frame of the other wizards that follows the
  * service's flow. WhatsApp: Before you start, Link (the QR, or a number and the code to type into WhatsApp; on a phone the number comes
  * first, since a phone cannot scan its own screen), Check. Telegram: Key (only while the installation holds no Telegram application), Number, Code,
  * Password (only when Telegram asks), Check. The flow is read every two seconds; closing the dialog on a flow that goes on cancels it.

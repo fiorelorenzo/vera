@@ -1,4 +1,4 @@
-// LOR-975: the keys a paired machine reads. The grant on each key decides a read, every attempt is audited, no other route returns a value,
+// The keys a paired machine reads. The grant on each key decides a read, every attempt is audited, no other route returns a value,
 // and a name is made, granted and set only by someone who holds `secrets.write`.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -194,7 +194,7 @@ test("a value is set by a holder of secrets.write: a new name is owned by them a
   assert.ok(!everything(s).includes(NEW_VALUE));
 });
 
-test("a key made from Settings is in the index of every secret at once, typed and placed, and the index holds neither its value nor its envelope (LOR-1148)", async (t) => {
+test("a key made from Settings is in the index of every secret at once, typed and placed, and the index holds neither its value nor its envelope", async (t) => {
   const { s, api } = await setup(t);
   await api.put(KEEPER, "deploy-key", { value: NEW_VALUE, type: "ssh-key", machineId: "desktop-2" });
   const index = openSecretIndex({ file: join(s.state, "secret-index.sealed"), tenantId: "homebase", env: s.env });

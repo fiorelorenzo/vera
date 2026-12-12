@@ -91,7 +91,7 @@ export interface SkillsHandlersDeps {
   canUseLearnedSkills?: (user: ServerRequest['user']) => boolean;
 
   /**
-   * Whether database skills are personal (LOR-708): with several users a skill is resolved and readable by its author alone, so
+   * Whether database skills are personal: with several users a skill is resolved and readable by its author alone, so
    * the tenant-wide listing a manager may ask for is not offered and nothing is public. Absent: they are not, as upstream.
    */
   personalSkillsOnly?: () => boolean;

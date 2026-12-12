@@ -19,7 +19,7 @@ test("the broadest class of a set of paths wins, and the services are collected"
   assert.deepEqual(classify([["features", "browserPanel"]]).services, ["browser-live"]);
   assert.equal(classify([["unknown"]]).restart, "render", "a path with no metadata re-renders, the safe middle");
   assert.equal(classify([["domainAliases"]]).restart, "live");
-  // The head reads who holds a role from `TENANT_ACCESS` in its environment, which only a render writes (LOR-780: an invite is made for an address the head must already see in its role).
+  // The head reads who holds a role from `TENANT_ACCESS` in its environment, which only a render writes (an invite is made for an address the head must already see in its role).
   assert.equal(classify([["roles", 0, "members"]]).restart, "render");
   assert.equal(classify([["roles", 0, "members", 2]]).restart, "render");
   for (const key of ["name", "admin", "sections"]) assert.equal(classify([["roles", 0, key]]).restart, "render", `roles[].${key} is in TENANT_ACCESS too`);
@@ -33,7 +33,7 @@ test("what the head may write is a short allowlist", () => {
   assert.deepEqual(yes("credentials", "X"), { editable: true, capability: CAPABILITY.credentials });
   assert.deepEqual(yes("roles", 0, "members"), { editable: true, capability: CAPABILITY.users });
   assert.deepEqual(yes("brand", "theme", "accent"), { editable: true, capability: CAPABILITY.write });
-  // LOR-699: the providers, their models, the defaults and the title model are the head's (a key goes through `credentials.write`).
+  // The providers, their models, the defaults and the title model are the head's (a key goes through `credentials.write`).
   assert.deepEqual(yes("models"), { editable: true, capability: CAPABILITY.write });
   assert.deepEqual(yes("models", "providers", 1, "models", 0, "label"), { editable: true, capability: CAPABILITY.write });
   assert.deepEqual(yes("models", "routing", "chat"), { editable: true, capability: CAPABILITY.write });

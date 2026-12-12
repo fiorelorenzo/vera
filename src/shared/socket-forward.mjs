@@ -1,4 +1,4 @@
-// A forwarder from a TCP port to a Unix socket (LOR-816): each connection to the port is piped to the socket, both ways, and closed when either side is. Nothing is
+// A forwarder from a TCP port to a Unix socket: each connection to the port is piped to the socket, both ways, and closed when either side is. Nothing is
 // inspected and nothing is added. It is how a program that speaks HTTP to a host and port (a coding agent, Hindsight) reaches a service that listens on a socket in a
 // directory it was given: the program is told `http://127.0.0.1:<port>` (or the forwarder's address on a bridge), and a host firewall has nothing to say about a file.
 //

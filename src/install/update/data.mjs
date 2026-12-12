@@ -1,4 +1,4 @@
-// LOR-1088, LOR-905: the services whose image migrates the data it keeps when it starts, and what an update does about it. Pure: no Docker, no files.
+// The services whose image migrates the data it keeps when it starts, and what an update does about it. Pure: no Docker, no files.
 //
 // OpenWA migrates `main.sqlite` at boot and refuses a file a newer release migrated; Hindsight migrates its Postgres schema when it starts. Putting the previous image back
 // does not undo either, so an update that replaces one of these images copies the service's volume aside before the new image first starts (`data` step) and puts it back when

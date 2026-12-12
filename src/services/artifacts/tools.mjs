@@ -1,4 +1,4 @@
-// The MCP tool surface over the artifacts store (LOR-649): what an agent calls to show the owner
+// The MCP tool surface over the artifacts store: what an agent calls to show the owner
 // something. Answers are JSON text. Publishing is one call, html in the argument, so an agent with no
 // shell on the box (the chat voice, a remote session) can use it as well as one that does.
 import { ArtifactError, LIMITS } from "./store.mjs";

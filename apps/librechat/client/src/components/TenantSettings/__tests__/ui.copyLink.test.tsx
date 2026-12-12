@@ -10,7 +10,7 @@ jest.mock('~/hooks', () => {
 
 const LINK = 'https://accounts.google.example.test/o/oauth2/auth?state=abc&code_challenge=xyz';
 
-describe('CopyLink (LOR-843)', () => {
+describe('CopyLink', () => {
   const original = navigator.clipboard;
   afterEach(() => {
     Object.defineProperty(navigator, 'clipboard', { value: original, configurable: true });

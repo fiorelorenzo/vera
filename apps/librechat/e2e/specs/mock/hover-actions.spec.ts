@@ -74,7 +74,7 @@ test.describe('message hover actions', () => {
     /** The person's own message carries the positive control: the toolbar system is
      *  mounted and working, so the absences above read as "withheld" rather than
      *  "nothing rendered yet". While the answer streams its edit is the one that
-     *  fits (LOR-1054): "Stop and edit" in place of the plain Edit. */
+     *  fits: "Stop and edit" in place of the plain Edit. */
     const stopAndEdit = userTurn(page).getByTestId('stop-and-edit-button');
     await expect(stopAndEdit).toBeEnabled();
     await expect(userTurn(page).locator('button[id^="edit-"]')).toHaveCount(0);

@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/head/settings.md.
  *
- * The browser's half of connecting GitHub (LOR-813, `docs/servers/settings.md`, "The GitHub app"). The installation has ONE GitHub App,
+ * The browser's half of connecting GitHub (`docs/servers/settings.md`, "The GitHub app"). The installation has ONE GitHub App,
  * created from a manifest, and each person connects their own GitHub to it. Both are a round trip through github.com, so the head
  * owns the three redirects GitHub makes back; every rule stays in the Settings service. Mounted at `/api/tenant/github`; every call
  * answers 404 unless `TENANT_SETTINGS_URL` and `TENANT_SETTINGS_API_KEY` are set, read per request.

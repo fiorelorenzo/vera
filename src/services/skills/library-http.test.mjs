@@ -1,4 +1,4 @@
-// A person's library over HTTP (LOR-919), against a real git working copy and a real server. The person is the one the
+// A person's library over HTTP, against a real git working copy and a real server. The person is the one the
 // identity names; a body or a path never chooses whose library is read or written.
 import { test } from "node:test";
 import assert from "node:assert/strict";

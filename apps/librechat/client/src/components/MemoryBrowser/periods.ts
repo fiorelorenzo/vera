@@ -1,6 +1,6 @@
 import { formatMonth } from '~/utils/format';
 
-/** The heading a memory sits under in the list: today, yesterday, the last week, then one per month (the sheet of the memory page, LOR-1065). */
+/** The heading a memory sits under in the list: today, yesterday, the last week, then one per month (the sheet of the memory page). */
 export type Period = {
   key: string;
   kind: 'today' | 'yesterday' | 'week' | 'month' | 'none';

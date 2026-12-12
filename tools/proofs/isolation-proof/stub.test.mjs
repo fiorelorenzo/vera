@@ -1,4 +1,4 @@
-// LOR-816: the proof's two stand-ins are checked on their own before a 25-minute proof depends on them: the stub proxy answers what the relay and the Settings service ask of it, and the
+// The proof's two stand-ins are checked on their own before a 25-minute proof depends on them: the stub proxy answers what the relay and the Settings service ask of it, and the
 // stub agent's events are read for what a real agent uses of its container.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -29,7 +29,7 @@ test("the stand-in proxy lists its accounts as the proxy does (with the pool's n
   writeFileSync(file, JSON.stringify({ port: 0, double: `http://127.0.0.1:${double.address().port}`, accounts: [{ name: "proof-chatgpt.json", service: "codex", email: "admin@example.test", uid: "u-1", holders: ["service:memory"] }] }));
   const child = spawn(process.execPath, [join(HERE, "stub-proxy.mjs"), file], { stdio: ["ignore", "pipe", "inherit"] });
   children.push(child);
-  // The stand-in listens on port 0 and says which port it got (LOR-966).
+  // The stand-in listens on port 0 and says which port it got.
   const port = await new Promise((resolve) => child.stdout.once("data", (d) => resolve(Number(/127\.0\.0\.1:(\d+)/.exec(String(d))[1]))));
   try {
     const listed = await (await fetch(`http://127.0.0.1:${port}/v8/management/credentials`)).json();

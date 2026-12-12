@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds the fork's base image from `apps/librechat` of this checkout (LOR-629), and is the one
+// Builds the fork's base image from `apps/librechat` of this checkout, and is the one
 // place that says which source an image was built from.
 //
 //   node deploy/fork/base-image.mjs [--ensure] [--prune] [--no-release-tag] [--push <registry> [--source <repository url>]]
@@ -18,7 +18,7 @@
 // refused, because the label would then name a tree the image was not built from. It also fails
 // when `/app/client/dist/assets` is empty in the image, whatever `docker build` said.
 //
-// `--push <registry>` (LOR-752) publishes the base the way a release names it, `<registry>/librechat:<base tag>`
+// `--push <registry>` publishes the base the way a release names it, `<registry>/librechat:<base tag>`
 // (linux/amd64: the platform of the machine that built it), and prints `pushed <ref>@<digest>` as its last line. The pushed image is the built one plus a label layer,
 // `org.opencontainers.image.source=<--source>`, which is what links a GHCR package to its repository (so that the
 // repository's own workflows may read it with their `GITHUB_TOKEN`); the push logs in with whatever `docker` is logged in with.
@@ -26,7 +26,7 @@
 //   node deploy/fork/base-image.mjs --published <registry>
 //
 // prints `published <ref>@<digest>` when `<registry>/librechat:<base tag>` already carries this checkout's tree in its revision label, and
-// nothing when it does not (or the registry cannot say): the release publisher then neither streams nor pushes a base it already has (LOR-965).
+// nothing when it does not (or the registry cannot say): the release publisher then neither streams nor pushes a base it already has.
 // It asks the registry's API with `VERA_REGISTRY_USER` and `VERA_REGISTRY_TOKEN`, never `docker`'s own login.
 import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";

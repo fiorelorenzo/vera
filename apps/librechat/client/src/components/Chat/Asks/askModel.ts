@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. The pure half of the question cards (LOR-672, LOR-673): which questions a surface shows, what a
+ * TENANT-ONLY. The pure half of the question cards: which questions a surface shows, what a
  * password may look like, and how long a request has left. No React, no I/O.
  */
 import type { TenantAsk } from '~/hooks/useTenantAsks';

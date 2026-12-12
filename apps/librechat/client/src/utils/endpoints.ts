@@ -386,7 +386,7 @@ export function getDefaultModelSpec(startupConfig?: t.TStartupConfig):
 }
 
 /**
- * The agent a New Chat stays on (LOR-1102). The soft default is where a chat starts, but an allow-list that offers only agents (`addedEndpoints: [agents]`) has no endpoint
+ * The agent a New Chat stays on. The soft default is where a chat starts, but an allow-list that offers only agents (`addedEndpoints: [agents]`) has no endpoint
  * to carry forward: the agent the person chose is their one real selection, so a New Chat started from the screen they are on keeps it. Only a concrete agent counts: a chat on a
  * spec (the soft default included) or on the ephemeral agent holds nothing the person chose apart from that spec, and a cold load never keeps anything (it resolves
  * from `getDefaultModelSpec`, which starts on the soft default again).

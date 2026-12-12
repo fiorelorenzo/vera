@@ -1,4 +1,4 @@
-// `veractl vault status|rekey --tenant <id>` (LOR-1148): what the installation's vault holds, and moving every secret to a new vault key.
+// `veractl vault status|rekey --tenant <id>`: what the installation's vault holds, and moving every secret to a new vault key.
 //
 //   status                 every secret the installation holds (the index of `src/secrets/secret-index.mjs`), how each is sealed (the envelope's version and the key it names, or
 //                          "plain" for a value held as it was put there, or "container" for what a hosted container keeps itself), and the keys of the ring. Reads; changes nothing.

@@ -1,4 +1,4 @@
-// LOR-602: the history of a tab and the way the panel names a tab and a profile, as a table.
+// The history of a tab and the way the panel names a tab and a profile, as a table.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { HISTORY_MAX, cleanLine, hostOnly, looksLikeToken, mapHistory, profileLabel, publicUrl, tabTitle } from "./live-history.mjs";
@@ -117,7 +117,7 @@ test("only the site of an address, and a hidden step keeps its place with a fixe
   assert.deepEqual(out.entries, [{ title: "Hidden page", url: "https://bank.example/" }]);
 });
 
-test("a blank step (about:blank, the new-tab page, no address) is a blank step even when the denial would hide it (LOR-656)", () => {
+test("a blank step (about:blank, the new-tab page, no address) is a blank step even when the denial would hide it", () => {
   const notWeb = ({ url }) => !/^https?:/.test(String(url));
   const answer = {
     currentIndex: 1,

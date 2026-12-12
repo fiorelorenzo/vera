@@ -453,7 +453,7 @@ function submitHost(
  * outside this provider can still resume). A provider host wins when one is present.
  */
 export function useResumeSubmit(host: ApprovalResumeHost | null = null): {
-  /** `card` names the button of a composed approval card that was pressed (LOR-994): the server reads its decision from the stored card. */
+  /** `card` names the button of a composed approval card that was pressed: the server reads its decision from the stored card. */
   submitToolApproval: (actionId: string, card?: Agents.ApprovalCardClick) => void;
   submitAskAnswer: (
     actionId: string,

@@ -1,4 +1,4 @@
-// LOR-600: the request files the head leaves and the records of what was pushed and closed.
+// The request files the head leaves and the records of what was pushed and closed.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync, readdirSync, existsSync, mkdirSync, symlinkSync, utimesSync } from "node:fs";
@@ -113,13 +113,13 @@ test("a FIFO, a symlink, a directory and an oversized file named *.json are remo
 
 test("a request file may name chat tags and a conversation, never a gate's or a browser question's tag", async () => {
   await withScratch(async (dir) => {
-    request(dir, "1.json", { tags: ["gate-g1", "browser-ask-t1", "run-LOR-1"], at: NOW });
+    request(dir, "1.json", { tags: ["gate-g1", "browser-ask-t1", "run-ENG-1"], at: NOW });
     request(dir, "2.json", { tags: ["gate-g2"], at: NOW });
     request(dir, "3.json", { tags: ["browser-ask-t2"], at: NOW });
     request(dir, "4.json", { tags: ["gate-g3"], conversationId: "c4", at: NOW });
     const seen = [];
     await drainCloseRequests({ dir, now: NOW, handle: async (r) => seen.push(r.tags) });
-    assert.deepEqual(seen, [["run-LOR-1"], ["chat-c4"]]);
+    assert.deepEqual(seen, [["run-ENG-1"], ["chat-c4"]]);
   });
 });
 
@@ -193,7 +193,7 @@ test("wasClosedSince: a tag, or the payload's conversation, closed after the job
   const closed = { "chat-c1": NOW, "conv:c2": NOW, "conv:c3": NOW - 5 };
   assert.equal(wasClosedSince(closed, { tag: "chat-c1", conversationId: "c1" }, NOW - 1), true);
   assert.equal(wasClosedSince(closed, { tag: "chat-c1" }, NOW + 1), false, "closed before it was scheduled");
-  assert.equal(wasClosedSince(closed, { tag: "run-LOR-1", conversationId: "c2" }, NOW - 1), true, "a run's note is closed by its conversation");
+  assert.equal(wasClosedSince(closed, { tag: "run-ENG-1", conversationId: "c2" }, NOW - 1), true, "a run's note is closed by its conversation");
   assert.equal(wasClosedSince(closed, { tag: "browser-ask-t", conversationId: "c2" }, NOW - 1), true);
   assert.equal(wasClosedSince(closed, { tag: "gate-g", conversationId: "c2" }, NOW - 1), false, "a gate answers to its own tag only");
   assert.equal(wasClosedSince(closed, { tag: "chat-c3", conversationId: "c3" }, NOW), false);
@@ -204,7 +204,7 @@ test("the pending ledger: a close finds what was pushed under its tag or convers
   const dir = join(scratch(), "sent-tags");
   try {
     recordPending(dir, { tag: "chat-c1", conversationId: "c1", at: NOW }, ["https://p/a", "https://p/b"], NOW);
-    recordPending(dir, { tag: "run-LOR-1", conversationId: "c1", at: NOW }, ["https://p/a"], NOW);
+    recordPending(dir, { tag: "run-ENG-1", conversationId: "c1", at: NOW }, ["https://p/a"], NOW);
     recordPending(dir, { tag: "gate-g1", conversationId: "c1", at: NOW }, ["https://p/a"], NOW);
     recordPending(dir, { tag: "chat-c2", conversationId: "c2", at: NOW }, ["https://p/a"], NOW);
     recordPending(dir, { type: "close", tag: "chat-c9" }, ["https://p/a"], NOW);
@@ -212,7 +212,7 @@ test("the pending ledger: a close finds what was pushed under its tag or convers
     recordPending(dir, { tag: "chat-nobody", at: NOW }, [], NOW);
     assert.deepEqual(takePending(dir, { conversationId: "c1", at: NOW }), [
       { tag: "chat-c1", endpoints: ["https://p/a", "https://p/b"] },
-      { tag: "run-LOR-1", endpoints: ["https://p/a"] },
+      { tag: "run-ENG-1", endpoints: ["https://p/a"] },
     ]);
     assert.deepEqual(takePending(dir, { conversationId: "c1", at: NOW }), [], "taken once");
     assert.deepEqual(takePending(dir, { tags: ["gate-g1"], at: NOW }), [{ tag: "gate-g1", endpoints: ["https://p/a"] }]);

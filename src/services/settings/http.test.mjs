@@ -157,7 +157,7 @@ test("the tools endpoint answers a reader", async (t) => {
 
 const SECRET = "cookie-VALUE-0123456789abcdef";
 const SECRET_NAME = "sessionNAMEtoken";
-// Invented per run, so no value that looks like a key is committed (gitleaks, LOR-632).
+// Invented per run, so no value that looks like a key is committed (gitleaks).
 const CONNECTOR_KEY = randomBytes(16).toString("hex");
 
 /** The homebase fixture mounts `browser` on 9391 and `browser-studio` on 9394; `other` is on the machine and not the tenant's. */
@@ -234,7 +234,7 @@ test("browsers over HTTP: the tenant's profiles listed, one made, the cookie exp
   assert.deepEqual(audited.map((e) => [e.action, e.outcome]), [["browser.import", "refused"], ["browser.import", "refused"], ["browser.import", "ok"], ["browser.create", "refused"], ["browser.create", "refused"], ["browser.create", "refused"], ["browser.create", "refused"], ["browser.create", "ok"]]);
 });
 
-test("browsers over HTTP: a profile made for its owner, then its purpose and voices changed (LOR-932); a reader is refused and an unknown person is no owner", async (t) => {
+test("browsers over HTTP: a profile made for its owner, then its purpose and voices changed; a reader is refused and an unknown person is no owner", async (t) => {
   const adapter = fakeBrowsers();
   const { s, call } = await start(t, { browserProfilesFor: () => adapter });
   const made = await call("/v1/browsers", { method: "POST", body: { name: "support", owner: "sam@example.com" } });
@@ -392,7 +392,7 @@ test("the model catalog over HTTP: refresh and catalog actions need settings.wri
   assert.equal((await call("/v1/models/plan", { method: "POST", body: { service: "gpt" }, identity: "editor-token" })).status, 422);
 });
 
-test("the linked accounts' routes reach the service with the caller, the body only where the route takes one, and a wrong flow id is not a route (LOR-782)", async (t) => {
+test("the linked accounts' routes reach the service with the caller, the body only where the route takes one, and a wrong flow id is not a route", async (t) => {
   const seen = [];
   const record = (name) => async (...args) => (seen.push([name, ...args.slice(1)]), { ok: name });
   const linkedAccounts = { list: record("list"), saveKey: record("saveKey"), start: record("start"), status: record("status"), input: record("input"), cancel: record("cancel") };
@@ -426,10 +426,10 @@ test("the GitHub app's two callbacks need the key and no person; every other Git
   const view = await call("/v1/github");
   assert.equal(view.status, 200);
   assert.equal(view.json.app, null);
-  assert.equal((await call("/v1/github", { method: "PUT", body: { token: "x" } })).status, 404, "the token connection of LOR-781 is gone");
+  assert.equal((await call("/v1/github", { method: "PUT", body: { token: "x" } })).status, 404, "the token connection of ENG-781 is gone");
 });
 
-test("GET /v1/github/repositories needs a named person who may add repositories, reads `fresh` and answers the app's absence in words (LOR-941)", async (t) => {
+test("GET /v1/github/repositories needs a named person who may add repositories, reads `fresh` and answers the app's absence in words", async (t) => {
   const { call } = await start(t);
   assert.equal((await call("/v1/github/repositories", { identity: null })).status, 401);
   assert.equal((await call("/v1/github/repositories", { identity: "reader-token" })).status, 403, "settings.read alone adds nothing");
@@ -438,7 +438,7 @@ test("GET /v1/github/repositories needs a named person who may add repositories,
   assert.deepEqual([(await call("/v1/github/repositories?fresh=1")).status, (await call("/v1/github/repositories", { method: "POST", body: {} })).status], [409, 404]);
 });
 
-test("the skills service's own bearer opens the skills repository's token and no other route; the Settings key does not open it (LOR-915)", async (t) => {
+test("the skills service's own bearer opens the skills repository's token and no other route; the Settings key does not open it", async (t) => {
   const SKILLS = "s".repeat(40);
   const { call } = await start(t, {}, { skillsBearer: () => SKILLS });
   const asSkills = (path, method = "POST", body = {}) => call(path, { method, body: method === "GET" ? undefined : body, bearer: SKILLS, identity: null });

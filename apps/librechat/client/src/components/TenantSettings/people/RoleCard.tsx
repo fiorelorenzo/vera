@@ -27,9 +27,9 @@ type CardProps = {
   /** People may build their own agents (`access.agents: personal`): the own-agents row of "What they see in Vera". */
   personal: boolean;
   onChange: (path: Path, value: unknown) => void;
-  /** The names and avatars of the people (LOR-932): a member is shown by their avatar when they set one, else by their initials. */
+  /** The names and avatars of the people: a member is shown by their avatar when they set one, else by their initials. */
   profiles?: PeopleProfiles;
-  /** How many memories each person's own archive holds: a count, never a memory (LOR-932). Absent where the memory gate cannot be read. */
+  /** How many memories each person's own archive holds: a count, never a memory. Absent where the memory gate cannot be read. */
   memory?: MemoryCounts;
 };
 

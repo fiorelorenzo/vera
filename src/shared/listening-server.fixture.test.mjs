@@ -1,4 +1,4 @@
-// LOR-966, LOR-807: the helper tests start their servers with. A server that listens reports the port it was given; one that dies first fails the test with its own output.
+// The helper tests start their servers with. A server that listens reports the port it was given; one that dies first fails the test with its own output.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";

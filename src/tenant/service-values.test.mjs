@@ -5,7 +5,7 @@ import { SERVICE_FEATURE, featuresFromTenant, mergeValues } from "./service-valu
 
 const enabled = (features) => Object.entries(SERVICE_FEATURE).filter(([, flag]) => flag === null || features[flag] !== false).map(([name]) => name);
 
-// A tenant's own `features` object (LOR-397).
+// A tenant's own `features` object.
 function tenantWithFeatures(overrides = {}) {
   const { providerKind = "subscription", ...featureOverrides } = overrides;
   return {
@@ -53,7 +53,7 @@ test("the budget guard runs only where there is a window to read: a plan, or a p
   assert.equal(guard(tenantWithFeatures({ budgetGuard: false })), false);
 });
 
-// LOR-560: the notifier runs one pass per inbox sender and the watcher posts each alert as the user it belongs to, so neither is pinned to one user or one token file.
+// The notifier runs one pass per inbox sender and the watcher posts each alert as the user it belongs to, so neither is pinned to one user or one token file.
 function tenantPosting({ senders, watchPort = 8324, ...features } = {}) {
   return {
     ...tenantWithFeatures({ routineNotify: true, watch: true, ...features }),

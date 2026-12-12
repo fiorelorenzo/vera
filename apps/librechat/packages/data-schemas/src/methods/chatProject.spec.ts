@@ -97,7 +97,7 @@ describe('ChatProject methods', () => {
     expect(list.projects[0].name).toBe('Customer Alpha Updated');
   });
 
-  it('keeps a default model on a project, trims it, and clears it with null (LOR-703)', async () => {
+  it('keeps a default model on a project, trims it, and clears it with null', async () => {
     const project = await methods.createChatProject(user, { name: 'Customer Alpha' });
     const id = project._id!.toString();
 
@@ -115,7 +115,7 @@ describe('ChatProject methods', () => {
     expect(blank?.modelOverride).toBeUndefined();
   });
 
-  it("does not let another person set a project's model (LOR-703)", async () => {
+  it("does not let another person set a project's model", async () => {
     const project = await methods.createChatProject(user, { name: 'Customer Alpha' });
 
     const result = await methods.updateChatProject('other-user', project._id!.toString(), {

@@ -1,4 +1,4 @@
-// LOR-800: what the Google wizard proof changes in the tenant file between `install.sh --skip-up` and the install that starts the services: the services the proof does not use are
+// What the Google wizard proof changes in the tenant file between `install.sh --skip-up` and the install that starts the services: the services the proof does not use are
 // taken out (the connector proof's trimming, imported as it is), three people are declared, and ONE Google account is added the old way (by hand in the tenant file, a plain client file, its
 // address pinned), so the install already runs `gws-accounts` when the wizard adds the second. Pure functions on a `yaml` Document, so the same code runs in the installation (`steps.mjs`).
 import { declareRoles as declare } from "../connector-proof/tenant-edit.mjs";

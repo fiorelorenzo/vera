@@ -82,7 +82,7 @@ export interface SubmitToolApprovalParams extends ResumeAgentFields {
   actionId: string;
   /** One entry per paused tool_call_id — the server 400s a partial batch. */
   decisions: Agents.ToolApprovalResolution[];
-  /** The pressed button of a composed approval card (LOR-994); the server reads its decision from the stored card, not from `decisions`. */
+  /** The pressed button of a composed approval card; the server reads its decision from the stored card, not from `decisions`. */
   card?: Agents.ApprovalCardClick;
 }
 

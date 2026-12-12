@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Counting issues without dumping them (LOR-298).
+// Counting issues without dumping them.
 //
 // Asked from the chat how many issues sat in `Todo`, the everyday voice called `list_issues`
 // with no narrow filter: 156,168 characters, of which the model saw

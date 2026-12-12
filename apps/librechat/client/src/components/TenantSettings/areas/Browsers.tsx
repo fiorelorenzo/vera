@@ -13,7 +13,7 @@ import { voiceLabel } from '../labels';
 import type { AreaProps } from './types';
 
 /**
- * Every browser of the installation, whoever's it is (LOR-932): one table with the owner as a column and a filter by person. An administrator makes a
+ * Every browser of the installation, whoever's it is: one table with the owner as a column and a filter by person. An administrator makes a
  * browser for anyone, gives one to another person and chooses the voices that use it; what is theirs to do with their own is on the Connections page.
  */
 export default function Browsers(props: AreaProps) {

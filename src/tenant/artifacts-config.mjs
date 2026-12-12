@@ -1,4 +1,4 @@
-// LOR-649: what the artifacts service, the head and the unit renderer all have to agree on. One file, so
+// What the artifacts service, the head and the unit renderer all have to agree on. One file, so
 // the port and the base URL are derived once.
 //
 // The service's port is the one in the tenant's `artifacts` server entry (`http://127.0.0.1:<port>/mcp`),

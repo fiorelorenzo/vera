@@ -174,7 +174,7 @@ describe('/api/tenant/settings', () => {
     ]);
   });
 
-  describe('the Connections page (LOR-838)', () => {
+  describe('the Connections page', () => {
     const accessWith = (sections) =>
       JSON.stringify({
         owner: 'owner@example.com',
@@ -740,7 +740,7 @@ describe('/api/tenant/settings', () => {
       .expect(413);
     expect(upstream.seen).toHaveLength(0);
   });
-  describe('logos (LOR-785)', () => {
+  describe('logos', () => {
     const PNG = Buffer.concat([
       Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
       Buffer.alloc(40),

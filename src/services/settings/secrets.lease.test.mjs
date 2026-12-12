@@ -1,4 +1,4 @@
-// LOR-1149: a paired machine's reads are leases from the secrets broker. Through the Settings service's own routes: a lease with its value, the lease given back, the Settings area's view of
+// A paired machine's reads are leases from the secrets broker. Through the Settings service's own routes: a lease with its value, the lease given back, the Settings area's view of
 // the leases and the revoke, and that a lease on a personal key of someone else is not there for an administrator.
 import test from "node:test";
 import assert from "node:assert/strict";

@@ -98,7 +98,7 @@ type Props = {
 };
 
 /**
- * Connecting a machine (LOR-922), four steps in the page, not a dialog. One: a name and what it receives. Two: one command carrying a
+ * Connecting a machine, four steps in the page, not a dialog. One: a name and what it receives. Two: one command carrying a
  * single-use ticket (never a key), the script to read before running it, and the manual steps closed under it. Three: the machine's
  * request, with its code to compare to the terminal's, and the person's yes or no. Four: what the machine's first report says it set up
  * for each agent. The ticket lives in this component, not in the address: a reload starts over with a new one.

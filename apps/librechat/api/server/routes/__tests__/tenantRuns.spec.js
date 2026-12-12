@@ -68,7 +68,7 @@ app.use('/api/tenant/runs', router);
 const KEY = 'tap-0001-abcdef';
 const originalEnv = { ...process.env };
 
-describe('tenant runs: answering from the head (LOR-598)', () => {
+describe('tenant runs: answering from the head', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockSignedIn = true;
@@ -83,7 +83,7 @@ describe('tenant runs: answering from the head (LOR-598)', () => {
     it('marks a gate with options as answerable from the head', async () => {
       mockListRuns.mockResolvedValue([
         {
-          identifier: 'LOR-1',
+          identifier: 'ENG-1',
           waitingOn: {
             question: 'q',
             options: ['a'],
@@ -92,7 +92,7 @@ describe('tenant runs: answering from the head (LOR-598)', () => {
           },
         },
         {
-          identifier: 'LOR-2',
+          identifier: 'ENG-2',
           waitingOn: {
             question: 'q',
             options: null,
@@ -100,7 +100,7 @@ describe('tenant runs: answering from the head (LOR-598)', () => {
             gate: { id: 'g2', kind: 'password', options: null },
           },
         },
-        { identifier: 'LOR-3', waitingOn: null },
+        { identifier: 'ENG-3', waitingOn: null },
       ]);
 
       const res = await request(app).get('/api/tenant/runs');
@@ -111,10 +111,10 @@ describe('tenant runs: answering from the head (LOR-598)', () => {
       expect(res.body[2].waitingOn).toBeNull();
     });
 
-    it("marks the agent's plan and its own question as answerable from the head: the panel draws what the gate holds (LOR-1117)", async () => {
+    it("marks the agent's plan and its own question as answerable from the head: the panel draws what the gate holds", async () => {
       mockListRuns.mockResolvedValue([
         {
-          identifier: 'LOR-1',
+          identifier: 'ENG-1',
           waitingOn: {
             question: 'q',
             options: null,
@@ -123,7 +123,7 @@ describe('tenant runs: answering from the head (LOR-598)', () => {
           },
         },
         {
-          identifier: 'LOR-2',
+          identifier: 'ENG-2',
           waitingOn: {
             question: 'q',
             options: null,
@@ -244,7 +244,7 @@ describe('tenant runs: answering from the head (LOR-598)', () => {
   });
 
   describe('POST /api/tenant/runs/:identifier/gate/:gateId', () => {
-    const post = (body, path = '/api/tenant/runs/LOR-9/gate/gate_1') =>
+    const post = (body, path = '/api/tenant/runs/ENG-9/gate/gate_1') =>
       request(app).post(path).send(body);
 
     it('requires a signed-in user', async () => {
@@ -260,7 +260,7 @@ describe('tenant runs: answering from the head (LOR-598)', () => {
 
       expect(res.status).toBe(200);
       expect(mockResolveGate).toHaveBeenCalledWith(expect.objectContaining({ id: 'user-1' }), {
-        identifier: 'LOR-9',
+        identifier: 'ENG-9',
         gateId: 'gate_1',
         optionIndex: 1,
         idempotencyKey: KEY,
@@ -292,7 +292,7 @@ describe('tenant runs: answering from the head (LOR-598)', () => {
   });
 
   describe('POST /api/tenant/runs/:identifier/gate/:gateId/link', () => {
-    const post = () => request(app).post('/api/tenant/runs/LOR-9/gate/gate_1/link').send({});
+    const post = () => request(app).post('/api/tenant/runs/ENG-9/gate/gate_1/link').send({});
 
     it('passes through the profile the service read from the gate', async () => {
       mockGateLink.mockResolvedValue({
@@ -303,15 +303,15 @@ describe('tenant runs: answering from the head (LOR-598)', () => {
       expect(res.status).toBe(200);
       expect(res.body).toEqual({ ok: true, profile: 'personal' });
       expect(mockGateLink).toHaveBeenCalledWith(expect.objectContaining({ id: 'user-1' }), {
-        identifier: 'LOR-9',
+        identifier: 'ENG-9',
         gateId: 'gate_1',
       });
     });
   });
 });
 
-describe('GET /api/tenant/runs/:identifier/stream: the typed events (LOR-609)', () => {
-  const finished = { identifier: 'LOR-5', kind: 'issue', state: 'finished', waitingOn: null };
+describe('GET /api/tenant/runs/:identifier/stream: the typed events', () => {
+  const finished = { identifier: 'ENG-5', kind: 'issue', state: 'finished', waitingOn: null };
   const events = (text) =>
     [...text.matchAll(/event: (\w+)\ndata: (.*)\n\n/g)].map(([, name, data]) => [
       name,
@@ -337,7 +337,7 @@ describe('GET /api/tenant/runs/:identifier/stream: the typed events (LOR-609)', 
       report: 'done',
     });
     const res = await request(app)
-      .get('/api/tenant/runs/LOR-5/stream')
+      .get('/api/tenant/runs/ENG-5/stream')
       .buffer(true)
       .parse((r, cb) => {
         let body = '';
@@ -365,7 +365,7 @@ describe('GET /api/tenant/runs/:identifier/stream: the typed events (LOR-609)', 
       report: null,
     });
     const res = await request(app)
-      .get('/api/tenant/runs/LOR-5/stream')
+      .get('/api/tenant/runs/ENG-5/stream')
       .buffer(true)
       .parse((r, cb) => {
         let body = '';
@@ -376,7 +376,7 @@ describe('GET /api/tenant/runs/:identifier/stream: the typed events (LOR-609)', 
   });
 });
 
-describe('the conversation reads: the runs of one conversation, the sidebar counts, the transcript in pages (LOR-710, LOR-711)', () => {
+describe('the conversation reads: the runs of one conversation, the sidebar counts, the transcript in pages', () => {
   const CONVERSATION = '5e8e4a39-5a3b-4a39-9d37-2f6f0f4b9a10';
 
   beforeEach(() => {
@@ -387,12 +387,12 @@ describe('the conversation reads: the runs of one conversation, the sidebar coun
 
   describe('GET /api/tenant/runs?conversationId=', () => {
     it("asks dispatch for that conversation's runs only, and answers what it says", async () => {
-      mockListRuns.mockResolvedValue([{ identifier: 'LOR-1', conversationId: CONVERSATION }]);
+      mockListRuns.mockResolvedValue([{ identifier: 'ENG-1', conversationId: CONVERSATION }]);
       const res = await request(app)
         .get('/api/tenant/runs')
         .query({ conversationId: CONVERSATION });
       expect(res.status).toBe(200);
-      expect(res.body).toEqual([{ identifier: 'LOR-1', conversationId: CONVERSATION }]);
+      expect(res.body).toEqual([{ identifier: 'ENG-1', conversationId: CONVERSATION }]);
       expect(mockListRuns).toHaveBeenCalledWith(
         { id: 'user-1', role: 'USER' },
         { conversationId: CONVERSATION },
@@ -442,7 +442,7 @@ describe('the conversation reads: the runs of one conversation, the sidebar coun
   describe('GET /api/tenant/runs/:id/events', () => {
     const page = {
       ok: true,
-      identifier: 'LOR-1',
+      identifier: 'ENG-1',
       state: 'running',
       finished: false,
       events: [{ seq: 4, type: 'message' }],
@@ -453,11 +453,11 @@ describe('the conversation reads: the runs of one conversation, the sidebar coun
     it('passes the cursor and the limit on and answers the page', async () => {
       mockRunEvents.mockResolvedValue(page);
       const res = await request(app)
-        .get('/api/tenant/runs/LOR-1/events')
+        .get('/api/tenant/runs/ENG-1/events')
         .query({ cursor: '3', limit: '50' });
       expect(res.status).toBe(200);
       expect(res.body).toEqual(page);
-      expect(mockRunEvents).toHaveBeenCalledWith({ id: 'user-1', role: 'USER' }, 'LOR-1', {
+      expect(mockRunEvents).toHaveBeenCalledWith({ id: 'user-1', role: 'USER' }, 'ENG-1', {
         cursor: 3,
         limit: 50,
       });
@@ -465,8 +465,8 @@ describe('the conversation reads: the runs of one conversation, the sidebar coun
 
     it('starts at 0 and leaves the page size to dispatch when neither is given', async () => {
       mockRunEvents.mockResolvedValue(page);
-      await request(app).get('/api/tenant/runs/LOR-1/events');
-      expect(mockRunEvents).toHaveBeenCalledWith({ id: 'user-1', role: 'USER' }, 'LOR-1', {
+      await request(app).get('/api/tenant/runs/ENG-1/events');
+      expect(mockRunEvents).toHaveBeenCalledWith({ id: 'user-1', role: 'USER' }, 'ENG-1', {
         cursor: 0,
         limit: undefined,
       });
@@ -476,14 +476,14 @@ describe('the conversation reads: the runs of one conversation, the sidebar coun
       mockRunEvents.mockResolvedValue({
         ok: false,
         code: 'not-found',
-        reason: 'no assignment recorded for LOR-9',
+        reason: 'no assignment recorded for ENG-9',
       });
-      const res = await request(app).get('/api/tenant/runs/LOR-9/events');
+      const res = await request(app).get('/api/tenant/runs/ENG-9/events');
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         ok: false,
         code: 'not-found',
-        reason: 'no assignment recorded for LOR-9',
+        reason: 'no assignment recorded for ENG-9',
       });
     });
 
@@ -496,7 +496,7 @@ describe('the conversation reads: the runs of one conversation, the sidebar coun
         { limit: '1001' },
         { limit: 'many' },
       ]) {
-        const res = await request(app).get('/api/tenant/runs/LOR-1/events').query(query);
+        const res = await request(app).get('/api/tenant/runs/ENG-1/events').query(query);
         expect(res.status).toBe(400);
       }
       expect((await request(app).get('/api/tenant/runs/bad%20id/events')).status).toBe(400);
@@ -505,42 +505,42 @@ describe('the conversation reads: the runs of one conversation, the sidebar coun
 
     it('requires a signed-in user, and says so when dispatch is unreachable', async () => {
       mockRunEvents.mockRejectedValue(new Error('down'));
-      expect((await request(app).get('/api/tenant/runs/LOR-1/events')).status).toBe(502);
+      expect((await request(app).get('/api/tenant/runs/ENG-1/events')).status).toBe(502);
       mockSignedIn = false;
-      expect((await request(app).get('/api/tenant/runs/LOR-1/events')).status).toBe(401);
+      expect((await request(app).get('/api/tenant/runs/ENG-1/events')).status).toBe(401);
     });
   });
-  describe('stop, write to, retry and read the changes of a run (LOR-1050, LOR-1051)', () => {
+  describe('stop, write to, retry and read the changes of a run', () => {
     const KEY2 = 'tap-0002-abcdef';
 
     it('stops a run as the signed-in user and tells their devices', async () => {
-      mockStopRun.mockResolvedValue({ ok: true, identifier: 'LOR-1', changed: true });
-      const res = await request(app).post('/api/tenant/runs/LOR-1/stop').send({});
+      mockStopRun.mockResolvedValue({ ok: true, identifier: 'ENG-1', changed: true });
+      const res = await request(app).post('/api/tenant/runs/ENG-1/stop').send({});
       expect(res.status).toBe(200);
-      expect(mockStopRun).toHaveBeenCalledWith(expect.objectContaining({ id: 'user-1' }), 'LOR-1');
-      expect(mockAnnounce).toHaveBeenCalledWith('user-1', ['LOR-1']);
+      expect(mockStopRun).toHaveBeenCalledWith(expect.objectContaining({ id: 'user-1' }), 'ENG-1');
+      expect(mockAnnounce).toHaveBeenCalledWith('user-1', ['ENG-1']);
     });
 
     it('does not announce a stop that changed nothing', async () => {
-      mockStopRun.mockResolvedValue({ ok: true, identifier: 'LOR-1', changed: false });
-      expect((await request(app).post('/api/tenant/runs/LOR-1/stop').send({})).status).toBe(200);
+      mockStopRun.mockResolvedValue({ ok: true, identifier: 'ENG-1', changed: false });
+      expect((await request(app).post('/api/tenant/runs/ENG-1/stop').send({})).status).toBe(200);
       expect(mockAnnounce).not.toHaveBeenCalled();
     });
 
     it("answers another person's run as one that does not exist, for each of the three actions", async () => {
-      const gone = { ok: false, code: 'not-found', reason: 'no assignment recorded for LOR-1' };
+      const gone = { ok: false, code: 'not-found', reason: 'no assignment recorded for ENG-1' };
       mockStopRun.mockResolvedValue(gone);
       mockMessageRun.mockResolvedValue(gone);
       mockRetryRun.mockResolvedValue(gone);
       mockRunChanges.mockResolvedValue(gone);
-      const stop = await request(app).post('/api/tenant/runs/LOR-1/stop').send({});
+      const stop = await request(app).post('/api/tenant/runs/ENG-1/stop').send({});
       const note = await request(app)
-        .post('/api/tenant/runs/LOR-1/message')
+        .post('/api/tenant/runs/ENG-1/message')
         .send({ text: 'hi', idempotencyKey: KEY });
       const retry = await request(app)
-        .post('/api/tenant/runs/LOR-1/retry')
+        .post('/api/tenant/runs/ENG-1/retry')
         .send({ idempotencyKey: KEY });
-      const changes = await request(app).get('/api/tenant/runs/LOR-1/changes');
+      const changes = await request(app).get('/api/tenant/runs/ENG-1/changes');
       expect([stop.status, note.status, retry.status, changes.status]).toEqual([
         404, 404, 404, 404,
       ]);
@@ -555,13 +555,13 @@ describe('the conversation reads: the runs of one conversation, the sidebar coun
         ['not-running', 409],
       ]) {
         mockStopRun.mockResolvedValueOnce({ ok: false, code, reason: code });
-        const res = await request(app).post('/api/tenant/runs/LOR-1/stop').send({});
+        const res = await request(app).post('/api/tenant/runs/ENG-1/stop').send({});
         expect([res.status, res.body.code]).toEqual([status, code]);
       }
       for (const code of ['live', 'not-failed', 'already-retried', 'refused']) {
         mockRetryRun.mockResolvedValueOnce({ ok: false, code, reason: 'agent limit reached' });
         const res = await request(app)
-          .post('/api/tenant/runs/LOR-1/retry')
+          .post('/api/tenant/runs/ENG-1/retry')
           .send({ idempotencyKey: KEY2 });
         expect([res.status, res.body.code, res.body.reason]).toEqual([
           409,
@@ -574,12 +574,12 @@ describe('the conversation reads: the runs of one conversation, the sidebar coun
     it('sends the note and the key to dispatch and refuses an empty, long or keyless one before dispatch is asked', async () => {
       mockMessageRun.mockResolvedValue({ ok: true, id: 'abc', at: 'now', repeated: false });
       const ok = await request(app)
-        .post('/api/tenant/runs/LOR-1/message')
+        .post('/api/tenant/runs/ENG-1/message')
         .send({ text: 'leave staging alone', idempotencyKey: KEY });
       expect(ok.status).toBe(200);
       expect(mockMessageRun).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'user-1' }),
-        'LOR-1',
+        'ENG-1',
         {
           text: 'leave staging alone',
           idempotencyKey: KEY,
@@ -593,7 +593,7 @@ describe('the conversation reads: the runs of one conversation, the sidebar coun
         { text: 'hi' },
         { text: 'hi', idempotencyKey: 'short' },
       ]) {
-        const res = await request(app).post('/api/tenant/runs/LOR-1/message').send(body);
+        const res = await request(app).post('/api/tenant/runs/ENG-1/message').send(body);
         expect(res.status).toBe(400);
       }
       expect(mockMessageRun).not.toHaveBeenCalled();
@@ -602,7 +602,7 @@ describe('the conversation reads: the runs of one conversation, the sidebar coun
     it('does not announce a note that was a repeat of the first, and announces a new retry on both runs', async () => {
       mockMessageRun.mockResolvedValue({ ok: true, id: 'abc', repeated: true });
       await request(app)
-        .post('/api/tenant/runs/LOR-1/message')
+        .post('/api/tenant/runs/ENG-1/message')
         .send({ text: 'hi', idempotencyKey: KEY });
       expect(mockAnnounce).not.toHaveBeenCalled();
       mockRetryRun.mockResolvedValue({ ok: true, identifier: 'task-new', repeated: false });
@@ -614,15 +614,15 @@ describe('the conversation reads: the runs of one conversation, the sidebar coun
     });
 
     it('requires a key to retry, a well-formed identifier, a signed-in user, and says so when dispatch is down', async () => {
-      expect((await request(app).post('/api/tenant/runs/LOR-1/retry').send({})).status).toBe(400);
+      expect((await request(app).post('/api/tenant/runs/ENG-1/retry').send({})).status).toBe(400);
       expect((await request(app).post('/api/tenant/runs/bad%20id/stop').send({})).status).toBe(400);
       expect((await request(app).get('/api/tenant/runs/bad%20id/changes')).status).toBe(400);
       expect(mockRetryRun).not.toHaveBeenCalled();
       expect(mockStopRun).not.toHaveBeenCalled();
       mockStopRun.mockRejectedValue(new Error('down'));
-      expect((await request(app).post('/api/tenant/runs/LOR-1/stop').send({})).status).toBe(502);
+      expect((await request(app).post('/api/tenant/runs/ENG-1/stop').send({})).status).toBe(502);
       mockSignedIn = false;
-      expect((await request(app).post('/api/tenant/runs/LOR-1/stop').send({})).status).toBe(401);
+      expect((await request(app).post('/api/tenant/runs/ENG-1/stop').send({})).status).toBe(401);
     });
 
     it('answers the changes of a branch git can no longer read as an answer that still carries the pull request', async () => {
@@ -632,40 +632,40 @@ describe('the conversation reads: the runs of one conversation, the sidebar coun
         reason: 'the branch is gone',
         pullRequest: { number: 7, url: 'https://github.com/acme/app/pull/7', state: 'merged' },
       });
-      const res = await request(app).get('/api/tenant/runs/LOR-1/changes');
+      const res = await request(app).get('/api/tenant/runs/ENG-1/changes');
       expect(res.status).toBe(200);
       expect(res.body.pullRequest.state).toBe('merged');
     });
   });
 
-  describe("one sub-agent of a run, and the agent's plan and question (LOR-1116, LOR-1117)", () => {
+  describe("one sub-agent of a run, and the agent's plan and question", () => {
     it('writes to a running sub-agent as the signed-in user, and refuses an empty, long or malformed one before dispatch is asked', async () => {
       mockSubagentMessage.mockResolvedValue({
         ok: true,
-        identifier: 'LOR-1',
+        identifier: 'ENG-1',
         subagentId: 'OmpWorker',
         changed: true,
       });
       const ok = await request(app)
-        .post('/api/tenant/runs/LOR-1/subagents/OmpWorker/message')
+        .post('/api/tenant/runs/ENG-1/subagents/OmpWorker/message')
         .send({ text: 'keep the old signature' });
       expect(ok.status).toBe(200);
       expect(mockSubagentMessage).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'user-1' }),
-        'LOR-1',
+        'ENG-1',
         {
           subagentId: 'OmpWorker',
           text: 'keep the old signature',
         },
       );
-      expect(mockAnnounce).toHaveBeenCalledWith('user-1', ['LOR-1']);
+      expect(mockAnnounce).toHaveBeenCalledWith('user-1', ['ENG-1']);
       mockSubagentMessage.mockClear();
       for (const [path, body] of [
-        ['/api/tenant/runs/LOR-1/subagents/OmpWorker/message', {}],
-        ['/api/tenant/runs/LOR-1/subagents/OmpWorker/message', { text: '  ' }],
-        ['/api/tenant/runs/LOR-1/subagents/OmpWorker/message', { text: 'x'.repeat(4001) }],
-        ['/api/tenant/runs/LOR-1/subagents/bad%20name/message', { text: 'hi' }],
-        ['/api/tenant/runs/LOR-1/subagents/..%2Fx/message', { text: 'hi' }],
+        ['/api/tenant/runs/ENG-1/subagents/OmpWorker/message', {}],
+        ['/api/tenant/runs/ENG-1/subagents/OmpWorker/message', { text: '  ' }],
+        ['/api/tenant/runs/ENG-1/subagents/OmpWorker/message', { text: 'x'.repeat(4001) }],
+        ['/api/tenant/runs/ENG-1/subagents/bad%20name/message', { text: 'hi' }],
+        ['/api/tenant/runs/ENG-1/subagents/..%2Fx/message', { text: 'hi' }],
       ]) {
         expect((await request(app).post(path).send(body)).status).toBe(400);
       }
@@ -675,36 +675,36 @@ describe('the conversation reads: the runs of one conversation, the sidebar coun
     it('stops one sub-agent, tells the devices only when it changed something, and answers a run that is not theirs as not found', async () => {
       mockSubagentStop.mockResolvedValue({
         ok: true,
-        identifier: 'LOR-1',
+        identifier: 'ENG-1',
         subagentId: 'sub-b',
         changed: true,
       });
       expect(
-        (await request(app).post('/api/tenant/runs/LOR-1/subagents/sub-b/stop').send({})).status,
+        (await request(app).post('/api/tenant/runs/ENG-1/subagents/sub-b/stop').send({})).status,
       ).toBe(200);
       expect(mockSubagentStop).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'user-1' }),
-        'LOR-1',
+        'ENG-1',
         { subagentId: 'sub-b' },
       );
       expect(mockAnnounce).toHaveBeenCalledTimes(1);
       mockSubagentStop.mockResolvedValue({
         ok: true,
-        identifier: 'LOR-1',
+        identifier: 'ENG-1',
         subagentId: 'sub-b',
         changed: false,
       });
       expect(
-        (await request(app).post('/api/tenant/runs/LOR-1/subagents/sub-b/stop').send({})).status,
+        (await request(app).post('/api/tenant/runs/ENG-1/subagents/sub-b/stop').send({})).status,
       ).toBe(200);
       expect(mockAnnounce).toHaveBeenCalledTimes(1);
       mockSubagentStop.mockResolvedValue({ ok: false, code: 'not-found', reason: 'no assignment' });
       expect(
-        (await request(app).post('/api/tenant/runs/LOR-9/subagents/sub-b/stop').send({})).status,
+        (await request(app).post('/api/tenant/runs/ENG-9/subagents/sub-b/stop').send({})).status,
       ).toBe(404);
       mockSubagentStop.mockResolvedValue({ ok: false, code: 'unreachable', reason: 'no answer' });
       expect(
-        (await request(app).post('/api/tenant/runs/LOR-1/subagents/sub-b/stop').send({})).status,
+        (await request(app).post('/api/tenant/runs/ENG-1/subagents/sub-b/stop').send({})).status,
       ).toBe(502);
       mockSubagentMessage.mockResolvedValue({
         ok: false,
@@ -712,12 +712,12 @@ describe('the conversation reads: the runs of one conversation, the sidebar coun
         reason: 'Subagent not running: sub-b',
       });
       const refused = await request(app)
-        .post('/api/tenant/runs/LOR-1/subagents/sub-b/message')
+        .post('/api/tenant/runs/ENG-1/subagents/sub-b/message')
         .send({ text: 'hi' });
       expect([refused.status, refused.body.reason]).toEqual([409, 'Subagent not running: sub-b']);
       mockSignedIn = false;
       expect(
-        (await request(app).post('/api/tenant/runs/LOR-1/subagents/sub-b/stop').send({})).status,
+        (await request(app).post('/api/tenant/runs/ENG-1/subagents/sub-b/stop').send({})).status,
       ).toBe(401);
     });
 
@@ -726,18 +726,18 @@ describe('the conversation reads: the runs of one conversation, the sidebar coun
         status: 200,
         body: { ok: true, kind: 'plan', form: { title: 'x', plan: '# Plan' } },
       });
-      const res = await request(app).post('/api/tenant/runs/LOR-9/gate/gate_1/form').send({});
+      const res = await request(app).post('/api/tenant/runs/ENG-9/gate/gate_1/form').send({});
       expect([res.status, res.body.form.title]).toEqual([200, 'x']);
       expect(mockGateForm).toHaveBeenCalledWith(expect.objectContaining({ id: 'user-1' }), {
-        identifier: 'LOR-9',
+        identifier: 'ENG-9',
         gateId: 'gate_1',
       });
       mockGateForm.mockResolvedValue({ status: 409, body: { ok: false, code: 'answered' } });
       expect(
-        (await request(app).post('/api/tenant/runs/LOR-9/gate/gate_1/form').send({})).status,
+        (await request(app).post('/api/tenant/runs/ENG-9/gate/gate_1/form').send({})).status,
       ).toBe(409);
       expect(
-        (await request(app).post('/api/tenant/runs/LOR-9/gate/bad%20id/form').send({})).status,
+        (await request(app).post('/api/tenant/runs/ENG-9/gate/bad%20id/form').send({})).status,
       ).toBe(400);
     });
 
@@ -745,11 +745,11 @@ describe('the conversation reads: the runs of one conversation, the sidebar coun
       mockAnswerGateForm.mockResolvedValue({ status: 200, body: { ok: true, replay: false } });
       const answer = { action: 'refine', feedback: 'tests first' };
       const ok = await request(app)
-        .post('/api/tenant/runs/LOR-9/gate/gate_1/answer')
+        .post('/api/tenant/runs/ENG-9/gate/gate_1/answer')
         .send({ answer, idempotencyKey: KEY });
       expect(ok.status).toBe(200);
       expect(mockAnswerGateForm).toHaveBeenCalledWith(expect.objectContaining({ id: 'user-1' }), {
-        identifier: 'LOR-9',
+        identifier: 'ENG-9',
         gateId: 'gate_1',
         answer,
         idempotencyKey: KEY,
@@ -763,20 +763,20 @@ describe('the conversation reads: the runs of one conversation, the sidebar coun
         { answer: { action: 'approve' }, idempotencyKey: 'short' },
       ]) {
         expect(
-          (await request(app).post('/api/tenant/runs/LOR-9/gate/gate_1/answer').send(body)).status,
+          (await request(app).post('/api/tenant/runs/ENG-9/gate/gate_1/answer').send(body)).status,
         ).toBe(400);
       }
       expect(mockAnswerGateForm).not.toHaveBeenCalled();
       mockAnswerGateForm.mockResolvedValue({ status: 409, body: { ok: false, code: 'answered' } });
       const late = await request(app)
-        .post('/api/tenant/runs/LOR-9/gate/gate_1/answer')
+        .post('/api/tenant/runs/ENG-9/gate/gate_1/answer')
         .send({ answer: { action: 'approve' }, idempotencyKey: KEY });
       expect([late.status, late.body.code]).toEqual([409, 'answered']);
       mockAnswerGateForm.mockRejectedValue(new Error('down'));
       expect(
         (
           await request(app)
-            .post('/api/tenant/runs/LOR-9/gate/gate_1/answer')
+            .post('/api/tenant/runs/ENG-9/gate/gate_1/answer')
             .send({ answer: { action: 'approve' }, idempotencyKey: KEY })
         ).status,
       ).toBe(502);

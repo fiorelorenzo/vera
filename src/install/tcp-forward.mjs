@@ -1,4 +1,4 @@
-// LOR-768: the command of the `hindsight-loopback` container. `FORWARD=<listen port>=<host>:<port>,...`: each connection to a listen port is piped to its target, both ways, and closed
+// The command of the `hindsight-loopback` container. `FORWARD=<listen port>=<host>:<port>,...`: each connection to a listen port is piped to its target, both ways, and closed
 // when either side is. Nothing is inspected and nothing is added: it exists so that docker can publish a bridge container's ports on the host's loopback.
 import { createServer, connect } from "node:net";
 

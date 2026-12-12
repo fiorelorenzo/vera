@@ -624,7 +624,7 @@ describe('googleSettings', () => {
   });
 });
 
-describe('modelOverride (LOR-703)', () => {
+describe('modelOverride', () => {
   it('is a conversation field that no model preset carries', () => {
     const base = { conversationId: 'c1', endpoint: 'agents', createdAt: '', updatedAt: '' };
     expect(tConversationSchema.parse({ ...base, modelOverride: 'omp/opus' }).modelOverride).toBe(

@@ -21,7 +21,7 @@ export default function MCPServerList({
 }: MCPServerListProps) {
   const localize = useLocalize();
   const { user } = useAuthContext();
-  /** Product patch (LOR-696): the panel lists the connectors a person can reach and signs them in; adding, editing and
+  /** Product patch: the panel lists the connectors a person can reach and signs them in; adding, editing and
    * removing one is the tenant file's and an administrator's, whatever bits a role document holds. */
   const canCreateEditMCPs =
     useHasAccess({

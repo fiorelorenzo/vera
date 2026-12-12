@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
- * The Usage area's data shapes and pure rules (LOR-705, LOR-706): the answers of `GET /api/tenant/usage` and
+ * The Usage area's data shapes and pure rules: the answers of `GET /api/tenant/usage` and
  * `.../usage/windows` (`docs/usage.md`), the period a person picks, how a window's use becomes a state, and how money and
  * tokens are written. The ledger stores US dollars: they are written with the locale's own number format and never converted.
  */
@@ -41,7 +41,7 @@ export interface UsageSums {
   costUsd: number;
   subscriptionCostUsd: number;
   billableCostUsd: number;
-  /** The part of `costUsd` coding agents spent, and the part of that a plan covered: the rest is the head's own turns (LOR-724). */
+  /** The part of `costUsd` coding agents spent, and the part of that a plan covered: the rest is the head's own turns. */
   agentCostUsd: number;
   agentSubscriptionCostUsd: number;
   /** Every row of the group is of a plan the person already pays for: the cost is what the tokens would have cost. */

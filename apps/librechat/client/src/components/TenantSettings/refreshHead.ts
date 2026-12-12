@@ -4,7 +4,7 @@ import { QueryKeys } from 'librechat-data-provider';
 import type { QueryClient } from '@tanstack/react-query';
 
 /**
- * TENANT-ONLY (LOR-959). What the head serves from the tenant's state and the client keeps until it is told otherwise: the startup
+ * TENANT-ONLY. What the head serves from the tenant's state and the client keeps until it is told otherwise: the startup
  * config (the picker's `modelChoices`, the voices, the sections, what Settings may show), the endpoints and their models, and the
  * agents (a voice's model and tools, rewritten by the agent sync). The startup config is cached with no expiry, so a change made in
  * Settings never reached an open chat: an account added and given to the person stayed out of the model picker, and the chip drew

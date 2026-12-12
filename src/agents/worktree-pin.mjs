@@ -1,4 +1,4 @@
-// LOR-641: which git directory a worktree belongs to, decided by the TRUSTED side when it makes the worktree, never read back from what the agent can write.
+// Which git directory a worktree belongs to, decided by the TRUSTED side when it makes the worktree, never read back from what the agent can write.
 // A worktree's `.git` file (`gitdir: <path>`) and the `gitdir` / `commondir` files of `<common>/worktrees/<name>/` are inside the agent's read-write mounts, so a
 // prompt-injected agent can point them at a git directory it made (a bare `.evil` with a `filter.x.clean` in its config, and a `.gitattributes` in the worktree that
 // names the filter) and the next trusted `git status` would run that command in dispatch. The record lives under `<worktree root>/.pins/`, which no agent container

@@ -23,10 +23,10 @@ import { RepoRow } from '../repos/RepoRow';
 import type { AreaProps } from './types';
 
 /**
- * The repositories the coding agents work on, whoever's they are (LOR-943): the installation's own, offered to roles, and each person's personal ones, which an
+ * The repositories the coding agents work on, whoever's they are: the installation's own, offered to roles, and each person's personal ones, which an
  * administrator sees by name and owner only. Added here, cloned and kept fetched by the installation. Above them, the installation's GitHub app (created and
  * installed on accounts here); each repository says whether the app is on it and what this person can do with it. A person's own GitHub link is not here: it
- * is theirs, on the Repositories tab of their own Connections page (LOR-953).
+ * is theirs, on the Repositories tab of their own Connections page.
  */
 export default function Repositories(_props: AreaProps) {
   const localize = useLocalize();

@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The right panel slot (LOR-678): the one place at the right of the chat, holding at most one panel. It reads which
+ * The right panel slot: the one place at the right of the chat, holding at most one panel. It reads which
  * panel is open from the `rightPanel` atom (so opening one closes the other), keeps the frame mounted while it plays its
  * exit, and fills it with the browser panel or the agent panel, each loaded the first time it opens. It is also the one
  * reader of what asks for a panel from outside: a deep link (`?browser=<profile>`, `&control=1`, `&ask=<gate>`,

@@ -28,7 +28,7 @@ test.describe('temporary chat mark', () => {
     await expect(toggle).toHaveAttribute('aria-pressed', 'true');
 
     /** The welcome screen takes over the explanation, under the same mark, and the amber bar above the composer says the chat
-     *  stays out of the memory (LOR-1028): the toggle, the welcome and the bar each draw it. */
+     *  stays out of the memory: the toggle, the welcome and the bar each draw it. */
     await expect(page.getByText('Temporary Chat', { exact: true }).first()).toBeVisible();
     await expect(page.getByText('Temporary chat: it does not enter the memory')).toBeVisible();
     await expect(page.locator(INCOGNITO)).toHaveCount(3);

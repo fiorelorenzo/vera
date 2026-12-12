@@ -17,14 +17,14 @@ test("a run's configuration is written as the config.yml of its own directory, r
   const root = mkdtempSync(join(tmpdir(), "stage-omp-config-"));
   try {
     const config = ompConfigOf(OMP_DEFAULT_SETTINGS, { memory: { url: "http://127.0.0.1:8333", token: "run-token-1", bank: "homebase-u-alice" } });
-    const staged = stageOmpContainerDir({ stageDir: root, identifier: "LOR-2", config });
-    assert.equal(staged.dir, join(root, "dispatch-lor-2.omp-agent"));
+    const staged = stageOmpContainerDir({ stageDir: root, identifier: "ENG-2", config });
+    assert.equal(staged.dir, join(root, "dispatch-eng-2.omp-agent"));
     assert.deepEqual(parseYaml(readFileSync(staged.config, "utf8")), config);
     assert.equal(statSync(staged.config).mode & 0o222, 0, "the container cannot rewrite it");
     assert.equal(statSync(staged.dir).mode & 0o222, 0);
     assert.equal(staged.models, null);
     assert.equal(staged.mcp, null);
-    const again = stageOmpContainerDir({ stageDir: root, identifier: "LOR-2", config: { ...config, defaultThinkingLevel: "low" } });
+    const again = stageOmpContainerDir({ stageDir: root, identifier: "ENG-2", config: { ...config, defaultThinkingLevel: "low" } });
     assert.equal(again.dir, staged.dir);
     assert.equal(parseYaml(readFileSync(again.config, "utf8")).defaultThinkingLevel, "low");
   } finally { removeStaged(root); }
@@ -33,11 +33,11 @@ test("a run's configuration is written as the config.yml of its own directory, r
 test("a run with a models file and MCP servers but no configuration is staged both and no config.yml; one with none of the three has no directory", () => {
   const root = mkdtempSync(join(tmpdir(), "stage-omp-pool-"));
   try {
-    const staged = stageOmpContainerDir({ stageDir: root, identifier: "LOR-3", config: {}, models: "providers: {}\n", mcp: "{\"mcpServers\":{}}" });
+    const staged = stageOmpContainerDir({ stageDir: root, identifier: "ENG-3", config: {}, models: "providers: {}\n", mcp: "{\"mcpServers\":{}}" });
     assert.equal(staged.config, null);
     assert.equal(readFileSync(staged.models, "utf8"), "providers: {}\n");
     assert.equal(readFileSync(staged.mcp, "utf8"), "{\"mcpServers\":{}}");
     assert.equal(lstatSync(staged.dir).isDirectory(), true);
-    assert.throws(() => stageOmpContainerDir({ stageDir: root, identifier: "LOR-4", config: {} }), /no use for an omp directory/);
+    assert.throws(() => stageOmpContainerDir({ stageDir: root, identifier: "ENG-4", config: {} }), /no use for an omp directory/);
   } finally { removeStaged(root); }
 });

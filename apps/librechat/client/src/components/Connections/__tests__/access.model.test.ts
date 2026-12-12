@@ -4,7 +4,7 @@ import type { AccessAnswer, LeaseRow } from '../access/api';
 const lease = (over: Partial<LeaseRow> = {}): LeaseRow => ({
   id: 'ls_a',
   secret: 'deploy-token',
-  holder: { kind: 'run', person: 'ada@example.com', run: 'LOR-1', runId: 'run_1' },
+  holder: { kind: 'run', person: 'ada@example.com', run: 'ENG-1', runId: 'run_1' },
   issuedAt: '2026-12-05T10:00:00.000Z',
   endedAt: null,
   endReason: null,
@@ -26,9 +26,9 @@ describe('the Access views’ rules', () => {
   });
 
   it('names where a lease was held by the kind of holder', () => {
-    expect(holderName({ kind: 'run', person: 'a@b.c', run: 'LOR-1' })).toEqual({
+    expect(holderName({ kind: 'run', person: 'a@b.c', run: 'ENG-1' })).toEqual({
       kind: 'run',
-      name: 'LOR-1',
+      name: 'ENG-1',
     });
     expect(holderName({ kind: 'machine', person: 'a@b.c', machine: 'desktop-2' })).toEqual({
       kind: 'machine',

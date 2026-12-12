@@ -1,5 +1,5 @@
 // What a host service that owns per-person documents (the artifacts service, the pages server) asks of the signed
-// identity (LOR-637 to LOR-639), in one place so both read it the same way:
+// identity, in one place so both read it the same way:
 //
 //   const access = serviceAccess({ aud: "artifacts" });
 //   const who = access.authorize(req.headers);           // { ok: true, caller } | { ok: false, status, reason }

@@ -1,4 +1,4 @@
-// How a person's assignments ask for approval (LOR-1120): omp's own choices, set by the person, bounded by their role.
+// How a person's assignments ask for approval: omp's own choices, set by the person, bounded by their role.
 //
 // omp asks before a tool call by its approval mode (`tools.approvalMode`), lets a person say which shell commands always ask or are always allowed
 // (`bash.patterns`) and which folders always ask (`tools.restrictedFolders`). Those four are what a person sets here, in omp's own words:

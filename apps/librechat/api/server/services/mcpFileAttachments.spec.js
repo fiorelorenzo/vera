@@ -1,6 +1,6 @@
 /**
  * A tool call names a file of the conversation as `attachments: [{ "file_id": ... }]` and the head
- * sends the file itself (LOR-911). Storage and the database are the specs' fakes: what is under test
+ * sends the file itself. Storage and the database are the specs' fakes: what is under test
  * is which file is read (only the person's own), what the server receives, and that a call is
  * refused rather than sent without its file.
  */

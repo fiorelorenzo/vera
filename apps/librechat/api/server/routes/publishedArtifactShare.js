@@ -14,7 +14,7 @@ const { requireJwtAuth } = require('~/server/middleware');
 const { requireSection, canSee } = require('~/server/services/tenantAccess');
 
 /**
- * Product patch: who an artifact is shared with (LOR-759, docs/head/artifacts.md, "The artifacts page").
+ * Product patch: who an artifact is shared with (docs/head/artifacts.md, "The artifacts page").
  *
  * Another router of its own, like the answers' (the page's read router stays `GET` only and its spec says so). Session-bound, and
  * the owner's alone: an artifact that is not theirs is "not found", one that is only shared with them a 403.
@@ -22,8 +22,8 @@ const { requireSection, canSee } = require('~/server/services/tenantAccess');
  *   GET  /items/:slug/share        `{ everyone, people: [{ id, name, email }] }`, who it is shared with now
  *   POST /items/:slug/share        `{ everyone?: boolean, users?: string[] }` replaces the share at the artifacts service as the signed-in
  *                                  person; answers the new share as `GET` does
- *   POST /items/:slug/public       `{ enabled: boolean }` turns the public view-only link on or off (LOR-760); answers `{ publicPath }`, null while off
- *   POST /items/:slug/close        deletes the artifact for good as the signed-in person, the owner's alone (LOR-877); answers `{ closed: true }`
+ *   POST /items/:slug/public       `{ enabled: boolean }` turns the public view-only link on or off; answers `{ publicPath }`, null while off
+ *   POST /items/:slug/close        deletes the artifact for good as the signed-in person, the owner's alone; answers `{ closed: true }`
  *   GET  /items/:slug/people?q=    the people of this installation to pick from (at most ten)
  */
 const router = express.Router();

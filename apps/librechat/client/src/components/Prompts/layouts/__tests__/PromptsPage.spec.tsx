@@ -129,7 +129,7 @@ function renderAt(path: string) {
   return render(<RouterProvider router={router} />);
 }
 
-describe('the Prompt page on the shared frame (LOR-1059)', () => {
+describe('the Prompt page on the shared frame', () => {
   beforeEach(() => {
     mockGroups = [group('g1', 'Review a PR'), group('g2', 'Draft a mail')];
     mockPermissions = new Set([PermissionBits.EDIT, PermissionBits.DELETE]);

@@ -1,4 +1,4 @@
-// A run that pushes a branch whose agent configuration changed is asked first (LOR-731), whatever the person's approval settings say of the push itself.
+// A run that pushes a branch whose agent configuration changed is asked first, whatever the person's approval settings say of the push itself.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -46,7 +46,7 @@ function broker(decide) {
 async function run(f, commands, { gateBroker, settings = {}, approval } = {}) {
   const eventsFile = join(f.dir, `events-${Math.random().toString(36).slice(2)}.jsonl`); // one file per run: a second run in the same directory must not read the first's answers
   const cfg = {
-    identifier: "lor-9", cwd: f.wt, branch: "lor/lor-9", prompt: "go", eventsFile,
+    identifier: "eng-9", cwd: f.wt, branch: "lor/eng-9", prompt: "go", eventsFile,
     settings: { askTimeoutMinutes: 0.0005, sessionDir: join(f.dir, "session"), ...settings },
   };
   const script = commands.map((command, i) => ({ gate: { id: `p${i + 1}`, tool: "bash", input: { command } } }));
@@ -70,7 +70,7 @@ test("a push that would publish a changed .mcp.json stops with a question, and g
     assert.equal(gateBroker.gates.length, 1, "one question for the content, not one per push");
     assert.deepEqual(gateBroker.gates[0].options, [PUSH_ANYWAY_LABEL, DROP_CHANGES_LABEL]);
     assert.match(gateBroker.gates[0].question, /changes agent configuration: \.mcp\.json/);
-    assert.equal(gateBroker.gates[0].runId, "lor-9");
+    assert.equal(gateBroker.gates[0].runId, "eng-9");
     assert.equal(r.answers, "permission:allowpermission:allow");
     assert.deepEqual(r.configEvents.map((e) => [e.status, e.outcome]), [["answered", "allowed"]]);
     assert.ok(trackedFiles(f.wt).includes(".mcp.json"), "pushed as it is: the branch keeps it");
@@ -153,7 +153,7 @@ test("the question is asked whatever the person chose, never ask included, and a
     const refused = broker(() => "never");
     const r2 = await run(f, ["git push origin main"], { gateBroker: refused });
     assert.equal(refused.gates.length, 0, "the guards refuse it before anything is asked");
-    assert.match(r2.answers, /^permission:deny: .*not this run's branch lor\/lor-9/);
+    assert.match(r2.answers, /^permission:deny: .*not this run's branch lor\/eng-9/);
   } finally { rmSync(f.dir, { recursive: true, force: true }); }
 });
 

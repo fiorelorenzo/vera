@@ -1,4 +1,4 @@
-// How the dispatch service asks which accounts of the subscription pool a person may spend (LOR-811). There is ONE place that decides it, the Settings service's
+// How the dispatch service asks which accounts of the subscription pool a person may spend. There is ONE place that decides it, the Settings service's
 // `GET /v1/accounts/route?service=claude|codex` (the signed identity of the person, audience `settings`): which accounts, in which order, and, with the person's automatic
 // switch off, exactly the one they chose. The agents' relay (`agent-relay.mjs`) and the reservation of a run both ask it as the run's person; neither re-implements the
 // order, so a change of what the route answers applies to coding agents with no change here.
@@ -33,7 +33,7 @@ export class PoolRouteError extends Error {
 export function createPoolRoute({ settingsUrl, bearer, identityKey, fetch: fetchImpl = globalThis.fetch, now = Date.now }) {
   /**
    * The request's address and headers for one person and service: nothing a request or a model said goes into either, but the model of a run, which only narrows the
-   * accounts (the Settings service returns the ones given to the person FOR THAT MODEL, LOR-835): it is a query value, encoded, and checked there against the grants.
+   * accounts (the Settings service returns the ones given to the person FOR THAT MODEL): it is a query value, encoded, and checked there against the grants.
    */
   function requestOf({ userId, email, service, model }) {
     if (!POOL_SERVICES.includes(service)) throw new PoolRouteError(`the pool has no "${service}" plan`, 500);

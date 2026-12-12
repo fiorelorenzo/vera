@@ -152,7 +152,7 @@ test.describe('composer tool approval review', () => {
         'aria-pressed',
         'true',
       );
-      // The card does not show what will run, so it holds every decision (LOR-581) and keeps the
+      // The card does not show what will run, so it holds every decision and keeps the
       // one made in the review; "Open the review" is the way back to it.
       await expect(card.getByRole('button', { name: 'Approve' })).toBeDisabled();
       await expect(card.getByRole('button', { name: 'Reject' })).toBeDisabled();

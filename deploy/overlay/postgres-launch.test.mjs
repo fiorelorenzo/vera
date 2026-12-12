@@ -1,4 +1,4 @@
-// LOR-834: the connection a PostgreSQL connector holds and the launcher that turns it into what `@bytebase/dbhub` reads. The database server itself is stood in for by a script that reports what it was given.
+// The connection a PostgreSQL connector holds and the launcher that turns it into what `@bytebase/dbhub` reads. The database server itself is stood in for by a script that reports what it was given.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";

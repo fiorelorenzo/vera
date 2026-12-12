@@ -12,7 +12,7 @@ import { browserName } from './browserName';
 const MAX_LABEL = 60;
 
 /**
- * Naming a browser (LOR-844). Only the display changes: the id voices and connectors use stays. An empty name goes back to the default, which is
+ * Naming a browser. Only the display changes: the id voices and connectors use stays. An empty name goes back to the default, which is
  * the field's placeholder.
  */
 export function RenameProfileDialog({

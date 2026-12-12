@@ -1,4 +1,4 @@
-// LOR-816: the command of the `hindsight-relay` container. `FORWARD=<port>=<socket path>,...` and `FORWARD_HOST` (default 0.0.0.0): each connection to a port is piped to
+// The command of the `hindsight-relay` container. `FORWARD=<port>=<socket path>,...` and `FORWARD_HOST` (default 0.0.0.0): each connection to a port is piped to
 // the Unix socket, both ways. It exists so that Hindsight, which is a third party's image on a bridge of its own, reaches a service of the host (the memory gate's model
 // relay) through a file in a directory this container is given, and not through a packet to the host's address a firewall may drop (`src/shared/socket-forward.mjs`).
 import { listenForwards, parseSocketForwards } from "../shared/socket-forward.mjs";

@@ -1,13 +1,13 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Quick prompts").
  *
- * The signed-in person's quick prompts (LOR-762): one read the new chat screen makes (an indexed document, never a model call) and
+ * The signed-in person's quick prompts: one read the new chat screen makes (an indexed document, never a model call) and
  * the one write, "Clear suggestions". Own cache key, not `QueryKeys`: nothing else invalidates them.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiBaseUrl, request } from 'librechat-data-provider';
 
-/** `followup`, `related` or `waiting` for a prompt written from the person's data (LOR-973); `null` for a fixed prompt of the tenant. */
+/** `followup`, `related` or `waiting` for a prompt written from the person's data; `null` for a fixed prompt of the tenant. */
 export type QuickPromptSource = 'followup' | 'related' | 'waiting';
 
 /** `origin` names the conversation, run or schedule a prompt comes from; `conversationId` is the conversation a follow-up continues. */

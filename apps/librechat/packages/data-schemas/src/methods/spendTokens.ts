@@ -8,7 +8,7 @@ export interface SpendTxData {
   model?: string;
   context?: string;
   messageId?: string;
-  /** Ledger tags (LOR-704). */
+  /** Ledger tags. */
   agentId?: string | null;
   projectId?: string | null;
   providerId?: string | null;

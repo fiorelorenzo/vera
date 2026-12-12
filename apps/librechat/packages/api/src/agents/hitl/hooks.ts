@@ -14,7 +14,7 @@ export interface ToolApprovalHookContext {
   userId?: string;
   /**
    * TENANT-ONLY: the requesting user's email, from the verified session, so a hook can ask a host
-   * service for the person's own identity (`guard/chat-approval-hook.mjs`, LOR-637).
+   * service for the person's own identity (`guard/chat-approval-hook.mjs`).
    */
   userEmail?: string;
   /** The conversation (== LangGraph `thread_id`) the run belongs to. */

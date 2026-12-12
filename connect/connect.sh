@@ -1,5 +1,5 @@
 #!/bin/sh
-# Connects this machine to Vera (LOR-923): the script a person's command runs,
+# Connects this machine to Vera: the script a person's command runs,
 #
 #   sh -c "$(curl -fsSL <origin>/connect.sh)" -- <ticket>
 #

@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
- * Whose memory bank the signed-in person reads (LOR-638). Same rule as `src/tenant/memory-bank.mjs` `bankFor`
+ * Whose memory bank the signed-in person reads. Same rule as `src/tenant/memory-bank.mjs` `bankFor`
  * (a spec cross-checks the two): on a memory server declared `scope: user` the owner keeps the bare `<identity>`
  * and anyone else gets `<identity>-<user id>`; the id must be `[a-z0-9-]{1,64}` once lowercased, else it is refused
  * (a throw), never put into a URL. The rendered URL carries `{{VERA_USER_BANK}}` where the bank goes; the

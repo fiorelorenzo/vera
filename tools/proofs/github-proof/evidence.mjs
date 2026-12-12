@@ -1,4 +1,4 @@
-// LOR-813: where the GitHub App's secrets and the people's tokens are, and where they are not, after the GitHub proof's runs. Run by `github-proof.mjs` in a container of the services image
+// Where the GitHub App's secrets and the people's tokens are, and where they are not, after the GitHub proof's runs. Run by `github-proof.mjs` in a container of the services image
 // that mounts what the proof collected in the Docker-in-Docker host read-only at /proof (the secrets the stand-in issued, one per line in `token`: the app's client secret and a line of its
 // private key, every access, refresh and installation token; `docker inspect` and `docker logs` of every container, what the watchers saw while the runs went, the install root's sweep)
 // and the tenant's git repository. It counts each exact string in each place.

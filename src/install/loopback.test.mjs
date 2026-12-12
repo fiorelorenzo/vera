@@ -1,4 +1,4 @@
-// LOR-768: Hindsight published on the host's loopback for the tools of the same machine (`memory.loopbackPorts`, opt-in): the setting's rules, what the render turns on, and the
+// Hindsight published on the host's loopback for the tools of the same machine (`memory.loopbackPorts`, opt-in): the setting's rules, what the render turns on, and the
 // container in compose.yml against its row in the service table.
 import { test } from "node:test";
 import assert from "node:assert/strict";

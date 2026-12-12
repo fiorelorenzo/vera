@@ -611,7 +611,7 @@ export function ThreadToolApproval(props: React.ComponentProps<typeof ToolApprov
   if (ownedByCard.includes(props.toolCallId)) {
     return null;
   }
-  /** A call the card composer worded is answered on its card, in the thread where the call happened (LOR-994). */
+  /** A call the card composer worded is answered on its card, in the thread where the call happened. */
   if (composed != null) {
     return (
       <ComposedApprovalCard

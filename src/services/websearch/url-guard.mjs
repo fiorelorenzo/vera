@@ -1,4 +1,4 @@
-// Address policy for the page reader (LOR-523): which URLs and which resolved addresses
+// Address policy for the page reader: which URLs and which resolved addresses
 // `web_fetch` may connect to. Public internet only; everything else fails closed.
 //
 // Two layers, because a name is not an address:

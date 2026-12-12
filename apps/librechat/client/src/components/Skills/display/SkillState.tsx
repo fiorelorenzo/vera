@@ -15,7 +15,7 @@ interface SkillStateProps {
 }
 
 /**
- * What the Skill page says when there is nothing to show (2026-12-01, LOR-1070): one sentence and, where there is something to do, one named
+ * What the Skill page says when there is nothing to show (2026-12-01): one sentence and, where there is something to do, one named
  * action. No icon tile and no heading, since the page's own title is the level-one heading. An error is read out as an alert.
  */
 export default function SkillState({

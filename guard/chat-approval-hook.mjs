@@ -9,7 +9,7 @@
 //   options  { gateUrl, servers }  the escalation service's `/browser-gate` base and, per browser
 //                                  mount, the CDP port of its Chrome (from its `--browserUrl`)
 //   context  { userId, userEmail, conversationId, ... }  what the head knows about the run. `userEmail` is the
-//                                  signed-in user's address (LOR-637): with it and `VERA_IDENTITY_KEY` the
+//                                  signed-in user's address: with it and `VERA_IDENTITY_KEY` the
 //                                  hook signs who is asking (`x-vera-identity`, aud `escalation`), which
 //                                  an installation with several users demands; without it no header is sent
 //   input    { toolName, toolInput, toolUseId, ... }  one call about to run

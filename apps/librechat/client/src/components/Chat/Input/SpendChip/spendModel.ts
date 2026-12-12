@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
- * What the composer's account and cost chip (LOR-724) shows, as pure rules: how a conversation's cost splits into the head's
+ * What the composer's account and cost chip shows, as pure rules: how a conversation's cost splits into the head's
  * turns and its agents, each as money really spent (an API key) or as what a plan would have cost, how an agent that still runs
  * is added in, and which window of the next turn's plan account is the one to show. The ledger's own answer
  * (`GET /api/tenant/usage/conversation/:id`, the same aggregation as the Usage area's conversation grouping) is the

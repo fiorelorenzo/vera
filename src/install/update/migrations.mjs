@@ -1,4 +1,4 @@
-// LOR-779: the data migrations of an update. The release that runs now keeps answering while an update runs, and it keeps answering on whatever the update leaves, so a
+// The data migrations of an update. The release that runs now keeps answering while an update runs, and it keeps answering on whatever the update leaves, so a
 // migration only ADDS: a column, a collection, an index, a file next to the old one. The step that removes what an earlier release added is a later migration, in a
 // release whose manifest says `from` that earlier release (`release.mjs`, `updateRefusal`): nobody reaches it from before, and by then the release that needed the old shape
 // is no longer the one a rollback goes to. A migration is written to be run twice (the update that failed after it is run again).

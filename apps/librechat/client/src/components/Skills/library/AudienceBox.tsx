@@ -37,7 +37,7 @@ export function AudienceBox({
   onChange: (change: Partial<Audience>) => void;
   busy: boolean;
   error: unknown;
-  /** The person's own switch for this skill ("Attiva" or "In pausa per me"), drawn under the heading: Arriva a is the one place that says whether the skill arrives (LOR-1079). */
+  /** The person's own switch for this skill ("Attiva" or "In pausa per me"), drawn under the heading: Arriva a is the one place that says whether the skill arrives. */
   availability?: ReactNode;
   /** The skill is paused for the person: its destinations stay as they were chosen and are shown off. */
   paused?: boolean;

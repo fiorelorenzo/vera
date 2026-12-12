@@ -53,9 +53,9 @@ export function createService({ tenant, dir, remote, auth, agentsFile, learnerSt
   let lastScope = null;
   const syncScopes = async () => {
     try {
-      // The product's own head skills go into the same allowlists (LOR-630); read from disk each time, so a new one is in at the next pass.
-      // LOR-707: the team's skills go to every voice. A person's library skills are not here: the head resolves them for that person
-      // alone, by the voices each skill names (`apps/librechat`, LOR-920).
+      // The product's own head skills go into the same allowlists; read from disk each time, so a new one is in at the next pass.
+      // The team's skills go to every voice. A person's library skills are not here: the head resolves them for that person
+      // alone, by the voices each skill names (`apps/librechat`).
       const team = (await store.teamList()).filter((s) => !s.error).map((s) => ({ name: s.name, voices: voiceIds }));
       const skills = [...team, ...headSkillScopes(tenant, repoRoot)];
       const result = await applyAgentScopes({ mongo, agentIds: agentIds(), skills, voices: voiceIds, log });

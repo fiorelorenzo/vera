@@ -106,8 +106,8 @@ export function renderSkillMd({ name, description, voices, body }) {
 }
 
 /**
- * Renders a team skill (LOR-707): no voices, since an administrator wrote it for every voice. `metadata.audience` says so. `metadata.agents:
- * true` (LOR-923) means the person's coding agents get it too; off is the absence of the key, so a file written before it is unchanged.
+ * Renders a team skill: no voices, since an administrator wrote it for every voice. `metadata.audience` says so. `metadata.agents:
+ * true` means the person's coding agents get it too; off is the absence of the key, so a file written before it is unchanged.
  */
 export function renderTeamSkillMd({ name, description, body, agents }) {
   const metadata = { audience: "team", ...(agents === true ? { agents: true } : {}) };
@@ -116,7 +116,7 @@ export function renderTeamSkillMd({ name, description, body, agents }) {
 }
 
 /**
- * Renders a skill of a person's library (LOR-919). `metadata` says who gets it: `voices` (the head's voices that list it),
+ * Renders a skill of a person's library. `metadata` says who gets it: `voices` (the head's voices that list it),
  * `agents` (the person's coding agents), `machines` (only these machines; left out of the file when every machine gets it),
  * then where it came from: `origin` (`authored`, `agent`, `learned`, `vendored:<source>`) and an optional free-text `source`.
  * Key order is fixed, so rewriting unchanged content is a byte-identical file.
@@ -141,7 +141,7 @@ export function readSkillMd(text) {
     name: typeof frontmatter.name === "string" ? frontmatter.name : "",
     description: typeof frontmatter.description === "string" ? frontmatter.description : "",
     voices,
-    // Who gets it, for a library skill (LOR-919). A learned skill's file has only `voices`, so it reads as voices only.
+    // Who gets it, for a library skill. A learned skill's file has only `voices`, so it reads as voices only.
     audience: {
       voices,
       agents: meta.agents === true,

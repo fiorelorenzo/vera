@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Dispatch MCP server (LOR-168). Streamable HTTP on 127.0.0.1 (the tenant's `dispatch.port`), bearer-authenticated,
+// Dispatch MCP server. Streamable HTTP on 127.0.0.1 (the tenant's `dispatch.port`), bearer-authenticated,
 // exposing four tools that all delegate to the single dispatch module (`dispatch.mjs`,
-// this same package since LOR-393; it used to be a script in the operator's corpus,
-// LOR-167) rather than duplicating its lock, cap or worktree logic:
+// this same package; it used to be a script in the operator's corpus)
+// rather than duplicating its lock, cap or worktree logic:
 //
 //   dispatch_issue({ identifier, reason }) -> the identifier and branch, within a second.
 //     Never waits for the worker: dispatchIssue() reserves the slot (fast, flock-guarded)
@@ -13,7 +13,7 @@
 //   dispatch_research({ question, context, reason }) -> the same, for a question that wants several sources read in full: no repo, no
 //     pull request, a scratch directory the agent alone writes in, and its final message is the report. Shares the cap.
 //   list_repos({}) -> the repos a worker can be given, each with the line its own AGENTS.md gives for what
-//     it is (LOR-490), so a job an existing repo already automates can be matched by name. Read-only.
+//     it is, so a job an existing repo already automates can be matched by name. Read-only.
 //   list_runs({}) -> the current listRuns() payload. Read-only.
 //   run_output({ identifier, tail }) -> the tail of what that worker wrote, its final report
 //     included. Read-only, and the only place an ad-hoc task's answer exists.
@@ -93,15 +93,15 @@ function currentTenant() {
 }
 const PATH = "/mcp";
 const HEAD_PATH = "/head";
-// LOR-794: where the repositories added from Settings stand (cloning, ready, failed), for the Settings service. Read only; the one holder of
-// `settings.read` may ask, as the person it signs the request for; so may a holder of `repositories.add` (LOR-940), who is told only about the repositories offered to them.
+// Where the repositories added from Settings stand (cloning, ready, failed), for the Settings service. Read only; the one holder of
+// `settings.read` may ask, as the person it signs the request for; so may a holder of `repositories.add`, who is told only about the repositories offered to them.
 const REPOS_PATH = "/repos";
 let repoSync = null;
 const TOKEN_FILE = dispatchTokenFile(SERVED_TENANT);
-// Sibling file, not the corpus: dispatch.mjs moved into this package (LOR-393). Kept as a
+// Sibling file, not the corpus: dispatch.mjs moved into this package. Kept as a
 // dynamic import, unchanged, so a future substrate swap can still replace the whole module.
 const DISPATCH_MODULE = join(dirname(fileURLToPath(import.meta.url)), "dispatch.mjs");
-// LOR-405: sibling file, same reason as dispatch.mjs above (it speaks this route's own
+// sibling file, same reason as dispatch.mjs above (it speaks this route's own
 // protocol, not a corpus-shared concern) and moved here alongside it.
 const LIBRECHAT_SAY_MODULE = join(dirname(fileURLToPath(import.meta.url)), "librechat-say.mjs");
 const HANDOFF_MODULE = join(dirname(fileURLToPath(import.meta.url)), "..", "escalation", "handoff.mjs");
@@ -111,21 +111,21 @@ const { dispatchIssue, dispatchTask, dispatchResearch, createIssue, listTrackedR
   await import(pathToFileURL(DISPATCH_MODULE).href);
 // Counting stays out of dispatch.mjs: it is a Linear-only query with its own CLI entrypoint.
 const { allCounts } = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), "linear-counts.mjs")).href);
-// LOR-248/LOR-249: the screen-handoff ration and its Linear-gate transport live next to the
+// The screen-handoff ration and its Linear-gate transport live next to the
 // escalation service that already carries a confirmation to the owner's phone; this server only
 // exposes it as a tool.
 const { requestHandoff, endHandoff, reapHandoff, tenantFeature, tenantText } = await import(pathToFileURL(HANDOFF_MODULE).href);
-// LOR-520: a restart of this service orphans the handoff it opened (its poller died with it).
+// A restart of this service orphans the handoff it opened (its poller died with it).
 // Close that screen link now, not at the next reaper tick of a service that may itself be down.
 reapHandoff().catch((e) => process.stderr.write(`boot handoff reap failed: ${e.message}\n`));
 
-// LOR-516: a retried write returns its receipt, an unknown outcome is shown, never re-run.
+// A retried write returns its receipt, an unknown outcome is shown, never re-run.
 const { createReceipts, withReceipts } = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), "write-receipts.mjs")).href);
 const receipts = createReceipts();
 for (const r of receipts.recover()) process.stderr.write(`write ${r.tool} started ${r.at} has an unknown outcome (the service restarted mid-call)\n`);
 
 // The chat channel, same rule: the CLI, this server and the end-of-run announcement all post
-// through one implementation (LOR-334).
+// through one implementation.
 const { sayQuietly } = await import(pathToFileURL(LIBRECHAT_SAY_MODULE).href);
 
 // --- bearer token: generated once, 0600, never logged or echoed ------------------------
@@ -140,7 +140,7 @@ function loadOrCreateToken() {
 }
 const TOKEN = loadOrCreateToken();
 
-// --- who is calling (LOR-637) ---------------------------------------------------------------
+// --- who is calling ---------------------------------------------------------------
 // The bearer says "a caller the head or Vera's mount trusts"; the signed identity header says which
 // person. No header is a 401, and every tool names the capability it needs. /worker/<id> is not behind this: it is a
 // run's own surface, bound to the URL it was handed, not to a person.
@@ -156,7 +156,7 @@ const mayCall = (caller, name) => !TOOL_CAPABILITY.has(name) || can(currentTenan
 const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * A browser profile is one person's (LOR-638, LOR-749): the profile may be a mount's (by its own `identity`) or one made in
+ * A browser profile is one person's: the profile may be a mount's (by its own `identity`) or one made in
  * Settings (the same list the panel shows, `profile-access.mjs`), and on several users it has to be one this caller may use.
  * `request_handoff`, `end_handoff` and the panel's "take control" all ask here. Null when it is.
  */
@@ -174,7 +174,7 @@ async function browserRegistry() {
 const BROKER_URL = process.env.BROWSER_BROKER_URL || "http://127.0.0.1:8322/ensure";
 
 /**
- * Starts the profile when it is off; the screen cannot be handed over otherwise. A profile is a `docker run`, and the Docker socket's guard belongs to the browser broker alone (LOR-764): this
+ * Starts the profile when it is off; the screen cannot be handed over otherwise. A profile is a `docker run`, and the Docker socket's guard belongs to the browser broker alone: this
  * service asks the broker, as the browser shim does before every call.
  */
 async function ensureProfileUp(profile) {
@@ -201,7 +201,7 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        identifier: { type: "string", description: "Linear issue identifier, e.g. LOR-167" },
+        identifier: { type: "string", description: "Linear issue identifier, e.g. ENG-167" },
         reason: { type: "string", description: "Why this issue is being given to an agent now" },
         plan: { type: "boolean", description: "True to have the agent plan first: it works in a read-only plan mode and the person approves or refines its plan in the task panel before it changes anything" },
       },
@@ -242,7 +242,7 @@ const TOOLS = [
     },
   },
   {
-    // LOR-490. `repo_task` takes a repo name the model already has, so a job an existing repo
+    // `repo_task` takes a repo name the model already has, so a job an existing repo
     // already automates stayed invisible until the owner named the repo. Deferred behind
     // `tool_search` (not in `chat`'s eager list): the prompt names it, and a discovery round
     // trip is cheap next to 20,000 tokens of ceiling.
@@ -261,7 +261,7 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        identifier: { type: "string", description: "Assignment identifier, e.g. task-4f2a1c or LOR-167" },
+        identifier: { type: "string", description: "Assignment identifier, e.g. task-4f2a1c or ENG-167" },
         answer: { type: "string", description: "What he answered, in his words, enough for the agent to act on without asking again" },
       },
       required: ["identifier", "answer"],
@@ -273,7 +273,7 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        identifier: { type: "string", description: "Assignment identifier, e.g. task-4f2a1c or LOR-167" },
+        identifier: { type: "string", description: "Assignment identifier, e.g. task-4f2a1c or ENG-167" },
         tail: { type: "number", description: "How many trailing lines to return (default 120)" },
       },
       required: ["identifier"],
@@ -281,7 +281,7 @@ const TOOLS = [
   },
   {
     // `dispatch_tracker_counts` so LibreChat's prefix strip leaves `tracker_counts`, which is
-    // what the model reads. LOR-298: asked how many issues sat in Todo, the chat called
+    // what the model reads. asked how many issues sat in Todo, the chat called
     // `list_issues` and got 156,168 characters back, truncated mid-payload with a `hasNextPage`
     // that had survived the cut and said `false`. The count is computed server-side instead,
     // paginated, and what crosses into the model is under a kilobyte.
@@ -301,14 +301,14 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        identifier: { type: "string", description: "Assignment identifier, e.g. task-4f2a1c or LOR-167" },
+        identifier: { type: "string", description: "Assignment identifier, e.g. task-4f2a1c or ENG-167" },
         message: { type: "string", description: "What the agent needs to know, in one or two sentences, and whose words they are" },
       },
       required: ["identifier", "message"],
     },
   },
   {
-    // LOR-248/LOR-249. Named after what it does, not after the transport: the model asks for
+    // Named after what it does, not after the transport: the model asks for
     // a handoff, it does not know or care that a confirmation gate carries it.
     name: "request_handoff",
     description: "Hand the live browser to the owner for a login wall, a 2FA or one-time code, a CAPTCHA, or a confirmation you may not give yourself. Call it yourself as soon as you hit one; never tell them to log in on their own. Their devices get a notification that opens the live screen inside the app (also in its browser panel); there is no link to pass on, so tell them the screen is waiting in the app. Returns `granted` and a `deadline` (UTC). It closes when they tap \"I'm done\", when you call `end_handoff` after they say in chat they are done, or at `deadline`. One handoff at a time on the whole box, shared with agents: a second is refused with the reason. Never use it for a decision you can make, or to ask permission to continue.",
@@ -471,7 +471,7 @@ async function callTool(name, args, conversationId = null, caller) {
       // gate. The reply, when it comes, reaches this same chat through `requestHandoff`'s own
       // announcement, not through this call returning late.
       //
-      // No address of the screen is returned, or exists (LOR-674): the screen opens inside the head, for the signed-in person,
+      // No address of the screen is returned, or exists: the screen opens inside the head, for the signed-in person,
       // through the notification this raises or the browser panel. The model is told so, and holds nothing it could leak.
       result.outcome.catch((e) => process.stderr.write(`handoff ${result.id} outcome failed: ${e.message}\n`));
       return { isError: false, text: JSON.stringify({ granted: true, deadline: result.deadline, opensIn: "the app: the owner was notified and the screen is in the browser panel" }) };
@@ -576,7 +576,7 @@ function handoffScopeTools(profile) {
 
 async function callHandoffScopeTool(profile, name, args, conversationId, caller, machine = null) {
   if (name !== "request_handoff" && name !== "end_handoff") return { isError: true, text: `unknown tool: ${name}` };
-  // LOR-946: a connected machine's agent, through the head's relay. Its handoffs are the machine's own (`machine-handoff.mjs`).
+  // A connected machine's agent, through the head's relay. Its handoffs are the machine's own (`machine-handoff.mjs`).
   if (machine) {
     try {
       return await machineHandoff(name, args, { profile, machine, caller, refusal: profileRefusal, requestHandoff, endHandoff, log: (line) => process.stderr.write(`${line}\n`) });
@@ -594,25 +594,25 @@ async function callHandoffScopeTool(profile, name, args, conversationId, caller,
 // `api/server/routes/tenantRuns.js`) call it on his behalf. It is a separate URL for the same
 // reason /worker and /handoff are: the model reaches this server through the `dispatch` mount's
 // URL and nothing it can write names another one, so a tool that must only ever be called from
-// a click lives here and is not on /mcp at all (LOR-598).
+// a click lives here and is not on /mcp at all.
 //
 //   head_list_runs   `list_runs` for a screen: not consuming (a poll of the tray must not mark a
 //                    worker's notes as repeated to him), with each run's conversation and report; with a
-//                    `conversationId`, only that conversation's runs (LOR-711).
-//   head_run_counts  per conversation, how many agents are live and waiting on him and how many ended unseen (LOR-711).
-//   head_run_events  one run's whole typed transcript in pages, after a cursor (LOR-710).
+//                    `conversationId`, only that conversation's runs.
+//   head_run_counts  per conversation, how many agents are live and waiting on him and how many ended unseen.
+//   head_run_events  one run's whole typed transcript in pages, after a cursor.
 //   head_run_output  `run_output` for the live run panel, so the head never needs the /mcp URL.
 //   head_answer_run  his answer to the question a run is blocked on, an option by position or free
 //                    text, bound to the question he saw and idempotent by key. `by` is `user` and
 //                    is not an argument.
 //   head_clear_run   marks a run that ended as seen (he opened it) or dismissed (he cleared it), on the
-//                    run's own record, so the tray drops it on every device (LOR-675).
+//                    run's own record, so the tray drops it on every device.
 //   head_clear_finished_runs  dismisses every run of his that ended and was not opened ("clear all").
-//   head_stop_run    stops an agent that is going, for the signed-in person who tapped "Ferma l'incarico" (LOR-1050).
+//   head_stop_run    stops an agent that is going, for the signed-in person who tapped "Ferma l'incarico".
 //   head_message_run the person's own note to an agent that is going ("Scrivi all'agente"), idempotent by key; carried to the agent at once with omp's steer, and left for it to read when it cannot be.
-//   head_subagent_message / head_subagent_stop  a message to one sub-agent of a run that is going, and stopping it (LOR-1116).
+//   head_subagent_message / head_subagent_stop  a message to one sub-agent of a run that is going, and stopping it.
 //   head_retry_run   gives an assignment that did not finish the same request again ("Riprova"): a new assignment, idempotent by key.
-//   head_run_changes what a finished assignment changed, whole: the branch's diff by file and its pull request's state (LOR-1051). Read-only.
+//   head_run_changes what a finished assignment changed, whole: the branch's diff by file and its pull request's state. Read-only.
 //   head_request_handoff  the browser panel's "take control": the same handoff `request_handoff` opens, started by his tap.
 const HEAD_TOOLS = [
   {
@@ -809,9 +809,9 @@ async function callHeadTool(name, args, caller) {
 }
 
 /**
- * The run's channel: its own tools, artifacts when the tenant has the artifacts service (LOR-731), the person's library when it has the skills service (LOR-925: the tools a connected machine's
+ * The run's channel: its own tools, artifacts when the tenant has the artifacts service, the person's library when it has the skills service (the tools a connected machine's
  * agents have, acting as this run), and `open_pull_request` for a run that works on a repository the GitHub App
- * covers (LOR-813): listed only there, so an agent with no repository (research, a repository the app does not cover) is not offered a tool that could only refuse.
+ * covers: listed only there, so an agent with no repository (research, a repository the app does not cover) is not offered a tool that could only refuse.
  */
 function workerTools(run) {
   const tools = [...WORKER_TOOLS, ...(SERVED_TENANT.features?.artifacts ? RUN_ARTIFACT_TOOLS : []), ...(runLibrary() && offersLibrary(runKindOf(run)) ? RUN_LIBRARY_TOOLS : [])];
@@ -868,7 +868,7 @@ async function callWorkerTool(identifier, name, args) {
        * when he next asks about this run; the chat is where he already is. Only the second
        * reaches him while nobody is typing, which is the whole point of the tool. */
       const posted = postToRun(identifier, { text: args.message, from: "worker" });
-      /** Into the thread this run came from, which the record carries (LOR-336). A worker
+      /** Into the thread this run came from, which the record carries. A worker
        * can run for an hour; posting into "the newest conversation" puts its note under
        * something unrelated he typed since. */
       const said = await sayQuietly({ text: args.message, from: identifier, run: identifier, conversationId: chatTargetOf(identifier), userId: runUserOf(identifier) });
@@ -983,7 +983,7 @@ function readBody(req) {
 }
 
 /**
- * LOR-813: `GET /worker/<id>/github-token`, the one route a run's credential helper and `gh` wrapper ask for a GitHub token. It is NOT behind the dispatch bearer: its credential is the run's own
+ * `GET /worker/<id>/github-token`, the one route a run's credential helper and `gh` wrapper ask for a GitHub token. It is NOT behind the dispatch bearer: its credential is the run's own
  * key (`run-key.mjs`, `Authorization: Bearer <key>`), which opens this route for this run only and not once the run has ended. The body is the token alone, as plain text, never stored
  * by a cache; it is the run's installation token narrowed to its one repository, renewed before it expires (`run-github.mjs`), and never the person's own GitHub token.
  */
@@ -1002,7 +1002,7 @@ async function serveGithubToken(req, res, identifier) {
 const GITHUB_TOKEN_ROUTE = /^\/worker\/([A-Za-z0-9._-]{1,64})\/github-token$/;
 
 /**
- * LOR-1162: `/worker/<id>/git/<owner>/<repo>.git/...`, a run's git through this service (`git-bridge.mjs`): the only way an agent's push reaches GitHub, checked against the run's own branch, with a token the
+ * `/worker/<id>/git/<owner>/<repo>.git/...`, a run's git through this service (`git-bridge.mjs`): the only way an agent's push reaches GitHub, checked against the run's own branch, with a token the
  * agent never holds. Like the token route it is NOT behind the dispatch bearer: its credential is the run's own key.
  */
 const GIT_ROUTE = /^\/worker\/([A-Za-z0-9._-]{1,64})\/git(\/[^?]*)(\?.*)?$/;
@@ -1012,7 +1012,7 @@ const bridge = () => (gitBridge ??= createGitBridge({ github: githubRun(), log: 
 const LEASE_BODY_MAX = 16 * 1024;
 
 /**
- * LOR-1149: a run's leases on keys (`run-lease.mjs`): `GET /worker/<id>/secrets` (the keys it may lease), `POST /worker/<id>/leases` (`{ secret, ttlSec? }`: a lease, no value),
+ * A run's leases on keys (`run-lease.mjs`): `GET /worker/<id>/secrets` (the keys it may lease), `POST /worker/<id>/leases` (`{ secret, ttlSec? }`: a lease, no value),
  * `POST /worker/<id>/leases/<lease>/value` (the value, while the lease lives) and `.../release`. Like the GitHub token it is NOT behind the dispatch bearer: its credential is the run's own key,
  * which opens one run's routes and not once the run has ended. The value is in the answer to `/value` alone, never stored by a cache.
  */
@@ -1091,7 +1091,7 @@ const server = createServer(async (req, res) => {
   }
 
   // A refusal is answered before the body is read, and Node then closes the connection: `connection: close` says so, or a client that pools
-  // connections (undici, the head's own fetch) sends its next request on a socket that is closing and gets "other side closed" (LOR-807).
+  // connections (undici, the head's own fetch) sends its next request on a socket that is closing and gets "other side closed".
   const auth = req.headers.authorization || "";
   const presented = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
   if (presented !== TOKEN) {
@@ -1100,7 +1100,7 @@ const server = createServer(async (req, res) => {
     return;
   }
 
-  // The person (LOR-637), before anything is read from the body. /worker/<id> is a run's own surface and has none.
+  // The person, before anything is read from the body. /worker/<id> is a run's own surface and has none.
   let caller = null;
   if (!run) {
     const checked = authorize(req.headers);
@@ -1128,7 +1128,7 @@ const server = createServer(async (req, res) => {
     }
   }
 
-  // LOR-946: the head's machine relay names the machine whose agent asks, on the handoff surface alone (`machine-handoff.mjs`).
+  // The head's machine relay names the machine whose agent asks, on the handoff surface alone (`machine-handoff.mjs`).
   const machineHeader = handoffProfile ? req.headers["x-vera-machine"] : undefined;
   const machine = machineHeader === undefined ? null : machineRequester(machineHeader) ? machineHeader : false;
   if (machine === false) {
@@ -1215,12 +1215,12 @@ server.listen(PORT, HOST, () => {
   process.stdout.write(`dispatch MCP server listening on http://${HOST}:${server.address().port}${PATH}\n`);
   // The conversation index reads every run file once, now, so the first request from the head does not.
   try { warmRunIndex(); } catch (e) { process.stderr.write(`run index warm-up failed: ${e.message}\n`); }
-  // LOR-794: the repositories added from Settings are cloned into this installation's own repository folder and kept fetched.
+  // The repositories added from Settings are cloned into this installation's own repository folder and kept fetched.
   try { repoSync = startRepoSync(SERVED_TENANT); } catch (e) { process.stderr.write(`repo sync did not start: ${e.message}\n`); }
 });
 
-// LOR-641, LOR-816: a coding agent in its own container reaches a run's channel through a Unix socket in the directory its container is given (`VERA_AGENT_SOCKETS`), never at an
-// address of the host: a host firewall drops a container's packets to the host, and a file is not one. That listener serves /worker/<identifier> (its github-token route, its git channel, LOR-1162, and its lease routes, LOR-1149) and nothing
+// A coding agent in its own container reaches a run's channel through a Unix socket in the directory its container is given (`VERA_AGENT_SOCKETS`), never at an
+// address of the host: a host firewall drops a container's packets to the host, and a file is not one. That listener serves /worker/<identifier> (its github-token route, its git channel, and its lease routes) and nothing
 // else: /mcp, /head and /handoff stay on loopback. This service stops when the socket cannot be made: an install whose agents cannot reach their run is not one that is running.
 const AGENT_SOCKETS = process.env[AGENT_SOCKETS_ENV];
 const fatal = (what) => (err) => {
@@ -1242,7 +1242,7 @@ if (AGENT_SOCKETS) {
   }).then(() => process.stdout.write(`dispatch worker channel listening on ${path}\n`), fatal("the agents' run channel"));
 }
 
-// LOR-811: on a compose install that serves its agents from the subscription pool, the model relay listens on a socket of its own in the same directory: a coding agent presents the
+// On a compose install that serves its agents from the subscription pool, the model relay listens on a socket of its own in the same directory: a coding agent presents the
 // run's token and the relay spends the accounts the run's person is given (`agent-relay.mjs`). Never on the loopback: the relay is for the agents' containers, and the head and the services have the proxy itself.
 if (AGENT_SOCKETS && poolServed(SERVED_TENANT)) {
   const dir = defaultRelayDir(SERVED_TENANT.id);

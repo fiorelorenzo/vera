@@ -6,7 +6,7 @@ import { useLocalize } from '~/hooks';
 import { CONTROL } from '../ui';
 
 /**
- * The full-control address of a browser, for a person's coding agent (LOR-932, `docs/servers/browser.md`). An agent that has it drives the whole browser
+ * The full-control address of a browser, for a person's coding agent (`docs/servers/browser.md`). An agent that has it drives the whole browser
  * through the DevTools protocol, with every site the browser is signed in to; a voice never does, it keeps its gated tools. The address is made on
  * the person's machine by `vera browser url <name>` (`http://127.0.0.1:<port>/<token>`, the token in a file only that user reads), so this page shows
  * the command and what it prints and never a token: it has none to show.

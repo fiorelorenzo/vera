@@ -1,4 +1,4 @@
-// LOR-603: the browser panel's "take control" on the dispatch server's head surface.
+// The browser panel's "take control" on the dispatch server's head surface.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { headRequestHandoff } from "./head-handoff.mjs";

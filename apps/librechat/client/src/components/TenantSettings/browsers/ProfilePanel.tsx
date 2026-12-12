@@ -46,7 +46,7 @@ function removeHint(profile: BrowserProfile) {
 }
 
 /**
- * What a row opens (LOR-932): who has the browser, which voices use it, what it is signed in to, the address a coding agent drives it with, and the
+ * What a row opens: who has the browser, which voices use it, what it is signed in to, the address a coding agent drives it with, and the
  * actions that are not the row's own (cookies, its name, a read of the browser) and Remove. Each part saves on its own button, so choosing a voice
  * never gives the browser away and the other way round.
  */

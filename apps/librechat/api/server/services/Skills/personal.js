@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY (LOR-708). Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
  * Personal skills: with the tenant layer active (`TENANT_ACCESS` set) a skill of the head's own skills feature (the database ones, written
  * with the `skills.create` capability) is resolved and readable by its AUTHOR alone. LibreChat's ACL lets a skill be shared with a
@@ -29,7 +29,7 @@ async function ownSkillIds(ids, user) {
   if (ids.length === 0 || !author || !Skill) {
     return [];
   }
-  // LOR-920: with the library wired, it is where a person's skills are read (the registry carries it); the database ones are not.
+  // With the library wired, it is where a person's skills are read (the registry carries it); the database ones are not.
   if (library.enabled()) {
     return [];
   }
@@ -49,7 +49,7 @@ async function withOwnSkillIds(ids = [], user) {
 }
 
 /**
- * LOR-727: the product's and the team's skills load before a person's own, so a personal skill under one of their names would
+ * The product's and the team's skills load before a person's own, so a personal skill under one of their names would
  * sit next to it and be read as either. A name a deployment skill has is refused at write, with the wording the team's own
  * skills use. The owner's learned skills count only where the owner's directory is resolved for everyone (tenant layer inactive).
  * @param {unknown} name
@@ -63,7 +63,7 @@ function deploymentNameTaken(name) {
     .list()
     .some(
       (skill) =>
-        // A person's library skill is theirs alone (LOR-920): another person's name is not taken by it, and not told.
+        // A person's library skill is theirs alone: another person's name is not taken by it, and not told.
         skill.name === name &&
         skill.sourceMetadata.person === undefined &&
         (includeOwnerOnly || skill.sourceMetadata.ownerOnly !== true),
@@ -83,7 +83,7 @@ function nameRefusal(name) {
   return error;
 }
 
-/** `createSkill` that refuses a name a built-in or team skill has (LOR-727). */
+/** `createSkill` that refuses a name a built-in or team skill has. */
 const refuseDeploymentName = (createSkill) => (data) => {
   if (deploymentNameTaken(data?.name)) {
     return Promise.reject(nameRefusal(data.name));
@@ -91,7 +91,7 @@ const refuseDeploymentName = (createSkill) => (data) => {
   return createSkill(data);
 };
 
-/** `updateSkill` that refuses renaming a skill to a name a built-in or team skill has (LOR-727). */
+/** `updateSkill` that refuses renaming a skill to a name a built-in or team skill has. */
 const refuseDeploymentRename = (updateSkill) => (args) => {
   if (deploymentNameTaken(args?.update?.name)) {
     return Promise.reject(nameRefusal(args.update.name));

@@ -1,5 +1,5 @@
 /**
- * The standard frame, measured in a real Chromium (LOR-758): two artifacts written with different margins open with the same
+ * The standard frame, measured in a real Chromium: two artifacts written with different margins open with the same
  * insets and the same ground, light and dark, on a desktop and at 390px, in the head's frame and in a tab of their own. The
  * route is the real one, under the real security headers; a stand-in head page frames the shell the way the viewer does.
  *
@@ -51,7 +51,7 @@ const PAGES = {
   /** Padding on the page's own wrapper is the agent's to keep. */
   'own-wrapper':
     '<!doctype html><title>c</title><style>body{margin:40px}.w{padding:32px}</style><div class="w"><span id="mark">wrapped</span></div>',
-  /** Taller than any viewport, so its sheet must grow and the head's page scroll (LOR-878). */
+  /** Taller than any viewport, so its sheet must grow and the head's page scroll. */
   tall: '<!doctype html><title>t</title><div id="mark" style="height:2400px">tall</div>',
   /** Shorter than its frame and pinned to it: it must report its own height, not the frame's. */
   short:
@@ -104,7 +104,7 @@ describeIfBrowser('the standard frame, measured in Chromium', () => {
   let origin;
   let browser;
   let tickets;
-  /** The public link of `margin-none` (LOR-760), built at run time like the service mints it. */
+  /** The public link of `margin-none`, built at run time like the service mints it. */
   let publicPath;
   /** What the server answered, as the server saw it: no browser-side event has to arrive for a refused frame to be counted. */
   let served = [];
@@ -332,7 +332,7 @@ describeIfBrowser('the standard frame, measured in Chromium', () => {
     }
   }
 
-  it('has the page tell the head how tall it is, so the head can size the sheet and scroll itself (LOR-878)', async () => {
+  it('has the page tell the head how tall it is, so the head can size the sheet and scroll itself', async () => {
     const tall = await heightsOf('tall');
     expect(tall[tall.length - 1]).toBe(2400);
     /** A page pinned to its frame's height still reports what it holds, not the 800px viewport it sits in. */
@@ -483,7 +483,7 @@ describeIfBrowser('the standard frame, measured in Chromium', () => {
     });
   });
 
-  describe('the public link (LOR-760), framed by a page of another site', () => {
+  describe('the public link, framed by a page of another site', () => {
     let foreign;
     let foreignOrigin;
 

@@ -1,16 +1,16 @@
-// LOR-794: the repositories the coding agents work on, as the Settings area sees them: the list, adding one by its address and removing it.
+// The repositories the coding agents work on, as the Settings area sees them: the list, adding one by its address and removing it.
 //
 // Nothing here clones. Adding or removing is a change to `dispatch.repos` in the tenant file, made through the same path as every other
 // change (`settings.change`: the schema and the policy rules, the capabilities, the history with an undo, the audit trail and the apply plan), and the
 // dispatch service, which owns the installation's repository folder, reads the list and does the difference (`src/services/dispatch/repo-sync.mjs`). What this adds
 // is the shape of the request (an address, not operations), the one refusal a form needs in words, and how each repository stands, asked of the dispatch service.
 //
-//   capabilities   `settings.write` to add or remove a shared repository, `settings.read` to see the list. LOR-940: a person with `repositories.add` (`dispatch.use` holds it) adds
+//   capabilities   `settings.write` to add or remove a shared repository, `settings.read` to see the list. A person with `repositories.add` (`dispatch.use` holds it) adds
 //                  repositories of their own, which only they and the people who add the same one are offered (`owners`, `personal.mjs`, `canUseRepo`); the one who adds is the one who removes
 //                  (the entry goes with its last owner), and nobody else, an administrator included, removes it, changes it or is shown more of it than its name and owners.
-//   no key         since LOR-813 a repository has no key of its own: the installation's GitHub App is what reads it and what a run pushes with (`github.mjs`). The list says,
+//   no key         a repository has no key of its own: the installation's GitHub App is what reads it and what a run pushes with (`github.mjs`). The list says,
 //                  per repository, whether the app is installed on it and what the person asking could do on it.
-//   who is offered a repository (LOR-781): every role, or the roles chosen when it is added or later (`dispatch.repos[].roles`).
+//   who is offered a repository: every role, or the roles chosen when it is added or later (`dispatch.repos[].roles`).
 import { request as httpRequest } from "node:http";
 import { clientsDir as installClientsDir } from "../../tenant/install.mjs";
 import { signIdentity } from "../../secrets/identity.mjs";
@@ -112,7 +112,7 @@ export function createRepos({ current, need, change, head, can, dispatchStatus, 
   async function list(caller) {
     const cur = await current();
     const tenant = cur.tenant;
-    // Who reads the whole list (an administrator, whose personal ones are only named) and who reads their own (a person who may add repositories, LOR-940).
+    // Who reads the whole list (an administrator, whose personal ones are only named) and who reads their own (a person who may add repositories).
     const reads = tenant !== null && can(tenant, caller.email, CAPABILITY.read);
     if (!reads && !(tenant !== null && can(tenant, caller.email, CAPABILITY.addRepo))) need(caller, tenant, CAPABILITY.read, "read");
     const revision = await head();
@@ -192,7 +192,7 @@ export function createRepos({ current, need, change, head, can, dispatchStatus, 
   /**
    * Adds repositories by their addresses, in ONE change.
    *   shared (`shared: true`, `settings.write`, `roles` optional: none is every role): entries any role or the chosen roles are offered, as before.
-   *   otherwise (`repositories.add`, LOR-940): the caller's own. A new name is appended with `owners: [caller]`; a personal entry someone else made gets the caller appended to its
+   *   otherwise (`repositories.add`): the caller's own. A new name is appended with `owners: [caller]`; a personal entry someone else made gets the caller appended to its
    *   `owners` (a second person is never refused, and is never told who the first was); a shared entry is refused: `code: "shared"` when the caller is not offered it
    *   ("An administrator shares this repository with some roles; ask them for access"), `code: "already"` when they are.
    * @param {{ email: string, name?: string, userId?: string }} caller
@@ -252,7 +252,7 @@ export function createRepos({ current, need, change, head, can, dispatchStatus, 
 
   /**
    * Removes a repository. The folder is removed by the dispatch service once nothing is working in it. A shared repository is removed with `settings.write`. A personal one is removed
-   * by an owner, for themselves: they leave its owners, and the entry goes with the last of them; nobody else removes it, an administrator included (LOR-940).
+   * by an owner, for themselves: they leave its owners, and the entry goes with the last of them; nobody else removes it, an administrator included.
    * @param {{ email: string, name?: string, userId?: string }} caller
    * @param {string} name the repository's name (its folder)
    * @param {{ expectedRevision?: string, note?: string }} [body]

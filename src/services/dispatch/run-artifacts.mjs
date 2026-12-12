@@ -1,4 +1,4 @@
-// A dispatched run's artifacts (LOR-731): the run's own channel (`/worker/<id>`, `server.mjs`) publishes, lists and reads back artifacts through the artifacts
+// A dispatched run's artifacts: the run's own channel (`/worker/<id>`, `server.mjs`) publishes, lists and reads back artifacts through the artifacts
 // service (docs/servers/artifacts.md), stamped with the run's person and the run's id, and never with the box owner's operator key.
 //
 //   - The person is the run's `userId`, signed into the call as the head signs a signed-in person (`x-vera-identity`, audience `artifacts`, minted here

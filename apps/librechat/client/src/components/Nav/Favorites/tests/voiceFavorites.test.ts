@@ -12,7 +12,7 @@ const config = (voicePicker?: boolean) =>
     },
   }) as unknown as TStartupConfig;
 
-describe('favourites of other voices with the voice picker off (LOR-761)', () => {
+describe('favourites of other voices with the voice picker off', () => {
   it('hides a favourite that names another voice by spec or by agent, and keeps the start voice', () => {
     const off = config(false);
     expect(hidesFavorite(off, { spec: 'support' })).toBe(true);

@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * "Rivedi le modifiche" (LOR-1051): everything an assignment changed on its branch, by file, in one place. A file is a row with
+ * "Rivedi le modifiche": everything an assignment changed on its branch, by file, in one place. A file is a row with
  * its counts that opens on its patch. The patches are git's (`useRunChanges`); when git can no longer read the branch (merged and
  * deleted, the checkout gone) the view says so and shows the edits the agent's own log recorded, which is less than the branch but never a guess.
  */

@@ -1,4 +1,4 @@
-// `web_fetch`: the page reader (LOR-523). GET only, public addresses only (url-guard.mjs),
+// `web_fetch`: the page reader. GET only, public addresses only (url-guard.mjs),
 // every redirect hop judged again from scratch, response size and total time capped.
 //
 // Redirects are followed by hand, never by the HTTP client: a `Location` is attacker-controlled

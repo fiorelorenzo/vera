@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY (see hooks/useTenantInbox.ts). LOR-600: `startSeen`, the page's report that the
+ * TENANT-ONLY (see hooks/useTenantInbox.ts). `startSeen`, the page's report that the
  * conversation in the address bar is on screen, so its notifications close on every device.
  */
 import { startSeen } from '../useTenantInbox';

@@ -1,4 +1,4 @@
-// Closes the tabs one Google sign-in left in a browser (LOR-1134), over the DevTools Protocol: `Target.getTargets`, then `Target.closeTarget` for the tabs that carry
+// Closes the tabs one Google sign-in left in a browser, over the DevTools Protocol: `Target.getTargets`, then `Target.closeTarget` for the tabs that carry
 // THAT sign-in's OAuth `state` and for no other. The state is a one-time random value of the flow: the redirect tab keeps it in its `localhost` address, and Google's
 // sign-in pages carry it nested in `continue=` and other query parameters, once or twice percent-encoded. A tab that does not carry it (another Google tab, the person's
 // own pages) is left alone. Shared by both `BrowserProfiles` adapters; each gives its own way of sending one CDP command.

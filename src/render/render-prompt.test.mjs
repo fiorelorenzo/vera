@@ -30,7 +30,7 @@ runtime's name, blending the runtime's identity into its own. The underlying mod
 implementation detail, like the machine it runs on, and it is not who you are.
 `;
 
-// LOR-1011: the personality paragraph of the voice that is the persona, with the product's neutral default (the fixtures write none).
+// The personality paragraph of the voice that is the persona, with the product's neutral default (the fixtures write none).
 const DEFAULT_MANNER = `
 Your manner is calm and precise. You are attentive, plain-spoken and unhurried. What you say you are doing while you work is short and in the present tense, one plain sentence with no exclamation mark and no filler.
 `;
@@ -99,7 +99,7 @@ const MEMORY_TEXT = "How memory works: recall durable facts, retain them in the 
 const SURFACES_TEXT = "The surfaces you can reach: none of them, in this test.\n";
 const VOICE_TEXT = "Talk plainly, and never relax a rule from the first block.\n";
 
-// LOR-644: a tenant with a memory layer carries the product's memory-use rules (the shared skill's body) ahead of its
+// A tenant with a memory layer carries the product's memory-use rules (the shared skill's body) ahead of its
 // own memory.md, under a heading that opens the tenant's layer. Restitched here from the skill file itself.
 const MEMORY_RULES = `${readFileSync(join(HERE, "..", "..", "skills", "shared", "using-long-term-memory", "SKILL.md"), "utf8").replace(/^---\n[\s\S]*?\n---\n+/, "").trimEnd()}\n\n## This installation\n\n`;
 
@@ -145,7 +145,7 @@ test("a tenant with agents renders the five blocks: the neutral rules and the pe
       const head = workers
         ? WORKERS_INTRO(name, description) + manner + WHO_ARE_YOU(name) + LIMIT_WORKERS
         : PLAIN_INTRO(name, description) + manner + WHO_ARE_YOU(name) + LIMIT_PLAIN;
-      // A voice that mounts the memory server has the product's memory rules ahead of the tenant's memory.md (LOR-644).
+      // A voice that mounts the memory server has the product's memory rules ahead of the tenant's memory.md.
       const rules = tenant.servers.some((server) => voice.servers.includes(server.name) && featureOf(server) === "memory") ? MEMORY_RULES : "";
       assert.equal(withoutMarkers(renderPrompt(tenant, voice.id, { tenantDir })), dewrap(head + body(rules)), `voice ${voice.id}`);
     }
@@ -158,7 +158,7 @@ test("a tenant with agents renders the five blocks: the neutral rules and the pe
   });
 });
 
-test("LOR-1011: the persona voice carries the personality, the product's neutral default or the tenant's own, and a client voice carries none", () => {
+test("the persona voice carries the personality, the product's neutral default or the tenant's own, and a client voice carries none", () => {
   withTenant("tenant.homebase.fixture.yaml", {}, (tenant, tenantDir) => {
     assert.deepEqual(tenant.persona.personality.traits, ["attentive", "plain-spoken", "unhurried"], "a tenant that writes none has the default");
     assert.match(renderPrompt(tenant, "chat", { tenantDir }), /Your manner is calm and precise\. You are attentive, plain-spoken and unhurried\. What you say you are doing while you work is short and in the present tense/);
@@ -210,7 +210,7 @@ test("renderPrompt names the voice when it does not exist", () => {
   });
 });
 
-test("LOR-436: a tenant with no agents renders its own persona, the neutral rules and no worker wording", () => {
+test("a tenant with no agents renders its own persona, the neutral rules and no worker wording", () => {
   // The example has `features.dispatch` off: its render carries only its own persona, voice prompt and prompts/*.md files.
   withTenant("tenant.example.yaml", {}, (tenant, tenantDir) => {
     assert.equal(tenant.features.dispatch, false);
@@ -221,7 +221,7 @@ test("LOR-436: a tenant with no agents renders its own persona, the neutral rule
     assert.match(rendered, /Never print a credential: not a token, a key, a password/);
     // Its own files still land in their blocks.
     assert.match(rendered, /How memory works: recall durable facts/);
-    // LOR-644: no memory layer (`features.memory` off), no memory-use rules either.
+    // No memory layer (`features.memory` off), no memory-use rules either.
     assert.doesNotMatch(rendered, /Using long-term memory/);
     assert.match(rendered, /The surfaces you can reach: none of them/);
     assert.match(rendered, /Talk plainly, and never relax a rule/);
@@ -244,7 +244,7 @@ test("describeIntent adds the language instruction for that voice only", () => {
   });
 });
 
-test("LOR-768: a tenant with agents gets the neutral blocks, and a voice that mounts dispatch gets the worker block", () => {
+test("a tenant with agents gets the neutral blocks, and a voice that mounts dispatch gets the worker block", () => {
   withTenant("tenant.homebase.fixture.yaml", {}, (tenant, tenantDir) => {
     const dispatchVoice = tenant.voices.find((v) => tenant.servers.some((s) => v.servers.includes(s.name) && featureOf(s) === "dispatch"));
     const otherVoice = tenant.voices.find((v) => !tenant.servers.some((s) => v.servers.includes(s.name) && featureOf(s) === "dispatch"));
@@ -259,7 +259,7 @@ test("LOR-768: a tenant with agents gets the neutral blocks, and a voice that mo
   });
 });
 
-test("LOR-768: a tenant with no agents never gets the worker wording, even for a voice that mounts dispatch", () => {
+test("a tenant with no agents never gets the worker wording, even for a voice that mounts dispatch", () => {
   withTenant("tenant.homebase.fixture.yaml", {}, (tenant, tenantDir) => {
     tenant.features.dispatch = false;
     const rendered = renderPrompt(tenant, "chat", { tenantDir });
@@ -267,7 +267,7 @@ test("LOR-768: a tenant with no agents never gets the worker wording, even for a
   });
 });
 
-// LOR-920: the head swaps the signed-in person's own rules and profile in for BLOCK 1's and BLOCK 2's bodies, so each body is
+// The head swaps the signed-in person's own rules and profile in for BLOCK 1's and BLOCK 2's bodies, so each body is
 // wrapped in a pair of marker lines, and with the markers taken out the text is what it would be without them.
 test("BLOCK 1's body is the neutral rules and BLOCK 2's the persona, each between the head's markers, and nothing else is marked", () => {
   for (const agents of [true, false]) {

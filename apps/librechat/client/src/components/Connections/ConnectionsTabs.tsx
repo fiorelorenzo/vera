@@ -23,8 +23,8 @@ export function tabFrom(value: string | null, offered: readonly ConnectionsTab[]
 }
 
 /**
- * The Connections section's kinds of thing, one at a time (LOR-922): underline tabs at the top of the content, each with its count. The tab is the
- * caller's to keep, in the address. The administrator's Connections area in Settings (LOR-943) draws the same tabs, so what a person finds on their
+ * The Connections section's kinds of thing, one at a time: underline tabs at the top of the content, each with its count. The tab is the
+ * caller's to keep, in the address. The administrator's Connections area in Settings draws the same tabs, so what a person finds on their
  * page is where an administrator looks.
  */
 export function ConnectionsTabs({

@@ -12,7 +12,7 @@ const BROKER_MS = 3_000;
 export const brokerMadeUrl = (env = process.env) => new URL("/made", env.BROWSER_BROKER_URL || DEFAULT_ENSURE_URL).toString();
 
 /**
- * @param {{ url?: string, fetchImpl?: typeof fetch, timeoutMs?: number, headers?: () => Record<string, string> }} [deps] `headers` is the service key the broker wants (LOR-777)
+ * @param {{ url?: string, fetchImpl?: typeof fetch, timeoutMs?: number, headers?: () => Record<string, string> }} [deps] `headers` is the service key the broker wants
  * @returns {() => Promise<Array<{ name: string, port: number, purpose?: string }>>} Throws when the broker cannot be reached or does not answer with a list.
  */
 export function brokerMadeProfiles({ url = brokerMadeUrl(), fetchImpl = fetch, timeoutMs = BROKER_MS, headers = () => ({}) } = {}) {

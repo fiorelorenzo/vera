@@ -1,4 +1,4 @@
-// LOR-598: a gate a dispatched worker is blocked on, answered from the head.
+// A gate a dispatched worker is blocked on, answered from the head.
 //
 // The head's task tray shows a run that waits on a gate (`waitingOn.gate`) with the gate's options
 // as buttons; his tap reaches the head's tenant route, which asks THIS service to resolve it, with
@@ -29,7 +29,7 @@ const KEY = /^[A-Za-z0-9._:-]{1,80}$/;
 
 /**
  * @param {object} deps
- * @param {(identifier: string, caller?: object) => object|null} deps.runGate - dispatch.mjs's `readRunGate` for that caller: a run that is not the caller's holds no gate (LOR-637)
+ * @param {(identifier: string, caller?: object) => object|null} deps.runGate - dispatch.mjs's `readRunGate` for that caller: a run that is not the caller's holds no gate
  * @param {(args: { gateId: string }) => Promise<{ status: string, options: string[] } | null>} deps.lookupGate - the gate as the store reports it now
  * @param {(gateId: string, resolution: string) => Promise<void>} deps.resolveGate
  * @param {(identifier: string, gateId: string, opts: { by: string }) => boolean} deps.settle - dispatch.mjs's `settleGate`
@@ -95,7 +95,7 @@ export function createHeadGateRoute({ runGate, lookupGate, resolveGate, settle, 
 }
 
 /**
- * The profile whose screen a worker's handoff opens, for the head's "open" button (2026-10-15; LOR-674 made it a profile and no
+ * The profile whose screen a worker's handoff opens, for the head's "open" button (2026-10-15; it is a profile and no
  * longer an address). The screen is shown inside the head (`screen-route.mjs`) and the page asks for it with the session, so what
  * the head needs from here is only which profile to open the browser panel on, in control mode. Only a `handoff` gate is served
  * (a password's form is the phone's), only one the run's record says is a handoff, and only while its handoff is open.
@@ -121,7 +121,7 @@ export function createHeadGateLink({ runGate, lookupGate, handoffOfGate }) {
 }
 
 /**
- * LOR-1117: what the agent's plan or its own question looks like, for the task panel to draw. The plan an agent proposed in plan mode, and the form its `ask` tool put, are gates of the gate store
+ * What the agent's plan or its own question looks like, for the task panel to draw. The plan an agent proposed in plan mode, and the form its `ask` tool put, are gates of the gate store
  * (`kind: "plan"` and `kind: "ask"`) that carry what the person is shown in the gate's file (`form`: `{ title, plan }` or `{ html }`), so they are read from there, on demand, and not copied onto the run's
  * record that the panel lists every few seconds. As for `createHeadGateRoute`: the named run and gate must be each other's and the run the caller's, and a gate that is no longer pending is not shown.
  *
@@ -144,7 +144,7 @@ export function createHeadGateForm({ runGate, lookupGate }) {
 }
 
 /**
- * LOR-1117: the person's answer to the agent's plan (`{ action: "approve" }` or `{ action: "refine", feedback }`) or to its form (`{ data }`, or `{ cancel: true }`), from the task panel. The shape is
+ * The person's answer to the agent's plan (`{ action: "approve" }` or `{ action: "refine", feedback }`) or to its form (`{ data }`, or `{ cancel: true }`), from the task panel. The shape is
  * `../../tenant/gate-form.mjs`'s and nothing else is accepted: the gate is resolved with that text, which the run's supervisor reads. As for `createHeadGateRoute`: the run and the gate are each other's
  * and the caller's, the answer lands once (the claim set the panel and the cards share) and a retry with the same key gets the first answer's receipt. The answer is the signed-in person's tap: it is
  * never a value of the agent, the chat voice or a body field that names who answers.

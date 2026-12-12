@@ -1,4 +1,4 @@
-// LOR-641: the reverse proxy of the compose profile's own ingress. `deploy.ingress.kind` `acme` and
+// The reverse proxy of the compose profile's own ingress. `deploy.ingress.kind` `acme` and
 // `internal` run Caddy in front of the head: it answers ports 80 and 443 (the only wide binds the
 // profile makes), terminates TLS, redirects plain HTTP, and forwards everything to the head on
 // loopback. It is the compose profile's counterpart of `deploy/nginx/site.conf.tmpl` (the ec2-nginx

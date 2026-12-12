@@ -1,4 +1,4 @@
-// LOR-672, LOR-673: the head's question cards, in the route and without a listener. What is pinned: whose questions
+// The head's question cards, in the route and without a listener. What is pinned: whose questions
 // a person sees, that a password typed in the card goes to the secret store and nowhere else, and that a gate is
 // answered once, by an option's position or (when it offered none) a line of text.
 import { test } from "node:test";
@@ -70,11 +70,11 @@ const ids = (out) => out.body.asks.map((a) => a.id);
 // --- list ------------------------------------------------------------------------------------------------------
 
 test("a lease's question is listed with the key it is about and nothing else its gate holds", async () => {
-  const lease = { secret: "team-ssh", type: "ssh-key", class: "shared", scope: "host:prod.example.com", asker: "LOR-1", token: "must-not-pass" };
+  const lease = { secret: "team-ssh", type: "ssh-key", class: "shared", scope: "host:prod.example.com", asker: "ENG-1", token: "must-not-pass" };
   const { asks } = setup({ gates: [gate("g-lease", { options: ["Allow once", "Allow for 30 days", "Deny"], form: { lease } }), gate("g-plain")] });
   const out = await asks.list(ALICE);
   const found = out.body.asks.find((a) => a.id === "g-lease");
-  assert.deepEqual(found.lease, { secret: "team-ssh", type: "ssh-key", class: "shared", scope: "host:prod.example.com", asker: "LOR-1" });
+  assert.deepEqual(found.lease, { secret: "team-ssh", type: "ssh-key", class: "shared", scope: "host:prod.example.com", asker: "ENG-1" });
   assert.equal(out.body.asks.find((a) => a.id === "g-plain").lease, undefined);
   assert.equal(JSON.stringify(out.body).includes("must-not-pass"), false);
 });
@@ -113,19 +113,19 @@ test("list: the kinds the caller's role may see are the only ones listed", async
 
 test("list: a gate a run's task panel answers is the panel's and is not listed; one it cannot answer is", async () => {
   const s = setup({
-    gates: [gate("g-panel", { runId: "LOR-9" }), gate("g-notheld", { runId: "LOR-9" }), gate("g-nothead", { runId: "LOR-9" }), gate("g-service")],
+    gates: [gate("g-panel", { runId: "ENG-9" }), gate("g-notheld", { runId: "ENG-9" }), gate("g-nothead", { runId: "ENG-9" }), gate("g-service")],
     routed: {
-      "g-panel": { kind: "dispatch", run: "LOR-9", conversationId: "c1", held: true, headAnswerable: true, userId: ALICE.userId },
-      "g-notheld": { kind: "dispatch", run: "LOR-9", conversationId: "c1", held: false, headAnswerable: true, userId: ALICE.userId },
-      "g-nothead": { kind: "dispatch", run: "LOR-9", conversationId: "c1", held: true, headAnswerable: false, userId: ALICE.userId },
+      "g-panel": { kind: "dispatch", run: "ENG-9", conversationId: "c1", held: true, headAnswerable: true, userId: ALICE.userId },
+      "g-notheld": { kind: "dispatch", run: "ENG-9", conversationId: "c1", held: false, headAnswerable: true, userId: ALICE.userId },
+      "g-nothead": { kind: "dispatch", run: "ENG-9", conversationId: "c1", held: true, headAnswerable: false, userId: ALICE.userId },
     },
   });
   const out = await s.asks.list(ALICE);
   assert.deepEqual(ids(out).sort(), ["g-nothead", "g-notheld", "g-service"]);
-  assert.equal(out.body.asks.find((a) => a.id === "g-nothead").run, "LOR-9");
+  assert.equal(out.body.asks.find((a) => a.id === "g-nothead").run, "ENG-9");
 });
 
-test("list and answer: the question of a run with no conversation is a card, answered once; the same question of a run in a conversation is its panel's (LOR-1196)", async () => {
+test("list and answer: the question of a run with no conversation is a card, answered once; the same question of a run in a conversation is its panel's", async () => {
   // The routing is the real one: the card and the push read the same rule.
   const held = (identifier) => ({ identifier, waitingOn: { kind: "question", gate: { id: `g-${identifier}` } } });
   const route = createGateRouting({ dispatchRuns: () => [held("task-cli"), held("task-chat")], chatTargetOf: (identifier) => (identifier === "task-chat" ? "c1" : null) });
@@ -146,7 +146,7 @@ test("list and answer: the question of a run with no conversation is a card, ans
 });
 
 test("list: the run's person owns a gate that names none", async () => {
-  const s = setup({ gates: [gate("g-x", { userId: undefined, runId: "LOR-9" })], routed: { "g-x": { kind: "dispatch", run: "LOR-9", conversationId: null, held: false, headAnswerable: false, userId: BOB.userId } } });
+  const s = setup({ gates: [gate("g-x", { userId: undefined, runId: "ENG-9" })], routed: { "g-x": { kind: "dispatch", run: "ENG-9", conversationId: null, held: false, headAnswerable: false, userId: BOB.userId } } });
   assert.deepEqual(ids(await s.asks.list(ALICE)), []);
   assert.deepEqual(ids(await s.asks.list(BOB)), ["g-x"]);
 });
@@ -319,18 +319,18 @@ test("answerGate: a retry with the same key is the same answer, another key or n
 });
 
 test("answerGate: a gate already answered elsewhere is a 409 and the run is told it is gone", async () => {
-  const s = setup({ gates: [gate("g-1", { runId: "LOR-9" })], routed: { "g-1": { kind: "dispatch", run: "LOR-9", conversationId: null, held: false, headAnswerable: false, userId: ALICE.userId } } });
+  const s = setup({ gates: [gate("g-1", { runId: "ENG-9" })], routed: { "g-1": { kind: "dispatch", run: "ENG-9", conversationId: null, held: false, headAnswerable: false, userId: ALICE.userId } } });
   Object.assign(s.store.get("g-1"), { status: "resolved", resolution: "yes" });
   const out = await s.asks.answerGate(answer(), ALICE);
   assert.deepEqual([out.status, out.body.code], [409, "answered"]);
-  assert.deepEqual(s.settled, [{ identifier: "LOR-9", gateId: "g-1", by: "gone" }]);
+  assert.deepEqual(s.settled, [{ identifier: "ENG-9", gateId: "g-1", by: "gone" }]);
   assert.deepEqual(s.resolved, []);
 });
 
 test("answerGate: a run's gate is settled on its record as the person's answer", async () => {
-  const s = setup({ gates: [gate("g-1", { runId: "LOR-9" })], routed: { "g-1": { kind: "dispatch", run: "LOR-9", conversationId: null, held: false, headAnswerable: false, userId: ALICE.userId } } });
+  const s = setup({ gates: [gate("g-1", { runId: "ENG-9" })], routed: { "g-1": { kind: "dispatch", run: "ENG-9", conversationId: null, held: false, headAnswerable: false, userId: ALICE.userId } } });
   assert.equal((await s.asks.answerGate(answer(), ALICE)).status, 200);
-  assert.deepEqual(s.settled, [{ identifier: "LOR-9", gateId: "g-1", by: "user" }]);
+  assert.deepEqual(s.settled, [{ identifier: "ENG-9", gateId: "g-1", by: "user" }]);
 });
 
 test("answerGate: two taps at once resolve once, and the claim set is the one the run's panel shares", async () => {
@@ -340,7 +340,7 @@ test("answerGate: two taps at once resolve once, and the claim set is the one th
   assert.deepEqual([a.status, b.status].sort(), [200, 409]);
 
   // The run's panel and the card answer through one claim set: while the panel's answer is in flight the card's is refused.
-  const shared = setup({ gates: [gate("g-1", { runId: "LOR-9" })], routed: { "g-1": { kind: "dispatch", run: "LOR-9", conversationId: "c1", held: true, headAnswerable: true, userId: ALICE.userId } } });
+  const shared = setup({ gates: [gate("g-1", { runId: "ENG-9" })], routed: { "g-1": { kind: "dispatch", run: "ENG-9", conversationId: "c1", held: true, headAnswerable: true, userId: ALICE.userId } } });
   shared.claims.add("g-1");
   const blocked = await shared.asks.answerGate(answer(), ALICE);
   assert.deepEqual([blocked.status, blocked.body.code], [409, "answered"]);
@@ -350,7 +350,7 @@ test("answerGate: two taps at once resolve once, and the claim set is the one th
 });
 
 test("answerGate: an answer given through the run's panel is a replay for the same key and a 409 for another, here too", async () => {
-  const gates = [gate("g-1", { runId: "LOR-9", options: ["ship", "hold"] })];
+  const gates = [gate("g-1", { runId: "ENG-9", options: ["ship", "hold"] })];
   const s = setup({ gates });
   const panel = createHeadGateRoute({
     runGate: () => ({ id: "g-1", kind: "gate", options: ["ship", "hold"], resolvedAt: null }),
@@ -361,7 +361,7 @@ test("answerGate: an answer given through the run's panel is a replay for the sa
     claims: s.claims,
     save: () => {},
   });
-  assert.equal((await panel({ identifier: "LOR-9", gateId: "g-1", optionIndex: 0, idempotencyKey: "tap-0004-aaaa" }, ALICE)).status, 200);
+  assert.equal((await panel({ identifier: "ENG-9", gateId: "g-1", optionIndex: 0, idempotencyKey: "tap-0004-aaaa" }, ALICE)).status, 200);
   const same = await s.asks.answerGate(answer({ idempotencyKey: "tap-0004-aaaa" }), ALICE);
   assert.deepEqual([same.status, same.body.replay], [200, true]);
   assert.equal((await s.asks.answerGate(answer({ idempotencyKey: "tap-0004-bbbb", optionIndex: 1 }), ALICE)).status, 409);

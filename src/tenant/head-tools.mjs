@@ -1,4 +1,4 @@
-// LOR-799: what the agent sync asks the head for: the tools a server mounts.
+// What the agent sync asks the head for: the tools a server mounts.
 //
 // An empty list is not the same as "no tools". The head connects to a server when it starts, and one that was not ready then (a hosted
 // container whose healthcheck takes a minute, an OAuth server whose tools live on the per-user connection) is listed with none until

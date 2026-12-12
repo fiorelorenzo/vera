@@ -1,4 +1,4 @@
-// LOR-785: two tiny files of the connector wizards, kept in the service's scratch folder (never in the tenant's repository: they hold no
+// two tiny files of the connector wizards, kept in the service's scratch folder (never in the tenant's repository: they hold no
 // configuration, only what the service saw).
 //
 //   connector-checks.json   the last check of each connector: when, whether it passed, how many tools it listed, how many of them ask first,

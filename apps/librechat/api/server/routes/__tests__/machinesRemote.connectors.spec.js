@@ -2,7 +2,7 @@ const http = require('node:http');
 const express = require('express');
 const request = require('supertest');
 
-/** LOR-936: the connectors a connected machine receives: the list, and each connector as an MCP server over the head's own connection. */
+/** The connectors a connected machine receives: the list, and each connector as an MCP server over the head's own connection. */
 
 const ADA_KEY = `vm_${'a'.repeat(64)}`;
 const BOB_KEY = `vm_${'b'.repeat(64)}`;

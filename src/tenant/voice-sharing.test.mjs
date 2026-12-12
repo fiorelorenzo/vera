@@ -29,7 +29,7 @@ test("on a multi-user installation a voice is shared with exactly the roles that
   assert.ok(!JSON.stringify(chat).includes("root"), "the admin role is the head's ADMIN, never its own name");
 });
 
-// LOR-1122: a voice of one person is shared with that person's head user and with no role, ADMIN included.
+// A voice of one person is shared with that person's head user and with no role, ADMIN included.
 test("a voice with an owner is shared with its owner's user alone and taken back from every role and from any other user", () => {
   const owned = { ...tenant(), voices: [{ id: "mine", owner: "boss@example.com" }] };
   const body = voiceSharing(owned, "mine", { ownerUserId: "u1", staleUsers: ["u1", "u2"] });
@@ -42,7 +42,7 @@ test("a voice with an owner is shared with its owner's user alone and taken back
 
 // The head lets a voice spawn a subagent only for a user with VIEW on the subagent's agent (`hasSubagentViewAccess`), so what is shared is the gate: with two
 // administrators, the agent of the first one's voice is shared with that one's user and with no role the second administrator holds.
-test("another administrator has no way to the agent of an owned voice, so cannot spawn it as a subagent either (LOR-1122)", () => {
+test("another administrator has no way to the agent of an owned voice, so cannot spawn it as a subagent either", () => {
   const two = { ...tenant(), roles: [{ name: "root", admin: true, members: ["alpha@example.com", "beta@example.com"], grants: [], voices: ["*"], connectors: ["*"] }], voices: [{ id: "mine", owner: "alpha@example.com" }] };
   const body = voiceSharing(two, "mine", { ownerUserId: "u-alpha" });
   assert.deepEqual(body.updated, [{ type: "user", id: "u-alpha", accessRoleId: "agent_viewer" }]);

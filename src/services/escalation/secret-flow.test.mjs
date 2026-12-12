@@ -1,8 +1,8 @@
-// LOR-522 end to end, with real processes at every seam this repo owns: the escalation server
+// The typed-password flow end to end, with real processes at every seam this repo owns: the escalation server
 // (booted in a throwaway $HOME, with a planted profile registry behind it), the browser
 // shim, and a fake `chrome-devtools-mcp` + Chrome (`browser-guard/fake-devtools.fixture.mjs`) whose
 // page really runs the code the shim sends. The person is played over HTTP the way the head's question card
-// does (LOR-672): list the open questions, post the password to the service with the head's key.
+// does: list the open questions, post the password to the service with the head's key.
 //
 // The canary is what the whole card is about. It is typed into the page, and then every place it
 // must not be is searched for it: every tool result the model was given, the decision log, every
@@ -58,7 +58,7 @@ async function boot(t, { routing = false, pageUrl, env = {}, shimEnv } = {}) {
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const questions = () => gates().map((g) => g.question);
 
-  // The server listens on port 0 and says which port it got (LOR-966); what it printed is read from it, not collected here.
+  // The server listens on port 0 and says which port it got; what it printed is read from it, not collected here.
   let serverOutput = () => "";
   const out = { get server() { return serverOutput(); }, shim: "", shimOut: "", shimLines: [] };
   const keyFile = join(home, "browser-gate.key");

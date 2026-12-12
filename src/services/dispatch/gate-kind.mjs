@@ -1,4 +1,4 @@
-// LOR-598: what a link in a gate's question looks like, so the dispatch record (`dispatch.mjs`) can keep
+// What a link in a gate's question looks like, so the dispatch record (`dispatch.mjs`) can keep
 // a gate's question on a run's record without the link it may carry. Pure.
 //
 // A screen handoff carries a single-use link in its question (`/h/<id>/<token>`); a worker's own text may carry any address. The gate's `kind`

@@ -15,26 +15,26 @@ const {
 } = require('~/server/middleware/limiters/machinePairLimiters');
 
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/machines.md ("Machines: pairing and the relay", LOR-922).
+ * TENANT-ONLY. Never goes upstream: see docs/head/machines.md ("Machines: pairing and the relay").
  *
  * Everything a person's machine calls on the head's own origin, with no session, under `/api/machines/remote`:
  *
  *   POST /pair        { ticket, hostname, os, agents } ask to be connected: answers { code, pollToken }
  *   POST /pair/poll   { pollToken } pending, refused, expired, or, once, { key, machineId, base }
  *   POST /status      { clientVersion, lastSyncAt, agents, skills, revision, hooks } or { disconnected: true } (a key; a revoked one only for the last)
- *   GET  /settings    { hooks: { <hook id>: boolean }, hookSettings } which of the product's hooks are on for this machine, and the person's hook settings (null when none), applied by the client at every sync (a key, LOR-944, LOR-945)
- *   POST /settings/adopt  { hookSettings } a machine's own hooks.json, stored only when the person has no hook settings: { adopted } (a key, LOR-945)
+ *   GET  /settings    { hooks: { <hook id>: boolean }, hookSettings } which of the product's hooks are on for this machine, and the person's hook settings (null when none), applied by the client at every sync (a key)
+ *   POST /settings/adopt  { hookSettings } a machine's own hooks.json, stored only when the person has no hook settings: { adopted } (a key)
  *   memory/mcp/ and memory/v1/default/banks/...   to the memory gate, as the head, for the person's bank (a key)
  *   skills/v1/library/...                          to the skills service, as the person and as this machine's agent (a key)
- *   skills/bundle                                  this machine's whole view of the library in one answer, with an ETag (a key, LOR-923)
- *   skills/mcp                                     the `skills` MCP server of the skills service, as this machine's agent (a key, LOR-923)
- *   browser, browser/<profile>/json/... and browser/<profile>/devtools/...   the person's browser profiles through the broker, HTTP and WebSocket, for the machine's coding agents (a key and `browser.use`, LOR-932)
- *   browser/<profile>/handoff   POST { reason, page?, timeoutMin? } asks the person to take the profile's screen (a gate, pushed to their phone), GET says whether it is still open, DELETE closes the one this machine opened (a key and `browser.use`, LOR-946)
- *   connectors, connectors/<name>/mcp               the connectors the person has in Vera, listed and served as MCP servers to the machine's coding agents (a key and the `connectors` flag, LOR-936)
- *   secrets                                         GET: the names of the keys granted to this machine for its person (a key, LOR-976)
+ *   skills/bundle                                  this machine's whole view of the library in one answer, with an ETag (a key)
+ *   skills/mcp                                     the `skills` MCP server of the skills service, as this machine's agent (a key)
+ *   browser, browser/<profile>/json/... and browser/<profile>/devtools/...   the person's browser profiles through the broker, HTTP and WebSocket, for the machine's coding agents (a key and `browser.use`)
+ *   browser/<profile>/handoff   POST { reason, page?, timeoutMin? } asks the person to take the profile's screen (a gate, pushed to their phone), GET says whether it is still open, DELETE closes the one this machine opened (a key and `browser.use`)
+ *   connectors, connectors/<name>/mcp               the connectors the person has in Vera, listed and served as MCP servers to the machine's coding agents (a key and the `connectors` flag)
+ *   secrets                                         GET: the names of the keys granted to this machine for its person (a key)
  *   secrets/<name>                                  GET: { name, type, path, value, lease } of a key granted to this machine and person, `Cache-Control: no-store`, never logged; PUT { value, note?, type?, path? }: sets a value, from a machine whose person holds `secrets.write`, and grants a new name to this machine (a key)
- *   secrets/<name>/lease                            POST { ttlSec? }: a short lease on a key granted to this machine and person, from the secrets broker, with the value it hands back: { name, type, path, value, lease: { id, expiresAt } } (a key, LOR-1149)
- *   secrets/leases/<id>                             DELETE: the machine gives a lease back when the command that read the key has ended (a key, LOR-1149)
+ *   secrets/<name>/lease                            POST { ttlSec? }: a short lease on a key granted to this machine and person, from the secrets broker, with the value it hands back: { name, type, path, value, lease: { id, expiresAt } } (a key)
+ *   secrets/leases/<id>                             DELETE: the machine gives a lease back when the command that read the key has ended (a key)
  *
  * A key (`vm_` and 64 hex, handed over once at the end of a pairing) is the only credential on the last four. The relay looks its hash
  * up on every call, so a removed machine is refused from that moment. It relays an explicit list of paths and nothing else (a 404 for
@@ -296,7 +296,7 @@ router.post('/status', jsonBody, bodyError, async (req, res) => {
   }
 });
 
-// ----- the person's browser profiles: full control from a machine (LOR-932, tenant-only) --------------------------------------------
+// ----- the person's browser profiles: full control from a machine (tenant-only) --------------------------------------------
 
 const REMOTE_PREFIX = '/api/machines/remote';
 const BROWSER_PREFIX = `${REMOTE_PREFIX}/browser`;
@@ -571,7 +571,7 @@ async function proxyBrowser(req, res, { config, user, machine, target }) {
   return res.status(answer.status).send(answer.body);
 }
 
-// ----- a handoff of a profile's screen, asked by the machine's coding agent (LOR-946) ----------------------------------------------
+// ----- a handoff of a profile's screen, asked by the machine's coding agent ----------------------------------------------
 
 const HANDOFF_ROUTE = new RegExp(`^/browser/(${BROWSER_PROFILE})/handoff$`);
 const HANDOFF_METHODS = new Set(['GET', 'POST', 'DELETE']);
@@ -862,7 +862,7 @@ function attachBrowserUpgrade(server) {
   });
 }
 
-// ----- the person's connectors: Vera is the one source (LOR-936, tenant-only) ------------------------------------------------------------
+// ----- the person's connectors: Vera is the one source (tenant-only) ------------------------------------------------------------
 
 const CONNECTOR_PATH = /^\/([A-Za-z0-9][A-Za-z0-9_.-]{0,63})\/mcp\/?$/;
 const CONNECTOR_BODY_LIMIT = '4mb';
@@ -888,7 +888,7 @@ function readConnectorBody(req, res) {
 }
 
 /**
- * What this machine is told to do beyond the skills (LOR-944): which of the product's hooks are on for it, as `{ hooks: { <id>: boolean } }` (every id, an old machine's all on).
+ * What this machine is told to do beyond the skills: which of the product's hooks are on for it, as `{ hooks: { <id>: boolean } }` (every id, an old machine's all on).
  * It is its own route and not part of the bundle, which can answer 304 or, for a machine given neither skills nor rules, 403. Any live key may ask: the switches are the machine's own.
  */
 router.get('/settings', async (req, res) => {

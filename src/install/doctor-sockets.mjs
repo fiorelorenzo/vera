@@ -1,4 +1,4 @@
-// LOR-816: what `veractl doctor` proves of the paths a host firewall used to cut (UFW's default drops a container's packets to the host, and the paths that were addresses of the host
+// What `veractl doctor` proves of the paths a host firewall used to cut (UFW's default drops a container's packets to the host, and the paths that were addresses of the host
 // were dead on such a server while every container stayed "healthy"). Each path is asked from inside a container, the way the thing that uses it reaches it, and the one that fails is named:
 //
 //   agents -> run channel / memory gate / model relay   `agent-paths.mjs` run in `agents-probe`, a container shaped like an agent's (the agents' network, the sockets read-only, the

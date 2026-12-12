@@ -7,7 +7,7 @@ test.use({ viewport: { width: 1280, height: 800 } });
 /**
  * One test per preview state and chat width. Each one opens the whole app on a long conversation, so
  * the six in one test cost about 11 s on a quiet runner and went over its 30 s when the run recorded
- * coverage (LOR-1167) on a shared one.
+ * coverage on a shared one.
  */
 for (const status of ['ready', 'pending', 'failed'] as const) {
   for (const fullWidth of [false, true]) {

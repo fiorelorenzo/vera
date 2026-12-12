@@ -872,7 +872,7 @@ export function useShortcutActions(): ShortcutAction[] {
     return true;
   }, [setShowFilesDialog]);
   const handleOpenBookmarks = useCallback(() => handleOpenPanel('bookmarks'), [handleOpenPanel]);
-  /** Product patch (LOR-838): the upstream MCP builder panel is not drawn; this opens Connections, a section of Impostazioni, instead. */
+  /** Product patch: the upstream MCP builder panel is not drawn; this opens Connections, a section of Impostazioni, instead. */
   const handleOpenMCP = useCallback(() => {
     navigate('/settings?area=my-connections');
     return true;

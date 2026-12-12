@@ -1,4 +1,4 @@
-// LOR-785: the logo of a site in the browser panel. Who may ask, for which sites, and that a page the panel will not describe is never looked up.
+// The logo of a site in the browser panel. Who may ask, for which sites, and that a page the panel will not describe is never looked up.
 // A stand-in Chrome per profile; `logos` is a stub that records what it was asked for, so what is checked here is the question the service asks
 // (which host, with which hint) and whom it answers, not the fetch itself (`src/render/logos.test.mjs`).
 import { test, after } from "node:test";
@@ -66,7 +66,7 @@ async function service(tabsA, tabsB = [tab("B", "https://b.example.com/x")]) {
   const leave = reader.subscribe({ pictures: false }, () => {});
   cleanups.push(async () => leave());
   const opts = (port) => ({ reader, logos, readKey: () => KEY, port, tenant, authorize: createAuthorizer({ tenant, tenantId: "t", aud: "browser-live" }), mounts: ["browser-a", "browser-b"] });
-  // Port 0: the server answers to the port it is given, read once it listens, never one probed and released first (LOR-966).
+  // Port 0: the server answers to the port it is given, read once it listens, never one probed and released first.
   const server = createLiveServer(opts(0));
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const { port } = server.address();

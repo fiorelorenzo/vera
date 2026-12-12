@@ -1,4 +1,4 @@
-// LOR-1162: a run's push is checked outside the command line. The real `git` of an agent's shell, started the way the worker image starts it (the channel's address in `GIT_CONFIG_*`, the image's credential
+// A run's push is checked outside the command line. The real `git` of an agent's shell, started the way the worker image starts it (the channel's address in `GIT_CONFIG_*`, the image's credential
 // helper), pushes through the real bridge (`git-bridge.mjs`) to a stand-in for GitHub (`git-upstream.fixture.mjs`: a real bare repository behind HTTP Basic, judging a token the way GitHub judges the
 // app's: a write token pushes, a read one does not). The run's own branch goes through; every way the card names of reaching another ref (a script, an alias, `git -c`, another address of the same
 // repository, a request made by hand, the token an agent can reach used directly) is refused, and the stand-in sees none of them.

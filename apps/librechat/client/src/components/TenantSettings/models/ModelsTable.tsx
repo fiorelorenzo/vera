@@ -423,7 +423,7 @@ type Props = {
 };
 
 /**
- * The models of ONE provider (LOR-723, LOR-726, LOR-725, LOR-835), mounted by the Manage panel of the account or key behind it: one row per
+ * The models of ONE provider, mounted by the Manage panel of the account or key behind it: one row per
  * model, with whether it is offered, new, off or retired and what it is the default of. Who may use which model is the access grid's, not
  * this table's. Turning a model on and making it a default are staged like every other edit; hiding a model and reading the provider's
  * list again are made at once and change no setting.

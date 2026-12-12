@@ -1,5 +1,5 @@
 // Reads and writes the Linear issue a dispatch run is for, through Linear's GraphQL API with the
-// owner's own API key (LOR-608). It replaces `orca linear issue|status|comment`, which was the
+// owner's own API key. It replaces `orca linear issue|status|comment`, which was the
 // only reason a run needed Orca to know about its card: the key is a file the tenant names
 // (`dispatch.linearTokenFile`), the writes are made as the person who owns that key, and a
 // tenant that names no key simply has runs without an issue tracker.

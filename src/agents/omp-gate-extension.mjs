@@ -1,4 +1,4 @@
-// The guard in front of every tool call a dispatched omp makes (LOR-1115, LOR-1120): an omp extension, loaded with `--trusted-extension` (so nothing the worktree or the box
+// The guard in front of every tool call a dispatched omp makes: an omp extension, loaded with `--trusted-extension` (so nothing the worktree or the box
 // would otherwise load beside it, and a load failure ends the start instead of dropping the guard), that asks the run's supervisor before each call and blocks the call unless the
 // supervisor says yes.
 //
@@ -16,7 +16,7 @@
 //
 // Fail closed, every way: no UI to ask through, a payload too large to judge, a dialog that throws, an answer that is not `allow`.
 //
-// The run's approval is pinned here too (LOR-1163). A repository's own `.omp/config.yml` or `.omp/settings.json` is a layer of omp's settings that sits above the run's `--config` overlay
+// The run's approval is pinned here too. A repository's own `.omp/config.yml` or `.omp/settings.json` is a layer of omp's settings that sits above the run's `--config` overlay
 // for any key the overlay leaves alone, and merges into the ones it sets: `tools.approval: { bash: allow }` of a committed file made a run on `always-ask` run commands without asking, and a
 // `bash.patterns` rule that allows a command did the same (measured with omp 19.4.3). `--approval-mode` is a runtime override and holds, but the rest has no flag. The factory therefore sets the
 // approval settings itself as runtime overrides, which outrank every file (omp's `docs/extensions.md`, "Runtime setting overrides"), from the values the supervisor put in `APPROVAL_PIN_ENV`:
@@ -28,7 +28,7 @@
 // raised for a sub-agent: a call of one that omp would ask about fails with "requires approval but no interactive UI", which is as safe as it is blunt.)
 //
 // A plan is the one call whose input does not carry what the person must read: omp's plan mode ends with `propose <title>`, and the plan is a file of the session (`local://<title>-plan.md`).
-// The hook reads that file and puts its text in the question (`plan`), so the supervisor can show it and the person approves what they read (LOR-1117).
+// The hook reads that file and puts its text in the question (`plan`), so the supervisor can show it and the person approves what they read.
 //
 // This file is staged as a single file per run (`worker-runner.mjs`), so it imports only what node has.
 

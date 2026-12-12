@@ -836,7 +836,7 @@ describe('createToolEndCallback', () => {
   );
 
   describe('structured_content artifact handling', () => {
-    const data = { runId: 'r1', identifier: 'LOR-1', kind: 'start' };
+    const data = { runId: 'r1', identifier: 'ENG-1', kind: 'start' };
     const output = { tool_call_id: 'tool123', artifact: { [Tools.structured_content]: { data } } };
     const metadata = { run_id: 'run456', thread_id: 'thread789' };
 
@@ -881,7 +881,7 @@ describe('createToolEndCallback', () => {
     });
   });
 
-  describe('files stored from an MCP server link (LOR-683)', () => {
+  describe('files stored from an MCP server link', () => {
     const { FILE_LINKS_ARTIFACT } = require('~/server/services/mcpFileLinks');
     const stored = {
       file_id: 'file-1',

@@ -1,4 +1,4 @@
-// LOR-637: two users on one installation, one flat subscriptions.json. A push, a delayed second wave, a close and
+// two users on one installation, one flat subscriptions.json. A push, a delayed second wave, a close and
 // the inbox post each stay inside the recipient.
 import { test, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";

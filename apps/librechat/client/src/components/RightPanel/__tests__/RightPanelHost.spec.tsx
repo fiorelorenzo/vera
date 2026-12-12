@@ -409,9 +409,9 @@ describe('deep links', () => {
   });
 
   it('?task=<run> opens the agent panel on that run', async () => {
-    mount('/c/abc?task=LOR-672');
+    mount('/c/abc?task=ENG-672');
     const body = await screen.findByTestId('tasks-body');
-    expect(JSON.parse(body.textContent ?? '')).toMatchObject({ task: 'LOR-672' });
+    expect(JSON.parse(body.textContent ?? '')).toMatchObject({ task: 'ENG-672' });
     expect(screen.getByTestId('where').textContent).toBe('/c/abc');
   });
 
@@ -430,7 +430,7 @@ describe('deep links', () => {
 
   it('a link for a panel this deployment has not got opens nothing', async () => {
     mockDispatch = false;
-    mount('/c/new?task=LOR-1');
+    mount('/c/new?task=ENG-1');
     await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/c/new'));
     expect(slot()).toBeNull();
   });
@@ -445,7 +445,7 @@ describe('deep links', () => {
 });
 
 /**
- * LOR-749: a tap on a screen handoff's push while the app is open on the conversation. The query then arrives on a route
+ * A tap on a screen handoff's push while the app is open on the conversation. The query then arrives on a route
  * that is already mounted (the router, not a page load), and the slot must read it there exactly as it does on a load.
  */
 describe('a deep link on a route that is already mounted', () => {
@@ -513,15 +513,15 @@ describe('what a component can ask for', () => {
   it("a message's reference to an agent opens the agent panel on it", async () => {
     mount();
     act(() => {
-      window.dispatchEvent(new CustomEvent(OPEN_AGENT_EVENT, { detail: 'LOR-5' }));
+      window.dispatchEvent(new CustomEvent(OPEN_AGENT_EVENT, { detail: 'ENG-5' }));
     });
     const body = await screen.findByTestId('tasks-body');
-    expect(JSON.parse(body.textContent ?? '')).toMatchObject({ task: 'LOR-5' });
+    expect(JSON.parse(body.textContent ?? '')).toMatchObject({ task: 'ENG-5' });
   });
 
   it('openRightPanel opens whichever panel the intent names', async () => {
     mount();
-    act(() => openRightPanel({ task: 'LOR-9' }));
+    act(() => openRightPanel({ task: 'ENG-9' }));
     expect(await screen.findByTestId('tasks-body')).toBeTruthy();
     act(() => openRightPanel({ browser: { profile: 'work', control: false, ask: null } }));
     expect(await screen.findByTestId('browser-body')).toBeTruthy();

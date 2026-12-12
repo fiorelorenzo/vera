@@ -517,7 +517,7 @@ export function MachineRow({
   onToggle: () => void;
   onComplete?: () => void;
   /**
-   * An administrator's list of everyone's machines (LOR-932): whose it is, as a mark and a name (`null` for a person the head no longer has). The row
+   * An administrator's list of everyone's machines: whose it is, as a mark and a name (`null` for a person the head no longer has). The row
    * then has an owner and its client's version and no Details: what a machine holds and wrote is its person's to read, and the actions are theirs.
    */
   owner?: ReactNode;

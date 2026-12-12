@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The logo of the coding agent (LOR-718), wherever a card, a chip or the panel's header names it: omp, drawn as a pi
+ * The logo of the coding agent, wherever a card, a chip or the panel's header names it: omp, drawn as a pi
  * (its name is "oh my pi"). Hidden from assistive technology: the agent's name is always written beside it.
  */
 import { Pi } from 'lucide-react';

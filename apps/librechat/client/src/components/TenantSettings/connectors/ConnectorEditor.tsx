@@ -90,7 +90,7 @@ export function ConnectorEditor({
   ];
 
   const keyed = server.auth?.kind === 'header';
-  // A PostgreSQL connector (LOR-834) keeps its whole connection as one sealed credential: it cannot be edited in place, only replaced.
+  // A PostgreSQL connector keeps its whole connection as one sealed credential: it cannot be edited in place, only replaced.
   const database = isDatabaseConnector(server);
   const signsInThemselves = server.auth?.kind === 'oauth' || server.auth?.kind === 'oauth-user';
   let noKeyNote: TranslationKeys = 'com_tenant_settings_connectors_key_none';

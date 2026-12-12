@@ -11,7 +11,7 @@ const sources = (dir: string): string[] =>
     return /\.(ts|tsx)$/.test(entry.name) ? [full] : [];
   });
 
-// The connector wizards' keys: `cw` for the list's and the address's, `gw` for the Google account's (LOR-800), `pg` for the PostgreSQL connector's (LOR-834).
+// The connector wizards' keys: `cw` for the list's and the address's, `gw` for the Google account's, `pg` for the PostgreSQL connector's.
 const PREFIXES = ['com_tenant_settings_cw_', 'com_tenant_settings_gw_', 'com_tenant_settings_pg_'];
 const used = new Set(
   sources(root).flatMap(

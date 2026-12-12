@@ -1,11 +1,11 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * Chat pianificate as a page of the left rail on the shared frame (LOR-1080, 2026-12-01, scheduled chats): the person's schedules as a table (name,
+ * Chat pianificate as a page of the left rail on the shared frame (2026-12-01, scheduled chats): the person's schedules as a table (name,
  * voice, cadence, next run as a time, last outcome, the switch as the row's action and a three-dot menu), the form in a 720 px side panel, and per
  * schedule its last ten runs with their outcome, how long they took, the reason of a failure and the chat they left. Results nobody has opened carry
  * a dot here and a count on the rail's icon. A voice never creates a schedule by itself: the form opens empty, or prefilled from a person's own
- * message (Rendi ricorrente, LOR-1081), and only the person saves it.
+ * message (Rendi ricorrente), and only the person saves it.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';

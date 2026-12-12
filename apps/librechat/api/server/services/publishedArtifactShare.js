@@ -2,7 +2,7 @@ const { SLUG, readManifest } = require('./publishedArtifacts');
 const { callService, refusal, READ_ONLY } = require('./publishedArtifactAnswers');
 
 /**
- * Product patch: who an artifact is shared with (LOR-759, docs/head/artifacts.md, "The artifacts page").
+ * Product patch: who an artifact is shared with (docs/head/artifacts.md, "The artifacts page").
  *
  * An artifact is private to the person it was published for until they share it with chosen people of the installation or with
  * everyone in it. The head never writes the share: it asks the artifacts service, the one writer, as the signed-in person (the
@@ -68,7 +68,7 @@ async function getShare(slug, user, { findUsers }) {
   };
 }
 
-/** Where the public view-only link of `manifest` opens on this origin (LOR-760), or `null` while it is off. */
+/** Where the public view-only link of `manifest` opens on this origin, or `null` while it is off. */
 const publicPathOf = (manifest) =>
   typeof manifest.publicToken === 'string'
     ? `/api/artifacts/public/${manifest.slug}/${manifest.publicToken}/`
@@ -97,7 +97,7 @@ async function setPublicLink(slug, body, user) {
 }
 
 /**
- * Deletes `slug` for good (LOR-877). The service does it as the signed-in person and refuses anyone but the owner; another person's
+ * Deletes `slug` for good. The service does it as the signed-in person and refuses anyone but the owner; another person's
  * artifact is "not found" and one only shared with the caller a 403, as for every owner-only call. Answers `{ closed: true }`.
  */
 async function closeArtifact(slug, user) {

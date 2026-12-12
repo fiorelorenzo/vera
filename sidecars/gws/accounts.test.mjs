@@ -1,4 +1,4 @@
-// LOR-766: the supervisor and the guard that run the hosted Google accounts inside the Google Workspace image. They are Python and run in that image, so this runs them
+// The supervisor and the guard that run the hosted Google accounts inside the Google Workspace image. They are Python and run in that image, so this runs them
 // with the box's own python3 for the parts that need nothing of the image (the plan of what is started, the client file, the sibling lookup of a refusal);
 // the whole path through the real image is the Docker-in-Docker proof in docs/servers/gws.md.
 import { test } from "node:test";
@@ -81,7 +81,7 @@ test("an explicit pin wins over the store, so an account is pinned before its fi
   assert.equal(r.stdout.trim(), "pinned@example.test");
 });
 
-// LOR-801: the consent callback of the Google server stores whatever Google hands over under the address Google reports. The stand-in below is that store (a directory of `<address>.json`).
+// The consent callback of the Google server stores whatever Google hands over under the address Google reports. The stand-in below is that store (a directory of `<address>.json`).
 const STORE_STAND_IN = `
 import json, os, sys, types
 from pathlib import Path

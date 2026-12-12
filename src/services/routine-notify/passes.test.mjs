@@ -1,4 +1,4 @@
-// LOR-637: two users' notifier passes stay apart: own state file, own schedules, own sender.
+// two users' notifier passes stay apart: own state file, own schedules, own sender.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, existsSync, readdirSync, rmSync } from "node:fs";

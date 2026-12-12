@@ -1,4 +1,4 @@
-// LOR-634: applying a change. After a commit the service builds a plan from the restart class of what changed, and runs it
+// applying a change. After a commit the service builds a plan from the restart class of what changed, and runs it
 // one step at a time through an executor, in order, one job at a time (two applies never run over each other). The job is a
 // file the head polls: which steps ran, how each ended, what the last of its output said (credential-shaped text removed).
 //
@@ -22,7 +22,7 @@ const RENDER = { kind: "apply", class: "render", roles: false, doctor: false, sy
 /**
  * The steps for a restart class. `roles` adds the roles sync; `rebuild` is `queue` or `run`; `enable` and `disable` are the
  * services a feature switch adds or takes away (`feature-services.mjs`), started, or stopped and removed, by the `services` step. `doctor: false` leaves the
- * closing doctor out of a render: a Telegram key saved before anybody signed in (LOR-782) renders and starts everything, and the doctor would fail on the one
+ * closing doctor out of a render: a Telegram key saved before anybody signed in renders and starts everything, and the doctor would fail on the one
  * thing that is not there yet, the login the person makes next.
  */
 export function planFor(request) {
@@ -49,7 +49,7 @@ function basePlan({ restart, services = [], roles = false, rebuild = "queue", en
     case "service":
       return [...restarts, ...(roles ? [{ kind: "apply", class: "sync", roles: true }] : [])];
     // The doctor is the last step, after the services a feature switch added are started: run inside `up` it would report
-    // the new service inactive and fail a change that is fine (LOR-659). The sync comes after the restarts: run inside `up` it asked the head
+    // the new service inactive and fail a change that is fine. The sync comes after the restarts: run inside `up` it asked the head
     // for a new browser's tools while the broker still ran the old tenant, and failed the change (measured renaming a browser, 2026-11-21).
     case "render":
       return [{ ...RENDER }, toggle, ...restarts, { kind: "apply", class: "sync", roles }, ...(doctor ? [DOCTOR] : [])];

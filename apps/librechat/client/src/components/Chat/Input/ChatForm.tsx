@@ -701,7 +701,7 @@ const ChatForm = memo(function ChatForm({
       quote={index === 0 && quotesEnabled && <QuoteButton conversationId={conversationId} />}
       queue={
         <>
-          {/* TENANT-ONLY: the agents of this conversation (LOR-714), above the composer. */}
+          {/* TENANT-ONLY: the agents of this conversation, above the composer. */}
           {index === 0 && <AgentChips conversationId={conversationId} />}
           {steering.enabled && (
             <Queue
@@ -1000,7 +1000,7 @@ function ChatFormWrapper({
       /** The attach picker resolves the upload route from it, and a Responses
        *  routing policy can send web-search turns to a different route. */
       conversation?.web_search,
-      /* LOR-703: the model chip reads the conversation's own choice and its project's default. */
+      /* The model chip reads the conversation's own choice and its project's default. */
       conversation?.modelOverride,
       conversation?.chatProjectId,
       hasMessages,

@@ -4,7 +4,7 @@ import type { Mounting } from './ops';
 import type { CatalogEntry } from './wizard/api';
 
 /**
- * The PostgreSQL connector's pure logic (LOR-834): what the form holds, what is wrong with it before it leaves the page, the one credential
+ * The PostgreSQL connector's pure logic: what the form holds, what is wrong with it before it leaves the page, the one credential
  * it becomes, the one server and the one change the wizard sends. No React, so every rule here is unit tested; the service (and the launcher
  * that reads the connection in the head's image) still judge each one.
  */

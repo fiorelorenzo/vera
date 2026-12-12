@@ -1,4 +1,4 @@
-// The install settings (LOR-640): where the box's tenants, credentials and `install.env` live, with
+// The install settings: where the box's tenants, credentials and `install.env` live, with
 // neutral defaults and one environment variable each. `install.env` is read by the CLI and by the
 // services of the compose project.
 import { test } from "node:test";

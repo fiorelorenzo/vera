@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Measures every provider's limit windows on a timer, logs the verdict and tells the administrators once per window when one gets
 // close. Never touches `vera-librechat` (or any other container): it used to pause/resume it when the shared
-// window got close to the wall, but the owner's call on 2026-09-22 (LOR-440) is that the
+// window got close to the wall, but the owner's call on 2026-09-22 is that the
 // Vera must never go offline for real users as a side effect of coding-agent usage on the
 // same subscription. If you are reading this because Vera "should" pause again: it is
 // a deliberate removal, not an oversight, ask before wiring it back. An alert is a notification, never a limit.
@@ -9,7 +9,7 @@
 // This file is the policy over what the readers return (compare against a ceiling, log), plus writing this box's own log of every run. A reading that
 // could not happen at all is logged `unmeasured` with the reason and skipped.
 //
-// LOR-706: the run reads (`../../providers/usage-windows.mjs` has the shapes and the once-per-window rule) every account
+// The run reads (`../../providers/usage-windows.mjs` has the shapes and the once-per-window rule) every account
 // of the subscription proxy (each person's own Claude and ChatGPT plans, asked of the provider by the proxy, one reading per account),
 // and `spend.perUser` as used / allowance over its interval from the ledger. An alert about an account goes to the account's owner;
 // the allowance goes to the administrators. The readings are kept for the head (`usage-windows.json` in the push

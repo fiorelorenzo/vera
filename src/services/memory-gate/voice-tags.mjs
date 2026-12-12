@@ -1,4 +1,4 @@
-// LOR-934: which tags a memory write carries, by the voice that makes it. A tenant mounts the one personal archive on every voice that needs it; a voice that works for
+// Which tags a memory write carries, by the voice that makes it. A tenant mounts the one personal archive on every voice that needs it; a voice that works for
 // a client says so in the tenant file (`voices[].client`), and the memory gate adds `client:<slug>` to everything that voice writes. The head tells the gate which agent a
 // tool call is made for (the call's own `_meta`, set from the agent whose tool runs, which a tool argument cannot reach); this is the gate's half: the agent's voice is
 // the one the agent sync recorded for it (`agents.json`, voice id -> agent id), and the voice's tags are the tenant file's. Nothing here reads a value the model controls.

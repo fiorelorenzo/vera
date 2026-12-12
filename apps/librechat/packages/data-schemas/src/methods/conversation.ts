@@ -2999,7 +2999,7 @@ export function createConversationMethods(
   }
 
   /**
-   * TENANT-ONLY (LOR-703): sets (a `<provider id>/<model id>` reference) or clears (`null`) the model a conversation is pinned to.
+   * TENANT-ONLY: sets (a `<provider id>/<model id>` reference) or clears (`null`) the model a conversation is pinned to.
    * Like `setConvoPinned` it writes one field and nothing else, and never inserts: null when no conversation of this person matched.
    * Whether the person may pick the model is the caller's check; the head re-checks it on every turn.
    */

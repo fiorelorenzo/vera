@@ -37,7 +37,7 @@ const setup = async () => {
 
 beforeEach(() => jest.clearAllMocks());
 
-describe('what the chat holds from the head follows Settings (LOR-959)', () => {
+describe('what the chat holds from the head follows Settings', () => {
   it('an account given to the person makes the picker read its groups again', async () => {
     const { wrapper, refetched } = await setup();
     mockRequest.put.mockResolvedValue({ id: 'claude-a.json', name: null, grants: [] });

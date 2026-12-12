@@ -316,7 +316,7 @@ describe('publishedArtifacts service', () => {
       });
     });
 
-    describe('questions (LOR-728)', () => {
+    describe('questions', () => {
       const questions = [
         {
           id: 'layout',

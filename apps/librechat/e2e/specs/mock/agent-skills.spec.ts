@@ -13,7 +13,7 @@ import { fetchJson, getAccessToken, requestJson, sendMessage } from './helpers';
 
 const DEPLOYMENT_SKILL_NAME = 'e2e-deployment-skill';
 /** A second deployment skill (`e2e/fixtures/deployment-skills`) that the agents of this file never select: the
- *  head adds a person's own skills to every agent's catalog (LOR-708), so a skill left out of an allowlist
+ *  head adds a person's own skills to every agent's catalog, so a skill left out of an allowlist
  *  is only provably left out if it is not the person's own. */
 const UNSELECTED_DEPLOYMENT_SKILL_NAME = 'e2e-deployment-unselected';
 const SKILL_ASSERTION_MARKER = 'E2E_ASSERT_SKILLS:';

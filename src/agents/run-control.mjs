@@ -1,4 +1,4 @@
-// How the head reaches a run's supervisor while the run works (LOR-1116, LOR-1117): to write to the agent or to one of its sub-agents and to stop a sub-agent. The supervisor is a detached
+// How the head reaches a run's supervisor while the run works: to write to the agent or to one of its sub-agents and to stop a sub-agent. The supervisor is a detached
 // process of its own (`worker-supervisor.mjs`) that owns omp's stdio, so a request cannot be a call into it; it is a line appended to the run's control file, which the supervisor reads as it
 // grows, and its answer is a typed event (`control.result`) in the run's event log, which the caller reads back. Files, as the gate store is: nothing to listen on, nothing lost by a restart of
 // the dispatch service, and the only writer is the head's own action on the person's own run (`dispatch.mjs`, never `/mcp`).

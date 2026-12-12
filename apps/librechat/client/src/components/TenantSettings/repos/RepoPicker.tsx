@@ -38,7 +38,7 @@ const REFUSED: Record<string, TranslationKeys> = {
 };
 
 /**
- * Picking repositories to add from what GitHub says the person can push to (LOR-941): the repositories the GitHub app is installed on and the person's own GitHub reaches,
+ * Picking repositories to add from what GitHub says the person can push to: the repositories the GitHub app is installed on and the person's own GitHub reaches,
  * a search over them, a checkbox for each that is still to add, and under the list the address of a public repository (added read-only through the same request). Everything
  * ticked goes in ONE request and the service makes the person their owner. It opens from the Repositories tab of Connections; `onAdded` hears the change's job.
  */

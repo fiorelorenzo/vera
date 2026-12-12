@@ -43,7 +43,7 @@ const rail = () =>
     .filter((id) => id !== 'prompts' && id !== 'bookmarks');
 
 /**
- * LOR-696: the head answers which sections of the rail this person's role lists. A section the role lacks is not in the rail,
+ * The head answers which sections of the rail this person's role lists. A section the role lacks is not in the rail,
  * whatever bits the role document holds.
  */
 describe('useSideNavLinks and the role’s sections', () => {
@@ -52,7 +52,7 @@ describe('useSideNavLinks and the role’s sections', () => {
     expect(rail()).toEqual(expect.arrayContaining(['agents', 'skills']));
   });
 
-  it('never draws Chat pianificate as a panel: it is a page of the rail with its own entry (LOR-1080)', () => {
+  it('never draws Chat pianificate as a panel: it is a page of the rail with its own entry', () => {
     mockSections = undefined;
     expect(rail()).not.toContain('schedules');
   });

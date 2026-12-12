@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// `run-service.mjs <name>`: the command of every compose service of the product (LOR-641). It
+// `run-service.mjs <name>`: the command of every compose service of the product. It
 // loads the tenant the container was given (`VERA_TENANT_DIR`, and the box's `install.env`
 // like every entry point does), asks `service-spec.mjs` what service `<name>` is for that tenant,
 // and runs it: a long-running service as one child process whose exit ends the container (compose's

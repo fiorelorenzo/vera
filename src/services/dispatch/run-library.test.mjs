@@ -1,4 +1,4 @@
-// A dispatched run and its person's library (LOR-925), end to end: the run's calls carry the person's signed identity and the run's id to a real skills service (the
+// A dispatched run and its person's library, end to end: the run's calls carry the person's signed identity and the run's id to a real skills service (the
 // real store over a real git working copy behind the real library routes); what comes back is staged for omp by the real staging; and what the run writes lands in
 // the person's library as the run. Two people have libraries, and a run sees its own person's skills and rules and none of the other's.
 import { test } from "node:test";

@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The root voice's face (LOR-1012; `docs/decisions.md`, 2026-12-01, option A2): the mark family's tile with two eyes and the
+ * The root voice's face (`docs/decisions.md`, 2026-12-01, option A2): the mark family's tile with two eyes and the
  * open check as the mouth, painted from the tenant's palette entry (`palette`, light and dark) and never from a colour of its own.
  * Nine expressions (`FACE_EXPRESSIONS`); each is the same svg with other parts switched on, so a change of expression is a
  * transition of opacity, position and the mouth's path on the motion tokens, and a face under `prefers-reduced-motion` (or given

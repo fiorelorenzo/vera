@@ -186,7 +186,7 @@ function buildPostLoginPayload(appConfig) {
     memoryGroupEnabled: isMemoryBrowserConfigured('group'),
     /** Product patch: the box's artifacts directory is mounted, so the head offers the artifacts page. */
     artifactsEnabled: isArtifactsConfigured(),
-    /** Product patch (LOR-762): the tenant turned quick prompts on, so the new chat screen asks for them and Account settings offers "Clear suggestions". */
+    /** Product patch: the tenant turned quick prompts on, so the new chat screen asks for them and Account settings offers "Clear suggestions". */
     quickPromptsEnabled: isQuickPromptsEnabled(),
     /** Product patch: this deployment has a dispatch layer behind it, so the head lists its runs (the tasks tray and
      * the run references) and polls `/api/tenant/runs`; a tenant without one never asks. */
@@ -200,11 +200,11 @@ function buildPostLoginPayload(appConfig) {
     settingsEnabled:
       (process.env.TENANT_SETTINGS_URL ?? '') !== '' &&
       (process.env.TENANT_SETTINGS_API_KEY ?? '') !== '',
-    /** Product patch (LOR-707): the skills service is behind this deployment, so the Settings area has a Skills area for
+    /** Product patch: the skills service is behind this deployment, so the Settings area has a Skills area for
      * the team's skills (`/api/tenant/team-skills`). */
     teamSkillsEnabled:
       (process.env.TENANT_SKILLS_URL ?? '') !== '' && (process.env.SKILLS_API_KEY ?? '') !== '',
-    /** Product patch (LOR-701): the subscription proxy is behind this deployment (`TENANT_SUBSCRIPTION_PROXY_URL`), so the Settings
+    /** Product patch: the subscription proxy is behind this deployment (`TENANT_SUBSCRIPTION_PROXY_URL`), so the Settings
      * area has an Accounts area where an administrator connects a plan before any provider spends it. */
     subscriptionProxyEnabled: (process.env.TENANT_SUBSCRIPTION_PROXY_URL ?? '') !== '',
     sharedLinksEnabled,
@@ -379,7 +379,7 @@ router.get('/', async function (req, res) {
         endpoint: EModelEndpoint.agents,
       }),
       turnstile: appConfig?.turnstileConfig,
-      /** TENANT-ONLY: only the voices the signed-in person's role allows (LOR-639). */
+      /** TENANT-ONLY: only the voices the signed-in person's role allows. */
       modelSpecs: sanitizeModelSpecs(
         excludeHiddenModelSpecs(
           filterModelSpecs(req.user, appConfig?.modelSpecs, getTenantTexts()),
@@ -421,38 +421,38 @@ router.get('/', async function (req, res) {
       clientLimits: getClientLimits(appConfig?.config?.clientLimits),
       fileUploadSseEnabled: isEnabled(process.env.FILE_UPLOAD_SSE_ENABLED),
       endpointsDropParamsMap: endpointsDropParamsMap,
-      /** TENANT-ONLY: what the Settings area may show this person, each boolean from `can()` (LOR-639). */
+      /** TENANT-ONLY: what the Settings area may show this person, each boolean from `can()`. */
       settingsAccess: settingsAccess(req.user),
       /**
-       * TENANT-ONLY: the sections of the rail this person sees (LOR-696), from their role in the tenant file and never from the
+       * TENANT-ONLY: the sections of the rail this person sees, from their role in the tenant file and never from the
        * client. A route of a section answers 403 to a person without it, whatever this list says.
        */
       sections: sectionsOf(req.user),
       /**
-       * TENANT-ONLY (LOR-708): with the tenant layer a database skill is its author's alone, and the head adds a person's own
+       * TENANT-ONLY: with the tenant layer a database skill is its author's alone, and the head adds a person's own
        * skills to the catalog of every agent on top of its allowlist (`resolveAgentScopedSkillIds`). The `$` picker reads this to
        * offer them on an agent whose allowlist does not name them; without the layer the head is plain upstream and adds nothing.
        */
       personalSkills: tenantActive(),
       /**
-       * TENANT-ONLY: the models this person may pick besides their voice's own (LOR-699), from their role in the tenant file:
+       * TENANT-ONLY: the models this person may pick besides their voice's own, from their role in the tenant file:
        * `['*']` for every model, `[]` for the voice's own only. Read by the model picker; enforced by a later card.
        */
       /**
-       * TENANT-ONLY (LOR-761): whether this person sees the voice picker, from their role in the tenant file and never from the client.
+       * TENANT-ONLY: whether this person sees the voice picker, from their role in the tenant file and never from the client.
        * `false`: the picker and the voice mention are hidden and every new chat opens on the person's start voice (the spec in
        * `modelSpecs` marked `default`); the agents chat route refuses a new chat on another voice whatever this says.
        */
       voicePicker: canPickVoice(req.user),
       /**
-       * TENANT-ONLY (LOR-703): the providers and models this person may pick for a project or a conversation, with the names the
+       * TENANT-ONLY: the providers and models this person may pick for a project or a conversation, with the names the
        * picker shows: the Settings service's groups for them (one per plan account or key they may use); `[]` when nothing is granted or the
        * service cannot be asked.
        */
       modelChoices: await modelChoicesOf(req.user),
-      /** TENANT-ONLY (LOR-729): every model's label by endpoint and id, so a voice's own model reads by name, not id, whatever the role lists. */
+      /** TENANT-ONLY: every model's label by endpoint and id, so a voice's own model reads by name, not id, whatever the role lists. */
       modelLabels: modelLabelsOf(),
-      /** TENANT-ONLY (LOR-729): the time zone a new schedule starts in, when the tenant names one (`locale.timezone`); else the browser's. */
+      /** TENANT-ONLY: the time zone a new schedule starts in, when the tenant names one (`locale.timezone`); else the browser's. */
       ...((process.env.TENANT_TIMEZONE ?? '').trim() !== ''
         ? { defaultTimezone: process.env.TENANT_TIMEZONE.trim() }
         : {}),
@@ -466,13 +466,13 @@ router.get('/', async function (req, res) {
         process.env.TENANT_BROWSER_PANEL === 'true' && can(req.user, 'browser.use'),
     };
 
-    /** TENANT-ONLY (LOR-1015): the root voice's face (its palette entry and the lines the tenant wrote for it), when the tenant has it on. */
+    /** TENANT-ONLY: the root voice's face (its palette entry and the lines the tenant wrote for it), when the tenant has it on. */
     const face = getTenantFace();
     if (face) {
       payload.face = face;
     }
 
-    /** TENANT-ONLY (LOR-729): the translated voice texts of the voices this person may use, naming no voice they may not. */
+    /** TENANT-ONLY: the translated voice texts of the voices this person may use, naming no voice they may not. */
     if (payload.tenantTexts) {
       payload.tenantTexts = filterTenantTexts(req.user, payload.tenantTexts, appConfig?.modelSpecs);
     }

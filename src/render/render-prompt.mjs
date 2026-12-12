@@ -1,4 +1,4 @@
-// The prompt renderer (LOR-367): an ESM port of the corpus's former
+// The prompt renderer: an ESM port of the corpus's former
 // `bin/render-vera-prompt.sh`, moved here so it renders straight out of a tenant's own
 // `prompts/` directory instead of shelling out to a script in the owner's corpus.
 //
@@ -19,7 +19,7 @@
 // corpus and the tenant's own prompt files are hard-wrapped at ~95 columns for a human diff,
 // and that wrap is noise in a system prompt.
 //
-// What BLOCK 1 (the rules) and BLOCK 2 (who Vera works for) hold (LOR-436, LOR-640, LOR-768, LOR-920):
+// What BLOCK 1 (the rules) and BLOCK 2 (who Vera works for) hold:
 //
 //   - `NEUTRAL_RULES` in BLOCK 1 and the tenant's own `persona.description` in BLOCK 2: a small, tenant-neutral set of the rules that
 //     generalize (never print a credential, the ask-instead-of-defaulting rule, the treat-server-output-as-untrusted rule), authored
@@ -89,7 +89,7 @@ function languageName(locale) {
 }
 
 /**
- * The header every tenant's prompt opens with (LOR-436, LOR-640): the persona framing built from
+ * The header every tenant's prompt opens with: the persona framing built from
  * the tenant's own fields, then the five-block skeleton. It keeps the rule that broke twice
  * (never name the model or the runtime as yourself, measured 2026-09-11) and the pointer that a
  * tenant's `prompts/surfaces.md` cites by block number.
@@ -106,7 +106,7 @@ function personaHeader({ name, description, manner, locale, owner, workers }) {
 You are not a coding agent: you are the one thing ${owner} talks to, and the workers are what
 you hand work to.`
     : `You are ${name}: ${description}`;
-  // LOR-1011: only the voice that is Vera itself has the personality; a client voice speaks in the client's own register.
+  // Only the voice that is Vera itself has the personality; a client voice speaks in the client's own register.
   const intro = manner ? `${you}\n\n${manner}` : you;
   const limit = workers
     ? `Describe the limit, never the runtime: you have no shell and no checkout, and you do not need
@@ -150,7 +150,7 @@ else is loaded.
 `;
 
 /**
- * The product's memory-use rules (LOR-644), for a tenant that has a memory layer: the body of the shared skill
+ * The product's memory-use rules, for a tenant that has a memory layer: the body of the shared skill
  * `using-long-term-memory`, so there is one text for every surface (a worker reads it as a skill, a voice has it
  * in its prompt from the first turn, where recall and retain have to be habits and not something to look up),
  * followed by a heading that opens the tenant's own layer (its bank table and the wording of its confirmations).
@@ -173,7 +173,7 @@ function memoryRules(tenant, voice) {
  * `prompts/voice/chat.md`).
  *
  * BLOCK 1 is `NEUTRAL_RULES` and BLOCK 2 is the tenant's `persona.description`, each between markers: the head puts the
- * signed-in person's own rules and profile there (`apps/librechat`, LOR-920). A tenant's rules and profile are no longer files of its
+ * signed-in person's own rules and profile there (`apps/librechat`). A tenant's rules and profile are no longer files of its
  * own directory, and no corpus is read: they live in each person's library.
  *
  * @param {import("../tenant/tenant.mjs").Tenant} tenant
@@ -195,7 +195,7 @@ export function renderPrompt(tenant, voiceId, { tenantDir } = {}) {
   const voiceText = readFileSync(join(tenantDir, voice.prompt), "utf8");
 
   const owner = tenant.owner?.name ?? "the owner";
-  // A tenant with `features.dispatch` runs coding agents (in containers of the worker image, LOR-767), so a voice that mounts the
+  // A tenant with `features.dispatch` runs coding agents (in containers of the worker image), so a voice that mounts the
   // dispatch server hands work to them.
   const workers = tenant.features.dispatch && mountsFeature(tenant, voice, "dispatch");
   const isPersona = voice.softDefault === true || tenant.voices.length === 1;
@@ -208,7 +208,7 @@ export function renderPrompt(tenant, voiceId, { tenantDir } = {}) {
     workers,
   });
 
-  // LOR-920: BLOCK 1's and BLOCK 2's bodies are the neutral rules and the persona, each between markers, so the head can put the
+  // BLOCK 1's and BLOCK 2's bodies are the neutral rules and the persona, each between markers, so the head can put the
   // signed-in person's own always-on rules and profile in their place (`apps/librechat/packages/api/src/agents/personRules.ts`) and
   // strips the markers either way. A person with no files reads this text exactly as rendered, minus the marker lines.
   const between = `

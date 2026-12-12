@@ -113,7 +113,7 @@ function useMarketplaceNav({
   return { kindEntries, viewEntries };
 }
 
-/** Product patch (LOR-838): only Actions are created from here. People add their own MCP connectors on the
+/** Product patch: only Actions are created from here. People add their own MCP connectors on the
  *  Connections page, so the upstream "MCP server" entry (and its builder dialog) is not offered. */
 function useCreateItems(onCreateNew?: (kind: 'action') => void) {
   const localize = useLocalize();

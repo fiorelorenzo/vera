@@ -79,7 +79,7 @@ test("a feature switch: render class, the service it gates is removed, comments 
   assert.deepEqual(result.job.steps[1].spec.disable, ["browser-live"]);
   assert.deepEqual(result.job.steps[1].spec.enable, []);
   const yaml = readFileSync(join(s.dir, "tenant.yaml"), "utf8");
-  assert.match(yaml, /# LOR-560: both on in the fixture/, "a comment the change did not touch is still there");
+  assert.match(yaml, /# Both on in the fixture/, "a comment the change did not touch is still there");
   assert.match(yaml, /browserPanel: false/);
   const on = await s.settings.change(ADMIN, { ops: [{ op: "set", path: ["features", "browserPanel"], value: true }] });
   assert.deepEqual(on.job.steps[1].spec.enable, ["browser-live"]);
@@ -595,7 +595,7 @@ test("who manages users may not hand out what they do not hold", async (t) => {
   await rejects(s.settings.change(USERMGR, { ops: [{ op: "append", path: ["roles", 1, "members"], value: "me@example.com" }] }), { status: 403, match: /credentials\.write/ });
 });
 
-test("who manages users may not free a role's assignments from approval more than their own role is freed (LOR-1120)", async (t) => {
+test("who manages users may not free a role's assignments from approval more than their own role is freed", async (t) => {
   const s = await makeSettings();
   t.after(s.cleanup);
   const role = (over) => ({ name: "ops", capabilities: {}, members: ["someone@example.com"], grants: ["settings.read"], ...over });
@@ -685,7 +685,7 @@ test("the audit chain survives two writers, records the user id, and a rewrite i
   assert.throws(() => openAudit({ file: s.audit.file }), /key file is required/);
 });
 
-test("saving one value writes one line of tenant.yaml: the flow maps, comments and quotes nobody touched are byte-identical (LOR-729)", async (t) => {
+test("saving one value writes one line of tenant.yaml: the flow maps, comments and quotes nobody touched are byte-identical", async (t) => {
   const s = await makeSettings();
   t.after(s.cleanup);
   const before = readFileSync(join(s.dir, "tenant.yaml"), "utf8");
@@ -701,7 +701,7 @@ test("saving one value writes one line of tenant.yaml: the flow maps, comments a
   assert.equal(git(s.dir, "show", "--numstat", "--format=", "HEAD").trim().split("\t").slice(0, 2).join("+"), "1+1");
 });
 
-test("the history is written in the tenant's language, with the field's own label (LOR-659)", async (t) => {
+test("the history is written in the tenant's language, with the field's own label", async (t) => {
   const s = await makeSettings(); // the fixture's locale is it-IT
   t.after(s.cleanup);
   const one = await s.settings.change(ADMIN, { ops: [{ op: "set", path: ["features", "browserPanel"], value: false }] });
@@ -733,7 +733,7 @@ test("the history is written in the tenant's language, with the field's own labe
   assert.ok(subjectsEn.includes("Undo: Change browser panel"));
 });
 
-// ---- a voice's picture (LOR-688) -------------------------------------------------------------------------------------
+// ---- a voice's picture -------------------------------------------------------------------------------------
 
 const base64 = (bytes) => Buffer.from(bytes).toString("base64");
 const pictureChange = (path, bytes, hue = "homebase") => ({

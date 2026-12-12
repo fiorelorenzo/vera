@@ -1,9 +1,9 @@
-// LOR-1148: what the installation holds, found where it is kept, as the records of the secret index (`src/secrets/secret-index.mjs`). Reads the tenant and the
+// What the installation holds, found where it is kept, as the records of the secret index (`src/secrets/secret-index.mjs`). Reads the tenant and the
 // directories; writes nothing. Run at the Settings service's start (`reconcileIndex`, which writes the index and nothing else) and by `veractl vault`.
 //
 // Where each kind of secret is (and so what this reads):
 //   - the tenant's credentials (`credentials:`): a file of the tenant's credentials folder, or a `{ path }` of the shared folder; bare or an envelope bound to `<tenant>/<ref>`
-//   - a machine key (`secrets:`, LOR-975): a sealed file of its own bound to `<tenant>/secrets/<name>`, or an alias of a credential (a record with no value of its own)
+//   - a machine key (`secrets:`): a sealed file of its own bound to `<tenant>/secrets/<name>`, or an alias of a credential (a record with no value of its own)
 //   - a sealed file under `secrets/` that no key names any more (removing a name never deleted its file): an orphan, listed so a rekey still moves it
 //   - the GitHub App (`<state>/settings/github`): the app's `secrets` and each person's `tokens`, envelopes inside JSON records
 //   - the hosted accounts: a Google account's client file (sealed, in the credentials folder), its sign-in (the container's own file under `data/gws-accounts`), and the

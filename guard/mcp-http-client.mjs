@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// LOR-529: the stdio end of a container browser, so the guard shim can sit in front of it.
+// The stdio end of a container browser, so the guard shim can sit in front of it.
 //
 // `mcp-shim.mjs` proxies a stdio child, and chrome-devtools-mcp inside a client voice's browser
 // container is reached over HTTP (deploy/browser-container/front.mjs). This is the child the
@@ -44,7 +44,7 @@ const failure = (id, message) => send({ jsonrpc: "2.0", id, error: { code: -3200
 async function ensureInstance() {
   const res = await fetch(BROKER_URL, {
     method: "POST",
-    // The broker wants the service key of the head (`BROWSER_GATE_KEY`, LOR-777): it starts browsers, and anything on the host's loopback could ask.
+    // The broker wants the service key of the head (`BROWSER_GATE_KEY`): it starts browsers, and anything on the host's loopback could ask.
     headers: { "content-type": "application/json", ...(process.env.BROWSER_GATE_KEY ? { "x-browser-gate-key": process.env.BROWSER_GATE_KEY } : {}) },
     body: JSON.stringify({ cdpPort: CDP_PORT }),
     signal: AbortSignal.timeout(Number(process.env.BROWSER_BROKER_TIMEOUT_MS ?? 90_000)),

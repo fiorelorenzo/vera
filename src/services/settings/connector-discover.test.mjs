@@ -1,4 +1,4 @@
-// LOR-773: the probe behind the custom connector wizard, against a transport that answers by address (no network), and the classification of tools.
+// The probe behind the custom connector wizard, against a transport that answers by address (no network), and the classification of tools.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";

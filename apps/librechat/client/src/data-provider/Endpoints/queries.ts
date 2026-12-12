@@ -153,7 +153,7 @@ export const useGetStartupConfig = (
         .then(normalizeStartupConfigModelSpecs),
     {
       /**
-       * Product patch (LOR-959): the config carries what the tenant's state gives this person (the model picker's accounts, the
+       * Product patch: the config carries what the tenant's state gives this person (the model picker's accounts, the
        * voices, the sections), which another person or another tab can change. It is read again when the tab comes back after a
        * minute; a change made in this tab's Settings refreshes it at once (`TenantSettings/refreshHead.ts`).
        */

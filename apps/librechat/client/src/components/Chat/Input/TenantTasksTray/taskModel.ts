@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The rules of a coding agent's panel that have nothing to do with React (LOR-597, LOR-716): how an option is
+ * The rules of a coding agent's panel that have nothing to do with React: how an option is
  * drawn, how long a run has been going, and how a time and a run's usage read. Kept pure so each is a unit test,
  * not a render. (The order and the counts of the agents of a conversation are in `~/hooks/useTenantRuns`,
  * `groupRuns`.)
@@ -44,7 +44,7 @@ export function isEnded(run: Pick<TenantRun, 'status'>): boolean {
   return run.status === 'finished' || run.status === 'failed' || run.status === 'stopped';
 }
 
-// How an option is drawn: the rule the retired decision page used (LOR-590). A recognised yes is the green submit, a recognised no an outlined red, anything else
+// How an option is drawn: the rule the retired decision page used. A recognised yes is the green submit, a recognised no an outlined red, anything else
 // neutral, so a label nobody classified never looks pre-approved. Words end at a space or
 // punctuation, not at `\b`, which stops before an accented letter ("Sì").
 const END = '(?=$|[\\s,.;:!?])';

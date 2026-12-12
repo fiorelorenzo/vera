@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // What every mounted tool costs, measured rather than guessed, so the eager set can be
-// audited (LOR-277) and kept inside a ceiling (LOR-278).
+// audited and kept inside a ceiling.
 //
 // The problem this exists for: an assistant whose context is full of tool definitions does
 // not crash, it quietly stops being able to answer. Measured 2026-09-11, all tools loaded
@@ -59,13 +59,13 @@ export const BUDGET_TOKENS_PER_CHAR = 0.67;
 // `tool_search` is injected only when an agent has at least one deferred tool to discover
 // (`hasDeferredTools` in the SDK), and `subagent` only when `subagents.enabled` resolves to at
 // least one spawn target (self-spawn counts). Every agent measured at first happened to have
-// both, which is why `estimateSet` defaulted to charging them unconditionally; LOR-275's first
+// both, which is why `estimateSet` defaulted to charging them unconditionally; the first
 // voice with neither (no MCP tools mounted, no `subagents` at all) is what exposed this. A caller that knows which of the two actually apply to the
 // agent being priced passes its own `ownTools` map; `estimateSet`'s default keeps charging
 // both, for callers (the CLI's own audit table, `--compare`) that read real agents which have
 // always had them. `tool_search`'s 671 and `subagent`'s 465-with-self-spawn-only figure are
 // both measured from a real breakdown 2026-09-14; `subagent` grows with named children (see
-// `sync-agents.mjs`'s own comment on `EAGER_CEILING`, LOR-275's measured delta).
+// `sync-agents.mjs`'s own comment on `EAGER_CEILING`, the measured delta).
 export const LIBRECHAT_OWN_TOOLS = { tool_search: 671, subagent: 465 };
 
 // The tools whose schema nothing here can read, with the cost taken from a real breakdown
@@ -138,7 +138,7 @@ function operatorIdentity(aud, env) {
 
 // The rendered config names a memory mount's bank and its writes' author with placeholders the head fills per verified user
 // (`{{VERA_USER_BANK}}`, `{{VERA_USER_KEY}}`). The probe is the owner: it sends the owner's bank and key, as the head would
-// for them, rather than the placeholder, which the memory gate refuses in a tag header (LOR-789) and would otherwise read as a bank's name.
+// for them, rather than the placeholder, which the memory gate refuses in a tag header and would otherwise read as a bank's name.
 const USER_KEY_PLACEHOLDER = "{{VERA_USER_KEY}}";
 function ownerMemoryStandIns() {
   let tenant = null;

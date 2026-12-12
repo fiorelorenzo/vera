@@ -30,7 +30,7 @@ import type { TranslationKeys } from '~/hooks/useLocalize';
 import { useLocalize, useAuthContext, useRoleSelector } from '~/hooks';
 
 /**
- * Product patch (LOR-695): the per-feature "Admin settings" dialogs are never shown. Role permissions have one source of truth,
+ * Product patch: the per-feature "Admin settings" dialogs are never shown. Role permissions have one source of truth,
  * the tenant file, edited in Settings > People and roles and written to the head by `sync-roles`; a switch flipped here would be
  * undone by the next sync and meanwhile mislead. The component stays so merges from upstream apply cleanly, and every call
  * site keeps working: each renders nothing.

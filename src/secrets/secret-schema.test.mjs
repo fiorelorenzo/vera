@@ -1,4 +1,4 @@
-// LOR-1147: the typed entry every secret is described by, and how a read is resolved against its grants.
+// The typed entry every secret is described by, and how a read is resolved against its grants.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { GrantSchema, SecretSchema, entryOf, entryProblems, granted, machineSurface, typedSecrets, visible } from "./secret-schema.mjs";
@@ -83,7 +83,7 @@ test("an entry that contradicts its class, type or grants is described, not load
   assert.equal(SecretSchema.safeParse({ file: "x", owner: OWNER, type: "github-app" }).success, false, "a held type is never declared");
 });
 
-test("a token may be injected into a run's requests for named hosts: the hosts, the header and the prefix are described, not loaded, when they are wrong (LOR-1170)", () => {
+test("a token may be injected into a run's requests for named hosts: the hosts, the header and the prefix are described, not loaded, when they are wrong", () => {
   const base = { file: "secrets/x.secret", owner: "o@example.com" };
   const ok = SecretSchema.safeParse({ ...base, inject: { hosts: ["api.example.com", "alt.example.com:8443"], header: "Authorization", prefix: "Bearer " } });
   assert.equal(ok.success, true);

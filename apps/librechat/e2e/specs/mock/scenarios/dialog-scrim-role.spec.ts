@@ -18,7 +18,7 @@ import { NEW_CHAT_PATH } from '../helpers';
  * exactly the rgba they rendered before, and the light theme — the one theme
  * whose overlay is gray rather than black — still separates the dialog from its
  * surround by the 3:1 a non-text boundary needs, on the Settings page, where the
- * settings no longer sit in a modal of their own (LOR-1026).
+ * settings no longer sit in a modal of their own.
  */
 
 /** Radix marks the open content; the scrim is the sibling rendered before it. */

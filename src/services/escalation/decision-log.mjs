@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// LOR-514: one append-only row per gated decision, so "what ran while I was away" has an answer.
+// One append-only row per gated decision, so "what ran while I was away" has an answer.
 //
 // The gate records live in the gate store, one per question, and nothing logged the calls that
 // were never questioned or were refused outright. This is that log: every call the browser gate
@@ -9,7 +9,7 @@
 // the shim reports how the call ended (ok, failed).
 //
 // Store: a JSONL file, 0600, under the escalation service's own state directory (the same
-// `~/.local/state/agent-escalation/` that holds `state.json`), rotated by size. LOR-421's
+// `~/.local/state/agent-escalation/` that holds `state.json`), rotated by size. The
 // "audit log proven append-only" is a different thing: it is the LibreChat fork's Mongo
 // `AuditLog`, whose append-only hooks guard what happens INSIDE the head. A decision of the
 // browser gate happens in this host process, which has no Mongo connection and must keep
@@ -29,7 +29,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, s
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-// `machine-raw-cdp` (LOR-932): a coding agent on a connected machine driving a profile through the broker's raw door, which the shim's gate never sees; its rows are the trail.
+// `machine-raw-cdp`: a coding agent on a connected machine driving a profile through the broker's raw door, which the shim's gate never sees; its rows are the trail.
 export const INITIATORS = ["person", "worker", "scheduled", "memory", "machine-raw-cdp"];
 export const VERDICTS = ["allowed", "gated", "refused", "approved", "declined"];
 export const OUTCOMES = ["ok", "failed"];

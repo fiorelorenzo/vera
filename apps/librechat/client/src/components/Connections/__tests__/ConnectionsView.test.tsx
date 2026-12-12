@@ -131,9 +131,9 @@ const setup = (state: ConnectionsState | Error, search = '') => {
       });
     }
     if (url === `${BASE}/linked-accounts`) return Promise.resolve(mockLinked);
-    // The person's own access (the Access tab's, LOR-1150): nothing used, in these tests of the other tabs.
+    // The person's own access (the Access tab's): nothing used, in these tests of the other tabs.
     if (url.startsWith(`${BASE}/access`)) return Promise.resolve(NO_ACCESS);
-    // The person's repositories (the Repositories tab's, LOR-942): this page's tests are of the other tabs, so the installation runs no coding agents here.
+    // The person's repositories (the Repositories tab's): this page's tests are of the other tabs, so the installation runs no coding agents here.
     if (url === `${BASE}/repos`) return Promise.resolve({ enabled: false, reason: '', repos: [] });
     return state instanceof Error ? Promise.reject(state) : Promise.resolve(state);
   });

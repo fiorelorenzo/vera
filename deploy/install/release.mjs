@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// LOR-779: publishes a release of Vera (docs/install.md, "Installing a published release").
+// publishes a release of Vera (docs/install.md, "Installing a published release").
 //
 //   node deploy/install/release.mjs publish --registry <prefix> --version <1.4.0> --services <image> --worker <image> --head <image> [--browser <image>] [--from <version>] [--source <repository url>]
 //

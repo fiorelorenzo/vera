@@ -2644,7 +2644,7 @@ export async function initializeAgent(
   }
 
   if (agent.instructions && agent.instructions !== '') {
-    /** LOR-920: the signed-in person's own always-on rules replace the rendered ones (and the markers go) before variables resolve. */
+    /** The signed-in person's own always-on rules replace the rendered ones (and the markers go) before variables resolve. */
     agent.instructions = await fillPersonRules(agent.instructions, user);
     const resolvedInstructions = replaceSpecialVars({
       text: agent.instructions,

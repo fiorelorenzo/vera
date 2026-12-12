@@ -1,6 +1,6 @@
 import { logger } from '@librechat/data-schemas';
 
-/** What a ledger row was for (LOR-704): the voice, the project, the provider that served it and the run it belongs to. */
+/** What a ledger row was for: the voice, the project, the provider that served it and the run it belongs to. */
 export interface LedgerTags {
   agentId: string | null;
   projectId: string | null;
@@ -121,7 +121,7 @@ export function modelProviderIndex(
 }
 
 /**
- * The provider that renders to LibreChat's `anthropic` endpoint, or undefined. Before LOR-698 Vera rendered only that
+ * The provider that renders to LibreChat's `anthropic` endpoint, or undefined. Vera used to render only that
  * endpoint, so an untagged ledger row whose model no provider lists belongs to it.
  */
 export function legacyChatProvider(

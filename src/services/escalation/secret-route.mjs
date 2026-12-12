@@ -1,4 +1,4 @@
-// LOR-522: the decisions behind `POST /browser-gate/secret/{request,status,claim}`, lifted out of
+// The decisions behind `POST /browser-gate/secret/{request,status,claim}`, lifted out of
 // `server.mjs` the way `browser-gate-route.mjs` is, so they can be driven without an HTTP
 // listener, a gate or a phone.
 //
@@ -6,7 +6,7 @@
 // caller. It posts facts it read from the page; this answers with a request id and a status, and
 // with the value exactly once, on `claim`, to the same shim that asked.
 //
-// LOR-672: the person answers in the head. A request is announced as a gate of `kind: "password"` (whose push
+// The person answers in the head. A request is announced as a gate of `kind: "password"` (whose push
 // opens the browser panel on it, `gate-delivery.mjs`), and the head's own route (`head-ask-route.mjs`) reads the
 // request's facts and posts the typed value back by the gate's id. No response to the shim carries anything the
 // person's answer could be forged from, and no link exists: the model never holds a credential that opens a form.
@@ -55,7 +55,7 @@ export function createSecretRoute({ store, profileForPort, recipientOf, notifier
     const cdpPort = Number(payload?.cdpPort);
     if (!Number.isInteger(cdpPort)) return { ok: false, code: "badRequest", reason: "no browser profile was named" };
     const profile = await profileForPort(cdpPort).catch(() => null);
-    // LOR-637: the password is asked of the person whose profile it is, and of nobody else.
+    // The password is asked of the person whose profile it is, and of nobody else.
     const to = profile ? await Promise.resolve(recipientOf(profile)).catch((err) => ({ ok: false, reason: err.message })) : { ok: true };
     if (!to.ok) return { ok: false, code: "noRecipient", reason: to.reason };
     const created = store.create({

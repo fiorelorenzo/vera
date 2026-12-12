@@ -1,4 +1,4 @@
-// LOR-700, LOR-721: what the schema refuses about the research model and the retired `websearch` block, and what it leaves alone.
+// What the schema refuses about the research model and the retired `websearch` block, and what it leaves alone.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ANTHROPIC, CLAUDE_PLAN, COMPAT, OPENAI, serviceTenant } from "./tenant-service-models.fixture.mjs";

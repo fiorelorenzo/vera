@@ -4,7 +4,7 @@ import { openSidebar } from './sidebar';
 
 /**
  * Escape in the Settings page closes an open dropdown list and leaves Settings where it was; the
- * page is not a dialog (LOR-1026), so a second press has nothing left to close and the page stays.
+ * page is not a dialog, so a second press has nothing left to close and the page stays.
  */
 test('Escape in a Settings dropdown closes the list and leaves the page @scenario:settings-dropdown-escape', async ({
   page,

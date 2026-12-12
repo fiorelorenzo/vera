@@ -194,7 +194,7 @@ function startPresence(token: string): () => void {
 }
 
 /**
- * Seen (LOR-600): the half of "handled on one device, gone from all" that no notification click
+ * Seen: the half of "handled on one device, gone from all" that no notification click
  * reports. When the conversation in the address bar is on screen (tab visible, window focused), the
  * host is told, and whatever was pushed for that conversation is closed on every device, the phone
  * included. Reported when the page comes back into view, when the route changes to a conversation
@@ -281,7 +281,7 @@ export default function useTenantInbox(isAuthenticated: boolean) {
       lastEventIdRef.current = event.id;
       sessionStorage.setItem(LAST_EVENT_KEY, event.id);
       /** A run's own lines (start, milestone, finish) arrive here as it works, so the run list is
-       * out of date from this event on: the run exists, or its state moved (LOR-596). */
+       * out of date from this event on: the run exists, or its state moved. */
       void queryClient.invalidateQueries({ queryKey: RUNS_QUERY_KEY });
       const open = openConversationId();
       const isOpenConversation = open === event.conversationId;
@@ -294,7 +294,7 @@ export default function useTenantInbox(isAuthenticated: boolean) {
 
       if (isOpenConversation) {
         /** On screen and a message just landed in it: the push that went out for it, to a device he
-         * is looking at but had not touched for a minute, is off every device (LOR-600). */
+         * is looking at but had not touched for a minute, is off every device. */
         seen.report(true);
         /** Append to the branch the thread is already rendering. The server wrote it as a
          * child of the current leaf, so the parent is whatever the cache last held. */
@@ -356,13 +356,13 @@ export default function useTenantInbox(isAuthenticated: boolean) {
         }
       });
 
-      /** The list of runs changed on another device of this person (a finished run opened or cleared,
-       * LOR-675): refetch it now rather than at the next interval. Carries no run, so nothing to parse. */
+      /** The list of runs changed on another device of this person (a finished run opened or cleared):
+       * refetch it now rather than at the next interval. Carries no run, so nothing to parse. */
       sse.addEventListener('runs', () => {
         void queryClient.invalidateQueries({ queryKey: RUNS_QUERY_KEY });
       });
 
-      /** A conversation answers by itself because a browser came back (LOR-1154): the active-job list is polled again, so
+      /** A conversation answers by itself because a browser came back: the active-job list is polled again, so
        * the open conversation attaches to the run the server is admitting, and the thread is read fresh. */
       sse.addEventListener('resume', (e: MessageEvent) => {
         let payload: unknown = null;
@@ -396,7 +396,7 @@ export default function useTenantInbox(isAuthenticated: boolean) {
       });
 
       /** Once per stream: an `error` or an `abort` is followed by the close that `onSseClosed` reports too. A stream the head
-       * ended on purpose (an update's drain, LOR-963) reports only that close; the replay by Last-Event-ID covers what was missed. */
+       * ended on purpose (an update's drain) reports only that close; the replay by Last-Event-ID covers what was missed. */
       const current = sse;
       const reconnect = () => {
         if (closed || sse !== current) {

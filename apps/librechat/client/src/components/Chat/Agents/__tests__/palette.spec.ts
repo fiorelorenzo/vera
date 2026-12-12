@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 
 /**
- * LOR-718: the coding-agent surfaces draw only in the app's named colour tokens. A raw hex, an rgb()/hsl() literal, a
+ * The coding-agent surfaces draw only in the app's named colour tokens. A raw hex, an rgb()/hsl() literal, a
  * Tailwind default-palette class (`text-blue-500`, `bg-white`), a scale step of the app's own raw palette (`gray-500`,
  * `green-600`), or a token name the theme does not define is a colour outside the palette: it would not follow the
  * tenant's accent or the dark theme. The stock spinner is out as well: the loader is `AgentLoader`.

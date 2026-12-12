@@ -1,4 +1,4 @@
-// LOR-730: what an installation has for omp, read from its environment and the pool's answer for the person: nothing is started and no model is called.
+// What an installation has for omp, read from its environment and the pool's answer for the person: nothing is started and no model is called.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ompState } from "./agent-state.mjs";

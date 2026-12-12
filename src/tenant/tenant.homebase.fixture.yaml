@@ -81,7 +81,7 @@ domain: vera.homebase.example.com
 locale: it-IT
 
 legal:
-  # legal/{privacy,terms}.md in the tenant directory (LOR-377): short,
+  # legal/{privacy,terms}.md in the tenant directory: short,
   # honest notices for a single-user personal instance. Rendered to HTML by
   # render-legal.mjs's `renderLegal`.
   privacy: legal/privacy.md
@@ -118,7 +118,7 @@ models:
     # today splits the memory agent onto a different model, so both routes are the same id.
     chat: claude/claude-opus-5
     memoryAgent: claude/claude-opus-5
-  # LOR-388: no titleModel/titlePrompt existed before this, so the title model defaulted to
+  # No titleModel/titlePrompt existed before this, so the title model defaulted to
   # whatever `agent.model` was for the turn (opus-5) with LibreChat's own English default
   # prompt. `language: conversation` (the default) matches Aria's conversations, which are not
   # all in the tenant's own `it-IT` picker locale.
@@ -130,7 +130,7 @@ models:
   services:
     translation: { model: claude/claude-haiku-4-5-20251001 }
     titles: { model: claude/claude-haiku-4-5-20251001 }
-  # sync-agents.mjs: const MAX_CONTEXT/MAX_OUTPUT, unhomed by LOR-370, homed here by LOR-371.
+  # sync-agents.mjs: const MAX_CONTEXT/MAX_OUTPUT, hardcoded before, homed here.
   # The long reasoning (why 200,000 not the catalog's 1,000,000, why 32,000 output) lives on
   # the same fields in a deployed tenant.yaml.
   defaults:
@@ -142,7 +142,7 @@ models:
 # linear-studio, linear-acme, slack-acme, jira-acme, staffhub-acme, browser,
 # browser-studio).
 servers:
-  # LOR-638: the person's own archive, through the memory gate (port 8333). `scope: user` gives every person their own bank
+  # The person's own archive, through the memory gate (port 8333). `scope: user` gives every person their own bank
   # (the owner's is `identity`), the URL mounts that one bank, and no tool can name another.
   - name: memory
     memory: personal
@@ -160,7 +160,7 @@ servers:
     identity: homebase
     serverInstructions: true
 
-  # LOR-638: the installation's group archive. Everything but a read asks for approval, so an unknown future write tool asks
+  # The installation's group archive. Everything but a read asks for approval, so an unknown future write tool asks
   # by construction (`gateUnclassified`); `readTools` may name only Hindsight's read tools.
   - name: team-memory
     memory: group
@@ -189,7 +189,7 @@ servers:
       kind: streamable-http
       url: http://127.0.0.1:8771/mcp
     # No credential here and none in the container: the loopback endpoint IS the boundary,
-    # the install's own container for this account holds the Google OAuth itself (LOR-766).
+    # the install's own container for this account holds the Google OAuth itself.
     hosted:
       kind: google-workspace
       clientFile: google-client-gws-personal.secret
@@ -199,7 +199,7 @@ servers:
     timeout: 60000
     identity: personal
     serverInstructions: true
-    # LOR-683: the server saves a download and answers with `http://localhost:8771/attachments/<id>`, a link
+    # The server saves a download and answers with `http://localhost:8771/attachments/<id>`, a link
     # only it can open; the head turns it into a file of the conversation (docs/servers/gws.md).
     fileLinks:
       - /attachments/
@@ -224,7 +224,7 @@ servers:
     serverInstructions: true
     fileLinks:
       - /attachments/
-    # Dormant until gws-acme's own OAuth is finished (LOR-255), same shape as gws-personal.
+    # Dormant until gws-acme's own OAuth is finished, same shape as gws-personal.
     approval:
       ask:
         - send_gmail_message
@@ -256,7 +256,7 @@ servers:
     # No toolApproval.ask for dispatch (2026-10-05): starting a worker is operational, not
     # client-facing and not a payment.
 
-  # LOR-560: the URL and price watcher (`watch` service, docs/servers/watch.md), on
+  # The URL and price watcher (`watch` service, docs/servers/watch.md), on
   # `chat` only: a watch is a standing outbound GET to a host a model chose. Creating or
   # deleting one makes the box fetch (or stop fetching) URLs on the owner's behalf, so both ask.
   # The names are `create` and `delete`, not `watch_create`: the head strips a leading
@@ -442,7 +442,7 @@ servers:
       command: node
       args:
         - /app/browser-guard/mcp-shim.mjs
-        - --handoff-tools # a client voice hands its own screen over through this mount (LOR-832)
+        - --handoff-tools # a client voice hands its own screen over through this mount
         - "--"
         - node
         - /app/browser-guard/mcp-http-client.mjs
@@ -457,7 +457,7 @@ servers:
     identity: studio
     owner: sam@example.com
 
-# Three voices (sync-agents.mjs's VOICES, LOR-275): chat ("Aria"), acme, studio.
+# Three voices (sync-agents.mjs's VOICES): chat ("Aria"), acme, studio.
 voices:
   - id: chat
     label: Aria
@@ -565,7 +565,7 @@ voices:
       logo: brand/logos/acme.svg
       hue: acme
     model: claude/claude-opus-5
-    # LOR-934: the client this voice works for: the memory gate tags every memory it writes `client:acme`, through the one `memory` server chat mounts too.
+    # The client this voice works for: the memory gate tags every memory it writes `client:acme`, through the one `memory` server chat mounts too.
     client: acme
     servers:
       - memory
@@ -596,7 +596,7 @@ voices:
         - recall_mcp_memory
         - reflect_mcp_memory
         - retain_mcp_memory
-    # The one eager tool acme inherited from the pre-LOR-275 single-voice set.
+    # The one eager tool acme inherited from the earlier single-voice set.
     eager:
       - get_workspace_mcp_linear-acme
     # EAGER_CEILING.acme.
@@ -628,7 +628,7 @@ voices:
     # EAGER_CEILING.studio.
     ceiling: 5000
 
-# v6 (LOR-392, LOR-1126): Aria delegates to coding-agent workers over omp's RPC protocol, each in a container of the worker image, and her client voices' Chrome runs in
+# v6: Aria delegates to coding-agent workers over omp's RPC protocol, each in a container of the worker image, and her client voices' Chrome runs in
 # containers of its own. There is no `deploy:` block: the default way in is `acme`.
 containerBrowser:
   secretFile: browser-master.secret
@@ -650,19 +650,19 @@ features:
   inboxPush: true
   budgetGuard: true
   meilisearch: false
-  # LOR-560: both on in the fixture so the units, the mount and the doctor rows are exercised.
+  # Both on in the fixture so the units, the mount and the doctor rows are exercised.
   routineNotify: true
   watch: true
-  # LOR-617: the Artifacts page and the push for a new artifact. On for the real tenant; off here so a
+  # The Artifacts page and the push for a new artifact. On for the real tenant; off here so a
   # test that renders the compose env does not create the box's artifacts directory (a test flips it).
   artifacts: false
-  # LOR-601: the browser panel in the head (the live reader unit, the head's right panel). On, as on the real tenant.
+  # The browser panel in the head (the live reader unit, the head's right panel). On, as on the real tenant.
   browserPanel: true
-  # LOR-762: suggested first messages under the greeting. Off on the fixture. Its title model sits on a plan (`claude`), which quick prompts may use: each person's own account pays and a
+  # suggested first messages under the greeting. Off on the fixture. Its title model sits on a plan (`claude`), which quick prompts may use: each person's own account pays and a
   # person with none is skipped.
   quickPrompts: false
 
-# LOR-762: the settings of the quick prompts, read only where the feature is on. The fixed prompts are for a person with no
+# The settings of the quick prompts, read only where the feature is on. The fixed prompts are for a person with no
 # conversation yet.
 quickPrompts:
   max: 4
@@ -671,7 +671,7 @@ quickPrompts:
     - Help me plan the week
     - Summarise what I did last
 
-# LOR-370's flat, single-tenant credential layout (see the header comment). Actual file
+# The flat, single-tenant credential layout (see the header comment). Actual file
 # migration off today's personal/acme/outpost directories is a separate, later concern.
 credentials:
   HINDSIGHT_API_KEY: hindsight.token
@@ -689,7 +689,7 @@ credentials:
   BROWSER_TOKEN_PERSONAL: browser-personal.token
   BROWSER_TOKEN_STUDIO: browser-studio.token
 
-# LOR-405: the fork's inbox push route, one sender (the host's own dispatch layer).
+# The fork's inbox push route, one sender (the host's own dispatch layer).
 inbox:
   senders:
     - name: dispatch

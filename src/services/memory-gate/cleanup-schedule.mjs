@@ -1,4 +1,4 @@
-// LOR-873: when the memory cleanup (`cleanup.mjs`) runs on its own. The tenant's `memory.cleanup` block says how often (`daily`, `weekly`, `off`) and at which
+// When the memory cleanup (`cleanup.mjs`) runs on its own. The tenant's `memory.cleanup` block says how often (`daily`, `weekly`, `off`) and at which
 // local time (`HH:MM`, in `locale.timezone`, else UTC); every field has a default, so a tenant that never names the block is cleaned weekly at 04:30.
 //
 // Pure functions over the clock: no timer lives here. The memory gate's process (`server.mjs`) asks `isDue` every few minutes and keeps, in the cleanup's

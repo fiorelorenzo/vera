@@ -35,7 +35,7 @@ jest.mock('~/components/Nav/Settings/Content', () => ({
   ),
 }));
 
-describe('the stock settings become the sections of one page (LOR-1049)', () => {
+describe('the stock settings become the sections of one page', () => {
   it('leaves no stock entry out and none in two sections', () => {
     const takes = (tab: string, section: string) =>
       Object.entries(PAGE_SECTION_PARTS).filter(([, parts]) =>

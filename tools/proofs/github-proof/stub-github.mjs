@@ -1,4 +1,4 @@
-// LOR-813: the stand-in for a GitHub Enterprise server that the GitHub proof (`tools/proofs/github-proof.mjs`) runs inside its Docker-in-Docker host.
+// The stand-in for a GitHub Enterprise server that the GitHub proof (`tools/proofs/github-proof.mjs`) runs inside its Docker-in-Docker host.
 //
 // It is `github-model.mjs` (the parts of GitHub an installation's GitHub App touches) behind HTTPS, plus git smart HTTP:
 //

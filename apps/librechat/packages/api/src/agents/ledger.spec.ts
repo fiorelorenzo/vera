@@ -298,7 +298,7 @@ describe('tagging a chat turn and a subagent turn', () => {
 describe('the ledger rows of a coding-agent run', () => {
   const base = {
     user: 'u1',
-    runId: 'LOR-1',
+    runId: 'ENG-1',
     conversationId: 'c1',
     projectId: 'proj-1',
     pricing,
@@ -317,7 +317,7 @@ describe('the ledger rows of a coding-agent run', () => {
       tokenType: 'prompt',
       rawAmount: -1000,
       tokenValue: -1000,
-      runId: 'LOR-1',
+      runId: 'ENG-1',
       conversationId: 'c1',
       projectId: 'proj-1',
       agentId: null,

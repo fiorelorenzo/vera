@@ -4,8 +4,7 @@
  * The SDK stores a declined call as the tool result "Blocked: <reason>" and falls back to the
  * card's own question text when the decision carries no reason. That text says the call "has not
  * happened yet" and can still be approved, so a model that read it after a no told the person the
- * action was waiting on a card that was already answered (a mail, measured live 2026-10-28,
- * LOR-745; a browser click, 2026-10-15). A no always gets a reason of its own: the server writes
+ * action was waiting on a card that was already answered (a mail, measured live 2026-10-28; a browser click, 2026-10-15). A no always gets a reason of its own: the server writes
  * it when it adapts the decision for the run, and the browser card reads the stored result back
  * with {@link APPROVAL_DECLINED_PREFIX} to tell a no from a call a hook denied. They share the
  * words here because the two disagreeing would silently turn a no into a failure on reload.

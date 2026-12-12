@@ -1,4 +1,4 @@
-// LOR-838: the Connections page's half of the Settings service. What a signed-in person sees of the connectors and browsers that are theirs,
+// The Connections page's half of the Settings service. What a signed-in person sees of the connectors and browsers that are theirs,
 // and the one change they make to them, without holding `settings.read` or `settings.write`.
 //
 //   GET  /v1/connections          their own connectors, the installation's connectors they sign in to with their own account, their own browsers, and
@@ -31,8 +31,8 @@ const signsInThemselves = (server) => server?.auth?.kind === "oauth" || server?.
 
 /**
  * The operations a person's own change is made of, and the ones the service adds. The person sends what the wizards build (a server appended, an edit of
- * one of theirs, a removal, the credentials' entries) and, to choose who uses one of theirs, `{ op: "set", path: ["mounts", <name>], value: [<voice id>] }`
- * (LOR-839), never a voice operation. The service puts a connector on exactly the voices picked, among the ones the person may use (a voice they may not use
+ * one of theirs, a removal, the credentials' entries) and, to choose who uses one of theirs, `{ op: "set", path: ["mounts", <name>], value: [<voice id>] }`,
+ * never a voice operation. The service puts a connector on exactly the voices picked, among the ones the person may use (a voice they may not use
  * keeps what it has); a new one with no pick goes on every voice of theirs that is not a client's; a removed one leaves every voice that has it. A voice
  * that loses a connector loses what it said about it too (its eager tools, its deny and keep lists). Anything else is refused with a sentence.
  * @param {{ config: object, tenant: object }} cur
@@ -145,7 +145,7 @@ export function createConnections({ current, can, change, undo, head, credential
     const shown = new Set([...mine, ...signIns]);
     const own = servers.filter((server) => isMine(server, email));
     const refs = new Set(own.flatMap((server) => [server.auth?.ref, server.auth?.clientIdRef, server.auth?.clientSecretRef, ...Object.values(server.transport?.env ?? {})]).filter(Boolean));
-    // The voices the person may use (LOR-839): who a connector of theirs is given to is chosen among these, and only these are named back to them.
+    // The voices the person may use: who a connector of theirs is given to is chosen among these, and only these are named back to them.
     const usable = array(cur.config?.voices).filter((voice) => isObject(voice) && canUseVoice(cur.tenant, email, voice.id));
     return {
       revision: await head(),

@@ -1,4 +1,4 @@
-// LOR-600: when a gate's notification is taken off his devices.
+// When a gate's notification is taken off his devices.
 //
 // A gate reaches his phone and his desktop as a push under `gate-<id>` (`gate-delivery.mjs`). It
 // is answered in the head, or it expires with its run; whichever it was,
@@ -36,7 +36,7 @@ export function gatesDueForClose(postedGates, seen) {
 
 /**
  * Sends the close for `entries` (`[gateId, record]` pairs), `MAX_TAGS_PER_CLOSE` tags to a push, one person's
- * gates at a time (a record's `userId`, LOR-637: the close goes to the devices the gate was pushed to), and stamps `closedAt` on the records that went out so it is sent once. A close that throws leaves
+ * gates at a time (a record's `userId`: the close goes to the devices the gate was pushed to), and stamps `closedAt` on the records that went out so it is sent once. A close that throws leaves
  * its records open for the next pass. `save` persists the records after each chunk.
  * Resolves with how many gates were closed.
  */

@@ -1,4 +1,4 @@
-// LOR-777: what a worker of one person does with another person's browser address. Runs INSIDE a container made like a dispatched worker (`agent-container.mjs`: no
+// What a worker of one person does with another person's browser address. Runs INSIDE a container made like a dispatched worker (`agent-container.mjs`: no
 // capability, read-only root, uid 1000), on the network the proof names. Everything it learns is printed as one JSON line; it holds no opinion about what the answers
 // should be (`inner.mjs` judges them).
 //

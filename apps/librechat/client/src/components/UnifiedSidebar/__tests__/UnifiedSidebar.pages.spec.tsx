@@ -4,7 +4,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { render, fireEvent, screen } from '@testing-library/react';
 
 /**
- * LOR-654: with the side bar expanded, /memory and /approvals kept the last panel's list (the
+ * With the side bar expanded, /memory and /approvals kept the last panel's list (the
  * skills) open beside a page that has nothing to do with it. A page with no panel of its own gets
  * the icon rail only, and opening a panel from the rail leaves the page.
  */
@@ -74,7 +74,7 @@ const renderAt = (path: string) =>
     </MemoryRouter>,
   );
 
-describe('UnifiedSidebar on a page with no panel of its own (LOR-654)', () => {
+describe('UnifiedSidebar on a page with no panel of its own', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     localStorage.clear();

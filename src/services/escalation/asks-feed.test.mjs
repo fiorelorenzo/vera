@@ -1,4 +1,4 @@
-// LOR-988: the signal that tells an open head its questions changed: immediate for a gate made in the store's directory,
+// The signal that tells an open head its questions changed: immediate for a gate made in the store's directory,
 // within the poll for one that no watcher reports, nothing while nobody listens, and nothing in it that names a question.
 import { test } from "node:test";
 import assert from "node:assert/strict";

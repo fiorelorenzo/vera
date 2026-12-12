@@ -2,9 +2,9 @@
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * What the coding-agent surfaces (the chips over the composer, the launch card, the sidebar marks, the panel) agree
- * on, without drawing anything (LOR-713 to LOR-715): the states an agent is shown in, each with a word, an icon
+ * on, without drawing anything: the states an agent is shown in, each with a word, an icon
  * and a colour pair, and how a conversation's counts read as one state.
- * Two states that end a run are never one icon (LOR-1052, docs/decisions.md, 2026-12-01): `failed` is a warning triangle in the
+ * Two states that end a run are never one icon (docs/decisions.md, 2026-12-01): `failed` is a warning triangle in the
  * error colour and `stopped` a circle with a square in the quiet grey, which is on purpose: a stopped agent is not an error.
  * Pure, so the rules are testable without a render. The class names are whole literals on purpose: Tailwind finds a
  * class by reading the source, never by assembling it.
@@ -114,7 +114,7 @@ export const isOver = (run: Pick<TenantRun, 'status'>): boolean =>
   run.status !== 'running' && run.status !== 'waiting';
 
 /**
- * What an agent's cost reads as on its card (LOR-724): `final` once the agent ended and reported one, `live` while it runs
+ * What an agent's cost reads as on its card: `final` once the agent ended and reported one, `live` while it runs
  * and reports one so far, `none` when it reports none (an agent that does not report a cost is "none", never zero: `live` says
  * whether it still runs, so the card can say "yet"). A cost of zero the agent did report is a cost.
  */

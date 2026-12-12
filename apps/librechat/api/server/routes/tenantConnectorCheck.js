@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream.
  *
- * The connector wizards' Check step (LOR-772, LOR-773, LOR-785): `POST /api/tenant/connectors/:server/check`. As the signed-in
+ * The connector wizards' Check step: `POST /api/tenant/connectors/:server/check`. As the signed-in
  * person, over the head's own MCP connection, it answers whether a connector of the tenant works:
  *
  *   1. the connection state (connected, needs the person's OAuth sign-in, or error), from the head's own status logic
@@ -17,7 +17,7 @@
  *
  * The outcome is then recorded with the Settings service (`POST /v1/connections/checks/<server>`, bearer plus the signed
  * identity, audience `settings`, as `tenantSettings.js` does), which decides whether this person may record it: a 403 is
- * answered as 403, and a person who only signs in to a shared connector with their own account (LOR-838) has the check
+ * answered as 403, and a person who only signs in to a shared connector with their own account has the check
  * accepted and not recorded. A Settings service that is not configured, unreachable or failing does not fail the check: the
  * answer carries `recorded: false`.
  *

@@ -37,7 +37,7 @@ export default function MCPBuilderPanel() {
     useMCPServerManager({ observeToolAuthorization: panelVisible });
   useMCPRefresh({ enabled: panelVisible && !isLoading && availableMCPServers.length > 0 });
 
-  /** Adding a connector is the tenant file's and an administrator's (LOR-696): a person signs in to the ones they can reach. */
+  /** Adding a connector is the tenant file's and an administrator's: a person signs in to the ones they can reach. */
   const hasCreateAccess =
     useHasAccess({
       permissionType: PermissionTypes.MCP_SERVERS,

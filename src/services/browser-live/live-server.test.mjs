@@ -1,4 +1,4 @@
-// LOR-601: the live service's HTTP surface: who may ask, the stream, the picture, and what it starts.
+// The live service's HTTP surface: who may ask, the stream, the picture, and what it starts.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { request } from "node:http";
@@ -41,7 +41,7 @@ async function service({ key = KEY } = {}) {
     captureTimeoutMs: 300,
   });
   const opts = (p) => ({ reader, readKey: () => key, port: p, tenant, authorize: createAuthorizer({ tenant, tenantId: "t", aud: "browser-live" }), mounts: ["browser"] });
-  // Port 0: the server answers to the port it is given, read once it listens, never one probed and released first (LOR-966).
+  // Port 0: the server answers to the port it is given, read once it listens, never one probed and released first.
   const server = createLiveServer(opts(0));
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const { port } = server.address();
@@ -108,7 +108,7 @@ test("the stream sends the state of every profile, with no address query in it",
   assert.equal(first.profiles[0].tabs[0].picture, null, "a closed panel gets no picture");
 });
 
-test("the activity feed carries who runs and when the tabs moved, a worker's navigation reaches it, and the service takes no picture and reads no history meanwhile (LOR-983)", async () => {
+test("the activity feed carries who runs and when the tabs moved, a worker's navigation reaches it, and the service takes no picture and reads no history meanwhile", async () => {
   const { port, chrome } = await service();
   let moved = false;
   const out = await new Promise((resolve, reject) => {

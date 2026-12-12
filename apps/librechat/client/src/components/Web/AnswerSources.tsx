@@ -9,7 +9,7 @@ import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
 /**
- * LOR-1056. The web sources of one answer, numbered in the order its text first cites them. The citation markers in the text and the
+ * The web sources of one answer, numbered in the order its text first cites them. The citation markers in the text and the
  * list under the answer both read it, so a marker and its row always carry the same number. Absent outside an answer (a
  * citation drawn there keeps the labelled pill it always had).
  */

@@ -107,7 +107,7 @@ const skill: TSkill = {
 const renderDetail = () =>
   render(<SkillDetail skill={skill} onEdit={jest.fn()} onDelete={jest.fn()} />);
 
-describe('a skill’s header in the side panel (LOR-1070, LOR-1079)', () => {
+describe('a skill’s header in the side panel', () => {
   beforeEach(() => {
     mockActive = true;
     mockOrigin = { key: 'authored' };

@@ -1,4 +1,4 @@
-// LOR-641: the credential files of a fresh install. A credential is a file under the tenant's
+// The credential files of a fresh install. A credential is a file under the tenant's
 // credential directory (`docs/tenants.md`); the tenant names it, this makes it. Every value is
 // generated here from `node:crypto` or is one the person typed, is written 0600 inside a 0700
 // directory, is never overwritten (a second run of the installer keeps the first run's secrets:

@@ -1,4 +1,4 @@
-"""Ends one person's Telegram login for the Connections page (LOR-937): signs the session out at Telegram and deletes the account's directory of the volume.
+"""Ends one person's Telegram login for the Connections page: signs the session out at Telegram and deletes the account's directory of the volume.
 
 Run by the Settings service inside the install's idle `telegram-login` container, as `python -u -c <this file>`, with `TELEGRAM_SESSION_NAME` naming the person's session
 (`/app/data/<account>/telegram`) in its environment and the API id and hash it already has. It prints one JSON object and exits:

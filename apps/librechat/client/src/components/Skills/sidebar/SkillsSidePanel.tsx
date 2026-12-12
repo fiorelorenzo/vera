@@ -9,7 +9,7 @@ import SkillListPanel from '../lists/SkillList';
 import FilterSkills from './FilterSkills';
 import { cn } from '~/utils';
 import store from '~/store';
-// TENANT-ONLY (LOR-924): everything that reaches the person, by origin and by destination, and the pinned always-on rules.
+// TENANT-ONLY: everything that reaches the person, by origin and by destination, and the pinned always-on rules.
 import { Chips } from '../library/Chips';
 import { PinnedRules } from '../library/PinnedRules';
 import { useDirectory } from '../library/directory';

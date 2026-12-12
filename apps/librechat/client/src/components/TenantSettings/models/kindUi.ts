@@ -8,7 +8,7 @@ import type { ProviderKind, Service } from './kinds';
 
 type KindIcon = ComponentType<{ className?: string; 'aria-hidden'?: boolean | 'true' | 'false' }>;
 
-/** Claude's own spark (LOR-827), where the kind is Anthropic's API: the endpoint serves Claude. */
+/** Claude's own spark, where the kind is Anthropic's API: the endpoint serves Claude. */
 const ClaudeKindIcon: KindIcon = ({ className }) => createElement(ClaudeIcon, { className });
 
 /** What a person sees for each kind: its icon, its name and one line of what it is. Colour is never the only thing that tells them apart. */

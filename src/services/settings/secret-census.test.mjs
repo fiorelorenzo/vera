@@ -1,4 +1,4 @@
-// LOR-1148: the index of every secret on a realistic installation, built in a temp directory the way an installation looks before its index is written: the index made
+// The index of every secret on a realistic installation, built in a temp directory the way an installation looks before its index is written: the index made
 // at the service's start, a rekey on a copy, and a backup and restore that keep every entry. Never the live state directory.
 import { test } from "node:test";
 import assert from "node:assert/strict";

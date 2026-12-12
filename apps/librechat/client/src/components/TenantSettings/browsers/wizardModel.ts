@@ -1,5 +1,5 @@
 /**
- * The state machine of the browser profile wizard (LOR-774), pure: what the address says, what each step needs before Next, how a site's
+ * The state machine of the browser profile wizard, pure: what the address says, what each step needs before Next, how a site's
  * sign-in is judged from the profile's accounts, and what Cancel does. The wizard keeps nothing the address does not hold, so a reload, the
  * head's restart or a later tab resumes on the same step (`docs/decisions.md`, 2026-10-30). Nothing in the address is a secret: the
  * friendly name, the purpose, the sites, which of them were signed in, and the profile once it exists.
@@ -253,7 +253,7 @@ export const accountOf = (label: string): string | null => /\(([^()]+)\)$/.exec(
 
 /**
  * What Cancel does at this point. Nothing was created before the sign-in step, so it simply leaves; once this wizard made the profile it offers
- * to remove it (the service's own route, LOR-790), and a profile the wizard was only opened on is left as it was.
+ * to remove it (the service's own route), and a profile the wizard was only opened on is left as it was.
  */
 export function cancelPlan(state: WizardState): { offerRemoval: boolean; profile: string | null } {
   return state.fresh && state.profile !== null && state.step !== 'done'

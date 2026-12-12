@@ -22,7 +22,7 @@ const ACCESS = {
     },
   ],
   identityServers: { dispatch: 'dispatch' },
-  // `notes` is a connector Sam added for himself from the Connections page (LOR-838): an owner and nothing that makes it a browser.
+  // `notes` is a connector Sam added for himself from the Connections page: an owner and nothing that makes it a browser.
   serverOwners: {
     'browser-sam': 'sam@example.com',
     'browser-olga': 'olga@example.com',
@@ -164,8 +164,8 @@ describe('a connector the role does not include is never offered', () => {
   });
 });
 
-// LOR-1122: the property the owner field exists for. Two administrators hold every role grant; a connector one of them owns is still reached by that one alone.
-describe('a connector owned by one administrator is refused to another administrator (LOR-1122)', () => {
+// The property the owner field exists for. Two administrators hold every role grant; a connector one of them owns is still reached by that one alone.
+describe('a connector owned by one administrator is refused to another administrator', () => {
   const ADMIN_A = { id: 'u-a', email: 'alpha@example.com' };
   const ADMIN_B = { id: 'u-b', email: 'beta@example.com' };
   const TWO_ADMINS = {

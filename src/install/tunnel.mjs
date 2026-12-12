@@ -1,4 +1,4 @@
-// LOR-768: a locally managed Cloudflare tunnel on the compose profile. A tunnel created with `cloudflared tunnel create` has a credentials file (the JSON
+// A locally managed Cloudflare tunnel on the compose profile. A tunnel created with `cloudflared tunnel create` has a credentials file (the JSON
 // that holds its secret) and a routing table the operator keeps; the install does what the operator did by hand: the credentials file is the tenant's
 // credential `deploy.ingress.tunnelCredentialsRef`, the tunnel is `deploy.ingress.tunnelId`, and the routing table is rendered here for the tenant's own hostnames
 // (`domain` and `domainAliases`), every one to the head. No dashboard step: nothing is set in Cloudflare except the DNS records that point the hostnames at the tunnel.

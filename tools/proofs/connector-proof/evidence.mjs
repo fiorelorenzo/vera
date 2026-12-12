@@ -1,4 +1,4 @@
-// LOR-772, LOR-773: where the key of the key-protected connector is, and where it is not, after the connector proof's steps. Run by `connector-proof.mjs` in a container of the services
+// Where the key of the key-protected connector is, and where it is not, after the connector proof's steps. Run by `connector-proof.mjs` in a container of the services
 // image that mounts what the proof collected in the Docker-in-Docker host read-only at /proof (the key it made, `docker inspect` and `docker logs` of every container, the sweep of the
 // install root) and the tenant's git repository. It counts the exact key string in each place and says which counts are by design.
 //

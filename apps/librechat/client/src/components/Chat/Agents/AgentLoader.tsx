@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The loader of the coding-agent surfaces (LOR-718): three dots in the app's accent that swell and fade in a slow wave, one
+ * The loader of the coding-agent surfaces: three dots in the app's accent that swell and fade in a slow wave, one
  * after the other. It says "an agent is at work" wherever a state icon, a row mark or a pill needs one, and replaces the
  * stock turning circle. It takes the box an icon would (`className` sizes it, `size-3.5` beside text and so on, always
  * given: a default would fight the caller's size, since the class merge does not know `size-*`), so it sits in an icon
@@ -10,7 +10,7 @@
  * It moves only under `prefers-reduced-motion: no-preference` (`motion-safe`). Under reduced motion the three dots stand
  * still at full strength, which reads as an ellipsis: the word beside it carries the state either way. It says nothing to
  * assistive technology (`aria-hidden`): its neighbour is always the state's word. The page waiting for DATA is not this:
- * that is the mark's own check (`components/Loading`, LOR-693).
+ * that is the mark's own check (`components/Loading`).
  */
 import { cn } from '~/utils';
 

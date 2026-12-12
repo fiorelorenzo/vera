@@ -1,4 +1,4 @@
-// LOR-1161: a stdio server that runs a package from a registry (`npx -y mcp-discord`) is a download at every start of the head, of whatever version is newest that day, into a cache that
+// A stdio server that runs a package from a registry (`npx -y mcp-discord`) is a download at every start of the head, of whatever version is newest that day, into a cache that
 // the head's own concurrent starts of that server share: an update that started the next head and synced the agents through it failed with `ERR_MODULE_NOT_FOUND` under
 // `/home/node/.npm/_npx/` (the update to 0.1.0-rc.76, 2026-12-03), a start finding the half of a package another had begun to write. The tenant file therefore has to name the version, and
 // the head's image carries the package already (`deploy/overlay`, `warm-npx.mjs`), so no start downloads anything.
@@ -126,7 +126,7 @@ export function unpinnedStdioPackage(serverName, command, args) {
   for (const spec of specsOf(found)) {
     if (isPinned(spec, found.runner)) continue;
     const call = `${basename(String(command))}${found.runner.subcommand ? ` ${found.runner.subcommand[0]}` : ""}`;
-    return `server "${serverName}": stdio runs \`${call}\` on "${spec}", a package with no exact version, so each start of the head downloads whatever is newest that day and the starts that overlap write into one cache and can read half a package (LOR-1161). Pin it in \`transport.args\`: ${advice(spec, found.runner)}. A git or tarball URL pinned to a full commit is accepted too`;
+    return `server "${serverName}": stdio runs \`${call}\` on "${spec}", a package with no exact version, so each start of the head downloads whatever is newest that day and the starts that overlap write into one cache and can read half a package. Pin it in \`transport.args\`: ${advice(spec, found.runner)}. A git or tarball URL pinned to a full commit is accepted too`;
   }
   return null;
 }

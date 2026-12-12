@@ -25,7 +25,7 @@ const renderSidebar = (expanded: boolean) =>
     />,
   );
 
-describe('the closed side panel (LOR-729)', () => {
+describe('the closed side panel', () => {
   it('is inert as well as aria-hidden, so its search box and buttons leave the tab order', () => {
     renderSidebar(false);
     const nav = screen.getByLabelText('search').closest('nav');

@@ -2,7 +2,7 @@ const express = require('express');
 const request = require('supertest');
 
 /**
- * LOR-655: an announcement that dispatch posts from inside a turn must land after that turn's
+ * An announcement that dispatch posts from inside a turn must land after that turn's
  * answer, never as its sibling (docs/head/notifications.md, "The out-of-band message channel").
  */
 
@@ -93,7 +93,7 @@ const until = async (condition) => {
 const saved = (text) =>
   mockSaveMessage.mock.calls.map(([, m]) => m).find((m) => m.content[0].text === text);
 
-describe('POST /api/tenant/inbox while a turn is answering (LOR-655)', () => {
+describe('POST /api/tenant/inbox while a turn is answering', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     process.env = { ...originalEnv, TENANT_INBOX_TOKENS: JSON.stringify({ 'token-a': USER }) };

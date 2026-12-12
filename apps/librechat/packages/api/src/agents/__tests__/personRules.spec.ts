@@ -42,7 +42,7 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-describe('fillPersonRules (LOR-920)', () => {
+describe('fillPersonRules', () => {
   it("with no rules files the instructions are today's, without markers", async () => {
     const out = await fillPersonRules(RENDERED, { id: 'alice' }, env());
     expect(out).toBe(TODAYS);

@@ -144,7 +144,7 @@ export default function ModelSelector({ startupConfig, disabled }: ModelSelector
     return null;
   }
 
-  // TENANT-ONLY (LOR-761): the person's role has the voice picker off, so every new chat starts on their start voice
+  // TENANT-ONLY: the person's role has the voice picker off, so every new chat starts on their start voice
   // (`modelSpecs`' default) and there is nothing to pick. The list stays in the config for the conversations already on
   // another voice. Absent (a head that predates the switch): shown, as before.
   if (startupConfig?.voicePicker === false) {

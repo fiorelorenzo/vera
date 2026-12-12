@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// LOR-800: the Google wizard's server side, proven in a Docker-in-Docker host: a Google account is added from the connector catalog with no edit of the tenant file (the client file, the change,
+// The Google wizard's server side, proven in a Docker-in-Docker host: a Google account is added from the connector catalog with no edit of the tenant file (the client file, the change,
 // the job that recreates the `gws-accounts` container), signed in through Google's consent page and the address the person's browser ended on, checked as the person, and the secrets of the
 // sign-in appear nowhere they should not. The real Google Workspace server (workspace-mcp 1.28.0) runs; only Google itself is a double.
 //

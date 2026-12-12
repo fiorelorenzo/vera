@@ -10,10 +10,10 @@ const url = (path: string) => `${apiBaseUrl()}/api/tenant/settings${path}`;
 
 export type BrowserProfile = {
   name: string;
-  /** `operator`: the tenant file's own; `made`: made from Settings (LOR-932). */
+  /** `operator`: the tenant file's own; `made`: made from Settings. */
   kind?: 'operator' | 'made';
   owner: string | null;
-  /** The line its owner wrote for what it is for (LOR-932), or null. */
+  /** The line its owner wrote for what it is for, or null. */
   purpose?: string | null;
   /** The signed-in person is its owner. */
   mine: boolean;
@@ -24,7 +24,7 @@ export type BrowserProfile = {
   /** The ids of the voices that mount it. */
   voices?: string[];
   createdHere: boolean;
-  /** The name a person gave it (LOR-844), or null. The id above never changes. */
+  /** The name a person gave it, or null. The id above never changes. */
   label: string | null;
   /** The browser panel's name for it, in each language (its connector's title without the word "Chrome"); the display name when no name was given. */
   mountLabel: { it: string | null; en: string | null } | null;
@@ -129,7 +129,7 @@ export type BrowserUpdate = {
 };
 
 /**
- * Who has a profile, which voices use it and what it is for (LOR-932): giving it away is `settings.write`'s, choosing its voices the owner's
+ * Who has a profile, which voices use it and what it is for: giving it away is `settings.write`'s, choosing its voices the owner's
  * among the voices they may use. A change to the voices is a change of the configuration, so it answers the job that applies it.
  */
 export function useUpdateBrowser() {
@@ -152,7 +152,7 @@ export function useRemoveBrowser() {
   );
 }
 
-/** Gives a profile a display name, or takes it back with an empty one (LOR-844). The id, the container and the connectors do not change; nothing restarts. */
+/** Gives a profile a display name, or takes it back with an empty one. The id, the container and the connectors do not change; nothing restarts. */
 export function useRenameBrowser() {
   const refresh = useRefreshBrowsers();
   return useMutation<{ profile: BrowserProfile }, unknown, { name: string; label: string }>(
@@ -177,7 +177,7 @@ export function useImportCookies() {
   );
 }
 
-/** The person says they are signed in to a site the browser could not show (LOR-774): kept by the service as a note, with the account they typed. */
+/** The person says they are signed in to a site the browser could not show: kept by the service as a note, with the account they typed. */
 export function useConfirmAccount() {
   const refresh = useRefreshBrowsers();
   return useMutation<

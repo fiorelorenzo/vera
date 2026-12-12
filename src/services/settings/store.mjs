@@ -1,4 +1,4 @@
-// LOR-634: the versioned store of one tenant's configuration: git, because it gives a history, a diff and an undo for
+// The versioned store of one tenant's configuration: git, because it gives a history, a diff and an undo for
 // free and the operator can read it with the tools they already have.
 //
 // Where the repository is. A tenant directory that is already in a repository of its own (its own `.git`, or the tenants

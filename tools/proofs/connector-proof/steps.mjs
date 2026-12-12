@@ -1,4 +1,4 @@
-// LOR-772, LOR-773: what the connector proof (`tools/proofs/connector-proof.mjs`) does INSIDE the installation, in a container of the services image with the installation's root
+// What the connector proof (`tools/proofs/connector-proof.mjs`) does INSIDE the installation, in a container of the services image with the installation's root
 // mounted at its own path and on the host network (so 127.0.0.1 is the head and the Settings service, and the dind's hosts file names the stand-ins). Every request goes through a door
 // a person uses: the Settings service's HTTP API (the bearer the head holds and the signed identity of the person) and the head's own routes (the person's session, minted inside the
 // head by the runner). Nothing here reads a credential file but to call those. The key of the key-protected connector is read from /proof/key, used as a person types it, and counted in

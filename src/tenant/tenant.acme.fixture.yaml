@@ -1,5 +1,5 @@
 # A test fixture, not a live config: an invented client-shape tenant exercising a
-# bedrock, google-sso, several-connector tenant with no agents and no browser (LOR-408). It lets
+# bedrock, google-sso, several-connector tenant with no agents and no browser. It lets
 # `tenant-acme.test.mjs` run without any private tenant directory being present.
 #
 # Every credential ref below names a file that is never read in this package's own tests
@@ -26,7 +26,7 @@ brand:
         fg: "#2C1D71"
         bg: "#F1F4F8"
         ring: "#2C1D71"
-  # A `kind: logo` mark (LOR-409).
+  # A `kind: logo` mark.
   # `tenant-acme.test.mjs` writes a stand-in SVG at this path in its throwaway tenant
   # dir; the logo the path names in a deployed tenant is the client's own mark.
   mark:
@@ -88,7 +88,7 @@ models:
     maxContextTokens: 200000
     maxOutputTokens: 32000
 
-# LOR-412: the three vendor connectors. `crm-acme` and `slack-acme` authenticate
+# The three vendor connectors. `crm-acme` and `slack-acme` authenticate
 # per user through LibreChat's own OAuth (`auth.kind: oauth`, the S4 shape: each user's
 # token lives in Mongo under their own id, so a salesperson's CRM answers with their own
 # deals and a marketer's Slack with their own channels); `campaigns-acme` cannot be per
@@ -120,7 +120,7 @@ servers:
     healthcheck:
       tool: get_user_details
       args: {}
-    # LOR-422's per-server write declaration. Every write-capable tool on HubSpot's
+    # The per-server write declaration. Every write-capable tool on HubSpot's
     # published list carries the `manage_` prefix (all `get_`/`search_`/`query_`/`read_`/
     # `render_`/`discover_`/`tool_guidance` are read or display only), so the gate is the
     # family glob rather than eleven hand-copied names: a `manage_` tool HubSpot ships
@@ -129,7 +129,7 @@ servers:
     # own, but that one is inside the server's flow, not a gate this tenant can rely on.
     writeTools:
       - manage_*
-    # LOR-557 (mechanism LOR-510): the inverse half. `manage_*` above names the writes HubSpot
+    # The `gateUnclassified` mechanism: the inverse half. `manage_*` above names the writes HubSpot
     # ships today; `gateUnclassified` makes anything it ships tomorrow under another name (and
     # `submit_feedback`, which sends text to HubSpot) a click too, until it is listed here as a
     # read. Exactly the 19 read/display tools of HubSpot's published list
@@ -179,7 +179,7 @@ servers:
     healthcheck:
       tool: slack_search_emojis
       args: {}
-    # LOR-557 (mechanism LOR-510): every Slack tool not listed here asks. The 13 names are the
+    # The `gateUnclassified` mechanism: every Slack tool not listed here asks. The 13 names are the
     # read-only tools the 20-scope list above grants (measured, see `tool-cost.mjs`
     # BUDGET_ONLY); docs.slack.dev/ai/slack-mcp-server documents the tool families but not the
     # wire names, so a Slack read tool absent from this list (e.g. get reactions) asks until
@@ -233,7 +233,7 @@ servers:
         - "*send_*"
         - "*unblock_contact"
         - "*upsert_*"
-    # LOR-557 (mechanism LOR-510): the reads of Brevo's published surface are exactly
+    # The `gateUnclassified` mechanism: the reads of Brevo's published surface are exactly
     # `brevo_get_*` (27 of 51 tools, docs/servers/shared-key-readonly.md); everything else asks, and
     # the `approval.deny` globs above still refuse the writes outright (deny outranks allow).
     # Brevo publishes no per-tool list in its docs (developers.brevo.com/docs/mcp-protocol names
@@ -242,7 +242,7 @@ servers:
     readTools:
       - brevo_get_*
     limit: "Brevo: un unico account marketing condiviso per tutta l'azienda; niente di ciò che legge o fa qui è privato, e ogni strumento che modifica campagne o contatti è disattivato."
-# LOR-411: the per-user Google Workspace connector. `auth.kind: oauth-user` means THIS
+# The per-user Google Workspace connector. `auth.kind: oauth-user` means THIS
 # deployment runs the authorization server itself (the `gws` compose service, loopback 8780),
 # and each user authorizes with their own account; the credential refs name the tenant's Google
 # OAuth client for the SERVER, not a token for the head. A deployed tenant
@@ -300,7 +300,7 @@ voices:
       slack-acme: []
       gws: []
       # The same 24 tools `approval.deny` refuses at runtime, denied a second time here so
-      # the sync never puts them in front of the model at all: LOR-412's read-only mount is
+      # the sync never puts them in front of the model at all: this read-only mount is
       # belt (surface) and braces (runtime) together, because this server's credential is
       # shared and an accidental write is every user's accident. `docs/servers/shared-key-readonly.md`
       # carries the re-derivation step for both lists.
@@ -341,10 +341,10 @@ features:
   inboxPush: false
   budgetGuard: false
   meilisearch: true
-  # LOR-762: suggested first messages under the greeting. On here: the model is the Bedrock title model, an API-key-style provider.
+  # suggested first messages under the greeting. On here: the model is the Bedrock title model, an API-key-style provider.
   quickPrompts: true
 
-# LOR-762: the settings of the quick prompts. A person with no conversation yet sees the fixed prompts, in the tenant's language.
+# The settings of the quick prompts. A person with no conversation yet sees the fixed prompts, in the tenant's language.
 quickPrompts:
   max: 4
   fallback:
@@ -355,7 +355,7 @@ quickPrompts:
 credentials:
   GOOGLE_OIDC_CLIENT_ID: google-oidc-client-id.secret
   GOOGLE_OIDC_CLIENT_SECRET: google-oidc-client-secret.secret
-  # LOR-412: the two per-user OAuth clients (name and secret of the vendor-registered
+  # The two per-user OAuth clients (name and secret of the vendor-registered
   # apps; the per-user tokens themselves live in Mongo, never on disk here) and Brevo's
   # one shared account key. Real ref names in the live tenant file; these filenames are not.
   CRM_ACME_CLIENT_ID: crm-acme-client-id.secret
@@ -363,13 +363,13 @@ credentials:
   SLACK_ACME_CLIENT_ID: slack-acme-client-id.secret
   SLACK_ACME_CLIENT_SECRET: slack-acme-client-secret.secret
   CAMPAIGNS_ACME_MCP_TOKEN: campaigns-acme-mcp-token.secret
-  # LOR-411: the gws compose service's own Google OAuth client (the AS's, not the head's -
+  # The gws compose service's own Google OAuth client (the AS's, not the head's -
   # see the server block above for why the names differ), aliased to the names the image reads
   # by render-env.mjs's CREDENTIAL_ENV_ALIASES.
   GOOGLE_MCP_CLIENT_ID: google-mcp-client-id.secret
   GOOGLE_MCP_CLIENT_SECRET: google-mcp-client-secret.secret
 
-# LOR-419 (absorbs SEN-34): twenty non-technical users sharing one Bedrock account, so a
+# Twenty non-technical users sharing one Bedrock account, so a
 # per-user spend ceiling is a tenant concern here in a way it is not for a personal tenant (whose own
 # guard is features.budgetGuard, and whose fixture therefore leaves `spend` unset). The
 # numbers below are LibreChat credits, not euros (see tenant.example.yaml's `spend` comment

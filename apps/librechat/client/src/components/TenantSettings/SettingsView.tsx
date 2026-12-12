@@ -290,14 +290,14 @@ export default function SettingsView() {
   const { id: askedId, section, tab } = areaFor(params.get('area'));
   const knownOwn = own.find((a) => a.id === askedId);
   const knownAdmin = knownOwn ? undefined : areas.find((a) => a.id === askedId);
-  /** Until the startup config has arrived (or failed) nothing is known yet: the area keeps loading instead of saying "no access" (LOR-1124). */
+  /** Until the startup config has arrived (or failed) nothing is known yet: the area keeps loading instead of saying "no access". */
   const denied =
     (startupConfig !== undefined || startupFailed) &&
     (!enabled ||
       (state.isError && errorStatus(state.error) !== undefined && errorStatus(state.error)! < 500));
   /**
    * The address names an area of the installation that is not known to be offered: Backup and Updates are offered only after the Settings service and a query of
-   * their own, Skills after the startup config. While that is pending the page keeps its one loader instead of showing another section first (LOR-1133); when the
+   * their own, Skills after the startup config. While that is pending the page keeps its one loader instead of showing another section first; when the
    * startup config failed it says the settings are unavailable; a query that failed or answered "no" settles it and the page falls back to a section of the person's own.
    */
   const offerPending = (id: string): boolean => {

@@ -1,4 +1,4 @@
-// LOR-764: the screen of a container browser, for the person who takes it over.
+// The screen of a container browser, for the person who takes it over.
 //
 // The container runs its Chrome on an X display served by Xtigervnc (entrypoint.mjs). The VNC server takes no password and
 // listens on the container's own loopback; this file is the only way out of it, and it is shut until a handoff opens it:

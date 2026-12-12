@@ -35,7 +35,7 @@ const HEADINGS = {
 } as const;
 
 /**
- * The wizard of a person's own WhatsApp or Telegram account (LOR-937), the connector wizard whose catalog entry is `messaging`: Choose, Add, Link.
+ * The wizard of a person's own WhatsApp or Telegram account, the connector wizard whose catalog entry is `messaging`: Choose, Add, Link.
  * Each person has one account of each kind, so a card of a kind they hold reads "Added" and is not picked again. Add sends one request, which adds the
  * person's own server on their voices and starts the job that runs it; the Link step opens the dialog that links it once the job is done, and closing
  * the dialog leaves the wizard. Telegram needs the installation's one application (API id and hash): while it is missing an administrator saves it

@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY (LOR-761): the voice picker is drawn for a person whose role has it on and absent for one whose role has it off,
+ * TENANT-ONLY: the voice picker is drawn for a person whose role has it on and absent for one whose role has it off,
  * whatever the list of voices holds (the list stays for the conversations already on another voice).
  */
 import React from 'react';

@@ -2,7 +2,7 @@ import type { HistoryEntry } from './model';
 import { actorOf } from './model';
 
 /**
- * What the learner and the coding agents changed across the person's skills (LOR-1079), read from the library's history: one item per commit that
+ * What the learner and the coding agents changed across the person's skills, read from the library's history: one item per commit that
  * wrote, edited or deleted a skill and whose actor is not the person. The skill's name is in the commit's subject (`skill(<library>/<name>): update`);
  * an undo commit names none, and says which commit it takes back, so that one is shown as undone and not offered again.
  */

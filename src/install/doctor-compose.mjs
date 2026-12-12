@@ -1,4 +1,4 @@
-// LOR-641: what `veractl doctor` proves on the compose profile, where the services are containers and not units.
+// What `veractl doctor` proves on the compose profile, where the services are containers and not units.
 //
 //   checkComposeServices  every service the tenant's features enable (and the ingress service its `deploy.ingress` asks
 //                         for) is a running container whose health, if the image defines one, is not `unhealthy`
@@ -28,7 +28,7 @@ export function defaultPs({ compose, outDir }) {
 }
 
 /**
- * LOR-783: the same map from the daemon's own API, through the read-only guard's socket (`docker-guard.mjs`, `DOCKER_GUARD_MODE=monitor`), for a container that has no `docker`
+ * The same map from the daemon's own API, through the read-only guard's socket (`docker-guard.mjs`, `DOCKER_GUARD_MODE=monitor`), for a container that has no `docker`
  * binary and no compose file. One list call, filtered to the project's label; the health is the word in the row's `Status` (`Up 3 minutes (unhealthy)`).
  *
  * @param {{ socket: string, project: string, timeoutMs?: number }} args
@@ -59,7 +59,7 @@ export function guardedPs({ socket, project, timeoutMs = 10_000 }) {
 /** The compose services this tenant is expected to be running; each guard starts with the service it serves, under its profile. */
 export function expectedServices(tenant, { clientsDir }) {
   const values = serviceValues(tenant, { clientsDir });
-  // LOR-766: and the containers of the servers the tenant has the install host (the Google accounts, OpenWA, Telegram's server and its gate).
+  // And the containers of the servers the tenant has the install host (the Google accounts, OpenWA, Telegram's server and its gate).
   return [...profilesFor(tenant, values).flatMap((name) => (name === "browser-broker" ? [name, "docker-guard"] : name === "dispatch" ? [name, "docker-guard-agents", "agents-probe"] : name === "settings" ? [name, "docker-guard-settings"] : name === "self-monitor" ? [name, "docker-guard-monitor"] : [name])), ...hostedServices(tenant)];
 }
 
@@ -73,7 +73,7 @@ export function checkComposeServices(tenant, { compose, outDir, home = homedir()
   return judgeComposeServices(tenant, psFn({ compose, outDir: state }), { clientsDir });
 }
 
-/** What an unhealthy container of the project means for a person (LOR-816): these are the containers whose health is a path a host firewall used to cut. */
+/** What an unhealthy container of the project means for a person: these are the containers whose health is a path a host firewall used to cut. */
 const UNHEALTHY_MEANS = {
   "agents-probe": "a coding agent's container cannot reach dispatch, the memory gate or the model relay (`veractl doctor` names which)",
   "hindsight-relay": "Hindsight cannot reach its model relay (the gate's model-relay.sock is not serving)",
@@ -83,7 +83,7 @@ const UNHEALTHY_MEANS = {
 
 /** The verdicts, given what `ps` saw (`null` when compose could not be asked). */
 export function judgeComposeServices(tenant, seen, { clientsDir }) {
-  // The door the head is reached at (LOR-779) is there on an installation that has had its first update or was made with one, and not on an older one: a door that exists must be running,
+  // The door the head is reached at is there on an installation that has had its first update or was made with one, and not on an older one: a door that exists must be running,
   // and a head nobody can reach because its door is gone fails the ingress check, which asks for the head where a person does.
   const wanted = [...expectedServices(tenant, { clientsDir }), ...(seen?.has("head-switch") ? ["head-switch"] : [])];
   if (seen === null) return wanted.map((name) => ({ name: `vera-${name}`, status: "fail", reason: "docker compose could not be asked" }));

@@ -11211,7 +11211,7 @@ describe('per-call onResult reporting', () => {
   });
 });
 
-/** Product patch (LOR-1139): a step's calls to a sequential server (a browser) run in the order written. */
+/** Product patch: a step's calls to a sequential server (a browser) run in the order written. */
 describe('createToolExecuteHandler, calls to a sequential server', () => {
   function orderedTool(
     name: string,

@@ -1,4 +1,4 @@
-// Text a tenant may give in more than one language (LOR-571).
+// Text a tenant may give in more than one language.
 //
 // A translatable field is either a string, which is the text in the tenant's default language
 // (`locale.default`) and the only text there is, or a map keyed by language tag. Every field a

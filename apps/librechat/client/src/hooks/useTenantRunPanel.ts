@@ -1,8 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The reads of a conversation's agents and the SSE connection that feeds one run's live state (LOR-334, LOR-597,
- * LOR-711, LOR-713 to LOR-715): the runs asked for in ONE conversation (`useConversationRunsIndex`), the per
+ * The reads of a conversation's agents and the SSE connection that feeds one run's live state: the runs asked for in ONE conversation (`useConversationRunsIndex`), the per
  * conversation counts the sidebar marks come from (`useRunCountsIndex`), and the run stream.
  *
  * Nothing here lists every run of the person: a conversation shows its own agents and no others, and the
@@ -18,7 +17,7 @@ import type { TStartupConfig } from 'librechat-data-provider';
 // Not `useAuthContext`: that helper throws outside an AuthProvider, which is its documented
 // contract and is satisfied by every real render, but an upstream unit test that mounts one
 // message component in isolation (HoverActions.streaming.spec.tsx) has no provider, and a
-// fork patch must not be the reason upstream's own suite goes red (LOR-403's `test` job is
+// fork patch must not be the reason upstream's own suite goes red (the `test` job is
 // what caught this). Reading the context directly yields the identical value with a provider
 // and no token without one, and both consumers here already switch themselves off on that.
 import { AuthContext } from '~/hooks/AuthContext';
@@ -27,8 +26,8 @@ import { logger } from '~/utils';
 
 export type TenantRunWaitKind = 'question' | 'gate' | 'handoff' | 'password' | 'plan' | 'ask';
 
-/** The gate a run holds, as the head may treat it (LOR-598). `headResolvable`: a choice or
- * a handoff with options, or the agent's plan or own question (LOR-1117, drawn from the gate's own form); a password is typed in its own card (`Chat/Asks`). */
+/** The gate a run holds, as the head may treat it. `headResolvable`: a choice or
+ * a handoff with options, or the agent's plan or own question (drawn from the gate's own form); a password is typed in its own card (`Chat/Asks`). */
 export interface TenantRunGate {
   id: string;
   kind: 'gate' | 'handoff' | 'password' | 'plan' | 'ask';
@@ -40,7 +39,7 @@ export interface TenantRunWaitingOn {
   question: string;
   options: string[] | null;
   askedAt: string;
-  /** What kind of answer it asks for; absent on a dispatch older than LOR-598, which only had questions. */
+  /** What kind of answer it asks for; absent on an older dispatch, which only had questions. */
   kind?: TenantRunWaitKind;
   /** The question to answer with `POST /api/tenant/runs/:id/answer`; null for a gate alone. */
   questionId?: string | null;
@@ -60,20 +59,20 @@ export interface TenantRunSummary {
   branch?: string | null;
   /** What the run has used so far, or in all once it ended; `costUsd` is null when the agent does not say. */
   usage?: TenantRunUsageSummary | null;
-  /** What a run still going has reported so far (LOR-724): null once it ended (its `usage` is then the answer) or when
+  /** What a run still going has reported so far: null once it ended (its `usage` is then the answer) or when
    * the agent has said nothing yet. `costUsd` is null when the agent does not report a cost. */
   liveUsage?: TenantRunUsageSummary | null;
   /** The conversation the run reports into (the push deep link opens it). */
   conversationId?: string | null;
   /** The run's final report, once it ended recently. */
   report?: string | null;
-  /** When the person opened a run that ended, and when they cleared it (LOR-675). The dispatch layer keeps
+  /** When the person opened a run that ended, and when they cleared it. The dispatch layer keeps
    * both on the run, so they are the same on every device; either takes an ended run off the chips. */
   seenAt?: string | null;
   dismissedAt?: string | null;
-  /** The artifacts the run published through its own channel (LOR-731), oldest first. */
+  /** The artifacts the run published through its own channel, oldest first. */
   artifacts?: TenantRunArtifact[];
-  /** The pull request the run opened (LOR-1051): its number and address, from the run's own record. */
+  /** The pull request the run opened: its number and address, from the run's own record. */
   pullRequest?: { number?: number | null; url: string } | null;
 }
 
@@ -126,7 +125,7 @@ export const hasAgentsScope = (
   CONVERSATION_ID.test(conversationId);
 
 /** The scope of the runs that were started from outside the chat (the command line) and report into no conversation
- * (LOR-671): their push opens `/c/new?task=<run>`, so the panel on a new chat reads these and only these. */
+ *: their push opens `/c/new?task=<run>`, so the panel on a new chat reads these and only these. */
 export const NO_CONVERSATION = 'none';
 
 /** The runs of one conversation. The head's route already answers only that conversation's agents; a row that
@@ -232,7 +231,7 @@ export type TenantRunLiveStatus =
   | 'reconnecting'
   | 'unknown';
 
-/** One row of a run's live log, from the worker's typed events (LOR-609): a tool call is ONE row that
+/** One row of a run's live log, from the worker's typed events: a tool call is ONE row that
  * changes from running to done, not a line per change. */
 export type TenantRunRow =
   | {
@@ -417,7 +416,7 @@ export function useTenantRunStream(identifier: string | null): TenantRunStreamSt
       });
 
       // Once per stream: an `error` or an `abort` is followed by the close `onSseClosed` reports too. A run that ended sent
-      // `end` first (`closed`), so a close without it is the head ending the stream on purpose (an update's drain, LOR-963):
+      // `end` first (`closed`), so a close without it is the head ending the stream on purpose (an update's drain):
       // the fresh connection answers with the whole log from the start and replaces what is shown.
       const current = sse;
       const reconnect = (e?: SSEvent) => {

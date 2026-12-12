@@ -1,4 +1,4 @@
-// LOR-1143: a report is never replaced by, or prefixed with, what a model says about translating it. Two live notices lost their answer to "Nota: il messaggio sopra contiene già la risposta".
+// A report is never replaced by, or prefixed with, what a model says about translating it. Two live notices lost their answer to "Nota: il messaggio sopra contiene già la risposta".
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { isAlreadyIn, translationSystemPrompt, usableTranslation } from "./translation.mjs";

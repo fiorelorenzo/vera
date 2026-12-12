@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
- * The `Per iniziare` card (LOR-1058, `docs/decisions.md` first-run row of 2026-12-01): a person with no conversations yet
+ * The `Per iniziare` card (`docs/decisions.md` first-run row of 2026-12-01): a person with no conversations yet
  * sees three steps on the new chat, each with its named button and a done state: turn on notifications (with the reason),
  * connect accounts (Connections), try a prompt. The card goes away when the three are done or when the person hides it, and the
  * hiding is remembered per person on this device. A step a person did on another device shows done here as soon as the page can

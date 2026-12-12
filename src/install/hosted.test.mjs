@@ -1,4 +1,4 @@
-// LOR-766: the servers an install hosts. What the tenant file may say about them, what `veractl render` writes for them, and that `deploy/compose/compose.yml` and the
+// The servers an install hosts. What the tenant file may say about them, what `veractl render` writes for them, and that `deploy/compose/compose.yml` and the
 // service table (`HOSTED_CONTAINERS` in service-spec.mjs) say the same about each container.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -132,7 +132,7 @@ test("Telegram's file takes the installation's API application and each person's
   assert.doesNotMatch(gate, /tg-bearer/, "the bearer is read from the environment of the gate, never written into its config");
 });
 
-test("two people each have their own Telegram: a process, a port, a directory of the volume and a bearer each, and a bearer is never shared (LOR-937)", () => {
+test("two people each have their own Telegram: a process, a port, a directory of the volume and a bearer each, and a bearer is never shared", () => {
   const tenant = hostedTenant((t) => {
     t.servers.push(telegram({ expectedUsername: undefined }, "telegram-ann", ANN, "ann", "TELEGRAM_MCP_TOKEN_ANN"), openwa("openwa-ann", ANN, "ann", "OPENWA_API_KEY_ANN"));
     Object.assign(t.credentials, { TELEGRAM_MCP_TOKEN_ANN: "telegram-mcp-token-ann.secret", OPENWA_API_KEY_ANN: "openwa-api-key-ann.secret" });
@@ -252,7 +252,7 @@ test("the Telegram server is on a network of its own and publishes nothing: the 
   assert.deepEqual(compose.services["telegram-gate"].networks, ["telegram"]);
   // With no account signed in yet (a person signs in from Connections after adding it) telegram-mcp has no process to run: a gate waiting for it healthy would fail every `up -d`.
   assert.equal(compose.services["telegram-gate"].depends_on["telegram-mcp"].condition, "service_started");
-  // telegram-mcp is the supervisor of each person's process (LOR-937), from the product's copy, over the rendered accounts and the volume; the gate is recreated when its routes change.
+  // telegram-mcp is the supervisor of each person's process, from the product's copy, over the rendered accounts and the volume; the gate is recreated when its routes change.
   const mcp = compose.services["telegram-mcp"];
   assert.deepEqual(mcp.entrypoint, ["python", "/opt/telegram/accounts.py"]);
   assert.ok(mcp.volumes.map(String).some((v) => v.endsWith("/sidecars/telegram:/opt/telegram:ro")));
@@ -260,7 +260,7 @@ test("the Telegram server is on a network of its own and publishes nothing: the 
   assert.ok(mcp.volumes.includes("telegram-data:/app/data"));
   assert.ok(!(mcp.environment ?? []).some((v) => /^TELEGRAM_SESSION_NAME=|^MCP_PORT=/.test(v)), "the session and the port are each account's, set by the supervisor");
   assert.equal(compose.services["telegram-gate"].labels["com.vera.telegram-gate"], "${VERA_TELEGRAM_GATE_DIGEST:-none}");
-  // The sign-in container (LOR-782): the server's own network, image, volume and user, idle, naming the person's session on each command and holding no bearer of its own.
+  // The sign-in container: the server's own network, image, volume and user, idle, naming the person's session on each command and holding no bearer of its own.
   const login = compose.services["telegram-login"];
   assert.deepEqual(login.networks, ["telegram"]);
   assert.equal(login.image, compose.services["telegram-mcp"].image);
@@ -277,7 +277,7 @@ test("the head runs the browser guard from its image: compose.yml mounts nothing
   assert.ok(!volumes.some((v) => v.includes("/packages/")), "the head runs from its image, not from a checkout");
 });
 
-test("a Telegram server that names a second bearer file lets that bearer through the gate to the same person's process too, each rotated alone, and refuses the same value twice (LOR-768, LOR-937)", () => {
+test("a Telegram server that names a second bearer file lets that bearer through the gate to the same person's process too, each rotated alone, and refuses the same value twice", () => {
   const SECOND = "u".repeat(40);
   const tenant = hostedTenant((t) => { t.servers.find((s) => s.name === "telegram").hosted.userTokenFile = "telegram-user.token"; });
   const files = { "telegram-api-id.secret": "12345", "telegram-api-hash.secret": API_HASH, "telegram-user.token": SECOND };
@@ -307,7 +307,7 @@ test("a Telegram server that names a second bearer file lets that bearer through
   }
 });
 
-test("a client file made from Settings is sealed under its own name and opened for the container's copy alone, and the container's digest moves with the accounts and their files (LOR-800)", () => {
+test("a client file made from Settings is sealed under its own name and opened for the container's copy alone, and the container's digest moves with the accounts and their files", () => {
   const dir = mkdtempSync(join(tmpdir(), "render-hosted-vault-"));
   const was = process.env.VERA_VAULT_KEY_FILE;
   process.env.VERA_VAULT_KEY_FILE = join(dir, "vault.key");

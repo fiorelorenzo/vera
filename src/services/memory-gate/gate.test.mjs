@@ -253,7 +253,7 @@ test("delete_bank, clear_memories and update_bank are refused (MCP, alone or in 
   assert.equal((await call("/v1/default/banks/sam/memories", { method: "DELETE" })).status, 403);
   assert.equal((await call("/v1/default/banks/sam/observations", { method: "DELETE" })).status, 403);
   assert.equal((await call("/v1/default/banks/sam", { method: "PATCH", body: {} })).status, 403);
-  // Hindsight 1.2's whole-bank routes (LOR-888): an archive in or out, a copy into an unguarded bank, a name pointed at this bank.
+  // Hindsight 1.2's whole-bank routes: an archive in or out, a copy into an unguarded bank, a name pointed at this bank.
   for (const [method, path] of [["POST", "/transfer/import"], ["POST", "/transfer/export"], ["POST", "/clone"], ["POST", "/aliases"], ["PATCH", "/aliases/x"], ["DELETE", "/aliases/x"], ["GET", "/aliases"]]) {
     assert.equal((await call(`/v1/default/banks/sam${path}`, { method, ...(method === "GET" || method === "DELETE" ? {} : { body: {} }) })).status, 403, `${method} ${path}`);
   }
@@ -493,7 +493,7 @@ test("when the policy cannot be written the request is 503, nothing is forwarded
   assert.equal(seen.length, 1);
 });
 
-// LOR-934: one memory server for the person, and the voice that writes through it says whose tags a write carries. The head names the agent in each call's `_meta`
+// One memory server for the person, and the voice that writes through it says whose tags a write carries. The head names the agent in each call's `_meta`
 // (a tool's own arguments cannot reach it); the gate maps the agent to a voice's tags (`voices`), and a caller that is not the head is never given a voice's.
 const AGENT_META = "vera/agentId";
 const rpcAs = (agent, name, args, id = 1) => ({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args, _meta: { [AGENT_META]: agent } } });

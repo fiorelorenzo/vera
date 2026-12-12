@@ -1,4 +1,4 @@
-// LOR-800: the Google wizard proof's stand-in for Google (`stub-google.mjs`), against a real HTTPS client with a throwaway CA and the request shapes google-auth-oauthlib sends (the
+// The Google wizard proof's stand-in for Google (`stub-google.mjs`), against a real HTTPS client with a throwaway CA and the request shapes google-auth-oauthlib sends (the
 // authorization request with PKCE S256 and `login_hint`, the code exchange with the client's id and secret in the body, the refresh): the strictness that makes a wrong client or a wrong
 // verifier fail, who is signed in, and that the log holds no secret. No Docker.
 import test from "node:test";

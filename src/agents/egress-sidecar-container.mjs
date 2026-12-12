@@ -1,4 +1,4 @@
-// LOR-1170: the egress sidecar of a run, as a container the run's supervisor makes through the agents guard (`docker-guard.mjs`, `checkEgressCreate`).
+// The egress sidecar of a run, as a container the run's supervisor makes through the agents guard (`docker-guard.mjs`, `checkEgressCreate`).
 //
 // One per run, of the worker image, named `<agent prefix><run slug>-<id>--egress`. It is created on the route-out network (`VERA_AGENT_EGRESS_NETWORK`, `vera-agents`), joined to the internal
 // network the agent's containers are on (`VERA_AGENT_NETWORK`, `vera-agent-runs`) before it starts, and given the agents' socket directory read-only, which is how it reaches the run's

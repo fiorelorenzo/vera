@@ -580,7 +580,7 @@ export namespace Agents {
     | AskUserQuestionInterruptPayload;
 
   /**
-   * What a button of a composed approval card does (LOR-991). A paused call's card carries only these three:
+   * What a button of a composed approval card does. A paused call's card carries only these three:
    * `approve` resumes the call, `decline` and `reply` resume it with `reject` (a `reply` sends its label as the person's note).
    */
   export type ApprovalCardEffect = 'approve' | 'decline' | 'reply';
@@ -602,7 +602,7 @@ export namespace Agents {
   }
 
   /**
-   * An approval card the card composer model wrote for one paused tool call (LOR-993). The client reads it from the pending action;
+   * An approval card the card composer model wrote for one paused tool call. The client reads it from the pending action;
    * the effects of its buttons are held again, server-only, in {@link ApprovalCardBinding}.
    */
   export interface ApprovalCard {
@@ -701,7 +701,7 @@ export namespace Agents {
      * eligibility against them before remembering a tool.
      */
     toolApprovalAliases?: Array<{ name: string; aliasName: string }>;
-    /** The card the composer model wrote for this pause, when it answered in time (LOR-993). Absent: today's wording. */
+    /** The card the composer model wrote for this pause, when it answered in time. Absent: today's wording. */
     card?: ApprovalCard;
     /** Server-only: the effect of each button of `card` and the hash of the call it is bound to. */
     cardBinding?: ApprovalCardBinding;

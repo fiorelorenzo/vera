@@ -1,4 +1,4 @@
-// LOR-838: a connector a person added for themselves. It is a server of the tenant file whose `owner` is that person's email, and
+// A connector a person added for themselves. It is a server of the tenant file whose `owner` is that person's email, and
 // `src/tenant/scope.mjs` (`canReachServer`) already says what that means at run time: only that person's chats reach it, whatever
 // role anyone else holds. This file is the Settings service's half of the same rule: who may MAKE, CHANGE and REMOVE one, and what each
 // other person (an administrator included) is shown of it.
@@ -11,10 +11,10 @@
 //     is "nobody else" here. (There is no path that removes a deleted person's connectors: the operator does it in the tenant file.)
 //   - An administrator is shown a personal connector by its name and its owner, no more (`withoutPersonal`).
 //
-// LOR-1147: a key in `secrets:` is personal the same way (`class: personal`, the default, and its `owner`): another person's is not shown to an administrator at
+// A key in `secrets:` is personal the same way (`class: personal`, the default, and its `owner`): another person's is not shown to an administrator at
 // all (`withoutPersonal` drops it), and nobody but its owner makes, changes or removes one (`foreignProblems`).
 //
-// LOR-940: a repository is personal the same way, by the `owners` of its entry in `dispatch.repos` (`canUseRepo`, `src/tenant/capabilities.mjs`, says who is offered it).
+// A repository is personal the same way, by the `owners` of its entry in `dispatch.repos` (`canUseRepo`, `src/tenant/capabilities.mjs`, says who is offered it).
 // The rule is `repoVerdict`: a person may add an entry that is theirs, add themselves to the owners of a personal entry (never a shared one: that is the
 // administrator's, and a person could not widen their access past its roles), or take themselves out of them (the entry goes with its last owner), and nothing
 // else; nobody else, an administrator included, changes or removes a personal entry.
@@ -70,7 +70,7 @@ export function refsOfPersonal(config, email, { others = false } = {}) {
 }
 
 /**
- * A voice that works for a client (`voices[].client`, LOR-934). A new personal connector is not put on one unless its owner picks it (LOR-839), so a person's own
+ * A voice that works for a client (`voices[].client`). A new personal connector is not put on one unless its owner picks it, so a person's own
  * tools sit beside a client's only by their choice. The second argument (the tenant's servers) is not read any more: what makes a voice a client's is its own field,
  * not which memory server it mounts; the callers' signature is unchanged.
  */
@@ -106,7 +106,7 @@ const withoutOwners = ({ owners: _owners, ...rest }) => rest;
 const REPO_ADD = "repositories.add";
 
 /**
- * What a change by `email` does to the repositories of `dispatch.repos` (LOR-940): the problems it has, and the capabilities it needs (`repositories.add` for each entry it
+ * What a change by `email` does to the repositories of `dispatch.repos`: the problems it has, and the capabilities it needs (`repositories.add` for each entry it
  * adds or joins; leaving needs none). Allowed: an entry added with `owners: [email]` and nothing else; `email` appended to the `owners` of a personal entry, or taken out of
  * them; the entry removed when `email` is its only owner. Everything else is a problem, however the entry came to be: a shared entry (roles, or neither field) is the
  * administrator's, a personal entry's other owners are never touched, and `roles` never combine with `owners`.
@@ -190,7 +190,7 @@ export function personalVerdict(before, after, email, catalog) {
 export function foreignProblems(before, after, email) {
   const wanted = normalizeEmail(email);
   const problems = [];
-  // LOR-1122: a voice with an owner is that person's alone. A change leaves another person's voice exactly as it was, and may not make a voice someone else's.
+  // A voice with an owner is that person's alone. A change leaves another person's voice exactly as it was, and may not make a voice someone else's.
   const voicesWas = new Map(array(before?.voices).map((voice) => [voice?.id, voice]));
   const voicesNow = new Map(array(after?.voices).map((voice) => [voice?.id, voice]));
   for (const [id, voice] of voicesWas) {
@@ -216,7 +216,7 @@ export function foreignProblems(before, after, email) {
     if (owner === "" || owner === wanted || isInstallServer(server) || isDeepStrictEqual(was.get(name), server)) continue;
     problems.push({ path: "servers", message: `"${name}" would belong to someone else: a connector is made for its owner on the Connections page, by that person` });
   }
-  // LOR-940: the same for repositories. A change from Settings leaves a personal entry of someone else exactly as it was, and may not make an entry someone else's.
+  // The same for repositories. A change from Settings leaves a personal entry of someone else exactly as it was, and may not make an entry someone else's.
   const host = after?.dispatch?.repoHost ?? before?.dispatch?.repoHost;
   const reposWas = reposByName(before, host);
   const reposNow = reposByName(after, host);
@@ -233,7 +233,7 @@ export function foreignProblems(before, after, email) {
     const kept = isPersonalRepo(had) ? others(repoOwners(had)) : [];
     if (!isDeepStrictEqual(others(repoOwners(entry)), kept)) problems.push({ path: "dispatch.repos", message: `"${name}" would belong to someone else: a repository is added by its owner, from the Connections page` });
   }
-  // LOR-1147: the same for a personal key. Another person's is left exactly as it was (it is not even named in the refusal), and a key is made for its owner by that person.
+  // The same for a personal key. Another person's is left exactly as it was (it is not even named in the refusal), and a key is made for its owner by that person.
   for (const [name, secret] of foreignSecrets(before, wanted)) {
     if (!isDeepStrictEqual(after?.secrets?.[name], secret)) problems.push({ path: "secrets", message: "that is another person's own key: only its owner changes or removes it" });
   }
@@ -255,13 +255,13 @@ const foreignSecrets = (config, email) => Object.entries(isObject(config?.secret
 /** The email of the person a voice belongs to (`voices[].owner`), lowercase, or "" when it is shared. */
 export const voiceOwnerOf = (voice) => normalizeEmail(voice?.owner);
 
-/** Whether a change from `before` to `after` made or changed a voice that has an owner, or a personal key: its history entry is read by its author alone (LOR-1122, LOR-1147). */
+/** Whether a change from `before` to `after` made or changed a voice that has an owner, or a personal key: its history entry is read by its author alone. */
 export function touchesOwned(before, after) {
   const was = new Map(array(before?.voices).map((voice) => [voice?.id, voice]));
   const now = new Map(array(after?.voices).map((voice) => [voice?.id, voice]));
   const changed = (id) => !isDeepStrictEqual(was.get(id), now.get(id));
   const voices = [...new Set([...was.keys(), ...now.keys()])].some((id) => (voiceOwnerOf(was.get(id)) !== "" || voiceOwnerOf(now.get(id)) !== "") && changed(id));
-  // LOR-1147: so is the history entry of a change to a personal key.
+  // So is the history entry of a change to a personal key.
   const secrets = [...new Set([...Object.keys(before?.secrets ?? {}), ...Object.keys(after?.secrets ?? {})])].some((name) => (secretOwnerOf(before?.secrets?.[name]) !== "" || secretOwnerOf(after?.secrets?.[name]) !== "") && !isDeepStrictEqual(before?.secrets?.[name], after?.secrets?.[name]));
   return voices || secrets;
 }
@@ -272,7 +272,7 @@ export const isForeignVoiceFile = (config, rel, email) =>
 
 /**
  * The configuration an administrator reads: every personal connector replaced, at its place, by `{ name, owner, personal: true }` (so
- * what an edit addresses by index stays where it was), and the list of them by name and owner. LOR-1122: a voice that belongs to another
+ * what an edit addresses by index stays where it was), and the list of them by name and owner. A voice that belongs to another
  * person than `email` is replaced the same way by `{ id, foreign: true }`, with nothing of it, not even its owner.
  */
 export function withoutPersonal(config, email = "") {
@@ -287,13 +287,13 @@ export function withoutPersonal(config, email = "") {
     const wanted = normalizeEmail(email);
     out = { ...out, voices: out.voices.map((voice) => (voiceOwnerOf(voice) !== "" && voiceOwnerOf(voice) !== wanted ? { id: voice.id, foreign: true } : voice)) };
   }
-  // LOR-940: a personal repository, at its place, by its name and owners only (its address is its owner's).
+  // A personal repository, at its place, by its name and owners only (its address is its owner's).
   if (Array.isArray(out?.dispatch?.repos)) {
     const host = out.dispatch.repoHost;
     const repos = out.dispatch.repos.map((entry) => (isPersonalRepo(entry) ? { name: repoKey(entry, host), owners: repoOwners(entry), personal: true } : entry));
     out = { ...out, dispatch: { ...out.dispatch, repos } };
   }
-  // LOR-1147: another person's personal key is not in what an administrator reads, name included.
+  // another person's personal key is not in what an administrator reads, name included.
   const foreign = foreignSecrets(out, email);
   if (foreign.length > 0) out = { ...out, secrets: Object.fromEntries(Object.entries(out.secrets).filter(([name]) => !foreign.some(([hidden]) => hidden === name))) };
   return { config: out, personal };

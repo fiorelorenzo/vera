@@ -1,6 +1,6 @@
 process.env.TENANT_ISOLATION_STRICT = 'true';
 /**
- * LOR-708: a skill of the head's own skills feature is personal. A member without `skills.create` cannot
+ * A skill of the head's own skills feature is personal. A member without `skills.create` cannot
  * create one (403), a person with it can, and nobody but its author resolves it: not in the list, not by id, not by name, not an
  * administrator, not a person it was shared with through the ACL, not the public.
  */
@@ -236,7 +236,7 @@ const names = (res) => res.body.skills.map((s) => s.name);
 /** Another person never gets the skill: the ACL answers 403 for one it never granted, the author rule 404 for one it did. */
 const refused = (res) => expect([403, 404]).toContain(res.status);
 
-describe('personal skills with several users (LOR-708)', () => {
+describe('personal skills with several users', () => {
   beforeEach(() => {
     process.env.TENANT_ACCESS = JSON.stringify(ACCESS);
   });
@@ -366,7 +366,7 @@ describe('personal skills with several users (LOR-708)', () => {
   });
 });
 
-describe('a personal skill and the names of the built in, team and learned skills (LOR-727)', () => {
+describe('a personal skill and the names of the built in, team and learned skills', () => {
   const {
     DeploymentSkillRegistry,
     getDeploymentSkillRegistry,
@@ -426,7 +426,7 @@ describe('a personal skill and the names of the built in, team and learned skill
   });
 });
 
-describe('personal skills over the skills service’s library (LOR-920)', () => {
+describe('personal skills over the skills service’s library', () => {
   const answer = (status, body) => ({
     ok: status >= 200 && status < 300,
     status,

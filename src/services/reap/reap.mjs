@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Removes the worktrees and research scratch directories of finished dispatch runs. Moved here from the corpus's
-// pickup loop when Linear stopped being a place work starts from (LOR-586): the
+// pickup loop when Linear stopped being a place work starts from: the
 // pickup half is gone, the cleanup half is unchanged and still has to run, because every
 // `dispatch_issue` and `dispatch_repo_task` leaves a worktree behind.
 //
@@ -13,7 +13,7 @@
 // CLI:
 //   reap.mjs [--dry-run]            one periodic pass (cron, via reap.sh)
 //   reap.mjs --reap-now <identifier>  what dispatch.mjs's --internal-finish calls the instant a
-//                                   run's own shell exits (LOR-325): waits for that shell to
+//                                   run's own shell exits: waits for that shell to
 //                                   leave the worktree, then runs the same pass. A worker
 //                                   finishing never starts another one.
 
@@ -204,7 +204,7 @@ export function statusPath(line) {
   return p.startsWith('"') && p.endsWith('"') ? p.slice(1, -1) : p;
 }
 
-// Explicit preservation marker for LOR-170: the janitor's Phase 6 (dead worktree
+// Explicit preservation marker: the janitor's Phase 6 (dead worktree
 // directory sweep) checks for this file and skips anything that carries it, on top of
 // its existing rule that a directory with a live `.git` is never a candidate at all.
 // This is defense in depth for the case those two facts ever come apart (the git side
@@ -241,7 +241,7 @@ export function mergedOnRemote(worktreePath) {
 
 // --- on-demand reap ----------------------------------------------------------
 // Called by dispatch.mjs's --internal-finish the instant a run's own shell is about to
-// exit (LOR-325), instead of only from the hourly pass. The decision rule is not
+// exit, instead of only from the hourly pass. The decision rule is not
 // duplicated: this calls the exact reapFinished/reapTasks the periodic path calls, just
 // sooner, so a run that is not actually eligible (unpushed commits, issue not yet Done, PR
 // not yet merged) is left exactly as those two already leave it, for the next hourly pass

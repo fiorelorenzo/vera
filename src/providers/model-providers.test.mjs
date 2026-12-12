@@ -1,4 +1,4 @@
-// LOR-698: the provider registry end to end. The fixture case here is the homebase fixture re-pointed at an OpenAI provider and an
+// The provider registry end to end. The fixture case here is the homebase fixture re-pointed at an OpenAI provider and an
 // OpenAI-compatible one (and subscription ones), loaded through the real loader, then rendered: librechat.yaml's endpoints,
 // librechat.env's model lists and TENANT_MODEL_PROVIDERS, secrets.env, and the agent each voice gets.
 import { test } from "node:test";
@@ -155,7 +155,7 @@ test("a Claude subscription is a custom endpoint speaking Anthropic at the proxy
   assert.equal(parseYaml(renderLibrechat(tenant)).memory.agent.provider, "claude-plan", "the memory agent names the custom endpoint");
 });
 
-// LOR-960: a Claude plan and an Anthropic key on one installation, the same model id on both.
+// A Claude plan and an Anthropic key on one installation, the same model id on both.
 test("a Claude plan beside an Anthropic key: the key is the built-in anthropic endpoint, the plan a custom one, and the ledger map tells the same model id apart", () => {
   const sameModel = { ...CLAUDE_PLAN, models: [{ id: "claude-sonnet-5", label: "Sonnet 5 (plan)" }] };
   const tenant = providersTenant({
@@ -189,7 +189,7 @@ test("a Claude plan sits beside either of anthropic or vertex, and the two toget
   assert.throws(() => searchTenant([{ ...CLAUDE_PLAN, id: "anthropic" }], ["anthropic/claude-sonnet-4-6"]), /cannot be called "anthropic"/, "a plan is a custom endpoint now, so it cannot take the built-in name");
 });
 
-// LOR-729: the proxy cloaks a Claude plan's requests as Claude Code, so a `completion` title (instruction and conversation as one user
+// The proxy cloaks a Claude plan's requests as Claude Code, so a `completion` title (instruction and conversation as one user
 // message, no system prompt of ours) was answered as a chat turn ("I should clarify that I'm Claude, not Claude Code ...", 200 characters,
 // saved as the title). Measured against the live proxy: `completion` answered in prose on the "search the web for what Claude Code is"
 // question; a forced tool call (`structured`) gave a five-word title every time. Only the Claude plan's endpoint carries it.
@@ -279,7 +279,7 @@ test("openai + openai-compatible: librechat.env carries OPENAI_MODELS, the endpo
   assert.deepEqual(modelProviderMap(tenant).local["llama-4"], { providerId: "local", providerKind: "openai-compatible" });
 });
 
-test("TENANT_MODEL_CHOICES (LOR-703) names every provider and model for the picker, on the endpoint modelProviderMap files it under", () => {
+test("TENANT_MODEL_CHOICES names every provider and model for the picker, on the endpoint modelProviderMap files it under", () => {
   const tenant = openaiAndCompatible();
   const text = renderEnv(tenant);
   const value = text.split("\n").find((l) => l.startsWith("TENANT_MODEL_CHOICES=")).slice("TENANT_MODEL_CHOICES=".length);
@@ -392,7 +392,7 @@ test("the same model id under an OpenAI provider and a ChatGPT plan is told apar
   });
 });
 
-// ---- LOR-721: the model's own web search ------------------------------------------------------------------------------------
+// ---- the model's own web search ------------------------------------------------------------------------------------
 
 const ANTHROPIC_KEY = { id: "anthropic", kind: "anthropic", label: "Anthropic", models: [{ id: "claude-sonnet-5", label: "Sonnet 5" }] };
 const VERTEX = { id: "vertex", kind: "vertex", label: "Vertex", region: "eu", models: [{ id: "claude-sonnet-5", label: "Sonnet 5 (Vertex)" }] };
@@ -449,7 +449,7 @@ test("interface.webSearch is on, so the head seeds the USER and ADMIN roles with
   assert.equal(rendered.interface.webSearch, true);
 });
 
-test("no endpoint of a subscription provider fetches its own model list: each is a custom endpoint rendered with fetch off, and its models come from the tenant file (LOR-726)", () => {
+test("no endpoint of a subscription provider fetches its own model list: each is a custom endpoint rendered with fetch off, and its models come from the tenant file", () => {
   const tenant = providersTenant({
     providers: [CLAUDE_PLAN, PLAN],
     routing: { chat: "claude-plan/claude-sonnet-4-6", memoryAgent: "claude-plan/claude-sonnet-4-6" },
@@ -465,7 +465,7 @@ test("no endpoint of a subscription provider fetches its own model list: each is
   assert.doesNotMatch(JSON.stringify(librechat), /"fetch":true/);
 });
 
-test("a voice that may ask and show cards is created with ask_user_question, which equips it with present_card; any other voice gets its mounted tools alone (LOR-995)", () => {
+test("a voice that may ask and show cards is created with ask_user_question, which equips it with present_card; any other voice gets its mounted tools alone", () => {
   const mounted = ["create_note_mcp_double"];
   assert.deepEqual(agentToolKeys({ asks: true }, mounted), ["create_note_mcp_double", "ask_user_question"]);
   assert.deepEqual(agentToolKeys({ asks: false }, mounted), mounted);

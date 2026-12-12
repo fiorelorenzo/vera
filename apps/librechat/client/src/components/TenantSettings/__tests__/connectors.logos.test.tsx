@@ -33,7 +33,7 @@ beforeEach(() => {
   });
 });
 
-describe('a connector of the installation is never a letter (LOR-935)', () => {
+describe('a connector of the installation is never a letter', () => {
   it('draws a browser mount as the picture the head answers (Chrome), by its mount and not by a list of names', async () => {
     for (const name of ['browser', 'browser-studio']) {
       mockGet.mockClear();

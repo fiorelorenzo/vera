@@ -72,7 +72,7 @@ export function missingFeatures(
 const CLEANUP_SCHEDULES = ['daily', 'weekly', 'off'] as const;
 
 /**
- * The memory cleanup's schedule (LOR-873), under the memory switch: when it runs, at what time, and how old an experience has to be
+ * The memory cleanup's schedule, under the memory switch: when it runs, at what time, and how old an experience has to be
  * before it is archived. Drawn from the service's own schema; a service that does not know it (an older one) draws nothing.
  */
 function MemoryCleanup(p: AreaProps) {

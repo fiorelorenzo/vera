@@ -1,5 +1,5 @@
 /**
- * What the model is told after a person answers a tool approval card (LOR-745).
+ * What the model is told after a person answers a tool approval card.
  *
  * On 2026-10-28 a person rejected the card of a gated write (a mail, the group memory) and the
  * conversation's last answer still said the action was waiting on the card, while the approval log

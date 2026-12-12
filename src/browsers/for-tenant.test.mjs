@@ -55,7 +55,7 @@ test("a containerBrowser browser that is neither a voice nor a profile a mount d
 test("browserProfilesFor: the container browsers' methods with a block, NotEnabled for every method without one", async () => {
   const withBrowser = browserProfilesFor(load({ browser: true, block: BLOCK }));
   for (const method of BROWSER_PROFILES_METHODS) assert.equal(typeof withBrowser[method], "function", method);
-  // A handoff opens the screen of a browser that is up (LOR-764); starting one is the broker's, so a profile with no browser running has nothing to hand over.
+  // A handoff opens the screen of a browser that is up; starting one is the broker's, so a profile with no browser running has nothing to hand over.
   await assert.rejects(() => withBrowser.handoff({ profile: "acme", reason: "x" }), /is not running, so there is no screen to hand over/);
   const none = browserProfilesFor(load());
   assert.equal(none, noBrowserProfiles);

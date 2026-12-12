@@ -1,4 +1,4 @@
-// LOR-711: the conversation index is a cache over the run files, and the files stay the truth. What matters: a change
+// The conversation index is a cache over the run files, and the files stay the truth. What matters: a change
 // made by ANOTHER process (the reservation under flock, the supervisor's finish, the reaper) shows up, a file that goes
 // away is forgotten, and a record that moves to another conversation moves with it.
 import { test } from "node:test";

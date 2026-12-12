@@ -48,7 +48,7 @@ const deps = () => ({
   assignConversationToProject: jest.fn(),
 });
 
-describe("a project's default model (LOR-703)", () => {
+describe("a project's default model", () => {
   it('passes a model the check accepts to the update, trimmed', async () => {
     const d = deps();
     const check = jest.fn(() => null);

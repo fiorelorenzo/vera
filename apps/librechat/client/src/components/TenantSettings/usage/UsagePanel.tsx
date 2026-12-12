@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
- * The ledger with its two choices (LOR-705): a period as a segmented control (7 days, 30 days, this month, custom) and what to
+ * The ledger with its two choices: a period as a segmented control (7 days, 30 days, this month, custom) and what to
  * group by. The administrator's Usage area (`scope: 'all'`, grouped by person among the rest) and a person's own "My usage" view
  * (`scope: 'own'`) are this one component; which rows come back is the head's decision, so a member's panel can ask for no more.
  * States: loading, an error with a retry, and a guided empty state.

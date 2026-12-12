@@ -1,10 +1,10 @@
-// LOR-1149: the broker's record of what it has handed out: leases and the tokens of sandbox jobs. One small JSON file (0600, written whole by a temp file and a rename after every
+// The broker's record of what it has handed out: leases and the tokens of sandbox jobs. One small JSON file (0600, written whole by a temp file and a rename after every
 // change), read once when the broker starts, so a restart of the broker (an `up` that recreates its container in the middle of a run) loses no lease and, above all, forgets no
 // revocation. It holds no secret value and no secret token: a lease is named by an id the principal that holds it must still prove itself for, and a job token is kept as the
 // SHA-256 of the token, never the token.
 //
 // A lease that ended (expired, revoked or released) stays listed for `KEEP_ENDED_MS`, so the Settings area can say what happened, and is dropped after that. What happened over the
-// long run is the audit chain's to say (`access` in `leases.mjs` reads it), not this file's. An approval (LOR-1151: a person's yes to a lease, once or standing for 30 days) is kept the same way.
+// long run is the audit chain's to say (`access` in `leases.mjs` reads it), not this file's. An approval (a person's yes to a lease, once or standing for 30 days) is kept the same way.
 import { readFileSync } from "node:fs";
 import { writeFileAtomic } from "../../secrets/vault.mjs";
 

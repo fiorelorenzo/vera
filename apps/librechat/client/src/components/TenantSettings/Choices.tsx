@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { cn } from '~/utils';
 
 /**
- * The ways to pick one of a few in the Settings area, none of them a drop-down (LOR-687): a value from a known set is always
+ * The ways to pick one of a few in the Settings area, none of them a drop-down: a value from a known set is always
  * visible, one click, and named in the person's words. Each is a native radio group underneath, so arrow keys move the choice, a
  * screen reader hears "n of m", and a disabled group stays readable. Flat, one hairline, 8px radius, 44px tall controls.
  */

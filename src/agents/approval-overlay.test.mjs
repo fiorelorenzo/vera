@@ -1,4 +1,4 @@
-// LOR-1120: what a run's omp is told of how to ask, as the YAML a settings overlay carries: omp's own keys, parsed back to exactly what the person chose, whatever they typed.
+// What a run's omp is told of how to ask, as the YAML a settings overlay carries: omp's own keys, parsed back to exactly what the person chose, whatever they typed.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parse } from "yaml";
@@ -27,7 +27,7 @@ test("what a person typed cannot break out of its line: quotes, colons, hashes, 
   assert.deepEqual(Object.keys(parsed.tools.approval), DENIED_TOOLS);
 });
 
-test("the pin names every setting the overlay writes, with the same values, and the two that widen an allow rule are off (LOR-1163)", () => {
+test("the pin names every setting the overlay writes, with the same values, and the two that widen an allow rule are off", () => {
   const approval = { mode: "always-ask", ask: ["git push*", "rm *"], allow: ["pnpm test*"], restrictedFolders: ["~/private-notes"] };
   const overlay = parse(approvalOverlay(approval));
   const pin = approvalPin(approval);

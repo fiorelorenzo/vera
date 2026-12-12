@@ -1,4 +1,4 @@
-// LOR-406: the fork's build ships a `.br` and a `.gz` sibling next to every static asset,
+// The fork's build ships a `.br` and a `.gz` sibling next to every static asset,
 // precompressed once at build time (`client/dist/assets/index.*.css.br`, `index.html.gz`, ...)
 // rather than recompressed per request. `patch-index.mjs` and `patch-css.mjs` rewrite the
 // plain file in place; without this, the server keeps handing a real browser - which

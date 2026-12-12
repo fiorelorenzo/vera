@@ -1,4 +1,4 @@
-// What the head is told about who may do what (LOR-639): `access`, the roles' product grants and member emails, and the
+// What the head is told about who may do what: `access`, the roles' product grants and member emails, and the
 // servers that belong to one person, as the one JSON object `render-env.mjs` writes into `librechat.env` as `TENANT_ACCESS`.
 // Nothing secret: emails, role names, capability names, voice ids and server names, all of which the tenant file already
 // holds in the clear. The head resolves a person's role from this object by the same rule `capabilities.mjs` applies (the
@@ -14,7 +14,7 @@ export const identityPlaceholder = (aud) => `{{VERA_IDENTITY:${aud}}}`;
 
 /**
  * The tenant servers the head must sign the signed-in person's identity into (host services of this installation that scope
- * what they do to a user; `skills` is the skills service, whose chat tools act on the signed-in person's own library, LOR-920), as `{ <server name>: <audience> }`: the `dispatch` server is the dispatch service, the `watch`
+ * what they do to a user; `skills` is the skills service, whose chat tools act on the signed-in person's own library), as `{ <server name>: <audience> }`: the `dispatch` server is the dispatch service, the `watch`
  * server is the watcher, `pages` and `artifacts` are the services that keep each person's documents. (A browser mount that hands
  * its screen over has no header to fill: its shim signs for the dispatch service itself, `browser-guard/handoff-tools.mjs`.)
  */
@@ -43,11 +43,11 @@ export function accessForHead(tenant) {
   return {
     owner: normalizeEmail(tenant.access.owner),
     ownerUserId: ownerUserIdOf(tenant),
-    // LOR-695: where agents are made, and (LOR-696) the sections each role sees. A list left out is every section: JSON drops
+    // Where agents are made, and the sections each role sees. A list left out is every section: JSON drops
     // an `undefined`, and the head reads an absent `sections` as "all", the rule `capabilities.mjs` applies.
     agents: tenant.access.agents,
-    // LOR-699: the models a person may pick besides their voice's own (`models`: a list of `<provider id>/<model id>`, empty = the voice's own only).
-    // LOR-761: whether a person sees the voice picker (`voicePicker`, off unless the role says so; the administrator role carries it too).
+    // The models a person may pick besides their voice's own (`models`: a list of `<provider id>/<model id>`, empty = the voice's own only).
+    // Whether a person sees the voice picker (`voicePicker`, off unless the role says so; the administrator role carries it too).
     member: { grants: tenant.access.member.grants, voices: tenant.access.member.voices, connectors: tenant.access.member.connectors, models: tenant.access.member.models, voicePicker: tenant.access.member.voicePicker === true, ...sectionsKey(tenant.access.member) },
     roles: tenant.roles.map((role) => ({
       name: role.name,
@@ -61,11 +61,11 @@ export function accessForHead(tenant) {
       ...(role.admin ? {} : sectionsKey(role)),
     })),
     identityServers: identityServers(tenant),
-    // LOR-696: the installation's own services, with what decides who reaches each (`service-servers.mjs`); a role's `connectors`
+    // The installation's own services, with what decides who reaches each (`service-servers.mjs`); a role's `connectors`
     // list does not.
     serviceServers: serviceGates(tenant.servers),
     serverOwners: Object.fromEntries(tenant.servers.filter((server) => server.owner).map((server) => [server.name, normalizeEmail(server.owner)])),
-    // LOR-1122: a voice with an owner is that person's alone, an administrator included; the head applies it where `canUseVoice` is asked.
+    // A voice with an owner is that person's alone, an administrator included; the head applies it where `canUseVoice` is asked.
     voiceOwners: Object.fromEntries((tenant.voices ?? []).filter((voice) => voice.owner).map((voice) => [voice.id, normalizeEmail(voice.owner)])),
     ...(memory ? { memoryServer: { name: memory.name, identity: memory.identity } } : {}),
   };

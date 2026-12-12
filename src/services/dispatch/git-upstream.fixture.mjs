@@ -1,4 +1,4 @@
-// A stand-in for GitHub's git over HTTP, for the tests of the run's git bridge (LOR-1162): a real bare repository served by git's own `upload-pack` and `receive-pack` (`--stateless-rpc`), behind
+// A stand-in for GitHub's git over HTTP, for the tests of the run's git bridge: a real bare repository served by git's own `upload-pack` and `receive-pack` (`--stateless-rpc`), behind
 // HTTP Basic with a token that is judged the way GitHub judges an installation token of the app: `rights(token)` is `write` (a token made with `contents: write`), `read` (`contents: read`) or null
 // (not a token). A push needs `write`; a fetch, either. Every request is one entry of `requests` (what was asked, with which rights, and for a push the commands it carried), so a test can say what
 // reached "GitHub" and what did not. Not a test.

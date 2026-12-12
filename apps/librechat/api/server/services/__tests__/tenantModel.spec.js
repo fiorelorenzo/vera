@@ -524,7 +524,7 @@ describe('a turn of a conversation, end to end through the stored choices', () =
     expect(result.persist).toBe('openai/gpt-5');
   });
 
-  describe('one regenerated answer on another model (LOR-1055)', () => {
+  describe('one regenerated answer on another model', () => {
     const conversation = { conversationId: 'c1', chatProjectId: null };
 
     it('runs that turn on the model the regenerate names, and stores nothing', async () => {

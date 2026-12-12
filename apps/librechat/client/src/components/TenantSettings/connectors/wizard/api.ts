@@ -32,7 +32,7 @@ export type CatalogAuth =
       appHelp: Lines;
     }
   /**
-   * No vendor server: a container of the installation itself (a Google account, LOR-800). It has no address of its own; `appHelp` are the
+   * No vendor server: a container of the installation itself (a Google account). It has no address of its own; `appHelp` are the
    * steps to make the Google OAuth client it signs in with, `apis` the services to turn on for it, `ports` where each account's server listens.
    */
   | {
@@ -44,12 +44,12 @@ export type CatalogAuth =
       ports: { from: number; to: number };
     }
   /**
-   * A person's own WhatsApp or Telegram account (LOR-937): a container of the installation like a Google account, but one per person and kind, linked
+   * A person's own WhatsApp or Telegram account: a container of the installation like a Google account, but one per person and kind, linked
    * from a dialog and not signed in to. `hosted` names the service (`openwa` or `telegram`), `help` the lines of advice the Add step shows.
    */
   | { kind: 'messaging'; hosted: 'openwa' | 'telegram'; help: Lines }
   /**
-   * A database run by a process of the head's image (PostgreSQL, LOR-834). It has no address: `launch` is how the process is started (the
+   * A database run by a process of the head's image (PostgreSQL). It has no address: `launch` is how the process is started (the
    * command, the script, the argument that makes it read only and the environment variable that holds its one credential), `defaults` and
    * `sslModes` what the form offers, `readOnlyTools` the tools that only read once the connector is read only, `help` the lines of advice.
    */
@@ -198,7 +198,7 @@ export type DatabaseCheckAnswer = {
 };
 
 /**
- * The PostgreSQL wizard's check of a connection before it is saved (LOR-834): the head starts the connector's own launcher with the connection,
+ * The PostgreSQL wizard's check of a connection before it is saved: the head starts the connector's own launcher with the connection,
  * asks the database server for its tools and for one read, and answers a verdict and counts. The connection is the one secret here: it goes in the
  * body of one POST, is held by the request alone and is never in an answer.
  */

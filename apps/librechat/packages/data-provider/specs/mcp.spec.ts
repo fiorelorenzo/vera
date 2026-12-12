@@ -49,7 +49,7 @@ describe('MCP server title validation', () => {
   );
 });
 
-describe('MCP server fileLinks (LOR-683)', () => {
+describe('MCP server fileLinks', () => {
   const base = { type: 'streamable-http', url: 'http://127.0.0.1:8771/mcp' };
 
   it('accepts path prefixes a file link may sit under, in the operator config', () => {
@@ -955,7 +955,7 @@ describe('OAuth coordination rollout configuration', () => {
   });
 });
 
-describe('MCP server inlineFiles (LOR-1140)', () => {
+describe('MCP server inlineFiles', () => {
   const base = { type: 'streamable-http', url: 'http://127.0.0.1:8790/mcp' };
 
   it('accepts the flag in the operator config', () => {

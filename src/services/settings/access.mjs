@@ -1,4 +1,4 @@
-// LOR-636: who is asking, and what that person may do. The head signs the identity of the signed-in person per request
+// Who is asking, and what that person may do. The head signs the identity of the signed-in person per request
 // (`src/secrets/identity.mjs`); the capabilities come from the tenant file by email (`src/tenant/capabilities.mjs`:
 // the owner and the members of the `admin` role hold all of them, a role holds what its `grants` list). Nothing about the
 // person comes from the request body.

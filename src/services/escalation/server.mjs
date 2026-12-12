@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// LOR-169, rewritten by LOR-585: the relay between the gates the gate broker keeps and Vera's own
+// The relay between the gates the gate broker keeps and Vera's own
 // web push. The gate store is this service's own (`src/agents/gate-broker.mjs`): a worker's
 // question or permission request, a screen handoff and a password request are all files in it.
 //
@@ -36,11 +36,11 @@ import { ownerUserIdOf } from "../../tenant/scope.mjs";
 import { pushToEveryDevice, pushToSubscribers, closeNotifications, drainClosures, subscriberIds } from "../dispatch/librechat-say.mjs";
 import { listRuns as listDispatchRuns, chatTargetOf, runUserOf, attachGate, readRunGate, settleGate, openQuestionsSignature } from "../dispatch/dispatch.mjs";
 import { createStuckGates } from "./stuck-gates.mjs";
-// LOR-240: the classifier and the gate itself live next door, so the `/browser-gate` route
+// The classifier and the gate itself live next door, so the `/browser-gate` route
 // below is only a transport for them.
 import { classifyBrowserAction, browserPolicy, matchedRules } from "./browser-gate.mjs";
 import { createBrowserGateRoute, readBoundedJson } from "./browser-gate-route.mjs";
-// LOR-248/LOR-249: the screen-handoff ration lives in its own file; the only thing this
+// The screen-handoff ration lives in its own file; the only thing this
 // process does for it is close a handoff nothing supports any more, on the same cadence it
 // already polls gates on. `pollGates` below needs no change for it: a handoff's gate is
 // delivered and resolved through the exact same generic path.
@@ -65,9 +65,9 @@ import { chatStrings } from "../../render/chat-strings.mjs";
 import { closedAtOnLoad, gatesDueForClose, closeGates } from "./gate-close.mjs";
 import { BROWSER_GATE_KEY_HEADER, browserGateKeyFile, defaultStateDir, readBrowserGateKey, browserGateKeyMatches } from "../../secrets/browser-gate-key.mjs";
 
-// LOR-240/LOR-513: what the browser guard remembers between calls (a one-shot approval from the
+// What the browser guard remembers between calls (a one-shot approval from the
 // chat, a decline, the questions asked in the chat) lives in `browser-gate-route.mjs` and `call-binding.mjs`.
-// One decision log for the gate and for the password requests (LOR-522): both append to it.
+// One decision log for the gate and for the password requests: both append to it.
 const decisionLog = createDecisionLog();
 // The tenant the identity checks read: loaded afresh (an access change shows without a restart), the last good one when the
 // file cannot be read (a half-written render must not leave the service without its access rules), null with none.
@@ -86,7 +86,7 @@ const browserGate = createBrowserGateRoute({
   audit: decisionLog,
   // The question is in the chat, so the chat's own routing: a phone is held behind an active desktop.
   push: pushToSubscribers,
-  // LOR-600: the card's answer closes the question's notification on every device (several users: the asked user's alone).
+  // The card's answer closes the question's notification on every device (several users: the asked user's alone).
   close: (tags, opts) => closeNotifications({ tags, ...opts }),
   tenant: currentTenant,
   from: tenantPushTitle,
@@ -106,7 +106,7 @@ const HOST = "127.0.0.1";
 let PORT = process.env.ESCALATION_PORT === "0" ? 0 : Number(process.env.ESCALATION_PORT) || 8321;
 // Gate polling is a plain trade of freshness against gate broker calls.
 const POLL_INTERVAL_MS = 7000;
-// LOR-600: a gate's notification is closed when the gate is answered. A pushed gate older than this
+// A gate's notification is closed when the gate is answered. A pushed gate older than this
 // has no notification left to close (a phone drops one after its own ageing), so it is not chased.
 const GATE_CLOSE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -179,7 +179,7 @@ async function lookupGate({ gateId }) {
 
 // --- delivery: the push a question is announced with ------------------------------------------
 
-// LOR-515: one answer per gate. The in-flight set is memory only: a claim that outlived a crash would leave the gate unanswerable.
+// One answer per gate. The in-flight set is memory only: a claim that outlived a crash would leave the gate unanswerable.
 // Shared by every head answer (a run's panel and the question cards), so two taps cannot both resolve.
 const answerClaims = new Set();
 const gateRouting = createGateRouting({ dispatchRuns: listDispatchRuns, chatTargetOf, userOf: runUserOf });
@@ -199,7 +199,7 @@ const deliverGate = createGateDelivery({
   handoffPath: handoffPathFor,
 });
 
-// LOR-598: the head's own answer to a run's gate (`/head/gate`). Every head answer shares the claim set above.
+// The head's own answer to a run's gate (`/head/gate`). Every head answer shares the claim set above.
 const headGate = createHeadGateRoute({
   runGate: (identifier, caller) => readRunGate(identifier, { caller }),
   lookupGate,
@@ -210,7 +210,7 @@ const headGate = createHeadGateRoute({
   save: saveState,
   log,
 });
-// LOR-672: the questions the head answers in its own cards: a password request, and a gate no run's panel answers.
+// The questions the head answers in its own cards: a password request, and a gate no run's panel answers.
 const headAsks = createHeadAsks({
   tenant: currentTenant,
   secrets: secretStore,
@@ -228,12 +228,12 @@ const headAsks = createHeadAsks({
   save: saveState,
   log,
 });
-// LOR-988: the signal behind `GET /head/asks/stream`. A local gate store is a directory (a gate made or answered adds a file), so it is watched;
+// The signal behind `GET /head/asks/stream`. A local gate store is a directory (a gate made or answered adds a file), so it is watched;
 // any other store is listed on the interval. The secret store's requests are in this process: their ids and states are the rest of the signature.
 const asksFeed = createAsksFeed({
   signature: async () => {
     const requests = secretStore.list().map((e) => `${e.gateId}:${e.status}`).join("\n");
-    // LOR-1145: a run's plain question lives in its record, not in the gate store: it is the third part of the signature.
+    // A run's plain question lives in its record, not in the gate store: it is the third part of the signature.
     const asked = openQuestionsSignature();
     if (typeof gateBroker.dir === "function") return `${requests}\n--\n${dirSignature(gateBroker.dir)()}\n--\n${asked}`;
     const listed = await gateBroker.list({});
@@ -244,7 +244,7 @@ const asksFeed = createAsksFeed({
 });
 // The profile a worker's handoff opens the panel on (the screen itself is `screenRoute`, below).
 const headGateLink = createHeadGateLink({ runGate: (identifier, caller) => readRunGate(identifier, { caller }), lookupGate, handoffOfGate: openHandoffOfGate });
-// LOR-1117: the agent's plan and its own question, shown and answered in the run's task panel (`kind: "plan"` and `"ask"` of the gate store).
+// The agent's plan and its own question, shown and answered in the run's task panel (`kind: "plan"` and `"ask"` of the gate store).
 const headGateForm = createHeadGateForm({ runGate: (identifier, caller) => readRunGate(identifier, { caller }), lookupGate });
 const headGateAnswer = createHeadGateAnswer({
   runGate: (identifier, caller) => readRunGate(identifier, { caller }),
@@ -256,14 +256,14 @@ const headGateAnswer = createHeadGateAnswer({
   save: saveState,
   log,
 });
-// LOR-637: who is asking. The head signs the person into the request; the run is theirs or the gate is not there.
+// Who is asking. The head signs the person into the request; the run is theirs or the gate is not there.
 const authorizeHead = createAuthorizer({ // aud "escalation": the head's gate routes and its browser-question routes
   tenant: currentTenant,
   tenantId: tenantId(),
   aud: "escalation",
 });
 
-// LOR-674: the head's own routes ask for a screen with the shared key and the person's signed identity, and reach this
+// The head's own routes ask for a screen with the shared key and the person's signed identity, and reach this
 // service on loopback only; `/head/screen/*` is the one door to a handoff's websockify (`screen-route.mjs`).
 const headKeyRefusal = (headers) => {
   const expected = readBrowserGateKey(gateKeyFile());
@@ -280,7 +280,7 @@ const screenFit = createScreenFit({
     const found = listed?.profiles?.find((p) => p.name === profile);
     return found ? Number(new URL(found.cdpUrl).port) : null;
   },
-  // A container browser's display is behind its front, not on this host (LOR-764): its harness hands the fit a driver.
+  // A container browser's display is behind its front, not on this host: its harness hands the fit a driver.
   driverOf: async (profile) => (typeof browserProfiles.screenDriver === "function" ? browserProfiles.screenDriver(profile) : null),
   log,
 });
@@ -292,7 +292,7 @@ const screenRoute = createScreenRoute({
   openHandoffOn,
   isHandoffOpen,
   endHandoff,
-  // A container browser's front asks the profile's own bearer of its screen (LOR-777); a devbox's websockify asks nothing.
+  // A container browser's front asks the profile's own bearer of its screen; a devbox's websockify asks nothing.
   screenHeaders: async (profile) => (typeof browserProfiles.screenHeaders === "function" ? browserProfiles.screenHeaders(profile) : null),
   // "I am done" on a handoff Vera or a worker asked for is the answer to its own gate, claimed once with every other door.
   answerGate: async (record) => {
@@ -312,12 +312,12 @@ screenFit.restoreStale(isHandoffOpen).catch((e) => log("restoring resized screen
 
 // --- poll pending gates, push the new ones ---------------------------------------------------
 
-// LOR-493: gates that fail to deliver, kept for `/health` and `doctor`.
+// gates that fail to deliver, kept for `/health` and `doctor`.
 const stuckGates = createStuckGates();
 
 // A pass can take longer than the 7 second interval whenever the box is loaded (a slow push
 // service), and two overlapping passes both saw the same new gate before either
-// had recorded it: the first gate posted after LOR-493's fix was delivered twice, three seconds
+// had recorded it: the first gate posted after the earlier fix was delivered twice, three seconds
 // apart. One pass at a time.
 let polling = false;
 async function pollGates() {
@@ -330,7 +330,7 @@ async function pollGates() {
   }
 }
 
-// LOR-598: a run's gate that is no longer pending anywhere (answered in
+// A run's gate that is no longer pending anywhere (answered in
 // the head, closed by the worker, expired) stops being something the run waits on. A gate the
 // run recorded moments ago may simply not have been in this pass's listing yet, so only one older
 // than two polls is judged.
@@ -356,7 +356,7 @@ function settleVanishedGates(seen) {
   }
 }
 
-// LOR-600: a gate that has been answered (in the head) or has gone away
+// A gate that has been answered (in the head) or has gone away
 // (a run that ended, an expiry) no longer needs its notification: `gate-close.mjs` says which are
 // due and sends the close, and the record keeps `closedAt` so it goes out once.
 // A gate was pushed to every device and recorded with its `decisionId`, so its close is forced: a
@@ -419,7 +419,7 @@ async function pruneGates() {
 
 // --- HTTP server ---------------------------------------------------------------------------
 
-// LOR-519: control checks that threw and were allowed through; see the route below.
+// control checks that threw and were allowed through; see the route below.
 // `recent` is the last hour only, so one old fault does not fail `doctor` until the next restart.
 const CONTROL_FAILURE_WINDOW_MS = 60 * 60 * 1000;
 const controlFailureTimes = [];
@@ -431,7 +431,7 @@ function controlFailureReport() {
 }
 
 const server = createServer(async (req, res) => {
-  // LOR-522: every /browser-gate route is for the shim, a Node process on this machine, never for a
+  // Every /browser-gate route is for the shim, a Node process on this machine, never for a
   // page. The model drives a browser on this host and can run a fetch from a page that was
   // redirected here, so two cheap checks run before any route reads the request: a browser states
   // where a request comes from (an `Origin` on a POST, `Sec-Fetch-Site` on most fetches to a
@@ -451,7 +451,7 @@ const server = createServer(async (req, res) => {
     return;
   }
 
-  // LOR-519: whether a person holds the profile (a handoff is open) or handed it back and the
+  // Whether a person holds the profile (a handoff is open) or handed it back and the
   // agent has not re-read the page. Asked by the browser shim before each mutating call; it
   // only ever adds a refusal, so a failure to answer is the shim's to treat as "no objection".
   if (req.url === "/browser-gate/control" && req.method === "POST") {
@@ -478,7 +478,7 @@ const server = createServer(async (req, res) => {
       verdict = { allowed: true, verified: false };
     }
     if (verdict.allowed === false) {
-      // LOR-514: the refusal gets its decision-log row, with the shim's initiator, before it is returned.
+      // The refusal gets its decision-log row, with the shim's initiator, before it is returned.
       try {
         verdict = { ...verdict, decisionId: browserGate.held(payload, verdict.code) };
       } catch (e) {
@@ -498,7 +498,7 @@ const server = createServer(async (req, res) => {
     return;
   }
 
-  // LOR-240: the browser guard's one call into this process. The shim that sits in front of
+  // The browser guard's one call into this process. The shim that sits in front of
   // `chrome-devtools-mcp` runs inside the LibreChat container, where this repo does not exist, so
   // it posts the facts it has (the tool, its arguments, and the pages the profile currently has
   // open) and this side classifies and decides.
@@ -557,7 +557,7 @@ const server = createServer(async (req, res) => {
     return;
   }
 
-  // LOR-594: the shim reports the element labels of the snapshot it just returned (or that a navigation voided
+  // The shim reports the element labels of the snapshot it just returned (or that a navigation voided
   // them), so a click is judged by what it clicks, before the tool runs as well as at the shim.
   if (req.url === "/browser-gate/snapshot" && req.method === "POST") {
     let payload = null;
@@ -573,7 +573,7 @@ const server = createServer(async (req, res) => {
     return;
   }
 
-  // LOR-598: the head resolves a gate a dispatched worker is blocked on (or opens the screen a
+  // The head resolves a gate a dispatched worker is blocked on (or opens the screen a
   // handoff points at), for the signed-in person who tapped in the task panel. Called by the head's
   // tenant route, never by the model: the same shared key as the chat routes above, checked before
   // the body is read. The route answers with the status it decides (`head-gate-route.mjs`).
@@ -619,7 +619,7 @@ const server = createServer(async (req, res) => {
     }
   }
 
-  // LOR-672, LOR-673: the head's question cards. A push opens the app on a question; the card reads the open
+  // The head's question cards. A push opens the app on a question; the card reads the open
   // questions of the signed-in person here and answers one: a password request (the value typed in the card is
   // handed to the secret store and to nothing else), or a gate no run's panel answers. The same shared key and
   // signed identity as the route above, checked before the body is read (`head-ask-route.mjs`).
@@ -629,7 +629,7 @@ const server = createServer(async (req, res) => {
     "/head/ask/secret/cancel": { cap: "browser.use", run: (payload, caller) => headAsks.cancelSecret(payload, caller) },
     "/head/ask/gate": { cap: "dispatch.use", run: (payload, caller) => headAsks.answerGate(payload, caller) },
   };
-  // LOR-988: an open head learns that its questions changed from this stream, not from its next poll. It carries no question: the head
+  // An open head learns that its questions changed from this stream, not from its next poll. It carries no question: the head
   // refetches its own list, which is scoped to the signed identity above, so one person's stream says nothing of another's.
   if (req.url === "/head/asks/stream" && req.method === "GET") {
     const refuse = (status, body) => {
@@ -700,7 +700,7 @@ const server = createServer(async (req, res) => {
     }
   }
 
-  // LOR-514: the shim reports how a call it let through ended, so the decision log can show a
+  // The shim reports how a call it let through ended, so the decision log can show a
   // failure beside the decision that allowed it.
   if (req.url === "/browser-gate/outcome" && req.method === "POST") {
     let payload = null;
@@ -716,7 +716,7 @@ const server = createServer(async (req, res) => {
     return;
   }
 
-  // LOR-658: the same key as the chat routes, checked before the body is read.
+  // The same key as the chat routes, checked before the body is read.
   const keyRefusal = () => {
     const expected = readBrowserGateKey(gateKeyFile());
     if (!expected) return [503, "this service has no browser-gate key, so it answers nobody"];
@@ -724,7 +724,7 @@ const server = createServer(async (req, res) => {
     return null;
   };
 
-  // LOR-518: the shim saw a bot challenge in a tool result and asks for the screen handoff.
+  // The shim saw a bot challenge in a tool result and asks for the screen handoff.
   if (req.url === "/browser-gate/challenge" && req.method === "POST") {
     const refused = keyRefusal();
     if (refused) {
@@ -745,7 +745,7 @@ const server = createServer(async (req, res) => {
     return;
   }
 
-  // LOR-522: a password the person types outside the chat. Loopback JSON from the shim only, like
+  // A password the person types outside the chat. Loopback JSON from the shim only, like
   // the routes above. The value leaves this process in exactly one response, `claim`, to the shim
   // that asked; nothing here logs a body, and an error is reported by its name, never its text.
   const secretRoute = /^\/browser-gate\/secret\/(request|status|claim)$/.exec(req.url ?? "");
@@ -785,7 +785,7 @@ server.listen(PORT, HOST, () => {
   log(`escalation gate relay listening on http://${HOST}:${PORT}`);
 });
 
-// LOR-674: the one WebSocket this service serves, a handoff's screen for the head's own session (`screen-route.mjs`). The same
+// The one WebSocket this service serves, a handoff's screen for the head's own session (`screen-route.mjs`). The same
 // loopback-name and no-browser-headers checks as every `/head/` route run first, and a request for anything else is cut.
 server.on("upgrade", (req, socket, head) => {
   const host = req.headers.host;
@@ -816,7 +816,7 @@ const handoffReapTimer = setInterval(() => {
 }, POLL_INTERVAL_MS);
 reapHandoff().catch((e) => log("initial reapHandoff crashed:", e.message));
 
-// LOR-600: the head cannot sign a push (the VAPID key stays on this side of the bind mount), so it
+// The head cannot sign a push (the VAPID key stays on this side of the bind mount), so it
 // leaves a request file when a device reports a notification handled or a conversation seen, and
 // this sends the close to every device. Short cadence: the close is what the owner watches happen.
 const CLOSE_DRAIN_MS = 2000;
@@ -832,7 +832,7 @@ const closeTimer = setInterval(() => {
     });
 }, CLOSE_DRAIN_MS);
 
-// LOR-617: a new artifact in the box's artifacts directory (written by the artifacts service) is pushed to his
+// A new artifact in the box's artifacts directory (written by the artifacts service) is pushed to his
 // devices once, and its notification is closed when the artifact is. `features.artifacts` gates it,
 // read once like the other switches: off, no timer and no state file.
 const ARTIFACTS_POLL_MS = 15_000;
@@ -842,10 +842,10 @@ if (tenantFeature("artifacts")) {
     dir: tenantArtifactsDir(),
     statePath: join(STATE_DIR, "artifacts-pushed.json"),
     // The chat's own routing, as for a browser question: a phone is held behind an active desktop.
-    // To the person the artifact is for (LOR-637 follow-up: its manifest names them, none is the owner's).
+    // To the person the artifact is for (its manifest names them, none is the owner's).
     push: (payload, { userId }) => pushToSubscribers(payload, { userId }),
     close: (tags, { userId }) => closeNotifications({ tags, userId }),
-    // An artifact shared with everyone goes to every person that has a device, read from the file `pushToSubscribers` reads (LOR-759).
+    // An artifact shared with everyone goes to every person that has a device, read from the file `pushToSubscribers` reads.
     subscribers: subscriberIds,
     ownerUserId: () => ownerUserIdOf(currentTenant()),
     text: () => {
@@ -869,7 +869,7 @@ if (tenantFeature("artifacts")) {
   log(`watching ${tenantArtifactsDir()} for new artifacts`);
 }
 
-// LOR-522: the password requests (the shim's `request_secret`); the person answers in the head (`head-ask-route.mjs`).
+// The password requests (the shim's `request_secret`); the person answers in the head (`head-ask-route.mjs`).
 const secretRoutes = createSecretRoute({
   store: secretStore,
   profileForPort: (port) => profileForCdpPort(browserProfiles, port),

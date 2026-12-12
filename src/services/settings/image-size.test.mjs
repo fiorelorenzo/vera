@@ -1,4 +1,4 @@
-// LOR-688: the size of a picture is read from its own header, for the three raster types the head accepts.
+// The size of a picture is read from its own header, for the three raster types the head accepts.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { MAX_IMAGE_SIDE, MIN_IMAGE_SIDE, imageSize } from "./image-size.mjs";

@@ -263,7 +263,7 @@ export function cardOutcome(card: PresentedCard, answers: Record<string, string>
  * body re-runs from the top on the resume pass, so the card is rebuilt from the call's own checkpointed arguments and the click is
  * read against it); without it the card is shown and the run goes on. It never calls a tool itself: a `call_tool` press comes back
  * as a message that asks the model for an ordinary call, which meets the voice's mounts, `approval.ask`, `writeTools` and the
- * browser hook like any call the model makes (LOR-996).
+ * browser hook like any call the model makes.
  *
  * @param heldToolNames the names of the tools the voice holds, read when the card is shown.
  */

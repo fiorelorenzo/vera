@@ -1,4 +1,4 @@
-// `veractl apply --tenant <id> --class sync|render|doctor [--roles] [--skip-doctor] [--dry-run]` (LOR-634): what the Settings service asks the
+// `veractl apply --tenant <id> --class sync|render|doctor [--roles] [--skip-doctor] [--dry-run]`: what the Settings service asks the
 // host to do after it committed a change, one command so the service never composes host steps itself.
 //
 //   --class sync     the change is to agents (a voice, its prompt, its tools, its picture): draw the avatars, `sync --write`, restart the head's api
@@ -64,7 +64,7 @@ export async function runApply({ repoRoot, tenant: tenantId, class: restartClass
     exitCode = (await runUp({ repoRoot, tenant: tenantId, compose, doctor: !skipDoctor, sync: !skipSync }, log)).exitCode;
   } else {
     // A voice's avatar (a glyph, a hue, an image the person uploaded) is drawn into `<tenant>/build/avatars`, which the sync uploads.
-    // The sync keeps the picture an agent already has unless told otherwise, so it is told when the drawing just changed (LOR-688).
+    // The sync keeps the picture an agent already has unless told otherwise, so it is told when the drawing just changed.
     const drawn = avatarDigests(tenantDir);
     await (deps.render ?? runRender)({ repoRoot, tenant: tenantId, target: "avatars" }, log);
     // A render that left its sync to this step recorded whether it drew a new picture (`--skip-sync`): its comparison counts too, and its

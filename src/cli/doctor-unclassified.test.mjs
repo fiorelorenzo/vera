@@ -1,4 +1,4 @@
-// LOR-511: `doctor` lists the tools of a server that opted into LOR-510's gate and fails its row
+// `doctor` lists the tools of a server that opted into `gateUnclassified` and fails its row
 // for every advertised tool the tenant file leaves unclassified. The server here is an
 // in-process HTTP MCP endpoint, so the real wire (initialize, tools/call, paged tools/list)
 // is what is exercised.

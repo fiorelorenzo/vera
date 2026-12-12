@@ -3,7 +3,7 @@ import { subscribeToPush } from '~/hooks/useTenantInbox';
 import { askInstall, installPromptAvailable, subscribeInstallPrompt } from '~/utils/installPrompt';
 
 /**
- * How Vera reaches this device (LOR-1046): what the browser says about notifications and whether the app is installed. The state is read from the
+ * How Vera reaches this device: what the browser says about notifications and whether the app is installed. The state is read from the
  * browser, never remembered, so it is true after the person changes it in the browser's own settings and reloads.
  *
  * - `unsupported`: this browser has no notifications at all;

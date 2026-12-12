@@ -1,4 +1,4 @@
-// LOR-550: the routine rules are enforced by the head from `interface.schedules`, so what the
+// The routine rules are enforced by the head from `interface.schedules`, so what the
 // renderer writes there is the rule. These bounds are the ones OpenBot's routines document
 // (`docs/routines.md`: 15 minute floor, 20 enabled, switch off after ten failures); the head's
 // own default floor is 60 minutes and its failure threshold 5, so a renderer that dropped the

@@ -1,5 +1,5 @@
 /**
- * LOR-600: the head's half of "clear a notification from every device once it is handled on one".
+ * The head's half of "clear a notification from every device once it is handled on one".
  * The routes cannot send a push (the VAPID key is on the host), so what they do is leave a request
  * file in `close-requests/` for the host's sender. These tests read those files.
  */
@@ -116,10 +116,10 @@ describe('POST /api/tenant/notifications/handled (the service worker, credential
   it('drops an invalid conversation id but keeps the tag', async () => {
     await request(app)
       .post('/api/tenant/notifications/handled')
-      .send({ endpoint: phone, tag: 'run-LOR-9', conversationId: 'not valid!' })
+      .send({ endpoint: phone, tag: 'run-ENG-9', conversationId: 'not valid!' })
       .expect(204);
     const [written] = requests();
-    expect(written.tags).toEqual(['run-LOR-9']);
+    expect(written.tags).toEqual(['run-ENG-9']);
     expect(written.conversationId).toBeUndefined();
   });
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// LOR-799: the agent sync reads a new server's tools without the head being restarted for it, and signs in once per run, proven in a Docker-in-Docker host.
+// The agent sync reads a new server's tools without the head being restarted for it, and signs in once per run, proven in a Docker-in-Docker host.
 //
 //   deploy/install/sync-proof.sh [options]        (takes the box's DinD lock, then runs this)
 //

@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { MOCK_REPLY_TEXT, messagesView, sendMessageAndWaitForCompletion } from './helpers';
 
 /**
- * LOR-1050: a person stops a coding agent from the panel. The mock server has no dispatch layer, so the spec says there is one
+ * A person stops a coding agent from the panel. The mock server has no dispatch layer, so the spec says there is one
  * (`dispatchEnabled` in the startup config) and answers the head's own tenant routes from a small fake, exactly as the head would:
  * the list of the conversation's agents, the agent's transcript, and the three actions. What is under test is the browser: the row of
  * named controls, the call it makes for that run, what the row says while the agent ends its turn, and the panel following the run to Stopped.
@@ -121,7 +121,7 @@ test.describe('the agent panel’s controls', () => {
     await expect.poll(() => calls.stop).toBe(1);
     // The agent needs a few seconds to end its turn: the row says so until the run's own state changes.
     await expect(page.getByTestId('agent-state-pill')).toHaveText('Stopped', { timeout: 20000 });
-    // A stopped assignment offers a new try (LOR-1145): the controls stay, with Try again and nothing to stop or write to.
+    // A stopped assignment offers a new try: the controls stay, with Try again and nothing to stop or write to.
     await expect(controls.getByRole('button', { name: 'Try again' })).toBeVisible();
     await expect(controls.getByRole('button', { name: 'Stop the assignment' })).toHaveCount(0);
     await expect(controls.getByRole('button', { name: 'Write to the agent' })).toHaveCount(0);

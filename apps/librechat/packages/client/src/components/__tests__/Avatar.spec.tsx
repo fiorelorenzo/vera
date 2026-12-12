@@ -10,7 +10,7 @@ const user = {
   email: 'ada@example.org',
 } as TUser;
 
-describe('Avatar while its picture loads (LOR-1138)', () => {
+describe('Avatar while its picture loads', () => {
   it('shows a still disc and no loading mark, then the picture', () => {
     const { container } = render(<Avatar user={user} size={28} />);
     expect(screen.getByTestId('avatar-placeholder')).toBeInTheDocument();

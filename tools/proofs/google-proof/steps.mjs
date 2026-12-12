@@ -1,4 +1,4 @@
-// LOR-800: what the Google wizard proof (`tools/proofs/google-proof.mjs`) does INSIDE the installation, in a container of the services image with the installation's root mounted at its own
+// What the Google wizard proof (`tools/proofs/google-proof.mjs`) does INSIDE the installation, in a container of the services image with the installation's root mounted at its own
 // path, on the host network (so 127.0.0.1 is the head, the Settings service and the Google accounts' own ports) and the Docker socket (to read what the engine says about a container).
 // Every request goes through a door a person uses: the Settings service's HTTP API (the bearer the head holds and the signed identity of the person), the head's own routes (the person's
 // session, minted inside the head by the runner) and, as the person's BROWSER, the address Google's sign-in link names (the stand-in for Google, trusted through NODE_EXTRA_CA_CERTS). The two

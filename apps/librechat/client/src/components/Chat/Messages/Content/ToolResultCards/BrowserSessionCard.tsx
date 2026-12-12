@@ -394,7 +394,7 @@ export function QuestionBand({
     return () => unregisterToolCall(actionId, ask.id);
   }, [registerToolCall, unregisterToolCall, actionId, ask.id]);
   const composed = useComposedCard(ask.id);
-  /** A call the card composer worded is answered on its card, here in the profile's own band (LOR-994). */
+  /** A call the card composer worded is answered on its card, here in the profile's own band. */
   if (answerable && composed != null) {
     return <ComposedApprovalCard card={composed} actionId={actionId} toolCallId={ask.id} compact />;
   }

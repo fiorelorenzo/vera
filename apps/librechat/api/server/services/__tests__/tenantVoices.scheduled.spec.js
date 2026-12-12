@@ -4,7 +4,7 @@ const {
   tenantScheduleVoiceGate,
 } = require('../tenantVoices');
 
-/** LOR-761: a routine on another voice keeps running for a person whose role has the voice picker off. */
+/** A routine on another voice keeps running for a person whose role has the voice picker off. */
 const modelSpecs = {
   list: [
     {
@@ -45,7 +45,7 @@ const run = async (middleware, req) => {
   return { passed: next.mock.calls.length === 1, res };
 };
 
-describe('a routine the scheduler fires on another voice (LOR-761)', () => {
+describe('a routine the scheduler fires on another voice', () => {
   const gate = createVoiceGate(async () => null);
   const body = { agent_id: 'agent_support', conversationId: 'new' };
 
@@ -86,7 +86,7 @@ describe('a routine the scheduler fires on another voice (LOR-761)', () => {
   });
 });
 
-describe('saving a routine on another voice (LOR-761)', () => {
+describe('saving a routine on another voice', () => {
   const schedules = { 's-support': { agent_id: 'agent_support' } };
   const gate = createScheduleVoiceGate(async (id) => schedules[id] ?? null);
 

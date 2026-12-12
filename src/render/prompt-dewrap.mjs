@@ -1,5 +1,5 @@
 // Undo the corpus's hard wrap, for prompt rendering only. Moved from
-// a stdin CLI filter in the corpus into a plain export (LOR-367):
+// a stdin CLI filter in the corpus into a plain export:
 // its only caller is `render-prompt.mjs`, in the same package, so it no longer needs a process
 // boundary of its own.
 //
@@ -16,7 +16,7 @@
 //   - a blank line (paragraph boundary)
 //   - a fenced code block, verbatim between the fences
 //   - a markdown table row, a heading, a `=== BLOCK n ===` marker, a horizontal rule, an `<!-- vera:... -->` marker
-//     (the head's per-person rules, LOR-920)
+//     (the head's per-person rules)
 //   - the first line of a list item, so a list stays a list
 
 // A line that must start its own output line, whatever came before it.

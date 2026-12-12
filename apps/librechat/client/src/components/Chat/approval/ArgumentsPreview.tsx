@@ -95,7 +95,7 @@ export interface Mailbox {
 
 export interface AttachmentRow {
   label: string;
-  /** `conversation`: `{ "file_id": ... }`, a file of this conversation the head attaches (LOR-911). */
+  /** `conversation`: `{ "file_id": ... }`, a file of this conversation the head attaches. */
   source: 'path' | 'url' | 'content' | 'conversation' | 'none';
   detail?: string;
   kb?: number;
@@ -1045,7 +1045,7 @@ function attachmentSource(
 /**
  * The names of the files this conversation holds, by id: what the person attached and what a tool
  * brought in. An attachment written as `{ "file_id": ... }` is shown under the name the head will
- * send it with, not only the name the model wrote (LOR-911).
+ * send it with, not only the name the model wrote.
  */
 function useConversationFileNames(rows: AttachmentRow[]): Map<string, string> {
   const chat = useContext(ChatContext);
@@ -1086,7 +1086,7 @@ function AttachmentRows({ rows, localize }: { rows: AttachmentRow[]; localize: L
             row.source === 'url' ||
             (row.source === 'conversation' && !fileNames.has(row.detail ?? ''));
           /** A file of the conversation is named by what the head will send, never only by the
-           *  name the model wrote: a call cannot dress one file up as another (LOR-911). */
+           *  name the model wrote: a call cannot dress one file up as another. */
           const label =
             row.source === 'conversation'
               ? visible(fileNames.get(row.detail ?? '') ?? row.label)

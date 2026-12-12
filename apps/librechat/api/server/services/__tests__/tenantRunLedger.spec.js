@@ -11,7 +11,7 @@ const pricing = {
 const USER = { id: 'a'.repeat(24), email: 'owner@example.com' };
 
 const ended = (overrides = {}) => ({
-  identifier: 'LOR-1',
+  identifier: 'ENG-1',
   state: 'done',
   conversationId: 'c1',
   usage: { inputTokens: 1000, outputTokens: 100, costUsd: null, model: 'm1' },
@@ -45,7 +45,7 @@ describe('the coding-agent run ledger', () => {
     for (const doc of docs) {
       expect(doc).toMatchObject({
         user: USER.id,
-        runId: 'LOR-1',
+        runId: 'ENG-1',
         conversationId: 'c1',
         projectId: 'proj-1',
         context: 'coding-agent',
@@ -59,9 +59,9 @@ describe('the coding-agent run ledger', () => {
   it('does not write a run twice, however often the list is read', async () => {
     await ledger.ingest(USER, [ended()]);
     await ledger.ingest(USER, [ended()]);
-    await ledger.ingest(USER, [ended({ identifier: 'LOR-2' })]);
+    await ledger.ingest(USER, [ended({ identifier: 'ENG-2' })]);
     expect(insertRows).toHaveBeenCalledTimes(2);
-    expect(insertRows.mock.calls[1][0][0].runId).toBe('LOR-2');
+    expect(insertRows.mock.calls[1][0][0].runId).toBe('ENG-2');
   });
 
   it('keeps what the ledger already holds as written: a duplicate key answers zero rows, not an error', async () => {
@@ -83,7 +83,7 @@ describe('the coding-agent run ledger', () => {
   it('skips a run that has no usage yet, or has no identifier', async () => {
     await ledger.ingest(USER, [
       ended({ state: 'running', usage: null }),
-      ended({ identifier: 'LOR-3', usage: null }),
+      ended({ identifier: 'ENG-3', usage: null }),
       ended({ identifier: undefined }),
     ]);
     expect(insertRows).not.toHaveBeenCalled();

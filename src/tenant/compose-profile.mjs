@@ -1,4 +1,4 @@
-// LOR-641: the settings of the compose installation, a box that has nothing but Docker, which is the one way Vera runs (LOR-1126). Every
+// The settings of the compose installation, a box that has nothing but Docker, which is the one way Vera runs. Every
 // service of the product is a compose service (`deploy/compose/compose.yml`), a reverse proxy of its own terminates TLS, and the coding agents and
 // browsers run in containers of the product's own images.
 //
@@ -17,7 +17,7 @@ export const INGRESS_KINDS = ["acme", "internal", "tunnel", "none"];
 // that CA (`docs/install.md`). `tunnel`: a Cloudflare tunnel dials out, so no port is opened at
 // all, either remotely managed (a token, the routes are set in Cloudflare's dashboard) or locally
 // managed (the tunnel's credentials file and its id: the install renders the routes, for the tenant's
-// hostnames, to the head; LOR-768). `none`: no proxy and no tunnel, the head stays on `127.0.0.1:3080` and the operator brings
+// hostnames, to the head). `none`: no proxy and no tunnel, the head stays on `127.0.0.1:3080` and the operator brings
 // their own.
 export const IngressSchema = z
   .object({
@@ -29,8 +29,8 @@ export const IngressSchema = z
   })
   .strict();
 
-// LOR-768: what the install's memory exposes beyond the head. `loopbackPorts` (off unless present) publishes Hindsight's API and UI on the host's 127.0.0.1, on these ports, for tools of the
-// same machine that already speak to Hindsight directly; never on another interface. LOR-873: `cleanup`, when and how the memory gate tidies every archive
+// What the install's memory exposes beyond the head. `loopbackPorts` (off unless present) publishes Hindsight's API and UI on the host's 127.0.0.1, on these ports, for tools of the
+// same machine that already speak to Hindsight directly; never on another interface. `cleanup`, when and how the memory gate tidies every archive
 // (`src/services/memory-gate/cleanup.mjs`); every field has a default, so a tenant that never names it is cleaned weekly.
 export const MemorySchema = z
   .object({
@@ -109,7 +109,7 @@ export function checkComposeProfile(tenant, ctx) {
     issue(["containerHarness"], "a `containerHarness` block (the agents' environment) is set but features.dispatch is off");
     return;
   }
-  // A coding agent never holds a browser's bearer (LOR-777): the bearer is what separates one person's browser from another's, and a worker is the process an injected page talks to.
+  // A coding agent never holds a browser's bearer: the bearer is what separates one person's browser from another's, and a worker is the process an injected page talks to.
   // The master secret every bearer is derived from is no credential at all (`containerBrowser.secretFile` is not in `credentials:`), but a name could still point at its file.
   const bearerRefs = new Set((tenant.servers ?? []).map((server) => server.transport?.env?.BROWSER_TOKEN).filter((ref) => typeof ref === "string"));
   for (const [name, ref] of Object.entries(stack?.workerEnv ?? {})) {

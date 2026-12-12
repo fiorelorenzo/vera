@@ -1,4 +1,4 @@
-// LOR-1170: the certificate authority of one run's proxy is trusted for the hosts of its injected keys and for nothing else. Proved against the TLS stack that will use it (OpenSSL under Node), not against this file's own reading.
+// The certificate authority of one run's proxy is trusted for the hosts of its injected keys and for nothing else. Proved against the TLS stack that will use it (OpenSSL under Node), not against this file's own reading.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer, connect } from "node:tls";

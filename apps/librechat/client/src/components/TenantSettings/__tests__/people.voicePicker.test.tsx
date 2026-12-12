@@ -48,7 +48,7 @@ const card = (
     />,
   );
 
-describe('the voice picker switch of a role (LOR-761)', () => {
+describe('the voice picker switch of a role', () => {
   it('is a tick that is off unless the role says true, and stores the choice as a boolean on the role', () => {
     const onChange = jest.fn();
     const { unmount } = card(0, onChange);

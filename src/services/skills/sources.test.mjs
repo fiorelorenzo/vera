@@ -1,4 +1,4 @@
-// External skill sources (LOR-921) against a real git working copy and a real bare repository as the upstream: what is fetched,
+// External skill sources against a real git working copy and a real bare repository as the upstream: what is fetched,
 // what is committed, what is refused and what a failing fetch leaves behind. The service reaches github.com over https only;
 // these tests reach a local repository through the fetch's `transport`, the one place a `file://` address is allowed.
 import { test } from "node:test";
@@ -548,7 +548,7 @@ test("sourceActor labels a scheduled refresh in the commit and cannot act for an
   });
 });
 
-// --- review of LOR-921: budgets, conflicts, a removed source, what the status says --------------------------------------------
+// --- review: budgets, conflicts, a removed source, what the status says --------------------------------------------
 
 const statePathOf = (dir) => join(dir, "..", `${dir.split("/").pop()}-state`, "sources.json");
 const plain = (name, body = "A line of text that is only a sentence.") => skillMd(name, `Use when the work is about ${name.replaceAll("-", " ")} and nothing else.`, body);

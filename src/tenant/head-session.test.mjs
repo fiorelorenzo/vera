@@ -1,4 +1,4 @@
-// LOR-799: the syncs sign in to the head once and reuse the session, so a few applies in a row never reach the head's limit on sign-ins.
+// The syncs sign in to the head once and reuse the session, so a few applies in a row never reach the head's limit on sign-ins.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";

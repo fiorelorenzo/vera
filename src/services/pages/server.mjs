@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Pages (LOR-545): saved drafts and documents with version-checked writes. A streamable-HTTP MCP
+// Pages: saved drafts and documents with version-checked writes. A streamable-HTTP MCP
 // server on 127.0.0.1 (the seven `page_*` tools). No loop, no outbound traffic.
 // Usage: node server.mjs [--port 8325]
 //

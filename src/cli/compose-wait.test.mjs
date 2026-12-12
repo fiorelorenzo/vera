@@ -1,4 +1,4 @@
-// LOR-798: `up` waits, bounded, for the containers `docker compose up -d` started and that are not ready (a hosted Google account answers its healthcheck about 45 s
+// `up` waits, bounded, for the containers `docker compose up -d` started and that are not ready (a hosted Google account answers its healthcheck about 45 s
 // after it starts), because the sync asks the head for their tools: `gws-a exposes no tools after three attempts`.
 import { test } from "node:test";
 import assert from "node:assert/strict";

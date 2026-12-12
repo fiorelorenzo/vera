@@ -101,7 +101,7 @@ describe('the shell', () => {
 describe('the margin rule put into a page', () => {
   const inject = (html, theme) =>
     injectReset(Buffer.from(html, 'latin1'), theme).toString('latin1');
-  /** The margin rule, then the script that posts the page's height (LOR-878). */
+  /** The margin rule, then the script that posts the page's height. */
   const RULE = `<style data-artifact-frame>html,body{margin:0!important}html{color-scheme:light dark}</style><script data-artifact-frame>${MEASURE_SCRIPT}</script>`;
 
   it('goes after the doctype and never before it, or the page falls into quirks mode', () => {

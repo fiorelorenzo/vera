@@ -1,4 +1,4 @@
-// LOR-1141: the ask belongs on the click that commits, not on the typing before it. The facts are the ones of a bank transfer
+// The ask belongs on the click that commits, not on the typing before it. The facts are the ones of a bank transfer
 // done in a logged-in profile: the form is filled without a question, the CONFERMA click asks, and the steps that only lead
 // to a summary go through. Every call goes through the same path the shim takes: a snapshot in chrome-devtools-mcp's format,
 // `parseSnapshot`, a label cache, `targetFor`, and `judgeCall` on the real classes of the escalation service.

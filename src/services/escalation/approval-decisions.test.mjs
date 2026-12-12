@@ -1,4 +1,4 @@
-// LOR-515: a phone answer resolves its gate once.
+// A phone answer resolves its gate once.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { decideGate, authorizeDecision } from "./approval-decisions.mjs";

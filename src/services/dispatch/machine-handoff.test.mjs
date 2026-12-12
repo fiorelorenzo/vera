@@ -1,4 +1,4 @@
-// LOR-946: a connected machine's coding agent asks for a screen handoff.
+// A connected machine's coding agent asks for a screen handoff.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { machineHandoff, machineRequester } from "./machine-handoff.mjs";

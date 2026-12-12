@@ -21,7 +21,7 @@ jest.mock('~/hooks', () => ({
 }));
 
 /**
- * LOR-695: role permissions have one source, the tenant file. An administrator is given no button that edits them from the
+ * role permissions have one source, the tenant file. An administrator is given no button that edits them from the
  * head, because the next `sync-roles` would undo the change and the switch would mislead in the meantime.
  */
 describe('AdminSettingsDialog', () => {

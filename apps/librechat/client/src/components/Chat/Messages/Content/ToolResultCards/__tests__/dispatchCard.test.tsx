@@ -27,8 +27,8 @@ const ISSUE = 'issue_mcp_dispatch';
 const TASK = 'repo_task_mcp_dispatch';
 const OUTPUT = JSON.stringify({
   runId: 'r-1',
-  identifier: 'LOR-1',
-  branch: 'agent/lor-1',
+  identifier: 'ENG-1',
+  branch: 'agent/eng-1',
 });
 
 describe('the dispatch tools have a card', () => {
@@ -68,7 +68,7 @@ function mountCard(
   client.setQueryData([QueryKeys.startupConfig, true, 'default'], { dispatchEnabled: true });
   client.setQueryData(runsOfConversationKey(CONV), [
     {
-      identifier: 'LOR-1',
+      identifier: 'ENG-1',
       kind: 'issue',
       repo: 'vera',
       subject: 'Live subject',
@@ -109,16 +109,16 @@ describe('ToolResultCard with a start tool', () => {
   it.each([ISSUE, TASK])(
     '%s draws the launch card from the structured result of its call id',
     (name) => {
-      mountCard(name, { callId: 'call_7', attachments: [structured('call_7', 'LOR-7')] });
+      mountCard(name, { callId: 'call_7', attachments: [structured('call_7', 'ENG-7')] });
       expect(screen.getByTestId('agent-launch-card')).toBeInTheDocument();
-      expect(screen.getByTestId('agent-launch-title')).toHaveTextContent('Start of LOR-7');
+      expect(screen.getByTestId('agent-launch-title')).toHaveTextContent('Start of ENG-7');
     },
   );
 
   it('does not borrow the structured result of another call', () => {
     mountCard(ISSUE, {
       callId: 'call_7',
-      attachments: [structured('call_8', 'LOR-8')],
+      attachments: [structured('call_8', 'ENG-8')],
       output: 'no run here',
     });
     expect(screen.queryByTestId('agent-launch-card')).not.toBeInTheDocument();
@@ -134,7 +134,7 @@ describe('ToolResultCard with a start tool', () => {
   it('draws the card even when the tool returned no text at all', () => {
     mountCard(ISSUE, {
       callId: 'call_7',
-      attachments: [structured('call_7', 'LOR-1')],
+      attachments: [structured('call_7', 'ENG-1')],
       output: undefined,
     });
     expect(screen.getByTestId('agent-launch-card')).toBeInTheDocument();
@@ -143,7 +143,7 @@ describe('ToolResultCard with a start tool', () => {
   it('draws nothing for another tool, whatever its output looks like', () => {
     mountCard('dispatch_status_mcp_dispatch', {
       callId: 'call_7',
-      attachments: [structured('call_7', 'LOR-7')],
+      attachments: [structured('call_7', 'ENG-7')],
     });
     expect(screen.queryByTestId('agent-launch-card')).not.toBeInTheDocument();
   });
@@ -174,7 +174,7 @@ describe('a group that hoists its cards', () => {
         <QueryClientProvider client={client}>
           <AuthContext.Provider value={{ token: 'tok' } as never}>
             <ChatContext.Provider value={{ conversation: { conversationId: CONV } } as never}>
-              <StructuredResultsProvider attachments={[structured('call_7', 'LOR-7')] as never}>
+              <StructuredResultsProvider attachments={[structured('call_7', 'ENG-7')] as never}>
                 <ToolResultCards items={[{ key: 'call_7', name: ISSUE, output: OUTPUT }]} />
               </StructuredResultsProvider>
             </ChatContext.Provider>
@@ -182,6 +182,6 @@ describe('a group that hoists its cards', () => {
         </QueryClientProvider>
       </RecoilRoot>,
     );
-    expect(screen.getByTestId('agent-launch-title')).toHaveTextContent('Start of LOR-7');
+    expect(screen.getByTestId('agent-launch-title')).toHaveTextContent('Start of ENG-7');
   });
 });

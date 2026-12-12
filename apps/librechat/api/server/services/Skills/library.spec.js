@@ -30,7 +30,7 @@ function setup({ env = {}, answers = [] } = {}) {
   return { client, calls, fetchImpl };
 }
 
-describe('the head’s client of the skills service’s library (LOR-920)', () => {
+describe('the head’s client of the skills service’s library', () => {
   beforeEach(() => {
     process.env.TENANT_ACCESS = JSON.stringify({ owner: 'ada@example.com' });
     process.env.VERA_IDENTITY_KEY = KEY;

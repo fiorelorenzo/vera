@@ -10,7 +10,7 @@ test("a refused dispatch after the issue was filed is reported, not thrown, so a
 });
 
 test("a dispatch that works is returned, and without startNow nothing is dispatched", () => {
-  assert.deepEqual(startAfterCreate(true, () => ({ identifier: "LOR-9" })), { dispatched: { identifier: "LOR-9" } });
+  assert.deepEqual(startAfterCreate(true, () => ({ identifier: "ENG-9" })), { dispatched: { identifier: "ENG-9" } });
   let called = false;
   assert.deepEqual(startAfterCreate(false, () => (called = true)), { dispatched: null });
   assert.equal(called, false);

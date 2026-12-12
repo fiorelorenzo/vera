@@ -51,7 +51,7 @@ function withDefaults(config: Config, node: SchemaNode | undefined): Config {
 }
 
 /**
- * What the coding agent does in an assignment (`dispatch.agent`, LOR-1125): the model of each of its roles, how hard it thinks, its memory, the installation's
+ * What the coding agent does in an assignment (`dispatch.agent`): the model of each of its roles, how hard it thinks, its memory, the installation's
  * standing instructions and the skills it may not use. Each new assignment is configured from what is saved here, never from a machine: a change applies to the
  * next one and restarts nothing. Everything is staged and reviewed in the foot bar like any other setting; the service refuses a model the agent cannot use.
  */

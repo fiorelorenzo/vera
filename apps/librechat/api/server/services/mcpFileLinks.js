@@ -1,5 +1,5 @@
 /**
- * Product patch (LOR-683, docs/head/tool-files.md, "A file a tool hands back by link"): a mounted MCP server
+ * Product patch (docs/head/tool-files.md, "A file a tool hands back by link"): a mounted MCP server
  * that saves a file and answers with a link to it ("Download URL: http://localhost:8771/attachments/<id>")
  * hands the model and the owner a link neither can open. A server that declares `fileLinks` (path
  * prefixes, in `librechat.yaml`) gets that link turned into a file of the conversation instead:
@@ -12,7 +12,7 @@
  *    text of a document, the picture itself for an image);
  *  - the link is removed from the result and the model is told the file's id instead, which a later
  *    call to the same server passes back as `attachments: [{ "file_id": ... }]`
- *    (`mcpFileAttachments.js`, LOR-911). A fetch that fails, a file over the size cap or of a type
+ *    (`mcpFileAttachments.js`). A fetch that fails, a file over the size cap or of a type
  *    the file config does not accept leaves one plain line saying so, never the raw link.
  *
  * What stays out of scope here on purpose: a link the server does not declare (it is left as the
@@ -550,7 +550,7 @@ async function takeBuffer({
         : ' It holds no text you can read (it may be a scan).';
   }
 
-  /** The chat shows the file itself, one chip that opens it; its text is for the model only (LOR-912). */
+  /** The chat shows the file itself, one chip that opens it; its text is for the model only. */
   const file = await storeFile({
     buffer,
     name,

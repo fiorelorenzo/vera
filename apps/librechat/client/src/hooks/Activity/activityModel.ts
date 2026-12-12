@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * What the assistant is doing in one conversation right now (LOR-982), as one value. The sources that know it are
+ * What the assistant is doing in one conversation right now, as one value. The sources that know it are
  * scattered (the newest message's tool calls, `isSubmitting`, the pending approval, the person's open questions, the
  * conversation's runs, the live browser service's activity feed), and every surface that wants to react (the browser
  * panel opening by itself, the header's browser button, a face) used to derive it again. This is the one derivation.
@@ -93,7 +93,7 @@ export interface ActivityFeed {
   receivedAt: number;
   /**
    * Set while the page is hidden, and until the first event after it returns: the page's clock the feed's ages are read at, so
-   * a profile does not look idle only because nobody was reading the feed (LOR-1157).
+   * a profile does not look idle only because nobody was reading the feed.
    */
   frozenAt?: number | null;
   profiles: readonly ActivityProfile[];

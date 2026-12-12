@@ -7,7 +7,7 @@ import type { CheckAnswer } from './wizard/api';
 import { codeKey } from './wizard/common';
 
 /**
- * The check of a Google account of the installation (LOR-800), from its row. The service does not test an account from its side (it runs on the
+ * The check of a Google account of the installation, from its row. The service does not test an account from its side (it runs on the
  * installation's own loopback address and signs in inside the container), so the head makes the call as the person: the connection, the tools and,
  * when the catalog gives one, its one read call. The head records the outcome with the service, so the row reads it back from the state.
  */

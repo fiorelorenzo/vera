@@ -1,5 +1,5 @@
 /**
- * The one place the head writes a date, a time, a number or an amount (LOR-1037). Everything is `Intl` in the language the
+ * The one place the head writes a date, a time, a number or an amount. Everything is `Intl` in the language the
  * person reads the head in (never the browser's own locale, which can differ), and one kind of value has one format:
  *
  * | what      | rule                  | example     |

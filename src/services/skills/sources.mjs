@@ -1,4 +1,4 @@
-// External skill sources of a person's library (LOR-921): a public git repository on github.com and a folder in it that holds
+// External skill sources of a person's library: a public git repository on github.com and a folder in it that holds
 // `<name>/SKILL.md` directories (or is one skill directory), fetched on a schedule and on add or refresh, and written into the
 // person's library as vendored skills.
 //

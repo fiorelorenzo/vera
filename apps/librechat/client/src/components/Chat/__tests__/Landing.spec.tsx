@@ -107,7 +107,7 @@ describe('Landing heading', () => {
     mockAssistantMap = undefined;
   });
 
-  it('names the selected voice with no description and no contact line (LOR-762, LOR-973)', () => {
+  it('names the selected voice with no description and no contact line', () => {
     mockConversation = {
       endpoint: 'agents',
       agent_id: 'agent-1',
@@ -263,7 +263,7 @@ describe('Landing heading by deployment setting', () => {
 
     expect(screen.getByText('Welcome')).toBeInTheDocument();
     expect(screen.queryByText('Data Analyst')).not.toBeInTheDocument();
-    /* A voice's own description is not shown on the new chat screen (LOR-762). */
+    /* A voice's own description is not shown on the new chat screen. */
     expect(screen.queryByText('Answers SQL questions')).not.toBeInTheDocument();
     expect(screen.getByTestId('convo-icon')).toBeInTheDocument();
   });

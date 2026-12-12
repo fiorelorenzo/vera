@@ -5,7 +5,7 @@
  * gets does not cover on a shared box. Measured 2026-10-29 on this runner's box at load average 30
  * (`require('~/server')`, the rest of the hook took 7 s): 34 s with a warm transform cache, 86 s
  * with a cold one. The trunk suite failed on it in `index`, `csp`, `index.metrics`, `prompts`,
- * `grants` and `tools.contentFilter` on five pushes to main (LOR-717). Tests keep the 30 s default:
+ * `grants` and `tools.contentFilter` on five pushes to main. Tests keep the 30 s default:
  * a request that hangs should still fail fast once the server is up.
  */
 const BOOT_TIMEOUT_MS = 120_000;

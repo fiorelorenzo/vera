@@ -38,7 +38,7 @@ const CAPABILITIES = Object.freeze([
   'repositories.add',
   'secrets.write',
 ]);
-/** What a grant holds besides itself (`IMPLIED` in `src/tenant/capabilities.mjs`, LOR-770, LOR-940). */
+/** What a grant holds besides itself (`IMPLIED` in `src/tenant/capabilities.mjs`). */
 const IMPLIED = Object.freeze({
   'settings.write': ['connectors.add_supported', 'connectors.add_custom', 'browsers.add'],
   'browser.use': ['browsers.add'],
@@ -126,7 +126,7 @@ const PLAIN = Object.freeze({
 });
 
 /**
- * Whether `email` sees the voice picker (LOR-761): the `voicePicker` switch of the first declared role that lists them, an
+ * Whether `email` sees the voice picker: the `voicePicker` switch of the first declared role that lists them, an
  * administrator's included (the owner is an administrator whatever any role says, and still follows the role that lists them), else
  * the built-in member role's. Off unless a switch says `true`. The same rule as `src/tenant/capabilities.mjs` (`canPickVoice`).
  */
@@ -197,7 +197,7 @@ function roleAccess(access, user) {
 /**
  * What a person holds: `{ kind: 'admin' | 'custom' | 'member' | 'none', grants: Set<string>, voices: string[],
  * connectors: string[], sections: string[] | null, models: string[] }`. `voices` and `connectors` are `['*']` for everything;
- * `models` (LOR-699) are the model references the person may pick besides their voice's own: `['*']` for everything, `[]`
+ * `models` are the model references the person may pick besides their voice's own: `['*']` for everything, `[]`
  * for the voice's own model only;
  * `sections` is `null` for every section (a role that lists none). `none` is the fail-closed answer for an active tenant
  * layer whose `TENANT_ACCESS` cannot be read; with the layer inactive everyone holds the plain upstream answer (`PLAIN`).
@@ -220,7 +220,7 @@ function can(user, capability) {
 }
 
 /**
- * Whether `user` may talk to the voice `voiceId` (LOR-1122): a voice with an owner (`voiceOwners`) is that person's alone, the
+ * Whether `user` may talk to the voice `voiceId`: a voice with an owner (`voiceOwners`) is that person's alone, the
  * installation's owner and every administrator included; any other voice is held by the roles whose `voices` list it.
  */
 function canUseVoice(user, voiceId) {
@@ -237,7 +237,7 @@ function canUseVoice(user, voiceId) {
 }
 
 /**
- * Whether `user` sees the voice picker (LOR-761): the switch of their role, off unless it says so. Off means no picker, a new chat
+ * Whether `user` sees the voice picker: the switch of their role, off unless it says so. Off means no picker, a new chat
  * that starts on the person's start voice (`startVoice`, `tenantVoices.js`) and a refusal for a new chat on another one. With the
  * tenant layer inactive (plain upstream) everyone has it. A spec cross-checks this against `src/tenant/capabilities.mjs`.
  * @param {{ email?: string } | null | undefined} user the verified session's user
@@ -381,7 +381,7 @@ function canUseLearnedSkills(user) {
 }
 
 /**
- * Whether `user` may create a personal skill in the head's own skills feature (LOR-708): the `skills.create` capability of their
+ * Whether `user` may create a personal skill in the head's own skills feature: the `skills.create` capability of their
  * role (off for the built-in member role until a role grants it, on for the owner and the admin role). Fails closed when
  * `TENANT_ACCESS` is set but unreadable; everyone with it unset.
  */
@@ -390,7 +390,7 @@ function canCreateSkills(user) {
 }
 
 /**
- * Whether `user` is the author of the database skill `skill` (a personal skill, LOR-708). A personal skill is resolved and
+ * Whether `user` is the author of the database skill `skill` (a personal skill). A personal skill is resolved and
  * readable by its author alone, whatever role anyone else holds, an administrator included: the ACL that lets a
  * skill be shared, or made public, does not widen it.
  * @param {{ id?: string, _id?: unknown } | null | undefined} user the verified session's user

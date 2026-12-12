@@ -1,4 +1,4 @@
-// LOR-936: `GET /v1/machine/connectors` over HTTP, on the invented `homebase` tenant: any signed-in person, the caller from the signed identity only.
+// `GET /v1/machine/connectors` over HTTP, on the invented `homebase` tenant: any signed-in person, the caller from the signed identity only.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { can as realCan } from "../../tenant/capabilities.mjs";

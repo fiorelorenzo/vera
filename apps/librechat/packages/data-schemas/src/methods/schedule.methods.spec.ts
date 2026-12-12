@@ -334,7 +334,7 @@ describe('settledAt retention marker', () => {
   });
 });
 
-describe('a settled run is a record the phone notifier can read (LOR-552, LOR-742)', () => {
+describe('a settled run is a record the phone notifier can read', () => {
   /** The query `src/services/routine-notify/store.mjs` runs, field for field: the owner as an
    *  ObjectId, an outcome status, and `updatedAt` at or after its cursor. A success AND a
    *  failure must both come back with the conversation id, so each can open its chat. */
@@ -3614,7 +3614,7 @@ it('does not apply a late MCP disable after a newer successful occurrence', asyn
   expect((await getSchedule(schedule.id)).enabled).toBe(true);
 });
 
-describe('erase-on-settle never touches the runs of a live schedule (LOR-742, LOR-552)', () => {
+describe('erase-on-settle never touches the runs of a live schedule', () => {
   const settle = async (schedule: ISchedule, scheduledFor: Date, status: 'success' | 'error') => {
     await methods.reserveStartedRun({
       scheduleId: schedule.id,
@@ -3662,7 +3662,7 @@ describe('erase-on-settle never touches the runs of a live schedule (LOR-742, LO
   });
 });
 
-describe('a schedule’s recent runs and its unseen results (LOR-1080)', () => {
+describe('a schedule’s recent runs and its unseen results', () => {
   const settledRun = (
     schedule: Pick<ISchedule, 'id' | 'user'>,
     at: string,

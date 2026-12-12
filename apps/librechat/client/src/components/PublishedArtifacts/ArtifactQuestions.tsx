@@ -97,7 +97,7 @@ function Choice({
 }
 
 /**
- * What a person an artifact is shared with sees of one question (LOR-759): the answer the owner gave, as text, or that there is none
+ * What a person an artifact is shared with sees of one question: the answer the owner gave, as text, or that there is none
  * yet. No button, no field: only the owner answers, and the server refuses anyone else, so nothing here pretends to be a control.
  */
 function ReadOnlyAnswer({ question }: { question: ArtifactQuestion }) {
@@ -190,7 +190,7 @@ function OpenAnswer({
 }
 
 /**
- * What an artifact asks, answered under its page (LOR-728): each question a set of buttons to pick from or a text to write,
+ * What an artifact asks, answered under its page: each question a set of buttons to pick from or a text to write,
  * "N of M answered" in the header, and, once the last is in, where the answers went. The answers are recorded as they are
  * given; the one that completes the artifact is posted into the conversation it was published from by the head, and when that
  * cannot be done the same words are offered as a message to send.

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Applies `tenant.roles` to a running LibreChat (LOR-418).
+// Applies `tenant.roles` to a running LibreChat.
 //
 // Why this is a push and not a render. The issue text assumed `render-librechat.mjs` could
 // write "the interface and permission blocks LibreChat reads from librechat.yaml". Verified
@@ -36,8 +36,8 @@
 //     only the named type would leave "sales" with file search, memory, schedules and the
 //     rest enabled by default. All-false-everywhere-else is what makes "minimal
 //     capabilities" true. "Declared" is the bits a role names plus the bits its held
-//     sections need (`sections.mjs`, LOR-696); `access.agents: central` forces
-//     AGENTS.CREATE and MARKETPLACE.USE false (LOR-695). The head's USER document (the
+//     sections need (`sections.mjs`); `access.agents: central` forces
+//     AGENTS.CREATE and MARKETPLACE.USE false. The head's USER document (the
 //     built-in member role) gets only the bits the member's sections touch, so the
 //     defaults it was seeded with stay as they are; a tenant that names no sections plans
 //     nothing for it.

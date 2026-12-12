@@ -1,4 +1,4 @@
-// LOR-637: a gate belongs to the person whose run (or whose request) raised it. Two accounts, Alice and Bob, on one
+// A gate belongs to the person whose run (or whose request) raised it. Two accounts, Alice and Bob, on one
 // installation: a gate made for Alice's run is invisible to Bob through the broker's own filter and through
 // `/head/gate` (answered exactly like a gate that does not exist), answerable by Alice, and its push, its single-use
 // path and its close go to Alice's devices only. An unauthenticated request is a 401 and a member with no
@@ -276,7 +276,7 @@ test("HTTP /head/gate: no identity is a 401, a member with no dispatch.use a 403
   assert.equal(readRun("task-http-a").gate.resolvedBy, "user");
 });
 
-// --- the head's question cards (LOR-672, LOR-673): /head/asks, /head/ask/gate ---------------------------------
+// --- the head's question cards: /head/asks, /head/ask/gate ---------------------------------
 
 const asksOf = async (who, over = {}) => (await post("/head/asks", {}, { who, ...over }));
 const idsOf = (out) => out.body.asks.map((a) => a.id);
@@ -337,7 +337,7 @@ test("HTTP /head/ask/gate: a gate that offered no options is answered with a lin
   assert.equal((await broker.list({ gateId })).gates[0].resolution, "Orchid");
 });
 
-// --- LOR-988: an open head learns that its questions changed from a stream, not from its next poll ----------------
+// --- an open head learns that its questions changed from a stream, not from its next poll ----------------
 
 /** Opens `GET /head/asks/stream` and gathers what it says; `until(text)` resolves once it is true, `close()` ends it. */
 async function openAsksStream({ who, aud = "escalation", key = GATE_KEY, at = base } = {}) {

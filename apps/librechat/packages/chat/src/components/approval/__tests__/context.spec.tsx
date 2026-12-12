@@ -365,7 +365,7 @@ describe('useResumeSubmit', () => {
     expect(mockApprovalMutate).toHaveBeenCalledTimes(2);
   });
 
-  describe('answering once (LOR-595)', () => {
+  describe('answering once', () => {
     const submitApprove = (
       result: {
         current: {

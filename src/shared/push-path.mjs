@@ -1,4 +1,4 @@
-// Where a tap on a push notification lands (LOR-673): a path inside the head, never another origin.
+// Where a tap on a push notification lands: a path inside the head, never another origin.
 //
 // Every question and every message the product pushes opens the installed app (the PWA) on one of its own
 // routes, so nothing is answered on a page outside the app. The deep links are:
@@ -10,7 +10,7 @@
 //   /c/new?browser=<profile>&ask=<gateId>    ... on that pending question (a password request, a browser question)
 //   /c/new?ask=<gateId>                      a pending question that is neither a run's nor a profile's
 //   /artifacts/<slug>                        an artifact
-//   /settings?area=features                  the installation's check (what stopped working, and when it works again, LOR-783)
+//   /settings?area=features                  the installation's check (what stopped working, and when it works again)
 //   /settings?area=usage                     the Spend table of the Models and accounts area (a usage-limit alert to an administrator)
 //
 // The service worker (`apps/librechat/client/sw/tenant-push.js`) opens or focuses an app window on the path and

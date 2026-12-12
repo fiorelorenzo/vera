@@ -1,4 +1,4 @@
-// LOR-634: the pieces of the Settings service assembled for one tenant, used by the service (`service.mjs`) and by the operator's
+// The pieces of the Settings service assembled for one tenant, used by the service (`service.mjs`) and by the operator's
 // `veractl config` (`src/cli/lib/config.mjs`), so both go through the same store, audit trail, jobs and validation.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -37,7 +37,7 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
   const audit = openAudit({ file: join(state, "audit.jsonl"), keyFile: env.VERA_AUDIT_KEY_FILE || join(configHome(env), "audit", `${tenant.id}.key`) });
   const runner = executor ?? executorFor({ tenantId: tenant.id, env });
   const jobs = createJobs({ dir: join(state, "jobs"), executor: runner, rebuild: tenant.settings.rebuild });
-  // How each repository added from Settings stands (LOR-794) is asked of the dispatch service, which owns the repository folder.
+  // How each repository added from Settings stands is asked of the dispatch service, which owns the repository folder.
   const identityKey = () => readIdentityKey(env[IDENTITY_KEY_FILE_ENV] ?? identityKeyFile(tenant.id, configHome(env)));
   const dispatchStatus = (current, caller) => askDispatch({ tenant: current, caller, env, identityKey });
   const settings = createSettings({ tenantId: tenant.id, tenantDir, store, audit, jobs, executor: runner, scratchDir: state, can, env, resolveHost, browserProfilesFor, dispatchStatus, connectorCatalog: catalog });
@@ -66,16 +66,16 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
       return null;
     }
   };
-  // LOR-1120: how each person's assignments ask for approval, kept per person and bounded by their role.
+  // How each person's assignments ask for approval, kept per person and bounded by their role.
   const approvals = createApprovals({ audit, can, tenantNow, file: join(state, "approval-preferences.json") });
-  // The owner's backup (LOR-778): the installer's own code, started from here; the tenant file is read fresh, like the others'.
+  // The owner's backup: the installer's own code, started from here; the tenant file is read fresh, like the others'.
   const backups = createBackups({
     stateDir: stateRoot,
     audit,
     tenantNow,
     log: (line) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...line })}\n`),
   });
-  // LOR-782, LOR-937: each person's own WhatsApp and Telegram, linked from the Connections page; the tenant file is read fresh, like the others'. Adding and removing one is a change of the tenant file, made through the same pipeline as any other.
+  // Each person's own WhatsApp and Telegram, linked from the Connections page; the tenant file is read fresh, like the others'. Adding and removing one is a change of the tenant file, made through the same pipeline as any other.
   const linkedAccounts = createLinkedAccounts({
     audit,
     can,
@@ -85,7 +85,7 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
     env,
     log: (line) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...line })}\n`),
   });
-  // LOR-800: the Google accounts the install hosts: the client file of one about to be added and the sign-in of one added. A sign-in is opened on a browser profile the person may manage.
+  // The Google accounts the install hosts: the client file of one about to be added and the sign-in of one added. A sign-in is opened on a browser profile the person may manage.
   const googleAccounts = createGoogleAccounts({
     audit,
     can,
@@ -95,7 +95,7 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
     env,
     log: (line) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...line })}\n`),
   });
-  // What this installation runs, the newest release, and the update started from here (LOR-779): the updater is a container the guard starts.
+  // What this installation runs, the newest release, and the update started from here: the updater is a container the guard starts.
   const updates = createUpdates({
     stateDir: stateRoot,
     audit,
@@ -104,7 +104,7 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
     env,
     log: (line) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...line })}\n`),
   });
-  // The last result of the installation's own check (LOR-783): a read of the file the check leaves.
+  // The last result of the installation's own check: a read of the file the check leaves.
   const health = createHealth({ stateDir: stateRoot, audit, can, tenantNow });
   return { settings, accounts, approvals, backups, updates, linkedAccounts, googleAccounts, health, store, audit, jobs, where, stateRoot };
 }

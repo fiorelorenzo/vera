@@ -4,7 +4,7 @@
 // before someone else's edit can never overwrite it. Content is data. Nothing here interprets it,
 // renders it or fetches anything it mentions.
 //
-// Whose it is (LOR-637): a page carries the `userId` of the person whose conversation created it
+// Whose it is: a page carries the `userId` of the person whose conversation created it
 // (the signed identity of the call, `access.stamp`), and a page with none is the owner's, which is how every page written
 // before there were several users stays the owner's. Every call that serves a person takes its caller last and sees only
 // the pages that person owns: another person's id is "no page with id" like one that never existed, a parent has to be

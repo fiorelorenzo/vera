@@ -15,7 +15,7 @@ const {
 } = require('~/server/services/memoryBrowser');
 
 /**
- * Product patch: the data of the memory map (LOR-1076, docs/head/memory.md). Three levels of one archive: the themes the memory
+ * Product patch: the data of the memory map (docs/head/memory.md). Three levels of one archive: the themes the memory
  * gate keeps (islands), the entities of a theme with their co-occurrence links, and the memories around an entity.
  *
  * Reads only, and only of the signed-in person's own bank: the bank is never an input. Hindsight is read through `memoryGet`, which sends

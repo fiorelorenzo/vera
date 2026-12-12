@@ -23,7 +23,7 @@ type Props = {
 };
 
 /**
- * The person's machines (LOR-922): where their coding agents run. A table of them with what each is doing, and a Details row on each; the
+ * The person's machines: where their coding agents run. A table of them with what each is doing, and a Details row on each; the
  * memory keys of the memory page are in it as "Memory only" machines that offer to finish connecting. With none, one sentence and the button.
  */
 export function MachinesTab({ data, isError, lang, canConnect, onConnect, googleAccounts }: Props) {

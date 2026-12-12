@@ -1,14 +1,14 @@
-// LOR-600: the tag of a push is its only handle once it left the host.
+// The tag of a push is its only handle once it left the host.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chatTag, runTag, gateTag, browserAskTag, isTag, isConversationId, cleanTags, closePayload, MAX_TAGS_PER_CLOSE } from "./push-tags.mjs";
 
 test("every kind of notification has a tag that is itself a valid tag", () => {
-  for (const tag of [chatTag("3f6c0a52-8f0e-4c6e-9b1a-2c7d9a1e4b11"), runTag("LOR-600"), runTag("task-ab12cd34"), gateTag("gate_abc123"), browserAskTag("toolu_01ABCdef")]) {
+  for (const tag of [chatTag("3f6c0a52-8f0e-4c6e-9b1a-2c7d9a1e4b11"), runTag("ENG-600"), runTag("task-ab12cd34"), gateTag("gate_abc123"), browserAskTag("toolu_01ABCdef")]) {
     assert.ok(isTag(tag), tag);
   }
   assert.equal(chatTag("c1"), "chat-c1");
-  assert.equal(runTag("LOR-600"), "run-LOR-600");
+  assert.equal(runTag("ENG-600"), "run-ENG-600");
   assert.equal(gateTag("g1"), "gate-g1");
   assert.equal(browserAskTag("t1"), "browser-ask-t1");
 });

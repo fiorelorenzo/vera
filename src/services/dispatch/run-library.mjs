@@ -1,4 +1,4 @@
-// A dispatched run and its person's library (LOR-925): what the run is given of it when it starts, and the tools it writes back with while it works.
+// A dispatched run and its person's library: what the run is given of it when it starts, and the tools it writes back with while it works.
 //
 //   - At the start, `view` asks the skills service for what the person's coding agents get (the skills given to them with no machine restriction, or restricted to the
 //     machine the tenant names as its own box, each with every file, and the three always-on rules files). `src/agents/worker-skills.mjs` stages it for the

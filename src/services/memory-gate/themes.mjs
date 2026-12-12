@@ -1,4 +1,4 @@
-// LOR-1075: the themes step of the memory cleanup. It keeps, per archive, a catalogue of themes (the islands of the memory map, LOR-1065): each has an id that never
+// The themes step of the memory cleanup. It keeps, per archive, a catalogue of themes (the islands of the memory map): each has an id that never
 // changes, a canonical name and its aliases, and the entities and memories of the archive are assigned to them. The point is that things of one subject end up under one
 // theme and not under two synonyms ("Seaview" and "Seaview S.r.l.", a product under two names), and that a run after another keeps the themes, never remakes them.
 //

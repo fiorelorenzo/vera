@@ -1,4 +1,4 @@
-"""The `telegram-mcp` container's healthcheck (LOR-937): every account that is signed in answers on its port.
+"""The `telegram-mcp` container's healthcheck: every account that is signed in answers on its port.
 
 An account that is not signed in has no process and is not looked at (a fresh install, or a person who has not linked Telegram yet, is healthy); one whose session exists and whose process
 does not answer (the session was ended on the phone, the process keeps dying) makes the container unhealthy, which is what `doctor` and the installation's own check report.

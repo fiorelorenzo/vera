@@ -1095,7 +1095,7 @@ describe('initializeClient — processAgent ACL gate', () => {
     expect(initializeParams.skillAuthoringAvailable).toBe(true);
   });
 
-  describe('the model a conversation picked (LOR-703)', () => {
+  describe('the model a conversation picked', () => {
     const REGISTRY = {
       anthropic: { 'claude-sonnet-5-5': { providerId: 'claude', providerKind: 'anthropic' } },
       openAI: { 'gpt-5': { providerId: 'openai', providerKind: 'openai' } },
@@ -1156,7 +1156,7 @@ describe('initializeClient — processAgent ACL gate', () => {
 
       const { agent } = mockInitializeAgent.mock.calls[0][0];
       expect(agent).toMatchObject({ provider: 'openAI', model: 'gpt-5' });
-      // An OpenAI model searches the web itself (LOR-721), so the override carries the provider's own `web_search`.
+      // An OpenAI model searches the web itself, so the override carries the provider's own `web_search`.
       expect(agent.model_parameters).toEqual({
         maxContextTokens: 200000,
         model: 'gpt-5',

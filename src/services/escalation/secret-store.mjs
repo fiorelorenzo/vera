@@ -1,4 +1,4 @@
-// LOR-522, LOR-672: a password the person types OUTSIDE the chat (in the head's question card, which posts it
+// A password the person types OUTSIDE the chat (in the head's question card, which posts it
 // here through the head's own route), held here until the browser path fills it.
 //
 // Vera needs to log into a client portal and must not be handed the password: whatever
@@ -234,7 +234,7 @@ export function createSecretStore({
   /**
    * The value the person typed in the head's question card, for the request announced under `id` (the head route
    * has already proved who is asking and that the request is theirs). The value is checked, audited and held
-   * exactly as before; only the way it arrives changed (LOR-672).
+   * exactly as before; only the way it arrives changed.
    */
   function submit(id, value) {
     sweep();

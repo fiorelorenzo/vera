@@ -16,7 +16,7 @@ import { mountOfProfile } from "./profile-mount.mjs";
 
 /**
  * Where the Settings service keeps what it made (`src/services/settings/wire.mjs`). On the compose profile that service has the administrator's home and the
- * services another one, so a service that reads the records is told where the Settings directory is mounted for it (`BROWSER_PROFILE_RECORDS_FILE`, LOR-764).
+ * services another one, so a service that reads the records is told where the Settings directory is mounted for it (`BROWSER_PROFILE_RECORDS_FILE`).
  */
 export const profileRecordsFile = (tenantId, env = process.env) => env.BROWSER_PROFILE_RECORDS_FILE || join(env.VERA_STATE_DIR ?? defaultStateDir(String(tenantId)), "settings", "browser-profiles.json");
 
@@ -48,7 +48,7 @@ const portOf = (cdpUrl) => {
  */
 export function allProfiles({ mounts, registry, records, machine = false }) {
   const byPort = new Map(registry.map((r) => [portOf(r.cdpUrl), r.name]));
-  // A name a person gave the profile (Settings' rename, LOR-844) is kept in its record under the registry's name and shown in both languages, for a
+  // A name a person gave the profile (Settings' rename) is kept in its record under the registry's name and shown in both languages, for a
   // mounted profile and a made one alike; without it the mount's own title (or the registry name) stands.
   const storedLabel = (name) => {
     const label = name !== null && Object.hasOwn(records, name) ? records[name]?.label : null;

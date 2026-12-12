@@ -651,7 +651,7 @@ it('starts independent capability checks while waiting for the tenant-scoped Ski
   expect((await response).status).toBe(404);
 });
 
-describe('personal skills (LOR-708)', () => {
+describe('personal skills', () => {
   const other = {
     id: new Types.ObjectId().toString(),
     _id: new Types.ObjectId(),
@@ -688,7 +688,7 @@ describe('personal skills (LOR-708)', () => {
   });
 });
 
-describe("a person's database skills once their library is wired (LOR-920)", () => {
+describe("a person's database skills once their library is wired", () => {
   it('serves their own skill as today until the library is wired, then answers not found for every read and write', async () => {
     personal = true;
     await request(app).get(`/skills/${skillId}`).expect(200);
@@ -718,7 +718,7 @@ describe("a person's database skills once their library is wired (LOR-920)", () 
   });
 });
 
-describe("another person's library skill (LOR-920)", () => {
+describe("another person's library skill", () => {
   let root: string;
   let libApp: express.Express;
   let mineId: string;

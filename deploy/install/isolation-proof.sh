@@ -1,5 +1,5 @@
 #!/bin/sh
-# LOR-769: the isolated install proof (CONTRIBUTING.md, "Proofs of the install path"). Runs tools/proofs/isolation-proof.mjs under the box's one Docker-in-Docker lock,
+# The isolated install proof (CONTRIBUTING.md, "Proofs of the install path"). Runs tools/proofs/isolation-proof.mjs under the box's one Docker-in-Docker lock,
 # so two proofs (this one, a backup proof, a CI run) never share the machine's 16 GB. The lock is held for the whole run and released by the shell that
 # took it, also when the proof fails or is interrupted.
 #

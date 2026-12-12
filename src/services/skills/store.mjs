@@ -3,7 +3,7 @@
 // tools, the reflection loop, the daily review).
 //
 // The repo is a plain git working copy: the team's skills (`team/<name>/SKILL.md`) and each person's library
-// (`people/<key>/...`, LOR-919). There is no learned top level any more (LOR-920): what the reflection loop learns and what a
+// (`people/<key>/...`). There is no learned top level any more: what the reflection loop learns and what a
 // person writes in chat land in that person's own library. The head loads both directories (hot-reloaded, see docs/skills.md),
 // so writing the files IS deploying the change. Git is the audit trail and the undo: one commit per change, the reason and
 // origin in trailers, pushed to the remote in the background. The service never force-pushes or rewrites a pushed commit; the
@@ -35,12 +35,12 @@ export class SkillError extends Error {
   }
 }
 
-/** An administrator writing the team's skills from the Settings area (LOR-707): `who` is the email the head signed. */
+/** An administrator writing the team's skills from the Settings area: `who` is the email the head signed. */
 export const teamActor = (who) => Object.freeze({ kind: "team", who: String(who) });
 /** The reflection loop acting for one voice of one person: it writes into that person's library only, skills only, and may change
  * only what it learned itself for that voice (`library.mjs`). */
 export const learnerActor = (key, voice) => Object.freeze({ kind: "learner", key: String(key), voice: String(voice) });
-/** Who writes in a person's library (LOR-919): the person, from the head; one of their coding agents on a machine; a run Vera
+/** Who writes in a person's library: the person, from the head; one of their coding agents on a machine; a run Vera
  * dispatched for them. `key` is the person's key; a library refuses an actor of another key. */
 export const personActor = (key) => Object.freeze({ kind: "person", key: String(key) });
 export const agentActor = (key, { machine, agent }) => Object.freeze({ kind: "agent", key: String(key), machine: String(machine), agent: String(agent) });
@@ -75,11 +75,11 @@ export function actorLabel(actor) {
  * @param {{name: string, email: string}} [config.identity]  who the commits are authored as
  * @param {(event: object) => void} [config.log]
  * @param {(event: {action: string, name: string|null}) => Promise<void>|void} [config.onChange]
- * @param {() => Iterable<string>} [config.reservedNames]  names the product's own skill trees own (LOR-630); a write under one is refused
+ * @param {() => Iterable<string>} [config.reservedNames]  names the product's own skill trees own; a write under one is refused
  * @param {() => Array<{name: string, description: string}>} [config.productSkills]  the product's skills a coding agent gets (`shared` and `worker`), with their descriptions: what an
- *   automatic writer's new skill is compared with besides the person's and the team's (LOR-929)
- * @param {Partial<import("./lint.mjs").LIBRARY_LIMITS>} [config.libraryLimits]  the limits of each person's library (LOR-919)
- * @param {typeof import("./sources.mjs").gitFetch} [config.fetchSource]  how an external source is fetched (LOR-921); tests pass a fetch of a local repository
+ *   automatic writer's new skill is compared with besides the person's and the team's
+ * @param {Partial<import("./lint.mjs").LIBRARY_LIMITS>} [config.libraryLimits]  the limits of each person's library
+ * @param {typeof import("./sources.mjs").gitFetch} [config.fetchSource]  how an external source is fetched; tests pass a fetch of a local repository
  * @param {string|null} [config.sourcesStatePath]  where the sources' status is kept, outside the working copy; null keeps it in memory
  * @param {string} [config.sourcesTmpDir]  where a source is fetched and read (default: the box's temporary directory)
  * @param {Partial<typeof import("./sources.mjs").FETCH_BUDGET>} [config.sourceBudget]  skills, files and bytes one fetch may read
@@ -181,7 +181,7 @@ export function createStore(config) {
     const references = existsSync(refDir)
       ? readdirSync(refDir).filter((f) => f.endsWith(".md")).sort().map((f) => ({ name: f, content: readFileSync(join(refDir, f), "utf8") }))
       : [];
-    // Every other file of the folder, by path and size (LOR-925): a skill carries scripts, templates and loose notes beside its references, and reading all their bytes for every list would cost a skill's whole folder.
+    // Every other file of the folder, by path and size: a skill carries scripts, templates and loose notes beside its references, and reading all their bytes for every list would cost a skill's whole folder.
     return { ...parsed, name, references, files: listFolder(skillDir(name, area)) };
   }
 
@@ -289,7 +289,7 @@ export function createStore(config) {
     }
   }
 
-  // --- the team's skills (LOR-707) ----------------------------------------------------------
+  // --- the team's skills ----------------------------------------------------------
   // Skills an administrator writes from the Settings area for everyone: `<dir>/team/<name>/SKILL.md`, in the same repo, under the same
   // lock, the same lint gate and the same commit-per-change history with an undo as the learned skills. They carry no voices: every
   // voice gets them (`service.mjs` writes them into every agent's allowlist, and the head lists the `team` directory of
@@ -308,7 +308,7 @@ export function createStore(config) {
       });
   }
 
-  /** The team's skills marked for coding agents (LOR-923), each with every file of its folder, for a machine's bundle. */
+  /** The team's skills marked for coding agents, each with every file of its folder, for a machine's bundle. */
   async function teamAgentSkills() {
     return names(TEAM)
       .map((name) => readSkillFromDisk(name, TEAM))
@@ -316,7 +316,7 @@ export function createStore(config) {
       .map((skill) => ({ name: skill.name, files: readSkillFolder(skillDir(skill.name, TEAM), { maxFileBytes: LIBRARY_LIMITS.fileBytes }) }));
   }
 
-  /** The team's readable skills by name and description, for the comparison that keeps a writer from creating a second skill of a subject (LOR-929). */
+  /** The team's readable skills by name and description, for the comparison that keeps a writer from creating a second skill of a subject. */
   function teamSkills() {
     return names(TEAM)
       .map((name) => readSkillFromDisk(name, TEAM))

@@ -1,4 +1,4 @@
-// LOR-710 and LOR-711: the head reads one conversation's agents, counts them for the sidebar and reads a run's whole
+// The head reads one conversation's agents, counts them for the sidebar and reads a run's whole
 // transcript in pages. Contracts:
 //   - a person's list and counts hold their own runs only: another person's run is never listed, counted or readable,
 //     even in a conversation both of them have runs in, and a run with no stamp is the owner's;

@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The geometry of the root voice's face (LOR-1012), on the 64-unit grid of the mark family: two eyes and the open check as the mouth
+ * The geometry of the root voice's face, on the 64-unit grid of the mark family: two eyes and the open check as the mouth
  * (option A2 of `docs/decisions.md`, 2026-12-01), and what each of the nine expressions shows. A plain module so the head draws the
  * face from it and `src/tenant/face.test.mjs` can read it: the fork builds from its own directory and cannot import the product's
  * `src/render/brand/face.mjs`, which writes the same drawing as a still. The test fails when the two differ by a coordinate.

@@ -54,7 +54,7 @@ const localStorageAtoms = {
   keepScreenAwake: atomWithLocalStorage('keepScreenAwake', true),
   newChatSwitchToHistory: atomWithLocalStorage('newChatSwitchToHistory', true),
   chatTitleInTab: atomWithLocalStorage(CHAT_TITLE_IN_TAB_KEY, true),
-  /** TENANT-ONLY (LOR-1015): this person draws the root voice's face where the tenant has one; off, the mark. Per device, like every preference here. */
+  /** TENANT-ONLY: this person draws the root voice's face where the tenant has one; off, the mark. Per device, like every preference here. */
   showFace: atomWithLocalStorage('showFace', true),
 
   // Chat settings

@@ -338,7 +338,7 @@ describe('browserGateNotify', () => {
   });
 });
 
-describe('browserGateNotify: the answering user is signed (LOR-637)', () => {
+describe('browserGateNotify: the answering user is signed', () => {
   const realFetch2 = global.fetch;
   const savedKey = process.env.VERA_IDENTITY_KEY;
   const claimsOf = (value) => JSON.parse(Buffer.from(value.split('.')[1], 'base64url').toString());

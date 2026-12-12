@@ -11,7 +11,7 @@ const { requireSection } = require('~/server/services/tenantAccess');
 const { postNote } = require('./tenant');
 
 /**
- * Product patch: the answers to an artifact's questions (LOR-728, docs/head/artifacts.md, "The artifacts page").
+ * Product patch: the answers to an artifact's questions (docs/head/artifacts.md, "The artifacts page").
  *
  * The artifacts page's other routes (`publishedArtifacts.js`) only read, and a test pins that: this is the one writer, kept in a
  * router of its own so that stays true. It is the head's own session that answers, never the artifact (a sandboxed frame has no

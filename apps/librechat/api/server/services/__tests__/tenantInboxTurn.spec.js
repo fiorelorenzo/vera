@@ -30,7 +30,7 @@ const running = (responseMessageId = 'answer-1') => ({
   metadata: { userId: 'u', responseMessageId },
 });
 
-describe('createInboxOrder (LOR-655)', () => {
+describe('createInboxOrder', () => {
   it('does not wait when no turn is answering', async () => {
     const { order, sleeps } = harness({ job: null });
     await expect(order.mustWait('c', 'u')).resolves.toBe(false);

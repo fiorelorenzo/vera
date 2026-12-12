@@ -97,7 +97,7 @@ const tenantFixture = () => ({
       owner: 'Olga@example.com',
       transport: { kind: 'streamable-http', url: 'http://127.0.0.1:9/handoff/olga' },
     },
-    // LOR-838: a connector a person added for themselves: an owner and nothing else that makes it a browser.
+    // A connector a person added for themselves: an owner and nothing else that makes it a browser.
     {
       name: 'notes',
       owner: 'sam@example.com',
@@ -105,7 +105,7 @@ const tenantFixture = () => ({
     },
     { name: 'hindsight', scope: 'user', identity: 'vera' },
   ],
-  // LOR-1122: a voice of one person is that person's alone, an administrator included.
+  // A voice of one person is that person's alone, an administrator included.
   voices: [{ id: 'support' }, { id: 'sam-private', owner: 'Sam@Example.com' }],
   inbox: { senders: [] },
 });
@@ -187,7 +187,7 @@ describe('tenantAccess against packages/core (the host rule)', () => {
     }
   });
 
-  it('keeps a voice with an owner to that person: the installation owner and another administrator do not hold it (LOR-1122)', () => {
+  it('keeps a voice with an owner to that person: the installation owner and another administrator do not hold it', () => {
     const { export: exported } = coreAnswers();
     expect(exported.voiceOwners).toEqual({ 'sam-private': 'sam@example.com' });
     setEnv(exported);
@@ -207,7 +207,7 @@ describe('tenantAccess against packages/core (the host rule)', () => {
     expect(access.canUseVoice({ id: 'x', email: 'boss@example.com' }, 'support')).toBe(true);
   });
 
-  it('holds the additions a grant already allowed (LOR-770), and nothing else of them', () => {
+  it('holds the additions a grant already allowed, and nothing else of them', () => {
     const { export: exported } = coreAnswers();
     setEnv({
       ...exported,
@@ -228,7 +228,7 @@ describe('tenantAccess against packages/core (the host rule)', () => {
     expect(held('rando@example.com')).toEqual([]);
   });
 
-  it('answers like capabilities.mjs for the voice picker of every person (LOR-761)', () => {
+  it('answers like capabilities.mjs for the voice picker of every person', () => {
     const { export: exported, answers } = coreAnswers();
     setEnv(exported);
     for (const who of PEOPLE) {
@@ -349,7 +349,7 @@ describe('tenantAccess against packages/core (the host rule)', () => {
     expect(access.canReachConnector(user('owner@example.com'), 'browser-sam')).toBe(false);
     expect(access.canReachConnector(user('boss@example.com'), 'browser-sam')).toBe(false);
     expect(access.canReachConnector(user('sam@example.com'), 'browser-sam')).toBe(true);
-    // LOR-838: a connector a person added for themselves is theirs alone, whatever role anyone holds: not the owner of the installation, not the
+    // A connector a person added for themselves is theirs alone, whatever role anyone holds: not the owner of the installation, not the
     // administrators, not a role that lists the name (`ops` and `sales` list neither `notes` nor `*`, `root` lists `*`)
     expect(access.canReachConnector(user('sam@example.com'), 'notes')).toBe(true);
     expect(access.canReachConnector(user('SAM@example.com'), 'notes')).toBe(true);
@@ -360,7 +360,7 @@ describe('tenantAccess against packages/core (the host rule)', () => {
     // the installation's own services follow their capability or section, never a role's `connectors` (sam lists neither
     // watch nor skills; olga lists dispatch nowhere and holds no dispatch.use; the member lists dispatch and holds no grant)
     expect(access.canReachConnector(user('sam@example.com'), 'dispatch')).toBe(true);
-    // LOR-832: a handoff is a tool of each browser mount, not a server of its own, so a `handoff-*` name is an ordinary
+    // A handoff is a tool of each browser mount, not a server of its own, so a `handoff-*` name is an ordinary
     // shared server now: only a role's `connectors` reaches it (sam's lists neither it nor `*`), and it no longer rides on dispatch.use
     expect(access.canReachConnector(user('sam@example.com'), 'handoff-x')).toBe(false);
     expect(access.canReachConnector(user('boss@example.com'), 'handoff-x')).toBe(true);
@@ -402,7 +402,7 @@ describe('tenantAccess against packages/core (the host rule)', () => {
     expect(access.canUseLearnedSkills(user('owner@example.com'))).toBe(false);
   });
 
-  it('lets a person create a personal skill only with the skills.create capability, an administrator always (LOR-708)', () => {
+  it('lets a person create a personal skill only with the skills.create capability, an administrator always', () => {
     const { export: exported } = coreAnswers();
     setEnv({
       ...exported,

@@ -68,7 +68,7 @@ beforeEach(() => {
   mockFeed.mockReturnValue({ state: null, receivedAt: 0, status: 'connecting' });
 });
 
-describe('the activity feed reaches the head with the panel closed (LOR-983)', () => {
+describe('the activity feed reaches the head with the panel closed', () => {
   it('connects the feed whenever the page is visible, panel or not, and none of the panel stream', () => {
     mount();
     expect(mockFeed).toHaveBeenLastCalledWith(true, false);

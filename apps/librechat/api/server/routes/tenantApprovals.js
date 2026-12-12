@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
- * How the signed-in person's own coding-agent assignments ask for approval (LOR-1120): a proxy to the Settings service's
+ * How the signed-in person's own coding-agent assignments ask for approval: a proxy to the Settings service's
  * `/v1/approvals` (`TENANT_SETTINGS_URL`, loopback, `docs/servers/settings.md`). The head holds nothing of it: it says WHO is
  * asking, with the signed identity of the signed-in person (`tenantIdentity.js`, audience `settings`, signed per request), and
  * the service keeps the choice per person, bounds it by their role and answers what the person's assignments are started with.

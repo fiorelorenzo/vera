@@ -1,4 +1,4 @@
-// LOR-773: "What is at this address, and how does it want me to sign in?": the probe behind the custom connector wizard, and the
+// "What is at this address, and how does it want me to sign in?": the probe behind the custom connector wizard, and the
 // classification of the tools it finds (`classifyTools`, also used on its own for tools the head listed after a sign-in).
 //
 // Discovery is a handful of requests, in this order, every one of them judged by the public-address guard first (`checkConnectorUrl`: https,

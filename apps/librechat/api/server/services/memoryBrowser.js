@@ -69,7 +69,7 @@ function memoryTarget(user, archive = 'mine') {
       ? (process.env.TENANT_GROUP_MEMORY_URL ?? '')
       : (process.env.TENANT_MEMORY_URL ?? '')
   ).trim();
-  // TENANT-ONLY (LOR-638): `{{VERA_USER_BANK}}` is the signed-in person's own bank. An unsafe user id throws:
+  // TENANT-ONLY: `{{VERA_USER_BANK}}` is the signed-in person's own bank. An unsafe user id throws:
   // the page is refused rather than showing another person's memory.
   const url = (
     configured.includes(BANK_PLACEHOLDER) ? fillBank(configured, user) : configured
@@ -153,7 +153,7 @@ const sameTextKey = (value) =>
 
 /**
  * An observation whose text is one of the facts it was consolidated from says nothing the fact does not: the page would show the
- * same sentence twice back to back (LOR-729). Only a source that could be read can prove it; an unread one never hides a card.
+ * same sentence twice back to back. Only a source that could be read can prove it; an unread one never hides a card.
  */
 function restatesItsSource(item, sources) {
   if (item?.fact_type !== 'observation' && item?.type !== 'observation') {
@@ -186,7 +186,7 @@ async function lookUpSources(target, items, deadline) {
   }
   const found = new Map();
   for (const id of [...wanted]) {
-    // Keyed by bank too: with a bank per person (LOR-638) one person's source is never another's cache hit.
+    // Keyed by bank too: with a bank per person one person's source is never another's cache hit.
     if (sourceCache.has(`${target.url}|${id}`)) {
       found.set(id, sourceCache.get(`${target.url}|${id}`));
       wanted.delete(id);
@@ -422,7 +422,7 @@ const DIGEST_FETCH = 60;
 const DIGEST_ITEM_CHARS = 200;
 
 /**
- * The newest items of the signed-in person's own bank, for the quick prompts' digest (LOR-762): at most `limit` of the types the
+ * The newest items of the signed-in person's own bank, for the quick prompts' digest: at most `limit` of the types the
  * memory page lists, read with one `GET` of the same bank the page reads. An item tagged `client:<x>`, an invalidated one and one
  * carrying a `[REDACTED:...]` mark are skipped, never shortened or masked. An unreachable or unconfigured memory reads as an empty
  * list: the digest is then built from the other sources.

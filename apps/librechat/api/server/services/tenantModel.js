@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
- * The model a project and a conversation pick for themselves (LOR-703). A model is a reference `<provider id>/<model id>`, as
+ * The model a project and a conversation pick for themselves. A model is a reference `<provider id>/<model id>`, as
  * the tenant names it, or `<provider id>/<model id>#<account id>` when the person picked that plan account's copy of it (an old
  * reference with no account means any of the person's accounts that grants the model). The head resolves a turn's model in this order: the conversation's choice, the project's, then the
  * voice's own (its stored agent), which is where the tenant's routing already put it. A choice is honoured only when the
@@ -18,7 +18,7 @@
  * Without the first nothing can be resolved and the feature is inert.
  *
  * The provider's own parameters apply: Anthropic-only parameters (prompt caching, thinking) go only to an agent whose client speaks Anthropic (the `anthropic` endpoint or a Claude plan's custom endpoint), the same rule `src/providers/model-providers.mjs` (`agentModelFields`) applies to a voice's stored agent, since
- * another provider's client would send an unknown parameter to its API. `web_search` is the model's own web search (LOR-721): true
+ * another provider's client would send an unknown parameter to its API. `web_search` is the model's own web search: true
  * on a provider that answers it (`NATIVE_WEB_SEARCH_KINDS`, `hasNativeWebSearch` there), false on an Anthropic agent that cannot (a
  * server tool through the omp gateway fails every message), and absent otherwise.
  */
@@ -231,7 +231,7 @@ function displayLabel(model) {
 
 /**
  * The display label of every model the head can meet, `{ [endpoint]: { [modelId]: label } }`, whatever `user` may pick: a voice runs
- * on a model its person's role does not list, and the model chip names it by label, not by its id (LOR-729). The catalog's label
+ * on a model its person's role does not list, and the model chip names it by label, not by its id. The catalog's label
  * wins; a model the registry lists (`TENANT_MODEL_PROVIDERS`) with no catalog label reads by a name derived from its id
  * (`claude-opus-5-5` -> "Claude Opus 5.5"), so no model of the registry is left to show a raw id. Names only.
  */
@@ -373,12 +373,12 @@ function addModelNote(config, note) {
 }
 
 /**
- * TENANT-ONLY (LOR-703): applies the conversation's or the project's model choice to the stored agent of this turn.
+ * TENANT-ONLY: applies the conversation's or the project's model choice to the stored agent of this turn.
  *
  * The conversation's choice is the stored one; a conversation that does not exist yet (its first turn) has none, so the
  * choice the composer sent in the body stands in for it, and `persist` is that value for the save of the new conversation.
- * Nothing in the body counts for a conversation that exists: it changes through its own route, except one regenerated answer
- * (LOR-1055): `turnModelOverride`, sent with `isRegenerate`, runs that turn on another model first, is never stored, and goes
+ * Nothing in the body counts for a conversation that exists: it changes through its own route, except one regenerated answer:
+ * `turnModelOverride`, sent with `isRegenerate`, runs that turn on another model first, is never stored, and goes
  * through the same checks as any choice. The project is the
  * conversation's stored project, or, for a new conversation, the one the body names; the lookup is scoped to the person.
  * `tenantModel.applyModelOverride` does the rest: the registry, the person's allowed list, the provider's own parameters.

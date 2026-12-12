@@ -1,4 +1,4 @@
-// LOR-688: the sync uploads a voice's picture again only when the drawing of it changed, so a picture set in Settings reaches the
+// The sync uploads a voice's picture again only when the drawing of it changed, so a picture set in Settings reaches the
 // picker and an unchanged one does not store a new file on every apply.
 import test from "node:test";
 import assert from "node:assert/strict";

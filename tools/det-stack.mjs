@@ -1,4 +1,4 @@
-// The throwaway stack the deterministic eval tier runs against (LOR-539, LOR-553): the head
+// The throwaway stack the deterministic eval tier runs against: the head
 // booted from the base image the CI `boot` job already requires, with the model and the one
 // MCP server both answered by `@copilotkit/aimock` instead of omp's gateway and a real
 // account. Nothing here touches the live deployment: a fresh `~/.cache/tmp` run directory, a

@@ -1,4 +1,4 @@
-// LOR-936: which of the installation's connectors a connected machine of a person receives. The head's relay
+// Which of the installation's connectors a connected machine of a person receives. The head's relay
 // (`apps/librechat/api/server/routes/machinesRemote.js`, `/connectors`) asks this for the signed identity of the machine's person and
 // answers from it, on every call, so a connector taken away or a role changed takes effect at once.
 //

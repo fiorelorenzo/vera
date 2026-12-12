@@ -926,7 +926,7 @@ export interface RecordUsageParams {
   balance?: Partial<TCustomConfig['balance']> | null;
   transactions?: Partial<TTransactionsConfig>;
   endpointTokenConfig?: EndpointTokenConfig;
-  /** What the rows are for (LOR-704): the voice, the project, the run. Each row's provider comes from its own model. */
+  /** What the rows are for: the voice, the project, the run. Each row's provider comes from its own model. */
   ledger?: LedgerContext;
   /**
    * Per-usage endpoint token config resolver for multi-endpoint graphs. Called

@@ -203,7 +203,7 @@ const baseEnv = {
   /** The head writes presence and close requests under this directory (`routes/tenant.js`); its
    *  default is the container's `/app/tenant-push`, which a developer's checkout cannot write. */
   TENANT_PUSH_DIR: tenantPushPath,
-  /** An installation that lets people build agents (`access.agents: personal`, LOR-695): its sidebar shows the Agent
+  /** An installation that lets people build agents (`access.agents: personal`): its sidebar shows the Agent
    *  Builder, which the builder specs drive. The e2e user is the owner, so nothing else is held back from them; the
    *  specs that only need an agent as the chat's voice choose it with `selectAgentVoice` and never open the builder. */
   TENANT_ACCESS: JSON.stringify({

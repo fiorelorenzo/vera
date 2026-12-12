@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The page's half of a tap on a push notification when the app is already open (LOR-749). The service worker
+ * The page's half of a tap on a push notification when the app is already open. The service worker
  * (`sw/tenant-push.js`) cannot be sure that navigating the window from outside works on every device (it is refused for a
  * window it does not control, and an installed Android app can come to the front and stay on the page it was on), so it
  * first asks the page to open the target itself and waits for the answer; only a page that does not answer is navigated

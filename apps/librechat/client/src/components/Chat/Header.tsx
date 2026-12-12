@@ -168,7 +168,7 @@ function Header({
               isSharedButtonEnabled={startupConfig?.sharedLinksEnabled ?? false}
               readOnly={readOnly}
             />
-            {/* Every way into a right panel lives at the right end of the header (LOR-678). */}
+            {/* Every way into a right panel lives at the right end of the header. */}
             <BrowserPanelToggle />
           </div>
         </div>

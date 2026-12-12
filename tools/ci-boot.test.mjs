@@ -1,4 +1,4 @@
-// LOR-416, LOR-1126: the parts of `lib/ci-boot.mjs` that decide whether the boot job means anything,
+// The parts of `lib/ci-boot.mjs` that decide whether the boot job means anything,
 // testable without a daemon. What the file as a whole proves end to end (a real render, a real
 // overlay build, a real container answering seven surfaces) is in the job's own log, not here;
 // what earns its place in the unit suite is the assertion logic the job gates on: the surface

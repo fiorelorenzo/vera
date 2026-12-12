@@ -1,4 +1,4 @@
-// LOR-772: the catalog's judgement (`match`) over entries built here, and a structural test over the entries the product ships.
+// The catalog's judgement (`match`) over entries built here, and a structural test over the entries the product ships.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -173,7 +173,7 @@ test("a custom address never matches, whatever name it takes; neither does a shi
   }
 });
 
-// ---- WhatsApp and Telegram (LOR-937) ---------------------------------------------------------------------------------------
+// ---- WhatsApp and Telegram ---------------------------------------------------------------------------------------
 
 test("WhatsApp and Telegram are catalog entries of a person's own account: no address, a bearer door, the account in the container, and the tools that only read", () => {
   for (const [id, hosted, port] of [["whatsapp", "openwa", 2785], ["telegram", "telegram", 2786]]) {
@@ -234,7 +234,7 @@ test("a shipped entry's own readTools never name a write verb: a pattern that re
   }
 });
 
-// ---- the PostgreSQL entry (LOR-834) --------------------------------------------------------------------------------------
+// ---- the PostgreSQL entry --------------------------------------------------------------------------------------
 
 const POSTGRES = ENTRIES.find((entry) => entry.id === "postgres");
 const database = (extra = {}, options = {}) => ({ ...shipped.serverFor(POSTGRES, { name: "postgres-staging", refs: REFS, label: "staging", ...options }), ...extra });

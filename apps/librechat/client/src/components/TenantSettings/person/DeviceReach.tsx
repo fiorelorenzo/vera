@@ -51,7 +51,7 @@ const HOME_SCREEN: TranslationKeys[] = [
 ];
 
 /**
- * Whether Vera can reach this device and how to install the app (LOR-1046), on the person's own account page: the notification permission in words and
+ * Whether Vera can reach this device and how to install the app, on the person's own account page: the notification permission in words and
  * an icon with the one action that fits it, and the install hint of the platform. Where the browser cannot be asked again (blocked) only the way to
  * unblock is offered.
  */

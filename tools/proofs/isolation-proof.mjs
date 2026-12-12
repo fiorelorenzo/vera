@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// LOR-769: the install, from zero, in a host that has nothing of this machine and no way to reach it.
+// The install, from zero, in a host that has nothing of this machine and no way to reach it.
 //
 //   deploy/install/isolation-proof.sh [options]        (takes the box's DinD lock, then runs this)
 //
@@ -9,12 +9,12 @@
 //   2  starts `docker:dind` on a network of its own, with NO bind mount (only the engine's own anonymous volume), and puts the
 //      egress policy (`isolation-egress.mjs`) in its network namespace: the public internet is allowed, and everything else is refused,
 //      logged and counted: 100.64.0.0/10, 10/8, 172.16/12 outside the dind, 192.168/16, link-local, loopback and every address of this machine.
-//      It is also a server with a host firewall (LOR-816): the dind's INPUT policy is DROP, with loopback and established connections accepted, as UFW's default is, so a container's
+//      It is also a server with a host firewall: the dind's INPUT policy is DROP, with loopback and established connections accepted, as UFW's default is, so a container's
 //      connection to an address of the host (a bridge's gateway included) is dropped and logged, and a service of the installation that is reached that way fails the proof.
 //      Canaries prove the policy bites (a private address from the dind and from a container, and a listener on a bridge's gateway from a container on that bridge) and that the public internet answers
 //   3  streams the images in (`docker save | docker load`), starts the model double (`@copilotkit/aimock`) inside the dind
 //   4  runs `install.sh` there, exactly as a person on a fresh server would, preset `full`, memory on, the Anthropic endpoint the double
-//   5  `doctor --compose`, a chat turn, the memory model moved onto a plan (the proxy's accounts are a stand-in, `isolation-proof/stub-proxy.mjs`: LOR-816) with every path a host firewall
+//   5  `doctor --compose`, a chat turn, the memory model moved onto a plan (the proxy's accounts are a stand-in, `isolation-proof/stub-proxy.mjs`) with every path a host firewall
 //      cuts proved from inside a container, a memory round trip through the gate whose extraction goes through Hindsight's model relay, a screen handoff opened through the head, a repo
 //      task on a public repository run by the stub agent, which from inside its container uses its run's channel, the memory gate and the model relay, and a browser profile whose
 //      signed-in accounts are detected from its cookies (`isolation-steps.mjs`, inside the installation)
@@ -260,7 +260,7 @@ async function startDind() {
   const rules = egressRules({ hostIps, gateway });
   for (const rule of rules) await dx(["iptables", "-w", ...rule], { must: true });
   out(`egress policy in place: ${rules.length} rules; this machine's addresses refused: ${hostIps.join(", ") || "none"}; the dind's gateway ${gateway}`);
-  // The host firewall of a server (LOR-816). The model double is the one port opened: it stands for an API on the other side of the uplink, which a container would reach without
+  // The host firewall of a server. The model double is the one port opened: it stands for an API on the other side of the uplink, which a container would reach without
   // touching this chain. Every other connection to an address of the dind's host is dropped, as UFW's default drops it on a real one.
   const firewall = firewallRules({ allowTcp: [DOUBLE_PORT] });
   for (const rule of firewall) await dx(["iptables", "-w", ...rule], { must: true });
@@ -292,7 +292,7 @@ const CANARY_GATEWAY = "172.31.250.1";
 const CANARY_PORT = 18999;
 
 /**
- * What the installation did before LOR-816, as a canary: a service of the host's network namespace that listens on the address of a docker bridge's gateway, and a container on that
+ * What the installation did before the host firewall was allowed for, as a canary: a service of the host's network namespace that listens on the address of a docker bridge's gateway, and a container on that
  * bridge that connects to it. On a server with a firewall the connection is dropped (the host's own address is the host's INPUT chain), which is why the firewall above makes the proof
  * fail an installation that is reached that way. The control (the listener answers from the dind's own host) proves the listener is there, so that the drop is the firewall's.
  */
@@ -420,7 +420,7 @@ async function settled(container) {
 }
 
 /**
- * LOR-816: the installation as one whose memory model is on a plan (`isolation-steps.mjs plan`), which is where Hindsight reaches the host and the agents are served from the pool. The
+ * The installation as one whose memory model is on a plan (`isolation-steps.mjs plan`), which is where Hindsight reaches the host and the agents are served from the pool. The
  * subscription proxy is the one thing of it that is a stand-in (it signs in to a person's plan, which a proof has no account of): a container on the dind's host network at the proxy's
  * own port, forwarding the model call to the double. Then render again and bring up what changed, exactly as `veractl up` does, and ask the doctor's path checks.
  */

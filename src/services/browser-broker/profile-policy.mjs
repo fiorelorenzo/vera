@@ -4,7 +4,7 @@
 // list, open and close a profile's pages. One caller owns the policy built from them,
 // `profile-broker.mjs`, and this file deliberately holds none of its own.
 //
-// It did, until 2026-09-15. LOR-240 and LOR-244 put a mutex and a memory refusal here: one
+// It did, until 2026-09-15. A mutex and a memory refusal were put here: one
 // profile at a time, a second request answered with the figure "rather than queuing it into a
 // swap storm", state in `~/.local/state/browser-guard/lock.json`. That was the right control
 // while the model was the caller, and it is the wrong one now that the mechanism is, which is
@@ -23,7 +23,7 @@
 //     over-states it about fourfold: 8 real pages read 2,890 MB of summed RSS and 612 MB of
 //     MemAvailable. The old 3.0 GB floor was sized against the summed figure.
 //
-// What survives unchanged is the reaping contract from LOR-244 ("close_page is not optional
+// What survives unchanged is the reaping contract from then ("close_page is not optional
 // hygiene, it is the memory policy"), now enforced by the broker's idle sweep, still against
 // Chrome's own CDP HTTP surface.
 //
@@ -46,7 +46,7 @@ export function readAvailableMemoryGB() {
 
 // --- pages: CDP's own HTTP surface, no websocket needed for read, open or close -------------
 
-// `headers` carries the `Authorization` a container browser's front wants (LOR-777).
+// `headers` carries the `Authorization` a container browser's front wants.
 export async function listPages(cdpPort, { headers } = {}) {
   const res = await fetch(`http://127.0.0.1:${cdpPort}/json/list`, { headers });
   if (!res.ok) throw new Error(`CDP /json/list on ${cdpPort} answered ${res.status}`);

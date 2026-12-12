@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The person's take-over of a Chrome profile's screen, inside the head (LOR-674). The host's escalation service
+ * The person's take-over of a Chrome profile's screen, inside the head. The host's escalation service
  * serves the screen as a WebSocket carrying raw RFB, but only to a caller that has its own handoff open on the
  * profile; this proxies it same-origin so the page (a noVNC client) never talks to the host and never holds its key.
  * Everything is 404 unless `TENANT_BROWSER_PANEL=true`, read per request:
@@ -14,8 +14,8 @@
  * Auth of the socket is the ticket alone (`tenantScreenTickets.js`: 32 random bytes, 20 s, single use, bound to the
  * user and the profile), plus an Origin that names this very host, since a browser always sends one on a WebSocket
  * and a page of another site must not be able to drive the person's screen with their cookies. No session token is
- * ever in a URL. Every call upstream carries the key and the signed identity of the user the ticket was issued to
- * (LOR-637), so the host decides whose handoff it is, never the head.
+ * ever in a URL. Every call upstream carries the key and the signed identity of the user the ticket was issued to,
+ * so the host decides whose handoff it is, never the head.
  *
  * Close codes the client sees: 4001 `ended` (the host closed the screen: the handoff ended, for any reason),
  * 4002 `refused` (the host would not open it, or could not be reached).

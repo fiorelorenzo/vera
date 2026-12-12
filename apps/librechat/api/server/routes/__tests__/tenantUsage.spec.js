@@ -277,7 +277,7 @@ describe('GET /api/tenant/usage', () => {
       expect(res.body.code).toBe('unavailable');
     });
   });
-  describe('GET /api/tenant/usage/conversation/:conversationId (LOR-724)', () => {
+  describe('GET /api/tenant/usage/conversation/:conversationId', () => {
     const C1 = '11111111-1111-4111-8111-111111111111';
     /** c1: the head's turns 0.0067 (0.0007 of it on a plan), two agents 0.006 (0.004 of it on a plan). */
     const c1 = sums({

@@ -1,4 +1,4 @@
-// LOR-1193: `sync.mjs` against a throwaway "upstream" and a monorepo that holds no upstream history, only
+// `sync.mjs` against a throwaway "upstream" and a monorepo that holds no upstream history, only
 // `deploy/fork/upstream.json`, the list of dropped paths and the fork's files under `apps/librechat`.
 import { test } from "node:test";
 import assert from "node:assert/strict";

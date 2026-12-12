@@ -28,7 +28,7 @@ const FILE =
   'block w-full text-sm text-text-secondary file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-lg file:border file:border-border-medium file:bg-transparent file:px-3 file:text-sm file:font-medium file:text-text-primary hover:file:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-70 disabled:file:cursor-not-allowed';
 
 /**
- * The second step of the Google wizard (LOR-800): the clicks that make the Google app the account signs in with, in words; the account's address and a
+ * The second step of the Google wizard: the clicks that make the Google app the account signs in with, in words; the account's address and a
  * short name; and the client file Google gives at the end. The file is read here, checked, sent once with `PUT /google-accounts/client` the moment it is
  * chosen, and gone: its text is held by this handler only, never in state that draws, in the address, in storage, in the query cache, in a log or in an
  * error. What the page keeps is the fact that it was saved, under which server.

@@ -1,6 +1,6 @@
 name: Release
 
-# LOR-1194: a `v*` tag starts a release. The owner approves it (the build jobs run in the `release` environment, which has the owner as required reviewer and
+# A `v*` tag starts a release. The owner approves it (the build jobs run in the `release` environment, which has the owner as required reviewer and
 # accepts deployments from `v*` tags only), then every image is built natively per architecture (amd64 on `ubuntu-latest`, arm64 on `ubuntu-24.04-arm`), merged
 # into one multi-arch index, attested (build provenance), published to `ghcr.io/<owner>/vera-*`, and the release manifest image and a GitHub Release are created.
 # No install proof runs here: the nightly proves installs.

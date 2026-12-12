@@ -1271,7 +1271,7 @@ export const tConversationSchema = z.object({
   /* DB */
   tags: z.array(z.string()).optional(),
   chatProjectId: z.string().nullable().optional(),
-  /** Product patch (LOR-703): `<provider id>/<model id>` the person chose for this conversation, over the project's and the voice's. */
+  /** Product patch: `<provider id>/<model id>` the person chose for this conversation, over the project's and the voice's. */
   modelOverride: z.string().nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),

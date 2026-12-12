@@ -1,4 +1,4 @@
-// LOR-674: the handoff's screen inside the head. The upgrade is refused before it happens unless the head's key, a signed
+// The handoff's screen inside the head. The upgrade is refused before it happens unless the head's key, a signed
 // identity that owns the handoff and an open handoff on that profile all hold; a closed handoff cuts the socket; nothing of
 // the request that names the caller (key, identity, cookie) reaches the websockify.
 import test from "node:test";
@@ -258,7 +258,7 @@ test("one person holds at most three sockets on a screen", async (t) => {
 });
 
 test("status says whether the caller's own handoff is open, and who holds it, and nothing about anybody else's", async (t) => {
-  const { route } = await build(t, { records: { personal: record(1234, { requestedBy: "vera" }), studio: record(1234, { profile: "studio", userId: "u-bob", requestedBy: "worker:LOR-9", id: "22222222-2222-4222-8222-222222222222" }) } });
+  const { route } = await build(t, { records: { personal: record(1234, { requestedBy: "vera" }), studio: record(1234, { profile: "studio", userId: "u-bob", requestedBy: "worker:ENG-9", id: "22222222-2222-4222-8222-222222222222" }) } });
   const own = await route.status({ profile: "personal" }, ALICE);
   assert.equal(own.status, 200);
   assert.deepEqual([own.body.open, own.body.heldBy], [true, "vera"]);
@@ -270,7 +270,7 @@ test("status says whether the caller's own handoff is open, and who holds it, an
   assert.equal((await route.status({}, ALICE)).status, 400);
 });
 
-test("a handoff a connected machine's agent asked for is held by a machine, and done answers its gate (LOR-946)", async (t) => {
+test("a handoff a connected machine's agent asked for is held by a machine, and done answers its gate", async (t) => {
   const { route, calls } = await build(t, { records: { personal: record(1234, { requestedBy: "machine:ada-laptop" }) } });
   assert.equal((await route.status({ profile: "personal" }, ALICE)).body.heldBy, "machine");
   assert.deepEqual((await route.done({ profile: "personal" }, ALICE)).body, { ok: true, closed: true });

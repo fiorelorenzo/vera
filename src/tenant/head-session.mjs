@@ -1,4 +1,4 @@
-// LOR-799: the session the syncs (agents, roles, the cost audit) talk to the head with, signed in once and kept.
+// The session the syncs (agents, roles, the cost audit) talk to the head with, signed in once and kept.
 //
 // The head limits sign-ins to 7 per 5 minutes for an address (`LOGIN_MAX`, `LOGIN_WINDOW`, answering 429), successful ones included. Each process of a run used to sign in
 // for itself, and an installer run signs in once more for the first admin, so a few applies in a row from Settings, or a few runs of `install.sh`, were refused until the window

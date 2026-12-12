@@ -1,4 +1,4 @@
-// LOR-778: writing a backup. The plan (`sources.mjs`) is a list of groups;
+// writing a backup. The plan (`sources.mjs`) is a list of groups;
 // each group stops what writes the files it reads, reads them into the archive and starts again what it stopped, so the head is down only while
 // its own database and files are read, and Hindsight while its volume is. A failure at any point starts again what was stopped, and leaves no
 // archive: the file is written under a name that is not an archive's and renamed only when it is whole.

@@ -1,4 +1,4 @@
-// LOR-779: what `veractl update` and `veractl rollback` do, in the order `plan.mjs` gives (read its header first). This file is the only one of the update that touches
+// What `veractl update` and `veractl rollback` do, in the order `plan.mjs` gives (read its header first). This file is the only one of the update that touches
 // the machine; every effect goes through `io` (`exec`, `fetch`, `sleep`, `now`, `procNet`), so the tests drive the whole sequence against a script of what Docker answers and
 // check the order the head was moved in, and the proof runs the same code against a real engine.
 //
@@ -271,12 +271,12 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
   };
 
   /**
-   * Every browser profile of the tenant that is not whole on the image the browser's tag names now is brought up on it, one after another, and waited for until Chrome answers (LOR-930).
+   * Every browser profile of the tenant that is not whole on the image the browser's tag names now is brought up on it, one after another, and waited for until Chrome answers.
    * It is not whole when one of its containers is on another image, or when its browser container is missing and only the egress sidecar is left: a start that did not finish (the one
-   * of an update that rolled back) leaves that, and the sidecar is on the release's image, so looking at the images of the containers that exist called it up to date (LOR-1084).
+   * of an update that rolled back) leaves that, and the sidecar is on the release's image, so looking at the images of the containers that exist called it up to date.
    * The broker starts a browser that is down from the tag, and a container made for another image is made again then; asked in the sync of the agents that costs the browser's start,
    * which the sync's ten seconds do not cover (the update to 0.1.0-rc.40 rolled back on it). So it is done here, by the broker's own `/ensure`, where the wait is the health deadline
-   * times `browserPatience` (LOR-1091). A browser that is up is not recreated by `/ensure`, so it is stopped first (its profile and workspace volumes stay); one a person holds the screen
+   * times `browserPatience`. A browser that is up is not recreated by `/ensure`, so it is stopped first (its profile and workspace volumes stay); one a person holds the screen
    * of is left as it is and said so, and a profile that is whole is not touched, which is what makes the step safe to repeat. The log says how long each browser took and where: stopping
    * it, the broker waiting for memory, the broker's start of its containers, the rest (Chrome's own start-up and the answer). The broker's idle sweep stops what this started, like any other start.
    */

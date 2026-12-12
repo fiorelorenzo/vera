@@ -1,4 +1,4 @@
-// LOR-637 follow-up: a page belongs to the person whose conversation created it. Reading, listing,
+// A page belongs to the person whose conversation created it. Reading, listing,
 // writing, history and restore are scoped; another person's page is "no page with id" like one that never existed; a page with
 // no stamp is the owner's.
 import { test } from "node:test";

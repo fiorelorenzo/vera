@@ -206,7 +206,7 @@ test("/cdp carries the cookie import to the browser for the bearer alone, and no
   }
 });
 
-test("/cdp carries the two commands that close a sign-in's tabs, for the bearer alone (LOR-1134)", async () => {
+test("/cdp carries the two commands that close a sign-in's tabs, for the bearer alone", async () => {
   const pages = [{ url: "https://example.com/", title: "mine" }, { url: "http://localhost:8123/oauth2callback?state=k3f9x0aB7q-Zr_1w&code=x", title: "redirect" }];
   const chrome = await startFakeChrome({ pages });
   const door = createFront({ token: TOKEN, cdpUrl: chrome.url, mcp });
@@ -276,7 +276,7 @@ test("a bearer derived for one profile opens none of another profile's doors, an
   }
 });
 
-// ---- the raw debugging door (LOR-932) ----------------------------------------------------------------------------------------------------------------
+// ---- the raw debugging door ----------------------------------------------------------------------------------------------------------------
 
 /** A stand-in for Chrome's own port: the DevTools JSON endpoints with Chrome's addresses of itself, and a WebSocket that greets and echoes the size of what it is sent. */
 async function startRawChrome() {

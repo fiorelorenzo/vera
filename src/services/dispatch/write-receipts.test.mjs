@@ -1,4 +1,4 @@
-// LOR-516: a retried write returns its receipt; an unknown outcome is surfaced and never re-run.
+// A retried write returns its receipt; an unknown outcome is surfaced and never re-run.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -63,14 +63,14 @@ test("without a tool-call id, issue creation is deduped by content inside the wi
 
 test("answers and sends are never deduped by content: a deliberate repeat reaches the worker", async () => {
   const s = setup();
-  await s.tool("dispatch_answer_run", { identifier: "LOR-1", answer: "yes" }, "conv");
-  await s.tool("dispatch_answer_run", { identifier: "LOR-1", answer: "yes" }, "conv");
-  await s.tool("dispatch_send_to_run", { identifier: "LOR-1", message: "continue" }, "conv");
-  await s.tool("dispatch_send_to_run", { identifier: "LOR-1", message: "continue" }, "conv");
+  await s.tool("dispatch_answer_run", { identifier: "ENG-1", answer: "yes" }, "conv");
+  await s.tool("dispatch_answer_run", { identifier: "ENG-1", answer: "yes" }, "conv");
+  await s.tool("dispatch_send_to_run", { identifier: "ENG-1", message: "continue" }, "conv");
+  await s.tool("dispatch_send_to_run", { identifier: "ENG-1", message: "continue" }, "conv");
   assert.equal(s.ran.length, 4);
   // With a real tool-call id the same retry IS recognised.
-  await s.tool("dispatch_answer_run", { identifier: "LOR-1", answer: "yes" }, "conv", "call-7");
-  const retry = await s.tool("dispatch_answer_run", { identifier: "LOR-1", answer: "yes" }, "conv", "call-7");
+  await s.tool("dispatch_answer_run", { identifier: "ENG-1", answer: "yes" }, "conv", "call-7");
+  const retry = await s.tool("dispatch_answer_run", { identifier: "ENG-1", answer: "yes" }, "conv", "call-7");
   assert.equal(JSON.parse(retry.text).alreadyDone, true);
   assert.equal(s.ran.length, 5);
   s.cleanup();
@@ -127,7 +127,7 @@ test("a duplicate arriving while the first is still running is blocked, not run 
   s.cleanup();
 });
 
-// LOR-637: two people's identical writes are two writes; nobody is handed another's receipt.
+// two people's identical writes are two writes; nobody is handed another's receipt.
 test("the same write by two people is two writes, and each one's retry returns its own receipt", async () => {
   const s = setup();
   const alice = { userId: "u-alice" };

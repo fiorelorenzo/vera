@@ -135,7 +135,7 @@ describe('several deployment skill directories', () => {
     expect(resolveDeploymentSkillDirectory({ projectRoot: root, env }).directory).toBe('/a/shared');
   });
 
-  it('skips a directory listed as optional when it is absent, and still refuses any other absent directory (LOR-707)', async () => {
+  it('skips a directory listed as optional when it is absent, and still refuses any other absent directory', async () => {
     const root = await makeTempRoot();
     await writeDeploymentSkill(root, { skillsDir: 'learned', name: 'sending-existing-draft' });
     const env = {
@@ -229,7 +229,7 @@ async function writeLibrarySkill(
   await fs.promises.writeFile(path.join(dir, 'references', 'notes.md'), `notes of ${key}`);
 }
 
-describe("each person's library (LOR-920)", () => {
+describe("each person's library", () => {
   const env = (root: string): NodeJS.ProcessEnv => ({
     [DEPLOYMENT_SKILLS_DIR_ENV]: path.join(root, 'team'),
     [DEPLOYMENT_SKILLS_PEOPLE_DIR_ENV]: path.join(root, 'people'),
@@ -1148,7 +1148,7 @@ describe('owner-only deployment skills (learned skills)', () => {
     expect(listed?.skills.map((skill) => skill.name)).toEqual(['product-manners']);
   });
 
-  it("gives a member the team's skills, which sit inside the learned directory, and still hides the learned ones (LOR-707)", async () => {
+  it("gives a member the team's skills, which sit inside the learned directory, and still hides the learned ones", async () => {
     const root = await makeTempRoot();
     await writeDeploymentSkill(root, { skillsDir: 'product', name: 'product-manners' });
     // The real layout: the team's directory is a directory of the learned working copy, listed on its own and NOT as an owner directory.

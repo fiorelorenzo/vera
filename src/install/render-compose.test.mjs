@@ -26,7 +26,7 @@ test("the profiles are one per enabled service plus the ingress service the tena
   assert.deepEqual(profilesFor(internal, valuesOf(internal)), ["websearch", "proxy"]);
 });
 
-test("the reaper runs wherever dispatch does, and nowhere else (LOR-784)", () => {
+test("the reaper runs wherever dispatch does, and nowhere else", () => {
   const standard = composeTenant({ features: "standard" });
   assert.ok(profilesFor(standard, valuesOf(standard)).includes("reap"));
   const off = composeTenant({ features: "standard" });
@@ -41,7 +41,7 @@ test("the full preset brings the browser broker, the panel's reader and the time
   assert.ok(!profiles.includes("budget-guard"), "the guard has windows to measure only with a subscription or a per-user allowance");
 });
 
-test("hindsight.env is written for a tenant with memory, 0600, with Hindsight's own key and the memory model's provider key, and goes when memory does (LOR-763)", () => {
+test("hindsight.env is written for a tenant with memory, 0600, with Hindsight's own key and the memory model's provider key, and goes when memory does", () => {
   const dir = mkdtempSync(join(tmpdir(), "render-hindsight-"));
   try {
     const tenant = composeTenant({ features: "standard", ingress: { kind: "none" } });
@@ -70,7 +70,7 @@ test("hindsight.env is written for a tenant with memory, 0600, with Hindsight's 
   }
 });
 
-test("a preflight render makes none of the box's directories, a real one still makes the services' (LOR-794)", () => {
+test("a preflight render makes none of the box's directories, a real one still makes the services'", () => {
   const dir = mkdtempSync(join(tmpdir(), "render-preflight-"));
   try {
     const tenant = composeTenant({ features: "standard", ingress: { kind: "none" } }, withoutMemory);
@@ -178,7 +178,7 @@ test("each enabled service gets its own copy of its credential files, 0600 in 07
   }
 });
 
-test("LOR-845: a `{ path }` credential is copied where the service resolves it, beside the tenant's folder, and removed when the service stops using it", async () => {
+test("a `{ path }` credential is copied where the service resolves it, beside the tenant's folder, and removed when the service stops using it", async () => {
   const { resolveCredentialPath } = await import("../render/render-env.mjs");
   const { probedServers } = await import("./service-spec.mjs");
   const dir = mkdtempSync(join(tmpdir(), "svc-path-creds-"));
@@ -336,13 +336,13 @@ test("the database's settings are names of this product's own, rendered explicit
   assert.deepEqual(env, { PATH: "/bin", MONGO_URI: "kept: not ours" });
 });
 
-test("a process that read the old release's image names at its start cannot hold compose on them: they are dropped like the database's settings (LOR-779)", () => {
+test("a process that read the old release's image names at its start cannot hold compose on them: they are dropped like the database's settings", () => {
   const env = withoutOwned({ PATH: "/bin", VERA_SERVICES_IMAGE: "services@old", VERA_WORKER_IMAGE: "worker@old", VERA_PROXY_IMAGE: "proxy@old", VERA_TUNNEL_IMAGE: "tunnel@old", VERA_HEAD_IMAGE: "kept: compose does not read it" });
   assert.deepEqual(env, { PATH: "/bin", VERA_HEAD_IMAGE: "kept: compose does not read it" });
   assert.deepEqual(Object.keys(DEFAULT_IMAGES).filter((name) => name in env), []);
 });
 
-test("the skills service reads the map the sync writes: one file, made before the first up, never overwritten, and named by the service's environment (LOR-768)", async () => {
+test("the skills service reads the map the sync writes: one file, made before the first up, never overwritten, and named by the service's environment", async () => {
   const { parse } = await import("yaml");
   const compose = parse(readFileSync(new URL("../../deploy/compose/compose.yml", import.meta.url), "utf8"), { merge: true });
   const skills = compose.services.skills;
@@ -368,7 +368,7 @@ test("the skills service reads the map the sync writes: one file, made before th
   }
 });
 
-test("a locally managed tunnel: its routes are rendered for the tenant's own hostnames, its credentials reach only the 0600 env file, and a credential that is not this tunnel's stops the render (LOR-768)", async () => {
+test("a locally managed tunnel: its routes are rendered for the tenant's own hostnames, its credentials reach only the 0600 env file, and a credential that is not this tunnel's stops the render", async () => {
   const { parse } = await import("yaml");
   const dir = mkdtempSync(join(tmpdir(), "render-tunnel-"));
   try {
@@ -433,7 +433,7 @@ test("a locally managed tunnel: its routes are rendered for the tenant's own hos
   }
 });
 
-test("the artifacts service is given the operator key when the credential root has one, and only its own copy; without one the render reports it and goes on (LOR-768)", () => {
+test("the artifacts service is given the operator key when the credential root has one, and only its own copy; without one the render reports it and goes on", () => {
   const dir = mkdtempSync(join(tmpdir(), "render-operator-"));
   try {
     const tenant = composeTenant({ features: "standard" }, (t) => { t.features.artifacts = true; t.credentials.ARTIFACTS_API_KEY = "artifacts.token"; });
@@ -455,7 +455,7 @@ test("the artifacts service is given the operator key when the credential root h
   }
 });
 
-// --- LOR-779: the door the head is reached at --------------------------------------------------------------------------
+// --- the door the head is reached at --------------------------------------------------------------------------
 
 test("compose.env puts the head behind its door: the two head ports, the root, the door's profile, and the next head's image only while an update names one", () => {
   const dir = mkdtempSync(join(tmpdir(), "render-door-"));
@@ -494,7 +494,7 @@ test("a render writes the door's files, keeps the head the door points at, and a
   }
 });
 
-test("the memory gate reads the sync's voice -> agent map to tag a client voice's writes: the same file as the skills service, made before the first up for a tenant with memory only (LOR-934)", async () => {
+test("the memory gate reads the sync's voice -> agent map to tag a client voice's writes: the same file as the skills service, made before the first up for a tenant with memory only", async () => {
   const { parse } = await import("yaml");
   const compose = parse(readFileSync(new URL("../../deploy/compose/compose.yml", import.meta.url), "utf8"), { merge: true });
   const gate = compose.services["memory-gate"];
@@ -524,7 +524,7 @@ test("the memory gate reads the sync's voice -> agent map to tag a client voice'
   }
 });
 
-test("a real render makes what the secrets broker is mounted with, once and never again: its service key, the vault key and the directory of retired keys (LOR-1149)", () => {
+test("a real render makes what the secrets broker is mounted with, once and never again: its service key, the vault key and the directory of retired keys", () => {
   const dir = mkdtempSync(join(tmpdir(), "render-broker-"));
   try {
     const tenant = composeTenant({ features: "standard", ingress: { kind: "none" } }, withoutMemory);

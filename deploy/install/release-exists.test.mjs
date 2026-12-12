@@ -1,4 +1,4 @@
-// LOR-906: what the workflow's first step decides about a version before anything is built.
+// What the workflow's first step decides about a version before anything is built.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { releaseExists } from "./release-exists.mjs";

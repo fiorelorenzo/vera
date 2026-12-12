@@ -1,4 +1,4 @@
-// LOR-630: the product's skill trees as the head sees them: which directories, which voices, which ids.
+// The product's skill trees as the head sees them: which directories, which voices, which ids.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";

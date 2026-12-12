@@ -141,7 +141,7 @@ describe('the eager budget', () => {
   });
 });
 
-describe('a setting taken away (LOR-730)', () => {
+describe('a setting taken away', () => {
   it('builds an unset for a value staged as undefined, and a set for every other value', () => {
     const withDefault = { roles: [{ name: 'Staff', agents: ['codex'], defaultAgent: 'codex' }] };
     let staged = stage(EMPTY_STAGED, withDefault, ['roles', 0, 'defaultAgent'], undefined);

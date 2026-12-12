@@ -1,4 +1,4 @@
-// LOR-772, LOR-773: the stand-ins for two MCP servers that the connector proof (`tools/proofs/connector-proof.mjs`) runs inside its Docker-in-Docker host. Plain
+// The stand-ins for two MCP servers that the connector proof (`tools/proofs/connector-proof.mjs`) runs inside its Docker-in-Docker host. Plain
 // node, no dependency: it runs from the services image the proof builds, and from a test with a real HTTPS client.
 //
 // One process, one certificate (a throwaway CA's, with a name per site), two sites told apart by the Host header:

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// LOR-240, the half that was missing: the gate in the actual call path.
+// The half that was missing: the gate in the actual call path.
 //
 // `escalation/browser-gate.mjs` was a correct, tested gate that nothing called. The browser
 // tools reach Vera as an MCP server, so a control that depends on the model choosing
@@ -51,7 +51,7 @@ if (childArgv.length === 0) {
   process.exit(2);
 }
 
-// LOR-522 ships DARK. Everything below that belongs to the typed-password tools (request_secret and fill_secret, the egress
+// The typed-password tools ship DARK. Everything below that belongs to the typed-password tools (request_secret and fill_secret, the egress
 // filter, the taint and tab bookkeeping, the first-call sweep, the listing of pages, the argument check) is behind this
 // switch, and with it off the shim is the one that was here before: its tools/list, its answer to every call, its retry and its
 // timing are unchanged, and the two tool names are simply unknown tools the browser server answers. It is switched on per mount:
@@ -60,12 +60,12 @@ if (childArgv.length === 0) {
 // stays on in both modes: it is cheap and closes a general pattern, not a feature.
 const SHIM_FLAGS = process.argv.slice(2, sep >= 0 ? sep : undefined);
 const SECRET_ON = process.env.BROWSER_SECRET === "1" || SHIM_FLAGS.includes("--secret-tools");
-// LOR-533: a picture of each page the agent changed, for the card in the chat. Off by default, like the secret tools, and
+// A picture of each page the agent changed, for the card in the chat. Off by default, like the secret tools, and
 // switched on per mount by `--page-frames` before the `--` (a tenant's `env:` takes names, never values) or
 // `BROWSER_PAGE_FRAMES=1`. With it off nothing below that mentions a frame runs: no call to the browser server on the
 // shim's own behalf, no file, no extra line in any result (`mcp-shim-dark.test.mjs` compares the bytes).
 const FRAMES_ON = process.env.BROWSER_PAGE_FRAMES === "1" || SHIM_FLAGS.includes("--page-frames");
-// LOR-832: `request_handoff` and `end_handoff` for this mount's own profile, switched on by `--handoff-tools` before the `--` and by nothing else:
+// `request_handoff` and `end_handoff` for this mount's own profile, switched on by `--handoff-tools` before the `--` and by nothing else:
 // the profile and the person come from the environment the head's renderer gave this process (`handoff-tools.mjs`), never from an argument of a call.
 // With it off the shim lists and answers exactly what it did before; the two names are then unknown tools of the browser server.
 const HANDOFF_ON = SHIM_FLAGS.includes("--handoff-tools");
@@ -77,7 +77,7 @@ const INTERNAL_ON = SECRET_ON || FRAMES_ON;
 const urlFlag = childArgv.indexOf("--browserUrl");
 const CDP_URL = (urlFlag >= 0 ? childArgv[urlFlag + 1] : process.env.BROWSER_CDP_URL) || "http://127.0.0.1:9391";
 const GATE_URL = process.env.BROWSER_GATE_URL || "http://127.0.0.1:8321/browser-gate";
-// LOR-514: who started the run this shim serves, for the gate's decision log. It is the
+// Who started the run this shim serves, for the gate's decision log. It is the
 // environment the launcher gave this process, never a tool argument: the model chooses the
 // arguments of every call it makes and cannot choose the environment of the process serving
 // it. Whatever starts a shim for a dispatched worker, a schedule or a memory pass sets the kind
@@ -93,7 +93,7 @@ const RUN_ID = process.env.BROWSER_RUN_ID || null;
 // The wait is the human's, not the machine's: a gate sits on his phone until he answers, and
 // the other traffic on this pipe keeps flowing while it does.
 const GATE_TIMEOUT_MS = Number(process.env.BROWSER_GATE_HTTP_TIMEOUT_MS ?? 6 * 60 * 60 * 1000);
-// LOR-347: the profile behind that CDP url is normally STOPPED, and this is what makes sure it
+// The profile behind that CDP url is normally STOPPED, and this is what makes sure it
 // is running before a call reaches it. The broker is asked by port rather than by name, so the
 // profile is never named twice in two places that could disagree.
 const BROKER_URL = process.env.BROWSER_BROKER_URL || "http://127.0.0.1:8322/ensure";
@@ -107,11 +107,11 @@ const RETRY_MAX = Number(process.env.BROWSER_RETRY_MAX ?? 6);
 const RETRY_DELAY_MS = Number(process.env.BROWSER_RETRY_DELAY_MS ?? 400);
 
 // Anything that can change the page, the account behind it, or a file on disk (`gated-tools.mjs`, one list
-// for the shim, the head's hook and the service). `fill_secret` (LOR-522) is a page-changing call like the
+// for the shim, the head's hook and the service). `fill_secret` is a page-changing call like the
 // rest, so a held profile refuses it and it is cleared and logged by the gate; only when the tools exist.
 const MUTATING = new Set([...PAGE_MUTATING_TOOLS, ...(SECRET_ON ? [SECRET_TOOL] : [])]);
 
-// A container browser's front wants the mount's bearer for the open pages too (LOR-777); a devbox's Chrome is behind a door that admits this process by what it is and wants none.
+// A container browser's front wants the mount's bearer for the open pages too; a devbox's Chrome is behind a door that admits this process by what it is and wants none.
 const cdpReadHeaders = () => (process.env.BROWSER_TOKEN ? { authorization: `Bearer ${process.env.BROWSER_TOKEN}` } : {});
 
 async function fetchTargets(timeoutMs) {
@@ -133,7 +133,7 @@ async function openPages() {
 }
 
 // The pages the browser itself lists on its debugging port: what exists and at which address, in a form no
-// page and no tool argument can format. LOR-522 trusts this, not the MCP's text, for which tabs there are.
+// page and no tool argument can format. The typed-password tools trust this, not the MCP's text, for which tabs there are.
 // A port that did not answer is not asked again for a few seconds by callers that can do without it. A read that decides
 // something (`force`: the tabs before and after a `new_page`, the check of a request or a fill) waits longer: Chrome
 // starved of CPU, or kept busy by a tab that rewrites its address, can leave `/json/list` unanswered for seconds, and for
@@ -156,7 +156,7 @@ async function cdpTargets({ force = false } = {}) {
 // mutating call would have to round-trip, so a restarting escalation service would stop the
 // browser entirely instead of only stopping the actions that need an answer.
 //
-// LOR-594: it runs the very function the service classifies with (`gate-rules.mjs`'s `judgeCall`) on the
+// It runs the very function the service classifies with (`gate-rules.mjs`'s `judgeCall`) on the
 // patterns the service serves, so a candidate is exactly a call the service would hold. What a click acts on
 // is read from the shim's own copy of the last snapshots (`labels`), and what the service reads on its side is
 // the copy `noteSnapshot` posts to it.
@@ -208,7 +208,7 @@ async function clear(tool, args) {
   return { approved: answer?.approved === true, gated: answer?.gated === true, declined: answer?.declined === true, askInChat: answer?.askInChat === true, class: answer?.class, reason: answer?.reason, decisionId: answer?.decisionId, labelsStale: answer?.labelsStale === true };
 }
 
-// LOR-594: the labels of every tree the browser server hands the model, kept here for the pre-filter and posted to the service,
+// The labels of every tree the browser server hands the model, kept here for the pre-filter and posted to the service,
 // which judges a click before the tool runs (the head's hook) from the same data. Not only `take_snapshot`: `wait_for` always
 // returns a fresh snapshot, and so do the input tools with `includeSnapshot`, and each one renumbers the uids the model will use
 // next. The tools that can only echo page text (a script's result, the console, the network) are not read: a page writes those.
@@ -251,7 +251,7 @@ async function postLabels(body) {
 }
 postLabels({ reset: true });
 
-// LOR-514: how a call the gate let through ended. Best effort by nature: the action has already
+// How a call the gate let through ended. Best effort by nature: the action has already
 // happened, so a failure to report it is logged here and nothing can be undone.
 async function reportOutcome(decision, tool, ok) {
   try {
@@ -266,7 +266,7 @@ async function reportOutcome(decision, tool, ok) {
   }
 }
 
-// LOR-522: a password the person types outside the chat. `request_secret` and `fill_secret` are
+// A password the person types outside the chat. `request_secret` and `fill_secret` are
 // not chrome-devtools-mcp's tools: the shim adds them to `tools/list` and answers them itself,
 // using the browser server only for the in-page checks and the one in-page fill
 // (`secret-tools.mjs` has the page code, the guard and why it is not per page). The value reaches
@@ -303,7 +303,7 @@ const ownNonces = () => [...requesting, ...[...secretRequests.values()].map((r) 
 // appears in them (a short common one) must not withhold them.
 const toolText = (id, text, isError = false) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, result: { isError, content: [{ type: "text", text }] } })}\n`);
 
-// LOR-658: the key the service demands on `/secret/*` and `/challenge`, from the env the head hands the shim
+// The key the service demands on `/secret/*` and `/challenge`, from the env the head hands the shim
 // (`BROWSER_GATE_KEY`, `render-librechat.mjs`). The head's container mounts only this directory, so nothing from
 // nothing of `src/` can be imported here; the header name is the one `src/secrets/browser-gate-key.mjs` exports
 // (`browser-guard-standalone.test.mjs` runs the shim from a copy of this directory alone). Read per call; absent
@@ -588,7 +588,7 @@ async function secretFillRun(id, requestId, rec) {
   // A recording that started before the ask would capture the fill function, which carries the value.
   if (secretGuard.traceActive()) return toolText(id, `Nothing was filled: ${secretGuard.traceText}. Call fill_secret again afterwards; the password is still held.`, true);
 
-  // The gate: a mutating browser call, classified against the page it lands on and logged (LOR-513/514).
+  // The gate: a mutating browser call, classified against the page it lands on and logged.
   let verdict;
   try {
     verdict = await clear("fill_secret", { requestId });
@@ -844,7 +844,7 @@ function refuseGate(id, name, verdict) {
       // the service's reason already tells the model to call again as before, so no "do not retry" here.
       ? `Not run yet: the browser guard holds \`${name}\` (${verdict.class ?? "unknown"}) until the owner has answered in the chat. ${verdict.reason}`
       : verdict.declined
-      // LOR-513: a decline is bound to the action, not to its wording. Say so, or the model
+      // A decline is bound to the action, not to its wording. Say so, or the model
       // reads "refused" as "phrase it differently".
       ? `Refused by the browser guard: the owner already declined this action (\`${name}\`, ${verdict.class ?? "unknown"}). `
         + `Rewording the call does not make it a different action and no new question was sent to them. `
@@ -857,7 +857,7 @@ function refuseGate(id, name, verdict) {
   );
 }
 
-// LOR-518: a bot challenge is recognised here, in code, not by the model. The tools whose results
+// A bot challenge is recognised here, in code, not by the model. The tools whose results
 // show what a page says are scanned; a hit asks the escalation service to raise the screen
 // handoff and the model's tool result gets one more line telling it so and that it must wait. The
 // shim never touches the challenge. Fails soft in the one direction that matters: if the service
@@ -888,9 +888,9 @@ async function challengeNote(tool, msg) {
     + `Do not try to solve it, click it or look for a way around it. Tell the owner there is a bot challenge and stop.`;
 }
 
-// LOR-533: the picture of the page a page-changing call left, for the card in the chat (`frames.mjs`, docs/servers/browser.md
+// The picture of the page a page-changing call left, for the card in the chat (`frames.mjs`, docs/servers/browser.md
 // "A picture of each page the agent changed"). One screenshot of the page that call acted on, taken through the browser
-// server the shim already drives, written to a short-lived owner-only file with a small record of the tab it shows (LOR-599),
+// server the shim already drives, written to a short-lived owner-only file with a small record of the tab it shows,
 // and one line, `frame: <id> page: <n>`, added to the call's result. The image never goes to the model. **A frame is withheld,
 // and the result carries no line, whenever any of these holds**: a typed password is held or a `request_secret` is open (the
 // same guard that withholds an image the model took), a handoff is open on the profile or the service that knows cannot be
@@ -898,7 +898,7 @@ async function challengeNote(tool, msg) {
 // value, the page cannot be read, or the shot does not come back as a JPEG or PNG in time. Any
 // failure at all costs the frame and nothing else: the result is the one the browser server gave.
 //
-// LOR-599, measured 2026-10-15 on chrome-devtools-mcp 1.9.0 and Chrome 155: `Page.captureScreenshot` of a tab that is not the
+// Measured 2026-10-15 on chrome-devtools-mcp 1.9.0 and Chrome 155: `Page.captureScreenshot` of a tab that is not the
 // one in front is NEVER answered (a tab of a window is drawn only while it is the active one), and the browser server holds
 // its one tool lock while it waits, so the shim's own step gave up after 8 s and the model's next call then stood behind the
 // hung one for minutes. The model acts on any tab by its `pageId` without bringing it to the front, so a click on the second
@@ -1117,7 +1117,7 @@ async function ensureProfile() {
 const CONNECT_ERROR_ANYWHERE = /Could not connect to Chrome|Failed to fetch browser webSocket URL|ECONNREFUSED/;
 const CONNECT_ERROR = /^\s*(?:Error:?\s*)?(?:Could not connect to Chrome|Failed to fetch browser webSocket URL|[^\n]{0,60}\(ECONNREFUSED\))/;
 
-// LOR-832: the handoff client's address, bearer and identity key stay in this process: the browser server below never receives them.
+// The handoff client's address, bearer and identity key stay in this process: the browser server below never receives them.
 const child = spawn(childArgv[0], childArgv.slice(1), { stdio: ["pipe", "pipe", "inherit"], env: childEnv() });
 child.on("exit", (code) => process.exit(code ?? 0));
 
@@ -1146,7 +1146,7 @@ const forward = (line) => child.stdin.write(`${line}\n`);
 // passed straight through, so the pipe stays transparent for reads, notifications and
 // anything a future server version adds.
 const inflight = new Map();
-// LOR-522: ids of `tools/list` requests, so the two synthetic tools can be added to the answer.
+// ids of `tools/list` requests, so the two synthetic tools can be added to the answer.
 const listIds = new Set();
 
 const onChildLine = (line) => {
@@ -1207,7 +1207,7 @@ const onChildLine = (line) => {
     }, RETRY_DELAY_MS);
     return;
   }
-  // The model's own screenshot of a page the shim brought to the front (LOR-599): the browser server's selected page is put back
+  // The model's own screenshot of a page the shim brought to the front: the browser server's selected page is put back
   // before the model sees the answer, so its next page list is not a step behind, and then the front is let go.
   if (pending.restore) {
     const again = pending.restore;
@@ -1222,12 +1222,12 @@ const onChildLine = (line) => {
   // tab is refused with the way on (open the page again), and the next new_page may go.
   if (!succeeded) pending.unlock?.();
   if (pending.decision) reportOutcome(pending.decision, pending.tool, succeeded);
-  // LOR-594: held below until the service has the labels, or the model's next call could reach the head's hook first.
+  // held below until the service has the labels, or the model's next call could reach the head's hook first.
   const snapshotText = succeeded && SNAPSHOT_TOOLS.has(pending.tool) ? resultText(msg) : "";
   const labelsSent = snapshotText && hasSnapshotLines(snapshotText) ? noteSnapshot(snapshotText) : null;
   // A picture over the head's budget would be dropped on the way to the model without a word (model-screenshot.mjs).
   if (succeeded && pending.tool === "take_screenshot" && fitScreenshotForModel(msg.result, pending.args)) line = undefined;
-  // LOR-522: what a successful call tells the guard. The set of open pages is learned ONLY from the browser's
+  // What a successful call tells the guard. The set of open pages is learned ONLY from the browser's
   // debugging port (`cdpTargets`, and `browserPages` checked against it), never from text this result relays:
   // a console line, a response body or an error message is the page's to write, and so is a tool argument the
   // browser server prints back.
@@ -1240,12 +1240,12 @@ const onChildLine = (line) => {
     if (markNew) secretGuard.noteNewPage(pending.before, await cdpTargets({ force: true }));
     if (refreshAfter) await browserPages();
   };
-  // LOR-522: the egress filter reads text; a picture it cannot read, so a result that carries one
+  // The egress filter reads text; a picture it cannot read, so a result that carries one
   // is withheld while the typed value shows in a field that is not masked (a "show password"
   // toggle, a page that re-drew the field).
   const hasImage = Array.isArray(msg.result?.content) && msg.result.content.some((c) => c?.type === "image");
   const watched = SECRET_ON && succeeded && hasImage && secretGuard.armed().length > 0;
-  // LOR-533: a successful page-changing call of a mount that keeps frames. Held, like the others, until the checks answer.
+  // A successful page-changing call of a mount that keeps frames. Held, like the others, until the checks answer.
   const framing = FRAMES_ON && succeeded && FRAME_TOOLS.has(pending.tool) && Array.isArray(msg.result?.content);
   if (!CHALLENGE_TOOLS.has(pending.tool) && !watched && !refreshAfter && !markNew && !framing && !labelsSent) {
     emit(msg, line, pending.tool);
@@ -1291,7 +1291,7 @@ onLines(process.stdin, (line) => {
   }
 
   const name = msg.params?.name;
-  // LOR-832: the two handoff tools are the dispatch service's, asked for this mount's own profile; the browser server never sees them, and they
+  // The two handoff tools are the dispatch service's, asked for this mount's own profile; the browser server never sees them, and they
   // wait for no profile, no snapshot and no gate (a handoff is how a person comes to hold the profile, and the service decides the rest).
   if (HANDOFF_ON && HANDOFF_TOOL_NAMES.includes(name)) {
     handoffClient.call(name, msg.params?.arguments, msg.params?._meta).then(
@@ -1308,7 +1308,7 @@ onLines(process.stdin, (line) => {
     msg.params.arguments = screenshotArgs(msg.params.arguments);
     line = JSON.stringify(msg);
   }
-  // LOR-594: the tree is how the guard reads what a uid is. With a `filePath` the browser server writes it to a file and the result
+  // The tree is how the guard reads what a uid is. With a `filePath` the browser server writes it to a file and the result
   // carries none of it, so the model keeps uids the guard never saw; without one the tree comes back in the result.
   if (name === "take_snapshot" && msg.params?.arguments && typeof msg.params.arguments === "object" && "filePath" in msg.params.arguments) {
     // Only the line that is forwarded: the password guard still reads the call as it was made and refuses it while a value is held.
@@ -1341,10 +1341,10 @@ onLines(process.stdin, (line) => {
       });
       return;
     }
-    // LOR-519: a person holds this profile, or handed it back and the agent has not re-read it.
+    // A person holds this profile, or handed it back and the agent has not re-read it.
     // Everything but a pure read is held while he drives (new_page, select_page, resize_page
     // move his window too), so this is a read list, not the gate's MUTATING list. The service
-    // writes the LOR-514 decision-log row for a refusal before it answers.
+    // writes the decision-log row for a refusal before it answers.
     if (name === "take_snapshot") lastSnapshotAt = Date.now();
     else if (!READ_ONLY.has(name)) {
       const held = await handoffControl(name);
@@ -1353,7 +1353,7 @@ onLines(process.stdin, (line) => {
         return;
       }
     }
-    // LOR-522: before the first call of this shim, the pages an earlier shim left a typed value in are
+    // Before the first call of this shim, the pages an earlier shim left a typed value in are
     // cleared (once, bounded); and before a new_page the browser's own list of tabs is read, so the tab that
     // call opens can be told from the ones already there.
     if (SECRET_ON) await sweepOrphans();
@@ -1364,7 +1364,7 @@ onLines(process.stdin, (line) => {
       const targets = await cdpTargets({ force: true });
       before = targets ? new Set(targets.filter(isPageTarget).map((t) => t.id)) : null;
     }
-    // LOR-522: the two synthetic tools are answered here, never forwarded to the browser server.
+    // The two synthetic tools are answered here, never forwarded to the browser server.
     if (SECRET_ON && (name === "request_secret" || name === "fill_secret")) {
       inflight.delete(msg.id);
       try {
@@ -1392,7 +1392,7 @@ onLines(process.stdin, (line) => {
       toolText(msg.id, "Refused by the browser guard: that address is one of the browser guard's own services, not a page to visit.", true);
       return;
     }
-    // LOR-599: the model's own screenshot of a page that is not in front is never answered either, and holds the browser server's
+    // The model's own screenshot of a page that is not in front is never answered either, and holds the browser server's
     // lock (docs/servers/browser.md): its page is brought to the front just before the call is forwarded, held there until the
     // answer, unless a person drives the profile (the same fail-closed check a frame makes) or the server does not route by page.
     if (name === "take_screenshot" && INTERNAL_ON && pageRouting && Number.isInteger(msg.params?.arguments?.pageId) && (await frameHandoffClear())) {
@@ -1476,7 +1476,7 @@ if (SECRET_ON) {
   }
 }
 
-// LOR-519: the escalation service owns the handoff record, so it decides; the shim only reports
+// The escalation service owns the handoff record, so it decides; the shim only reports
 // when it last read the page. Unlike the gate this fails open: it can only add a refusal, and an
 // unreachable service already stops every gated action through the gate above. The service logs
 // and counts its own failed checks (/health `browserControlFailures`), so a broken check is loud
@@ -1524,7 +1524,7 @@ async function handoffControl(tool) {
   }
 }
 
-// One place for the refusal a held profile produces. The decision-log row (LOR-514) is written by
+// One place for the refusal a held profile produces. The decision-log row is written by
 // the escalation service in the same request that decides, with this shim's initiator and run id,
 // before the answer comes back, so a refusal that reaches the model always has its row.
 function refuseHeld(id, name, held) {

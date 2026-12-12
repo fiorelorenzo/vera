@@ -1,4 +1,4 @@
-// The product's skills for a dispatched worker (LOR-630): the `shared` and `worker` trees of
+// The product's skills for a dispatched worker: the `shared` and `worker` trees of
 // `<vera checkout>/skills` (`src/tenant/skill-trees.mjs`), put in front of omp the way it reads skills
 // natively, without writing anything into the run's worktree (a file there would show up in `git status` and
 // could be committed into somebody's repo).
@@ -9,7 +9,7 @@
 // repository's: an array replaces the one below it, so `skills.customDirectories` set in the box's or the repo's own omp config does not apply to a
 // dispatched omp run (those directories are not merged in). Everything else of the layers below (providers, the box's own skill directories) is unaffected.
 //
-// LOR-925: besides the product's trees, a run is given what its person's coding agents get of their library (the skills given to them with no machine restriction, or restricted
+// besides the product's trees, a run is given what its person's coding agents get of their library (the skills given to them with no machine restriction, or restricted
 // to the installation's own box when the tenant names it, `library` below, as the skills service answers for that person alone) and the person's always-on rules (profile,
 // rules, writing). The skills are staged into a directory of this run, read-only, and reach omp the same way the product's do (a product skill of the same name wins);
 // the rules are in the run's brief (`rulesSection`): the agent's container has no agent directory of the person's own to put an AGENTS.md in.

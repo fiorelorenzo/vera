@@ -1,4 +1,4 @@
-// LOR-1149: the one place that opens the value of a machine key: the sealed file of its own (`secrets/<name>.secret`, bound to `<tenant>/secrets/<name>` by the vault's additional
+// The one place that opens the value of a machine key: the sealed file of its own (`secrets/<name>.secret`, bound to `<tenant>/secrets/<name>` by the vault's additional
 // authenticated data) or the credential it points at. The Settings service seals values into these files and never opens one to hand it on; this is.
 import { readCredential } from "../../secrets/vault.mjs";
 import { clientsDir as installClientsDir } from "../../tenant/install.mjs";

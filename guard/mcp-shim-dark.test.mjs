@@ -1,4 +1,4 @@
-// LOR-522 ships dark. With the switch off the shim has to be the one that was on main before the typed-password tools: this runs the
+// The typed-password tools ship dark. With the switch off the shim has to be the one that was on main before the typed-password tools: this runs the
 // same session through that shim (`mcp-shim.baseline.fixture.mjs`, a verbatim copy) and through the real one, against the same fake
 // browser server and a fake escalation service, and compares everything that leaves each of them: the bytes the model reads, the lines
 // the browser server receives, the requests the service receives, and what the shim logs. Then it turns the tools on and checks the
@@ -31,7 +31,7 @@ async function withService(handler) {
         res.end(JSON.stringify(o));
       };
       // A policy that classes a script, so it goes through the gate (a decision row, an outcome report) and the rest do not.
-      // (A click is judged by the label it lands on since LOR-594, and this session never reads one the policy names.)
+      // (A click is judged by the label it lands on, and this session never reads one the policy names.)
       if (req.url.endsWith("/policy")) return reply({ classes: { gated: "^evaluate_script " }, risky: [] });
       const parsed = body ? JSON.parse(body) : {};
       // `lastSnapshotAt` is a clock: only that it is a number or null is compared.

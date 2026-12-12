@@ -1,5 +1,5 @@
 #!/bin/sh
-# LOR-752: the registry install proof (CONTRIBUTING.md, "Proofs of the install path"). Runs tools/proofs/registry-proof.mjs under the box's one Docker-in-Docker lock, so two
+# The registry install proof (CONTRIBUTING.md, "Proofs of the install path"). Runs tools/proofs/registry-proof.mjs under the box's one Docker-in-Docker lock, so two
 # proofs (this one, the isolation proof, a backup proof, a CI run) never share the machine's 16 GB. The lock is held for the whole run and released by the shell that took it, also when
 # the proof fails or is interrupted. The registry login is VERA_REGISTRY_USER and VERA_REGISTRY_TOKEN, as for install.sh.
 #

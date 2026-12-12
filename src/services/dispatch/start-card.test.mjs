@@ -1,4 +1,4 @@
-// LOR-710: the start tools return an MCP `structuredContent` card beside their text, so the head can draw the start of an
+// The start tools return an MCP `structuredContent` card beside their text, so the head can draw the start of an
 // agent as a card and keep it current. Runs are dry runs (`DISPATCH_DRY_RUN=1`): no worktree, worker or Linear call.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";

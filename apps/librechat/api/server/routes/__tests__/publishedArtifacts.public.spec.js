@@ -21,7 +21,7 @@ app.use('/api/artifacts', router);
 const secret = () => crypto.randomBytes(24).toString('base64url');
 const MANIFEST_MARK = 'owner-conversation-marker';
 
-describe('the public view-only link (LOR-760)', () => {
+describe('the public view-only link', () => {
   let tmp;
   let root;
   let token;
@@ -180,7 +180,7 @@ describe('the public view-only link (LOR-760)', () => {
     expect(res.headers.location).toBe(`${base()}/?theme=dark`);
   });
 
-  describe('a link that no longer opens, followed in a tab (LOR-879)', () => {
+  describe('a link that no longer opens, followed in a tab', () => {
     const inTab = {
       'Sec-Fetch-Dest': 'document',
       'Sec-Fetch-Mode': 'navigate',

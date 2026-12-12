@@ -72,7 +72,7 @@ function Tick({
 }
 
 /**
- * Who uses an account or a key, with which models (LOR-835): rows are the people, roles and services that hold a grant, columns are the
+ * Who uses an account or a key, with which models: rows are the people, roles and services that hold a grant, columns are the
  * models of the account, plus "all models" (which also takes the models added later). A person or a role is added from a list of the
  * ones not yet in the grid, or by an email; a row with its last model unticked, or taken off, goes. It changes nothing itself: the
  * caller saves the list it is given back (a service call for a plan account, a staged edit for a key).

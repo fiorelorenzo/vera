@@ -1,4 +1,4 @@
-// LOR-1149: the key the callers of the secrets broker (`src/services/secrets-broker`) present to it: the Settings service (for a machine's reads), dispatch (for a run's) and the
+// The key the callers of the secrets broker (`src/services/secrets-broker`) present to it: the Settings service (for a machine's reads), dispatch (for a run's) and the
 // operator's own tools. It is the broker's one service credential; a person, a run or a sandbox job never holds it (a run holds its own run key, a job its own token).
 //
 // `veractl render` creates `<state>/broker.key` (0600, 32 random bytes as hex) when it is absent and never replaces one that exists, like the browser gate's key

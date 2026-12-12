@@ -7,7 +7,7 @@ import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
 /**
- * The provider's mark (LOR-718: a logo, never an initial). Claude's is its own orange spark (LOR-827), the others are plain
+ * The provider's mark (a logo, never an initial). Claude's is its own orange spark, the others are plain
  * `currentColor` drawings that take the text's colour in both themes, so a provider never reads by colour alone. Claude wherever it is served (Anthropic, Vertex, a Claude plan), OpenAI for its own key and a ChatGPT plan, Google for Gemini; Bedrock a cloud and any other address a
  * neutral stack, since neither names one model maker. Hidden from assistive technology: the model's name is always beside it.
  */

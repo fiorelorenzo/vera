@@ -1033,7 +1033,7 @@ async function loadToolDefinitionsWrapper({
       });
     }
     /**
-     * TENANT-ONLY (LOR-639): the model is never offered a connector the signed-in person's role does not include,
+     * TENANT-ONLY: the model is never offered a connector the signed-in person's role does not include,
      * nor one that belongs to another person (`servers[].owner`); the execution-time half is in `keepHeldMcpTools`.
      */
     defsFilteredTools = keepReachableMcpTools({
@@ -2443,7 +2443,7 @@ async function loadToolsForExecution({
   }
 
   const requestedNonSpecialToolNames = await keepHeldMcpTools({
-    /** TENANT-ONLY: a connector the signed-in person's role does not include is "not found" (LOR-639). */
+    /** TENANT-ONLY: a connector the signed-in person's role does not include is "not found". */
     canReachServer: (serverName) => canReachConnector(req.user, serverName),
     agent,
     toolRegistry,

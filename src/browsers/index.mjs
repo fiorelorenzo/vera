@@ -1,8 +1,8 @@
-// LOR-529: the browser profiles of an installation (`profiles.mjs` says what each method answers): a client voice's Chrome and chrome-devtools-mcp, in a hardened container of its
+// The browser profiles of an installation (`profiles.mjs` says what each method answers): a client voice's Chrome and chrome-devtools-mcp, in a hardened container of its
 // own, started on demand and reset on request. Each profile has a container of its own that nothing else shares.
 //
 // Two kinds of profile, one lifecycle. A voice's is named by the tenant file (its port and the hosts it
-// may reach). One made from Settings (`create`, LOR-765) is a volume: its profile volume carries three
+// may reach). One made from Settings (`create`) is a volume: its profile volume carries three
 // labels (made here, its port, its one-line purpose) and that is the whole record, so the broker, the
 // Settings service and the operator's CLI, each a process of its own, see the same profiles without a
 // file between them. A made profile takes its port from the range `containerBrowser.created` names and
@@ -12,7 +12,7 @@
 // A few methods are exported beside the ones `profiles.mjs` lists: the broker's own idle-sweep policy (`stop`, `isPinned`) and an operator's lever (`reset`, `token`, `has`), not something a
 // caller of the profile methods is handed.
 //
-// `handoff` and `handoffEnd` (LOR-764) open and shut the screen of the container's display (`deploy/browser-container/screen.mjs`):
+// `handoff` and `handoffEnd` open and shut the screen of the container's display (`deploy/browser-container/screen.mjs`):
 // the browser runs headed on an Xtigervnc, and the front serves its VNC stream as a WebSocket only while a handoff is open. The
 // result's URL names the published loopback port, which is all the escalation service keeps of it (`screen-route.mjs` bridges the
 // head to it); nothing here mints a link or publishes a port. `screenDriver` is beside them for the full-screen fit
@@ -352,7 +352,7 @@ export function createBrowserProfiles({
 
   /**
    * Beside the profile methods: the headers a client of `name`'s screen (`GET /websockify`) must send, which is the profile's own bearer: the front refuses the upgrade without
-   * it, so a process that merely reaches the published port cannot take the screen while a handoff has it open (LOR-777). Null for a profile does not exist.
+   * it, so a process that merely reaches the published port cannot take the screen while a handoff has it open. Null for a profile does not exist.
    */
   async function screenHeaders(name) {
     try {
@@ -365,7 +365,7 @@ export function createBrowserProfiles({
 
   /**
    * Beside the profile methods: the `Authorization` header value for the front that answers on `port`, or null when no profile does. The front wants the profile's
-   * bearer for the open pages (`/json/list`) as for everything else (LOR-777), so a service that reads them with a port in hand (the escalation service, the broker, the live
+   * bearer for the open pages (`/json/list`) as for everything else, so a service that reads them with a port in hand (the escalation service, the broker, the live
    * reader) asks here; a caller that finds the method absent sends nothing.
    */
   async function authorizationForPort(port) {
@@ -509,7 +509,7 @@ export function createBrowserProfiles({
   }
 
   /**
-   * What the running browser shows of its sign-ins (LOR-775), over the front's `POST /cdp`: cookie names, domains and expiry (never a value) and the open
+   * What the running browser shows of its sign-ins, over the front's `POST /cdp`: cookie names, domains and expiry (never a value) and the open
    * tabs' addresses and titles. A browser that is not running is not started for this: its answer is `{ up: false }`.
    * @type {import("./profiles.mjs").BrowserProfiles["readSession"]}
    */
@@ -529,7 +529,7 @@ export function createBrowserProfiles({
   };
 
   /**
-   * The tabs one Google sign-in left in the browser (LOR-1134), closed over the front's `POST /cdp`: the ones carrying the flow's `state`, no other. A browser that is
+   * The tabs one Google sign-in left in the browser, closed over the front's `POST /cdp`: the ones carrying the flow's `state`, no other. A browser that is
    * not running is not started: its answer is `{ up: false, closed: 0 }`.
    * @type {import("./profiles.mjs").BrowserProfiles["closePages"]}
    */

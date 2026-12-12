@@ -101,7 +101,7 @@ const isRunning = (job: Job | undefined) =>
  * A job, polled until it ends. A render restarts the head: failed polls are kept quiet and tried again. On the Connections page (the
  * personal scope) it is the person's own change's job, from their own route. Once it ends, what the head serves from the tenant's state
  * (the startup config, the endpoints, the agents) is read again: the head restarted on the new file and the agent sync rewrote the
- * voices, and the chat would otherwise keep the old ones until a reload (LOR-959). A failed job is refreshed too, since it may have
+ * voices, and the chat would otherwise keep the old ones until a reload. A failed job is refreshed too, since it may have
  * stopped after the head restarted.
  */
 export function useJob(id: string | null) {

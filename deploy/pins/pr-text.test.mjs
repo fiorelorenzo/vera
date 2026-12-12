@@ -33,7 +33,7 @@ test("the pull request of every tool of the manifest passes the repository's own
   for (const tool of toolsOf(manifest)) {
     const { current, latest, changed } = sample(tool);
     const title = prTitle(tool, latest.label);
-    const body = prBody({ tool, current, latest, changed, leftovers: ["docs/x.md:3:says the old version"], card: "LOR-1128" });
+    const body = prBody({ tool, current, latest, changed, leftovers: ["docs/x.md:3:says the old version"], card: "LOR-123" });
     const r = lint(title, body);
     assert.equal(r.status, 0, `${tool.id}: ${title}\n${r.out}`);
   }

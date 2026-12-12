@@ -119,7 +119,7 @@ const destination = (label: string) =>
     name: label,
   });
 
-describe('the Skills page’s list (LOR-924)', () => {
+describe('the Skills page’s list', () => {
   beforeEach(() => {
     (globalThis as { __lang?: string }).__lang = 'en';
     world = makeWorld();

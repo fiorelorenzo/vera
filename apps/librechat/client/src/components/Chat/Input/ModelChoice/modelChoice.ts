@@ -125,7 +125,7 @@ export const labelForRef = (choices: ModelChoice[], ref: string): string =>
 
 /**
  * The model of the voice's agent, labelled from the choices when it is one of them, else from the catalog's labels (a voice runs on
- * a model the person's role does not list, and it still reads by its name, LOR-729), and only then by a name derived from its id.
+ * a model the person's role does not list, and it still reads by its name), and only then by a name derived from its id.
  * The ref is the base ref: the voice runs on no particular account of the person.
  */
 export const resolveVoiceModel = (
