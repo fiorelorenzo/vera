@@ -23,8 +23,8 @@ secrets:
   deploy-token:
     file: secrets/deploy-token.secret
     owner: ${OWNER}
-    machines: [desktop-2]
     grants:
+      - { surface: machine:desktop-2 }
       - { person: ${OWNER}, surface: run }
       - { person: ${OWNER}, surface: sandbox }
   aws-keys:
@@ -52,8 +52,8 @@ secrets:
   keeper-own:
     file: secrets/keeper-own.secret
     owner: ${KEEPER}
-    machines: [laptop]
     grants:
+      - { surface: machine:laptop }
       - { surface: run }
   team-ssh:
     file: secrets/team-ssh.secret
@@ -64,15 +64,17 @@ secrets:
     grants:
       - { surface: run }
       - { surface: sandbox }
-    machines: [ci-1]
+      - { surface: machine:ci-1 }
   unset-key:
     file: secrets/unset-key.secret
     owner: ${OWNER}
-    machines: [desktop-2]
+    grants:
+      - { surface: machine:desktop-2 }
   operators-own:
     credential: DISPATCH_API_KEY
     owner: ${OWNER}
-    machines: [desktop-2]
+    grants:
+      - { surface: machine:desktop-2 }
 `;
 
 /** `{ broker, now, tick, tenantDir, reopen, seal, edit, cleanup }`: `tick(ms)` moves the clock; `reopen()` opens a second broker on the same state, as a restart does. */

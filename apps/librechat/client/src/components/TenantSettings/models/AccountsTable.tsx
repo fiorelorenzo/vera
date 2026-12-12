@@ -361,21 +361,17 @@ function EmptyPlanRow({
   );
 }
 
-/** One key (or the installation's gateway): its state, the last test, the gateway's windows, who uses it, and its panel. */
+/** One key: its state, the last test, who uses it, and its panel. */
 function KeyRow({
   provider,
   index,
   data,
   props,
-  readings,
-  alerts,
 }: {
   provider: Config;
   index: number;
   data: AccountsAnswer | undefined;
   props: Props;
-  readings: WindowReading[];
-  alerts: number[];
 }) {
   const t = useLocalize();
   const [open, setOpen] = useState(false);
@@ -390,7 +386,6 @@ function KeyRow({
   const row = credentialRow(provider, props.credentials);
   const changed = keyChangedSinceTest(row, lastTest);
   const testable = kind !== null && TESTABLE_KINDS.includes(kind);
-  const now = Date.now();
   const tested = lastTest ? formatAgo(lastTest.at, props.lang) : null;
   const grants = keyGrants(props.config, props.staged, index);
   const listed = providerModels(props.config, props.staged, index, provider).map((m) => m.id);
@@ -422,12 +417,6 @@ function KeyRow({
       </>
     );
   }
-  const mine = readings.filter(
-    (reading) =>
-      reading.kind === 'omp-gateway' &&
-      (reading.providerId === String(provider.id) || provider.kind === 'omp-gateway'),
-  );
-
   return (
     <GridRow
       columns="accounts"
@@ -489,20 +478,6 @@ function KeyRow({
             <ModelTestOutcome verdict={test.verdict} />
           </div>
         ) : null}
-        {mine.map((reading) => (
-          <ul key={reading.providerId} className="divide-border-light mt-1 divide-y">
-            {reading.limits.map((limit) => (
-              <LimitBar
-                key={limit.id}
-                compact
-                limit={limit}
-                alerts={alerts}
-                lang={props.lang}
-                now={now}
-              />
-            ))}
-          </ul>
-        ))}
       </Cell>
       <Cell label={t('com_tenant_settings_pool_col_uses')}>
         <GrantChips
@@ -710,8 +685,6 @@ export function AccountsTable(props: Props) {
               index={index}
               data={data}
               props={props}
-              readings={props.readings}
-              alerts={props.alerts}
             />
           ))}
           {allowances.map((reading) => (

@@ -13,9 +13,8 @@
 //
 // Grant. One object whose present fields must ALL match the request: `person` (an email), `role` (a role name), `surface` (where the read is made from:
 // `machine:<id>` for a paired machine, and later the sandbox or a container), `run` (one assignment's id), and `mode`, which is not a condition but what a matching grant
-// requires: `auto` (the default) lends the key at once, `ask` asks the person first (LOR-1151). A key a paired machine reads today
-// (`secrets:` with `machines` and `owner`) is read as one grant per machine, `{ person: <owner>, surface: machine:<id> }`: the machine AND the person,
-// which is what the old rule said (`legacyGrants`). Nothing in a tenant file has to change for that.
+// requires: `auto` (the default) lends the key at once, `ask` asks the person first (LOR-1151). A key a paired machine reads has the grant
+// `{ surface: machine:<id> }`: on a personal entry the class already limits it to the owner, so the machine AND the person must match.
 //
 // Injection (LOR-1170). A `token` may say `inject: { hosts, header, prefix? }`: it is then delivered to a run only by the run's egress proxy (`packages/harness-local/egress-proxy.mjs`), which adds
 // `header: <prefix><value>` to the requests the run makes to those hosts and to no others, so the run uses the key without ever holding it. A run itself cannot lease such a key (the broker refuses it);
@@ -82,19 +81,14 @@ export const GrantSchema = z
   .strict()
   .refine((grant) => ["person", "role", "surface", "run"].some((field) => grant[field] !== undefined), "a grant names at least one of person, role, surface and run");
 
-/**
- * The shape of one entry of the tenant file's `secrets:` section. `type`, `class`, `roles` and `grants` are new and optional: an entry without them is a
- * key granted to machines of its `owner`, which is every entry made before LOR-1147.
- */
+/** The shape of one entry of the tenant file's `secrets:` section. `type` is `token` and `class` is `personal` when they are not said; an entry with no `grants` is read by nobody. */
 export const SecretSchema = z
   .object({
     credential: z.string().min(1).optional(),
     file: z.string().min(1).optional(),
-    kind: z.enum(["value", "env"]).default("value"),
     path: z.string().min(1).optional(),
     note: z.string().min(1).optional(),
     owner: lowerEmail.optional(),
-    machines: z.array(z.string().regex(MACHINE_ID, "must be a machine id: lowercase letters, digits and hyphens")).default([]),
     type: z.enum(SECRET_TYPES).optional(),
     class: z.enum(SECRET_CLASSES).optional(),
     roles: z.array(z.string().min(1)).optional(),
@@ -106,20 +100,8 @@ export const SecretSchema = z
 /** The class of an entry of `secrets:`: personal unless it says it is shared. */
 export const classOf = (secret) => secret?.class ?? "personal";
 
-/** The type of an entry of `secrets:`: what it says, else `env` for a legacy kind env and `token` for the rest. */
-export const typeOf = (secret) => secret?.type ?? (secret?.kind === "env" ? "env" : "token");
-
-/** How a machine is to deliver the value: a file written for the time of a command (`env`), or the value itself. */
-export const deliveryOf = (secret) => (typeOf(secret) === "env" ? "env" : "value");
-
-/**
- * The grants a legacy `machines` list stands for: one per machine, bound to the person who owns the key. A shared entry has no person to bind: there the
- * machine alone is the grant, and the roles of the entry decide who reads.
- */
-export function legacyGrants(secret) {
-  const owner = normalizeEmail(secret?.owner);
-  return (secret?.machines ?? []).map((id) => (classOf(secret) === "personal" && owner !== "" ? { person: owner, surface: machineSurface(id) } : { surface: machineSurface(id) }));
-}
+/** The type of an entry of `secrets:`: what it says, else `token`. */
+export const typeOf = (secret) => secret?.type ?? "token";
 
 /** The injection of an entry as `{ hosts: [{ host, port }], header, prefix }`, or null for a key that is not injected. */
 function injectOf(inject) {
@@ -129,7 +111,7 @@ function injectOf(inject) {
 
 /**
  * One entry of `secrets:` as the typed entry every reader works with.
- * @returns {{ name: string, type: string, class: "personal"|"shared", owner: string|null, roles: string[], grants: object[], delivery: "env"|"value", path: string|null, note: string|null, credential: string|null, file: string|null, inject: { hosts: { host: string, port: number }[], header: string, prefix: string }|null }}
+ * @returns {{ name: string, type: string, class: "personal"|"shared", owner: string|null, roles: string[], grants: object[], path: string|null, note: string|null, credential: string|null, file: string|null, inject: { hosts: { host: string, port: number }[], header: string, prefix: string }|null }}
  */
 export function entryOf(name, secret) {
   const owner = normalizeEmail(secret?.owner);
@@ -139,8 +121,7 @@ export function entryOf(name, secret) {
     class: classOf(secret),
     owner: owner === "" ? null : owner,
     roles: [...(secret?.roles ?? [])],
-    grants: [...legacyGrants(secret), ...(secret?.grants ?? []).map((grant) => ({ ...grant, ...(grant.person ? { person: normalizeEmail(grant.person) } : {}) }))],
-    delivery: deliveryOf(secret),
+    grants: (secret?.grants ?? []).map((grant) => ({ ...grant, ...(grant.person ? { person: normalizeEmail(grant.person) } : {}) })),
     path: secret?.path ?? null,
     note: secret?.note ?? null,
     credential: secret?.credential ?? null,
@@ -202,14 +183,12 @@ export function entryProblems(name, secret, { credentialRefs, roleNames }) {
     problems.push({ path: at("file"), message: `secret "${name}" file "${secret.file}" must be a relative path under the credentials folder, with no ".."` });
   }
   const type = typeOf(secret);
-  if (secret.kind === "env" && secret.type !== undefined && secret.type !== "env") problems.push({ path: at("type"), message: `secret "${name}" is kind env but its type is ${secret.type}: say one of them` });
-  if (secret.path !== undefined && type !== "env") problems.push({ path: at("path"), message: `secret "${name}" has a path but is not kind env: only an env value is written to a file` });
+  if (secret.path !== undefined && type !== "env") problems.push({ path: at("path"), message: `secret "${name}" has a path but is not of type env: only an env value is written to a file` });
   if (secret.path !== undefined && !/^(~\/|\/)/.test(secret.path)) problems.push({ path: at("path"), message: `secret "${name}" path must be absolute or start with ~/` });
   if (secret.inject !== undefined) {
     if (type !== "token") problems.push({ path: at("inject"), message: `secret "${name}" is injected but its type is ${type}: only a token (one line) is put in a header` });
     if (new Set(secret.inject.hosts).size !== secret.inject.hosts.length) problems.push({ path: at("inject", "hosts"), message: `secret "${name}" lists an injected host twice` });
   }
-  if (new Set(secret.machines).size !== secret.machines.length) problems.push({ path: at("machines"), message: `secret "${name}" lists a machine twice` });
   if (classOf(secret) === "personal") {
     if (secret.owner === undefined) problems.push({ path: at("owner"), message: `secret "${name}" is personal, so it names its owner` });
     if (secret.roles !== undefined) problems.push({ path: at("roles"), message: `secret "${name}" is personal: roles belong to a shared secret (class: shared)` });

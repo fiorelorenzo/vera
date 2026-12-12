@@ -176,7 +176,7 @@ test("google: generateContent with the key in a header, a systemInstruction, a f
 
 test("a kind a service cannot call is refused, and nothing is sent or read", async () => {
   let read = 0;
-  for (const kind of ["bedrock", "vertex", "omp-gateway"]) {
+  for (const kind of ["bedrock", "vertex"]) {
     const f = fakeFetch({ body: {} });
     const c = createProviderClient({ provider: { id: "x", kind, credential: "KEY" }, readCredential: (n) => (read += 1, n), fetchImpl: f });
     await assert.rejects(c.call({ model: "m", messages: ASK }), ProviderUnreachableError);

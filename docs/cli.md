@@ -194,13 +194,12 @@ tenant exits 2.
 
 ```
 assistant vault status --tenant <id> [--json]
-assistant vault rekey --tenant <id> [--same-key] [--drop-old] [--json]
+assistant vault rekey --tenant <id> [--drop-old] [--json]
 assistant vault drop-old-keys --tenant <id>
 ```
 
-Own parser. `status` lists every secret the installation holds (the index of `docs/servers/settings.md`, "The vault, the index and rekey") with its type, class and how it is sealed: the envelope's version and
-the key it names, `plain` for a bare value, `container` for what a hosted container keeps; it changes nothing. `rekey` makes a new vault key and moves every sealed value and the index to it, keeping the old key in
-`vault-keys/`; run again after a stop it finishes the same rekey. `--same-key` makes v1 envelopes v2 without a new key. `drop-old-keys` removes the retired keys once nothing needs one. Exit 1 when a value could not be
+Own parser. `status` lists every secret the installation holds (the index of `docs/servers/settings.md`, "The vault, the index and rekey") with its type, class and how it is sealed: the key the envelope names, `plain` for a bare value, `container` for what a hosted container keeps; it changes nothing. `rekey` makes a new vault key and moves every sealed value and the index to it, keeping the old key in
+`vault-keys/`; run again after a stop it finishes the same rekey. `drop-old-keys` removes the retired keys once nothing needs one. Exit 1 when a value could not be
 moved (named in the output) or is sealed under a key the installation does not hold.
 
 ## `backup` and `restore` (LOR-778)

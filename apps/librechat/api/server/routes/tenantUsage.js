@@ -31,7 +31,7 @@
  * it writes the ledger rows of this conversation's ended agents (the same writer the runs list uses), so an agent that just
  * ended is in the answer. An agent still running is not in the ledger: the client adds what its run reports so far.
  *
- * A group of a `subscription` or `omp-gateway` provider is a plan the person already pays for: its cost is what the same
+ * A group of a plan provider (`SUBSCRIPTION_PROVIDER_KINDS` of `data-schemas`) is a plan the person already pays for: its cost is what the same
  * tokens would have cost on an API key, and `subscription: true` tells the screen to say "would have cost" instead of
  * "spent". A group that mixes both carries `subscription: false` and the share in `subscriptionCostUsd`.
  *

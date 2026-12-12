@@ -32,7 +32,7 @@ import { constants as osConstants, homedir, hostname, platform, release } from "
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const CLIENT_VERSION = "1.8.0";
+export const CLIENT_VERSION = "1.9.0";
 export const BLOCK_BEGIN = "<!-- vera:begin -->";
 export const BLOCK_END = "<!-- vera:end -->";
 const AGENT_NAMES = ["omp"];
@@ -2677,13 +2677,17 @@ const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT", "SIGUSR2"];
 /** How long `env with` waits for a child to end after a signal before it kills it, so the file does not outlive the signal by long. */
 const KILL_AFTER_MS = 10000;
 
+/** The types a key can be made with (`packages/core/secret-schema.mjs`); the head refuses any other. */
+const SECRET_TYPES = ["token", "env", "ssh-key", "dsn", "cloud", "file"];
+const SECRET_TYPE_WIDTH = Math.max(...SECRET_TYPES.map((type) => type.length));
+
 const SECRET_USAGE = [
   "usage:",
   "  vera secret list",
   "  vera secret get <name> [--show]            the value on standard output (refused on a terminal unless --show)",
   "  vera secret run <name>... -- <command>      run the command with each key in its environment (nothing is written to disk); each key is leased for the command and given back when it ends",
   "  vera secret file <name> <path>              write the value to a file only you can read",
-  "  vera secret set <name> [--note <text>] [--kind env] [--path <file>]   the value is read from standard input",
+  "  vera secret set <name> [--note <text>] [--type <type>] [--path <file>]   the value is read from standard input",
   "  vera env with <name> -- <command> [--force] write the key's .env, run the command, remove the file when it ends",
 ];
 
@@ -2710,7 +2714,7 @@ function checkSecretName(name) {
 }
 
 /**
- * One key from the head, under a lease (LOR-1149): `{ name, kind, path, value, leaseId }`. The head's answer to `POST /secrets/<name>/lease` is the value and the id of the lease it
+ * One key from the head, under a lease (LOR-1149): `{ name, type, path, value, leaseId }`. The head's answer to `POST /secrets/<name>/lease` is the value and the id of the lease it
  * was read under, which is given back with `giveBack` once the command that needed the key has ended. Nothing is kept: the value lives in the caller's locals until it is used.
  */
 async function readSecret(ctx, config, name) {
@@ -2718,7 +2722,7 @@ async function readSecret(ctx, config, name) {
   const answer = await call(ctx, config.origin, `/secrets/${name}/lease`, { method: "POST", key: config.key, body: {} });
   if (answer.status !== 200 || typeof answer.json?.value !== "string") throw secretFailure(answer, `read ${name}`, name);
   const leaseId = typeof answer.json.lease?.id === "string" && /^ls_[0-9a-f]{24}$/.test(answer.json.lease.id) ? answer.json.lease.id : null;
-  return { name, kind: answer.json.kind === "env" ? "env" : "value", path: typeof answer.json.path === "string" && answer.json.path !== "" ? answer.json.path : null, value: answer.json.value, leaseId };
+  return { name, type: typeof answer.json.type === "string" ? answer.json.type : "token", path: typeof answer.json.path === "string" && answer.json.path !== "" ? answer.json.path : null, value: answer.json.value, leaseId };
 }
 
 /** Gives the leases back, each on its own and whatever happens to the others. A head that does not answer leaves the lease to its own end (a minute or two): the command already ran. */
@@ -2761,7 +2765,7 @@ function envOfSecrets(ctx, secrets) {
   const env = {};
   for (const secret of secrets) {
     let pairs;
-    if (secret.kind === "env") {
+    if (secret.type === "env") {
       const parsed = parseEnv(secret.value);
       if (parsed.skipped > 0) ctx.err(`vera: ${parsed.skipped} line(s) of ${secret.name} are not KEY=value and were left out.`);
       pairs = parsed.vars;
@@ -2875,19 +2879,19 @@ async function secretList(ctx, config) {
     return 0;
   }
   const width = Math.max(...rows.map((row) => row.name.length));
-  for (const row of rows) ctx.out(`${row.name.padEnd(width)}  ${row.kind === "env" ? "env  " : "value"}  ${typeof row.note === "string" ? row.note : ""}`.trimEnd());
+  for (const row of rows) ctx.out(`${row.name.padEnd(width)}  ${(typeof row.type === "string" ? row.type : "token").padEnd(SECRET_TYPE_WIDTH)}  ${typeof row.note === "string" ? row.note : ""}`.trimEnd());
   return 0;
 }
 
 async function secretSet(ctx, config, name, flags) {
   checkSecretName(name);
-  const kind = flags.kind === undefined ? undefined : String(flags.kind);
-  if (kind !== undefined && kind !== "env" && kind !== "value") {
-    ctx.err("vera: --kind is env or value.");
+  const type = flags.type === undefined ? undefined : String(flags.type);
+  if (type !== undefined && !SECRET_TYPES.includes(type)) {
+    ctx.err(`vera: --type is ${SECRET_TYPES.slice(0, -1).join(", ")} or ${SECRET_TYPES.at(-1)}.`);
     return 2;
   }
-  if (flags.path !== undefined && kind !== "env") {
-    ctx.err("vera: --path is for an env key: add --kind env.");
+  if (flags.path !== undefined && type !== "env") {
+    ctx.err("vera: --path is for an env key: add --type env.");
     return 2;
   }
   if (ctx.stdinIsTTY()) {
@@ -2903,7 +2907,7 @@ async function secretSet(ctx, config, name, flags) {
     ctx.err(`vera: a value is at most ${SECRET_MAX_BYTES / 1024} KB.`);
     return 2;
   }
-  const body = { value, ...(flags.note === undefined ? {} : { note: String(flags.note) }), ...(kind === undefined ? {} : { kind }), ...(flags.path === undefined ? {} : { path: String(flags.path) }) };
+  const body = { value, ...(flags.note === undefined ? {} : { note: String(flags.note) }), ...(type === undefined ? {} : { type }), ...(flags.path === undefined ? {} : { path: String(flags.path) }) };
   const answer = await call(ctx, config.origin, `/secrets/${name}`, { method: "PUT", key: config.key, body });
   if ((answer.status !== 200 && answer.status !== 201) || typeof answer.json?.created !== "boolean") throw secretFailure(answer, `set ${name}`, null);
   ctx.out(answer.json.created ? `${name}: made and granted to this machine.` : `${name}: value replaced.`);
@@ -2984,7 +2988,7 @@ export async function envCommand(ctx, [sub, name, ...extra], flags = {}, after =
 /** The part of `vera env with` that has the key in hand: writes its .env, runs the command, removes the file. */
 async function envWithSecret(ctx, secret, flags, after) {
   const { name } = secret;
-  if (secret.kind !== "env") throw new Error(`"${name}" is not an env key (it is a ${secret.kind}), so it has no .env to write.`);
+  if (secret.type !== "env") throw new Error(`"${name}" is not an env key (it is a ${secret.type}), so it has no .env to write.`);
   if (secret.path === null) throw new Error(`"${name}" has no path set in Vera, so there is nowhere to write its .env.`);
   if (!isAbsolute(secret.path) && !secret.path.startsWith("~/")) throw new Error(`The path of "${name}" is not absolute.`);
   const wanted = resolve(expandHome(ctx, secret.path));
@@ -3038,7 +3042,7 @@ function parseArgs(argv) {
     if (arg.startsWith("--")) {
       const at = arg.indexOf("=");
       const [name, inline] = at === -1 ? [arg.slice(2), undefined] : [arg.slice(2, at), arg.slice(at + 1)];
-      const takes = ["origin", "ticket", "name", "page", "timeout-min", "end", "note", "kind", "path"].includes(name);
+      const takes = ["origin", "ticket", "name", "page", "timeout-min", "end", "note", "type", "path"].includes(name);
       flags[name] = takes ? (inline ?? argv[(i += 1)]) : true;
     } else rest.push(arg);
   }
@@ -3068,7 +3072,7 @@ const HELP = `vera ${CLIENT_VERSION}
   vera secret run <name>... -- <command>                          run a command with the keys in its environment (LINEAR_VORTEX for linear-vortex;
                                                                   an env key adds its KEY=value lines); nothing is written to disk
   vera secret file <name> <path>                                  write a key to a file only you can read, for a tool that reads a file
-  vera secret set <name> [--note <text>] [--kind env] [--path <file>]
+  vera secret set <name> [--note <text>] [--type <type>] [--path <file>]
                                                                   make or replace a key; the value is read from standard input, never from an argument
   vera env with <name> -- <command> [--force]                     write an env key to its path, run the command, remove the file when it ends
                                                                   (also on a signal; it refuses a file that is not Vera's unless --force)

@@ -1698,29 +1698,30 @@ test("secrets: a credential or a sealed file of its own, a grant per machine and
   const owner = "owner@example.com";
   assert.equal(load(undefined), undefined);
   const ok = load({
-    "linear-vortex": { credential, note: "Linear API key", owner, machines: ["desktop-2"] },
-    "pitchbox-env": { file: "secrets/pitchbox-env.secret", kind: "env", path: "~/projects/pitchbox/.env", owner, machines: [] },
+    "linear-vortex": { credential, note: "Linear API key", owner, grants: [{ surface: "machine:desktop-2" }] },
+    "pitchbox-env": { file: "secrets/pitchbox-env.secret", type: "env", path: "~/projects/pitchbox/.env", owner },
   });
-  assert.deepEqual(ok["linear-vortex"], { credential, kind: "value", note: "Linear API key", owner, machines: ["desktop-2"] });
-  assert.equal(ok["pitchbox-env"].kind, "env");
-  const bad = (entry, pattern) => assert.throws(() => load({ one: { owner, machines: [], ...entry } }), pattern, JSON.stringify(entry));
+  assert.deepEqual(ok["linear-vortex"], { credential, note: "Linear API key", owner, grants: [{ surface: "machine:desktop-2" }] });
+  assert.equal(ok["pitchbox-env"].type, "env");
+  const bad = (entry, pattern) => assert.throws(() => load({ one: { owner, ...entry } }), pattern, JSON.stringify(entry));
   bad({}, /exactly one of credential/);
   bad({ credential, file: "secrets/one.secret" }, /exactly one of credential/);
   bad({ credential: "NOT_A_CREDENTIAL" }, /not in credentials/);
   bad({ file: "../outside.secret" }, /no "\.\."/);
   bad({ file: "/etc/passwd" }, /relative path/);
-  bad({ file: "secrets/one.secret", path: "~/.env" }, /not kind env/);
-  bad({ file: "secrets/one.secret", kind: "env", path: "relative/.env" }, /absolute or start with/);
-  bad({ file: "secrets/one.secret", machines: ["Desktop 2"] }, /machine id/);
-  bad({ file: "secrets/one.secret", machines: ["desktop-2", "desktop-2"] }, /twice/);
+  bad({ file: "secrets/one.secret", path: "~/.env" }, /not of type env/);
+  bad({ file: "secrets/one.secret", type: "env", path: "relative/.env" }, /absolute or start with/);
+  bad({ file: "secrets/one.secret", grants: [{ surface: "Machine:X" }] }, /must be a surface/);
+  bad({ file: "secrets/one.secret", kind: "env" }, /Unrecognized key/);
+  bad({ file: "secrets/one.secret", machines: ["desktop-2"] }, /Unrecognized key/);
   bad({ file: "secrets/one.secret", owner: "Owner@Example.com" }, /lowercase/);
   bad({ file: "secrets/one.secret", value: "x" }, /Unrecognized key/);
-  assert.throws(() => load({ "Bad_Name": { file: "secrets/x.secret", owner, machines: [] } }), /lowercase letters, digits and hyphens/);
-  assert.throws(() => load({ a: { file: "secrets/x.secret", owner, machines: [] }, b: { file: "secrets/x.secret", owner, machines: [] } }), /share the file/);
+  assert.throws(() => load({ "Bad_Name": { file: "secrets/x.secret", owner } }), /lowercase letters, digits and hyphens/);
+  assert.throws(() => load({ a: { file: "secrets/x.secret", owner }, b: { file: "secrets/x.secret", owner } }), /share the file/);
 });
 
-// LOR-1147: a secret is typed, personal or shared by role, and has grants; the entries made before keep loading as they were written.
-test("secrets: type, class, roles and grants load, a shared secret names roles the tenant has, and a legacy entry gains nothing", () => {
+// LOR-1147: a secret is typed, personal or shared by role, and has grants; 
+test("secrets: type, class, roles and grants load, a shared secret names roles the tenant has, and an entry gains no field it did not say", () => {
   const example = parseYaml(readFileSync(join(HERE, "tenant.example.yaml"), "utf8"));
   const owner = "owner@example.com";
   const load = (secrets, extra = {}) => {
@@ -1732,14 +1733,14 @@ test("secrets: type, class, roles and grants load, a shared secret names roles t
     }
   };
   const ok = load({
-    legacy: { file: "secrets/legacy.secret", owner, machines: ["desktop-2"] },
-    "deploy-key": { file: "secrets/deploy-key.secret", owner, type: "ssh-key", machines: [], grants: [{ surface: "machine:desktop-2" }, { run: "run-1" }] },
-    "team-token": { file: "secrets/team-token.secret", class: "shared", roles: ["member"], owner, machines: [], grants: [{ role: "member", surface: "machine:ci-1" }] },
+    plain: { file: "secrets/plain.secret", owner, grants: [{ surface: "machine:desktop-2" }] },
+    "deploy-key": { file: "secrets/deploy-key.secret", owner, type: "ssh-key", grants: [{ surface: "machine:desktop-2" }, { run: "run-1" }] },
+    "team-token": { file: "secrets/team-token.secret", class: "shared", roles: ["member"], owner, grants: [{ role: "member", surface: "machine:ci-1" }] },
   });
-  assert.deepEqual(ok.legacy, { file: "secrets/legacy.secret", kind: "value", owner, machines: ["desktop-2"] }, "no field is added to an entry that never had one");
+  assert.deepEqual(ok.plain, { file: "secrets/plain.secret", owner, grants: [{ surface: "machine:desktop-2" }] }, "no field is added to an entry that never had one");
   assert.equal(ok["deploy-key"].type, "ssh-key");
   assert.equal(ok["team-token"].class, "shared");
-  const bad = (entry, pattern) => assert.throws(() => load({ one: { file: "secrets/one.secret", machines: [], ...entry } }), pattern, JSON.stringify(entry));
+  const bad = (entry, pattern) => assert.throws(() => load({ one: { file: "secrets/one.secret", ...entry } }), pattern, JSON.stringify(entry));
   bad({ class: "shared", roles: ["no-such-role"] }, /not a role of this tenant/);
   bad({ class: "shared" }, /names the roles that hold it/);
   bad({ owner, type: "github-app" }, /Invalid enum value/);

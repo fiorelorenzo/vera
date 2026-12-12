@@ -4,7 +4,7 @@
 //
 //   plan account   a Claude or ChatGPT subscription account held in the subscription proxy. Its grants are in its note. An administrator is
 //                  no exception: an account is spent only by who it is given to.
-//   API key        a `models.providers[]` entry of any kind but `subscription` (the omp gateway included). Its grants are `provider.grants`
+//   API key        a `models.providers[]` entry of any kind but `subscription`. Its grants are `provider.grants`
 //                  PLUS what the role model lists always said (`roles[].models`, `access.member.models`: a reference `<provider id>/<model id>`
 //                  is a grant of that model on that provider to that role). An administrator may use every model of every key.
 import { roleOf, normalizeEmail } from "./capabilities.mjs";

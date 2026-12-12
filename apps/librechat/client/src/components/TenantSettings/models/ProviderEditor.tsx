@@ -7,7 +7,7 @@ import { currentValue } from '../ops';
 import type { Staged } from '../ops';
 import type { CredentialRow, Path } from '../types';
 import { Callout, DANGER } from '../ui';
-import { MANAGED_KINDS, hasKey, isKind, needsAddress, needsRegion } from './kinds';
+import { hasKey, isKind, needsAddress, needsRegion } from './kinds';
 import { providerKindName } from './kindUi';
 import { KeyReplace } from './KeyReplace';
 import { ModelsEditor } from './ModelsEditor';
@@ -47,7 +47,6 @@ type Props = {
 /**
  * What can be changed about one provider: its name, its address or region, its key and its models. Name, address, region and models are
  * staged like any other edit (the page's review saves them); the key goes at once and is never staged, and removing is a dialog of its own.
- * A provider of a managed kind keeps its kind, id and key as the installation set them, and says so.
  */
 export function ProviderEditor({
   provider,
@@ -69,7 +68,6 @@ export function ProviderEditor({
   const words = useWords(config, lang);
   const id = String(provider.id);
   const kind = isKind(provider.kind) ? provider.kind : null;
-  const managed = kind !== null && MANAGED_KINDS.includes(kind);
   const base: Path = ['models', 'providers', index];
   const path = (key: string): Path => [...base, key];
   const models =
@@ -77,10 +75,8 @@ export function ProviderEditor({
     modelsOf(provider);
   const uses = usesOfProvider(config, id);
   const last = providersOf(config).length === 1;
-  const gateway = kind === 'omp-gateway';
   let removeWhy: TranslationKeys | null = null;
-  if (gateway) removeWhy = 'com_tenant_settings_models_remove_gateway';
-  else if (last) removeWhy = 'com_tenant_settings_models_remove_last';
+  if (last) removeWhy = 'com_tenant_settings_models_remove_last';
   let removeNote: string | null = null;
   if (removeWhy) removeNote = t(removeWhy);
   else if (uses.length > 0) {
@@ -95,10 +91,9 @@ export function ProviderEditor({
   const section = 'mt-2 border-t border-border-light py-3';
   const plain = 'mt-0.5 text-sm text-text-secondary';
   let noKey: TranslationKeys = 'com_tenant_settings_models_key_none';
-  if (gateway) noKey = 'com_tenant_settings_models_key_managed';
-  else if (kind === 'subscription') noKey = 'com_tenant_settings_models_key_sub';
+  if (kind === 'subscription') noKey = 'com_tenant_settings_models_key_sub';
   let keyBody = <p className={plain}>{t(noKey)}</p>;
-  if (kind !== null && hasKey(kind) && credential && !gateway) {
+  if (kind !== null && hasKey(kind) && credential) {
     keyBody = credential.editable ? (
       <>
         <p className="text-text-secondary mt-0.5 mb-2 text-xs">
@@ -119,11 +114,6 @@ export function ProviderEditor({
   }
   return (
     <div className="border-border-light border-t pb-3">
-      {managed ? (
-        <Callout tone="info" className="mt-3">
-          {t('com_tenant_settings_models_managed_gateway')}
-        </Callout>
-      ) : null}
       <p className="text-text-secondary pt-3 text-xs">
         {t('com_tenant_settings_models_facts', {
           kind: kind === null ? String(provider.kind) : t(providerKindName(kind, provider.service)),
@@ -140,7 +130,7 @@ export function ProviderEditor({
         onChange={onChange}
         disabled={!canWrite}
       />
-      {kind !== null && needsAddress(kind) && !managed ? (
+      {kind !== null && needsAddress(kind) ? (
         <TextRow
           id={`prov-${id}-address`}
           label={t('com_tenant_settings_models_addr_label')}

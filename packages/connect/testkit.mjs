@@ -108,7 +108,7 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
     /** The person's hook settings the head holds (`{ gmail: { typedClosingServers } }`) or null; `POST /settings/adopt` stores the first offer, as the head does. */
     hookSettings: null,
     settingsAnswer: null,
-    /** The keys the head grants this machine (LOR-977): name to `{ kind, path, note, value }`; `secretRefusals` maps a name to the `{ status, body }` the head answers it with, and `secretWrites` records each PUT. */
+    /** The keys the head grants this machine (LOR-977): name to `{ type, path, note, value }`; `secretRefusals` maps a name to the `{ status, body }` the head answers it with, and `secretWrites` records each PUT. */
     secrets: {},
     secretRefusals: {},
     secretWrites: [],
@@ -204,7 +204,7 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
           return reply(`Created ${args.name} (every coding agent). It reaches this machine's skills folder at the next sync.`);
         }
       }
-      if (req.url === `${base}/secrets` && req.method === "GET") return json(200, { secrets: Object.entries(state.secrets).map(([name, entry]) => ({ name, kind: entry.kind ?? "value", note: entry.note ?? null, path: entry.path ?? null })) });
+      if (req.url === `${base}/secrets` && req.method === "GET") return json(200, { secrets: Object.entries(state.secrets).map(([name, entry]) => ({ name, type: entry.type ?? "token", note: entry.note ?? null, path: entry.path ?? null })) });
       const leaseRoute = new RegExp(`^${base}/secrets/([a-z][a-z0-9-]*)/lease$`).exec(req.url)?.[1];
       if (leaseRoute !== undefined && req.method === "POST") {
         if (state.secretRefusals[leaseRoute]) return json(state.secretRefusals[leaseRoute].status, state.secretRefusals[leaseRoute].body);
@@ -212,7 +212,7 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
         if (!entry) return json(404, { code: "NOT_FOUND", message: "there is no such key for this machine" });
         const id = `ls_${String(state.leases.length + 1).padStart(24, "0")}`;
         state.leases.push({ id, name: leaseRoute, state: "active" });
-        return json(200, { name: leaseRoute, kind: entry.kind ?? "value", type: entry.kind === "env" ? "env" : "token", path: entry.path ?? null, value: entry.value, lease: { id, expiresAt: "2099-01-01T00:00:00.000Z" } });
+        return json(200, { name: leaseRoute, type: entry.type ?? "token", path: entry.path ?? null, value: entry.value, lease: { id, expiresAt: "2099-01-01T00:00:00.000Z" } });
       }
       const releaseRoute = new RegExp(`^${base}/secrets/leases/(ls_[0-9a-f]{24})$`).exec(req.url)?.[1];
       if (releaseRoute !== undefined && req.method === "DELETE") {
@@ -227,7 +227,7 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
         if (state.secretRefusals[secretName]) return json(state.secretRefusals[secretName].status, state.secretRefusals[secretName].body);
         state.secretWrites.push({ name: secretName, body, headers: req.headers });
         const created = state.secrets[secretName] === undefined;
-        state.secrets[secretName] = { ...(state.secrets[secretName] ?? {}), kind: body.kind ?? state.secrets[secretName]?.kind ?? "value", path: body.path ?? state.secrets[secretName]?.path ?? null, note: body.note ?? state.secrets[secretName]?.note ?? null, value: body.value };
+        state.secrets[secretName] = { ...(state.secrets[secretName] ?? {}), type: body.type ?? state.secrets[secretName]?.type ?? "token", path: body.path ?? state.secrets[secretName]?.path ?? null, note: body.note ?? state.secrets[secretName]?.note ?? null, value: body.value };
         return json(created ? 201 : 200, { name: secretName, created, set: true });
       }
       if (req.url === `${base}/status` && req.method === "POST") return json(200, { ok: true });

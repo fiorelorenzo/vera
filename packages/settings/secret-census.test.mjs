@@ -1,5 +1,5 @@
-// LOR-1148: the index of every secret on a realistic installation, built in a temp directory the way a release before the index left it (every value sealed in a v1
-// envelope): the migration at the service's start, a rekey on a copy, and a backup and restore that keep every entry. Never the live state directory.
+// LOR-1148: the index of every secret on a realistic installation, built in a temp directory the way an installation looks before its index is written: the index made
+// at the service's start, a rekey on a copy, and a backup and restore that keep every entry. Never the live state directory.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -8,8 +8,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { stringify } from "yaml";
 import { loadTenant } from "@assistant/core/tenant.mjs";
-import { readCredential, credentialAad, keyId, loadVaultKey, openSealed, loadKeyRing } from "@assistant/core/vault.mjs";
-import { sealV1 } from "@assistant/core/vault-v1.fixture.mjs";
+import { readCredential, credentialAad, keyId, loadVaultKey, openSealed, loadKeyRing, seal } from "@assistant/core/vault.mjs";
 import { canonical, openSecretIndex } from "@assistant/core/secret-index.mjs";
 import { rekey, vaultStatus } from "@assistant/core/secret-rekey.mjs";
 import { buildTenant, tenantFiles } from "../install/scaffold.mjs";
@@ -31,7 +30,7 @@ const fake = (name) => `fx-${name}-${Math.random().toString(36).slice(2)}${Math.
 const header = (ref) => ({ kind: "header", header: "Authorization", ref, scheme: "Bearer" });
 const server = (name, url, extra = {}) => ({ name, transport: { kind: "streamable-http", url }, auth: { kind: "none" }, chatMenu: false, timeout: 60000, identity: name, ...extra });
 
-/** An installation as a release before the index leaves it: the layout of `assistant install`, a tenant that uses every store, every sealed value a v1 envelope. */
+/** An installation before its index is written: the layout of `assistant install`, a tenant that uses every store, every sealed value under the one key. */
 function realInstall(root = mkdtempSync(join(tmpdir(), "census-"))) {
   const home = join(root, "admin");
   const svc = join(root, "home");
@@ -56,7 +55,7 @@ function realInstall(root = mkdtempSync(join(tmpdir(), "census-"))) {
   const key = loadVaultKey({ env, create: true });
   const values = new Map(); // id -> { value, aad }
   const sealedOld = (id, value, aad, path) => {
-    writeFileSync(path, `${sealV1(value, { key, aad })}\n`, { mode: 0o600 });
+    writeFileSync(path, `${seal(value, { key, aad })}\n`, { mode: 0o600 });
     values.set(id, { value, aad });
   };
 
@@ -69,12 +68,12 @@ function realInstall(root = mkdtempSync(join(tmpdir(), "census-"))) {
   );
   Object.assign(tenant.credentials, { CONN_ALPHA: "alpha.token", CONN_BETA: "beta.token", CONN_PLAIN: "plain.token", CONN_SHARED: { path: "shared/other.token" }, OPENWA_API_KEY: "openwa-api-key.secret", TELEGRAM_MCP_TOKEN: "telegram-mcp-token.secret" });
   tenant.secrets = {
-    "pitchbox-env": { file: "secrets/pitchbox-env.secret", kind: "env", path: "~/projects/pitchbox/.env", owner: OWNER, machines: ["desktop-2"] },
-    "stripe-key": { file: "secrets/stripe-key.secret", owner: OWNER, machines: ["desktop-2"] },
-    "prod-ssh": { file: "secrets/prod-ssh.secret", type: "ssh-key", owner: OWNER, machines: ["desktop-2"] },
-    "alpha-alias": { credential: "CONN_ALPHA", owner: OWNER, machines: ["desktop-2"] },
-    "team-dsn": { file: "secrets/team-dsn.secret", class: "shared", roles: ["member"], type: "dsn", machines: ["ci-1"] },
-    "member-own": { file: "secrets/member-own.secret", owner: MEMBER, machines: ["laptop"] },
+    "pitchbox-env": { file: "secrets/pitchbox-env.secret", type: "env", path: "~/projects/pitchbox/.env", owner: OWNER, grants: [{ surface: "machine:desktop-2" }] },
+    "stripe-key": { file: "secrets/stripe-key.secret", owner: OWNER, grants: [{ surface: "machine:desktop-2" }] },
+    "prod-ssh": { file: "secrets/prod-ssh.secret", type: "ssh-key", owner: OWNER, grants: [{ surface: "machine:desktop-2" }] },
+    "alpha-alias": { credential: "CONN_ALPHA", owner: OWNER, grants: [{ surface: "machine:desktop-2" }] },
+    "team-dsn": { file: "secrets/team-dsn.secret", class: "shared", roles: ["member"], type: "dsn", grants: [{ surface: "machine:ci-1" }] },
+    "member-own": { file: "secrets/member-own.secret", owner: MEMBER, grants: [{ surface: "machine:laptop" }] },
   };
   for (const [rel, text] of Object.entries(tenantFiles(tenant))) {
     mkdirSync(join(tenantDir, rel, ".."), { recursive: true });
@@ -98,12 +97,12 @@ function realInstall(root = mkdtempSync(join(tmpdir(), "census-"))) {
   const gh = join(state, "settings", "github");
   mkdirSync(join(gh, "users"), { recursive: true });
   const appValue = JSON.stringify({ clientSecret: fake("ghsecret"), privateKey: fake("ghpem") });
-  writeFileSync(join(gh, "app.json"), `${JSON.stringify({ version: 1, host: "github.com", id: 5, slug: "vera-app", clientId: "Iv1.fixture", secrets: sealV1(appValue, { key, aad: credentialAad(ID, "github-app") }) }, null, 2)}\n`);
+  writeFileSync(join(gh, "app.json"), `${JSON.stringify({ version: 1, host: "github.com", id: 5, slug: "vera-app", clientId: "Iv1.fixture", secrets: seal(appValue, { key, aad: credentialAad(ID, "github-app") }) }, null, 2)}\n`);
   values.set("github/app", { value: appValue, aad: credentialAad(ID, "github-app") });
   for (const [uid, email] of [["u-owner", OWNER], ["u-member", MEMBER]]) {
     const tokens = JSON.stringify({ access: fake(`${uid}-access`), refresh: fake(`${uid}-refresh`) });
     const file = `${createHash("sha256").update(uid).digest("hex").slice(0, 40)}.json`;
-    writeFileSync(join(gh, "users", file), `${JSON.stringify({ version: 1, uid, email, login: uid, host: "github.com", tokens: sealV1(tokens, { key, aad: credentialAad(ID, `github-user/${uid}`) }) }, null, 2)}\n`);
+    writeFileSync(join(gh, "users", file), `${JSON.stringify({ version: 1, uid, email, login: uid, host: "github.com", tokens: seal(tokens, { key, aad: credentialAad(ID, `github-user/${uid}`) }) }, null, 2)}\n`);
     values.set(`github/user/${file.slice(0, -5)}`, { value: tokens, aad: credentialAad(ID, `github-user/${uid}`) });
   }
   return { root, home, state, config, clients, creds, tenantDir, env, tenant: loaded, values, settingsDir: join(state, "settings") };
@@ -180,7 +179,7 @@ test("the migration at the service's start writes the index and changes no value
 
   const records = canonical(ID, censusOf({ tenant: fx.tenant, roots: secretRoots({ tenant: fx.tenant, env: fx.env, settingsDir: fx.settingsDir }) })).entries;
   assertAllReadable(fx, records);
-  // What a release before this one reads (`readCredential` by name) still works on every credential.
+  // A service reads a credential by name (`readCredential`), and that still works on every one.
   assert.equal(readCredential(join(fx.creds, "alpha.token"), { aad: credentialAad(ID, "CONN_ALPHA"), env: fx.env }), fx.values.get("credential/CONN_ALPHA").value);
 
   // The index holds no value and no envelope: nothing is stored twice.
@@ -192,7 +191,7 @@ test("the migration at the service's start writes the index and changes no value
     for (const part of value.split(/[=\n]/)) if (part.startsWith("fx-")) assert.ok(!plain.includes(part), "no part of a value in the index");
   }
   assert.ok(!plain.includes("assistant-vault:"), "no envelope in the index");
-  assert.deepEqual(index.sealing(), { version: 2, kid: keyId(loadVaultKey({ env: fx.env })) });
+  assert.deepEqual(index.sealing(), { kid: keyId(loadVaultKey({ env: fx.env })) });
   assert.equal(statSync(indexFileFor(fx.settingsDir)).mode & 0o777, 0o600);
 });
 
@@ -221,11 +220,10 @@ test("a rekey on a copy of the installation leaves every secret readable, moves 
   assertAllReadable(copy, records);
   const status = vaultStatus({ records, roots, env, index });
   assert.deepEqual(status.byKey, { [newKid]: status.counts.vault }, "every sealed value names the one new key");
-  assert.equal(status.counts.v1, 0);
   assert.equal(status.counts.plain, 1 + 5, "the bare values stay bare: a service that reads its own file expects one");
   assert.equal(status.counts.container, 3);
   assert.equal(status.counts.alias, 1);
-  assert.deepEqual(index.sealing(), { version: 2, kid: newKid });
+  assert.deepEqual(index.sealing(), { kid: newKid });
   assert.equal(unsealed >= status.counts.vault, true);
   assert.deepEqual(digest(fx.root), original, "the installation the copy was made from is as it was: the old key still opens all of it");
   assertAllReadable(fx, records);

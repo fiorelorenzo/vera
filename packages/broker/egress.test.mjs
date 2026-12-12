@@ -13,9 +13,9 @@ const fixture = (t) => {
   linear-api:
     file: secrets/linear-api.secret
     owner: ${OWNER}
-    machines: [devbox-2]
     inject: { hosts: ["api.linear.test", "alt.linear.test:8443"], header: X-Api-Key }
     grants:
+      - { surface: machine:devbox-2 }
       - { person: ${OWNER}, surface: run }
 `);
   return f;

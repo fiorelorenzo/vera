@@ -34,7 +34,6 @@ const config = {
       provider('gpt', 'openai'),
       provider('plan', 'subscription', { service: 'claude' }),
       provider('chatgpt', 'subscription', { service: 'codex' }),
-      provider('gw', 'omp-gateway'),
       provider('bed', 'bedrock', { region: 'eu-west-1' }),
       provider('vtx', 'vertex', { region: 'europe-west1' }),
       provider('box', 'openai-compatible', { baseURL: 'https://box.example/v1' }),
@@ -163,13 +162,13 @@ describe('which models a service may be given', () => {
 
   it('offers every provider to the services that only have to answer', () => {
     for (const service of ['translation', 'skills', 'titles'] as const) {
-      expect(ids(service)).toEqual(['claude', 'gpt', 'plan', 'chatgpt', 'gw', 'bed', 'vtx', 'box']);
+      expect(ids(service)).toEqual(['claude', 'gpt', 'plan', 'chatgpt', 'bed', 'vtx', 'box']);
     }
   });
 
   it('offers research only a provider with a web search of its own: an API key of three kinds, or a plan', () => {
     expect(ids('research')).toEqual(['claude', 'gpt', 'plan', 'chatgpt']);
-    for (const kind of ['omp-gateway', 'bedrock', 'vertex', 'openai-compatible']) {
+    for (const kind of ['bedrock', 'vertex', 'openai-compatible']) {
       const group = catalog.find((g) => g.provider.kind === kind)!;
       expect(isCandidate('research', catalog, group.models[0].ref)).toBe(false);
       expect(isCandidate('translation', catalog, group.models[0].ref)).toBe(true);
@@ -304,7 +303,7 @@ describe('the rows of the services table', () => {
       'plan',
       'chatgpt',
     ]);
-    expect(rows[0].candidates).toHaveLength(8);
+    expect(rows[0].candidates).toHaveLength(7);
   });
 });
 
