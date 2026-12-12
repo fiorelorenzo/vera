@@ -370,7 +370,7 @@ describe('a click', () => {
 
 /**
  * LOR-749: the tap on a screen handoff's push brought the app to the front on an empty new chat instead of opening the
- * conversation with the screen. The path is right in the push (`packages/escalation/handoff.mjs`, `handoffPathFor`), so
+ * conversation with the screen. The path is right in the push (`src/services/escalation/handoff.mjs`, `handoffPathFor`), so
  * what these pin is that the window that is already open ends up on it whichever step of opening it the device refuses.
  */
 describe('a tap while the app is already open', () => {

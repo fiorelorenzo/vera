@@ -6,7 +6,7 @@ import { personKeyOfUser } from '~/skills/deployment';
 /**
  * TENANT-ONLY (LOR-920). Never goes upstream: see docs/fork.md.
  *
- * Each person's always-on rules. The renderer (`packages/core/render-prompt.mjs`) wraps BLOCK 1's body (the rules) and BLOCK 2's body
+ * Each person's always-on rules. The renderer (`src/render/render-prompt.mjs`) wraps BLOCK 1's body (the rules) and BLOCK 2's body
  * (who the assistant works for) in marker lines; before the instructions of a run are resolved, the signed-in person's own files of
  * the library (`<people dir>/<person key>/rules/{rules,writing,profile}.md`, `DEPLOYMENT_SKILLS_PEOPLE_DIR`) replace those bodies when
  * they exist and are not empty, and the markers are removed either way. A person with no files, or a head with no people

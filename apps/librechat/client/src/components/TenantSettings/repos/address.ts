@@ -1,7 +1,7 @@
 import type { TranslationKeys } from '~/hooks';
 
 /**
- * The head's mirror of the rule the installation judges a repository address by (`packages/core/repo-url.mjs`): an https address of
+ * The head's mirror of the rule the installation judges a repository address by (`src/tenant/repo-url.mjs`): an https address of
  * `<host>/<owner>/<repo>` on GitHub or the one host the operator configured, and nothing more. It is only here so a person sees
  * the first rule they broke while they type; the Settings service is the judge and its refusal is shown in its own words.
  */

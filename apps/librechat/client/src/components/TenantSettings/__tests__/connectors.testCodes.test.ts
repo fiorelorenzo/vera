@@ -4,7 +4,7 @@ const en = require('~/locales/en/translation.json') as Record<string, string>;
 const italianStrings = require('~/locales/it/translation.json') as Record<string, string>;
 /* eslint-enable @typescript-eslint/no-require-imports */
 
-// The codes `packages/settings/connector-test.mjs` answers with (its spec asserts them): each one has a label in both languages.
+// The codes `src/services/settings/connector-test.mjs` answers with (its spec asserts them): each one has a label in both languages.
 const SERVER_CODES = [
   'bad_url',
   'blocked',

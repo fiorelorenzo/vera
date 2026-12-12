@@ -39,7 +39,7 @@ export const DEPLOYMENT_SKILLS_OPTIONAL_DIRS_ENV = 'DEPLOYMENT_SKILLS_OPTIONAL_D
  * and two people's skills of one name coexist. Absent means no libraries; a directory that does not exist yet is skipped.
  */
 export const DEPLOYMENT_SKILLS_PEOPLE_DIR_ENV = 'DEPLOYMENT_SKILLS_PEOPLE_DIR';
-/** Same pattern as the skills service's person key (`packages/core/library-layout.mjs`). */
+/** Same pattern as the skills service's person key (`src/tenant/library-layout.mjs`). */
 const PERSON_KEY_PATTERN = /^[a-z0-9-]{1,64}$/;
 
 /** The verified session user's person key (lowercase id), or undefined when it is not a safe key. Never read from a request body. */

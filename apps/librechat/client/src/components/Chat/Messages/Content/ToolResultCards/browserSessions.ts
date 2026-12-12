@@ -40,7 +40,7 @@ export type BrowserStepStatus = 'done' | 'running' | 'failed' | 'waiting' | 'ans
 
 /**
  * Calls that did not run, by the result the head stores for them (the MCP `isError` flag does not survive):
- *  - the browser shim's refusal (`packages/browser-guard/mcp-shim.mjs`, `refuseGate`): held until the person answers,
+ *  - the browser shim's refusal (`guard/mcp-shim.mjs`, `refuseGate`): held until the person answers,
  *    or refused outright;
  *  - the SDK's own block (`ToolNode`'s `blockDirectCall`, "Blocked: <reason>"): a hook that denied the call, or an
  *    approval answered no.

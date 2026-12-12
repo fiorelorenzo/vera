@@ -2,7 +2,7 @@
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
  * The signed identity of the signed-in person (LOR-637), the value the head sends the host services in
- * `x-vera-identity` so they know whose call it is. Byte for byte what `packages/core/identity.mjs` signs and
+ * `x-vera-identity` so they know whose call it is. Byte for byte what `src/secrets/identity.mjs` signs and
  * verifies (a spec cross-checks the two):
  *
  *   v1.<base64url JSON {uid, email, iat, exp, aud?}>.<base64url HMAC-SHA256(key, "v1." + the claims part)>

@@ -70,7 +70,7 @@ const TOOL_CALL_ID = 'tc_send';
 
 /**
  * The card text the tenant renderer writes for a `writeTools` server
- * (`packages/core/render-librechat.mjs`, `WRITE_TOOLS_REASON`): one endpoint-level template, `{tool}`
+ * (`src/render/render-librechat.mjs`, `WRITE_TOOLS_REASON`): one endpoint-level template, `{tool}`
  * filled in by the SDK. It is the text the model read after a no, so the spec keeps it verbatim.
  */
 const TENANT_CARD_REASON =

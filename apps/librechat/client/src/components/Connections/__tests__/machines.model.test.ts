@@ -119,7 +119,7 @@ describe('the command and the manual blocks', () => {
     expect(text).toContain('apiUrl: https://vera.example.com/api/machines/remote/memory');
     expect(text).toContain('<key>');
     expect(text).not.toMatch(/vm_[a-f0-9]{8}/);
-    /** The paths the client (`packages/connect/vera.mjs`) uses: the tree through its `current` link, and the key file it writes. */
+    /** The paths the client (`connect/vera.mjs`) uses: the tree through its `current` link, and the key file it writes. */
     expect(text).toContain('- ~/.local/share/vera/current/skills');
     expect(text).toContain('@~/.local/share/vera/current/rules.md');
 

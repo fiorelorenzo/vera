@@ -122,7 +122,7 @@ const ENV = { ...process.env };
 const claimsOf = (value) =>
   JSON.parse(Buffer.from(String(value).split('.')[1], 'base64url').toString());
 
-/** What the Settings service says each person has (`packages/settings/machine-connectors.mjs`), raw: with each voice's tool lists. */
+/** What the Settings service says each person has (`src/services/settings/machine-connectors.mjs`), raw: with each voice's tool lists. */
 const CONNECTORS = {
   'user-ada': [
     {

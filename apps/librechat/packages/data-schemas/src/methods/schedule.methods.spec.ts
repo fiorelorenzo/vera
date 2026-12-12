@@ -335,7 +335,7 @@ describe('settledAt retention marker', () => {
 });
 
 describe('a settled run is a record the phone notifier can read (LOR-552, LOR-742)', () => {
-  /** The query `packages/routine-notify/store.mjs` runs, field for field: the owner as an
+  /** The query `src/services/routine-notify/store.mjs` runs, field for field: the owner as an
    *  ObjectId, an outcome status, and `updatedAt` at or after its cursor. A success AND a
    *  failure must both come back with the conversation id, so each can open its chat. */
   const notifierRead = (user: unknown, cursor: Date) =>

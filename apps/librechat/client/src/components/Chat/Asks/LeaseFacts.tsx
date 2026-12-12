@@ -10,7 +10,7 @@ import type { LeaseFacts as LeaseFactsModel } from '~/hooks/useTenantAsks';
 
 export const leaseTitle = 'com_ui_ask_lease_title' as const satisfies TranslationKeys;
 
-/** The words the service writes on a lease's gate (`packages/dispatch-mcp/run-lease.mjs`): matched exactly, anything else is shown as written. */
+/** The words the service writes on a lease's gate (`src/services/dispatch/run-lease.mjs`): matched exactly, anything else is shown as written. */
 const OPTION_WORD = {
   'Allow once': 'com_ui_ask_lease_once',
   'Allow for 30 days': 'com_ui_ask_lease_standing',

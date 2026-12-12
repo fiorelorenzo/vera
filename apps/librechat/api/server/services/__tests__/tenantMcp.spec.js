@@ -46,7 +46,7 @@ const verifyWithCore = (value, aud, now = Date.now()) => {
   );
 };
 
-/** What `packages/core/memory-bank.mjs` names the bank of each person (`null` for a refusal). */
+/** What `src/tenant/memory-bank.mjs` names the bank of each person (`null` for a refusal). */
 const coreBanks = (people) => {
   const script = `
     const bank = await import(${JSON.stringify(path.join(CORE, 'memory-bank.mjs'))});

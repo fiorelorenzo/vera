@@ -17,7 +17,7 @@ export type AccountWindow = {
 };
 
 /**
- * One line of who uses an account and with which models (`packages/core/model-grants.mjs`): `who` is a person's lowercase email,
+ * One line of who uses an account and with which models (`src/providers/model-grants.mjs`): `who` is a person's lowercase email,
  * `role:<name>` (`role:member` is everyone in no declared role) or `service:<id>`; `models` is `['*']` (every model) or the ids the
  * account's provider lists, never references.
  */

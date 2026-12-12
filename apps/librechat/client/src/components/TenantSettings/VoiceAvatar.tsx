@@ -15,7 +15,7 @@ const SIZES = {
 } as const;
 
 /**
- * A voice's picture the way the picker draws it (`packages/core/brand/avatar.mjs`): a disc in the palette's surface and ring with a
+ * A voice's picture the way the picker draws it (`src/render/brand/avatar.mjs`): a disc in the palette's surface and ring with a
  * drawn check, a logo or the first letter of its name inside, in the palette's ink for the theme in use. It is composed here from the
  * configuration, so a change that is only staged (a new kind, a colour, an image just chosen) shows before it is saved. A logo is shown
  * through an `<img>` (a staged one from its data URL, a stored one from the service), never as markup of the tenant's in the page.

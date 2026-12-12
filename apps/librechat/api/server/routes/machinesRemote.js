@@ -55,7 +55,7 @@ const MEMORY_BANK = new RegExp(`^/memory/v1/default/banks/${SEGMENT}(/.*)?$`);
 const RELAYED_METHODS = new Set(['GET', 'POST', 'PUT', 'DELETE']);
 const AUDIENCE = 'skills';
 const JSON_LIMIT = '16kb';
-/** The most the skills service reads of a body: a skill's whole folder (`MAX_FOLDER_BODY` in `packages/skills/http-util.mjs`; its other routes stop earlier on their own), and the memory gate reads this (`MAX_BODY` in `packages/memory/gate.mjs`). */
+/** The most the skills service reads of a body: a skill's whole folder (`MAX_FOLDER_BODY` in `src/services/skills/http-util.mjs`; its other routes stop earlier on their own), and the memory gate reads this (`MAX_BODY` in `src/services/memory-gate/gate.mjs`). */
 const SKILLS_MAX_BODY_BYTES = 6_000_000;
 const MEMORY_MAX_BODY_BYTES = 10 * 1024 * 1024;
 const HISTORY_TIMEOUT_MS = 30_000;

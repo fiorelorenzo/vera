@@ -17,7 +17,7 @@
  *   - `TENANT_MODEL_CHOICES`: `[{ id, label, kind, endpoint, models: [{ id, label }] }]`, the names of every model (`modelLabelsOf`).
  * Without the first nothing can be resolved and the feature is inert.
  *
- * The provider's own parameters apply: Anthropic-only parameters (prompt caching, thinking) go only to an agent whose client speaks Anthropic (the `anthropic` endpoint or a Claude plan's custom endpoint), the same rule `packages/core/model-providers.mjs` (`agentModelFields`) applies to a voice's stored agent, since
+ * The provider's own parameters apply: Anthropic-only parameters (prompt caching, thinking) go only to an agent whose client speaks Anthropic (the `anthropic` endpoint or a Claude plan's custom endpoint), the same rule `src/providers/model-providers.mjs` (`agentModelFields`) applies to a voice's stored agent, since
  * another provider's client would send an unknown parameter to its API. `web_search` is the model's own web search (LOR-721): true
  * on a provider that answers it (`NATIVE_WEB_SEARCH_KINDS`, `hasNativeWebSearch` there), false on an Anthropic agent that cannot (a
  * server tool through the omp gateway fails every message), and absent otherwise.
@@ -32,7 +32,7 @@ const ACCOUNT_ID = /^[A-Za-z0-9._@+-]{1,200}$/;
 /**
  * The provider kinds whose models search the web themselves when the agent asks (`model_parameters.web_search: true`): Anthropic's
  * server tool, the Responses API's `web_search`, and a Claude or ChatGPT plan through the subscription proxy. The same list as
- * `hasNativeWebSearch` in `packages/core/model-providers.mjs`; `TENANT_MODEL_PROVIDERS` carries the kind of every model.
+ * `hasNativeWebSearch` in `src/providers/model-providers.mjs`; `TENANT_MODEL_PROVIDERS` carries the kind of every model.
  */
 const NATIVE_WEB_SEARCH_KINDS = Object.freeze(['anthropic', 'openai', 'subscription']);
 
@@ -50,7 +50,7 @@ const ANTHROPIC_ONLY = Object.freeze([
 /**
  * Whether the model's client speaks Anthropic Messages: LibreChat's built-in `anthropic` endpoint (a key, Vertex or the omp gateway) or a
  * Claude plan, which is a custom endpoint named by its provider's id with `provider: anthropic`. The same rule as `speaksAnthropic` in
- * `packages/core/model-providers.mjs`.
+ * `src/providers/model-providers.mjs`.
  * @param {{ endpoint: string, providerKind?: string, service?: string }} target
  */
 const speaksAnthropic = (target) =>

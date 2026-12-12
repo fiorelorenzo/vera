@@ -7,7 +7,7 @@
  * Absent or unreadable, the feature is off: the route answers 404, no job runs and the screen draws nothing.
  */
 
-/** The same ceiling and length the tenant schema holds (`QUICK_PROMPTS_MAX`, `QUICK_PROMPT_CHARS` in `packages/core/tenant.mjs`). */
+/** The same ceiling and length the tenant schema holds (`QUICK_PROMPTS_MAX`, `QUICK_PROMPT_CHARS` in `src/tenant/tenant.mjs`). */
 const MAX_PROMPTS = 8;
 const PROMPT_CHARS = 120;
 

@@ -60,7 +60,7 @@ export const IMAGE_TYPES: Record<string, string> = {
   'image/svg+xml': 'svg',
 };
 export const MAX_IMAGE_BYTES = 1024 * 1024;
-/** Pixels on the shortest and the longest side of a PNG, JPEG or WebP (`packages/settings/image-size.mjs`). */
+/** Pixels on the shortest and the longest side of a PNG, JPEG or WebP (`src/services/settings/image-size.mjs`). */
 export const MIN_IMAGE_SIDE = 64;
 export const MAX_IMAGE_SIDE = 4096;
 
@@ -85,7 +85,7 @@ export function dimensionProblem(width: number, height: number): 'small' | 'larg
   return width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE ? 'large' : null;
 }
 
-// The service's own rules for an SVG (`packages/settings/changes.mjs`): a drawing, with its size, and nothing that runs or reaches out.
+// The service's own rules for an SVG (`src/services/settings/changes.mjs`): a drawing, with its size, and nothing that runs or reaches out.
 const SVG_UNSAFE =
   /<script|<foreignObject|javascript:|\son[a-z]+\s*=|(?:xlink:)?href\s*=\s*["']\s*(?:https?:|\/\/|data:)|<!ENTITY|<iframe/i;
 const SVG_VIEWBOX = /viewBox\s*=\s*["']\s*[-\d.]+[ ,]+[-\d.]+[ ,]+([-\d.]+)[ ,]+([-\d.]+)\s*["']/;

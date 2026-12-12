@@ -4,7 +4,7 @@
  * The one component that draws a connector's or a site's logo (LOR-785), wherever one is listed or managed: the Connectors and Browsers
  * areas of Settings, a voice's connectors, the browser panel's tabs and history, and the setup wizards when they land. It is decoration
  * with the name beside it (`alt=""`, hidden from assistive technology). While the picture loads the tile is empty (a letter that gave way to a picture on the first paint read as a missing logo), and for good when there is none, it
- * is the letter mark: the first two letters of the name on a tile in one hue of the tenant's palette (`packages/core/brand`; the hue is chosen
+ * is the letter mark: the first two letters of the name on a tile in one hue of the tenant's palette (`src/render/brand`; the hue is chosen
  * from the name; the dark theme takes the palette's dark triple), or on the neutral tile where no palette is at hand, so a row is never a
  * broken image and nothing jumps when the picture arrives. A picture is only ever an `<img>` (an SVG included), never markup in the page.
  */

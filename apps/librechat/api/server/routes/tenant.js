@@ -613,7 +613,7 @@ router.post('/presence', requireJwtAuth, express.json({ limit: '1kb' }), (req, r
  * above), so reporting "handled" means leaving a request file in `close-requests/` beside the
  * subscriptions. The host's escalation service drains that directory every couple of seconds and
  * sends one close push to every subscribed device (`closeNotifications` in
- * `packages/dispatch-mcp/librechat-say.mjs` in the Vera repo). The file is the whole protocol:
+ * `src/services/dispatch/librechat-say.mjs` in the Vera repo). The file is the whole protocol:
  * a request is `{ tags?, conversationId?, exceptEndpoint?, userId?, at }`, and the host trusts none of it
  * beyond its shape, because the api process runs third-party MCP servers that can write here too.
  *
@@ -628,7 +628,7 @@ const CLOSE_DIR = path.join(PUSH_DIR, 'close-requests');
 /** Requests waiting for the host. A host that is down must not let this directory grow without
  * bound; its drain also refuses more than this per pass. */
 const CLOSE_QUEUE_MAX = 100;
-/** Mirrors `packages/core/push-tags.mjs`: the host rejects anything else anyway. */
+/** Mirrors `src/shared/push-tags.mjs`: the host rejects anything else anyway. */
 const TAG_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
 const CONVERSATION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,126}$/;
 /** A gate's decision link is only closed by its answer: clicking it elsewhere is not "handled". */

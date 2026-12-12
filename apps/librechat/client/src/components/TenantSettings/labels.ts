@@ -131,7 +131,7 @@ export function hostOf(server: Server): string {
   }
 }
 
-/** The closed list of product capabilities (`packages/core/capabilities.mjs`), in the order a person reads them. */
+/** The closed list of product capabilities (`src/tenant/capabilities.mjs`), in the order a person reads them. */
 export const CAPABILITIES = [
   'settings.read',
   'settings.write',
@@ -148,7 +148,7 @@ export const CAPABILITIES = [
 ] as const;
 
 /**
- * What a grant holds besides itself (`IMPLIED` in `packages/core/capabilities.mjs`, LOR-770): `settings.write` holds the three
+ * What a grant holds besides itself (`IMPLIED` in `src/tenant/capabilities.mjs`, LOR-770): `settings.write` holds the three
  * additions, `browser.use` holds making a browser profile and `dispatch.use` holds adding a repository of one's own, so a role that has either is shown with those ticked and fixed.
  */
 export const IMPLIED: Partial<Record<Capability, readonly Capability[]>> = {

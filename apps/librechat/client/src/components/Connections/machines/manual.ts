@@ -8,7 +8,7 @@ import type { Receives } from './model';
  */
 
 /**
- * Where the client keeps what it fetched, on the machine (`packages/connect`, `docs/fork.md`, "Machines: the client"). `current` is the
+ * Where the client keeps what it fetched, on the machine (`connect`, `docs/fork.md`, "Machines: the client"). `current` is the
  * link it moves to each new tree in one step, so a path through it is always the tree in place.
  */
 export const CLIENT_HOME = '~/.local/share/vera';

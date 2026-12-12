@@ -5,7 +5,7 @@
  * (`sw/tenant-push.js`) cannot be sure that navigating the window from outside works on every device (it is refused for a
  * window it does not control, and an installed Android app can come to the front and stay on the page it was on), so it
  * first asks the page to open the target itself and waits for the answer; only a page that does not answer is navigated
- * from the worker. The target is a path of this app (`packages/core/push-path.mjs`): the conversation, and the panel a
+ * from the worker. The target is a path of this app (`src/shared/push-path.mjs`): the conversation, and the panel a
  * deep link asks for (`?browser=<profile>&control=1`, `?task=<run>`, `?ask=<gate>`).
  *
  * On the route the page is already on, the router carries the query to the right panel slot that is mounted there
@@ -25,7 +25,7 @@ export const OPEN_ACK_TYPE = 'LC_OPEN_PATH_ACK';
 export const OPEN_MAX_AGE_MS = 10_000;
 
 /** A path of this app: one leading slash, no second one (a protocol-relative address), no backslash, no whitespace or
- * control character, at most 512 characters. The same rule as the worker's and `packages/core/push-path.mjs`. */
+ * control character, at most 512 characters. The same rule as the worker's and `src/shared/push-path.mjs`. */
 // eslint-disable-next-line no-control-regex -- control characters are exactly what this rejects
 const APP_PATH = /^\/(?!\/)[^\s\\\u0000-\u001f\u007f]*$/;
 const MAX_PATH_CHARS = 512;

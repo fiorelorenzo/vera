@@ -3,8 +3,8 @@
  *
  * The geometry of the root voice's face (LOR-1012), on the 64-unit grid of the mark family: two eyes and the open check as the mouth
  * (option A2 of `docs/design/DECISIONS.md`, 2026-12-01), and what each of the nine expressions shows. A plain module so the head draws the
- * face from it and `packages/core/face.test.mjs` can read it: the fork builds from its own directory and cannot import the product's
- * `packages/core/brand/face.mjs`, which writes the same drawing as a still. The test fails when the two differ by a coordinate.
+ * face from it and `src/tenant/face.test.mjs` can read it: the fork builds from its own directory and cannot import the product's
+ * `src/render/brand/face.mjs`, which writes the same drawing as a still. The test fails when the two differ by a coordinate.
  *
  * No colour lives here: the face is painted from the tenant's palette (`Face.tsx`).
  */

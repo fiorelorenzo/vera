@@ -2,7 +2,7 @@
  * TENANT-ONLY. Never goes upstream: see docs/fork.md ("Machines: the keys", LOR-976).
  *
  * The keys a connected machine may read, served through the relay (`routes/machinesRemote.js`, `/secrets`). The head holds none of them: every call
- * goes to the Settings service (`packages/settings/secrets.mjs`) as the person the machine's key names, with the machine's id, and the service has the
+ * goes to the Settings service (`src/services/settings/secrets.mjs`) as the person the machine's key names, with the machine's id, and the service has the
  * secrets broker (`packages/broker`) decide from the tenant file's `secrets:` section whether that machine and that person may read the key, and give it
  * as a short LEASE the machine gives back when its command ended (LOR-1149). The Settings service writes the audit entry. A value is only ever
  * held in a local of the call that carries it: it is not logged, not cached and not kept, and the route answers `Cache-Control: no-store`.
