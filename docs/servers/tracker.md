@@ -2,22 +2,19 @@
 
 A voice that reads or writes tickets mounts a tracker server. The rule that matters is the name:
 **the server name is the WORKSPACE, not the client directory that holds the key**, because the
-model reads the tool name (LOR-258).
+model reads the tool name.
 
 ## One server per Linear workspace
 
 The same remote endpoint serves every Linear workspace; what differs is the bearer. That is the
 whole hazard: the keys are indistinguishable by shape (`lin_api_...`) and the wrong one
 authenticates perfectly while writing into the wrong client's tracker. So a tenant with three
-workspaces has three servers (`linear-homebase`, `linear-studio`, `linear-acme`), each with its
+workspaces has three servers (`linear-main`, `linear-studio`, `linear-client`), each with its
 own credential ref, and each mounted only on the voice that belongs to that workspace.
 
-About 50,000 tokens of schema per workspace if the 73 tools loaded eagerly, so a tenant marks
-only the two or three reads it needs as eager and everything else goes through `tool_search`
-(`ALWAYS_LOADED` in `sync-agents.mjs` carries the measurement).
+Loading all of a tracker's tools eagerly costs about 50,000 tokens of schema per workspace, so a voice lists only the two or three reads it needs as `eager` and everything else goes through `tool_search`.
 
-Adding a workspace is one server entry in the tenant, one entry in `LINEAR_WORKSPACES`, and its
-key in the env file. A workspace with no credential yet is simply not mounted.
+Adding a workspace is one server entry in the tenant file with its own credential reference, mounted on the voices that belong to it. A workspace with no credential yet is simply not mounted. `veractl doctor` checks each one with a real call (`get_workspace`) and the key it carries.
 
 When two trackers share a ticket prefix on purpose (an internal one and a product one), a bare
 `ACME-42` is ambiguous: the voice's prompt must say that every reference names which tracker it

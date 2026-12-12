@@ -3,7 +3,7 @@ import { apiBaseUrl, request } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
 
 /**
- * The head's invite and reset links (LOR-780, `docs/multi-user.md`, "Adding a person"): what is pending, which listed people have
+ * The head's invite and reset links (LOR-780, `docs/multi-user.md`, "Adding a person with a link"): what is pending, which listed people have
  * an account, and making or stopping a link. The server decides who may make one for whom; this only asks, and words what it says.
  */
 

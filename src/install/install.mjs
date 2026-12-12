@@ -260,7 +260,7 @@ export async function runInstall({ parsed, opts, io }) {
     log("--skip-up: everything is written and rendered; nothing was started");
     return result;
   }
-  // `head-switch` is the door the head is reached at (127.0.0.1:3080); the head itself listens beside it (docs/install.md, "Updating").
+  // `head-switch` is the door the head is reached at (127.0.0.1:3080); the head itself listens beside it (docs/install.md, "Updating, rolling back and the version").
   await must(io, "docker", [...composeArgs, "up", "-d", "api", "mongodb", "head-switch"], "starting the head");
   await waitFor(io, async () => (await io.fetch(`${base}/health`)).ok, `the head at ${base}/health`, 120_000);
 

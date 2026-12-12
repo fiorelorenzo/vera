@@ -453,14 +453,14 @@ export function decideAgents(policy, { method, path, query = new URLSearchParams
 }
 
 // -- the jobs policy ------------------------------------------------------------------------------------
-// LOR-1007: what the workspace service (`docs/servers/workspace.md`) asks the daemon for to run a short job on a person's files: a script the
+// LOR-1007: what the workspace service asks the daemon for to run a short job on a person's files: a script the
 // chat voice wrote, in a container that has no network, one person's files read-only, one empty directory to write results into, and nothing
 // else. Its own mode and its own guard container, so the service that can start a job cannot start a coding agent and dispatch cannot start a job.
 
 /** The label every job container carries, and the prefix of its name (`vera-job-<tenant>--<12 hex>`). */
 export const JOB_LABEL = "com.vera.job";
 export const JOB_PREFIX = (tenantId) => `vera-job-${tenantId}--`;
-/** What a job may be given, whatever the service asks: the ceilings of the guard, above the service's own defaults (`docs/servers/workspace.md`, "A job"). */
+/** What a job may be given, whatever the service asks: the ceilings of the guard, above the service's own defaults. */
 export const JOB_CAPS = Object.freeze({ memory: 2 * 1024 ** 3, nanoCpus: 2_000_000_000, pids: 512, tmpfs: 512 * 1024 ** 2 });
 const JOB_ENV = /^(?:HOME=\/tmp|WORK=\/work|OUT=\/out|MPLBACKEND=Agg|PYTHONDONTWRITEBYTECODE=1|LANG=C\.UTF-8|TZ=[A-Za-z0-9_+\-/]{1,40})$/;
 const JOB_TMPFS = /^rw,noexec,nosuid,nodev,size=(\d{1,4})([mg])$/;

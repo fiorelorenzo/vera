@@ -69,7 +69,7 @@ export const SERVICES = {
     }),
   },
   // The Settings area's apply path (LOR-634). It listens on loopback like every service; the compose service block gives it the daemon's
-  // socket and the product's host copy (docs/install.md, "What holds the Docker socket").
+  // socket and the product's host copy (docs/architecture.md, "What holds the Docker socket").
   settings: {
     image: "services",
     script: "src/services/settings/service.mjs",

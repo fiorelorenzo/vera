@@ -84,7 +84,7 @@
 // its profile, or a variable its block needs that the render no longer writes, fails here and
 // not on the first `veractl up` of a box. Only `api`, `mongodb` and `meilisearch` are then
 // started: the other services run from the services and worker images a release publishes, and
-// the release's own install proof (`install-images.yml`) boots those. The proxy is not booted
+// the nightly's `install` lane boots those from a published release. The proxy is not booted
 // either: the issue's surface list is the application's, and TLS termination is the
 // deployment's own acceptance (`docs/install.md`), not a CI container's; its Caddyfile is
 // rendered and printed.

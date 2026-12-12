@@ -162,9 +162,6 @@ node deploy/overlay/build.mjs --tenant acme --platform both --push
   puts the pulled name into `LIBRECHAT_IMAGE`. Without `--push` the state file keeps the local
   tag and the local flow is exactly what it was before this issue.
 
-`.github/workflows/images.yml` is the CI shape of the same command, on the repo's self-hosted runner:
-manual dispatch, per tenant, one build, one pushed two-platform tag.
-
 The base image's own publishing is not this build's job: the base is built natively per arch from the fork
 (`docs/fork.md`, "Building the image"), a 7-minute build, and a workflow in this repo's images flow
 only stamps the thin brand layer. The consequence, stated exactly: a `--push` build defaults its base to

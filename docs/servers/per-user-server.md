@@ -9,7 +9,7 @@ anti-pattern.
 The user signs in as themselves from the composer's server picker, and the token is stored in
 Mongo under their own id (the fork's `MCPOAuthHandler`/`MCPTokenStorage`). A configured `oauth`
 block makes the connection user-scoped (`requiresUserScopedConnection`,
-`packages/api/src/mcp/utils.ts` on branch `product`). Three shapes of authorization server:
+`apps/librechat/packages/api/src/mcp/utils.ts`). Three shapes of authorization server:
 
 - **Dynamic Client Registration.** The server's `.well-known/oauth-authorization-server`
   advertises a `registration_endpoint`. There is no client id, no secret and no API token to
@@ -48,9 +48,9 @@ diverge.
 ### Gating writes on an OAuth server
 
 `writeTools: [manage_*]` gates a write-capable family by name with the in-chat confirm click
-(LOR-422), so a tool the vendor adds later in that family is confirmed before it can run. With
+, so a tool the vendor adds later in that family is confirmed before it can run. With
 `gateUnclassified: true` and the read tools listed by name as `readTools`, a tool that is neither
-a write nor a listed read asks too (LOR-510, LOR-557), so a new name cannot slip through
+a write nor a listed read asks too, so a new name cannot slip through
 un-gated. The list is unproven against a live `tools/list` because `doctor` cannot call an
 `oauth` server.
 

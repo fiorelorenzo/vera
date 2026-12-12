@@ -14,9 +14,9 @@ import { personKeyOfUser } from '~/skills/deployment';
  */
 export const PEOPLE_DIR_ENV = 'DEPLOYMENT_SKILLS_PEOPLE_DIR';
 
-const MARKER = /^<!-- \/?assistant:(?:rules|profile) -->\n/gm;
+const MARKER = /^<!-- \/?vera:(?:rules|profile) -->\n/gm;
 const block = (name: 'rules' | 'profile') =>
-  new RegExp(`^<!-- vera:${name} -->\\n[\\s\\S]*?^<!-- /assistant:${name} -->\\n`, 'm');
+  new RegExp(`^<!-- vera:${name} -->\\n[\\s\\S]*?^<!-- /vera:${name} -->\\n`, 'm');
 
 type Cached = { mtimeMs: number; size: number; text: string };
 const cache = new Map<string, Cached>();
@@ -79,7 +79,7 @@ export async function fillPersonRules(
       if (text !== '') {
         filled = filled.replace(
           block(name),
-          () => `<!-- vera:${name} -->\n${text}\n<!-- /assistant:${name} -->\n`,
+          () => `<!-- vera:${name} -->\n${text}\n<!-- /vera:${name} -->\n`,
         );
       }
     };

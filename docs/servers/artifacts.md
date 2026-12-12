@@ -1,19 +1,26 @@
-# artifacts
+# Artifacts
 
-The one place an agent puts something for the owner to look at and decide on (LOR-649): a mockup, an option
-sheet, a diagram, as a self-contained HTML page. A standalone service on `127.0.0.1:8327` (`ARTIFACTS_PORT` or
-`--port`) with an HTTP API and an MCP endpoint over one store, used by the head's Artifacts page, the `chat`
-voice, omp and Claude Code sessions, and a command-line client the operator keeps on the box. It needs neither Orca nor the
-tailnet: it listens on loopback and every client is on the same box, or reaches it through the head.
+Artifacts are the place where an assistant puts something for a person to look at and decide on: a mockup, an option sheet, a diagram, as a self-contained HTML page, optionally with questions the person answers on the page. An artifact is evidence while a decision is open and gone afterwards. It is never a source of truth: the decision goes where it belongs (a decisions file, an issue, memory) and then the artifact is closed.
 
-An artifact is evidence while a decision is open and gone afterwards. It is never a source of truth; the decision
-goes where it belongs (the repo's `docs/design/DECISIONS.md`, an issue, memory) and then the artifact is closed.
+## Where it runs
+
+| | |
+| --- | --- |
+| Compose service | `artifacts` (container `vera-artifacts`, profile `artifacts`), on `features.artifacts` (default off; on in the standard install) |
+| Code | `src/services/artifacts/` (`server.mjs`, `http.mjs`, `store.mjs`, `tools.mjs`, `thumbnail.mjs`) |
+| Port | 8327 on `127.0.0.1` (`ARTIFACTS_PORT` or `--port`; the port of the tenant's `artifacts` server entry) |
+| Store | the directory `artifacts.dir` (default `~/.local/state/agent-artifacts`), which the head mounts read-only and the escalation service watches |
+| Auth | a bearer in the file the `ARTIFACTS_API_KEY` credential names, plus the signed identity of the person; a second bearer for the box's own tools ("The operator key") |
+
+An HTTP API and an MCP endpoint run over one store. Clients are the head's Artifacts page, the `chat` voice, coding-agent sessions (omp, Claude Code) and a command-line client of the API that an operator keeps on the box. It needs no outside network: it listens on loopback and every client is on the same box or reaches it through the head.
+
+## What it is given, and what it never sees
+
+The service reads the tenant (`VERA_TENANT_DIR`) and the identity key (`<config home>/identity/<tenant>.key`, mounted read-only) on every call, and it writes only the artifacts directory. It never sees a conversation or a credential of a person. A page is data: it is stored as written, returned only as a JSON string, and shown to a person only by the head, inside a sandbox (below).
 
 ## One store, one writer
 
-The store is the directory the head already mounts read-only and the escalation service already watches
-(`artifacts.dir`, default `~/.local/state/agent-artifacts`), in the layout that existed before the service, so
-nothing was migrated:
+The store is a directory:
 
 ```
 <dir>/<id>/index.html        the page, stored as written
@@ -22,19 +29,9 @@ nothing was migrated:
 <dir>/<id>/...               whatever index.html references by relative path (images, css, sheet.png)
 ```
 
-The service is the **only writer**: publish, close, seen and the expiry sweep all go through it, one at a
-time. A publish is staged in a `.tmp-*` directory and renamed in one step, so the push watcher and the head never
-see a half-written artifact. The id is the slug, `^[a-z0-9][a-z0-9-]{1,62}$`.
+The service is the **only writer**: publish, close, seen and the expiry sweep all go through it, one at a time. A publish is staged in a `.tmp-*` directory and renamed in one step, so the push watcher and the head never see a half-written artifact. The id is the slug, `^[a-z0-9][a-z0-9-]{1,62}$`.
 
-**Decision: the head keeps reading the mount; it does not read through the API.** Listing, thumbnails and the
-sandboxed file serving (`api/server/services/publishedArtifacts.js`) are hardened code with their own tests, and
-a read-only bind mount is the stronger guarantee that the head cannot write. The head's only call to the service
-is `POST /artifacts/<id>/seen`, with its own key. There is still one store and one writer.
-
-**Decision: the corpus command does not write the store directly any more.** It is a thin client of the HTTP API
-and fails with a clear message when the service does not answer. A second writer in another language would
-duplicate the validation, the thumbnail, the size cap and the seen mark, and would race the sweep. The cost is
-that publishing needs the service running, which `veractl doctor` checks.
+The head keeps reading the mounted directory instead of reading through the API. Its listing, thumbnails and sandboxed file serving (`apps/librechat/api/server/services/publishedArtifacts.js`) are hardened code with their own tests, and a read-only bind mount is the stronger guarantee that the head cannot write. The head's only call to the service is `POST /artifacts/<id>/seen`, with its own key. The command-line client does not write the store either: it is a thin client of the HTTP API and fails with a clear message when the service does not answer, because a second writer would duplicate the validation, the thumbnail, the size cap and the seen mark, and would race the sweep. Publishing therefore needs the service running, which `veractl doctor` checks.
 
 ## Whose an artifact is
 
@@ -42,18 +39,18 @@ An artifact (`docs/multi-user.md`) belongs to
 the person it was published for, and the manifest's `userId` says who:
 
 - **Who calls.** The head signs the signed-in person into every call of the `artifacts` mount (`x-vera-identity`, audience
-  `artifacts`, `core/access-export.mjs` renders the placeholder) and into its own `seen` call. The service reads the person from that
-  header and from nowhere else (`core/service-access.mjs`): a user id in a body, an argument or `_meta` is never read (`publish_artifact`
+  `artifacts`, `src/tenant/access-export.mjs` renders the placeholder) and into its own `seen` call. The service reads the person from that
+  header and from nowhere else (`src/tenant/service-access.mjs`): a user id in a body, an argument or `_meta` is never read (`publish_artifact`
   refuses an unknown argument, and a `userId` in a REST body is ignored). With no identity (and not the operator key, below), a forged one or one minted for another
   service, `/artifacts*` answers 401 and a tool answers an error. `/health` stays open.
 - **Writer by writer.** The chat voice: the person whose conversation it is. A tool of the box's operator (a command-line
   client of the API, an omp or Claude Code session with the mount in its own config): the installation's owner, through the
   **operator key** below. A dispatched worker publishes through its run's own channel
-  (`dispatch` at `/worker/<id>`: `publish_artifact`, `list_artifacts`, `get_artifact`, LOR-731), never with the operator key: the dispatch
+  (`dispatch` at `/worker/<id>`: `publish_artifact`, `list_artifacts`, `get_artifact`), never with the operator key: the dispatch
   server calls this service's REST API with the service's key, the identity of the run's person signed for audience `artifacts`, and the
   header `x-vera-run: <run id>`, which is stored as the manifest's `runId` (only the REST publish reads it, never a body or a tool
   argument). The worker reads back only artifacts whose `runId` is its own. An
-  artifact with no `userId`, every one written before this, is the owner's.
+  artifact with no `userId`, for instance one written before the installation had several users, is the owner's.
 - **Not found, not forbidden.** An artifact is private to its person until they share it (see "Sharing"). What each caller sees:
   - the owner: everything, and every write (`answers`, `posted`, `close`, `share`, the sweep);
   - a person it is shared with (a reader): it is in their list and `GET`, `GET ?html=1`, the thumbnail and `seen` work, read only; a
@@ -67,9 +64,9 @@ the person it was published for, and the manifest's `userId` says who:
   every person's, and removes `.tmp-*` leftovers either way.
 - **The head.** It reads the mounted directory, not the API: its list, thumbnail and ticket routes keep an artifact only when the
   manifest's `userId` is the signed-in person's (or there is none and they are the owner), or the manifest's `share` names them or is
-  `everyone` (`ownsRecord` in `api/server/services/tenantAccess.js` and the share check beside it). A ticket is only minted for an
+  `everyone` (`ownsRecord` in `apps/librechat/api/server/services/tenantAccess.js` and the share check beside it). A ticket is only minted for an
   artifact the session may read, and a reader's page is read only.
-- **The push.** `escalation/artifacts-watch.mjs` reads `userId` and `share` from the manifest and pushes to that audience (see "The
+- **The push.** `src/services/escalation/artifacts-watch.mjs` reads `userId` and `share` from the manifest and pushes to that audience (see "The
   push"); an artifact with no stamp is the owner's.
 
 ## The operator key
@@ -88,7 +85,7 @@ every request. `ARTIFACTS_OPERATOR_TOKEN_FILE` overrides the path. It is deliber
   can never act as the owner. If the two files ever hold the same value, the head's reading wins and the key needs an identity.
 - `access.owner` must be set for the operator key to work with several users (it is required); set `access.ownerUserId`
   as well, or the operator cannot reach an artifact the head published for the owner.
-- A compose service whose credentials mount is read-only and lacks `artifacts-operator.token` starts with the operator key off and logs it. On the compose profile the service is given its own copy of that file when the credential root has one (`veractl render` copies it beside `artifacts.token`, and a missing one is only reported), so an operator key a devbox already had, and that the box's own tools hold, keeps working after a move (LOR-768); the service never creates one there.
+- A compose service whose credentials mount is read-only and lacks `artifacts-operator.token` starts with the operator key off and logs it. On the compose profile the service is given its own copy of that file when the credential root has one (`veractl render` copies it beside `artifacts.token`, and a missing one is only reported), so an operator key the box's own tools already hold keeps working; the service never creates one there.
 
 **Mounting it** (the key's file is read at connect time, so no value sits in the config):
 
@@ -118,7 +115,7 @@ claude mcp add --transport http --scope user artifacts http://127.0.0.1:8327/mcp
 A command-line client and any `curl` use the same file: `-H "Authorization: Bearer $(cat <clients dir>/<tenant>/artifacts-operator.token)"`. The
 key's file is a credential like the others: a worker's permission policy asks before reading under the config home.
 
-## Wiring
+## Configuration in `tenant.yaml`
 
 `features.artifacts` turns on the `artifacts` compose service.
 The tenant file refuses to load with the flag on and no `ARTIFACTS_API_KEY` credential, no `artifacts` server
@@ -199,11 +196,11 @@ An external URL in the page is a warning, not a refusal: the page is only ever s
 **The html is data.** It is stored as written, returned only as a JSON string, and served to a person only by the
 head under a signed ticket inside `sandbox allow-scripts allow-popups allow-forms` with no `allow-same-origin`.
 
-**One standard frame (LOR-758).** The head never serves the page bare: the ticket's address answers a small shell document, a sheet
+**One standard frame.** The head never serves the page bare: the ticket's address answers a small shell document, a sheet
 with the same padding, width and ground for every artifact, light and dark, whose one child is the page in a nested frame with the same
 sandbox, and the page's own `html` and `body` margin is zeroed on the way out. What is inside the page stays the agent's. So a page
 paints a background and a text colour together or neither, adds no outer padding of its own, and never draws option buttons, an answer
-field or a form: every decision goes in `questions`, which the head draws in one card that floats over the corner of the page (LOR-876) (`docs/fork.md`, "The artifacts
+field or a form: every decision goes in `questions`, which the head draws in one card that floats over the corner of the page (`docs/fork.md`, "The artifacts
 page"; the `publishing-artifacts` skill tells the agent).
 
 **Who may frame it.** An artifact is shown only in the head's own frame or in a tab of its own, never in a page of another site, even
@@ -227,7 +224,7 @@ shell or the head. The one cost: a page cannot frame another file of its own art
 | `get_artifact` | `slug`, `includeHtml`: the manifest and its `role`, its files and `questions` with the `optional` flag and answer to each (`answer.value`), `complete`, `allAnswered`, `postedAt`; works for a shared artifact too |
 | `close_artifact` | `slug`; deletes for good (the one tool in `writeTools`); an artifact shared with you is refused with `read_only: ...` |
 
-## Expiry and deletion (LOR-877)
+## Expiry and deletion
 
 - **Each artifact chooses its own expiry at publish.** `expiresInDays` is a whole number from 1 to 365, or `null` for an artifact that never
   expires (a report, a reference). Left out, it is `artifacts.retentionDays` (14): a decision that should clear itself needs nothing said.
@@ -235,21 +232,20 @@ shell or the head. The one cost: a page cannot frame another file of its own art
   `GET /artifacts/:id`, `list_artifacts` and `get_artifact` show it to everyone who may read the artifact, so the date is visible from the day
   it is published. A `replace` publish recomputes it from the new publish.
 - **The sweep deletes only what has expired.** The hourly sweep and `POST /artifacts/sweep` remove an artifact once its `expiresAt` has passed,
-  and never one whose `expiresAt` is `null`, whatever `days` a manual sweep passes. A manifest with no `expiresAt` field at all (every artifact
-  published before this) expires at `createdAt` plus `days` (default `retentionDays`), as it always did. The `.tmp-*` staging cleanup and
+  and never one whose `expiresAt` is `null`, whatever `days` a manual sweep passes. A manifest with no `expiresAt` field at all expires at `createdAt` plus `days` (default `retentionDays`), as it always did. The `.tmp-*` staging cleanup and
   `dryRun` are unchanged.
 - **The owner deletes from the head.** The artifact's viewer and the owner's rows in the list have a delete button that asks first (the
   artifact's title, and that it cannot be undone) and then calls `POST /api/artifacts/items/<slug>/close`, which asks this service's
   `POST /artifacts/<id>/close` as the signed-in person. A reader gets the service's 403 and another person a 404.
 
-## Sharing (LOR-759)
+## Sharing
 
 An artifact is private by default. The person it belongs to can share it with chosen people of the installation, or with everyone in
 it, and take that back, with `POST /artifacts/<id>/share` (the head calls it as the person, through `POST /api/artifacts/items/<id>/share`,
 owner only; `GET /api/artifacts/items/<id>/people?q=` is the owner's search of the installation's people who hold the artifacts section).
 There is no MCP tool for it: an agent must not widen who sees something.
 
-**The dialog (LOR-876)** has one access choice, as in Google Docs: the people search on top, the people list (the owner first), then
+**The dialog** has one access choice, as in Google Docs: the people search on top, the people list (the owner first), then
 "General access", one select with three choices: "Only people added" (`everyone: false`, public link off), "Everyone in Vera"
 (`everyone: true`, public link off) and "Anyone with the link" (the public link on; `everyone` and `users` are left as they are, since
 the link adds no one to a list). Leaving "Anyone with the link" turns the link off first. One "Copy link" button in the footer copies
@@ -274,7 +270,7 @@ the address that works for the current choice: the public address when public, o
   agree on who sees an artifact: the owner, a person named in `share.users`, or anyone when `share.everyone`. The share is checked on the
   server against the signed identity, never a value the client sends, and the sweep a person asks for reaches only their own artifacts.
 
-## The public link (LOR-760)
+## The public link
 
 The owner can turn on a link that anyone holding it opens with no sign-in, read only, from the viewer's Share dialog (the "Anyone with the
 link" choice of its General access select). It is separate from the share above: it does not make the artifact appear in anyone's list.
@@ -286,14 +282,14 @@ link" choice of its General access select). It is separate from the share above:
   artifact starts with no link. Closing or sweeping the artifact deletes its directory, and with it the link.
 - **Who sees the secret.** Only the owner's view (`public: true`, `publicToken`). A reader's view says `public` and nothing else; the list
   the head draws, the service's `GET /artifacts` and the MCP tools never carry the secret (the owner's `GET /artifacts/:id` and the answer to
-  `POST /artifacts/:id/public` do). The push (`escalation/artifacts-watch.mjs`) reads `userId` and `share` only: a link adds no one to its
+  `POST /artifacts/:id/public` do). The push (`src/services/escalation/artifacts-watch.mjs`) reads `userId` and `share` only: a link adds no one to its
   audience and its secret is in no payload or ledger.
 - **The address** is `/api/artifacts/public/<slug>/<secret>/` on the head's own origin, so it goes through the same tunnel as everything
   else: no new port. The head reads the manifest on every request (`isPublicLink`, a constant-time compare of a token that must match the
   32-character shape), so turning the link off or closing the artifact stops it with the next request. A wrong or guessed token, a link
   that is off, another artifact's token and a missing artifact are the same bare 404 (`ARTIFACT_NOT_FOUND`), except for a person who
   follows the link itself in a tab: the head redirects that navigation to its public page `/artifact-unavailable`, which says the same
-  thing whatever the reason (LOR-879).
+  thing whatever the reason.
 - **What it serves** is what `/view/<ticket>/` serves, by the same code (`serveArtifact`): the script-free shell and the page in a
   sandboxed frame, the same `Content-Security-Policy`, `nosniff`, `no-referrer`, and `mayBeFramed` (a page of another site cannot frame
   the shell or the page). It adds `X-Robots-Tag: noindex, nofollow`, and neither the public path nor a ticket ever serves `artifact.json`: the manifest names the owner,
@@ -307,24 +303,20 @@ link" choice of its General access select). It is separate from the share above:
 The list's badge is `!seen`, not "younger than a day". The head posts `seen` the first time a person opens an
 artifact (the route that mints the ticket), the service writes `seenAt` into `artifact.json` for the owner (or `seenBy[<id>]` for a
 person it is shared with, so each reader has their own badge), and the list reads
-it from the mount. A replaced artifact is new again. An artifact published before this existed has no `seenAt`
-and shows as new until it is opened once.
+it from the mount. A replaced artifact is new again.
 
-## Questions: asked on the page, answered by the person, read back by the agent (LOR-728)
+## Questions: asked on the page, answered by the person, read back by the agent
 
 An artifact may carry up to 6 `questions`, each `{ id?, text, kind?, options?, optional? }`: a **choice** (`options`, 2 to 6 of at most 80
 characters, the person picks one) or an **open** question (a text of at most 600 characters). `id` defaults to `q1`, `q2`, and `kind` to
 `choice` when `options` are given. An answer is never part of a publish; it comes from the person, on the artifact's page in the head,
-and the agent has no tool that writes one. `question` is the one-line caption, optional (LOR-875): without it and without `questions` the artifact
+and the agent has no tool that writes one. `question` is the one-line caption, optional: without it and without `questions` the artifact
 only shows something (`total` 0, no question UI, no caption line), and with `questions` it defaults to the first question's text.
 `optional: true` (a boolean, anything else is a 400 `invalid_question`) marks a question the person may skip; absent or false is
-required, so every artifact published before this is unchanged. **An artifact published before this, with only a `question`, keeps working unchanged: it
-has no questions (`total` 0), the caption is only a caption, and answering it is a 409 `no_questions`.** The caption was not turned into an
-open question: an old caption is often a prompt for the chat ("A or B?"), and a page that suddenly asked for an answer nobody posts back
-would be a new behaviour on something already published.
+required. **An artifact with only a `question` has no questions** (`total` 0): the caption is only a caption, and answering it is a 409 `no_questions`. A caption is often a prompt for the chat ("A or B?"), so it is not turned into an open question that nobody would post back.
 
 - **Who answers.** Only the person the artifact belongs to, through the head: the page calls `POST /api/artifacts/items/<id>/answers`
-  (`publishedArtifactAnswers.js` in the fork), which calls this service as that person (the head's key and, with several users, their
+  (`apps/librechat/api/server/services/publishedArtifactAnswers.js`), which calls this service as that person (the head's key and, with several users, their
   signed identity). A person it is shared with (below) sees the questions and their answers, read only, through `get_artifact` and the
   page; `answers`, `posted`, `close` and `share` are refused to them with a 403 `read_only`. A person it is not shared with gets "not
   found", exactly as an id that never existed, on every route. A question can be answered again until the answers were
@@ -348,7 +340,7 @@ would be a new behaviour on something already published.
   `postback` route), and a reader sees none. `POST /artifacts/<id>/posted` is accepted once every REQUIRED question is answered, and
   `postDue` is true only when every question is answered (the automatic case). The message marks an unanswered optional question as
   skipped. After the post the answers are final as before. The post is made by the head, in process, as Vera, into that
-  conversation (`postNote` of `routes/tenant.js`, the inbox route's own writer, under the person's own id and only into one of their
+  conversation (`postNote` of the head's `routes/tenant.js`, the inbox route's own writer, under the person's own id and only into one of their
   conversations): one message with the artifact's title and id and each question with its answer. It is made exactly once: the message id
   is derived from the artifact (slug and `createdAt`), the conversation writes a message of a given id once (`once`), and the head then
   calls `POST /artifacts/<id>/posted`, after which `postDue` is false and `postedAt` is set. A retry (a double tap, a post that went
@@ -363,14 +355,12 @@ would be a new behaviour on something already published.
 
 `src/services/escalation/artifacts-watch.mjs` watches the same directory, so a publish through the service is pushed
 once, keyed on the slug and `createdAt`, and a close clears the notification. A seen mark rewrites the manifest
-but neither its slug nor its `createdAt`, so it never pushes again. A test publishes through the service and runs
-the watcher over the result.
+but neither its slug nor its `createdAt`, so it never pushes again. 
 
 - **The audience** is the artifact's person (the manifest's `userId`, none is the owner), then `share.users`, then, when `share.everyone`
-  is set, every person that has a push subscription (the file `pushToSubscribers` reads, `subscriberIds` in `librechat-say.mjs`). Each
+  is set, every person that has a push subscription (the file `pushToSubscribers` reads, `subscriberIds` in `src/services/dispatch/librechat-say.mjs`). Each
   one is pushed to under their own id with the chat's routing, the same tag `artifact-<slug>` and the same path `/artifacts/<slug>`.
-- **The ledger** (`artifacts-pushed.json`) keeps who was pushed, `userIds` per artifact (a ledger written before sharing holds one
-  `userId`, and still reads). A person is pushed once: a person added to the share later is pushed on the next pass (about every 15
+- **The ledger** (`artifacts-pushed.json`) keeps who was pushed, `userIds` per artifact . A person is pushed once: a person added to the share later is pushed on the next pass (about every 15
   seconds), and one already pushed never again. A push that reached nobody is retried for ten minutes, counted from the artifact's
   creation for its first audience and from the first try for a person added later.
 - **Taking it back.** A person removed from the share, or everyone turned off, has that notification closed on their devices on the
@@ -418,7 +408,7 @@ valid UTF-8.
 
 | What | Limit |
 | --- | --- |
-| one artifact, decoded | `artifacts.maxBytes`, 32 MiB (an earlier command-line client allowed 50 MB of source) |
+| one artifact, decoded | `artifacts.maxBytes`, 32 MiB  |
 | one request | `maxBytes * 4/3 + 64 KiB` |
 | files per artifact | 1000 |
 | title, project, question (also each question's text), by | 120, 64, 300, 64 characters, one line |
@@ -435,3 +425,7 @@ so the box's own services are unreachable), a throwaway profile and its sandbox 
 `no-new-privileges`, which leaves Chrome's user-namespace
 sandbox alone. JavaScript stays on, so a page that draws itself with a script still gets a picture. The render
 happens before the store's lock is taken: a slow one (up to 60 s) holds up only its own publish.
+
+## Checking it
+
+`veractl doctor` shows `service vera-artifacts` (running) and `server artifacts`, a real `list_artifacts` call with the bearer from the credential file, made as the owner. `GET /health` answers `{ ok: true }` without a key.

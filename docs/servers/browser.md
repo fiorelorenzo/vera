@@ -1,51 +1,63 @@
-# browser
+# Browser
 
-The browser (LOR-239). `features.browser` runs each profile as a Chrome in a container of its own (`docs/servers/browser-container.md`), each
-one a real signed-in identity with a CDP url on loopback; `chrome-devtools-mcp` attaches to one
-over `--browserUrl` and turns it into tools. This entry points at the owner's own profile
-(`127.0.0.1:9391`), which is the identity that carries the owner's Google, GitHub and social
-sessions, so Vera browses as the owner rather than as a fresh anonymous tab.
+The browser gives a voice real, signed-in Chrome profiles to work in: each profile runs as a Chrome in a container of its own (`docs/servers/browser-container.md`), with a DevTools address on loopback, and `chrome-devtools-mcp` attaches to one over `--browserUrl` and turns it into tools. A profile carries a person's own sessions (Google, GitHub, a client's tracker), so the assistant browses as that person rather than as a fresh anonymous tab. This page covers the mount (the tools and the shim in front of them), the confirmation gate, the password and handoff paths, the pictures, and the browser panel in the head. Further profiles are `docs/servers/browser-profile.md`; the screen handoff a client voice uses is `docs/servers/handoff.md`.
 
-This is the `chat` voice's tool alone (LOR-275's `VOICE_OF` in `sync-agents.mjs`): it is bound
-to the owner's own identity, and a client voice such as `studio` reaches its own profile through its
-own sibling mount instead (`browser-studio`, see `docs/servers/browser-profile.md`), never
-this one.
+## Where it runs
 
-It is the FULL tool set, the owner's call of 2026-09-11: clicking, typing, filling forms, uploading,
-the console, the network and `evaluate_script`. Slim mode was the first proposal and was
-rejected, because half the real tasks (a React toggle that ignores an in-page click, a form
-behind a modal, reading why a request failed) are impossible without it. What follows from that
-is that the containment is no longer "the tool cannot do it": it is the confirmation gate on an
-irreversible or money-moving action (LOR-240) and the fact that one profile is up at a time. The
-gate asks only when a call moves money, deletes, sends in the owner's name, rotates a key or goes live,
-and it reads what the call acts on, never which tabs happen to be open ("What the gate asks about
-(LOR-594)", below). Everything else, reading a billing or invoice page included, runs without a question.
+| | |
+| --- | --- |
+| Feature | `features.browser`, with a `containerBrowser` block naming the profiles and which voice owns which |
+| Chrome | one container per profile (`docs/servers/browser-container.md`), a CDP URL on loopback (`127.0.0.1:9391` for the first) |
+| MCP server | `chrome-devtools-mcp` over stdio, started inside the head's container, fronted by `guard/mcp-shim.mjs` (copied into the head's image as `/app/browser-guard` by the overlay build) and `/app/browser-guard/mcp-http-client.mjs`, which reaches the browser container's HTTP face |
+| Services | `browser-broker` (`src/services/browser-broker/`, port 8322: starts and lists profiles, through `docker-guard`), `escalation` (`src/services/escalation/`, port 8321: the gate, handoffs, secrets, screen route), `browser-live` (`src/services/browser-live/`: the panel's live reader), all on `127.0.0.1` |
+| State | `~/.local/state/agent-escalation/` (gates, decision log), the profile's own volume |
 
-Calls to a browser mount run in the order the model wrote them (LOR-1139). The renderer sets `sequential: true` on every
-browser mount's entry, and the head then runs the calls of one model step to that mount one at a time, each after the
-previous one settles, where other servers' calls still run together. Without it a click, a type and a snapshot written
-in one step ran at once and acted on the wrong page state.
+## What it is given, and what it never sees
 
-`--categoryExtensions` and `--categoryPwa` stay off by construction: both need a pipe connection
-and are unavailable over `browserUrl`.
+The mount reaches one profile and the escalation service. The model never sees an address of a screen, a password it asked for, a cookie, or a credential of the installation. Every mutating call is cleared with the escalation service before it reaches Chrome. What a call acts on, never which tabs happen to be open, decides whether it asks.
 
-stdio, not http: this server speaks stdio only, so it runs inside the container and reaches
-Chrome over host networking (verified from the container: `127.0.0.1:9391/json/version`
-answers `Chrome/149.0.7827.196`). The installation has no Chrome of the box's to attach to:
-its browser mounts front the browser container's own HTTP face through `/app/browser-guard/mcp-http-client.mjs` (`docs/servers/browser-container.md`), and nothing is installed into the data volume.
+## Configuration in `tenant.yaml`
 
-It is not spawned directly: `browser-guard/mcp-shim.mjs` sits in front of it as a stdio proxy (the head's image carries `/app/browser-guard`, copied from `guard` by the overlay build, LOR-766; nothing of a checkout is mounted into the head),
-so every mutating call (`click`, `fill_form`, `evaluate_script`, `upload_file`, `navigate_page`,
-...) is cleared with `escalation` service before it reaches Chrome, and a refusal
-comes back as a tool error the model has to report instead of a click it already made
-(LOR-240). Reads pass straight through, so Vera's eyes cost nothing. Without the shim
-the gate would depend on the model choosing to ask, which is not a gate.
+A browser mount is a stdio server whose command is the shim, with the profile's DevTools address after the `--`. The first mount is the `chat` voice's own profile; a client voice reaches its own profile through a sibling mount (`docs/servers/browser-profile.md`).
+
+```yaml
+features:
+  browser: true
+  escalation: true
+servers:
+  - name: browser
+    transport:
+      kind: stdio
+      command: node
+      args:
+        - /app/browser-guard/mcp-shim.mjs
+        - --secret-tools            # optional: fill_secret ("A password the person types outside the chat")
+        - --page-frames             # optional: a picture of each page the agent changed
+        - "--"
+        - node
+        - /app/data/mcp/node_modules/chrome-devtools-mcp/build/src/bin/chrome-devtools-mcp.js
+        - --browserUrl
+        - http://127.0.0.1:9391
+        - --no-usage-statistics
+    auth: { kind: none }
+    chatMenu: false
+    timeout: 120000
+    identity: main
+```
+
+The renderer sets `sequential: true` on every browser mount, so the head runs the calls of one model step to that mount one at a time: a click, a type and a snapshot written in one step would otherwise act on the wrong page state. `--categoryExtensions` and `--categoryPwa` stay off because both need a pipe connection, which `browserUrl` does not give.
+
+## The tool set and the shim
+
+The mount offers the full `chrome-devtools-mcp` tool set: clicking, typing, filling forms, uploading, the console, the network and `evaluate_script`. Half the real tasks (a React toggle that ignores an in-page click, a form behind a modal, reading why a request failed) are impossible without it. So the containment is not "the tool cannot do it": it is the confirmation gate on an irreversible or money-moving action, and the fact that profiles are off by default and started on demand by the browser broker, which waits when the box is short on memory and stops a profile nobody has used for a while. The gate asks only when a call moves money, deletes, sends in the person's name, rotates a key or goes live, and it reads what the call acts on, never which tabs happen to be open ("What the gate asks about", below). Everything else, reading a billing or invoice page included, runs without a question.
+
+The server speaks stdio only, so it runs inside the head's container and reaches Chrome over host networking. The installation has no Chrome of the box's to attach to: its browser mounts front the browser container's own HTTP face through `mcp-http-client.mjs`, and nothing is installed into the data volume. `guard/mcp-shim.mjs` sits in front of it as a stdio proxy, so every mutating call (`click`, `fill_form`, `evaluate_script`, `upload_file`, `navigate_page`, ...) is cleared with the escalation service before it reaches Chrome, and a refusal comes back as a tool error the model has to report instead of a click it already made. Reads pass straight through. Without the shim the gate would depend on the model choosing to ask, which is not a gate.
 
 ### Confirming a browser action in the chat
 
 A gated call of a browser mount (`browser`, `browser-<profile>`; the tools in the shim's `MUTATING` set) is asked in
 the chat, inside the live browser card of that profile, through LibreChat's own tool-approval pause. Nothing is
-created as a gate, no decision page exists for it, and the push the owner gets only opens the chat.
+created as a gate, no decision page exists for it, and the push the person gets only opens the chat.
 
 Both routes need the shared key described under "Accepted residual risk" below.
 
@@ -60,20 +72,20 @@ Both routes need the shared key described under "Accepted residual risk" below.
    be asked, because a hook that throws fails open in the SDK. Edit and free-text answers are not offered: the yes is
    bound to the exact call asked about. The arguments it sends are the ones the browser server will receive: the head's
    own `intent` argument (the fork's `describeIntent`, stripped before every MCP call) is dropped first, or the yes is
-   recorded against a hash the shim never computes and the approved call is refused (measured on 2026-10-15).
+   recorded against a hash the shim never computes and the approved call is refused.
 2. **`/browser-gate/preflight`** (`browser-gate-route.mjs`) takes `{ server, cdpPort, tool, args, toolUseId,
    conversationId, userId, initiator: "person" }`, reads the profile's pages itself from `127.0.0.1:<cdpPort>/json/list`
    (type `page`, `{ url, title }`, exactly as the shim reads them, so the call hash is the one `decide` will compute), runs
    the same classifier, and answers `allow` (not gated, or already approved once), `ask` (`reason` is one sentence in the
    tenant's language, plus `class` and `host`) or `deny` (the same call was declined in the last 30 minutes, or the request
-   is malformed). **It is idempotent per `toolUseId`, for the same call** (a stored ask is replayed only to a preflight with the same tool and arguments; any other call under that id is `deny`): the SDK runs the hooks again when it resumes the paused call, and the resume fails if the reason changed. **A question is put once (LOR-595).** An ask still unanswered replays the same bytes, with no second push and no second audit row. Once it is answered, the replay no longer asks: a yes still standing answers `allow` (the shim spends it, once), a yes already spent or lapsed answers `deny` ("already answered"), and a no keeps replaying its stored ask on purpose (the SDK serves the answer from its resume value, so no card is drawn, and a `deny` would drop the call from a parallel batch and make the SDK refuse its approved siblings). A second tool-use id for an action whose ask is still unanswered, in the same conversation, **and younger than 2 minutes** (`BROWSER_DEDUPE_MS`), is answered `deny` ("already waiting for an answer in the chat"): the same action under two ids shares one question, one push and one audit row. A pause holds its run, so a duplicate arrives within moments of the first; an unanswered ask older than that belongs to a run that was stopped, expired or died, and a new ask supersedes it (the old one is dropped) instead of being refused for the 6 hours the ask is remembered. A spent yes answers `deny` on purpose: the hooks of a paused batch all run again on resume before any call executes, so a spent yes is only met by a hook that runs after the call was executed (not checked against the SDK's batch replay on the live head: the route's order is pinned by `browser-gate-route.test.mjs`). Once the first is answered and spent, the same action asked anew is a new question. The fork's resume route is idempotent the same way (`docs/fork.md`, "Answering once"), so a repeated approve is not shown as "expired or already handled". The first ask stores `toolUseId -> { callHash, rules,
+   is malformed). **It is idempotent per `toolUseId`, for the same call** (a stored ask is replayed only to a preflight with the same tool and arguments; any other call under that id is `deny`): the SDK runs the hooks again when it resumes the paused call, and the resume fails if the reason changed. **A question is put once.** An ask still unanswered replays the same bytes, with no second push and no second audit row. Once it is answered, the replay no longer asks: a yes still standing answers `allow` (the shim spends it, once), a yes already spent or lapsed answers `deny` ("already answered"), and a no keeps replaying its stored ask on purpose (the SDK serves the answer from its resume value, so no card is drawn, and a `deny` would drop the call from a parallel batch and make the SDK refuse its approved siblings). A second tool-use id for an action whose ask is still unanswered, in the same conversation, **and younger than 2 minutes** (`BROWSER_DEDUPE_MS`), is answered `deny` ("already waiting for an answer in the chat"): the same action under two ids shares one question, one push and one audit row. A pause holds its run, so a duplicate arrives within moments of the first; an unanswered ask older than that belongs to a run that was stopped, expired or died, and a new ask supersedes it (the old one is dropped) instead of being refused for the 6 hours the ask is remembered. A spent yes answers `deny` on purpose: the hooks of a paused batch all run again on resume before any call executes, so a spent yes is only met by a hook that runs after the call was executed (not checked against the SDK's batch replay on the live head: the route's order is pinned by `browser-gate-route.test.mjs`). Once the first is answered and spent, the same action asked anew is a new question. The fork's resume route is idempotent the same way (`docs/fork.md`, "Answering once"), so a repeated approve is not shown as "expired or already handled". The first ask stores `toolUseId -> { callHash, rules,
    conversationId, userId, ... }` in memory, writes one audit row and sends **one** Web Push through
    `pushToSubscribers` (the chat's own presence routing: a phone is held behind an active desktop, since the question is in the chat) with `{ from, text, conversationId, url: "/c/<conversationId>", tag: "browser-ask-<toolUseId>" }`; `text` names the action without
    a subject and the host ("Question, tap to answer in the chat: OK to click on dashboard.example.com?"), never a decision link; a screen handoff or a password request is the other kind of push and starts "Take over the screen" or names the password, and carries a link, so the two are not confusable on a lock screen. The service
    worker (`client/sw/tenant-push.js`) opens an absolute `url` in a window of its own and ignores a relative one, so
    this one is only a hint: the tap navigates a chat tab to `/c/<conversationId>` from `conversationId`. The
    answer in step 3 closes this push on every device (`close` in `createBrowserGateRoute`, tag
-   `browser-ask-<toolUseId>`, LOR-600), and so does opening the conversation or tapping the notification.
+   `browser-ask-<toolUseId>`), and so does opening the conversation or tapping the notification.
 3. **The owner answers in the card.** The pause is the head's own (`action_requests[].description` carries the hook's reason).
    When the answer comes in, the fork's resume path posts `POST /browser-gate/chat-decision` with `{ toolUseId, decision:
    "approve" | "reject", conversationId, userId }` for every browser call of the action, before the run resumes (2 s,
@@ -89,12 +101,12 @@ Both routes need the shared key described under "Accepted residual risk" below.
 The answer is **a yes for that call only**: a retry with a different argument, another page open, or another rule matching is
 asked again, and `BROWSER_APPROVAL_MS` bounds how long an unused yes stays valid. `BROWSER_ASK_MS` (6 hours) is how long an ask is remembered for `chat-decision` and for the idempotent replay.
 
-#### Several users (LOR-637)
+#### Several users
 
 The two head routes need the signed identity (`x-vera-identity`, audience `escalation`,
 capability `browser.use`, `docs/multi-user.md`) as well as the shared key; without it they answer 401, and an account
 without `browser.use` 403. The hook signs it from the context the head gives it (`userId` and `userEmail`, with
-`VERA_IDENTITY_KEY` from the head's environment: `browser-guard/identity-header.mjs`, a signer kept to `node:crypto`
+`VERA_IDENTITY_KEY` from the head's environment: `guard/identity-header.mjs`, a signer kept to `node:crypto`
 because the head's container mounts only that directory). The user id in the request body is not read: the question is
 stored under the identity's user, only that user's `chat-decision` is accepted (another user gets "no such question", the
 answer an unknown question gets), its push goes to that user's devices alone and the close after the answer likewise
@@ -103,25 +115,21 @@ with an `owner` is that user's alone) is denied before anything is asked, and so
 own (`mountOfProfile`). With one user none of this applies: no identity is needed, the body's user id keys the question,
 and the push and the close are called as before.
 
-### The classifier reads Italian too (LOR-528)
+### The classifier reads Italian too
 
 `src/services/escalation/browser-gate.mjs` carries the Italian wording beside the English in every
 class (`bonifico`, `rimborso`, `elimina account`, `conferma ordine`, `paga`, `acquista`, a
 bare `Ordina`) and in the money-surface list (Italian banks and payment apps, `/pagamenti`,
-`/bonifici`, `/abbonamenti`), which since LOR-594 only `evaluate_script`, `upload_file` and `fill_secret` still read. Both the straight and the typographic apostrophe are folded before matching (in the escalation service and in the shim's pre-filter), so `Conferma l’ordine` and `Annulla l'abbonamento` are gated. A `purchase` class exists now for the buy/pay buttons neither
+`/bonifici`, `/abbonamenti`), which only `evaluate_script`, `upload_file` and `fill_secret` still read. Both the straight and the typographic apostrophe are folded before matching (in the escalation service and in the shim's pre-filter), so `Conferma l’ordine` and `Annulla l'abbonamento` are gated. A `purchase` class exists now for the buy/pay buttons neither
 language had. The patterns are anchored so `Pagina iniziale`, `Ordinamento`, `Ordina per
 prezzo`, `Busta paga`, `Buste paga`, `Gli abbonati` and `Acquisti recenti` pass (`Abbonati` is gated only as a whole label, or followed by `ora`/`alla`); `src/services/escalation/browser-gate.it.test.mjs`
 holds the corpus of gated and passing strings and the two misses it accepts on purpose, each
 with its reason.
 
-### What the gate asks about (LOR-594)
+### What the gate asks about
 
-The owner's list is payments, purchases and transfers, deleting an account or data, sending a message or a
-post in their name, rotating a key and switching a service to live. Before LOR-594 the gate read the open
-tabs instead: any tab matching `RISKY_SURFACE` (a billing console, a bank, `console.aws.`) made EVERY mutating call a
-question, and a navigation to `https://billing-cost.console.example.com/...` matched `billing-paths` because the
-`/` before `billing` was the `//` of the scheme. On 2026-10-15 that was 45 questions in about 40 minutes of reading
-invoices, all approved in 3 to 5 seconds, none of them a payment. The rule now lives in one pure function,
+The gate's list is payments, purchases and transfers, deleting an account or data, sending a message or a
+post in their name, rotating a key and switching a service to live. The gate reads what a call acts on and never the open tabs (a tab on a billing console would otherwise turn every mutating call into a question). The rule lives in one pure function,
 `judgeCall` in `guard/gate-rules.mjs`, which the service classifies with and the shim pre-filters with
 (same function, patterns from `/browser-gate/policy`, so a candidate is exactly a call the service would hold):
 
@@ -131,8 +139,8 @@ invoices, all approved in 3 to 5 seconds, none of them a payment. The rule now l
 | `click`, `drag` | the label of the element, resolved from the newest snapshot that named its uid, plus the dialog or form it sits in, matches one of the six classes (Italian and English); or it is a bare `Send`/`Invia`/`Pubblica`... on a compose page. A `Cancel`/`Annulla` button does not inherit its dialog's words. |
 | a uid the guard holds no label for (`click`, `drag`) | **asks, once the profile has been snapshotted in this shim's life** (class `unresolvedElement`: fail closed). Before the first snapshot there are no uids, so it goes through unless an open page's PATH is itself an action page (`/checkout`, `/payouts`, `/transfers`, `/bonifici`, `/cassa`, `/delete-account`, `/elimina-account`, `/settings/danger`, `/api-keys`...; the host is never evidence). |
 | `press_key`, `handle_dialog` | a call with no uid asks only on an action page (a key that presses no button, `Tab` or an arrow, never asks), except that **Enter, Return, space** (alone or in a chord) and a `type_text` with a `submitKey` press whatever has the keyboard and nothing names it. They ask when a button the keyboard could press matches a class (`Paga ora`, `Delete account`) or is a bare Send on a compose page, or a commit verb on an action page (below). An Enter whose buttons the guard can list is judged through them alone, so it does not ask on the page just for being an action page; an Enter with no button to read still does. Which buttons: where the keyboard is is the element the last `click`/`fill` acted on, if that came after the newest snapshot, else the one the snapshot marks `focused`. A focused **button** is the only one; a focused **search box**, a combobox named for a search, or anything inside a `search` landmark presses none (Gmail's search never asks however many `Elimina` buttons the inbox has); a field inside a form, dialog or region presses the buttons of the nearest form or dialog (else region), nested ones included, so a card field asks through its form's `Paga` and not through the saved-card `Elimina` elsewhere; with no focus found, or a field in no container, every button of the page counts. |
-| `fill`, `fill_form`, `type_text` | the value is a Luhn-valid card number, or the field is labelled as a card field (`Card number`, `CVV`, `Numero di carta`), or the text matches `sendOnBehalf`/`purchase` in a compose context. **An IBAN, an amount, a name or a routing number does not ask** (LOR-1141): filling a form moves nothing until it is submitted, so the ask is on the click that submits. A field the guard cannot resolve does not ask on a fill either. A search box or a login form never asks. A `type_text` with a `submitKey` is a submit and is judged as an Enter (above). |
-| a click, Enter or dialog answer on a commit verb, on an action page (LOR-1141) | **asks** (rule `label:commit-on-action-page`, class `moneyActionPage`): the label of the element is a commit verb (`Conferma`, `Confirm`, `Autorizza`, `Authorize`, `Paga`, `Pay`, `Esegui`, `Execute`, `Invia`, `Send`, `Submit`, `Acquista`, `Buy`, `Purchase`, `Place order`, `Ordina`, `Completa`, `Complete`; whole word, any case, trailing words allowed: `Conferma bonifico`) and the page it acts on (the page of the newest snapshot, else the pages the call names) has an action path such as `/bonifico/`, `/checkout` or `/payouts`. This is the click that moves the money on a bank's transfer page, whose button says only `CONFERMA` and matches none of the six classes. A step that only leads to a summary (`Prosegui`, `Continua`, `Avanti`) is not a commit verb; a back-out label (`Annulla`, `Indietro`) never asks. |
+| `fill`, `fill_form`, `type_text` | the value is a Luhn-valid card number, or the field is labelled as a card field (`Card number`, `CVV`, `Numero di carta`), or the text matches `sendOnBehalf`/`purchase` in a compose context. **An IBAN, an amount, a name or a routing number does not ask**: filling a form moves nothing until it is submitted, so the ask is on the click that submits. A field the guard cannot resolve does not ask on a fill either. A search box or a login form never asks. A `type_text` with a `submitKey` is a submit and is judged as an Enter (above). |
+| a click, Enter or dialog answer on a commit verb, on an action page | **asks** (rule `label:commit-on-action-page`, class `moneyActionPage`): the label of the element is a commit verb (`Conferma`, `Confirm`, `Autorizza`, `Authorize`, `Paga`, `Pay`, `Esegui`, `Execute`, `Invia`, `Send`, `Submit`, `Acquista`, `Buy`, `Purchase`, `Place order`, `Ordina`, `Completa`, `Complete`; whole word, any case, trailing words allowed: `Conferma bonifico`) and the page it acts on (the page of the newest snapshot, else the pages the call names) has an action path such as `/bonifico/`, `/checkout` or `/payouts`. This is the click that moves the money on a bank's transfer page, whose button says only `CONFERMA` and matches none of the six classes. A step that only leads to a summary (`Prosegui`, `Continua`, `Avanti`) is not a commit verb; a back-out label (`Annulla`, `Indietro`) never asks. |
 | `evaluate_script`, `upload_file`, `fill_secret` | unchanged: a class in the call, or a money surface (`RISKY_SURFACE`) among the open pages. They carry no label and can do anything. |
 
 **Labels.** The shim reads every successful result of a tool that can carry a tree (`take_snapshot`, `wait_for`, which always
@@ -174,12 +182,12 @@ candidate; a preflight that errors is a `deny`.
 never ask there. On a `button`, a PLURAL noun as the WHOLE label (`Pagamenti`, `Payments`, `Fatture`, `Ordini`) is a section name too, a SINGULAR one
 (`Pagamento`, `Payment`, `Bonifico`, `Ordine`, `Order`) is how a checkout labels its submit and asks, and any other button label is
 judged by the classes as before (`Paga`, `Effettua il pagamento`, `Conferma bonifico` ask). Any role that is not a button counts as a section name here. A dialog or form
-name counts toward a bare `Confirm` only when it has action wording itself. A label that only names a record of past payments (`Cronologia pagamenti`, `Payment history`, `Storico pagamenti`, `Ricevute`, `Receipts`) is a section name on a button too, unless it also carries action wording (`Cancella cronologia pagamenti` asks). The question in the chat names the clicked element from the profile's last snapshot (`Posso fare clic su «Paga ora»?`) and falls back to the site when the card has no label for it.
+name counts toward a bare `Confirm` only when it has action wording itself. A label that only names a record of past payments (`Cronologia pagamenti`, `Payment history`, `Storico pagamenti`, `Ricevute`, `Receipts`) is a section name on a button too, unless it also carries action wording (`Cancella cronologia pagamenti` asks). The question in the chat names the clicked element from the profile's last snapshot (`Posso fare clic su "Paga ora"?`) and falls back to the site when the card has no label for it.
 
-### An answer is bound to the call it was given for (LOR-513)
+### An answer is bound to the call it was given for
 
 The gate's memory lives in `src/services/escalation/call-binding.mjs`, behind
-`browser-gate-route.mjs` (the decision `server.mjs`'s `/browser-gate` route used to hold inline).
+`browser-gate-route.mjs` .
 
 - **A decline** is stored under an equivalence hash of the action: the tool, the page it acts on
   (the origin the call's page list gives; a navigation that names a URL is its own target, while reload, back and forward keep the page), and the
@@ -189,12 +197,12 @@ The gate's memory lives in `src/services/escalation/call-binding.mjs`, behind
   order and English/Italian stopwords ignored, letters of any script kept with their combining marks (only Latin accents fold), a number such as `1.5` kept whole, URLs
   keeping their query minus tracking parameters and their fragment. A script body keeps every
   token in order. The same hash is refused for `BROWSER_DECLINE_MS` (30 minutes) with no new
-  question, and the refusal the model reads says the owner declined and that rewording does not change
-  it. Only the owner's "no" in the chat counts as a decline. A later yes for the same class on the same
-  site lifts the declines recorded under it, which is the owner's way to change their mind after an
+  question, and the refusal the model reads says the person declined and that rewording does not change
+  it. Only the person's "no" in the chat counts as a decline. A later yes for the same class on the same
+  site lifts the declines recorded under it, which is the person's way to change their mind after an
   accidental "no".
-- **An approval is one-shot, for one call.** The owner's yes in the chat (`chat-decision`, below) is stored
-  under the same equivalence hash as a decline, with the names of every rule that matched the call the owner
+- **An approval is one-shot, for one call.** The person's yes in the chat (`chat-decision`, below) is stored
+  under the same equivalence hash as a decline, with the names of every rule that matched the call the person
   said yes to (`class:<name>` for each class, `risky:<name>` for the money-surface patterns, `page:action-path`,
   `value:card`, `field:payment`, `label:send` and `label:commit-on-action-page` from `gate-rules.mjs`, all from
   `matchedRules`; each pattern has a stable name, never a position). It lives `BROWSER_APPROVAL_MS`
@@ -208,17 +216,16 @@ The gate's memory lives in `src/services/escalation/call-binding.mjs`, behind
 Both tables are in memory: a restart of the escalation service
 forgets them.
 
-### One audit row per gated decision (LOR-514)
+### One audit row per gated decision
 
 `src/services/escalation/decision-log.mjs` is the answer to "what ran while I was away": an
 append-only JSONL, `~/.local/state/agent-escalation/browser-decisions.jsonl` (0600, next to the
 escalation service's `state.json`; `BROWSER_DECISION_LOG` moves it), rotated by size
-(`BROWSER_DECISION_LOG_MAX_BYTES`, 5 MiB, five segments). It is a host file rather than LOR-421's
-Mongo `AuditLog` on purpose: that one guards the head's own events, and the gate must keep
+(`BROWSER_DECISION_LOG_MAX_BYTES`, 5 MiB, five segments). It is a host file rather than a Mongo `AuditLog` on purpose: that one guards the head's own events, and the gate must keep
 deciding when Mongo is down. Append-only here means opened with `O_APPEND` and never rewritten;
 it does not protect against the account that owns the file.
 
-A row is `event` (`call`, `answer`, `outcome`, or `secret`, LOR-522), `tool`, `class`, `target` (URL without query,
+A row is `event` (`call`, `answer`, `outcome`, or `secret`), `tool`, `class`, `target` (URL without query,
 snapshot uid, open hosts), `verdict` (`allowed`, `gated`, `refused`, `approved`, `declined`),
 `outcome` (`ok` or `failed`, on outcome rows), `initiator`, `runId`, a prefix of an HMAC of the
 arguments (key in `<log>.key`, 0600, beside the log, exactly 32 bytes or the append refuses; created atomically) and their length. A torn write is truncated back before the append throws. Path segments that look like
@@ -240,7 +247,7 @@ password appears.
   because a worker reaches a profile through the broker's raw door and does not pass through this shim.
 - **Accepted residual risk.** `/browser-gate` has always been an unauthenticated loopback
   endpoint (the shim runs in a host-networked container, so a secret would have to live in that
-  container's environment too). `/browser-gate/outcome` and `/browser-gate/snapshot` (LOR-594: a process that can post one can blind the head's
+  container's environment too). `/browser-gate/outcome` and `/browser-gate/snapshot` (a process that can post one can blind the head's
   hook, which then lets a click through; the shim's own `decide` still holds the call, and a hook that was blinded is answered with
   `labelsStale`, so this cannot make a gated call run) are no
   weaker: they accept `application/json` only (which a web page's cross-origin POST cannot send),
@@ -248,7 +255,7 @@ password appears.
   signal the detector can emit, and capped strings. A local process that can reach 127.0.0.1:8321
   can still write rows under an initiator it picks, so the label is the shim's word, not proof
   against a hostile process on the box.
-  `/browser-gate/preflight`, `/browser-gate/chat-decision`, `/browser-gate/challenge` and `/browser-gate/secret/*` are different (LOR-658 moved the last two here: any local process could make the service ask a profile's owner for a password or raise a handoff in their name): the second can grant a
+  `/browser-gate/preflight`, `/browser-gate/chat-decision`, `/browser-gate/challenge` and `/browser-gate/secret/*` are different (any local process could otherwise make the service ask a profile's owner for a password or raise a handoff in their name): the second can grant a
   gated action, and the ids they carry (a tool-use id, a conversation id) are not secret, since the model
   sees the first and the push carries the second. All of them therefore demand the header `x-browser-gate-key`
   (constant-time compare, `403` without or with a wrong one). `veractl render` creates
@@ -267,25 +274,23 @@ Only calls that reach `/browser-gate` (or `/browser-gate/preflight`, when it ask
 (`judgeCall` on the patterns `/browser-gate/policy` serves, the function the service classifies with) passes without asking, and a call refused because the service was unreachable, leave none.
 Shipping the log anywhere else is out of scope.
 
-### How a gate reaches the owner's phone, and where it is answered (LOR-585)
+### How a gate reaches the person's phone, and where it is answered
 
 A browser confirmation is not one of these any more: it is asked in the chat (the next section). The text
 below covers handoffs, password requests and a worker's questions.
 
-Every question that must reach the owner outside the chat (a screen handoff, a password request, a
+Every question that must reach the person outside the chat (a screen handoff, a password request, a
 gate a dispatched worker opened) is a gate in the escalation service's own store (one file per gate under
 `~/.local/state/agent-escalation/gates/`), and `escalation` service turns each new
-pending one into a Web Push. Nothing is written to Linear and nothing is read back from it: the
-an earlier tracker integration's OAuth apps, their webhooks and the `/escalation/` tunnel
-route are gone.
+pending one into a Web Push.
 
 - **Which gates.** `src/services/escalation/gate-routing.mjs`: every pending gate in the store. One that
   names a dispatch run (its `runId`, or the run whose record holds it) carries that run's conversation
   and, when the head's task panel can answer it, opens that panel; the service's own (no run) and one the
-  run's panel cannot answer open a question card in the head (LOR-673).
+  run's panel cannot answer open a question card in the head.
 - **The push.** `gate-delivery.mjs` calls `pushToEveryDevice` in `src/services/dispatch/librechat-say.mjs`:
   every recorded subscription, whatever the presence file says (the chat's routing would hold a phone behind
-  an active desktop, and a question has to reach the device in the owner's hand), dead subscriptions pruned.
+  an active desktop, and a question has to reach the device in the person's hand), dead subscriptions pruned.
   The payload is `{ from, text, path, tag, conversationId? }`: `text` is the question's first paragraph as
   plain text with every address removed, `path` is **a path of the head's own app, never an address**
   (`src/shared/push-path.mjs`: `/c/<conversation>?task=<run>` for a run's panel,
@@ -293,9 +298,9 @@ route are gone.
   `tag` is `gate-<gateId>` (`run-<run>` for a run's panel). `librechat-say.mjs` refuses a payload with a `url` or
   a `path` that leaves the origin, and the service worker (`client/sw/tenant-push.js`) opens or focuses the
   installed app on the path and nothing else. `deliver()` returns the tag and `server.mjs` keeps it in
-  `postedGates`, because the tag is also how the notification is taken off the owner's other devices when
+  `postedGates`, because the tag is also how the notification is taken off the person's other devices when
   the gate is answered or ends with its run: `gate-close.mjs` sends one close push per answered gate, once
-  (`closedAt`), from the answer itself and again from the poll (LOR-600, `docs/fork.md`, "Closing a
+  (`closedAt`), from the answer itself and again from the poll (`docs/fork.md`, "Closing a
   notification once it is handled"). Zero recorded subscriptions or zero devices reached is a failed
   delivery: the gate shows in `/health` (`stuckGates`) after a minute and `veractl doctor` fails
   `escalation-gates`.
@@ -307,14 +312,13 @@ route are gone.
   panel) and `gateBroker.resolve`. A gate already answered elsewhere, or expired, is said to be and nothing is
   resolved. The head's session and the signed identity are the proof of who answers; there is no link to spend.
 - **Nothing to leak.** A push carries a path, so there is no credential in it, in a conversation, in a log line
-  or in a gate record to leak or to revoke (the one-time decision page and its link files are gone, LOR-673).
-  `state.json` keeps `gateId -> { runId, decisionId: "head", postedAt, resolvedAt? }`; a record written
-  before the cutover that still names a link is dropped on load while its gate is pending, and delivered again
+  or in a gate record to leak or to revoke .
+  `state.json` keeps `gateId -> { runId, decisionId: "head", postedAt, resolvedAt? }`; a record that still names a link is dropped on load while its gate is pending, and delivered again
   as a path.
 
-### A bot challenge raises its own handoff (LOR-518)
+### A bot challenge raises its own handoff
 
-Whether to ask for a handoff on a Cloudflare or captcha wall used to be the model's call. Now the
+Whether to ask for a handoff on a Cloudflare or captcha wall is not the model's call: the
 shim scans the text of what `navigate_page`, `new_page`, `select_page`, `take_snapshot`,
 `evaluate_script` and `list_pages` return with `guard/challenge-detect.mjs`, a
 pure function that mounts beside the shim (it imports nothing: the shim runs in the container).
@@ -328,7 +332,7 @@ It never solves or touches a challenge.
 - **Phrases**, English and Italian ("Verify you are human", "Verifica di essere umano", "Attendi
   mentre verifichiamo il browser", "Confermi di essere una persona", "Non sono un robot"): a hit
   only on a short text (2500 characters) or in the first 300, so an article about captchas does
-  not ring the owner's phone. Ordinary-language phrases ("Just a moment", "Un momento", "Controllo di
+  not ring the person's phone. Ordinary-language phrases ("Just a moment", "Un momento", "Controllo di
   sicurezza") also need a second cue from the same wall. A short page whose heading says
   "Controllo di sicurezza" and also says "verifica" is therefore a hit; that is the accepted
   false positive, and it costs one phone notification.
@@ -337,13 +341,13 @@ On a hit the shim posts the tool, the signal and the profile's CDP port to
 `/browser-gate/challenge`; `browser-gate-route.mjs` resolves the profile from the port through
 `browserProfiles.list`, calls `requestHandoff` in `handoff.mjs` (`requestedBy: browser-guard`),
 and remembers the open handoff per profile, then a cooldown after it closes
-(`BROWSER_CHALLENGE_COOLDOWN_MS`, 15 minutes), so a snapshot taken while the owner is on it, or of a page
+(`BROWSER_CHALLENGE_COOLDOWN_MS`, 15 minutes), so a snapshot taken while the person is on it, or of a page
 that permanently carries a challenge-looking string, raises nothing more. The route checks the
 report's signal against the detector's list and ignores one it does not know. The tool result the model gets keeps the page text and gains one line: a handoff was raised
-(or why not), that the model must not touch the wall, and that it waits for the owner. The decision log
+(or why not), that the model must not touch the wall, and that it waits for the person. The decision log
 gets a `botChallenge` row.
 
-### A password the person types outside the chat (LOR-522)
+### A password the person types outside the chat
 
 **Off by default. Switch it on per mount with `--secret-tools` before the `--` (or `BROWSER_SECRET=1` in the
 shim's environment), after reading "Not covered" below.** A tenant's `env:` takes credential names, never
@@ -376,7 +380,7 @@ ports (cheap, and it closes a pattern that is not about passwords), and `openPag
 
 Which mounts: a mount whose voice logs in to third-party portals while a person is reachable on their phone and a
 tenant with the escalation service running (`/health`), because the request
-refuses without it. Start with one client mount (`browser-acme` or `browser-studio`), not the personal
+refuses without it. Start with one client mount (for example `browser-client`), not the personal
 profile: a site that registers its own service worker cannot be asked on at all (rule 4), and the personal
 profile has the most such sites and the most logged-in state to lose to anything listed under "Not covered".
 Container mounts work the same way (the container's front serves `/json/list` with the target types).
@@ -397,7 +401,7 @@ forwarded):
 - `request_secret({ uid, label, reason })` (plus `pageId` when the browser server requires one,
   chrome-devtools-mcp 1.9 and later unless `--no-page-id-routing`) pins ONE password field of a
   page, notifies the person through the same gate store and push the handoff
-  uses (a card in the head, LOR-672), and returns a request id and a status. Nothing else.
+  uses (a card in the head), and returns a request id and a status. Nothing else.
 - `fill_secret({ requestId })` waits (`BROWSER_SECRET_WAIT_MS`, 45 s; the model calls it again if
   the person has not answered) and, once they have submitted, types the value into the pinned field in one
   in-page call and returns only its length.
@@ -520,7 +524,7 @@ lists (matched against the END of the line, each address used once) and the addr
 every page the port lists. The two sides print one tab differently in three ordinary cases, and each is
 allowed for, because otherwise the listing could not be confirmed and a request, the first-call sweep and
 every hold check would be refused for as long as the tab existed: the fragment (the comparison is up to
-`#`, so a page that rewrites its own every 20 ms still confirms; measured 6 reads in 20 before), a
+`#`, so a page that rewrites its own every 20 ms still confirms), a
 `view-source:` tab (the port keeps the prefix), and a tab showing a navigation error (the MCP prints
 `chrome-error://chromewebdata/`, the port lists the address that failed; such a line takes one leftover port
 entry and has no web origin, so nothing can be requested on it). A title may hold U+2028 or U+2029 (a dot
@@ -582,11 +586,11 @@ changes nothing.
 page (a `WeakRef` to the field and a comparison closure under a `Symbol.for("vera.secret.<nonce>")`
 key) survives the shim that made it. On its first call a shim looks for those on every web page (all
 tabs at once under one deadline of `BROWSER_INTERNAL_SWEEP_TAB_MS` (2.5 s) plus 250 ms per tab, since the
-browser server runs calls one at a time (about 115 ms each measured), with a log line for any tab that did not
+browser server runs calls one at a time, with a log line for any tab that did not
 answer; one call when the browser server has no page ids), clears the field each one points at and every input that holds the value, and deletes
 the records, before the model can read the field or toggle it into view (`sweepFn`). It is attempted
 ONCE per shim whatever the outcome: a browser server that cannot list its pages costs the first call
-that bounded wait and no other call anything (measured with a fake whose own `list_pages` never answers:
+that bounded wait and no other call anything (with a browser server whose own `list_pages` never answers,
 every ordinary call and `new_page` stay within a few milliseconds of base). When the listing failed,
 the one thing that could read such a field is refused until a sweep works: a call that runs script
 (`evaluate_script`, an init script, a script address) retries the sweep at most once a minute
@@ -597,7 +601,7 @@ between a crash and the next shim's first call the value is in the page; and the
 forgotten the filter, so the copies a page made elsewhere are no longer looked for (the same loss as
 the end of a hold). A page can forge such a record: that gets its own field cleared and nothing else.
 A second shim on the same profile clears a live hold of the first, which breaks that login and leaks
-nothing; the shims of `chat` and `studio` are different profiles.
+nothing; the shims of two voices' mounts are different profiles.
 
 **The origin is the browser's, not the page's.** What the person is shown and what is pinned is the
 address `list_pages` prints from the CDP target. The in-page `location.origin` (read directly, with
@@ -631,7 +635,7 @@ drop), so `fill_secret` and the egress filter below are unchanged. The card keep
 DOM node, never in React state, a cache entry or a log line, and clears it on send; the field is
 `type=password autocomplete=one-time-code` with the common password managers' opt-outs
 (`data-lpignore`, `data-1p-ignore`, `data-bwignore`) because Chrome ignores `autocomplete=off` on a password field:
-measured on Android Chrome on 2026-10-20, a field marked `off` drew "Aggiornare la password?" after the send, offering
+on Android Chrome, a field marked `off` drew "Aggiornare la password?" after the send, offering
 to store the client password in the person's synced password manager, and the same field marked `one-time-code`
 drew no prompt. The card is in the head's locale (`client/src/locales`); the gate's own sentence, which is the
 push text, is in the tenant's `locale` (`chatStrings(tenantLocale())`). A person who cancels in the card cancels
@@ -655,8 +659,8 @@ Three layers close it, and the first is the one that holds:
   `claim`; a wrong or missing key is answered exactly like an unknown request;
 - every `/browser-gate*` route refuses a request that carries an `Origin` or a `Sec-Fetch-Site`
   header, which a browser states on a POST and on most fetches to a loopback address, and the
-  shim's Node `fetch` never sends. Chrome sends NEITHER for some spellings (measured on Chrome 154:
-  `0.0.0.0`, `[::ffff:127.0.0.1]`), so this layer alone is not a boundary;
+  shim's Node `fetch` never sends. Chrome sends NEITHER for some spellings (`0.0.0.0` and
+  `[::ffff:127.0.0.1]` among them), so this layer alone is not a boundary;
 - every `/browser-gate*` route also refuses a `Host` that is not exactly `127.0.0.1:<port>` or
   `localhost:<port>` (the shim's is the first), which closes those spellings. Both checks are in
   `server.mjs`, before any route reads the request.
@@ -676,7 +680,7 @@ against another process of the same uid: on this box the live shims run as `dev`
 a coding agent with a shell as the same uid, is such a process, and a worker is a tool the chat voice
 holds, so **dispatch workers are inside this feature's trust boundary today**. The same process can
 read the value itself out of the memory of the escalation service, of the shim, and of Chrome, so no
-bearer key would change that; what would is the owner's call, and nothing here changes a system
+bearer key would change that; what would is an operator's decision, and nothing here changes a system
 setting: `kernel.yama.ptrace_scope=1` (a process may only read its own descendants' memory), or
 running the MCP processes under a uid the workers do not have. Binding the claim to the shim's pid
 through a unix socket with a peer-credential check was considered and not built: Node cannot read
@@ -722,7 +726,7 @@ resolves".
 **Password fields only (decision).** A text field's value appears in `take_snapshot` in the clear,
 so a non-password field is refused rather than masked: the model could read a one-time code or a
 username-like secret back from the next snapshot. A password field's value shows as bullets in a
-snapshot and in a screenshot (measured against Chrome 154 and chrome-devtools-mcp 1.10.1:
+snapshot and in a screenshot (for example
 `textbox "Password" ... value="••••••••••••••••••••••••"`). A login that uses a one-time code in a
 plain text field is not covered; the handoff is still the way.
 
@@ -754,7 +758,7 @@ the form is the control:
 - Chrome's own autofill on the person's phone: the field is inside the head, so Chrome may offer the saved
   sign-in password of the head itself (touch-to-fill, or the dropdown) when the field is focused, whatever its
   `autocomplete`; picking it would put the head's password into the client's page. The save prompt after a send
-  is not offered (`one-time-code`, measured on the earlier phone form 2026-10-20 and kept on the card's field);
+  is not offered (`one-time-code`, kept on the card's field);
   declining the sheet is the control.
 - The value passes through the head: the signed-in session posts it to the head's route
   (`api/server/routes/tenantAsks.js`), which hands it to the service in one loopback call, so it is in the
@@ -762,7 +766,7 @@ the form is the control:
   reads or prints the body, and `tenantAsks.spec.js` pins that) and, on a public hostname, it crosses the
   tunnel, where Cloudflare terminates TLS: the same trust the tenant already gives it for every chat message.
   The head's own page script can read the field: the head is the product's own code, and a browser profile
-  the model drives must not be signed in to the head (it would hold the owner's session, which can answer
+  the model drives must not be signed in to the head (it would hold the person's session, which can answer
   questions too; the same holds for the task panel's routes).
 - Availability, not secrecy: when the MCP's list of pages cannot be matched to the debugging port even
   after the allowances above (a page opened between the reads on every try, a target type the MCP hides),
@@ -833,7 +837,7 @@ telling a voice to use the tools for a login instead of asking in chat, is `surf
 in the agents corpus outside this repo and is not changed here; the tool descriptions say it on their
 own.
 
-**Proved how.** `src/services/escalation/secret-real-chrome.test.mjs` runs the model as the adversary
+**Tests.** `src/services/escalation/secret-real-chrome.test.mjs` runs the model as the adversary
 against the real escalation server, the real shim, a real headless Chrome and the real
 chrome-devtools-mcp (found through `CHROME_BIN` and `CHROME_DEVTOOLS_MCP`, or `google-chrome` on
 PATH and the npx cache; **it is skipped, with the reason, where there is neither**, so a box without
@@ -867,10 +871,9 @@ server: a plain name is listed and read, hostile names never reach it, and the v
 unregistered and gone, and that a title with U+2028, a tab rewriting its fragment, an error page and two parallel
 `new_page` calls still leave the listing confirmed.
 
-### A screenshot the model takes reaches it as a picture (LOR-591)
+### A screenshot the model takes reaches it as a picture
 
-Measured 2026-10-14 on the live head: every `take_screenshot` Vera took on 9 October was a PNG of 503 KB to 1.19 MB
-(670,000 to 1,590,000 base64 characters). The head's agent runtime folds a tool's image into the model's tool result
+A full-page or retina `take_screenshot` is a PNG of 0.5 to 1.2 MB (670,000 to 1,590,000 base64 characters). The head's agent runtime folds a tool's image into the model's tool result
 inside the same character budget as its text, `calculateMaxToolResultChars` in `@librechat/agents`, 400,000 at most, and
 an image over it is replaced by `[omitted 1 oversized atomic tool-content block: image_url]`: the person saw each picture
 as an attachment, and the model read only "Took a screenshot of the current page's viewport.". chrome-devtools-mcp also
@@ -881,12 +884,12 @@ quality 75 for the viewport and 50 for a full page (a lower quality the model as
 kept), and replaces an image that is still over 350,000 base64 characters with a sentence telling the model it did not
 see it and how to take a smaller one. A picture is never dropped on the way to the model without a word.
 
-### A picture of each page the agent changed (LOR-533)
+### A picture of each page the agent changed
 
 **Off by default. Switch it on per mount with `--page-frames` before the `--` (or `BROWSER_PAGE_FRAMES=1` in the shim's
-environment), after reading what it stores below.** The owner's choice of 2026-10-07 (option B, `docs/design/DECISIONS.md`): a turn in which Vera used its browser shows the page it is looking at, under the tool
+environment), after reading what it stores below.** A turn in which Vera used its browser shows the page it is looking at, under the tool
 call, without opening the handoff, which is an interactive screen and a phone notification rather than a glance.
-In a tenant's `tenant.yaml` it is one added line on each browser mount (`browser`, `browser-acme`, `browser-studio`; the owner's call of 2026-10-15, every profile, so each profile's browser card can show its picture):
+In a tenant's `tenant.yaml` it is one added line on each browser mount (every profile, so each profile's browser card can show its picture):
 
 ```yaml
       args:
@@ -897,7 +900,7 @@ In a tenant's `tenant.yaml` it is one added line on each browser mount (`browser
         # ...the browser server and its flags, as before
 ```
 
-The client mounts carry it beside `--secret-tools` (a picture of a client's portal is a copy of what the person sees, kept for 15 minutes in the container: the owner accepted that on 2026-10-15). `veractl render` copies a mount's `args` unchanged (`render-librechat.test.mjs` pins it for
+The client mounts carry it beside `--secret-tools` (a picture of a client's portal is a copy of what the person sees, kept for 15 minutes in the container: that is an accepted exposure). `veractl render` copies a mount's `args` unchanged (`render-librechat.test.mjs` pins it for
 `--secret-tools`, which is the same mechanism), and the flag needs no schema change: `args` is a list of strings. A new
 value is picked up by recreating the `api` container like any other mount change. Other spellings (`--frames`,
 `--page-frame`, `BROWSER_PAGE_FRAMES=0` or `true`, a flag after the `--`) do not switch it on.
@@ -909,12 +912,12 @@ call acted on** (the call's own `pageId`; for `new_page` the one `[selected]` li
 it already drives (`take_screenshot`, JPEG quality 70, a call made on the shim's own behalf and answered to the shim, never
 to the model), keeps it **out of the model's context**, and adds exactly one text line to that call's result:
 `frame: <32 lowercase hex characters> page: <n>`, 128 random bits and the `pageId` the call acted on (`frame: <id>` alone on a
-browser server that does not route by page, LOR-599). The result is otherwise the browser server's own, byte for byte.
+browser server that does not route by page). The result is otherwise the browser server's own, byte for byte.
 The model sees no image and no image tokens; it sees one extra short line, and the card maps *its own call* to *its own
 frame* and its own tab, so an old message never shows a newer page (a "latest frame of the profile" route would) and a
 turn across several tabs keeps one picture per tab (`docs/fork.md`, "The browser card").
 
-**The page is brought to the front first (LOR-599).** Measured 2026-10-15 on chrome-devtools-mcp 1.9.0 and Chrome 155:
+**The page is brought to the front first.** With chrome-devtools-mcp and Chrome:
 `Page.captureScreenshot` of a tab that is not the active one of its window is never answered, and the browser server holds its
 one tool lock while it waits. The shim's own step gave up after 8 s (`click: no frame, it took longer than 8000 ms` in the
 container's log) and the model's next call then stood behind the hung one: `list_pages` took over 120 s in the reproduction.
@@ -926,13 +929,13 @@ page's two calls. A page that cannot be brought forward has no frame.
 
 **Two side effects of bringing a page forward, and what the shim does about them.** The browser server selects the page it is told to bring
 forward, which moves the `[selected]` line the model reads in its page lists. With page routing a page tool without a `pageId` is refused by
-the server's own input check (measured: "Required at pageId"), so no call of the model can land on the page the shim selected; the shim
+the server's own input check ("Required at pageId"), so no call of the model can land on the page the shim selected; the shim
 still notes the selected page first and puts it back after the shot (`select_page` without `bringToFront`), unless a `select_page` of the
 model's own has moved it meanwhile, in which case that is left alone. And **the model's own `take_screenshot` of a tab that is not in
 front**, which had the same hang and the same lock stall, now goes through the same step: on a mount with `--page-frames` or
 `--secret-tools`, with page routing, and only when the same fail-closed handoff check says nobody drives the profile, the page it names
 is brought forward just before the call is forwarded, held there until the answer, and the selection is put back before the model sees the
-answer. Measured on the real pair: a screenshot of a background tab took 103 ms where it had hung without an answer.
+answer. With the page in front, a screenshot of a background tab is answered (about 100 ms) where it would otherwise hang.
 
 **When there is no frame, and the result is the plain one.** Every one of these is a fail-closed check, in this order, and
 each costs the frame and nothing else:
@@ -941,14 +944,13 @@ each costs the frame and nothing else:
 | --- | --- |
 | a typed password is held, or a `request_secret` is open (`--secret-tools` mounts) | `secretGuard.holding()`, `.pendingIds()`, `.armed()`: the same guard that withholds an image the model took, in memory, asked before the shot and again, with the handoff, before the file is written. **On a mount without `--secret-tools` there is no such request and this check is inert**: `chat`'s `browser` is one (see "Not covered") |
 | a handoff is open on the profile, or the service cannot be asked, or did not look | `POST /browser-gate/control` with the profile's CDP port and `mutating: false`, asked before the shot and again after it. **It fails closed here**: any answer but `allowed: true` that the service looked at, an unreachable service, a timeout, a non-JSON body, all mean no frame (every other call's control check fails open). The service marks an answer it gave without looking (an unknown profile, a harness with no profiles, a check that threw) `verified: false`, and the shim reads that as no frame. A refusal costs the service's usual decision-log row for a held profile |
-| the call's own result shows a bot challenge | `detectChallenge` over the result text (LOR-518's detector; the call that raised a handoff has none either) |
+| the call's own result shows a bot challenge | `detectChallenge` over the result text (the call that raised a handoff has none either) |
 | the page itself is a bot challenge | one `evaluate_script` on the shim's own behalf, after the shot and not before it (so a password typed in between is still seen), reads the title, the first 3,000 characters of the visible text and the widgets (`iframe` titles and sources, `cf-turnstile`, `g-recaptcha`, `h-captcha`, `cf-chl-*`, the challenge scripts) and runs `detectChallenge` on them. A click that lands on a wall says nothing of it in its own text (measured: `navigate_page` to a "Just a moment... / Verify you are human" page returns a result the result-text detector does not flag), so this is the check that catches it. A page that cannot be read at all gets no frame. It is not `take_snapshot`: a second snapshot would renumber the model's `uid`s |
 | a password field of the page holds a value | the same read: any input with a non-empty `value` that is `type=password`, has an `autocomplete` hint of a password, or is named, identified, labelled or given a placeholder like one in English, Italian, French, German or Spanish (a "show password" toggle makes the field type=text). Fields inside a shadow root or an iframe are not searched. A login in progress is not a page to keep a picture of (bullets in the usual case, the clear value behind a "show password" toggle). An answer that does not carry the field is treated the same way |
 | the call failed, or the screenshot does not come back as a JPEG or PNG (by its first bytes, never by the mime type) within `BROWSER_FRAME_TIMEOUT_MS` (8 s for the whole step) | the result is forwarded as the browser server gave it. `chrome-devtools-mcp` does not return a screenshot of 2,000,000 bytes or more: it writes it under `<tmpdir>/chrome-devtools-mcp-XXXXXX/` and answers with "Saved screenshot to <path>." That file is outside the store, the time to live and the cap, so the shim removes it (the file and its directory, and only that exact shape of path, never through a symlinked directory), including when the browser server answers after the shim gave up waiting |
 
 The checks cost a read of the page, two `/control` calls and a screenshot, and that delay is on the model's result for these
-calls only: measured against a real Chrome 154 and chrome-devtools-mcp 1.9.0 on a local page, `navigate_page` took a median
-of 212 ms without the flag and 444 ms with it (eight calls each, the last run, after the shot was moved ahead of the page read; an earlier run read 204 and 344 ms), and `list_pages` 14 ms and 22 ms, which is noise: a read does nothing extra. `mcp-shim-dark.test.mjs` still compares the bytes of a session
+calls only: the cost is small: against a real Chrome on a local page, `navigate_page` took about 200 ms without the flag and 450 ms with it, and a read such as `list_pages` costs nothing extra. `mcp-shim-dark.test.mjs` still compares the bytes of a session
 through the shim with the flag off to the verbatim baseline, and they are equal: with the flag off there is no call on the
 shim's own behalf, no file, no line and no timer.
 
@@ -964,7 +966,7 @@ shim's own behalf, no file, no line and no timer.
   the files 0600, owned by the container's user (`1000:1000`); the shim refuses a directory that is a symlink, belongs to
   someone else, or is not a directory, and writes under a temporary name and renames, so nothing reads half a picture.
 - **15 minutes** (`BROWSER_FRAME_TTL_MS`, shim, unchanged: privacy, not widened) and **at most 40 at a time**
-  (`BROWSER_FRAME_MAX`, up from 20 on 2026-10-15 so a turn across several tabs keeps one picture each; at 100 to 300 KB each,
+  (`BROWSER_FRAME_MAX`, so a turn across several tabs keeps one picture each; at 100 to 300 KB each,
   under 12 MB of the container's `/tmp`): every write and a timer every minute remove what has expired, and a write over the
   cap removes the oldest first, **except that the newest picture of each tab** (profile port and page number, from the records;
   the tab of the picture being written counts as having a newer one) goes last, so a busy tab's older pictures make room before
@@ -992,7 +994,7 @@ shim's own behalf, no file, no line and no timer.
   `type_text` (a prompt forbids it, nothing can tell) is in the page's field when the call returns, so the field read withholds
   that frame; the frame of the call that follows it is withheld too, until the page navigates or the field is cleared.
 - It **is a copy of whatever Vera sees**, on the container's disk for up to 15 minutes: the personal profile carries
-  the owner's Google, GitHub and social sessions, so a frame can show a mailbox, a bank page or a document. It is
+  the person's Google, GitHub and social sessions, so a frame can show a mailbox, a bank page or a document. It is
   not redacted. The bound is the time, the count, the container boundary and the conditions above, nothing finer.
 - A password the page shows in a field that is not a password field, or in its own text (a welcome line, a re-drawn field),
   is in the frame: the field read looks at password inputs only, and the screenshot is not read at all.
@@ -1012,7 +1014,7 @@ shim's own behalf, no file, no line and no timer.
 | `BROWSER_FRAME_MAX_BYTES` | 2 MiB | the largest picture stored |
 | `BROWSER_FRAME_TIMEOUT_MS` | 8 s | the whole step, from the first check to the written file |
 
-**Proved how.** `guard/mcp-shim-frames.test.mjs` (37 tests) runs a real shim against a fake browser server and a fake
+**Tests.** `guard/mcp-shim-frames.test.mjs` (37 tests) runs a real shim against a fake browser server and a fake
 escalation service: a frame after each page-changing tool and none after a read; the one extra line and no image in the
 result; a 0600 file in a 0700 directory; the page the call acted on (and a new tab's own page); nothing without the flag, in
 any other spelling, and an unchanged tool list; no frame for an error result; none for a handoff that is open, a service that
@@ -1026,7 +1028,7 @@ control answer that did not look, the password-field read, the oversize temporar
 removed in turn from the shim and the test that holds it failed. The store's own
 tests refuse a body that is not a picture, a size over the cap, a directory of someone else's, a symlink and a plain file.
 
-### The browser panel: every profile, live, in the head (LOR-601 to LOR-605)
+### The browser panel: every profile, live, in the head
 
 **Off by default: `features.browserPanel` (needs `browser`, `escalation` and `dispatch`, and `auth.kind: email-only`, see "Who may see it" below).** The per-profile card in the chat only knows what
 a tool result said, so it is as old as the last call. With the flag on, the head shows the browser as it is now in a fixed,
@@ -1035,38 +1037,38 @@ only while the chat keeps at least 560 px beside it, a drawer over the chat's ri
 The header's globe toggle, at the right end of the header, opens it, and carries a live dot and the number of open tabs only while the
 panel is open: the tabs need the panel's own stream. Closed, the toggle knows what the activity feed says (below) and no more: whether a profile runs, "In use" while the
 Vera drives one, amber "Needs you" for a browser question the panel was not brought forward for. Before the feed answers it says "Browser" and makes no status claim. The chat keeps one line per profile per turn that opens it. The layout is the sketch the owner chose
-(`docs/design/DECISIONS.md`, 2026-10-19; artifact `browser-panel`): a chip per profile of the tenant (all of them, in every
+(`docs/design/DECISIONS.md`): a chip per profile of the tenant (all of them, in every
 conversation, "spento" when its port does not answer; the profiles the Settings area made are chips too, by the name that was typed, see "Which profiles it lists"), the chosen profile's tabs with a thumbnail, title, address and a badge
-(`In primo piano`, `ferma`, `nascosta: <reason>`, cut to the card with its full words as a tooltip; an empty `about:blank` or new-tab page is "Scheda vuota", never "pagina riservata"; LOR-1160: its avatar, in the card, in the blank history step and in the phone strip, is a dashed page icon (`BlankTabIcon`, the size of the `xs` logo tile), never the letters of "Scheda vuota"), one large picture of the chosen tab that follows the page near live (a "Live" chip while a front frame is under 3 s old, else its age), the tabs as a wrapping grid of cards (LOR-1159: `repeat(auto-fill, minmax(8rem, 1fr))`, two columns at the default 440 px, more when the panel is wider, carried by the panel's own vertical scroll: no row that scrolls sideways), and that tab's navigation history as a
+(`In primo piano`, `ferma`, `nascosta: <reason>`, cut to the card with its full words as a tooltip; an empty `about:blank` or new-tab page is "Scheda vuota", never "pagina riservata"; its avatar, in the card, in the blank history step and in the phone strip, is a dashed page icon (`BlankTabIcon`, the size of the `xs` logo tile), never the letters of "Scheda vuota"), one large picture of the chosen tab that follows the page near live (a "Live" chip while a front frame is under 3 s old, else its age), the tabs as a wrapping grid of cards (`repeat(auto-fill, minmax(8rem, 1fr))`, two columns at the default 440 px, more when the panel is wider, carried by the panel's own vertical scroll: no row that scrolls sideways), and that tab's navigation history as a
 list of steps with the current one marked and the forward ones in grey. The front-tab badge says only that the tab is in front,
-never who is driving it: Vera, an omp worker or the person may be (it said "Vera qui" until LOR-652, 2026-10-19). The panel's only action is "Prendi il controllo", which
-starts the same screen handoff `request_handoff` starts (or, on a profile with a handoff already open, opens its screen: the button stays on and says "Su questo profilo c'è un handoff aperto", LOR-1210), and the screen opens in full screen with the remote fit (LOR-1156: the button, a link or push with `control=1`, and the panel's question; the person's own open handoff shown again after a reload, and the Settings wizards, open in the panel as before; Escape or the toolbar button leaves it as ever). When that handoff (`requestedBy: person`) ends with no answer inside its window,
+never who is driving it: Vera, an omp worker or the person may be. The panel's only action is "Prendi il controllo", which
+starts the same screen handoff `request_handoff` starts (or, on a profile with a handoff already open, opens its screen: the button stays on and says "Su questo profilo c'è un handoff aperto"), and the screen opens in full screen with the remote fit (the button, a link or push with `control=1`, the panel's question, the person's own open handoff shown again after a reload, and the Settings wizards; Escape or the toolbar button leaves it). When that handoff (`requestedBy: person`) ends with no answer inside its window,
 the chat line names the profile as the panel does ("Il controllo del browser Main è scaduto senza risposta; il link è revocato.",
 `escalation/handoff.mjs` `expiredLine`) and does not say a requester stays blocked; a handoff Vera or a worker asked for keeps
 "Handoff su `main` scaduto senza risposta; ... Chi lo aveva richiesto resta bloccato." A gated click's Yes and No stay in the chat as the approval card and
 also show in the panel, on the profile that asked; one answer resolves both.
 
-**The head opens and closes the panel by itself (LOR-982 to LOR-989, 2026-12-01; `docs/design/DECISIONS.md`, "The browser panel opens and closes by itself" and "How the browser panel opens and closes").**
+**The head opens and closes the panel by itself (`docs/design/DECISIONS.md`, "The browser panel opens and closes by itself" and "How the browser panel opens and closes").**
 *One activity state.* `client/src/hooks/Activity` derives, per conversation, what Vera is doing (idle, thinking, writing, using a tool with its
 connector, driving a browser with its profile, waiting for the person on an approval, a question or a handoff, running tasks, failed) from the newest
 message's tool calls, `isSubmitting`, the pending approval, the person's open questions, the conversation's runs and the activity feed. `reduceActivity` is a pure
 function and `useActivitySync`, mounted once in `Presentation`, is its only writer; a component reads `useActivity`. It is derived from state, not folded from stream events, so a turn resumed
 after a reload reads like one watched from its start. `hooks/Activity/__tests__/activityModel.spec.ts` replays five recorded turns (a plain answer, a tool call, a browser call, an approval, a failure).
-*The activity feed (LOR-983).* `GET /live/activity` on the live service, `GET /api/tenant/browser/activity` on the head, is a second kind of stream the head keeps open whenever the page is
+*The activity feed.* `GET /live/activity` on the live service, `GET /api/tenant/browser/activity` on the head, is a second kind of stream the head keeps open whenever the page is
 visible, panel or not: per profile whether it runs, who holds it (`handoffBy`) and `changedAt`, when its tabs last moved (a tab opened, closed or navigated, another one in front; the service's clock).
 It carries no title, address, history or picture, the reader reads for it only each tab's visibility (no `Page.getNavigationHistory`), and **no capture ever starts for it**: `wantsPictures` counts only subscribers that
 asked for pictures, and `live-reader.test.mjs` and `live-server.test.mjs` pin that with the fake debugging port. A worker that navigates a profile (workers drive `chrome-profiles` directly and
 never reach the chat's tool stream) therefore shows within about 2 s: a profile whose tabs moved in the last 6 s (`BROWSER_BUSY_MS`) reads as in use.
-*Opening (LOR-985, LOR-987).* `useBrowserPanelAuto` (in `Presentation`, beside the slot) opens the panel on the first browser call of a turn, on that profile, on the 300 ms frame easing with its content fading in
+*Opening.* `useBrowserPanelAuto` (in `Presentation`, beside the slot) opens the panel on the first browser call of a turn, on that profile, on the 300 ms frame easing with its content fading in
 and the picture's edge lit while it drives (below; there is no "driving" badge); and brings it forward for a pending browser approval or a handoff Vera or a worker asked the person to take, on that profile, the approval's
 card in view (a handoff opens the profile's screen, as its push does). The change is the head's, not the person's: `rightPanelAuto` marks it, and neither the opening nor the closing is written to the remembered key
 (`browserPanelExpanded`). A close the person makes while a turn runs holds until the next turn: nothing reopens it, an approval waits in the chat and the toggle turns amber. With the tasks panel open and something
 in it waiting for the person (a run's question, a question of no profile) the browser does not take the slot; the toggle shows the dot. A panel that replaced the tasks panel gives it back when it closes. On a phone nothing
 rises by itself: a strip above the composer (the site's logo, the page's title, a small live picture, the V mark) says so and a tap opens the sheet; the strip is the panel in its small form, so the picture stream is open
 for it under the same capture rules. Under reduced motion the panel simply appears and disappears.
-*A hidden page (LOR-1157).* Hiding the page only pauses capture: both streams (`useLiveSse`'s `paused`) close their connection but keep the last live state, the last activity feed and the held pictures, so nothing the person sees changes. On return the connection reopens behind the last state, with no loader and no `connecting` flash, until the first event replaces it. The feed's ages are read at the moment the page was hidden (`ActivityFeed.frozenAt`) until its first event after the return, so a worker-driven profile does not read as idle for the silence alone and the head neither closes nor reopens the panel because of visibility. A turn or handoff that really ended meanwhile closes the panel as usual. Only a closed panel (or the stream disabled for another reason) drops what the stream held.
-*Closing (LOR-986, LOR-1158).* The moment the turn has ended and nothing holds it (no approval pending, no handoff open, no profile driven by someone other than this chat), a panel the head opened closes, and the phone strip goes with it: no grace, no countdown, no pin ("Tieni aperto" and the "done" pill are gone). The chat's own last moves are not another driver's: the feed keeps a profile busy for 6 s after its tabs last moved, so at the end of the turn the head remembers the feed's `changedAt` of every profile the chat called (`ActivityState.touched`, `baselineOf` in `autoModel.ts`) and counts such a profile as driven by someone else only if its tabs moved after that; a profile the chat never called counts from its first move. A panel the person opened never closes by itself.
-*Motion (LOR-989).* The frame keeps the right panel's width easing (`motion.panelMs`, `motion.panelEasing`); tabs and chips fade in, the live dot and the chips change colour on `motion.fastMs`, and while Vera drives the profile a light runs round the picture's blue edge (LOR-1153: a conic gradient in `--status-info` over a thin `--status-info-border` frame,
+*A hidden page.* Hiding the page only pauses capture: both streams (`useLiveSse`'s `paused`) close their connection but keep the last live state, the last activity feed and the held pictures, so nothing the person sees changes. On return the connection reopens behind the last state, with no loader and no `connecting` flash, until the first event replaces it. The feed's ages are read at the moment the page was hidden (`ActivityFeed.frozenAt`) until its first event after the return, so a worker-driven profile does not read as idle for the silence alone and the head neither closes nor reopens the panel because of visibility. A turn or handoff that really ended meanwhile closes the panel as usual. Only a closed panel (or the stream disabled for another reason) drops what the stream held.
+*Closing.* The moment the turn has ended and nothing holds it (no approval pending, no handoff open, no profile driven by someone other than this chat), a panel the head opened closes, and the phone strip goes with it: no grace, no countdown, no pin ("Tieni aperto" and the "done" pill are gone). The chat's own last moves are not another driver's: the feed keeps a profile busy for 6 s after its tabs last moved, so at the end of the turn the head remembers the feed's `changedAt` of every profile the chat called (`ActivityState.touched`, `baselineOf` in `autoModel.ts`) and counts such a profile as driven by someone else only if its tabs moved after that; a profile the chat never called counts from its first move. A panel the person opened never closes by itself.
+*Motion.* The frame keeps the right panel's width easing (`motion.panelMs`, `motion.panelEasing`); tabs and chips fade in, the live dot and the chips change colour on `motion.fastMs`, and while Vera drives the profile a light runs round the picture's blue edge (a conic gradient in `--status-info` over a thin `--status-info-border` frame,
 the `browser-edge-running` class in `style.css`, a 2.4 s loop that stops with the drive; a still blue edge under `prefers-reduced-motion`). The waiting pill for an approval or a handoff stays. The dock rule is the right panel's (`rightPanelModel.ts`: a column only while the chat keeps 560 px beside the panel's width, 440 by default); the browser model keeps no copy.
 
 **Where it reads from.** `browser-live` service (`src/services/browser-live/live-server.mjs`, `live-reader.mjs`) reads each
@@ -1083,24 +1085,22 @@ It serves a Server-Sent Events stream
 routes it refuses a request whose Host is not its own loopback address or that carries an `Origin` or `Sec-Fetch-Site`, so a page the
 model drives cannot make the box fetch its own tabs. Tabs and history are read about every 1.5 s (`pollMs`) and **only while a panel is
 connected** (a panel that is closed asks for `pictures=0` and gets no picture; with nobody connected the service reads nothing and
-drops every picture and connection). **Near live (LOR-679, 2026-10-20, which supersedes "about every 3 s" and "there is no screencast" of
-2026-10-19):** while a panel that asks for pictures sees a running profile, that profile's front tab is captured in a loop of its own
+drops every picture and connection). **Near live:** while a panel that asks for pictures sees a running profile, that profile's front tab is captured in a loop of its own
 about every `BROWSER_LIVE_FRAME_MS` (800 ms; `0` goes back to one picture per poll), the next shot never starting before the last one
 ended (a slow page slows its own frames and queues nothing); a tab that has just come to the front is shot at once; and a tab shown in a
 window of its own (visible, not in front, which is where a tab opened over CDP goes) is shot too, one at a time every
 `BROWSER_LIVE_BACKGROUND_MS` (4 s, `backgroundTimeoutMs` 1.5 s), a hidden tab never, and one whose shot is not answered is not tried
 again until its address moves. Each frame passes the same checks as before it is kept, with the page reads in flight beside the shot
 and the person check asked again after it. A picture carries `at` (when it was last seen current, so it moves on every capture) and
-`rev` (which image it is: it moves only when the bytes do, so the panel fetches an unchanged page once). Measured 2026-10-20 against a
-real headless Chrome on its debugging port: 1.27 frames a second at the default and 3.3 at 300 ms, 56 ms a shot, the longest gap 840 ms.
+`rev` (which image it is: it moves only when the bytes do, so the panel fetches an unchanged page once).
 
 **What it never does.** It never calls the broker's `ensure`: a profile whose port does not answer is shown as off and stays off.
 It never opens, closes, focuses, navigates or raises a tab; the commands it sends are `Target.attachToTarget` (flattened),
 `Runtime.evaluate` of `document.visibilityState` with `document.hasFocus()` and of the frame probe, `Page.getNavigationHistory` and `Page.captureScreenshot`
 (`live-reader.test.mjs` pins the list). It never captures a tab that is hidden, because `Page.captureScreenshot` of a
-background tab is never answered (LOR-599) and the shim's answer to that, bringing the page to the front, would take the window
-from a person driving the profile: **there is one front tab per profile (LOR-656)**. A tab opened over CDP gets a window of its own and
-every window's tab reads `visibilityState` `visible` (measured on a headful Chrome with three windows, 2026-10-19), so visibility alone
+background tab is never answered and the shim's answer to that, bringing the page to the front, would take the window
+from a person driving the profile: **there is one front tab per profile**. A tab opened over CDP gets a window of its own and
+every window's tab reads `visibilityState` `visible`, so visibility alone
 badged them all; `document.hasFocus()` is true only in the focused window and follows `/json/activate`, while `/json/list` and
 `Target.getTargets` order do not follow it across windows. The front tab is the visible tab that has focus, else (no window has focus)
 the first visible tab of `/json/list`. A blank step of a tab's history (`about:blank`, the new-tab page) is an empty step, "Scheda vuota",
@@ -1163,7 +1163,7 @@ that person's alone, and the installation's owner does not get another person's)
 else's profile is a 404, and the dispatch server's `/head` surface and the escalation service's `/head/screen/*` ask the same question by the profile's host name
 (`mayUseProfileNamed`): another person's handoff, screen or profile is "not found", never "forbidden". This is the app's separation. The browser's own is below.
 
-**Isolation at the browser (LOR-777).** The scoping above stops the head from showing or handing over another person's profile; it does not stop a process that
+**Isolation at the browser.** The scoping above stops the head from showing or handing over another person's profile; it does not stop a process that
 opens a TCP connection to that profile's debugging port. What does, per harness:
 
 - Each profile is a container behind a per-profile bearer (`docs/servers/browser-container.md`, "Isolation between people"). The front accepts only
@@ -1176,17 +1176,17 @@ the live service reported for that profile (`handoffProfile`, from the harness's
 off can be taken**: the head surface starts it first through the adapter's `up` (`ensureUp`, idempotent), and the panel shows "Starting <profile>…" while it
 comes up; a start that fails is the answer, in words, and no handoff is opened. The handoff's gate is created **silent** (`silent: true`, `requestedBy:
 "person"`): the person is looking at the screen already, so no push goes to their devices (`gate-delivery.mjs`; one Vera or a worker asks for is
-pushed as ever). The request may carry `page`, an `http(s)` address (the head answers 400 to anything else), and the handoff opens the window on it: the browser wizard's sign-in step passes the site's sign-in page (LOR-774).
+pushed as ever). The request may carry `page`, an `http(s)` address (the head answers 400 to anything else), and the handoff opens the window on it: the browser wizard's sign-in step passes the site's sign-in page.
 It is recorded as requested **by the person** (`requestedBy: "person"`), not by Vera: `end_handoff` closes only a handoff the
 Vera asked for, so it refuses this one, and text on a page that talks the model into calling it cannot end the screen while the person is
 typing. The phone push and the screen's gate behave as for any handoff; the reason they show is the tenant's own wording
 (`panelHandoffReason`, in the tenant's locale) and names no person. A second handoff while one is open is refused with the reason, as
-always, except for the person's own: a handoff opened *for* them (by their agent, a voice, a run or a connected machine's agent, LOR-1210) is theirs to
+always, except for the person's own: a handoff opened *for* them (by their agent, a voice, a run or a connected machine's agent) is theirs to
 take, so their take-control on that profile is attached to it (`requestHandoff` answers `{ granted: true, attached: true }` with the open handoff's id, gate and
 deadline, and makes no second record, browser handoff or gate) and answering it from the screen resolves the gate its asker waits on. Anybody else's handoff, or
 one on another profile, still refuses, and the refusal names who holds the slot (`alreadyOpen`: the requester and the deadline); another person's is "busy" and nothing more.
 
-**The screen, inside the panel (LOR-674).** With the handoff held, the panel shows the profile's live screen itself (`ScreenView`,
+**The screen, inside the panel.** With the handoff held, the panel shows the profile's live screen itself (`ScreenView`,
 noVNC): the person clicks and types on it, on a phone too (tap is a click, a long press a right click, two fingers scroll, a keyboard
 button types, a paste button sends the clipboard). It reaches the screen over the head's own session, never a link: the page asks the
 head for a 20-second single-use ticket and opens a same-origin WebSocket that the head bridges to the escalation service's loopback
@@ -1201,9 +1201,9 @@ the screen closes with it within seconds. The panel knows which is which from th
 (`person`, `other` or `null`), taken from `heldBy` in the `HUMAN_HAS_CONTROL` answer of the escalation service's `/browser-gate/control`
 (`person` only for `requestedBy: "person"`; no worker or Vera name is ever sent). The stream keeps `handoffProfile` while a handoff is held.
 
-**The conversation resumes by itself (LOR-1154).** The chat voice does not exist between turns, so a handoff it asked for used to end with
+**The conversation resumes by itself.** The chat voice does not exist between turns, so a handoff it asked for used to end with
 "write here to pick it up". Now the handoff's poller (`pollAndClose` in `escalation/handoff.mjs`) asks the head to start the conversation's
-next turn when the person answers it (`resumeAfterHandoff`, then `resume` in `dispatch-mcp/librechat-say.mjs`, which calls the head's
+next turn when the person answers it (`resumeAfterHandoff`, then `resume` in `src/services/dispatch/librechat-say.mjs`, which calls the head's
 `POST /api/tenant/resume` with the inbox sender token). A take-control the person started from the panel resumes the conversation it was
 started from only when that conversation's latest turn called a tool of the same browser mount (the head decides, `latestTurnUsed` in
 `api/server/services/tenantResume.js`); a worker's handoff resumes on its gate as before, an expired one never resumes. The head waits for a
@@ -1212,7 +1212,7 @@ conversation's own person, and tells the open tabs (`resume` on the inbox stream
 English line the model reads plus one JSON line; the chat draws it as a system line ("Hai restituito il browser Main",
 `Parts/browserReturned.ts`), never as the person's words. When the head cannot be reached or refuses, the old line is posted instead.
 
-**Full screen (LOR-756).** The screen's "Full screen" is a fixed layer over the viewport (not the browser's Fullscreen API, which ends on
+**Full screen.** The screen's "Full screen" is a fixed layer over the viewport (not the browser's Fullscreen API, which ends on
 Escape, a key the remote page may want). While it is on and the stream is live, the panel calls the head's `POST /api/tenant/screen/<profile>/fit`
 `{width, height}` (a box narrower than 800 px is asked for at 800, same shape; at most 4096 a side), which asks the escalation service's
 `/head/screen/fit` (`screen-fit.mjs`, reached only through `screen-route.mjs`: the caller's own open handoff, the head key, the signed identity; no
@@ -1231,14 +1231,14 @@ default (`src/tenant/tenant.mjs`, `BrowserPanelSchema`): `neverPicture` (host pa
 and the mount's `title`, without the word "Chrome" and the words that only joined it to the name: "Chrome di Alice" and "Alice's Chrome" both read
 "Alice", while "My Chrome" is kept whole; `profileLabel` in `live-history.mjs`). Nothing in the service names a tenant, a person or a profile.
 
-**Proved how.** `live-history.test.mjs`, `live-reader.test.mjs` (against `fake-cdp.fixture.mjs`, a real WebSocket server) and
+**Tests.** `live-history.test.mjs`, `live-reader.test.mjs` (against `fake-cdp.fixture.mjs`, a real WebSocket server) and
 `live-policy.test.mjs`, `live-server.test.mjs`: the closed door (schemes, hosts, words, the per-profile switch, the one-time-code, card and processor-frame reads, a tab that moved before the shot), a withheld tab's host-only shape, token path segments; the tabs, history and addresses; a stopped profile stays stopped and is only read by one GET; only the front
 tab is shot and only with a panel asking; the withholding for a password, a challenge, an unreadable page, a person holding the
 profile (before and during the shot) and an unanswered check; a hung screenshot; everything dropped when the last panel leaves;
 the cap and the expiry; and the key, Host and `Origin` checks. The service's configuration, the schema flag and the head's env lines have
 their own tests (`service-values.test.mjs`, `tenant.test.mjs`, `render-env.test.mjs`).
 
-#### Logos in the panel (LOR-785)
+#### Logos in the panel
 
 A tab and a step of its history are drawn with the logo of their site. `GET /live/logo/<profile>/<site>` (head route
 `/api/tenant/browser/logo/<profile>/<site>`) answers it, with the same key, identity and Host checks as the rest, and only for a site the
@@ -1249,7 +1249,7 @@ The fetch is `src/render/logos.mjs` (address policy, caps and what may come out 
 when it is on the same site. `GET /live/palette` answers the tenant's `brand.palette` (`/api/tenant/browser/palette`), the hues the letter mark of a
 site with no logo is chosen from by name; Settings has the palette in its own state.
 
-#### Several users (LOR-637, LOR-638)
+#### Several users
 
 The panel service (`browser-live` service) asks for more than the
 head key. Every request (`/live/stream`, `/live/picture/<profile>/<tab>`) must also carry the head-signed identity
@@ -1275,7 +1275,7 @@ handoff and the browser question routes scope by the run's owner (their own sect
 lists every profile of the harness (`browserProfiles.list()`) for its own matching and must be scoped by whoever owns
 that surface.
 
-### The broker's raw door: a coding agent drives a profile over DevTools (LOR-932)
+### The broker's raw door: a coding agent drives a profile over DevTools
 
 `src/services/browser-broker/profile-broker.mjs` serves `/raw/<profile>/json/...` and `/raw/<profile>/devtools/...` (HTTP, and a WebSocket upgrade on `/devtools/browser/<id>` or
 `/devtools/page/<id>`), the broker's hop of the chain that lets a person's coding agents on a connected machine drive that person's profiles with plain Chrome DevTools clients. The
@@ -1294,13 +1294,13 @@ caller is the head's machine relay, never a person's machine directly. Both a vo
 
 `profile-broker-raw.test.mjs` holds each refusal, the rewritten JSON, a piped WebSocket, the sweep with an open socket and the audit rows, against a fake front.
 
-### A coding agent on a connected machine asks for a handoff (LOR-946)
+### A coding agent on a connected machine asks for a handoff
 
 A coding agent driving a profile through the raw door meets a login wall like any other agent, and has the same way out: `vera browser handoff <profile> "<reason>" [--page <url>] [--timeout-min N]` on the machine, `vera browser handoff --end <profile>` to close it. The command is the client of the head's machine relay (`/api/machines/remote/browser/<profile>/handoff`, `docs/fork.md`, "The person's browsers from a machine"), which asks dispatch's profile-scoped surface `/handoff/<profile>` (`request_handoff`, `end_handoff`) as the machine's person, so the handoff is the one every other asker opens:
 
 - **Whose gate.** The relay signs the person's identity for audience `dispatch` and sends the dispatch bearer; dispatch creates the gate with that user id and it is not silent (only a handoff the person took from the panel is), so it is pushed to their devices and opens `/c/new?browser=<profile>&control=1`, there being no conversation.
 - **Who asked.** `x-vera-machine` names the machine, and only the `/handoff/<profile>` surface reads it (`src/services/dispatch/machine-handoff.mjs`; a value that is not a machine id is a 400). The record is `requestedBy: "machine:<id>"`: the chat's `end_handoff` cannot close it and a machine's `end_handoff` closes only what that machine opened. The screen route reports it as `heldBy: "machine"`, the owner's "I am done" answers its gate like an agent's, and the chat line when it ends says the agent resumes by itself. `timeoutMin` is the window of the handoff (default 20 minutes, up to 60), because the agent waits for it.
-- **Taking it.** The person takes the screen from the push, from its link, or from the panel's "Take control" on that profile, which stays on while a handoff is open (LOR-1210). Their take-control is attached to the agent's handoff: no second record, browser handoff or gate is made, and "I'm done" in the screen answers the agent's gate, which ends its wait (exit 0, the same as when the handoff is answered anywhere else).
+- **Taking it.** The person takes the screen from the push, from its link, or from the panel's "Take control" on that profile, which stays on while a handoff is open. Their take-control is attached to the agent's handoff: no second record, browser handoff or gate is made, and "I'm done" in the screen answers the agent's gate, which ends its wait (exit 0, the same as when the handoff is answered anywhere else).
 - **One at a time.** The box's one handoff slot is shared with Vera and workers. A refusal comes back in the service's words and the command prints it and exits 2; it does not retry.
 - **How it waits.** The relay's `GET` reads the handoff record through the escalation service's `/head/screen/status`, not the profile's `state` in the list (which follows the page's own tick and can lag by seconds), and adds the head's clock so the command can tell an expiry (exit 3) from an answer (exit 0).
 
@@ -1312,19 +1312,19 @@ The guided flow in the Settings area (`docs/servers/settings.md`, "Browser profi
 owns, makes an empty one and puts a cookie export into one, through `browserProfilesFor(tenant).create`/`.importCookies`. It
 refuses a profile a person is in (the same pin this guard's idle sweep respects) and does not prove a site is signed in.
 
-What a profile is signed in to is read back from the running browser (LOR-775): `browserProfiles.readSession` asks for its cookies and its tab list over the
+What a profile is signed in to is read back from the running browser: `browserProfiles.readSession` asks for its cookies and its tab list over the
 DevTools Protocol (the container harness through the front's `POST /cdp`) and hands the Settings service
 cookie names, domains and expiry and the tabs' addresses and titles, never a cookie value; the service turns that into the accounts the Browsers area shows, with the
 account where a tab shows it (`docs/servers/settings.md`, "What a profile is signed in to"). It starts nothing: a profile that is not running is not read.
 
-### Telling a voice which profile is for what (LOR-776)
+### Telling a voice which profile is for what
 
 A voice that can drive several of a person's profiles learns which one is signed in to a site from one tool, `list_browser_profiles`, on the dispatch server. It takes no argument and
 answers one line per profile of the person it speaks to:
 
 ```
 Browser profiles of the person you speak to, with what each is signed in to (a profile is the browser tools of the server in brackets):
-- personal (browser): signed in to Google (name@example.com), GitHub, Linear (acme). For: the owner's own accounts: mail, code, the tracker.
+- personal (browser): signed in to Google (name@example.com), GitHub, Linear (example). For: the person's own accounts: mail, code, the tracker.
 - studio (browser-studio): signed in to Google (studio@example.com), Stripe. For: the studio's billing and mail.
 ```
 
@@ -1344,8 +1344,8 @@ a person without `browser.use` is refused (a 403, as for `request_handoff`). A p
 - *For*: the mount's `limit`, the line the tenant file's author wrote to be read (it is also what the head shows beside the connector), or, for a profile made in Settings, the one line its maker typed. The registry's own
   `purpose` of any other profile is the operator's notes (credential paths, account numbers) and is never read.
 
-**Delivery, and why this one.** Three ways were weighed on 2026-11-01 against the eager ceiling (`AGENTS.md`, "The tool budget and the eager ceiling"). Budget tokens are `chars x 0.67`, the accounting `veractl sync` prints; the
-figures are for the owner's chat voice (ceiling 20,000, one mount `browser`, seven eager browser tools) and for five profiles of about 105 characters a line, 651 characters in all.
+**Delivery, and why this one.** Three ways were weighed against the eager ceiling (`AGENTS.md`, "The tool budget and the eager ceiling"). Budget tokens are `chars x 0.67`, the accounting `veractl sync` prints; the
+figures are for a chat voice (ceiling 20,000, one mount `browser`, seven eager browser tools) and for five profiles of about 105 characters a line, 651 characters in all.
 
 | Delivery | Eager cost | Current? | Per person? |
 | --- | --- | --- | --- |
@@ -1355,10 +1355,9 @@ figures are for the owner's chat voice (ceiling 20,000, one mount `browser`, sev
 
 The tool is the only one of the three that is both per person and current, which settles it before the cost does. It is eager without the tenant file naming it: `sync-agents.mjs` adds
 `list_browser_profiles_mcp_dispatch` to the eager set of every voice that mounts `dispatch` and a browser mount (`src/tenant/auto-eager.mjs`), so the model has it in hand when a site is named and no `tool_search` round trip
-stands in front of it. It is priced like any eager tool: a voice it would push over its ceiling fails the sync naming the tools, as for any tool (raising a ceiling is the owner's call); a voice opts out by denying the tool
-(`deny.dispatch`). On the owner's chat voice the last figure the tenant file records is 15,846 of 20,000 (79%, 2026-09-29), which with this tool is 16,062 (80%) [INFERENCE: `veractl sync` was not run against the live head
-for this change, so the printed budget was not read; run it once the change is deployed and read the voice's line]. A client voice that drives one profile has the handoff tools on its own browser mount (`--handoff-tools`), which do not carry the
-tool: it has nothing to choose between, and the listing there would name the owner's other profiles to a client's voice, which that surface exists to prevent.
+stands in front of it. It is priced like any eager tool: a voice it would push over its ceiling fails the sync naming the tools, as for any tool (raising a ceiling is an operator's decision); a voice opts out by denying the tool
+(`deny.dispatch`). Run `veractl sync` after a change and read the voice's budget line. A client voice that drives one profile has the handoff tools on its own browser mount (`--handoff-tools`), which do not carry the
+tool: it has nothing to choose between, and the listing there would name the person's other profiles to a client's voice, which that surface exists to prevent.
 
 The listing is a function of the caller and the voice mounts it knows nothing about: a voice that mounts only some of its person's browser servers is still told all of the person's profiles, and a profile it has no
 mount for has no tools it can call. Naming the server in each line is what lets the voice tell the two apart.
@@ -1367,4 +1366,12 @@ mount for has no tools it can call. Naming the server in each line is what lets 
 that does not depend on the model: the deterministic tier (`tools/evals/scenarios-det/profile-pick-work.json`, `profile-pick-books.json`, `docs/evals-model-double.md`) boots the head with a `browsing` voice that mounts the
 tool and two profile servers, scripts the model to call the listing and then the tool of the profile whose line names the site, and checks from the servers' side that those two calls, and no others, were made.
 The unit tests (`profile-listing.test.mjs`, `multi-user.test.mjs`) prove that one person is told their profiles and accounts only and that the answer follows what the browser detects.
+
+## Checking it
+
+`veractl doctor` shows `service vera-browser-broker` and `service vera-escalation` (running, healthy), a `server <name>` row per browser mount, the `handoffs` row (an open handoff past its deadline fails, and so does a gate-control check that failed and has not succeeded since, or a gate that is not listening), and the `paths` rows for the sockets the browser services use.
+
+## Limits
+
+Profiles are started on demand and stopped after 15 idle minutes. The broker waits to start one when the box has less than about 1.5 GB of available memory (`readAvailableMemoryGB` in `src/services/browser-broker/profile-policy.mjs`). One handoff is open at a time per installation.
 

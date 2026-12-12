@@ -10,21 +10,21 @@ const RENDERED = [
   '',
   '<!-- vera:rules -->',
   'Default rules.',
-  '<!-- /assistant:rules -->',
+  '<!-- /vera:rules -->',
   '',
   '=== BLOCK 2: WHO YOU ARE WORKING FOR ===',
   '',
   '<!-- vera:profile -->',
   'Default profile.',
   '',
-  '<!-- /assistant:profile -->',
+  '<!-- /vera:profile -->',
   '',
   '=== BLOCK 3: HOW YOUR MEMORY WORKS ===',
   '',
   'Memory.',
 ].join('\n');
 
-const TODAYS = RENDERED.replace(/^<!-- \/?assistant:(?:rules|profile) -->\n/gm, '').replace(
+const TODAYS = RENDERED.replace(/^<!-- \/?vera:(?:rules|profile) -->\n/gm, '').replace(
   /\n{3,}/g,
   '\n\n',
 );
@@ -46,7 +46,7 @@ describe('fillPersonRules (LOR-920)', () => {
   it("with no rules files the instructions are today's, without markers", async () => {
     const out = await fillPersonRules(RENDERED, { id: 'alice' }, env());
     expect(out).toBe(TODAYS);
-    expect(out).not.toContain('assistant:');
+    expect(out).not.toContain('vera:');
     expect(await fillPersonRules(RENDERED, { id: 'alice' }, {})).toBe(TODAYS);
     expect(await fillPersonRules(RENDERED, undefined, env())).toBe(TODAYS);
   });
@@ -60,7 +60,7 @@ describe('fillPersonRules (LOR-920)', () => {
     expect(alice).toContain('Alice rules.\n\nAlice writing.\n');
     expect(alice).toContain('Alice profile.\n');
     expect(alice).not.toMatch(/Default (rules|profile)/);
-    expect(alice).not.toContain('assistant:');
+    expect(alice).not.toContain('vera:');
     expect(alice).toContain('Memory.');
     const bob = await fillPersonRules(RENDERED, { id: 'bob' }, env());
     expect(bob).toBe(TODAYS);

@@ -1,8 +1,8 @@
-# A client voice's screen handoff
+# A voice's screen handoff
 
-A client voice that reaches a login wall, a 2FA code or a CAPTCHA in its own browser profile hands
-that profile's screen to the person (LOR-494). The handoff is a tool of the voice's own browser
-mount, not a server of its own (LOR-832): add `--handoff-tools` to that mount's shim flags and the
+A voice that reaches a login wall, a 2FA code or a CAPTCHA in its own browser profile hands
+that profile's screen to the person. The handoff is a tool of the voice's own browser
+mount, not a server of its own: add `--handoff-tools` to that mount's shim flags and the
 mount offers two tools, about 1,300 budget tokens, both worth making eager on that voice:
 
 - `request_handoff({ reason, page? })`, with no `profile` argument: the profile is the mount's own
@@ -74,3 +74,8 @@ The mechanics, the one-handoff-at-a-time ration and the link's lifetime are in
 `docs/servers/dispatch.md` ("request_handoff", "end_handoff"). The voice's own instructions for
 when to ask belong in the tenant's `prompts/surfaces.md`, in its browser section. The browser
 mount the handoff acts on is `docs/servers/browser-profile.md`.
+
+## Checking it
+
+`veractl doctor` shows the `handoffs` row (`src/cli/lib/doctor-handoffs.mjs`): the open handoffs from the escalation service's `/health`; one past its deadline fails, and so does a failed gate-control check or a gate that is not listening. `loadTenant` refuses a mount with the flag when the tenant has no `dispatch` server (`streamable-http`, `auth: header`) or the mount's profile name is not a lowercase name of letters, digits and hyphens (up to 32).
+
