@@ -1,218 +1,159 @@
 # The `veractl` CLI
 
-`veractl` (`src/cli`, LOR-373) is the one binary that operates a tenant's deployment:
-render its config, sync its agents, check that it actually works, or do
-all three in sequence on a fresh box.
-It has no framework dependency; its commands and a handful of flags are parsed by hand in
-`src/cli/lib/args.mjs`. Every real
-decision (what a tenant looks like, how to render one, what "healthy" means) lives in
-`src/tenant`'s own modules (LOR-370/LOR-368/LOR-372) or in this package's own `lib/`; the
-CLI only resolves a tenant, wires flags to those modules, and reports the result. It never
-restarts anything: `render` and `sync` only ever print the next command an operator runs
-(`docker compose up -d`), and `doctor` only ever reads.
+`veractl` is the one binary that operates a Vera deployment. It installs a machine, renders a tenant's configuration, syncs the agents into the head, checks that the whole thing works, backs it up and updates it.
 
-```bash
-corepack pnpm veractl -- render all --tenant homebase
-corepack pnpm veractl -- sync --write --tenant homebase
-corepack pnpm veractl -- doctor --tenant homebase
-corepack pnpm veractl -- up --tenant homebase
-```
+It has no framework dependency. Most commands take a tenant (`--tenant <id>`, see [tenants.md](tenants.md)) and are parsed in `src/cli/lib/args.mjs`; `install`, `backup`, `restore`, `vault`, `version`, `update` and `rollback` parse their own arguments, because their options are answers and secrets that must never be arguments. The decisions (what a tenant looks like, how to render it, what "healthy" means) live in `src/tenant`, `src/render` and `src/install`; the CLI resolves the tenant, calls them and reports.
 
-(or `node src/cli/bin/veractl.mjs <command> ...` directly, which every example below
-uses for brevity).
+## Running it
 
-## `render [librechat|env|compose|avatars|all] --tenant <id> [--out <dir>]`
-
-Loads `<tenants root>/<id>/tenant.yaml` (or `VERA_TENANT_DIR`, see below) and writes the requested
-target into `--out` (default `~/.local/state/vera/<id>/`, always outside a git checkout so
-`renderSecrets`'s own refusal to write a credential into one never fires against the default):
-
-| target | writes |
+| Where | How |
 | --- | --- |
-| `librechat` | `librechat.yaml` (and, LOR-412, one printed line per registered-client OAuth server: the redirect URL to paste into that vendor's console) |
-| `env` | `librechat.env` and `secrets.env` (mode `0600`) |
-| `compose` | `compose.env` (the variables `compose.yml` interpolates and the Compose profiles the tenant's features turn on), each service's own copy of its credentials under `svc/`, the proxy's `caddy/Caddyfile` (or the tunnel's files) and Hindsight's env file |
-| `all` (default) | all of the above |
+| On a machine with only Docker | `deploy/install/install.sh` runs `install`, `backup`, `restore`, `version`, `update` and `rollback` for you, in the installation's own container ([install.md](install.md)). |
+| From a checkout of this repository | `corepack pnpm veractl <command> ...` or `node src/cli/bin/veractl.mjs <command> ...`. |
+| Any other command on an installation | Run it in the installation's services image, with the root and the Docker socket mounted the way `install.sh` mounts them (see the last `docker run` in `deploy/install/install.sh`), or from the Settings area, which runs `apply` and `doctor` for you. |
 
-Nothing here ever runs `docker` itself.
-
-`render` resolves a ref under `<clients dir>/<tenant>/` (or an object ref's own `{ path }` under the
-clients root), where the clients dir is `VERA_CLIENTS_DIR` (default
-`~/.config/vera/credentials`; set it in `install.env` for a box that keeps credentials
-elsewhere). `VERA_TENANT_DIR` does the same job for the tenant directory.
-
-Two more targets: `avatars` draws every voice's avatar PNG (and the PWA icon
-set) into `<tenantDir>/build/`, which is what `sync --write` uploads; `compose` writes
-`<out>/compose.env`, the interpolation variables `deploy/compose/compose.yml` reads (state dir,
-data dir, repo, push state, `LIBRECHAT_IMAGE` from `<out>/image` when present). `all` does both.
-
-`--preflight` renders everything except the credentials (no `secrets.env`, no key created): what the Settings
-service (`docs/servers/settings.md`) runs on a scratch copy of a changed tenant to see that the change renders before it saves it.
-A credential typed in the head is a vault file; `render env` decrypts it into `secrets.env` (`src/secrets/vault.mjs`).
-
-## `apply --tenant <id> --class <sync|render|doctor> [--roles] [--skip-doctor] [--skip-sync] [--compose <path>] [--dry-run]` (LOR-634, LOR-659)
-
-What the Settings service asks the host to do after it committed a change, as one command so the service never composes host
-steps itself. `--class sync`: `sync --write`, restart the head's api container, wait for it. `--class render`: exactly `up`
-(render, recreate, sync, restart api, doctor). `--class doctor` is only the health check, and `--skip-doctor` makes `render` everything `up` does except its doctor: the Settings service runs the doctor last, after it has installed the units a feature switch added. `--skip-sync` stops `render` once the head runs what was rendered: the Settings service restarts the units the change names and then runs `--class sync`, so a service that reads the tenant once at start (the browser broker, which a new browser's tools need) runs the change before the sync asks the head for its tools; a picture the render drew is recorded in the state directory for that sync. `--roles` also runs `sync-roles --write`. An operator can run it by hand; `--dry-run`
-prints the steps.
-
-## `config <export|import|history|undo> --tenant <id> [--file <path>] [--commit <id>] [--as <email>] [--limit <n>] [--json] [--dry-run]` (LOR-634)
-
-`tenant.yaml` as import and export, and the same history the head's Settings area shows, with no service needed.
-`export` prints the file (or writes `--file`); `import --file` validates a whole file with the loader, applies it as one change
-credited to `--as` (default `operator@localhost`) and runs the steps its restart class needs (`--dry-run` only validates);
-`history` lists the versions (`--json` for the full records); `undo --commit <id>` undoes one. A shell is the operator: these are
-bound by the schema, not by what the head may write. Commits and the rules are in `docs/servers/settings.md`.
-
-## `sync [--write] [--record] --tenant <id>`
-
-Wraps `node src/render/sync-agents.mjs`, pointing it at this tenant's directory via its own
-`VERA_TENANT_DIR` env var and forwarding `--write`/`--record`. No agent-sync logic is
-duplicated here.
-
-## `doctor --tenant <id> [--json] [--compose <path>] [--offline]`
-
-Six checks, all read-only, in order:
-
-1. **The tenants root and this tenant id resolve at all.** `docs/tenants.md` names three
-   ways they can not: no tenants root or an empty one, a populated root with no directory
-   for this id, or a tenant directory whose `tenant.yaml` fails the schema. The first two exit 2
-   with the exact fix, never a bare `ENOENT`.
-2. **The tenant loads and validates.** A zod failure surfaces the loader's own
-   field-and-message text, not a stack trace.
-3. **Per server with header auth and a `healthcheck` field:** the credential's env var is
-   non-empty in the running container (`docker compose -f <compose> exec -T api sh -c
-   'test -n "$VAR" || exit 3'`, expanded by the head's own shell, names only; an unset or empty variable fails the row before any call, a head that cannot be asked fails it as such),
-   **and** one real `tools/call` of `healthcheck.tool` with
-   `healthcheck.args`, made directly against the server from the host (streamable-http only:
-   `initialize`, then the call, both JSON-RPC, see `lib/mcp-probe.mjs`). Today that is
-   `linear-homebase`, `linear-studio`, `linear-acme` (`get_workspace`) and
-   `staffhub-acme` (`attendance_week`). A header-auth server with no `healthcheck` yet, or an
-   oauth/none-auth server, is reported `skipped`, never a false `pass`; see the `initialize`
-   note below for why a partial check would be worse than an honest skip.
-   A server that also sets `gateUnclassified: true` (LOR-510) gets one more call once the
-   `tools/call` passes: `tools/list`, paged to the end. The row fails, naming the server and
-   every tool matched by none of `readTools`, `writeTools`, `approval.ask` or `approval.deny`
-   (first ten, then a count), so a tool added upstream turns it red until someone classifies
-   it. A tool advertising `readOnlyHint: true` is still listed, tagged "add to readTools":
-   the hint is the server's claim, and the gate honours only what the tenant file says.
-   Doctor never edits the lists. Servers that did not opt in are not held to this, since for
-   them an unlisted tool is the bypass default the tenant chose.
-   The servers are asked side by side, each call limited to 10 seconds from its own request. The environment
-   check asks the head one server at a time and never holds the process while it waits, so the checks of the servers
-   after a request cannot time it out (LOR-798): a server that answers passes however many servers the tenant has, and
-   one that is stopped or does not answer fails with the reason the call gave.
-4. **The head's public hostname answers 200** within 10 seconds.
-5. **Every compose service this tenant's features enable runs and is healthy** (`docker compose ps` of the installation's project), and the containers of the servers the install hosts are the ones the project says.
-
-6. **The subscription proxy, with `features.subscriptionProxy`** (`subscription-proxy` row):
-   the compose service runs (and is healthy, where the image defines a check: it has none, so
-   running is the check), the proxy's management API answers on loopback to the management key
-   (`<credential root>/subscription-proxy-management.key`) and lists its accounts (none signed
-   in yet is a pass), and nothing answers on the box's other interface (`docs/servers/subscription-proxy.md`).
-
-Credential VALUES are never printed: only pass/fail/skipped and a reason built from the
-server's own response. Exits 1 if anything actually failed (a `skipped` is not a failure);
-step 1's own exit 2 covers the absent-tenant states.
-
-`--offline` (LOR-408) replaces checks 3-5 above, plus the `google-sso` OIDC discovery check,
-the `meilisearch` compose healthcheck and the subscription proxy row, with a
-`skipped (offline)` line each: for a tenant
-with no live deployment to point at yet (no host, no compose stack), those
-checks cannot honestly pass or fail, only report that they were never asked. Checks 1-2 and
-the per-feature `planFeatureChecks` lines stay real either way; neither ever touches the
-network.
-
-### The `initialize` lesson: `initialize` succeeding proves nothing
-
-Measured twice, 2026-09-11 and again 2026-09-17: a missing or wrong header credential still
-produces a healthy `[MCP][...] Initialized` banner with a full tool list, because a server like
-a staff hub validates the bearer only when a tool is actually called, not at the handshake. A
-check that stops at `initialize`, or at "the container's env var is non-empty", reports green
-on a deployment that fails the moment a person actually asks it something. `doctor` exists
-because of that gap: it always performs the real `tools/call` and reports pass/fail on *that*
-response, never on the `initialize` response, even though it has to run `initialize` first to
-get a session (see `lib/mcp-probe.mjs`'s own header comment).
-
-## `up --tenant <id> [--compose <path>] [--dry-run]`
-
-The one command a fresh box runs (LOR-386):
-
-1. `render all` into the state dir (`~/.local/state/vera/<id>/`).
-2. `docker compose -f <compose> --project-directory <state> --env-file <state>/compose.env up -d`.
-   The `--env-file` here feeds compose's own interpolation (`VERA_STATE`, `VERA_DATA`,
-   `VERA_REPO`, `VERA_PUSH_STATE`, `LIBRECHAT_IMAGE`); the CONTAINER reads
-   `librechat.env` and `secrets.env` through the service's `env_file:` entries in
-   `deploy/compose/compose.yml`, which point into `${VERA_STATE}`. Two different things,
-   and the distinction decides whether a variable is seen by compose or by LibreChat.
-   `up -d`, never `restart`, for the env: `docker compose restart` does not re-read `env_file`
-   (measured 2026-09-11 and 2026-09-17).
-   When it returns, `up` waits (at most 180 s) for every container it started that is not ready yet, a hosted Google account for instance, which answers its healthcheck
-   about 45 s after it starts: the sync asks the head for the server's tools, so a server that is not ready then is `no tools after three attempts`. A container still not
-   ready at the end is reported and `up` goes on; `doctor` says what is wrong with it. The head is not restarted for a server that came up after it started: the sync reinitializes
-   the server's connection when the head lists no tools for it (`src/tenant/head-tools.mjs`), and the fork's reinitialize route clears the connection layer's circuit breaker first, so the first
-   reinitialize after the server is healthy connects (LOR-799; the head answered "unreachable" for minutes before). When `librechat.yaml` is not the file the head started on, the head is
-   restarted (once the containers are ready) before the sync. What the head started on is recorded in `<state>/head-config.json` each time this tool restarts it (the head reads the file once, when it starts, so neither the file nor a
-   copy taken at the start of the run says what it holds, and the installer renders before it calls `up`); a head that is not the one recorded is restarted.
-3. Wait for `http://127.0.0.1:3080/health` to answer 200 (`/api/health` is a 404 on this
-   LibreChat; polling up to 60s).
-4. `sync --write`, which rewrites the `modelSpecs` block of the RENDERED `librechat.yaml` and
-   remembers the voice -> agent map in `<state>/agents.json`. On a compose install the skills service reads that same file (compose mounts it read-only
-   and names it with `VERA_AGENTS_FILE`; `render` makes it `{}` before the first start).
-5. `docker compose ... restart api` so LibreChat reads that block (the env did not change, so a
-   restart is right here), wait for `/health` again.
-6. `doctor`.
-
-The project name is fixed to `librechat` in `compose.yml`, so the containers and the named volume keep their identity across updates. Data stays under the installation's root (`VERA_DATA`).
-
-The overlay image is not built by `up`: `node deploy/overlay/build.mjs --tenant <id>` builds it
-from the fork image and writes the tag into `<state>/image`, which `render` reads into
-`LIBRECHAT_IMAGE`. `--platform`/`--push` build that tag through buildx for one or both arches
-and publish it to ghcr, recording the registry ref instead of the local one (`docs/overlay.md`,
-LOR-415); `.github/workflows/images.yml` is the CI shape of the same call.
-
-`--dry-run` prints the exact sequence and runs none of it.
-
-Every command that takes `--compose` (`up`, `apply`, `doctor`, `self-monitor`) resolves it the same way when it is not given: the product's own
-`deploy/compose/compose.yml` (under `VERA_REPO_ROOT`, else the CLI's own tree).
-
-## `browser <reset|token> --tenant <id> [--voice <name>]`
-
-For a tenant with `features.browser` on (`docs/servers/browser-container.md`); any other
-tenant exits 2.
-
-- `reset` removes the voice's browser container, its egress sidecar and its network, and deletes its
-  profile volume (cookies, logins, history), so the next call starts a clean browser; the workspace volume is kept. Without
-  `--voice` it resets every browser the tenant file names; `--voice <profile>` also takes a profile made in Settings, which is emptied and kept (LOR-765). Prints one line per voice saying what existed.
-- `token` derives the voice's bearer from the master secret (`containerBrowser.secretFile` in
-  the credential root) and writes it to `browser-<voice>.token` (0600) beside it, so the voice's
-  MCP mount can name it in `credentials:` and `transport.env`. Prints the path, never the value.
-  Re-run it after rotating the master.
-
-## `vault` (LOR-1148)
+Usage, as the parser prints it:
 
 ```
+veractl <render [librechat|env|compose|avatars|all]|sync|doctor|up> --tenant <id> [--out <dir>] [--compose <path>] [--write] [--record] [--json] [--dry-run] [--offline] [--preflight]
+veractl apply --tenant <id> --class <sync|render|doctor> [--roles] [--skip-doctor] [--skip-sync] [--compose <path>] [--dry-run]
+veractl config <export|import|history|undo> --tenant <id> [--file <path>] [--commit <id>] [--as <email>] [--limit <n>] [--json] [--dry-run]
+veractl browser <reset|token> --tenant <id> [--voice <name>]
+veractl self-monitor --tenant <id> [--compose <path>] [--json]
 veractl vault status --tenant <id> [--json]
 veractl vault rekey --tenant <id> [--drop-old] [--json]
 veractl vault drop-old-keys --tenant <id>
+veractl install [options]      (veractl install --help)
+veractl backup|restore ...     (veractl backup --help)
+veractl version|update|rollback ...   (veractl update --help)
 ```
 
-Own parser. `status` lists every secret the installation holds (the index of `docs/servers/settings.md`, "The vault, the index and rekey") with its type, class and how it is sealed: the key the envelope names, `plain` for a bare value, `container` for what a hosted container keeps; it changes nothing. `rekey` makes a new vault key and moves every sealed value and the index to it, keeping the old key in
-`vault-keys/`; run again after a stop it finishes the same rekey. `drop-old-keys` removes the retired keys once nothing needs one. Exit 1 when a value could not be
-moved (named in the output) or is sealed under a key the installation does not hold.
+An unknown flag, an unknown command or a missing `--tenant` is an error that prints the usage. Exit codes: 0 done, 1 something failed, 2 a refusal before anything started (a tenant that cannot be found, bad arguments).
 
-## `backup` and `restore` (LOR-778)
+## Which tenant
+
+`--tenant <id>` resolves to `<tenants root>/<id>/tenant.yaml`. The tenants root is an install-time setting, `VERA_TENANTS_ROOT`, default `~/.config/vera/tenants` ([tenants.md](tenants.md#where-a-box-keeps-things)). `VERA_TENANT_DIR`, when set, names exactly one tenant's directory and skips the tenants-root checks; it is how the services of an installation and the tests find their tenant, and it is handy for pointing a command at `examples/tenants/example`. There is no default tenant id.
+
+Before it parses anything, the entry point reads `<config home>/install.env` (`VERA_CONFIG_HOME`, default `~/.config/vera`): `KEY=value` lines for the install-time variables (`VERA_TENANTS_ROOT`, `VERA_CLIENTS_DIR`, ...). A variable already in the environment is never overwritten. The repository root is detected from the binary's own location (`VERA_REPO_ROOT` overrides it for an installation, where the product's files are under `<root>/product`).
+
+A tenant that cannot be loaded is reported, never a stack trace: no tenants root or an empty one, a populated root with no directory for the id (the ids that do exist are listed), or a `tenant.yaml` that fails the schema (the loader's field-and-message text).
+
+## `install`
+
+Sets up a machine as Vera: the tenant, the credentials, the head's image, every service, TLS and the first admin. It runs in a container started by `install.sh`; every option is also asked for on a terminal.
+
+```
+veractl install [--domain <host>] [--ingress acme|internal|tunnel|none] [--acme-email <address>]
+                [--tunnel-token-file <f>] [--anthropic-api-key-file <f>] [--anthropic-base-url <url>]
+                [--features minimal|standard|full] [--no-memory] [--browser-host <host>]...
+                [--admin-email <address>] [--admin-name <name>] [--admin-password-file <f>]
+                [--chat-model <id>] [--titles-model <id>] [--id <id>] [--persona <name>] [--locale <tag>]
+                [--head-image <ref>] [--root <dir>] [--yes] [--skip-up] [--dry-run]
+```
+
+[install.md](install.md#the-command) has the meaning and default of each. A secret is never an argument: `ANTHROPIC_API_KEY`, `TUNNEL_TOKEN` and `VERA_ADMIN_PASSWORD` come from the environment, or from the `--...-file` options, or from a prompt that does not echo.
+
+## `render [librechat|env|compose|avatars|all]`
+
+Loads the tenant and writes the requested target into `--out` (default `~/.local/state/vera/<id>/`, always outside a git checkout, so the refusal to write a credential into a checkout never fires against the default):
+
+| Target | Writes |
+| --- | --- |
+| `librechat` | `librechat.yaml`, and one printed line per registered-client OAuth server: the redirect URL to paste into that vendor's console |
+| `env` | `librechat.env` and `secrets.env` (mode 0600) |
+| `compose` | `compose.env` (the variables `compose.yml` interpolates and the Compose profiles the tenant's features turn on), each service's own copy of its credentials under `svc/`, the proxy's `caddy/Caddyfile` (or the tunnel's files) and Hindsight's env file |
+| `avatars` | every voice's avatar PNG and the PWA icon set, into `<tenant dir>/build/` |
+| `all` (default) | all of the above |
+
+`render` never runs `docker`. Credential refs resolve under `<clients dir>/<tenant>/` (`VERA_CLIENTS_DIR`, default `~/.config/vera/credentials`). A value typed in the Settings area is a vault file; `render env` decrypts it into `secrets.env`.
+
+`--preflight` renders everything except the credentials (no `secrets.env`, no key created). The Settings service runs it on a scratch copy of a changed tenant to see that the change renders before it saves it.
+
+## `sync [--write] [--record]`
+
+Runs `src/render/sync-agents.mjs` for the tenant: it creates or updates one head agent per voice and rewrites the `modelSpecs` block of the rendered `librechat.yaml`, remembering the voice to agent map in `<state>/agents.json`. Without `--write` it only prints what it would do. `--record` forwards to the sync script.
+
+## `up [--compose <path>] [--dry-run]`
+
+The one command a fresh machine runs after `install`:
+
+1. `render all` into the state directory.
+2. `docker compose -f <compose> --project-directory <state> --env-file <state>/compose.env up -d`. The env file feeds Compose's own interpolation; the head's container reads `librechat.env` and `secrets.env` through the service's `env_file:` entries. `up -d`, never `restart`, because `docker compose restart` does not re-read `env_file`. `up` then waits (at most 180 seconds) for every container it started that is not ready yet. A container still not ready at the end is reported and `up` goes on; `doctor` says what is wrong with it.
+3. Waits for `http://127.0.0.1:3080/health` to answer 200 (the head's door; the head itself answers on 3081).
+4. `sync --write`. When `librechat.yaml` is not the file the head started on (recorded in `<state>/head-config.json` each time the CLI restarts the head), the head is restarted first. A server that came up after the head is reinitialized by the sync rather than by a restart.
+5. Restarts the head so it reads the new `modelSpecs`, and waits for `/health` again.
+6. `doctor`.
+
+`--dry-run` prints the sequence and runs none of it. The Compose project is named `librechat` in `compose.yml`, so containers and volumes keep their identity across updates. Every command that takes `--compose` (`up`, `apply`, `doctor`, `self-monitor`) falls back to `deploy/compose/compose.yml` of the product.
+
+The head's image is not built by `up`: `node deploy/overlay/build.mjs --tenant <id>` stamps the tenant's brand on the base image and writes the tag into `<state>/image`, which `render` reads into `LIBRECHAT_IMAGE` ([overlay.md](overlay.md)).
+
+## `doctor [--json] [--compose <path>] [--offline]`
+
+Read-only. It proves the deployment works, not that it looks configured:
+
+1. The tenants root and the tenant id resolve (exit 2 with the exact fix when they do not).
+2. The tenant loads and validates.
+3. For every server with header auth and a `healthcheck`: the credential's variable is non-empty in the running head, and one real `tools/call` of `healthcheck.tool` with `healthcheck.args` succeeds against the server itself. A server with header auth and no `healthcheck`, or with another kind of auth, is reported `skipped`, never a false pass: a server that checks its bearer only when a tool is called passes `initialize` with a wrong key, so the check always makes a real call.
+   For a server that sets `gateUnclassified: true` the check also pages through `tools/list` and fails, naming every tool matched by none of `readTools`, `writeTools`, `approval.ask` or `approval.deny`, so a tool added upstream turns the row red until someone classifies it. `doctor` never edits the lists.
+4. The head's public hostname answers 200 within 10 seconds, through the proxy or the tunnel (against the proxy's own certificate for `internal`).
+5. Every compose service the tenant's features enable runs and is healthy (`docker compose ps`), and the containers are the ones the project says. The paths a container takes to the host's services (a coding agent to the run channel, the memory gate and the model relay; Hindsight to its model relay) are proved from inside a container, each row naming its path.
+6. With `features.subscriptionProxy`: the proxy runs, answers its management API on loopback and nothing answers on another interface.
+7. The feature rows: one `feature <name>: skipped (feature disabled)` line per flag that is off, and the checks of each flag that is on (the escalation service reports no gate that failed to deliver for over a minute, the Meilisearch healthcheck, an `access` row that proves dispatch refuses a call naming nobody and accepts the owner's signed identity, and so on).
+8. A server of the tenant that names the machine underneath (a loopback port nothing of the project serves, a path of the host's home) fails the install: `install-server <name>: fail (...)`.
+
+Credential values are never printed. `--json` prints the report as JSON. `--offline` replaces the checks that need live infrastructure (3, 4, 5 and the sign-in discovery) with `skipped (offline)` lines, for a tenant that is not stood up yet.
+
+## `apply --class <sync|render|doctor>`
+
+What the Settings service asks the host to do after it committed a change, as one command so the service never composes host steps itself.
+
+| Class | Does |
+| --- | --- |
+| `sync` | `sync --write`, restart the head's `api` container, wait for it |
+| `render` | exactly `up`: render, recreate, sync, restart, doctor |
+| `doctor` | only the health check |
+
+`--skip-doctor` makes `render` do everything `up` does except its doctor (the Settings service runs the doctor last, after it installed the units a feature switch added). `--skip-sync` stops `render` once the head runs what was rendered, so the Settings service can restart the units a change names and then run `--class sync`. `--roles` also runs the role sync (`src/render/sync-roles.mjs --write`). `--dry-run` prints the steps. An operator can run it by hand.
+
+## `config <export|import|history|undo>`
+
+`tenant.yaml` as import and export, and the same history the Settings area shows, without the service running.
+
+- `export` prints the file, or writes `--file`.
+- `import --file <path>` validates a whole file with the loader, applies it as one change credited to `--as` (default `operator@localhost`) and runs the steps its restart class needs. `--dry-run` only validates.
+- `history` lists the versions (`--limit <n>`, `--json` for the full records).
+- `undo --commit <id>` undoes one version.
+
+A shell is the operator, so these are bound by the schema, not by what a person's role may write in the head. The commit rules are in [servers/settings.md](servers/settings.md).
+
+## `browser <reset|token>`
+
+For a tenant with `features.browser` on ([servers/browser-container.md](servers/browser-container.md)); any other tenant exits 2.
+
+- `reset` removes a voice's browser container, its egress sidecar and its network, and deletes its profile volume (cookies, logins, history) so the next call starts a clean browser. The workspace volume is kept. Without `--voice` it resets every browser the tenant file names; `--voice <profile>` also takes a profile made in Settings, which is emptied and kept. It prints one line per voice saying what existed.
+- `token` derives a voice's bearer from the master secret (`containerBrowser.secretFile` in the credential root) and writes it to `browser-<voice>.token` (0600) beside it, so the voice's MCP mount can name it in `credentials:`. It prints the path, never the value. Run it again after rotating the master.
+
+## `self-monitor [--json]`
+
+One pass of the installation's own check: the same checks as `doctor` on the compose profile (containers running and healthy, the way in, the connectors that declare a healthcheck). The `self-monitor` service runs it every minute with `features.selfMonitor` on and pushes the owner when a check fails twice in a row and when it recovers ([install.md](install.md#the-installation-tells-you-when-a-part-stops-working)).
+
+## `vault`
+
+`veractl vault status` lists every secret the installation holds (the index described in [servers/settings.md](servers/settings.md)) with its type, its class and how it is sealed: the key its envelope names, `plain` for a bare value, `container` for what a hosted container keeps. It changes nothing.
+
+`vault rekey` makes a new vault key and moves every sealed value and the index to it, keeping the old key in `vault-keys/`. Run again after an interruption, it finishes the same rekey. `--drop-old` removes the retired keys once every value moved; `vault drop-old-keys` does the same later, and refuses, naming what still needs one, when a value does. Exit 1 when a value could not be moved or is sealed under a key the installation does not hold.
+
+## `backup` and `restore`
 
 ```
 veractl backup  [--tenant <id>] [--root <dir>] [--out <dir>] [--passphrase-file <f> | --key-file <f> | --new-key-file <f>] [--dry-run]
 veractl restore <archive> [--tenant <id>] [--root <dir>] [--passphrase-file <f> | --key-file <f>] [--force] [--dry-run] [--skip-up]
 ```
 
-Own parser, like `install`: a passphrase is never an argument, and the commands name an installation by its root (`--root`, `$VERA_ROOT`, default `/srv/vera`), not through the tenants root.
-On a machine with nothing but Docker they are run as `install.sh backup ...` and `install.sh restore ...`. `docs/install.md`, "Backup and restore", has what a copy holds and what restore refuses.
+These name an installation by its root (`--root`, `$VERA_ROOT`, default `/srv/vera`), not through the tenants root. The tenant is optional when the root holds exactly one. The passphrase can also come from `VERA_BACKUP_PASSPHRASE` or a prompt; it is never an argument. On a machine with only Docker, run them as `install.sh backup ...` and `install.sh restore ...`. What a copy holds and what restore refuses is in [install.md](install.md#backup-and-restore).
 
-## `version`, `update` and `rollback` (LOR-779)
+## `version`, `update` and `rollback`
 
 ```
 veractl version  [--check] [--json] [--root <dir>] [--tenant <id>]
@@ -220,23 +161,6 @@ veractl update   [--to <version>] [--dry-run] [--drain <seconds>] [--wait-agents
 veractl rollback [--allow-downtime] [--dry-run] [--root <dir>] [--tenant <id>]
 ```
 
-Own parser, like `install`, naming an installation by its root. On a machine with nothing but Docker: `install.sh version|update|rollback ...`, which runs them in the installation's own services image. `update` reads the
-release from `VERA_REGISTRY` (`install.env`), pulls its images by digest with the login the installer kept (`VERA_REGISTRY_USER` and `VERA_REGISTRY_TOKEN` in the environment replace and update it), and runs the rest in
-a container of the release's own services image (`veractl update --apply`, internal). Exit 0: done; 1: the update failed or was rolled back by its own check; 3: the release is in place and the agent service waits for a coding agent
-to end (run `update` again); 2: a refusal before anything started (a `rollback` across a release that moved OpenWA's or Hindsight's image is one: it names the release it cannot go back past). `docs/install.md`, "Updating, rolling back and the version", has the order, what survives and what cannot be doubled.
+On a machine with only Docker: `install.sh version|update|rollback`. `update` reads the release from `VERA_REGISTRY` (`install.env`), pulls its images by digest with the login the installer kept (`VERA_REGISTRY_USER` and `VERA_REGISTRY_TOKEN` in the environment replace it), and runs the rest in a container of the release's own services image.
 
-## Resolving a tenant: `VERA_TENANT_DIR`
-
-Every command resolves `--tenant <id>` to `<tenants root>/<id>/tenant.yaml`, where the tenants
-root is an install-time setting (`VERA_TENANTS_ROOT`, default `~/.config/vera/tenants`; see
-`docs/tenants.md`, "Install-time settings"), never a directory of this repository.
-`VERA_TENANT_DIR`, if set, overrides the directory entirely: it names exactly one tenant's
-directory and skips the tenants-root checks (used by this package's own tests, by the compose project's services, and handy to point a command at `examples/tenants/example`).
-There is no default tenant id: a command with neither `--tenant` nor `VERA_TENANT_DIR` exits 2
-saying so.
-
-The CLI's entry point reads `<config home>/install.env` first (`VERA_CONFIG_HOME`, default
-`~/.config/vera`): `KEY=value` lines that set the install-time variables
-(`VERA_TENANTS_ROOT`, `VERA_CLIENTS_DIR`, ...) for a box that keeps them somewhere
-else, without overwriting anything already in the environment. `VERA_REPO_ROOT` is not a setting: the repo root is
-auto-detected from `bin/veractl.mjs`'s own location.
+Exit codes: 0 done; 1 the update failed or went back by itself because its own check failed; 3 the release is in place and the agent service waits for a coding agent to end (run `update` again); 2 a refusal before anything started (a rollback across a release that moved Hindsight's or OpenWA's image names the release it cannot go back past). The order of an update, what survives it and what cannot be doubled are in [install.md](install.md#updating-rolling-back-and-the-version).
