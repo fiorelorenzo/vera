@@ -229,7 +229,7 @@ async function rpc(url, headers, body, sid) {
   return { sid: r.headers.get("mcp-session-id"), json };
 }
 
-const HELLO = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "tool-cost", version: "1" } } };
+const HELLO = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "tool-cost", version: "1" } } };
 const LIST = { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} };
 
 async function httpTools(server) {
