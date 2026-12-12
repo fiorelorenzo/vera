@@ -15,13 +15,13 @@ export function tunnelHostnames(tenant) {
 
 /**
  * The routing table cloudflared reads from `/etc/cloudflared/config.yml`: one rule per hostname to the head, and a 404 for any other name that reaches the tunnel (a stray
- * hostname pointed at it cannot reach the assistant). The credentials are not here: they reach the container as `TUNNEL_CRED_CONTENTS`.
+ * hostname pointed at it cannot reach Vera). The credentials are not here: they reach the container as `TUNNEL_CRED_CONTENTS`.
  *
  * @param {{ domain: string, domainAliases?: string[], deploy: { ingress: { tunnelId: string } } }} tenant
  */
 export function renderTunnelConfig(tenant) {
   const lines = [
-    "# Rendered by `assistant render` from tenant.yaml (deploy.ingress). Do not edit: the next render replaces it.",
+    "# Rendered by `veractl render` from tenant.yaml (deploy.ingress). Do not edit: the next render replaces it.",
     "# The routing table of a locally managed tunnel: every hostname of the tenant goes to the head. The credentials are not in this file.",
     `tunnel: ${tenant.deploy.ingress.tunnelId}`,
     "no-autoupdate: true",

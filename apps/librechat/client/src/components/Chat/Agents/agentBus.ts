@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * How something outside the right panel slot (a launch card's "Open", a chip over the composer) asks it to open on an
  * agent's transcript. A window event rather than a store: the asker is a message or the composer, the reader is the slot

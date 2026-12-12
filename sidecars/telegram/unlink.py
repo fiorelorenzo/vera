@@ -25,7 +25,7 @@ async def main():
     home = os.path.dirname(session)
     logged_out = False
     if os.path.exists(session + ".session"):
-        client = TelegramClient(session, int(os.environ["TELEGRAM_API_ID"]), os.environ["TELEGRAM_API_HASH"], device_model=os.environ.get("TELEGRAM_DEVICE_MODEL") or "Assistant")
+        client = TelegramClient(session, int(os.environ["TELEGRAM_API_ID"]), os.environ["TELEGRAM_API_HASH"], device_model=os.environ.get("TELEGRAM_DEVICE_MODEL") or "Vera")
         try:
             await client.connect()
             if await client.is_user_authorized():

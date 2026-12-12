@@ -82,9 +82,9 @@ test("a handoff asks the same question by the host's own name, from the records 
 test("the records are read from the Settings state directory, and a missing or broken file is no records", () => {
   const dir = mkdtempSync(join(tmpdir(), "profile-access-"));
   try {
-    assert.equal(profileRecordsFile("t", { ASSISTANT_STATE_DIR: dir }), join(dir, "settings", "browser-profiles.json"));
+    assert.equal(profileRecordsFile("t", { VERA_STATE_DIR: dir }), join(dir, "settings", "browser-profiles.json"));
     // A compose service sees the Settings directory where it is mounted for it, not where the Settings service keeps it.
-    assert.equal(profileRecordsFile("t", { ASSISTANT_STATE_DIR: dir, BROWSER_PROFILE_RECORDS_FILE: "/run/assistant/settings/browser-profiles.json" }), "/run/assistant/settings/browser-profiles.json");
+    assert.equal(profileRecordsFile("t", { VERA_STATE_DIR: dir, BROWSER_PROFILE_RECORDS_FILE: "/run/vera/settings/browser-profiles.json" }), "/run/vera/settings/browser-profiles.json");
     const file = join(dir, "settings", "browser-profiles.json");
     assert.deepEqual(readProfileRecords(file), {});
     mkdirSync(join(dir, "settings"));

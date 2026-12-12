@@ -686,7 +686,7 @@ const ServerSchema = z
     // what is known to be safe and let the endpoint fall through to `ask` for the rest
     // (`render-librechat.mjs`'s `buildToolApproval` has the whole account). MCP's
     // `readOnlyHint` annotation cannot count here: it is only visible over the wire, so
-    // `assistant doctor` (LOR-511) is what tells you to add such a tool to `readTools`.
+    // `veractl doctor` (LOR-511) is what tells you to add such a tool to `readTools`.
     gateUnclassified: z.boolean().default(false),
     // LOR-510: tools of this server known not to write (bare names or globs, no
     // `_mcp_<server>` suffix, same convention as `writeTools`). Only meaningful with
@@ -1646,7 +1646,7 @@ import { ContainerBrowserSchema, checkContainerBrowser } from "../browsers/confi
 // where the client reads it first (`TENANT_DEFAULT_LOCALE`, docs/tenants.md). `supported` is
 // the set of languages the tenant claims the head and its text are fit for, and must hold the
 // default. Both are checked against the locales the head ships (`client-locales.mjs`), so a tag
-// the head cannot show fails `assistant render` instead of opening in English. The old string
+// the head cannot show fails `veractl render` instead of opening in English. The old string
 // form (`locale: it-IT`) still loads and means `{ default: it-IT, supported: [it-IT] }`.
 const LocaleSchema = z.preprocess(
   (value) => (typeof value === "string" ? { default: value, supported: [value] } : value),
@@ -1858,7 +1858,7 @@ export const TenantSchema = z
   .object({
     id: nonEmpty(),
     persona: PersonaSchema,
-    // LOR-568: the person this deployment answers to, by the name the assistant uses for them in
+    // LOR-568: the person this deployment answers to, by the name Vera uses for them in
     // the texts it writes to the voice and to their phone (`escalation/*`, via the phrasebook).
     // Optional: a tenant without it is addressed as "the owner", never by someone else's name.
     owner: z.object({ name: nonEmpty() }).strict().optional(),

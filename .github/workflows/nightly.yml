@@ -213,7 +213,7 @@ jobs:
           if-no-files-found: ignore
 
   # The image lane. The fork's base image (LOR-629) is built from `apps/librechat` at this commit and labelled with that directory's git tree hash; `boot` and `det` look it up by the
-  # tag the source decides (`assistant-librechat:src-<tree12>`) and refuse one whose label names another tree (`assertBaseMatchesSource`), so they can never run on a stale
+  # tag the source decides (`vera-librechat:src-<tree12>`) and refuse one whose label names another tree (`assertBaseMatchesSource`), so they can never run on a stale
   # fork. The build (`npm ci` plus `npm run frontend`) is also what proves the fork's Dockerfile still builds. The three steps share a job because the image is 4.4 GB and handing it
   # over (`docker save`, an artifact, `docker load`) costs more than the minute each of them takes.
   #
@@ -272,9 +272,9 @@ jobs:
       contents: read
       packages: read
     env:
-      ASSISTANT_REGISTRY: ${{ vars.ASSISTANT_REGISTRY || format('ghcr.io/{0}', github.repository_owner) }}
-      ASSISTANT_REGISTRY_USER: ${{ github.actor }}
-      ASSISTANT_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      VERA_REGISTRY: ${{ vars.VERA_REGISTRY || format('ghcr.io/{0}', github.repository_owner) }}
+      VERA_REGISTRY_USER: ${{ github.actor }}
+      VERA_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       RELEASE: ${{ vars.NIGHTLY_INSTALL_RELEASE }}
     steps:
       - uses: actions/checkout@v5
@@ -292,7 +292,7 @@ jobs:
       - name: Install the release from the registry in a host that starts empty and use it
         run: |
           [ -n "$RELEASE" ] || { echo "set the repository variable NIGHTLY_INSTALL_RELEASE to a published release's version"; exit 1; }
-          deploy/install/registry-proof.sh --registry "$ASSISTANT_REGISTRY" --release "$RELEASE" --log "$RUNNER_TEMP/registry-proof.log"
+          deploy/install/registry-proof.sh --registry "$VERA_REGISTRY" --release "$RELEASE" --log "$RUNNER_TEMP/registry-proof.log"
 
       - name: Keep the proof's log
         if: failure()

@@ -4,7 +4,7 @@
  * A signed identity lives about a minute and a user's streamable-http connection lives longer, so the connection asks
  * for the header again on every request (`MCPConnection.tenantHeaders`) instead of sending the value it was built with
  * or the one the last tool call installed. This drives a real `MCPConnection` against an in-process MCP server that
- * records the `x-assistant-identity` of every request it receives.
+ * records the `x-vera-identity` of every request it receives.
  */
 import * as net from 'net';
 import * as http from 'http';
@@ -37,14 +37,14 @@ jest.mock('~/mcp/mcpConfig', () => ({
   },
 }));
 
-const HEADER = 'x-assistant-identity';
+const HEADER = 'x-vera-identity';
 const ada = { id: 'user-ada', email: 'ada@example.com' } as IUser;
 const bob = { id: 'user-bob', email: 'bob@example.com' } as IUser;
 
 /** Signs nothing real: a value naming the person and a counter, so a stale value is visible. */
 let minted = 0;
 const mint = (value: string, user?: Partial<IUser>): string =>
-  value.replace('{{ASSISTANT_IDENTITY:dispatch}}', user?.id ? `v1.${user.id}.${++minted}` : '');
+  value.replace('{{VERA_IDENTITY:dispatch}}', user?.id ? `v1.${user.id}.${++minted}` : '');
 
 interface Recorded {
   method: string;
@@ -100,7 +100,7 @@ const open = async (url: string, user: IUser, withProvider = true): Promise<MCPC
   const raw = {
     type: 'streamable-http' as const,
     url,
-    headers: { [HEADER]: '{{ASSISTANT_IDENTITY:dispatch}}' },
+    headers: { [HEADER]: '{{VERA_IDENTITY:dispatch}}' },
   };
   const conn = new MCPConnection({
     serverName: `dispatch-${user.id}`,

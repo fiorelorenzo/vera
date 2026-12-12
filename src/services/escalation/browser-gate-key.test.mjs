@@ -19,7 +19,7 @@ test("preflight and chat-decision refuse a request with no key, a wrong key, and
   const ID_KEY = "i".repeat(64);
   writeFileSync(idKeyFile, `${ID_KEY}\n`, { mode: 0o600 });
   writeTenant(join(home, "tenant"));
-  const { child, base } = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "ESCALATION_PORT", env: { HOME: home, ASSISTANT_TENANT_DIR: join(home, "tenant"), ASSISTANT_IDENTITY_KEY_FILE: idKeyFile, BROWSER_GATE_KEY_FILE: keyFile, BROWSER_DECISION_LOG: join(home, "d.jsonl") } });
+  const { child, base } = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "ESCALATION_PORT", env: { HOME: home, VERA_TENANT_DIR: join(home, "tenant"), VERA_IDENTITY_KEY_FILE: idKeyFile, BROWSER_GATE_KEY_FILE: keyFile, BROWSER_DECISION_LOG: join(home, "d.jsonl") } });
   t.after(() => { child.kill("SIGTERM"); rmSync(home, { recursive: true, force: true }); });
   const post = async (path, key) => {
     const identity = signIdentity({ uid: "u-owner", email: "owner@example.com", aud: "escalation" }, ID_KEY);

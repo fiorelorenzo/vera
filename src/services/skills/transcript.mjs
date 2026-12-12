@@ -5,7 +5,7 @@
 // comment can say anything, and this transcript is the one place that text is read by a model
 // that is allowed to write skills. So every tool result is clipped hard, fenced, and the prompt
 // tells the model the fence is data. Second, the budget favours what the human said and what
-// the assistant concluded (the parts a lesson comes from) over raw tool traffic.
+// Vera concluded (the parts a lesson comes from) over raw tool traffic.
 import { randomBytes } from "node:crypto";
 import { userKeyOf } from "../../tenant/memory-bank.mjs";
 

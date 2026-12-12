@@ -16,9 +16,9 @@
 //   - neutrality: no person, client, host or path of any one installation. The product is built so it can
 //     go public; what is true of one installation lives in that installation's tenant directory, learned
 //     skills or personal corpus, never here. Which names count is read from the installation (the tenants
-//     root and `ASSISTANT_NEUTRALITY_TERMS`, `installationTerms`), so this file names none.
+//     root and `VERA_NEUTRALITY_TERMS`, `installationTerms`), so this file names none.
 //
-// Usage: node lint-trees.mjs [--root <assistant checkout>]   exit 0 clean, 1 problems, 2 usage.
+// Usage: node lint-trees.mjs [--root <vera checkout>]   exit 0 clean, 1 problems, 2 usage.
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -44,7 +44,7 @@ const stringsIn = (value) => (typeof value === "string" ? [value] : value && typ
 /**
  * The names this installation's product skills must not carry, from configuration and never from product code: every
  * tenant under the tenants root contributes its id, its persona's and owner's names, its brand's names and the labels of
- * its domain; `ASSISTANT_NEUTRALITY_TERMS` (comma separated, an install setting) adds anything else (a host, a project, a client).
+ * its domain; `VERA_NEUTRALITY_TERMS` (comma separated, an install setting) adds anything else (a host, a project, a client).
  * Terms shorter than four characters are ignored: they would match inside ordinary words.
  * @returns {Array<[RegExp, string]>}
  */
@@ -75,7 +75,7 @@ export function installationTerms(env = process.env) {
       if (labels.length >= 2) add(labels.at(-2), "a host of this installation");
     }
   }
-  for (const term of String(env.ASSISTANT_NEUTRALITY_TERMS ?? "").split(",")) add(term, "named in this installation's neutrality terms");
+  for (const term of String(env.VERA_NEUTRALITY_TERMS ?? "").split(",")) add(term, "named in this installation's neutrality terms");
   return [...terms.values()].map(([term, why]) => [new RegExp(`\\b${escapeRegExp(term)}\\b`, "i"), why]);
 }
 
@@ -181,7 +181,7 @@ export function lintTrees(repoRoot = PRODUCT_REPO_ROOT, { terms = installationTe
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   if (args.length !== 0 && !(args.length === 2 && args[0] === "--root")) {
-    console.error("usage: lint-trees.mjs [--root <assistant checkout>]");
+    console.error("usage: lint-trees.mjs [--root <vera checkout>]");
     process.exit(2);
   }
   const root = args.length ? resolve(args[1]) : PRODUCT_REPO_ROOT;

@@ -1,7 +1,7 @@
 #!/bin/sh
 # LOR-752: the registry install proof (docs/install.md, "Proof of the install from a registry"). Runs tools/proofs/registry-proof.mjs under the box's one Docker-in-Docker lock, so two
 # proofs (this one, the isolation proof, a backup proof, a CI run) never share the machine's 16 GB. The lock is held for the whole run and released by the shell that took it, also when
-# the proof fails or is interrupted. The registry login is ASSISTANT_REGISTRY_USER and ASSISTANT_REGISTRY_TOKEN, as for install.sh.
+# the proof fails or is interrupted. The registry login is VERA_REGISTRY_USER and VERA_REGISTRY_TOKEN, as for install.sh.
 #
 #   deploy/install/registry-proof.sh --registry ghcr.io/<owner> --release <version> [options]      (`--help` lists them)
 #

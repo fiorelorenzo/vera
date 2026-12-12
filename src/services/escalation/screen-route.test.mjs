@@ -176,7 +176,7 @@ test("another person's handoff, and a profile that is another person's, are not 
 test("an open handoff of the caller is passed through to loopback, and nothing that names the caller reaches the websockify", async (t) => {
   const ws = await fakeWebsockify(t);
   const { port, calls } = await build(t, { records: { personal: record(ws.port) } });
-  const answer = await handshake(port, { headers: { ...good, cookie: "refreshToken=secret", authorization: "Bearer secret", "x-assistant-identity": "v1.signed.value", "sec-websocket-extensions": "permessage-deflate" } });
+  const answer = await handshake(port, { headers: { ...good, cookie: "refreshToken=secret", authorization: "Bearer secret", "x-vera-identity": "v1.signed.value", "sec-websocket-extensions": "permessage-deflate" } });
   assert.equal(answer.status, 101);
   assert.match(answer.raw().toString(), /sec-websocket-protocol: binary/i, "the websockify's own answer is relayed");
   assert.deepEqual(calls.dialed, [[ws.port, "127.0.0.1"]], "only loopback, only the port the record names");
@@ -184,7 +184,7 @@ test("an open handoff of the caller is passed through to loopback, and nothing t
   const sent = ws.seen.heads[0];
   assert.match(sent, /^GET \/websockify HTTP\/1\.1/);
   assert.ok(sent.toLowerCase().includes(`sec-websocket-key: ${WS_NONCE.toLowerCase()}`), "the client's handshake nonce reaches the websockify");
-  for (const leaked of ["head-key", "secret", "x-assistant-identity", "v1.signed", "cookie", "authorization", "permessage-deflate", "x-test-user"]) assert.equal(sent.toLowerCase().includes(leaked), false, `${leaked} reached the websockify`);
+  for (const leaked of ["head-key", "secret", "x-vera-identity", "v1.signed", "cookie", "authorization", "permessage-deflate", "x-test-user"]) assert.equal(sent.toLowerCase().includes(leaked), false, `${leaked} reached the websockify`);
   // Bytes round trip through the pipe.
   const echoed = new Promise((r) => answer.socket.once("data", r));
   answer.socket.write("RFB 003.008\n");
@@ -258,10 +258,10 @@ test("one person holds at most three sockets on a screen", async (t) => {
 });
 
 test("status says whether the caller's own handoff is open, and who holds it, and nothing about anybody else's", async (t) => {
-  const { route } = await build(t, { records: { personal: record(1234, { requestedBy: "assistant" }), studio: record(1234, { profile: "studio", userId: "u-bob", requestedBy: "worker:LOR-9", id: "22222222-2222-4222-8222-222222222222" }) } });
+  const { route } = await build(t, { records: { personal: record(1234, { requestedBy: "vera" }), studio: record(1234, { profile: "studio", userId: "u-bob", requestedBy: "worker:LOR-9", id: "22222222-2222-4222-8222-222222222222" }) } });
   const own = await route.status({ profile: "personal" }, ALICE);
   assert.equal(own.status, 200);
-  assert.deepEqual([own.body.open, own.body.heldBy], [true, "assistant"]);
+  assert.deepEqual([own.body.open, own.body.heldBy], [true, "vera"]);
   assert.ok(own.body.deadline);
   assert.deepEqual((await route.status({ profile: "studio" }, BOB)).body.heldBy, "worker");
   assert.deepEqual((await route.status({ profile: "personal" }, BOB)).body, { ok: true, open: false, heldBy: null, deadline: null }, "another person's is not open for you");
@@ -284,12 +284,12 @@ test("done closes a handoff the person started at once, and answers the gate of 
   assert.deepEqual(own.calls.ended, [{ profile: "personal", requester: "person", caller: ALICE }]);
   assert.deepEqual(own.calls.answered, []);
 
-  const assistants = await build(t, { records: { personal: record(1234, { requestedBy: "assistant" }) } });
+  const assistants = await build(t, { records: { personal: record(1234, { requestedBy: "vera" }) } });
   assert.deepEqual((await assistants.route.done({ profile: "personal" }, ALICE)).body, { ok: true, closed: true });
   assert.deepEqual(assistants.calls.answered, ["gate-1"]);
-  assert.deepEqual(assistants.calls.ended, [], "the assistant's own end_handoff path is not used for the person's answer");
+  assert.deepEqual(assistants.calls.ended, [], "Vera's own end_handoff path is not used for the person's answer");
 
-  const noGate = await build(t, { records: { personal: record(1234, { requestedBy: "assistant", gateId: null }) } });
+  const noGate = await build(t, { records: { personal: record(1234, { requestedBy: "vera", gateId: null }) } });
   assert.equal((await noGate.route.done({ profile: "personal" }, ALICE)).status, 409);
 });
 

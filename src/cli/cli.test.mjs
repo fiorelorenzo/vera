@@ -34,7 +34,7 @@ import { createTools as createPagesTools } from "../services/pages/tools.mjs";
 import { useBedrock } from "../tenant/tenant-models.fixture.mjs";
 
 // Rendering creates the identity key under the config home (LOR-637): a scratch one, never the real one.
-process.env.ASSISTANT_CONFIG_HOME ??= (await import("node:fs")).mkdtempSync((await import("node:path")).join((await import("node:os")).tmpdir(), "cli-config-home-"));
+process.env.VERA_CONFIG_HOME ??= (await import("node:fs")).mkdtempSync((await import("node:path")).join((await import("node:os")).tmpdir(), "cli-config-home-"));
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURE_PATH = join(HERE, "..", "tenant", "tenant.homebase.fixture.yaml");
@@ -62,7 +62,7 @@ function tempDir(prefix) {
   return mkdtempSync(join(tmpdir(), prefix));
 }
 
-/** A tenant directory holding a fixture copy, ready for `ASSISTANT_TENANT_DIR`. `features`
+/** A tenant directory holding a fixture copy, ready for `VERA_TENANT_DIR`. `features`
  * overrides a boolean flag in the fixture's own `features:` block (e.g. `{ meilisearch: true }`,
  * LOR-401): the fixture ships every flag at its fixture value, off for the ones no
  * live tenant has turned on yet, so a test that needs one on flips it here rather than keeping
@@ -87,7 +87,7 @@ function fixtureTenantDir(features = {}) {
 }
 
 /** A clients directory laid out like `<credentials dir>/homebase/`, every
- * credential file holding `value` (default "dummy-value"), ready for `ASSISTANT_CLIENTS_DIR`. */
+ * credential file holding `value` (default "dummy-value"), ready for `VERA_CLIENTS_DIR`. */
 function fixtureClientsDir(value = "dummy-value") {
   const dir = tempDir("cli-test-clients-");
   const tenantDir = join(dir, "homebase");
@@ -96,7 +96,7 @@ function fixtureClientsDir(value = "dummy-value") {
   return dir;
 }
 
-/** Runs `fn` with `ASSISTANT_TENANT_DIR`/`ASSISTANT_CLIENTS_DIR` set, restoring both afterwards
+/** Runs `fn` with `VERA_TENANT_DIR`/`VERA_CLIENTS_DIR` set, restoring both afterwards
  * regardless of outcome: every render/doctor test below shares these two env-var hooks, and
  * leaking one into a sibling test would make that test see the wrong tenant or credentials. */
 async function withEnvOverride(overrides, fn) {
@@ -191,18 +191,18 @@ test("parseArgs: a flag needing a value at the end of argv fails loudly", () => 
 
 // --- resolveTenant: the absent-tenants-root states (docs/tenants.md) ------------------------
 
-/** Runs `fn` with `ASSISTANT_TENANTS_ROOT` pointing at `root` and no `ASSISTANT_TENANT_DIR`
+/** Runs `fn` with `VERA_TENANTS_ROOT` pointing at `root` and no `VERA_TENANT_DIR`
  * override (that one switches the root checks off), restoring both afterwards. */
 function withTenantsRoot(root, fn) {
-  const previous = { root: process.env.ASSISTANT_TENANTS_ROOT, dir: process.env.ASSISTANT_TENANT_DIR };
-  process.env.ASSISTANT_TENANTS_ROOT = root;
-  delete process.env.ASSISTANT_TENANT_DIR;
+  const previous = { root: process.env.VERA_TENANTS_ROOT, dir: process.env.VERA_TENANT_DIR };
+  process.env.VERA_TENANTS_ROOT = root;
+  delete process.env.VERA_TENANT_DIR;
   try {
     return fn();
   } finally {
-    if (previous.root === undefined) delete process.env.ASSISTANT_TENANTS_ROOT;
-    else process.env.ASSISTANT_TENANTS_ROOT = previous.root;
-    if (previous.dir !== undefined) process.env.ASSISTANT_TENANT_DIR = previous.dir;
+    if (previous.root === undefined) delete process.env.VERA_TENANTS_ROOT;
+    else process.env.VERA_TENANTS_ROOT = previous.root;
+    if (previous.dir !== undefined) process.env.VERA_TENANT_DIR = previous.dir;
   }
 }
 
@@ -212,8 +212,8 @@ test("resolveTenant: an empty or missing tenants root names the fix and exits 2"
     for (const dir of [root, join(root, "not-created")]) {
       assert.throws(() => withTenantsRoot(dir, () => resolveTenant("homebase")), (err) => {
         assert.ok(err.message.includes(dir), "the message names the root it looked in");
-        assert.match(err.message, /ASSISTANT_TENANTS_ROOT/);
-        assert.match(err.message, /assistant install/);
+        assert.match(err.message, /VERA_TENANTS_ROOT/);
+        assert.match(err.message, /veractl install/);
         assert.equal(err.exitCode, 2);
         return true;
       });
@@ -254,11 +254,11 @@ test("resolveTenant: a tenants root with the tenant's directory resolves it and 
   }
 });
 
-test("resolveTenant: ASSISTANT_TENANT_DIR wins over the tenants root and skips its checks", () => {
+test("resolveTenant: VERA_TENANT_DIR wins over the tenants root and skips its checks", () => {
   const dir = fixtureTenantDir();
   try {
     const emptyRoot = join(tmpdir(), "cli-test-no-such-root");
-    const { tenantDir } = withEnvOverrideSync({ ASSISTANT_TENANTS_ROOT: emptyRoot, ASSISTANT_TENANT_DIR: dir }, () => resolveTenant("homebase"));
+    const { tenantDir } = withEnvOverrideSync({ VERA_TENANTS_ROOT: emptyRoot, VERA_TENANT_DIR: dir }, () => resolveTenant("homebase"));
     assert.equal(tenantDir, dir);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -287,7 +287,7 @@ test("render all writes librechat.yaml, librechat.env, secrets.env (0600) and th
   const clientsDir = fixtureClientsDir();
   const outDir = tempDir("cli-test-out-");
   try {
-    await withEnvOverride({ ASSISTANT_TENANT_DIR: tenantDir, ASSISTANT_CLIENTS_DIR: clientsDir, OMP_AUTH_GATEWAY_URL: "http://127.0.0.1:4000" }, () =>
+    await withEnvOverride({ VERA_TENANT_DIR: tenantDir, VERA_CLIENTS_DIR: clientsDir, OMP_AUTH_GATEWAY_URL: "http://127.0.0.1:4000" }, () =>
       runRender({ repoRoot: "/nonexistent", tenant: "homebase", target: "all", out: outDir }, () => {}),
     );
 
@@ -296,7 +296,7 @@ test("render all writes librechat.yaml, librechat.env, secrets.env (0600) and th
     assert.ok(existsSync(join(outDir, "secrets.env")), "secrets.env");
     assert.ok(existsSync(join(outDir, "compose.env")), "compose.env");
     assert.ok(existsSync(join(outDir, "caddy", "Caddyfile")), "the proxy's Caddyfile");
-    assert.match(readFileSync(join(outDir, "compose.env"), "utf8"), new RegExp(`^ASSISTANT_TENANT_DIR=\\S*${basename(tenantDir)}$`, "m"), "compose.env carries the directory the tenant was resolved from");
+    assert.match(readFileSync(join(outDir, "compose.env"), "utf8"), new RegExp(`^VERA_TENANT_DIR=\\S*${basename(tenantDir)}$`, "m"), "compose.env carries the directory the tenant was resolved from");
 
     const mode = statSync(join(outDir, "secrets.env")).mode & 0o777;
     assert.equal(mode, 0o600);
@@ -322,11 +322,11 @@ test("render librechat prints the redirect URL to register only for registered-c
   const outDir = tempDir("cli-test-out-");
   const lines = [];
   try {
-    await withEnvOverride({ ASSISTANT_TENANT_DIR: tenantDir, ASSISTANT_CLIENTS_DIR: clientsDir }, () =>
+    await withEnvOverride({ VERA_TENANT_DIR: tenantDir, VERA_CLIENTS_DIR: clientsDir }, () =>
       runRender({ repoRoot: "/nonexistent", tenant: "homebase", target: "librechat", out: outDir }, (line) => lines.push(line)),
     );
     const printed = lines.filter((l) => l.startsWith("oauth redirect URL to register for"));
-    assert.deepEqual(printed, ["oauth redirect URL to register for slack-acme: https://assistant.homebase.example.com/api/mcp/slack-acme/oauth/callback"]);
+    assert.deepEqual(printed, ["oauth redirect URL to register for slack-acme: https://vera.homebase.example.com/api/mcp/slack-acme/oauth/callback"]);
   } finally {
     rmSync(tenantDir, { recursive: true, force: true });
     rmSync(clientsDir, { recursive: true, force: true });
@@ -346,10 +346,10 @@ test("composeEnvContent: COMPOSE_PROFILES is absent when meilisearch is off, nam
 });
 
 // LOR-630: compose mounts the repo's `skills/` at /skills-product unless the tenant turns the head's product skills off.
-test("composeEnvContent: ASSISTANT_SKILLS_PRODUCT is the repo's skills directory, or the empty one with skillTrees.head: false", () => {
+test("composeEnvContent: VERA_SKILLS_PRODUCT is the repo's skills directory, or the empty one with skillTrees.head: false", () => {
   const args = { outDir: "/out", repoRoot: "/repo", image: "img:1", data: "/data", pushState: "/push" };
-  assert.match(composeEnvContent({ id: "homebase", features: {}, skillTrees: { head: true } }, args), /^ASSISTANT_SKILLS_PRODUCT=\/repo\/skills$/m);
-  assert.match(composeEnvContent({ id: "homebase", features: {}, skillTrees: { head: false } }, args), /^ASSISTANT_SKILLS_PRODUCT=\/out\/skills-none$/m);
+  assert.match(composeEnvContent({ id: "homebase", features: {}, skillTrees: { head: true } }, args), /^VERA_SKILLS_PRODUCT=\/repo\/skills$/m);
+  assert.match(composeEnvContent({ id: "homebase", features: {}, skillTrees: { head: false } }, args), /^VERA_SKILLS_PRODUCT=\/out\/skills-none$/m);
 });
 
 // LOR-411: the `gws` profile is gated by the server list, not a features flag: any server
@@ -371,10 +371,10 @@ test("render compose lists the meilisearch profile in compose.env only when the 
   const outOff = tempDir("cli-test-out-");
   const outOn = tempDir("cli-test-out-");
   try {
-    await withEnvOverride({ ASSISTANT_TENANT_DIR: offDir, ASSISTANT_CLIENTS_DIR: clientsDir }, () =>
+    await withEnvOverride({ VERA_TENANT_DIR: offDir, VERA_CLIENTS_DIR: clientsDir }, () =>
       runRender({ repoRoot: "/nonexistent", tenant: "homebase", target: "compose", out: outOff }, () => {}),
     );
-    await withEnvOverride({ ASSISTANT_TENANT_DIR: onDir, ASSISTANT_CLIENTS_DIR: clientsDir }, () =>
+    await withEnvOverride({ VERA_TENANT_DIR: onDir, VERA_CLIENTS_DIR: clientsDir }, () =>
       runRender({ repoRoot: "/nonexistent", tenant: "homebase", target: "compose", out: outOn }, () => {}),
     );
     // The installation turns on a profile per service the tenant's features run, so the list is never empty: meilisearch is in it when the flag is on and out when not.
@@ -398,13 +398,13 @@ test("render with features.subscriptionProxy: the profile, the port, the proxy's
   const outOff = tempDir("cli-test-out-");
   const yamlPath = join(dir, "tenant.yaml");
   try {
-    await withEnvOverride({ ASSISTANT_TENANT_DIR: dir, ASSISTANT_CLIENTS_DIR: clientsDir, ASSISTANT_DATA: data }, () =>
+    await withEnvOverride({ VERA_TENANT_DIR: dir, VERA_CLIENTS_DIR: clientsDir, VERA_DATA: data }, () =>
       runRender({ repoRoot: "/nonexistent", tenant: "homebase", target: "compose", out: outOff }, () => {}),
     );
     assert.ok(!existsSync(join(outOff, "subscription-proxy.yaml")));
     assert.ok(!existsSync(join(data, "subscription-proxy")));
     writeFileSync(yamlPath, readFileSync(yamlPath, "utf8").replace(/^(\s*)meilisearch:.*$/m, "$1meilisearch: false\n$1subscriptionProxy: true"));
-    await withEnvOverride({ ASSISTANT_TENANT_DIR: dir, ASSISTANT_CLIENTS_DIR: clientsDir, ASSISTANT_DATA: data, ASSISTANT_SUBSCRIPTION_PROXY_PORT: "18333" }, () =>
+    await withEnvOverride({ VERA_TENANT_DIR: dir, VERA_CLIENTS_DIR: clientsDir, VERA_DATA: data, VERA_SUBSCRIPTION_PROXY_PORT: "18333" }, () =>
       runRender({ repoRoot: "/nonexistent", tenant: "homebase", target: "compose", out }, () => {}),
     );
     assert.match(readFileSync(join(out, "compose.env"), "utf8"), /^COMPOSE_PROFILES=(.*,)?subscription-proxy(,.*)?$/m);
@@ -431,21 +431,21 @@ test("composeEnvContent: features.subscriptionProxy adds its profile", () => {
 });
 
 // LOR-1131: the proxy tells the model the date in the zone it runs in, and its image's own zone is Asia/Shanghai.
-test("composeEnvContent: ASSISTANT_TIMEZONE is the tenant's locale.timezone, else UTC", () => {
+test("composeEnvContent: VERA_TIMEZONE is the tenant's locale.timezone, else UTC", () => {
   const args = { outDir: "/out", repoRoot: "/repo", image: "img:1", data: "/data", pushState: "/push" };
   const tenant = (locale) => ({ id: "homebase", locale, features: { subscriptionProxy: true }, servers: [] });
-  assert.match(composeEnvContent(tenant({ default: "it-IT", supported: ["it-IT"], timezone: "Europe/Rome" }), args), /^ASSISTANT_TIMEZONE=Europe\/Rome$/m);
-  assert.match(composeEnvContent(tenant({ default: "it-IT", supported: ["it-IT"] }), args), /^ASSISTANT_TIMEZONE=UTC$/m);
+  assert.match(composeEnvContent(tenant({ default: "it-IT", supported: ["it-IT"], timezone: "Europe/Rome" }), args), /^VERA_TIMEZONE=Europe\/Rome$/m);
+  assert.match(composeEnvContent(tenant({ default: "it-IT", supported: ["it-IT"] }), args), /^VERA_TIMEZONE=UTC$/m);
 });
 
 test("defaultDataDir and defaultPushStateDir keep a tenant's data in its own state directory", () => {
   const tenant = { id: "homebase" };
-  assert.match(defaultDataDir(tenant), /\/\.local\/state\/assistant\/homebase\/data$/);
-  assert.match(defaultPushStateDir(tenant), /\/\.local\/state\/assistant\/homebase\/push$/);
+  assert.match(defaultDataDir(tenant), /\/\.local\/state\/vera\/homebase\/data$/);
+  assert.match(defaultPushStateDir(tenant), /\/\.local\/state\/vera\/homebase\/push$/);
 });
 
-test("defaultOutDir is keyed by the requested tenant id, under ~/.local/state/assistant", () => {
-  assert.match(defaultOutDir("homebase"), /\.local\/state\/assistant\/homebase$/);
+test("defaultOutDir is keyed by the requested tenant id, under ~/.local/state/vera", () => {
+  assert.match(defaultOutDir("homebase"), /\.local\/state\/vera\/homebase$/);
 });
 
 // --- doctor: a fake MCP server standing in for a real header-auth server -------------------
@@ -662,11 +662,11 @@ test("checkOpenIdConfig: a non-200 discovery response skips, naming the status",
 test("runDoctor --offline: every live check reports skipped (offline), exit 0, even for a tenant on a domain and services that do not resolve on this box", async () => {
   const tenantDir = fixtureTenantDir({ meilisearch: true });
   try {
-    const { report, exitCode } = await withEnvOverride({ ASSISTANT_TENANT_DIR: tenantDir }, () =>
+    const { report, exitCode } = await withEnvOverride({ VERA_TENANT_DIR: tenantDir }, () =>
       runDoctor({ repoRoot: "/nonexistent", tenant: "homebase", compose: "/nonexistent/compose.yml", offline: true }, () => {}),
     );
     assert.equal(exitCode, 0);
-    assert.deepEqual(report.tunnel, { name: "assistant.homebase.example.com", status: "skipped", reason: "offline" });
+    assert.deepEqual(report.tunnel, { name: "vera.homebase.example.com", status: "skipped", reason: "offline" });
     assert.ok(report.services.every((u) => u.status === "skipped" && u.reason === "offline"));
     assert.deepEqual(report.search, [{ name: "meilisearch", status: "skipped", reason: "offline" }]);
     // LOR-411: the gws row is gated by the server list, not a feature flag; this fixture
@@ -820,7 +820,7 @@ test("up --dry-run prints render, compose up -d (project dir and compose.env), t
   const clientsDir = fixtureClientsDir();
   try {
     const lines = [];
-    const { exitCode } = await withEnvOverride({ ASSISTANT_TENANT_DIR: tenantDir, ASSISTANT_CLIENTS_DIR: clientsDir }, () =>
+    const { exitCode } = await withEnvOverride({ VERA_TENANT_DIR: tenantDir, VERA_CLIENTS_DIR: clientsDir }, () =>
       runUp({ repoRoot: "/nonexistent", tenant: "homebase", compose: "/tmp/compose.yml", dryRun: true }, (line) => lines.push(line)),
     );
     assert.equal(exitCode, 0);
@@ -860,19 +860,19 @@ test("checkEscalationGates: fail when the service cannot be reached at all", asy
   assert.match(result.reason, /ECONNREFUSED/);
 });
 
-// LOR-497: compose bind-mounts whatever `ASSISTANT_SKILLS` names at /skills. A tenant with the
+// LOR-497: compose bind-mounts whatever `VERA_SKILLS` names at /skills. A tenant with the
 // feature gets its working copy; one without gets an empty directory in its own state dir, so the
 // mount source always exists and the head has nothing to load.
-test("composeEnvContent: ASSISTANT_SKILLS is the working copy with the feature on, an empty state-dir folder without", () => {
+test("composeEnvContent: VERA_SKILLS is the working copy with the feature on, an empty state-dir folder without", () => {
   const args = { outDir: "/out", repoRoot: "/repo", image: "img:1", data: "/data", pushState: "/push" };
-  assert.match(composeEnvContent({ id: "acme", domain: "a.b", features: { skills: false } }, args), /^ASSISTANT_SKILLS=\/out\/skills-none$/m);
-  assert.match(composeEnvContent({ id: "acme", domain: "a.b", features: { skills: true }, skills: { dir: "/srv/skills" } }, args), /^ASSISTANT_SKILLS=\/srv\/skills$/m);
+  assert.match(composeEnvContent({ id: "acme", domain: "a.b", features: { skills: false } }, args), /^VERA_SKILLS=\/out\/skills-none$/m);
+  assert.match(composeEnvContent({ id: "acme", domain: "a.b", features: { skills: true }, skills: { dir: "/srv/skills" } }, args), /^VERA_SKILLS=\/srv\/skills$/m);
 });
 
 test("composeEnvContent: on the compose profile the head mounts the directory the skills service writes, under the services' home", () => {
   const args = { outDir: "/out", repoRoot: "/repo", image: "img:1", data: "/data", pushState: "/push", stack: { lines: [], profiles: [], svcHome: "/srv/home" } };
   const tenant = { id: "acme", domain: "a.b", features: { skills: true }, skills: {}, deploy: {} };
-  assert.match(composeEnvContent(tenant, args), /^ASSISTANT_SKILLS=\/srv\/home\/\.local\/share\/assistant\/acme\/skills$/m);
+  assert.match(composeEnvContent(tenant, args), /^VERA_SKILLS=\/srv\/home\/\.local\/share\/vera\/acme\/skills$/m);
 });
 
 test("render compose creates the skills mount source, so docker never creates it root-owned", async () => {
@@ -880,7 +880,7 @@ test("render compose creates the skills mount source, so docker never creates it
   const tenantDir = fixtureTenantDir();
   const outDir = tempDir("cli-test-out-");
   try {
-    await withEnvOverride({ ASSISTANT_TENANT_DIR: tenantDir, ASSISTANT_CLIENTS_DIR: clientsDir }, () =>
+    await withEnvOverride({ VERA_TENANT_DIR: tenantDir, VERA_CLIENTS_DIR: clientsDir }, () =>
       runRender({ repoRoot: "/nonexistent", tenant: "homebase", target: "compose", out: outDir }, () => {}),
     );
     assert.ok(existsSync(join(outDir, "skills-none")));
@@ -891,12 +891,12 @@ test("render compose creates the skills mount source, so docker never creates it
   }
 });
 
-// LOR-617: compose bind-mounts whatever `ASSISTANT_ARTIFACTS` names, read-only, at /artifacts. A tenant
+// LOR-617: compose bind-mounts whatever `VERA_ARTIFACTS` names, read-only, at /artifacts. A tenant
 // with the feature gets the box's artifacts directory; one without gets an empty folder in its state dir.
-test("composeEnvContent: ASSISTANT_ARTIFACTS is the box's artifacts directory with the feature on, an empty state-dir folder without", () => {
+test("composeEnvContent: VERA_ARTIFACTS is the box's artifacts directory with the feature on, an empty state-dir folder without", () => {
   const args = { outDir: "/out", repoRoot: "/repo", image: "img:1", data: "/data", pushState: "/push", artifacts: "/srv/artifacts" };
-  assert.match(composeEnvContent({ id: "acme", domain: "a.b", features: { artifacts: false } }, args), /^ASSISTANT_ARTIFACTS=\/out\/artifacts-none$/m);
-  assert.match(composeEnvContent({ id: "acme", domain: "a.b", features: { artifacts: true } }, args), /^ASSISTANT_ARTIFACTS=\/srv\/artifacts$/m);
+  assert.match(composeEnvContent({ id: "acme", domain: "a.b", features: { artifacts: false } }, args), /^VERA_ARTIFACTS=\/out\/artifacts-none$/m);
+  assert.match(composeEnvContent({ id: "acme", domain: "a.b", features: { artifacts: true } }, args), /^VERA_ARTIFACTS=\/srv\/artifacts$/m);
 });
 
 test("render compose creates the artifacts mount source for a tenant with the feature on, and leaves the box's directory alone without", async () => {
@@ -908,18 +908,18 @@ test("render compose creates the artifacts mount source for a tenant with the fe
   const scratch = tempDir("cli-test-artifacts-");
   const artifacts = join(scratch, "root");
   try {
-    await withEnvOverride({ ASSISTANT_TENANT_DIR: onDir, ASSISTANT_CLIENTS_DIR: clientsDir, ASSISTANT_ARTIFACTS_DIR: artifacts }, () =>
+    await withEnvOverride({ VERA_TENANT_DIR: onDir, VERA_CLIENTS_DIR: clientsDir, VERA_ARTIFACTS_DIR: artifacts }, () =>
       runRender({ repoRoot: "/nonexistent", tenant: "homebase", target: "compose", out: outOn }, () => {}),
     );
     assert.ok(existsSync(artifacts));
-    assert.ok(readFileSync(join(outOn, "compose.env"), "utf8").split("\n").includes(`ASSISTANT_ARTIFACTS=${artifacts}`));
+    assert.ok(readFileSync(join(outOn, "compose.env"), "utf8").split("\n").includes(`VERA_ARTIFACTS=${artifacts}`));
     rmSync(artifacts, { recursive: true });
-    await withEnvOverride({ ASSISTANT_TENANT_DIR: offDir, ASSISTANT_CLIENTS_DIR: clientsDir, ASSISTANT_ARTIFACTS_DIR: artifacts }, () =>
+    await withEnvOverride({ VERA_TENANT_DIR: offDir, VERA_CLIENTS_DIR: clientsDir, VERA_ARTIFACTS_DIR: artifacts }, () =>
       runRender({ repoRoot: "/nonexistent", tenant: "homebase", target: "compose", out: outOff }, () => {}),
     );
     assert.ok(!existsSync(artifacts));
     assert.ok(existsSync(join(outOff, "artifacts-none")));
-    assert.ok(readFileSync(join(outOff, "compose.env"), "utf8").split("\n").includes(`ASSISTANT_ARTIFACTS=${join(outOff, "artifacts-none")}`));
+    assert.ok(readFileSync(join(outOff, "compose.env"), "utf8").split("\n").includes(`VERA_ARTIFACTS=${join(outOff, "artifacts-none")}`));
   } finally {
     for (const dir of [clientsDir, onDir, offDir, outOn, outOff, scratch]) rmSync(dir, { recursive: true, force: true });
   }
@@ -961,7 +961,7 @@ test("runDoctor reports the notifier and watch services for a tenant that enable
   const names = async (features) => {
     const tenantDir = fixtureTenantDir(features);
     try {
-      const { report } = await withEnvOverride({ ASSISTANT_TENANT_DIR: tenantDir }, () =>
+      const { report } = await withEnvOverride({ VERA_TENANT_DIR: tenantDir }, () =>
         runDoctor({ repoRoot: "/nonexistent", tenant: "homebase", compose: "/nonexistent/compose.yml", offline: true }, () => {}),
       );
       return report;
@@ -970,14 +970,14 @@ test("runDoctor reports the notifier and watch services for a tenant that enable
     }
   };
   const on = await names({});
-  assert.ok(on.services.some((u) => u.name === "assistant-routine-notify"));
-  assert.ok(on.services.some((u) => u.name === "assistant-watch"));
+  assert.ok(on.services.some((u) => u.name === "vera-routine-notify"));
+  assert.ok(on.services.some((u) => u.name === "vera-watch"));
   assert.ok(!on.features.some((f) => f.name === "routineNotify" || f.name === "watch"));
   assert.ok(on.servers.some((srv) => srv.name === "watch"));
   const off = await names({ routineNotify: false });
-  assert.ok(!off.services.some((u) => u.name === "assistant-routine-notify"));
+  assert.ok(!off.services.some((u) => u.name === "vera-routine-notify"));
   assert.ok(off.features.some((f) => f.name === "routineNotify" && f.status === "skipped"));
-  assert.ok(off.services.some((u) => u.name === "assistant-watch"));
+  assert.ok(off.services.some((u) => u.name === "vera-watch"));
 });
 
 /** The fixture with `features.artifacts` on, the `ARTIFACTS_API_KEY` credential and an `artifacts` server on `port` (LOR-649). */
@@ -1069,7 +1069,7 @@ test("checkServer: a pages entry passes a real page_list call with the right bea
 test("runDoctor reports the pages service and server row only for a tenant that enables pages, and a skipped feature line otherwise", async () => {
   const run = async (tenantDir) => {
     try {
-      const { report } = await withEnvOverride({ ASSISTANT_TENANT_DIR: tenantDir }, () =>
+      const { report } = await withEnvOverride({ VERA_TENANT_DIR: tenantDir }, () =>
         runDoctor({ repoRoot: "/nonexistent", tenant: "homebase", compose: "/nonexistent/compose.yml", offline: true }, () => {}),
       );
       return report;
@@ -1078,11 +1078,11 @@ test("runDoctor reports the pages service and server row only for a tenant that 
     }
   };
   const on = await run(pagesTenantDir());
-  assert.ok(on.services.some((u) => u.name === "assistant-pages"));
+  assert.ok(on.services.some((u) => u.name === "vera-pages"));
   assert.ok(on.servers.some((srv) => srv.name === "pages"));
   assert.ok(!on.features.some((f) => f.name === "pages"));
   const off = await run(fixtureTenantDir());
-  assert.ok(!off.services.some((u) => u.name === "assistant-pages"));
+  assert.ok(!off.services.some((u) => u.name === "vera-pages"));
   assert.ok(!off.servers.some((srv) => srv.name === "pages"));
   assert.ok(off.features.some((f) => f.name === "pages" && f.status === "skipped"));
 });

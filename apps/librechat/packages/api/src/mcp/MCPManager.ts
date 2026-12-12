@@ -2002,7 +2002,7 @@ Please follow these instructions when using tools from the respective MCP server
         }
 
         /**
-         * TENANT-ONLY (never goes upstream: see librechat/FORK.md in the personal-assistant
+         * TENANT-ONLY (never goes upstream: see librechat/FORK.md in the vera
          * repo). Tells the server which conversation the call came from, so a local service
          * can answer back into that thread minutes later instead of into whichever one is
          * newest by then. `_meta` is the spec's carrier for exactly this, and a server that
@@ -2025,7 +2025,7 @@ Please follow these instructions when using tools from the respective MCP server
                     'librechat/conversationId': requestBody.conversationId,
                   }),
                   /** Which agent runs this call: set by the head from the tool's own agent, never from the model's arguments. The memory gate maps it to a voice and adds that voice's tags to a write. */
-                  ...(typeof agentId === 'string' && { 'assistant/agentId': agentId }),
+                  ...(typeof agentId === 'string' && { 'vera/agentId': agentId }),
                 },
               }
             : undefined;

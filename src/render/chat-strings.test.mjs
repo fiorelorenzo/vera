@@ -4,12 +4,12 @@ import { chatStrings, clipReadable, clipToBytes, plainPreview } from "./chat-str
 
 test("resolves the tenant's language for the run-started announcement", () => {
   assert.equal(
-    chatStrings("it-IT").started("LOR-458", "assistant", "homebase/lor-458", "Run the eval harness"),
-    "Incarico **LOR-458** avviato su `assistant`, branch `homebase/lor-458`: Run the eval harness",
+    chatStrings("it-IT").started("LOR-458", "vera", "homebase/lor-458", "Run the eval harness"),
+    "Incarico **LOR-458** avviato su `vera`, branch `homebase/lor-458`: Run the eval harness",
   );
   assert.equal(
-    chatStrings("en-US").started("LOR-458", "assistant", "homebase/lor-458", "Run the eval harness"),
-    "Assignment **LOR-458** started on `assistant`, branch `homebase/lor-458`: Run the eval harness",
+    chatStrings("en-US").started("LOR-458", "vera", "homebase/lor-458", "Run the eval harness"),
+    "Assignment **LOR-458** started on `vera`, branch `homebase/lor-458`: Run the eval harness",
   );
 });
 
@@ -57,16 +57,16 @@ test("a handoff the person started from the panel expires without saying anyone 
     const byPerson = s.handoffExpired("Personale", { byPerson: true });
     assert.match(byPerson, /Personale/);
     assert.doesNotMatch(byPerson, /bloccat|blocked|`/);
-    // The wording for the assistant and a worker is the one that names who is blocked, and is unchanged.
+    // The wording for Vera and a worker is the one that names who is blocked, and is unchanged.
     assert.match(s.handoffExpired("personal"), /bloccato|blocked/);
     assert.equal(s.handoffExpired("personal"), s.handoffExpired("personal", { byPerson: false }));
   }
 });
 
-test("a handoff the assistant asked for tells him to write, never that it resumes by itself", () => {
+test("a handoff Vera asked for tells him to write, never that it resumes by itself", () => {
   for (const locale of ["it-IT", "en"]) {
     const s = chatStrings(locale);
-    // A worker blocked on the handoff really does resume; the assistant has no turn until he writes.
+    // A worker blocked on the handoff really does resume; Vera has no turn until he writes.
     assert.notEqual(s.handoffClosed("personal", "ok", true), s.handoffClosed("personal", "ok", false));
     assert.doesNotMatch(s.handoffClosed("personal", "ok", true), /Riprendo|Resuming/);
   }
@@ -139,10 +139,10 @@ test("clipToBytes never splits a surrogate pair", () => {
 });
 
 test("plainPreview reduces a dispatch announcement to what the rendered message showed", () => {
-  const md = "**LOR-458** completato dopo 12 min: `assistant`: fix [the PR](https://github.com/x/y/pull/9)\n\n## Risultato\n- fixed `run_output` and **bold _nested_**\n- 2nd\n\n---\n| a | b |\n|---|---|\n| 1 | 2 |\n> quote";
+  const md = "**LOR-458** completato dopo 12 min: `vera`: fix [the PR](https://github.com/x/y/pull/9)\n\n## Risultato\n- fixed `run_output` and **bold _nested_**\n- 2nd\n\n---\n| a | b |\n|---|---|\n| 1 | 2 |\n> quote";
   assert.equal(
     plainPreview(md),
-    "LOR-458 completato dopo 12 min: assistant: fix the PR\nRisultato\n• fixed run_output and bold nested\n• 2nd\na · b\n1 · 2\nquote",
+    "LOR-458 completato dopo 12 min: vera: fix the PR\nRisultato\n• fixed run_output and bold nested\n• 2nd\na · b\n1 · 2\nquote",
   );
 });
 

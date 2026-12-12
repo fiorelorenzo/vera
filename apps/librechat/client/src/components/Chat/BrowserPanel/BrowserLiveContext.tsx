@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * One shared view of the live browser for everything that draws it: the header toggle, the panel (in the right panel
  * slot, `components/RightPanel`) and the line a chat message keeps. Mounted once, in `Presentation`, above all three.

@@ -10,13 +10,13 @@ import { clientsDir, configHome, expandHome, loadInstallEnv, tenantDirFor, tenan
 
 test("defaults sit under the XDG config home; each has one environment override", () => {
   const home = "/home/user";
-  assert.equal(configHome({}, home), "/home/user/.config/assistant");
-  assert.equal(configHome({ XDG_CONFIG_HOME: "/cfg" }, home), "/cfg/assistant");
-  assert.equal(tenantsRoot({}, home), "/home/user/.config/assistant/tenants");
-  assert.equal(clientsDir({}, home), "/home/user/.config/assistant/credentials");
-  assert.equal(tenantsRoot({ ASSISTANT_TENANTS_ROOT: "/srv/tenants" }, home), "/srv/tenants");
-  assert.equal(tenantDirFor("acme", { ASSISTANT_TENANTS_ROOT: "/srv/tenants" }, home), "/srv/tenants/acme");
-  assert.equal(tenantDirFor("acme", { ASSISTANT_TENANT_DIR: "/one/tenant", ASSISTANT_TENANTS_ROOT: "/srv/tenants" }, home), "/one/tenant");
+  assert.equal(configHome({}, home), "/home/user/.config/vera");
+  assert.equal(configHome({ XDG_CONFIG_HOME: "/cfg" }, home), "/cfg/vera");
+  assert.equal(tenantsRoot({}, home), "/home/user/.config/vera/tenants");
+  assert.equal(clientsDir({}, home), "/home/user/.config/vera/credentials");
+  assert.equal(tenantsRoot({ VERA_TENANTS_ROOT: "/srv/tenants" }, home), "/srv/tenants");
+  assert.equal(tenantDirFor("acme", { VERA_TENANTS_ROOT: "/srv/tenants" }, home), "/srv/tenants/acme");
+  assert.equal(tenantDirFor("acme", { VERA_TENANT_DIR: "/one/tenant", VERA_TENANTS_ROOT: "/srv/tenants" }, home), "/one/tenant");
 });
 
 test("expandHome expands a leading ~ or $HOME and nothing else", () => {
@@ -31,8 +31,8 @@ test("expandHome expands a leading ~ or $HOME and nothing else", () => {
 function withInstallEnv(text, fn) {
   const home = mkdtempSync(join(tmpdir(), "install-env-"));
   try {
-    mkdirSync(join(home, ".config/assistant"), { recursive: true });
-    writeFileSync(join(home, ".config/assistant/install.env"), text);
+    mkdirSync(join(home, ".config/vera"), { recursive: true });
+    writeFileSync(join(home, ".config/vera/install.env"), text);
     return fn(home);
   } finally {
     rmSync(home, { recursive: true, force: true });
@@ -40,12 +40,12 @@ function withInstallEnv(text, fn) {
 }
 
 test("loadInstallEnv reads KEY=value lines, expands a leading ~, never overwrites what is set", () => {
-  withInstallEnv('# comment\nexport ASSISTANT_CLIENTS_DIR=~/creds\nASSISTANT_DATA="/srv/data"\nOMP_AUTH_GATEWAY_URL=http://192.0.2.1:4000\nALREADY=file\nnot a line\n', (home) => {
+  withInstallEnv('# comment\nexport VERA_CLIENTS_DIR=~/creds\nVERA_DATA="/srv/data"\nOMP_AUTH_GATEWAY_URL=http://192.0.2.1:4000\nALREADY=file\nnot a line\n', (home) => {
     const env = { ALREADY: "env" };
     const set = loadInstallEnv(env, home);
-    assert.deepEqual(set.sort(), ["ASSISTANT_CLIENTS_DIR", "ASSISTANT_DATA", "OMP_AUTH_GATEWAY_URL"]);
-    assert.equal(env.ASSISTANT_CLIENTS_DIR, `${home}/creds`);
-    assert.equal(env.ASSISTANT_DATA, "/srv/data");
+    assert.deepEqual(set.sort(), ["OMP_AUTH_GATEWAY_URL", "VERA_CLIENTS_DIR", "VERA_DATA"]);
+    assert.equal(env.VERA_CLIENTS_DIR, `${home}/creds`);
+    assert.equal(env.VERA_DATA, "/srv/data");
     assert.equal(env.ALREADY, "env");
   });
   assert.deepEqual(loadInstallEnv({}, "/nonexistent-home"), []);

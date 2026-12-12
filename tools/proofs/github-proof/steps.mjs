@@ -92,7 +92,7 @@ function settingsClient(L, tenant, tenantId) {
   const bearer = readFileSync(join(L.credentialDir, tenant.credentials.SETTINGS_API_KEY), "utf8").trim();
   const key = readFileSync(identityKeyFile(tenantId), "utf8").trim();
   return async (person, method, path, body) => {
-    const headers = { authorization: `Bearer ${bearer}`, "x-assistant-identity": signIdentity({ ...who(L, tenant, person), aud: "settings" }, key), "content-type": "application/json" };
+    const headers = { authorization: `Bearer ${bearer}`, "x-vera-identity": signIdentity({ ...who(L, tenant, person), aud: "settings" }, key), "content-type": "application/json" };
     const res = await fetch(`http://127.0.0.1:${tenant.settings?.port ?? SETTINGS_PORT}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(60_000) });
     const text = record(await res.text());
     let json = null;
@@ -110,7 +110,7 @@ async function dispatchClient(L, tenant, tenantId, person) {
   const bearer = readFileSync(dispatchTokenFile(tenant, L.clientsDir), "utf8").trim();
   const key = readFileSync(identityKeyFile(tenantId), "utf8").trim();
   const url = `http://127.0.0.1:${dispatchPort(tenant.dispatch)}/mcp`;
-  const headersNow = () => ({ authorization: `Bearer ${bearer}`, "x-assistant-identity": signIdentity({ ...who(L, tenant, person), aud: "dispatch" }, key), "content-type": "application/json", accept: "application/json, text/event-stream" });
+  const headersNow = () => ({ authorization: `Bearer ${bearer}`, "x-vera-identity": signIdentity({ ...who(L, tenant, person), aud: "dispatch" }, key), "content-type": "application/json", accept: "application/json, text/event-stream" });
   let id = 0;
   let sessionId;
   const rpc = async (method, params) => {
@@ -220,14 +220,14 @@ async function phaseApp(L, tenantId) {
     // The browser posts the manifest to GitHub, signed in as the person who owns acme.
     const posted = await fetch(started.json.action, { method: "POST", redirect: "manual", headers: { "x-stub-login": "an-admin", "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ manifest: JSON.stringify(manifest) }) });
     must(posted.status === 302, `GitHub's manifest page answered ${posted.status}`);
-    return { location: posted.headers.get("location"), cookie: `assistant_gh_app=${started.json.binding}` };
+    return { location: posted.headers.get("location"), cookie: `vera_gh_app=${started.json.binding}` };
   };
   const spoiled = await start("first");
   const real = await start("second");
   log(`GitHub answered the form with a redirect to ${new URL(real.location).origin}${new URL(real.location).pathname} carrying a one-time code and the state (two forms were posted: a first one for the wrong browser, a second for the real one)`);
 
   // A browser that does not hold the cookie of the flow it follows (the link was opened elsewhere) completes nothing, and the state is spent by the attempt.
-  const stranger = await headCallback(spoiled.location, "assistant_gh_app=not-the-binding-of-this-flow");
+  const stranger = await headCallback(spoiled.location, "vera_gh_app=not-the-binding-of-this-flow");
   log(`the head's callback, followed by a browser with another binding -> ${stranger.status} to ${describe(stranger.to)}`);
   must(stranger.status === 302 && /github=error/.test(stranger.to), "a callback with another browser's cookie did not end in the error notice");
   const spent = await headCallback(spoiled.location, spoiled.cookie);
@@ -241,9 +241,9 @@ async function phaseApp(L, tenantId) {
   log("GET /v1/github after those three refusals: app null (nothing was converted at GitHub, nothing stored)");
 
   const ok = await headCallback(real.location, real.cookie);
-  log(`the second form's link, followed by the browser that started it -> ${ok.status} to ${describe(ok.to)}; the cookie is ${/assistant_gh_app=;|Max-Age=0|expires=/i.test(ok.setCookie) ? "cleared" : "NOT cleared"}`);
+  log(`the second form's link, followed by the browser that started it -> ${ok.status} to ${describe(ok.to)}; the cookie is ${/vera_gh_app=;|Max-Age=0|expires=/i.test(ok.setCookie) ? "cleared" : "NOT cleared"}`);
   must(ok.status === 302 && /github=app/.test(ok.to) && !/github=error/.test(ok.to), `the callback did not make the app (${ok.to})`);
-  must(/assistant_gh_app=;|Max-Age=0|expires=/i.test(ok.setCookie), "the head did not clear the cookie");
+  must(/vera_gh_app=;|Max-Age=0|expires=/i.test(ok.setCookie), "the head did not clear the cookie");
   const replay = await headCallback(real.location, real.cookie);
   log(`the same link once more (a replay) -> ${replay.status} to ${describe(replay.to)}`);
   must(/github=error/.test(replay.to), "a replayed callback was accepted");
@@ -257,8 +257,8 @@ async function phaseApp(L, tenantId) {
   must(app.installUrl === `https://${HOST}/apps/${app.slug}/installations/new`, "the install address is not the app's page on the host");
   const file = join(L.state, "settings", "github", "app.json");
   const sealed = readFileSync(file, "utf8");
-  log(`<state>/settings/github/app.json: ${statSync(file).size} bytes, mode ${(statSync(file).mode & 0o777).toString(8)}; the secrets are in one blob that begins "${/assistant-vault:v[12]:[A-Za-z0-9_-]{6}/.exec(sealed)?.[0]}…"; the keys of the file: ${Object.keys(JSON.parse(sealed)).join(", ")}`);
-  must(/assistant-vault:v[12]:/.test(sealed) && !/BEGIN RSA PRIVATE KEY|clientSecret|client_secret/.test(sealed), "the app's file is not sealed");
+  log(`<state>/settings/github/app.json: ${statSync(file).size} bytes, mode ${(statSync(file).mode & 0o777).toString(8)}; the secrets are in one blob that begins "${/vera-vault:v[12]:[A-Za-z0-9_-]{6}/.exec(sealed)?.[0]}…"; the keys of the file: ${Object.keys(JSON.parse(sealed)).join(", ")}`);
+  must(/vera-vault:v[12]:/.test(sealed) && !/BEGIN RSA PRIVATE KEY|clientSecret|client_secret/.test(sealed), "the app's file is not sealed");
   const state = await stub("GET", "/_stub/state");
   log(`the stand-in made ${state.apps.length} app (${state.apps.map((a) => `${a.slug}, owner ${a.owner.login} (${a.owner.type}), callback ${JSON.stringify(a.callbackUrls)}`).join("; ")})`);
   must(state.apps.length === 1, "GitHub made more than one app");
@@ -280,7 +280,7 @@ async function connect(settings, person, login, { returnTo = "account" } = {}) {
   must(started.status === 200, `user/start answered ${started.status}: ${started.text.slice(0, 200)}`);
   const authorized = await fetch(started.json.url, { redirect: "manual", headers: { "x-stub-login": login } });
   must(authorized.status === 302, `GitHub's page answered ${authorized.status}`);
-  return { location: authorized.headers.get("location"), cookie: `assistant_gh_user=${started.json.binding}`, start: started.json.url };
+  return { location: authorized.headers.get("location"), cookie: `vera_gh_user=${started.json.binding}`, start: started.json.url };
 }
 
 async function phasePeople(L, tenantId) {
@@ -317,7 +317,7 @@ async function phasePeople(L, tenantId) {
     log(`GET /v1/github (${person}) -> me ${JSON.stringify(view.json.me)}`);
   }
   const files = readdirSync(join(L.state, "settings", "github", "users"));
-  log(`<state>/settings/github/users: ${files.length} files, one per person, each ${files.map((f) => `${statSync(join(L.state, "settings", "github", "users", f)).size} bytes`).join(", ")}; sealed: ${files.every((f) => readFileSync(join(L.state, "settings", "github", "users", f), "utf8").includes("assistant-vault:v[12]:"))}`);
+  log(`<state>/settings/github/users: ${files.length} files, one per person, each ${files.map((f) => `${statSync(join(L.state, "settings", "github", "users", f)).size} bytes`).join(", ")}; sealed: ${files.every((f) => readFileSync(join(L.state, "settings", "github", "users", f), "utf8").includes("vera-vault:v[12]:"))}`);
 
   log("== 5. who may use which repository (the app is installed on widgets and gadgets; GitHub says what each person can push to)");
   const asked = async (person, repo) => {
@@ -401,8 +401,8 @@ async function phaseTask(L, tenantId) {
   must(done.run.state !== "failed" && !(done.run.exitCode > 0), `the run did not end well: ${JSON.stringify(done.run)}`);
   const text = done.outputs.join("\n");
   const names = /env names:(.*)/.exec(text)?.[1]?.trim().split(/\s+/).filter(Boolean) ?? null;
-  log(`the agent's environment, ASSISTANT_*/GH_*/GITHUB_* names only: ${JSON.stringify(names)}`);
-  must(names !== null && names.includes("ASSISTANT_RUN_CHANNEL") && names.includes("ASSISTANT_RUN_KEY"), "the agent did not get its run channel and key");
+  log(`the agent's environment, VERA_*/GH_*/GITHUB_* names only: ${JSON.stringify(names)}`);
+  must(names !== null && names.includes("VERA_RUN_CHANNEL") && names.includes("VERA_RUN_KEY"), "the agent did not get its run channel and key");
   must(!names.includes("GH_TOKEN") && !names.includes("GH_ENTERPRISE_TOKEN") && !names.some((n) => /SECRET|PRIVATE|CLIENT|USER_TOKEN/.test(n)), "the agent was given a token variable or a secret");
   must(done.outputs.filter((t) => /\* \[new branch\]|->\s+dispatch\//.test(t) || /dispatch\//.test(t)).length > 0, "the agent's push does not show");
   must((text.match(/git push origin HEAD/g) ?? []).length >= 2, "the agent did not push twice");
@@ -493,7 +493,7 @@ async function phaseAnswers(L, tenantId) {
 const PHASES = { "tenant-trim": phaseTenantTrim, app: phaseApp, people: phasePeople, task: phaseTask, refusals: phaseRefusals, disconnect: phaseDisconnect, answers: phaseAnswers };
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { root: { type: "string" }, tenant: { type: "string", default: "assistant" } } });
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { root: { type: "string" }, tenant: { type: "string", default: "vera" } } });
   const phase = PHASES[positionals[0]];
   if (!phase || !values.root) {
     process.stderr.write(`usage: steps.mjs <${Object.keys(PHASES).join("|")}> --root <dir> [--tenant <id>]\n`);

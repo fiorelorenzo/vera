@@ -57,7 +57,7 @@ export async function probeHealthcheck({ url, headers, healthcheck, timeoutMs })
       jsonrpc: "2.0",
       id: 1,
       method: "initialize",
-      params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "assistant-doctor", version: "1" } },
+      params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "vera-doctor", version: "1" } },
     }, undefined, { timeoutMs });
   } catch (err) {
     return { pass: false, reason: `initialize: ${err.message}` };
@@ -107,7 +107,7 @@ export async function listTools({ url, headers, timeoutMs }) {
       jsonrpc: "2.0",
       id: 1,
       method: "initialize",
-      params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "assistant-doctor", version: "1" } },
+      params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "vera-doctor", version: "1" } },
     }, undefined, { timeoutMs });
   } catch (err) {
     return { ok: false, reason: `initialize: ${err.message}` };

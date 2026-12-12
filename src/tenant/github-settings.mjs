@@ -3,7 +3,7 @@
 // side that speaks to it, and what comes back is never more than what a run is given: an installation token narrowed to one repository, a pull request's number and address, an answer
 // to "may this person use this repository".
 //
-// Who is asking is a signed identity (`x-assistant-identity`, audience `settings`) made here with the identity key this process already holds: the person a run is for, or, with no
+// Who is asking is a signed identity (`x-vera-identity`, audience `settings`) made here with the identity key this process already holds: the person a run is for, or, with no
 // person (the command line, the clone sync, a run with no stamp), the owner. The Settings service's own refusal words travel unchanged in `message`: this client never rewrites them,
 // so the person reads the same sentence whichever surface they were refused on. Only "could not ask Settings at all" is worded here, because there is no Settings answer to show.
 import { signIdentity } from "../secrets/identity.mjs";
@@ -65,7 +65,7 @@ export function createGithubSettings({ tenant, env = process.env, fetchFn = fetc
     try {
       const res = await fetchFn(`${settingsUrlFor(current)}${path}`, {
         method: "POST",
-        headers: { authorization: `Bearer ${bearer}`, "x-assistant-identity": identity, "content-type": "application/json" },
+        headers: { authorization: `Bearer ${bearer}`, "x-vera-identity": identity, "content-type": "application/json" },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(timeoutMs),
       });

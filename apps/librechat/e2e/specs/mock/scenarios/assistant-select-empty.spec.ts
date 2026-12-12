@@ -14,7 +14,7 @@ import { openSidebar } from './sidebar';
 
 type CreatedAssistant = { id: string };
 
-const ASSISTANT_NAME = 'E2E muted picker assistant';
+const VERA_NAME = 'E2E muted picker assistant';
 
 async function openBuilder(page: Page): Promise<Locator> {
   await page.goto('/c/new?endpoint=assistants&model=gpt-4o-mini', { timeout: 10000 });
@@ -43,7 +43,7 @@ async function createAssistant(page: Page): Promise<CreatedAssistant> {
     path: '/api/assistants/v2',
     token,
     method: 'POST',
-    body: { endpoint: 'assistants', model: 'gpt-4o-mini', name: ASSISTANT_NAME },
+    body: { endpoint: 'assistants', model: 'gpt-4o-mini', name: VERA_NAME },
   });
 }
 
@@ -70,20 +70,20 @@ test.describe('assistant picker empty state', () => {
       const primary = await probeStyle(page, 'text-text-primary', 'color');
       expect(secondary).not.toBe(primary);
 
-      const chosen = picker.getByText(ASSISTANT_NAME, { exact: true });
+      const chosen = picker.getByText(VERA_NAME, { exact: true });
       await expect(chosen).toBeVisible();
       expect(await colorOf(chosen)).toBe(primary);
 
       await picker.click();
       const listbox = page.getByRole('listbox');
       await expect(listbox).toBeVisible();
-      const option = listbox.getByRole('option', { name: ASSISTANT_NAME });
+      const option = listbox.getByRole('option', { name: VERA_NAME });
       await expect(option.locator('svg')).toHaveCount(1);
       await listbox.getByRole('option', { name: 'Create Assistant' }).click();
 
       const emptyLabel = picker.getByText('Create Assistant', { exact: true });
       await expect(emptyLabel).toBeVisible();
-      await expect(picker.getByText(ASSISTANT_NAME, { exact: true })).toHaveCount(0);
+      await expect(picker.getByText(VERA_NAME, { exact: true })).toHaveCount(0);
       expect(await colorOf(emptyLabel)).toBe(secondary);
 
       await picker.focus();

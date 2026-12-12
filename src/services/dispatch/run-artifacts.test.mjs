@@ -28,8 +28,8 @@ test("a run publishes as its person and as itself, with the service's key and ne
   const [req] = s.seen;
   assert.equal(req.url, "http://127.0.0.1:8327/artifacts");
   assert.equal(req.headers.authorization, "Bearer service-key");
-  assert.equal(req.headers["x-assistant-run"], "lor-9");
-  const who = verifyIdentity(req.headers["x-assistant-identity"], KEY, { aud: "artifacts" });
+  assert.equal(req.headers["x-vera-run"], "lor-9");
+  const who = verifyIdentity(req.headers["x-vera-identity"], KEY, { aud: "artifacts" });
   assert.deepEqual([who.ok, who.identity.userId, who.identity.email], [true, "u-sam", "sam@example.test"], "the run's person, signed for the artifacts service");
   assert.equal(req.body.by, "lor-9");
   assert.equal(req.body.conversationId, "conv-1");
@@ -39,7 +39,7 @@ test("an owner's run (no stamp) is the owner; a person who cannot be identified 
   const s = service(() => [201, { slug: "p" }]);
   const api = createRunArtifacts({ baseUrl: "http://x", token: () => "t", tenant, identityKey: () => KEY, fetchFn: s.fetchFn });
   await api.publish("lor-9", null, { slug: "page", title: "T", question: "Q?", html: "h" });
-  assert.equal(verifyIdentity(s.seen[0].headers["x-assistant-identity"], KEY, { aud: "artifacts" }).identity.userId, "u-owner");
+  assert.equal(verifyIdentity(s.seen[0].headers["x-vera-identity"], KEY, { aud: "artifacts" }).identity.userId, "u-owner");
   await assert.rejects(api.publish("lor-9", "u-ghost", { slug: "page", title: "T", question: "Q?", html: "h" }), /cannot be identified/);
   const noKey = createRunArtifacts({ baseUrl: "http://x", token: () => "t", tenant, identityKey: () => null, fetchFn: s.fetchFn });
   await assert.rejects(noKey.publish("lor-9", "u-sam", { slug: "page", title: "T", question: "Q?", html: "h" }), /cannot be identified/);

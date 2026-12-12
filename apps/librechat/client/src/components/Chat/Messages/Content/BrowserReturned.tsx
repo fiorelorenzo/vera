@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The system line of a turn the head started because the person handed a browser back (LOR-1154): "You handed the Main
  * browser back", drawn with the same header a subagent wake-up uses, never as a message in the person's name.

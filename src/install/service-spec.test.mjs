@@ -10,13 +10,13 @@ import { MANAGEMENT_KEY_FILE } from "../providers/subscription-proxy.mjs";
 import { SERVICES, credentialEntriesOf, enabledServices, serviceSpec, serviceValues } from "./service-spec.mjs";
 import { SCHEDULES } from "./schedule.mjs";
 
-const HOME = "/srv/assistant/home";
-const REPO = "/opt/assistant";
-const WHERE = { repo: REPO, home: HOME, tenantDir: `${HOME}/.config/assistant/tenants/assistant`, clientsDir: `${HOME}/.config/assistant/credentials`, installEnv: `${HOME}/.config/assistant/install.env` };
+const HOME = "/srv/vera/home";
+const REPO = "/opt/vera";
+const WHERE = { repo: REPO, home: HOME, tenantDir: `${HOME}/.config/vera/tenants/vera`, clientsDir: `${HOME}/.config/vera/credentials`, installEnv: `${HOME}/.config/vera/install.env` };
 
 /** The full preset plus the skills service (it needs a repository of its own: no preset turns it on). Memory is in the preset (LOR-763): the scaffold makes its servers and its key. */
 function fullTenant(over = {}) {
-  const tenant = buildTenant({ domain: "assistant.example.test", adminEmail: "admin@assistant.example.test", features: "full", browserEgress: ["example.com"], ...over });
+  const tenant = buildTenant({ domain: "vera.example.test", adminEmail: "admin@vera.example.test", features: "full", browserEgress: ["example.com"], ...over });
   // The budget guard runs where there is a window to read: a per-user allowance is one.
   tenant.spend = { perUser: { start: 5_000_000, refill: 5_000_000, interval: { value: 1, unit: "days" } } };
   if (tenant.features.browser) {
@@ -165,7 +165,7 @@ test("the installation's check is a scheduled services-image service that runs t
   const values = serviceValues(tenant, WHERE);
   const spec = serviceSpec("self-monitor", values, { repo: REPO, home: HOME });
   assert.equal(spec.image, "services");
-  assert.deepEqual(spec.command.slice(1), [`${REPO}/src/cli/bin/assistant.mjs`, "self-monitor", "--tenant", tenant.id]);
+  assert.deepEqual(spec.command.slice(1), [`${REPO}/src/cli/bin/veractl.mjs`, "self-monitor", "--tenant", tenant.id]);
   assert.deepEqual(spec.schedule, { every: 60, first: 60 });
   const files = credentialEntriesOf("self-monitor", tenant).map((e) => e.ref);
   assert.ok(files.includes("CRM_KEY"), "a connector with a healthcheck is called with its key");
@@ -181,9 +181,9 @@ test("the services that send Web Push are marked in the table, and the budget gu
 
 test("LOR-768: dispatch is given the Linear key file a tenant names as a path of its own credentials, and no other file", () => {
   const tenant = fullTenant();
-  tenant.dispatch = { ...tenant.dispatch, linearTokenFile: `/run/assistant/credentials/${tenant.id}/linear-personal.pat` };
+  tenant.dispatch = { ...tenant.dispatch, linearTokenFile: `/run/vera/credentials/${tenant.id}/linear-personal.pat` };
   assert.ok(credentialFilesOf("dispatch", tenant).includes("linear-personal.pat"));
-  for (const elsewhere of ["/etc/passwd", `/run/assistant/credentials/${tenant.id}/../x`, `/run/assistant/credentials/${tenant.id}/..`, `/run/assistant/credentials/${tenant.id}/sub/x`, `/run/assistant/credentials/other/linear.pat`, "~/linear.pat"]) {
+  for (const elsewhere of ["/etc/passwd", `/run/vera/credentials/${tenant.id}/../x`, `/run/vera/credentials/${tenant.id}/..`, `/run/vera/credentials/${tenant.id}/sub/x`, `/run/vera/credentials/other/linear.pat`, "~/linear.pat"]) {
     tenant.dispatch.linearTokenFile = elsewhere;
     assert.ok(!credentialFilesOf("dispatch", tenant).some((f) => /linear|passwd|\.\.|^x$/.test(f)), elsewhere);
   }

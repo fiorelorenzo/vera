@@ -17,7 +17,7 @@
 //     pages it cited (provider-search.mjs). For a voice on a provider with no native search (an openai-compatible endpoint, the omp
 //     gateway) when the tenant has a research model on one that has. Nothing is spawned: this unit never runs omp.
 //
-// Bound to loopback only, same reasoning as dispatch-mcp/server.mjs: the `assistant-librechat` container runs with `network_mode: host`, so
+// Bound to loopback only, same reasoning as dispatch-mcp/server.mjs: the `vera-librechat` container runs with `network_mode: host`, so
 // loopback is reachable from it; nothing else on the box needs a route to this port, and UFW's default-deny does not apply to loopback
 // traffic anyway. The bearer token is the only thing standing between "on this box" and "can spend a provider call", which is why it
 // lives outside this repo, at 0600, generated on first start and never printed.

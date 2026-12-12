@@ -28,16 +28,16 @@ test("the example tenant renders its LibreChat config", () => {
   assert.match(renderLibrechat(loadTenant(EXAMPLE)), /mcpServers:/);
 });
 
-test("the example tenant resolves through ASSISTANT_TENANTS_ROOT", () => {
-  const saved = { root: process.env.ASSISTANT_TENANTS_ROOT, dir: process.env.ASSISTANT_TENANT_DIR };
-  delete process.env.ASSISTANT_TENANT_DIR;
-  process.env.ASSISTANT_TENANTS_ROOT = TENANTS;
+test("the example tenant resolves through VERA_TENANTS_ROOT", () => {
+  const saved = { root: process.env.VERA_TENANTS_ROOT, dir: process.env.VERA_TENANT_DIR };
+  delete process.env.VERA_TENANT_DIR;
+  process.env.VERA_TENANTS_ROOT = TENANTS;
   try {
     const { tenant, tenantDir } = resolveTenant("example");
     assert.equal(tenant.id, "example");
     assert.equal(tenantDir, EXAMPLE);
   } finally {
-    for (const [key, value] of [["ASSISTANT_TENANTS_ROOT", saved.root], ["ASSISTANT_TENANT_DIR", saved.dir]]) {
+    for (const [key, value] of [["VERA_TENANTS_ROOT", saved.root], ["VERA_TENANT_DIR", saved.dir]]) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }

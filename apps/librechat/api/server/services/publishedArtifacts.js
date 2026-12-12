@@ -8,7 +8,7 @@ const { identityHeaders } = require('./tenantIdentity');
 /**
  * Product patch: the artifacts an agent publishes for the owner to look at (docs/fork.md, "The artifacts page").
  *
- * The box's artifacts service (the assistant repo's `packages/artifacts`, the one writer, reached by `agent-artifact`,
+ * The box's artifacts service (the assistant repo's `src/services/artifacts`, the one writer, reached by `agent-artifact`,
  * its MCP endpoint and its HTTP API) writes one directory per artifact into a directory on the host,
  * `<slug>/index.html` plus whatever it references, an `artifact.json` manifest and an optional `thumb.png`. The
  * deployment mounts that directory read-only at `TENANT_ARTIFACTS_DIR`. Nothing here writes to it: this lists
@@ -20,7 +20,7 @@ const { identityHeaders } = require('./tenantIdentity');
  * service stamps the manifest with their `userId` and a manifest with none is the owner's. Everything here that names a
  * person (`listArtifacts`, `readManifest`, `readThumb`) takes the signed-in `user` and answers as if an artifact that is
  * not theirs did not exist; a call that names no user sees nothing. The owner may share it (LOR-759): the manifest's `share` names
- * the people, or everyone, who then see it read only (`roleOf` is the one rule, `packages/artifacts/store.mjs` applies the same
+ * the people, or everyone, who then see it read only (`roleOf` is the one rule, `src/services/artifacts/store.mjs` applies the same
  * one), and only a manifest the service wrote can say so.
  *
  * An artifact is a page written by an agent, so its script is untrusted. It is never served from a route that
@@ -49,7 +49,7 @@ const BY_MAX = 60;
 /** A head user id as the identity helper accepts one, and how many people one artifact is shared with by name. */
 const USER_ID = /^[A-Za-z0-9._:-]{1,64}$/;
 const SHARE_MAX_USERS = 50;
-/** A public link's secret as the service mints it (`packages/artifacts/store.mjs`, `PUBLIC_TOKEN`): anything else stored is not a link. */
+/** A public link's secret as the service mints it (`src/services/artifacts/store.mjs`, `PUBLIC_TOKEN`): anything else stored is not a link. */
 const PUBLIC_TOKEN = /^[A-Za-z0-9_-]{32}$/;
 const SEEN_TIMEOUT_MS = 3000;
 const MAX_PATH_CHARS = 1024;
@@ -190,7 +190,7 @@ async function readRawManifest(slug) {
 }
 
 /**
- * Who an artifact is shared with, as the manifest's `share` says (`packages/core/artifact-share.mjs` is the same rule): `{ everyone,
+ * Who an artifact is shared with, as the manifest's `share` says (`src/tenant/artifact-share.mjs` is the same rule): `{ everyone,
  * users }`, or `null` when it is private. Anything stored that is not that shape is read as private, never trusted.
  */
 function readShare(stored) {

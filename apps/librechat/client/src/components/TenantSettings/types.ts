@@ -21,7 +21,7 @@ export type SchemaNode = {
   /** The value the service uses when none is set. */
   default?: unknown;
   anyOf?: SchemaNode[];
-  'x-assistant'?: FieldMeta;
+  'x-vera'?: FieldMeta;
 };
 
 export type CredentialRow = {

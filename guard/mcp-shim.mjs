@@ -2,7 +2,7 @@
 // LOR-240, the half that was missing: the gate in the actual call path.
 //
 // `escalation/browser-gate.mjs` was a correct, tested gate that nothing called. The browser
-// tools reach the assistant as an MCP server, so a control that depends on the model choosing
+// tools reach Vera as an MCP server, so a control that depends on the model choosing
 // to call `guardAction` first is exactly the prompt-only gate that is not a gate: the same
 // model that should ask for confirmation is the one clicking the button.
 //
@@ -287,7 +287,7 @@ const secretGuard = createSecretGuard({
   holdMs: HOLD_MS,
 });
 const UUID = /^[0-9a-f-]{36}$/;
-const INTERNAL_PREFIX = "assistant-secret-";
+const INTERNAL_PREFIX = "vera-secret-";
 // How long the shim waits for its own page listing; a browser server stuck on a hung tab must not hold a call for long.
 const LIST_TIMEOUT_MS = Number(process.env.BROWSER_INTERNAL_LIST_TIMEOUT_MS ?? 5000);
 // The service's own ports. A page the model drives that could be made to load them would be the
@@ -903,7 +903,7 @@ const FRAME_TTL_MS = Number(process.env.BROWSER_FRAME_TTL_MS ?? 15 * 60 * 1000);
 const FRAME_TIMEOUT_MS = Number(process.env.BROWSER_FRAME_TIMEOUT_MS ?? 8000);
 const frames = FRAMES_ON
   ? createFrameStore({
-      dir: process.env.BROWSER_FRAME_DIR || "/tmp/assistant-browser-frames",
+      dir: process.env.BROWSER_FRAME_DIR || "/tmp/vera-browser-frames",
       ttlMs: FRAME_TTL_MS,
       // 40 at once across every profile: each tab's newest picture is kept before any older one (frames.mjs), and a turn across a
       // handful of tabs on four profiles is a few dozen at most. At about 100 to 300 KB each that is under 12 MB of /tmp.

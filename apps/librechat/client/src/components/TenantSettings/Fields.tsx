@@ -39,7 +39,7 @@ function kindOf(node: SchemaNode | undefined, value: unknown): string {
 export function Field({ id, node, path, config, staged, lang, onChange, label, disabled }: Props) {
   const value = currentValue(config, staged, path);
   const kind = kindOf(node, value);
-  const meta = node?.['x-assistant'];
+  const meta = node?.['x-vera'];
   if (kind === 'none' || meta?.editable === false) return null;
   const title = label ?? pick(meta?.label, lang);
   const help = pick(meta?.help, lang);

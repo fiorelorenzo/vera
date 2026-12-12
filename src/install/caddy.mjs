@@ -24,7 +24,7 @@ export function renderCaddyfile(tenant) {
   const gws = (tenant.servers ?? []).some((server) => server.auth?.kind === "oauth-user");
 
   const global = [
-    "# Rendered by `assistant render` from tenant.yaml (deploy.ingress). Do not edit: the next render replaces it.",
+    "# Rendered by `veractl render` from tenant.yaml (deploy.ingress). Do not edit: the next render replaces it.",
     "{",
     // The admin API would be a second listener, on loopback, that can reload the config: not needed, so off.
     "\tadmin off",

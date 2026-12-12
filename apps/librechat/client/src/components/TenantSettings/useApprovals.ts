@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiBaseUrl, request } from 'librechat-data-provider';
 
-/** omp's own approval modes, least permissive first (`packages/core/approval.mjs`). */
+/** omp's own approval modes, least permissive first (`src/tenant/approval.mjs`). */
 export type ApprovalMode = 'always-ask-cached' | 'always-ask' | 'write' | 'yolo';
 
 export type ApprovalSettings = {

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// LOR-779: publishes a release of the assistant (docs/install.md, "Releases").
+// LOR-779: publishes a release of Vera (docs/install.md, "Releases").
 //
 //   node deploy/install/release.mjs publish --registry <prefix> --version <1.4.0> --services <image> --worker <image> --head <image> [--browser <image>] [--from <version>] [--source <repository url>]
 //
-// Each image is pushed under `<prefix>/<name>:<version>`, its digest is read from the registry's own answer, and `<prefix>/assistant-release:<version>`, a manifest of labels built
+// Each image is pushed under `<prefix>/<name>:<version>`, its digest is read from the registry's own answer, and `<prefix>/vera-release:<version>`, a manifest of labels built
 // from nothing, is pushed last. An image already given as `<name>@sha256:<digest>` is not pushed again. `--from` is the oldest release that may update straight to this one, for a
 // release that removes what an earlier one added (docs/install.md, "Releases and migrations"). `--source` is the repository the images belong to (`https://github.com/<owner>/<repo>`): the release image carries it as `org.opencontainers.image.source`, which links a GHCR package to the repository. Needs `docker` logged in to the registry with a token that may write packages.
 import { spawn } from "node:child_process";
@@ -25,7 +25,7 @@ function exec(cmd, args, { input } = {}) {
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { registry: { type: "string", default: process.env.ASSISTANT_REGISTRY }, version: { type: "string" }, head: { type: "string" }, services: { type: "string" }, worker: { type: "string" }, browser: { type: "string" }, from: { type: "string" }, source: { type: "string" } },
+  options: { registry: { type: "string", default: process.env.VERA_REGISTRY }, version: { type: "string" }, head: { type: "string" }, services: { type: "string" }, worker: { type: "string" }, browser: { type: "string" }, from: { type: "string" }, source: { type: "string" } },
 });
 if (positionals[0] !== "publish" || !values.version || !values.registry) {
   console.error("usage: node deploy/install/release.mjs publish --registry <prefix> --version <1.4.0> --head <image> --services <image> --worker <image> [--browser <image>] [--from <version>] [--source <repository url>]");

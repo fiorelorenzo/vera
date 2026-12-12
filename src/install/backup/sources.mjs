@@ -53,7 +53,7 @@ export function treeSource({ base, paths, excludes = [] }, { docker, image, what
 export async function treeStep({ key, base, paths, whole = false, excludes = [], note }, { docker, image, visible }) {
   if (!base) return null;
   if (visible && !visible.some((root) => base === root || base.startsWith(`${root}/`))) {
-    throw new Error(`backup: ${key} is in ${base}, which is outside the directories this service reads (${visible.join(", ")}): copy it with \`assistant backup\` on the machine`);
+    throw new Error(`backup: ${key} is in ${base}, which is outside the directories this service reads (${visible.join(", ")}): copy it with \`veractl backup\` on the machine`);
   }
   const through = visible ? undefined : image;
   let present;

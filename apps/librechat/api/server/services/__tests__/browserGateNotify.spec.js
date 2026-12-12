@@ -340,21 +340,21 @@ describe('browserGateNotify', () => {
 
 describe('browserGateNotify: the answering user is signed (LOR-637)', () => {
   const realFetch2 = global.fetch;
-  const savedKey = process.env.ASSISTANT_IDENTITY_KEY;
+  const savedKey = process.env.VERA_IDENTITY_KEY;
   const claimsOf = (value) => JSON.parse(Buffer.from(value.split('.')[1], 'base64url').toString());
   const action = pendingAction(request('call_1', 'click_mcp_browser'));
   const decisions = decisionsFor(['call_1', 'approve']);
 
   beforeEach(() => {
     process.env.BROWSER_GATE_KEY = 'test-gate-key';
-    process.env.ASSISTANT_IDENTITY_KEY = 'k'.repeat(64);
+    process.env.VERA_IDENTITY_KEY = 'k'.repeat(64);
   });
   afterEach(() => {
     global.fetch = realFetch2;
     if (savedKey === undefined) {
-      delete process.env.ASSISTANT_IDENTITY_KEY;
+      delete process.env.VERA_IDENTITY_KEY;
     } else {
-      process.env.ASSISTANT_IDENTITY_KEY = savedKey;
+      process.env.VERA_IDENTITY_KEY = savedKey;
     }
   });
 
@@ -374,11 +374,11 @@ describe('browserGateNotify: the answering user is signed (LOR-637)', () => {
       });
     }
     const [first, second] = fetchMock.mock.calls.map(([, init]) => init);
-    expect(claimsOf(first.headers['x-assistant-identity'])).toMatchObject({
+    expect(claimsOf(first.headers['x-vera-identity'])).toMatchObject({
       uid: 'user_a',
       aud: 'escalation',
     });
-    expect(claimsOf(second.headers['x-assistant-identity'])).toMatchObject({
+    expect(claimsOf(second.headers['x-vera-identity'])).toMatchObject({
       uid: 'user_b',
       aud: 'escalation',
     });
@@ -395,7 +395,7 @@ describe('browserGateNotify: the answering user is signed (LOR-637)', () => {
       pendingAction: action,
       decisions,
     });
-    delete process.env.ASSISTANT_IDENTITY_KEY;
+    delete process.env.VERA_IDENTITY_KEY;
     await notifyBrowserDecisions({
       userId: 'user_a',
       user: { id: 'user_a', email: 'a@example.com' },
@@ -404,7 +404,7 @@ describe('browserGateNotify: the answering user is signed (LOR-637)', () => {
       decisions,
     });
     for (const [, init] of fetchMock.mock.calls) {
-      expect(init.headers['x-assistant-identity']).toBeUndefined();
+      expect(init.headers['x-vera-identity']).toBeUndefined();
     }
   });
 });

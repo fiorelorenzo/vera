@@ -1,17 +1,17 @@
 [
  {
   "method": "GET",
-  "url": "/v1.54/containers/assistant-librechat/json",
+  "url": "/v1.54/containers/vera-librechat/json",
   "label": "is running"
  },
  {
   "method": "GET",
-  "url": "/v1.54/containers/json?filters=%7B%22label%22%3A%7B%22com.assistant.browser.profile%3Dchat%22%3Atrue%2C%22com.assistant.browser.tenant%3Dassistant%22%3Atrue%7D%7D",
+  "url": "/v1.54/containers/json?filters=%7B%22label%22%3A%7B%22com.vera.browser.profile%3Dchat%22%3Atrue%2C%22com.vera.browser.tenant%3Dvera%22%3Atrue%7D%7D",
   "label": "running with labels"
  },
  {
   "method": "GET",
-  "url": "/v1.54/volumes?filters=%7B%22label%22%3A%7B%22com.assistant.browser.tenant%3Dassistant%22%3Atrue%2C%22com.assistant.browser%3Dtrue%22%3Atrue%7D%7D",
+  "url": "/v1.54/volumes?filters=%7B%22label%22%3A%7B%22com.vera.browser.tenant%3Dvera%22%3Atrue%2C%22com.vera.browser%3Dtrue%22%3Atrue%7D%7D",
   "label": "list browser volumes"
  },
  {
@@ -21,17 +21,17 @@
  },
  {
   "method": "POST",
-  "url": "/v1.54/containers/assistant-librechat/stop?t=30",
+  "url": "/v1.54/containers/vera-librechat/stop?t=30",
   "label": "stop"
  },
  {
   "method": "POST",
-  "url": "/v1.54/containers/assistant-librechat/start",
+  "url": "/v1.54/containers/vera-librechat/start",
   "label": "start"
  },
  {
   "method": "POST",
-  "url": "/v1.54/containers/create?name=assistant-backup-d22cc74768f2ee1a",
+  "url": "/v1.54/containers/create?name=vera-backup-d22cc74768f2ee1a",
   "body": {
    "Hostname": "",
    "Domainname": "",
@@ -52,14 +52,14 @@
     "--",
     "."
    ],
-   "Image": "assistant-services:latest",
+   "Image": "vera-services:latest",
    "Volumes": {},
    "WorkingDir": "",
    "Entrypoint": [
     "tar"
    ],
    "Labels": {
-    "com.assistant.backup": "true"
+    "com.vera.backup": "true"
    },
    "HostConfig": {
     "Binds": null,
@@ -172,7 +172,7 @@
  },
  {
   "method": "POST",
-  "url": "/v1.54/containers/create?name=assistant-backup-849ae3d9c8afbf4e",
+  "url": "/v1.54/containers/create?name=vera-backup-849ae3d9c8afbf4e",
   "body": {
    "Hostname": "",
    "Domainname": "",
@@ -193,14 +193,14 @@
     "--",
     "."
    ],
-   "Image": "assistant-services:latest",
+   "Image": "vera-services:latest",
    "Volumes": {},
    "WorkingDir": "",
    "Entrypoint": [
     "tar"
    ],
    "Labels": {
-    "com.assistant.backup": "true"
+    "com.vera.backup": "true"
    },
    "HostConfig": {
     "Binds": null,
@@ -281,7 +281,7 @@
     "Mounts": [
      {
       "Type": "volume",
-      "Source": "assistant-browser-assistant--chat--profile",
+      "Source": "vera-browser-vera--chat--profile",
       "Target": "/vol",
       "ReadOnly": true
      }
@@ -313,7 +313,7 @@
  },
  {
   "method": "POST",
-  "url": "/v1.54/containers/create?name=assistant-backup-3bfb005d90ac3654",
+  "url": "/v1.54/containers/create?name=vera-backup-3bfb005d90ac3654",
   "body": {
    "Hostname": "",
    "Domainname": "",
@@ -327,17 +327,17 @@
    "Env": null,
    "Cmd": [
     "-c",
-    "touch /d/.assistant-probe && rm -f /d/.assistant-probe",
+    "touch /d/.vera-probe && rm -f /d/.vera-probe",
     "sh"
    ],
-   "Image": "assistant-services:latest",
+   "Image": "vera-services:latest",
    "Volumes": {},
    "WorkingDir": "",
    "Entrypoint": [
     "sh"
    ],
    "Labels": {
-    "com.assistant.backup": "true"
+    "com.vera.backup": "true"
    },
    "HostConfig": {
     "Binds": null,
@@ -416,7 +416,7 @@
     "Mounts": [
      {
       "Type": "bind",
-      "Source": "/mnt/offsite/assistant-copies",
+      "Source": "/mnt/offsite/vera-copies",
       "Target": "/d"
      }
     ],
@@ -447,7 +447,7 @@
  },
  {
   "method": "POST",
-  "url": "/v1.54/containers/create?name=assistant-backup-61185e63b6f32802",
+  "url": "/v1.54/containers/create?name=vera-backup-61185e63b6f32802",
   "body": {
    "Hostname": "",
    "Domainname": "",
@@ -463,16 +463,16 @@
     "-c",
     "umask 077 && cat > \"/d/$1.part\"",
     "sh",
-    "assistant-assistant-20261101T030000Z.asbk"
+    "vera-vera-20261101T030000Z.asbk"
    ],
-   "Image": "assistant-services:latest",
+   "Image": "vera-services:latest",
    "Volumes": {},
    "WorkingDir": "",
    "Entrypoint": [
     "sh"
    ],
    "Labels": {
-    "com.assistant.backup": "true"
+    "com.vera.backup": "true"
    },
    "HostConfig": {
     "Binds": null,
@@ -551,7 +551,7 @@
     "Mounts": [
      {
       "Type": "bind",
-      "Source": "/mnt/offsite/assistant-copies",
+      "Source": "/mnt/offsite/vera-copies",
       "Target": "/d"
      }
     ],
@@ -582,7 +582,7 @@
  },
  {
   "method": "POST",
-  "url": "/v1.54/containers/create?name=assistant-backup-c004ebb46c7479ff",
+  "url": "/v1.54/containers/create?name=vera-backup-c004ebb46c7479ff",
   "body": {
    "Hostname": "",
    "Domainname": "",
@@ -598,16 +598,16 @@
     "-c",
     "mv \"/d/$1.part\" \"/d/$1\"",
     "sh",
-    "assistant-assistant-20261101T030000Z.asbk"
+    "vera-vera-20261101T030000Z.asbk"
    ],
-   "Image": "assistant-services:latest",
+   "Image": "vera-services:latest",
    "Volumes": {},
    "WorkingDir": "",
    "Entrypoint": [
     "sh"
    ],
    "Labels": {
-    "com.assistant.backup": "true"
+    "com.vera.backup": "true"
    },
    "HostConfig": {
     "Binds": null,
@@ -686,7 +686,7 @@
     "Mounts": [
      {
       "Type": "bind",
-      "Source": "/mnt/offsite/assistant-copies",
+      "Source": "/mnt/offsite/vera-copies",
       "Target": "/d"
      }
     ],
@@ -717,7 +717,7 @@
  },
  {
   "method": "POST",
-  "url": "/v1.54/containers/create?name=assistant-backup-6030aaf5d939d4a7",
+  "url": "/v1.54/containers/create?name=vera-backup-6030aaf5d939d4a7",
   "body": {
    "Hostname": "",
    "Domainname": "",
@@ -731,17 +731,17 @@
    "Env": null,
    "Cmd": [
     "-c",
-    "find /d -maxdepth 1 -type f -name 'assistant-*.asbk' -printf '%f\\t%s\\t%T@\\n'",
+    "find /d -maxdepth 1 -type f -name 'vera-*.asbk' -printf '%f\\t%s\\t%T@\\n'",
     "sh"
    ],
-   "Image": "assistant-services:latest",
+   "Image": "vera-services:latest",
    "Volumes": {},
    "WorkingDir": "",
    "Entrypoint": [
     "sh"
    ],
    "Labels": {
-    "com.assistant.backup": "true"
+    "com.vera.backup": "true"
    },
    "HostConfig": {
     "Binds": null,
@@ -820,7 +820,7 @@
     "Mounts": [
      {
       "Type": "bind",
-      "Source": "/mnt/offsite/assistant-copies",
+      "Source": "/mnt/offsite/vera-copies",
       "Target": "/d"
      }
     ],
@@ -851,7 +851,7 @@
  },
  {
   "method": "POST",
-  "url": "/v1.54/containers/create?name=assistant-backup-36e84625c75c2358",
+  "url": "/v1.54/containers/create?name=vera-backup-36e84625c75c2358",
   "body": {
    "Hostname": "",
    "Domainname": "",
@@ -867,16 +867,16 @@
     "-c",
     "umask 077 && cat > \"/d/$1.part\"",
     "sh",
-    "assistant-assistant-20261102T030000Z.asbk"
+    "vera-vera-20261102T030000Z.asbk"
    ],
-   "Image": "assistant-services:latest",
+   "Image": "vera-services:latest",
    "Volumes": {},
    "WorkingDir": "",
    "Entrypoint": [
     "sh"
    ],
    "Labels": {
-    "com.assistant.backup": "true"
+    "com.vera.backup": "true"
    },
    "HostConfig": {
     "Binds": null,
@@ -955,7 +955,7 @@
     "Mounts": [
      {
       "Type": "bind",
-      "Source": "/mnt/offsite/assistant-copies",
+      "Source": "/mnt/offsite/vera-copies",
       "Target": "/d"
      }
     ],
@@ -986,7 +986,7 @@
  },
  {
   "method": "POST",
-  "url": "/v1.54/containers/create?name=assistant-backup-01aebf05914964fe",
+  "url": "/v1.54/containers/create?name=vera-backup-01aebf05914964fe",
   "body": {
    "Hostname": "",
    "Domainname": "",
@@ -1002,16 +1002,16 @@
     "-c",
     "rm -f \"/d/$1.part\"",
     "sh",
-    "assistant-assistant-20261102T030000Z.asbk"
+    "vera-vera-20261102T030000Z.asbk"
    ],
-   "Image": "assistant-services:latest",
+   "Image": "vera-services:latest",
    "Volumes": {},
    "WorkingDir": "",
    "Entrypoint": [
     "sh"
    ],
    "Labels": {
-    "com.assistant.backup": "true"
+    "com.vera.backup": "true"
    },
    "HostConfig": {
     "Binds": null,
@@ -1090,7 +1090,7 @@
     "Mounts": [
      {
       "Type": "bind",
-      "Source": "/mnt/offsite/assistant-copies",
+      "Source": "/mnt/offsite/vera-copies",
       "Target": "/d"
      }
     ],
@@ -1121,7 +1121,7 @@
  },
  {
   "method": "POST",
-  "url": "/v1.54/containers/create?name=assistant-backup-1bbb75b178114751",
+  "url": "/v1.54/containers/create?name=vera-backup-1bbb75b178114751",
   "body": {
    "Hostname": "",
    "Domainname": "",
@@ -1137,16 +1137,16 @@
     "-c",
     "for n in \"$@\"; do rm -f \"/d/$n\"; done",
     "sh",
-    "assistant-assistant-20261101T030000Z.asbk"
+    "vera-vera-20261101T030000Z.asbk"
    ],
-   "Image": "assistant-services:latest",
+   "Image": "vera-services:latest",
    "Volumes": {},
    "WorkingDir": "",
    "Entrypoint": [
     "sh"
    ],
    "Labels": {
-    "com.assistant.backup": "true"
+    "com.vera.backup": "true"
    },
    "HostConfig": {
     "Binds": null,
@@ -1225,7 +1225,7 @@
     "Mounts": [
      {
       "Type": "bind",
-      "Source": "/mnt/offsite/assistant-copies",
+      "Source": "/mnt/offsite/vera-copies",
       "Target": "/d"
      }
     ],
@@ -1256,12 +1256,12 @@
  },
  {
   "method": "GET",
-  "url": "/v1.54/containers/assistant-librechat/json",
+  "url": "/v1.54/containers/vera-librechat/json",
   "label": "exec in container"
  },
  {
   "method": "POST",
-  "url": "/v1.54/containers/assistant-librechat/exec",
+  "url": "/v1.54/containers/vera-librechat/exec",
   "body": {
    "User": "",
    "Privileged": false,
@@ -1315,7 +1315,7 @@
     "sh",
     "a"
    ],
-   "Image": "assistant-services:latest",
+   "Image": "vera-services:latest",
    "Volumes": {},
    "WorkingDir": "",
    "Entrypoint": [
@@ -1399,7 +1399,7 @@
     "Mounts": [
      {
       "Type": "bind",
-      "Source": "/mnt/offsite/assistant-copies",
+      "Source": "/mnt/offsite/vera-copies",
       "Target": "/vol",
       "ReadOnly": true
      }
@@ -1437,7 +1437,7 @@
     "--",
     "."
    ],
-   "Image": "assistant-services:latest",
+   "Image": "vera-services:latest",
    "Volumes": {},
    "WorkingDir": "",
    "Entrypoint": [
@@ -1521,7 +1521,7 @@
     "Mounts": [
      {
       "Type": "bind",
-      "Source": "/mnt/offsite/assistant-copies",
+      "Source": "/mnt/offsite/vera-copies",
       "Target": "/vol",
       "ReadOnly": true
      }

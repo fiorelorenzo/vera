@@ -1,4 +1,4 @@
-// TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+// TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
 //
 // Imported into the generated service worker (`workbox.importScripts` in vite.config.ts) so a
 // message from the dispatch layer reaches Luca with the chat closed or in the background.
@@ -125,7 +125,7 @@ async function reportHandled(tag, conversationId) {
 }
 
 /** A path of this app: one leading slash, no second one (a protocol-relative address), no backslash, no whitespace
- * or control character. The same rule as `packages/core/push-path.mjs`. */
+ * or control character. The same rule as `src/shared/push-path.mjs`. */
 function isAppPath(value) {
   return (
     typeof value === 'string' &&
@@ -153,7 +153,7 @@ self.addEventListener('push', (event) => {
   const conversationId = payload.conversationId || null;
   /** A place in this app the tap opens (`/c/<id>?task=<run>`, `/c/new?browser=<profile>&ask=<gate>`,
    * `/artifacts/<slug>`): a path on this origin, never a scheme, a second slash or an address of another
-   * origin, so a push cannot send the tap anywhere else (`packages/core/push-path.mjs` is the sender's side). */
+   * origin, so a push cannot send the tap anywhere else (`src/shared/push-path.mjs` is the sender's side). */
   const path = typeof payload.path === 'string' && isAppPath(payload.path) ? payload.path : null;
   const tag = payload.tag || (conversationId ? `chat-${conversationId}` : 'tenant-inbox');
 

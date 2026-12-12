@@ -40,7 +40,7 @@ function publish(root, slug, over = {}) {
     JSON.stringify({
       slug,
       title: `Title of ${slug}`,
-      project: 'assistant',
+      project: 'vera',
       question: 'Which one?',
       createdAt: '2026-10-19T08:00:00Z',
       by: 'omp',
@@ -57,7 +57,7 @@ describe('publishedArtifacts service', () => {
     dir: process.env.TENANT_ARTIFACTS_DIR,
     secret: process.env.JWT_SECRET,
     access: process.env.TENANT_ACCESS,
-    key: process.env.ASSISTANT_IDENTITY_KEY,
+    key: process.env.VERA_IDENTITY_KEY,
   };
 
   beforeEach(() => {
@@ -67,7 +67,7 @@ describe('publishedArtifacts service', () => {
     process.env.TENANT_ARTIFACTS_DIR = root;
     process.env.JWT_SECRET = 'a-jwt-secret-for-the-tests';
     process.env.TENANT_ACCESS = JSON.stringify(ACCESS);
-    process.env.ASSISTANT_IDENTITY_KEY = 'k'.repeat(64);
+    process.env.VERA_IDENTITY_KEY = 'k'.repeat(64);
   });
 
   afterEach(() => {
@@ -76,7 +76,7 @@ describe('publishedArtifacts service', () => {
       ['TENANT_ARTIFACTS_DIR', previous.dir],
       ['JWT_SECRET', previous.secret],
       ['TENANT_ACCESS', previous.access],
-      ['ASSISTANT_IDENTITY_KEY', previous.key],
+      ['VERA_IDENTITY_KEY', previous.key],
     ]) {
       if (value === undefined) {
         delete process.env[name];
@@ -267,7 +267,7 @@ describe('publishedArtifacts service', () => {
       expect(items[0].title.length).toBeLessThanOrEqual(160);
       expect(items[0].title).not.toMatch(/\n/);
       expect(items[1]).toMatchObject({
-        project: 'assistant',
+        project: 'vera',
         by: 'omp',
         question: 'Which one?',
         createdAt: '2026-10-10T08:00:00.000Z',
@@ -463,20 +463,20 @@ describe('publishedArtifacts service', () => {
     it("marks seen with the person's signed identity for the artifacts service, and not at all without one", async () => {
       process.env.TENANT_ARTIFACTS_URL = 'http://127.0.0.1:8327';
       process.env.ARTIFACTS_API_KEY = 'service-key';
-      process.env.ASSISTANT_IDENTITY_KEY = 'k'.repeat(64);
+      process.env.VERA_IDENTITY_KEY = 'k'.repeat(64);
       const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue({ ok: true, status: 200 });
       try {
         expect(await markSeen('a-sketch', A)).toBe(true);
         const headers = fetchSpy.mock.calls[0][1].headers;
         expect(headers.authorization).toBe('Bearer service-key');
         const claims = JSON.parse(
-          Buffer.from(headers['x-assistant-identity'].split('.')[1], 'base64url').toString(),
+          Buffer.from(headers['x-vera-identity'].split('.')[1], 'base64url').toString(),
         );
         expect(claims).toMatchObject({ uid: 'uA', email: 'a@example.com', aud: 'artifacts' });
         fetchSpy.mockClear();
         expect(await markSeen('a-sketch', undefined)).toBe(false);
         expect(await markSeen('a-sketch', { id: 'bad id', email: 'x' })).toBe(false);
-        delete process.env.ASSISTANT_IDENTITY_KEY;
+        delete process.env.VERA_IDENTITY_KEY;
         expect(await markSeen('a-sketch', A)).toBe(false);
         expect(fetchSpy).not.toHaveBeenCalled();
       } finally {

@@ -10,7 +10,7 @@ export type Verdict =
   | { ok: true; tools?: number }
   | { ok: false; code?: string; status?: number; reason?: string };
 
-/** The label key of a test failure code the service names (`packages/settings/connector-test.mjs` and `settings.mjs`). */
+/** The label key of a test failure code the service names (`src/services/settings/connector-test.mjs` and `settings.mjs`). */
 export const TEST_CODES: Record<string, TranslationKeys> = {
   bad_url: 'com_tenant_settings_connectors_test_code_bad_url',
   blocked: 'com_tenant_settings_connectors_test_code_blocked',

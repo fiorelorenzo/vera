@@ -34,12 +34,12 @@ test("a gate-creation failure leaves no screen address in the record, the mirror
 
   const child = `
     const { requestHandoff } = await import(${JSON.stringify(join(HERE, "handoff.mjs"))});
-    const r = await requestHandoff({ profile: "personal", reason: "Login su Buffer", requestedBy: "assistant" });
+    const r = await requestHandoff({ profile: "personal", reason: "Login su Buffer", requestedBy: "vera" });
     process.stdout.write(JSON.stringify(r));
   `;
   const out = await new Promise((resolve, reject) => {
     const p = spawn(process.execPath, ["--input-type=module", "-e", child], {
-      env: { ...process.env, HOME: home, ASSISTANT_TENANT_DIR: tenantDir, ASSISTANT_CLIENTS_DIR: join(home, "clients"), ESCALATION_PORT: String(health.address().port), ESCALATION_GATES_DIR: join(home, "not-a-directory", "gates") },
+      env: { ...process.env, HOME: home, VERA_TENANT_DIR: tenantDir, VERA_CLIENTS_DIR: join(home, "clients"), ESCALATION_PORT: String(health.address().port), ESCALATION_GATES_DIR: join(home, "not-a-directory", "gates") },
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stdout = "";
@@ -76,10 +76,10 @@ test("a tenant with the browser panel off is refused before anything is opened: 
   });
   const child = `
     const { requestHandoff } = await import(${JSON.stringify(join(HERE, "handoff.mjs"))});
-    process.stdout.write(JSON.stringify(await requestHandoff({ profile: "personal", reason: "Login su Buffer", requestedBy: "assistant" })));
+    process.stdout.write(JSON.stringify(await requestHandoff({ profile: "personal", reason: "Login su Buffer", requestedBy: "vera" })));
   `;
   const out = await new Promise((resolve, reject) => {
-    const p = spawn(process.execPath, ["--input-type=module", "-e", child], { env: { ...process.env, HOME: home, ASSISTANT_TENANT_DIR: tenantDir, ASSISTANT_CLIENTS_DIR: join(home, "clients") }, stdio: ["ignore", "pipe", "pipe"] });
+    const p = spawn(process.execPath, ["--input-type=module", "-e", child], { env: { ...process.env, HOME: home, VERA_TENANT_DIR: tenantDir, VERA_CLIENTS_DIR: join(home, "clients") }, stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
     p.stdout.on("data", (d) => (stdout += d));

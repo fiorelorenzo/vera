@@ -6,7 +6,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { featureOf, loadTenant } from "../tenant/tenant.mjs";
-import { renderPrompt, ASSISTANT_RULES_MARKERS, ASSISTANT_PROFILE_MARKERS } from "./render-prompt.mjs";
+import { renderPrompt, VERA_RULES_MARKERS, VERA_PROFILE_MARKERS } from "./render-prompt.mjs";
 import { dewrap } from "./prompt-dewrap.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -52,7 +52,7 @@ Answer in italiano unless the person you are answering writes another language.
 // The skeleton paragraph and BLOCK 1's heading: always the "tenant's own words" variant, whether or not the tenant has agents.
 const SKELETON = `
 The five blocks below are ordered on purpose. The first is the set of rules that hold whatever
-else is loaded; the second says who this assistant works for, in its tenant's own words. The
+else is loaded; the second says who Vera works for, in its tenant's own words. The
 last is how you talk. A voice never relaxes a rule from the first block.
 
 === BLOCK 1: THE RULES THAT HOLD REGARDLESS ===
@@ -93,7 +93,7 @@ const MID4 = `
 `;
 
 /** The head's own strip (`personRules.ts`): the marker lines around BLOCK 1's and BLOCK 2's bodies, and the blank run a body's own edge blank line then makes. */
-const withoutMarkers = (text) => text.replace(/^<!-- \/?assistant:(?:rules|profile) -->\n/gm, "").replace(/\n{3,}/g, "\n\n");
+const withoutMarkers = (text) => text.replace(/^<!-- \/?vera:(?:rules|profile) -->\n/gm, "").replace(/\n{3,}/g, "\n\n");
 
 const MEMORY_TEXT = "How memory works: recall durable facts, retain them in the right bank.\n";
 const SURFACES_TEXT = "The surfaces you can reach: none of them, in this test.\n";
@@ -217,7 +217,7 @@ test("LOR-436: a tenant with no agents renders its own persona, the neutral rule
     const rendered = renderPrompt(tenant, "chat", { tenantDir });
     assert.doesNotMatch(rendered, /Sam|Rivers/);
     assert.doesNotMatch(rendered, /not a coding agent|worktree/);
-    assert.match(rendered, /^You are Assistant: A daily-driver assistant that asks instead of assuming, and remembers\./m);
+    assert.match(rendered, /^You are Vera: A daily-driver assistant that asks instead of assuming, and remembers\./m);
     assert.match(rendered, /Never print a credential: not a token, a key, a password/);
     // Its own files still land in their blocks.
     assert.match(rendered, /How memory works: recall durable facts/);
@@ -275,33 +275,33 @@ test("BLOCK 1's body is the neutral rules and BLOCK 2's the persona, each betwee
       tenant.features.dispatch = agents;
       for (const voice of tenant.voices) {
         const rendered = renderPrompt(tenant, voice.id, { tenantDir });
-        const rules = rendered.match(/<!-- assistant:rules -->\n([\s\S]*?)<!-- \/assistant:rules -->\n/);
-        const profile = rendered.match(/<!-- assistant:profile -->\n([\s\S]*?)<!-- \/assistant:profile -->\n/);
+        const rules = rendered.match(/<!-- vera:rules -->\n([\s\S]*?)<!-- \/vera:rules -->\n/);
+        const profile = rendered.match(/<!-- vera:profile -->\n([\s\S]*?)<!-- \/vera:profile -->\n/);
         assert.equal(rules[1], dewrap(NEUTRAL_RULES), `agents ${agents}/${voice.id}: the neutral rules, whole`);
         assert.equal(profile[1], `${tenant.persona.description}\n`, `agents ${agents}/${voice.id}: the persona description, whole`);
         assert.equal(rendered.split("<!-- ").length - 1, 4, "two pairs, no more");
-        assert.ok(rendered.indexOf("=== BLOCK 1") < rendered.indexOf(ASSISTANT_RULES_MARKERS.open));
-        assert.ok(rendered.indexOf(ASSISTANT_RULES_MARKERS.close) < rendered.indexOf("=== BLOCK 2"));
-        assert.ok(rendered.indexOf("=== BLOCK 2") < rendered.indexOf(ASSISTANT_PROFILE_MARKERS.open));
-        assert.ok(rendered.indexOf(ASSISTANT_PROFILE_MARKERS.close) < rendered.indexOf("=== BLOCK 3"));
-        assert.doesNotMatch(withoutMarkers(rendered), /assistant:(rules|profile)/);
+        assert.ok(rendered.indexOf("=== BLOCK 1") < rendered.indexOf(VERA_RULES_MARKERS.open));
+        assert.ok(rendered.indexOf(VERA_RULES_MARKERS.close) < rendered.indexOf("=== BLOCK 2"));
+        assert.ok(rendered.indexOf("=== BLOCK 2") < rendered.indexOf(VERA_PROFILE_MARKERS.open));
+        assert.ok(rendered.indexOf(VERA_PROFILE_MARKERS.close) < rendered.indexOf("=== BLOCK 3"));
+        assert.doesNotMatch(withoutMarkers(rendered), /vera:(rules|profile)/);
       }
     });
   }
 });
 
 test("dewrap keeps each marker on a line of its own, and still joins the wrapped lines of the body between them", () => {
-  const wrapped = ASSISTANT_RULES_MARKERS.wrap("A hard-wrapped rule that runs\nover two lines.\n");
+  const wrapped = VERA_RULES_MARKERS.wrap("A hard-wrapped rule that runs\nover two lines.\n");
   const out = dewrap(`Before the rules.\n\n${wrapped}\nAfter the rules.\n`);
   const lines = out.split("\n");
-  assert.equal(lines.filter((line) => line === ASSISTANT_RULES_MARKERS.open).length, 1);
-  assert.equal(lines.filter((line) => line === ASSISTANT_RULES_MARKERS.close).length, 1);
-  assert.equal(lines.indexOf(ASSISTANT_RULES_MARKERS.close) - lines.indexOf(ASSISTANT_RULES_MARKERS.open), 2, "the body is one joined line");
-  assert.equal(lines[lines.indexOf(ASSISTANT_RULES_MARKERS.open) + 1], "A hard-wrapped rule that runs over two lines.");
+  assert.equal(lines.filter((line) => line === VERA_RULES_MARKERS.open).length, 1);
+  assert.equal(lines.filter((line) => line === VERA_RULES_MARKERS.close).length, 1);
+  assert.equal(lines.indexOf(VERA_RULES_MARKERS.close) - lines.indexOf(VERA_RULES_MARKERS.open), 2, "the body is one joined line");
+  assert.equal(lines[lines.indexOf(VERA_RULES_MARKERS.open) + 1], "A hard-wrapped rule that runs over two lines.");
   // A marker directly after a wrapped paragraph and directly before one is not folded into either.
-  const tight = dewrap(`first line\nsecond line\n${ASSISTANT_PROFILE_MARKERS.wrap("profile line one\nprofile line two\n")}tail one\ntail two\n`).split("\n");
-  assert.ok(tight.includes(ASSISTANT_PROFILE_MARKERS.open));
-  assert.ok(tight.includes(ASSISTANT_PROFILE_MARKERS.close));
+  const tight = dewrap(`first line\nsecond line\n${VERA_PROFILE_MARKERS.wrap("profile line one\nprofile line two\n")}tail one\ntail two\n`).split("\n");
+  assert.ok(tight.includes(VERA_PROFILE_MARKERS.open));
+  assert.ok(tight.includes(VERA_PROFILE_MARKERS.close));
   assert.ok(tight.includes("profile line one profile line two"));
 });
 

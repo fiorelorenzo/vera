@@ -14,7 +14,7 @@ import { getSafeErrorMetadata } from '~/utils/errors';
  */
 const RESPONSE_CLOSE_GRACE_MS = 2_000;
 const ACCOUNT_DELETION_MESSAGE = 'Account deletion is in progress';
-const ASSISTANT_RUN_FAILURE = 'Assistant run failed';
+const VERA_RUN_FAILURE = 'Assistant run failed';
 /** The message the Assistants error handlers answer with a bare `res.end()`. */
 const RUN_CANCELLED = 'Run cancelled';
 
@@ -263,7 +263,7 @@ export async function enrollAssistantRun(
       }
       throw error;
     });
-  const execution = new AgentExecutionEnrollment(manager, job, ASSISTANT_RUN_FAILURE);
+  const execution = new AgentExecutionEnrollment(manager, job, VERA_RUN_FAILURE);
   try {
     await execution.beginProviderExecution();
   } catch (error) {

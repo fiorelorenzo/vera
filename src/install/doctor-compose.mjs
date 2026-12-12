@@ -1,4 +1,4 @@
-// LOR-641: what `assistant doctor` proves on the compose profile, where the services are containers and not units.
+// LOR-641: what `veractl doctor` proves on the compose profile, where the services are containers and not units.
 //
 //   checkComposeServices  every service the tenant's features enable (and the ingress service its `deploy.ingress` asks
 //                         for) is a running container whose health, if the image defines one, is not `unhealthy`
@@ -69,13 +69,13 @@ export function expectedServices(tenant, { clientsDir }) {
  * @returns {{ name: string, status: "pass" | "fail", reason?: string }[]}
  */
 export function checkComposeServices(tenant, { compose, outDir, home = homedir(), clientsDir, psFn = defaultPs }) {
-  const state = outDir ?? join(home, ".local", "state", "assistant", tenant.id);
+  const state = outDir ?? join(home, ".local", "state", "vera", tenant.id);
   return judgeComposeServices(tenant, psFn({ compose, outDir: state }), { clientsDir });
 }
 
 /** What an unhealthy container of the project means for a person (LOR-816): these are the containers whose health is a path a host firewall used to cut. */
 const UNHEALTHY_MEANS = {
-  "agents-probe": "a coding agent's container cannot reach dispatch, the memory gate or the model relay (`assistant doctor` names which)",
+  "agents-probe": "a coding agent's container cannot reach dispatch, the memory gate or the model relay (`veractl doctor` names which)",
   "hindsight-relay": "Hindsight cannot reach its model relay (the gate's model-relay.sock is not serving)",
   dispatch: "the run channel's socket is not serving, so no coding agent can reach its run",
   "memory-gate": "the gate's socket for run tokens is not serving, so no coding agent can reach its memory",
@@ -86,10 +86,10 @@ export function judgeComposeServices(tenant, seen, { clientsDir }) {
   // The door the head is reached at (LOR-779) is there on an installation that has had its first update or was made with one, and not on an older one: a door that exists must be running,
   // and a head nobody can reach because its door is gone fails the ingress check, which asks for the head where a person does.
   const wanted = [...expectedServices(tenant, { clientsDir }), ...(seen?.has("head-switch") ? ["head-switch"] : [])];
-  if (seen === null) return wanted.map((name) => ({ name: `assistant-${name}`, status: "fail", reason: "docker compose could not be asked" }));
+  if (seen === null) return wanted.map((name) => ({ name: `vera-${name}`, status: "fail", reason: "docker compose could not be asked" }));
   return wanted.map((name) => {
     const row = seen.get(name);
-    const label = `assistant-${name}`;
+    const label = `vera-${name}`;
     if (!row) return { name: label, status: "fail", reason: "container not created" };
     if (row.state !== "running") return { name: label, status: "fail", reason: `container is ${row.state}` };
     if (row.health === "unhealthy") return { name: label, status: "fail", reason: `container health is unhealthy${UNHEALTHY_MEANS[name] ? `: ${UNHEALTHY_MEANS[name]}` : ""}` };

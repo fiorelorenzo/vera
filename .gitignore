@@ -1,7 +1,7 @@
 node_modules/
 *.env
 !*.env.example
-# Rendered deployment state and secrets never live in the repo: ~/.local/state/assistant/<tenant>/
+# Rendered deployment state and secrets never live in the repo: ~/.local/state/vera/<tenant>/
 deploy/compose/data/
 deploy/compose/librechat.env
 # Build output of tenant assets

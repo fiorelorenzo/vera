@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * One take-control screen session, as `ScreenView` lives it: get a single-use ticket from the head (starting the handoff first
  * when none is open), open the noVNC `RFB` on the head's same-origin WebSocket, follow it through live / ended / error, and

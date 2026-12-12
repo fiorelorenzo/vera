@@ -15,13 +15,13 @@
 //
 //   - a blank line (paragraph boundary)
 //   - a fenced code block, verbatim between the fences
-//   - a markdown table row, a heading, a `=== BLOCK n ===` marker, a horizontal rule, an `<!-- assistant:... -->` marker
+//   - a markdown table row, a heading, a `=== BLOCK n ===` marker, a horizontal rule, an `<!-- vera:... -->` marker
 //     (the head's per-person rules, LOR-920)
 //   - the first line of a list item, so a list stays a list
 
 // A line that must start its own output line, whatever came before it.
 const STANDALONE =
-  /^(?:\s*$|#{1,6}\s|===|---\s*$|\*\*\*\s*$|\||>\s|```|\s*[-*+]\s|\s*\d+[.)]\s|<!-- \/?assistant:(?:rules|profile) -->$)/;
+  /^(?:\s*$|#{1,6}\s|===|---\s*$|\*\*\*\s*$|\||>\s|```|\s*[-*+]\s|\s*\d+[.)]\s|<!-- \/?vera:(?:rules|profile) -->$)/;
 
 /**
  * Joins wrapped prose in `src` back into single lines; lossless on whitespace otherwise (a
@@ -65,7 +65,7 @@ export function dewrap(src) {
       !/^\s*```/.test(prev) &&
       !/^#{1,6}\s/.test(prev) &&
       !/^===/.test(prev) &&
-      !/^<!-- \/?assistant:(?:rules|profile) -->$/.test(prev) &&
+      !/^<!-- \/?vera:(?:rules|profile) -->$/.test(prev) &&
       !/^\|/.test(prev) &&
       !/^(?:---|\*\*\*)\s*$/.test(prev);
 

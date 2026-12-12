@@ -28,11 +28,11 @@ function harness(answer = { ok: true, result: { resumed: true } }) {
   };
 }
 
-test("a handoff the assistant asked for resumes its conversation, naming the browser as the panel does", async () => {
+test("a handoff Vera asked for resumes its conversation, naming the browser as the panel does", async () => {
   const { calls, deps } = harness();
-  const resumed = await resumeAfterHandoff({ id: "h1", profile: "personal", requestedBy: "assistant", conversationId: "c1", userId: "u1", answer: "Ho finito" }, deps);
+  const resumed = await resumeAfterHandoff({ id: "h1", profile: "personal", requestedBy: "vera", conversationId: "c1", userId: "u1", answer: "Ho finito" }, deps);
   assert.equal(resumed, true);
-  assert.deepEqual(calls, [{ conversationId: "c1", userId: "u1", handoffId: "h1", requestedBy: "assistant", profile: "personal", mount: "browser", label: "Personale", answer: "Ho finito", fallback: null }]);
+  assert.deepEqual(calls, [{ conversationId: "c1", userId: "u1", handoffId: "h1", requestedBy: "vera", profile: "personal", mount: "browser", label: "Personale", answer: "Ho finito", fallback: null }]);
 });
 
 test("a take-control from the panel is sent with its mount, and the head's refusal is no resume", async () => {
@@ -46,12 +46,12 @@ test("a take-control from the panel is sent with its mount, and the head's refus
 test("nothing is asked for a worker's handoff, a handoff with no conversation, or a take-control of a browser no mount reaches", async () => {
   const { calls, deps } = harness();
   assert.equal(await resumeAfterHandoff({ id: "h3", profile: "personal", requestedBy: "worker:run-1", conversationId: "c1" }, deps), false);
-  assert.equal(await resumeAfterHandoff({ id: "h4", profile: "personal", requestedBy: "assistant", conversationId: null }, deps), false);
+  assert.equal(await resumeAfterHandoff({ id: "h4", profile: "personal", requestedBy: "vera", conversationId: null }, deps), false);
   assert.equal(await resumeAfterHandoff({ id: "h5", profile: "scratch", requestedBy: "person", conversationId: "c1" }, deps), false);
   assert.deepEqual(calls, []);
 });
 
 test("a head that cannot be reached is no resume, so the poller falls back to the line", async () => {
   const { deps } = harness({ ok: false, error: "the head refused the resume (500)" });
-  assert.equal(await resumeAfterHandoff({ id: "h6", profile: "personal", requestedBy: "assistant", conversationId: "c1" }, deps), false);
+  assert.equal(await resumeAfterHandoff({ id: "h6", profile: "personal", requestedBy: "vera", conversationId: "c1" }, deps), false);
 });

@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * What the coding-agent surfaces (the chips over the composer, the launch card, the sidebar marks, the panel) agree
  * on, without drawing anything (LOR-713 to LOR-715): the states an agent is shown in, each with a word, an icon

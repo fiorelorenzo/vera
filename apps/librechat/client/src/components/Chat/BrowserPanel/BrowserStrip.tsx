@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * On a phone the head never raises the browser sheet by itself (the 2026-12-01 decision row): when the assistant drives a
  * browser, or a question waits there, a strip above the composer says so with the site's logo, the page's title, a small

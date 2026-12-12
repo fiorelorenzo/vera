@@ -45,13 +45,13 @@ const REF = '([A-Za-z][A-Za-z0-9_.-]{0,63})';
 /** A connector's name in a path (`SERVER_NAME` below, as a capture). */
 const SERVER = '([A-Za-z0-9][A-Za-z0-9._-]{0,63})';
 const PROFILE = '([a-z][a-z0-9-]{1,31})';
-/** A repository's folder name: its own name on the host (`packages/core/repo-url.mjs`). */
+/** A repository's folder name: its own name on the host (`src/tenant/repo-url.mjs`). */
 const REPO = '([A-Za-z0-9_][A-Za-z0-9._-]{0,99})';
 const FLOW = '([0-9a-f]{24})';
 const SERVER_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const PROFILE_NAME = /^[a-z][a-z0-9-]{1,31}$/;
 const SITE_HOST = /^[a-z0-9.-]{4,253}$/;
-/** A catalog connector's id (`packages/settings/connector-catalog`): lower case, digits and hyphens. */
+/** A catalog connector's id (`src/services/settings/connector-catalog`): lower case, digits and hyphens. */
 const CATALOG_ID = /^[a-z][a-z0-9-]{1,30}$/;
 
 /** The service's whole surface, by method and path. A capture is the one path segment. */

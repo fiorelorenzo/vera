@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * Renders a message the dispatch layer wrote straight into a conversation (`POST
  * /api/tenant/inbox`) without waiting for a reload. Upstream has no channel for this: the

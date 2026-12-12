@@ -756,7 +756,7 @@ describe('initializeCustom – native Anthropic provider', () => {
 
 describe('initializeCustom – subscription prefix fetch', () => {
   const originalProviders = process.env.TENANT_MODEL_PROVIDERS;
-  const originalKey = process.env.ASSISTANT_IDENTITY_KEY;
+  const originalKey = process.env.VERA_IDENTITY_KEY;
   const originalSettings = [
     process.env.TENANT_SETTINGS_URL,
     process.env.TENANT_SETTINGS_API_KEY,
@@ -766,7 +766,7 @@ describe('initializeCustom – subscription prefix fetch', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    process.env.ASSISTANT_IDENTITY_KEY = KEY;
+    process.env.VERA_IDENTITY_KEY = KEY;
     process.env.TENANT_SETTINGS_URL = 'http://127.0.0.1:8340';
     process.env.TENANT_SETTINGS_API_KEY = 'settings-key';
     /** The Settings service's answer to "which accounts may this person's turn use" is stood in for. */
@@ -794,7 +794,7 @@ describe('initializeCustom – subscription prefix fetch', () => {
     globalThis.fetch = realFetch;
     for (const [name, value] of [
       ['TENANT_MODEL_PROVIDERS', originalProviders],
-      ['ASSISTANT_IDENTITY_KEY', originalKey],
+      ['VERA_IDENTITY_KEY', originalKey],
       ['TENANT_SETTINGS_URL', originalSettings[0]],
       ['TENANT_SETTINGS_API_KEY', originalSettings[1]],
     ] as const) {

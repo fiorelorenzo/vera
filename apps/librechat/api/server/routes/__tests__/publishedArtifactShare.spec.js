@@ -59,14 +59,14 @@ describe('sharing an artifact (LOR-759)', () => {
     'TENANT_ARTIFACTS_URL',
     'ARTIFACTS_API_KEY',
     'TENANT_ACCESS',
-    'ASSISTANT_IDENTITY_KEY',
+    'VERA_IDENTITY_KEY',
     'JWT_SECRET',
   ].map((name) => [name, process.env[name]]);
 
   const file = (slug) => path.join(root, slug, 'artifact.json');
   const manifestOf = (slug) => JSON.parse(fs.readFileSync(file(slug), 'utf8'));
   const callerOf = (init) =>
-    JSON.parse(Buffer.from(init.headers['x-assistant-identity'].split('.')[1], 'base64url')).uid;
+    JSON.parse(Buffer.from(init.headers['x-vera-identity'].split('.')[1], 'base64url')).uid;
 
   function publish(slug, over = {}) {
     const dir = path.join(root, slug);
@@ -78,7 +78,7 @@ describe('sharing an artifact (LOR-759)', () => {
       JSON.stringify({
         slug,
         title: `Title of ${slug}`,
-        project: 'assistant',
+        project: 'vera',
         question: 'Which layout?',
         createdAt: '2026-10-19T08:00:00Z',
         by: 'omp',
@@ -170,7 +170,7 @@ describe('sharing an artifact (LOR-759)', () => {
       member: { grants: [], voices: ['*'], connectors: ['*'] },
       roles: [],
     });
-    process.env.ASSISTANT_IDENTITY_KEY = 'k'.repeat(64);
+    process.env.VERA_IDENTITY_KEY = 'k'.repeat(64);
     serviceCalls = [];
     fetchSpy = jest
       .spyOn(global, 'fetch')

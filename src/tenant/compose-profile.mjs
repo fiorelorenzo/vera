@@ -57,7 +57,7 @@ export const MemorySchema = z
 
 // Environment variable names a coding agent's process must never be handed from a settings
 // screen: they redirect where code is loaded from, or what the process is.
-const FORBIDDEN_WORKER_ENV = /^(PATH|HOME|USER|SHELL|PWD|TMPDIR|LD_[A-Z_]+|DYLD_[A-Z_]+|NODE_[A-Z_]+|NPM_[A-Z_]+|GIT_[A-Z_]+|ASSISTANT_[A-Z_]+|DOCKER_[A-Z_]+)$/;
+const FORBIDDEN_WORKER_ENV = /^(PATH|HOME|USER|SHELL|PWD|TMPDIR|LD_[A-Z_]+|DYLD_[A-Z_]+|NODE_[A-Z_]+|NPM_[A-Z_]+|GIT_[A-Z_]+|VERA_[A-Z_]+|DOCKER_[A-Z_]+)$/;
 
 // Which credentials the coding agents run with. Names only, like every credential reference: the value is a file under the
 // credential root.

@@ -11,8 +11,8 @@ const NO_PARENT = '00000000-0000-0000-0000-000000000000';
 const BROWSER_AGENT =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
 
-/** The fake Assistants server answers `E2E_ASSISTANT_SLOW` with 120 deltas, one every 250ms. */
-const SLOW_PROMPT = 'E2E_ASSISTANT_SLOW';
+/** The fake Assistants server answers `E2E_VERA_SLOW` with 120 deltas, one every 250ms. */
+const SLOW_PROMPT = 'E2E_VERA_SLOW';
 const FIRST_CHUNK = 'achunk-003';
 const LAST_CHUNK = 'achunk-120';
 

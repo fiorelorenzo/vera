@@ -80,13 +80,13 @@ test("a person with no account is told where to get one: under Settings", () => 
 });
 
 test("the run's servers are an mcp.json with the secret in no file: a header names an environment variable, and the value is the environment's (LOR-731)", () => {
-  const { json, env } = mcpFiles([{ name: "assistant", url: "http://127.0.0.1:8319/worker/lor-1", headers: { Authorization: "Bearer run-token" } }, { name: "memory", url: "http://127.0.0.1:8333/mcp" }]);
+  const { json, env } = mcpFiles([{ name: "vera", url: "http://127.0.0.1:8319/worker/lor-1", headers: { Authorization: "Bearer run-token" } }, { name: "memory", url: "http://127.0.0.1:8333/mcp" }]);
   assert.deepEqual(JSON.parse(json), { mcpServers: {
-    assistant: { type: "http", url: "http://127.0.0.1:8319/worker/lor-1", headers: { Authorization: "${RUN_MCP_ASSISTANT_AUTHORIZATION}" } },
+    vera: { type: "http", url: "http://127.0.0.1:8319/worker/lor-1", headers: { Authorization: "${RUN_MCP_VERA_AUTHORIZATION}" } },
     memory: { type: "http", url: "http://127.0.0.1:8333/mcp" },
   } });
   assert.ok(!json.includes("run-token"));
-  assert.deepEqual(env, { RUN_MCP_ASSISTANT_AUTHORIZATION: "Bearer run-token" });
+  assert.deepEqual(env, { RUN_MCP_VERA_AUTHORIZATION: "Bearer run-token" });
   assert.deepEqual(JSON.parse(mcpFiles([]).json), { mcpServers: {} });
   assert.deepEqual(Object.keys(mcpFiles([{ name: "my-server.v2", url: "u", headers: { "X-Api-Key": "k" } }]).env), ["RUN_MCP_MY_SERVER_V2_X_API_KEY"], "a variable name is made of capitals, digits and underscores");
 });

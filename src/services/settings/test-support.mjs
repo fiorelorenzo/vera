@@ -112,7 +112,7 @@ export async function makeSettings({ executor = fakeExecutor(), rebuild = "queue
   const state = join(t.scratch, "state");
   const audit = openAudit({ file: join(state, "audit.jsonl"), keyFile: join(t.scratch, "audit.key") });
   const jobs = createJobs({ dir: join(state, "jobs"), executor, rebuild });
-  const childEnv = { ...process.env, ASSISTANT_CLIENTS_DIR: t.clients, ASSISTANT_VAULT_KEY_FILE: join(t.scratch, "vault.key"), ...env };
+  const childEnv = { ...process.env, VERA_CLIENTS_DIR: t.clients, VERA_VAULT_KEY_FILE: join(t.scratch, "vault.key"), ...env };
   // LOR-1149: the secrets broker, in this process: the engine has the client's methods, so Settings is wired to it as it is to the real service.
   const engine = openBroker({ tenantDir: t.dir, stateDir: join(state, "broker"), env: childEnv });
   // `brokerFor` puts something between Settings and the engine (the real HTTP surface and client, for a test of the door).

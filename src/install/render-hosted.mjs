@@ -1,4 +1,4 @@
-// LOR-766: what `assistant render` writes for the servers an install hosts (`hosted` on a server of the tenant file, `src/tenant/hosted-servers.mjs`). Every file is under
+// LOR-766: what `veractl render` writes for the servers an install hosts (`hosted` on a server of the tenant file, `src/tenant/hosted-servers.mjs`). Every file is under
 // the state directory, which no service of the project mounts; a container reads only the file its compose block names.
 //
 //   gws-accounts.json   the accounts `sidecars/gws/accounts.py` starts: a name, a port and the name of an OAuth client file each (0644: names and ports, no secret)
@@ -26,7 +26,7 @@ export function gwsAccountsConfig(tenant) {
   return {
     tenant: tenant.id,
     tools: GWS_TOOLS,
-    credentialsDir: "/run/assistant/credentials",
+    credentialsDir: "/run/vera/credentials",
     storeDir: "/app/store_creds",
     accounts: hostedAccounts(tenant).map(({ name, port, clientFile, email }) => ({ name, port, clientFile, email: email ?? null })),
   };
@@ -49,17 +49,17 @@ function line(name, value) {
 export function openwaEnv(tenant, { readFile }) {
   const [server] = hostedOf(tenant, "openwa");
   const lines = [
-    "# Written by `assistant render` (src/install/render-hosted.mjs). Not edited by hand: the next render replaces it.",
+    "# Written by `veractl render` (src/install/render-hosted.mjs). Not edited by hand: the next render replaces it.",
     line("NODE_ENV", "production"),
     line("PORT", OPENWA_PORT),
     line("TZ", tenant.locale?.timezone ?? "UTC"),
     // whatsapp-web.js drives a real headless Chromium that looks like ordinary WhatsApp Web traffic (upstream rates it the lower ban risk), and it is the only engine whose `MessageHistory` can read a chat.
     line("ENGINE_TYPE", "whatsapp-web.js"),
-    // Re-link the authenticated session after a container restart, so a reboot does not leave the assistant without WhatsApp until somebody notices.
+    // Re-link the authenticated session after a container restart, so a reboot does not leave Vera without WhatsApp until somebody notices.
     line("AUTO_START_SESSIONS", "true"),
     // Upstream documents that seeding status@broadcast right after pairing can make WhatsApp unlink a freshly paired companion.
     line("STATUS_SEED_ON_READY", "false"),
-    // The MCP endpoint the assistant talks to, on POST /mcp. The write tier is mounted; the confirmation in front of every send is `approval.ask` on the server in the tenant file.
+    // The MCP endpoint Vera talks to, on POST /mcp. The write tier is mounted; the confirmation in front of every send is `approval.ask` on the server in the tenant file.
     line("MCP_ENABLED", "true"),
     line("MCP_READONLY", "false"),
     // Since 0.32.0 OpenWA cuts every MCP result at 100 KB unless told otherwise, and a photo `MessageHistory` returns with `includeMedia` is larger than that: 0 keeps results whole.
@@ -97,14 +97,14 @@ export function telegramEnv(tenant, { read, readFile }) {
   const apiHash = need(first.hosted.apiHashFile);
   if (!/^[0-9a-f]{32}$/.test(apiHash)) throw new Error(`render: the Telegram API hash (${first.hosted.apiHashFile}) is 32 hexadecimal characters`);
   const lines = [
-    "# Written by `assistant render` (src/install/render-hosted.mjs). Not edited by hand: the next render replaces it.",
+    "# Written by `veractl render` (src/install/render-hosted.mjs). Not edited by hand: the next render replaces it.",
     line("TELEGRAM_API_ID", apiId),
     line("TELEGRAM_API_HASH", apiHash),
-    // What the server registers at all: upstream's read-only set plus the four sends the assistant may make. Every tool upstream marks destructive stays unregistered for every client.
+    // What the server registers at all: upstream's read-only set plus the four sends Vera may make. Every tool upstream marks destructive stays unregistered for every client.
     line("TELEGRAM_EXPOSED_TOOLS", TELEGRAM_EXPOSED_TOOLS),
     // A voice message is not sent anywhere to be transcribed (the default engine is a hosted API).
     line("TELEGRAM_TRANSCRIBE", "off"),
-    line("TELEGRAM_DEVICE_MODEL", "Assistant"),
+    line("TELEGRAM_DEVICE_MODEL", "Vera"),
   ];
   const seen = new Map();
   const bearer = (name, variable, value, where) => {
@@ -139,7 +139,7 @@ export function telegramCaddyfile(accounts) {
     "\t}",
   ];
   return [
-    "# Written by `assistant render` (src/install/render-hosted.mjs). Not edited by hand: the next render replaces it.",
+    "# Written by `veractl render` (src/install/render-hosted.mjs). Not edited by hand: the next render replaces it.",
     "{",
     "\tadmin off",
     "\tauto_https off",

@@ -9,7 +9,7 @@
 const { z } = require('zod');
 const { logger } = require('@librechat/data-schemas');
 
-/** The nine expressions (`FACE_EXPRESSIONS` in `packages/core/brand/face.mjs`). */
+/** The nine expressions (`FACE_EXPRESSIONS` in `src/render/brand/face.mjs`). */
 const EXPRESSIONS = [
   'idle',
   'listening',

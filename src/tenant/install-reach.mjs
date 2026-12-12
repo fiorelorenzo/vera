@@ -1,7 +1,7 @@
 // LOR-766: what a tenant's servers may name when the installation has to stand alone (the compose installation). A server is
 // reached at an address or started from a path, and either can belong to the box underneath instead of to the install: a loopback
 // port served by a unit of the host, `~/.config/...`, a package dropped by hand into the head's data volume. On a box that is
-// only Docker none of those exists, so `assistant doctor` names the server that carries one (`checkInstallReach`) before a call
+// only Docker none of those exists, so `veractl doctor` names the server that carries one (`checkInstallReach`) before a call
 // fails with a connection refused or a missing file.
 //
 // "In the install" is exact, not a list of places to avoid:

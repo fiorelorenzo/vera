@@ -10,7 +10,7 @@
 // anything the browser or the model sends.
 
 /** What the rendered files carry where the head puts the signed-in user's bank name. */
-export const BANK_PLACEHOLDER = "{{ASSISTANT_USER_BANK}}";
+export const BANK_PLACEHOLDER = "{{VERA_USER_BANK}}";
 
 /** A head user id (a 24-hex Mongo id) restricted to what is safe in a bank name and in a URL path. */
 const USER_KEY = /^[a-z0-9-]{1,64}$/;

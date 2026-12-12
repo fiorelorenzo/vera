@@ -1,5 +1,5 @@
 /**
- * What each provider kind needs, copied from `packages/core/model-providers.mjs` (`PROVIDER_KINDS`, `KIND_SPEC`,
+ * What each provider kind needs, copied from `src/providers/model-providers.mjs` (`PROVIDER_KINDS`, `KIND_SPEC`,
  * `PROVIDER_ID_PATTERN`, `RESERVED_ENDPOINT_NAMES`, `ANTHROPIC_IDENTITY_KINDS`, `rendersBuiltInAnthropic`). The service re-checks every rule; the head repeats them
  * only so the person is told in words before pressing anything, and a kind that cannot be added is never offered as if it could.
  */

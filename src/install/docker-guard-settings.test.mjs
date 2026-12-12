@@ -16,21 +16,21 @@ const [, , MADE_VOLUME, VOLUME_LIST] = JSON.parse(readFileSync(join(HERE, "docke
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const fixture = (label) => clone(FIXTURE.find((f) => f.label === label));
 
-const STATE = "/srv/assistant/admin/.local/state/assistant/assistant";
+const STATE = "/srv/vera/admin/.local/state/vera/vera";
 const ENV = {
   DOCKER_GUARD_PROJECT: "librechat",
-  DOCKER_GUARD_IMAGES: "assistant-services:latest,assistant-worker:latest,mongo:8.0.20",
-  DOCKER_GUARD_HEAD_IMAGE: "assistant-librechat:proof",
-  DOCKER_GUARD_BIND_ROOTS: `/srv/assistant/admin:/srv/assistant/home:/srv/assistant/product:${STATE}/data`,
+  DOCKER_GUARD_IMAGES: "vera-services:latest,vera-worker:latest,mongo:8.0.20",
+  DOCKER_GUARD_HEAD_IMAGE: "vera-librechat:proof",
+  DOCKER_GUARD_BIND_ROOTS: `/srv/vera/admin:/srv/vera/home:/srv/vera/product:${STATE}/data`,
 };
 const config = ContainerBrowserSchema.parse({ secretFile: "m", voices: { chat: { port: 9391, egress: ["example.com"] } } });
-const tenant = { id: "assistant", containerBrowser: config };
+const tenant = { id: "vera", containerBrowser: config };
 const policy = settingsPolicyFromTenant(tenant, settingsOptionsFromEnv(ENV));
 // The CLI names a container it did not just create by its id; the guard resolves the id to a name at the daemon before it judges, so a policy under test is given the names.
 const knowIds = (p) => {
   for (const item of FIXTURE) {
     const id = new URL(item.url, "http://docker").pathname.match(/^\/v[\d.]+\/containers\/([0-9a-f]{64})(?:\/|$)/)?.[1];
-    if (id) p.ids.set(id, "assistant-pages");
+    if (id) p.ids.set(id, "vera-pages");
   }
   return p;
 };
@@ -63,30 +63,30 @@ test("the browser harness's own calls from Settings are the browser policy: the 
   assert.equal(judge({ method: MADE_VOLUME.method, url: MADE_VOLUME.url, body: MADE_VOLUME.body }).allow, true);
   assert.equal(judge({ method: VOLUME_LIST.method, url: VOLUME_LIST.url }).allow, true);
   for (const verb of ["start", "stop"]) {
-    assert.deepEqual(judge({ method: "POST", url: `/v1.56/containers/assistant-browser-assistant--shop/${verb}` }), { allow: true, owns: { kind: "container", name: "assistant-browser-assistant--shop" } });
-    assert.deepEqual(judge({ method: "POST", url: `/v1.56/containers/assistant-browser-assistant--shop--egress/${verb}` }), { allow: true, owns: { kind: "container", name: "assistant-browser-assistant--shop--egress" } });
+    assert.deepEqual(judge({ method: "POST", url: `/v1.56/containers/vera-browser-vera--shop/${verb}` }), { allow: true, owns: { kind: "container", name: "vera-browser-vera--shop" } });
+    assert.deepEqual(judge({ method: "POST", url: `/v1.56/containers/vera-browser-vera--shop--egress/${verb}` }), { allow: true, owns: { kind: "container", name: "vera-browser-vera--shop--egress" } });
   }
 });
 
 test("removing a made profile: its containers, network and both volumes are allowed, and only that profile's; a voice's, another tenant's and the project's are not", () => {
   const del = (kind, name) => judge({ method: "DELETE", url: `/v1.56/${kind}/${name}${kind === "containers" ? "?force=1" : ""}` });
-  const ours = "assistant-browser-assistant--shop";
+  const ours = "vera-browser-vera--shop";
   for (const [kind, name] of [["containers", ours], ["containers", `${ours}--egress`], ["networks", `${ours}--net`], ["volumes", `${ours}--profile`], ["volumes", `${ours}--workspace`]]) {
     assert.equal(del(kind, name).allow, true, `${kind} ${name}`);
   }
   // The tenant file's voice is "chat": the operator's, through every one of its objects.
-  const voice = "assistant-browser-assistant--chat";
+  const voice = "vera-browser-vera--chat";
   for (const [kind, name] of [["containers", voice], ["containers", `${voice}--egress`], ["networks", `${voice}--net`], ["volumes", `${voice}--profile`], ["volumes", `${voice}--workspace`]]) {
     assert.match(refusal(del(kind, name)), /tenant file names/, `${kind} ${name}`);
   }
-  assert.match(refusal(del("volumes", "assistant-browser-other--shop--profile")), /not one of this project's|not one of this harness's/);
+  assert.match(refusal(del("volumes", "vera-browser-other--shop--profile")), /not one of this project's|not one of this harness's/);
   // A profile made here that merely starts like the voice's name is its own profile.
-  assert.equal(del("volumes", "assistant-browser-assistant--chatty--profile").allow, true);
+  assert.equal(del("volumes", "vera-browser-vera--chatty--profile").allow, true);
 });
 
 test("`docker run` of an arbitrary image is refused, whatever else the body says", () => {
-  assert.match(refusal(created("create assistant-pages", (b) => { b.Image = "alpine"; })), /image "alpine" is not one this install runs/);
-  assert.match(refusal(created("create assistant-pages", (b) => { b.Image = "attacker/assistant-services:latest"; })), /not one this install runs/);
+  assert.match(refusal(created("create vera-pages", (b) => { b.Image = "alpine"; })), /image "alpine" is not one this install runs/);
+  assert.match(refusal(created("create vera-pages", (b) => { b.Image = "attacker/vera-services:latest"; })), /not one this install runs/);
   // `docker run alpine` names no project label and a name of the caller's choosing: it never reaches the daemon's create.
   const run = { method: "POST", url: "/v1.56/containers/create?name=pwn", body: { Image: "alpine", Cmd: ["sh"], HostConfig: { Binds: ["/:/host"] } } };
   assert.match(refusal(judge(run)), /container name "pwn" is not one of this project's/);
@@ -95,8 +95,8 @@ test("`docker run` of an arbitrary image is refused, whatever else the body says
   assert.match(refusal(judge({ method: "POST", url: "/v1.56/images/create?fromImage=alpine&tag=latest" })), /pull: .*not one this install runs/);
   assert.equal(judge({ method: "POST", url: "/v1.56/images/create?fromImage=docker.io%2Flibrary%2Fmongo&tag=8.0.20" }).allow, true);
   // The head's image is the one whose tag a rebuild moves; a digest of another repository is not.
-  assert.equal(judge({ method: "POST", url: "/v1.56/images/create?fromImage=assistant-librechat&tag=v1-assistant.7" }).allow, true);
-  assert.match(refusal(judge({ method: "POST", url: "/v1.56/images/create?fromImage=assistant-librechat-evil&tag=v1" })), /not one this install runs/);
+  assert.equal(judge({ method: "POST", url: "/v1.56/images/create?fromImage=vera-librechat&tag=v1-vera.7" }).allow, true);
+  assert.match(refusal(judge({ method: "POST", url: "/v1.56/images/create?fromImage=vera-librechat-evil&tag=v1" })), /not one this install runs/);
 });
 
 test("a bare container id is judged by the name the daemon gave it: an id nobody resolved is refused, and an id of a container that is not the project's is too", () => {
@@ -106,13 +106,13 @@ test("a bare container id is judged by the name the daemon gave it: an id nobody
   assert.match(refusal(verdict(fresh())), /bare id the guard could not resolve/);
   assert.match(refusal(judge({ method: "POST", url: `/v1.56/containers/${id.slice(0, 12)}/stop` }, fresh())), /bare id the guard could not resolve/);
   const browsers = fresh();
-  browsers.ids.set(id, "assistant-browser-assistant--chat");
+  browsers.ids.set(id, "vera-browser-vera--chat");
   assert.match(refusal(verdict(browsers)), /tenant file names/, "the id of a voice's browser is the voice's, whatever it is called by");
   const other = fresh();
   other.ids.set(id, "somebody-elses");
   assert.match(refusal(verdict(other)), /not one of this project's/);
   const ours = fresh();
-  ours.ids.set(id, "assistant-pages");
+  ours.ids.set(id, "vera-pages");
   assert.equal(verdict(ours).allow, true);
 });
 
@@ -120,7 +120,7 @@ test("at the daemon: the guard asks for the name of a bare id before it judges, 
   const dir = mkdtempSync(join(tmpdir(), "guard-id-"));
   const upstream = join(dir, "daemon.sock");
   const id = "cd".repeat(32);
-  const names = { [id]: "assistant-browser-assistant--chat", [`ef${"01".repeat(31)}`]: "assistant-pages" };
+  const names = { [id]: "vera-browser-vera--chat", [`ef${"01".repeat(31)}`]: "vera-pages" };
   const seen = [];
   const daemon = createServer((req, res) => {
     seen.push(`${req.method} ${req.url}`);
@@ -155,22 +155,22 @@ test("at the daemon: the guard asks for the name of a bare id before it judges, 
 });
 
 test("a container of another project or tenant, or one not named like the install's, is refused", () => {
-  assert.match(refusal(created("create assistant-pages", (b) => { b.Labels["com.docker.compose.project"] = "other"; })), /not labelled com\.docker\.compose\.project=librechat/);
-  assert.match(refusal(created("create assistant-pages", (b) => { delete b.Labels["com.docker.compose.project"]; })), /not labelled/);
-  const item = fixture("create assistant-pages");
+  assert.match(refusal(created("create vera-pages", (b) => { b.Labels["com.docker.compose.project"] = "other"; })), /not labelled com\.docker\.compose\.project=librechat/);
+  assert.match(refusal(created("create vera-pages", (b) => { delete b.Labels["com.docker.compose.project"]; })), /not labelled/);
+  const item = fixture("create vera-pages");
   assert.match(refusal(judge({ ...item, url: "/v1.56/containers/create?name=other-pages" })), /not one of this project's/);
-  assert.match(refusal(judge({ ...item, url: "/v1.56/containers/create?name=assistant-pages;rm" })), /not one of this project's/);
+  assert.match(refusal(judge({ ...item, url: "/v1.56/containers/create?name=vera-pages;rm" })), /not one of this project's/);
   // Another tenant's browser is not this tenant's, as a browser call or as a project one.
-  assert.equal(judge({ method: "POST", url: "/v1.56/containers/assistant-browser-other--chat/stop" }).allow, true, "named like a project container: the daemon's label read decides");
+  assert.equal(judge({ method: "POST", url: "/v1.56/containers/vera-browser-other--chat/stop" }).allow, true, "named like a project container: the daemon's label read decides");
   assert.match(refusal(judge({ method: "POST", url: "/v1.56/containers/other-thing/stop" })), /not one of this project's/);
-  assert.match(refusal(judge({ method: "POST", url: "/v1.56/volumes/create", body: { Name: "assistant-browser-other--x--profile", Labels: { "com.docker.compose.project": "librechat" } } })), /not one of this project's|not one of this harness's/);
+  assert.match(refusal(judge({ method: "POST", url: "/v1.56/volumes/create", body: { Name: "vera-browser-other--x--profile", Labels: { "com.docker.compose.project": "librechat" } } })), /not one of this project's|not one of this harness's/);
   assert.match(refusal(judge({ method: "DELETE", url: "/v1.56/volumes/postgres_data" })), /not one of this project's/);
   assert.match(refusal(judge({ method: "GET", url: "/v1.56/containers/json" })), /filtered to this project's label/);
   assert.match(refusal(judge({ method: "GET", url: `/v1.56/containers/json?filters=${encodeURIComponent('{"label":["com.docker.compose.project=other"]}')}` })), /filtered to this project's label/);
 });
 
 test("a project container cannot be given privilege, a host namespace, a device, a host path outside the install's or the daemon's socket", () => {
-  const bad = (mutate, label = "create assistant-pages") => refusal(created(label, mutate));
+  const bad = (mutate, label = "create vera-pages") => refusal(created(label, mutate));
   assert.match(bad((b) => { b.HostConfig.Privileged = true; }), /privileged/);
   assert.match(bad((b) => { b.HostConfig.PidMode = "host"; }), /pid mode/);
   assert.match(bad((b) => { b.HostConfig.IpcMode = "host"; }), /ipc mode/);
@@ -184,8 +184,8 @@ test("a project container cannot be given privilege, a host namespace, a device,
   assert.match(bad((b) => { b.HostConfig.NetworkMode = "container:abc"; }), /network/);
   assert.match(bad((b) => { b.HostConfig.Binds = ["/:/host"]; }), /outside the install's own directories/);
   assert.match(bad((b) => { b.HostConfig.Binds = ["/etc:/etc:ro"]; }), /outside/);
-  assert.match(bad((b) => { b.HostConfig.Binds = ["/srv/assistant/admin/../../etc:/x"]; }), /clean absolute path/);
-  assert.match(bad((b) => { b.HostConfig.Binds = ["/srv/assistant/adminX:/x"]; }), /outside/, "a sibling that shares a prefix");
+  assert.match(bad((b) => { b.HostConfig.Binds = ["/srv/vera/admin/../../etc:/x"]; }), /clean absolute path/);
+  assert.match(bad((b) => { b.HostConfig.Binds = ["/srv/vera/adminX:/x"]; }), /outside/, "a sibling that shares a prefix");
   assert.match(bad((b) => { b.HostConfig.Binds = ["/var/run/docker.sock:/var/run/docker.sock"]; }), /daemon's socket is mounted by the guards and by no other/);
   assert.match(bad((b) => { b.HostConfig.Binds = ["browser-profile-volume:/x"]; }), /not one of this project's/);
   assert.match(bad((b) => { b.HostConfig.Mounts = [{ Type: "bind", Source: "/", Target: "/h" }]; }), /outside/);
@@ -197,17 +197,17 @@ test("a project container cannot be given privilege, a host namespace, a device,
 });
 
 test("only a guard container may hold the daemon's socket, and only to run the guard", () => {
-  assert.equal(created("create assistant-docker-guard").allow, true, "the recorded guard create, which mounts the socket");
-  assert.match(refusal(created("create assistant-docker-guard", (b) => { b.Cmd = ["sh", "-c", "docker run -v /:/host alpine"]; })), /runs the guard and nothing else/);
-  assert.match(refusal(created("create assistant-docker-guard", (b) => { b.Entrypoint = ["sh"]; })), /runs the guard and nothing else/);
+  assert.equal(created("create vera-docker-guard").allow, true, "the recorded guard create, which mounts the socket");
+  assert.match(refusal(created("create vera-docker-guard", (b) => { b.Cmd = ["sh", "-c", "docker run -v /:/host alpine"]; })), /runs the guard and nothing else/);
+  assert.match(refusal(created("create vera-docker-guard", (b) => { b.Entrypoint = ["sh"]; })), /runs the guard and nothing else/);
   // The same body under another name is not a guard.
-  const item = fixture("create assistant-docker-guard");
-  assert.match(refusal(judge({ ...item, url: "/v1.56/containers/create?name=assistant-pages" })), /daemon's socket is mounted by the guards/);
+  const item = fixture("create vera-docker-guard");
+  assert.match(refusal(judge({ ...item, url: "/v1.56/containers/create?name=vera-pages" })), /daemon's socket is mounted by the guards/);
   // The installation's check has a guard of its own (LOR-783): the project may recreate it, with the socket, as the guard's own command.
-  assert.equal(judge({ ...item, url: "/v1.56/containers/create?name=assistant-docker-guard-monitor" }).allow, true);
+  assert.equal(judge({ ...item, url: "/v1.56/containers/create?name=vera-docker-guard-monitor" }).allow, true);
   // The settings guard itself is the installer's: it is not recreated, stopped or removed by the service it confines.
-  assert.match(refusal(judge({ ...item, url: "/v1.56/containers/create?name=assistant-docker-guard-settings" })), /recreated by the installer/);
-  assert.match(refusal(judge({ ...item, url: "/v1.56/containers/create?name=0123456789ab_assistant-docker-guard-settings" })), /recreated by the installer/);
+  assert.match(refusal(judge({ ...item, url: "/v1.56/containers/create?name=vera-docker-guard-settings" })), /recreated by the installer/);
+  assert.match(refusal(judge({ ...item, url: "/v1.56/containers/create?name=0123456789ab_vera-docker-guard-settings" })), /recreated by the installer/);
 });
 
 test("an exec is only on a project container, never privileged, and its start is only for an exec the guard saw made", () => {
@@ -251,17 +251,17 @@ test("the rest of the API is not a call Settings makes: build, swarm, plugins, e
 });
 
 test("the policy is built from the guard's environment and refuses a project name it cannot trust", () => {
-  assert.deepEqual(settingsOptionsFromEnv(ENV).imageRepos, ["assistant-librechat"]);
+  assert.deepEqual(settingsOptionsFromEnv(ENV).imageRepos, ["vera-librechat"]);
   assert.throws(() => settingsPolicyFromTenant(tenant, { project: "Bad Name" }), /not a compose project name/);
-  assert.equal(checkProjectCreate(policy, "assistant-x", null), "the create body is not an object");
-  assert.deepEqual(policy.project.roots, ["/srv/assistant/admin", "/srv/assistant/home", "/srv/assistant/product", `${STATE}/data`]);
+  assert.equal(checkProjectCreate(policy, "vera-x", null), "the create body is not an object");
+  assert.deepEqual(policy.project.roots, ["/srv/vera/admin", "/srv/vera/home", "/srv/vera/product", `${STATE}/data`]);
 });
 
 test("at the daemon: a verb on a container that is not the project's, or is the settings guard, is refused before it is sent; what is allowed is logged", async () => {
   const dir = mkdtempSync(join(tmpdir(), "guard-"));
   const upstream = join(dir, "daemon.sock");
   const seen = [];
-  const labels = { "assistant-pages": "librechat", "assistant-other": "other-project", "assistant-docker-guard-settings": "librechat" };
+  const labels = { "vera-pages": "librechat", "vera-other": "other-project", "vera-docker-guard-settings": "librechat" };
   const daemon = createServer((req, res) => {
     seen.push(`${req.method} ${req.url}`);
     const m = req.url.match(/^\/containers\/([^/]+)\/json$/);
@@ -284,15 +284,15 @@ test("at the daemon: a verb on a container that is not the project's, or is the 
     req.end();
   });
   try {
-    assert.equal(await call("POST", "/v1.56/containers/assistant-pages/restart"), 204);
-    assert.ok(logs.some((l) => /allowed POST \/v1\.56\/containers\/assistant-pages\/restart/.test(l)));
+    assert.equal(await call("POST", "/v1.56/containers/vera-pages/restart"), 204);
+    assert.ok(logs.some((l) => /allowed POST \/v1\.56\/containers\/vera-pages\/restart/.test(l)));
     const before = seen.length;
-    assert.equal(await call("POST", "/v1.56/containers/assistant-other/restart"), 403, "another project's container");
-    assert.equal(await call("POST", "/v1.56/containers/assistant-docker-guard-settings/stop"), 403, "the settings guard itself");
-    assert.ok(logs.some((l) => /assistant-docker-guard-settings is the guard this service is confined by/.test(l)));
-    assert.equal(await call("DELETE", "/v1.56/containers/assistant-docker-guard-settings?force=1"), 403);
-    assert.deepEqual(seen.slice(before), ["GET /containers/assistant-other/json", "GET /containers/assistant-docker-guard-settings/json", "GET /containers/assistant-docker-guard-settings/json"], "only the label reads reached the daemon");
-    assert.ok(logs.some((l) => /refused POST .*assistant-other\/restart: container assistant-other was not made by this harness/.test(l)));
+    assert.equal(await call("POST", "/v1.56/containers/vera-other/restart"), 403, "another project's container");
+    assert.equal(await call("POST", "/v1.56/containers/vera-docker-guard-settings/stop"), 403, "the settings guard itself");
+    assert.ok(logs.some((l) => /vera-docker-guard-settings is the guard this service is confined by/.test(l)));
+    assert.equal(await call("DELETE", "/v1.56/containers/vera-docker-guard-settings?force=1"), 403);
+    assert.deepEqual(seen.slice(before), ["GET /containers/vera-other/json", "GET /containers/vera-docker-guard-settings/json", "GET /containers/vera-docker-guard-settings/json"], "only the label reads reached the daemon");
+    assert.ok(logs.some((l) => /refused POST .*vera-other\/restart: container vera-other was not made by this harness/.test(l)));
     assert.equal(await call("POST", "/v1.56/containers/create?name=pwn"), 403);
   } finally {
     guard.close();

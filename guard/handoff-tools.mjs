@@ -68,7 +68,7 @@ export function createHandoffClient({ env = process.env, fetchFn = fetch, now = 
   let session = null;
 
   const post = async (body, extra = {}) => {
-    const identity = identityHeaderFor({ uid: env.BROWSER_USER_ID, email: env.BROWSER_USER_EMAIL, aud: "dispatch" }, env.ASSISTANT_IDENTITY_KEY, { now: now() });
+    const identity = identityHeaderFor({ uid: env.BROWSER_USER_ID, email: env.BROWSER_USER_EMAIL, aud: "dispatch" }, env.VERA_IDENTITY_KEY, { now: now() });
     if (!identity) return { status: 0, reason: "identity" };
     const res = await fetchFn(env.BROWSER_HANDOFF_URL, {
       method: "POST",
@@ -146,7 +146,7 @@ export function createHandoffClient({ env = process.env, fetchFn = fetch, now = 
  * person it signs for. The browser server the shim spawns after the `--` (the HTTP client of a container browser, chrome-devtools-mcp) and anything
  * that server starts has no use for them, and a page the model drives must never be one bug away from a key that signs as any person.
  */
-export const HANDOFF_ENV = Object.freeze(["BROWSER_HANDOFF_URL", "BROWSER_HANDOFF_KEY", "ASSISTANT_IDENTITY_KEY", "BROWSER_USER_ID", "BROWSER_USER_EMAIL"]);
+export const HANDOFF_ENV = Object.freeze(["BROWSER_HANDOFF_URL", "BROWSER_HANDOFF_KEY", "VERA_IDENTITY_KEY", "BROWSER_USER_ID", "BROWSER_USER_EMAIL"]);
 
 /** `env` as the child of the shim gets it: a copy without the handoff variables. Everything else (the browser token, the gate key the HTTP client asks the broker with) is the child's as before. */
 export function childEnv(env = process.env) {

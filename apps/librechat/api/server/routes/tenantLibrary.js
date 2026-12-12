@@ -23,9 +23,9 @@ const router = express.Router();
 
 const { LibraryError } = library;
 const MAX_BODY_BYTES = 1024 * 1024;
-/** A skill name: lowercase words joined by hyphens, at most 48 characters (`isValidSkillName` in `packages/skills/lint.mjs`). */
+/** A skill name: lowercase words joined by hyphens, at most 48 characters (`isValidSkillName` in `src/services/skills/lint.mjs`). */
 const NAME = /^(?=.{1,48}$)[a-z][a-z0-9]*(?:-[a-z0-9]+){0,5}$/;
-/** A machine id (`isMachineId` in `packages/core/library-layout.mjs`). */
+/** A machine id (`isMachineId` in `src/tenant/library-layout.mjs`). */
 const MACHINE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const RULE_FILES = ['profile.md', 'rules.md', 'writing.md'];
 /** A text of the always-on set, as a proposal names its target: a rules file or one machine's notes. */

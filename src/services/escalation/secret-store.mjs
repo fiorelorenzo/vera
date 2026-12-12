@@ -1,7 +1,7 @@
 // LOR-522, LOR-672: a password the person types OUTSIDE the chat (in the head's question card, which posts it
 // here through the head's own route), held here until the browser path fills it.
 //
-// The assistant needs to log into a client portal and must not be handed the password: whatever
+// Vera needs to log into a client portal and must not be handed the password: whatever
 // it reads goes into the transcript, the provider's logs and its memory. So the value travels
 // the person's app -> the head's route -> this process -> the page, and the model only ever holds a request
 // id and a status. This file is the whole life of one request, with nothing but a clock and an audit sink

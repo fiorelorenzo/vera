@@ -5,7 +5,7 @@ import { FACE_EXPRESSIONS } from "../render/brand/face.mjs";
 import { normalizeClientLocale } from "../render/client-locales.mjs";
 import { textsOf } from "../render/tenant-text.mjs";
 
-/** The voice that is the assistant itself: the one a new chat opens on, or a tenant's only voice (`render-prompt.mjs`). */
+/** The voice that is Vera itself: the one a new chat opens on, or a tenant's only voice (`render-prompt.mjs`). */
 export function rootVoiceOf(tenant) {
   return tenant.voices.find((voice) => voice.softDefault === true) ?? (tenant.voices.length === 1 ? tenant.voices[0] : undefined);
 }

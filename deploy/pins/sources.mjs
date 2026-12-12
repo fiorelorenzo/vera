@@ -45,7 +45,7 @@ export const fill = (template, vars) =>
 
 export function createResolver({ fetch = globalThis.fetch, token = process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN } = {}) {
   async function get(url, headers = {}) {
-    const res = await fetch(url, { headers: { "user-agent": "assistant-pin-bumps", ...headers }, redirect: "follow" });
+    const res = await fetch(url, { headers: { "user-agent": "vera-pin-bumps", ...headers }, redirect: "follow" });
     if (!res.ok) throw Object.assign(new Error(`${url} answers ${res.status}`), { status: res.status });
     return res;
   }
@@ -68,7 +68,7 @@ export function createResolver({ fetch = globalThis.fetch, token = process.env.G
     const { host, repo } = parseImageRef(ref);
     const base = host === "docker.io" ? "https://registry-1.docker.io" : `https://${host}`;
     const url = `${base}/v2/${repo}/manifests/${tag}`;
-    const ask = (headers) => fetch(url, { method: "HEAD", headers: { "user-agent": "assistant-pin-bumps", accept: MANIFEST_TYPES, ...headers } });
+    const ask = (headers) => fetch(url, { method: "HEAD", headers: { "user-agent": "vera-pin-bumps", accept: MANIFEST_TYPES, ...headers } });
     let res = await ask({});
     if (res.status === 401) {
       const challenge = Object.fromEntries([...(res.headers.get("www-authenticate") ?? "").matchAll(/(\w+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));

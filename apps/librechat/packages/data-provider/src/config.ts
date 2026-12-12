@@ -3917,7 +3917,7 @@ export type TFaceConfig = {
 
 /**
  * Product patch (LOR-703, LOR-836): one group of the model chip's list, with only the models the signed-in person may use: one group per
- * account, plan or key (the Settings service builds them, `packages/core/model-access.mjs`). A plan account's group has an `accountId`, its
+ * account, plan or key (the Settings service builds them, `src/providers/model-access.mjs`). A plan account's group has an `accountId`, its
  * models' `ref` is `<provider id>/<model id>#<account id>` (the pick uses THAT account), and `alsoOn` lists the person's other accounts
  * that hold the same model when their switch between accounts is on; a key's `ref` is `<provider id>/<model id>`.
  */

@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * What the browser panel shows inside the right panel slot (`components/RightPanel`, LOR-678, LOR-679): the agent's
  * Chrome profiles as chips, the questions a profile is waiting on, one large picture of the chosen tab that follows the
@@ -440,7 +440,9 @@ function History({
 
 /**
  * The footer's one action: take control of the profile, which swaps the picture for its screen. It says why it cannot when
- * it cannot: someone else holds it, or control cannot be offered for it. A profile that is off is started by taking control.
+ * it cannot: control cannot be offered for it. A profile that is off is started by taking control. A handoff already open on
+ * the profile (the person's agent, a voice or a run handed the browser over) is not a reason to refuse: taking control opens
+ * its screen, and the host, which knows whose it is, answers with who holds it when it is not the person's (LOR-1210).
  */
 function ControlFooter({
   profile,
@@ -453,18 +455,17 @@ function ControlFooter({
 }) {
   const localize = useLocalize();
   const noteId = useId();
-  let blocked: TranslationKeys | null = null;
-  if (profile.handoff) {
-    blocked = 'com_ui_browser_live_control_held';
-  } else if (profile.handoffProfile == null) {
-    blocked = 'com_ui_browser_live_control_unavailable';
-  }
+  const blocked: TranslationKeys | null =
+    profile.handoffProfile == null ? 'com_ui_browser_live_control_unavailable' : null;
+  /** Handed back just now: the stream may still say the handoff is open for a moment, and a second take-control waits for it to clear. */
+  const settling = ended && profile.handoff;
   let note: string | null = null;
   if (ended) {
-    // Handed back just now: the stream may still say it is held for a moment, and "someone has control" is not what happened.
     note = localize('com_ui_browser_live_control_ended');
   } else if (blocked != null) {
     note = localize(blocked);
+  } else if (profile.handoff) {
+    note = localize('com_ui_browser_live_control_handed');
   } else if (!profile.running) {
     // Off is not a reason to refuse: taking control starts the browser. The note says so.
     note = localize('com_ui_browser_live_control_off');
@@ -477,7 +478,7 @@ function ControlFooter({
       <button
         type="button"
         onClick={onTake}
-        disabled={blocked != null}
+        disabled={blocked != null || settling}
         aria-describedby={note != null ? noteId : undefined}
         className={cn(
           'border-text-primary bg-text-primary text-surface-primary flex min-h-9 w-full items-center justify-center gap-2 rounded-md border px-3 text-sm font-medium',

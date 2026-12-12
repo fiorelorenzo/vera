@@ -1,5 +1,5 @@
 // LOR-634: the pieces of the Settings service assembled for one tenant, used by the service (`service.mjs`) and by the operator's
-// `assistant config` (`src/cli/lib/config.mjs`), so both go through the same store, audit trail, jobs and validation.
+// `veractl config` (`src/cli/lib/config.mjs`), so both go through the same store, audit trail, jobs and validation.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { defaultStateDir } from "../../secrets/browser-gate-key.mjs";
@@ -30,11 +30,11 @@ const browserProfilesFor = async (tenant) => (await import("../../browsers/for-t
  *   `tenant` is the loaded tenant, which names the rebuild policy; `can` is the capability check.
  */
 export async function wireSettings({ tenant, tenantDir, can, env = process.env, executor, resolveHost }) {
-  const stateRoot = env.ASSISTANT_STATE_DIR ?? defaultStateDir(tenant.id);
+  const stateRoot = env.VERA_STATE_DIR ?? defaultStateDir(tenant.id);
   const state = join(stateRoot, "settings");
   const store = openStore({ tenantDir });
   const where = await store.init();
-  const audit = openAudit({ file: join(state, "audit.jsonl"), keyFile: env.ASSISTANT_AUDIT_KEY_FILE || join(configHome(env), "audit", `${tenant.id}.key`) });
+  const audit = openAudit({ file: join(state, "audit.jsonl"), keyFile: env.VERA_AUDIT_KEY_FILE || join(configHome(env), "audit", `${tenant.id}.key`) });
   const runner = executor ?? executorFor({ tenantId: tenant.id, env });
   const jobs = createJobs({ dir: join(state, "jobs"), executor: runner, rebuild: tenant.settings.rebuild });
   // How each repository added from Settings stands (LOR-794) is asked of the dispatch service, which owns the repository folder.

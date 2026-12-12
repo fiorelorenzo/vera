@@ -7,7 +7,7 @@
 // drift apart unnoticed. The role is never a claim: the services resolve it from the tenant file by email.
 import { createHmac } from "node:crypto";
 
-export const IDENTITY_HEADER = "x-assistant-identity";
+export const IDENTITY_HEADER = "x-vera-identity";
 const UID = /^[A-Za-z0-9._:-]{1,64}$/;
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}$/;
 const b64 = (value) => Buffer.from(value).toString("base64url");
@@ -16,7 +16,7 @@ const b64 = (value) => Buffer.from(value).toString("base64url");
  * The header value for one person, or null when there is nothing to sign (no key, or no id or email the head gave the
  * hook): a request without it is refused by a multi-user installation, which is the safe way to fail.
  * @param {{ uid?: unknown, email?: unknown, aud: string }} who
- * @param {string|undefined} key `ASSISTANT_IDENTITY_KEY`
+ * @param {string|undefined} key `VERA_IDENTITY_KEY`
  * @param {{ now?: number, ttlSec?: number }} [opts]
  */
 export function identityHeaderFor({ uid, email, aud }, key, { now = Date.now(), ttlSec = 60 } = {}) {

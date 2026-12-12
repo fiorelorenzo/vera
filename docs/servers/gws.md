@@ -4,7 +4,7 @@ Google Workspace over MCP, per USER (LOR-411). This is the tenant-side connector
 `gws` compose service (`deploy/compose/compose.yml`): the Google Workspace MCP server
 (`taylorwilsdon/google_workspace_mcp`, AGPL-3.0, mirror level: pinned by tag AND digest, never
 forked, never patched) running as its own OAuth 2.1 authorization server, so each LibreChat user
-authorizes with their own Google account and the assistant answers AS that person.
+authorizes with their own Google account and Vera answers AS that person.
 
 Different in kind from the single-account Workspace servers, which a single-owner box runs one per Google
 account (`gws-personal`, `gws-acme` in the `homebase` fixture): each of those holds ONE account's OAuth, is reached over
@@ -70,10 +70,10 @@ servers:
    `google-mcp-client-secret.secret`, mode 0600,
    matching the `clientIdRef`/`clientSecretRef` names.
 3. The state directory the container writes into must belong to uid 1000 before first boot:
-   `install -d -o 1000 -g 1000 <ASSISTANT_DATA>/gws`. Measured the failure the other way: a
+   `install -d -o 1000 -g 1000 <VERA_DATA>/gws`. Measured the failure the other way: a
    root-owned bind source makes the container exit on `Permission denied` creating its
    credentials dir (Docker creates a missing bind parent as root).
-4. `assistant render all && assistant up`; `assistant doctor --tenant <id>` must show
+4. `veractl render all && veractl up`; `veractl doctor --tenant <id>` must show
    `gws gws: pass` next to the usual rows.
 
 ## What a proxy must carry
@@ -230,7 +230,7 @@ servers:
       - /attachments/
 ```
 
-then `assistant up`. The compose `gws` service above writes its public origin into the links (`WORKSPACE_EXTERNAL_URL`), which is not its
+then `veractl up`. The compose `gws` service above writes its public origin into the links (`WORKSPACE_EXTERNAL_URL`), which is not its
 transport's, so it declares nothing here and its links stay as the server wrote them.
 
 What changes for a voice: the result of those three tools no longer carries a URL, it says the file is now a file of the conversation,

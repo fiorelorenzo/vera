@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// LOR-169, rewritten by LOR-585: the relay between the gates the gate broker keeps and the assistant's own
+// LOR-169, rewritten by LOR-585: the relay between the gates the gate broker keeps and Vera's own
 // web push. The gate store is this service's own (`src/agents/gate-broker.mjs`): a worker's
 // question or permission request, a screen handoff and a password request are all files in it.
 //
@@ -31,7 +31,7 @@ import { tenantId, tenantDir } from "../../tenant/tenant-dir.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
 import { createAuthorizer } from "../../secrets/identity-service.mjs";
 import { ownerUserIdOf } from "../../tenant/scope.mjs";
-// The push transport and the record of which runs the assistant started live in the dispatch
+// The push transport and the record of which runs Vera started live in the dispatch
 // package; escalation reaches them by path, the way `dispatch-mcp/worker-handoff.mjs` reaches here.
 import { pushToEveryDevice, pushToSubscribers, closeNotifications, drainClosures, subscriberIds } from "../dispatch/librechat-say.mjs";
 import { listRuns as listDispatchRuns, chatTargetOf, runUserOf, attachGate, readRunGate, settleGate, openQuestionsSignature } from "../dispatch/dispatch.mjs";
@@ -294,7 +294,7 @@ const screenRoute = createScreenRoute({
   endHandoff,
   // A container browser's front asks the profile's own bearer of its screen (LOR-777); a devbox's websockify asks nothing.
   screenHeaders: async (profile) => (typeof browserProfiles.screenHeaders === "function" ? browserProfiles.screenHeaders(profile) : null),
-  // "I am done" on a handoff the assistant or a worker asked for is the answer to its own gate, claimed once with every other door.
+  // "I am done" on a handoff Vera or a worker asked for is the answer to its own gate, claimed once with every other door.
   answerGate: async (record) => {
     const resolution = tenantText().s.handoffOptions[0];
     const posted = (state.postedGates[record.gateId] ??= { runId: record.runId ?? null, postedAt: new Date().toISOString() });
@@ -549,7 +549,7 @@ const server = createServer(async (req, res) => {
       res.end(JSON.stringify(req.url.endsWith("preflight") ? { decision: "deny", reason: e.message } : { ok: false, reason: e.message }));
       return;
     }
-    // Several users: the head also names whose question this is, signed (`x-assistant-identity`, aud `escalation`).
+    // Several users: the head also names whose question this is, signed (`x-vera-identity`, aud `escalation`).
     const checked = authorizeHead(req.headers, "browser.use");
     if (!checked.ok) return refuse(checked.status, checked.reason);
     res.writeHead(200, { "content-type": "application/json" });

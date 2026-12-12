@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The data layer of a conversation's coding agents (LOR-596, LOR-598, LOR-711, LOR-713 to LOR-715): the runs
  * asked for in THIS conversation, live, with what each waits on, the per conversation counts the sidebar marks
@@ -88,7 +88,7 @@ const RECENT_WINDOW_MS = 7 * 24 * 3600_000;
 const RECENT_MAX = 20;
 const SCREEN_PROFILE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
-/** The exit code of a run that was cancelled (`exitCodeOf("cancelled")` in `packages/harness/run-events.mjs`): the person stopped it, or the
+/** The exit code of a run that was cancelled (`exitCodeOf("cancelled")` in `src/agents/run-events.mjs`): the person stopped it, or the
  * service did. It is "stopped", never "failed": nothing went wrong. */
 export const CANCELLED_EXIT_CODE = 130;
 

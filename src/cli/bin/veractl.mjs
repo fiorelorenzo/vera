@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The `assistant` binary (LOR-373): render, sync, doctor, up (and install, backup, restore, version, update and rollback, which parse their own arguments). This file only parses argv and
+// The `veractl` binary (LOR-373): render, sync, doctor, up (and install, backup, restore, version, update and rollback, which parse their own arguments). This file only parses argv and
 // dispatches; every actual decision (what a tenant looks like, how to render one, what "healthy"
 // means) lives in src/tenant's own modules or in this package's lib/, never duplicated here.
 import { dirname, join } from "node:path";
@@ -19,7 +19,7 @@ import { runSelfMonitor } from "../../services/self-monitor/self-monitor.mjs";
 const HERE = dirname(fileURLToPath(import.meta.url));
 // `src/cli/bin` -> the repo root, three levels up. Overridable so a test (or a checkout
 // laid out unusually) can point this somewhere else without every command re-deriving it.
-const REPO_ROOT = process.env.ASSISTANT_REPO_ROOT ?? join(HERE, "..", "..", "..");
+const REPO_ROOT = process.env.VERA_REPO_ROOT ?? join(HERE, "..", "..", "..");
 
 async function main(argv) {
   // The box's own settings (tenants root, credentials dir, data dirs): `<config home>/install.env`.

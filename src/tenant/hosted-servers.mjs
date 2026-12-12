@@ -55,7 +55,7 @@ export const OPENWA_IMAGE = "ghcr.io/rmyndharis/openwa:0.34.0@sha256:8b236650c35
 export const TELEGRAM_IMAGE = "telegram-mcp:3.3.1-43e4eb3";
 export const TELEGRAM_SOURCE = "https://github.com/chigwell/telegram-mcp.git#43e4eb3fee73f53ec491c71aef4fb878c0c57b35";
 
-/** What telegram-mcp registers at all: upstream's read-only set plus the four sends the assistant may make. Nothing upstream marks destructive is registered for any client. */
+/** What telegram-mcp registers at all: upstream's read-only set plus the four sends Vera may make. Nothing upstream marks destructive is registered for any client. */
 export const TELEGRAM_EXPOSED_TOOLS = "read-only+send_message,reply_to_message,forward_message,send_reaction";
 
 /** The compose profile each kind turns on. */

@@ -47,7 +47,7 @@ test("nothing is signed without a key, a user id or an address", () => {
 });
 
 test("two users: each preflight carries its own user's identity", async (t) => {
-  const env = { ASSISTANT_IDENTITY_KEY: IDENTITY_KEY };
+  const env = { VERA_IDENTITY_KEY: IDENTITY_KEY };
   const a = await run(t, { userId: "uA", userEmail: "a@example.com", conversationId: "c1" }, env);
   const b = await run(t, { userId: "uB", userEmail: "b@example.com", conversationId: "c2" }, env);
   assert.equal(verifyIdentity(a[CORE_HEADER], IDENTITY_KEY, { aud: "escalation" }).identity.userId, "uA");
@@ -56,7 +56,7 @@ test("two users: each preflight carries its own user's identity", async (t) => {
 });
 
 test("a context with no address sends no identity header, as before", async (t) => {
-  const headers = await run(t, { userId: "uA", conversationId: "c1" }, { ASSISTANT_IDENTITY_KEY: IDENTITY_KEY });
+  const headers = await run(t, { userId: "uA", conversationId: "c1" }, { VERA_IDENTITY_KEY: IDENTITY_KEY });
   assert.equal(CORE_HEADER in headers, false);
   const noKey = await run(t, { userId: "uA", userEmail: "a@example.com", conversationId: "c1" }, {});
   assert.equal(CORE_HEADER in noKey, false);

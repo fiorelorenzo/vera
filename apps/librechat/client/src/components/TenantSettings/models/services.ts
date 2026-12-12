@@ -10,7 +10,7 @@ import type { ModelGroup } from './ops';
 
 /**
  * The internal services' pure rules (LOR-698): the jobs that run with no person at the keyboard, each with a model of its own
- * (`models.services.<id>.model`), who pays for each, and which models each may be given. Copied from `packages/core/model-providers.mjs`
+ * (`models.services.<id>.model`), who pays for each, and which models each may be given. Copied from `src/providers/model-providers.mjs`
  * (`SERVICE_IDS`, `ACCOUNT_SERVICE_IDS`, `NATIVE_SEARCH_KINDS`); the Settings service judges every change again and its refusal is shown
  * in its own words. No React, so each rule is unit tested.
  */

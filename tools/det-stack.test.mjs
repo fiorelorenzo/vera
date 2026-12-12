@@ -6,13 +6,13 @@ import { test } from "node:test";
 import { parse as parseYaml } from "yaml";
 import { assertDoubleWiring, doubleOverlayYaml, DOUBLE_PORT } from "./det-stack.mjs";
 
-const overlay = parseYaml(doubleOverlayYaml({ project: "assistant-det-abc", image: "assistant-librechat:tenant", aimockDir: "/pkg/aimock", doubleDir: "/repo/tools/evals/double" }));
+const overlay = parseYaml(doubleOverlayYaml({ project: "vera-det-abc", image: "vera-librechat:tenant", aimockDir: "/pkg/aimock", doubleDir: "/repo/tools/evals/double" }));
 
 test("the double joins the api's network namespace and publishes nothing", () => {
   const aimock = overlay.services.aimock;
   assert.equal(aimock.network_mode, "service:api");
   assert.equal(aimock.ports, undefined);
-  assert.equal(aimock.container_name, "assistant-det-abc-aimock");
+  assert.equal(aimock.container_name, "vera-det-abc-aimock");
 });
 
 test("the double runs the launcher on the loopback port the head's env names, and mounts read-only", () => {

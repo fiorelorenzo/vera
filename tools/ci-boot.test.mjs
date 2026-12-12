@@ -129,13 +129,13 @@ const SOURCE = "9696c24b849b021c3b1db07e008f4a53f5b0ff51";
 
 test("a base built from an older apps/librechat tree than the checkout's fails the boot", () => {
   assert.throws(
-    () => assertBaseMatchesSource({ base: "assistant-librechat:src-aaaaaaaaaaaa", revision: "aaaaaaaaaaaa".padEnd(40, "0"), source: SOURCE }),
+    () => assertBaseMatchesSource({ base: "vera-librechat:src-aaaaaaaaaaaa", revision: "aaaaaaaaaaaa".padEnd(40, "0"), source: SOURCE }),
     /built from the apps\/librechat tree aaaaaaaaaaaa but this checkout holds 9696c24b849b/,
   );
 });
 
 test("a base with no revision label fails instead of being trusted", () => {
-  assert.throws(() => assertBaseMatchesSource({ base: "assistant-librechat:tenant", revision: "", source: SOURCE }), /no org\.opencontainers\.image\.revision label/);
+  assert.throws(() => assertBaseMatchesSource({ base: "vera-librechat:tenant", revision: "", source: SOURCE }), /no org\.opencontainers\.image\.revision label/);
 });
 
 test("a base built from exactly this tree passes", () => {
@@ -148,12 +148,12 @@ test("the source is the tree hash of apps/librechat at HEAD, read from git, not 
 
 // --- the served-version comparison ----------------------------------------------------------
 
-const build = { localTag: "assistant-librechat:ci-boot-x-1", imageId: "sha256:aaa", builtAt: Date.parse("2026-09-22T00:00:00Z") };
+const build = { localTag: "vera-librechat:ci-boot-x-1", imageId: "sha256:aaa", builtAt: Date.parse("2026-09-22T00:00:00Z") };
 
 test("a container whose image is not the one this run built fails the stale-artifact check", () => {
   // The recycled-image case: the tag exists, the container runs different bytes.
   assert.throws(
-    () => assertServedArtifact({ containerRef: "assistant-librechat:tenant", containerImageId: "sha256:zzz", containerStartedAt: "2026-09-22T00:01:00Z", build }),
+    () => assertServedArtifact({ containerRef: "vera-librechat:tenant", containerImageId: "sha256:zzz", containerStartedAt: "2026-09-22T00:01:00Z", build }),
     /a stale artifact is being served/,
   );
 });
@@ -179,7 +179,7 @@ test("the overlay is written in the tags compose's merge actually honours, not i
   const text = composeOverlayYaml({
     project: "ci416-acme-abc",
     apiPort: 3091,
-    stamp: { commit: "assistant-librechat:t.1", branch: "ci-boot-abc", date: "2026-09-22T00:00:00Z", mongoUri: "mongodb://mongodb:27017/LibreChat", meiliUrl: "http://meilisearch:7700" },
+    stamp: { commit: "vera-librechat:t.1", branch: "ci-boot-abc", date: "2026-09-22T00:00:00Z", mongoUri: "mongodb://mongodb:27017/LibreChat", meiliUrl: "http://meilisearch:7700" },
   });
   // The container side of the mapping is the port the installation puts the head on (3081, behind
   // the head-switch that owns 3080), not the devbox's 3080.
@@ -188,7 +188,7 @@ test("the overlay is written in the tags compose's merge actually honours, not i
   assert.match(text, /^ {4}networks: !override$/m);
   assert.match(text, /^ {4}container_name: ci416-acme-abc-api$/m);
   assert.match(text, new RegExp(`"127\\.0\\.0\\.1:3091:${HEAD_PORT}"`));
-  assert.match(text, /^ {6}- BUILD_COMMIT=assistant-librechat:t\.1$/m);
+  assert.match(text, /^ {6}- BUILD_COMMIT=vera-librechat:t\.1$/m);
 });
 
 // A trimmed model of `docker compose config`'s resolved output: just the keys
@@ -202,7 +202,7 @@ function resolvedFixture(overrides = {}) {
         PORT: String(HEAD_PORT),
         MONGO_URI: "mongodb://mongodb:27017/LibreChat",
         MEILI_HOST: "http://meilisearch:7700",
-        BUILD_COMMIT: "assistant-librechat:t.1",
+        BUILD_COMMIT: "vera-librechat:t.1",
       },
     },
     mongodb: { ports: [] },
@@ -239,7 +239,7 @@ test("assertOverlayApplied catches each substitution silently failing", () => {
   // A merge that dropped one environment entry: the addresses are checked first, so the
   // BUILD_COMMIT case carries the other two and loses only its own.
   assert.throws(
-    () => assertOverlayApplied(resolvedFixture({ services: { api: { environment: { MONGO_URI: "mongodb://127.0.0.1:27018/LibreChat", MEILI_HOST: overlayCheck.meiliUrl, BUILD_COMMIT: "assistant-librechat:t.1" } } } }), overlayCheck),
+    () => assertOverlayApplied(resolvedFixture({ services: { api: { environment: { MONGO_URI: "mongodb://127.0.0.1:27018/LibreChat", MEILI_HOST: overlayCheck.meiliUrl, BUILD_COMMIT: "vera-librechat:t.1" } } } }), overlayCheck),
     /MONGO_URI is/,
   );
   assert.throws(
@@ -253,8 +253,8 @@ test("assertOverlayApplied catches each substitution silently failing", () => {
 const baseEnvText = [
   "HOST=127.0.0.1",
   "PORT=3080",
-  "DOMAIN_CLIENT=https://assistant.acme.example.com",
-  "DOMAIN_SERVER=https://assistant.acme.example.com",
+  "DOMAIN_CLIENT=https://vera.acme.example.com",
+  "DOMAIN_SERVER=https://vera.acme.example.com",
   "APP_TITLE=Ivy",
   "ALLOW_EMAIL_LOGIN=false",
   "SEARCH=false",
@@ -286,9 +286,9 @@ test("patchLibrechatYaml drops the servers a throwaway cannot run and repoints t
     "    command: node",
     "interface:",
     "  privacyPolicy:",
-    "    externalUrl: https://assistant.acme.example.com/legal/privacy.html",
+    "    externalUrl: https://vera.acme.example.com/legal/privacy.html",
     "  termsOfService:",
-    "    externalUrl: https://assistant.acme.example.com/legal/terms.html",
+    "    externalUrl: https://vera.acme.example.com/legal/terms.html",
     "",
   ].join("\n");
   const parsed = parseYaml(patchLibrechatYaml(rendered, { origin: "http://127.0.0.1:3091" }));
@@ -411,7 +411,7 @@ test("the boot's own render turns on every profile the fixture's services need, 
       const text = composeEnvContent(tenant, { outDir: join(dir, "state"), repoRoot: REPO_ROOT, image: "x:y", data: join(dir, "data"), pushState: join(dir, "data", "push"), stack });
       const profiles = composeProfilesOf(text);
       for (const profile of expected) assert.ok(profiles.includes(profile), `${id}: ${profile} is not turned on (${profiles.join(", ")})`);
-      assert.ok(text.includes(`ASSISTANT_HEAD_PORT=${HEAD_PORT}`), `${id}: the head's port is not in compose.env`);
+      assert.ok(text.includes(`VERA_HEAD_PORT=${HEAD_PORT}`), `${id}: the head's port is not in compose.env`);
       for (const profile of profiles) assert.ok(declared.has(profile), `${id}: compose.env turns on ${profile}, which deploy/compose/compose.yml does not declare`);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -426,9 +426,9 @@ test("stand-in credentials are written where the installation's render resolves 
     materializeTenantDir({ fixturePath: join(REPO_ROOT, "src", "tenant", "tenant.homebase.fixture.yaml"), tenantDir });
     const tenant = loadTenant(tenantDir);
     const { env, ...where } = composeWhere({ runDir: dir, tenantDir });
-    assert.deepEqual(Object.keys(env), ["ASSISTANT_ROOT"]);
-    assert.ok(env.ASSISTANT_ROOT.startsWith(dir), "the installation root is inside the run directory");
-    assert.equal(where.home, join(env.ASSISTANT_ROOT, "admin"));
+    assert.deepEqual(Object.keys(env), ["VERA_ROOT"]);
+    assert.ok(env.VERA_ROOT.startsWith(dir), "the installation root is inside the run directory");
+    assert.equal(where.home, join(env.VERA_ROOT, "admin"));
     writeStandInCredentialFiles(where.clientsDir, tenant);
     const file = join(where.clientsDir, tenant.id, tenant.credentials.HINDSIGHT_API_KEY);
     assert.ok(readFileSync(file, "utf8").trim().length >= 16);

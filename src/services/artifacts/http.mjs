@@ -15,7 +15,7 @@
 //   MCP     POST /mcp                  streamable HTTP, the four tools
 //   GET /health                        `{ ok: true }`, no key: is something listening here
 //
-// The bearer is not enough: the head says who is calling in a signed `x-assistant-identity` header (audience `artifacts`,
+// The bearer is not enough: the head says who is calling in a signed `x-vera-identity` header (audience `artifacts`,
 // `docs/multi-user.md`), a request with none is a 401, and an artifact is private to the person it was published for (a
 // record with no stamp is the owner's) until they share it (LOR-759, `POST /artifacts/:id/share`): a person it is shared with
 // lists and opens it read only (`role: "reader"`), and answering, posting, closing and sharing are refused to them with a 403
@@ -44,7 +44,7 @@ const digest = (v) => createHash("sha256").update(v).digest();
 const same = (a, b) => typeof a === "string" && typeof b === "string" && b !== "" && timingSafeEqual(digest(a), digest(b));
 
 /** The header the dispatch server sets on a worker's publish, naming the run (docs/servers/artifacts.md). */
-export const RUN_HEADER = "x-assistant-run";
+export const RUN_HEADER = "x-vera-run";
 
 const presentedKey = (req) => {
   const auth = req.headers.authorization || "";
@@ -226,7 +226,7 @@ export function createArtifactsServer({ store, key, operatorKey = () => null, ma
       if (method === "POST") {
         const body = await json(req, res);
         if (body === undefined) return undefined;
-        // The run that publishes, when the dispatch server says so for a worker (`x-assistant-run`): a header, since a body or an argument is the model's to write.
+        // The run that publishes, when the dispatch server says so for a worker (`x-vera-run`): a header, since a body or an argument is the model's to write.
         const r = await store.publish(body, caller, { runId: req.headers[RUN_HEADER] });
         return send(res, 201, { ...r, url: urlOf(r.slug) });
       }

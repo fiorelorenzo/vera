@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The avatar of a blank tab or step (`about:blank`, the new-tab page; LOR-1160): a dashed page on the neutral tile, the size of
  * the `Logo` tile it stands in for (`xs`), so a row never reads a letter mark of "Scheda vuota" as if it were a site's initials.

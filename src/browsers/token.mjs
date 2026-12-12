@@ -1,6 +1,6 @@
 // LOR-529: one bearer per browser instance, derived from one master secret.
 //
-// `HMAC-SHA256(master, "assistant-browser:<tenant>:<profile>")`, hex. The pattern is OpenDots'
+// `HMAC-SHA256(master, "vera-browser:<tenant>:<profile>")`, hex. The pattern is OpenDots'
 // per-computer credential (`deployment/computers/harden-supervisor.mjs`, MIT): a supervisor
 // that hands the SAME token to every instance means any instance, or anything that can read
 // its environment, opens all the others. Derived, a voice's bearer opens that voice's browser
@@ -22,10 +22,10 @@ export function deriveToken(master, { tenantId, profile }) {
   if (typeof master !== "string" || master.length < MIN_MASTER_LENGTH) {
     throw new Error(`container browser: the master secret must be at least ${MIN_MASTER_LENGTH} characters`);
   }
-  return createHmac("sha256", master).update(`assistant-browser:${tenantId}:${profile}`).digest("hex");
+  return createHmac("sha256", master).update(`vera-browser:${tenantId}:${profile}`).digest("hex");
 }
 
 /** A short, non-reversible handle on a token, safe to put in a label or a log line. */
 export function tokenDigest(token) {
-  return createHmac("sha256", "assistant-browser:digest").update(token).digest("hex").slice(0, 16);
+  return createHmac("sha256", "vera-browser:digest").update(token).digest("hex").slice(0, 16);
 }

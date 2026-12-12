@@ -28,7 +28,7 @@
 // Phases (--only), in this order; each depends on the ones before it that it names:
 //   doors      (2) the supporter and the custom person are refused the client file, the sign-in and the addition (403 naming the capability); nothing is saved
 //   wizard     (3) the wizard's run as the keyholder: state, catalog, client file, the change, the job, the container recreated, both accounts healthy, the sign-in and the pasted address (needs: install)
-//   check      (4) the head's check route as the person, `list_calendars` and the stand-in's calendars, the first account, the guard refusing the other address, `assistant doctor` (needs: wizard)
+//   check      (4) the head's check route as the person, `list_calendars` and the stand-in's calendars, the first account, the guard refusing the other address, `veractl doctor` (needs: wizard)
 //   negatives  (5) a second sign-in while another is open, the wrong account, a refused consent, an address that is not the flow's (needs: wizard)
 //   evidence   (6) the client secret, the authorization code, the PKCE verifier and state and the tokens are in no `docker inspect`, container log, audit entry, job record, history commit, answer or
 //              file but the ones the design puts them in (needs: negatives)
@@ -58,12 +58,12 @@ import { GOOGLE_NAMES } from "./google-proof/stub-google.mjs";
 import { PEOPLE } from "./google-proof/tenant-edit.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const ROOT = "/srv/assistant";
-const TENANT = "assistant";
+const ROOT = "/srv/vera";
+const TENANT = "vera";
 const ALL_PHASES = ["doors", "wizard", "check", "negatives", "evidence"];
 /** The longest a proof may take before it is cut off and cleaned up (one install, one apply, a head restart). */
 const WATCHDOG_MIN = 90;
-const HEAD = "assistant-librechat";
+const HEAD = "vera-librechat";
 const STUB = "google-stub";
 
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
@@ -186,8 +186,8 @@ async function makePki() {
 
 // ---- images ---------------------------------------------------------------------------------------------------------------------------
 
-const servicesImage = `assistant-services:${tag}`;
-const workerImage = `assistant-worker:${tag}`;
+const servicesImage = `vera-services:${tag}`;
+const workerImage = `vera-worker:${tag}`;
 
 async function buildImages(headImage) {
   heading("1. images: the services image built from this checkout, the head's base image and the Google Workspace image from this machine's store");
@@ -211,7 +211,7 @@ async function startDind() {
   let subnet;
   for (let i = 0; i < 40 && !subnet; i += 1) {
     const third = 100 + Math.floor(Math.random() * 150);
-    const made = await docker(["network", "create", `${name}-net`, "--subnet", `192.168.${third}.0/24`, "--label", "assistant-google-proof=1"]);
+    const made = await docker(["network", "create", `${name}-net`, "--subnet", `192.168.${third}.0/24`, "--label", "vera-google-proof=1"]);
     if (made.code === 0) subnet = `192.168.${third}`;
   }
   if (!subnet) throw new ProofFailure("no free 192.168.x.0/24 for the dind's network");
@@ -221,7 +221,7 @@ async function startDind() {
   if (needsPull(held.code === 0 ? held.stdout.trim() : "")) await docker(["pull", "-q", DIND_IMAGE], { must: true });
   else out(`${DIND_IMAGE} is already here: no pull`);
   // Memory off in the installation; the dind itself gets a ceiling so a runaway cannot take the box with it.
-  await docker(["run", "-d", "--name", name, "--privileged", "--memory", "6g", "--network", state.network, "--ip", state.dindIp, "--sysctl", "net.ipv6.conf.all.disable_ipv6=1", "--label", "assistant-google-proof=1", "-e", "DOCKER_TLS_CERTDIR=", "-v", "/var/lib/docker", DIND_IMAGE], { must: true });
+  await docker(["run", "-d", "--name", name, "--privileged", "--memory", "6g", "--network", state.network, "--ip", state.dindIp, "--sysctl", "net.ipv6.conf.all.disable_ipv6=1", "--label", "vera-google-proof=1", "-e", "DOCKER_TLS_CERTDIR=", "-v", "/var/lib/docker", DIND_IMAGE], { must: true });
   state.dind = true;
   for (let i = 0; i < 60; i += 1) {
     if ((await dx(["docker", "info", "--format", "{{.ServerVersion}}"])).code === 0) break;
@@ -270,8 +270,8 @@ let dockerGid = "0";
 /** A command in a container of the services image with the installation's root and the proof's directory, on the dind's own network, as `install.sh` starts the installer. */
 async function inInstall(command, { echo = true, user = "1000:1000", docker: withDocker = false, extra = [] } = {}) {
   const args = ["docker", "run", "--rm", "--network", "host", "--user", user, ...(withDocker ? ["--group-add", dockerGid, "-v", "/var/run/docker.sock:/var/run/docker.sock"] : []),
-    "-v", `${ROOT}:${ROOT}`, "-v", "/root/proof:/proof", "-v", "/root/proof/code:/opt/assistant/tools/proofs/google-proof:ro",
-    "-e", `HOME=${ROOT}/admin`, "-e", `ASSISTANT_SVC_HOME=${ROOT}/home`, "-e", `ASSISTANT_ROOT=${ROOT}`, "-e", `ASSISTANT_REPO_ROOT=${ROOT}/product`, "-e", "NODE_EXTRA_CA_CERTS=/proof/ca/ca.crt", ...extra,
+    "-v", `${ROOT}:${ROOT}`, "-v", "/root/proof:/proof", "-v", "/root/proof/code:/opt/vera/tools/proofs/google-proof:ro",
+    "-e", `HOME=${ROOT}/admin`, "-e", `VERA_SVC_HOME=${ROOT}/home`, "-e", `VERA_ROOT=${ROOT}`, "-e", `VERA_REPO_ROOT=${ROOT}/product`, "-e", "NODE_EXTRA_CA_CERTS=/proof/ca/ca.crt", ...extra,
     servicesImage, ...command];
   return dx(args, { echo });
 }
@@ -371,7 +371,7 @@ async function trustTheCa() {
   if (layer.code !== 0) throw new ProofFailure("the compose layer failed");
   const before = (await dx(["docker", "inspect", "--format", "{{.Id}}", GWS_CONTAINER], { must: true })).stdout.trim();
   // Only this container: what the Settings job's own `up` does (`units`). The wait for its health is the proof's: the first start of the Google server takes a minute or two on a loaded box.
-  const stateDir = `${ROOT}/admin/.local/state/assistant/${TENANT}`;
+  const stateDir = `${ROOT}/admin/.local/state/vera/${TENANT}`;
   const up = await inInstall(["docker", "compose", "-f", composeFile, "--project-directory", stateDir, "--env-file", `${stateDir}/compose.env`, "up", "-d", "gws-accounts"], { docker: true });
   if (up.code !== 0) throw new ProofFailure(`docker compose up -d gws-accounts exited ${up.code}`);
   await until("the gws-accounts container is recreated and healthy", async () => {
@@ -512,8 +512,8 @@ async function phaseCheck() {
   await needSessions();
   await stepRun("check");
   await showStubLog("after the checks");
-  heading("4d. assistant doctor: each hosted server answers tools/list");
-  const doctor = await inInstall(["node", "src/cli/bin/assistant.mjs", "doctor", "--tenant", TENANT, "--compose", composeFile], { docker: true, echo: false });
+  heading("4d. veractl doctor: each hosted server answers tools/list");
+  const doctor = await inInstall(["node", "src/cli/bin/veractl.mjs", "doctor", "--tenant", TENANT, "--compose", composeFile], { docker: true, echo: false });
   const lines = (doctor.stdout + doctor.stderr).split("\n").filter((l) => /server gws-|gws-accounts|install-server/.test(l));
   for (const l of lines) out(`  doctor| ${l.trim().slice(0, 300)}`);
   if (doctor.code !== 0) throw new ProofFailure(`doctor --compose exited ${doctor.code}: ${(doctor.stdout + doctor.stderr).trim().split("\n").slice(-6).join(" | ")}`);
@@ -586,13 +586,13 @@ async function diagnostics() {
     const logs = await dx(["docker", "logs", "--tail", "25", container]);
     out(`--- ${container}\n${(logs.stdout + logs.stderr).trim()}`);
   }
-  for (const c of [STUB, GWS_CONTAINER, "assistant-settings", HEAD]) {
+  for (const c of [STUB, GWS_CONTAINER, "vera-settings", HEAD]) {
     const logs = await dx(["docker", "logs", "--tail", "25", c]);
     out(`--- ${c}\n${(logs.stdout + logs.stderr).trim().replace(/(code=)[^&\s]+/g, "$1<code>")}`);
   }
-  const failed = await dx(["sh", "-c", `ls -t ${ROOT}/admin/.local/state/assistant/${TENANT}/settings/jobs 2>/dev/null | head -2`]);
+  const failed = await dx(["sh", "-c", `ls -t ${ROOT}/admin/.local/state/vera/${TENANT}/settings/jobs 2>/dev/null | head -2`]);
   for (const f of failed.stdout.split("\n").filter(Boolean)) {
-    const job = await dx(["cat", `${ROOT}/admin/.local/state/assistant/${TENANT}/settings/jobs/${f}`]);
+    const job = await dx(["cat", `${ROOT}/admin/.local/state/vera/${TENANT}/settings/jobs/${f}`]);
     out(`--- job ${f}\n${job.stdout.slice(0, 2500)}`);
   }
 }

@@ -131,7 +131,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     const email = caller?.email ?? null;
     if (tenant === null) {
       audit.record({ actor: caller, action, outcome: "denied", detail: { reason: "the configuration does not load" } });
-      throw new ChangeError("the current configuration does not load, so nobody can be checked against it; the operator can undo the last change with `assistant config undo`", { code: "broken", status: 409 });
+      throw new ChangeError("the current configuration does not load, so nobody can be checked against it; the operator can undo the last change with `veractl config undo`", { code: "broken", status: 409 });
     }
     if (!email || !can(tenant, email, capability)) {
       audit.record({ actor: caller, action, outcome: "denied", detail: { capability } });
@@ -237,7 +237,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
 
   /**
    * The tools each server exposes and what each costs in the eager budget, from the tenant's measured `tool-costs.json` (the figures
-   * `assistant sync` prices a voice's eager set with), plus LibreChat's own two tools. Read-only: raising a ceiling is the operator's.
+   * `veractl sync` prices a voice's eager set with), plus LibreChat's own two tools. Read-only: raising a ceiling is the operator's.
    */
   async function tools(caller) {
     const cur = await current();
@@ -411,7 +411,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         const fields = verdict.summary.map((s) => s.path);
         commit = await store.commit({
           paths: writes.map((w) => w.path),
-          author: { name: caller.name ?? caller.email, email: caller.email ?? "operator@assistant.invalid" },
+          author: { name: caller.name ?? caller.email, email: caller.email ?? "operator@vera.invalid" },
           subject: subject ?? subjectOf(verdict.summary, languageOf(tenantNow)),
           body: cleanNote(note),
           trailers: { Kind: kind, Fields: fields.join(", ").slice(0, 1800), Restart: restart, ...(caller.userId ? { Actor: caller.userId } : {}), ...extraTrailers },
@@ -474,7 +474,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         if (request.expectedRevision !== undefined && request.expectedRevision !== head) throw new ChangeError("someone changed the settings after you opened them; reload to see the latest", { code: "conflict", status: 409, problems: [{ message: head }] });
         if (!Array.isArray(request.credentials ?? []) || (request.credentials ?? []).length > 20) throw new ChangeError("a change carries at most 20 credentials", { code: "invalid", status: 400 });
         const creds = (request.credentials ?? []).map((c) => ({ ref: String(c?.ref ?? ""), action: c?.action, value: c?.value }));
-        if (cur.tenant === null) throw new ChangeError("the current configuration does not load: ask the operator to undo the last change with `assistant config undo`", { code: "broken", status: 409 });
+        if (cur.tenant === null) throw new ChangeError("the current configuration does not load: ask the operator to undo the last change with `veractl config undo`", { code: "broken", status: 409 });
         // LOR-838: the key of another person's own connector is not set or removed by anyone else, an administrator included.
         if (!trusted && !internal && !personal) {
           const foreign = refsOfPersonal(cur.config, caller.email, { others: true });
@@ -527,7 +527,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
       try {
         const head = await store.head();
         if (expectedRevision !== undefined && expectedRevision !== head) throw new ChangeError("someone changed the settings after you opened them; reload to see the latest", { code: "conflict", status: 409 });
-        if (personal && cur.tenant === null) throw new ChangeError("the current configuration does not load: ask the operator to undo the last change with `assistant config undo`", { code: "broken", status: 409 });
+        if (personal && cur.tenant === null) throw new ChangeError("the current configuration does not load: ask the operator to undo the last change with `veractl config undo`", { code: "broken", status: 409 });
         const entries = await store.history({ limit: 500 });
         const entry = entries.find((e) => e.id === id || (typeof id === "string" && id.length >= 7 && e.id.startsWith(id)));
         const theirs = entry !== undefined && normalizeEmail(entry.author?.email) === normalizeEmail(caller.email);

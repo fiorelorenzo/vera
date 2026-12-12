@@ -39,7 +39,7 @@ brand:
     themeColor: "#2C1D71"
     backgroundColor: "#ffffff"
 
-domain: assistant.acme.example.com
+domain: vera.acme.example.com
 
 locale: it
 
@@ -113,7 +113,7 @@ servers:
       clientIdRef: CRM_ACME_CLIENT_ID
       clientSecretRef: CRM_ACME_CLIENT_SECRET
       tokenExchangeMethod: default_post
-      redirectUri: https://assistant.acme.example.com/api/mcp/crm-acme/oauth/callback
+      redirectUri: https://vera.acme.example.com/api/mcp/crm-acme/oauth/callback
     chatMenu: false
     timeout: 60000
     identity: acme
@@ -171,7 +171,7 @@ servers:
       clientIdRef: SLACK_ACME_CLIENT_ID
       clientSecretRef: SLACK_ACME_CLIENT_SECRET
       scope: "canvases:read,channels:history,channels:read,emoji:read,files:read,groups:history,groups:read,im:history,im:read,lists:read,mpim:history,mpim:read,search:read.files,search:read.im,search:read.mpim,search:read.private,search:read.public,search:read.users,users:read,users:read.email"
-      redirectUri: https://assistant.acme.example.com/api/mcp/slack-acme/oauth/callback
+      redirectUri: https://vera.acme.example.com/api/mcp/slack-acme/oauth/callback
       tokenExchangeMethod: basic_auth_header
     chatMenu: false
     timeout: 60000

@@ -8,17 +8,17 @@
 //                                a coding agent's container, where `agent-entry.mjs` forwards 127.0.0.1:<port> to each socket, so the agent keeps the HTTP address it expects.
 //   <root>/run/sockets/memory/   Hindsight's model relay (the gate's process). The `hindsight-relay` service forwards a port of Hindsight's bridge to it.
 //
-// Both directories belong to uid 1000, as every service does; the installer and `assistant up` make them (`ensureSocketDirs`).
+// Both directories belong to uid 1000, as every service does; the installer and `veractl up` make them (`ensureSocketDirs`).
 import { chmodSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 /** Where the agents' socket directory is, for the services that listen in it and the guard that lets one bind of it through. Unset on a devbox, where an agent shares the loopback. */
-export const AGENT_SOCKETS_ENV = "ASSISTANT_AGENT_SOCKETS";
+export const AGENT_SOCKETS_ENV = "VERA_AGENT_SOCKETS";
 /** Where Hindsight's socket directory is, for the process that listens in it. */
-export const MEMORY_SOCKETS_ENV = "ASSISTANT_MEMORY_SOCKETS";
+export const MEMORY_SOCKETS_ENV = "VERA_MEMORY_SOCKETS";
 
 /** Where the agents' socket directory is mounted inside an agent's container (read-only). */
-export const AGENT_SOCKETS_TARGET = "/run/assistant/agent-sockets";
+export const AGENT_SOCKETS_TARGET = "/run/vera/agent-sockets";
 
 /**
  * What a coding agent in a container reaches, and how: the socket file in the agents' directory, and the port on the container's own loopback the agent is given
@@ -37,7 +37,7 @@ export const HINDSIGHT_RELAY = Object.freeze({ socket: "model-relay.sock", port:
 /** The address of one of the agent's channels, as the agent reaches it from inside its container. */
 export const agentChannelOrigin = (name) => `http://127.0.0.1:${AGENT_CHANNELS[name].port}`;
 
-/** The socket directories of an installation under `root` (`ASSISTANT_ROOT`). */
+/** The socket directories of an installation under `root` (`VERA_ROOT`). */
 export const socketDirsOf = (root) => ({ agents: join(root, "run", "sockets", "agents"), memory: join(root, "run", "sockets", "memory") });
 
 /**

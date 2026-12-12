@@ -150,7 +150,7 @@ describe('POST /api/tenant/connectors/:server/check', () => {
     upstream = await startUpstream();
     process.env.TENANT_SETTINGS_URL = `${upstream.url}/`;
     process.env.TENANT_SETTINGS_API_KEY = KEY;
-    process.env.ASSISTANT_IDENTITY_KEY = IDENTITY_KEY;
+    process.env.VERA_IDENTITY_KEY = IDENTITY_KEY;
   });
   afterEach(() => {
     upstream.server.close();
@@ -247,7 +247,7 @@ describe('POST /api/tenant/connectors/:server/check', () => {
     expect(recorded.method).toBe('POST');
     expect(recorded.url).toBe('/v1/connections/checks/linear');
     expect(recorded.headers.authorization).toBe(`Bearer ${KEY}`);
-    const [version, claims] = recorded.headers['x-assistant-identity'].split('.');
+    const [version, claims] = recorded.headers['x-vera-identity'].split('.');
     expect(version).toBe('v1');
     expect(JSON.parse(Buffer.from(claims, 'base64url').toString())).toMatchObject({
       uid: 'user-1',

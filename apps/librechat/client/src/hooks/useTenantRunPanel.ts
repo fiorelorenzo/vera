@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The reads of a conversation's agents and the SSE connection that feeds one run's live state (LOR-334, LOR-597,
  * LOR-711, LOR-713 to LOR-715): the runs asked for in ONE conversation (`useConversationRunsIndex`), the per

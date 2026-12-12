@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The launch card (LOR-713): what the message shows when the assistant hands an assignment to a coding agent. It is
  * drawn under the call row of a start tool (`dispatch_issue`, `dispatch_repo_task`, `dispatch_research`), from that call's

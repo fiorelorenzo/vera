@@ -216,7 +216,7 @@ beforeEach(() => {
   gateAnswer = undefined;
   clearMapCaches();
   clearSourceCache();
-  process.env.TENANT_MEMORY_URL = `${base()}/v1/default/banks/{{ASSISTANT_USER_BANK}}`;
+  process.env.TENANT_MEMORY_URL = `${base()}/v1/default/banks/{{VERA_USER_BANK}}`;
   process.env.TENANT_MEMORY_API_KEY = 'hindsight-key-not-a-secret';
   process.env.TENANT_MEMORY_GATE_URL = base();
   process.env.MEMORY_GATE_KEY = GATE_KEY;

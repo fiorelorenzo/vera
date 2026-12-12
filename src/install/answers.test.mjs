@@ -17,7 +17,7 @@ test("flags become answers; a secret comes only from a file or the environment, 
 });
 
 test("the environment answers what the flags do not, and an Anthropic address is an answer of its own", () => {
-  const parsed = answersFromOptions(parseInstallArgs(["--domain", "a.example.test", "--admin-email", "a@example.test", "--anthropic-base-url", "https://g.example.test"], {}), { ANTHROPIC_API_KEY: "from-env", ASSISTANT_ADMIN_PASSWORD: "pw-env" }, readFile);
+  const parsed = answersFromOptions(parseInstallArgs(["--domain", "a.example.test", "--admin-email", "a@example.test", "--anthropic-base-url", "https://g.example.test"], {}), { ANTHROPIC_API_KEY: "from-env", VERA_ADMIN_PASSWORD: "pw-env" }, readFile);
   assert.equal(parsed.answers.anthropicBaseUrl, "https://g.example.test");
   assert.equal(parsed.secrets.anthropicKey, "from-env");
   assert.equal(parsed.secrets.adminPassword, "pw-env");
@@ -38,7 +38,7 @@ test("what is missing is named, and --yes-style completion refuses with every pr
 test("the prompts fill what is missing, asking again on a bad answer", async () => {
   const parsed = answersFromOptions(parseInstallArgs([], {}), {}, readFile);
   const asked = [];
-  const replies = ["not a host", "assistant.example.test", "ada@example.test"];
+  const replies = ["not a host", "vera.example.test", "ada@example.test"];
   const orig = process.stderr.write;
   process.stderr.write = () => true;
   try {
@@ -46,7 +46,7 @@ test("the prompts fill what is missing, asking again on a bad answer", async () 
   } finally {
     process.stderr.write = orig;
   }
-  assert.equal(parsed.answers.domain, "assistant.example.test");
+  assert.equal(parsed.answers.domain, "vera.example.test");
   assert.equal(parsed.admin.email, "ada@example.test");
   assert.equal(asked.length, 3);
   parsed.missing = [];

@@ -7,7 +7,7 @@ import { createArtifactStore } from "./store.mjs";
 
 const DAY = 86400 * 1000;
 const HTML = "<!doctype html><title>x</title><p>hello</p>";
-const BODY = { slug: "demo-one", title: "Demo", project: "assistant", question: "A or B?", html: HTML };
+const BODY = { slug: "demo-one", title: "Demo", project: "vera", question: "A or B?", html: HTML };
 const access = { owns: () => true, stamp: () => ({}) };
 
 function setup() {

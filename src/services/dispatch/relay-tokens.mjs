@@ -20,8 +20,8 @@ const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 /** A token outlives its run only until it is revoked; this is the cap for one whose end nobody records. */
 export const RELAY_TOKEN_TTL_MS = 24 * 60 * 60_000;
 
-/** `~/.local/state/assistant/<tenant id>/agent-relay-runs`: where the dispatch service writes the tokens and its relay reads them (one process family, one home). */
-export const defaultRelayDir = (tenantId, home = homedir()) => join(home, ".local", "state", "assistant", tenantId, "agent-relay-runs");
+/** `~/.local/state/vera/<tenant id>/agent-relay-runs`: where the dispatch service writes the tokens and its relay reads them (one process family, one home). */
+export const defaultRelayDir = (tenantId, home = homedir()) => join(home, ".local", "state", "vera", tenantId, "agent-relay-runs");
 
 /** A new token for `runId`, bound to the person it was issued for, valid for `ttlMs` from now. Throws on a person with no usable user id or email, which the identity the relay signs could not carry. */
 export function issueRelayToken({ dir, runId, userId, email, ttlMs = RELAY_TOKEN_TTL_MS, now = Date.now() }) {

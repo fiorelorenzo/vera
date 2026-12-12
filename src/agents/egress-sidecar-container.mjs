@@ -1,7 +1,7 @@
 // LOR-1170: the egress sidecar of a run, as a container the run's supervisor makes through the agents guard (`docker-guard.mjs`, `checkEgressCreate`).
 //
-// One per run, of the worker image, named `<agent prefix><run slug>-<id>--egress`. It is created on the route-out network (`ASSISTANT_AGENT_EGRESS_NETWORK`, `assistant-agents`), joined to the internal
-// network the agent's containers are on (`ASSISTANT_AGENT_NETWORK`, `assistant-agent-runs`) before it starts, and given the agents' socket directory read-only, which is how it reaches the run's
+// One per run, of the worker image, named `<agent prefix><run slug>-<id>--egress`. It is created on the route-out network (`VERA_AGENT_EGRESS_NETWORK`, `vera-agents`), joined to the internal
+// network the agent's containers are on (`VERA_AGENT_NETWORK`, `vera-agent-runs`) before it starts, and given the agents' socket directory read-only, which is how it reaches the run's
 // channel. Its secrets are the token of the proxy address (the run's client holds the same) and the run's egress key, both by NAME in the docker CLI's environment: never an argument, never a file.
 // The agent is handed the address `http://run:<token>@<sidecar name>:3128` and the proxy's certificate (`agent-entry.mjs`), and the internal network is its only way to anywhere.
 import { execFile } from "node:child_process";
@@ -12,16 +12,16 @@ import { AGENT_SOCKETS_TARGET } from "../shared/agent-sockets.mjs";
 
 /** The port the proxy listens on in the sidecar. */
 export const EGRESS_PORT = 3128;
-export const EGRESS_LABEL = "com.assistant.agent-egress";
+export const EGRESS_LABEL = "com.vera.agent-egress";
 export const EGRESS_SUFFIX = "--egress";
 /** The program the sidecar runs, in the worker image. */
-export const EGRESS_SIDECAR_FILE = "/opt/assistant/src/agents/egress-sidecar.mjs";
+export const EGRESS_SIDECAR_FILE = "/opt/vera/src/agents/egress-sidecar.mjs";
 /** What the sidecar is limited to. */
 export const EGRESS_LIMITS = Object.freeze({ memory: 512 * 1024 ** 2, pids: 256, tmpfs: "rw,noexec,nosuid,nodev,size=64m" });
 const READY = /egress proxy listening/;
 
 /** The environment names a sidecar is given, and what each is. */
-export const EGRESS_ENV = Object.freeze({ token: "ASSISTANT_EGRESS_PROXY_TOKEN", run: "ASSISTANT_EGRESS_RUN", key: "ASSISTANT_EGRESS_KEY" });
+export const EGRESS_ENV = Object.freeze({ token: "VERA_EGRESS_PROXY_TOKEN", run: "VERA_EGRESS_RUN", key: "VERA_EGRESS_KEY" });
 
 const run = promisify(execFile);
 
@@ -57,7 +57,7 @@ export function egressCreateArgs({ container, identifier, name, withKey }) {
  * @param {{ container: { image: string, network: string, tenantId: string, sockets: string, egress: { network: string } }, identifier: string, env?: NodeJS.ProcessEnv, docker?: (args: string[], env: NodeJS.ProcessEnv) => Promise<{ stdout: string }>, rand?: () => string, token?: string, waitMs?: number, pollMs?: number }} options
  */
 export async function startEgress({ container, identifier, env = process.env, docker = (args, e) => run("docker", args, { env: e, timeout: 60_000 }), rand = () => randomBytes(3).toString("hex"), token = randomBytes(24).toString("hex"), waitMs = 40_000, pollMs = 400 }) {
-  if (!container.egress?.network || !container.sockets) throw new Error("the run's egress proxy needs ASSISTANT_AGENT_EGRESS_NETWORK and the agents' socket directory");
+  if (!container.egress?.network || !container.sockets) throw new Error("the run's egress proxy needs VERA_AGENT_EGRESS_NETWORK and the agents' socket directory");
   const name = `${AGENT_PREFIX(container.tenantId)}${runSlug(identifier)}-${rand()}${EGRESS_SUFFIX}`;
   const withKey = typeof env[EGRESS_ENV.key] === "string" && env[EGRESS_ENV.key] !== "";
   // The docker CLI's own environment: where the daemon is and what the two secrets are, by the names the arguments carry.

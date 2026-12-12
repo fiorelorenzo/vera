@@ -29,7 +29,7 @@ before(async () => {
   agentHome = join(stack.home, "agent-home");
   mkdirSync(agentHome, { recursive: true });
   // What a run is given at its start: an address and a key, a home of its own and nothing of any key's value.
-  agentEnv = { PATH: `${INSTALL}:${NODE_DIR}:${process.env.PATH}`, HOME: agentHome, GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", ASSISTANT_RUN_CHANNEL: `http://127.0.0.1:${forward.ports[0]}/worker/LOR-1152`, ASSISTANT_RUN_KEY: stack.keyOf("LOR-1152") };
+  agentEnv = { PATH: `${INSTALL}:${NODE_DIR}:${process.env.PATH}`, HOME: agentHome, GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", VERA_RUN_CHANNEL: `http://127.0.0.1:${forward.ports[0]}/worker/LOR-1152`, VERA_RUN_KEY: stack.keyOf("LOR-1152") };
 });
 
 after(async () => {
@@ -96,9 +96,9 @@ test("git uses a leased token as its credential, for the host it was set up for 
 });
 
 test("an environment variable carries a leased key for one command and for it alone; a file does the same and is gone when it ends", async () => {
-  const printed = await lease(["env", "deploy-token", "--", process.execPath, "-e", "process.stdout.write(process.env.DEPLOY_TOKEN + '|' + process.env.ASSISTANT_RUN_KEY.length)"]);
+  const printed = await lease(["env", "deploy-token", "--", process.execPath, "-e", "process.stdout.write(process.env.DEPLOY_TOKEN + '|' + process.env.VERA_RUN_KEY.length)"]);
   assert.equal(printed.code, 0, printed.err);
-  assert.equal(printed.out, `${DEPLOY}|${agentEnv.ASSISTANT_RUN_KEY.length}`);
+  assert.equal(printed.out, `${DEPLOY}|${agentEnv.VERA_RUN_KEY.length}`);
   assert.equal(agentEnv.DEPLOY_TOKEN, undefined, "not in the run's own environment");
   const code = await lease(["env", "registry-login", "--as", "REGISTRY_PASSWORD", "--", process.execPath, "-e", "process.exit(process.env.REGISTRY_PASSWORD ? 7 : 1)"]);
   assert.equal(code.code, 7, "the command's own exit code is the answer");
@@ -190,14 +190,14 @@ test("it fails closed: no channel, a key that is not granted, a wrong run key an
   const notGranted = await lease(["get", "run-only"]);
   assert.deepEqual([notGranted.code, notGranted.out], [1, ""]);
   assert.match(notGranted.err, /no key named "run-only" is granted to this run/);
-  const wrongKey = await lease(["get", "deploy-token"], { env: { ...agentEnv, ASSISTANT_RUN_KEY: "0".repeat(64) } });
+  const wrongKey = await lease(["get", "deploy-token"], { env: { ...agentEnv, VERA_RUN_KEY: "0".repeat(64) } });
   assert.match(wrongKey.err, /the run's key was refused/);
   assert.equal((await lease(["get", "Bad_Name"])).code, 1);
   assert.equal((await lease(["env", "deploy-token"])).code, 2, "a usage mistake is exit 2");
   // The run ends: the same key opens nothing.
   const key = stack.keyOf("LOR-1152");
   stack.writeRun("LOR-1152", { state: "done" });
-  const ended = await lease(["get", "deploy-token", "--show"], { env: { ...agentEnv, ASSISTANT_RUN_KEY: key } });
+  const ended = await lease(["get", "deploy-token", "--show"], { env: { ...agentEnv, VERA_RUN_KEY: key } });
   assert.deepEqual([ended.code, ended.out], [1, ""]);
   assert.match(ended.err, /this assignment has ended/);
   stack.writeRun("LOR-1152");

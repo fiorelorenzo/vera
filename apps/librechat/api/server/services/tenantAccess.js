@@ -2,8 +2,8 @@
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
  * Who may do what on an installation, as the head answers it. The host renders
- * `TENANT_ACCESS` (`packages/core/access-export.mjs`, `accessForHead`) and this file reads it ONCE per value and
- * resolves a person's role by the same rule `packages/core/capabilities.mjs` (`accessOf`) applies; a spec cross-checks
+ * `TENANT_ACCESS` (`src/tenant/access-export.mjs`, `accessForHead`) and this file reads it ONCE per value and
+ * resolves a person's role by the same rule `src/tenant/capabilities.mjs` (`accessOf`) applies; a spec cross-checks
  * the two on a matrix of people so they cannot drift:
  *
  *   1. the owner (`owner`) and the members of the role marked `admin` are administrators: every capability, voice and
@@ -23,7 +23,7 @@
 
 /** In a `voices` or `connectors` list: every voice, every server. */
 const ALL = '*';
-/** The closed list of the product's capabilities (`packages/core/capabilities.mjs`). */
+/** The closed list of the product's capabilities (`src/tenant/capabilities.mjs`). */
 const CAPABILITIES = Object.freeze([
   'settings.read',
   'settings.write',
@@ -38,7 +38,7 @@ const CAPABILITIES = Object.freeze([
   'repositories.add',
   'secrets.write',
 ]);
-/** What a grant holds besides itself (`IMPLIED` in `packages/core/capabilities.mjs`, LOR-770, LOR-940). */
+/** What a grant holds besides itself (`IMPLIED` in `src/tenant/capabilities.mjs`, LOR-770, LOR-940). */
 const IMPLIED = Object.freeze({
   'settings.write': ['connectors.add_supported', 'connectors.add_custom', 'browsers.add'],
   'browser.use': ['browsers.add'],
@@ -54,7 +54,7 @@ function withImplied(grants) {
   }
   return held;
 }
-/** The sections of the rail a role can see (`SECTIONS` in `packages/core/capabilities.mjs`), in the rail's order. */
+/** The sections of the rail a role can see (`SECTIONS` in `src/tenant/capabilities.mjs`), in the rail's order. */
 const SECTIONS = Object.freeze([
   'agents',
   'skills',
@@ -128,7 +128,7 @@ const PLAIN = Object.freeze({
 /**
  * Whether `email` sees the voice picker (LOR-761): the `voicePicker` switch of the first declared role that lists them, an
  * administrator's included (the owner is an administrator whatever any role says, and still follows the role that lists them), else
- * the built-in member role's. Off unless a switch says `true`. The same rule as `packages/core/capabilities.mjs` (`canPickVoice`).
+ * the built-in member role's. Off unless a switch says `true`. The same rule as `src/tenant/capabilities.mjs` (`canPickVoice`).
  */
 function pickerOf(access, email) {
   const listed = email
@@ -239,7 +239,7 @@ function canUseVoice(user, voiceId) {
 /**
  * Whether `user` sees the voice picker (LOR-761): the switch of their role, off unless it says so. Off means no picker, a new chat
  * that starts on the person's start voice (`startVoice`, `tenantVoices.js`) and a refusal for a new chat on another one. With the
- * tenant layer inactive (plain upstream) everyone has it. A spec cross-checks this against `packages/core/capabilities.mjs`.
+ * tenant layer inactive (plain upstream) everyone has it. A spec cross-checks this against `src/tenant/capabilities.mjs`.
  * @param {{ email?: string } | null | undefined} user the verified session's user
  */
 function canPickVoice(user) {
@@ -250,7 +250,7 @@ function canPickVoice(user) {
  * Whether `user` may reach the server `serverName` (a connector, a browser profile, a service of the installation): a server
  * with an owner (`serverOwners`) is that person's alone, whatever role anyone else holds, an administrator included; one of the
  * installation's own services (`serviceServers`: dispatch, a handoff mount, skills, artifacts...) is reached by what governs it
- * (a capability or a section, `packages/core/service-servers.mjs`), not by a role's `connectors`; any other shared server is
+ * (a capability or a section, `src/tenant/service-servers.mjs`), not by a role's `connectors`; any other shared server is
  * reached by the roles whose `connectors` list it.
  */
 function canReachConnector(user, serverName) {
@@ -311,7 +311,7 @@ function settingsAccess(user) {
 /**
  * The sections of the rail `user` sees, in the rail's order: the role's list (every section when it lists none), and never
  * `agents` unless the installation lets people build agents (`access.agents: personal`). Nobody sees any when `TENANT_ACCESS` is set
- * but unreadable. A spec cross-checks this against `packages/core/capabilities.mjs` (`sectionsOf`).
+ * but unreadable. A spec cross-checks this against `src/tenant/capabilities.mjs` (`sectionsOf`).
  * @param {{ email?: string } | null | undefined} user the verified session's user
  * @returns {string[]}
  */
@@ -349,7 +349,7 @@ function requireSection(section) {
 
 /**
  * Whether `user` is the installation's owner: the one whose email is `access.owner`, or whose head id is `access.ownerUserId`
- * (`callerOf` in `packages/core/scope.mjs`).
+ * (`callerOf` in `src/tenant/scope.mjs`).
  */
 function isOwner(user) {
   if (!tenantActive()) {
@@ -417,7 +417,7 @@ function requireSkillCreate(req, res, next) {
 }
 
 /**
- * Whether `user` owns a record stamped `stampedUserId` (`ownsRecord` in `packages/core/scope.mjs`): a record with no stamp is
+ * Whether `user` owns a record stamped `stampedUserId` (`ownsRecord` in `src/tenant/scope.mjs`): a record with no stamp is
  * the owner's, any other is its stamped user's alone. With `TENANT_ACCESS` set but unreadable the head fails closed: nothing is
  * anyone's.
  */
@@ -432,13 +432,13 @@ function ownsRecord(user, stampedUserId) {
   return uid !== '' && uid === stampedUserId;
 }
 
-/** What the rendered files carry where the head puts the signed-in person's memory bank (`packages/core/memory-bank.mjs`). */
-const BANK_PLACEHOLDER = '{{ASSISTANT_USER_BANK}}';
+/** What the rendered files carry where the head puts the signed-in person's memory bank (`src/tenant/memory-bank.mjs`). */
+const BANK_PLACEHOLDER = '{{VERA_USER_BANK}}';
 /** A head user id restricted to what is safe in a bank name and in a URL path. */
 const USER_KEY = /^[a-z0-9-]{1,64}$/;
 
 /**
- * The memory bank `user` reads and writes, as `bankFor` in `packages/core/memory-bank.mjs` names it: the installation's
+ * The memory bank `user` reads and writes, as `bankFor` in `src/tenant/memory-bank.mjs` names it: the installation's
  * owner keeps the memory server's bare `identity` (the bank that exists today, no migration), anyone else gets
  * `<identity>-<user id>`. Null, so the caller refuses, when this installation has no per-person memory, the session has
  * no user id, or the id is not lowercase letters, digits and hyphens: such an id never becomes part of a bank name.

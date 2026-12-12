@@ -16,7 +16,7 @@ const KEY = `broker-key-${"s".repeat(40)}`;
 function envOf(f, keyFile) {
   const home = join(f.scratch, "home");
   mkdirSync(home, { recursive: true });
-  return { HOME: home, ASSISTANT_TENANT_DIR: f.dir, ASSISTANT_CLIENTS_DIR: f.clients, ASSISTANT_VAULT_KEY_FILE: f.env.ASSISTANT_VAULT_KEY_FILE, ASSISTANT_STATE_DIR: join(f.scratch, "state"), BROKER_KEY_FILE: keyFile, BROKER_HOST: "127.0.0.1" };
+  return { HOME: home, VERA_TENANT_DIR: f.dir, VERA_CLIENTS_DIR: f.clients, VERA_VAULT_KEY_FILE: f.env.VERA_VAULT_KEY_FILE, VERA_STATE_DIR: join(f.scratch, "state"), BROKER_KEY_FILE: keyFile, BROKER_HOST: "127.0.0.1" };
 }
 
 test("it does not start without its key, and starts with it", async (t) => {
@@ -56,8 +56,8 @@ test("a lease survives a restart of the process and so does a revocation; the st
   client = createBrokerClient({ url: second.base, key: () => KEY });
   assert.equal((await client.use(RUN(), live.id)).value, DEPLOY, "the lease lives through the restart");
   await assert.rejects(client.use(MACHINE(), gone.id), (err) => err.code === "lease_ended");
-  const ledger = join(env.ASSISTANT_STATE_DIR, "broker", "leases.json");
+  const ledger = join(env.VERA_STATE_DIR, "broker", "leases.json");
   assert.equal(statSync(ledger).mode & 0o777, 0o600);
   assert.ok(!readFileSync(ledger, "utf8").includes(DEPLOY), "the ledger holds no value");
-  assert.equal(statSync(join(env.ASSISTANT_STATE_DIR, "broker", "audit.jsonl")).mode & 0o777, 0o600);
+  assert.equal(statSync(join(env.VERA_STATE_DIR, "broker", "audit.jsonl")).mode & 0o777, 0o600);
 });

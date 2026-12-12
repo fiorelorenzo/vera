@@ -11,7 +11,7 @@
 // never needs a per-tenant conditional in the Dockerfile.
 //
 // The filenames and the manifest's own shape below were read out of the built image, not
-// guessed from the source: `docker run --rm --entrypoint sh assistant-librechat:tenant -c 'ls
+// guessed from the source: `docker run --rm --entrypoint sh vera-librechat:tenant -c 'ls
 // client/dist/assets; cat client/dist/manifest.webmanifest'` (2026-09-17). `index.html`'s own
 // favicon/apple-touch-icon links and the manifest's `icons` array already point at these exact
 // paths, so the overlay never edits those - only the bytes at each path change, which is why

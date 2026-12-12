@@ -3321,12 +3321,12 @@ describe('custom-endpoint provider resolution', () => {
 
   it('prefixes the model of every call of a cross-endpoint subscription summarizer, and only there', async () => {
     const original = process.env.TENANT_MODEL_PROVIDERS;
-    const originalKey = process.env.ASSISTANT_IDENTITY_KEY;
+    const originalKey = process.env.VERA_IDENTITY_KEY;
     const originalSettings = [
       process.env.TENANT_SETTINGS_URL,
       process.env.TENANT_SETTINGS_API_KEY,
     ] as const;
-    process.env.ASSISTANT_IDENTITY_KEY = '0123456789abcdef0123456789abcdef';
+    process.env.VERA_IDENTITY_KEY = '0123456789abcdef0123456789abcdef';
     process.env.TENANT_SETTINGS_URL = 'http://127.0.0.1:8340';
     process.env.TENANT_SETTINGS_API_KEY = 'settings-key';
     process.env.TENANT_MODEL_PROVIDERS = JSON.stringify({
@@ -3382,7 +3382,7 @@ describe('custom-endpoint provider resolution', () => {
       globalThis.fetch = realFetch;
       for (const [name, value] of [
         ['TENANT_MODEL_PROVIDERS', original],
-        ['ASSISTANT_IDENTITY_KEY', originalKey],
+        ['VERA_IDENTITY_KEY', originalKey],
         ['TENANT_SETTINGS_URL', originalSettings[0]],
         ['TENANT_SETTINGS_API_KEY', originalSettings[1]],
       ] as const) {

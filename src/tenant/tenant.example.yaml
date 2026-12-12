@@ -1,6 +1,6 @@
 # The in-tree, fully-commented example every field of `tenant.mjs`'s schema, promised by the
 # README. This is not a real deployment: `id: example` never resolves against a real
-# `~/.config/assistant/credentials/example/` directory, and none of its URLs or refs are live.
+# `~/.config/vera/credentials/example/` directory, and none of its URLs or refs are live.
 # For a complete working config, read `tenant.homebase.fixture.yaml` next to this file, which
 # `tenant.test.mjs` validates against `sync-agents.mjs`'s constants, or the example tenant
 # directory under `examples/tenants/example/`.
@@ -10,21 +10,21 @@
 # instead of being silently ignored.
 
 # The tenant id. Lowercase, matches the directory name (`tenants/<id>/`) and the credential
-# directory (`~/.config/assistant/credentials/<id>/`).
+# directory (`~/.config/vera/credentials/<id>/`).
 id: example
 
-# Optional (LOR-568). The name the assistant uses for the person it answers to, in the texts it
+# Optional (LOR-568). The name Vera uses for the person it answers to, in the texts it
 # writes to a voice and to that person's phone ("Tell Giulia you are waiting"). Leave it out and
 # those texts say "the owner"; they never borrow another tenant's name.
 # owner:
 #   name: Giulia
 
 persona:
-  # The name the assistant answers to across every voice's system prompt.
-  name: Assistant
-  # How the assistant refers to itself in the third person, where the prompt needs one.
+  # The name Vera answers to across every voice's system prompt.
+  name: Vera
+  # How Vera refers to itself in the third person, where the prompt needs one.
   pronoun: they/them
-  # One line: what this assistant is, for anywhere a short description is needed (an about
+  # One line: what Vera is, for anywhere a short description is needed (an about
   # page, a picker tooltip).
   description: A daily-driver assistant that asks instead of assuming, and remembers.
   # Optional (LOR-1011): the character of the root voice (the voice a new chat opens on, or the tenant's only voice). Every field
@@ -75,13 +75,13 @@ brand:
     hue: graphite
   pwa:
     # The PWA manifest needs real values, so these four are literal, not tokens.
-    name: Assistant
-    shortName: Assistant
+    name: Vera
+    shortName: Vera
     themeColor: "#111111"
     backgroundColor: "#ffffff"
 
 # The hostname this deployment is served on (no scheme, no path).
-domain: assistant.example.com
+domain: vera.example.com
 
 # BCP 47 locale: the language the head opens in for a person who has not chosen one, and the
 # language the tenant's own texts are written in. A plain tag, or `{ default, supported }` (docs/tenants.md).
@@ -101,7 +101,7 @@ legal:
 welcome: "Hi. Ask me anything, or tell me what you'd like me to remember."
 
 # The line shown at the foot of the interface, naming the tenant and the product.
-footer: "Assistant · a daily-driver agent platform"
+footer: "Vera · a daily-driver agent platform"
 
 # The account menu's Help/FAQ link, rendered as `HELP_AND_FAQ_URL` in librechat.env (LOR-409).
 # Optional: unset, the fork's own `https://librechat.ai` stands, which a whitelabel tenant
@@ -292,7 +292,7 @@ servers:
 # One entry per persona this tenant offers in the picker.
 voices:
   - id: chat
-    label: Assistant
+    label: Vera
     description: "The everyday register: asks instead of assuming, remembers, delegates work."
     # Which voice a new conversation opens on. At most one voice should set this true.
     softDefault: true
@@ -388,7 +388,7 @@ features:
   # and the `PAGES_API_KEY` credential; no inbox user. docs/servers/pages.md.
   pages: false
   # LOR-783: the installation checks itself every minute and pushes the owner once when a part stops working and once when it works
-  # again (`assistant-self-monitor`). It asks the compose project which containers run. docs/install.md.
+  # again (`vera-self-monitor`). It asks the compose project which containers run. docs/install.md.
   selfMonitor: false
   # LOR-617, LOR-649: the head's Artifacts page and the artifacts service (`artifacts` service, an HTTP API and
   # an MCP endpoint over the artifacts directory). Needs an `artifacts` server entry on http://127.0.0.1:<port>/mcp (header
@@ -419,7 +419,7 @@ quickPrompts:
     - What should I look at first today?
     - Help me plan the week
 
-# ref -> path, resolved under `~/.config/assistant/credentials/<id>/`. Names only: the loader
+# ref -> path, resolved under `~/.config/vera/credentials/<id>/`. Names only: the loader
 # refuses to load a file that carries a credential VALUE instead of a name (see
 # `CREDENTIAL_VALUE_PATTERN` in tenant.mjs).
 credentials:
@@ -432,8 +432,8 @@ credentials:
   EXAMPLE_WORKSPACE_CLIENT_SECRET: example-workspace-client-secret.secret
 
 # Optional, per ref: instead of a bare filename (resolved under this tenant's own
-# `~/.config/assistant/credentials/<id>/`), an explicit `{ path: "<rel-to-clients-root>" }` for a
-# credential whose real file lives elsewhere under `~/.config/assistant/credentials/` (LOR-372, for
+# `~/.config/vera/credentials/<id>/`), an explicit `{ path: "<rel-to-clients-root>" }` for a
+# credential whose real file lives elsewhere under `~/.config/vera/credentials/` (LOR-372, for
 # a layout that predates the flat-per-tenant convention above).
 #   SOME_OTHER_REF:
 #     path: personal/some-file.token
@@ -496,7 +496,7 @@ credentials:
 # sync writes every other capability false. An email may appear in at most one roster:
 # user.role is a single string. `admin: true` puts its members in LibreChat's ADMIN system
 # role (grants on it are refused; at most one role per tenant). Roles are applied by
-# `assistant`'s sync / `node src/render/sync-roles.mjs --write`, never by librechat.yaml:
+# `veractl`'s sync / `node src/render/sync-roles.mjs --write`, never by librechat.yaml:
 # LibreChat has no yaml for custom roles.
 # roles:
 #   - name: sales

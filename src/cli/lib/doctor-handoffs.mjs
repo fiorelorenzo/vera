@@ -1,4 +1,4 @@
-// LOR-520: `assistant doctor` row for screen handoffs still holding the box's one slot. An open
+// LOR-520: `veractl doctor` row for screen handoffs still holding the box's one slot. An open
 // handoff is a live, exposed browser: one that outlives its deadline or its owner is a finding.
 // Read from the escalation service's `/health` (`openHandoffs`), the same door
 // `checkEscalationGates` uses, so the CLI imports nothing from `src/services/escalation`.

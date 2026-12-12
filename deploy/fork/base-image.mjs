@@ -6,9 +6,9 @@
 //
 // The image is labelled `org.opencontainers.image.revision=<tree hash of apps/librechat at
 // HEAD>` and tagged
-//   - `assistant-librechat:src-<tree12>`: a name that is a function of the source, the cache key
+//   - `vera-librechat:src-<tree12>`: a name that is a function of the source, the cache key
 //     the boot and det jobs look the base up by (`sourceImage`), and
-//   - `assistant-librechat:<base tag>` (`base-tag.mjs`), the name a deployment and the overlay build use,
+//   - `vera-librechat:<base tag>` (`base-tag.mjs`), the name a deployment and the overlay build use,
 //     unless `--no-release-tag` (CI's depth-one checkout cannot date the source).
 //
 // `--ensure` builds only when no image tagged `src-<tree12>` carries that tree in its label: the
@@ -27,7 +27,7 @@
 //
 // prints `published <ref>@<digest>` when `<registry>/librechat:<base tag>` already carries this checkout's tree in its revision label, and
 // nothing when it does not (or the registry cannot say): the release publisher then neither streams nor pushes a base it already has (LOR-965).
-// It asks the registry's API with `ASSISTANT_REGISTRY_USER` and `ASSISTANT_REGISTRY_TOKEN`, never `docker`'s own login.
+// It asks the registry's API with `VERA_REGISTRY_USER` and `VERA_REGISTRY_TOKEN`, never `docker`'s own login.
 import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,7 +36,7 @@ import { createRegistry } from "../../src/install/update/registry.mjs";
 import { FORK_PREFIX, forkBaseTag, forkTree } from "./base-tag.mjs";
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-export const IMAGE_REPO = "assistant-librechat";
+export const IMAGE_REPO = "vera-librechat";
 
 /** The label a base image carries to say which source it was built from: the git tree hash of
  * `apps/librechat`. `docker build` does not set it by itself. */
@@ -197,8 +197,8 @@ if (isMain) {
         prefix: argv[1],
         baseTag: forkBaseTag(REPO_ROOT),
         tree: forkTree(REPO_ROOT),
-        user: process.env.ASSISTANT_REGISTRY_USER,
-        token: process.env.ASSISTANT_REGISTRY_TOKEN,
+        user: process.env.VERA_REGISTRY_USER,
+        token: process.env.VERA_REGISTRY_TOKEN,
         log: (line) => console.error(line),
       });
       if (ref) console.log(`published ${ref}`);

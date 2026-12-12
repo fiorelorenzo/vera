@@ -20,8 +20,8 @@ const TOUCH_EVERY_MS = 60_000;
 
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 
-/** `~/.local/state/assistant/<tenant id>/memory-keys`, beside the cleanup's state (both are the gate's, and a backup carries the directory). */
-export const defaultKeysDir = (tenantId, home = homedir()) => join(home, ".local", "state", "assistant", tenantId, "memory-keys");
+/** `~/.local/state/vera/<tenant id>/memory-keys`, beside the cleanup's state (both are the gate's, and a backup carries the directory). */
+export const defaultKeysDir = (tenantId, home = homedir()) => join(home, ".local", "state", "vera", tenantId, "memory-keys");
 
 export class KeyError extends Error {
   constructor(status, message) {

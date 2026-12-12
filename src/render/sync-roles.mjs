@@ -63,7 +63,7 @@
 //   node sync-roles.mjs                    dry run: print every intended change, write nothing
 //   node sync-roles.mjs --write            apply (idempotent: a converged instance plans zero)
 // Env (same conventions as sync-agents.mjs):
-//   ASSISTANT_TENANT_DIR   tenant directory holding tenant.yaml (or ASSISTANT_TENANT, an id under the tenants root)
+//   VERA_TENANT_DIR   tenant directory holding tenant.yaml (or VERA_TENANT, an id under the tenants root)
 //   LIBRECHAT_URL          base URL (default http://127.0.0.1:3080)
 //   LIBRECHAT_CREDS        file with `email:`/`pass:` lines for an ADMIN account (default:
 //                          `librechat-login` in the tenant's credentials directory)

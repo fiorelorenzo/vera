@@ -18,7 +18,7 @@ import { ownerUserIdOf, ownsRecord, stampOf } from "./scope.mjs";
  * @param {object} opts
  * @param {string} opts.aud the audience the head signs for this service (`identityServers` in `access-export.mjs`)
  * @param {object | (() => object | null) | null} [opts.tenant] the tenant, or a function that returns it afresh. Default: the
- *   tenant the process serves (`ASSISTANT_TENANT_DIR` or `ASSISTANT_TENANT`), re-read on each use so an access change shows
+ *   tenant the process serves (`VERA_TENANT_DIR` or `VERA_TENANT`), re-read on each use so an access change shows
  *   without a restart, with the last good copy kept when the file cannot be read; none configured refuses every request
  * @param {string} [opts.tenantId] names the identity key file; default the served tenant's id
  * @param {() => number} [opts.now]

@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { useGetStartupConfig } from '~/data-provider';
 
 /**
- * The sections of the rail a role can be given (`SECTIONS` in `packages/core/capabilities.mjs`, LOR-696). `agents` is the person's
+ * The sections of the rail a role can be given (`SECTIONS` in `src/tenant/capabilities.mjs`, LOR-696). `agents` is the person's
  * own agents in the builder, `connections` the MCP settings panel.
  */
 export type TenantSection =

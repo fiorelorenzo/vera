@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The person's own screen of a Chrome profile, inside the head: a noVNC client on the head's same-origin WebSocket
  * (`useScreenSession.ts` has the ticket, the socket and the reconnects), fitted to the panel, with a toolbar of real buttons:

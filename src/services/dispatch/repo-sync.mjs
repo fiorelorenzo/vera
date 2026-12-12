@@ -92,8 +92,8 @@ const readdirSafe = (dir) => {
  * }} options `repos` reads the tenant's list afresh each pass (null when this installation has no worker harness); `cloneToken` is the
  *   GitHub App's read-only token for one repository (cached by its maker), or null (or a throw) when the app cannot make one.
  */
-/** The file the clone sync keeps its record in (`<home>/.local/state/assistant-repos/repo-sync.json`). */
-export const repoSyncStateFile = (home) => join(home, ".local", "state", "assistant-repos", "repo-sync.json");
+/** The file the clone sync keeps its record in (`<home>/.local/state/vera-repos/repo-sync.json`). */
+export const repoSyncStateFile = (home) => join(home, ".local", "state", "vera-repos", "repo-sync.json");
 
 /**
  * The folders the sync is taking away (LOR-940): the record says `removing`, because the entry left the list (or its last owner did) and an assignment still works

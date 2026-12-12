@@ -1,7 +1,7 @@
 [
  {
   "method": "POST",
-  "url": "/v1.54/containers/create?name=assistant-update-0123456789abcdef",
+  "url": "/v1.54/containers/create?name=vera-update-0123456789abcdef",
   "body": {
    "Hostname": "",
    "Domainname": "",
@@ -14,31 +14,31 @@
    "StdinOnce": false,
    "Env": [
     "DOCKER_GID=988",
-    "HOME=/srv/assistant/admin",
-    "ASSISTANT_SVC_HOME=/srv/assistant/home",
-    "ASSISTANT_ROOT=/srv/assistant",
-    "ASSISTANT_REPO_ROOT=/srv/assistant/product"
+    "HOME=/srv/vera/admin",
+    "VERA_SVC_HOME=/srv/vera/home",
+    "VERA_ROOT=/srv/vera",
+    "VERA_REPO_ROOT=/srv/vera/product"
    ],
    "Cmd": [
     "node",
-    "src/cli/bin/assistant.mjs",
+    "src/cli/bin/veractl.mjs",
     "update",
     "--from-settings",
     "--root",
-    "/srv/assistant",
+    "/srv/vera",
     "--tenant",
-    "assistant"
+    "vera"
    ],
-   "Image": "assistant-services:latest",
+   "Image": "vera-services:latest",
    "Volumes": {},
    "WorkingDir": "",
    "Entrypoint": null,
    "Labels": {
-    "com.assistant.update": "true"
+    "com.vera.update": "true"
    },
    "HostConfig": {
     "Binds": [
-     "/srv/assistant:/srv/assistant",
+     "/srv/vera:/srv/vera",
      "/var/run/docker.sock:/var/run/docker.sock"
     ],
     "ContainerIDFile": "",
@@ -132,7 +132,7 @@
  },
  {
   "method": "POST",
-  "url": "/v1.54/containers/create?name=assistant-update-1123456789abcdef",
+  "url": "/v1.54/containers/create?name=vera-update-1123456789abcdef",
   "body": {
    "Hostname": "",
    "Domainname": "",
@@ -144,35 +144,35 @@
    "OpenStdin": false,
    "StdinOnce": false,
    "Env": [
-    "ASSISTANT_SVC_HOME=/srv/assistant/home",
-    "ASSISTANT_ROOT=/srv/assistant",
-    "ASSISTANT_REPO_ROOT=/srv/assistant/product",
+    "VERA_SVC_HOME=/srv/vera/home",
+    "VERA_ROOT=/srv/vera",
+    "VERA_REPO_ROOT=/srv/vera/product",
     "DOCKER_GID=988",
-    "HOME=/srv/assistant/admin"
+    "HOME=/srv/vera/admin"
    ],
    "Cmd": [
     "node",
-    "src/cli/bin/assistant.mjs",
+    "src/cli/bin/veractl.mjs",
     "update",
     "--from-settings",
     "--root",
-    "/srv/assistant",
+    "/srv/vera",
     "--tenant",
-    "assistant",
+    "vera",
     "--to",
     "1.2.3"
    ],
-   "Image": "assistant-services:latest",
+   "Image": "vera-services:latest",
    "Volumes": {},
    "WorkingDir": "",
    "Entrypoint": null,
    "Labels": {
-    "com.assistant.update": "true"
+    "com.vera.update": "true"
    },
    "HostConfig": {
     "Binds": [
      "/var/run/docker.sock:/var/run/docker.sock",
-     "/srv/assistant:/srv/assistant"
+     "/srv/vera:/srv/vera"
     ],
     "ContainerIDFile": "",
     "LogConfig": {
@@ -265,7 +265,7 @@
  },
  {
   "method": "POST",
-  "url": "/v1.54/containers/create?name=assistant-update-2123456789abcdef",
+  "url": "/v1.54/containers/create?name=vera-update-2123456789abcdef",
   "body": {
    "Hostname": "",
    "Domainname": "",
@@ -278,31 +278,31 @@
    "StdinOnce": false,
    "Env": [
     "DOCKER_GID=988",
-    "HOME=/srv/assistant/admin",
-    "ASSISTANT_SVC_HOME=/srv/assistant/home",
-    "ASSISTANT_ROOT=/srv/assistant",
-    "ASSISTANT_REPO_ROOT=/srv/assistant/product"
+    "HOME=/srv/vera/admin",
+    "VERA_SVC_HOME=/srv/vera/home",
+    "VERA_ROOT=/srv/vera",
+    "VERA_REPO_ROOT=/srv/vera/product"
    ],
    "Cmd": [
     "node",
-    "src/cli/bin/assistant.mjs",
+    "src/cli/bin/veractl.mjs",
     "rollback",
     "--from-settings",
     "--root",
-    "/srv/assistant",
+    "/srv/vera",
     "--tenant",
-    "assistant"
+    "vera"
    ],
-   "Image": "assistant-services:latest",
+   "Image": "vera-services:latest",
    "Volumes": {},
    "WorkingDir": "",
    "Entrypoint": null,
    "Labels": {
-    "com.assistant.update": "true"
+    "com.vera.update": "true"
    },
    "HostConfig": {
     "Binds": [
-     "/srv/assistant:/srv/assistant",
+     "/srv/vera:/srv/vera",
      "/var/run/docker.sock:/var/run/docker.sock"
     ],
     "ContainerIDFile": "",
@@ -396,17 +396,17 @@
  },
  {
   "method": "GET",
-  "url": "/v1.54/containers/assistant-update-0123456789abcdef/json",
+  "url": "/v1.54/containers/vera-update-0123456789abcdef/json",
   "label": "inspect"
  },
  {
   "method": "GET",
-  "url": "/v1.54/containers/assistant-update-0123456789abcdef/json",
+  "url": "/v1.54/containers/vera-update-0123456789abcdef/json",
   "label": "logs"
  },
  {
   "method": "DELETE",
-  "url": "/v1.54/containers/assistant-update-0123456789abcdef?force=1",
+  "url": "/v1.54/containers/vera-update-0123456789abcdef?force=1",
   "label": "remove"
  },
  {

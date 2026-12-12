@@ -31,7 +31,7 @@ const QUESTIONS = [
   { id: "layout", text: "Which layout?", kind: "choice", options: ["list first", "page first"] },
   { id: "why", text: "Anything else?", kind: "open" },
 ];
-const body = (slug, extra = {}) => ({ slug, title: `Title ${slug}`, project: "assistant", html: HTML, questions: QUESTIONS, ...extra });
+const body = (slug, extra = {}) => ({ slug, title: `Title ${slug}`, project: "vera", html: HTML, questions: QUESTIONS, ...extra });
 
 async function start(t) {
   const dir = mkdtempSync(join(tmpdir(), "artifacts-questions-"));
@@ -170,7 +170,7 @@ test("questions are validated at publish and answers against their question, all
 
 test("an artifact published with only a caption keeps working: no questions, nothing to answer", async (t) => {
   const s = await start(t);
-  await s.rest(null, "POST", "/artifacts", { slug: "old-style", title: "Old", project: "assistant", question: "A or B?", html: HTML });
+  await s.rest(null, "POST", "/artifacts", { slug: "old-style", title: "Old", project: "vera", question: "A or B?", html: HTML });
   const one = await (await s.rest(null, "GET", "/artifacts/old-style")).json();
   assert.deepEqual([one.question, one.total, one.answered, one.complete, one.questions], ["A or B?", 0, 0, false, []]);
   assert.equal("questions" in s.manifest("old-style"), false);
@@ -212,7 +212,7 @@ test("only the person an artifact belongs to answers, and another person's artif
 
 test("an artifact may only show something: no caption and no questions, no counter, nothing to answer or post", async (t) => {
   const s = await start(t);
-  const made = await s.rest(null, "POST", "/artifacts", { slug: "showcase", title: "Just a drawing", project: "assistant", html: HTML, conversationId: CONVERSATION });
+  const made = await s.rest(null, "POST", "/artifacts", { slug: "showcase", title: "Just a drawing", project: "vera", html: HTML, conversationId: CONVERSATION });
   assert.equal(made.status, 201);
   const one = await (await s.rest(null, "GET", "/artifacts/showcase")).json();
   assert.deepEqual([one.question, one.total, one.answered, one.optionalTotal, one.complete, one.postDue], ["", 0, 0, 0, false, false]);

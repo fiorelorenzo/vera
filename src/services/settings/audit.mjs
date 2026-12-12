@@ -8,7 +8,7 @@
 // and starting over, cannot be hidden by someone who can write the file but not read the key. An entry written before the key
 // existed (`v` absent) is checked with a plain hash, as it was written.
 //
-// Writers. The service and `assistant config` both append. Every append takes a lock on the file and reads the last line under
+// Writers. The service and `veractl config` both append. Every append takes a lock on the file and reads the last line under
 // it, so two writers produce one chain; nothing is kept in memory between appends.
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { chmodSync, closeSync, existsSync, fsyncSync, linkSync, mkdirSync, openSync, readFileSync, rmSync, writeSync } from "node:fs";

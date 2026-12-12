@@ -387,7 +387,7 @@ test("the real server.mjs creates its own 0600 token, binds loopback, rejects a 
   const dir = temp();
   writeTenant(join(dir, "tenant"));
   const tokenFile = join(dir, "clients", "pages.token");
-  const child = spawn(process.execPath, [join(import.meta.dirname, "server.mjs"), "--port", "0"], { env: { ...process.env, PAGES_TOKEN_FILE: tokenFile, ASSISTANT_STATE_DIR: join(dir, "state"), ASSISTANT_TENANT_DIR: join(dir, "tenant") }, stdio: ["ignore", "pipe", "inherit"] });
+  const child = spawn(process.execPath, [join(import.meta.dirname, "server.mjs"), "--port", "0"], { env: { ...process.env, PAGES_TOKEN_FILE: tokenFile, VERA_STATE_DIR: join(dir, "state"), VERA_TENANT_DIR: join(dir, "tenant") }, stdio: ["ignore", "pipe", "inherit"] });
   try {
     const listening = await new Promise((resolve, reject) => {
       let buf = "";

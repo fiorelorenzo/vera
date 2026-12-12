@@ -1,5 +1,5 @@
 // LOR-415: the argument/flag surface of `build.mjs`, the docker argv each shape produces, the
-// registry-ref derivation, and the state `image` file's contract with `assistant render`. Flat
+// registry-ref derivation, and the state `image` file's contract with `veractl render`. Flat
 // at the package root because the test glob is exactly two path segments deep. Nothing here
 // runs docker: `--dry-run` renders for real, prints the exact `docker build` / `docker buildx
 // build` command it would run, and records nothing - which is what these assertions read. The
@@ -20,8 +20,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 test("no --platform keeps the plain local docker build", () => {
   const argv = buildCommand({
     platform: undefined,
-    base: "assistant-librechat:vX",
-    localTag: "assistant-librechat:vX-t.1",
+    base: "vera-librechat:vX",
+    localTag: "vera-librechat:vX-t.1",
     pushedRef: null,
     dockerfile: "/abs/Dockerfile",
   });
@@ -35,14 +35,14 @@ test("--push without --platform tags both names on the one plain build", () => {
   const argv = buildCommand({
     platform: undefined,
     base: "b",
-    localTag: "assistant-librechat:vX-t.1",
-    pushedRef: "ghcr.io/o/assistant-t:vX-t.1",
+    localTag: "vera-librechat:vX-t.1",
+    pushedRef: "ghcr.io/o/vera-t:vX-t.1",
     dockerfile: "/abs/Dockerfile",
   });
   assert.equal(argv[0], "build");
   assert.deepEqual(
     argv.filter((_a, i) => argv[i - 1] === "-t"),
-    ["assistant-librechat:vX-t.1", "ghcr.io/o/assistant-t:vX-t.1"],
+    ["vera-librechat:vX-t.1", "ghcr.io/o/vera-t:vX-t.1"],
   );
 });
 
@@ -76,12 +76,12 @@ test("--platform both is one buildx invocation, push-only, tagged with the regis
 
 test("registryRef keeps the tag across repos; tagOfRef reads the tag past a registry port", () => {
   assert.equal(
-    registryRef("ghcr.io/example/assistant-t", "assistant-librechat:v0.8.8-rc2-product.242-t.7"),
-    "ghcr.io/example/assistant-t:v0.8.8-rc2-product.242-t.7",
+    registryRef("ghcr.io/example/vera-t", "vera-librechat:v0.8.8-rc2-product.242-t.7"),
+    "ghcr.io/example/vera-t:v0.8.8-rc2-product.242-t.7",
   );
   // `localhost:5999/...` is a test push target; the port's colon must not end the tag read.
   assert.equal(tagOfRef("localhost:5999/librechat:v0.8.8-rc2-product.242"), "v0.8.8-rc2-product.242");
-  assert.equal(tagOfRef("assistant-librechat:v0.8.8-rc2-product.242"), "v0.8.8-rc2-product.242");
+  assert.equal(tagOfRef("vera-librechat:v0.8.8-rc2-product.242"), "v0.8.8-rc2-product.242");
 });
 
 test("parseArgs rejects --platform both without --push, --push-repo without --push, and an unknown arch", () => {
@@ -94,7 +94,7 @@ test("parseArgs rejects --platform both without --push, --push-repo without --pu
 });
 
 /** A tenant fixture dir: `tenant.example.yaml`'s own shape (which `tenant.test.mjs` already
- * proves loads) plus the files its brand/legal/prompt fields name. `ASSISTANT_TENANT_DIR`
+ * proves loads) plus the files its brand/legal/prompt fields name. `VERA_TENANT_DIR`
  * points the CLI at it - the same override docs/cli.md names and tenant-resolve.mjs
  * implements - so no real tenant directory is ever read. */
 function fixtureTenantDir(label) {
@@ -119,7 +119,7 @@ function runDryRun(tenantDir, stateDir, extra, env = {}) {
   const r = spawnSync(
     process.execPath,
     [join(HERE, "build.mjs"), "--tenant", "example", "--state-dir", stateDir, ...extra, "--dry-run"],
-    { encoding: "utf8", env: { ...process.env, ASSISTANT_REGISTRY: "ghcr.io/example", ASSISTANT_TENANT_DIR: tenantDir, ...env } },
+    { encoding: "utf8", env: { ...process.env, VERA_REGISTRY: "ghcr.io/example", VERA_TENANT_DIR: tenantDir, ...env } },
   );
   if (r.status !== 0) throw new Error(`build.mjs exited ${r.status}: ${r.stderr}`);
   return r.stdout;
@@ -129,20 +129,20 @@ test("--dry-run --push --platform both prints one buildx invocation pushing the 
   const tenantDir = fixtureTenantDir("both");
   const stateDir = join(tenantDir, "state");
   t.after(() => rmSync(tenantDir, { recursive: true, force: true }));
-  const out = runDryRun(tenantDir, stateDir, ["--base", "assistant-librechat:v9.9.9-product.0", "--push", "--platform", "both"]);
+  const out = runDryRun(tenantDir, stateDir, ["--base", "vera-librechat:v9.9.9-product.0", "--push", "--platform", "both"]);
   assert.match(out, /rendered brand \+ legal for "example"/);
   const line = out.split("\n").find((l) => l.startsWith("docker "));
   assert.match(line, /^docker buildx build /);
-  assert.match(line, /--build-arg BASE=assistant-librechat:v9\.9\.9-product\.0/);
+  assert.match(line, /--build-arg BASE=vera-librechat:v9\.9\.9-product\.0/);
   // the derived sequence number keeps docs/overlay.md's convention, not a timestamp
-  assert.match(line, /-t ghcr\.io\/example\/assistant-example:v9\.9\.9-product\.0-example\.\d+ /);
+  assert.match(line, /-t ghcr\.io\/example\/vera-example:v9\.9\.9-product\.0-example\.\d+ /);
   assert.match(line, /--platform linux\/amd64,linux\/arm64 --push /);
   assert.ok(!out.includes("wrote "), "dry-run records nothing");
 });
 
-test("the registry prefix is --registry, else ASSISTANT_REGISTRY, with no default", () => {
-  assert.equal(registryPrefix({ registry: "reg.example/team/" }, { ASSISTANT_REGISTRY: "ghcr.io/example" }), "reg.example/team");
-  assert.equal(registryPrefix({}, { ASSISTANT_REGISTRY: "ghcr.io/example" }), "ghcr.io/example");
+test("the registry prefix is --registry, else VERA_REGISTRY, with no default", () => {
+  assert.equal(registryPrefix({ registry: "reg.example/team/" }, { VERA_REGISTRY: "ghcr.io/example" }), "reg.example/team");
+  assert.equal(registryPrefix({}, { VERA_REGISTRY: "ghcr.io/example" }), "ghcr.io/example");
   assert.equal(registryPrefix({}, {}), null);
 });
 
@@ -151,49 +151,49 @@ test("--push with no registry anywhere is refused with a message naming the sett
   const stateDir = join(tenantDir, "state");
   t.after(() => rmSync(tenantDir, { recursive: true, force: true }));
   assert.throws(
-    () => runDryRun(tenantDir, stateDir, ["--base", "assistant-librechat:v9.9.9-product.0", "--push"], { ASSISTANT_REGISTRY: "" }),
-    /publishing needs a registry: set ASSISTANT_REGISTRY/,
+    () => runDryRun(tenantDir, stateDir, ["--base", "vera-librechat:v9.9.9-product.0", "--push"], { VERA_REGISTRY: "" }),
+    /publishing needs a registry: set VERA_REGISTRY/,
   );
 });
 
-test("--registry overrides ASSISTANT_REGISTRY for the pushed name", (t) => {
+test("--registry overrides VERA_REGISTRY for the pushed name", (t) => {
   const tenantDir = fixtureTenantDir("regflag");
   const stateDir = join(tenantDir, "state");
   t.after(() => rmSync(tenantDir, { recursive: true, force: true }));
-  const out = runDryRun(tenantDir, stateDir, ["--base", "assistant-librechat:v9.9.9-product.0", "--push", "--registry", "reg.example/team"]);
-  assert.match(out.split("\n").find((l) => l.startsWith("docker ")), /-t reg\.example\/team\/assistant-example:v9\.9\.9-product\.0-example\.\d+ /);
+  const out = runDryRun(tenantDir, stateDir, ["--base", "vera-librechat:v9.9.9-product.0", "--push", "--registry", "reg.example/team"]);
+  assert.match(out.split("\n").find((l) => l.startsWith("docker ")), /-t reg\.example\/team\/vera-example:v9\.9\.9-product\.0-example\.\d+ /);
 });
 
 test("--dry-run with no flags is the unchanged local build, tagged locally only", (t) => {
   const tenantDir = fixtureTenantDir("local");
   const stateDir = join(tenantDir, "state");
   t.after(() => rmSync(tenantDir, { recursive: true, force: true }));
-  const out = runDryRun(tenantDir, stateDir, ["--base", "assistant-librechat:v9.9.9-product.0"]);
+  const out = runDryRun(tenantDir, stateDir, ["--base", "vera-librechat:v9.9.9-product.0"]);
   const line = out.split("\n").find((l) => l.startsWith("docker "));
   assert.match(line, /^docker build -f /);
-  assert.match(line, /-t assistant-librechat:v9\.9\.9-product\.0-example\.\d+ /);
+  assert.match(line, /-t vera-librechat:v9\.9\.9-product\.0-example\.\d+ /);
   assert.ok(!line.includes("ghcr.io"));
 });
 
-test("a pushed overlay ref flows through `assistant render compose` into LIBRECHAT_IMAGE", (t) => {
-  // The contract `--push` exists for (LOR-415's acceptance: after a --push build, `assistant
-  // up` pulls the tag): the state file records the registry ref, `assistant render` reads it
+test("a pushed overlay ref flows through `veractl render compose` into LIBRECHAT_IMAGE", (t) => {
+  // The contract `--push` exists for (LOR-415's acceptance: after a --push build, `veractl
+  // up` pulls the tag): the state file records the registry ref, `veractl render` reads it
   // into compose.env's LIBRECHAT_IMAGE, and compose.yml interpolates that into `image:`. Both
   // files here are the real ones; only the daemon is not involved.
   const tenantDir = fixtureTenantDir("flow");
   const stateDir = join(tenantDir, "state");
   t.after(() => rmSync(tenantDir, { recursive: true, force: true }));
   mkdirSync(stateDir, { recursive: true });
-  const pushed = "ghcr.io/example/assistant-example:v9.9.9-product.0-example.1";
+  const pushed = "ghcr.io/example/vera-example:v9.9.9-product.0-example.1";
   writeFileSync(join(stateDir, "image"), `${pushed}\n`);
   const r = spawnSync(
     process.execPath,
-    [join(HERE, "..", "..", "src", "cli", "bin", "assistant.mjs"), "render", "compose", "--tenant", "example", "--out", stateDir],
-    { encoding: "utf8", env: { ...process.env, ASSISTANT_TENANT_DIR: tenantDir } },
+    [join(HERE, "..", "..", "src", "cli", "bin", "veractl.mjs"), "render", "compose", "--tenant", "example", "--out", stateDir],
+    { encoding: "utf8", env: { ...process.env, VERA_TENANT_DIR: tenantDir } },
   );
   assert.equal(r.status, 0, r.stderr);
   const composeEnv = readFileSync(join(stateDir, "compose.env"), "utf8");
-  assert.match(composeEnv, /^LIBRECHAT_IMAGE=ghcr\.io\/example\/assistant-example:v9\.9\.9-product\.0-example\.1$/m);
+  assert.match(composeEnv, /^LIBRECHAT_IMAGE=ghcr\.io\/example\/vera-example:v9\.9\.9-product\.0-example\.1$/m);
 });
 
 test("an overlay is stamped on a base tagged before the patch count was retired, and on one tagged after", (t) => {
@@ -203,11 +203,11 @@ test("an overlay is stamped on a base tagged before the patch count was retired,
   const stateDir = join(tenantDir, "state");
   t.after(() => rmSync(tenantDir, { recursive: true, force: true }));
   for (const base of ["v0.8.8-rc3-product.57", "v0.8.9-product.202610191432.a1b2c3d"]) {
-    const out = runDryRun(tenantDir, stateDir, ["--base", `assistant-librechat:${base}`]);
+    const out = runDryRun(tenantDir, stateDir, ["--base", `vera-librechat:${base}`]);
     const line = out.split("\n").find((l) => l.startsWith("docker "));
-    assert.ok(line.includes(`--build-arg BASE=assistant-librechat:${base} `), line);
-    const tag = line.match(/-t (assistant-librechat:\S+)/)[1];
-    assert.match(tag, new RegExp(`^assistant-librechat:${base.replaceAll(".", "\\.")}-example\\.\\d+$`));
+    assert.ok(line.includes(`--build-arg BASE=vera-librechat:${base} `), line);
+    const tag = line.match(/-t (vera-librechat:\S+)/)[1];
+    assert.match(tag, new RegExp(`^vera-librechat:${base.replaceAll(".", "\\.")}-example\\.\\d+$`));
   }
 });
 
@@ -239,6 +239,6 @@ test("with no --base the base tag is derived from the apps/librechat tree by sou
   const tree7 = git("rev-parse", "HEAD:apps/librechat").slice(0, 7);
   const out = runDryRun(tenantDir, stateDir, ["--repo", repo]);
   const line = out.split("\n").find((l) => l.startsWith("docker "));
-  assert.ok(line.includes(`--build-arg BASE=assistant-librechat:v1.2.3-product.202610191432.${tree7} `), line);
-  assert.match(line, new RegExp(`-t assistant-librechat:v1\\.2\\.3-product\\.202610191432\\.${tree7}-example\\.\\d+ `));
+  assert.ok(line.includes(`--build-arg BASE=vera-librechat:v1.2.3-product.202610191432.${tree7} `), line);
+  assert.match(line, new RegExp(`-t vera-librechat:v1\\.2\\.3-product\\.202610191432\\.${tree7}-example\\.\\d+ `));
 });

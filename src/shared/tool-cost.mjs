@@ -42,13 +42,13 @@ import { ownerUserIdOf } from "../tenant/scope.mjs";
 import { loadTenant } from "../tenant/tenant.mjs";
 import { BANK_PLACEHOLDER, bankFor, personalServer, userKeyOf } from "../tenant/memory-bank.mjs";
 
-// The rendered config (`assistant render`'s `librechat.yaml` in the tenant's state dir, or
+// The rendered config (`veractl render`'s `librechat.yaml` in the tenant's state dir, or
 // `LIBRECHAT_CONFIG`), resolved when a function needs it so importing this module needs no tenant.
 const configFile = () => librechatConfigFile(tenantId);
 // Where the `${VAR}` placeholders in the config's headers resolve from: the `secrets.env` next to
 // the rendered config, unless `LIBRECHAT_ENV` names another file.
 const envFile = () => process.env.LIBRECHAT_ENV ?? join(dirname(configFile()), "secrets.env");
-const CONTAINER = process.env.LIBRECHAT_CONTAINER ?? "assistant-librechat";
+const CONTAINER = process.env.LIBRECHAT_CONTAINER ?? "vera-librechat";
 
 // Budget tokens per character of JSON schema. See the calibration note above; `--compare`
 // prints the drift against a real message, and this constant is only ever changed from that
@@ -113,12 +113,12 @@ function expand(value, env) {
   });
 }
 
-const IDENTITY_PLACEHOLDER = /^\{\{ASSISTANT_IDENTITY:([a-z-]+)\}\}$/;
+const IDENTITY_PLACEHOLDER = /^\{\{VERA_IDENTITY:([a-z-]+)\}\}$/;
 
 /**
- * A header the head fills per request with the signed-in person (`{{ASSISTANT_IDENTITY:<aud>}}`, `access-export.mjs`), filled
+ * A header the head fills per request with the signed-in person (`{{VERA_IDENTITY:<aud>}}`, `access-export.mjs`), filled
  * here with the installation's owner, because this probe runs as the operator on the host, which already holds the key
- * (`secrets.env`'s `ASSISTANT_IDENTITY_KEY`, else the key file). On a multi-user installation every such server (dispatch,
+ * (`secrets.env`'s `VERA_IDENTITY_KEY`, else the key file). On a multi-user installation every such server (dispatch,
  * watch) refuses an unsigned call, so without this the sync priced their eager tools from
  * nothing and refused to write (measured 2026-10-20). Null, and the header is dropped, when there is no key or no owner:
  * the server then answers its own refusal and is reported as unreadable, as before.
@@ -137,9 +137,9 @@ function operatorIdentity(aud, env) {
 }
 
 // The rendered config names a memory mount's bank and its writes' author with placeholders the head fills per verified user
-// (`{{ASSISTANT_USER_BANK}}`, `{{ASSISTANT_USER_KEY}}`). The probe is the owner: it sends the owner's bank and key, as the head would
+// (`{{VERA_USER_BANK}}`, `{{VERA_USER_KEY}}`). The probe is the owner: it sends the owner's bank and key, as the head would
 // for them, rather than the placeholder, which the memory gate refuses in a tag header (LOR-789) and would otherwise read as a bank's name.
-const USER_KEY_PLACEHOLDER = "{{ASSISTANT_USER_KEY}}";
+const USER_KEY_PLACEHOLDER = "{{VERA_USER_KEY}}";
 function ownerMemoryStandIns() {
   let tenant = null;
   try { tenant = loadTenant(tenantDir()); } catch { /* no tenant to read: nothing to fill with */ }
@@ -167,7 +167,7 @@ export function serversFromConfig() {
   const block = end < 0 ? after : after.slice(0, end);
   const env = envValues();
   const servers = [];
-  const standIns = /\{\{ASSISTANT_USER_(BANK|KEY)\}\}/.test(block) ? ownerMemoryStandIns() : { bank: null, key: null };
+  const standIns = /\{\{VERA_USER_(BANK|KEY)\}\}/.test(block) ? ownerMemoryStandIns() : { bank: null, key: null };
   const heads = [...block.matchAll(/^ {2}([a-zA-Z0-9_-]+):\s*$/gm)];
   for (let i = 0; i < heads.length; i++) {
     const name = heads[i][1];
@@ -190,7 +190,7 @@ export function serversFromConfig() {
       }
       const server = { name, kind: "http", url: withOwnerMemory(rawUrl, standIns), headers };
       // A placeholder the owner could not fill is never sent as it is: it would be read as a bank's name, or refused as a tag.
-      const left = [server.url, ...Object.values(headers)].join("\n").match(/\{\{ASSISTANT_USER_(BANK|KEY)\}\}/)?.[0];
+      const left = [server.url, ...Object.values(headers)].join("\n").match(/\{\{VERA_USER_(BANK|KEY)\}\}/)?.[0];
       if (left) server.unreadable = `${left} could not be filled with the owner's value (the tenant could not be read), so the mount was not probed`;
       servers.push(server);
     } else if (type === "stdio") {

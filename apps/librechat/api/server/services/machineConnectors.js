@@ -5,7 +5,7 @@
  * (`routes/machinesRemote.js`, `GET /connectors` and `POST /connectors/<name>/mcp`). Vera is the one source: the person adds, signs in to and
  * removes a connector in Vera, and the machine's `vera` client writes each one into the agents under the same name.
  *
- * Which connectors a person has is the Settings service's answer (`GET /v1/machine/connectors`, `packages/settings/machine-connectors.mjs`: the
+ * Which connectors a person has is the Settings service's answer (`GET /v1/machine/connectors`, `src/services/settings/machine-connectors.mjs`: the
  * servers of the tenant file that are not the installation's own services, that the person reaches, and that a voice of theirs mounts, each with
  * those voices, whether each works for a client, and what each says of the connector's tools). It is asked on EVERY call, for the signed identity
  * of the person the machine's key names, so a connector removed or a role changed takes effect at once, and it is the head's own connection that
@@ -66,7 +66,7 @@ function settingsTarget() {
 
 /**
  * Whether a tool of the connector is held by at least one voice of the person that mounts it: the rule of `holdsTool` in
- * `packages/settings/machine-connectors.mjs` (a voice's allowlist for the server, which names tool keys `<tool>_mcp_<server>`, wins over its
+ * `src/services/settings/machine-connectors.mjs` (a voice's allowlist for the server, which names tool keys `<tool>_mcp_<server>`, wins over its
  * denylist, which names bare tool names). A spec holds the two to the same vectors.
  */
 function holdsTool(entry, tool) {
@@ -88,7 +88,7 @@ async function connectorsOf(user) {
   }
   const identity = identityHeaders(user, { aud: AUDIENCE });
   if (Object.keys(identity).length === 0) {
-    logger.error('[machines] the Settings identity cannot be signed (ASSISTANT_IDENTITY_KEY)');
+    logger.error('[machines] the Settings identity cannot be signed (VERA_IDENTITY_KEY)');
     return { status: 503, code: 'CONNECTORS_UNAVAILABLE' };
   }
   try {

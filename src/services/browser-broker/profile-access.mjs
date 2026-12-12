@@ -18,7 +18,7 @@ import { mountOfProfile } from "./profile-mount.mjs";
  * Where the Settings service keeps what it made (`src/services/settings/wire.mjs`). On the compose profile that service has the administrator's home and the
  * services another one, so a service that reads the records is told where the Settings directory is mounted for it (`BROWSER_PROFILE_RECORDS_FILE`, LOR-764).
  */
-export const profileRecordsFile = (tenantId, env = process.env) => env.BROWSER_PROFILE_RECORDS_FILE || join(env.ASSISTANT_STATE_DIR ?? defaultStateDir(String(tenantId)), "settings", "browser-profiles.json");
+export const profileRecordsFile = (tenantId, env = process.env) => env.BROWSER_PROFILE_RECORDS_FILE || join(env.VERA_STATE_DIR ?? defaultStateDir(String(tenantId)), "settings", "browser-profiles.json");
 
 /** The records of the profiles Settings made, `{}` when there are none or the file cannot be read. */
 export function readProfileRecords(file) {

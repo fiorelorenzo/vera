@@ -5,7 +5,7 @@
 // with no narrow filter: 156,168 characters, of which the model saw
 // `... [truncated: 156168 chars exceeded 120000 limit] ...`. The cut lands mid-payload, so the
 // surviving tail carried `hasNextPage: false` while issues were missing from the body, which
-// is a wrong answer that looks complete. The assistant refused to give a number, which was the
+// is a wrong answer that looks complete. Vera refused to give a number, which was the
 // right call and is not a fix.
 //
 // So the count is computed where the data is. Each page asks for `id` and the state name only,

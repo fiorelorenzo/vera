@@ -1,5 +1,5 @@
-// LOR-779 on LOR-793: "Update now" in Settings starts one throwaway container of the services image through the settings guard, the updater, which runs `assistant update`
-// or `assistant rollback` and is given the install's root and the daemon's own socket. That is the one container this guard hands the socket to, so the create is pinned to the
+// LOR-779 on LOR-793: "Update now" in Settings starts one throwaway container of the services image through the settings guard, the updater, which runs `veractl update`
+// or `veractl rollback` and is given the install's root and the daemon's own socket. That is the one container this guard hands the socket to, so the create is pinned to the
 // letter and these tests try to break the pin. The calls in the fixture are the ones the real docker CLI (the one installed on the box) sent to a recording stand-in for
 // the daemon socket for `docker run -d ...` with the flags of `src/install/update/helper.mjs` (an update, an update with `--to`, a rollback), then `docker inspect`,
 // `docker rm -f` and an inspect by id. The bodies are the CLI's; the names and paths are replaced. The CLI builds `Env` and `Binds` from maps, so their order differs between runs: the
@@ -15,16 +15,16 @@ import { UPDATER_NAME, updaterArgs, updaterCommand, updaterCreateProblem, update
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = JSON.parse(readFileSync(join(HERE, "docker-guard.update.fixture.json"), "utf8"));
-const IMAGE = "assistant-services:latest";
-const ROOT = "/srv/assistant";
+const IMAGE = "vera-services:latest";
+const ROOT = "/srv/vera";
 const ENV = {
   DOCKER_GUARD_PROJECT: "librechat",
-  DOCKER_GUARD_IMAGES: `${IMAGE},assistant-worker:latest,mongo:8.0.20`,
+  DOCKER_GUARD_IMAGES: `${IMAGE},vera-worker:latest,mongo:8.0.20`,
   DOCKER_GUARD_BIND_ROOTS: `${ROOT}/admin:${ROOT}/home`,
   DOCKER_GUARD_UPDATE_IMAGE: IMAGE,
   DOCKER_GUARD_UPDATE_ROOT: ROOT,
 };
-const tenant = { id: "assistant", containerBrowser: ContainerBrowserSchema.parse({ secretFile: "m", voices: { chat: { port: 9391, egress: ["example.com"] } } }) };
+const tenant = { id: "vera", containerBrowser: ContainerBrowserSchema.parse({ secretFile: "m", voices: { chat: { port: 9391, egress: ["example.com"] } } }) };
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const fresh = (env = ENV) => settingsPolicyFromTenant(tenant, settingsOptionsFromEnv(env));
 const judge = (item, policy = fresh()) => {
@@ -58,7 +58,7 @@ test("the three creates the docker CLI sent are allowed as sent, and so is each 
     pending = path.endsWith("/containers/create") ? new URL(item.url, "http://docker").searchParams.get("name") : pending;
     const verdict = judge(item, policy);
     assert.equal(verdict.allow, true, `${item.label}: ${item.method} ${item.url}: ${JSON.stringify(verdict)}`);
-    if (!path.endsWith("/containers/create")) assert.deepEqual(verdict.owns.label, ["com.assistant.update", "true"], "a verb on an updater is read for its label first");
+    if (!path.endsWith("/containers/create")) assert.deepEqual(verdict.owns.label, ["com.vera.update", "true"], "a verb on an updater is read for its label first");
   }
   assert.deepEqual(FIXTURE.filter((f) => f.url.includes("/containers/create")).map((f) => f.label), ["update", "update to", "rollback"]);
   assert.ok(FIXTURE.some((f) => f.method === "POST" && f.url.endsWith("/start")) && FIXTURE.some((f) => f.method === "DELETE"));
@@ -83,15 +83,15 @@ function bodyOf(args) {
 test("the arguments the Settings service runs are the ones the guard accepts, and they are the ones the CLI was recorded with", () => {
   const name = updaterName("0123456789abcdef");
   assert.match(name, UPDATER_NAME);
-  const base = { name, image: IMAGE, root: ROOT, tenant: "assistant", gid: "988" };
+  const base = { name, image: IMAGE, root: ROOT, tenant: "vera", gid: "988" };
   const update = updaterArgs({ ...base, kind: "update" });
   assert.deepEqual(update, [
-    "run", "-d", "--rm", "--name", name, "--label", "com.assistant.update=true", "--network", "host", "--user", "1000:1000", "--group-add", "988",
-    "-v", "/srv/assistant:/srv/assistant", "-v", "/var/run/docker.sock:/var/run/docker.sock",
-    "-e", "HOME=/srv/assistant/admin", "-e", "ASSISTANT_SVC_HOME=/srv/assistant/home", "-e", "ASSISTANT_ROOT=/srv/assistant", "-e", "ASSISTANT_REPO_ROOT=/srv/assistant/product", "-e", "DOCKER_GID=988",
-    IMAGE, "node", "src/cli/bin/assistant.mjs", "update", "--from-settings", "--root", "/srv/assistant", "--tenant", "assistant",
+    "run", "-d", "--rm", "--name", name, "--label", "com.vera.update=true", "--network", "host", "--user", "1000:1000", "--group-add", "988",
+    "-v", "/srv/vera:/srv/vera", "-v", "/var/run/docker.sock:/var/run/docker.sock",
+    "-e", "HOME=/srv/vera/admin", "-e", "VERA_SVC_HOME=/srv/vera/home", "-e", "VERA_ROOT=/srv/vera", "-e", "VERA_REPO_ROOT=/srv/vera/product", "-e", "DOCKER_GID=988",
+    IMAGE, "node", "src/cli/bin/veractl.mjs", "update", "--from-settings", "--root", "/srv/vera", "--tenant", "vera",
   ]);
-  assert.deepEqual(updaterArgs({ ...base, kind: "rollback" }).slice(-8), ["node", "src/cli/bin/assistant.mjs", "rollback", "--from-settings", "--root", "/srv/assistant", "--tenant", "assistant"].slice(0, 8));
+  assert.deepEqual(updaterArgs({ ...base, kind: "rollback" }).slice(-8), ["node", "src/cli/bin/veractl.mjs", "rollback", "--from-settings", "--root", "/srv/vera", "--tenant", "vera"].slice(0, 8));
   assert.deepEqual(updaterArgs({ ...base, kind: "update", to: "1.2.3" }).slice(-2), ["--to", "1.2.3"]);
   const policy = fresh();
   for (const [args, label] of [[update, "update"], [updaterArgs({ ...base, kind: "update", to: "1.2.3" }), "update to"], [updaterArgs({ ...base, kind: "rollback" }), "rollback"]]) {
@@ -107,10 +107,10 @@ test("the arguments the Settings service runs are the ones the guard accepts, an
   assert.throws(() => updaterArgs({ ...base, kind: "rollback", to: "1.2.3" }), /rollback takes no target/);
   assert.throws(() => updaterArgs({ ...base, kind: "update", to: "1.2.3; rm" }), /not a release version/);
   assert.throws(() => updaterArgs({ ...base, kind: "update", root: "relative/root" }), /absolute path/);
-  assert.throws(() => updaterArgs({ ...base, kind: "update", name: "assistant-update-xyz" }), /not an updater container name/);
+  assert.throws(() => updaterArgs({ ...base, kind: "update", name: "vera-update-xyz" }), /not an updater container name/);
   assert.throws(() => updaterArgs({ ...base, kind: "update", gid: "docker" }), /numeric group/);
-  assert.deepEqual(updaterEnv({ root: ROOT, gid: 5 }), ["HOME=/srv/assistant/admin", "ASSISTANT_SVC_HOME=/srv/assistant/home", "ASSISTANT_ROOT=/srv/assistant", "ASSISTANT_REPO_ROOT=/srv/assistant/product", "DOCKER_GID=5"]);
-  assert.equal(updaterCommand({ kind: "update", root: ROOT, tenant: "assistant", to: "2.0.0-rc.1" }).at(-1), "2.0.0-rc.1");
+  assert.deepEqual(updaterEnv({ root: ROOT, gid: 5 }), ["HOME=/srv/vera/admin", "VERA_SVC_HOME=/srv/vera/home", "VERA_ROOT=/srv/vera", "VERA_REPO_ROOT=/srv/vera/product", "DOCKER_GID=5"]);
+  assert.equal(updaterCommand({ kind: "update", root: ROOT, tenant: "vera", to: "2.0.0-rc.1" }).at(-1), "2.0.0-rc.1");
 });
 
 test("the order the CLI sends the environment and the binds in does not matter, their content does", () => {
@@ -120,7 +120,7 @@ test("the order the CLI sends the environment and the binds in does not matter, 
 
 test("a create is refused, with a reason that says what an updater is, for every way it differs from the one shape", () => {
   const cases = {
-    "a different image": [(b) => { b.Image = "assistant-worker:latest"; }, /is not the install's services image/],
+    "a different image": [(b) => { b.Image = "vera-worker:latest"; }, /is not the install's services image/],
     "a different root, consistently": [(b) => { for (const k of ["Env", "Cmd"]) b[k] = b[k].map((v) => v.replaceAll(ROOT, "/srv/other")); b.HostConfig.Binds = ["/srv/other:/srv/other", "/var/run/docker.sock:/var/run/docker.sock"]; }, /binds are exactly/],
     "a different root in the command only": [(b) => { b.Cmd[5] = "/srv/other"; }, /runs exactly/],
     "a different tenant": [(b) => { b.Cmd[7] = "someone-else"; }, /runs exactly/],
@@ -140,8 +140,8 @@ test("a create is refused, with a reason that says what an updater is, for every
     "a security option": [(b) => { b.HostConfig.SecurityOpt = ["seccomp=unconfined"]; }, /host setting SecurityOpt is refused/],
     "a restart policy": [(b) => { b.HostConfig.RestartPolicy = { Name: "always", MaximumRetryCount: 0 }; }, /restart policy/],
     "an extra environment variable": [(b) => { b.Env.push("EXTRA=1"); }, /exactly the five variables/],
-    "a changed environment value": [(b) => setEnv(b, "ASSISTANT_REPO_ROOT", "/srv/assistant/other"), /exactly the five variables/],
-    "a repo root outside the root": [(b) => setEnv(b, "ASSISTANT_REPO_ROOT", "/opt/product"), /exactly the five variables/],
+    "a changed environment value": [(b) => setEnv(b, "VERA_REPO_ROOT", "/srv/vera/other"), /exactly the five variables/],
+    "a repo root outside the root": [(b) => setEnv(b, "VERA_REPO_ROOT", "/opt/product"), /exactly the five variables/],
     "a missing environment variable": [(b) => setEnv(b, "HOME", undefined), /exactly the five variables/],
     "a group id that is not the one in DOCKER_GID": [(b) => { b.HostConfig.GroupAdd = ["0"]; }, /exactly the five variables/],
     "two groups": [(b) => { b.HostConfig.GroupAdd = ["988", "0"]; }, /exactly one numeric group/],
@@ -160,9 +160,9 @@ test("a create is refused, with a reason that says what an updater is, for every
     "a user other than 1000:1000": [(b) => { b.User = "0"; }, /the user is 1000:1000/],
     "root as a user": [(b) => { b.User = "0:0"; }, /the user is 1000:1000/],
     "no user": [(b) => { b.User = ""; }, /the user is 1000:1000/],
-    "a second label": [(b) => { b.Labels["com.example.extra"] = "1"; }, /label com.assistant.update=true and no other/],
-    "another label": [(b) => { b.Labels = { "com.assistant.backup": "true" }; }, /label com.assistant.update=true and no other/],
-    "no label": [(b) => { b.Labels = {}; }, /label com.assistant.update=true and no other/],
+    "a second label": [(b) => { b.Labels["com.example.extra"] = "1"; }, /label com.vera.update=true and no other/],
+    "another label": [(b) => { b.Labels = { "com.vera.backup": "true" }; }, /label com.vera.update=true and no other/],
+    "no label": [(b) => { b.Labels = {}; }, /label com.vera.update=true and no other/],
     "the bridge network": [(b) => { b.HostConfig.NetworkMode = "bridge"; }, /host's network/],
     "no network": [(b) => { b.HostConfig.NetworkMode = "none"; }, /host's network/],
     "a container that stays": [(b) => { b.HostConfig.AutoRemove = false; }, /removes itself/],
@@ -189,16 +189,16 @@ test("a create is refused, with a reason that says what an updater is, for every
   assert.deepEqual(created("rollback", (b) => { b.Cmd[2] = "update"; }), { allow: true });
 });
 
-test("the name is assistant-update-<16 hex>, and a create that carries none is not an updater's to accept", () => {
-  for (const name of ["assistant-update-xyz", "assistant-update-0123456789ABCDEF", "assistant-update-0123456789abcdef0", "assistant-update-", "assistant-update-0123456789abcde"]) {
-    assert.match(refusal(created("update", (b, item) => { item.url = `/v1.54/containers/create?name=${name}`; })), /is not an updater's \(assistant-update-<16 hex>\)/, name);
+test("the name is vera-update-<16 hex>, and a create that carries none is not an updater's to accept", () => {
+  for (const name of ["vera-update-xyz", "vera-update-0123456789ABCDEF", "vera-update-0123456789abcdef0", "vera-update-", "vera-update-0123456789abcde"]) {
+    assert.match(refusal(created("update", (b, item) => { item.url = `/v1.54/containers/create?name=${name}`; })), /is not an updater's \(vera-update-<16 hex>\)/, name);
   }
   // Without `name`, the create does not name an updater: the project's rules judge it, and a body of this shape is not the project's.
   const item = recorded("update");
   item.url = "/v1.54/containers/create";
   assert.equal(judge(item).allow, false);
   // The name of a backup's container or a compose service is not an updater's, and an updater body under it is refused by the rules that own that name.
-  for (const name of ["assistant-backup-0123456789abcdef", "assistant-pages", "assistant-librechat"]) {
+  for (const name of ["vera-backup-0123456789abcdef", "vera-pages", "vera-librechat"]) {
     const other = recorded("update");
     other.url = `/v1.54/containers/create?name=${name}`;
     assert.equal(judge(other).allow, false, name);
@@ -212,25 +212,25 @@ test("a guard given no update image refuses to create an updater, and says so", 
     const policy = fresh(env);
     assert.equal(policy.update, null);
     assert.match(refusal(judge(recorded("update"), policy)), /no update image: no updater container is started through it/);
-    assert.match(refusal(judge({ method: "POST", url: "/v1.54/containers/assistant-update-0123456789abcdef/start" }, policy)), /no update image/);
+    assert.match(refusal(judge({ method: "POST", url: "/v1.54/containers/vera-update-0123456789abcdef/start" }, policy)), /no update image/);
   }
   // An image with no root configured is a guard that cannot judge a root: it refuses, naming the configuration.
   assert.match(refusal(created("update", undefined, { ...ENV, DOCKER_GUARD_UPDATE_ROOT: "" })), /update configuration is unusable/);
-  for (const root of ["relative", "/", "/srv/assistant/", "/srv/../etc", "/srv/a:b"]) {
+  for (const root of ["relative", "/", "/srv/vera/", "/srv/../etc", "/srv/a:b"]) {
     assert.match(refusal(created("update", undefined, { ...ENV, DOCKER_GUARD_UPDATE_ROOT: root })), /update configuration is unusable/, root);
   }
   assert.match(updaterCreateProblem({ body: recorded("update").body, image: IMAGE, root: ROOT, tenant: "" }), /update configuration is unusable/);
 });
 
 test("an updater is started, waited on, inspected, read for its logs and removed; never exec'd into, stopped, killed or changed", () => {
-  const name = "assistant-update-0123456789abcdef";
-  const owns = { kind: "container", name, label: ["com.assistant.update", "true"], mutating: true };
+  const name = "vera-update-0123456789abcdef";
+  const owns = { kind: "container", name, label: ["com.vera.update", "true"], mutating: true };
   for (const [method, path] of [["POST", `/v1.54/containers/${name}/start`], ["POST", `/v1.54/containers/${name}/wait?condition=removed`], ["GET", `/v1.54/containers/${name}/json`], ["GET", `/v1.54/containers/${name}/logs?stdout=1&stderr=1`], ["DELETE", `/v1.54/containers/${name}?force=1`]]) {
     assert.deepEqual(judge({ method, url: path }), { allow: true, owns }, `${method} ${path}`);
   }
   assert.match(refusal(judge({ method: "POST", url: `/v1.54/containers/${name}/exec`, body: { Cmd: ["sh"], AttachStdout: true } })), /never exec'd into/);
   for (const verb of ["stop?t=10", "kill?signal=9", "kill"]) assert.match(refusal(judge({ method: "POST", url: `/v1.54/containers/${name}/${verb}` })), /not interrupted from the Settings service: the updater stops itself/, verb);
-  for (const [method, path] of [["POST", "restart"], ["POST", "pause"], ["POST", "unpause"], ["POST", "update"], ["POST", "rename?name=assistant-pages"], ["POST", "attach?stream=1&stdin=1"], ["POST", "resize?h=1&w=1"], ["GET", "top"], ["GET", "archive?path=/"], ["PUT", "archive?path=/"], ["POST", "start2"], ["GET", "start"], ["POST", "json"], ["POST", ""], ["PUT", ""]]) {
+  for (const [method, path] of [["POST", "restart"], ["POST", "pause"], ["POST", "unpause"], ["POST", "update"], ["POST", "rename?name=vera-pages"], ["POST", "attach?stream=1&stdin=1"], ["POST", "resize?h=1&w=1"], ["GET", "top"], ["GET", "archive?path=/"], ["PUT", "archive?path=/"], ["POST", "start2"], ["GET", "start"], ["POST", "json"], ["POST", ""], ["PUT", ""]]) {
     assert.match(refusal(judge({ method, url: `/v1.54/containers/${name}${path ? `/${path}` : ""}` })), /is not a call an updater makes|not interrupted/, `${method} ${path}`);
   }
   // The verdict is the same wherever the daemon's version prefix is, and for the name spelt with escapes.
@@ -249,13 +249,13 @@ test("an updater is started, waited on, inspected, read for its logs and removed
 });
 
 test("a verb on any other container is judged by the rules that were there before, not by the updater's", () => {
-  const stop = judge({ method: "POST", url: "/v1.54/containers/assistant-mongo/stop" });
+  const stop = judge({ method: "POST", url: "/v1.54/containers/vera-mongo/stop" });
   assert.equal(stop.allow, true);
   assert.deepEqual(stop.owns.label, ["com.docker.compose.project", "librechat"]);
-  for (const name of ["assistant-mongo", "assistant-updates", "assistant-backup-0123456789abcdef"]) {
+  for (const name of ["vera-mongo", "vera-updates", "vera-backup-0123456789abcdef"]) {
     const verdict = judge({ method: "POST", url: `/v1.54/containers/${name}/exec`, body: { Cmd: ["sh"] } });
     assert.doesNotMatch(verdict.reason ?? "", /updater/, name);
   }
   // The backup's containers are still the backup's: an updater's refusal of stop does not reach them.
-  assert.equal(judge({ method: "POST", url: "/v1.54/containers/assistant-backup-0123456789abcdef/stop" }, fresh({ ...ENV, DOCKER_GUARD_BACKUP_IMAGE: IMAGE })).allow, true);
+  assert.equal(judge({ method: "POST", url: "/v1.54/containers/vera-backup-0123456789abcdef/stop" }, fresh({ ...ENV, DOCKER_GUARD_BACKUP_IMAGE: IMAGE })).allow, true);
 });

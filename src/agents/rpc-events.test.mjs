@@ -83,7 +83,7 @@ test("titles: the command, the intent, tool and subject, an internal address who
   assert.equal(titleOf("read", { path: "src/a.ts" }), "read: src/a.ts");
   assert.equal(titleOf("read", { path: "skill://react" }), "skill://react");
   assert.equal(titleOf("web_search", { query: "omp rpc" }), "web_search: omp rpc");
-  assert.equal(titleOf("mcp__assistant_run_status", {}), "mcp__assistant_run_status");
+  assert.equal(titleOf("mcp__vera_run_status", {}), "mcp__vera_run_status");
   assert.equal(titleOf("eval", { cells: [{ language: "py", title: "sum", code: "1+1" }] }), "[py] sum\n1+1");
   assert.equal(inputLabel({ pattern: "a" }), "a");
   assert.equal(inputLabel({ x: 1 }), '{"x":1}');

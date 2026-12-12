@@ -46,7 +46,7 @@ async function main(argv) {
     // imported only now: the live tier's modules are used as they are, pointed at this head.
     process.env.LIBRECHAT_URL = stack.origin;
     process.env.LIBRECHAT_CREDS = stack.credsFile;
-    process.env.ASSISTANT_AGENTS_JSON = stack.agentsFile;
+    process.env.VERA_AGENTS_JSON = stack.agentsFile;
     const client = await import("./client.mjs");
     const transcript = await import("./transcript.mjs");
 

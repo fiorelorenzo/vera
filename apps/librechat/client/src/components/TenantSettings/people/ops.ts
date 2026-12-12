@@ -9,7 +9,7 @@ import type { ChangeRequest, Path } from '../types';
  * the person hears the problem as they type, in words, before they press anything.
  */
 
-/** In a role's `voices` or `connectors`: every one (`packages/core/capabilities.mjs`, `ALL`). */
+/** In a role's `voices` or `connectors`: every one (`src/tenant/capabilities.mjs`, `ALL`). */
 export const ALL = '*';
 
 /** The longest role name the form takes. The schema asks only for a non-empty text; a name worth showing in a card is short. */
@@ -20,7 +20,7 @@ export const ROLE_NAME_MAX = 40;
 const EMAIL =
   /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
 
-/** An email as the tenant file keeps it: trimmed and lowercase (`packages/core/capabilities.mjs`, `normalizeEmail`). */
+/** An email as the tenant file keeps it: trimmed and lowercase (`src/tenant/capabilities.mjs`, `normalizeEmail`). */
 export const normalizeEmail = (raw: string): string => raw.trim().toLowerCase();
 
 export const isEmail = (raw: string): boolean => EMAIL.test(normalizeEmail(raw));
@@ -37,7 +37,7 @@ export const ownerOf = (config: Record<string, any> | undefined): string | null 
 
 /**
  * The people of the installation, lowercase and sorted: its owner, the members of its roles and the owners of its servers. The same set the
- * Settings service gives a browser profile to (`peopleOf` in `packages/settings/browsers.mjs`), so an owner offered here is never refused there.
+ * Settings service gives a browser profile to (`peopleOf` in `src/services/settings/browsers.mjs`), so an owner offered here is never refused there.
  */
 export function peopleOf(config: Record<string, any> | undefined): string[] {
   const servers: Array<Record<string, any>> = Array.isArray(config?.servers) ? config.servers : [];
@@ -91,7 +91,7 @@ export type RoleNameProblem =
   | { kind: 'taken' };
 
 /**
- * Why `raw` cannot name a new role, or null: the schema's own refusals (`checkRoles` in `packages/core/tenant.mjs`: `user` and
+ * Why `raw` cannot name a new role, or null: the schema's own refusals (`checkRoles` in `src/tenant/tenant.mjs`: `user` and
  * `admin` in any case, `members` and `permissions`, a name already used in any case) plus the length limit above.
  */
 export function roleNameProblem(
@@ -123,7 +123,7 @@ export const grantsOf = (value: unknown): Capability[] =>
 
 // ---- what they see in Vera (LOR-696) -----------------------------------------------------------------------------
 
-/** The sections of the rail a role can be given, in the order a person reads them (`SECTIONS` in `packages/core/capabilities.mjs`). */
+/** The sections of the rail a role can be given, in the order a person reads them (`SECTIONS` in `src/tenant/capabilities.mjs`). */
 export const SECTIONS = [
   'agents',
   'skills',
@@ -142,7 +142,7 @@ export const orderSections = (list: readonly string[]): Section[] =>
 
 /**
  * The sections a role holds as the file says it: its list, or every section when it lists none (an unset list is what everyone
- * had before the list existed, `packages/core/capabilities.mjs`).
+ * had before the list existed, `src/tenant/capabilities.mjs`).
  */
 export const sectionsHeld = (value: unknown): Section[] =>
   Array.isArray(value) ? orderSections(value as string[]) : [...SECTIONS];

@@ -15,7 +15,7 @@ const KEY_READERS = new Set(["src/secrets/identity-service.mjs", "src/secrets/id
 // Not followed: read only to render files (the CLI's render, the env render), or only when a run asks for a GitHub token (which only dispatch does).
 const NOT_AT_RUN_TIME = new Set(["src/render/render-env.mjs", "src/cli/lib/render.mjs", "src/tenant/github-settings.mjs"]);
 // A service that runs the CLI runs one of its commands, and the CLI's entry imports every command: its closure says nothing about that one.
-const CLI = "src/cli/bin/assistant.mjs";
+const CLI = "src/cli/bin/veractl.mjs";
 
 /** The product files a script imports, transitively (relative specifiers). */
 function closure(entry) {
@@ -36,7 +36,7 @@ function closure(entry) {
 }
 
 const mountsKey = (service) =>
-  (service.volumes ?? []).some((volume) => String(volume).endsWith(":/run/assistant/identity.key:ro") || /^\$\{ASSISTANT_HOME[^}]*\}:\$\{ASSISTANT_HOME/.test(String(volume)));
+  (service.volumes ?? []).some((volume) => String(volume).endsWith(":/run/vera/identity.key:ro") || /^\$\{VERA_HOME[^}]*\}:\$\{VERA_HOME/.test(String(volume)));
 
 test("every compose service whose code reads the identity key is given it", () => {
   const missing = [];

@@ -1,4 +1,4 @@
-// LOR-634: `assistant config` and `assistant apply`, the operator's side of the versioned configuration. They run the same code
+// LOR-634: `veractl config` and `veractl apply`, the operator's side of the versioned configuration. They run the same code
 // the Settings service does, so the cases here are the wiring: what is printed, who a commit is credited to, that an import is
 // validated and applied like a change, and that a dry run writes nothing.
 import "./scratch-home.fixture.mjs";
@@ -23,11 +23,11 @@ function scratch(t) {
   mkdirSync(join(tenants, "homebase", "prompts"), { recursive: true });
   cpSync(FIXTURE, join(tenants, "homebase", "tenant.yaml"));
   const saved = { ...process.env };
-  process.env.ASSISTANT_TENANTS_ROOT = tenants;
-  process.env.ASSISTANT_STATE_DIR = join(dir, "state");
-  delete process.env.ASSISTANT_TENANT_DIR;
+  process.env.VERA_TENANTS_ROOT = tenants;
+  process.env.VERA_STATE_DIR = join(dir, "state");
+  delete process.env.VERA_TENANT_DIR;
   t.after(() => {
-    for (const key of ["ASSISTANT_TENANTS_ROOT", "ASSISTANT_STATE_DIR", "ASSISTANT_TENANT_DIR"]) {
+    for (const key of ["VERA_TENANTS_ROOT", "VERA_STATE_DIR", "VERA_TENANT_DIR"]) {
       if (saved[key] === undefined) delete process.env[key];
       else process.env[key] = saved[key];
     }

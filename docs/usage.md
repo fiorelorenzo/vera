@@ -175,13 +175,13 @@ the devices of whoever the reading is about (`pushToEveryDevice`, the path the e
 (the text names the account, `Claude plan (ada@example.com) is at 80% of its 5-hour window`), the shared omp credential's and the allowance's to
 every administrator, titled with the persona, opening
 `/settings?area=usage`. A reading that crosses two thresholds at once sends one alert, for the higher, and remembers both. What was sent is
-kept in `alerts.json` beside the guard's log (`~/.local/state/assistant-budget/`), keyed by provider, person, account and window; a window is the
+kept in `alerts.json` beside the guard's log (`~/.local/state/vera-budget/`), keyed by provider, person, account and window; a window is the
 reset time rounded to five minutes, and one with no reset time begins again when use falls under the lowest threshold. A push that fails is
 not remembered and is tried on the next run. Nothing is ever stopped (LOR-440).
 
 **To the head.** Each run leaves `{ at, alerts, readings }` in `usage-windows.json` in the push directory the head mounts
-(`ASSISTANT_PUSH_STATE`, `TENANT_PUSH_DIR` in the container). The ledger side of the budget needs the head's database: `mongoUri()`
-(`ASSISTANT_MONGO_URI`, `MONGO_PASSWORD_FILE`, else the devbox's loopback address).
+(`VERA_PUSH_STATE`, `TENANT_PUSH_DIR` in the container). The ledger side of the budget needs the head's database: `mongoUri()`
+(`VERA_MONGO_URI`, `MONGO_PASSWORD_FILE`, else the devbox's loopback address).
 
 ### `GET /api/tenant/usage/windows`
 

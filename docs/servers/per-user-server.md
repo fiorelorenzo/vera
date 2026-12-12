@@ -40,7 +40,7 @@ block makes the connection user-scoped (`requiresUserScopedConnection`,
   list. A server of the same name on two tenants is two clients, with two apps and two credential
   roots, never shared.
 
-Pin the redirect URL explicitly in the tenant (`assistant render librechat --tenant <id>` prints
+Pin the redirect URL explicitly in the tenant (`veractl render librechat --tenant <id>` prints
 it: `https://<domain>/api/mcp/<server>/oauth/callback`, the value the fork derives from
 `DOMAIN_SERVER`), so the string registered at the vendor and the string sent cannot quietly
 diverge.
@@ -65,7 +65,7 @@ runbook: a `tools/call`, never the `Initialized` banner (`docs/cli.md`).
 ## 2. A personal token minted by the person
 
 When the vendor offers a self-service token page, the bearer is a PERSONAL token labelled for the
-assistant, revocable from that page without touching any other consumer. It is NEVER the service
+Vera, revocable from that page without touching any other consumer. It is NEVER the service
 token that sees everybody: what a call can see is then decided by the token's owner and never by
 what the caller declares. Proof that a call carried this credential and not the session is the
 token's `lastUsedAt` moving on the settings page. A read-only surface that is generated from the

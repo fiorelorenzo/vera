@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The loader of the coding-agent surfaces (LOR-718): three dots in the app's accent that swell and fade in a slow wave, one
  * after the other. It says "an agent is at work" wherever a state icon, a row mark or a pill needs one, and replaces the

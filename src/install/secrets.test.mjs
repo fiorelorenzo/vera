@@ -40,7 +40,7 @@ test("every credential file is 0600 in a 0700 directory, nothing is overwritten,
       { ref: "D", file: "d.secret", recipe: "vapid-public" },
       { ref: "E", file: "e.token", recipe: "derived-browser-token" },
     ];
-    const first = ensureCredentials({ dir, plan, given: { B: "typed-by-person" }, vapid: "PUBLICKEY", browser: { id: "assistant", masterFile: "browser-master" }, rng });
+    const first = ensureCredentials({ dir, plan, given: { B: "typed-by-person" }, vapid: "PUBLICKEY", browser: { id: "vera", masterFile: "browser-master" }, rng });
     assert.deepEqual(first, { created: ["A", "B", "C", "D", "E"], kept: [], unset: ["C"] });
     assert.equal(mode(dir), 0o700);
     for (const f of ["a.secret", "b.secret", "c.secret", "d.secret", "e.token", "browser-master"]) assert.equal(mode(join(dir, f)), 0o600, f);
@@ -49,14 +49,14 @@ test("every credential file is 0600 in a 0700 directory, nothing is overwritten,
     assert.equal(readFileSync(join(dir, "d.secret"), "utf8").trim(), "PUBLICKEY");
     // The browser bearer is the HMAC of the master the container harness derives, so the voice's mount and the container agree.
     const master = readFileSync(join(dir, "browser-master"), "utf8").trim();
-    assert.equal(readFileSync(join(dir, "e.token"), "utf8").trim(), deriveToken(master, { tenantId: "assistant", profile: "chat" }));
+    assert.equal(readFileSync(join(dir, "e.token"), "utf8").trim(), deriveToken(master, { tenantId: "vera", profile: "chat" }));
 
     // A second run keeps all of it, even when asked for another value.
     const before = readFileSync(join(dir, "a.secret"), "utf8");
-    const second = ensureCredentials({ dir, plan, given: { B: "another", C: "now-given" }, vapid: "OTHER", browser: { id: "assistant", masterFile: "browser-master" } });
+    const second = ensureCredentials({ dir, plan, given: { B: "another", C: "now-given" }, vapid: "OTHER", browser: { id: "vera", masterFile: "browser-master" } });
     assert.deepEqual(second, { created: ["C"], kept: ["A", "B", "D", "E"], unset: [] }, "a marker left for later is replaced once a value is given; nothing else is touched");
     assert.equal(readFileSync(join(dir, "c.secret"), "utf8"), "now-given\n");
-    const third = ensureCredentials({ dir, plan, given: { C: "again" }, vapid: "OTHER", browser: { id: "assistant", masterFile: "browser-master" } });
+    const third = ensureCredentials({ dir, plan, given: { C: "again" }, vapid: "OTHER", browser: { id: "vera", masterFile: "browser-master" } });
     assert.deepEqual(third.created, [], "a real value is never replaced");
     assert.equal(readFileSync(join(dir, "c.secret"), "utf8"), "now-given\n");
     // A marker that is still a marker is kept and still reported.
@@ -85,10 +85,10 @@ test("a recipe that needs something it was not given fails naming it", () => {
 test("LOR-768: a browser voice's bearer is derived for that voice, so its mount and its container agree", () => {
   const dir = join(mkdtempSync(join(tmpdir(), "secrets-")), "tenant");
   try {
-    ensureCredentials({ dir, plan: [{ ref: "A", file: "a.token", recipe: "derived-browser-token", profile: "seaview" }, { ref: "B", file: "b.token", recipe: "derived-browser-token" }], browser: { id: "assistant", masterFile: "browser-master" } });
+    ensureCredentials({ dir, plan: [{ ref: "A", file: "a.token", recipe: "derived-browser-token", profile: "seaview" }, { ref: "B", file: "b.token", recipe: "derived-browser-token" }], browser: { id: "vera", masterFile: "browser-master" } });
     const master = readFileSync(join(dir, "browser-master"), "utf8").trim();
-    assert.equal(readFileSync(join(dir, "a.token"), "utf8").trim(), deriveToken(master, { tenantId: "assistant", profile: "seaview" }));
-    assert.equal(readFileSync(join(dir, "b.token"), "utf8").trim(), deriveToken(master, { tenantId: "assistant", profile: "chat" }), "no voice named: the chat voice's");
+    assert.equal(readFileSync(join(dir, "a.token"), "utf8").trim(), deriveToken(master, { tenantId: "vera", profile: "seaview" }));
+    assert.equal(readFileSync(join(dir, "b.token"), "utf8").trim(), deriveToken(master, { tenantId: "vera", profile: "chat" }), "no voice named: the chat voice's");
   } finally {
     rmSync(join(dir, ".."), { recursive: true, force: true });
   }
@@ -98,7 +98,7 @@ test("LOR-768: a browser bearer made from another master is made again from the 
   const dir = join(mkdtempSync(join(tmpdir(), "secrets-")), "tenant");
   try {
     const plan = [{ ref: "A", file: "a.token", recipe: "derived-browser-token", profile: "chat" }, { ref: "B", file: "b.token", recipe: "derived-browser-token", profile: "work" }];
-    const browser = { id: "assistant", masterFile: "browser-master" };
+    const browser = { id: "vera", masterFile: "browser-master" };
     ensureCredentials({ dir, plan, browser });
     // A restore puts the master of the copy over the one this directory had, and the bearers made from the old one are now wrong.
     const was = readFileSync(join(dir, "a.token"), "utf8");
@@ -106,7 +106,7 @@ test("LOR-768: a browser bearer made from another master is made again from the 
     const again = ensureCredentials({ dir, plan, browser });
     assert.deepEqual(again, { created: ["A", "B"], kept: [], unset: [] });
     assert.notEqual(readFileSync(join(dir, "a.token"), "utf8"), was);
-    assert.equal(readFileSync(join(dir, "a.token"), "utf8").trim(), deriveToken(`${"restored-master-".padEnd(40, "m")}`, { tenantId: "assistant", profile: "chat" }));
+    assert.equal(readFileSync(join(dir, "a.token"), "utf8").trim(), deriveToken(`${"restored-master-".padEnd(40, "m")}`, { tenantId: "vera", profile: "chat" }));
     assert.equal(mode(join(dir, "a.token")), 0o600);
     assert.deepEqual(ensureCredentials({ dir, plan, browser }), { created: [], kept: ["A", "B"], unset: [] }, "a bearer that agrees with the master is kept");
   } finally {

@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY (LOR-920). Never goes upstream: see docs/fork.md.
  *
- * The head's client of the skills service's per-person library (`/v1/library/`, `packages/skills/library-http.mjs`). It is how the
+ * The head's client of the skills service's per-person library (`/v1/library/`, `src/services/skills/library-http.mjs`). It is how the
  * head's own skills page writes, reads and removes a person's OWN skills: the service owns the files (a git working copy, a lint
  * gate, a history), the head signs WHO is asking (`tenantIdentity.js`, audience `skills`, the same signing the team-skills proxy in
  * `routes/tenantTeamSkills.js` uses) and never sends a person it did not take from the verified session. The bearer is the

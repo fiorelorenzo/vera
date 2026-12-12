@@ -1,4 +1,4 @@
-// LOR-766: what `assistant doctor` says about the servers of a standalone install: it fails, with the server's name, when one names a port or a path of the
+// LOR-766: what `veractl doctor` says about the servers of a standalone install: it fails, with the server's name, when one names a port or a path of the
 // box underneath; and a hosted Google account is proved by the process answering, not by the head's credential.
 import { test } from "node:test";
 import assert from "node:assert/strict";

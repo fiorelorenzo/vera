@@ -5,7 +5,7 @@
 //               open the link" and "he is driving": nothing here can tell the two apart, so
 //               every rule that cares (LOR-519) treats them as one.
 //   resumed     he answered; the link was revoked and the run went on.
-//   closed      closed without his answer (the assistant's `end_handoff`, or a setup failure).
+//   closed      closed without his answer (Vera's `end_handoff`, or a setup failure).
 //   expired     the deadline passed with no answer; the link was revoked.
 //   interrupted the process that asked for it is gone (a restart, a kill, a reboot), so nothing
 //               is left to wait for his answer; the link was revoked by whoever noticed.
@@ -86,7 +86,7 @@ export function ownerReplaced(record, opts) {
   return !now || now.bootId !== record.owner.bootId || now.start !== record.owner.start;
 }
 
-/** The open handoffs, for `assistant doctor`: today the slot holds at most one. */
+/** The open handoffs, for `veractl doctor`: today the slot holds at most one. */
 export function openHandoffs(record) {
   return isOpen(record) ? [record] : [];
 }

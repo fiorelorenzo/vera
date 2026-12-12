@@ -15,7 +15,7 @@ const { identityHeaders } = require('~/server/services/tenantIdentity');
  * The guard requires a shared key (`BROWSER_GATE_KEY`, header `x-browser-gate-key`); without it nothing is sent
  * and an error is logged, which has the same result as a lost report.
  *
- * TENANT-ONLY (LOR-637): the report also carries the answering person's signed identity (`x-assistant-identity`,
+ * TENANT-ONLY (LOR-637): the report also carries the answering person's signed identity (`x-vera-identity`,
  * aud `escalation`), taken from the session (`req.user`) and never from the body; the guard
  * accepts a decision only from the user it asked. An unsignable session sends none and the guard refuses.
  * The `userId` body field stays.

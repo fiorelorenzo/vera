@@ -7,12 +7,12 @@ import { dirname, join } from "node:path";
 // `home` is the home `~` expands against. On the compose profile the skills service runs as the services' home, not the
 // administrator's, so every caller outside that service passes `svcHomeFor(tenant, env)`.
 export function skillsDirFor(tenant, home = homedir()) {
-  const configured = tenant.skills?.dir ?? `~/.local/share/assistant/${tenant.id}/skills`;
+  const configured = tenant.skills?.dir ?? `~/.local/share/vera/${tenant.id}/skills`;
   return configured === "~" || configured.startsWith("~/") ? join(home, configured.slice(1)) : configured;
 }
 
-// The home the skills service resolves `~` against: the services' home (`ASSISTANT_SVC_HOME`, else the
+// The home the skills service resolves `~` against: the services' home (`VERA_SVC_HOME`, else the
 // directory called `home` beside the administrator's, as `composeProfileLines` defaults it).
 export function skillsHomeFor(env = process.env, home = homedir()) {
-  return env.ASSISTANT_SVC_HOME ?? join(dirname(home), "home");
+  return env.VERA_SVC_HOME ?? join(dirname(home), "home");
 }

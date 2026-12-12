@@ -22,7 +22,7 @@ import { censusOf, indexFileFor, reconcileIndex, secretRoots } from "./secret-ce
 const PASS = { passphrase: "a long enough passphrase" };
 const OWNER = "owner@example.test";
 const MEMBER = "member@example.test";
-const ID = "assistant";
+const ID = "vera";
 
 // Invented per run (AGENTS.md: a secret-shaped literal in a test is a finding).
 const fake = (name) => `fx-${name}-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
@@ -30,12 +30,12 @@ const fake = (name) => `fx-${name}-${Math.random().toString(36).slice(2)}${Math.
 const header = (ref) => ({ kind: "header", header: "Authorization", ref, scheme: "Bearer" });
 const server = (name, url, extra = {}) => ({ name, transport: { kind: "streamable-http", url }, auth: { kind: "none" }, chatMenu: false, timeout: 60000, identity: name, ...extra });
 
-/** An installation before its index is written: the layout of `assistant install`, a tenant that uses every store, every sealed value under the one key. */
+/** An installation before its index is written: the layout of `veractl install`, a tenant that uses every store, every sealed value under the one key. */
 function realInstall(root = mkdtempSync(join(tmpdir(), "census-"))) {
   const home = join(root, "admin");
   const svc = join(root, "home");
-  const state = join(home, ".local/state/assistant", ID);
-  const config = join(home, ".config/assistant");
+  const state = join(home, ".local/state/vera", ID);
+  const config = join(home, ".config/vera");
   const product = join(root, "product");
   const clients = join(config, "credentials");
   const creds = join(clients, ID);
@@ -44,14 +44,14 @@ function realInstall(root = mkdtempSync(join(tmpdir(), "census-"))) {
   writeFileSync(join(product, "deploy/compose/compose.yml"), "name: librechat\nservices:\n  mongodb:\n    image: mongo:8.0.20\nvolumes:\n  librechat-data:\n");
   for (const dir of [join(state, "data"), join(state, "push"), join(state, "settings"), tenantDir, creds, join(creds, "secrets"), join(clients, "shared"), join(svc, ".local/state")]) mkdirSync(dir, { recursive: true });
   writeFileSync(join(state, "compose.env"), [
-    `ASSISTANT_STATE=${state}`, `ASSISTANT_REPO=${product}`, `ASSISTANT_DATA=${join(state, "data")}`, `ASSISTANT_PUSH_STATE=${join(state, "push")}`,
-    `ASSISTANT_SKILLS=${join(state, "skills-none")}`, `ASSISTANT_ARTIFACTS=${join(state, "artifacts-none")}`,
-    `ASSISTANT_HOME=${home}`, `ASSISTANT_SVC_HOME=${svc}`, `ASSISTANT_CONFIG_HOME=${config}`, `ASSISTANT_TENANT_ID=${ID}`,
-    `ASSISTANT_TENANT_DIR=${tenantDir}`, `ASSISTANT_CLIENTS_DIR=${clients}`,
-    "ASSISTANT_DB_URI=mongodb://assistant:pw@127.0.0.1:27018/LibreChat?authSource=admin", "ASSISTANT_SERVICES_IMAGE=services:test",
+    `VERA_STATE=${state}`, `VERA_REPO=${product}`, `VERA_DATA=${join(state, "data")}`, `VERA_PUSH_STATE=${join(state, "push")}`,
+    `VERA_SKILLS=${join(state, "skills-none")}`, `VERA_ARTIFACTS=${join(state, "artifacts-none")}`,
+    `VERA_HOME=${home}`, `VERA_SVC_HOME=${svc}`, `VERA_CONFIG_HOME=${config}`, `VERA_TENANT_ID=${ID}`,
+    `VERA_TENANT_DIR=${tenantDir}`, `VERA_CLIENTS_DIR=${clients}`,
+    "VERA_DB_URI=mongodb://vera:pw@127.0.0.1:27018/LibreChat?authSource=admin", "VERA_SERVICES_IMAGE=services:test",
   ].join("\n") + "\n");
 
-  const env = { ASSISTANT_CLIENTS_DIR: clients, ASSISTANT_VAULT_KEY_FILE: join(config, "vault.key"), ASSISTANT_STATE_DIR: state, ASSISTANT_DATA: join(state, "data") };
+  const env = { VERA_CLIENTS_DIR: clients, VERA_VAULT_KEY_FILE: join(config, "vault.key"), VERA_STATE_DIR: state, VERA_DATA: join(state, "data") };
   const key = loadVaultKey({ env, create: true });
   const values = new Map(); // id -> { value, aad }
   const sealedOld = (id, value, aad, path) => {
@@ -60,7 +60,7 @@ function realInstall(root = mkdtempSync(join(tmpdir(), "census-"))) {
   };
 
   // The tenant: connector credentials (sealed, bare, in the shared folder), machine keys of every class and type, and hosted accounts.
-  const tenant = buildTenant({ domain: "assistant.example.test", adminEmail: "admin@assistant.example.test", id: ID });
+  const tenant = buildTenant({ domain: "vera.example.test", adminEmail: "admin@vera.example.test", id: ID });
   tenant.servers.push(
     server("gws-work", "http://127.0.0.1:8772/mcp", { hosted: { kind: "google-workspace", clientFile: "google-oauth-work.pat", email: "work@example.test" } }),
     server("openwa", "http://127.0.0.1:2785/mcp", { owner: OWNER, auth: header("OPENWA_API_KEY"), hosted: { kind: "openwa", account: "owner", adminKeyFile: "openwa-admin.key" } }),
@@ -190,7 +190,7 @@ test("the migration at the service's start writes the index and changes no value
     assert.ok(!plain.includes(value) && !raw.includes(value), "no value in the index");
     for (const part of value.split(/[=\n]/)) if (part.startsWith("fx-")) assert.ok(!plain.includes(part), "no part of a value in the index");
   }
-  assert.ok(!plain.includes("assistant-vault:"), "no envelope in the index");
+  assert.ok(!plain.includes("vera-vault:"), "no envelope in the index");
   assert.deepEqual(index.sealing(), { kid: keyId(loadVaultKey({ env: fx.env })) });
   assert.equal(statSync(indexFileFor(fx.settingsDir)).mode & 0o777, 0o600);
 });
@@ -244,7 +244,7 @@ test("nothing is stored twice: after a rekey every envelope is in one file once,
     }
   };
   walk(fx.home);
-  const envelopes = [...texts.values()].flatMap((text) => text.match(/assistant-vault:v\d:[A-Za-z0-9_:-]+/g) ?? []);
+  const envelopes = [...texts.values()].flatMap((text) => text.match(/vera-vault:v\d:[A-Za-z0-9_:-]+/g) ?? []);
   assert.equal(new Set(envelopes).size, envelopes.length, "no envelope is in two places");
   for (const [id, { value }] of fx.values) {
     const holders = [...texts].filter(([, text]) => text.includes(value.split("\n")[0]));

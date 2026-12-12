@@ -23,7 +23,7 @@ case "$1" in
     cat > /dev/null
     mkdir -p "$DOCKER_CONFIG"; echo '{"auths":{"r.example":{"auth":"x"}}}' > "$DOCKER_CONFIG/config.json"
     echo "LOGIN-DIR $DOCKER_CONFIG" >> "${log}"; exit 0 ;;
-  image) echo "r.example/team/assistant-services@sha256:\${FAKE_DIGEST:-aaaa}"; exit 0 ;;
+  image) echo "r.example/team/vera-services@sha256:\${FAKE_DIGEST:-aaaa}"; exit 0 ;;
   run)
     case "$*" in
       *"--entrypoint sh"*) exit 0 ;;
@@ -41,7 +41,7 @@ function run(env, args = []) {
   const d = fakeDocker(dir);
   const r = spawnSync("sh", [SCRIPT, "--root", join(dir, "root"), "--registry", "r.example/team", "--version", "9", ...args], {
     encoding: "utf8",
-    env: { PATH: `${d.bin}:${process.env.PATH}`, HOME: dir, ASSISTANT_REGISTRY_USER: "u", ASSISTANT_REGISTRY_TOKEN: "tok-xyz", ...env },
+    env: { PATH: `${d.bin}:${process.env.PATH}`, HOME: dir, VERA_REGISTRY_USER: "u", VERA_REGISTRY_TOKEN: "tok-xyz", ...env },
   });
   const log = existsSync(d.log) ? readFileSync(d.log, "utf8") : "";
   return { dir, r, log };
@@ -68,8 +68,8 @@ test("the registry login is in a private temporary directory the installer can r
 test("what the project runs is the digest of what was pulled", { skip: SKIP_NO_SOCKET }, () => {
   const { dir, log } = run({ FAKE_DIGEST: "beef" });
   try {
-    assert.match(log, /ASSISTANT_SERVICES_IMAGE=r\.example\/team\/assistant-services@sha256:beef/);
-    assert.match(log, /ASSISTANT_WORKER_IMAGE=r\.example\/team\/assistant-services@sha256:beef/);
+    assert.match(log, /VERA_SERVICES_IMAGE=r\.example\/team\/vera-services@sha256:beef/);
+    assert.match(log, /VERA_WORKER_IMAGE=r\.example\/team\/vera-services@sha256:beef/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -78,7 +78,7 @@ test("the script parses", () => {
 });
 
 /** The arguments of the one `docker run` that starts the installer's container. */
-const installerRun = (log) => log.split("\n").filter((l) => l.startsWith("ARGS run") && l.includes("node src/cli/bin/assistant.mjs")).at(-1) ?? "";
+const installerRun = (log) => log.split("\n").filter((l) => l.startsWith("ARGS run") && l.includes("node src/cli/bin/veractl.mjs")).at(-1) ?? "";
 
 test("`backup` runs the backup command in the installer's container, with the output directory made for the installer's user and mounted, the key file's directory mounted, and the secret file read-only", { skip: SKIP_NO_SOCKET }, () => {
   const probe = mkdtempSync(join(tmpdir(), "install-sh-args-"));
@@ -86,7 +86,7 @@ test("`backup` runs the backup command in the installer's container, with the ou
     const pass = join(probe, "pass");
     writeFileSync(pass, "a long passphrase\n");
     const out = join(probe, "copies");
-    const keys = join(probe, "keys", "assistant.key");
+    const keys = join(probe, "keys", "vera.key");
     const second = (() => {
       const d = mkdtempSync(join(tmpdir(), "install-sh-"));
       const fake = fakeDocker(d);
@@ -99,7 +99,7 @@ test("`backup` runs the backup command in the installer's container, with the ou
     try {
       assert.equal(second.res.status, 0, second.res.stderr);
       const line = installerRun(second.log);
-      assert.match(line, /assistant\.mjs backup --root [^ ]+ --out [^ ]+\/copies --new-key-file [^ ]+\/keys\/assistant\.key --passphrase-file \/run\/install-secrets\/1$/);
+      assert.match(line, /veractl\.mjs backup --root [^ ]+ --out [^ ]+\/copies --new-key-file [^ ]+\/keys\/vera\.key --passphrase-file \/run\/install-secrets\/1$/);
       assert.ok(!line.includes(" install "), "it is not the installer's own command");
       assert.match(line, new RegExp(`-v ${out}:${out}`), "the directory the copies go to is the same path inside");
       assert.match(line, new RegExp(`-v ${dirname(keys)}:${dirname(keys)}`), "so is the directory the new key is written to");
@@ -115,7 +115,7 @@ test("`restore` mounts the archive it names read-only and takes a flag's value f
   const probe = mkdtempSync(join(tmpdir(), "install-sh-args-"));
   const d = mkdtempSync(join(tmpdir(), "install-sh-"));
   try {
-    const archive = join(probe, "assistant-vera-20261101T030000Z.asbk");
+    const archive = join(probe, "vera-vera-20261101T030000Z.asbk");
     const key = join(probe, "key");
     writeFileSync(archive, "x");
     writeFileSync(key, "0".repeat(64));
@@ -126,7 +126,7 @@ test("`restore` mounts the archive it names read-only and takes a flag's value f
     });
     assert.equal(res.status, 0, res.stderr);
     const line = installerRun(readFileSync(fake.log, "utf8"));
-    assert.match(line, /assistant\.mjs restore --root [^ ]+ --tenant vera \/run\/install-secrets\/1 --key-file \/run\/install-secrets\/2 --force$/);
+    assert.match(line, /veractl\.mjs restore --root [^ ]+ --tenant vera \/run\/install-secrets\/1 --key-file \/run\/install-secrets\/2 --force$/);
     assert.match(line, new RegExp(`-v ${archive}:/run/install-secrets/1:ro`));
     assert.match(line, new RegExp(`-v ${key}:/run/install-secrets/2:ro`));
     const missing = spawnSync("sh", [SCRIPT, "--root", join(d, "root"), "--registry", "r.example/team", "--version", "9", "restore", join(probe, "nothing.asbk")], { encoding: "utf8", env: { PATH: `${fake.bin}:${process.env.PATH}`, HOME: d } });

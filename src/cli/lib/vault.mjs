@@ -1,4 +1,4 @@
-// `assistant vault status|rekey --tenant <id>` (LOR-1148): what the installation's vault holds, and moving every secret to a new vault key.
+// `veractl vault status|rekey --tenant <id>` (LOR-1148): what the installation's vault holds, and moving every secret to a new vault key.
 //
 //   status                 every secret the installation holds (the index of `src/secrets/secret-index.mjs`), how each is sealed (the envelope's version and the key it names, or
 //                          "plain" for a value held as it was put there, or "container" for what a hosted container keeps itself), and the keys of the ring. Reads; changes nothing.
@@ -13,7 +13,7 @@ import { censusOf, indexFileFor, secretRoots, settingsDirOf } from "../../servic
 import { CliError } from "./errors.mjs";
 import { resolveTenant } from "./tenant-resolve.mjs";
 
-const USAGE = "usage: assistant vault status --tenant <id> [--json]\n       assistant vault rekey --tenant <id> [--drop-old] [--json]\n       assistant vault drop-old-keys --tenant <id>";
+const USAGE = "usage: veractl vault status --tenant <id> [--json]\n       veractl vault rekey --tenant <id> [--drop-old] [--json]\n       veractl vault drop-old-keys --tenant <id>";
 
 function parse(argv) {
   const [sub, ...rest] = argv;
@@ -49,7 +49,7 @@ export async function runVaultCommand(argv, { out = console.log, env = process.e
     if (flags.json) out(JSON.stringify(status, null, 2));
     else {
       out(`vault of ${tenant.id}: ${status.counts.total} secrets; active key ${status.active ?? "none yet"}${status.retired.length ? `, retired ${status.retired.join(", ")}` : ""}`);
-      if (status.rekeyUnderWay) out(`a rekey is under way (${status.rekeyUnderWay.from} to ${status.rekeyUnderWay.to}): run \`assistant vault rekey --tenant ${tenant.id}\` to finish it`);
+      if (status.rekeyUnderWay) out(`a rekey is under way (${status.rekeyUnderWay.from} to ${status.rekeyUnderWay.to}): run \`veractl vault rekey --tenant ${tenant.id}\` to finish it`);
       for (const row of status.rows) out(`  ${row.id.padEnd(48)} ${row.type.padEnd(15)} ${row.class.padEnd(9)} ${describe(row)}`);
       const { counts } = status;
       out(`sealed ${counts.vault}, plain ${counts.plain}, no value ${counts.none}, aliases ${counts.alias}, held by containers ${counts.container}${counts.unknownKey ? `, ${counts.unknownKey} under a key this installation does not hold` : ""}`);
@@ -79,9 +79,9 @@ export async function runVaultCommand(argv, { out = console.log, env = process.e
       out(`${report.rekeyed} moved, ${report.current} already on the key, ${report.skipped} not sealed by the vault (plain, aliases, held by containers)`);
       for (const failure of report.failed) out(`  FAILED ${failure.id}: ${failure.error}`);
       for (const id of report.leftover) out(`  NOT ON THE NEW KEY ${id}`);
-      if (report.failed.length || report.leftover.length) out(`the old key is kept; fix what is listed and run \`assistant vault rekey --tenant ${tenant.id}\` again`);
+      if (report.failed.length || report.leftover.length) out(`the old key is kept; fix what is listed and run \`veractl vault rekey --tenant ${tenant.id}\` again`);
       else if (report.dropped.length) out(`the retired key${report.dropped.length === 1 ? "" : "s"} ${report.dropped.join(", ")} removed from the ring`);
-      else if (report.rotated || report.resumed) out(`the old key is kept in vault-keys/ (a backup made before this needs it); remove it with \`assistant vault drop-old-keys --tenant ${tenant.id}\` once you have a new backup`);
+      else if (report.rotated || report.resumed) out(`the old key is kept in vault-keys/ (a backup made before this needs it); remove it with \`veractl vault drop-old-keys --tenant ${tenant.id}\` once you have a new backup`);
     }
   }
   return report.failed.length || report.leftover.length ? 1 : 0;

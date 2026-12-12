@@ -1,7 +1,7 @@
-// `assistant sync [--write] [--record] --tenant <id>` (LOR-373). A thin wrapper: it resolves
+// `veractl sync [--write] [--record] --tenant <id>` (LOR-373). A thin wrapper: it resolves
 // the tenant the same way every other command does (so the same three absent-submodule states
 // are reported the same way, before ever spawning a subprocess), then hands
-// `src/render/sync-agents.mjs` its own `ASSISTANT_TENANT_DIR` and forwards the two flags it
+// `src/render/sync-agents.mjs` its own `VERA_TENANT_DIR` and forwards the two flags it
 // understands. No agent-sync logic is duplicated here; that script owns all of it.
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
@@ -30,10 +30,10 @@ export function runSync({ repoRoot, tenant: tenantId, write = false, record = fa
   // agent map next to it (agents.json in the state dir), never the checked-in file.
   const outDir = out ?? defaultOutDir(tenantId);
   const config = join(outDir, "librechat.yaml");
-  log(`running: node ${cliArgs.join(" ")} (ASSISTANT_TENANT_DIR=${tenantDir}, LIBRECHAT_CONFIG=${config})`);
+  log(`running: node ${cliArgs.join(" ")} (VERA_TENANT_DIR=${tenantDir}, LIBRECHAT_CONFIG=${config})`);
   const result = spawnSync(process.execPath, cliArgs, {
     stdio: "inherit",
-    env: { ...process.env, ASSISTANT_TENANT_DIR: tenantDir, LIBRECHAT_CONFIG: config },
+    env: { ...process.env, VERA_TENANT_DIR: tenantDir, LIBRECHAT_CONFIG: config },
   });
   if (result.error) throw new CliError(`failed to run sync-agents.mjs: ${result.error.message}`, { exitCode: 1 });
   return { exitCode: result.status ?? 1 };

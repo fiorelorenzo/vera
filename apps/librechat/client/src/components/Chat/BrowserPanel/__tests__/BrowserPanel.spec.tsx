@@ -942,25 +942,34 @@ describe('the panel: what a person can do', () => {
     expect(screen.queryByTestId('screen-view')).toBeNull();
   });
 
-  it('never shows a screen for a handoff the assistant or a worker holds, and says so', () => {
+  it("takes the screen of a handoff the person's agent, a voice or a run opened: the button is on, says so, and opens it (LOR-1210)", () => {
     renderPanel(body({ state: heldState('other') }));
     expect(screen.queryByTestId('screen-view')).toBeNull();
+    const button = screen.getByRole('button', { name: 'Prendi il controllo' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    expect(screen.getByRole('status').textContent).toBe(
+      "Su questo profilo c'è un handoff aperto. Prendendo il controllo si apre il suo schermo.",
+    );
+    expect(button.getAttribute('aria-describedby')).toBe(screen.getByRole('status').id);
+    fireEvent.click(button);
+    expect(screen.getByTestId('screen-view').getAttribute('data-profile')).toBe('personal');
+    expect(screen.queryByRole('button', { name: 'Prendi il controllo' })).toBeNull();
+  });
+
+  it('offers a profile the assistant or a worker holds the same way, by the host name of that profile', () => {
+    renderPanel(body({ initial: { profile: 'browser-work' } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Prendi il controllo' }));
+    expect(screen.getByTestId('screen-view').getAttribute('data-profile')).toBe('work');
+  });
+
+  it('does not take the screen again while the stream still says the handoff it just handed back is open', () => {
+    renderPanel(body({ state: heldState('other') }));
+    fireEvent.click(screen.getByRole('button', { name: 'Prendi il controllo' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.getByRole('status').textContent).toBe('Controllo restituito.');
     expect(
       (screen.getByRole('button', { name: 'Prendi il controllo' }) as HTMLButtonElement).disabled,
     ).toBe(true);
-    expect(screen.getByRole('status').textContent).toBe(
-      'Qualcuno ha già il controllo di questo profilo.',
-    );
-  });
-
-  it('is disabled, with its reason, while a person already holds the profile', () => {
-    renderPanel(body({ initial: { profile: 'browser-work' } }));
-    const button = screen.getByRole('button', { name: 'Prendi il controllo' });
-    expect((button as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByRole('status').textContent).toBe(
-      'Qualcuno ha già il controllo di questo profilo.',
-    );
-    expect(button.getAttribute('aria-describedby')).toBe(screen.getByRole('status').id);
   });
 
   it('is disabled when the profile cannot be offered, a profile with no host name', () => {

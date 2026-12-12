@@ -8,14 +8,14 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { buildTenant, tenantFiles } from "../../install/scaffold.mjs";
 
-const OWNER = { userId: "u-owner", email: "owner@assistant.example.test" };
+const OWNER = { userId: "u-owner", email: "owner@vera.example.test" };
 const home = mkdtempSync(join(tmpdir(), "dispatch-pool-"));
 const tenantDir = join(home, "tenant");
 const clients = join(home, "clients");
 mkdirSync(join(home, ".cache/tmp"), { recursive: true });
 mkdirSync(join(home, ".local/state/agent-pickup/runs"), { recursive: true });
 
-const tenant = buildTenant({ domain: "assistant.example.test", adminEmail: OWNER.email, adminUserId: OWNER.userId, features: "standard" });
+const tenant = buildTenant({ domain: "vera.example.test", adminEmail: OWNER.email, adminUserId: OWNER.userId, features: "standard" });
 tenant.features.subscriptionProxy = true;
 tenant.features.settings = true;
 tenant.credentials.SETTINGS_API_KEY ??= "settings.token";
@@ -27,10 +27,10 @@ for (const [rel, text] of Object.entries(tenantFiles(tenant))) {
 }
 mkdirSync(join(clients, tenant.id), { recursive: true });
 Object.assign(process.env, {
-  HOME: home, TMPDIR: join(home, ".cache/tmp"), ASSISTANT_TENANT_DIR: tenantDir, ASSISTANT_CLIENTS_DIR: clients,
+  HOME: home, TMPDIR: join(home, ".cache/tmp"), VERA_TENANT_DIR: tenantDir, VERA_CLIENTS_DIR: clients,
   // The worker image every assignment runs in, as the compose service names it.
-  ASSISTANT_AGENT_IMAGE: "assistant-worker:test", ASSISTANT_AGENT_NETWORK: "assistant-agents",
-  ASSISTANT_AGENT_SOCKETS: join(home, "run-sockets"),
+  VERA_AGENT_IMAGE: "vera-worker:test", VERA_AGENT_NETWORK: "vera-agents",
+  VERA_AGENT_SOCKETS: join(home, "run-sockets"),
 });
 delete process.env.DISPATCH_DRY_RUN;
 delete process.env.NODE_TEST_CONTEXT;

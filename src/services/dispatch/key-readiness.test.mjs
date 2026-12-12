@@ -7,14 +7,14 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { buildTenant, tenantFiles } from "../../install/scaffold.mjs";
 
-const OWNER = { userId: "u-owner", email: "owner@assistant.example.test" };
+const OWNER = { userId: "u-owner", email: "owner@vera.example.test" };
 const home = mkdtempSync(join(tmpdir(), "dispatch-key-"));
 const tenantDir = join(home, "tenant");
 const clients = join(home, "clients");
 mkdirSync(join(home, ".cache/tmp"), { recursive: true });
 mkdirSync(join(home, ".local/state/agent-pickup/runs"), { recursive: true });
 
-const tenant = buildTenant({ domain: "assistant.example.test", adminEmail: OWNER.email, adminUserId: OWNER.userId, features: "standard" });
+const tenant = buildTenant({ domain: "vera.example.test", adminEmail: OWNER.email, adminUserId: OWNER.userId, features: "standard" });
 for (const [rel, text] of Object.entries(tenantFiles(tenant))) {
   mkdirSync(dirname(join(tenantDir, rel)), { recursive: true });
   writeFileSync(join(tenantDir, rel), text);
@@ -23,8 +23,8 @@ const credentials = join(clients, tenant.id);
 mkdirSync(credentials, { recursive: true });
 // Every assignment runs in a container of the worker image: the installation has one (the dispatch service's environment names it).
 // No pool: the subscription proxy is off and there is no agents' bridge, so the installation's keys are all omp has.
-Object.assign(process.env, { HOME: home, TMPDIR: join(home, ".cache/tmp"), ASSISTANT_TENANT_DIR: tenantDir, ASSISTANT_CLIENTS_DIR: clients, ASSISTANT_AGENT_IMAGE: "assistant-worker:test", ASSISTANT_AGENT_NETWORK: "assistant-agents-test" });
-delete process.env.ASSISTANT_AGENT_SOCKETS;
+Object.assign(process.env, { HOME: home, TMPDIR: join(home, ".cache/tmp"), VERA_TENANT_DIR: tenantDir, VERA_CLIENTS_DIR: clients, VERA_AGENT_IMAGE: "vera-worker:test", VERA_AGENT_NETWORK: "vera-agents-test" });
+delete process.env.VERA_AGENT_SOCKETS;
 delete process.env.DISPATCH_DRY_RUN;
 delete process.env.NODE_TEST_CONTEXT;
 const dispatch = await import("./dispatch.mjs");

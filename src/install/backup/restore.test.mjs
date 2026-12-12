@@ -12,13 +12,13 @@ import { treeSource } from "./sources.mjs";
 
 const PASS = { passphrase: "a long enough passphrase" };
 
-/** An installation as `assistant install` leaves it, in a temp directory: only what a restore reads. */
+/** An installation as `veractl install` leaves it, in a temp directory: only what a restore reads. */
 function installation(id = "vera") {
   const root = mkdtempSync(join(tmpdir(), "restore-"));
   const home = join(root, "admin");
   const svc = join(root, "home");
-  const state = join(home, ".local/state/assistant", id);
-  const config = join(home, ".config/assistant");
+  const state = join(home, ".local/state/vera", id);
+  const config = join(home, ".config/vera");
   const product = join(root, "product");
   mkdirSync(join(product, "deploy/compose"), { recursive: true });
   writeFileSync(join(product, "deploy/compose/compose.yml"), "name: librechat\nservices:\n  mongodb:\n    image: mongo:8.0.20\nvolumes:\n  librechat-data:\n  hindsight-data:\n");
@@ -26,11 +26,11 @@ function installation(id = "vera") {
   writeFileSync(join(config, "tenants", id, "tenant.yaml"), `id: ${id}\n`);
   writeFileSync(join(config, "credentials", id, "JWT_SECRET"), "fresh-secret\n", { mode: 0o600 });
   writeFileSync(join(state, "compose.env"), [
-    `ASSISTANT_STATE=${state}`, `ASSISTANT_REPO=${product}`, `ASSISTANT_DATA=${join(state, "data")}`, `ASSISTANT_PUSH_STATE=${join(state, "push")}`,
-    `ASSISTANT_SKILLS=${join(state, "skills-none")}`, `ASSISTANT_ARTIFACTS=${join(state, "artifacts-none")}`,
-    `ASSISTANT_HOME=${home}`, `ASSISTANT_SVC_HOME=${svc}`, `ASSISTANT_CONFIG_HOME=${config}`, `ASSISTANT_TENANT_ID=${id}`,
-    `ASSISTANT_TENANT_DIR=${join(config, "tenants", id)}`, `ASSISTANT_CLIENTS_DIR=${join(config, "credentials")}`,
-    "ASSISTANT_DB_URI=mongodb://assistant:pw@127.0.0.1:27018/LibreChat?authSource=admin", "ASSISTANT_SERVICES_IMAGE=services:test",
+    `VERA_STATE=${state}`, `VERA_REPO=${product}`, `VERA_DATA=${join(state, "data")}`, `VERA_PUSH_STATE=${join(state, "push")}`,
+    `VERA_SKILLS=${join(state, "skills-none")}`, `VERA_ARTIFACTS=${join(state, "artifacts-none")}`,
+    `VERA_HOME=${home}`, `VERA_SVC_HOME=${svc}`, `VERA_CONFIG_HOME=${config}`, `VERA_TENANT_ID=${id}`,
+    `VERA_TENANT_DIR=${join(config, "tenants", id)}`, `VERA_CLIENTS_DIR=${join(config, "credentials")}`,
+    "VERA_DB_URI=mongodb://vera:pw@127.0.0.1:27018/LibreChat?authSource=admin", "VERA_SERVICES_IMAGE=services:test",
   ].join("\n") + "\n");
   return { root, state, config, id, creds: join(config, "credentials", id), push: join(state, "push") };
 }

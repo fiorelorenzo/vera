@@ -32,7 +32,7 @@ async function setup(t) {
   const seal = (name, value) => writeVaultCredential(join(s.clients, "homebase", "secrets", `${name}.secret`), value, { aad: `homebase/secrets/${name}`, env: s.env });
   seal("keeper-own", `${VALUE}-keeper`);
   seal("admin-own", `${VALUE}-admin`);
-  const server = createServer({ settings: s.settings, bearer: () => KEY, identify: (headers) => (IDENTITIES[headers["x-assistant-identity"]] ? { ok: true, caller: IDENTITIES[headers["x-assistant-identity"]] } : { ok: false, status: 401, reason: "nobody" }) });
+  const server = createServer({ settings: s.settings, bearer: () => KEY, identify: (headers) => (IDENTITIES[headers["x-vera-identity"]] ? { ok: true, caller: IDENTITIES[headers["x-vera-identity"]] } : { ok: false, status: 401, reason: "nobody" }) });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => {
     server.close();
@@ -40,7 +40,7 @@ async function setup(t) {
   });
   const base = `http://127.0.0.1:${server.address().port}`;
   const call = async (path, { method = "GET", body, as = "admin" } = {}) => {
-    const res = await fetch(base + path, { method, headers: { authorization: `Bearer ${KEY}`, "x-assistant-identity": as, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const res = await fetch(base + path, { method, headers: { authorization: `Bearer ${KEY}`, "x-vera-identity": as, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
     const text = await res.text();
     return { status: res.status, json: text ? JSON.parse(text) : null, text, cache: res.headers.get("cache-control") };
   };

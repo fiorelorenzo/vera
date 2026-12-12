@@ -1,4 +1,4 @@
-// `assistant up --tenant <id> [--compose <path>] [--dry-run]` (LOR-373). Render everything, then
+// `veractl up --tenant <id> [--compose <path>] [--dry-run]` (LOR-373). Render everything, then
 // bring the stack up, wait for health, sync, then doctor. The bring-up is `docker compose up -d`,
 // recreating the containers (not restarting them: see the trap below), relying on Docker's own
 // `restart: unless-stopped` for crash recovery.
@@ -25,7 +25,7 @@ import { parseEnvFile } from "../../install/install.mjs";
 const HEALTH_URL = "http://127.0.0.1:3080/health";
 const HEALTH_TIMEOUT_MS = 60000;
 
-// `--env-file` here feeds compose's interpolation (ASSISTANT_STATE, LIBRECHAT_IMAGE, ...), not
+// `--env-file` here feeds compose's interpolation (VERA_STATE, LIBRECHAT_IMAGE, ...), not
 // the container: the container reads librechat.env and secrets.env through the service's own
 // `env_file:` entries in compose.yml. `--project-directory` keeps relative paths anchored on the
 // state dir, and the `name:` in compose.yml keeps the project identity stable.
@@ -77,7 +77,7 @@ export async function runUp({ repoRoot, tenant: tenantId, compose: composeArg, d
   await runRender({ repoRoot, tenant: tenantId, target: "all", out: outDir }, log);
 
   // LOR-816: the directories of Unix sockets exist, owned by the administrator's uid (the services', 1000), before compose bind-mounts them: a source the daemon finds missing is made as root.
-  const root = parseEnvFile(readFileSync(join(outDir, "compose.env"), "utf8")).ASSISTANT_ROOT;
+  const root = parseEnvFile(readFileSync(join(outDir, "compose.env"), "utf8")).VERA_ROOT;
   if (root) ensureSocketDirs(root);
   log(`running: docker ${composeArgs.join(" ")}`);
   const composeResult = spawnSync("docker", composeArgs, { stdio: "inherit" });
@@ -204,7 +204,7 @@ export async function settleAfterUp({ compose, outDir, startedBefore, restart, l
  * Restarts the head's api container so it reads what the sync wrote (the modelSpecs block of the rendered config) and
  * waits for it to answer. A restart is right here, unlike after an env change: `docker compose restart` operates on the
  * containers directly. Shared by
- * `runUp` and `assistant apply` (the Settings service's way of applying a change to agents or roles).
+ * `runUp` and `veractl apply` (the Settings service's way of applying a change to agents or roles).
  *
  * @param {{ repoRoot: string, tenantId: string, compose?: string }} args
  * @param {(line: string) => void} [log]

@@ -144,7 +144,7 @@
       "scope": "deploy",
       "source": { "kind": "dockerhub-tags", "repository": "mongo", "name": "8.0.", "versionPattern": "^8\\.0\\." },
       "changelog": "https://www.mongodb.com/docs/manual/release-notes/8.0-changelog/",
-      "notes": "Held to the 8.0 line: a patch release keeps the data files compatible. A new line is an upgrade with a backup (`assistant backup`) first, changed by hand.",
+      "notes": "Held to the 8.0 line: a patch release keeps the data files compatible. A new line is an upgrade with a backup (`veractl backup`) first, changed by hand.",
       "sites": [
         { "file": "deploy/compose/compose.yml", "pattern": "mongo:(?<version>8\\.0\\.\\d+)" }
       ]
@@ -198,7 +198,7 @@
       "source": { "kind": "github-release", "repo": "vectorize-io/hindsight", "tagPrefix": "v" },
       "image": { "ref": "ghcr.io/vectorize-io/hindsight", "tag": "{version}" },
       "changelog": "https://github.com/vectorize-io/hindsight/compare/v{from}...v{version}",
-      "notes": "Memory's database migrates on start and starting the old image again does not undo it: take `assistant backup` first and follow docs/servers/hindsight.md, \"Upgrading\" (the environment names, the REST and MCP routes the memory gate and the head call, the model calls, the data). An update copies Hindsight's data before the new image starts and refuses a later rollback past it (docs/install.md).",
+      "notes": "Memory's database migrates on start and starting the old image again does not undo it: take `veractl backup` first and follow docs/servers/hindsight.md, \"Upgrading\" (the environment names, the REST and MCP routes the memory gate and the head call, the model calls, the data). An update copies Hindsight's data before the new image starts and refuses a later rollback past it (docs/install.md).",
       "sites": [
         { "file": "deploy/compose/compose.yml", "pattern": "vectorize-io/hindsight:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" },
         { "file": "src/services/memory-gate/hindsight-compose.mjs", "pattern": "vectorize-io/hindsight:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" }
@@ -227,14 +227,14 @@
         "sha256": { "url": "https://storage.googleapis.com/chrome-for-testing-public/{version}/linux64/chrome-linux64.zip" }
       },
       "changelog": "https://chromereleases.googleblog.com/search/label/Stable%20updates",
-      "notes": "The Chrome of the browser image, whose tag names it (`assistant-browser:<chrome>-mcp<mcp>`): a new tag makes the next update recreate each profile's container (docs/install.md, \"Updating\"). Chrome for Testing keeps every version at a fixed URL, so the archive's sha256 is what the build checks.",
+      "notes": "The Chrome of the browser image, whose tag names it (`vera-browser:<chrome>-mcp<mcp>`): a new tag makes the next update recreate each profile's container (docs/install.md, \"Updating\"). Chrome for Testing keeps every version at a fixed URL, so the archive's sha256 is what the build checks.",
       "sites": [
         { "file": "deploy/browser-container/Dockerfile", "pattern": "^ARG CHROME_VERSION=(?<version>\\S+)$" },
         { "file": "deploy/browser-container/Dockerfile", "pattern": "^ARG CHROME_SHA256=(?<sha256>[0-9a-f]{64})$" },
-        { "file": "deploy/browser-container/Dockerfile", "pattern": "assistant-browser:(?<version>[0-9.]+)-mcp" },
-        { "file": "src/browsers/config.mjs", "pattern": "assistant-browser:(?<version>[0-9.]+)-mcp" },
-        { "file": "src/install/install.mjs", "pattern": "assistant-browser:(?<version>[0-9.]+)-mcp" },
-        { "file": "docs/servers/browser-container.md", "pattern": "assistant-browser:(?<version>[0-9.]+)-mcp" }
+        { "file": "deploy/browser-container/Dockerfile", "pattern": "vera-browser:(?<version>[0-9.]+)-mcp" },
+        { "file": "src/browsers/config.mjs", "pattern": "vera-browser:(?<version>[0-9.]+)-mcp" },
+        { "file": "src/install/install.mjs", "pattern": "vera-browser:(?<version>[0-9.]+)-mcp" },
+        { "file": "docs/servers/browser-container.md", "pattern": "vera-browser:(?<version>[0-9.]+)-mcp" }
       ]
     },
     "chrome-devtools-mcp": {
@@ -245,10 +245,10 @@
       "post": [{ "cwd": "deploy/browser-container", "run": ["npm", "install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"] }],
       "sites": [
         { "file": "deploy/browser-container/package.json", "pattern": "\"chrome-devtools-mcp\": \"(?<version>[0-9.]+)\"" },
-        { "file": "deploy/browser-container/Dockerfile", "pattern": "assistant-browser:[0-9.]+-mcp(?<version>[0-9.]+)" },
-        { "file": "src/browsers/config.mjs", "pattern": "assistant-browser:[0-9.]+-mcp(?<version>[0-9.]+)" },
-        { "file": "src/install/install.mjs", "pattern": "assistant-browser:[0-9.]+-mcp(?<version>[0-9.]+)" },
-        { "file": "docs/servers/browser-container.md", "pattern": "assistant-browser:[0-9.]+-mcp(?<version>[0-9.]+)" }
+        { "file": "deploy/browser-container/Dockerfile", "pattern": "vera-browser:[0-9.]+-mcp(?<version>[0-9.]+)" },
+        { "file": "src/browsers/config.mjs", "pattern": "vera-browser:[0-9.]+-mcp(?<version>[0-9.]+)" },
+        { "file": "src/install/install.mjs", "pattern": "vera-browser:[0-9.]+-mcp(?<version>[0-9.]+)" },
+        { "file": "docs/servers/browser-container.md", "pattern": "vera-browser:[0-9.]+-mcp(?<version>[0-9.]+)" }
       ]
     },
     "aimock": {

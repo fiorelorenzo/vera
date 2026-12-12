@@ -1,9 +1,9 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * Starts a conversation's next turn by itself when the person hands a browser back (LOR-1154). The assistant does not exist
  * between turns, so before this the chat was told "write here to pick it up" and waited for the person to type that they were
- * done. Now the host (the handoff's own poller, `packages/escalation/handoff.mjs`) asks the head, over the inbox's loopback
+ * done. Now the host (the handoff's own poller, `src/services/escalation/handoff.mjs`) asks the head, over the inbox's loopback
  * channel and its sender token, to resume the conversation the handoff belongs to, and the head admits one `continue` delivery
  * of the agent trigger service (`services/Agents/triggers.js`) under the thread's leaf, as that conversation's own person.
  *
@@ -25,7 +25,7 @@ const RETURNED_HEADER =
 const CONVERSATION_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const NAME = /^[A-Za-z0-9._-]{1,64}$/;
 const HANDOFF_ID = /^[A-Za-z0-9._-]{1,80}$/;
-const REQUESTERS = new Set(['assistant', 'person']);
+const REQUESTERS = new Set(['vera', 'person']);
 
 /** The turn's input: the line the model reads and the payload the client draws. */
 function returnedInput({ label, profile, answer }) {
@@ -50,7 +50,7 @@ function parseResume(body) {
   }
   const requestedBy = body?.requestedBy;
   if (!REQUESTERS.has(requestedBy)) {
-    return { error: 'requestedBy must be assistant or person' };
+    return { error: 'requestedBy must be vera or person' };
   }
   const profile = typeof body?.profile === 'string' ? body.profile : '';
   const handoffId = typeof body?.handoffId === 'string' ? body.handoffId : '';

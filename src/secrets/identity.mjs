@@ -4,7 +4,7 @@
 // watcher are on loopback and sit behind one shared bearer each; none of them can tell two signed-in users
 // apart, and a user id taken from a request body, a query string or an MCP argument would be a value the
 // model or a page can set. So the head, which authenticated the person, says who they are in one header,
-// `x-assistant-identity`, signed with a key only the head and the host services hold (`identity-key.mjs`):
+// `x-vera-identity`, signed with a key only the head and the host services hold (`identity-key.mjs`):
 //
 //   v1.<base64url JSON claims>.<base64url HMAC-SHA256(key, "v1." + the claims part)>
 //
@@ -19,7 +19,7 @@
 // expired one and a wrong audience are all refusals; the caller decides what a refusal costs (a 401).
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-export const IDENTITY_HEADER = "x-assistant-identity";
+export const IDENTITY_HEADER = "x-vera-identity";
 export const IDENTITY_VERSION = "v1";
 /** The head signs a fresh value per request; five minutes is the ceiling a verifier accepts for one. */
 export const MAX_TTL_SEC = 300;

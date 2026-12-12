@@ -1,6 +1,6 @@
 // `sync-agents.mjs` does its tenant work at module load, before it talks to the head, and no unit
 // test imported it: a name lost in a merge (`REPO_ROOT`, 2026-10-19) shipped green and broke
-// `assistant up` on the live box. This runs the script against the example tenant with a config
+// `veractl up` on the live box. This runs the script against the example tenant with a config
 // path that does not exist, so it must get as far as reading that file and stop there.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -15,7 +15,7 @@ const EXAMPLE = join(HERE, "..", "..", "examples", "tenants", "example");
 test("sync-agents loads the tenant and its skill scopes, then stops at the missing config file", () => {
   const missing = join(HERE, "no-such-librechat.yaml");
   const out = spawnSync(process.execPath, [SCRIPT], {
-    env: { ...process.env, ASSISTANT_TENANT_DIR: EXAMPLE, LIBRECHAT_CONFIG: missing, LIBRECHAT_URL: "http://127.0.0.1:9" },
+    env: { ...process.env, VERA_TENANT_DIR: EXAMPLE, LIBRECHAT_CONFIG: missing, LIBRECHAT_URL: "http://127.0.0.1:9" },
     encoding: "utf8",
     timeout: 60_000,
   });

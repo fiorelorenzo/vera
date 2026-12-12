@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The stream an open head holds for its questions (LOR-988). A gate a worker raises, or a password request, used to reach
  * the head only at the next poll of `useTenantAsks` (10 s while nothing was pending). The escalation service says, over

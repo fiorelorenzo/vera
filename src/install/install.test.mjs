@@ -9,21 +9,21 @@ import { PRODUCT_PARTS, installEnvText, layoutFor, runInstall, setAdmin, startVo
 import { PLACEHOLDER_USER_ID, buildTenant } from "./scaffold.mjs";
 
 test("everything of a box is under its root, home included, so a mount of the administrator's home carries it, and the services' home holds none of it", () => {
-  const L = layoutFor("/srv/assistant", "vera");
-  assert.equal(L.home, "/srv/assistant/admin");
-  assert.equal(L.svcHome, "/srv/assistant/home", "the services' home is not the administrator's");
+  const L = layoutFor("/srv/vera", "vera");
+  assert.equal(L.home, "/srv/vera/admin");
+  assert.equal(L.svcHome, "/srv/vera/home", "the services' home is not the administrator's");
   for (const key of ["installEnv", "tenantsRoot", "tenantDir", "clientsDir", "credentialDir", "vapidFile", "state"]) assert.ok(L[key].startsWith(`${L.home}/`), `${key}: ${L[key]}`);
-  assert.equal(L.tenantDir, "/srv/assistant/admin/.config/assistant/tenants/vera");
-  assert.equal(L.credentialDir, "/srv/assistant/admin/.config/assistant/credentials/vera");
-  assert.equal(L.state, "/srv/assistant/admin/.local/state/assistant/vera");
-  assert.equal(L.product, "/srv/assistant/product", "the product copy is read-only for the services, so it sits beside the homes, not in one");
+  assert.equal(L.tenantDir, "/srv/vera/admin/.config/vera/tenants/vera");
+  assert.equal(L.credentialDir, "/srv/vera/admin/.config/vera/credentials/vera");
+  assert.equal(L.state, "/srv/vera/admin/.local/state/vera/vera");
+  assert.equal(L.product, "/srv/vera/product", "the product copy is read-only for the services, so it sits beside the homes, not in one");
   for (const key of ["installEnv", "tenantsRoot", "tenantDir", "clientsDir", "credentialDir", "vapidFile", "state"]) assert.ok(!L[key].startsWith(`${L.svcHome}/`), `${key} is not under the services' home`);
 });
 
 test("install.env keeps what the box has, takes what this run gave, and never writes an empty value", () => {
-  const text = installEnvText({ ASSISTANT_REGISTRY: "r.example/team", DOCKER_GID: "999" }, { ASSISTANT_SERVICES_IMAGE: "s:1", DOCKER_GID: "998", ASSISTANT_WORKER_IMAGE: undefined, ASSISTANT_PROXY_IMAGE: "" });
+  const text = installEnvText({ VERA_REGISTRY: "r.example/team", DOCKER_GID: "999" }, { VERA_SERVICES_IMAGE: "s:1", DOCKER_GID: "998", VERA_WORKER_IMAGE: undefined, VERA_PROXY_IMAGE: "" });
   assert.match(text, /^# Written by/);
-  assert.deepEqual(text.split("\n").filter((l) => l && !l.startsWith("#")), ["ASSISTANT_REGISTRY=r.example/team", "ASSISTANT_SERVICES_IMAGE=s:1", "DOCKER_GID=998"]);
+  assert.deepEqual(text.split("\n").filter((l) => l && !l.startsWith("#")), ["DOCKER_GID=998", "VERA_REGISTRY=r.example/team", "VERA_SERVICES_IMAGE=s:1"]);
   assert.ok(!/~|\$HOME/.test(text), "no home shorthand: systemd and docker env files do not expand it");
 });
 
@@ -57,7 +57,7 @@ function machine({ imageBuilt = false } = {}) {
       return { code: 0, stdout: "User created successfully!", stderr: "" };
     }
     if (cmd.endsWith("node") || cmd === "node") {
-      writeFileSync(join(opts.env.ASSISTANT_OVERLAY_WORKDIR, "..", "image"), "assistant-librechat:test-assistant.1\n");
+      writeFileSync(join(opts.env.VERA_OVERLAY_WORKDIR, "..", "image"), "vera-librechat:test-vera.1\n");
       return { code: 0, stdout: "", stderr: "" };
     }
     return { code: 0, stdout: "", stderr: "" };
@@ -95,7 +95,7 @@ function fakeImageRepo(dir) {
 
 test("a full install, in order: layout, tenant, credentials, image, head, first admin, then every service", async () => {
   const base = mkdtempSync(join(tmpdir(), "install-"));
-  const root = join(base, "assistant-root");
+  const root = join(base, "vera-root");
   const imageRepo = join(base, "image");
   fakeImageRepo(imageRepo);
   const m = machine();
@@ -104,15 +104,15 @@ test("a full install, in order: layout, tenant, credentials, image, head, first 
   try {
     const result = await runInstall({
       parsed: {
-        answers: { domain: "assistant.example.test", features: "full", ingress: { kind: "internal" }, browserEgress: ["example.com"] },
+        answers: { domain: "vera.example.test", features: "full", ingress: { kind: "internal" }, browserEgress: ["example.com"] },
         secrets: { anthropicKey: "sk-test" },
         admin: { email: "ada@example.test", name: "Ada" },
         headImage: "head-base:1",
       },
       opts: {
-        root, imageRepo, env: { ASSISTANT_SERVICES_IMAGE: "svc:1", ASSISTANT_WORKER_IMAGE: "wrk:1", DOCKER_GID: "999" },
+        root, imageRepo, env: { VERA_SERVICES_IMAGE: "svc:1", VERA_WORKER_IMAGE: "wrk:1", DOCKER_GID: "999" },
         runRender: async (a) => { order.push(`render ${a.target}`); assert.equal(a.repoRoot, join(root, "product")); },
-        runUp: async (a) => { order.push("up"); assert.deepEqual(Object.keys(m.hindsight.banks).sort(), ["assistant-owner", "assistant-team"], "the sync inside `up` reads the memory servers through the head: Hindsight answers and its banks exist before it runs"); writeFileSync(join(root, "admin/.local/state/assistant/assistant/agents.json"), JSON.stringify({ chat: "agent_abc" })); assert.equal(a.compose, join(root, "product/deploy/compose/compose.yml")); return { exitCode: 0 }; },
+        runUp: async (a) => { order.push("up"); assert.deepEqual(Object.keys(m.hindsight.banks).sort(), ["vera-owner", "vera-team"], "the sync inside `up` reads the memory servers through the head: Hindsight answers and its banks exist before it runs"); writeFileSync(join(root, "admin/.local/state/vera/vera/agents.json"), JSON.stringify({ chat: "agent_abc" })); assert.equal(a.compose, join(root, "product/deploy/compose/compose.yml")); return { exitCode: 0 }; },
       },
       io: { log: (l) => log.push(l), exec: m.exec, fetch: m.fetch, sleep: async () => {} },
     });
@@ -120,14 +120,14 @@ test("a full install, in order: layout, tenant, credentials, image, head, first 
     const L = result.layout;
     // The product copy is what the compose project mounts from the host.
     for (const part of PRODUCT_PARTS) assert.equal(readFileSync(join(L.product, part, "marker"), "utf8"), part);
-    assert.match(readFileSync(L.installEnv, "utf8"), /ASSISTANT_SERVICES_IMAGE=svc:1/);
+    assert.match(readFileSync(L.installEnv, "utf8"), /VERA_SERVICES_IMAGE=svc:1/);
 
     // The Settings service's audit key is made by the installer, on the administrator's side only.
-    assert.equal(statSync(join(L.configHome, "audit", "assistant.key")).mode & 0o777, 0o600);
-    assert.match(readFileSync(join(L.configHome, "audit", "assistant.key"), "utf8").trim(), /^[0-9a-f]{64}$/);
+    assert.equal(statSync(join(L.configHome, "audit", "vera.key")).mode & 0o777, 0o600);
+    assert.match(readFileSync(join(L.configHome, "audit", "vera.key"), "utf8").trim(), /^[0-9a-f]{64}$/);
     // The services' home exists and holds no configuration or state of the administrator.
     assert.ok(existsSync(join(L.svcHome, "projects")) && existsSync(join(L.svcHome, ".cache/tmp")));
-    assert.ok(!existsSync(join(L.svcHome, ".config")) && !existsSync(join(L.svcHome, ".local/state/assistant")));
+    assert.ok(!existsSync(join(L.svcHome, ".config")) && !existsSync(join(L.svcHome, ".local/state/vera")));
     // The tenant loads with the real schema, and the admin's id is in its inbox.
     const tenant = loadTenant(L.tenantDir);
     assert.equal(tenant.inbox.senders[0].userId, "65f0000000000000000000cc");
@@ -136,7 +136,7 @@ test("a full install, in order: layout, tenant, credentials, image, head, first 
     assert.equal(tenant.access.ownerUserId, "65f0000000000000000000cc", "the creator is the owner, with their head id, in the same step as the inbox");
     assert.ok(existsSync(join(L.tenantsRoot, ".git")), "the tenants root is a git repository");
     const gitLog = (await realExec("git", ["log", "--format=%s"], { cwd: L.tenantsRoot })).stdout.trim().split("\n");
-    assert.deepEqual(gitLog, ["install: the first admin is the owner and the inbox delivers to them", "install: tenant assistant"]);
+    assert.deepEqual(gitLog, ["install: the first admin is the owner and the inbox delivers to them", "install: tenant vera"]);
 
     // Credentials: made, private, and the typed key is the one in the file.
     assert.equal(readFileSync(join(L.credentialDir, "anthropic-api-key.secret"), "utf8").trim(), "sk-test");
@@ -150,21 +150,21 @@ test("a full install, in order: layout, tenant, credentials, image, head, first 
     const calls = m.calls.filter((c) => !c.startsWith("git "));
     const at = (needle) => calls.findIndex((c) => c.includes(needle));
     assert.ok(at("image inspect head-base:1") < at("overlay/build.mjs") || at("overlay/build.mjs") > -1);
-    assert.ok(at("build.mjs --tenant assistant --base head-base:1") > -1, calls.join("\n"));
-    assert.ok(at("build -t assistant-browser:") > at("build.mjs"), "the browser image is built after the head's");
-    assert.ok(at("up -d api mongodb") > at("build -t assistant-browser:"));
-    assert.ok(at("exec -i assistant-librechat npm run --silent create-user") > at("up -d api mongodb"), "the admin is made once the head answers");
+    assert.ok(at("build.mjs --tenant vera --base head-base:1") > -1, calls.join("\n"));
+    assert.ok(at("build -t vera-browser:") > at("build.mjs"), "the browser image is built after the head's");
+    assert.ok(at("up -d api mongodb") > at("build -t vera-browser:"));
+    assert.ok(at("exec -i vera-librechat npm run --silent create-user") > at("up -d api mongodb"), "the admin is made once the head answers");
     assert.deepEqual(order, ["render all", "up"]);
-    assert.ok(at("up -d hindsight memory-gate") > at("exec -i assistant-librechat npm run --silent create-user"), "Hindsight starts after the head and the admin, before the stack's sync");
+    assert.ok(at("up -d hindsight memory-gate") > at("exec -i vera-librechat npm run --silent create-user"), "Hindsight starts after the head and the admin, before the stack's sync");
 
     // Memory (LOR-763): the owner's archive and the group's are made in the installation's own Hindsight, with its own key, and Memory Defense on, after the stack is up.
-    assert.deepEqual(Object.keys(m.hindsight.banks).sort(), ["assistant-owner", "assistant-team"]);
+    assert.deepEqual(Object.keys(m.hindsight.banks).sort(), ["vera-owner", "vera-team"]);
     for (const bank of Object.values(m.hindsight.banks)) assert.deepEqual(bank.memory_defense, { enabled: true, rules: [{ on: "sensitive_data", action: "redact" }] });
     assert.deepEqual([...m.hindsight.keys], [`Bearer ${readFileSync(join(L.credentialDir, "hindsight.token"), "utf8").trim()}`], "Hindsight's own key, never the head's or the gate's");
     assert.match(readFileSync(join(L.credentialDir, "hindsight.token"), "utf8"), /^[0-9a-f]{64}\n$/);
-    assert.ok(log.includes("memory banks ready, Memory Defense on: assistant-owner, assistant-team"));
-    assert.equal(result.url, "https://assistant.example.test");
-    assert.match(result.caCert, /docker cp assistant-proxy:/);
+    assert.ok(log.includes("memory banks ready, Memory Defense on: vera-owner, vera-team"));
+    assert.equal(result.url, "https://vera.example.test");
+    assert.match(result.caCert, /docker cp vera-proxy:/);
     assert.deepEqual(result.unset, []);
 
     // Run it again: the same tenant, the same credentials, the same admin, nothing created twice.
@@ -172,7 +172,7 @@ test("a full install, in order: layout, tenant, credentials, image, head, first 
     const pw = readFileSync(join(L.credentialDir, "librechat-login"), "utf8");
     again.accounts["ada@example.test"] = { password: pw.match(/pass: (.*)/)[1], id: "65f0000000000000000000cc", role: "ADMIN" };
     const second = await runInstall({
-      parsed: { answers: { domain: "assistant.example.test", features: "full" }, secrets: {}, admin: { email: "ada@example.test" }, headImage: "head-base:1" },
+      parsed: { answers: { domain: "vera.example.test", features: "full" }, secrets: {}, admin: { email: "ada@example.test" }, headImage: "head-base:1" },
       opts: { root, imageRepo, env: {}, runRender: async () => {}, runUp: async () => ({ exitCode: 0 }) },
       io: { log: () => {}, exec: again.exec, fetch: again.fetch, sleep: async () => {} },
     });
@@ -181,7 +181,7 @@ test("a full install, in order: layout, tenant, credentials, image, head, first 
     assert.ok(!again.calls.some((c) => c.includes("create-user")), "no second admin");
     assert.ok(!again.calls.some((c) => c.includes("build.mjs")), "the head image is kept");
     assert.equal(readFileSync(join(L.credentialDir, "librechat-login"), "utf8"), pw);
-    assert.deepEqual(Object.keys(again.hindsight.banks).sort(), ["assistant-owner", "assistant-team"], "the banks are made again, idempotently: a PUT of a bank that exists keeps it");
+    assert.deepEqual(Object.keys(again.hindsight.banks).sort(), ["vera-owner", "vera-team"], "the banks are made again, idempotently: a PUT of a bank that exists keeps it");
   } finally {
     rmSync(base, { recursive: true, force: true });
   }
@@ -194,14 +194,14 @@ test("a credential the person did not provide is written as an unset marker and 
   const m = machine();
   try {
     const result = await runInstall({
-      parsed: { answers: { domain: "assistant.example.test", features: "minimal", ingress: { kind: "none" } }, secrets: {}, admin: { email: "ada@example.test" }, headImage: "head-base:1" },
+      parsed: { answers: { domain: "vera.example.test", features: "minimal", ingress: { kind: "none" } }, secrets: {}, admin: { email: "ada@example.test" }, headImage: "head-base:1" },
       opts: { root: join(base, "r"), imageRepo, env: {}, skipUp: true, runRender: async () => {}, runUp: async () => { throw new Error("skipped"); } },
       io: { log: () => {}, exec: m.exec, fetch: m.fetch, sleep: async () => {} },
     });
     assert.ok(!m.calls.some((c) => c.startsWith("docker compose")), "--skip-up starts nothing");
     assert.deepEqual(result.unset, ["ANTHROPIC_API_KEY"]);
     assert.match(readFileSync(join(result.layout.credentialDir, "anthropic-api-key.secret"), "utf8"), /unset-add-it-in-settings/);
-    assert.ok(!m.calls.some((c) => c.includes("assistant-browser")), "a tenant with no browser builds no browser image");
+    assert.ok(!m.calls.some((c) => c.includes("vera-browser")), "a tenant with no browser builds no browser image");
     assert.deepEqual(m.hindsight.calls, [], "no memory, no Hindsight to ask");
   } finally {
     rmSync(base, { recursive: true, force: true });
@@ -215,7 +215,7 @@ test("without a head image the install stops before touching Docker, naming the 
   const m = machine();
   try {
     await assert.rejects(
-      runInstall({ parsed: { answers: { domain: "assistant.example.test", features: "minimal" }, secrets: {}, admin: { email: "a@example.test" } }, opts: { root: join(base, "r"), imageRepo, env: {}, runRender: async () => {}, runUp: async () => ({ exitCode: 0 }) }, io: { log: () => {}, exec: m.exec, fetch: m.fetch, sleep: async () => {} } }),
+      runInstall({ parsed: { answers: { domain: "vera.example.test", features: "minimal" }, secrets: {}, admin: { email: "a@example.test" } }, opts: { root: join(base, "r"), imageRepo, env: {}, runRender: async () => {}, runUp: async () => ({ exitCode: 0 }) }, io: { log: () => {}, exec: m.exec, fetch: m.fetch, sleep: async () => {} } }),
       /no head image: pass --head-image/,
     );
     assert.ok(!m.calls.some((c) => c.startsWith("docker compose")));
@@ -228,7 +228,7 @@ test("--dry-run changes nothing", async () => {
   const base = mkdtempSync(join(tmpdir(), "install-"));
   const m = machine();
   try {
-    await runInstall({ parsed: { answers: { domain: "assistant.example.test" }, secrets: {}, admin: {} }, opts: { root: join(base, "r"), dryRun: true, env: {}, imageRepo: base }, io: { log: () => {}, exec: m.exec, fetch: m.fetch, sleep: async () => {} } });
+    await runInstall({ parsed: { answers: { domain: "vera.example.test" }, secrets: {}, admin: {} }, opts: { root: join(base, "r"), dryRun: true, env: {}, imageRepo: base }, io: { log: () => {}, exec: m.exec, fetch: m.fetch, sleep: async () => {} } });
     assert.ok(!existsSync(join(base, "r")));
     assert.deepEqual(m.calls, []);
   } finally {
@@ -244,7 +244,7 @@ test("a second install with a new head image builds the head again; with the sam
   try {
     const run = async (headImage, m = machine()) => {
       await runInstall({
-        parsed: { answers: { domain: "assistant.example.test", features: "minimal", ingress: { kind: "none" } }, secrets: {}, admin: { email: "ada@example.test" }, headImage },
+        parsed: { answers: { domain: "vera.example.test", features: "minimal", ingress: { kind: "none" } }, secrets: {}, admin: { email: "ada@example.test" }, headImage },
         opts: { root, imageRepo, env: {}, skipUp: true, runRender: async () => {}, runUp: async () => ({ exitCode: 0 }) },
         io: { log: () => {}, exec: m.exec, fetch: m.fetch, sleep: async () => {} },
       });
@@ -256,12 +256,12 @@ test("a second install with a new head image builds the head again; with the sam
     assert.ok(!same.calls.some((c) => c.includes("build.mjs")), "the same base: kept");
     const next = await run("head-base:2");
     assert.ok(next.calls.some((c) => c.includes("build.mjs") && c.includes("--base head-base:2")), "a new base: the head is built on it");
-    assert.equal(readFileSync(join(root, "admin/.local/state/assistant/assistant/image.base"), "utf8").trim(), "head-base:2");
+    assert.equal(readFileSync(join(root, "admin/.local/state/vera/vera/image.base"), "utf8").trim(), "head-base:2");
     // A reference under the registry is pulled every time, so a tag that moved is the one that is used.
     const m = machine();
     await runInstall({
-      parsed: { answers: { domain: "assistant.example.test", features: "minimal", ingress: { kind: "none" } }, secrets: {}, admin: { email: "ada@example.test" }, headImage: "r.example/team/librechat:9" },
-      opts: { root, imageRepo, env: { ASSISTANT_REGISTRY: "r.example/team" }, skipUp: true, runRender: async () => {}, runUp: async () => ({ exitCode: 0 }) },
+      parsed: { answers: { domain: "vera.example.test", features: "minimal", ingress: { kind: "none" } }, secrets: {}, admin: { email: "ada@example.test" }, headImage: "r.example/team/librechat:9" },
+      opts: { root, imageRepo, env: { VERA_REGISTRY: "r.example/team" }, skipUp: true, runRender: async () => {}, runUp: async () => ({ exitCode: 0 }) },
       io: { log: () => {}, exec: m.exec, fetch: m.fetch, sleep: async () => {} },
     });
     assert.ok(m.calls.includes("docker pull r.example/team/librechat:9"));

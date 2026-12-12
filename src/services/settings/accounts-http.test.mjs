@@ -20,7 +20,7 @@ async function start(t) {
     accounts: r.accounts,
     bearer: () => KEY,
     identify: (headers) => {
-      const who = PEOPLE[headers["x-assistant-identity"]];
+      const who = PEOPLE[headers["x-vera-identity"]];
       return who ? { ok: true, caller: who } : { ok: false, status: 401, reason: "the request names nobody" };
     },
   });
@@ -33,7 +33,7 @@ async function start(t) {
   const call = async (path, { method = "GET", body, as = "ann" } = {}) => {
     const res = await fetch(base + path, {
       method,
-      headers: { authorization: `Bearer ${KEY}`, ...(as ? { "x-assistant-identity": as } : {}), ...(body === undefined ? {} : { "content-type": "application/json" }) },
+      headers: { authorization: `Bearer ${KEY}`, ...(as ? { "x-vera-identity": as } : {}), ...(body === undefined ? {} : { "content-type": "application/json" }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await res.text();
@@ -103,9 +103,9 @@ test("a request with no identity is 401; the identity must be signed for this se
   };
   const sign = (aud) => signIdentity({ uid: "u1", email: "someone@example.com", aud }, IDENTITY_KEY);
   assert.equal((await get("/v1/accounts")).status, 401);
-  assert.equal((await get("/v1/accounts", { "x-assistant-identity": sign("dispatch") })).status, 401);
-  assert.equal((await get("/v1/accounts", { "x-assistant-identity": "forged" })).status, 401);
-  const ok = await get("/v1/accounts", { "x-assistant-identity": sign("settings") });
+  assert.equal((await get("/v1/accounts", { "x-vera-identity": sign("dispatch") })).status, 401);
+  assert.equal((await get("/v1/accounts", { "x-vera-identity": "forged" })).status, 401);
+  const ok = await get("/v1/accounts", { "x-vera-identity": sign("settings") });
   assert.deepEqual([ok.status, ok.json], [200, { proxy: { state: "off" }, services: [], accounts: [] }]);
   assert.equal((await fetch(`http://127.0.0.1:${server.address().port}/v1/accounts`)).status, 401);
 });

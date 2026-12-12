@@ -23,13 +23,13 @@ import { ALL_MODELS, MAX_ACCOUNT_NAME, grantsToNote, normalizeGrants } from "./m
 /** The image, pinned by tag and by the digest of its manifest list (both arches). `deploy/compose/compose.yml` carries the same string; a test keeps them equal. */
 export const SUBSCRIPTION_PROXY_IMAGE = "eceasy/cli-proxy-api:v8.0.40@sha256:0a0ed62b20fa48ad9a5321cef1fbe98a6c02237827b04ee30ecceb8fb39b36e0";
 
-/** The loopback port of the proxy when the install does not set `ASSISTANT_SUBSCRIPTION_PROXY_PORT`. */
+/** The loopback port of the proxy when the install does not set `VERA_SUBSCRIPTION_PROXY_PORT`. */
 export const DEFAULT_SUBSCRIPTION_PROXY_PORT = 8331;
 
 /** The proxy's own address for a host process or the head (host networking, loopback only). */
 export const subscriptionProxyUrl = (port = DEFAULT_SUBSCRIPTION_PROXY_PORT) => `http://127.0.0.1:${port}`;
 
-/** The credential files `assistant render` makes under the tenant's credential root (0600, never printed, never rotated by a render). */
+/** The credential files `veractl render` makes under the tenant's credential root (0600, never printed, never rotated by a render). */
 export const API_KEY_FILE = "subscription-proxy-api.key";
 export const MANAGEMENT_KEY_FILE = "subscription-proxy-management.key";
 
@@ -146,7 +146,7 @@ export function poolOfNote(note) {
 const q = (value) => JSON.stringify(String(value));
 
 /**
- * The proxy's `config.yaml` (the v8 layout). Rendered by `assistant render`, 0600 (it holds both keys), mounted read-only.
+ * The proxy's `config.yaml` (the v8 layout). Rendered by `veractl render`, 0600 (it holds both keys), mounted read-only.
  * Loopback only: with host networking the head and the host services reach it at 127.0.0.1 and nothing else does.
  * `force-model-prefix` is the isolation: a request whose model carries no prefix is served only by an account with no prefix, and
  * every account is stamped with a prefix of its own (`accountPrefix`) and the head names one per attempt. The management panel, its downloads and its updates are off.
@@ -154,7 +154,7 @@ const q = (value) => JSON.stringify(String(value));
 export function proxyConfig({ port = DEFAULT_SUBSCRIPTION_PROXY_PORT, apiKey, managementKey, authDir = PROXY_AUTH_DIR }) {
   if (!apiKey || !managementKey) throw new Error("the proxy config needs both keys");
   return [
-    "# Rendered by `assistant render` from the product (src/providers/subscription-proxy.mjs). Do not edit: the next render replaces it.",
+    "# Rendered by `veractl render` from the product (src/providers/subscription-proxy.mjs). Do not edit: the next render replaces it.",
     "config-version: 8",
     "server:",
     '  host: "127.0.0.1"',

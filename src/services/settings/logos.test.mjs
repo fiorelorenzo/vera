@@ -79,7 +79,7 @@ async function start(t, { routes = {}, resolveHost, browsers, memberConnectors, 
   const server = createServer({
     settings: s.settings,
     bearer: () => KEY,
-    identify: (headers) => (IDENTITIES[headers["x-assistant-identity"]] ? { ok: true, caller: IDENTITIES[headers["x-assistant-identity"]] } : { ok: false, status: 401, reason: "the request names nobody" }),
+    identify: (headers) => (IDENTITIES[headers["x-vera-identity"]] ? { ok: true, caller: IDENTITIES[headers["x-vera-identity"]] } : { ok: false, status: 401, reason: "the request names nobody" }),
     log: () => {},
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -89,7 +89,7 @@ async function start(t, { routes = {}, resolveHost, browsers, memberConnectors, 
   });
   const base = `http://127.0.0.1:${server.address().port}`;
   const call = async (path, { method = "GET", body, identity = "admin" } = {}) => {
-    const res = await fetch(base + path, { method, headers: { authorization: `Bearer ${KEY}`, "x-assistant-identity": identity, ...(body === undefined ? {} : { "content-type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await fetch(base + path, { method, headers: { authorization: `Bearer ${KEY}`, "x-vera-identity": identity, ...(body === undefined ? {} : { "content-type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body) });
     const bytes = Buffer.from(await res.arrayBuffer());
     return { status: res.status, headers: res.headers, bytes };
   };

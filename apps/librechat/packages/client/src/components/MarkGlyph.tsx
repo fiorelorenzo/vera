@@ -2,7 +2,7 @@ import type { ReactElement } from 'react';
 import { cn } from '~/utils';
 
 /**
- * The `check` glyph of the mark family (`packages/core/brand/avatar.mjs`, `drawCheck`): one open stroke, right arm taller.
+ * The `check` glyph of the mark family (`src/render/brand/avatar.mjs`, `drawCheck`): one open stroke, right arm taller.
  * The path is the mark's own, in its 64-unit grid; the view box is cut to the stroke so the glyph fills its box. Its
  * length is declared as 1, which is what lets one keyframe (`mark-draw`, in the Tailwind preset) draw any size of it.
  * Under `prefers-reduced-motion: reduce` it stands still, fully drawn.

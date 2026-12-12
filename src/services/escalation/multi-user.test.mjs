@@ -31,7 +31,7 @@ const gateKeyFile = join(home, "browser-gate.key");
 const GATE_KEY = "g".repeat(48);
 writeFileSync(keyFile, `${KEY}\n`);
 writeFileSync(gateKeyFile, `${GATE_KEY}\n`);
-Object.assign(process.env, { HOME: home, ASSISTANT_TENANT_DIR: tenantDir, ESCALATION_GATES_DIR: gatesDir, ASSISTANT_IDENTITY_KEY_FILE: keyFile });
+Object.assign(process.env, { HOME: home, VERA_TENANT_DIR: tenantDir, ESCALATION_GATES_DIR: gatesDir, VERA_IDENTITY_KEY_FILE: keyFile });
 const dispatch = await import("../dispatch/dispatch.mjs");
 const { createHeadGateRoute, createHeadGateLink } = await import("./head-gate-route.mjs");
 const { createGateRouting } = await import("./gate-routing.mjs");
@@ -209,9 +209,9 @@ test("handoff: Alice's open handoff is Alice's gate, and Bob is told the slot is
     const { requestHandoff, endHandoff } = await import(${JSON.stringify(join(HERE, "handoff.mjs"))});
     const alice = ${JSON.stringify(alice)};
     const bob = ${JSON.stringify(bob)};
-    const first = await requestHandoff({ profile: "personal", reason: "Login", requestedBy: "assistant", userId: alice.userId });
-    const busy = await requestHandoff({ profile: "studio", reason: "Mine", requestedBy: "assistant", userId: bob.userId });
-    const again = await requestHandoff({ profile: "personal", reason: "Login again", requestedBy: "assistant", userId: alice.userId });
+    const first = await requestHandoff({ profile: "personal", reason: "Login", requestedBy: "vera", userId: alice.userId });
+    const busy = await requestHandoff({ profile: "studio", reason: "Mine", requestedBy: "vera", userId: bob.userId });
+    const again = await requestHandoff({ profile: "personal", reason: "Login again", requestedBy: "vera", userId: alice.userId });
     const byBob = await endHandoff({ caller: bob });
     const byAlice = await endHandoff({ caller: alice });
     process.stdout.write(JSON.stringify({ granted: first.granted, gateId: first.gateId, deadline: first.deadline, busy, again, byBob, byAlice }));
@@ -219,7 +219,7 @@ test("handoff: Alice's open handoff is Alice's gate, and Bob is told the slot is
   `;
   const out = await new Promise((resolve, reject) => {
     const p = spawn(process.execPath, ["--input-type=module", "-e", script], {
-      env: { ...process.env, HOME: handoffHome, ASSISTANT_TENANT_DIR: join(handoffHome, "tenant"), ASSISTANT_CLIENTS_DIR: join(handoffHome, "clients"), ESCALATION_PORT: String(health.address().port), ESCALATION_GATES_DIR: handoffGates, NODE_TEST_CONTEXT: "" },
+      env: { ...process.env, HOME: handoffHome, VERA_TENANT_DIR: join(handoffHome, "tenant"), VERA_CLIENTS_DIR: join(handoffHome, "clients"), ESCALATION_PORT: String(health.address().port), ESCALATION_GATES_DIR: handoffGates, NODE_TEST_CONTEXT: "" },
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stdout = "";
@@ -236,8 +236,8 @@ test("handoff: Alice's open handoff is Alice's gate, and Bob is told the slot is
   // The fixture's tenant speaks Italian: the words are the phrasebook's, whichever language it is.
   const words = escalationText("it");
   assert.equal(result.busy.reason, words.s.slotBusy);
-  assert.doesNotMatch(result.busy.reason, /Login|personal|assistant|expires|scade/, "nothing of Alice's handoff is told to Bob");
-  assert.equal(result.again.reason, words.s.alreadyOpen("personal", "assistant", result.deadline, "Login"), "its own person is told what they were told before");
+  assert.doesNotMatch(result.busy.reason, /Login|personal|vera|expires|scade/, "nothing of Alice's handoff is told to Bob");
+  assert.equal(result.again.reason, words.s.alreadyOpen("personal", "vera", result.deadline, "Login"), "its own person is told what they were told before");
   assert.deepEqual(result.byBob, { closed: false, reason: words.s.noneOpen });
   assert.equal(result.byAlice.closed, true);
 });

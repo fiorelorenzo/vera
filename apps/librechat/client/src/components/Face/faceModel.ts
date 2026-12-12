@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * Which expression the root voice's face wears (LOR-1013), from what the assistant is doing (`ActivityState`, LOR-982). Pure, like
  * the activity model it reads: `reduceFace(previous, inputs, now)` is a function of its arguments, so a recorded turn can be

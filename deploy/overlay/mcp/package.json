@@ -1,5 +1,5 @@
 {
-  "name": "assistant-head-mcp",
+  "name": "vera-head-mcp",
   "private": true,
   "version": "0.0.0",
   "description": "What the head image carries under /app/mcp: the stdio MCP servers a tenant mounts that run inside the head. The lockfile beside it pins the whole tree; bump the one dependency here, run `npm install --package-lock-only`, commit both.",

@@ -1,4 +1,4 @@
-// The budget guard measures and logs, and tells people once per window: it never touches `docker` or a container (LOR-440: it used to pause the assistant near the wall of a
+// The budget guard measures and logs, and tells people once per window: it never touches `docker` or a container (LOR-440: it used to pause Vera near the wall of a
 // shared subscription and never does again). Every provider's windows and the alert that goes once per window are read against a fake subscription proxy (an in-process server
 // answering the management API: src/providers/fake-subscription-proxy.fixture.mjs).
 import { test } from "node:test";
@@ -14,7 +14,7 @@ import { claudeUsage, codexUsage, startFakeProxy } from "../../providers/fake-su
 async function withFakeEnv(fn) {
   const dir = mkdtempSync(join(tmpdir(), "fake-budget-guard-"));
   const stateDir = join(dir, "state");
-  const logPath = join(stateDir, "assistant-budget", "log");
+  const logPath = join(stateDir, "vera-budget", "log");
   const saved = process.env.XDG_STATE_HOME;
   process.env.XDG_STATE_HOME = stateDir;
   try {
@@ -46,10 +46,10 @@ async function withWindowsEnv(fn) {
   mkdirSync(join(clients, "example"), { recursive: true });
   writeFileSync(join(clients, "example", MANAGEMENT_KEY_FILE), MANAGEMENT_KEY);
   const proxy = await startFakeProxy({ managementKey: MANAGEMENT_KEY });
-  const saved = { ASSISTANT_PUSH_STATE: process.env.ASSISTANT_PUSH_STATE, ASSISTANT_CLIENTS_DIR: process.env.ASSISTANT_CLIENTS_DIR, ASSISTANT_SUBSCRIPTION_PROXY_PORT: process.env.ASSISTANT_SUBSCRIPTION_PROXY_PORT };
-  process.env.ASSISTANT_PUSH_STATE = push;
-  process.env.ASSISTANT_CLIENTS_DIR = clients;
-  process.env.ASSISTANT_SUBSCRIPTION_PROXY_PORT = String(proxy.port);
+  const saved = { VERA_PUSH_STATE: process.env.VERA_PUSH_STATE, VERA_CLIENTS_DIR: process.env.VERA_CLIENTS_DIR, VERA_SUBSCRIPTION_PROXY_PORT: process.env.VERA_SUBSCRIPTION_PROXY_PORT };
+  process.env.VERA_PUSH_STATE = push;
+  process.env.VERA_CLIENTS_DIR = clients;
+  process.env.VERA_SUBSCRIPTION_PROXY_PORT = String(proxy.port);
   try {
     await fn({ push, proxy, clients });
   } finally {

@@ -69,7 +69,7 @@ function memoryTarget(user, archive = 'mine') {
       ? (process.env.TENANT_GROUP_MEMORY_URL ?? '')
       : (process.env.TENANT_MEMORY_URL ?? '')
   ).trim();
-  // TENANT-ONLY (LOR-638): `{{ASSISTANT_USER_BANK}}` is the signed-in person's own bank. An unsafe user id throws:
+  // TENANT-ONLY (LOR-638): `{{VERA_USER_BANK}}` is the signed-in person's own bank. An unsafe user id throws:
   // the page is refused rather than showing another person's memory.
   const url = (
     configured.includes(BANK_PLACEHOLDER) ? fillBank(configured, user) : configured
@@ -338,7 +338,7 @@ async function listMemoryTags(archive = 'mine', user) {
  * under the same search and whether the bank is still retaining.
  * @param {{ type?: string, q?: string, offset?: number, limit?: number, archive?: 'mine'|'group', tags?: string[], from?: string, to?: string }} query already validated
  *   (`tags` match any: a memory with at least one of them; `from` and `to` are `YYYY-MM-DD` days, both included, UTC, a window on the day a memory is about)
- * @param {object} [user] the signed-in session (`req.user`): its bank when the URL names `{{ASSISTANT_USER_BANK}}`
+ * @param {object} [user] the signed-in session (`req.user`): its bank when the URL names `{{VERA_USER_BANK}}`
  */
 async function listMemoryItems(
   { type, q, offset = 0, limit = DEFAULT_LIMIT, archive = 'mine', tags = [], from, to } = {},
@@ -426,7 +426,7 @@ const DIGEST_ITEM_CHARS = 200;
  * memory page lists, read with one `GET` of the same bank the page reads. An item tagged `client:<x>`, an invalidated one and one
  * carrying a `[REDACTED:...]` mark are skipped, never shortened or masked. An unreachable or unconfigured memory reads as an empty
  * list: the digest is then built from the other sources.
- * @param {object} user the person: the bank is the one `user` names (`{{ASSISTANT_USER_BANK}}`)
+ * @param {object} user the person: the bank is the one `user` names (`{{VERA_USER_BANK}}`)
  * @param {{ limit?: number }} [options]
  * @returns {Promise<Array<{ id: string, text: string }>>}
  */

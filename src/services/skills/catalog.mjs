@@ -1,4 +1,4 @@
-// Every skill the assistant has, who reads it and where it comes from (LOR-727). One read, for the Settings area's Skills list:
+// Every skill Vera has, who reads it and where it comes from (LOR-727). One read, for the Settings area's Skills list:
 //
 //   product   `skills/shared|head|worker` of this checkout (the same trees the head mounts and `worker-skills.mjs` stages)
 //   team      `team/<name>` of the skills repository, written by an administrator

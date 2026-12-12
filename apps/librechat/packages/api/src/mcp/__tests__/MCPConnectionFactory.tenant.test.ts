@@ -37,7 +37,7 @@ const config = (extra: Record<string, unknown> = {}): t.MCPOptions =>
   ({
     type: 'streamable-http',
     url: 'http://127.0.0.1:8101/mcp',
-    headers: { 'x-assistant-identity': '{{ASSISTANT_IDENTITY:dispatch}}' },
+    headers: { 'x-vera-identity': '{{VERA_IDENTITY:dispatch}}' },
     ...extra,
   }) as t.MCPOptions;
 
@@ -55,7 +55,7 @@ let minted = 0;
 beforeEach(() => {
   minted = 0;
   setTenantPlaceholderResolver((value, user) =>
-    value.replace('{{ASSISTANT_IDENTITY:dispatch}}', `signed(${user?.id},${++minted})`),
+    value.replace('{{VERA_IDENTITY:dispatch}}', `signed(${user?.id},${++minted})`),
   );
 });
 
@@ -70,9 +70,9 @@ describe('MCPConnectionFactory tenant headers', () => {
       user: bob,
     } as t.UserConnectionContext).headersProvider();
 
-    expect(forAda?.()).toEqual({ 'x-assistant-identity': 'signed(user-ada,1)' });
-    expect(forBob?.()).toEqual({ 'x-assistant-identity': 'signed(user-bob,2)' });
-    expect(forAda?.()).toEqual({ 'x-assistant-identity': 'signed(user-ada,3)' });
+    expect(forAda?.()).toEqual({ 'x-vera-identity': 'signed(user-ada,1)' });
+    expect(forBob?.()).toEqual({ 'x-vera-identity': 'signed(user-bob,2)' });
+    expect(forAda?.()).toEqual({ 'x-vera-identity': 'signed(user-ada,3)' });
   });
 
   it('builds none for a config without a tenant placeholder', () => {

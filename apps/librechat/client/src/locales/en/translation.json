@@ -5006,7 +5006,7 @@
   "com_ui_browser_live_step_current": "current step",
   "com_ui_browser_live_step_forward": "ahead",
   "com_ui_browser_live_take_control": "Take control",
-  "com_ui_browser_live_control_held": "Someone already has control of this profile.",
+  "com_ui_browser_live_control_handed": "A handoff is open on this profile. Taking control opens its screen.",
   "com_ui_browser_live_control_ended": "Control handed back.",
   "com_ui_browser_live_done": "I'm done",
   "com_ui_browser_live_control_unavailable": "Control cannot be offered for this profile.",

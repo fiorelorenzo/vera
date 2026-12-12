@@ -15,11 +15,11 @@ function withTenant(extra, fn) {
   const root = mkdtempSync(join(tmpdir(), "cli-browser-"));
   const raw = readFileSync(FIXTURE, "utf8").replace(/^(\s*)browser: false$/m, extra ? "$1browser: true" : "$&") + (extra ? `\n${extra}\n` : "");
   writeFileSync(join(root, "tenant.yaml"), raw);
-  const prev = process.env.ASSISTANT_TENANT_DIR;
-  process.env.ASSISTANT_TENANT_DIR = root;
+  const prev = process.env.VERA_TENANT_DIR;
+  process.env.VERA_TENANT_DIR = root;
   const after = () => {
-    if (prev === undefined) delete process.env.ASSISTANT_TENANT_DIR;
-    else process.env.ASSISTANT_TENANT_DIR = prev;
+    if (prev === undefined) delete process.env.VERA_TENANT_DIR;
+    else process.env.VERA_TENANT_DIR = prev;
     rmSync(root, { recursive: true, force: true });
   };
   return Promise.resolve(fn(root)).finally(after);

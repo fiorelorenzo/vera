@@ -6,7 +6,7 @@
 // you are answering writes another language") reaches these: that rule lives in the prompt
 // the model reads, and these lines are never seen by a model at all, so they defaulted to
 // English regardless of the tenant reading them (reported 2026-09-22: the first thing the owner
-// read about the very run this issue itself asked for was "started on `assistant`,
+// read about the very run this issue itself asked for was "started on `vera`,
 // branch ...", in English, inside an Italian conversation).
 //
 // Keyed the same way `render-prompt.mjs`'s own `languageName` reduces a BCP 47 tag (the
@@ -45,7 +45,7 @@ const STRINGS = {
     // (`render-legal.mjs`: "<word> · <persona>"); `pushTitle` is the title of a push whose caller
     // named no sender and whose tenant has no persona name to stand in (`librechat-say.mjs`).
     legal: { privacy: "Privacy", terms: "Terms" },
-    pushTitle: "Assistant",
+    pushTitle: "Vera",
     // LOR-706: the push the budget guard sends once per window and threshold. `window` is the window's own name.
     usageAlert: {
       spend: "Pay-per-use spending",
@@ -79,7 +79,7 @@ const STRINGS = {
     // LOR-522, LOR-672: the line a password request is announced with: the gate's question, so the push's first
     // paragraph. The card the person types into is the head's own (client locales).
     secretAsk: (profile, host, label) =>
-      `A password is needed for ${host} (${profile} profile). The assistant calls it "${label}", which is its own word and not checked. Enter it in the app, in the request's card, not in the chat.`,
+      `A password is needed for ${host} (${profile} profile). Vera calls it "${label}", which is its own word and not checked. Enter it in the app, in the request's card, not in the chat.`,
     // LOR-568: what the escalation service says to the owner (the gate's task, the handoff page)
     // and to the voice (refusals it relays). `owner` is the tenant's `owner.name`
     // or `null`; `who(owner)` names them, never a literal first name, so a client tenant's voice
@@ -161,7 +161,7 @@ const STRINGS = {
       workerConfigDrop: "Drop those changes",
       // The reason a handoff started from the browser panel's "take control" shows on the phone and on the screen's gate.
       panelHandoffReason: "Taking control of this browser from the browser panel",
-      notAssistants: (requestedBy, deadline) => `the open handoff was requested by ${requestedBy}, not by the assistant; it closes when it is answered or at ${deadline}`,
+      notAssistants: (requestedBy, deadline) => `the open handoff was requested by ${requestedBy}, not by Vera; it closes when it is answered or at ${deadline}`,
       otherProfile: (profile) => `the open handoff is on another profile (${profile}); this one has none open`,
       notRevoked: (message, deadline) => `the screen could not be closed (${message}); it is still open and expires at ${deadline}`,
     },

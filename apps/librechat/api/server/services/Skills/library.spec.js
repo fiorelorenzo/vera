@@ -33,11 +33,11 @@ function setup({ env = {}, answers = [] } = {}) {
 describe('the head’s client of the skills service’s library (LOR-920)', () => {
   beforeEach(() => {
     process.env.TENANT_ACCESS = JSON.stringify({ owner: 'ada@example.com' });
-    process.env.ASSISTANT_IDENTITY_KEY = KEY;
+    process.env.VERA_IDENTITY_KEY = KEY;
   });
   afterEach(() => {
     delete process.env.TENANT_ACCESS;
-    delete process.env.ASSISTANT_IDENTITY_KEY;
+    delete process.env.VERA_IDENTITY_KEY;
   });
 
   it('is enabled only with the tenant layer, the service’s address and key, and the people directory', () => {
@@ -73,7 +73,7 @@ describe('the head’s client of the skills service’s library (LOR-920)', () =
     expect(init.headers.authorization).toBe('Bearer bearer-key');
     expect(init.headers['content-type']).toBe('application/json');
     expect(JSON.parse(init.body)).toEqual(payload);
-    const [, claims] = init.headers['x-assistant-identity'].split('.');
+    const [, claims] = init.headers['x-vera-identity'].split('.');
     expect(JSON.parse(Buffer.from(claims, 'base64url').toString())).toMatchObject({
       uid: USER.id,
       email: 'ada@example.com',

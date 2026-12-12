@@ -728,7 +728,7 @@ test("a tenant with no deploy block has no ingress set", () => {
 test("a key the schema does not know is refused, one that used to exist included", () => {
   const cases = [
     [["deploy", "profile"], "compose"],
-    [["deploy", "credentialRoot"], "/srv/assistant/example/secrets"],
+    [["deploy", "credentialRoot"], "/srv/vera/example/secrets"],
     [["dispatch", "sandbox"], "bubblewrap"],
     [["dispatch", "protectedBranches"], ["main"]],
     [["skills", "groups"], []],
@@ -1079,14 +1079,14 @@ function exampleWith(mutate) {
 const skillsOn = (t) => {
   t.features.skills = true;
   t.credentials.SKILLS_API_KEY = "skills.token";
-  t.skills = { repo: "acme/assistant-skills" };
+  t.skills = { repo: "acme/vera-skills" };
 };
 
 test("features.skills with a skills block and the credential loads, with the service defaults filled in", () => {
   const dir = exampleWith(skillsOn);
   try {
     const tenant = loadTenant(dir);
-    assert.equal(tenant.skills.repo, "acme/assistant-skills");
+    assert.equal(tenant.skills.repo, "acme/vera-skills");
     assert.equal(tenant.skills.port, 8323);
     assert.equal(tenant.skills.branch, "main");
     assert.equal("groups" in tenant.skills, false);

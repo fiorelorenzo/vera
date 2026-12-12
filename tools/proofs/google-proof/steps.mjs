@@ -33,10 +33,10 @@ export const SECOND = Object.freeze({ name: "gws-work", label: "Work", email: "w
 /** Accounts that exist at the stand-in for Google besides the two above: another person's (the wrong account), and one that refuses the consent. */
 export const STRANGER = "other@example.test";
 export const REFUSER = "deny@example.test";
-export const GWS_CONTAINER = "assistant-gws-accounts";
+export const GWS_CONTAINER = "vera-gws-accounts";
 export const CA_DIR = "/root/proof/ca";
 /** Where the CA bundle the gws-accounts container is given lives: under the install's product directory, because the docker guard refuses a bind source outside the install's own directories. */
-export const BUNDLE_DIR = "/srv/assistant/product/proof-ca";
+export const BUNDLE_DIR = "/srv/vera/product/proof-ca";
 
 const PROOF = "/proof";
 const HEAD = "http://127.0.0.1:3080";
@@ -130,7 +130,7 @@ function settingsClient(L, tenant, tenantId) {
   const bearer = readFileSync(join(L.credentialDir, tenant.credentials.SETTINGS_API_KEY), "utf8").trim();
   const key = readFileSync(identityKeyFile(tenantId), "utf8").trim();
   return async (person, method, path, body) => {
-    const headers = { authorization: `Bearer ${bearer}`, "x-assistant-identity": signIdentity({ ...who(tenant, person), aud: "settings" }, key), "content-type": "application/json" };
+    const headers = { authorization: `Bearer ${bearer}`, "x-vera-identity": signIdentity({ ...who(tenant, person), aud: "settings" }, key), "content-type": "application/json" };
     const res = await fetch(`http://127.0.0.1:${tenant.settings?.port ?? SETTINGS_PORT}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(90_000) });
     const text = await res.text();
     let json = null;
@@ -253,7 +253,7 @@ async function waitHead() {
 
 const docker = (...args) => execFileSync("docker", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 const containerInfo = () => {
-  const [id, started, health, label, status] = docker("inspect", "--format", '{{.Id}}|{{.State.StartedAt}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}|{{index .Config.Labels "com.assistant.gws-accounts"}}|{{.State.Status}}', GWS_CONTAINER).trim().split("|");
+  const [id, started, health, label, status] = docker("inspect", "--format", '{{.Id}}|{{.State.StartedAt}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}|{{index .Config.Labels "com.vera.gws-accounts"}}|{{.State.Status}}', GWS_CONTAINER).trim().split("|");
   return { id, started, health, label, status };
 };
 const gwsLogText = () => {
@@ -406,7 +406,7 @@ async function phaseWizard(L, tenantId) {
   const stored = readFileSync(join(L.credentialDir, SECOND.clientFile), "utf8");
   const mode = statSync(join(L.credentialDir, SECOND.clientFile)).mode & 0o777;
   log(`  the file under the credentials root: ${stored.length} bytes, begins "${stored.slice(0, 19)}", mode ${mode.toString(8)}, holds the secret: ${stored.includes(secret)}, holds the client id: ${stored.includes(second.id)}`);
-  must(stored.startsWith("assistant-vault:v2:") && !stored.includes(secret) && !stored.includes(second.id), "the file is a vault envelope");
+  must(stored.startsWith("vera-vault:v2:") && !stored.includes(secret) && !stored.includes(second.id), "the file is a vault envelope");
 
   log("\n5. the change (POST /v1/changes as the keyholder): the server and its mount on the first voice, exactly as the wizard builds it");
   const state = await stateOf(settings, "keyholder");
@@ -429,7 +429,7 @@ async function phaseWizard(L, tenantId) {
   must(catalog.match(server) === ENTRY, "catalog.match recognises the server the wizard builds");
   log(`  the server: ${short(server, 900)}`);
   const before = containerInfo();
-  log(`  the gws-accounts container before: ${before.id.slice(0, 12)}, started ${before.started}, ${before.health}, label com.assistant.gws-accounts=${before.label}`);
+  log(`  the gws-accounts container before: ${before.id.slice(0, 12)}, started ${before.started}, ${before.health}, label com.vera.gws-accounts=${before.label}`);
   const sent = await settings("keyholder", "POST", "/v1/changes", changeFor(server, state.revision));
   must(sent.status === 200 && sent.json.unchanged === false && sent.json.job?.id, `POST /v1/changes answered ${sent.status} ${short(sent.text)}`);
   log(`  POST /v1/changes -> 200, restart class ${sent.json.restart}, job ${sent.json.job.id}, summary ${short(sent.json.summary?.map((s) => s.path) ?? [])}`);
@@ -643,7 +643,7 @@ async function phaseNegatives(L, tenantId) {
 const PHASES = { "tenant-trim": phaseTenantTrim, "compose-layer": phaseComposeLayer, doors: phaseDoors, wizard: phaseWizard, check: phaseCheck, negatives: phaseNegatives };
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { root: { type: "string" }, tenant: { type: "string", default: "assistant" } } });
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { root: { type: "string" }, tenant: { type: "string", default: "vera" } } });
   const phase = PHASES[positionals[0]];
   if (!phase || !values.root) {
     process.stderr.write(`usage: steps.mjs <${Object.keys(PHASES).join("|")}> --root <dir> [--tenant <id>]\n`);

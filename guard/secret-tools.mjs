@@ -121,7 +121,7 @@ export function secretTools(pageRouting = false) {
   );
 }
 
-const key = (nonce) => `Symbol.for(${JSON.stringify(`assistant.secret.${nonce}`)})`;
+const key = (nonce) => `Symbol.for(${JSON.stringify(`vera.secret.${nonce}`)})`;
 
 // The functions below run in the page's own world, where every global is the page's to replace.
 // They read `location.origin` directly (no `String(...)`, which a page can swap out) and their
@@ -248,7 +248,7 @@ export const clearFn = (nonce) => `() => {
 }`;
 
 /** In-page, no arguments: finds every record an earlier shim left on this page (its Symbol key
- * starts with \`assistant.secret.\`), clears what it points at and deletes it. A shim that died while a
+ * starts with \`vera.secret.\`), clears what it points at and deletes it. A shim that died while a
  * value was held leaves the value in the page and the record with it; this is how the next one finds
  * it before the model can read it. A page can forge such a record, which only gets its own field cleared. */
 export const sweepFn = `() => {
@@ -257,7 +257,7 @@ export const sweepFn = `() => {
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
   for (const sym of Object.getOwnPropertySymbols(window)) {
     const name = Symbol.keyFor(sym);
-    if (typeof name !== "string" || !name.startsWith("assistant.secret.")) continue;
+    if (typeof name !== "string" || !name.startsWith("vera.secret.")) continue;
     found += 1;
     try {
       const rec = window[sym];

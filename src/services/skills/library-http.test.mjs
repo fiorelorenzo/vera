@@ -14,7 +14,7 @@ const B = "65f0c1a2b3c4d5e6f7a8b9c1";
 /** The identity header carries `<user id>:<email>` in these tests; who holds skills.create is the test's tenant. */
 const WRITERS = new Set([A]);
 const authorize = (headers, capability) => {
-  const raw = headers["x-assistant-identity"];
+  const raw = headers["x-vera-identity"];
   if (!raw) return { ok: false, status: 401, reason: "the request names nobody" };
   const [userId, email] = String(raw).split(":");
   if (capability && !WRITERS.has(userId)) return { ok: false, status: 403, reason: `this account does not hold ${capability}` };
@@ -35,7 +35,7 @@ async function withApi(fn, { usage } = {}) {
   const call = async (method, path, { who, body, headers = {} } = {}) => {
     const res = await fetch(`${base}${path}`, {
       method,
-      headers: { authorization: "Bearer bearer-token", ...(who ? { "x-assistant-identity": who } : {}), ...(body ? { "content-type": "application/json" } : {}), ...headers },
+      headers: { authorization: "Bearer bearer-token", ...(who ? { "x-vera-identity": who } : {}), ...(body ? { "content-type": "application/json" } : {}), ...headers },
       body: body ? JSON.stringify(body) : undefined,
     });
     return { status: res.status, body: await res.json() };
@@ -111,7 +111,7 @@ test("a request that names a machine writes as that machine's coding agent, and 
     const made = await call("PUT", "/v1/library/skills/checking-ci-before-merge", {
       who,
       body: { ...skill, actor: "person", machine: "other" },
-      headers: { "x-assistant-machine": "devbox", "x-assistant-agent": "omp" },
+      headers: { "x-vera-machine": "devbox", "x-vera-agent": "omp" },
     });
     assert.equal(made.status, 200);
     const entry = (await store.library(A).history({ name: "checking-ci-before-merge" }))[0];
@@ -121,17 +121,17 @@ test("a request that names a machine writes as that machine's coding agent, and 
     const edited = await call("PUT", "/v1/library/skills/checking-ci-before-merge", {
       who,
       body: { ...skill, body: "Read the `ci` check on the PR before saying it is green, every time." },
-      headers: { "x-assistant-machine": "devbox", "x-assistant-agent": "Not A Name!" },
+      headers: { "x-vera-machine": "devbox", "x-vera-agent": "Not A Name!" },
     });
     assert.equal(edited.status, 200);
     assert.equal((await store.library(A).history({ name: "checking-ci-before-merge" }))[0].actor, `agent:${A}/devbox/unknown`);
     const proposal = await call("POST", "/v1/library/proposals", {
       who,
-      headers: { "x-assistant-machine": "devbox" },
+      headers: { "x-vera-machine": "devbox" },
       body: { target: "rules/rules.md", before: "", after: "Ask before deploying.", why: "x" },
     });
     assert.equal(proposal.status, 200);
-    const decided = await call("POST", `/v1/library/proposals/${proposal.body.id}`, { who, headers: { "x-assistant-machine": "devbox" }, body: { decision: "approve" } });
+    const decided = await call("POST", `/v1/library/proposals/${proposal.body.id}`, { who, headers: { "x-vera-machine": "devbox" }, body: { decision: "approve" } });
     assert.equal(decided.status, 400);
     assert.match(decided.body.problems.map((p) => p.message).join("\n"), /only its person decides/);
     assert.equal((await call("POST", `/v1/library/proposals/${proposal.body.id}`, { who, body: { decision: "approve" } })).status, 200);
@@ -142,7 +142,7 @@ test("a request that names a machine writes as that machine's coding agent, and 
 test("a malformed machine header is 400 and changes nothing", async () => {
   await withApi(async ({ call, store }) => {
     for (const machine of ["../devbox", "Dev Box", "", "a".repeat(41)]) {
-      const r = await call("PUT", "/v1/library/skills/checking-ci-before-merge", { who: `${A}:a@example.com`, body: skill, headers: { "x-assistant-machine": machine } });
+      const r = await call("PUT", "/v1/library/skills/checking-ci-before-merge", { who: `${A}:a@example.com`, body: skill, headers: { "x-vera-machine": machine } });
       assert.equal(r.status, 400, machine);
     }
     assert.deepEqual(await store.library(A).list(), []);
@@ -153,7 +153,7 @@ test("the library's history can be filtered by the machine that wrote, and a bad
   await withApi(async ({ call, store }) => {
     const who = `${A}:a@example.com`;
     const write = (name, machine) =>
-      call("PUT", `/v1/library/skills/${name}`, { who, body: { ...skill, description: `Use when ${name.replace(/-/g, " ")} comes up.` }, headers: machine ? { "x-assistant-machine": machine, "x-assistant-agent": "omp" } : {} });
+      call("PUT", `/v1/library/skills/${name}`, { who, body: { ...skill, description: `Use when ${name.replace(/-/g, " ")} comes up.` }, headers: machine ? { "x-vera-machine": machine, "x-vera-agent": "omp" } : {} });
     assert.equal((await write("checking-ci-before-merge", "devbox")).status, 200);
     assert.equal((await write("reading-the-logs-first", "laptop")).status, 200);
     assert.equal((await write("writing-by-hand", undefined)).status, 200);
