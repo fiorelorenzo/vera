@@ -1,5 +1,5 @@
 // What a backup of a compose installation holds, as an ordered plan of groups. A group is the entries that can be read while the same
-// writers are stopped (`quiesce`): the head while its database and files are read, Hindsight while its volume is, a browser while its profile is.
+// writers are stopped (`quiesce`): the head while its database and files are read, Hindsight, OpenWA or Telegram while its volume is, a browser while its profile is.
 // Everything else (the credentials, the tenant, the services' state) is written whole by its writers (a temporary file and a rename, an
 // exclusive create), so it is read with the services running.
 //
@@ -8,7 +8,7 @@
 // volume and no directory, and contributes no entry.
 import { accessSync, constants, existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { BROWSER_OWNER_LABEL, BROWSER_PROFILE_LABEL, BROWSER_TENANT_LABEL, HEAD_CONTAINER, HINDSIGHT_CONTAINER } from "./context.mjs";
+import { BROWSER_OWNER_LABEL, BROWSER_PROFILE_LABEL, BROWSER_TENANT_LABEL, HEAD_CONTAINER, HINDSIGHT_CONTAINER, OPENWA_CONTAINER, TELEGRAM_CONTAINER } from "./context.mjs";
 
 const readable = (path) => {
   try {
@@ -30,9 +30,15 @@ const isDir = (path) => {
 export const COMPOSE_VOLUMES = [
   { name: "librechat-data", quiesce: [HEAD_CONTAINER] },
   { name: "hindsight-data", quiesce: [HINDSIGHT_CONTAINER] },
+  // The messaging sessions: each linked WhatsApp account and each signed-in Telegram account, and the key a person's OpenWA key is checked against. Carried only when the tenant hosts the service.
+  { name: "openwa-data", quiesce: [OPENWA_CONTAINER], hosted: "openwa" },
+  { name: "telegram-data", quiesce: [TELEGRAM_CONTAINER], hosted: "telegram" },
   { name: "proxy-data", quiesce: [] },
   { name: "proxy-config", quiesce: [] },
 ];
+
+/** Whether the tenant runs the hosted service a volume belongs to (a volume with no `hosted` is carried always). */
+const hostsService = (tenant, spec) => !spec.hosted || (tenant?.servers ?? []).some((s) => s?.hosted?.kind === spec.hosted);
 
 /** A tar of `paths` under `base`, read here when this process can, else through a throwaway container that mounts `base` read-only. */
 export function treeSource({ base, paths, excludes = [] }, { docker, image, what }) {
@@ -144,7 +150,7 @@ export async function installPlan(ctx, { docker, visible }) {
 
   for (const logical of ctx.composeVolumes) {
     const spec = own.get(logical);
-    if (!spec || spec.quiesce[0] === HEAD_CONTAINER) continue;
+    if (!spec || spec.quiesce[0] === HEAD_CONTAINER || !hostsService(ctx.tenant, spec)) continue;
     const step = await volumeStep({ key: `compose:${logical}`, volume: `${ctx.project}_${logical}`, logical, role: "compose", image }, deps);
     if (step) groups.push({ quiesce: spec.quiesce, steps: [step] });
   }

@@ -39,3 +39,25 @@ test("a backup of an installation carries the hosted Google accounts' sign-ins w
     assert.deepEqual(dataStep.meta.paths, ["images", "gws-accounts"], "the sign-ins are part of the data tree, restored to the same place");
   }
 });
+
+test("OpenWA's and Telegram's volumes are carried, each read while its own container is stopped, only when the tenant hosts that server", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sources-chat-"));
+  const base = {
+    tenantId: "vera", helperImage: "none:test", tenantsRoot: join(root, "tenants"), configHome: join(root, "config"), credentialRoot: join(root, "cred"), clientsDir: join(root, "clients"),
+    skillsDir: null, svcSkillsDir: null, artifactsDir: null, pushDir: join(root, "push"), stateDir: join(root, "state"), svcState: join(root, "svc"), dataDir: join(root, "data"),
+    mongo: { container: "vera-mongo", db: "LibreChat" }, composeVolumes: ["librechat-data", "openwa-data", "telegram-data"], project: "librechat",
+  };
+  const docker = { listVolumes: async () => [], volumeLabels: async () => ({}), pathsPresent: async () => [], tarVolumeOut: () => null };
+  const plan = async (kinds) => {
+    const tenant = { credentials: {}, servers: kinds.map((kind) => ({ name: kind, hosted: { kind, account: kind } })) };
+    const groups = await installPlan({ ...base, tenant }, { docker });
+    return groups.flatMap((g) => g.steps.map((s) => ({ key: s.meta.key, quiesce: g.quiesce })));
+  };
+  const chat = (all) => all.filter((e) => /openwa|telegram/.test(e.key));
+  assert.deepEqual(chat(await plan(["openwa", "telegram"])), [
+    { key: "compose:openwa-data", quiesce: ["vera-openwa"] },
+    { key: "compose:telegram-data", quiesce: ["vera-telegram-mcp"] },
+  ]);
+  assert.deepEqual(chat(await plan(["telegram"])).map((e) => e.key), ["compose:telegram-data"]);
+  assert.deepEqual(chat(await plan([])), [], "a tenant that hosts neither carries neither");
+});

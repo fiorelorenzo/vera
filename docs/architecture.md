@@ -182,6 +182,7 @@ A fresh machine loses all of this unless it is restored. The paths below are on 
 | `vault.key` and `vault-keys/` | the credentials typed in Settings |
 | `identity/<id>.key`, `audit/<id>.key` | everyone is signed out of every service; the audit trail fails its check |
 | the Hindsight volume | memory |
+| the OpenWA and Telegram volumes (`openwa-data`, `telegram-data`, only when the tenant hosts those servers) | every linked WhatsApp account and signed-in Telegram account, and the OpenWA keys: each person links and signs in again |
 | the browser profile volumes | the logins; a made profile |
 | the tenant directory and its history | the tenant, and undo |
 | the Settings state (`settings/`, `agents.json`, `browser-gate.key`, `broker.key`) | the audit trail and jobs; the record of made profiles; the sealed index of every secret (made again at the next start, it holds no value); a lost `agents.json` makes the next sync duplicate agents |
