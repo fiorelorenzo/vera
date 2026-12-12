@@ -109,7 +109,6 @@ describe('the Skills page’s routes into the person’s library (LOR-924)', () 
     answer = () =>
       reply(200, {
         skills: [{ name: 'a-skill', origin: 'authored', audience: { voices: ['chat'] } }],
-        databaseCopy: { complete: true },
         canWrite: true,
       });
     const response = await request(app).get('/api/tenant/library/skills').set(asUser(ADA));

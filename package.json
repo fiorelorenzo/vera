@@ -2,6 +2,7 @@
   "name": "assistant",
   "private": true,
   "version": "0.5.0",
+  "type": "module",
   "description": "One assistant platform, many tenants: a LibreChat head, voices per identity with structural tool isolation, memory, and delegation to coding agents behind a harness adapter.",
   "license": "AGPL-3.0-only",
   "repository": "github:fiorelorenzo/vera",
@@ -11,15 +12,22 @@
   },
   "packageManager": "pnpm@9.15.9",
   "scripts": {
-    "assistant": "node packages/cli/bin/assistant.mjs",
-    "sync": "node packages/core/sync-agents.mjs",
-    "sync:write": "node packages/core/sync-agents.mjs --write",
-    "sync:roles": "node packages/core/sync-roles.mjs",
-    "sync:roles:write": "node packages/core/sync-roles.mjs --write",
-    "tool-cost": "node packages/core/tool-cost.mjs",
-    "eval:det": "node packages/evals/run-det.mjs",
-    "check": "find packages deploy -name '*.mjs' -not -path '*/node_modules/*' -not -path '*/deploy/overlay/build/*' -print0 | xargs -0 -n1 -P8 node --check && node packages/core/i18n-parity.mjs && node packages/skills/lint-trees.mjs",
-    "test": "node --import ./deploy/test-sandbox/setup.mjs --test \"packages/**/*.test.mjs\" \"deploy/**/*.test.mjs\""
+    "assistant": "node src/cli/bin/assistant.mjs",
+    "sync": "node src/render/sync-agents.mjs",
+    "sync:write": "node src/render/sync-agents.mjs --write",
+    "sync:roles": "node src/render/sync-roles.mjs",
+    "sync:roles:write": "node src/render/sync-roles.mjs --write",
+    "tool-cost": "node src/shared/tool-cost.mjs",
+    "eval:det": "node tools/evals/run-det.mjs",
+    "check": "find src guard connect tools deploy -name '*.mjs' -not -path '*/node_modules/*' -not -path '*/deploy/overlay/build/*' -print0 | xargs -0 -n1 -P8 node --check && node src/render/i18n-parity.mjs && node src/services/skills/lint-trees.mjs",
+    "test": "node --import ./deploy/test-sandbox/setup.mjs --test \"src/**/*.test.mjs\" \"guard/**/*.test.mjs\" \"connect/**/*.test.mjs\" \"tools/**/*.test.mjs\" \"sidecars/**/*.test.mjs\" \"deploy/**/*.test.mjs\""
+  },
+  "dependencies": {
+    "mongodb": "^6.20.0",
+    "sharp": "^0.35.6",
+    "tldts": "^7",
+    "yaml": "^2.6.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@copilotkit/aimock": "1.43.0"

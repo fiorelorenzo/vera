@@ -1,0 +1,192 @@
+// The doubles themselves (LOR-539, LOR-554): the fixtures are valid and each belongs to a
+// scenario, and the launcher (`double/serve.mjs`) serves the model and the MCP servers the way
+// the head and this repo's own MCP clients need. The launcher runs on 127.0.0.1 with an
+// OS-assigned port for the length of the file; nothing here needs Docker.
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { probeHealthcheck } from "../../src/cli/lib/mcp-probe.mjs";
+import { loadDetScenarios } from "./det.mjs";
+
+const HERE = fileURLToPath(new URL(".", import.meta.url));
+const DOUBLE_DIR = join(HERE, "double");
+const FIXTURES = join(DOUBLE_DIR, "fixtures");
+const AIMOCK_CLI = join(HERE, "..", "..", "node_modules", "@copilotkit", "aimock", "dist", "aimock-cli.js");
+
+test("the shipped fixtures pass aimock's own strict validator", () => {
+  const run = spawnSync(process.execPath, [AIMOCK_CLI, "validate", "--strict", FIXTURES], { encoding: "utf8" });
+  assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
+});
+
+const markersIn = (text) => [...text.matchAll(/\[det:[a-z0-9-]+\]/g)].map((m) => m[0]);
+
+test("every scenario's marker has a fixture and every fixture marker belongs to a scenario", () => {
+  // A typo in a marker is not a failing assertion, it is a strict-mode 503 from the double
+  // mid-turn; an orphan fixture is a scenario someone deleted without its script.
+  const fromScenarios = new Set(loadDetScenarios().map((s) => markersIn(s.text)[0]));
+  const fromFixtures = new Set();
+  for (const name of readdirSync(FIXTURES)) {
+    for (const fixture of JSON.parse(readFileSync(join(FIXTURES, name), "utf8")).fixtures) {
+      const marker = fixture.match.userMessage?.match(/^\[det:[a-z0-9-]+\]/)?.[0];
+      if (marker) fromFixtures.add(marker);
+    }
+  }
+  // `[det:subagent-task]` is the child's own task message, written by the parent's fixture.
+  fromFixtures.delete("[det:subagent-task]");
+  assert.deepEqual([...fromScenarios].sort(), [...fromFixtures].sort());
+});
+
+let proc;
+let url;
+
+before(async () => {
+  proc = spawn(process.execPath, [join(DOUBLE_DIR, "serve.mjs"), "--port", "0"], { cwd: DOUBLE_DIR, stdio: ["ignore", "pipe", "inherit"] });
+  url = await new Promise((resolve, reject) => {
+    let out = "";
+    proc.stdout.on("data", (chunk) => {
+      out += chunk;
+      const m = /listening on (http:\/\/127\.0\.0\.1:\d+)/.exec(out);
+      if (m) resolve(m[1]);
+    });
+    proc.on("exit", (code) => reject(new Error(`serve.mjs exited ${code} before listening: ${out}`)));
+  });
+});
+
+after(() => {
+  proc?.kill("SIGTERM");
+});
+
+async function rpc(path, body, sid) {
+  const res = await fetch(`${url}${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...(sid ? { "mcp-session-id": sid } : {}) },
+    body: JSON.stringify(body),
+  });
+  return { res, text: await res.text() };
+}
+
+test("a GET on the MCP endpoint answers 405, not 404: a client holding a session must not read it as session loss", async () => {
+  const init = await rpc("/mcp", { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "t", version: "1" } } });
+  const sid = init.res.headers.get("mcp-session-id");
+  assert.ok(sid, "initialize hands out a session");
+  for (const headers of [{ accept: "text/event-stream", "mcp-session-id": sid }, { accept: "text/event-stream" }]) {
+    const get = await fetch(`${url}/mcp`, { headers });
+    assert.equal(get.status, 405);
+    assert.match(get.headers.get("allow"), /POST/);
+  }
+});
+
+test("a newer client protocol version negotiates down to the 2025-03-26 the mock speaks", async () => {
+  // LibreChat's SDK (1.30.0) proposes 2025-11-25 and supports 2025-03-26 among its set, so it
+  // accepts this answer; this pins what the server says so a package bump that changes it is seen.
+  const init = await rpc("/mcp", { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "t", version: "1" } } });
+  assert.equal(JSON.parse(init.text).result.protocolVersion, "2025-03-26");
+});
+
+test("doctor's own probe passes a healthcheck against the MCP double and the call is recorded", async () => {
+  await fetch(`${url}/__double/mcp-calls`, { method: "DELETE" });
+  const verdict = await probeHealthcheck({ url: `${url}/mcp`, headers: {}, healthcheck: { tool: "read_note", args: { id: "n-1" } } });
+  assert.deepEqual(verdict, { pass: true, reason: "tools/call ok" });
+  const calls = await (await fetch(`${url}/__double/mcp-calls`)).json();
+  assert.deepEqual(calls.map(({ server, tool, arguments: args }) => ({ server, tool, arguments: args })), [{ server: "double", tool: "read_note", arguments: { id: "n-1" } }]);
+});
+
+test("doctor's probe fails, with the server's words, on a tool the double does not have", async () => {
+  const verdict = await probeHealthcheck({ url: `${url}/mcp`, headers: {}, healthcheck: { tool: "nope", args: {} } });
+  assert.equal(verdict.pass, false);
+  assert.match(verdict.reason, /Unknown tool: nope/);
+});
+
+test("the second MCP server is its own endpoint and tags its calls with its own name", async () => {
+  await fetch(`${url}/__double/mcp-calls`, { method: "DELETE" });
+  const verdict = await probeHealthcheck({ url: `${url}/mcp-vault`, headers: {}, healthcheck: { tool: "read_secret", args: { name: "api" } } });
+  assert.equal(verdict.pass, true);
+  const [call] = await (await fetch(`${url}/__double/mcp-calls`)).json();
+  assert.equal(call.server, "vault");
+  const wrong = await probeHealthcheck({ url: `${url}/mcp-vault`, headers: {}, healthcheck: { tool: "read_note", args: { id: "n-1" } } });
+  assert.equal(wrong.pass, false, "the vault server does not carry the notes server's tools");
+});
+
+async function mcpSession(path) {
+  const init = await rpc(path, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "t", version: "1" } } });
+  const sid = init.res.headers.get("mcp-session-id");
+  await rpc(path, { jsonrpc: "2.0", method: "notifications/initialized" }, sid);
+  return sid;
+}
+
+test("a tool spec's failure and delay fields shape the call and never reach the definition the head lists", async () => {
+  const path = "/mcp-receipts";
+  const sid = await mcpSession(path);
+  const listed = JSON.parse((await rpc(path, { jsonrpc: "2.0", id: 2, method: "tools/list" }, sid)).text).result.tools;
+  for (const tool of listed) {
+    for (const field of ["failFirstCalls", "slowFirstCalls", "delayMs", "error", "result"]) assert.equal(field in tool, false, `${tool.name} leaks ${field}`);
+  }
+  const call = async (id, name, signal) => {
+    const res = await fetch(`${url}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-session-id": sid },
+      body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: { value: "v" } } }),
+      signal,
+    });
+    return JSON.parse(await res.text()).result;
+  };
+  await fetch(`${url}/__double/mcp-calls`, { method: "DELETE" });
+  const first = await call(3, "flaky_set");
+  assert.equal(first.isError, true, "the first call answers an MCP error result");
+  assert.match(first.content[0].text, /quota exceeded, nothing was set/);
+  const second = await call(4, "flaky_set");
+  assert.equal(second.isError, false, "later calls succeed");
+  // The slow tool's first call outlasts a short client wait, and is journalled on arrival all the same.
+  await assert.rejects(call(5, "slow_set", AbortSignal.timeout(400)));
+  const journalled = (await (await fetch(`${url}/__double/mcp-calls`)).json()).map((c) => c.tool);
+  assert.deepEqual(journalled, ["flaky_set", "flaky_set", "slow_set"]);
+  assert.equal((await call(6, "slow_set")).isError, false, "the second call to the slow tool answers at once");
+});
+
+/** The tool_use input of a streamed Anthropic answer: the `partial_json` deltas, joined. */
+function toolInput(sse) {
+  const json = [...sse.matchAll(/"partial_json":("(?:[^"\\]|\\.)*")/g)].map((m) => JSON.parse(m[1])).join("");
+  return JSON.parse(json);
+}
+
+async function claude(messages, tools = []) {
+  const res = await fetch(`${url}/v1/messages`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-api-key": "unused", "anthropic-version": "2023-06-01" },
+    body: JSON.stringify({ model: "claude-sonnet-5", max_tokens: 64, stream: true, tools, messages }),
+  });
+  return { status: res.status, text: await res.text() };
+}
+
+test("a scripted turn streams a tool_use, then the final text once the tool result is in the conversation", async () => {
+  const user = { role: "user", content: [{ type: "text", text: "[det:read-note] read note n-1" }] };
+  const first = await claude([user]);
+  assert.equal(first.status, 200);
+  assert.match(first.text, /"type":"tool_use","id":"toolu_det_read_1","name":"read_note_mcp_double"/);
+  assert.match(first.text, /"stop_reason":"tool_use"/);
+  const second = await claude([
+    user,
+    { role: "assistant", content: [{ type: "tool_use", id: "toolu_det_read_1", name: "read_note_mcp_double", input: { id: "n-1" } }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_det_read_1", content: "note n-1: the quarterly review is on Thursday" }] },
+  ]);
+  assert.match(second.text, /quarterly review/);
+  assert.match(second.text, /"stop_reason":"end_turn"/);
+});
+
+test("a turn no fixture scripts is refused loudly, never answered with something plausible", async () => {
+  const miss = await claude([{ role: "user", content: "[det:no-such-scenario] hello" }]);
+  assert.equal(miss.status, 503);
+});
+
+test("a delegation resolves {{subagent:<name>}} to the type the request itself lists", async () => {
+  const description = 'Delegate.\n\nAvailable types:\n- "agent_zzz" (Other): x\n- "agent_abc-1" (Helper): scripted child';
+  const tools = [{ name: "subagent", description, input_schema: { type: "object", properties: {} } }];
+  const turn = await claude([{ role: "user", content: "[det:subagent] ask the helper" }], tools);
+  assert.equal(turn.status, 200);
+  assert.equal(toolInput(turn.text).subagent_type, "agent_abc-1");
+  const stranger = await claude([{ role: "user", content: "[det:subagent] ask the helper" }], [{ ...tools[0], description: description.replace("(Helper)", "(Else)") }]);
+  assert.notEqual(stranger.status, 200, "a head that lists no Helper is an error, not a made-up id");
+});

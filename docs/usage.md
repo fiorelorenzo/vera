@@ -154,8 +154,8 @@ when its rows replace it. The chip therefore equals the Spend table's conversati
 
 ## Limit windows (LOR-706)
 
-The guard (`packages/harness-local/budget-guard.mjs`, every 10 minutes)
-reads every provider and gives each reading one shape (`packages/core/usage-windows.mjs`):
+The guard (`src/services/budget-guard/budget-guard.mjs`, every 10 minutes)
+reads every provider and gives each reading one shape (`src/providers/usage-windows.mjs`):
 
 ```json
 { "providerId": "chatgpt", "kind": "subscription", "who": "ada@example.com", "userId": "6aa2...",

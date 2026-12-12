@@ -17,7 +17,7 @@ nothing reaches it without a person saying yes.
 
 1. **One archive per person.** Each person of an installation has exactly one private archive. The owner's is
    the existing bank `luca` (the memory server's `identity`), anyone else's is `<identity>-<user key>`
-   (`packages/core/memory-bank.mjs`, unchanged).
+   (`src/tenant/memory-bank.mjs`, unchanged).
 2. **Every agent working for a person reads all of that person's archive**: the chat voice, every client voice
    (Seaview, Vortex and the others, which today have no memory), and every coding agent, whether dispatched by
    the assistant or started on the box by hand.

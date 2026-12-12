@@ -11,11 +11,11 @@ const {
   addModelNote,
 } = require('../tenantModel');
 
-/** The registry the host renders: Claude through the omp gateway (anthropic), OpenAI, a ChatGPT subscription (custom endpoint). */
+/** The registry the host renders: Claude through Vertex (the anthropic endpoint), OpenAI, a ChatGPT subscription (custom endpoint). */
 const PROVIDERS = {
   anthropic: {
-    'claude-sonnet-5-5': { providerId: 'claude', providerKind: 'omp-gateway' },
-    'claude-opus-5': { providerId: 'claude', providerKind: 'omp-gateway' },
+    'claude-sonnet-5-5': { providerId: 'claude', providerKind: 'vertex' },
+    'claude-opus-5': { providerId: 'claude', providerKind: 'vertex' },
   },
   local: { 'qwen-3': { providerId: 'local', providerKind: 'openai-compatible' } },
   openAI: {
@@ -28,7 +28,7 @@ const CHOICES = [
   {
     id: 'claude',
     label: 'Claude',
-    kind: 'omp-gateway',
+    kind: 'vertex',
     endpoint: 'anthropic',
     models: [
       { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' },
@@ -650,8 +650,8 @@ describe('what a person is offered and may store', () => {
   it('reads a model of the registry the catalog does not name by a label derived from its id', async () => {
     process.env.TENANT_MODEL_PROVIDERS = JSON.stringify({
       anthropic: {
-        'claude-sonnet-5-5': { providerId: 'claude', providerKind: 'omp-gateway' },
-        'claude-opus-5-5': { providerId: 'claude', providerKind: 'omp-gateway' },
+        'claude-sonnet-5-5': { providerId: 'claude', providerKind: 'vertex' },
+        'claude-opus-5-5': { providerId: 'claude', providerKind: 'vertex' },
       },
     });
     expect(modelLabelsOf().anthropic).toMatchObject({

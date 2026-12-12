@@ -5,17 +5,17 @@ streamable-HTTP MCP server on `127.0.0.1:8324` (`WATCH_PORT` or `--port`) with i
 runs the checks; it is not part of the head's scheduler, so a watch keeps running while the api
 container is down and costs no model call.
 
-**Wiring (LOR-560).** `features.watch` (default off) renders `assistant-watch.service`
+**Wiring (LOR-560).** `features.watch` (default off) renders `watch` service
 (the `watch` compose service): the server on the loopback port of the tenant's
 `watch` server entry, its bearer in the file `WATCH_API_KEY` names, alerts posted as the tenant's
 one inbox user, state under `~/.local/state/assistant/<tenant>/watch`. The tenant file refuses to
 load when the flag is on without the `WATCH_API_KEY` credential, without a `watch` server entry
 (`http://127.0.0.1:<port>/mcp`, header auth on `WATCH_API_KEY`, healthcheck `watch_list`), or with
 several inbox users (the alert token reaches one phone). A voice can mount `watch` only while the
-flag is on. `assistant doctor` shows the unit (`is-active`) and the `watch` server row, a real
+flag is on. `assistant doctor` shows the service's container and the `watch` server row, a real
 `tools/call` of `watch_list` with the bearer from that file. The port 8324 collides with nothing
-in `docs/` or the other units (dispatch 8319, websearch 8320, escalation 8321, broker 8322,
-skills 8323); a tenant picks another by changing the URL, and the unit follows it.
+in `docs/` or the other services (dispatch 8319, websearch 8320, escalation 8321, broker 8322,
+skills 8323); a tenant picks another by changing the URL, and the service follows it.
 
 The entries (the same lines for a real tenant are the last section of this page):
 
@@ -102,7 +102,7 @@ branch), re-implemented here.
   reduced to a fixed sentence (HTTP status, blocked address, timeout, not a text page, too many
   redirects, network error) in the alert and in `watch_list`, so no server-supplied substring
   travels with it. The alert text is the tenant's `locale` (`chatStrings(locale).watch`, LOR-567;
-  the unit passes `--tenant`, English without one); `watch_list` keeps the English sentence.
+  the service passes `--tenant`, English without one); `watch_list` keeps the English sentence.
 - Delivery: an alert is stored on the watch until `librechat-say.mjs` accepts it, so a refused
   send is retried on the next pass and never re-reads the page. Alerts land in the latest
   conversation and push to the phone.
@@ -111,7 +111,7 @@ branch), re-implemented here.
 ## Reading pages
 
 `fetch-page.mjs` exports `fetchPage(url) -> { url, text }`, the only place the engine touches the
-web, and it delegates to the web reader's own fetch (`packages/websearch-mcp/web-fetch.mjs`,
+web, and it delegates to the web reader's own fetch (`src/services/websearch/web-fetch.mjs`,
 LOR-523). A watch is therefore held to the same policy as `web_fetch`: http(s) only, public
 addresses only (judged on the address the socket connects to, including hex-mapped IPv6, NAT64
 and 6to4 forms), every redirect hop judged again, no cookies or credentials, 15 s timeout, 2 MiB
@@ -139,8 +139,8 @@ watches. Another user's id answers "no such watch", as an unknown id does; the s
 users, and the limits (20 active, 100 stored) count per user. An alert is posted to the watch's owner through
 `say({ userId })`: that user's own inbox sender and that user's devices. A watch written before the installation had several
 users carries no user and is the owner's. A call with no identity, or a forged one, is refused. With one user nothing is
-stamped, nothing is filtered and the unit keeps pinning the one sender's token file (`LIBRECHAT_INBOX_TOKEN_FILE`); with
-several users the unit renders that variable empty and `say` resolves each recipient's sender from the tenant.
+stamped, nothing is filtered and the service keeps pinning the one sender's token file (`LIBRECHAT_INBOX_TOKEN_FILE`); with
+several users it leaves that variable empty and `say` resolves each recipient's sender from the tenant.
 
 ## Enabling it on a tenant
 
@@ -165,11 +165,10 @@ voices:
 ```
 
 then, on the box (the token first, because `render` reads every credential file and the server
-only creates its own after it starts; `cp` because the units are installed by hand, nothing
-runs `systemctl` for a `tunnel` tenant):
+only creates its own after it starts):
 
 ```
 umask 077; openssl rand -hex 32 > <clients dir>/homebase/watch.token
-node packages/cli/bin/assistant.mjs up --tenant homebase assistant-routine-notify.service
-node packages/cli/bin/assistant.mjs up --tenant homebase
+node src/cli/bin/assistant.mjs up --tenant homebase
+node src/cli/bin/assistant.mjs up --tenant homebase
 ```

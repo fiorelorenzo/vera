@@ -124,7 +124,7 @@ describe('initializeAnthropic – subscription prefix', () => {
           providerKind: 'subscription',
           service: 'claude',
         },
-        'claude-sonnet-4-5': { providerId: 'gateway', providerKind: 'omp-gateway' },
+        'claude-sonnet-4-5': { providerId: 'gateway', providerKind: 'anthropic' },
       },
     }),
   };

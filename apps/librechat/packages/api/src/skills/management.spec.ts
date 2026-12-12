@@ -38,7 +38,7 @@ let allowUse: boolean;
 let allowCreate: boolean;
 let canManage: boolean;
 let personal: boolean;
-let copied: boolean;
+let inLibrary: boolean;
 let canCreate: boolean;
 let actor: IUser;
 let authenticated: boolean;
@@ -78,7 +78,7 @@ beforeEach(async () => {
   allowCreate = true;
   canManage = false;
   personal = false;
-  copied = false;
+  inLibrary = false;
   canCreate = true;
   actor = user;
   authenticated = true;
@@ -147,7 +147,7 @@ beforeEach(async () => {
     saveFile,
     hasCapability: capabilityCheck,
     personalSkillsOnly: () => personal,
-    personalSkillsCopied: async () => copied,
+    personalSkillsInLibrary: async () => inLibrary,
     ownsPersonalSkill: (who, skill) => String(skill.author) === String(who?._id),
     canCreateSkills: () => canCreate,
   });
@@ -688,13 +688,13 @@ describe('personal skills (LOR-708)', () => {
   });
 });
 
-describe("a person's database skills once their library copy is complete (LOR-920)", () => {
-  it('serves their own skill as today until the copy is complete, then answers not found for every read and write', async () => {
+describe("a person's database skills once their library is wired (LOR-920)", () => {
+  it('serves their own skill as today until the library is wired, then answers not found for every read and write', async () => {
     personal = true;
     await request(app).get(`/skills/${skillId}`).expect(200);
     await request(app).get(`/skills/${skillId}/files`).expect(200);
 
-    copied = true;
+    inLibrary = true;
     await request(app).get(`/skills/${skillId}`).expect(404);
     await request(app).get(`/skills/${skillId}/files`).expect(404);
     await request(app)
@@ -713,7 +713,7 @@ describe("a person's database skills once their library copy is complete (LOR-92
   });
 
   it('does not change a tenant without personal skills', async () => {
-    copied = true;
+    inLibrary = true;
     await request(app).get(`/skills/${skillId}`).expect(200);
   });
 });

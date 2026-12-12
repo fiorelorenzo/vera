@@ -20,7 +20,7 @@
 //
 // A tenant without `brand.theme` (a personal-shape tenant: "the primary stays neutral, the client hues remain
 // the only colour signal") writes `patch-css.json` as bare `null`
-// (`packages/core/brand/render-brand.mjs`), and this script is a no-op: the fork's own teal
+// (`src/render/brand/render-brand.mjs`), and this script is a no-op: the fork's own teal
 // ships untouched, so a tenant swap never needs a fork commit either way.
 //
 // `refreshCompressedSiblings` (`./compressed-siblings.mjs`) is not optional: the built

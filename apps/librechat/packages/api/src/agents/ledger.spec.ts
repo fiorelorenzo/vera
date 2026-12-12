@@ -7,7 +7,7 @@ import { prepareRunLedgerDocs } from './runUsage';
 
 /** gpt-5 is served twice: by an OpenAI key and, on a custom endpoint, by a ChatGPT plan. */
 const PROVIDERS = JSON.stringify({
-  anthropic: { 'claude-sonnet-5-5': { providerId: 'gateway', providerKind: 'omp-gateway' } },
+  anthropic: { 'claude-sonnet-5-5': { providerId: 'gateway', providerKind: 'subscription' } },
   openAI: { 'gpt-5': { providerId: 'openai-key', providerKind: 'openai' } },
   'ChatGPT plan': {
     'gpt-5': { providerId: 'chatgpt', providerKind: 'subscription' },
@@ -68,7 +68,7 @@ describe('the provider of a model', () => {
 describe('the model to provider index', () => {
   it('lists every model once, the first endpoint serving it winning, without entries that lack a kind', () => {
     expect({ ...modelProviderIndex(PROVIDERS) }).toEqual({
-      'claude-sonnet-5-5': { providerId: 'gateway', providerKind: 'omp-gateway' },
+      'claude-sonnet-5-5': { providerId: 'gateway', providerKind: 'subscription' },
       'gpt-5': { providerId: 'openai-key', providerKind: 'openai' },
     });
   });
@@ -84,7 +84,7 @@ describe('the legacy chat provider', () => {
   it('is the provider of the anthropic endpoint, nothing without one', () => {
     expect(legacyChatProvider(PROVIDERS)).toEqual({
       providerId: 'gateway',
-      providerKind: 'omp-gateway',
+      providerKind: 'subscription',
     });
     expect(legacyChatProvider(JSON.stringify({ openAI: PROVIDERS }))).toBeUndefined();
     expect(legacyChatProvider(undefined)).toBeUndefined();
@@ -177,8 +177,8 @@ describe('tagging a chat turn and a subagent turn', () => {
     expect(docs).toHaveLength(6);
     const byContext = (context: string) => docs.filter((doc) => doc.context === context);
     expect(byContext('message').map((d) => [d.providerId, d.providerKind])).toEqual([
-      ['gateway', 'omp-gateway'],
-      ['gateway', 'omp-gateway'],
+      ['gateway', 'subscription'],
+      ['gateway', 'subscription'],
     ]);
     expect(byContext('subagent').map((d) => [d.providerId, d.providerKind])).toEqual([
       ['chatgpt', 'subscription'],

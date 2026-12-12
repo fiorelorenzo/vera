@@ -156,8 +156,7 @@ describe('which kinds may be added', () => {
 
   it('refuses a kind that would share the one Anthropic connection of a provider that is there', () => {
     expect(kindBlock('vertex', providers)).toBe('shared');
-    expect(kindBlock('vertex', [{ id: 'g', kind: 'omp-gateway' }])).toBe('shared');
-    expect(kindBlock('anthropic', [{ id: 'g', kind: 'omp-gateway' }])).toBe('shared');
+    expect(kindBlock('anthropic', [{ id: 'v', kind: 'vertex' }])).toBe('shared');
   });
 
   it('lets any number of custom services be added', () => {

@@ -34,9 +34,9 @@ Chrome over host networking (verified from the container: `127.0.0.1:9391/json/v
 answers `Chrome/149.0.7827.196`). The installation has no Chrome of the box's to attach to:
 its browser mounts front the browser container's own HTTP face through `/app/browser-guard/mcp-http-client.mjs` (`docs/servers/browser-container.md`), and nothing is installed into the data volume.
 
-It is not spawned directly: `browser-guard/mcp-shim.mjs` sits in front of it as a stdio proxy (the head's image carries `/app/browser-guard`, copied from `packages/browser-guard` by the overlay build, LOR-766; nothing of a checkout is mounted into the head),
+It is not spawned directly: `browser-guard/mcp-shim.mjs` sits in front of it as a stdio proxy (the head's image carries `/app/browser-guard`, copied from `guard` by the overlay build, LOR-766; nothing of a checkout is mounted into the head),
 so every mutating call (`click`, `fill_form`, `evaluate_script`, `upload_file`, `navigate_page`,
-...) is cleared with `assistant-escalation.service` before it reaches Chrome, and a refusal
+...) is cleared with `escalation` service before it reaches Chrome, and a refusal
 comes back as a tool error the model has to report instead of a click it already made
 (LOR-240). Reads pass straight through, so the assistant's eyes cost nothing. Without the shim
 the gate would depend on the model choosing to ask, which is not a gate.
@@ -49,7 +49,7 @@ created as a gate, no decision page exists for it, and the push the owner gets o
 
 Both routes need the shared key described under "Accepted residual risk" below.
 
-1. **The hook asks before the call runs.** `packages/browser-guard/chat-approval-hook.mjs` is a `PreToolUse` hook the
+1. **The hook asks before the call runs.** `guard/chat-approval-hook.mjs` is a `PreToolUse` hook the
    head loads from `endpoints.agents.toolApproval.hooks` (rendered by `render-librechat.mjs` whenever the tenant has a
    browser mount, with `matcher: _mcp_browser`, a plain substring because the SDK compiles a matcher with its own
    length and nested-quantifier checks and a rejected one matches nothing; and `options: { gateUrl, servers }`, the
@@ -105,12 +105,12 @@ and the push and the close are called as before.
 
 ### The classifier reads Italian too (LOR-528)
 
-`packages/escalation/browser-gate.mjs` carries the Italian wording beside the English in every
+`src/services/escalation/browser-gate.mjs` carries the Italian wording beside the English in every
 class (`bonifico`, `rimborso`, `elimina account`, `conferma ordine`, `paga`, `acquista`, a
 bare `Ordina`) and in the money-surface list (Italian banks and payment apps, `/pagamenti`,
 `/bonifici`, `/abbonamenti`), which since LOR-594 only `evaluate_script`, `upload_file` and `fill_secret` still read. Both the straight and the typographic apostrophe are folded before matching (in the escalation service and in the shim's pre-filter), so `Conferma l’ordine` and `Annulla l'abbonamento` are gated. A `purchase` class exists now for the buy/pay buttons neither
 language had. The patterns are anchored so `Pagina iniziale`, `Ordinamento`, `Ordina per
-prezzo`, `Busta paga`, `Buste paga`, `Gli abbonati` and `Acquisti recenti` pass (`Abbonati` is gated only as a whole label, or followed by `ora`/`alla`); `packages/escalation/browser-gate.it.test.mjs`
+prezzo`, `Busta paga`, `Buste paga`, `Gli abbonati` and `Acquisti recenti` pass (`Abbonati` is gated only as a whole label, or followed by `ora`/`alla`); `src/services/escalation/browser-gate.it.test.mjs`
 holds the corpus of gated and passing strings and the two misses it accepts on purpose, each
 with its reason.
 
@@ -122,7 +122,7 @@ tabs instead: any tab matching `RISKY_SURFACE` (a billing console, a bank, `cons
 question, and a navigation to `https://billing-cost.console.example.com/...` matched `billing-paths` because the
 `/` before `billing` was the `//` of the scheme. On 2026-10-15 that was 45 questions in about 40 minutes of reading
 invoices, all approved in 3 to 5 seconds, none of them a payment. The rule now lives in one pure function,
-`judgeCall` in `packages/browser-guard/gate-rules.mjs`, which the service classifies with and the shim pre-filters with
+`judgeCall` in `guard/gate-rules.mjs`, which the service classifies with and the shim pre-filters with
 (same function, patterns from `/browser-gate/policy`, so a candidate is exactly a call the service would hold):
 
 | Call | Asked about when |
@@ -178,7 +178,7 @@ name counts toward a bare `Confirm` only when it has action wording itself. A la
 
 ### An answer is bound to the call it was given for (LOR-513)
 
-The gate's memory lives in `packages/escalation/call-binding.mjs`, behind
+The gate's memory lives in `src/services/escalation/call-binding.mjs`, behind
 `browser-gate-route.mjs` (the decision `server.mjs`'s `/browser-gate` route used to hold inline).
 
 - **A decline** is stored under an equivalence hash of the action: the tool, the page it acts on
@@ -210,7 +210,7 @@ forgets them.
 
 ### One audit row per gated decision (LOR-514)
 
-`packages/escalation/decision-log.mjs` is the answer to "what ran while I was away": an
+`src/services/escalation/decision-log.mjs` is the answer to "what ran while I was away": an
 append-only JSONL, `~/.local/state/agent-escalation/browser-decisions.jsonl` (0600, next to the
 escalation service's `state.json`; `BROWSER_DECISION_LOG` moves it), rotated by size
 (`BROWSER_DECISION_LOG_MAX_BYTES`, 5 MiB, five segments). It is a host file rather than LOR-421's
@@ -260,7 +260,7 @@ password appears.
   every one of these routes and `/health` says `browserGateKey: "missing: ..."`, so the hook denies every gated call rather
   than asking. The key keeps the model and a page out; a process of the same user can still read the file or
   the env, as it can every other secret here.
-- **Reading it.** `node packages/escalation/decision-log.mjs tail [N] [--initiator worker]
+- **Reading it.** `node src/services/escalation/decision-log.mjs tail [N] [--initiator worker]
   [--json]`.
 
 Only calls that reach `/browser-gate` (or `/browser-gate/preflight`, when it asks or denies) are rows: a mutating call the shim's local pre-filter
@@ -274,21 +274,21 @@ below covers handoffs, password requests and a worker's questions.
 
 Every question that must reach the owner outside the chat (a screen handoff, a password request, a
 gate a dispatched worker opened) is a gate in the escalation service's own store (one file per gate under
-`~/.local/state/agent-escalation/gates/`), and `assistant-escalation.service` turns each new
+`~/.local/state/agent-escalation/gates/`), and `escalation` service turns each new
 pending one into a Web Push. Nothing is written to Linear and nothing is read back from it: the
 an earlier tracker integration's OAuth apps, their webhooks and the `/escalation/` tunnel
 route are gone.
 
-- **Which gates.** `packages/escalation/gate-routing.mjs`: every pending gate in the store. One that
+- **Which gates.** `src/services/escalation/gate-routing.mjs`: every pending gate in the store. One that
   names a dispatch run (its `runId`, or the run whose record holds it) carries that run's conversation
   and, when the head's task panel can answer it, opens that panel; the service's own (no run) and one the
   run's panel cannot answer open a question card in the head (LOR-673).
-- **The push.** `gate-delivery.mjs` calls `pushToEveryDevice` in `packages/dispatch-mcp/librechat-say.mjs`:
+- **The push.** `gate-delivery.mjs` calls `pushToEveryDevice` in `src/services/dispatch/librechat-say.mjs`:
   every recorded subscription, whatever the presence file says (the chat's routing would hold a phone behind
   an active desktop, and a question has to reach the device in the owner's hand), dead subscriptions pruned.
   The payload is `{ from, text, path, tag, conversationId? }`: `text` is the question's first paragraph as
   plain text with every address removed, `path` is **a path of the head's own app, never an address**
-  (`packages/core/push-path.mjs`: `/c/<conversation>?task=<run>` for a run's panel,
+  (`src/shared/push-path.mjs`: `/c/<conversation>?task=<run>` for a run's panel,
   `/c/new?browser=<profile>&ask=<gateId>` for a password request, `/c/new?ask=<gateId>` for any other gate) and
   `tag` is `gate-<gateId>` (`run-<run>` for a run's panel). `librechat-say.mjs` refuses a payload with a `url` or
   a `path` that leaves the origin, and the service worker (`client/sw/tenant-push.js`) opens or focuses the
@@ -316,7 +316,7 @@ route are gone.
 
 Whether to ask for a handoff on a Cloudflare or captcha wall used to be the model's call. Now the
 shim scans the text of what `navigate_page`, `new_page`, `select_page`, `take_snapshot`,
-`evaluate_script` and `list_pages` return with `packages/browser-guard/challenge-detect.mjs`, a
+`evaluate_script` and `list_pages` return with `guard/challenge-detect.mjs`, a
 pure function that mounts beside the shim (it imports nothing: the shim runs in the container).
 It never solves or touches a challenge.
 
@@ -391,7 +391,7 @@ value is in the memory of three processes while held; a site with its own servic
 A client portal login used to need a whole-screen handoff, because the only other way to get a
 password into a page was for the model to hold it: it lands in the transcript, the provider's
 logs and memory. Now a mount that switches it on gets two tools from the shim next to `chrome-devtools-mcp`'s own
-(`packages/browser-guard/secret-tools.mjs`, listed in `tools/list`, answered by the shim, never
+(`guard/secret-tools.mjs`, listed in `tools/list`, answered by the shim, never
 forwarded):
 
 - `request_secret({ uid, label, reason })` (plus `pageId` when the browser server requires one,
@@ -615,7 +615,7 @@ this is not the site you expect, press Cancel". Plain `http` is refused except o
 `SECRET_ALLOW_LOOPBACK=1` (tests only).
 
 **The person's side.** The gate that announces the request carries only a sentence (no link, no option), and the
-push the person gets opens the app on the request: `/c/new?browser=<profile>&ask=<gateId>` (`packages/core/push-path.mjs`).
+push the person gets opens the app on the request: `/c/new?browser=<profile>&ask=<gateId>` (`src/shared/push-path.mjs`).
 There the card (`client/src/components/Chat/Asks/SecretAsk.tsx`, in the browser panel of that profile and in
 the profile's chat card) shows what is asked from the service's own facts (`secret-store.mjs`'s `describe`: the
 origin the BROWSER reported for the page and the profile its debugging port belongs to, never the page's script or
@@ -833,7 +833,7 @@ telling a voice to use the tools for a login instead of asking in chat, is `surf
 in the agents corpus outside this repo and is not changed here; the tool descriptions say it on their
 own.
 
-**Proved how.** `packages/escalation/secret-real-chrome.test.mjs` runs the model as the adversary
+**Proved how.** `src/services/escalation/secret-real-chrome.test.mjs` runs the model as the adversary
 against the real escalation server, the real shim, a real headless Chrome and the real
 chrome-devtools-mcp (found through `CHROME_BIN` and `CHROME_DEVTOOLS_MCP`, or `google-chrome` on
 PATH and the npx cache; **it is skipped, with the reason, where there is neither**, so a box without
@@ -876,7 +876,7 @@ an image over it is replaced by `[omitted 1 oversized atomic tool-content block:
 as an attachment, and the model read only "Took a screenshot of the current page's viewport.". chrome-devtools-mcp also
 keeps a screenshot of 2,000,000 bytes or more in a file and returns only its path, which the model cannot open either.
 
-So the shim (`packages/browser-guard/model-screenshot.mjs`, on every mount) forwards a model's `take_screenshot` as a JPEG,
+So the shim (`guard/model-screenshot.mjs`, on every mount) forwards a model's `take_screenshot` as a JPEG,
 quality 75 for the viewport and 50 for a full page (a lower quality the model asked for, WebP, and a `filePath` save are
 kept), and replaces an image that is still over 350,000 base64 characters with a sentence telling the model it did not
 see it and how to take a smaller one. A picture is never dropped on the way to the model without a word.
@@ -1012,7 +1012,7 @@ shim's own behalf, no file, no line and no timer.
 | `BROWSER_FRAME_MAX_BYTES` | 2 MiB | the largest picture stored |
 | `BROWSER_FRAME_TIMEOUT_MS` | 8 s | the whole step, from the first check to the written file |
 
-**Proved how.** `packages/browser-guard/mcp-shim-frames.test.mjs` (37 tests) runs a real shim against a fake browser server and a fake
+**Proved how.** `guard/mcp-shim-frames.test.mjs` (37 tests) runs a real shim against a fake browser server and a fake
 escalation service: a frame after each page-changing tool and none after a read; the one extra line and no image in the
 result; a 0600 file in a 0700 directory; the page the call acted on (and a new tab's own page); nothing without the flag, in
 any other spelling, and an unchanged tool list; no frame for an error result; none for a handoff that is open, a service that
@@ -1069,7 +1069,7 @@ for it under the same capture rules. Under reduced motion the panel simply appea
 *Motion (LOR-989).* The frame keeps the right panel's width easing (`motion.panelMs`, `motion.panelEasing`); tabs and chips fade in, the live dot and the chips change colour on `motion.fastMs`, and while the assistant drives the profile a light runs round the picture's blue edge (LOR-1153: a conic gradient in `--status-info` over a thin `--status-info-border` frame,
 the `browser-edge-running` class in `style.css`, a 2.4 s loop that stops with the drive; a still blue edge under `prefers-reduced-motion`). The waiting pill for an approval or a handoff stays. The dock rule is the right panel's (`rightPanelModel.ts`: a column only while the chat keeps 560 px beside the panel's width, 440 by default); the browser model keeps no copy.
 
-**Where it reads from.** `assistant-browser-live.service` (`packages/browser-guard/live-server.mjs`, `live-reader.mjs`) reads each
+**Where it reads from.** `browser-live` service (`src/services/browser-live/live-server.mjs`, `live-reader.mjs`) reads each
 browser mount's own debugging port (the one in its `--browserUrl`) from the host: `/json/list` for the tabs, one CDP connection per
 profile for each tab's `Page.getNavigationHistory`, and the front tab's picture. A container browser is read the same way
 through its front: the front scrubs the websocket address from `/json/version`, so when that answer has none the reader asks the raw door,
@@ -1110,7 +1110,7 @@ keeps the last picture it had while it was in front until its address changes. T
 not been able to check.
 
 **What is never photographed (the closed door).** A live picture of a logged-in Chrome is the most sensitive thing this product
-streams, so the rule is a closed door with a short list of rooms opened (`live-policy.mjs`, `packages/core/browser-live.mjs`):
+streams, so the rule is a closed door with a short list of rooms opened (`live-policy.mjs`, `src/tenant/browser-live.mjs`):
 - **Only `http:` and `https:` tabs** get a picture: never `chrome:` (its password pages included), `chrome-extension:`, `view-source:`,
   `file:`, `about:` or anything that does not parse.
 - **A host on `neverPicture`** gets none. The product's built-in list (`DEFAULT_NEVER_PICTURE_HOSTS`) covers password managers
@@ -1148,7 +1148,7 @@ on disk), at most `BROWSER_FRAME_MAX` (40) for `BROWSER_FRAME_TTL_MS` (15 minute
 
 **Which profiles it lists.** Every profile the person may use, not only the ones a voice mounts: the tenant's browser mounts, and the profiles the
 Settings area made (`<state>/settings/browser-profiles.json`, with the owner each was made for) that the box's registry still lists, through the
-harness adapter's `list()` (`packages/browser-guard/profile-access.mjs`, asked by the live service every 10 s while a panel is open and by the
+harness adapter's `list()` (`src/services/browser-broker/profile-access.mjs`, asked by the live service every 10 s while a panel is open and by the
 dispatch server's `/head` surface, so the two never disagree). A made profile is named as typed (`e2e-scratch`), a mount by its title. A mount is reached by `canReachServer` and a made profile only by the person it was made for
 (a record with no owner is the installation owner's; no role overrides an owner). `?browser=<name>` resolves by the panel's name or the registry's own.
 A profile of the machine that is neither mounted nor made here is nobody's, as in the Settings area, unless the tenant sets
@@ -1158,7 +1158,7 @@ and on a box that serves several tenants it holds the others' profiles and the o
 
 **Who may see it.** Each person sees and takes only the profiles they may use, and the schema has no condition on `auth.kind`. Every request to the live
 service carries the person's signed identity on top of the shared key (audience `browser-live`, capability `browser.use`), and the stream, the pictures and the
-take-control button are scoped by `mayUseProfile` (`packages/browser-guard/profile-access.mjs`): a mount is reached by `canReachServer` (a mount with an `owner` is
+take-control button are scoped by `mayUseProfile` (`src/services/browser-broker/profile-access.mjs`): a mount is reached by `canReachServer` (a mount with an `owner` is
 that person's alone, and the installation's owner does not get another person's), a profile Settings made only by the person it was made for. A picture of someone
 else's profile is a 404, and the dispatch server's `/head` surface and the escalation service's `/head/screen/*` ask the same question by the profile's host name
 (`mayUseProfileNamed`): another person's handoff, screen or profile is "not found", never "forbidden". This is the app's separation. The browser's own is below.
@@ -1171,7 +1171,7 @@ opens a TCP connection to that profile's debugging port. What does, per harness:
   reach another's published port at all. `deploy/install/browser-isolation-proof.sh` is the Docker-in-Docker proof of exactly that.
 
 **Take control.** The head's `POST /api/tenant/browser/handoff` calls the dispatch server's `/head` tool `head_request_handoff`
-(`packages/dispatch-mcp/head-handoff.mjs`; refused when the flag is off; it answers `{ granted, deadline }`, never an address), which calls `requestHandoff` with the profile name
+(`src/services/dispatch/head-handoff.mjs`; refused when the flag is off; it answers `{ granted, deadline }`, never an address), which calls `requestHandoff` with the profile name
 the live service reported for that profile (`handoffProfile`, from the harness's `browserProfiles.list()`; absent, the button is off). **A profile that is
 off can be taken**: the head surface starts it first through the adapter's `up` (`ensureUp`, idempotent), and the panel shows "Starting <profile>…" while it
 comes up; a start that fails is the answer, in words, and no handoff is opened. The handoff's gate is created **silent** (`silent: true`, `requestedBy:
@@ -1222,9 +1222,9 @@ the person's own handoff, and by the screen route's sweep when the handoff is no
 phone's size. Only the first page's window of a profile is resized.
 
 **Settings.** `features.browserPanel` is the tenant's switch, and the `browserPanel:` block of `tenant.yaml` holds the rest, each field with a
-default (`packages/core/tenant.mjs`, `BrowserPanelSchema`): `neverPicture` (host patterns added to the built-in list), `neverPictureWords`
+default (`src/tenant/tenant.mjs`, `BrowserPanelSchema`): `neverPicture` (host patterns added to the built-in list), `neverPictureWords`
 (words added to `vault`) and `pictures` (`<mount name>: on|off`, default `on` for every profile). The port is `BROWSER_LIVE_PORT` (default 8326,
-`packages/core/browser-live.mjs`); the profiles, their ports and their chip labels come from the tenant's browser mounts (`--browserUrl`
+`src/tenant/browser-live.mjs`); the profiles, their ports and their chip labels come from the tenant's browser mounts (`--browserUrl`
 and the mount's `title`, without the word "Chrome" and the words that only joined it to the name: "Chrome di Alice" and "Alice's Chrome" both read
 "Alice", while "My Chrome" is kept whole; `profileLabel` in `live-history.mjs`). Nothing in the service names a tenant, a person or a profile.
 
@@ -1232,7 +1232,7 @@ and the mount's `title`, without the word "Chrome" and the words that only joine
 `live-policy.test.mjs`, `live-server.test.mjs`: the closed door (schemes, hosts, words, the per-profile switch, the one-time-code, card and processor-frame reads, a tab that moved before the shot), a withheld tab's host-only shape, token path segments; the tabs, history and addresses; a stopped profile stays stopped and is only read by one GET; only the front
 tab is shot and only with a panel asking; the withholding for a password, a challenge, an unreadable page, a person holding the
 profile (before and during the shot) and an unanswered check; a hung screenshot; everything dropped when the last panel leaves;
-the cap and the expiry; and the key, Host and `Origin` checks. The unit's rendering, the schema flag and the head's env lines have
+the cap and the expiry; and the key, Host and `Origin` checks. The service's configuration, the schema flag and the head's env lines have
 their own tests (`service-values.test.mjs`, `tenant.test.mjs`, `render-env.test.mjs`).
 
 #### Logos in the panel (LOR-785)
@@ -1242,13 +1242,13 @@ A tab and a step of its history are drawn with the logo of their site. `GET /liv
 caller's own profile has open or has just been to (`reader.logoSites`: an open tab's host, with the icon address Chrome's tab list gives for the
 page as a hint, and the hosts of its history steps). Never for a blank tab, a page on the closed list (`neverPicture`, the same list that withholds
 its picture) or a history step shown as "Hidden page": nothing is fetched for a page the panel will not describe, and the page draws a letter mark.
-The fetch is `packages/core/logos.mjs` (address policy, caps and what may come out are in `docs/servers/settings.md`, "Logos"); the hint is used only
+The fetch is `src/render/logos.mjs` (address policy, caps and what may come out are in `docs/servers/settings.md`, "Logos"); the hint is used only
 when it is on the same site. `GET /live/palette` answers the tenant's `brand.palette` (`/api/tenant/browser/palette`), the hues the letter mark of a
 site with no logo is chosen from by name; Settings has the palette in its own state.
 
 #### Several users (LOR-637, LOR-638)
 
-The panel service (`assistant-browser-live.service`) asks for more than the
+The panel service (`browser-live` service) asks for more than the
 head key. Every request (`/live/stream`, `/live/picture/<profile>/<tab>`) must also carry the head-signed identity
 (`x-assistant-identity`, audience `browser-live`) of a person who holds `browser.use`: no identity is 401, a person
 without the capability is 403, and the key is still checked first. `/health` stays open on loopback and says only how
@@ -1274,7 +1274,7 @@ that surface.
 
 ### The broker's raw door: a coding agent drives a profile over DevTools (LOR-932)
 
-`packages/browser-guard/profile-broker.mjs` serves `/raw/<profile>/json/...` and `/raw/<profile>/devtools/...` (HTTP, and a WebSocket upgrade on `/devtools/browser/<id>` or
+`src/services/browser-broker/profile-broker.mjs` serves `/raw/<profile>/json/...` and `/raw/<profile>/devtools/...` (HTTP, and a WebSocket upgrade on `/devtools/browser/<id>` or
 `/devtools/page/<id>`), the broker's hop of the chain that lets a person's coding agents on a connected machine drive that person's profiles with plain Chrome DevTools clients. The
 caller is the head's machine relay, never a person's machine directly. Both a voice's profile and a made profile work.
 
@@ -1296,7 +1296,7 @@ caller is the head's machine relay, never a person's machine directly. Both a vo
 A coding agent driving a profile through the raw door meets a login wall like any other agent, and has the same way out: `vera browser handoff <profile> "<reason>" [--page <url>] [--timeout-min N]` on the machine, `vera browser handoff --end <profile>` to close it. The command is the client of the head's machine relay (`/api/machines/remote/browser/<profile>/handoff`, `docs/fork.md`, "The person's browsers from a machine"), which asks dispatch's profile-scoped surface `/handoff/<profile>` (`request_handoff`, `end_handoff`) as the machine's person, so the handoff is the one every other asker opens:
 
 - **Whose gate.** The relay signs the person's identity for audience `dispatch` and sends the dispatch bearer; dispatch creates the gate with that user id and it is not silent (only a handoff the person took from the panel is), so it is pushed to their devices and opens `/c/new?browser=<profile>&control=1`, there being no conversation.
-- **Who asked.** `x-assistant-machine` names the machine, and only the `/handoff/<profile>` surface reads it (`packages/dispatch-mcp/machine-handoff.mjs`; a value that is not a machine id is a 400). The record is `requestedBy: "machine:<id>"`: the chat's `end_handoff` cannot close it and a machine's `end_handoff` closes only what that machine opened. The screen route reports it as `heldBy: "machine"`, the owner's "I am done" answers its gate like an agent's, and the chat line when it ends says the agent resumes by itself. `timeoutMin` is the window of the handoff (default 20 minutes, up to 60), because the agent waits for it.
+- **Who asked.** `x-assistant-machine` names the machine, and only the `/handoff/<profile>` surface reads it (`src/services/dispatch/machine-handoff.mjs`; a value that is not a machine id is a 400). The record is `requestedBy: "machine:<id>"`: the chat's `end_handoff` cannot close it and a machine's `end_handoff` closes only what that machine opened. The screen route reports it as `heldBy: "machine"`, the owner's "I am done" answers its gate like an agent's, and the chat line when it ends says the agent resumes by itself. `timeoutMin` is the window of the handoff (default 20 minutes, up to 60), because the agent waits for it.
 - **One at a time.** The box's one handoff slot is shared with the assistant and workers. A refusal comes back in the service's words and the command prints it and exits 2; it does not retry.
 - **How it waits.** The relay's `GET` reads the handoff record through the escalation service's `/head/screen/status`, not the profile's `state` in the list (which follows the page's own tick and can lag by seconds), and adds the head's clock so the command can tell an expiry (exit 3) from an answer (exit 0).
 
@@ -1324,7 +1324,7 @@ Browser profiles of the person you speak to, with what each is signed in to (a p
 - studio (browser-studio): signed in to Google (studio@example.com), Stripe. For: the studio's billing and mail.
 ```
 
-(`packages/browser-guard/profile-listing.mjs`, served by `packages/dispatch-mcp/browser-profiles-tool.mjs`.) The model opens a site with the browser tools of the server in brackets, which is
+(`src/services/browser-broker/profile-listing.mjs`, served by `src/services/dispatch/browser-profiles-tool.mjs`.) The model opens a site with the browser tools of the server in brackets, which is
 how it already tells the profiles apart: the server's name is part of every browser tool's own name.
 
 **Whose.** The person is the signed identity the head puts on every call to the dispatch server (`identityServers`, `docs/servers/dispatch.md`, "Several users"): never an argument, never
@@ -1350,7 +1350,7 @@ figures are for the owner's chat voice (ceiling 20,000, one mount `browser`, sev
 | A listing tool on the dispatch server | **216 budget tokens** for the schema (322 characters, 1.1% of 20,000), once, and the 651 characters of answer only on a turn that calls it | Yes: read at the call | Yes: the signed identity of the call |
 
 The tool is the only one of the three that is both per person and current, which settles it before the cost does. It is eager without the tenant file naming it: `sync-agents.mjs` adds
-`list_browser_profiles_mcp_dispatch` to the eager set of every voice that mounts `dispatch` and a browser mount (`packages/core/auto-eager.mjs`), so the model has it in hand when a site is named and no `tool_search` round trip
+`list_browser_profiles_mcp_dispatch` to the eager set of every voice that mounts `dispatch` and a browser mount (`src/tenant/auto-eager.mjs`), so the model has it in hand when a site is named and no `tool_search` round trip
 stands in front of it. It is priced like any eager tool: a voice it would push over its ceiling fails the sync naming the tools, as for any tool (raising a ceiling is the owner's call); a voice opts out by denying the tool
 (`deny.dispatch`). On the owner's chat voice the last figure the tenant file records is 15,846 of 20,000 (79%, 2026-09-29), which with this tool is 16,062 (80%) [INFERENCE: `assistant sync` was not run against the live head
 for this change, so the printed budget was not read; run it once the change is deployed and read the voice's line]. A client voice that drives one profile has the handoff tools on its own browser mount (`--handoff-tools`), which do not carry the
@@ -1360,7 +1360,7 @@ The listing is a function of the caller and the voice mounts it knows nothing ab
 mount for has no tools it can call. Naming the server in each line is what lets the voice tell the two apart.
 
 **How a model picks.** A model reads the list, matches the site the person named against the accounts, and calls the browser tools of that line's server. A live model's choice cannot be measured offline. What is proved is the part
-that does not depend on the model: the deterministic tier (`packages/evals/scenarios-det/profile-pick-work.json`, `profile-pick-books.json`, `docs/evals-model-double.md`) boots the head with a `browsing` voice that mounts the
+that does not depend on the model: the deterministic tier (`tools/evals/scenarios-det/profile-pick-work.json`, `profile-pick-books.json`, `docs/evals-model-double.md`) boots the head with a `browsing` voice that mounts the
 tool and two profile servers, scripts the model to call the listing and then the tool of the profile whose line names the site, and checks from the servers' side that those two calls, and no others, were made.
 The unit tests (`profile-listing.test.mjs`, `multi-user.test.mjs`) prove that one person is told their profiles and accounts only and that the answer follows what the browser detects.
 

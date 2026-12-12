@@ -30,8 +30,8 @@ const handlers = createSkillManagementHandlers({
   canUseLearnedSkills,
   personalSkillsOnly: tenantActive,
   ownsPersonalSkill,
-  // TENANT-ONLY (LOR-920): once a person's database skills are copied into their library they are not read or written here.
-  personalSkillsCopied: library.copyComplete,
+  // TENANT-ONLY (LOR-920): with the library wired, a person's database skills are not read or written here.
+  personalSkillsInLibrary: async () => library.enabled(),
   canCreateSkills,
   getRoleByName,
   checkPermission,

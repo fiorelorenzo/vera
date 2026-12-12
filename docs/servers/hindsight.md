@@ -7,23 +7,23 @@ and nothing of the host is involved.
 
 ## Hindsight as a service of the installation (LOR-763)
 
-`deploy.profile: compose` with `features.memory` runs two containers of `deploy/compose/compose.yml` that a devbox does not have: `hindsight` and, in front
-of it, the `memory-gate` the devbox runs as a unit. What differs from `~/infra/hindsight` is only where things are:
+`features.memory` runs two containers of `deploy/compose/compose.yml`: `hindsight` and, in front
+of it, the `memory-gate`. What differs from `~/infra/hindsight` is only where things are:
 
 | | devbox | compose install |
 | --- | --- | --- |
-| image | `ghcr.io/vectorize-io/hindsight@sha256:84ab...` (0.9.2, the full image: its own Postgres, local embedders), pinned in the devbox's own `packages/memory/docker-compose.yml`, which stays there | `ghcr.io/vectorize-io/hindsight:1.2.1@sha256:d2bc...` (the full image of 1.2.1: its own Postgres, local embedders and the `hs-rerank-1` reranker; `HINDSIGHT_IMAGE` in `packages/memory/hindsight-compose.mjs`, kept equal to `compose.yml` by a test) |
+| image | `ghcr.io/vectorize-io/hindsight@sha256:84ab...` (0.9.2, the full image: its own Postgres, local embedders), pinned in the devbox's own `packages/memory/docker-compose.yml`, which stays there | `ghcr.io/vectorize-io/hindsight:1.2.1@sha256:d2bc...` (the full image of 1.2.1: its own Postgres, local embedders and the `hs-rerank-1` reranker; `HINDSIGHT_IMAGE` in `src/services/memory-gate/hindsight-compose.mjs`, kept equal to `compose.yml` by a test) |
 | database | the image's own Postgres in the volume `hindsight_hindsight-data` | the same, in the volume `librechat_hindsight-data` |
 | address | `127.0.0.1:8888` published, and the UI on `9999` | none published; `172.30.6.10:8888` on the `assistant-memory` bridge, reachable from the host's network namespace (the gate, the head's memory page) and nowhere else; no UI (`HINDSIGHT_ENABLE_CP=false`) |
 | configuration | `hindsight.env` by hand | `<state>/hindsight.env`, written by `assistant render` (`hindsightEnv`), 0600 |
 | extraction model | `omp auth-gateway` on the box | the tenant's memory model (`models.routing.memoryAgent`) on one of its providers, paid with that provider's key, or, on a plan (`subscription`) provider, with an account given to the memory role through the relay below; `bedrock` and `vertex` are refused |
 | gate upstream | `MEMORY_GATE_HINDSIGHT_URL`, default `127.0.0.1:8888` | the same variable when set, else `172.30.6.10:8888` (`hindsightUrlFor`, which the head's memory page uses too) |
-| banks | made when first written; the memory gate turns Memory Defense on for each bank the first time it sees it (`packages/memory/defense.mjs`), and `apply-memory-defense.sh` does the same by hand | the owner's (`<id>-owner`) and the group's (`<id>-team`) made by the installer with Memory Defense on (`packages/memory/banks.mjs`); another person's by Hindsight on their first write, and the memory gate puts the same policy on it before that write is forwarded (a bank's config is per bank; a failure to set it is a 503, nothing is forwarded) |
+| banks | made when first written; the memory gate turns Memory Defense on for each bank the first time it sees it (`src/services/memory-gate/defense.mjs`), and `apply-memory-defense.sh` does the same by hand | the owner's (`<id>-owner`) and the group's (`<id>-team`) made by the installer with Memory Defense on (`src/services/memory-gate/banks.mjs`); another person's by Hindsight on their first write, and the memory gate puts the same policy on it before that write is forwarded (a bank's config is per bank; a failure to set it is a 503, nothing is forwarded) |
 
 **A plan as the extraction model (LOR-792, LOR-816).** The subscription proxy is the install's own container on the host's loopback, which Hindsight's bridge cannot reach, and a plan's
-accounts are given to holders, not to a process that names one. Between them is the model relay (`packages/memory/model-relay.mjs`), run by the memory gate's process (which shares
+accounts are given to holders, not to a process that names one. Between them is the model relay (`src/services/memory-gate/model-relay.mjs`), run by the memory gate's process (which shares
 the host's network namespace, so it reaches the proxy's loopback), on a Unix socket, `model-relay.sock` in `<root>/run/sockets/memory/` (made by the installer and `assistant up`, uid 1000, mode 0755, socket 0660). It listens on no address of the host: a host firewall such as `ufw` drops every packet from a container to the host's own addresses, the bridge's gateway included, which is what the earlier listener on `172.30.6.1:8334` met (measured 2026-11-03: 169 timed-out model calls in 24 hours). Between Hindsight and the socket is `hindsight-relay`
-(compose profile `hindsight-relay`, on only for a memory model on a plan; the services image, uid 1000, a read-only root, no capability; `assistant-hindsight-relay` at `172.30.6.12` on the memory bridge; the memory socket directory mounted read-only; `node packages/install/socket-forward.mjs` with `FORWARD=8334=<memory dir>/model-relay.sock`, the same forwarder code an agent's container runs): a neighbour of Hindsight on its bridge, reached by bridge traffic, which Docker accepts itself (container to container on one bridge; `hindsight-loopback` already relies on the same). It is a neighbour, not a sidecar sharing Hindsight's network namespace (`network_mode: service:hindsight`) and not a wrapper of Hindsight's entrypoint: Hindsight's container, a third party's image, is never touched, no entrypoint or internals of it are depended on, and recreating or restarting it cannot leave the path dead (a container that shares another's namespace keeps the dead namespace when the engine, not compose, restarts the other). It depends on one thing, Docker's default of allowing traffic between containers of one bridge (not `icc: false`). The relay's container is healthchecked (`socket-health.mjs`), and `assistant doctor` has a row, `path Hindsight -> its model relay`, which runs `curl` to `172.30.6.12:8334` inside Hindsight's own container. Hindsight is
+(compose profile `hindsight-relay`, on only for a memory model on a plan; the services image, uid 1000, a read-only root, no capability; `assistant-hindsight-relay` at `172.30.6.12` on the memory bridge; the memory socket directory mounted read-only; `node src/install/socket-forward.mjs` with `FORWARD=8334=<memory dir>/model-relay.sock`, the same forwarder code an agent's container runs): a neighbour of Hindsight on its bridge, reached by bridge traffic, which Docker accepts itself (container to container on one bridge; `hindsight-loopback` already relies on the same). It is a neighbour, not a sidecar sharing Hindsight's network namespace (`network_mode: service:hindsight`) and not a wrapper of Hindsight's entrypoint: Hindsight's container, a third party's image, is never touched, no entrypoint or internals of it are depended on, and recreating or restarting it cannot leave the path dead (a container that shares another's namespace keeps the dead namespace when the engine, not compose, restarts the other). It depends on one thing, Docker's default of allowing traffic between containers of one bridge (not `icc: false`). The relay's container is healthchecked (`socket-health.mjs`), and `assistant doctor` has a row, `path Hindsight -> its model relay`, which runs `curl` to `172.30.6.12:8334` inside Hindsight's own container. Hindsight is
 pointed at `http://172.30.6.12:8334` (`HINDSIGHT_API_LLM_BASE_URL`, an Anthropic client for a Claude plan, an OpenAI one at `/v1` for a ChatGPT plan) with its own key as the model's key, and the relay
 answers only a `POST` to the plan's own paths (`/v1/messages`; `/v1/chat/completions` and `/v1/responses`) with that key. For each call it lists the accounts that name
 `service:memory` among their holders (`createServiceSubscription`, the proxy's management key and the identity key, both given to the gate's container only when the memory model is on a plan),
@@ -56,13 +56,12 @@ puts it back if that update is undone; a later `assistant rollback` across it is
   `<identity>-<user key>`: lowercase letters, digits and hyphens) were created, read and written on the copy. New routes that bring a bank in or send it out (`/transfer/import`, `/transfer/export`), copy it (`/clone`) or
   re-point its name (`/aliases`) are among the gate's refused ones (`refusedRest`).
 - **MCP.** `retain`, `sync_retain`, `recall`, `reflect`, `update_memory` and `invalidate_memory` are unchanged and `delete_bank`, `clear_memories` and `update_bank` still exist. The seven knowledge tools are now page tools:
-  `create_page`, `create_page_folder`, `delete_page_node`, `get_page`, `get_page_tree`, `search_pages` and `update_page_node`; `HINDSIGHT_READ_TOOLS` (`packages/core/tenant.mjs`) lists the three that read.
+  `create_page`, `create_page_folder`, `delete_page_node`, `get_page`, `get_page_tree`, `search_pages` and `update_page_node`; `HINDSIGHT_READ_TOOLS` (`src/tenant/tenant.mjs`) lists the three that read.
 - **The model calls.** A retain's request to the memory model is the same shape as 0.9.2's (`POST /v1/messages` with `model`, `max_tokens`, `system` blocks and `messages`; the schema now sits in a second cached `system` block),
   so the relay and the proxy see what they saw. A reflect asks for structured output (`output_config.format`) where 0.9.2 used tools; Hindsight falls back to a schema in the prompt for good when the endpoint answers
   with a 400 that names `output_config`. Only a real call through the proxy shows what it does: after the upgrade, one reflect and one retain, read in `docker logs assistant-hindsight`.
 - **The data.** The migration runs on start. 18 revisions took the database from `d1e2f3a4b5c6` to `05867433a58c` in under 2 seconds (41,741 memories) and only add (`attachments`, `bank_aliases`, a few columns); the
-  API answered `/health` 47 s after the container started. `schema-0.9.2.sql` is the schema `merge-banks.sql` (the one-time LOR-638 merge) is written against; its guard compares the exact column lists, so it refuses a database at
-  1.2.1 (`memory_units` gained `attachment_ids`): the merge has run, and a second use needs the guard and the schema file regenerated for the new version.
+  API answered `/health` 47 s after the container started.
 
 How it was proved: a `pg_dump -Fc` of the live database (read-only, `docker exec assistant-hindsight`), restored into a throwaway container of the old image on a volume of its own, then the new image started on that volume with a
 memory model that cannot be reached (a dead address and a placeholder key, so no plan or key was spent), the counts taken in the old and the new, and the gate's and the head's calls made against both (list, stats, tags, operations,
@@ -73,7 +72,7 @@ was healthy in 42 s with the control plane answering on 9999 (1.7 GB in use of t
 
 Two archives, and every agent reaches them through the memory gate (LOR-638, `docs/design/design-memory-per-person.md`):
 
-- **One archive per person.** Each person of an installation has one private bank (`bankFor` in `packages/core/memory-bank.mjs`: the
+- **One archive per person.** Each person of an installation has one private bank (`bankFor` in `src/tenant/memory-bank.mjs`: the
   owner's is the memory server's `identity`, anyone else's `<identity>-<user key>`). Every agent that works for the person reads and
   writes it: the chat voice, every client voice, and every coding agent, dispatched or started by hand. Clients, projects and roles are
   told apart by tags (`client:<x>`, `project:<x>`, `role:<x>`), not by separate banks.
@@ -103,7 +102,7 @@ memory:
   loopbackPorts: { api: 8888, ui: 9999 }   # compose profile with memory on; the host's 127.0.0.1 only
 ```
 
-The install then runs `hindsight-loopback`, a small container on the memory bridge (172.30.6.11, the services image, `packages/install/tcp-forward.mjs`) that pipes those two ports to
+The install then runs `hindsight-loopback`, a small container on the memory bridge (172.30.6.11, the services image, `src/install/tcp-forward.mjs`) that pipes those two ports to
 Hindsight's own address (the setting also turns Hindsight's control plane on, `HINDSIGHT_ENABLE_CP`, which an install otherwise leaves off: the UI is what the second port serves), and docker publishes them as `127.0.0.1:<port>` and nothing else; they are never on `0.0.0.0`, so no other machine reaches them. It is a way for tools of
 this machine to reach the archive directly, past the gate: the gate's bank rules, tags and Memory Defense do not apply to a caller that holds Hindsight's key, which is why this is for
 tools that cannot be pointed at the gate and not a second door for anything new. Choose other ports when the devbox's Hindsight is still running (it must be stopped first: two
@@ -111,10 +110,10 @@ Hindsights on one box are two archives). A tool that can name its own address an
 
 ## The memory gate
 
-`packages/memory/gate.mjs` (`assistant-memory-gate.service`, loopback port 8333) sits between every agent and Hindsight. It holds
+`src/services/memory-gate/gate.mjs` (`memory-gate` service, loopback port 8333) sits between every agent and Hindsight. It holds
 the real Hindsight key and no caller does. A caller is bound to one bank:
 
-- **The head** presents `MEMORY_GATE_KEY` (`packages/memory/gate-key.mjs`) as a bearer token. The bank is the one in the URL, which the
+- **The head** presents `MEMORY_GATE_KEY` (`src/services/memory-gate/gate-key.mjs`) as a bearer token. The bank is the one in the URL, which the
   head fills per signed-in person (`{{ASSISTANT_USER_BANK}}`), never from the browser or the model. The group server's mount sends its author in
   `X-Memory-Tags` (`by:{{ASSISTANT_USER_KEY}}`, the verified user's key, so an administrator sees who wrote each group memory). The voice that is
   calling comes with each tool call as the head's own `_meta` (`assistant/agentId`, set from the agent whose tool runs: a tool argument cannot reach it, `docs/fork.md`,
@@ -128,12 +127,12 @@ the real Hindsight key and no caller does. A caller is bound to one bank:
   **Where a worker reaches the gate is the install's to say** (LOR-787, LOR-816). On a devbox a worker runs beside the gate and the run's memory address is
   `127.0.0.1:8333`. On the compose install a worker is a container on the agents' internal network (`assistant-agent-runs`; its run's egress proxy is on the `assistant-agents` bridge, `172.30.5.0/24`) with no route to the host's
   loopback, and no address of the host answers it (a host firewall drops them), so the gate listens on a Unix socket, `memory.sock` in the agents' directory of sockets (`<root>/run/sockets/agents/`, `ASSISTANT_AGENT_SOCKETS`), next to dispatch's `run.sock`.
-  The worker's container mounts that directory read-only and starts a forwarder on its own loopback from `127.0.0.1:8333` to `memory.sock` (`packages/harness-local/agent-entry.mjs`; `docs/servers/dispatch.md`, "How a container reaches the run's services"),
-  so the run's token URL and, for omp, its staged connection name `http://127.0.0.1:8333`, as on a devbox (`gateOrigin` in `packages/dispatch-mcp/run-memory.mjs`). That socket serves run tokens only: the head's key is refused on it as an
+  The worker's container mounts that directory read-only and starts a forwarder on its own loopback from `127.0.0.1:8333` to `memory.sock` (`src/agents/agent-entry.mjs`; `docs/servers/dispatch.md`, "How a container reaches the run's services"),
+  so the run's token URL and, for omp, its staged connection name `http://127.0.0.1:8333`, as on a devbox (`gateOrigin` in `src/services/dispatch/run-memory.mjs`). That socket serves run tokens only: the head's key is refused on it as an
   unknown token, so what reads every person's archive is never presented on a path an agent is on. The gate makes the socket when it starts, and stops with a sentence naming the path when it cannot; the head's
   listener on the host's loopback is unchanged.
 - **A person's own coding agents** (LOR-900: omp, Claude Code, Codex, on the machine Vera runs on or any other, outside any dispatch run)
-  present a **memory key**, `mk_` + 64 hex (`packages/memory/memory-keys.mjs`). A person makes one on the memory page ("Connect coding
+  present a **memory key**, `mk_` + 64 hex (`src/services/memory-gate/memory-keys.mjs`). A person makes one on the memory page ("Connect coding
   agents"), names it, sees it once with settings ready to paste, and revokes it there; any person whose role shows the memory page can.
   The head asks the gate for it on the person's behalf at `/keys/<bank>` (GET lists, POST `{ name }` makes one and answers the key once,
   DELETE `/keys/<bank>/<id>` revokes one), with its own key and the bank it fills from the session: the gate answers `/keys` to the head's
@@ -206,7 +205,7 @@ conversation, so the page shows a document or a source count and never a convers
 
 ## Recall and retain are the model's call, by prompt (LOR-589)
 
-Nothing in the stack recalls for the assistant. `renderPrompt` (`packages/core/render-prompt.mjs`) is a pure
+Nothing in the stack recalls for the assistant. `renderPrompt` (`src/render/render-prompt.mjs`) is a pure
 function over files: it runs at sync time and reads no network, and its test pins the renderer's
 bytes over a fixture, so it cannot hold what the archive knows today and a `memory.md` edit changes the
 prompt without touching the test. The fork's own memory feature is off on purpose (see the
@@ -230,7 +229,7 @@ one more fork patch against the ceiling in `docs/fork.md`, plus a timeout and an
 ## Several users (LOR-638)
 
 `servers[].memory: personal` on a server gives every person a bank of their own; `memory: group` marks the installation's
-shared one (a voice's tags are not on the server: a voice that works for a client has `voices[].client`, `docs/tenants.md`). The rule is `bankFor(tenant, caller)` in `packages/core/memory-bank.mjs`:
+shared one (a voice's tags are not on the server: a voice that works for a client has `voices[].client`, `docs/tenants.md`). The rule is `bankFor(tenant, caller)` in `src/tenant/memory-bank.mjs`:
 
 | caller | bank |
 | --- | --- |
@@ -244,8 +243,7 @@ the gate's, one bank (`http://127.0.0.1:8333/mcp/<identity>/`, rendered `.../mcp
 refused by the render.
 
 A dispatched worker's bank is its person's own archive, through a run token (`docs/servers/dispatch.md`); there is no per-repository
-bank. The migration of the old banks into one archive is `packages/memory/merge-banks.mjs`, copy-only; the old banks stay, unmounted,
-until the owner confirms.
+bank.
 
 ## Recall latency, and a worker's omp (LOR-748)
 
@@ -256,7 +254,7 @@ bank `omp-brainstorm`: run tokens did not exist yet and the sandbox was given a 
 - **Reachable.** In the agent's container the gate is the container's own `127.0.0.1:8333`, forwarded to the gate's socket (`docs/servers/dispatch.md`, "How a container reaches the run's services"), and the run's staged `config.yml` names the gate and
   the run's token (`stageOmpContainerDir`, `agent-stage.mjs`, from `ompConfigOf`, `omp-config.mjs`). Measured on 2026-10-29, when the agent was a bubblewrap sandbox of the box (the sandbox and its test, `run-memory.sandbox.test.mjs`, are gone with the devbox profile), with the same functions
   dispatch calls (a throwaway run token, revoked afterwards): through the gate the `PUT` of the bank and the `mental-models` reads answered in 30 to 600 ms, a retain in under 150 ms, and a recall in 14 to 34 s; the same recall from outside through the
-  gate took 14 to 20 s, and straight to Hindsight 14.5 s. What a run's token reaches (its person's bank, with the repository's tag added to a write, and nothing else) is held by `packages/dispatch-mcp/run-memory.test.mjs`.
+  gate took 14 to 20 s, and straight to Hindsight 14.5 s. What a run's token reaches (its person's bank, with the repository's tag added to a write, and nothing else) is held by `src/services/dispatch/run-memory.test.mjs`.
 - **Slow.** Hindsight's log splits a recall into the query's embedding (0.1 s) and a local cross-encoder scoring up to 300 candidates (`Reranking [cross-encoder]: 300 candidates scored in
   14s`). That scoring is CPU work on the box that the agents of a wave share, and is the whole cost: over 72 h to 2026-10-29 it took 1.9 s at the 10th percentile, 11 s at the median, 43 s at
   the 90th and 110 s at most. `budget: low` and a small `max_tokens` do not shrink it (the same 300 candidates are scored). The first-turn automatic recall of omp asks too, with the first
@@ -265,7 +263,7 @@ bank `omp-brainstorm`: run tokens did not exist yet and the sandbox was given a 
   explicit call and the automatic one both. A run's staged configuration now sets `recallTimeoutMs` to 120 s (`OMP_RECALL_TIMEOUT_MS`, `omp-config.mjs`, above the longest recall measured; the default of `dispatch.agent.memory.recallTimeoutMs`, which Settings may change), and the same
   45 s recall returned its answer. That makes a slow recall succeed; it does not make it fast.
 - **What makes it fast** is Hindsight's own cap on the candidates scored, `HINDSIGHT_API_RERANKER_MAX_CANDIDATES`, which `hindsightEnv` writes as 100 since LOR-872 (2026-11-17,
-  `RERANKER_MAX_CANDIDATES` in `packages/memory/hindsight-compose.mjs`). Measured on the live install the same day: 300 candidates took 12 to 15 s on a quiet box and 79 s through the gate at
+  `RERANKER_MAX_CANDIDATES` in `src/services/memory-gate/hindsight-compose.mjs`). Measured on the live install the same day: 300 candidates took 12 to 15 s on a quiet box and 79 s through the gate at
   load 28, past the 60 s the chat gives a memory call; 100 took 3 to 7 s. A devbox's own Hindsight (`~/infra/hindsight`) sets it by hand in its `hindsight.env`.
 - **Retain** is queued by omp (`1 memory queued.` is the tool's whole answer, which is what the run's events show), sent in the background a few seconds later or when the turn ends, and
   Hindsight takes it as an asynchronous job. A retain made in the last turn of a run reached the bank before the supervisor ended the agent, with the gate's `project:<repository>` tag on its
@@ -274,7 +272,7 @@ bank `omp-brainstorm`: run tokens did not exist yet and the sandbox was given a 
 ## Cleaning an archive (LOR-873)
 
 Nothing else tidies an archive. On 2026-11-17 the owner's bank had 8 mental models still at «Generating content...» three weeks after the merge of LOR-638 made them, two left by a
-probe project, 218 failed operations and over a thousand finished ones kept forever. The memory gate's process now runs a cleanup (`packages/memory/cleanup.mjs`, `cleanup-runner.mjs`,
+probe project, 218 failed operations and over a thousand finished ones kept forever. The memory gate's process now runs a cleanup (`src/services/memory-gate/cleanup.mjs`, `cleanup-runner.mjs`,
 `cleanup-schedule.mjs`), because it is the one process that already holds the real key on both profiles. One pass over a bank:
 
 - **Facts are invalidated, never deleted.** A world or experience fact that repeats another with the same tags (case, accents and punctuation aside, but not `+`, `#` or `-`, so
@@ -291,7 +289,7 @@ probe project, 218 failed operations and over a thousand finished ones kept fore
   (LOR-881). The record of a `retain` or `batch_retain` that did not complete is kept, whatever its age, since it holds the only copy of its text. Any other record finished,
   failed or cancelled more than 30 days ago is deleted (1,000 a run at most).
 - **Consolidation.** When the bank's stats count failed consolidation, `POST /consolidation/recover` resets it for the next consolidation.
-- **Merging, with the memory model (LOR-889, `packages/memory/consolidate.mjs`).** Hindsight's own consolidation acts on new facts only, so the facts that already repeat each
+- **Merging, with the memory model (LOR-889, `src/services/memory-gate/consolidate.mjs`).** Hindsight's own consolidation acts on new facts only, so the facts that already repeat each
   other stay. Candidates are found mechanically: within one scope (the same set of tags), two facts are linked when they share an entity few facts of the scope name and a
   quarter of their wording, two such entities whatever the language, or half their wording; links join into groups of at most 8, strongest first (a worker thread does this, so the
   gate keeps answering). The memory model chosen in Settings (`models.routing.memoryAgent`, `memory-model.mjs`: its provider's key, or on a plan the accounts of the memory
@@ -311,7 +309,7 @@ probe project, 218 failed operations and over a thousand finished ones kept fore
   most 100 groups and 400 such experiences, about 30 model calls. With no memory model the gate can call (one on an API key the compose
   install does not give the gate) the step is skipped and the gate says why once.
 
-- **Themes, with the memory model (LOR-1075, `packages/memory/themes.mjs`).** The memory map (LOR-1065) shows an archive as islands, and the owner asked that things of one
+- **Themes, with the memory model (LOR-1075, `src/services/memory-gate/themes.mjs`).** The memory map (LOR-1065) shows an archive as islands, and the owner asked that things of one
   subject sit under one island and not under two synonyms. The step keeps, per archive, a catalogue of themes: each has an **id that never changes** (`th-` and ten hex digits,
   made once), a canonical name and its aliases; entities and memories are assigned to themes. It reads the memories the pass listed (world, experience, and observations, which
   it lists itself), minus the facts this run invalidated, and writes nothing to Hindsight. What is mechanical: an entity is keyed by its name without case, accents,

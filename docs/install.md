@@ -34,7 +34,7 @@ It is the only part that runs on the host. Everything it starts is a container.
   `ASSISTANT_REGISTRY_USER` and `ASSISTANT_REGISTRY_TOKEN` (a token that may read packages) in the environment of `install.sh`. It logs in with the token on stdin into a
   temporary Docker config directory (never your own `~/.docker`), pulls the product images, gives the installer that directory read-only so that it can pull the head and
   browser images with the same login, and removes it when it ends: that is the logout. What the project runs is the digest of what was pulled, recorded in `install.env`;
-  Caddy and cloudflared are pinned by digest in `packages/install/render-compose.mjs`. How to make that token: "The pull token", below.
+  Caddy and cloudflared are pinned by digest in `src/install/render-compose.mjs`. How to make that token: "The pull token", below.
 - A model: an Anthropic API key, and optionally the address of an endpoint that speaks the Anthropic Messages API in front of it.
 
 **Firewall.** Only 80 and 443 have to be open to the outside, and only for `acme` and `internal`. No other port is
@@ -149,9 +149,9 @@ project.
   Hindsight from starting: a retain says why it failed.
 - **A plan as its model (LOR-792).** A memory model on a plan (`subscription`) provider needs `features.subscriptionProxy`, which on this profile is the install's own
   `subscription-proxy` container. The proxy answers on the host's loopback, which Hindsight's bridge does not have, so Hindsight calls the memory gate's process
-  instead (`packages/memory/model-relay.mjs`): it listens on a Unix socket, `<root>/run/sockets/memory/model-relay.sock` (no address of the host: a host firewall would drop it), and sends each call on as the proxy's client with the
+  instead (`src/services/memory-gate/model-relay.mjs`): it listens on a Unix socket, `<root>/run/sockets/memory/model-relay.sock` (no address of the host: a host firewall would drop it), and sends each call on as the proxy's client with the
   prefix of an account given to the memory role. A small container, `hindsight-relay` (compose profile of the same name, on only for a memory model on a plan; the services image, uid 1000, a read-only root, no capability), sits on Hindsight's bridge at `172.30.6.12`,
-  mounts that directory read-only and forwards its port 8334 to the socket (`packages/install/socket-forward.mjs`); Hindsight's `HINDSIGHT_API_LLM_BASE_URL` is `http://172.30.6.12:8334`. It is a neighbour of Hindsight, not a sidecar in its network namespace and not a wrapper
+  mounts that directory read-only and forwards its port 8334 to the socket (`src/install/socket-forward.mjs`); Hindsight's `HINDSIGHT_API_LLM_BASE_URL` is `http://172.30.6.12:8334`. It is a neighbour of Hindsight, not a sidecar in its network namespace and not a wrapper
   around its entrypoint, so Hindsight's container (a third party's image) is never touched and recreating or restarting it cannot leave the path dead. Hindsight's `hindsight.env` holds its own key as the model's key, never the proxy's key or an account. **The
   account is the memory role's**: an administrator gives it in Settings, Models and accounts, "Manage" on the account, ticking "Memory" (`service:memory`, next to the
   people and the other services); an account given to a person or to another service is never used for it, and with none given a retain fails with the sentence that
@@ -163,7 +163,7 @@ project.
   Re-running the installer changes none of this and loses nothing.
 - **What a worker has.** A coding agent runs in a container of its own on the agents' bridge, where the host's loopback is not, and no address of the host answers it (a host firewall drops them). The install makes two directories of sockets under its root, `<root>/run/sockets/agents/` and `<root>/run/sockets/memory/` (uid 1000, mode 0755, sockets 0660; the installer and `assistant up` make them, `ASSISTANT_AGENT_SOCKETS` and `ASSISTANT_MEMORY_SOCKETS` in `compose.env`). In the agents' directory the dispatch service listens on `run.sock` (the run's channel) and the memory gate on `memory.sock`, for the per-run
   token alone (the head's key is refused there), and the dispatch service on `relay.sock` when the installation has the subscription proxy and Settings on: the relay through which omp spends the person's accounts of the pool with a token of their own run (`docs/servers/subscription-proxy.md`, "The agents spend the pool"). The agent's container mounts only the agents' directory, read-only, and
-  starts a forwarder on its own loopback (`packages/harness-local/agent-entry.mjs`): `127.0.0.1:8319` to `run.sock`, `127.0.0.1:8333` to `memory.sock`, `127.0.0.1:8335` to `relay.sock`. The run's memory is `http://127.0.0.1:8333` in the container, as on a devbox. A run's token is bound to its person's archive as on a devbox (`docs/servers/hindsight.md`, "The memory gate").
+  starts a forwarder on its own loopback (`src/agents/agent-entry.mjs`): `127.0.0.1:8319` to `run.sock`, `127.0.0.1:8333` to `memory.sock`, `127.0.0.1:8335` to `relay.sock`. The run's memory is `http://127.0.0.1:8333` in the container, as on a devbox. A run's token is bound to its person's archive as on a devbox (`docs/servers/hindsight.md`, "The memory gate").
 - **What a voice has.** The `chat` voice mounts `hindsight` (the person's archive) and `team-memory` (the group's, every write behind the head's approval
   card) and keeps their read tools and the three that write; `prompts/memory.md` says which is which. The first-turn recall and the "Saved" rule are that file's.
 - **For a person's own coding agents.** Each person makes memory keys on the memory page ("Connect coding agents", LOR-900): the person's own coding agents (omp, Claude Code, Codex), on this machine or any other, then read and write
@@ -171,7 +171,6 @@ project.
   `memory.loopbackPorts: { api, ui }` (off by default) is the older door, for a tool that cannot be pointed at the gate: it publishes Hindsight's API and UI on the host's `127.0.0.1` only, through a small forwarder container on the
   memory bridge (`hindsight-loopback`, compose profile of the same name, ports in `compose.env`), so a coding agent that keeps a
   devbox's `127.0.0.1:8888` and the same API key keeps working against the install's one archive, past the gate (`docs/servers/hindsight.md`). Never on another interface.
-- **Not here.** Moving the banks a devbox already holds into an installation is the migration (LOR-768); this installer starts a new archive.
 
 ## Backup and restore (LOR-778)
 
@@ -221,7 +220,7 @@ conversation, message or uploaded file, no saved artifact, no browser profile ma
 something. In order: the whole file is read first (a wrong passphrase, a damaged or cut-off copy stops it here, with nothing changed), the installation is stopped, the tenant and its history, the
 keys and the credentials are put back, `assistant render` runs with them, then every directory, the database (its data directory is emptied so it starts again with the restored password,
 then loaded), and the volumes; the head's image is built again from the restored brand and `assistant up` starts everything and runs `doctor`. Sign in with the account you had: the
-accounts are the copy's, not the installer's first admin. `--dry-run` reads the copy and says what it would replace; `--skip-up` stops after the files are in.
+accounts are the copy's, not the installer's first admin. Before it renders, restore makes the credentials the tenant names that the copy does not have (a browser voice's bearer from the install's master secret, a generated key, a marker for a vendor's token that it cannot make), and keeps every one the copy has. `--dry-run` reads the copy and says what it would replace; `--skip-up` stops after the files are in.
 
 To prepare the target, run `install.sh --id <the copy's tenant id> [--features full, for a copy with browser profiles] --skip-up`: it writes and renders the installation and builds the images, and starts nothing. `restore` then starts only what it asks questions of, the database, and puts the files, the database and the volumes (browser profiles included) in; it needs no head running.
 
@@ -229,26 +228,6 @@ To prepare the target, run `install.sh --id <the copy's tenant id> [--features f
 written through a container that mounts it, which must be writable by uid 1000), a schedule (every day or week at a time, how many copies to keep) and the key the product holds so that
 a scheduled copy needs nobody. The first copy makes that key (`<config home>/backup/<id>.key`, 0600) and shows it once; it is in no copy, a copy is never written where it is,
 and `restore --key-file` opens every copy made from the area. The copies are restored with `restore`, on a fresh installation, not from the area.
-
-### Moving this box's devbox into a compose installation (one time)
-
-`assistant backup --from-devbox --tenant <id>` reads a devbox layout (`~/.config/assistant`, the credentials directory `install.env` names, `~/.local/state/assistant/<id>`, the head's
-data directory with its database, Hindsight's, OpenWA's and Telegram's volumes, the services' state under `~/.local/state`, and one Chrome user-data directory per profile under
-`~/.local/share/chrome-profiles`) into the same kind of file. It is read-only on the source:
-
-- the database is dumped by the running database container, or, when that is not running, from a **copy** of its data directory opened by a throwaway container;
-- a volume that a running container uses is refused (`--quiesce` stops that container for the copy and starts it again); stop the writers first, as the cutover checklist does;
-- the Google sign-ins of the hosted accounts (`hosted: { kind: google-workspace, email: ... }` servers of the tenant file) are carried too: for each such server, the file the devbox's server wrote when the person signed in, `~/.local/state/agents-mcp/<client>/google*/credentials/<address>.json`
-  (found by the address), is put at `data/gws-accounts/<server name>/credentials/<address>.json`, where the account's container reads it. Each file is read where it is (nothing on the devbox is written); a server with no `email`,
-  or whose address has no sign-in here, is named in the log and carries nothing (sign in again from the head), and an address signed in under two clients is refused;
-- a Chrome profile is copied without its caches and locks (`--profile personal=chat` carries the devbox directory `personal` as the browser profile `chat`, which is how a voice of the compose tenant names its own browser; without `=` the directory's own name is the profile's), and is put into a browser profile volume of the compose installation on restore (`install.sh --features full`, so that the tenant has a
-  `containerBrowser`), owned by the browser's user. Cookies that Chrome encrypted with a keyring of the devbox's login session do not open in the container: sign those profiles in again
-  with a cookie export in Settings. The container's Chrome keeps its secrets in Chrome's basic store (`--password-store=basic`), so a profile whose devbox Chrome used the basic store opens as it is.
-
-On the new machine run `install.sh --id <the tenant's id> ...`, then `install.sh restore <copy>`. A devbox copy brings the devbox's tenant file (`deploy.profile: tunnel`, which no longer loads): restore
-puts everything in place and does **not** start the installation, since that tenant is not a compose one; make it one (`deploy.profile: compose`), run `install.sh` again to make the
-credentials the compose services need (it keeps every credential that exists, derives each browser voice's bearer from the install's master secret, and leaves a marker, reported, for a token it cannot make, such as a vendor's), then `assistant up`. When the tenant the copy carries is already a compose one (the cutover's: its file is taken from the tenants root named when the copy was made), restore does that part itself: before it renders it makes the credentials the tenant names that the copy does not have (a browser voice's bearer from the install's master secret, a generated key, a marker for a vendor's token), keeps every one the copy has, and starts the installation. A volume of the devbox's other projects is read from its own name; `--hindsight-volume`, `--openwa-volume` and `--telegram-volume` name a copy of it instead (a live volume is copied first with `docker run --rm -v <volume>:/src:ro -v <copy>:/dst alpine cp -a /src/. /dst/`, so nothing is stopped). The credentials the installer made that the copy does not have are kept.
-
 
 
 ## Updating, rolling back and the version (LOR-779)
@@ -283,7 +262,7 @@ skip the browser image when its tag was already on the machine, which kept an ol
 
 Everything reaches the head at `127.0.0.1:3080` (the services, the proxy or the tunnel, a proxy of your own). 3080 is **the door**, `head-switch`, a Caddy pinned like the proxy, and the head
 itself listens on `3081`. An update starts the release's head as a second container, `assistant-librechat-next`, on `3082` beside the running one, and moves the door between them by reloading Caddy: a request already in
-flight finishes on the head that took it, and the next one goes to the other. In order (`packages/install/update/plan.mjs`; each is one step of the update):
+flight finishes on the head that took it, and the next one goes to the other. In order (`src/install/update/plan.mjs`; each is one step of the update):
 
 1. The release is read and refused if it is not newer (or reaches past a release that removes what an earlier one added, `from`); its images are pulled by digest.
 2. What the update changes is copied aside (`<state>/update/previous/`): `install.env`, the head's image files and the product's files.
@@ -332,7 +311,7 @@ make it again on 3080.
 
 ### Migrations: expand first
 
-The release that runs now keeps answering while an update runs, and keeps working on whatever the update leaves, so a migration only **adds** (a column, a collection, an index, a file beside the old one; `packages/install/update/migrations.mjs`,
+The release that runs now keeps answering while an update runs, and keeps working on whatever the update leaves, so a migration only **adds** (a column, a collection, an index, a file beside the old one; `src/install/update/migrations.mjs`,
 written to be run twice). The step that removes what an earlier release added is a later migration, in a release whose manifest says `from` that earlier release: `assistant update` refuses to reach it from before, and by then the
 release that needed the old shape is not the one a rollback goes to. A rollback never migrates. The product has no data migration yet; the registry is where the first one goes, with a test that runs it twice.
 
@@ -350,8 +329,8 @@ or an update to a newer release. The data of an update that is undone by itself,
 
 An update replaces the services the Settings service runs in, so it does not run there. The service asks its Docker guard for **one container** of the installation's services image, named `assistant-update-<16 hex>`, that runs
 `assistant update --from-settings` (or `rollback`) against the installation's root and outlives everything it restarts; the page follows the file it writes (`<state>/update/status.json`), never a connection, so the few seconds the
-Settings service itself restarts in are a quiet "Reconnecting". That container mounts the engine's own socket and the root (it is the one thing the guard hands the socket to), so the guard (`packages/install/docker-guard.mjs`)
-accepts only the exact shape `packages/install/update/helper.mjs` defines, which the service builds with the same function, and refuses exec, stop and kill of it. What it can do is what `assistant update` can do: put a release of the
+Settings service itself restarts in are a quiet "Reconnecting". That container mounts the engine's own socket and the root (it is the one thing the guard hands the socket to), so the guard (`src/install/docker-guard.mjs`)
+accepts only the exact shape `src/install/update/helper.mjs` defines, which the service builds with the same function, and refuses exec, stop and kill of it. What it can do is what `assistant update` can do: put a release of the
 registry the installation names in place, with that registry's login. It cannot be made to run anything else.
 
 ### Where it keeps its state
@@ -379,8 +358,8 @@ added without a bump for it.
 | the Docker CLI, Compose and Buildx plugins | `deploy/install/Dockerfile` (services image) | version and the sha256 of the download, per architecture |
 | pnpm | `package.json`, `deploy/install/Dockerfile` | version and the registry's integrity value, held to the 9 line |
 | the base images of the services, worker and browser images (`node:24-trixie-slim`, `node:24-bookworm-slim`), Caddy, the Docker-in-Docker image of the isolation proof | `Dockerfile`s, `compose.yml`, `render-compose.mjs`, `service-spec.mjs`, `isolation-image.mjs` | the tag, which does not move, and the digest of its manifest list, which does |
-| cloudflared, Hindsight, OpenWA, the Google Workspace server, the subscription proxy | `compose.yml` and the constants of `packages/core`, `packages/memory`, `packages/install` | version and digest of the manifest list |
-| telegram-mcp | `compose.yml`, `packages/core/hosted-servers.mjs` | version and the commit of its tag (upstream publishes no image, compose builds from the commit) |
+| cloudflared, Hindsight, OpenWA, the Google Workspace server, the subscription proxy | `compose.yml` and the constants of `src/tenant`, `src/services/memory-gate`, `src/install` | version and digest of the manifest list |
+| telegram-mcp | `compose.yml`, `src/tenant/hosted-servers.mjs` | version and the commit of its tag (upstream publishes no image, compose builds from the commit) |
 | MongoDB, Meilisearch | `compose.yml` | version alone, held to the 8.0 line and the 1.35 patches |
 | Chrome (Chrome for Testing) | `deploy/browser-container/Dockerfile` | version and the sha256 of the archive; the browser image's tag names it |
 | chrome-devtools-mcp | `deploy/browser-container` (`package.json`, `package-lock.json`) | exact version, the lockfile pins the tree |
@@ -388,8 +367,7 @@ added without a bump for it.
 | gitleaks | `.github/workflows/ci.yml` | version and the sha256 of the tarball |
 
 What is not in the manifest: the Debian packages of the base images (they float with the image's own repository, which the Dockerfiles say), the actions a workflow `uses`, the dependency tree of `apps/librechat` (its own lockfile,
-Dependabot) and `apps/librechat` itself (taken in by `deploy/fork/sync.mjs`, below), the Node version of `.nvmrc`, and the devbox's own compose files under `packages/memory` (held at the Hindsight version its one-time merge script is written
-against), `packages/openwa` and `packages/telegram`, of which only the OpenWA and telegram-mcp lines follow the manifest.
+Dependabot) and `apps/librechat` itself (taken in by `deploy/fork/sync.mjs`, below), the Node version of `.nvmrc`, and the standalone compose files under `sidecars/openwa` and `sidecars/telegram`, of which only the OpenWA and telegram-mcp lines follow the manifest.
 
 **The manifest.** One entry per tool, nothing in the code names one. `sites` are the places it is pinned: a file and a regular expression whose named groups (`version`, `digest`, `amd64`, `sha256`, `commit`...) are the values, and
 which is read and rewritten at every place it occurs in the file. `source` says where the newest release is found (a GitHub release or tag, npm, a listing page, a JSON document, Docker Hub's tags, or a floating tag whose digest is the
@@ -427,7 +405,7 @@ To bump it, change the version in the server's `transport.args` (`npm view <name
 
 ```sh
 node deploy/overlay/build.mjs --tenant <id>      # fetches the pinned `npx` packages into the head's image; `assistant update` does the same as part of its step 3
-node packages/cli/bin/assistant.mjs up --tenant <id>
+node src/cli/bin/assistant.mjs up --tenant <id>
 ```
 
 `assistant up` alone, on a tenant file whose pin moved, starts the head on the old image, where the new version is not yet: the head downloads it once, when it starts, which is what the pin exists to avoid. The next `assistant update` builds the image from the tenant file as it then is,
@@ -440,7 +418,7 @@ so a bump made between two releases reaches the head with the release. `bump.mjs
 1. Makes the directories under the root (below) and copies the three parts of the product the compose project mounts
    from the host into `<root>/product`: the compose file, the head's browser guard and the product skills.
 2. Writes `install.env` (the image names, the Docker group; absolute paths only).
-3. Writes the tenant: `tenant.yaml`, prompts, legal stubs and a mark, from the answers (`packages/install/scaffold.mjs`),
+3. Writes the tenant: `tenant.yaml`, prompts, legal stubs and a mark, from the answers (`src/install/scaffold.mjs`),
    as a git repository of its own (the Settings area commits every change to it). The legal pages say nothing about
    your data practices: replace them before other people use the head.
 4. Makes every credential: the head's keys, a bearer for every service, the Web Push pair, the browser containers'
@@ -512,26 +490,26 @@ the tenant's features decide what runs (`docker compose ps` in `home/.local/stat
 | `skills`, `watch`, `pages`, `routine-notify`, `artifacts` | the learning loop, URL and price watches, saved documents, notices of scheduled chats, the artifacts service | services |
 | `settings`, `docker-guard-settings` | the Settings area's apply path (`features.settings`, on in `standard` and `full`), and the only Docker it may call | services |
 | `memory-gate`, `hindsight` | the memory gate every agent reaches memory through, and Hindsight behind it with its database in a volume (`features.memory`, on in `standard` and `full`; the section above). `hindsight` is a third party's image and a container of the project like `gws`: no `run-service.mjs`, no row in `service-spec.mjs`, a profile from the feature flag, a file of its own rendered by `assistant render` | services, `ghcr.io/vectorize-io/hindsight`, pinned |
-| `budget-guard`, `reap` | the two timers, run by `run-service.mjs` on the schedule of their unit. `reap` is the hourly pass that removes the worktree a killed worker left (a run's own end removes its own at once); it follows `dispatch`, joins its process namespace to tell a live run from a dead one, and holds no credential | worker, worker |
+| `budget-guard`, `reap` | the two scheduled jobs, run by `run-service.mjs` on their own schedule (`src/install/schedule.mjs`). `reap` is the hourly pass that removes the worktree a killed worker left (a run's own end removes its own at once); it follows `dispatch`, joins its process namespace to tell a live run from a dead one, and holds no credential | worker, worker |
 | `self-monitor`, `docker-guard-monitor` | the installation's own check (`features.selfMonitor`, on in `standard` and `full`; "The installation tells you when a part stops working", below) and the read-only Docker it asks which containers run, a fifth timer on a one-minute schedule | services |
 | `proxy` or `tunnel` | the ingress | `caddy`, `cloudflared` |
-| `subscription-proxy` | each person's own Claude and ChatGPT plan, served to the head with no API key (`features.subscriptionProxy`, off by default; `docs/servers/subscription-proxy.md`). A container of the project like `gws`, not a `run-service.mjs` one: it has no unit, so it is not in `service-spec.mjs`; its profile comes from the feature flag on every deploy profile | `eceasy/cli-proxy-api`, pinned |
+| `subscription-proxy` | each person's own Claude and ChatGPT plan, served to the head with no API key (`features.subscriptionProxy`, off by default; `docs/servers/subscription-proxy.md`). A container of the project like `gws`, not a `run-service.mjs` one: it is not in `service-spec.mjs`; its profile comes from the feature flag on every deploy profile | `eceasy/cli-proxy-api`, pinned |
 | `gws-accounts` | one Google account per `hosted: { kind: google-workspace }` server, each its own process on its own loopback port and pinned to its account by a guard; the accounts' sign-ins are in `data/gws-accounts/` (`docs/servers/gws.md`, "Several accounts") | `ghcr.io/taylorwilsdon/google_workspace_mcp`, pinned |
 | `hindsight-relay`, `agents-probe` | the paths a container takes to the host's services, as containers of their own. `hindsight-relay` (profile of the same name, only with a memory model on a plan) forwards port 8334 at `172.30.6.12` on Hindsight's bridge to the memory gate's `model-relay.sock`; `agents-probe` (profile `dispatch`) is shaped like a coding agent's container (the agents' network, the agents' directory of sockets read-only, `agent-entry.mjs`) and its healthcheck asks each channel of the agents at the loopback address an agent is given. Both are healthchecked, as are `dispatch` (`run.sock` accepts) and `memory-gate` (`memory.sock`) | services |
 | `openwa` | WhatsApp, for the servers with `hosted: { kind: openwa }`: one container, one session and one operator key limited to it for each person who linked theirs (`docs/servers/openwa.md`) | `ghcr.io/rmyndharis/openwa`, pinned |
 | `telegram-mcp`, `telegram-gate`, `telegram-login` | Telegram, for the servers with `hosted: { kind: telegram }`: `telegram-mcp` is a supervisor with one process of upstream's server for each person who signed in (on a network of its own), in front of it a gate on loopback that answers 401 to any request without a person's bearer and sends each bearer to that person's own process, and an idle container of the server's image that the Connections page signs each person's account in with (`docs/servers/telegram.md`) | `telegram-mcp` built from the commit of its v3.3.1 tag, and `caddy` |
 
-The last three rows are the **servers the install hosts** (below): third parties' images, so no `run-service.mjs` and no unit, like `gws` and `subscription-proxy`. They are in `service-spec.mjs` all the same, as `HOSTED_CONTAINERS`,
+The last three rows are the **servers the install hosts** (below): third parties' images, so no `run-service.mjs`, like `gws` and `subscription-proxy`. They are in `service-spec.mjs` all the same, as `HOSTED_CONTAINERS`,
 and a test fails when that table and `compose.yml` disagree on a container's profile, image, published address or state.
 
-What a service runs, and with which environment, is `packages/install/service-spec.mjs`, computed from the tenant
-with the same function the unit renderer uses; a test reads every unit template and fails when the two disagree.
+What a service runs, and with which environment, is `src/install/service-spec.mjs`, computed from the tenant
+with the same function the services read it with; a test fails when it and `compose.yml` disagree.
 Every service is confined the same way (`deploy/compose/compose.yml`): uid 1000, a read-only root filesystem with a
 tmpfs `/tmp`, no Linux capability, no privilege gain, the credentials and the tenant mounted read-only over the home.
 
 ### What holds the Docker socket
 
-Four services reach Docker, none with the daemon's own socket in a place a model's code or a request can reach. Each connects to the socket of a guard (`packages/install/docker-guard.mjs`, one container per mode) that forwards to the daemon only what that service makes, and the guards are the only containers of the project that mount the daemon's socket. Every call that changes something is logged by the guard with the object it names, and so is every refusal with the reason.
+Four services reach Docker, none with the daemon's own socket in a place a model's code or a request can reach. Each connects to the socket of a guard (`src/install/docker-guard.mjs`, one container per mode) that forwards to the daemon only what that service makes, and the guards are the only containers of the project that mount the daemon's socket. Every call that changes something is logged by the guard with the object it names, and so is every refusal with the reason.
 
 - **`browser-broker`** starts and stops the browser containers (`features.browser`, `docs/servers/browser-container.md`).
   It connects to **`docker-guard`'s** socket, which forwards to the daemon only the
@@ -553,7 +531,7 @@ Four services reach Docker, none with the daemon's own socket in a place a model
   to name a command. A change is committed to the tenant's history with the admin as author and audited before it is applied.
 - **`self-monitor`** (LOR-783) asks which containers of the project run, and nothing else, through **`docker-guard-monitor`'s** socket (`DOCKER_GUARD_MODE=monitor`): the one call it forwards is the list of the project's containers, filtered by `com.docker.compose.project`, with each one's state and health. No create, start, stop, exec or log; another project's list and an unfiltered list are refused.
 
-  **What "Back up now" may ask the guard for** (`packages/install/backup/helper.mjs` is the one definition, and the guard imports it, so the argument lists a backup builds and the shapes the guard accepts cannot drift apart; `docker-guard-settings-backup.test.mjs` replays the calls the real docker CLI sent). Settings reads the install's files itself: it mounts the administrator's home read-write and the services' home read-only, and a file the installation keeps under either is read there, with no container. What it cannot reach it asks the guard for, and the guard allows exactly this, nothing more:
+  **What "Back up now" may ask the guard for** (`src/install/backup/helper.mjs` is the one definition, and the guard imports it, so the argument lists a backup builds and the shapes the guard accepts cannot drift apart; `docker-guard-settings-backup.test.mjs` replays the calls the real docker CLI sent). Settings reads the install's files itself: it mounts the administrator's home read-write and the services' home read-only, and a file the installation keeps under either is read there, with no container. What it cannot reach it asks the guard for, and the guard allows exactly this, nothing more:
 
   - the container list filtered to this project's label, or to this tenant's browsers by the harness's labels, and the volume list the browser policy already allows;
   - stop and start of the project's containers (the head, Hindsight) and the tenant's browsers, which the administration of the project and the browser policy already allow, each checked for its label at the daemon;
@@ -563,7 +541,7 @@ Four services reach Docker, none with the daemon's own socket in a place a model
 
   The directory is read, at each call, from the Settings service's record (`<state>/settings/backups.json`, its directory mounted read-only into the guard; the default `<home>/backups` while the record names none) and judged again by the rule Settings applies when the owner sets it: absolute, no `..`, not a system directory, not where the install keeps its keys. Settings puts a new directory on record before it tries to write it, and takes it off again when it cannot. A volume is never mounted read-write through the guard and no second host path is: a **restore** is the owner's command on the machine (`assistant restore`), which uses the daemon's own socket, never the guard's. A directory of the installation outside the two homes (a data, skills or artifacts directory the installer was told to put elsewhere) is not read through a container either: the backup stops and names it, and `assistant backup` on the machine copies it. A refused call is an error with the guard's words, never a quietly smaller copy. This is a decision about what the socket allows, not about the interface, so it is recorded here and not in `docs/design/DECISIONS.md`.
 
-  **What "Update" may ask the guard for** (LOR-779; `packages/install/update/helper.mjs` is the one definition and the guard imports it; `docker-guard-settings-update.test.mjs` replays the calls the real docker CLI sent). One kind of container, **the updater**: the install's services image (`DOCKER_GUARD_UPDATE_IMAGE`), named `assistant-update-<16 hex>` and labelled `com.assistant.update=true`, on the host's network, as uid 1000 with the engine's socket group, auto-removed, with exactly two binds (the install's root at its own path, which is `DOCKER_GUARD_UPDATE_ROOT`, and the daemon's own socket), exactly five environment variables, and exactly the command `node packages/cli/bin/assistant.mjs <update|rollback> --from-settings --root <root> --tenant <id> [--to <version>]` (a version only for `update`, and only a release version). It is the one container the guard hands the daemon's socket to, so every field is pinned, the body is judged as a set (the docker CLI does not order its environment or its binds), and anything else is refused with the reason. Start, wait, inspect, logs and removal of it are allowed by name or by the id the guard handed out; exec, stop, kill and the rest are refused: an update is not interrupted from the Settings service, the updater ends itself.
+  **What "Update" may ask the guard for** (LOR-779; `src/install/update/helper.mjs` is the one definition and the guard imports it; `docker-guard-settings-update.test.mjs` replays the calls the real docker CLI sent). One kind of container, **the updater**: the install's services image (`DOCKER_GUARD_UPDATE_IMAGE`), named `assistant-update-<16 hex>` and labelled `com.assistant.update=true`, on the host's network, as uid 1000 with the engine's socket group, auto-removed, with exactly two binds (the install's root at its own path, which is `DOCKER_GUARD_UPDATE_ROOT`, and the daemon's own socket), exactly five environment variables, and exactly the command `node src/cli/bin/assistant.mjs <update|rollback> --from-settings --root <root> --tenant <id> [--to <version>]` (a version only for `update`, and only a release version). It is the one container the guard hands the daemon's socket to, so every field is pinned, the body is judged as a set (the docker CLI does not order its environment or its binds), and anything else is refused with the reason. Start, wait, inspect, logs and removal of it are allowed by name or by the id the guard handed out; exec, stop, kill and the rest are refused: an update is not interrupted from the Settings service, the updater ends itself.
 
 The installer (`install.sh`, one container that ends with the install) is not a service of the project: it mounts the socket to bring the project up, and is gone when it ends.
 
@@ -575,9 +553,9 @@ A tenant's server is an address the head calls (`transport.url`) or a command it
 | A server that used to be | Becomes | Where it lives |
 | --- | --- | --- |
 | a `gws-*.service` on a host port, one per Google account | the same entry with `hosted: { kind: google-workspace, clientFile: <file> }`; the url keeps its port | `gws-accounts`, one process per account, stores in `data/gws-accounts/<server name>/` |
-| `dbhub-*`, started from `/app/data/mcp/node_modules/@bytebase/dbhub` | the same command with `/app/mcp/node_modules/@bytebase/dbhub` | the head's image: the overlay build installs it from `deploy/overlay/mcp/package-lock.json`, so a rebuilt data volume loses nothing. A hand-written `dbhub-*` server becomes the catalog's PostgreSQL connector with `assistant connector migrate-postgres` (LOR-834, `docs/servers/database.md`) |
+| `dbhub-*`, started from `/app/data/mcp/node_modules/@bytebase/dbhub` | the same command with `/app/mcp/node_modules/@bytebase/dbhub` | the head's image: the overlay build installs it from `deploy/overlay/mcp/package-lock.json`, so a rebuilt data volume loses nothing. |
 | `npx -y <package>`, unpinned, fetched into the head's cache at every start | the same command with the package at an exact version (`<package>@1.2.3`): the tenant file refuses it otherwise (LOR-1161) | the head's image: the overlay build fetches each pinned `npx` package into the `npx` cache once (`deploy/overlay/mcp/warm-npx.mjs`), so no start of a head, the running one or the next an update starts beside it, downloads or writes into a shared cache |
-| a browser mount through `/app/browser-guard/mcp-shim.mjs` from the checkout | the same command; the shim is in the head's image (`deploy/overlay/build.mjs` copies `packages/browser-guard`), and compose.yml mounts nothing of the checkout into the head | the head's image |
+| a browser mount through `/app/browser-guard/mcp-shim.mjs` from the checkout | the same command; the shim is in the head's image (`deploy/overlay/build.mjs` copies `guard`), and compose.yml mounts nothing of the checkout into the head | the head's image |
 | OpenWA, a container of its own compose project | `hosted: { kind: openwa, account }` and an `owner` on each person's server at `http://127.0.0.1:2785/mcp` | `openwa`, each person's WhatsApp login (a session of their own) in the volume `openwa-data` |
 | telegram-mcp and its gate, a container pair of its own compose project | `hosted: { kind: telegram, account, apiIdFile, apiHashFile }` and an `owner` on each person's server at `http://127.0.0.1:2786/mcp` | `telegram-mcp` and `telegram-gate`, each person's Telegram login in its own directory of the volume `telegram-data` (`/app/data/<account>/`) |
 
@@ -612,16 +590,16 @@ docker run --rm -v librechat_telegram-data:/d alpine sh -c 'mkdir -p /d/<account
 $C up -d
 ```
 
-`openwa_openwa-data` and `telegram_telegram-data` are the names the standalone compose files of `packages/openwa` and `packages/telegram` gave their volumes (`docker volume ls` shows what the old install named them); the new ones are prefixed by this project's name, `librechat_`. A file that is not there (`linked.json` exists only for a login made from Settings) is not an error, the `mv` says so and the rest moves. A WhatsApp session carried over keeps its name: the server of that person names it as its `hosted.account`, and the key limited to it (`auth.ref`) is the one they already have.
+`openwa_openwa-data` and `telegram_telegram-data` are the names the standalone compose files of `sidecars/openwa` and `sidecars/telegram` gave their volumes (`docker volume ls` shows what the old install named them); the new ones are prefixed by this project's name, `librechat_`. A file that is not there (`linked.json` exists only for a login made from Settings) is not an error, the `mv` says so and the rest moves. A WhatsApp session carried over keeps its name: the server of that person names it as its `hosted.account`, and the key limited to it (`auth.ref`) is the one they already have.
 A Google account's stored sign-in is a file: copy `~/.local/state/agents-mcp/<client>/google*/credentials/<address>.json` to `data/gws-accounts/<server name>/credentials/`, owned by uid 1000. `docs/servers/gws.md`, "Several accounts".
 
 ### What each service can see, and what it cannot
 
-This is the boundary the compose install draws (`deploy/compose/compose.yml`, "Two homes"; the tests in `packages/cli/compose.test.mjs` pin each line):
+This is the boundary the compose install draws (`deploy/compose/compose.yml`, "Two homes"; the tests in `src/cli/compose.test.mjs` pin each line):
 
-- **The secrets broker is the one exception to "a copy of exactly the credential files it uses" (LOR-1149).** It holds the vault: the whole credentials folder, the vault key and the directory of retired keys, and the tenant, all read-only, plus its own directory under the services' home and its service key (`docs/servers/secrets-broker.md`; `packages/cli/compose.test.mjs` pins the list). It is the only reader of a machine key's value, and it is given no identity key, no state directory and no socket of the agents.
+- **The secrets broker is the one exception to "a copy of exactly the credential files it uses" (LOR-1149).** It holds the vault: the whole credentials folder, the vault key and the directory of retired keys, and the tenant, all read-only, plus its own directory under the services' home and its service key (`docs/servers/secrets-broker.md`; `src/cli/compose.test.mjs` pins the list). It is the only reader of a machine key's value, and it is given no identity key, no state directory and no socket of the agents.
 - **A service never mounts the administrator's home.** It has the services' home (working state), the tenant read-only at `/run/assistant/tenant`, and a
-  copy of exactly the credential files it uses at `/run/assistant/credentials`, read-only (`packages/install/service-spec.mjs`, `SERVICE_CREDENTIALS`; `render`
+  copy of exactly the credential files it uses at `/run/assistant/credentials`, read-only (`src/install/service-spec.mjs`, `SERVICE_CREDENTIALS`; `render`
   re-copies them at every run). A service reads its copy once, when it starts, so a credential replaced (by hand, from Settings or by an update) reaches it only when the next `assistant up` starts it again: each service carries a digest of the
   content of its own copies, and of the tenant blocks it reads (`TENANT_INPUTS`, `containerBrowser` for the browser services), as the label `com.assistant.inputs`, so compose recreates exactly the services that read what changed and leaves the rest running (LOR-904). `watch` holds the watch bearer and the inbox token; `pages` its own bearer; none of them holds the head's keys
   (`JWT_SECRET`, `CREDS_KEY`), the vault key (the secrets broker alone holds it besides Settings, read-only, LOR-1149: `docs/servers/secrets-broker.md`), another service's bearer, `secrets.env` or `<state>/image`; the Settings key is held by `dispatch` alone (it signs the person's
@@ -638,7 +616,7 @@ This is the boundary the compose install draws (`deploy/compose/compose.yml`, "T
   (`/worker/<run>`) and nothing else. It cannot reach Mongo (loopback only), the Settings service (loopback only), a credential, the state or the Docker socket.
 - **What git runs.** The agent commits into its repository's git directory and writes its worktree, so it could write a `core.fsmonitor`, a hook or a `filter` that the next
   `git status` on the trusted side would run, or point its worktree's `.git` file at a git directory of its own (a bare directory with a `filter.x.clean` in its config and a
-  `.gitattributes` in the worktree that names it). Three things close it (`packages/harness-local/worktree-pin.mjs`, `safe-git.mjs`, `agent-container.mjs`):
+  `.gitattributes` in the worktree that names it). Three things close it (`src/agents/worktree-pin.mjs`, `safe-git.mjs`, `agent-container.mjs`):
   1. When dispatch makes a worktree it records, under `<worktree root>/.pins/` (mounted into no agent), which git directory and common directory are the worktree's. The agent's
      container mounts are taken from that record, never from the `.git` file; a worktree with no record is not given a container.
   2. Every git call dispatch makes on a worktree (the reaper) runs with `GIT_DIR`, `GIT_COMMON_DIR` and `GIT_WORK_TREE` from the record, so the `.git` file and `commondir` the
@@ -704,9 +682,6 @@ act for them). From then on a run of theirs on a repository works only if their 
 (a run can go on for hours); it pushes its branch, and **the pull request is opened as the person**, with their own GitHub access, which the agent never holds (`docs/servers/dispatch.md`,
 "The GitHub App"). A person disconnects in the same place.
 
-Updating from a release that had the token connection (LOR-781): a tenant file that still names `dispatch.github`, or a key on a repository (`dispatch.repos[].credential`), does not load and
-says which line to delete; delete them (and the credentials they name, `CONN_GITHUB`, `CONN_REPO_*`), then make the app. A migration only adds, so the file is yours to edit.
-
 A GitHub Enterprise server is one more host you name in the tenant file (`dispatch.repoHost`), and the app is then on that host or on github.com, one of the two;
 `docs/servers/dispatch.md`, "Repositories added from Settings".
 
@@ -733,7 +708,6 @@ A `tunnel` is run one of two ways, and the tenant file names one (LOR-768):
 
 ```yaml
 deploy:
-  profile: compose
   ingress:
     kind: tunnel
     tunnelTokenRef: TUNNEL_TOKEN          # remotely managed: the routes are set in Cloudflare's dashboard
@@ -741,7 +715,6 @@ deploy:
 
 ```yaml
 deploy:
-  profile: compose
   ingress:
     kind: tunnel
     tunnelCredentialsRef: TUNNEL_CREDENTIALS   # locally managed: the credential is the file `cloudflared tunnel create` wrote
@@ -753,16 +726,16 @@ credentials:
 A locally managed tunnel is the shape a devbox's `~/.cloudflared/config.yml` plus `<id>.json` already has: copy `<id>.json` to `<clients dir>/<tenant>/cloudflared-tunnel.json` (0600), name it as above, and
 `assistant render` writes the routing table itself, `<state>/tunnel/config.yml`: one rule per hostname of the tenant (`domain`, then `domainAliases`) to the head on `http://127.0.0.1:3080`, and a 404 for any
 other name. The credentials are not in that file: they are `TUNNEL_CRED_CONTENTS` in the 0600 `tunnel.env`, and a file that is not this tunnel's (its `TunnelID` is not `tunnelId`) stops the render. Nothing is set in the
-dashboard: the DNS records of the hostnames already point at the tunnel. A second connector for the same tunnel id shares the traffic with the first, so stop the old one (a devbox's `assistant-tunnel.service`, `deploy/tunnel/config.yml`) before this one starts.
+dashboard: the DNS records of the hostnames already point at the tunnel. A second connector for the same tunnel id shares the traffic with the first, so stop the old one (a devbox's `tunnel` service, `deploy/tunnel/config.yml`) before this one starts.
 
 The proxy sets security headers, upload ceiling and
 long timeouts for a streamed answer, and the authorization server's fixed paths for a tenant with an `oauth-user` server
-(`packages/install/caddy.mjs`).
+(`src/install/caddy.mjs`).
 
 ## The installation tells you when a part stops working (LOR-783)
 
 With `features.selfMonitor` on (`standard` and `full` turn it on; Settings, Features, "Tell me when something stops working"), the `self-monitor` service runs `assistant self-monitor` once a minute
-(`packages/cli/lib/self-monitor.mjs`). Each pass asks what `assistant doctor` asks on this profile, with the same functions: every container the features enable is running and not unhealthy
+(`src/services/self-monitor/self-monitor.mjs`). Each pass asks what `assistant doctor` asks on this profile, with the same functions: every container the features enable is running and not unhealthy
 (the daemon's list of the project through `docker-guard-monitor`), the way in answers (the proxy's own certificate for `internal`, the public name for `acme` and `tunnel`, the head's loopback port for `none`), and,
 every five minutes, every header-key server that declares a `healthcheck` and is not on the install's own loopback answers a real `tools/call`, which is how a connector whose key expired is seen. The install's own
 servers are not called that way: their containers are watched, and one stopped service is one notice, not two. A daemon that cannot be asked is one check of its own, `docker`, and leaves the containers at their last result. The eval's container counts only if it exists.
@@ -776,7 +749,7 @@ What the owner is told, and when:
 - **A flap** (failing, passing, failing) never reaches the phone: one failed pass is nothing, and recovery needs two.
 - **A push that reached no device** is not marked as told and is tried again on the next pass. A tenant with no `access.ownerUserId` is told nothing (the first administrator sets it) and the changes stay owed.
 
-The push is `pushToEveryDevice` of `packages/dispatch-mcp/librechat-say.mjs`, the one the budget guard's alerts use: every device of the owner, signed with the push key the other pushers mount. It opens `/settings?area=features`. It does not
+The push is `pushToEveryDevice` of `src/services/dispatch/librechat-say.mjs`, the one the budget guard's alerts use: every device of the owner, signed with the push key the other pushers mount. It opens `/settings?area=features`. It does not
 go through the chat: the head is one of the things that may be down. The service mounts the push directory and key, the tenant, a copy of the keys of the servers it calls, the guard's socket and `<state>/self-monitor/`, where it leaves
 `state.json` (the counters and the last result of every check). The Settings service reads that file for the panel at the top of the Features area (`GET /v1/health`, `docs/servers/settings.md`). The tenant loader refuses
 `features.selfMonitor` off the compose profile: the check asks the compose project what runs. Stopping one service of a Docker-in-Docker install pushed the owner within two minutes and starting it again pushed the recovery.
@@ -799,9 +772,7 @@ To upgrade, `install.sh update` ("Updating, rolling back and the version"). To r
 
 ## One way to run
 
-Vera has one way to run: this installation (LOR-1126). There is no host profile: no `systemd --user` units, no `cloudflared` or nginx on the host, no `~/infra/librechat`, no
-`assistant render systemd`. A tenant file is `deploy.profile: compose` (the default); a file that names the old `tunnel` or
-`ec2-nginx` profile or `deploy.credentialRoot` fails to load with a message saying to use `compose`. `containerHarness` is refused without `features.dispatch`. A box that ran the old devbox layout moves in with the one-time migration above.
+Vera has one way to run: this installation (LOR-1126). Every service is a container of one compose project, nothing runs on the host but Docker, and the tenant file has no key to choose another. `containerHarness` is refused without `features.dispatch`.
 
 ## Proof: the install in a host with nothing of this machine (LOR-769)
 
@@ -821,8 +792,8 @@ The head's base image defaults to the one `deploy/fork/base-image.mjs` names for
 
 `deploy/install/sync-proof.sh [--head-image <ref>] [--runs <n>] [--keep] [--log <file>]` is the proof of the agent sync (LOR-799): in the same kind of host, memory off, a hosted Google account is added and `install.sh` run three times in five minutes, then once with the account's container stopped while the head starts, then five `assistant apply --class sync --roles` in a row. Each exits 0, the head is not restarted for a container that had to be waited for, and the sync signs in once and reuses the session after. It takes the same lock.
 
-**The host.** `docker:dind`, pinned by tag and digest (`packages/install/isolation-image.mjs`) and pulled only when this machine does not already hold that digest, on a network of its own (a random `192.168.x.0/24`), public resolvers only, IPv6 off, started with `--privileged` and one anonymous volume (`/var/lib/docker`):
-the script reads the container's mounts back and fails on any bind. Its network namespace carries the egress policy (`packages/install/isolation-egress.mjs`), which every container of
+**The host.** `docker:dind`, pinned by tag and digest (`tools/proofs/isolation-image.mjs`) and pulled only when this machine does not already hold that digest, on a network of its own (a random `192.168.x.0/24`), public resolvers only, IPv6 off, started with `--privileged` and one anonymous volume (`/var/lib/docker`):
+the script reads the container's mounts back and fails on any bind. Its network namespace carries the egress policy (`tools/proofs/isolation-egress.mjs`), which every container of
 the installation crosses (the services share that namespace, the bridges are routed through it): packets towards `100.64.0.0/10`, `10.0.0.0/8`, `172.16.0.0/12` (the dind's own
 bridges never leave it, so this is "outside the dind"), `192.168.0.0/16`, link-local, loopback, and every address of the machine under the dind are logged (NFLOG, read with `tcpdump`) and rejected.
 Everything else, the registries and GitHub included, goes through. The same namespace also carries a host firewall like `ufw`'s default: the INPUT policy is DROP, accepting loopback, established and related connections and tcp 4410 (the model double, which stands for an API outside the machine); every other new connection to an address of the host is logged (NFLOG group 9) and dropped. Before the install, canaries prove the policy bites (a private address from the dind itself and from a container on a bridge
@@ -831,7 +802,7 @@ must be refused and show in the log), that a container on a bridge cannot reach 
 **What goes in.** The product images (`assistant-services`, the worker, the browser) are built from the checkout and streamed in with `docker save | docker load`, as is the head's base image and what
 `compose.yml` pins by tag alone (Mongo, Meilisearch). What it pins by digest (Hindsight, 6 GB) the dind pulls from its registry, over the public internet. The model is a double,
 `@copilotkit/aimock`, started inside the dind and given as the Anthropic provider's `baseURL`; the worker image is the real one with one change, the `omp` binary is a stub agent
-(`packages/omp-rpc/fake-omp.fixture.mjs`) that answers every prompt with "done".
+(`src/agents/omp-rpc/fake-omp.fixture.mjs`) that answers every prompt with "done".
 
 **What it does**, in order, each printed with its own PASS line:
 

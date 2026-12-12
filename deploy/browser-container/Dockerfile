@@ -1,4 +1,4 @@
-# LOR-529: the image a client voice's browser runs in (packages/harness-container).
+# LOR-529: the image a client voice's browser runs in (src/browsers).
 #
 # Build from the repo root, with this directory as the build context:
 #   docker build -t assistant-browser:158.0.8127.36-mcp1.10.1 deploy/browser-container
@@ -25,7 +25,7 @@
 # and the sidecar gets the same non-root user and no more than node needs.
 #
 # Nothing in the image holds a secret: the per-instance bearer arrives as an environment
-# variable at `docker run` (packages/harness-container/docker.mjs).
+# variable at `docker run` (src/browsers/docker.mjs).
 FROM node:24-bookworm-slim@sha256:0e0ff40c39bc087845bfb27465a0df4ea419520094bc35842ff83dd8cbe6f9b6
 
 ARG CHROME_VERSION=158.0.8127.36

@@ -14,7 +14,7 @@ LibreChat ships "scheduled chats" (upstream, experimental, default off). Paths a
 | --- | --- |
 | Where created | The head's Chat pianificate page (a page of the left rail, `/schedules`; the form is in its 720 px side panel, opened empty or from a person's message with Rendi ricorrente) and `POST/PATCH/DELETE /api/schedules` (`api/server/routes/schedules.js`). There is no agent tool: a voice cannot create a schedule, unlike OpenBot's `create_routine`. |
 | Cadences | hourly, daily, weekdays, weekly on chosen days, or a raw cron expression (`packages/data-provider/src/types/schedules.ts`). One-time and monthly are listed as missing in `packages/api/src/schedules/FOLLOWUPS.md`. |
-| Where they run | In the api process. `initializeScheduleEngine` arms a 30 s tick in `api/server/index.js`; each fire is a loopback `POST /api/agents/chat/agents` carrying a trigger token for the owner (`services/Agents/triggers.js`). Nothing runs while the api container is down, and the budget guard stops that container when the shared window runs out (`assistant-budget-guard.service`). |
+| Where they run | In the api process. `initializeScheduleEngine` arms a 30 s tick in `api/server/index.js`; each fire is a loopback `POST /api/agents/chat/agents` carrying a trigger token for the owner (`services/Agents/triggers.js`). Nothing runs while the api container is down, and the budget guard stops that container when the shared window runs out (`budget-guard` service). |
 | Multi-replica | Refuses to arm without Redis unless `SCHEDULES_SINGLE_PROCESS=true`, which `deploy/compose/librechat.env.tmpl` sets. The same assertion is what lets a run that can pause for an approval start (`isTopologySafeToArm`, used by `AgentClient`): one instance with the in-memory job store is enough, Redis streams are needed only for several instances (LOR-742). Before 2026-10-29 the fork demanded Redis for every such run, so on this deployment (one instance, no Redis) every scheduled run of a voice with write tools failed at once. |
 | Identity | The schedule's owner: the run is the owner's user, on the chosen agent (a voice), with that voice's own mounted tools, in a new conversation (`target` is always `new`). So a scheduled run has exactly the voice and tools an interactive run of that voice has. |
 | Browser initiator | Every LibreChat browser mount sets `BROWSER_INITIATOR=person`, scheduled runs included, so the browser guard's decision log and its refusal of unattended initiators for a typed password (LOR-522, `docs/servers/browser.md`) cannot tell a scheduled run from a conversation: a scheduled chat can still ask the owner's phone for a password. |
@@ -22,7 +22,7 @@ LibreChat ships "scheduled chats" (upstream, experimental, default off). Paths a
 | Approvals | The run pauses as `requires_action` in its own conversation and waits there. It does not block later occurrences. The owner approves from the chat when they open it; the checkpoint lives 24 h (`DEFAULT_CHECKPOINT_TTL_SECONDS`), after which the run is settled `interrupted` (`recordExpiredScheduleApproval`). Approvals therefore work, but only if someone looks within a day, and nothing tells them to look (the notifier below does). With the in-memory store a pause does not survive an api restart: the run is then settled `interrupted` by reconciliation. |
 | Failure | A failed run is a `scheduleruns` row like any other (`error` with the conversation id; the card's `lastRun` is a projection of that row, never the only record), so the notifier below reads it. The conversation shows a sentence in the person's language (`com_error_scheduled_run_cannot_pause` for a run that could not wait for an approval), never the operator's English text, which stays in the row's `error`, the logs and the push. Only a run that ends `error` counts. `autoDisableAfterFailures` consecutive errors (3 here) disable the schedule with `disabledReason: too_many_failures`; a success clears the streak. `interrupted` and `skipped_*` do not count; five consecutive balance skips disable too. MCP credential problems disable on the first. |
 | Restart | Stale-run reconciliation settles crashed runs as `interrupted`. An occurrence overdue by more than 15 min is skipped forward, never replayed (`MISFIRE_GRACE_MS`); within 15 min it fires once. Stopping the process does not count toward failures. |
-| Limits here | `interface.schedules` in `packages/core/render-librechat.mjs` (`STATIC_INTERFACE`): `maxPerUser: 10`, `minIntervalMinutes: 30`, `autoDisableAfterFailures: 3`, `fireConcurrency: 1`. Overlap of the same schedule is skipped (`skipped_overlap`). |
+| Limits here | `interface.schedules` in `src/render/render-librechat.mjs` (`STATIC_INTERFACE`): `maxPerUser: 10`, `minIntervalMinutes: 30`, `autoDisableAfterFailures: 3`, `fireConcurrency: 1`. Overlap of the same schedule is skipped (`skipped_overlap`). |
 | Enabled | Yes: the rendered `librechat.yaml` carries the block. A read-only check of `assistant-mongo` on 2026-10-05 found collections `schedules` and `scheduleruns` present and both holding 0 documents. It had never been used. |
 
 Interval floor and `maxPerUser` are enforced on create, on edit, and again at fire time, so
@@ -68,11 +68,11 @@ Reference: OpenBot `docs/routines.md` and `server/src/work/queue.ts`.
 | Worker-health signal | The engine is in-process, so "api up" is "scheduler up" | Not a gap |
 | Phone notification on completion | None. A run lands as a conversation; the PWA push route (`api/server/routes/tenant.js`) is only called from `librechat-say.mjs`, outside the head | Gap closed by `features.routineNotify` (LOR-552, wired by LOR-560); off until a tenant sets it |
 
-## The notifier (`packages/routine-notify`, LOR-552 and the fatigue rule of LOR-550)
+## The notifier (`src/services/routine-notify`, LOR-552 and the fatigue rule of LOR-550)
 
 A poller, not a server: no port, nothing to authenticate to. Every 60 s (`ROUTINE_NOTIFY_POLL_MS`)
 it reads one owner's `scheduleruns` and `schedules` from the loopback Mongo (`127.0.0.1:27018`,
-the same host-local read `packages/skills` already does), decides in `notify.mjs`, and posts
+the same host-local read `src/services/skills` already does), decides in `notify.mjs`, and posts
 through `librechat-say.mjs`, which writes the message into the run's own conversation and pushes
 it to the phone (the VAPID key lives on the host, the container never holds it).
 
@@ -96,23 +96,23 @@ THAT sender's credential (`LIBRECHAT_INBOX_TOKEN_FILE` is set from it), because 
 picks the target user from the token alone; a user with no sender, or a tenant with several users
 and no choice, is refused at start.
 
-Run it by hand: `node packages/routine-notify/server.mjs --tenant <id>`. As a service it is
-`features.routineNotify` (default off, LOR-560), which renders `assistant-routine-notify.service`
-(`Type=simple`, same shape as `assistant-skills.service`, no port). The unit pins
+Run it by hand: `node src/services/routine-notify/server.mjs --tenant <id>`. As a service it is
+`features.routineNotify` (default off, LOR-560), which runs the `routine-notify` service
+(no port). The service is given
 `ROUTINE_NOTIFY_USER_ID` to the tenant's one inbox user, so the sender, the token and the user whose
 schedules are read cannot disagree. A tenant with several inbox users is refused with the reason,
 at load time and again at render time, because the package would refuse to start there; a tenant with
-no `inbox.senders` is refused too. `assistant doctor` shows the unit (`is-active`); there is no
+no `inbox.senders` is refused too. `assistant doctor` shows the service's container; there is no
 other probe because the process has no port. The real lines to add and the commands that apply them
 are the last section of `docs/servers/watch.md`, which enables both services in one go.
 
 Test overrides: `SKILLS_MONGO_URI`, `LIBRECHAT_INBOX_URL` and `LIBRECHAT_PUSH_FILE` must ALL point at
 throwaway values in any proof run, and the tenant must be a throwaway one whose
-`deploy.credentialRoot` holds the token; leaving the URL or the push file unset reaches the live
+credentials directory holds the token; leaving the URL or the push file unset reaches the live
 inbox and the live push subscriptions.
 
 Messages are written in the tenant's `locale` (`en` or `it`; `chatStrings(locale).routine` in
-`packages/core/chat-strings.mjs`, LOR-567), and so is the sender name the push shows. A locale the
+`src/render/chat-strings.mjs`, LOR-567), and so is the sender name the push shows. A locale the
 phrasebook does not carry reads as English. The error text of a failed run is the head's own and is
 passed through as it is.
 
@@ -122,18 +122,18 @@ The notifier runs one pass per inbox sender user (`passes.mjs`), in one process.
 state file, `routine-notify.<userId>.json`, reads only that
 user's schedules and runs (`createStore({ mongo, ownerUserId })`) and posts through that user's own sender with
 `say({ userId })`, so the summary reaches that user's chat and devices only. A pass that fails does not stop the others. A
-unit pinned with `ROUTINE_NOTIFY_USER_ID` runs that user only; the rendered unit leaves it empty
+service given `ROUTINE_NOTIFY_USER_ID` runs that user only; the install leaves it empty
 (the services' values do not refuse several inbox users).
 
 ## Decisions
 
 - LOR-550 needs no fork change. Floor (30 min), cap (10) and switch-off (3) are already in the
   config the renderer writes, are stricter than OpenBot's, so the numbers are kept and
-  `packages/core/schedule-rules.test.mjs` pins them to OpenBot's bounds. The missing "tell him
+  `src/tenant/schedule-rules.test.mjs` pins them to OpenBot's bounds. The missing "tell him
   once" half of the fatigue rule is the notifier above.
 - LOR-552 needs no fork change either: the head has no completion hook, but every outcome is a
   durable row the notifier can read.
-- LOR-551 is a separate standalone server (`packages/watch-mcp`), see `docs/servers/watch.md`. It
+- LOR-551 is a separate standalone server (`src/services/watch`), see `docs/servers/watch.md`. It
   does its own scheduling instead of using the head's, because a watch is a poll, not a chat: it
   must cost no model call and must not count against the head's ten schedules.
 

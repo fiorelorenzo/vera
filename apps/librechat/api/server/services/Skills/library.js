@@ -9,20 +9,14 @@
  *
  * `enabled()` is the one switch the page and the personal-skill reads follow: the tenant layer is active, the service is
  * configured and the head reads the people directory the library writes into (`DEPLOYMENT_SKILLS_PEOPLE_DIR`). With any of them
- * missing the head is exactly what it was before: the page writes the database.
+ * missing the head is exactly what it was before: the page writes the database. With all of them present the library is where a person's skills are, and the database ones are not read.
  *
- * `copyComplete` is the service's `databaseCopy.complete` for the person (their personal skills of the head's database have been
- * copied into the library). Once true the database skills of that person are no longer read. It is remembered for good in this
- * process; a `false` (or an unreachable service) is asked again after `RECHECK_MS`, so a person is never cut off from the database
- * skills by a service that is merely down.
  */
-const { personKeyOfUser } = require('@librechat/api');
 const { IDENTITY_HEADER, identityHeaders } = require('~/server/services/tenantIdentity');
 const { tenantActive } = require('~/server/services/tenantAccess');
 
 const AUDIENCE = 'skills';
 const TIMEOUT_MS = 30_000;
-const RECHECK_MS = 10_000;
 
 /** What the service (or the road to it) answered when it did not say yes. */
 class LibraryError extends Error {
@@ -52,9 +46,8 @@ function serviceOf(env) {
  * @param {{ fetchImpl?: typeof fetch, env?: NodeJS.ProcessEnv, now?: () => number }} [deps] `fetchImpl` is resolved per call
  * (a test replaces `global.fetch`), `env` and `now` are the tests' own.
  */
-function createLibraryClient({ fetchImpl, env = process.env, now = Date.now } = {}) {
+function createLibraryClient({ fetchImpl, env = process.env } = {}) {
   /** person key -> { complete, at } */
-  const copies = new Map();
 
   function enabled() {
     return (
@@ -131,18 +124,9 @@ function createLibraryClient({ fetchImpl, env = process.env, now = Date.now } = 
     return parsed;
   }
 
-  const rememberCopy = (user, list) => {
-    const key = personKeyOfUser(user);
-    if (key !== undefined && typeof list?.databaseCopy?.complete === 'boolean') {
-      copies.set(key, { complete: list.databaseCopy.complete, at: now() });
-    }
-  };
-
-  /** The person's skills with who gets each, the library's limits and `databaseCopy` (what the page asks to list). */
+  /** The person's skills with who gets each, the library's limits. */
   async function list(user) {
-    const listed = await call(user, 'GET', '/skills');
-    rememberCopy(user, listed);
-    return listed;
+    return call(user, 'GET', '/skills');
   }
 
   /** One skill with its body and references, or null when the person has none of that name. */
@@ -167,33 +151,12 @@ function createLibraryClient({ fetchImpl, env = process.env, now = Date.now } = 
   }
 
   /**
-   * Whether the person's database skills have all been copied into the library, so the head no longer reads them. True only on the
-   * service's word; anything else (not asked yet, not complete, the service down, a person with no usable key) is false.
-   */
-  async function copyComplete(user) {
-    const key = personKeyOfUser(user);
-    if (key === undefined || !enabled()) {
-      return false;
-    }
-    const known = copies.get(key);
-    if (known?.complete === true || (known != null && now() - known.at < RECHECK_MS)) {
-      return known.complete;
-    }
-    try {
-      await list(user);
-    } catch {
-      copies.set(key, { complete: false, at: now() });
-    }
-    return copies.get(key)?.complete === true;
-  }
-
-  /**
    * Any other call of the library's API as `user` (the rules, notes, proposals, history, undo and audience routes the page's routes
    * forward, `routes/tenantLibrary.js`): `path` is under `/v1/library` and may carry a query string.
    */
   const request = call;
 
-  return { enabled, voices, list, get, write, remove, copyComplete, request };
+  return { enabled, voices, list, get, write, remove, request };
 }
 
 module.exports = { ...createLibraryClient(), createLibraryClient, LibraryError };

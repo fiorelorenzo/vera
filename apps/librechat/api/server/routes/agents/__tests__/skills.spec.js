@@ -72,9 +72,9 @@ it('keeps authentication ahead of management handlers', async () => {
   await request(app).get('/skills').expect(401);
   expect(mockList).not.toHaveBeenCalled();
 });
-it('hands the library copy check to the management handlers, answering false without a library (LOR-920)', async () => {
-  expect(typeof mockDeps.personalSkillsCopied).toBe('function');
-  expect(await mockDeps.personalSkillsCopied({ id: '65f0c0ffee0123456789abcd' })).toBe(false);
+it('hands the library check to the management handlers, answering false without a library (LOR-920)', async () => {
+  expect(typeof mockDeps.personalSkillsInLibrary).toBe('function');
+  expect(await mockDeps.personalSkillsInLibrary({ id: '65f0c0ffee0123456789abcd' })).toBe(false);
 });
 it('routes whole-Skill deletion through the authorized management handler', async () => {
   await request(app).delete('/skills/507f1f77bcf86cd799439011').expect(200);

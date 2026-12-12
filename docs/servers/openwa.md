@@ -11,7 +11,7 @@ paragraph). OpenWA has one tool per verb, so the gate lands on the verb.
 [OpenWA](https://github.com/rmyndharis/OpenWA) 0.34.0 (MIT), one container from
 `packages/openwa/docker-compose.yml`, project `openwa`, bound to `127.0.0.1:2785`. Its own
 `POST /mcp` is the MCP endpoint (`MCP_ENABLED=true`), the LibreChat container reaches it on
-loopback because it runs with `network_mode: host`. There is no unit: the compose file's
+loopback because it runs with `network_mode: host`. The compose file's
 `restart: unless-stopped` and `AUTO_START_SESSIONS=true` bring the container and the linked
 session back after a reboot, the same as Hindsight.
 
@@ -35,7 +35,7 @@ the app is host-root-equivalent), and those three profiles. SQLite and local sto
 | What | Where |
 | --- | --- |
 | Compose file | `packages/openwa/docker-compose.yml`; `~/infra/openwa/docker-compose.yml` is a symlink to it |
-| Env | `~/infra/openwa/openwa.env` (0600, not in git); the shape is `packages/openwa/openwa.env.example` |
+| Env | `~/infra/openwa/openwa.env` (0600, not in git); the shape is `sidecars/openwa/openwa.env.example` |
 | ADMIN key | `~/infra/openwa/admin.key` (0600). The first-boot seed was revoked on 2026-09-29, see below. Never given to the assistant |
 | The assistant's key | `<clients dir>/<tenant>/openwa-api-key.secret`, ref `OPENWA_API_KEY` in `tenant.yaml` |
 | The WhatsApp login | docker volume `openwa_openwa-data` (Chromium profile plus SQLite). It is the account: not backed up, not copied off the box |
@@ -70,7 +70,7 @@ credentials:
 
 The tenant refuses a second OpenWA server of the same owner, two with the same `account`, one with no owner, and two that name different `adminKeyFile`s: the installation has one container, started once.
 
-- **Settings are rendered, not copied.** `<state>/openwa.env` (0600) holds what `packages/openwa/openwa.env.example` holds, with the tenant's time zone (`locale.timezone`, else UTC) and, when the file `adminKeyFile` names exists, `API_MASTER_KEY` (32 characters or more). The key only seeds a volume that has none: on a volume carried over it is ignored.
+- **Settings are rendered, not copied.** `<state>/openwa.env` (0600) holds what `sidecars/openwa/openwa.env.example` holds, with the tenant's time zone (`locale.timezone`, else UTC) and, when the file `adminKeyFile` names exists, `API_MASTER_KEY` (32 characters or more). The key only seeds a volume that has none: on a volume carried over it is ignored.
 - **The login is a named volume**, `librechat_openwa-data` (project `librechat`): each person's WhatsApp linked device, a session each. It is not in the install's data directory and is not backed up by it.
 - **Carrying an existing login over** (instead of linking again): stop the old container (two clients on one linked device unlink it), then follow `docs/install.md`, "Carrying a login over". The old project's volume is `openwa_openwa-data`; the session in it is the account of one person (below).
 - **Each person links their own phone from the Connections page** (LOR-782, LOR-937): Connectors, Add, WhatsApp makes the server above (the Settings service writes the entry, an empty credential file for the door and, when the installation has none, the admin key file), applies it, and then shows the QR code OpenWA draws (or, on a phone, asks for the phone number and shows the 8-character code to type into WhatsApp under Linked devices) and reads the session's state back on the row (`docs/servers/settings.md`, "Linked accounts"). It calls OpenWA on `127.0.0.1:2785` with the admin key, makes the session named after the account when OpenWA has none (never another person's: a session is found by its name), and, on the first link, mints the operator key (`mcp-<account>`, role `operator`, `allowedSessions` the session's id) and writes it to the person's own credential file, so that person's key cannot read another's chats, and renders the install. A person removes their account from the same row: the session is logged out and deleted, the key revoked, the server and its door taken out of the tenant file. "Linking the phone" below is the same by hand, for the devbox's own standalone project.

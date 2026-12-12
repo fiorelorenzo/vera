@@ -1,5 +1,5 @@
 #!/bin/sh
-# LOR-781: the GitHub connection proof. Runs packages/install/github-proof.mjs under the box's one Docker-in-Docker lock, so two proofs
+# LOR-781: the GitHub connection proof. Runs tools/proofs/github-proof.mjs under the box's one Docker-in-Docker lock, so two proofs
 # (this one, the isolation proof, a backup proof, a CI run) never share the machine's 16 GB. The lock is held for the whole run and released by the shell that took it, also when
 # the proof fails or is interrupted.
 #
@@ -13,4 +13,4 @@ mkdir -p "$(dirname "$lock")"
 command -v flock >/dev/null 2>&1 || { echo "github-proof: flock is not installed" >&2; exit 1; }
 command -v docker >/dev/null 2>&1 || { echo "github-proof: docker is not installed" >&2; exit 1; }
 command -v openssl >/dev/null 2>&1 || { echo "github-proof: openssl is not installed (it makes the throwaway CA)" >&2; exit 1; }
-exec flock -w "${ISOLATION_LOCK_WAIT_SECONDS:-5400}" "$lock" node "$here/../../packages/install/github-proof.mjs" "$@"
+exec flock -w "${ISOLATION_LOCK_WAIT_SECONDS:-5400}" "$lock" node "$here/../../tools/proofs/github-proof.mjs" "$@"

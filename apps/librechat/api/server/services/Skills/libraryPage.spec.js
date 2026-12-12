@@ -61,7 +61,6 @@ function makeLibrary(overrides = {}) {
     get: jest.fn(async () => null),
     write: jest.fn(async () => ({ ok: true, action: 'create' })),
     remove: jest.fn(async () => ({ ok: true })),
-    copyComplete: jest.fn(async () => false),
     ...overrides,
   };
 }
@@ -128,7 +127,7 @@ describe('the skills page over the skills service’s library (LOR-920)', () => 
         (await request(app).post('/skills/import').attach('file', Buffer.from('# a'), 'a.md')).body,
       ).toEqual({ standard: 'import' });
       expect((await request(app).get('/skills')).body.skills[0].author).toBe('deployment');
-      for (const method of ['get', 'write', 'remove', 'copyComplete']) {
+      for (const method of ['get', 'write', 'remove']) {
         expect(library[method]).not.toHaveBeenCalled();
       }
     });
@@ -278,20 +277,14 @@ describe('the skills page over the skills service’s library (LOR-920)', () => 
       expect(res.status).toBe(404);
     });
 
-    it('does not read a database skill once the person’s are copied, and does before', async () => {
+    it('never reads a database skill for a person whose skills live in the library', async () => {
       const id = new Types.ObjectId().toString();
-      const before = makeLibrary({ copyComplete: jest.fn(async () => false) });
-      expect((await request(makeApp(before)).get(`/skills/${id}`)).body).toEqual({
-        standard: 'get',
-      });
-      const after = makeLibrary({ copyComplete: jest.fn(async () => true) });
-      const app = makeApp(after);
+      const app = makeApp(makeLibrary());
       expect((await request(app).get(`/skills/${id}`)).status).toBe(404);
       expect(
         (await request(app).patch(`/skills/${id}`).send({ expectedVersion: 1, body: 'x' })).status,
       ).toBe(404);
       expect((await request(app).delete(`/skills/${id}`)).status).toBe(404);
-      expect(after.copyComplete).toHaveBeenCalledWith(ADA);
     });
 
     it('lists the person’s library skills as theirs and leaves every other row alone', async () => {

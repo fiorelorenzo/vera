@@ -16,7 +16,7 @@
 // Closing cuts every socket at once. A handoff that is never closed shuts itself after MAX_OPEN_MS.
 //
 // Nothing here is a general proxy: the RFB stream is carried as binary WebSocket messages, which is what websockify does for
-// noVNC, and the screen route of the escalation service (`packages/escalation/screen-route.mjs`) is written against that.
+// noVNC, and the screen route of the escalation service (`src/services/escalation/screen-route.mjs`) is written against that.
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { connect } from "node:net";

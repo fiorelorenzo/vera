@@ -1,9 +1,9 @@
 // What the overlay Dockerfile COPYs from the product's own tree besides the rendered brand (LOR-766), staged into a build context. `build.mjs` (a box's build) and
-// `packages/cli/lib/ci-boot.mjs` (CI's isolated one) both call it, so the image they build has the same `/app/browser-guard`, `/app/connect` and `/app/mcp` as the one that ships.
+// `tools/ci-boot.mjs` (CI's isolated one) both call it, so the image they build has the same `/app/browser-guard`, `/app/connect` and `/app/mcp` as the one that ships.
 import { copyFileSync, cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { npxPackageSets } from "../../packages/core/stdio-pin.mjs";
+import { npxPackageSets } from "../../src/shared/stdio-pin.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const PRODUCT_ROOT = join(HERE, "..", "..");
@@ -15,12 +15,12 @@ export const PRODUCT_ROOT = join(HERE, "..", "..");
 export function stageBrowserGuard(buildRoot, productRoot = PRODUCT_ROOT) {
   const to = join(buildRoot, "browser-guard");
   rmSync(to, { recursive: true, force: true });
-  cpSync(join(productRoot, "packages", "browser-guard"), to, { recursive: true, filter: (path) => !/(\.test|\.fixture)\.mjs$|node_modules/.test(path) });
+  cpSync(join(productRoot, "guard"), to, { recursive: true, filter: (path) => !/(\.test|\.fixture)\.mjs$|node_modules/.test(path) });
   return to;
 }
 
 /**
- * The client a person's machine downloads to connect (LOR-923), the two files `packages/connect` serves (`vera.mjs` and `connect.sh`, never its tests), copied into
+ * The client a person's machine downloads to connect (LOR-923), the two files `connect` serves (`vera.mjs` and `connect.sh`, never its tests), copied into
  * `<buildRoot>/connect` for the image's `/app/connect`: the head serves them at `/connect/vera.mjs` and `/connect.sh`, so a machine gets the client of the version
  * the installation runs, from the image and not from a checkout.
  */
@@ -28,7 +28,7 @@ export function stageConnect(buildRoot, productRoot = PRODUCT_ROOT) {
   const to = join(buildRoot, "connect");
   rmSync(to, { recursive: true, force: true });
   mkdirSync(to, { recursive: true });
-  for (const file of ["vera.mjs", "connect.sh"]) copyFileSync(join(productRoot, "packages", "connect", file), join(to, file));
+  for (const file of ["vera.mjs", "connect.sh"]) copyFileSync(join(productRoot, "connect", file), join(to, file));
   return to;
 }
 

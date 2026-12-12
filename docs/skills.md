@@ -5,8 +5,8 @@ and decides whether anything is worth keeping as a **skill**: a short procedure 
 on demand in later conversations. It writes, fixes and deletes skills with nobody approving each
 change, and the owner can list, inspect, re-scope, delete and undo all of it from chat.
 
-Everything below is one tenant's feature (`features.skills`), rendered and supervised like the
-other units. Off by default.
+Everything below is one tenant's feature (`features.skills`), run as a service like the
+others. Off by default.
 
 ## The shape
 
@@ -14,7 +14,7 @@ other units. Off by default.
 conversation goes quiet
         │
         ▼
-assistant-skills.service ──reads──▶ Mongo (conversations, messages, agents)
+skills service ──reads──▶ Mongo (conversations, messages, agents)
    │  learner: reflect, write / edit / delete, for one person and one voice
    │  store:   lint gate, audience rules, one commit per change
    ▼
@@ -30,7 +30,7 @@ github.com/<repo> (private)  the head (LibreChat): catalog, `skill` tool, `read_
   (`people/<key>/skills/`, "Each person's library"); the team's are under `team/`. Every change is one commit; the reason,
   the actor and the conversation it came from are in the commit trailers. The service pushes after
   each change and pulls every ten minutes, so a hand edit elsewhere is picked up. The top level of the working copy holds no skill:
-  the skills the learner used to keep there moved into the owner's library at the cutover (below).
+  what the learner learns lands in the person's own library.
 - **The head reads the working copy directly**, as LibreChat "deployment skills": no database
   copy, no import step. The fork's `product` branch hot-reloads those directories
   (`DEPLOYMENT_SKILLS_WATCH_INTERVAL_MS`, `docs/fork.md`); writing the file is deploying it.
@@ -71,8 +71,7 @@ The rules, in one place:
 | a client voice (`acme`, `studio`, `outpost`) | its own catalog through `skill` | nothing: no skills tools are mounted | no |
 
 A skill written from a conversation stays with the voice that had it. Widening it is the person saying so, through `manage_voice_skill`
-(which asks for a click), because it is a confidentiality decision, and the learner is never given it. (`skills.groups` in `tenant.yaml`, which
-named voices that might share a skill without asking, is retired: a tenant file that names it loads with a warning.)
+(which asks for a click), because it is a confidentiality decision, and the learner is never given it.
 
 ## When it learns, and what it may do
 
@@ -114,7 +113,7 @@ from what happened and deleting a conversation deletes its uses.
 
 Nobody clicks. Five things bound what the loop can do:
 
-1. **The lint gate** (`packages/skills/lint.mjs`) refuses, with reasons the writer sees and can fix,
+1. **The lint gate** (`src/services/skills/lint.mjs`) refuses, with reasons the writer sees and can fix,
    and its scanners also run over the free-text reason kept with each change and the learner's
    one-line summary (both are read back in chat through `skill_history`):
    a description that is not a `Use when` trigger, an oversized body, reserved names, credentials,
@@ -144,7 +143,7 @@ it; they do not remove it.
 `write_skill`, `edit_skill`, `delete_skill`, `skill_history`, `reflect_now` (reflect on this
 conversation now, past the "non-trivial" bar but not the daily limit of six), and
 `manage_voice_skill`. **Every call acts as the person the head signed into it** (`x-assistant-identity`, audience `skills`: the render
-signs it into every call to a server named `skills`, `identityServers` in `packages/core/access-export.mjs`), on that person's own library: the
+signs it into every call to a server named `skills`, `identityServers` in `src/tenant/access-export.mjs`), on that person's own library: the
 service reads the person from the signed header, no tool argument can name another, and a call that names nobody is refused. Writing
 needs `skills.create`, as the library's HTTP routes do; reading needs the identity only. `list_skills` shows the person's skills and then the
 product's and the team's that their voices get, marked as such.
@@ -167,12 +166,11 @@ Four kinds of skill reach a conversation, by who writes them and who gets them:
 | the product's (`shared`, `head`) | the product | `skills/` of this repo | every person and voice |
 | the **team's** | an administrator, from Settings | `<working copy>/team/<name>/SKILL.md` | every person and voice |
 | a person's **library** | the person, from chat, from the head's skills page or from a coding agent; the reflection loop for what it learns | `<working copy>/people/<key>/skills/<name>/SKILL.md` | that person alone, by the voices and agents each skill names |
-| **personal** (before the libraries) | a person, on the head's skills page | the head's database | its author alone; copied into the library at the cutover and no longer read once the copy is complete |
 
 **Team skills.** An administrator (`settings.write`) writes, edits and removes them in the **Skills** area of Settings; people
 who only hold `settings.read` see the list and its history. They are stored in the skills repository the skills service already
 owns, one directory per skill under `team/`, so they share the libraries' git history, push and pull. Nothing else writes there: the
-only door is the service's HTTP API on its own loopback port (`packages/skills/team-http.mjs`: `GET/PUT/DELETE /v1/team/skills[/<name>]`,
+only door is the service's HTTP API on its own loopback port (`src/services/skills/team-http.mjs`: `GET/PUT/DELETE /v1/team/skills[/<name>]`,
 `GET /v1/team/history`, `POST /v1/team/undo`), behind the bearer `SKILLS_API_KEY` and the signed identity of the person (audience
 `skills`; the head's `/api/tenant/team-skills` proxy signs it, `docs/fork.md`). The capability comes from the tenant file by email on
 every call, never from the body, and a call that names nobody is refused: every change has an author.
@@ -191,7 +189,7 @@ A team skill may also be marked **for coding agents** (`metadata.agents: true` i
   refuse it.
 - **Everyone gets it.** `librechat.env` lists `/skills/team` in `DEPLOYMENT_SKILLS_DIR`, so
   every person resolves it; the skills service writes it into every voice's agent allowlist at once after a change
-  (`syncScopes`), and `sync-agents` does the same from `readTeamSkillScopes` (`packages/core/skills-scope.mjs`). The head hot-reloads
+  (`syncScopes`), and `sync-agents` does the same from `readTeamSkillScopes` (`src/tenant/skills-scope.mjs`). The head hot-reloads
   the directory every 5 seconds: a change reaches the next message. The Settings area exists only where the skills service is
   configured (`/api/config`'s `teamSkillsEnabled`, from `TENANT_SKILLS_URL`).
 
@@ -202,9 +200,7 @@ writes the person's own library** (LOR-920): create, read, update, delete and li
 person's signed identity (`api/server/services/Skills/library.js`, `docs/fork.md`), so a skill written there is linted, committed with an undo,
 given to every voice and seen by the learner's review and the chat tools like any other skill of the person's library. A `.md` import becomes the
 skill (and its references), a zip import maps `references/*.md`, and any other file is refused with a sentence; the GitHub skill sync is off.
-A person's skill is resolved and readable by its author alone, everywhere the head resolves skills, and it is never shared. The personal skills
-the head's database held before are copied into the libraries by the cutover (below); the head reads a person's documents only until that copy
-is complete.
+A person's skill is resolved and readable by its author alone, everywhere the head resolves skills, and it is never shared.
 
 ### Every skill in one place (LOR-727)
 
@@ -225,9 +221,9 @@ sections. It answers "does the coding agent use this skill?" without leaving Set
 | A person's library | the voices each skill names, for that person alone | the person's own agents, when the skill says so |
 | Personal | the author's voices | no |
 
-The read is one route of the skills service, `GET /v1/team/catalog` (`packages/skills/catalog.mjs`, behind `settings.read`, proxied at
+The read is one route of the skills service, `GET /v1/team/catalog` (`src/services/skills/catalog.mjs`, behind `settings.read`, proxied at
 `/api/tenant/team-skills/catalog`): the readers are derived from the delivery rules, not stored, and the coding agents' column is the
-set `workerSkills()` (`packages/harness-local/worker-skills.mjs`) stages, switched off by `skillTrees.workers: false` as the voices'
+set `workerSkills()` (`src/agents/worker-skills.mjs`) stages, switched off by `skillTrees.workers: false` as the voices'
 by `skillTrees.head: false`. The personal count is an aggregate over the head's `skills` collection that selects an author and a
 total, so no name or title ever leaves the database. `sources` (LOR-932) lists every person's external skill sources (LOR-921) as
 `{ id, url, ref, owner: { email, name } | null, status: { state, at, okAt?, error? } | null, skills }`, sorted by owner email then id: `skills` is a
@@ -252,8 +248,7 @@ render sets `DEPLOYMENT_SKILLS_PEOPLE_DIR=/skills/people` and `TENANT_VOICE_AGEN
 team skill is skipped for that person, with a warning) and reach the voices their `metadata.voices` names, after the agent's allowlist. A
 person's `rules/rules.md` plus `rules/writing.md` and `rules/profile.md` replace BLOCK 1 and BLOCK 2 of each voice's prompt for that person when
 present and not empty; with none, the prompt is byte for byte what it was. The learner, the chat's skills tools and the head's skills page
-write into a library (below), and the cutover that moved the old learned skills, the personal skills of the head's database and the tenant's
-two prompt files into the libraries ran at the skills service's start ("The cutover").
+write into a library (below).
 
 ```
 people/<person key>/
@@ -264,11 +259,11 @@ people/<person key>/
   sources/<id>.json                              an external source of vendored skills (below)
 ```
 
-The person key is the head's user id as `userKeyOf` restricts it; `packages/core/library-layout.mjs` is the one place a key or
+The person key is the head's user id as `userKeyOf` restricts it; `src/tenant/library-layout.mjs` is the one place a key or
 a machine id becomes a path. A skill says who gets it: `voices` (the head's voices), `agents` (the person's coding agents),
 `machines` (only these machines, coding agents only). `origin` is `authored`, `agent`, `learned` or `vendored:<source>`.
 
-**Who writes** (`packages/skills/library.mjs`, `store.library(key)`):
+**Who writes** (`src/services/skills/library.mjs`, `store.library(key)`):
 
 | Actor | Skills | Rules and machine notes |
 | --- | --- | --- |
@@ -285,7 +280,7 @@ three rules files plus the largest machine's notes stay under 8,000 tokens (byte
 product or team name. The team's history and undo never list or reach a library.
 
 **The API** rides on the skills service's port beside the team's, behind the same bearer, for the person the signed identity
-names (`packages/skills/library-http.mjs`): `GET /v1/library/skills`, `GET|PUT|DELETE /v1/library/skills/:name`,
+names (`src/services/skills/library-http.mjs`): `GET /v1/library/skills`, `GET|PUT|DELETE /v1/library/skills/:name`,
 `POST /v1/library/skills/:name/edit`, `GET /v1/library/history` (filters `name`, `machine`, `file` and `limit`; `file` is `rules/<file>.md` or `machines/<id>/notes.md`, anything else is a 400), `POST /v1/library/undo`, `GET /v1/library/rules`,
 `PUT /v1/library/rules/:file`, `GET|PUT /v1/library/machines/:id/notes`, `GET|POST /v1/library/proposals`,
 `POST /v1/library/proposals/:id`. Reading needs only the identity; writing needs `skills.create`.
@@ -297,20 +292,16 @@ propose a change to the always-on text but never decide one. The person is still
 headers, and only from the machine relay (`/api/machines/remote/skills/v1/library/...`, after the machine's key named that machine,
 `docs/fork.md`, "Machines: pairing and the relay"): nothing a caller sends reaches the service.
 
-**An agent does not create a second skill of a subject (LOR-929).** A coding agent of a machine or a dispatched run that creates a skill whose name is not in the person's library has it compared (`packages/skills/similar-skills.mjs`) with the skills that person's agents already get: the library's (every origin), the product's `shared` and `worker` skills (`productSkills` of the store, with their descriptions) and the team's. The comparison is deterministic: the significant words of the name and of the description (lowercase letters, a fixed stopword list with `use`, `when`, `skill`, a light suffix strip, the `Not for ...` clause of a description left out), and a pair is flagged when the names share at least two significant words and more than half of the shorter name's, or the descriptions share at least six and more than half of the shorter one's. On the owner's 70 real skills that flags `sandbox-next`, `sandbox-stable` and `sandbox-migrate-to-next` against each other (split on purpose) and `filing-linear-issues` against `linear-pm`, and nothing else. A flagged write is refused naming up to three matches, best first, each with its origin and its one-line description, and advises per match: a library skill (authored, agent, learned) is improved with `edit_skill`, a product, team or vendored one cannot be edited here, so the new skill is not needed unless it differs; if the subject is really different, it says to write again with `distinct_from` (an array, in `write_skill` of both tool lists and `distinctFrom` on `PUT /v1/library/skills/:name`) naming every flagged skill and to say in `why` how it differs; such a write passes and its commit carries a `Distinct-From` trailer. Replacing a skill that is already in the library is not a creation and is not checked, nor is the person's own write, the learner's, an import or a source.
+**An agent does not create a second skill of a subject (LOR-929).** A coding agent of a machine or a dispatched run that creates a skill whose name is not in the person's library has it compared (`src/services/skills/similar-skills.mjs`) with the skills that person's agents already get: the library's (every origin), the product's `shared` and `worker` skills (`productSkills` of the store, with their descriptions) and the team's. The comparison is deterministic: the significant words of the name and of the description (lowercase letters, a fixed stopword list with `use`, `when`, `skill`, a light suffix strip, the `Not for ...` clause of a description left out), and a pair is flagged when the names share at least two significant words and more than half of the shorter name's, or the descriptions share at least six and more than half of the shorter one's. On the owner's 70 real skills that flags `sandbox-next`, `sandbox-stable` and `sandbox-migrate-to-next` against each other (split on purpose) and `filing-linear-issues` against `linear-pm`, and nothing else. A flagged write is refused naming up to three matches, best first, each with its origin and its one-line description, and advises per match: a library skill (authored, agent, learned) is improved with `edit_skill`, a product, team or vendored one cannot be edited here, so the new skill is not needed unless it differs; if the subject is really different, it says to write again with `distinct_from` (an array, in `write_skill` of both tool lists and `distinctFrom` on `PUT /v1/library/skills/:name`) naming every flagged skill and to say in `why` how it differs; such a write passes and its commit carries a `Distinct-From` trailer. Replacing a skill that is already in the library is not a creation and is not checked, nor is the person's own write, the learner's, an import or a source.
 
 **A machine reads its view in one answer, and writes through MCP (LOR-923).** `GET /v1/library/bundle` answers the machine the relay names with its skills
 (`agents: true`, on every machine or this one, every file), the product's `shared` and `worker` skills, the rules and its own notes, with an ETag that is the
-hash of that content; `POST /v1/library/mcp` is the `skills` MCP server (`library-mcp.mjs`) a machine's coding agent writes back through. The bundle reads a skill's folder with the library's own reader (`readSkillFolder`, `packages/skills/library-files.mjs`, the one `GET /v1/library/view` hands a dispatched run too), so a machine receives exactly the files the library stores, each `{ path, content }` or `{ path, contentBase64 }`, with `SKILL.md` first. Both need the
+hash of that content; `POST /v1/library/mcp` is the `skills` MCP server (`library-mcp.mjs`) a machine's coding agent writes back through. The bundle reads a skill's folder with the library's own reader (`readSkillFolder`, `src/services/skills/library-files.mjs`, the one `GET /v1/library/view` hands a dispatched run too), so a machine receives exactly the files the library stores, each `{ path, content }` or `{ path, contentBase64 }`, with `SKILL.md` first. Both need the
 relay's `x-assistant-machine` and `x-assistant-receives`; `docs/fork.md`, "Machines: the client".
 
 ### A skill carries its whole folder (LOR-925)
 
-A library skill is `SKILL.md` plus any files under its folder: `scripts/`, `templates/`, loose notes beside `SKILL.md`, binary assets. At most 40 files besides `SKILL.md`, 512 KB for one file (the machine bundle carries no more) and 2,000,000 bytes in all with `SKILL.md`; a description may be 1024 characters and still opens with `Use when` (learned and team skills keep 300); paths of at most four folders of `[A-Za-z0-9._-]` (the head's own file-path rule, so `README.md` and `LICENSE` are fine), no dotfile, no symlink, and no two paths of one skill that differ only by case (they would be one file on a case-insensitive filesystem such as a Mac's; `SKILL.md` counts) (`skillFilePathProblem`, `packages/core/library-layout.mjs`, the one rule the head's loader, the library and the staging for a run hold). Text files (`.md .txt .sh .py .mjs .js .ts .json .yaml .yml .toml`) are read by the lint: prose gets the references' checks, code and configuration the credential, injection and owner scans (a script may contain `curl` and an email address, never a credential, an instruction aimed at the model or a `curl ... | sh`). Every other file is kept as it is and listed (`scanned: false`). `PUT /v1/library/skills/:name` takes `files: [{ path, content | contentBase64 }]`, the whole folder besides `SKILL.md`; with only `references` the flat `references/*.md` are replaced and every other file stays; with neither, the folder stays. `GET` returns every file (text, or base64), `POST .../edit` changes one exact excerpt of any text file, and `GET /v1/library/view[?machine]` is what the person's coding agents get (skills given to them with every file, and the three rules files). The head's loader already reads any file of a deployment skill directory.
-
-### Importing a corpus (LOR-925)
-
-`assistant library import --tenant <id> --person <email> --from <dir> [--machine <id> --machine-skills <a,b,c>] [--notes <file>] [--dry-run]` reads `<dir>/skills/<name>/SKILL.md` (`packages/skills/import-corpus.mjs`) and makes every write through the skills service's operator routes (`packages/skills/operator-http.mjs`, the bearer alone, the person named by email), so each write is the person's library's with the person as the actor and `Why: imported from <dir>`. An authored skill (`metadata.origin` authored or absent) becomes a skill with `agents: true`, no voices, `origin: authored`, its folder, `metadata.source` kept as `source`, and `machines: [<machine>]` when it is named in `--machine-skills`; `version`, `updated`, `status`, `audit_ack` and `lint_allow` are dropped. A vendored skill is listed and not imported (add its upstream as a source); a deprecated one and a symlinked one are skipped and listed. `shared.md` is cut at its top-level headings into `rules/profile.md` ("Who you are working for", matched by its start), `rules/writing.md` ("Writing style", matched by its start, so "Writing style for repo-facing text (...)" is it) and `rules/rules.md` (every other section); `devbox.md` (or `--notes`) becomes `machines/<machine>/notes.md`. A SKILL.md whose frontmatter is not strict YAML (a description or a `metadata` value with `: ` in it, or one starting with a backtick) is read as omp, Claude Code and Codex read it, a value being the rest of its line with the indented lines after it folded in, and the command lists those skills ("read leniently"). Imported text exists already, so the em dash rule is not applied to it (the skills, rules and notes an import writes); every safety scan is, and a skill its person writes or imports may name an email address or a phone number (a learned skill, and one a coding agent or a run writes, keep that scan). A path is not an opaque blob: a run of lowercase words joined by `-` or `_` between slashes passes for every writer; the person's own import also accepts constants in capitals, names with a capital or two and a few letter-digit changes (`ShareFileHelper`, `NAME`); base64, hex and JWT-like runs of 48 characters or more, and a path with a random segment in it, do not. A skill the library already has, and a rules file or notes the person already has, are kept as they are. A refusal (lint, size, a name a product or team skill has) is listed with its reasons and the import goes on; `--dry-run` runs every check and writes nothing.
+A library skill is `SKILL.md` plus any files under its folder: `scripts/`, `templates/`, loose notes beside `SKILL.md`, binary assets. At most 40 files besides `SKILL.md`, 512 KB for one file (the machine bundle carries no more) and 2,000,000 bytes in all with `SKILL.md`; a description may be 1024 characters and still opens with `Use when` (learned and team skills keep 300); paths of at most four folders of `[A-Za-z0-9._-]` (the head's own file-path rule, so `README.md` and `LICENSE` are fine), no dotfile, no symlink, and no two paths of one skill that differ only by case (they would be one file on a case-insensitive filesystem such as a Mac's; `SKILL.md` counts) (`skillFilePathProblem`, `src/tenant/library-layout.mjs`, the one rule the head's loader, the library and the staging for a run hold). Text files (`.md .txt .sh .py .mjs .js .ts .json .yaml .yml .toml`) are read by the lint: prose gets the references' checks, code and configuration the credential, injection and owner scans (a script may contain `curl` and an email address, never a credential, an instruction aimed at the model or a `curl ... | sh`). Every other file is kept as it is and listed (`scanned: false`). `PUT /v1/library/skills/:name` takes `files: [{ path, content | contentBase64 }]`, the whole folder besides `SKILL.md`; with only `references` the flat `references/*.md` are replaced and every other file stays; with neither, the folder stays. `GET` returns every file (text, or base64), `POST .../edit` changes one exact excerpt of any text file, and `GET /v1/library/view[?machine]` is what the person's coding agents get (skills given to them with every file, and the three rules files). The head's loader already reads any file of a deployment skill directory.
 
 ### Dispatched runs get the person's library (LOR-925)
 
@@ -348,7 +339,7 @@ only https is allowed (`GIT_ALLOW_PROTOCOL=https`).
 
 **What a fetch reads: each skill's whole folder.** `SKILL.md` and every file under the skill's directory, nested folders, scripts,
 templates, data and images included, read with the library's own folder reader (`listFolder` and `decodeFiles`,
-`packages/skills/library-files.mjs`) and held to its folder rules (`skillFilePathProblem`: at most four folders, `[A-Za-z0-9._-]`
+`src/services/skills/library-files.mjs`) and held to its folder rules (`skillFilePathProblem`: at most four folders, `[A-Za-z0-9._-]`
 names, no two paths that differ only by case; 512 KB for one file), so a vendored skill is stored under `people/<key>/skills/<name>/`
 and bundled to a machine exactly like an imported one, and a refresh replaces the folder whole (what upstream dropped goes, what it
 kept is the same bytes and makes no commit). Only a dotfile or dot folder (`.gitignore`, `.github/`), a symlink and anything that is not
@@ -411,44 +402,6 @@ status (`state`, `at`, `okAt`, the fetched `commit`, `skills`, `removed`, `skipp
 in the working copy: it is `sources.json` beside the learner's state (`<state>/skills/sources.json`), so it never makes the tree
 dirty and a restart keeps it.
 
-## The cutover (LOR-920)
-
-Before the libraries, the learner and the owner's tools wrote at the top level of the working copy, the head's skills page wrote personal
-skills into the head's database, and the owner's rules and profile were two files of the tenant directory. The skills service moves all of it
-into the libraries **once, at its start, before its first scope sync** (`packages/skills/migrate-libraries.mjs`), and tries again every ten minutes
-while something transient held a step back (the head's database not up yet, the owner's user id not known yet). Every step is idempotent and
-recorded by a marker commit (`Skill-Op: migrate`, `Area: people/<key>`, a `Source:` and the `Skills:` it carried), so a second run finds its own
-markers and changes nothing.
-
-1. **The learned skills.** Every top-level skill moves, with `git mv`, into the **owner's** library (the owner is `access.ownerUserId`, else the
-   head's user with the owner's email), rewritten to the library format (`voices` kept, `agents: false`, `origin: learned`), in one commit. A skill whose
-   name the owner's library, the team or the product already has stays where it is and is reported.
-2. **The personal skills of the head's database** (`skills` documents whose `source` is not `deployment`) are **copied** into their author's library:
-   every voice of the tenant, `agents: false`, `origin: authored`, the `references/*.md` files carried and any other file listed as not carried, one
-   commit per author. The text was written without the library's lint, so only the safety scans and the size ceilings apply (the style rules of
-   `Use when` and the em dash are relaxed, as for an external source's skills). A name that clashes with a product, team or existing library
-   skill, a name the library cannot hold and text that fails the scans are reported, never overwritten. The pass then checks, per author, that every
-   document has its skill in the library (count and names) and records it. A skill the person deleted from the library afterwards is not copied again
-   (the marker names it), and each copied document's hash is recorded for the forget step. **The documents are not deleted.**
-3. **The tenant's two prompt files.** `profileFile` and `rulesFile` (retired fields, `docs/tenants.md`) become the owner's `rules/profile.md` and
-   `rules/rules.md`, each when the owner has none, one marker commit per file. They are de-wrapped (`prompt-dewrap.mjs`) as the render used to do,
-   so the voices read the same text, and the safety scans apply but not the em dash rule. A file that cannot be copied (missing, empty, failing a
-   scan, over the always-on budget) is named in the status and in `doctor`, and the cutover is not complete until it is.
-
-A crash leaves no half move: at the start of each run, a staged rename of a learned skill into a library is finished (rewritten to the library
-format and committed with its marker), and a library file that was written or added but never committed is removed so its step redoes it.
-
-What a run found is `<state>/skills/migration.json`, served on `/status` as `migration` (`complete`, `learned`, `database` per person with
-`documents`, `carried`, `clashes`, `refused`, `notCarried`, `missing` and `complete`, `rules`, `retry`). The head's skills page reads each person's
-copy through `GET /v1/library/skills` (`databaseCopy.complete`): once a person's copy is complete the head no longer reads their documents.
-
-**Forgetting the database copies** is a separate step the operator takes, never automatic:
-`assistant skills forget-database-copies --tenant <id> [--dry-run] [--discard-files]` asks the service
-(`POST /v1/migration/forget-database-copies`, the bearer alone) to delete the documents the copy carried, with their files, their sharing entries and
-their place in agents' skill lists, for the people whose copy is recorded as complete, and prints what it deletes. Each document is checked again first: its skill must still be in the library and the document unchanged since the copy (the recorded hash), or it is kept and named. A person whose skills left files the
-library could not carry is skipped unless `--discard-files` says those files may go. Take a backup of the head's database first
-(`assistant backup`): until this command runs, the documents are the way back.
-
 ## Running it
 
 - **Service**: the `skills` compose service, MCP on
@@ -463,12 +416,10 @@ library could not carry is skipped unless `--discard-files` says those files may
   are used as before. When the token cannot be made, the call is tried without it and the `skills` row of `doctor` shows Settings'
   sentence (for instance, an administrator has to install the app on that repository). A compose install has no other credential, so a service that has no token and no credentials of the box logs git's `could not read Username` on every push and pull, and the `skills` row says what to do: turn on `features.settings` and create the app, or, with Settings on, have an administrator install the app on the skills repository.
 - **State**: repo at `~/.local/share/assistant/<tenant>/skills`; learner bookkeeping and its log at
-  `~/.local/state/assistant/<tenant>/skills/{learner.json,learner.log.jsonl}`, the cutover's result at `.../skills/migration.json`.
-- **`assistant doctor`** proves a real `list_skills` call (signed as the owner of the host, as the other per-person services are probed), the unit active, and (`skills` row) that
+  `~/.local/state/assistant/<tenant>/skills/{learner.json,learner.log.jsonl}`.
+- **`assistant doctor`** proves a real `list_skills` call (signed as the owner of the host, as the other per-person services are probed), the service running, and (`skills` row) that
   the repo pushes and pulls, the working copy is clean, every voice's agent document exists and the
-  last scope write reached it, and the learner runs; that every library parses, that no learned skill is left at the top level of the
-  working copy, and that the cutover is complete or names what is not (a skill that could not move or be copied, a head database that
-  could not be read, a person whose copy lacks a skill). A push that failed is retried by the
+  last scope write reached it, and the learner runs; and that every library parses. A push that failed is retried by the
   ten-minute remote sync, not only by the next write.
 - **First deploy**: create the token file, `assistant sync --write` (writes each agent's
   `skills_enabled`/`skills_scope`/`skills`), then `assistant up`. The head image must carry the
@@ -505,7 +456,7 @@ words are "the owner", "the installation", "the tenant".
 
 ### One lint
 
-`node packages/skills/lint-trees.mjs` (run by `pnpm run check`, and by `packages/skills/lint-trees.test.mjs`
+`node src/services/skills/lint-trees.mjs` (run by `pnpm run check`, and by `src/services/skills/lint-trees.test.mjs`
 over the committed trees in `pnpm test`) applies the learned-skill gate to every product skill (a `Use when`
 trigger, bounded size, no credentials, addresses, em dashes or injection payloads) plus:
 
@@ -538,7 +489,7 @@ skills (their library) are resolved for that person alone, whatever their role: 
 person (`docs/multi-user.md`).
 
 Which voice sees a product skill is the same structural scope as a library skill's, computed from the same helper
-(`packages/core/skill-trees.mjs`, `headSkillScopes`) and written by `assistant sync --write` and by the skills
+(`src/tenant/skill-trees.mjs`, `headSkillScopes`) and written by `assistant sync --write` and by the skills
 service every five minutes into each agent's `skills` allowlist, and within a second of a sync rewriting `agents.json`, so a voice the
 sync just created is scoped before the `doctor` that follows it. The tenant's `skillTrees` block sets it:
 
@@ -557,7 +508,7 @@ those of them. `head: false` removes the mount, the env line and the allowlist e
 A worker gets `shared` and `worker`, derived from the checkout at the moment the run starts (nothing is copied,
 so an edited skill is what the next run reads), and nothing is written into the run's worktree (a file there
 would show in `git status` and could be committed into somebody's repository). How depends on the harness
-(`packages/harness-local/worker-skills.mjs`; `skillTrees.workers: false` turns it off):
+(`src/agents/worker-skills.mjs`; `skillTrees.workers: false` turns it off):
 
 | Harness | How the trees arrive |
 | --- | --- |

@@ -1,6 +1,6 @@
 # browser-container
 
-A client voice's Chrome, in a hardened container of its own (LOR-529). It is `packages/harness-container`, turned on by `features.browser` in
+A client voice's Chrome, in a hardened container of its own (LOR-529). It is `src/browsers`, turned on by `features.browser` in
 `tenant.yaml` with the `containerBrowser` block below; `for-tenant.mjs` builds one tenant's profiles, and a tenant with the feature off has none (every call answers `NotEnabled`).
 
 Why it exists. A browser on the machine underneath would be signed in as a real identity on a
@@ -47,7 +47,7 @@ does not today.
 
 ## What the container is
 
-`packages/harness-container/docker.mjs` builds one `docker run` per instance, named
+`src/browsers/docker.mjs` builds one `docker run` per instance, named
 `<prefix><tenant>--<voice>` (default prefix `assistant-browser-`; `--` never occurs inside a tenant
 or voice name, so two different pairs cannot name one container), with:
 
@@ -172,8 +172,7 @@ resolved), volumes untouched.
 ## The credential
 
 One master secret per tenant, a file under the tenant's credential root named by
-`containerBrowser.secretFile` (default root `<clients dir>/<tenant>/`, or
-`deploy.credentialRoot`). Each instance's bearer is
+`containerBrowser.secretFile` (root `<clients dir>/<tenant>/`). Each instance's bearer is
 `HMAC-SHA256(master, "assistant-browser:<tenant>:<voice>")`, hex. The pattern is OpenDots'
 per-computer credential: OpenBot's supervisor hands the same token to every computer, so any
 one of them (or anything that can read its environment) opens all the others, and OpenDots
@@ -281,7 +280,7 @@ On the host, `harness-container` implements the two interface methods and one le
 - `handoffEnd({ profile })` shuts the screen. A browser that is not running has none open and is not an error; a refusal leaves the handoff open for the reaper.
 - `isPinned({ name })` asks `status`: a profile whose screen is open or watched is pinned, so the idle sweep does not stop the browser under a person, and a cookie import
   keeps off it.
-- `screenDriver(name)` is what the full-screen fit uses (`packages/escalation/screen-fit.mjs`, LOR-756): `xrandr` and a CDP session whose `send` carries the three window
+- `screenDriver(name)` is what the full-screen fit uses (`src/services/escalation/screen-fit.mjs`, LOR-756): `xrandr` and a CDP session whose `send` carries the three window
   commands, both through the front with the profile's bearer. The fit's record on disk says `remote`, so a restart of the escalation service restores a container's display
   as it does a devbox one; a browser that has stopped answers like a display that is gone, and the record is dropped.
 
@@ -332,11 +331,11 @@ containerBrowser:
   2 to 32, starting with a letter) and also one the product's docker names can be built from: no double dash (it is their separator), and short enough that the
   sidecar's name stays a DNS label (63 characters, counting the prefix and the tenant id). A name that is a voice's, or whose volume exists, is a conflict. The
   port is the first free one of the range, not a voice's and not another made profile's; a full range says so and names the two settings.
-- **`importCookies`** takes the cookies Settings already parsed (`packages/settings/cookies.mjs`) and refuses, before anything starts, a list the browser could
+- **`importCookies`** takes the cookies Settings already parsed (`src/services/settings/cookies.mjs`) and refuses, before anything starts, a list the browser could
   not be given: not a list, more than 5000, a cookie that is not an object, an empty name, a control character, a domain that is not a host name, a path that does
   not start with `/`, flags that are not booleans, a `sameSite` outside `Strict`, `Lax`, `None`, an expiry that is not a time. The answer names the cookie's
   position and the field, never a name or a value. Chrome's own debugging port is not published, so the cookies go through the front's `POST /cdp` (below) with
-  the profile's bearer, by the same code the local harness uses (`packages/harness/cookie-inject.mjs`: `Storage.setCookies`, the `SameSite` and `__Host-` rules,
+  the profile's bearer, by the same code the local harness uses (`src/agents/cookie-inject.mjs`: `Storage.setCookies`, the `SameSite` and `__Host-` rules,
   a refused batch retried cookie by cookie), and the store is read back: `landed` is what the browser holds. A profile that is down is started for the import
   and stopped after it. The stop closes Chrome through CDP, which is what writes the cookie store, so the cookies are on the volume when it returns and nothing
   is left running for the broker never to stop; one that is already up is not touched, and one whose screen a person holds is refused
@@ -345,7 +344,7 @@ containerBrowser:
   the three window commands the full-screen fit makes (`Target.getTargets`, `Browser.getWindowForTarget`, `Browser.setWindowBounds`), and the two that close the tabs a
   Google sign-in left (`Target.closeTarget`, and `Target.createTarget` for the blank tab that keeps the browser's last window open, LOR-1134), and nothing else (`readSession` asks
   `Storage.getCookies` and `Target.getTargets` every minute while a profile runs, to work out what it is signed in to: names, domains and expiry, never a value, LOR-775; `closePages` asks
-  `Target.getTargets` and closes only the tabs whose address carries the ended sign-in's `state`, `packages/harness/page-close.mjs`, and starts nothing in a browser that is not running): any other
+  `Target.getTargets` and closes only the tabs whose address carries the ended sign-in's `state`, `src/agents/page-close.mjs`, and starts nothing in a browser that is not running): any other
   method is a 403, so this is not a way to the rest of the protocol. Its body may be 4 MiB (a cookie export is larger than an MCP call).
   A browser image built before this change has no such path and answers 404: `importCookies` then says to rebuild the image (`docker build`, below) and import
   again. A rebuilt image replaces a running instance on the next `up` (the spec carries the image id), volumes kept.
@@ -384,7 +383,7 @@ Chrome starts with `--password-store=basic` (`deploy/browser-container/entrypoin
 
 ## Isolation between people (LOR-777)
 
-One person's browser must not be reachable from another person's agents at the browser itself, not only through the app (`packages/browser-guard/profile-access.mjs` decides what the head
+One person's browser must not be reachable from another person's agents at the browser itself, not only through the app (`src/services/browser-broker/profile-access.mjs` decides what the head
 shows; it cannot decide who opens a TCP connection to a port). What the container harness gives, and what was checked:
 
 - **A bearer per profile, derived, never shared.** `HMAC-SHA256(master, "assistant-browser:<tenant>:<profile>")`. A profile's front takes only its own: the other profile's bearer, another

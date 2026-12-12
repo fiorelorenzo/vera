@@ -9,7 +9,7 @@ The owner's rows of 2026-12-01 in `docs/design/DECISIONS.md` ("A file workspace 
 and the technical rows that follow them) decide that it exists and what a person sees. This file is what an implementer reads for the rest. It reverses
 LOR-530 of 2026-10-05 ("no sandboxed shell or file workspace for now") and the earlier "not built" clause of `docs/design/DECISIONS.md` (option C there, with
 the per-user scoping that analysis said it would be refused without). Status: designed here; the one piece already in the code is the jobs mode of
-`docker-guard` (`packages/install/docker-guard.mjs`, "A job", below).
+`docker-guard` (`src/install/docker-guard.mjs`, "A job", below).
 
 > Proposed defaults, awaiting the owner's confirmation in LOR-1093. What this file sets for the workspace, its boundary and its jobs is not yet settled.
 
@@ -42,9 +42,9 @@ workspace:               # all optional
   jobs: { enabled: true, timeoutSeconds: 120, memoryMb: 1024, cpus: 1 }
 ```
 
-- **Who reaches it.** `identityServers` in `packages/core/access-export.mjs` gains `workspace: "workspace"`: the head signs the person into every call of the mount (`x-assistant-identity`,
+- **Who reaches it.** `identityServers` in `src/tenant/access-export.mjs` gains `workspace: "workspace"`: the head signs the person into every call of the mount (`x-assistant-identity`,
   audience `workspace`) and into the Files page's own calls, and the service verifies it with `serviceAccess({ aud: "workspace" })` (`createAuthorizer`). `SERVICE_GATES` in
-  `packages/core/service-servers.mjs` gains `workspace: { section: "files" }`, so the `files` section (already one of `SECTIONS`) decides who sees the page and who is given the
+  `src/tenant/service-servers.mjs` gains `workspace: { section: "files" }`, so the `files` section (already one of `SECTIONS`) decides who sees the page and who is given the
   tools; the tenant file's `deny` and `keep` narrow them per voice as for any server. A voice mounts it with `servers: [..., workspace]`; keep the tools deferred behind `tool_search`
   except `list_files` and `read_file`.
 - **No operator key, no unstamped record.** The artifacts service lets the box's own tools act as the owner (`ARTIFACTS_OPERATOR_KEY`) and treats a record with no `userId` as the owner's.
@@ -204,7 +204,7 @@ The owner's answers: a job runs inside the sandbox with no approval, deleting or
 - **What a hostile script can do.** Burn its caps, fill `/out` (refused at the commit), print text meant to steer the model (the log is data, framed and cut), crash. It cannot see another person's
   files, the installation, a credential, a service or the network, and it cannot change a file the person has.
 
-**The guard** (`DOCKER_GUARD_MODE=jobs`, `packages/install/docker-guard.mjs`, `checkJobCreate`, its fixture `docker-guard.jobs.fixture.json` is the body the real docker CLI sends and
+**The guard** (`DOCKER_GUARD_MODE=jobs`, `src/install/docker-guard.mjs`, `checkJobCreate`, its fixture `docker-guard.jobs.fixture.json` is the body the real docker CLI sends and
 `docker-guard-jobs.test.mjs` replays it and every widening): the job image and no other, `User 1000:1000`, exactly the label `com.assistant.job=true`, a name `assistant-job-<tenant>--<12 hex>`, `NetworkMode
 none` and no endpoint, every capability dropped, `no-new-privileges` as the only security option (Docker's own seccomp profile: not the agents' profile, which allows user namespaces), a read-only
 root, one tmpfs `/tmp` with a size, `Init`, `AutoRemove`, no stdin or terminal, no device, port, DNS, host namespace, volume or mount, bounded memory with no swap, CPU and processes, the working

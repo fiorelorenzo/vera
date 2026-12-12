@@ -1,0 +1,87 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { IDENTITY_HEADER, signIdentity } from "../secrets/identity.mjs";
+import { authorize, callerFromHeaders, callerOf, canReachServer, ownsRecord, serverOwner, stampOf } from "./scope.mjs";
+
+const KEY = "k".repeat(64);
+const NOW = Date.UTC(2026, 9, 19, 12, 0, 0);
+const OWNER = { uid: "u-owner", email: "owner@example.com" };
+const SAM = { uid: "u-sam", email: "sam@example.com" };
+const head = (who) => ({ [IDENTITY_HEADER]: signIdentity(who, KEY, { now: NOW }) });
+
+const multi = {
+  access: { owner: "owner@example.com", member: { grants: [], voices: ["*"], connectors: ["*"] } },
+  roles: [{ name: "sales", members: ["sam@example.com"], grants: ["dispatch.use"], voices: ["*"], connectors: ["crm"] }],
+  servers: [
+    { name: "browser-owner", owner: "owner@example.com" },
+    { name: "browser-sam", owner: "sam@example.com" },
+    { name: "crm" },
+    { name: "tracker" },
+  ],
+};
+const ctx = (tenant) => ({ tenant, key: KEY, now: NOW });
+
+test("a bad identity is refused, never silently ignored", () => {
+  const tampered = { [IDENTITY_HEADER]: `${head(SAM)[IDENTITY_HEADER]}x` };
+  assert.equal(callerFromHeaders(tampered, ctx(multi)).ok, false);
+  assert.equal(callerFromHeaders(tampered, ctx(multi)).status, 401);
+});
+
+test("no identity is a 401, a valid one names the user, only the owner's email is the owner", () => {
+  const none = callerFromHeaders({}, ctx(multi));
+  assert.equal(none.ok, false);
+  assert.equal(none.status, 401);
+  const owner = callerFromHeaders(head(OWNER), ctx(multi));
+  assert.deepEqual({ userId: owner.caller.userId, isOwner: owner.caller.isOwner }, { userId: "u-owner", isOwner: true });
+  const sam = callerFromHeaders(head(SAM), ctx(multi));
+  assert.deepEqual({ userId: sam.caller.userId, isOwner: sam.caller.isOwner }, { userId: "u-sam", isOwner: false });
+  assert.equal(callerFromHeaders(head(SAM), { ...ctx(multi), key: "z".repeat(64) }).status, 401, "another key signs nothing");
+});
+
+test("authorize adds the capability check: a member is a 403 on dispatch, a sales user is not", () => {
+  const stranger = { uid: "u-x", email: "x@example.com" };
+  assert.equal(authorize(head(stranger), ctx(multi), "dispatch.use").status, 403);
+  assert.equal(authorize(head(SAM), ctx(multi), "dispatch.use").ok, true);
+  assert.equal(authorize(head(SAM), ctx(multi), "settings.read").status, 403);
+  assert.equal(authorize(head(OWNER), ctx(multi), "settings.read").ok, true);
+  assert.equal(authorize({}, ctx(multi), "dispatch.use").status, 401, "no identity is checked before the capability");
+  assert.equal(authorize({}, ctx({ access: { owner: "owner@example.com" }, roles: [] }), "dispatch.use").status, 401, "no identity is a 401 whatever the tenant");
+});
+
+test("a record belongs to its user; an unstamped one to the owner", () => {
+  const owner = callerOf(multi, { userId: "u-owner", email: "owner@example.com" });
+  const sam = callerOf(multi, { userId: "u-sam", email: "sam@example.com" });
+  assert.equal(ownsRecord(multi, sam, "u-sam"), true);
+  assert.equal(ownsRecord(multi, sam, "u-owner"), false);
+  assert.equal(ownsRecord(multi, owner, "u-sam"), false, "an administrator does not read another person's records");
+  assert.equal(ownsRecord(multi, owner, null), true, "a record from before several users is the owner's");
+  assert.equal(ownsRecord(multi, owner, undefined), true);
+  assert.equal(ownsRecord(multi, sam, null), false);
+  assert.deepEqual(stampOf(sam), { userId: "u-sam" });
+  assert.deepEqual(stampOf({ userId: "" }), {}, "a caller with no id stamps nothing");
+});
+
+test("a server with an owner is that user's alone; a shared one follows the role's connectors", () => {
+  const sam = callerOf(multi, { userId: "u-sam", email: "sam@example.com" });
+  const owner = callerOf(multi, { userId: "u-owner", email: "owner@example.com" });
+  assert.equal(serverOwner(multi, "browser-sam"), "sam@example.com");
+  assert.equal(serverOwner(multi, "crm"), null);
+  assert.equal(canReachServer(multi, sam, "browser-sam"), true);
+  assert.equal(canReachServer(multi, sam, "browser-owner"), false);
+  assert.equal(canReachServer(multi, owner, "browser-sam"), false, "not even the administrator reaches another person's Chrome");
+  assert.equal(canReachServer(multi, sam, "crm"), true);
+  assert.equal(canReachServer(multi, sam, "tracker"), false, "the sales role lists crm only");
+});
+
+test("the owner's user id is the explicit one, else null (no inbox-sender inference); a record with no stamp is for the owner", async () => {
+  const { ownerUserIdOf, recipientOf } = await import("./scope.mjs");
+  assert.equal(ownerUserIdOf({ access: { ownerUserId: "u-owner" }, inbox: { senders: [{ userId: "u-other" }] } }), "u-owner");
+  assert.equal(ownerUserIdOf({ access: {}, inbox: { senders: [{ userId: "u-1" }, { userId: "u-1" }] } }), null, "a sole inbox sender is not the owner");
+  assert.equal(ownerUserIdOf({ access: {} }), null);
+  const tenant = { access: { ownerUserId: "u-owner", owner: "owner@example.com" } };
+  assert.equal(recipientOf(tenant, null), "u-owner");
+  assert.equal(recipientOf(tenant, "u-sam"), "u-sam");
+  // The owner is recognised by id as well as by email, so an email change does not lock them out of their own records.
+  assert.equal(callerOf(tenant, { userId: "u-owner", email: "renamed@example.com" }).isOwner, true);
+  assert.equal(callerOf(tenant, { userId: "u-sam", email: "sam@example.com" }).isOwner, false);
+});

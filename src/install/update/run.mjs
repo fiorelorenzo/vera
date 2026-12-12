@@ -1,0 +1,713 @@
+// LOR-779: what `assistant update` and `assistant rollback` do, in the order `plan.mjs` gives (read its header first). This file is the only one of the update that touches
+// the machine; every effect goes through `io` (`exec`, `fetch`, `sleep`, `now`, `procNet`), so the tests drive the whole sequence against a script of what Docker answers and
+// check the order the head was moved in, and the proof runs the same code against a real engine.
+//
+// It runs in a container of the release being put in place (`assistant update --apply`), started by `assistant update` or by the Settings service, with the installation's root
+// and the engine's socket mounted at the paths they have on the machine, like the installer. The steps that depend on the release (the product's files, the head's image, the render,
+// the sync, `doctor`) run in a container of the target's services image, so a rollback renders with the code of the release it goes back to.
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { parse as parseYaml } from "yaml";
+import { browserGateKeyFile, readBrowserGateKey } from "../../secrets/browser-gate-key.mjs";
+import { DEFAULT_IMAGE as DEFAULT_BROWSER_IMAGE } from "../../browsers/config.mjs";
+import { OWNER_LABEL, PROFILE_LABEL, TENANT_LABEL } from "../../browsers/docker.mjs";
+import { installEnvText, parseEnvFile } from "../install.mjs";
+import { liveRuns } from "./agents.mjs";
+import { containerArgs } from "./container.mjs";
+import { COPY_LABEL, changedComponents, copyVolumeArgs, imageLabel, snapshotVolume } from "./data.mjs";
+import { DOOR_PORT, HEAD_CONTAINER, HEAD_PID_FILE, HEAD_PORT, NEXT_CONTAINER, NEXT_PORT, SWITCH_ADMIN, SWITCH_CONTAINER, writeSwitch } from "./head-switch.mjs";
+import { runMigrations } from "./migrations.mjs";
+import { DOOR_SERVICE, agentServices, checkVerdict, drained, establishedOn, failureKeepsRelease, headImageServices, phaseOf, recoveryOps, replaceableServices, specAgents, stepsFor } from "./plan.mjs";
+import { updateRefusal } from "./release.mjs";
+import { appendLog, currentRecord, previousRecord, readJson, restoreSnapshot, snapshot, updatePaths, writeJson } from "./state.mjs";
+
+/** The longest one request to the browser broker waits for its answer (ms), under the five minutes after which the engine's `fetch` gives up on a silent connection. */
+const ASK_MS = 240_000;
+
+/** What an update waits for, unless it is told otherwise (seconds). */
+export const DEFAULTS = Object.freeze({ drainSeconds: 600, agentsWaitSeconds: 6 * 3600, healthSeconds: 180, doctorAttempts: 3, doctorPauseSeconds: 20 });
+
+export class UpdateError extends Error {
+  constructor(message, { code = "failed" } = {}) {
+    super(message);
+    this.code = code;
+  }
+}
+
+/**
+ * @typedef {Object} Plan
+ * @property {string} id
+ * @property {"update" | "rollback"} kind
+ * @property {boolean} [resume] - finish an update that stopped at `agents`
+ * @property {{ version: string | null, images: Record<string, string>, from?: string }} target
+ * @property {{ drainSeconds?: number, agentsWaitSeconds?: number, healthSeconds?: number, doctorAttempts?: number, doctorPauseSeconds?: number, allowDowntime?: boolean }} [options]
+ */
+
+/**
+ * @typedef {Object} Io
+ * @property {(line: string) => void} log
+ * @property {(cmd: string, args: string[], opts?: { input?: string, env?: Record<string, string>, cwd?: string }) => Promise<{ code: number, stdout: string, stderr: string }>} exec
+ * @property {typeof fetch} fetch
+ * @property {(ms: number) => Promise<void>} sleep
+ * @property {() => number} now
+ * @property {() => { load1: number, cpus: number }} [load] - the box's one-minute load average and its number of cores (the browsers' deadline follows it)
+ * @property {() => Promise<string[]>} procNet - the text of `/proc/net/tcp` and `/proc/net/tcp6` of the host's network namespace
+ */
+
+/** What failed in a `doctor` run: its lines that say `: fail`, else the end of its output (the last lines of a long report are the checks that were skipped). */
+const doctorWhy = (r) => {
+  const failing = (r.stdout || "").split("\n").concat((r.stderr || "").split("\n")).filter((l) => /: fail\b/.test(l));
+  return failing.length ? failing.slice(0, 4).join(" | ") : tail(r);
+};
+/**
+ * The end of a failed command's output, as one line. A Node process that died on an uncaught error ends with its stack and "Node.js v...", so its last
+ * lines never say what went wrong: the error's own lines (from `Error:` up to the stack) are put first (the 2026-11-03 update to 0.1.0-rc.5 rolled back
+ * on "the sync of the agents ... failed" with only `at sync-agents.mjs:410:3` to show for it).
+ */
+export const tail = (r) => {
+  const lines = (r.stderr || r.stdout || "").trim().split("\n");
+  const start = lines.findIndex((l) => /^(\w*Error|Uncaught \w*Error)\b.*?:/.test(l.trim()));
+  if (start === -1) return lines.slice(-4).join(" | ");
+  const end = lines.findIndex((l, i) => i > start && /^\s+at /.test(l));
+  return lines.slice(start, end === -1 ? start + 8 : Math.min(end, start + 8)).map((l) => l.trim()).filter(Boolean).join(" | ");
+};
+const readLine = (file) => (existsSync(file) ? readFileSync(file, "utf8").trim() : null);
+
+/**
+ * @param {{ layout: ReturnType<typeof import("../install.mjs").layoutFor> & { tenantId: string }, plan: Plan, io: Io, env?: Record<string, string>, migrations?: readonly any[] }} args
+ *   `env` is what a container of the release is started with besides the installation's paths (the registry, the Docker group).
+ * @returns {Promise<{ outcome: "done" | "waiting" | "rolled-back" | "failed", message: string | null }>}
+ */
+export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
+  const p = updatePaths(L.state);
+  const opts = { ...DEFAULTS, ...(plan.options ?? {}) };
+  const compose = join(L.product, "deploy/compose/compose.yml");
+  const baseCompose = (profiles = []) => ["compose", "-f", compose, ...profiles.flatMap((n) => ["--profile", n]), "--project-directory", L.state, "--env-file", join(L.state, "compose.env")];
+  const target = plan.target;
+  const startedAt = new Date(io.now()).toISOString();
+
+  mkdirSync(p.dir, { recursive: true });
+  const existingEnv = existsSync(L.installEnv) ? parseEnvFile(readFileSync(L.installEnv, "utf8")) : {};
+  const before = currentRecord({ state: L.state, installEnv: existingEnv });
+  const state = { layout: "switch", direct: false, candidate: false, files: false, twoBack: null, built: null, replaced: [], agentsDone: false, copies: [], dataStarted: false };
+
+  // ---- status, log, lock ------------------------------------------------------------------------------------------------------
+  const status = { id: plan.id, kind: plan.kind, to: target.version, from: before.version, startedAt, finishedAt: null, phase: "starting", step: "resolve", outcome: "running", message: null, agentsRunning: 0, heartbeat: startedAt };
+  const say = (line) => {
+    io.log(line);
+    try { appendLog(L.state, `${new Date(io.now()).toISOString()} ${line}`); } catch { /* the log is a courtesy */ }
+  };
+  const write = (patch = {}) => {
+    Object.assign(status, patch, { heartbeat: new Date(io.now()).toISOString() });
+    writeJson(p.status, status);
+  };
+  const running = () => {
+    const lock = readJson(p.lock);
+    if (!lock || lock.id === plan.id) return false;
+    const last = readJson(p.status);
+    // An updater that died leaves a lock and a status that says it still runs: its heartbeat stops, and two minutes without one is a dead updater.
+    return last?.outcome === "running" && io.now() - Date.parse(last.heartbeat ?? 0) < 120_000;
+  };
+  if (running()) throw new UpdateError("an update is already running", { code: "busy" });
+  writeJson(p.lock, { id: plan.id, startedAt });
+  write();
+  // A long step (a build, a pull) writes nothing of its own: the heartbeat says the updater is alive.
+  const beat = setInterval(() => { try { write(); } catch { /* the next one */ } }, 20_000);
+  beat.unref?.();
+
+  // ---- helpers ----------------------------------------------------------------------------------------------------------------
+  const docker = (args, o) => io.exec("docker", args, o);
+  const must = async (args, what, o) => {
+    const r = await docker(args, o);
+    if (r.code !== 0) throw new UpdateError(`${what} failed (exit ${r.code}): ${tail(r)}`);
+    return r;
+  };
+  const composeMust = (profiles, args, what) => must([...baseCompose(profiles), ...args], what);
+
+  const dockerGid = env.DOCKER_GID ?? "0";
+  /** A command in a container of `image`, with the installation's root and the engine's socket mounted at their own paths, as `install.sh` starts the installer. */
+  const runIn = (image, argv, extraEnv = {}) => docker(containerArgs({ root: L.root, image, gid: dockerGid, env: { ...(env.ASSISTANT_REGISTRY ? { ASSISTANT_REGISTRY: env.ASSISTANT_REGISTRY } : {}), ...extraEnv }, argv }));
+  const cli = (argv) => ["node", "src/cli/bin/assistant.mjs", ...argv];
+  const imageEnv = (images) => ({ ...(images.services ? { ASSISTANT_SERVICES_IMAGE: images.services } : {}), ...(images.worker ? { ASSISTANT_WORKER_IMAGE: images.worker } : {}), ...(images.head ? { ASSISTANT_HEAD_IMAGE: images.head } : {}) });
+
+  const renderWith = async (images) => {
+    const r = await runIn(images.services, cli(["render", "all", "--tenant", L.tenantId]), imageEnv(images));
+    if (r.code !== 0) throw new UpdateError(`render failed (exit ${r.code}): ${tail(r)}`);
+  };
+
+  async function waitHealthy(port, what) {
+    const deadline = io.now() + opts.healthSeconds * 1000;
+    let last = "no answer";
+    for (;;) {
+      try {
+        const res = await io.fetch(`http://127.0.0.1:${port}/health`);
+        if (res.status === 200) return;
+        last = `answered ${res.status}`;
+      } catch (err) {
+        last = err.cause?.code ?? err.message;
+      }
+      if (io.now() >= deadline) throw new UpdateError(`${what} did not answer on 127.0.0.1:${port} within ${opts.healthSeconds} s (${last})`);
+      write();
+      await io.sleep(2000);
+    }
+  }
+
+  /**
+   * The replaced services that have a healthcheck are healthy before the next head is asked for their tools. Hindsight takes about
+   * 25 s after it is recreated, and the sync through the next head gives a server about 10 s: the update to 0.1.0-rc.5 (2026-11-04)
+   * rolled back three times on a Hindsight server that "exposes no tools" while it was still starting. A service with no healthcheck
+   * is not waited for; one still starting, or unhealthy, after `healthSeconds` fails the update by name.
+   */
+  async function waitServicesHealthy(list) {
+    if (!list.length) return;
+    const deadline = io.now() + opts.healthSeconds * 1000;
+    for (;;) {
+      const r = await docker([...baseCompose(), "ps", "--format", "{{.Service}} {{.Health}}", ...list]);
+      const pending = r.code !== 0 ? [] : r.stdout.split("\n").map((l) => l.trim().split(/\s+/)).filter(([name, health]) => name && (health === "starting" || health === "unhealthy"));
+      if (!pending.length) return;
+      if (io.now() >= deadline) throw new UpdateError(`not healthy within ${opts.healthSeconds} s: ${pending.map(([name, health]) => `${name} (${health})`).join(", ")}`);
+      write();
+      await io.sleep(2000);
+    }
+  }
+
+  /** A head answers its page and its configuration, not only `/health`: what a person's browser loads first. */
+  async function probeHead(port) {
+    for (const path of ["/", "/api/config"]) {
+      const res = await io.fetch(`http://127.0.0.1:${port}${path}`);
+      if (res.status !== 200) throw new UpdateError(`the head on ${port} answered ${res.status} to ${path}`);
+    }
+  }
+
+  /** The door answers, when a request asks, with the port of the head it forwards to (`head-switch.mjs`). */
+  async function confirmDoor(port) {
+    let seen = "no answer";
+    for (let i = 0; i < 15; i++) {
+      try {
+        const res = await io.fetch(`http://127.0.0.1:${DOOR_PORT}/health`, { headers: { "x-assistant-probe": "1" } });
+        seen = `${res.status} from ${res.headers.get("x-assistant-head") ?? "no head"}`;
+        if (res.status === 200 && res.headers.get("x-assistant-head") === String(port)) return;
+      } catch (err) {
+        seen = err.cause?.code ?? err.message;
+      }
+      await io.sleep(1000);
+    }
+    throw new UpdateError(`the door does not forward to the head on ${port} (${seen})`);
+  }
+
+  async function moveDoor(port) {
+    say(`the door moves to the head on ${port}`);
+    writeSwitch(L.state, port);
+    const r = await docker(["exec", SWITCH_CONTAINER, "caddy", "reload", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile", "--address", SWITCH_ADMIN]);
+    if (r.code !== 0) throw new UpdateError(`the door did not reload (exit ${r.code}): ${tail(r)}`);
+    await confirmDoor(port);
+  }
+
+  /**
+   * The door has moved away from the head in `container`: its subscription streams (every open tab's inbox, browser panel, run log, subagent activity) are ended by signalling the
+   * head's own process, and each tab opens them again, on the head the door sends it to now. They never end by themselves, so a drain that waited for them waited its whole cap
+   * (measured 2026-11-23: 600 s with 15 open, then 600 s with 1). A chat answer being written is not one of them and goes on. A head that cannot be signalled (a release that writes
+   * no pid file, one that has no handler: a rollback goes to one) is said once and drained as before; this never fails the update. The pid is checked to be a number before `kill`:
+   * the shell's builtin answers 0 to `kill -USR2 ""` and signals nothing, so a head with no pid file would have been reported as asked.
+   */
+  async function endStreams(container, what) {
+    try {
+      const r = await docker(["exec", container, "sh", "-c", `pid="$(cat ${HEAD_PID_FILE})" && case "$pid" in ""|*[!0-9]*) exit 3 ;; esac && kill -USR2 "$pid"`]);
+      if (r.code === 0) say(`${what}: its subscription streams were asked to end (the tabs open them again)`);
+      else say(`${what}: its subscription streams could not be ended (exit ${r.code}: ${tail(r)}); waiting for them as before`);
+    } catch (err) {
+      say(`${what}: its subscription streams could not be ended (${err.message}); waiting for them as before`);
+    }
+  }
+
+  async function drain(port, what) {
+    const samples = [];
+    const deadline = io.now() + opts.drainSeconds * 1000;
+    for (;;) {
+      const open = establishedOn(port, await io.procNet());
+      samples.push(open);
+      write();
+      if (drained(samples)) return;
+      if (io.now() >= deadline) {
+        say(`${what}: ${open} connection(s) are still open after ${opts.drainSeconds} s; they close with it`);
+        return;
+      }
+      if (samples.length === 1 || samples.length % 15 === 0) say(`${what}: waiting for ${open} open connection(s) to finish`);
+      await io.sleep(2000);
+    }
+  }
+
+  const listServices = async () => (await composeMust([], ["config", "--services"], "listing the project's services")).stdout.split("\n").map((s) => s.trim()).filter(Boolean);
+  const tenantFile = () => {
+    try {
+      return parseYaml(readFileSync(join(L.tenantDir, "tenant.yaml"), "utf8"));
+    } catch {
+      return null;
+    }
+  };
+  /** The browser's tag, the name the broker starts containers from, is moved to the release's image: a tag is only a name, the content is the digest it points at. */
+  async function pointBrowserAt(ref) {
+    const tenant = tenantFile();
+    if (!ref || !tenant?.containerBrowser) return;
+    await must(["tag", ref, tenant.containerBrowser.image ?? DEFAULT_BROWSER_IMAGE], `tagging the browser image ${ref}`);
+  }
+
+  /** The copies of services' data this run has made, kept on disk too: a run that finishes an update another one started removes them as well. */
+  const saveCopies = () => writeJson(p.data, { copies: state.copies });
+  async function dropCopies() {
+    const named = new Set([...state.copies.map((c) => c.copy), ...(readJson(p.data)?.copies ?? []).map((c) => c.copy)]);
+    for (const copy of named) await docker(["volume", "rm", "-f", copy]);
+    state.copies = [];
+    rmSync(p.data, { force: true });
+  }
+
+  /**
+   * How many times longer than `healthSeconds` a browser is given on a box this loaded: its Chrome starts slower the more the machine has to do (the three updates of 2026-12-01 ran at a
+   * load of 12 to 16 and a browser that took under a minute on a quiet box did not answer in 180 s). One more `healthSeconds` for each full core's worth of work waiting, up to four.
+   */
+  const browserPatience = () => {
+    const { load1 = 0, cpus = 1 } = io.load?.() ?? {};
+    return { load1, cpus, factor: Math.min(4, Math.max(1, Math.ceil(load1 / Math.max(1, cpus)))) };
+  };
+
+  /**
+   * Every browser profile of the tenant that is not whole on the image the browser's tag names now is brought up on it, one after another, and waited for until Chrome answers (LOR-930).
+   * It is not whole when one of its containers is on another image, or when its browser container is missing and only the egress sidecar is left: a start that did not finish (the one
+   * of an update that rolled back) leaves that, and the sidecar is on the release's image, so looking at the images of the containers that exist called it up to date (LOR-1084).
+   * The broker starts a browser that is down from the tag, and a container made for another image is made again then; asked in the sync of the agents that costs the browser's start,
+   * which the sync's ten seconds do not cover (the update to 0.1.0-rc.40 rolled back on it). So it is done here, by the broker's own `/ensure`, where the wait is the health deadline
+   * times `browserPatience` (LOR-1091). A browser that is up is not recreated by `/ensure`, so it is stopped first (its profile and workspace volumes stay); one a person holds the screen
+   * of is left as it is and said so, and a profile that is whole is not touched, which is what makes the step safe to repeat. The log says how long each browser took and where: stopping
+   * it, the broker waiting for memory, the broker's start of its containers, the rest (Chrome's own start-up and the answer). The broker's idle sweep stops what this started, like any other start.
+   */
+  async function browsersOnto(what) {
+    const tenant = tenantFile();
+    if (!tenant?.containerBrowser) return;
+    const tag = tenant.containerBrowser.image ?? DEFAULT_BROWSER_IMAGE;
+    const wanted = (await docker(["image", "inspect", "--format", "{{.Id}}", tag])).stdout.trim();
+    const listed = (await docker(["ps", "-aq", "--filter", `label=${OWNER_LABEL}=true`, "--filter", `label=${TENANT_LABEL}=${L.tenantId}`])).stdout.split("\n").map((s) => s.trim()).filter(Boolean);
+    if (!wanted || !listed.length) return;
+    const inspected = await docker(["inspect", "--format", `{{.Name}}\t{{index .Config.Labels "${PROFILE_LABEL}"}}\t{{.Image}}\t{{.State.Running}}`, ...listed]);
+    if (inspected.code !== 0) throw new UpdateError(`reading the browser containers failed (exit ${inspected.code}): ${tail(inspected)}`);
+    /** @type {Map<string, { stale: boolean, hasBrowser: boolean, browserUp: boolean, running: string[] }>} browsers first: the egress sidecar is stopped after the browser it fronts */
+    const profiles = new Map();
+    for (const line of inspected.stdout.split("\n")) {
+      const [rawName, profile, image, running] = line.trim().split("\t");
+      if (!rawName || !profile) continue;
+      const entry = profiles.get(profile) ?? { stale: false, hasBrowser: false, browserUp: false, running: [] };
+      const sidecar = rawName.endsWith("--egress");
+      if (image !== wanted) entry.stale = true;
+      if (!sidecar) {
+        entry.hasBrowser = true;
+        entry.browserUp = running === "true";
+      }
+      if (running === "true") entry.running[sidecar ? "push" : "unshift"](rawName.replace(/^\//, ""));
+      profiles.set(profile, entry);
+    }
+    const key = readBrowserGateKey(browserGateKeyFile(L.state));
+    const patience = browserPatience();
+    const seconds = opts.healthSeconds * patience.factor;
+    const secs = (ms) => `${Math.round(ms / 100) / 10} s`;
+    for (const [profile, entry] of profiles) {
+      if (!entry.stale && entry.hasBrowser) continue;
+      if (entry.browserUp) {
+        const [front] = entry.running;
+        const screen = await docker(["exec", front, "node", "-e", "fetch('http://127.0.0.1:8931/screen',{method:'POST',headers:{authorization:'Bearer '+process.env.BROWSER_TOKEN},body:JSON.stringify({action:'status'})}).then((r)=>r.json()).then((b)=>process.exit(b.open||b.clients>0?3:0),()=>process.exit(0))"]);
+        if (screen.code === 3) {
+          say(`${what}: the ${profile} browser has a screen open and stays on its image until it is asked for again`);
+          continue;
+        }
+      }
+      const began = io.now();
+      if (entry.stale && entry.running.length) await must(["stop", ...entry.running], `stopping the ${profile} browser to start it on the new image`);
+      const stopped = io.now();
+      say(`${what}: the ${profile} browser is started on ${tag}${entry.hasBrowser ? "" : " (only its egress sidecar was left)"}; it has ${seconds} s (load ${patience.load1.toFixed(1)} on ${patience.cpus} cores)`);
+      // One ask is at most `ASK_MS`: the engine's own fetch gives up on a silent connection at five minutes, whatever deadline it was given. The broker shares one start between callers, so
+      // asking again joins the start that is going on rather than making another.
+      const until = began + seconds * 1000;
+      let answer;
+      for (let ask = 1; ; ask++) {
+        const left = until - io.now();
+        try {
+          answer = await io.fetch("http://127.0.0.1:8322/ensure", { method: "POST", headers: { "content-type": "application/json", ...(key ? { "x-browser-gate-key": key } : {}) }, body: JSON.stringify({ profile }), signal: AbortSignal.timeout(Math.max(1000, Math.min(left, ASK_MS))) });
+          break;
+        } catch (err) {
+          if (err.name === "TimeoutError" && left > ASK_MS && ask < Math.ceil((seconds * 1000) / ASK_MS) + 1) {
+            say(`${what}: the ${profile} browser has not answered after ${secs(io.now() - began)}; asking again`);
+            continue;
+          }
+          throw new UpdateError(`the ${profile} browser did not come up within ${seconds} s (${err.cause?.code ?? err.message}); stopping it took ${secs(stopped - began)}, the broker's start ${secs(io.now() - stopped)} before it gave up`);
+        }
+      }
+      const body = await answer.json().catch(() => ({}));
+      if (!answer.ok) throw new UpdateError(`the ${profile} browser did not come up on the new image (the broker answered ${answer.status}${body.reason ? `: ${body.reason}` : ""}) after ${secs(io.now() - began)}`);
+      const startedMs = Number(body.startedMs) || 0;
+      const waitedMs = Number(body.waitedMs) || 0;
+      say(`${what}: the ${profile} browser answers after ${secs(io.now() - began)} (stopping ${secs(stopped - began)}, waiting for memory ${secs(waitedMs)}, the broker starting its containers and Chrome ${secs(startedMs)}, the rest ${secs(Math.max(0, io.now() - stopped - waitedMs - startedMs))})`);
+    }
+  }
+
+  /** Builds the head image, the tenant's brand stamped on `base`, named for the release. @returns {Promise<string>} its tag */
+  async function buildHead(base, what) {
+    say(what);
+    const listed = await docker(["images", "--format", "{{.Repository}}:{{.Tag}}"]);
+    const prefix = `assistant-librechat:${target.version ?? "dev"}-${L.tenantId}.`;
+    let n = 0;
+    for (const line of listed.stdout.split("\n")) if (line.startsWith(prefix) && Number.isInteger(Number(line.slice(prefix.length)))) n = Math.max(n, Number(line.slice(prefix.length)));
+    const tag = `${prefix}${n + 1}`;
+    rmSync(p.build, { recursive: true, force: true });
+    mkdirSync(p.build, { recursive: true });
+    const built = await runIn(target.images.services, ["node", "deploy/overlay/build.mjs", "--tenant", L.tenantId, "--base", base, "--tag", tag, "--state-dir", p.build], { ASSISTANT_OVERLAY_WORKDIR: join(L.state, "overlay"), ...imageEnv(target.images) });
+    if (built.code !== 0) throw new UpdateError(`stamping the brand on the head image failed (exit ${built.code}): ${tail(built)}`);
+    state.built = tag;
+    return tag;
+  }
+
+  // ---- the steps --------------------------------------------------------------------------------------------------------------
+  const steps = {
+    async resolve() {
+      if (plan.kind === "update" && !plan.resume) {
+        const why = updateRefusal(before.version, target);
+        if (why) throw new UpdateError(why, { code: "refused" });
+      }
+      const door = await docker(["ps", "--filter", `name=^${SWITCH_CONTAINER}$`, "--filter", "status=running", "--format", "{{.Names}}"]);
+      state.layout = door.stdout.trim() === SWITCH_CONTAINER ? "switch" : "direct";
+      if (plan.kind === "rollback") {
+        if (!existsSync(join(p.previousDir, "release.json"))) throw new UpdateError("there is no earlier release to go back to", { code: "refused" });
+        rmSync(p.rollbackSource, { recursive: true, force: true });
+        cpSync(p.previousDir, p.rollbackSource, { recursive: true });
+        // The compose file of the release being gone back to says whether it knows the next head and the door: one that does not is from before this existed.
+        const composeFile = join(p.rollbackSource, "product/deploy/compose/compose.yml");
+        state.direct = existsSync(composeFile) && !/^ {2}api-next:/m.test(readFileSync(composeFile, "utf8"));
+        if (state.direct && !opts.allowDowntime) throw new UpdateError("the release this goes back to has no door in front of its head: the head stops for a few seconds while it is put back (pass --allow-downtime)", { code: "refused" });
+      }
+      say(`${plan.kind} ${before.version ?? "(unversioned)"} -> ${target.version ?? "(unversioned)"}: the head is ${state.layout === "switch" ? "behind its door" : "answering directly (the door is put up in this update)"}`);
+    },
+
+    async pull() {
+      for (const [kind, ref] of Object.entries(target.images)) {
+        if ((await docker(["image", "inspect", ref])).code === 0) continue;
+        say(`pulling ${kind}: ${ref}`);
+        await must(["pull", ref], `pulling ${ref}`);
+      }
+    },
+
+    async snapshot() {
+      if (plan.kind === "update") {
+        state.twoBack = previousRecord(L.state);
+        rmSync(p.earlier, { recursive: true, force: true });
+        if (existsSync(p.previousDir)) cpSync(p.previousDir, p.earlier, { recursive: true });
+      }
+      snapshot({ state: L.state, installEnvFile: L.installEnv, product: L.product, record: before });
+    },
+
+    async files() {
+      state.files = true;
+      if (plan.kind === "rollback") {
+        restoreSnapshot({ state: L.state, installEnvFile: L.installEnv, product: L.product, from: p.rollbackSource });
+        let overlay = readLine(join(L.state, "image"));
+        if (!overlay || (await docker(["image", "inspect", overlay])).code !== 0) overlay = await buildHead(target.images.head, `building the head image again from ${target.images.head}`);
+        if (state.direct) writeFileSync(join(L.state, "image"), `${overlay}\n`);
+        else {
+          // The head that runs now keeps its image in `image` until it is replaced; the release being gone back to is the next head.
+          writeFileSync(join(L.state, "image"), `${before.overlay ?? ""}\n`);
+          writeFileSync(join(L.state, "image.next"), `${overlay}\n`);
+        }
+        await pointBrowserAt(target.images.browser);
+        return;
+      }
+      const copied = await runIn(target.images.services, ["node", "-e", `import('/opt/assistant/src/install/install.mjs').then((m) => m.copyProductParts('/opt/assistant', ${JSON.stringify(L.product)}))`]);
+      if (copied.code !== 0) throw new UpdateError(`copying the release's product files failed (exit ${copied.code}): ${tail(copied)}`);
+      writeFileSync(L.installEnv, installEnvText(existingEnv, imageEnv(target.images)));
+      writeFileSync(join(L.state, "image.next"), `${await buildHead(target.images.head, `building the head image from ${target.images.head}`)}\n`);
+      await pointBrowserAt(target.images.browser);
+    },
+
+    async migrate() {
+      const done = await runMigrations({ list: migrations, state: L.state, version: target.version, context: { log: say, exec: io.exec, state: L.state, root: L.root, tenantId: L.tenantId }, log: say });
+      if (done.length) say(`migrations run: ${done.join(", ")}`);
+    },
+
+    async render() {
+      await renderWith(target.images);
+    },
+
+    async data() {
+      const read = (file) => (existsSync(file) ? readFileSync(file, "utf8") : null);
+      const changed = changedComponents(read(join(p.previousDir, "product/deploy/compose/compose.yml")), read(compose));
+      if (!changed.length) return;
+      await dropCopies();
+      const all = await listServices();
+      for (const c of changed) {
+        if (!all.includes(c.service)) continue;
+        const mounted = await docker(["inspect", "--format", `{{range .Mounts}}{{if eq .Destination "${c.mount}"}}{{.Name}}{{end}}{{end}}`, c.container]);
+        const volume = mounted.code === 0 ? mounted.stdout.trim() : "";
+        if (!volume) {
+          say(`${c.service}: ${imageLabel(c.from)} to ${imageLabel(c.to)}, but there is no ${c.container} with its data in a volume here: nothing to copy`);
+          continue;
+        }
+        const startedAt = io.now();
+        say(`${c.service}: ${imageLabel(c.from)} to ${imageLabel(c.to)}; the new image migrates ${c.what} when it starts, so ${c.container} stops and the volume ${volume} is copied aside first`);
+        const entry = { service: c.service, container: c.container, volume, copy: snapshotVolume(volume), done: false };
+        state.copies.push(entry);
+        saveCopies();
+        await must(["stop", "-t", "60", c.container], `stopping ${c.container} to copy its data`);
+        await must(["volume", "create", "--label", `${COPY_LABEL}=${volume}`, entry.copy], `creating the volume ${entry.copy}`);
+        await must(copyVolumeArgs(volume, entry.copy, target.images.services), `copying ${volume} to ${entry.copy}`);
+        entry.done = true;
+        saveCopies();
+        say(`${c.service}: ${volume} copied to ${entry.copy} in ${Math.round((io.now() - startedAt) / 1000)} s`);
+      }
+    },
+
+    async services() {
+      const all = await listServices();
+      const list = replaceableServices(all);
+      // The agent group goes with the others when no run is working (a run would be cut off): then the check below and `doctor` see the agents' paths of the
+      // release, and the `agents` step has nothing left to do. A working run keeps the group on the previous release until it ends.
+      const agents = liveRuns(L.svcHome, { now: io.now() }).length === 0 ? agentServices(all) : [];
+      say(`replacing the services the release changed (${list.length + agents.length} looked at${agents.length ? ", the agent service included: no run is working" : ""})`);
+      state.replaced = [...list, ...agents];
+      state.dataStarted = state.copies.length > 0;
+      await composeMust([], ["up", "-d", "--no-deps", ...agents, ...list], "replacing the services");
+      state.agentsDone = agents.length > 0;
+      await waitServicesHealthy(state.replaced);
+    },
+
+    async browsers() {
+      await browsersOnto("the release's browser image");
+    },
+
+    async "direct-swap"() {
+      await docker(["rm", "-f", SWITCH_CONTAINER, NEXT_CONTAINER]);
+      await composeMust([], ["up", "-d", "--no-deps", "--remove-orphans", "api"], "making the head again");
+      await waitHealthy(DOOR_PORT, "the head");
+    },
+
+    async candidate() {
+      state.candidate = true;
+      await composeMust(["head-next"], ["up", "-d", "--no-deps", "api-next"], "starting the next head");
+      await waitHealthy(NEXT_PORT, "the next head");
+      await probeHead(NEXT_PORT);
+      // The agents (the voices, with the tools of the release) are synced through the next head; when that changes which agent a voice opens, it starts again (`specAgents`).
+      const yaml = join(L.state, "librechat.yaml");
+      const read = () => (existsSync(yaml) ? readFileSync(yaml, "utf8") : "");
+      const was = read();
+      // The tool schemas of a stdio server are read by running it inside a head (`tool-cost.mjs`): the next head, whose image carries the release's
+      // servers. Read in the running head, a tool the release adds to a stdio server (a new shim flag) is missing and its voice cannot be priced.
+      const synced = await runIn(target.images.services, cli(["sync", "--tenant", L.tenantId, "--write"]), { ...imageEnv(target.images), LIBRECHAT_URL: `http://127.0.0.1:${NEXT_PORT}`, LIBRECHAT_CONTAINER: NEXT_CONTAINER });
+      if (synced.code !== 0) throw new UpdateError(`the sync of the agents through the next head failed (exit ${synced.code}): ${tail(synced)}`);
+      if (specAgents(read()) !== specAgents(was)) {
+        say("the sync changed which agent a voice opens: the next head starts again");
+        await must(["restart", NEXT_CONTAINER], "restarting the next head");
+        await waitHealthy(NEXT_PORT, "the next head");
+      }
+    },
+
+    async switch() {
+      if (state.layout === "direct") {
+        // No door yet: the head that answered on 3080 stops to free it, the door takes the port, and the next head, already proven, is what it forwards to. The one gap of an update.
+        say(`the door is put up in front of the head on ${NEXT_PORT}`);
+        writeSwitch(L.state, NEXT_PORT);
+        await composeMust([], ["stop", "api"], "stopping the head to put the door in its place");
+        await composeMust([], ["up", "-d", "--no-deps", DOOR_SERVICE], "starting the door");
+        await confirmDoor(NEXT_PORT);
+        return;
+      }
+      await moveDoor(NEXT_PORT);
+    },
+
+    async check() {
+      const codes = [];
+      for (let attempt = 1; attempt <= opts.doctorAttempts; attempt++) {
+        const r = await runIn(target.images.services, cli(["doctor", "--tenant", L.tenantId, "--compose", compose]), imageEnv(target.images));
+        codes.push(r.code);
+        if (r.code === 0) break;
+        say(`doctor failed (attempt ${attempt} of ${opts.doctorAttempts}): ${doctorWhy(r)}`);
+        if (checkVerdict(codes, { attempts: opts.doctorAttempts }).retry) {
+          write();
+          await io.sleep(opts.doctorPauseSeconds * 1000);
+        }
+      }
+      const verdict = checkVerdict(codes, { attempts: opts.doctorAttempts });
+      if (!verdict.pass) throw new UpdateError(`the installation did not pass \`doctor\` with the new release (${verdict.attempts} attempt(s))`, { code: "check" });
+      say("doctor passes with the new release answering");
+    },
+
+    async "drain-old"() {
+      if (state.layout === "direct") return;
+      await endStreams(HEAD_CONTAINER, "the head that was running");
+      await drain(HEAD_PORT, "the head that was running");
+    },
+
+    async "replace-head"() {
+      const next = readLine(join(L.state, "image.next"));
+      if (!next) throw new UpdateError("there is no next head image on record");
+      writeFileSync(join(L.state, "image"), `${next}\n`);
+      rmSync(join(L.state, "image.next"), { force: true });
+      writeFileSync(join(L.state, "image.base"), `${target.images.head ?? ""}\n`);
+      await renderWith(target.images);
+      await composeMust([], ["up", "-d", "--no-deps", "api"], "replacing the head");
+      await waitHealthy(HEAD_PORT, "the replaced head");
+      await probeHead(HEAD_PORT);
+      const follow = headImageServices(await listServices());
+      if (follow.length) await composeMust([], ["up", "-d", "--no-deps", ...follow], "replacing the services that name the head's image");
+    },
+
+    async "switch-back"() {
+      await moveDoor(HEAD_PORT);
+    },
+
+    async "drain-next"() {
+      await endStreams(NEXT_CONTAINER, "the next head");
+      await drain(NEXT_PORT, "the next head");
+      await composeMust(["head-next"], ["rm", "-sf", "api-next"], "removing the next head");
+      state.candidate = false;
+    },
+
+    async agents() {
+      if (state.agentsDone) return;
+      const names = agentServices(await listServices());
+      const deadline = io.now() + opts.agentsWaitSeconds * 1000;
+      for (let round = 0; ; round++) {
+        const working = liveRuns(L.svcHome, { now: io.now() });
+        write({ agentsRunning: working.length });
+        if (working.length === 0) break;
+        if (io.now() >= deadline) {
+          throw new UpdateError(`${working.length} coding agent run(s) are still working: the agent service keeps the previous release until they end (run \`assistant update --to ${target.version}\` again)`, { code: "agents" });
+        }
+        if (round % 12 === 0) say(`${working.length} coding agent run(s) are working: the agent service is replaced when they end`);
+        await io.sleep(5000);
+      }
+      await composeMust([], ["up", "-d", "--no-deps", ...names], "replacing the agent service");
+    },
+
+    async finish() {
+      writeJson(p.release, recordOf());
+      // The release two back is no longer one a rollback goes to: its images are removed (an image still in use stays: the engine refuses).
+      const keep = new Set([...Object.values(target.images), ...Object.values(before.images ?? {}), recordOf().overlay, before.overlay].filter(Boolean));
+      const gone = state.twoBack;
+      for (const ref of [...Object.values(gone?.images ?? {}), gone?.overlay].filter((r) => r && !keep.has(r))) await docker(["image", "rm", ref]);
+      rmSync(p.rollbackSource, { recursive: true, force: true });
+      rmSync(p.earlier, { recursive: true, force: true });
+      await dropCopies();
+    },
+  };
+
+  const recordOf = (extra = {}) => ({ version: target.version, images: target.images, overlay: readLine(join(L.state, "image")), installedAt: new Date(io.now()).toISOString(), ...extra });
+
+  // ---- recovery ---------------------------------------------------------------------------------------------------------------
+  const ops = {
+    async "restore-files"() {
+      restoreSnapshot({ state: L.state, installEnvFile: L.installEnv, product: L.product });
+      await pointBrowserAt(before.images.browser).catch(() => {});
+    },
+    async "render-previous"() {
+      await renderWith(before.images);
+    },
+    async "restore-data"() {
+      // Only a copy that was finished, and only when the new image may have started on the volume: the service is stopped, so nothing writes while the copy goes back.
+      if (!state.dataStarted) return;
+      for (const c of state.copies.filter((entry) => entry.done)) {
+        const startedAt = io.now();
+        say(`${c.service}: ${c.volume} is put back from ${c.copy}`);
+        await docker(["stop", "-t", "60", c.container]);
+        await must(copyVolumeArgs(c.copy, c.volume, target.images.services), `putting ${c.volume} back from ${c.copy}`);
+        say(`${c.service}: its data is as it was before the update (${Math.round((io.now() - startedAt) / 1000)} s)`);
+      }
+    },
+    async "services-previous"() {
+      const all = await listServices();
+      await composeMust([], ["up", "-d", "--no-deps", ...(state.agentsDone ? agentServices(all) : []), ...replaceableServices(all)], "putting the services back");
+      // A service the release added has no place in the release put back: its container would be left running, unhealthy and unknown to that release's `doctor`.
+      const added = (state.replaced ?? []).filter((name) => !all.includes(name));
+      for (const name of added) {
+        // By the labels compose put on it (the restored compose file no longer names the service, so `compose rm` would refuse it).
+        const ids = (await docker(["ps", "-aq", "--filter", "label=com.docker.compose.project=librechat", "--filter", `label=com.docker.compose.service=${name}`])).stdout.split("\n").filter(Boolean);
+        if (ids.length) await docker(["rm", "-f", ...ids]);
+      }
+      state.agentsDone = false;
+    },
+    async "browsers-previous"() {
+      // Best effort: the previous release is back and answering, and a browser that stays on the newer image is started again from the tag when it is asked for.
+      await browsersOnto("the previous release's browser image").catch((err) => say(`a browser could not be put back on the previous image: ${err.message}`));
+    },
+    async "discard-candidate"() {
+      await docker([...baseCompose(["head-next"]), "rm", "-sf", "api-next"]);
+      state.candidate = false;
+    },
+    async "door-to-head"() {
+      await moveDoor(HEAD_PORT);
+    },
+    async "remove-door"() {
+      await docker([...baseCompose([]), "rm", "-sf", DOOR_SERVICE]);
+    },
+    async "recreate-head"() {
+      await composeMust([], ["up", "-d", "--no-deps", "api"], "starting the head that was running");
+      await waitHealthy(state.layout === "direct" ? DOOR_PORT : HEAD_PORT, "the head that was running");
+    },
+  };
+
+  // ---- the run ----------------------------------------------------------------------------------------------------------------
+  let at = "resolve";
+  const finished = () => new Date(io.now()).toISOString();
+  try {
+    write({ step: "resolve", phase: phaseOf("resolve") });
+    if (!plan.resume) await steps.resolve();
+    else say(`finishing the update to ${target.version}: the agent service`);
+    for (const step of stepsFor({ kind: plan.kind, resume: plan.resume, direct: state.direct })) {
+      if (step === "resolve") continue;
+      at = step;
+      write({ step, phase: phaseOf(step) });
+      await steps[step]();
+    }
+    write({ step: "finish", phase: "done", outcome: "done", message: null, agentsRunning: 0, finishedAt: finished() });
+    say(`${plan.kind === "rollback" ? "rolled back" : "updated"} to ${target.version ?? "the earlier release"}`);
+    return { outcome: "done", message: null };
+  } catch (err) {
+    const message = err.message ?? String(err);
+    say(`${at} failed: ${message}`);
+    if (failureKeepsRelease(at)) {
+      // The head and the services run the release already; what is left is the agent service, which a running agent keeps from being replaced yet.
+      writeJson(p.release, recordOf({ pending: ["agents"] }));
+      await dropCopies().catch(() => {});
+      const outcome = err.code === "agents" ? "waiting" : "failed";
+      write({ outcome, message, finishedAt: finished() });
+      return { outcome, message };
+    }
+    const wanted = recoveryOps(at, { layout: state.layout });
+    if (err.code === "refused" || err.code === "busy" || !state.files) {
+      write({ outcome: "failed", message, finishedAt: finished() });
+      return { outcome: "failed", message };
+    }
+    write({ phase: "starting", step: "recovery", message: `going back: ${message}` });
+    say(`going back to ${before.version ?? "the release this came from"}: ${wanted.join(", ") || "nothing to undo"}`);
+    try {
+      for (const op of wanted) {
+        say(`recovery: ${op}`);
+        await ops[op]();
+      }
+      await dropCopies();
+      // An update that did not stay is not one a rollback goes back before: `previous/` is what it was (or nothing, when no earlier update had stayed).
+      const earlier = plan.kind === "rollback" ? p.rollbackSource : p.earlier;
+      rmSync(p.previousDir, { recursive: true, force: true });
+      if (existsSync(earlier)) cpSync(earlier, p.previousDir, { recursive: true });
+      rmSync(p.earlier, { recursive: true, force: true });
+      rmSync(p.rollbackSource, { recursive: true, force: true });
+      // What this run pulled and built for a release that did not stay is of no use to the installation: removed, unless it is also what runs or what a rollback goes to.
+      const keep = new Set([...Object.values(before.images ?? {}), before.overlay, ...Object.values(previousRecord(L.state)?.images ?? {}), previousRecord(L.state)?.overlay].filter(Boolean));
+      for (const ref of [...Object.values(target.images), state.built].filter((r) => r && !keep.has(r))) await docker(["image", "rm", ref]);
+      const outcome = wanted.length ? "rolled-back" : "failed";
+      write({ outcome, message, finishedAt: finished() });
+      return { outcome, message };
+    } catch (undo) {
+      const final = `${message}; putting the installation back failed at ${undo.message}. The head that was running was not stopped before the new one passed its check; \`assistant rollback\`, or the previous release's install.sh, restores the rest`;
+      say(final);
+      write({ outcome: "failed", message: final, finishedAt: finished() });
+      return { outcome: "failed", message: final };
+    }
+  } finally {
+    clearInterval(beat);
+    rmSync(p.lock, { force: true });
+  }
+}

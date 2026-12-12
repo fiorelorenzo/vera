@@ -239,6 +239,6 @@ docker run --rm $TTY --network host $DOCKER_CONFIG_MOUNT --user 1000:1000 --grou
   -e ASSISTANT_SERVICES_IMAGE="$SERVICES_IMAGE" -e ASSISTANT_WORKER_IMAGE="$WORKER_IMAGE" \
   -e DOCKER_GID="$DOCKER_GID" ${REGISTRY:+-e ASSISTANT_REGISTRY="$REGISTRY"} ${HEAD_IMAGE:+-e ASSISTANT_HEAD_IMAGE="$HEAD_IMAGE"} \
   ${RELEASE:+-e ASSISTANT_RELEASE_VERSION="$RELEASE"} ${BROWSER_REF:+-e ASSISTANT_BROWSER_IMAGE_REF="$BROWSER_REF"} $PASS \
-  "$SERVICES_IMAGE" node packages/cli/bin/assistant.mjs "$SUB" --root "$ROOT" "$@"
+  "$SERVICES_IMAGE" node src/cli/bin/assistant.mjs "$SUB" --root "$ROOT" "$@"
 status=$?
 exit "$status"

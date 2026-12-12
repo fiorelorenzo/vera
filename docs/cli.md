@@ -1,15 +1,15 @@
 # The `assistant` CLI
 
-`assistant` (`packages/cli`, LOR-373) is the one binary that operates a tenant's deployment:
+`assistant` (`src/cli`, LOR-373) is the one binary that operates a tenant's deployment:
 render its config, sync its agents, check that it actually works, or do
 all three in sequence on a fresh box.
 It has no framework dependency; its commands and a handful of flags are parsed by hand in
-`packages/cli/lib/args.mjs`. Every real
+`src/cli/lib/args.mjs`. Every real
 decision (what a tenant looks like, how to render one, what "healthy" means) lives in
-`packages/core`'s own modules (LOR-370/LOR-368/LOR-372) or in this package's own `lib/`; the
+`src/tenant`'s own modules (LOR-370/LOR-368/LOR-372) or in this package's own `lib/`; the
 CLI only resolves a tenant, wires flags to those modules, and reports the result. It never
 restarts anything: `render` and `sync` only ever print the next command an operator runs
-(`systemctl --user daemon-reload`, `docker compose up -d`), and `doctor` only ever reads.
+(`docker compose up -d`), and `doctor` only ever reads.
 
 ```bash
 corepack pnpm assistant -- render all --tenant homebase
@@ -18,7 +18,7 @@ corepack pnpm assistant -- doctor --tenant homebase
 corepack pnpm assistant -- up --tenant homebase
 ```
 
-(or `node packages/cli/bin/assistant.mjs <command> ...` directly, which every example below
+(or `node src/cli/bin/assistant.mjs <command> ...` directly, which every example below
 uses for brevity).
 
 ## `render [librechat|env|compose|avatars|all] --tenant <id> [--out <dir>]`
@@ -34,21 +34,21 @@ target into `--out` (default `~/.local/state/assistant/<id>/`, always outside a 
 | `compose` | `compose.env` (the variables `compose.yml` interpolates and the Compose profiles the tenant's features turn on), each service's own copy of its credentials under `svc/`, the proxy's `caddy/Caddyfile` (or the tunnel's files) and Hindsight's env file |
 | `all` (default) | all of the above |
 
-Nothing here ever runs `docker` itself; `render systemd` was removed with the host profiles (LOR-1126).
+Nothing here ever runs `docker` itself.
 
 `render` resolves a ref under `<clients dir>/<tenant>/` (or an object ref's own `{ path }` under the
 clients root), where the clients dir is `ASSISTANT_CLIENTS_DIR` (default
 `~/.config/assistant/credentials`; set it in `install.env` for a box that keeps credentials
 elsewhere). `ASSISTANT_TENANT_DIR` does the same job for the tenant directory.
 
-Two more targets since the cutover: `avatars` draws every voice's avatar PNG (and the PWA icon
+Two more targets: `avatars` draws every voice's avatar PNG (and the PWA icon
 set) into `<tenantDir>/build/`, which is what `sync --write` uploads; `compose` writes
 `<out>/compose.env`, the interpolation variables `deploy/compose/compose.yml` reads (state dir,
 data dir, repo, push state, `LIBRECHAT_IMAGE` from `<out>/image` when present). `all` does both.
 
 `--preflight` renders everything except the credentials (no `secrets.env`, no key created): what the Settings
 service (`docs/servers/settings.md`) runs on a scratch copy of a changed tenant to see that the change renders before it saves it.
-A credential typed in the head is a vault file; `render env` decrypts it into `secrets.env` (`packages/core/vault.mjs`).
+A credential typed in the head is a vault file; `render env` decrypts it into `secrets.env` (`src/secrets/vault.mjs`).
 
 ## `apply --tenant <id> --class <sync|render|doctor> [--roles] [--skip-doctor] [--skip-sync] [--compose <path>] [--dry-run]` (LOR-634, LOR-659)
 
@@ -67,7 +67,7 @@ bound by the schema, not by what the head may write. Commits and the rules are i
 
 ## `sync [--write] [--record] --tenant <id>`
 
-Wraps `node packages/core/sync-agents.mjs`, pointing it at this tenant's directory via its own
+Wraps `node src/render/sync-agents.mjs`, pointing it at this tenant's directory via its own
 `ASSISTANT_TENANT_DIR` env var and forwarding `--write`/`--record`. No agent-sync logic is
 duplicated here.
 
@@ -137,7 +137,7 @@ get a session (see `lib/mcp-probe.mjs`'s own header comment).
 
 ## `up --tenant <id> [--compose <path>] [--dry-run]`
 
-The one command a fresh box runs, and the one the cutover of 2026-09-17 used (LOR-386):
+The one command a fresh box runs (LOR-386):
 
 1. `render all` into the state dir (`~/.local/state/assistant/<id>/`).
 2. `docker compose -f <compose> --project-directory <state> --env-file <state>/compose.env up -d`.
@@ -151,7 +151,7 @@ The one command a fresh box runs, and the one the cutover of 2026-09-17 used (LO
    When it returns, `up` waits (at most 180 s) for every container it started that is not ready yet, a hosted Google account for instance, which answers its healthcheck
    about 45 s after it starts: the sync asks the head for the server's tools, so a server that is not ready then is `no tools after three attempts`. A container still not
    ready at the end is reported and `up` goes on; `doctor` says what is wrong with it. The head is not restarted for a server that came up after it started: the sync reinitializes
-   the server's connection when the head lists no tools for it (`packages/core/head-tools.mjs`), and the fork's reinitialize route clears the connection layer's circuit breaker first, so the first
+   the server's connection when the head lists no tools for it (`src/tenant/head-tools.mjs`), and the fork's reinitialize route clears the connection layer's circuit breaker first, so the first
    reinitialize after the server is healthy connects (LOR-799; the head answered "unreachable" for minutes before). When `librechat.yaml` is not the file the head started on, the head is
    restarted (once the containers are ready) before the sync. What the head started on is recorded in `<state>/head-config.json` each time this tool restarts it (the head reads the file once, when it starts, so neither the file nor a
    copy taken at the start of the run says what it holds, and the installer renders before it calls `up`); a head that is not the one recorded is restarted.
@@ -190,38 +190,27 @@ tenant exits 2.
   MCP mount can name it in `credentials:` and `transport.env`. Prints the path, never the value.
   Re-run it after rotating the master.
 
-## `skills forget-database-copies --tenant <id> [--dry-run] [--discard-files]` (LOR-920)
-
-After the skills service copied every personal skill of the head's database into its author's library (`docs/skills.md`, "The cutover"), this deletes the database copies of the people whose copy is recorded as complete, and prints what it deletes. Nothing calls it automatically. A person whose skills left files the library could not carry is skipped unless `--discard-files` is given; `--dry-run` deletes nothing.
-
-## `library import --tenant <id> --person <email> --from <dir> [--machine <id> --machine-skills <a,b,c>] [--notes <file>] [--dry-run]` (LOR-925)
-
-Puts a skills corpus into one person's library through the skills service, as that person, and lists what it did not import. `docs/skills.md`, "Importing a corpus", has the rules. Exit 0 when the import ran, even if some skills were refused (they are listed with their reasons); a person the installation does not know, a missing key file or an unreachable service stops it with one sentence.
-
 ## `vault` (LOR-1148)
 
 ```
 assistant vault status --tenant <id> [--json]
-assistant vault rekey --tenant <id> [--same-key] [--drop-old] [--json]
+assistant vault rekey --tenant <id> [--drop-old] [--json]
 assistant vault drop-old-keys --tenant <id>
 ```
 
-Own parser. `status` lists every secret the installation holds (the index of `docs/servers/settings.md`, "The vault, the index and rekey") with its type, class and how it is sealed: the envelope's version and
-the key it names, `plain` for a bare value, `container` for what a hosted container keeps; it changes nothing. `rekey` makes a new vault key and moves every sealed value and the index to it, keeping the old key in
-`vault-keys/`; run again after a stop it finishes the same rekey. `--same-key` makes v1 envelopes v2 without a new key. `drop-old-keys` removes the retired keys once nothing needs one. Exit 1 when a value could not be
+Own parser. `status` lists every secret the installation holds (the index of `docs/servers/settings.md`, "The vault, the index and rekey") with its type, class and how it is sealed: the key the envelope names, `plain` for a bare value, `container` for what a hosted container keeps; it changes nothing. `rekey` makes a new vault key and moves every sealed value and the index to it, keeping the old key in
+`vault-keys/`; run again after a stop it finishes the same rekey. `drop-old-keys` removes the retired keys once nothing needs one. Exit 1 when a value could not be
 moved (named in the output) or is sealed under a key the installation does not hold.
 
 ## `backup` and `restore` (LOR-778)
 
 ```
 assistant backup  [--tenant <id>] [--root <dir>] [--out <dir>] [--passphrase-file <f> | --key-file <f> | --new-key-file <f>] [--dry-run]
-assistant backup  --from-devbox --tenant <id> [--out <dir>] <the same secret flags> [--quiesce] [--mongo-container <name>] [--chrome-dir <dir>] [--profile <name>]...
 assistant restore <archive> [--tenant <id>] [--root <dir>] [--passphrase-file <f> | --key-file <f>] [--force] [--dry-run] [--skip-up]
 ```
 
 Own parser, like `install`: a passphrase is never an argument, and the commands name an installation by its root (`--root`, `$ASSISTANT_ROOT`, default `/srv/assistant`), not through the tenants root.
-On a machine with nothing but Docker they are run as `install.sh backup ...` and `install.sh restore ...`. `docs/install.md`, "Backup and restore", has what a copy holds, what restore refuses and
-how the devbox is moved.
+On a machine with nothing but Docker they are run as `install.sh backup ...` and `install.sh restore ...`. `docs/install.md`, "Backup and restore", has what a copy holds and what restore refuses.
 
 ## `version`, `update` and `rollback` (LOR-779)
 
