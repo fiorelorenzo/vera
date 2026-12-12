@@ -122,7 +122,7 @@ function buildInterface(tenant) {
     // default language. A policy given in several languages is one page that opens in the reader's
     // own (`render-legal.mjs`). A translated welcome, footer or voice text reaches the head as
     // `TENANT_TEXTS` in the env (`render-env.mjs`), and the client swaps in each reader's language
-    // over this default text (`docs/tenants.md`, "Text in more than one language").
+    // over this default text (`docs/tenants.md`, "`domain`, `locale`, texts, `legal`").
     customWelcome: textIn(tenant, tenant.welcome),
     privacyPolicy: { externalUrl: `${base}/${legalPage(tenant, "privacy").url}`, openNewTab: true },
     termsOfService: { externalUrl: `${base}/${legalPage(tenant, "terms").url}`, openNewTab: true },

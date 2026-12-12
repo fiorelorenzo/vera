@@ -1,4 +1,4 @@
-// LOR-779: `veractl version`, `veractl update` and `veractl rollback` (docs/install.md, "Updating"). Like `install`, `backup` and `restore` they parse their own
+// LOR-779: `veractl version`, `veractl update` and `veractl rollback` (docs/install.md, "Updating, rolling back and the version"). Like `install`, `backup` and `restore` they parse their own
 // arguments; `install.sh version|update|rollback` runs them in a container of the installation's own services image with its root and the engine's socket, which is also
 // how the Settings service runs them (through its Docker guard, `update/helper.mjs`).
 //

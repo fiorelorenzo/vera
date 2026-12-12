@@ -40,7 +40,7 @@ async function main(argv) {
     const { runVaultCommand } = await import("../lib/vault.mjs");
     return runVaultCommand(argv.slice(1));
   }
-  // LOR-779: `version`, `update` and `rollback` (a release is a set of images by digest; docs/install.md, "Updating") parse their own arguments too.
+  // LOR-779: `version`, `update` and `rollback` (a release is a set of images by digest; docs/install.md, "Updating, rolling back and the version") parse their own arguments too.
   if (argv[0] === "version" || argv[0] === "update" || argv[0] === "rollback") {
     const { runUpdateCommand } = await import("../../install/update-cli.mjs");
     return runUpdateCommand(argv[0], argv.slice(1));
