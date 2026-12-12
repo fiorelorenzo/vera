@@ -15,7 +15,7 @@
 //     navigation is a NEW document, so everything the page remembered is gone.
 //
 // Test-only control endpoints on the CDP port: GET /__state (what the page holds right now, the
-// typed value included: that is how a test proves the fill really typed it), POST /__navigate, POST /__toggle, POST /__spoof-origin, POST /__frame, POST /__redraw, POST /__copy, POST /__console, POST /__after (raw lines printed right after the fill's own answer, same burst), POST /__title (a raw page title), POST /__sw (a service worker an earlier session left: registered and/or listed by the port), POST /__failnext (the next calls of a tool fail with a text), POST /__odd (raw lines, `@@TYPED@@` becomes the typed value).
+// typed value included: that is how a test proves the fill really typed it), POST /__navigate, POST /__toggle, POST /__spoof-origin, POST /__frame, POST /__redraw, POST /__copy, POST /__console, POST /__after (raw lines printed right after the fill's own answer, same burst), POST /__title (a raw page title), POST /__sw (a service worker an earlier session left: registered and/or listed by the port), POST /__failnext (the next calls of a tool fail with a text; with `after`, they do their work first), POST /__slowlist (the next list_pages waits `ms`), POST /__odd (raw lines, `@@TYPED@@` becomes the typed value).
 import { onLines } from "./lines.mjs";
 import { appendFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -70,7 +70,7 @@ let context = null; // the isolatedContext name the current tab was opened with,
 const listLine = () => `${currentId}: ${doc.title ? `${doc.title} (${doc.url})` : doc.url} [selected]${context === null ? "" : ` isolatedContext=${context}`}`;
 const pagesText = () => `## Pages\n${listLine()}`;
 const afterLines = []; // raw lines printed right AFTER the first reply once a value has been typed (same write burst as the fill's own answer)
-const failNext = new Map(); // tool -> { text, times }: the next calls of it fail with this text (the browser server not answering yet)
+const failNext = new Map(); // tool -> { text, times, after }: the next calls of it fail with this text (the browser server not answering yet); `after`: the call has done its work when it fails
 const callCounts = {}; // tools/call received, by tool
 const oddLines = []; // raw lines to print before the next reply (a JSON value that is not a message, an array, ...)
 let doc;
@@ -132,8 +132,14 @@ async function call(name, a = {}) {
   const planned = failNext.get(name);
   if (planned && planned.times > 0) {
     planned.times -= 1;
+    // `after`: the call did its work and then failed, like a navigation that timed out in a tab the call had already opened.
+    if (planned.after) await perform(name, a);
     return fail(planned.text);
   }
+  return perform(name, a);
+}
+
+async function perform(name, a) {
   if (ROUTING && name !== "list_pages" && name !== "new_page" && a.pageId !== currentId) return fail("Input validation error: pageId: Invalid input: expected number, received undefined");
   switch (name) {
     case "take_snapshot": {
@@ -307,8 +313,18 @@ createServer((req, res) => {
     let body = "";
     req.on("data", (d) => (body += d));
     req.on("end", () => {
-      const { tool, text, times } = JSON.parse(body);
-      failNext.set(tool, { text, times });
+      const { tool, text, times, after } = JSON.parse(body);
+      failNext.set(tool, { text, times, after: after === true });
+      json({ ok: true });
+    });
+    return;
+  }
+  if (req.url === "/__slowlist" && req.method === "POST") {
+    // The next list_pages is answered after `ms` (FAKE_SLOW_LIST_MS, set again at run time).
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => {
+      slowListOnce = Number(JSON.parse(body).ms);
       json({ ok: true });
     });
     return;

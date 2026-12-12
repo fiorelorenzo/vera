@@ -560,6 +560,11 @@ smuggled through it (a quote inside a string arrives escaped), so what it cost w
 would see two new tabs, and neither would be vouched for. The shim runs them one at a time, from the read of
 the port before to the read after (a call that never comes back lets go after 30 s).
 
+**A `new_page` that failed vouches for nothing.** A navigation that outlasts the browser server's 10 s answers an
+error and leaves the tab it opened. One new tab of a failed call cannot be told from a popup a page opened
+meanwhile, so it is not one a request may be made on: the refusal says so, and the way on is the one it gives,
+to open the page again with `new_page` and have that call answer.
+
 **The hold ends by clearing the field, not by a clock.** A hold has a due time
 (`BROWSER_SECRET_HOLD_MS`, 60 minutes). When it is due the shim runs a function in the page that
 clears the field it filled and every other input that took the value, tells the page (`input` and

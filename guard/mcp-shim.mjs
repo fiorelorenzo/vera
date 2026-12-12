@@ -595,8 +595,9 @@ async function secretFillRun(id, requestId, rec) {
 
   // Where the page is NOW, from the browser, and whether the pinned field still resolves, from the
   // page. The page's own origin has to agree with the browser's before the service is told the page
-  // is still on the pinned origin.
-  const pages = await browserPages().catch(() => null);
+  // is still on the pinned origin. A read the fill decides on: one slow answer of a busy Chrome (or the back-off an earlier
+  // read that could do without it left) must not refuse a fill whose person has already typed the value.
+  const pages = await browserPages({ force: true }).catch(() => null);
   const origin = pages && pages.has(rec.pid) ? originOfUrl(pages.get(rec.pid).url) : null;
   let probe = null;
   try {
@@ -1211,7 +1212,9 @@ const onChildLine = (line) => {
   inflight.delete(msg.id);
   pending.releaseFront?.();
   const succeeded = !msg.error && msg.result?.isError !== true;
-  if (!succeeded) pending.unlock?.(); // a new_page that failed opened nothing: the next one may go
+  // A new_page that failed is not vouched for, and may still have opened its tab (a navigation that timed out leaves it): a request on that
+  // tab is refused with the way on (open the page again), and the next new_page may go.
+  if (!succeeded) pending.unlock?.();
   if (pending.decision) reportOutcome(pending.decision, pending.tool, succeeded);
   // LOR-594: held below until the service has the labels, or the model's next call could reach the head's hook first.
   const snapshotText = succeeded && SNAPSHOT_TOOLS.has(pending.tool) ? resultText(msg) : "";
