@@ -219,12 +219,10 @@ test("an account's prefix is a keyed function of its name; the note says who it 
     name: "Claude di Ann",
     grants: [{ who: "ann@example.com", models: ["*"] }, { who: "bob@example.com", models: ["claude-opus-5"] }, { who: "role:sales", models: ["*"] }],
     holders: ["ann@example.com", "bob@example.com", "role:sales"],
-    legacy: false,
   });
-  // The pool before grants (`v: 2`, emails only) is "these people, every model"; the connector's own note before the pool is the connector's alone.
-  assert.deepEqual(poolOfNote('{"o":"u1","e":"A@example.com","v":2,"g":["Ann@example.com","bob@example.com"]}'), { owner: { id: "u1", email: "A@example.com" }, name: null, grants: [{ who: "ann@example.com", models: ["*"] }, { who: "bob@example.com", models: ["*"] }], holders: ["ann@example.com", "bob@example.com"], legacy: false });
-  assert.deepEqual(poolOfNote('{"o":"u1","e":"A@example.com"}'), { owner: { id: "u1", email: "A@example.com" }, name: null, grants: [{ who: "a@example.com", models: ["*"] }], holders: ["a@example.com"], legacy: true });
-  assert.deepEqual(poolOfNote('{"o":"u1"}'), { owner: { id: "u1", email: null }, name: null, grants: [], holders: [], legacy: true });
+  // The pool before grants (`v: 2`, emails only) is "these people, every model".
+  assert.deepEqual(poolOfNote('{"o":"u1","e":"A@example.com","v":2,"g":["Ann@example.com","bob@example.com"]}'), { owner: { id: "u1", email: "A@example.com" }, name: null, grants: [{ who: "ann@example.com", models: ["*"] }, { who: "bob@example.com", models: ["*"] }], holders: ["ann@example.com", "bob@example.com"] });
+  assert.equal(poolOfNote('{"o":"u1","e":"A@example.com"}'), null, "a note that is not a pool note is not ours");
   assert.equal(JSON.parse(poolNote({ uid: "u1", email: "a@example.com", grants: [] })).n, undefined, "no name, no field");
   for (const bad of ["", "free text", undefined]) assert.equal(poolOfNote(bad), null);
 });

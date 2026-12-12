@@ -33,10 +33,6 @@ test("the feature needs its key credential, and the block is checked", () => {
   assert.throws(() => parseTenantText(`${withSettings()}\nsettings:\n  port: 80\n`), /port/);
 });
 
-test("a tenant file that still has the removed admin panel flag is told what to do", () => {
-  assert.throws(() => parseTenantText(FIXTURE.replace("features:\n", "features:\n  adminPanel: false\n")), /features\.adminPanel: the LibreChat admin panel was removed.*delete the line and the ADMIN_PANEL_SESSION_SECRET credential/);
-});
-
 test("a validation failure carries its issues field by field", () => {
   try {
     parseTenantText(FIXTURE.replace(/^  dispatch: true$/m, "  dispatch: sideways"));

@@ -68,31 +68,6 @@ test("the tenant file refuses a repository list that breaks the rule or repeats 
   assert.match(issues(withRepos("  repoHost: Not A Host")).join("\n"), /host name/);
 });
 
-// LOR-813: the two keys the GitHub App replaced are not migrated: a file that names one does not load, and says what to delete.
-const loadIssues = (text) => {
-  try {
-    parseTenantText(text, "tenant.yaml");
-    return [];
-  } catch (err) {
-    return err.issues ?? [{ message: err.message }];
-  }
-};
-
-test("a tenant file that still names dispatch.github or a repository's credential does not load, naming the key and what to delete", () => {
-  const github = loadIssues(`${FIXTURE}\ndispatch:\n  github:\n    credential: CONN_GITHUB\n`);
-  assert.equal(github.length, 1);
-  assert.deepEqual(github[0].path, ["dispatch", "github"]);
-  assert.match(github[0].message, /dispatch\.github was replaced by the GitHub App/);
-  assert.match(github[0].message, /Delete the key dispatch\.github and the credential it names \("CONN_GITHUB"/);
-
-  const repo = loadIssues(`${FIXTURE}\ndispatch:\n  repos:\n    - url: https://github.com/acme/widgets\n      credential: CONN_REPO_WIDGETS\n`);
-  assert.equal(repo.length, 1);
-  assert.deepEqual(repo[0].path, ["dispatch", "repos", 0, "credential"]);
-  assert.match(repo[0].message, /dispatch\.repos\[0\]\.credential was replaced by the GitHub App/);
-  assert.match(repo[0].message, /"CONN_REPO_WIDGETS"/);
-  assert.deepEqual(loadIssues(`${FIXTURE}\ndispatch:\n  repos:\n    - url: https://github.com/acme/widgets\n`), [], "a repository with no key loads");
-});
-
 test("the invented fixtures and the example tenant load", () => {
   const here = dirname(fileURLToPath(import.meta.url));
   for (const file of [join(here, "tenant.homebase.fixture.yaml"), join(here, "tenant.acme.fixture.yaml"), join(here, "..", "..", "examples", "tenants", "example", "tenant.yaml")]) {

@@ -57,7 +57,7 @@ test("models is the head's: an editor changes a label, a price and the default m
   });
   assert.equal(result.restart, "render");
   // `assistant apply --class render --skip-sync` is `assistant up` up to the head running what was rendered; the sync follows the restarts, the doctor runs last.
-  assert.deepEqual(result.job.steps.map((x) => x.spec).filter((x) => x.kind === "apply" || x.kind === "units"), [{ kind: "apply", class: "render", roles: false, doctor: false, sync: false }, { kind: "units", enable: [], disable: [] }, { kind: "apply", class: "sync", roles: false }, { kind: "apply", class: "doctor" }]);
+  assert.deepEqual(result.job.steps.map((x) => x.spec).filter((x) => x.kind === "apply" || x.kind === "services"), [{ kind: "apply", class: "render", roles: false, doctor: false, sync: false }, { kind: "services", enable: [], disable: [] }, { kind: "apply", class: "sync", roles: false }, { kind: "apply", class: "doctor" }]);
   const saved = parseYaml(readFileSync(join(s.dir, "tenant.yaml"), "utf8"));
   assert.equal(saved.models.routing.memoryAgent, "local/local-2");
   assert.deepEqual(saved.models.providers[at].models[0].price, { input: 0.5, output: 1.5 });

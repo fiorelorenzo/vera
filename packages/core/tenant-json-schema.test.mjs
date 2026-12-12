@@ -96,7 +96,7 @@ test("the exported JSON Schema carries the metadata on every property node", () 
   assert.equal(dispatch.maxLiveRuns.type, "integer");
   assert.equal(dispatch.maxLiveRuns["x-assistant"].help.en, "How many runs may be live at once on this machine.", "the zod .describe() text is the English help");
   assert.equal(dispatch.maxLiveRuns.description, dispatch.maxLiveRuns["x-assistant"].help.en);
-  assert.deepEqual(schema.properties.features.properties.dispatch["x-assistant"].services, ["assistant-dispatch.service"]);
+  assert.deepEqual(schema.properties.features.properties.dispatch["x-assistant"].services, ["dispatch"]);
   assert.ok(schema.required.includes("persona") && !schema.required.includes("owner"));
 });
 

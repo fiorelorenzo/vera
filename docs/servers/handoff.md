@@ -33,10 +33,7 @@ and is a switch of no other kind: no `tenant.yaml` key beyond the args. The same
 `--` is an argument of the browser server. The tenant must also have a `dispatch` server
 (`streamable-http`, `auth: header`), and the mount's profile (its `identity`, else the name rule:
 `browser` is `main`, `browser-<x>` is `x`) must be a lowercase name of letters, digits and hyphens
-(up to 32). `loadTenant` refuses the rest, and refuses a tenant that still declares the old
-`handoff-<name>` server (`http://127.0.0.1:<dispatch port>/handoff/<profile>`): remove it and add
-the flag to the browser mount (`docs/tenants.md`, "Handoff servers: migrating an
-existing tenant").
+(up to 32). `loadTenant` refuses the rest.
 
 ## How the mount asks
 

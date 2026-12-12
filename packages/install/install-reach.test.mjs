@@ -1,4 +1,4 @@
-// LOR-766: a server of a standalone install names only what the install serves. The rule is what `assistant doctor` runs on `deploy.profile: compose`
+// LOR-766: a server of a standalone install names only what the install serves. The rule is what `assistant doctor` runs
 // (`packages/cli/doctor-install.test.mjs` is the command's side); the loaded tenants here come from the scaffold through the real schema.
 import { test } from "node:test";
 import assert from "node:assert/strict";

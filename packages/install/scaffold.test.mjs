@@ -34,7 +34,6 @@ test("every preset and ingress kind builds a tenant the schema loads", () => {
         browserEgress: features === "full" ? ["example.com"] : [],
       };
       const tenant = load(answers);
-      assert.equal(tenant.deploy.profile, "compose", `${features}/${kind}`);
       assert.equal(tenant.deploy.ingress.kind, kind);
     }
   }

@@ -376,27 +376,27 @@ features:
   # Local full-text search over conversations.
   meilisearch: false
   # LOR-560: tells the owner on his phone what his scheduled chats did
-  # (`assistant-routine-notify.service`). Needs one inbox user (see `inbox:` below); refused
+  # (`routine-notify` service). Needs one inbox user (see `inbox:` below); refused
   # when `inbox.senders` names several. docs/scheduling.md.
   routineNotify: false
-  # LOR-560: watch a URL or a price and push one alert per change (`assistant-watch.service`).
+  # LOR-560: watch a URL or a price and push one alert per change (`watch` service).
   # Needs a `watch` server entry on http://127.0.0.1:<port>/mcp, the `WATCH_API_KEY`
   # credential and one inbox user. docs/servers/watch.md.
   watch: false
   # LOR-545: saved drafts and documents with version-checked writes
-  # (`assistant-pages.service`). Needs a `pages` server entry on http://127.0.0.1:<port>/mcp
+  # (`pages` service). Needs a `pages` server entry on http://127.0.0.1:<port>/mcp
   # and the `PAGES_API_KEY` credential; no inbox user. docs/servers/pages.md.
   pages: false
   # LOR-783: the installation checks itself every minute and pushes the owner once when a part stops working and once when it works
   # again (`assistant-self-monitor`). It asks the compose project which containers run. docs/install.md.
   selfMonitor: false
-  # LOR-617, LOR-649: the head's Artifacts page and the artifacts service (`assistant-artifacts.service`, an HTTP API and
+  # LOR-617, LOR-649: the head's Artifacts page and the artifacts service (`artifacts` service, an HTTP API and
   # an MCP endpoint over the artifacts directory). Needs an `artifacts` server entry on http://127.0.0.1:<port>/mcp (header
   # auth on `ARTIFACTS_API_KEY`, healthcheck `list_artifacts`, `close_artifact` in `writeTools`) and that credential. The
   # `artifacts:` block holds the directory, the days kept and the size cap. docs/servers/artifacts.md.
   artifacts: false
   # LOR-601: the browser panel in the head: a fixed, collapsible panel with every browser profile, its
-  # tabs, the front tab's picture and each tab's history, live (`assistant-browser-live.service`).
+  # tabs, the front tab's picture and each tab's history, live (`browser-live` service).
   # Needs `browser`, `escalation` and `dispatch`, and `auth.kind: email-only` (no per-user scoping yet). Settings: the
   # `browserPanel:` block (`neverPicture`, `neverPictureWords`, `pictures`), every field defaulted. Off, the chat draws a card per browser profile as before.
   browserPanel: false
@@ -438,14 +438,12 @@ credentials:
 #   SOME_OTHER_REF:
 #     path: personal/some-file.token
 
-# Optional, defaults to `{ profile: compose }` (LOR-641, LOR-1126). Vera runs only as a compose installation: every
+# Optional (LOR-641, LOR-1126). Vera runs only as a compose installation: every
 # service of the product is a container of one compose project and a reverse proxy of its own terminates TLS.
-# `profile: tunnel` and `profile: ec2-nginx` (the host profiles) were removed and fail to load.
 # `ingress` is how the head is reached from outside (docs/install.md): `acme` (the default: a public
 # certificate, ports 80 and 443 reachable), `internal` (the proxy's own CA, for a LAN or a test), `tunnel` (a Cloudflare
 # tunnel dials out, no port is opened) or `none` (the head stays on loopback).
 # deploy:
-#   profile: compose
 #   ingress:
 #     kind: acme
 #     email: ops@example.com

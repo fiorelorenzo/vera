@@ -1,6 +1,5 @@
 const KEY = 'k'.repeat(64);
 const USER = { id: '65f0c0ffee0123456789abcd', email: 'ada@example.com', name: 'Ada' };
-const OTHER = { id: '65f0c0ffee0123456789abce', email: 'bo@example.com', name: 'Bo' };
 
 const { createLibraryClient, LibraryError } = require('./library');
 
@@ -18,11 +17,8 @@ function setup({ env = {}, answers = [] } = {}) {
     const next = queue.length > 1 ? queue.shift() : queue[0];
     return typeof next === 'function' ? next(url, init) : next;
   });
-  let at = 1_000;
-  const clock = { tick: (ms) => (at += ms) };
   const client = createLibraryClient({
     fetchImpl,
-    now: () => at,
     env: {
       TENANT_SKILLS_URL: 'http://127.0.0.1:8330/',
       SKILLS_API_KEY: 'bearer-key',
@@ -31,7 +27,7 @@ function setup({ env = {}, answers = [] } = {}) {
       ...env,
     },
   });
-  return { client, calls, fetchImpl, clock };
+  return { client, calls, fetchImpl };
 }
 
 describe('the head’s client of the skills service’s library (LOR-920)', () => {
@@ -90,7 +86,7 @@ describe('the head’s client of the skills service’s library (LOR-920)', () =
       answers: [
         reply(200, { name: 'a', body: 'b' }),
         reply(404, { ok: false, code: 'not_found', message: 'no such skill' }),
-        reply(200, { skills: [], databaseCopy: { complete: false } }),
+        reply(200, { skills: [] }),
         reply(200, { ok: true }),
       ],
     });
@@ -153,55 +149,5 @@ describe('the head’s client of the skills service’s library (LOR-920)', () =
       answers: [reply(401, { ok: false, code: 'unauthorized', message: 'no' })],
     });
     await expect(bearer.client.list(USER)).rejects.toMatchObject({ status: 502 });
-  });
-
-  describe('whether a person’s database skills are copied (databaseCopy.complete)', () => {
-    it('is true on the service’s word, remembered for good and kept per person', async () => {
-      const { client, fetchImpl, clock } = setup({
-        answers: [reply(200, { skills: [], databaseCopy: { complete: true } })],
-      });
-      expect(await client.copyComplete(USER)).toBe(true);
-      clock.tick(3_600_000);
-      expect(await client.copyComplete(USER)).toBe(true);
-      expect(fetchImpl).toHaveBeenCalledTimes(1);
-      // another person is asked for themselves
-      expect(await client.copyComplete(OTHER)).toBe(true);
-      expect(fetchImpl).toHaveBeenCalledTimes(2);
-    });
-
-    it('is false until the service says so, asked again only after a while, and false while the service is down', async () => {
-      const { client, fetchImpl, clock } = setup({
-        answers: [
-          reply(200, { skills: [], databaseCopy: { complete: false } }),
-          () => Promise.reject(new Error('down')),
-          reply(200, { skills: [], databaseCopy: { complete: true } }),
-        ],
-      });
-      expect(await client.copyComplete(USER)).toBe(false);
-      expect(await client.copyComplete(USER)).toBe(false);
-      expect(fetchImpl).toHaveBeenCalledTimes(1);
-      clock.tick(11_000);
-      expect(await client.copyComplete(USER)).toBe(false); // the service is down: the database skills stay readable
-      clock.tick(11_000);
-      expect(await client.copyComplete(USER)).toBe(true);
-      expect(fetchImpl).toHaveBeenCalledTimes(3);
-    });
-
-    it('is false, without a call, when the library is not enabled or the person has no usable key', async () => {
-      const off = setup({ env: { TENANT_SKILLS_URL: '' } });
-      expect(await off.client.copyComplete(USER)).toBe(false);
-      const { client, fetchImpl } = setup({ answers: [reply(200, {})] });
-      expect(await client.copyComplete({ id: 'not a key!', email: 'x@example.com' })).toBe(false);
-      expect(fetchImpl).not.toHaveBeenCalled();
-    });
-
-    it('learns it from a list the page asked for', async () => {
-      const { client, fetchImpl } = setup({
-        answers: [reply(200, { skills: [], databaseCopy: { complete: true } })],
-      });
-      await client.list(USER);
-      expect(await client.copyComplete(USER)).toBe(true);
-      expect(fetchImpl).toHaveBeenCalledTimes(1);
-    });
   });
 });

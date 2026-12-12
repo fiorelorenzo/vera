@@ -31,7 +31,7 @@
 //     exposed on the theory that somebody might.
 //   - **owner gone**: `process.kill(record.pid, 0)` throws `ESRCH`. The process that asked for
 //     it died before it could close its own handoff: a worker's blocking CLI killed with its
-//     run, or `assistant-dispatch.service` restarted mid-handoff (its own PID is what gets
+//     run, or `dispatch` service restarted mid-handoff (its own PID is what gets
 //     recorded for an assistant-originated request, so a restart changes it exactly the way a
 //     killed worker process disappears).
 // Either way the record is marked, never deleted (`status` moves to `interrupted`/`expired`, the

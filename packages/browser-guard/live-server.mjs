@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // LOR-601: the loopback service the head's browser panel reads (`features.browserPanel`, unit
-// `assistant-browser-live.service`). It serves what `live-reader.mjs` reads from each Chrome profile's debugging
+// `browser-live` service). It serves what `live-reader.mjs` reads from each Chrome profile's debugging
 // port as a Server-Sent Events stream, and the newest picture of a tab as a JPEG, and nothing else.
 //
 // Who may ask: the head's own routes (`apps/librechat`, `api/server/routes/tenantBrowser.js`) on behalf of the

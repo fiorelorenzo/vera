@@ -37,7 +37,7 @@ export const TENANT = {
   voices: [{ id: "helper", model: "chatgpt/gpt-5-codex" }, { id: "chat", model: "claude/claude-opus-4-8" }],
 };
 
-export const noted = (person) => JSON.stringify({ o: person.userId, e: person.email });
+export const noted = (person) => pooled(person);
 export const prefixOf = (person) => subscriptionPrefix(IDENTITY_KEY, person.userId);
 /** An account of the pool: connected by `person`, given to `holders` (people, every model) or to explicit `grants`, with the account's own prefix `accountPrefixOf(name)`. */
 export const pooled = (person, holders = [person], { name, grants } = {}) => poolNote({ uid: person.userId, email: person.email, name, grants: grants ?? holders.map((who) => ({ who: who.email, models: ["*"] })) });

@@ -74,7 +74,7 @@ export const ContainerHarnessSchema = z
  * The cross-field rules of the deploy block and of the container harness's own block. Run
  * after `tenant.mjs`'s own.
  *
- * @param {{ id: string, deploy: { profile: string, ingress?: { kind: string, tunnelTokenRef?: string, tunnelCredentialsRef?: string, tunnelId?: string, email?: string } }, containerHarness?: { workerEnv: Record<string,string> }, models: { providers: { kind: string }[] }, credentials: Record<string, unknown> }} tenant
+ * @param {{ id: string, deploy: { ingress?: { kind: string, tunnelTokenRef?: string, tunnelCredentialsRef?: string, tunnelId?: string, email?: string } }, containerHarness?: { workerEnv: Record<string,string> }, models: { providers: { kind: string }[] }, credentials: Record<string, unknown> }} tenant
  * @param {import("zod").RefinementCtx} ctx
  */
 export function checkComposeProfile(tenant, ctx) {

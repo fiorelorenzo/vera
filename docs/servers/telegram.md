@@ -17,7 +17,7 @@ MTProto), built from the tag's exact commit by `packages/telegram/docker-compose
   credential file (as OpenWA's does behind a scoped key) instead of behind any process on the
   box that can open a loopback socket.
 
-There is no unit: `restart: unless-stopped` brings both back after a reboot, and the session
+`restart: unless-stopped` brings both back after a reboot, and the session
 file in the volume reconnects on its own. The LibreChat container reaches the gate on loopback
 because it runs with `network_mode: host`.
 

@@ -546,16 +546,6 @@ test("TENANT_ARTIFACTS_DIR appears only when features.artifacts is on", () => {
   assert.doesNotMatch(renderEnv(tenant), /TENANT_ARTIFACTS_DIR/);
 });
 
-// LOR-673: the head's question cards are the only path, so no switch reaches the container: a tenant file that still
-// names the retired `features.answerFromHead` renders nothing for it.
-test("no TENANT_ANSWER_FROM_HEAD line is rendered, even for a tenant file that still names the retired key", () => {
-  const tenant = fixtureTenant();
-  tenant.features.answerFromHead = true;
-  const text = renderEnv(tenant);
-  assert.doesNotMatch(text, /TENANT_ANSWER_FROM_HEAD/);
-  assert.doesNotMatch(text, /\{\{(?!ASSISTANT_USER_BANK)/);
-});
-
 // LOR-601: the browser panel's two variables reach the head only for a tenant that turns it on.
 test("TENANT_BROWSER_PANEL and the live service's address appear only when features.browserPanel is on", () => {
   const on = renderEnv(fixtureTenant());

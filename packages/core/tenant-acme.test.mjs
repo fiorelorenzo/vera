@@ -15,7 +15,7 @@ import { loadTenant, TenantSchema } from "./tenant.mjs";
 import { renderEnv } from "./render-env.mjs";
 import { renderLibrechat } from "./render-librechat.mjs";
 import { renderLegal } from "./render-legal.mjs";
-import { UNITS, mergeValues } from "./service-values.mjs";
+import { SERVICE_FEATURE, mergeValues } from "./service-values.mjs";
 import { renderPrompt } from "./render-prompt.mjs";
 import { renderAvatars } from "./brand/render-avatars.mjs";
 import { renderBrand } from "./brand/render-brand.mjs";
@@ -243,8 +243,8 @@ test("the services an acme-shaped tenant runs: websearch (no flag), never dispat
   const dir = fixtureTenantDirForSchemaOnly();
   try {
     const { features } = mergeValues({}, loadTenant(dir));
-    const running = new Set(UNITS.filter((unit) => features[unit.feature] !== false).map((unit) => unit.feature));
-    assert.deepEqual([...running].sort(), ["websearch"]);
+    const running = Object.entries(SERVICE_FEATURE).filter(([, flag]) => flag === null || features[flag] !== false).map(([name]) => name);
+    assert.deepEqual(running, ["websearch"]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

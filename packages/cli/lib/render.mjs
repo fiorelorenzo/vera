@@ -93,7 +93,7 @@ export function composeEnvContent(tenant, { outDir, repoRoot, image, data, pushS
     `ASSISTANT_PUSH_STATE=${pushState}`,
     // LOR-497: what compose bind-mounts at /skills. A tenant without the feature gets an empty
     // directory in its own state dir (`runRender` creates it), so the mount always resolves.
-    `ASSISTANT_SKILLS=${tenant.features?.skills ? skillsDirFor(tenant, stack?.svcHome ?? skillsHomeFor(tenant)) : join(outDir, "skills-none")}`,
+    `ASSISTANT_SKILLS=${tenant.features?.skills ? skillsDirFor(tenant, stack?.svcHome ?? skillsHomeFor()) : join(outDir, "skills-none")}`,
     // LOR-630: what compose bind-mounts read-only at /skills-product: the repo's own `skills/` (the head loads `shared`
     // and `head` from it), or the same empty directory when the tenant turns the head's product skills off.
     `ASSISTANT_SKILLS_PRODUCT=${tenant.skillTrees?.head === false ? join(outDir, "skills-none") : skillTreesRoot(repoRoot)}`,
@@ -186,7 +186,7 @@ export async function runRender({ repoRoot, tenant: tenantId, target = "all", ou
     if (!preflight) wrote.push(...renderHosted(tenant, { outDir, data, clientsDir }));
     const home = homedir();
     const where = { home, tenantDir: resolvedTenantDir, clientsDir, installEnv: installEnvFile() };
-    const stack = composeProfileLines(tenant, { ...where, env: process.env, values: serviceValues(tenant, { repo: repoRoot, ...where }), outDir, data });
+    const stack = composeProfileLines(tenant, { ...where, env: process.env, values: serviceValues(tenant, where), outDir, data });
     wrote.push(...renderComposeProfile(tenant, { outDir, home, svcHome: stack.svcHome, data, pushState, clientsDir, services: stack.services, preflight }));
     const composeEnv = composeEnvContent(tenant, { outDir, repoRoot, image, data, pushState, stack });
     const composeEnvPath = join(outDir, "compose.env");

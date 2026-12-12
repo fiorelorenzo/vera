@@ -108,7 +108,6 @@ export function createGoogleAccounts({ audit, can, tenantNow, browserProfilesFor
 
   const fileOf = (tenant, name) => resolveCredentialPath(installClientsDir(env), tenant, name);
   const ownerOf = (caller) => lower(caller?.email);
-  const compose = (tenant) => tenant.deploy?.profile === "compose";
 
   /** The first free port of the range the catalog gives, or null when every one is taken (by any server of the tenant, not only a Google account). */
   function nextPortOf(tenant) {
@@ -139,12 +138,11 @@ export function createGoogleAccounts({ audit, can, tenantNow, browserProfilesFor
 
   // ---- the state --------------------------------------------------------------------------------------------------------
 
-  /** The accounts, the next free port and what a sign-in can use. `{ enabled: false, reason }` on an installation that does not run its own containers. */
+  /** The accounts, the next free port and what a sign-in can use. `enabled` is true: the installation runs its own containers. */
   async function list(caller) {
     const action = "google-account.list";
     const tenant = await tenantOrThrow(caller, action);
     need(tenant, caller, action);
-    if (!compose(tenant)) return { enabled: false, reason: "This installation does not run Google accounts itself." };
     // LOR-838: an account a person added for themselves is theirs alone, in the list too (an administrator is shown it by name and owner in Settings, not here).
     const visible = (server) => lower(server.owner) === "" || lower(server.owner) === ownerOf(caller);
     const accounts = await Promise.all(
@@ -179,7 +177,6 @@ export function createGoogleAccounts({ audit, can, tenantNow, browserProfilesFor
     const server = typeof body.server === "string" ? body.server : "";
     need(tenant, caller, action, server || null);
     if (!SERVER_NAME.test(server)) throw fail("Name the account with lower-case letters, digits and hyphens, starting with a letter.", "bad_server", 422);
-    if (!compose(tenant)) throw fail("This installation does not run Google accounts itself.", "not_available", 409);
     if ((tenant.servers ?? []).some((each) => each.name === server)) throw fail("A server with that name already exists. Choose another name for this account.", "exists", 409);
     const read = readClientFile(body.file);
     if (read.code) {

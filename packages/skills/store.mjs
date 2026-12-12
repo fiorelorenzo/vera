@@ -576,7 +576,7 @@ export function createStore(config) {
     } catch {
       /* an empty repo has no HEAD yet */
     }
-    return { dir, remote, branch, head, dirty, ahead, count: names().length, teamCount: names(TEAM).length, ...state, pushTimer: undefined };
+    return { dir, remote, branch, head, dirty, ahead, teamCount: names(TEAM).length, ...state, pushTimer: undefined };
   }
 
   const libraries = createLibraries(

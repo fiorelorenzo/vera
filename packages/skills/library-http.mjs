@@ -84,19 +84,13 @@ function actorOf(headers, key) {
  * @param {{
  *   store: ReturnType<import("./store.mjs").createStore>,
  *   authorize: (headers: Record<string, unknown>, capability?: string) => { ok: true, caller: { userId: string, email: string } } | { ok: false, status: number, reason: string },
- *   migration?: { status: () => { database?: { readable?: boolean, people?: Record<string, { complete?: boolean }> } } },
  *   usage?: (args: { key: string, days: number }) => Promise<{ since: string, byName: Map<string, { uses: number, conversations: number, lastUsed: string | null }> }>,
  *   log?: (event: object) => void,
  *   repoRoot?: string,
  * }} deps
  * @returns {(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => Promise<boolean>} serves a request under `/v1/library/` (true) or leaves it (false)
  */
-export function createLibraryRoutes({ store, authorize, migration = null, usage = null, log = () => {}, repoRoot = PRODUCT_REPO_ROOT }) {
-  /** Whether the head's database copies of a person's personal skills were all carried into their library (a person with none has nothing to carry once the database was read). */
-  const databaseCopyComplete = (key) => {
-    const database = migration?.status().database;
-    return database?.readable === true && (database.people?.[key]?.complete ?? true);
-  };
+export function createLibraryRoutes({ store, authorize, usage = null, log = () => {}, repoRoot = PRODUCT_REPO_ROOT }) {
   /** The person's library and actor for a request's headers, after checking the identity (and, for a write, the capability). */
   function resolvePerson(headers, capability) {
     const checked = authorize(headers, capability);
@@ -153,12 +147,10 @@ export function createLibraryRoutes({ store, authorize, migration = null, usage 
         return true;
       }
       if (seg[0] === "skills" && seg.length === 1 && req.method === "GET") {
-        const { lib, key } = person();
+        const { lib } = person();
         const { limits } = lib;
         return send(200, {
           skills: await lib.list(),
-          // LOR-920: whether the head's database copies of this person's personal skills have all been carried into the library: from then on the head reads the library alone for them.
-          databaseCopy: { complete: databaseCopyComplete(key) },
           canWrite: authorize(req.headers, WRITE).ok,
           limits: { bodyChars: limits.bodyChars, bodyLines: limits.bodyLines, descriptionMin: limits.descriptionMin, descriptionMax: limits.descriptionMax, referenceChars: limits.referenceChars, references: limits.references, files: limits.files, bytes: limits.bytes, max: limits.perPerson },
         });

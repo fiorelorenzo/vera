@@ -4,11 +4,11 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { loadTenant } from "@assistant/core/tenant.mjs";
-import { UNITS } from "@assistant/core/service-values.mjs";
+import { SERVICE_FEATURE } from "@assistant/core/service-values.mjs";
 import { buildTenant, tenantFiles } from "./scaffold.mjs";
 import { MANAGEMENT_KEY_FILE } from "@assistant/core/subscription-proxy.mjs";
-import { SERVICES, credentialEntriesOf, enabledServices, serviceOfUnit, serviceSpec, serviceValues } from "./service-spec.mjs";
-import { TIMER_SCHEDULES } from "./schedule.mjs";
+import { SERVICES, credentialEntriesOf, enabledServices, serviceSpec, serviceValues } from "./service-spec.mjs";
+import { SCHEDULES } from "./schedule.mjs";
 
 const HOME = "/srv/assistant/home";
 const REPO = "/opt/assistant";
@@ -36,16 +36,16 @@ function fullTenant(over = {}) {
   }
 }
 
-test("every unit that runs a service has a container definition, and the other way round", () => {
+test("every service the product runs has a container definition, and the other way round", () => {
   const tenant = fullTenant();
   const values = serviceValues(tenant, WHERE);
-  const wanted = new Set(UNITS.map((u) => serviceOfUnit(u.output)));
+  const wanted = Object.keys(SERVICE_FEATURE);
   assert.deepEqual([...wanted].sort(), Object.keys(SERVICES).sort());
   assert.deepEqual(enabledServices(values).sort(), [...wanted].sort(), "the full preset plus skills turns every service on");
 });
 
-test("the subscription proxy is a container of the compose project with no unit: not a UNITS row, not a SERVICES entry, its profile comes from its feature flag", () => {
-  assert.ok(!UNITS.some((u) => /subscription-proxy/.test(u.output)));
+test("the subscription proxy is a container of the compose project with no `SERVICE_FEATURE` row and no `SERVICES` entry, its profile comes from its feature flag", () => {
+  assert.ok(!("subscription-proxy" in SERVICE_FEATURE));
   assert.ok(!("subscription-proxy" in SERVICES));
 });
 
@@ -87,9 +87,8 @@ test("the reaper is a scheduled worker-image service that runs the cron entry's 
   assert.ok(!enabledServices(serviceValues(noDispatch, WHERE)).includes("reap"), "it follows features.dispatch");
 });
 
-test("a unit without a container definition is a loud error naming where to add it", () => {
+test("a service without a container definition is a loud error naming where to add it", () => {
   assert.throws(() => serviceSpec("nope", serviceValues(fullTenant(), WHERE), { repo: REPO, home: HOME }), /no service called "nope"/);
-  assert.throws(() => serviceOfUnit("not-a-unit.txt"), /not an assistant unit file/);
 });
 
 import { SERVICE_CREDENTIALS, credentialFilesOf } from "./service-spec.mjs";

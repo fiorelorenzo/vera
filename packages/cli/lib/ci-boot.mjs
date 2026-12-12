@@ -713,7 +713,6 @@ async function runBootCheckInner({ tenant: tenantId, base, break: breakWhat }, b
   const shape = materializeTenantDir({ fixturePath, tenantDir });
   const tenant = loadTenant(tenantDir);
   if (tenant.id !== shape.id) throw new BootFailure(`fixture id "${shape.id}" and loaded tenant id "${tenant.id}" disagree`);
-  if (tenant.deploy.profile !== "compose") throw new BootFailure(`expected the compose installation, loaded deploy profile ${tenant.deploy.profile}`);
   mkdirSync(stateDir, { recursive: true });
 
   let envText;
@@ -738,7 +737,7 @@ async function runBootCheckInner({ tenant: tenantId, base, break: breakWhat }, b
   // in a throwaway clients directory (`writeStandInCredentialFiles`).
   const { env: installEnv, ...where } = composeWhere({ runDir, tenantDir });
   writeStandInCredentialFiles(where.clientsDir, tenant);
-  const stack = composeProfileLines(tenant, { ...where, env: installEnv, values: serviceValues(tenant, { repo: REPO_ROOT, ...where }), outDir: stateDir, data: dataDir });
+  const stack = composeProfileLines(tenant, { ...where, env: installEnv, values: serviceValues(tenant, where), outDir: stateDir, data: dataDir });
   const rendered = renderComposeProfile(tenant, { outDir: stateDir, home: where.home, root: installEnv.ASSISTANT_ROOT, svcHome: stack.svcHome, data: dataDir, pushState: join(dataDir, "push"), clientsDir: where.clientsDir, services: stack.services });
   const caddyfile = rendered.find((path) => path.endsWith("Caddyfile")) ?? null;
 

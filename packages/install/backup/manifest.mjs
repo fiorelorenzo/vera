@@ -7,7 +7,6 @@
 //   history  the tenant's git history as a `git fast-export` stream (the working files travel as the `tenant` tree)
 //   mongo    the head's database as a `mongodump --archive --gzip` stream
 //   volume   a docker volume's files as a tar, with the labels it carried (a made browser profile IS its labels)
-//   profile  a chrome user-data directory of another machine, to be put into a browser profile volume of this one
 import { createHash } from "node:crypto";
 
 export const FORMAT = 1;
@@ -16,7 +15,7 @@ export const PRODUCT = "assistant";
 /** The places of an installation a tree can belong to. A restore maps each to a directory of the machine it restores onto. */
 export const TREE_KEYS = ["tenant", "config", "credentials", "credentials-shared", "state", "svc-state", "skills", "artifacts", "push", "data", "gws-accounts"];
 
-export const KINDS = ["tree", "history", "mongo", "volume", "profile"];
+export const KINDS = ["tree", "history", "mongo", "volume"];
 const ID = /^[a-z][a-z0-9-]{0,62}$/;
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const KEY = /^[a-z][a-z0-9:-]{0,80}$/;
@@ -30,10 +29,10 @@ export class ManifestError extends Error {
 }
 
 /**
- * @param {{ tenantId: string, source: { kind: "install" | "devbox" }, entries: object[], createdAt?: string, version?: string }} input
+ * @param {{ tenantId: string, entries: object[], createdAt?: string, version?: string }} input
  */
-export function buildManifest({ tenantId, source, entries, createdAt = new Date().toISOString(), version }) {
-  const manifest = { format: FORMAT, product: PRODUCT, createdAt, tenantId, source, entries };
+export function buildManifest({ tenantId, entries, createdAt = new Date().toISOString(), version }) {
+  const manifest = { format: FORMAT, product: PRODUCT, createdAt, tenantId, entries };
   if (version) manifest.version = version;
   validateManifest(manifest);
   return manifest;
@@ -47,7 +46,6 @@ export function validateManifest(manifest) {
     throw new ManifestError(manifest.format > FORMAT ? `this backup has format ${manifest.format}; this version reads format ${FORMAT}: update the product first` : `this backup has format ${manifest.format}, which this version no longer reads`);
   }
   if (!ID.test(String(manifest.tenantId))) throw new ManifestError("the manifest names no valid tenant id");
-  if (!["install", "devbox"].includes(manifest.source?.kind)) throw new ManifestError("the manifest does not say where the backup came from");
   if (!Array.isArray(manifest.entries) || manifest.entries.length === 0) throw new ManifestError("the manifest lists no entries");
   const seen = new Set();
   for (const entry of manifest.entries) {
@@ -66,7 +64,6 @@ export function validateManifest(manifest) {
       if (!NAME.test(String(entry.volume ?? ""))) throw new ManifestError(`the volume entry ${entry.key} names no valid volume`);
       if (entry.labels !== undefined && (entry.labels === null || typeof entry.labels !== "object" || Object.values(entry.labels).some((v) => typeof v !== "string"))) throw new ManifestError(`the volume ${entry.key} has labels that are not text`);
     }
-    if (entry.kind === "profile" && !/^[a-z][a-z0-9-]{1,31}$/.test(String(entry.profile ?? ""))) throw new ManifestError("a browser profile entry names no valid profile");
   }
   return manifest;
 }

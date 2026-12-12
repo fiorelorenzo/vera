@@ -1,7 +1,7 @@
 # dispatch
 
 Read-only "what is running?" plus giving a coding agent an assignment on a Linear issue or a repo (LOR-171, LOR-168). Its
-own container (`assistant-dispatch.service`), bearer from a 0600 file outside this repo,
+own container (`dispatch` service), bearer from a 0600 file outside this repo,
 loopback only. Since 2026-09-11 `Assistente` carries BOTH tools and `Delega` is gone (LOR-272):
 the voice split was holding exactly one tool, and the real limits are in the server (the cap of
 two runs, and asking for the run from the chat as the only consent).
@@ -49,9 +49,7 @@ tenant's `features.dispatch` (every agent runs in a container of the worker imag
 can be generated from it).
 
 **One agent: omp (LOR-1111).** Every assignment runs on omp over its RPC protocol (`omp --mode rpc`, the binary of the worker image). The three start tools take no agent argument and a run records none: there is no list of agents
-to enable, to default or to give to a role. A tenant file that still names `dispatch.harnesses`, `dispatch.defaultHarness`, `dispatch.claudeConfigDir`, `roles[].agents`, `roles[].defaultAgent`,
-`access.member.agents` or `access.member.defaultAgent` does not load, and the message says which key to delete. Claude Code, Codex and Gemini are gone as coding agents, with their pinned
-packages, the composer's picker (`head_agents`, `head_set_agent`, `GET /v1/agents`) and Gemini's Settings sign-in. The Claude and ChatGPT plans stay: omp spends them through the account pool and the agents' relay (below).
+to enable, to default or to give to a role. The Claude and ChatGPT plans stay: omp spends them through the account pool and the agents' relay (below).
 
 **Installed and signed in (LOR-730, LOR-1127).** An assignment is accepted only when omp is **ready** for the person: the installation has the worker image every run starts in (`ASSISTANT_AGENT_IMAGE` and
 `ASSISTANT_AGENT_NETWORK`, which the compose service sets for dispatch) and omp has an account to spend for them, read from the installation's own environment and the pool's answer without starting
@@ -194,8 +192,8 @@ GitHub App covers `list_repos` also says whether that person could start a run o
 
 **Repositories added from Settings (LOR-794).** `dispatch.repos` is a list of `{ url, roles? }`: an `https` address of a GitHub repository
 (or of the one host `dispatch.repoHost` names) and the roles offered it. Settings writes it (`docs/servers/settings.md`, "Repositories"); the dispatch service reads the tenant file afresh when it changes, so
-a change needs no restart, and `packages/dispatch-mcp/repo-sync.mjs` does the difference every 15 seconds, on a box with systemd and in the
-`dispatch` container alike, with the harness `local` or `container`, using nothing of the host (not `gh`, not a person's git login):
+a change needs no restart, and `packages/dispatch-mcp/repo-sync.mjs` does the difference every 15 seconds, in the
+`dispatch` container, using nothing of the host (not `gh`, not a person's git login):
 
 - a repository in the list with no folder is cloned into `<root>/.<name>.cloning-<pid>`, a hidden name the repository scan skips, and moved to
   `<root>/<name>` only when the clone finished, so `list_repos` never offers a half clone; a failed clone leaves nothing, says why (`auth`,
@@ -219,8 +217,7 @@ Every `git` call goes through `safe-git.mjs` (no configuration, hook or helper a
 
 **The GitHub App account (LOR-813).** One GitHub App serves the whole installation (an administrator creates it from Settings, Repositories; its secrets are sealed by the Settings service and never reach
 dispatch), and each person connects **their own** GitHub account to it, so a pull request is authored by the person it was done for and a person can only use the repositories their own GitHub lets them push
-to. Dispatch never holds the app's secrets or a person's own token: it asks the Settings service, which answers with words or with a token narrowed to one repository. This replaces the one fine-grained token
-of LOR-781 (`dispatch.github`) and the per-repository keys of LOR-794 (`dispatch.repos[].credential`).
+to. Dispatch never holds the app's secrets or a person's own token: it asks the Settings service, which answers with words or with a token narrowed to one repository.
 
 - **Reservation checks the person.** When a run's repository is one of `dispatch.repos` (judged by the checkout's own `origin`, `coveredRepo` in `repo-url.mjs`, never by the folder's name), `dispatch_repo_task` and
   `dispatch_issue` ask the Settings service `POST /v1/github/access` for the person the run is for (the command line, which has none, is the owner) **before anything is reserved**. The app has to be installed on
@@ -258,10 +255,7 @@ of LOR-781 (`dispatch.github`) and the per-repository keys of LOR-794 (`dispatch
   (recorded on the run's record as `pullRequest`) or one sentence. The agent never holds a token that could do that, and never sees any. The worker prompts say so, and the image's `gh` refuses `gh pr create` with the
   way to do it (the read-only installation token has `contents: read` and `pull_requests: read` for `gh pr view`, and GitHub refuses `comment` and `merge`). There is no run event for it: the tool call is in the transcript.
   A repository the app does not cover (put on the box by hand) has no such tool and the prompts keep `gh pr create --head <branch>` for it.
-- **What is removed.** `dispatch.github` and `dispatch.repos[].credential` are not read any more and a tenant file that names one **does not load**, with a message that names the key, says the GitHub App replaced it and what to delete
-  (the key, and the credential it names from `credentials` and from the credentials directory); nothing is migrated. Gone with them: `CONN_GITHUB`, `CONN_REPO_*`, the shared-key rule (`sharedRepoKeys`), the
-  token variables handed to a run (`GH_TOKEN` from the connection), `connectionOf`, `coveredEntry` as it stood, and the Settings token form. `containerHarness.workerEnv` still gives every run what an operator
-  wants it to hold (an agent's own key); the image's `gh` wrapper removes a `GH_TOKEN` among it before it runs `gh`, so no token but the run's own is ever used.
+- **No token of the installation.** `containerHarness.workerEnv` still gives every run what an operator wants it to hold (an agent's own key); the image's `gh` wrapper removes a `GH_TOKEN` among it before it runs `gh`, so no token but the run's own is ever used.
 - **What the app reaches is GitHub's to say.** The installation token is limited to the one repository a run works on and to what the app was installed with; a prompt-injected agent can use it for that repository
   for the rest of the run, as it could use any token it was given to push with, and no longer: the token a run's helper holds expires within the hour and the route refuses the run once it ends. The Settings service
   holds the person's own token and uses it only for the pull request. The dispatch service now holds the Settings service's key (`SERVICE_CREDENTIALS.dispatch`, `tenant.credentials.SETTINGS_API_KEY`), next to the
@@ -287,7 +281,7 @@ have no tracker and the status and comment writes are skipped). `dispatch_create
 
 **Nothing personal is built in (LOR-650).** The dispatch code reads its tenant from `ASSISTANT_TENANT_DIR`
 (or `ASSISTANT_TENANT`, an id under the tenants root) and refuses to guess one. From the tenant file it takes
-`dispatch.port` (default 8319, also what the rendered unit and a worker's own channel use),
+`dispatch.port` (default 8319, also what the `dispatch` service and a worker's own channel use),
 the bearer token file (`credentials.DISPATCH_API_KEY`, else `dispatch.token` in the tenant's credential
 directory), `dispatch.linearInitiative` and `dispatch.linearRepoLabel` (what `dispatch_create_issue`
 files under; unset disables the repo label part and the default project), `dispatch.commitEmail` and `dispatch.commitName` (the
@@ -296,12 +290,8 @@ worker prompts, whose final report is written in `locale.default`. The two answe
 permission question come from the tenant's phrasebook (`workerGateAllow`, `workerGateDeny`).
 
 **The supervisor (LOR-607).** `packages/harness-local/worker-supervisor.mjs` is started detached and
-`unref`ed, so the agent is a child of the supervisor and not of `assistant-dispatch`: restarting the
-service does not end a run. It needs the unit to say so: `assistant-dispatch.service` sets
-`KillMode=process`, because systemd's default would kill every process in the unit's control group,
-supervisors included. Measured on this box with a throwaway user unit, 2026-10-19: with `KillMode=process`
-the supervisor outlived `systemctl --user stop` and the run finished; with the default it was killed (and
-recorded the run as `cancelled`). It also survived a `kill -9` of the process that dispatched it. It
+`unref`ed, so the agent is a child of the supervisor and not of the `dispatch` service: restarting the
+service does not end a run. It survives a `kill -9` of the process that dispatched it. It
 owns the agent's stdio, writes the run's typed events, and when the agent process dies mid-run and
 has opened its session it starts a new one, reopens the same session (`open_session` on the run's session directory) and tells it
 to carry on, twice at most. A new omp that finds no session to reopen (on a compose install the session is in the container's `/tmp`, which goes with the container, so a run whose container ended cannot be resumed) ends the run as `agent-exited` and says so, rather than send
@@ -361,10 +351,7 @@ Proved against omp 19.4.1 itself (a scripted run through the supervisor, a cheap
 
 ## What a worker sees: a container of its own (LOR-1127)
 
-Every run's agent is started by the supervisor as `docker run` of the worker image through the agents guard (`packages/harness-local/agent-container.mjs`, above); there is no other way an agent starts. It was once a child of
-the supervisor with the owner's own unix user and the whole home directory (measured 2026-10-26: a worker asked to list `~/projects`, `~/.config/assistant` and `~/.claude/projects` was answered three times, with no question asked), and then,
-on a devbox, a bubblewrap sandbox; both are gone with the devbox profile (LOR-1126, LOR-1127): the host's `omp` on `PATH`, `~/.omp` and the sandbox's `dispatch.sandbox` setting are not read by anything.
-A tenant file that still names `dispatch.sandbox` does not load, and the message says to delete it.
+Every run's agent is started by the supervisor as `docker run` of the worker image through the agents guard (`packages/harness-local/agent-container.mjs`, above); there is no other way an agent starts. The host's `omp` on `PATH` and `~/.omp` are not read by anything.
 
 **What is in it.**
 
@@ -493,7 +480,7 @@ ordinary run is that a refusal needs no human and a research run never leaves it
 **The end, and the reaper.** The run ends as an ad-hoc task does (`--internal-finish` writes `finished` or `failed`, posts the
 report into the conversation it was asked in, or into the agents panel when it had none, and spawns the reaper). The note (`finish-notice.mjs`, LOR-1143) is a heading and then the whole report, which for a research run is the answer: the heading carries the question as an excerpt marked with an ellipsis, never cut bare mid-sentence, and a report longer than 8,000 characters is cut at a paragraph, says it is the start and says the whole of it is in the agents panel. The `preview` a push and a toast show (`say({ preview })`) leads with the answer, not the question, so a lock screen reads the answer's first lines. The voice is told never to claim the notice has the answer (`researching-with-an-agent`). The report is the
 final message of the run's event log, written before the finish command ran, so `reapResearch` (`reap.mjs`, called by `--reap-now`
-and by the hourly `reap.sh`, which `assistant-reap.timer` runs on a devbox and the `reap` service on a compose install) removes the scratch directory the moment no process works in it and marks the record `done`; the log
+and by the hourly `reap.sh`, which the `reap` service runs) removes the scratch directory the moment no process works in it and marks the record `done`; the log
 and the report stay, readable by `run_output` and the head. It removes only a directory directly under `<state dir>/research`,
 whatever a record says its worktree is. A run that fails to start removes its directory at once. A running research run holds a
 cap slot like any other (its directory exists); a finished one frees it at once.
@@ -683,9 +670,7 @@ this box can still reach the loopback port, which is the same boundary as the cl
 
 There is no listener of the escalation service that serves a page any more: the handoff gate's listener (`handoff-gate.mjs`, port
 6190, `HANDOFF_GATE_PORT`), its public origin (`gates.publicUrl`, LOR-645) and the `public-gate` row of `assistant doctor` went with
-the last of its three pages (the screen `/h/`, the password form `/s/` and the decision page `/d/`; LOR-673, LOR-674). A tenant file
-that still names `gates.publicUrl` or `features.answerFromHead` loads and the values are ignored. A tunnel ingress rule for the gate's
-hostname and for `127.0.0.1:6190` is dead and can be removed.
+the last of its three pages (the screen `/h/`, the password form `/s/` and the decision page `/d/`; LOR-673, LOR-674).
 
 ## How a gate reaches the owner's phone (LOR-585)
 
@@ -853,8 +838,7 @@ gate on a run, a record that failed, a password) is answered in the head's quest
 waiting closes its gate and settles it (`by: "expired"`), and a run that is not live waits on nothing.
 
 **Where a tap lands, and no switch (LOR-673).** The head's own question and answer path is the only one, for every
-tenant with `dispatch` and `escalation`: `features.answerFromHead` is retired (a tenant file that still names it loads
-and the value is ignored, `docs/tenants.md`), and the head key `BROWSER_GATE_KEY` is rendered into `secrets.env` for any
+tenant with `dispatch` and `escalation`: there is no switch for it, and the head key `BROWSER_GATE_KEY` is rendered into `secrets.env` for any
 tenant with `escalation`. A gate the run's task panel can answer (a plain choice with options, or one the run's open
 question answers in words, or a worker's handoff) on a run is pushed as
 `{ conversationId, task: <identifier>, tag: run-<identifier> }` with no link: the tap opens

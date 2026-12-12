@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The memory gate as a service (`assistant-memory-gate.service`): loopback, port 8333 (`--port` or MEMORY_GATE_PORT), and on the compose install also a Unix socket in the agents' socket directory (`ASSISTANT_AGENT_SOCKETS`) for run tokens, and Hindsight's model relay on a socket in the memory directory (`ASSISTANT_MEMORY_SOCKETS`), LOR-816.
+// The memory gate as a service (`memory-gate` service): loopback, port 8333 (`--port` or MEMORY_GATE_PORT), and on the compose install also a Unix socket in the agents' socket directory (`ASSISTANT_AGENT_SOCKETS`) for run tokens, and Hindsight's model relay on a socket in the memory directory (`ASSISTANT_MEMORY_SOCKETS`), LOR-816.
 // Reads, per start and never from argv: the real Hindsight key (the tenant's `HINDSIGHT_API_KEY` credential, through the vault
 // reader) and the head's key (`memory-gate.key` under the tenant's credential root). Hindsight's address is MEMORY_GATE_HINDSIGHT_URL, else
 // the install's own Hindsight service on the compose profile, else http://127.0.0.1:8888 (`hindsight-compose.mjs`); run tokens live in MEMORY_RUNS_DIR (default `defaultRunsDir(<tenant id>)`), shared with the dispatch service.

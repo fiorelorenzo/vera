@@ -1,9 +1,9 @@
-// The service wires the move into the libraries before its first scope sync (LOR-920), reports it on /status, and gives every chat tool the
+// The service syncs the scopes at start, reports the libraries on /status, and gives every chat tool the
 // authorizer it needs: a call with no signed identity is refused.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createService } from "./service.mjs";
@@ -26,30 +26,21 @@ function rig(extra = {}) {
       }),
     }),
   };
-  const tenant = { id: "t", voices: [{ id: "chat", label: "Chat" }], access: { owner: "owner@example.com", ownerUserId: OWNER }, retiredFiles: {}, skills: { learner: {}, limits: {} }, skillTrees: { head: false }, ...extra };
-  const service = createService({ tenant, dir: join(root, "repo"), remote: null, agentsFile, learnerStatePath: join(root, "l.json"), learnerLogPath: join(root, "l.log"), migrationStatePath: join(root, "migration.json"), mongo, complete: null, authorize: () => ({ ok: false, status: 401, reason: "x" }), repoRoot: root });
+  const tenant = { id: "t", voices: [{ id: "chat", label: "Chat" }], access: { owner: "owner@example.com", ownerUserId: OWNER }, skills: { learner: {}, limits: {} }, skillTrees: { head: false }, ...extra };
+  const service = createService({ tenant, dir: join(root, "repo"), remote: null, agentsFile, learnerStatePath: join(root, "l.json"), learnerLogPath: join(root, "l.log"), mongo, complete: null, authorize: () => ({ ok: false, status: 401, reason: "x" }), repoRoot: root });
   return { service, order, root, docs, agentsFile, done: () => (service.stop(), rmSync(root, { recursive: true, force: true })) };
 }
 
-test("start moves the learned skills into the owner's library first, then syncs the scopes; /status carries the libraries and the migration", async () => {
+test("start syncs the scopes first; /status carries the libraries", async () => {
   const r = rig();
   try {
     await r.service.store.init();
-    const top = join(r.service.store.dir, "checking-ci-before-merge");
-    mkdirSync(top, { recursive: true });
-    writeFileSync(join(top, "SKILL.md"), "---\nname: checking-ci-before-merge\ndescription: Use when a change is about to be merged and the CI status has not been read.\nmetadata:\n  voices:\n    - chat\n---\n\nRead the check.\n");
-    await r.service.store.git(["add", "-A"]);
-    await r.service.store.git(["commit", "-m", "skill: create"]);
-    await r.service.store.teamWrite({ name: "greeting-new-clients", description: "Use when a new client writes in for the first time and needs a greeting.", body: "Greet them." }, { kind: "team", who: "admin@example.com" });
+    await r.service.store.library(OWNER).write({ name: "checking-ci-before-merge", description: "Use when a change is about to be merged and the CI status has not been read.", body: "Read the check.", audience: { voices: ["chat"], agents: false }, origin: "authored" }, personActor(OWNER));
     r.order.length = 0;
     await r.service.start();
     const status = await r.service.status();
-    assert.equal(status.migration.complete, true);
-    assert.deepEqual(status.migration.learned.moved, ["checking-ci-before-merge"]);
-    assert.equal(status.repo.count, 0, "no learned skill is left at the top level");
     assert.deepEqual(status.libraries, { people: 1, skills: 1, broken: [] });
-    assert.ok(r.order.includes("read skills") && r.order.includes("scope"), "the migration and the scope sync both ran");
-    assert.ok(r.order.lastIndexOf("scope") > r.order.indexOf("read skills"), "the start's own scope sync came after the migration read the head's database");
+    assert.ok(r.order.includes("scope"), "the scope sync ran at start");
   } finally {
     r.done();
   }

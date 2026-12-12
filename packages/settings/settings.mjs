@@ -28,7 +28,7 @@ import { createBrokerClient } from "@assistant/core/broker-client.mjs";
 import { createSecrets } from "./secrets.mjs";
 import { reconcileIndex } from "./secret-census.mjs";
 import { createCredentials } from "./credentials.mjs";
-import { unitChanges } from "./units.mjs";
+import { serviceChanges } from "./feature-services.mjs";
 import { isBearerRef } from "./browser-mounts.mjs";
 import { describeChange, languageOf, say, subjectFor } from "./text.mjs";
 import { accessOf, normalizeEmail } from "@assistant/core/capabilities.mjs";
@@ -424,7 +424,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     }
 
     const summaryText = subject ?? subjectOf(verdict.summary, languageOf(tenantNow));
-    const { enable, disable } = unitChanges(tenantNow.features, verdict.tenant.features);
+    const { enable, disable } = serviceChanges(tenantNow.features, verdict.tenant.features);
     const queued = jobs.enqueue({ restart, services: verdict.services, roles, enable, disable, commit, actor: caller, summary: summaryText });
     audit.record({
       actor: caller,
@@ -710,9 +710,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     const cur = await current();
     need(caller, cur.tenant, CAPABILITY.addSupported, "connector.catalog");
     const servers = cur.tenant.servers ?? [];
-    // A hosted entry (LOR-800) and a person's own WhatsApp or Telegram (LOR-937) are containers of the installation's own compose project: offered on that profile only, and they have no address of their own.
-    const hostable = cur.tenant.deploy?.profile === "compose";
-    const entries = (connectorCatalog.entries?.() ?? []).filter((entry) => (entry.auth.kind !== "hosted" && entry.auth.kind !== "messaging") || hostable).map((entry) => ({
+    // A hosted entry (LOR-800) and a person's own WhatsApp or Telegram (LOR-937) are containers of the installation's own compose project, and they have no address of their own.
+    const entries = (connectorCatalog.entries?.() ?? []).map((entry) => ({
       id: entry.id,
       name: entry.name,
       summary: entry.summary,

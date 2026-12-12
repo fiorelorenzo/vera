@@ -5,7 +5,6 @@ import { applyAgentScopes } from "./scope.mjs";
 import { createLearner } from "./learner.mjs";
 import { createStore } from "./store.mjs";
 import { createTools } from "./tools.mjs";
-import { createMigration } from "./migrate-libraries.mjs";
 import { textIn } from "@assistant/core/tenant-text.mjs";
 import { librarySkillsRel } from "@assistant/core/library-layout.mjs";
 import { HEAD_TREES, PRODUCT_REPO_ROOT, WORKER_TREES, headSkillScopes, productSkillVoices, readProductSkills } from "@assistant/core/skill-trees.mjs";
@@ -26,8 +25,6 @@ export const AGENTS_WATCH_MS = 1000;
  * @param {string} args.agentsFile    `<state>/agents.json`, voice id -> agent id
  * @param {string} args.learnerStatePath
  * @param {string} args.learnerLogPath
- * @param {string|null} [args.migrationStatePath]  where the one-time move into the libraries keeps its result (`<state>/skills/migration.json`)
- * @param {string|null} [args.tenantDir]  the tenant's own directory (the retired prompt files the migration copies are read from it)
  * @param {string|null} [args.sourcesStatePath]  where the external sources' status is kept (outside the working copy)
  * @param {string} [args.sourcesTmpDir]  where a source is fetched and read: a directory of the service's own on a real disk
  * @param {typeof import("./sources.mjs").gitFetch} [args.fetchSource]  how a source is fetched; the tests' is a local repository
@@ -37,7 +34,7 @@ export const AGENTS_WATCH_MS = 1000;
  * @param {(event: object) => void} [args.log]
  * @param {string} [args.repoRoot]    the assistant checkout whose `skills/` trees the head also loads (default: this one)
  */
-export function createService({ tenant, dir, remote, auth, agentsFile, learnerStatePath, learnerLogPath, migrationStatePath = null, tenantDir = null, sourcesStatePath = null, sourcesTmpDir, fetchSource, mongo, complete, authorize, log = () => {}, repoRoot = PRODUCT_REPO_ROOT }) {
+export function createService({ tenant, dir, remote, auth, agentsFile, learnerStatePath, learnerLogPath, sourcesStatePath = null, sourcesTmpDir, fetchSource, mongo, complete, authorize, log = () => {}, repoRoot = PRODUCT_REPO_ROOT }) {
   const cfg = tenant.skills;
   const voices = tenant.voices.map((v) => ({ id: v.id, label: textIn(tenant, v.label) }));
   const voiceIds = voices.map((v) => v.id);
@@ -89,8 +86,6 @@ export function createService({ tenant, dir, remote, auth, agentsFile, learnerSt
     productSkills: () => readProductSkills(WORKER_TREES, repoRoot).filter((s) => !s.error).map((s) => ({ name: s.name, description: s.description })),
   });
 
-  const migration = createMigration({ store, tenant, mongo, tenantDir, statePath: migrationStatePath, log });
-
   const learner = complete
     ? createLearner({
         store,
@@ -122,16 +117,12 @@ export function createService({ tenant, dir, remote, auth, agentsFile, learnerSt
   const timers = [];
   async function start() {
     await store.init();
-    // The move into the libraries comes first: the scope sync and the learner then see the libraries, not the old top level.
-    await migration.run();
     await syncScopes();
     timers.push(setInterval(() => syncScopes(), SCOPE_SYNC_SECONDS * 1000));
     // A sync that creates a voice's agent writes `agents.json`: scope it now, not at the next pass, so the doctor that follows the sync sees it.
     watchFile(agentsFile, { interval: AGENTS_WATCH_MS, persistent: false }, (now, before) => {
       if (now.mtimeMs !== before.mtimeMs) syncScopes();
     });
-    // A step that was held back by something transient (the head's database not up yet, the owner's user id not known) is tried again.
-    timers.push(setInterval(() => (migration.status().retry ? migration.run() : null), SYNC_SECONDS * 1000));
     if (remote) timers.push(setInterval(() => store.sync().catch((err) => log({ level: "error", msg: "remote sync failed", error: String(err?.message ?? err) })), SYNC_SECONDS * 1000));
     // External skill sources: the first look is at start, so a service that restarts more often than daily still fetches them.
     const refreshSources = () => store.refreshSources().catch((err) => log({ level: "error", msg: "skill sources refresh failed", error: String(err?.message ?? err) }));
@@ -170,12 +161,11 @@ export function createService({ tenant, dir, remote, auth, agentsFile, learnerSt
     return {
       repo,
       libraries: libraries(),
-      migration: migration.status(),
       learner: learner ? { model: learner.config.model, reflectionsToday: learner.state.reflectionsToday, mutationsToday: learner.state.mutationsToday, lastPrune: learner.state.lastPrune ?? null, lastReview: learner.state.lastReview } : null,
       agents: Object.keys(agentIds()),
       scope: lastScope,
     };
   }
 
-  return { store, learner, tools, migration, start, stop, syncScopes, status };
+  return { store, learner, tools, start, stop, syncScopes, status };
 }

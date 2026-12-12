@@ -1,8 +1,7 @@
-// LOR-778: where everything stateful of one installation is, read from the installation itself. On the compose profile `assistant render` writes
+// LOR-778: where everything stateful of one installation is, read from the installation itself. `assistant render` writes
 // `<state>/compose.env`, which names the directories (`ASSISTANT_DATA`, `ASSISTANT_PUSH_STATE`, `ASSISTANT_SKILLS`, `ASSISTANT_ARTIFACTS`, the two
 // homes, the tenant and the credentials), so a backup and a restore never re-derive a path another part of the product also derives: they read the
-// file the project itself runs from. The same shape is built for the one-time import of this box's devbox layout (`devbox.mjs`), whose paths come
-// from `install.env`, the environment and the tenant file instead.
+// file the project itself runs from.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parse as parseYaml } from "yaml";

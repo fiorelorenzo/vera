@@ -57,20 +57,20 @@ export function guardedPs({ socket, project, timeoutMs = 10_000 }) {
 }
 
 /** The compose services this tenant is expected to be running; each guard starts with the service it serves, under its profile. */
-export function expectedServices(tenant, { home = homedir(), repoRoot, tenantDir, clientsDir, installEnv }) {
-  const values = serviceValues(tenant, { repo: repoRoot, home, tenantDir, clientsDir, installEnv });
+export function expectedServices(tenant, { clientsDir }) {
+  const values = serviceValues(tenant, { clientsDir });
   // LOR-766: and the containers of the servers the tenant has the install host (the Google accounts, OpenWA, Telegram's server and its gate).
   return [...profilesFor(tenant, values).flatMap((name) => (name === "browser-broker" ? [name, "docker-guard"] : name === "dispatch" ? [name, "docker-guard-agents", "agents-probe"] : name === "settings" ? [name, "docker-guard-settings"] : name === "self-monitor" ? [name, "docker-guard-monitor"] : [name])), ...hostedServices(tenant)];
 }
 
 /**
  * @param {import("@assistant/core/tenant.mjs").Tenant} tenant
- * @param {{ compose: string, outDir?: string, home?: string, repoRoot: string, tenantDir: string, clientsDir: string, installEnv: string, psFn?: typeof defaultPs }} args
+ * @param {{ compose: string, outDir?: string, home?: string, clientsDir: string, psFn?: typeof defaultPs }} args
  * @returns {{ name: string, status: "pass" | "fail", reason?: string }[]}
  */
-export function checkComposeServices(tenant, { compose, outDir, home = homedir(), repoRoot, tenantDir, clientsDir, installEnv, psFn = defaultPs }) {
+export function checkComposeServices(tenant, { compose, outDir, home = homedir(), clientsDir, psFn = defaultPs }) {
   const state = outDir ?? join(home, ".local", "state", "assistant", tenant.id);
-  return judgeComposeServices(tenant, psFn({ compose, outDir: state }), { home, repoRoot, tenantDir, clientsDir, installEnv });
+  return judgeComposeServices(tenant, psFn({ compose, outDir: state }), { clientsDir });
 }
 
 /** What an unhealthy container of the project means for a person (LOR-816): these are the containers whose health is a path a host firewall used to cut. */
@@ -82,10 +82,10 @@ const UNHEALTHY_MEANS = {
 };
 
 /** The verdicts, given what `ps` saw (`null` when compose could not be asked). */
-export function judgeComposeServices(tenant, seen, { home = homedir(), repoRoot, tenantDir, clientsDir, installEnv }) {
+export function judgeComposeServices(tenant, seen, { clientsDir }) {
   // The door the head is reached at (LOR-779) is there on an installation that has had its first update or was made with one, and not on an older one: a door that exists must be running,
   // and a head nobody can reach because its door is gone fails the ingress check, which asks for the head where a person does.
-  const wanted = [...expectedServices(tenant, { home, repoRoot, tenantDir, clientsDir, installEnv }), ...(seen?.has("head-switch") ? ["head-switch"] : [])];
+  const wanted = [...expectedServices(tenant, { clientsDir }), ...(seen?.has("head-switch") ? ["head-switch"] : [])];
   if (seen === null) return wanted.map((name) => ({ name: `assistant-${name}`, status: "fail", reason: "docker compose could not be asked" }));
   return wanted.map((name) => {
     const row = seen.get(name);

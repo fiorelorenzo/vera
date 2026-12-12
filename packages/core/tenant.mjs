@@ -113,8 +113,7 @@ const PwaSchema = z
     name: translatable(),
     shortName: translatable(),
     /** Optional: what the manifest and the page's description meta say about the product, for
-     *  the person reading it. Unset, it is `persona.description`, which is what a tenant that
-     *  predates this field has always shown. */
+     *  the person reading it. Unset, it is `persona.description`. */
     description: translatable().optional(),
     themeColor: nonEmpty(),
     backgroundColor: nonEmpty(),
@@ -915,52 +914,48 @@ const FeaturesSchema = z
     inboxPush: z.boolean(),
     budgetGuard: z.boolean(),
     meilisearch: z.boolean(),
-    // LOR-497: the self-learning skills loop (`assistant-skills.service`): a git repo of skills
+    // LOR-497: the self-learning skills loop (`skills` service): a git repo of skills
     // the head hot-reloads, a service that reflects after conversations, and the owner's skills
-    // tools. Defaults to false so every tenant that predates it keeps loading and renders
-    // nothing new; it needs the `skills` block and the `SKILLS_API_KEY` credential.
+    // tools. Defaults to false; it needs the `skills` block and the `SKILLS_API_KEY` credential.
     skills: z.boolean().default(false),
-    // LOR-560: `assistant-routine-notify.service`, the poller that tells the owner what his
+    // LOR-560: `routine-notify` service, the poller that tells the owner what his
     // scheduled chats did (`packages/routine-notify`). Default false. It posts through the inbox
     // route as one user per pass: it runs once per inbox sender.
     routineNotify: z.boolean().default(false),
-    // LOR-560: `assistant-watch.service`, the URL and price watcher (`packages/watch-mcp`).
-    // Default false. Needs a `watch` server entry (the loopback URL the unit binds), the
+    // LOR-560: `watch` service, the URL and price watcher (`packages/watch-mcp`).
+    // Default false. Needs a `watch` server entry (the loopback URL the service binds), the
     // `WATCH_API_KEY` credential (its bearer) and one inbox user (its alerts are posted as him).
     watch: z.boolean().default(false),
-    // LOR-545: `assistant-pages.service`, the saved drafts and documents with version-checked
+    // LOR-545: `pages` service, the saved drafts and documents with version-checked
     // writes (`packages/pages-mcp`). Default false. Needs a `pages` server entry (the loopback
-    // URL the unit binds) and the `PAGES_API_KEY` credential (its bearer). No inbox user.
+    // URL the service binds) and the `PAGES_API_KEY` credential (its bearer). No inbox user.
     pages: z.boolean().default(false),
     // LOR-617: the head's Artifacts page (`/artifacts`): the sketches, options and diagrams an agent
     // publishes into the tenant's artifacts directory (`artifacts.dir`), opened full screen in a
     // sandboxed frame, plus the push for a new one. On: render mounts that directory read-only into
     // the head and writes `TENANT_ARTIFACTS_DIR`; the escalation service watches it and pushes
-    // (so the push needs `escalation`; the page does not). Default false so every tenant file that
-    // predates it loads unchanged and renders nothing new.
-    // LOR-649: also `assistant-artifacts.service`, the one writer of that directory, with an HTTP API
+    // (so the push needs `escalation`; the page does not). Default false.
+    // LOR-649: also `artifacts` service, the one writer of that directory, with an HTTP API
     // and an MCP endpoint over it (`packages/artifacts`). On, it needs an `artifacts` server entry
-    // (the loopback URL the unit binds) and the `ARTIFACTS_API_KEY` credential (its bearer).
+    // (the loopback URL the service binds) and the `ARTIFACTS_API_KEY` credential (its bearer).
     artifacts: z.boolean().default(false),
     // The browser panel in the head: a fixed, collapsible right panel with every browser profile of the tenant, its
     // tabs, the picture of the tab in front and each tab's navigation history, live, replacing the per-profile browser
-    // card in the chat (`assistant-browser-live.service`, `packages/browser-guard/live-server.mjs`). Default false so
-    // every tenant file that predates it loads unchanged and keeps the card; needs `browser`, `escalation` and `dispatch`, and an `owner` on every browser mount.
+    // card in the chat (`browser-live` service, `packages/browser-guard/live-server.mjs`). Default false;
+    // needs `browser`, `escalation` and `dispatch`, and an `owner` on every browser mount.
     browserPanel: z.boolean().default(false),
-    // LOR-634..636: the Settings area of the head and the host service behind it (`assistant-settings.service`,
+    // LOR-634..636: the Settings area of the head and the service behind it (`settings` service,
     // `packages/settings`): an admin changes features, voices, connectors, credentials, roles and the appearance from
     // the head, every change is a commit in the tenant's own history with its author and an undo, and the service
-    // applies what needs a render, a sync or a restart. Default false so every tenant file that predates it loads
-    // unchanged and renders nothing new; needs the `SETTINGS_API_KEY` credential (the head's bearer to the service).
+    // applies what needs a render, a sync or a restart. Default false; needs the `SETTINGS_API_KEY` credential (the head's bearer to the service).
     settings: z.boolean().default(false),
     // The subscription proxy (`packages/core/subscription-proxy.mjs`, a container of the compose project): the Claude and ChatGPT plans
     // an administrator signs in from the Accounts area of Settings, served to the head with no API key. A `subscription` provider needs
     // it (its endpoint points at the proxy); it may also run with no provider yet, so an account can be signed in first. Default false
-    // so every tenant file that predates it loads unchanged (docs/servers/subscription-proxy.md).
+    // (docs/servers/subscription-proxy.md).
     subscriptionProxy: z.boolean().default(false),
     // LOR-762: quick prompts under the greeting of the new chat screen, written for each person from their own conversations, open runs,
-    // schedules and memory by a background job of the head (docs/design/brief-quick-prompts.md). Default false so every tenant file that
-    // predates it loads unchanged; with it off the screen shows no prompts and nothing runs.
+    // schedules and memory by a background job of the head (docs/design/brief-quick-prompts.md). Default false; with it off the screen shows no prompts and nothing runs.
     quickPrompts: z.boolean().default(false),
     // LOR-1015: the root voice's animated face (`brand/face.mjs`, the head's `Face`). On by default, since every installation's root
     // voice gets one (`docs/design/DECISIONS.md`, 2026-12-01); off, the head draws the mark as before and no person is offered the
@@ -968,8 +963,7 @@ const FeaturesSchema = z
     face: z.boolean().default(true),
     // LOR-783: the installation checks itself every minute (`doctor`'s container, ingress and connector checks) and pushes the owner once when
     // something breaks (two checks in a row) and once when it works again, with the check's own words; Settings shows the last result. Default
-    // false so every tenant file that predates it loads unchanged. It runs as `assistant-self-monitor` (a compose service; on a devbox a timer
-    // that asks `docker compose`), and it needs `access.ownerUserId`, the person whose devices it pushes to, to say anything.
+    // false. It runs as the `self-monitor` compose service, and it needs `access.ownerUserId`, the person whose devices it pushes to, to say anything.
     selfMonitor: z.boolean().default(false),
   })
   .strict();
@@ -1034,26 +1028,14 @@ export function loopbackServerPort(server) {
 import { REPO_HOST_PATTERN, parseRepoUrl } from "./repo-url.mjs";
 import { IngressSchema, ContainerHarnessSchema, MemorySchema, checkComposeProfile } from "./compose-profile.mjs";
 
-// Where and how this tenant's installation runs (LOR-641, LOR-1126). Vera has one way to run: the compose installation. Every service of the product is a compose service, a
-// reverse proxy of its own terminates TLS (`ingress`), and the harness is `container` (or `none`). The host profiles that came before it (`tunnel`: `systemd --user` units and a
-// cloudflared unit on the box, `ec2-nginx`: nginx and a system unit) are gone, and a tenant file that names one fails to load and says to use `compose`.
-const REMOVED_PROFILE = (value) => `deploy.profile "${value}" was removed (LOR-1126): Vera runs only as a compose installation. Set deploy.profile to "compose" (or delete the key: it is the default) and read docs/install.md for what changes.`;
+// Where and how this tenant's installation is reached (LOR-641, LOR-1126). Vera has one way to run, the compose installation: every service of the product is a compose service and a
+// reverse proxy of its own terminates TLS (`ingress`).
 const DeploySchema = z
   .object({
-    profile: z
-      .enum(["compose"], { error: (issue) => (issue.code === "invalid_value" ? REMOVED_PROFILE(issue.input) : undefined) })
-      .default("compose"),
     // How the head is reached from outside the box; unset means `{ kind: acme }`.
     ingress: IngressSchema.optional(),
-    // LOR-1126: kept in the shape only so the file that still names it fails to load with words that say what to do: it named a host path of the `ec2-nginx` profile, which a container does not have.
-    credentialRoot: z.any().optional().describe("Removed (LOR-1126): it named a host path of the ec2-nginx profile. A tenant file that names it does not load."),
   })
-  .strict()
-  .superRefine((deploy, ctx) => {
-    if (deploy.credentialRoot !== undefined) {
-      ctx.addIssue({ code: "custom", path: ["credentialRoot"], message: "deploy.credentialRoot was removed (LOR-1126): it named a host path, which a container does not have. Each credential file is kept under <clients dir>/<tenant>/ and every service is given its own copy. Delete the key deploy.credentialRoot from tenant.yaml." });
-    }
-  });
+  .strict();
 
 // A relative credential ref (either form) containing a `..` path segment: refused at load
 // time regardless of which root it eventually resolves under (LOR-414), since the whole point
@@ -1285,9 +1267,6 @@ const RoleSchema = z
     models: z.array(nonEmpty()).default([]),
     // LOR-1120: how far this role's members may loosen the approval of their assignments (`approval.mjs`). Refused on the admin role.
     approval: ApprovalCapSchema.optional(),
-    // Removed (LOR-1111): omp is the only coding agent, so a role no longer lists which ones its members may use. A tenant file that names either key does not load (`removedAgentKey`).
-    agents: z.any().optional().describe("Removed (LOR-1111): omp is the only coding agent, so there is no agent to enable, default or choose. A tenant file that names it does not load."),
-    defaultAgent: z.any().optional().describe("Removed (LOR-1111): omp is the only coding agent, so there is no agent to enable, default or choose. A tenant file that names it does not load."),
   })
   .strict();
 
@@ -1308,9 +1287,6 @@ const MemberAccessSchema = z
     models: z.array(nonEmpty()).default([]),
     // LOR-1120: as `roles[].approval`.
     approval: ApprovalCapSchema.optional(),
-    // Removed (LOR-1111): as `roles[].agents`.
-    agents: z.any().optional().describe("Removed (LOR-1111): omp is the only coding agent, so there is no agent to enable, default or choose. A tenant file that names it does not load."),
-    defaultAgent: z.any().optional().describe("Removed (LOR-1111): omp is the only coding agent, so there is no agent to enable, default or choose. A tenant file that names it does not load."),
   })
   .strict();
 
@@ -1504,26 +1480,13 @@ function checkAccess(tenant, ctx) {
 }
 
 // LOR-832: a screen handoff is a tool of the browser mount that drives the profile (`--handoff-tools`, `browser-guard/handoff-tools.mjs`), not a server
-// of its own. A tenant that still declares the old `handoff-<name>` server (the dispatch service's `/handoff/<profile>` on loopback) is refused with the
-// way across; and a mount that turns the tools on must be able to reach the dispatch service the way `dispatch` does, for the profile it drives.
+// of its own: a mount that turns the tools on must be able to reach the dispatch service the way `dispatch` does, for the profile it drives.
 const HANDOFF_PROFILE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 function checkHandoffMounts(tenant, ctx) {
   const issue = (path, message) => ctx.addIssue({ code: "custom", path, message });
   const dispatch = tenant.servers.find((server) => server.name === "dispatch");
   for (const [index, server] of tenant.servers.entries()) {
-    if (server.transport.kind === "streamable-http") {
-      let path = "";
-      try {
-        const url = new URL(server.transport.url);
-        if (url.hostname === "127.0.0.1") path = url.pathname;
-      } catch {
-        /* a url the transport check already refused */
-      }
-      if (path.startsWith("/handoff/")) {
-        issue(["servers", index], `server "${server.name}" is a screen-handoff server (${path}), which is no longer a kind of server: remove it and add "${HANDOFF_TOOLS_FLAG}" to the args of the browser mount that drives that profile, before the "--" (docs/tenants.md, "Handoff servers: migrating an existing tenant")`);
-      }
-      continue;
-    }
+    if (server.transport.kind === "streamable-http") continue;
     if (!offersHandoff(server)) continue;
     if (!isBrowserMount(server.name)) {
       issue(["servers", index, "transport", "args"], `"${HANDOFF_TOOLS_FLAG}" belongs to a browser mount (a server named "browser" or "browser-<profile>"), not to "${server.name}"`);
@@ -1723,17 +1686,6 @@ const LocaleSchema = z.preprocess(
     }),
 );
 
-/** The words of the refusal when a tenant file still names a key the GitHub App replaced (LOR-813): which key, what replaced it, and what to delete from the file and from the credentials. */
-function removedKeyMessage(key, credential) {
-  const named = typeof credential === "string" && credential !== "" ? ` and the credential it names ("${credential}", in \`credentials\` and in the credentials directory)` : "";
-  return `${key} was replaced by the GitHub App (LOR-813): each person connects their own GitHub from Settings and no token or key is kept for the installation. Delete the key ${key}${named} from tenant.yaml.`;
-}
-
-/** The words of the refusal when a tenant file still names a key that chose among coding agents (LOR-1111): omp is the only one, so there is nothing to choose and the key is to be deleted. */
-function removedAgentKeyMessage(key) {
-  return `${key} was removed (LOR-1111): omp is the only coding agent, so there is no agent to enable, default or choose. Delete the key ${key} from tenant.yaml.`;
-}
-
 // LOR-1125: what the coding agent does in an assignment, set here and edited in Settings, never read from a machine: the model of each of its roles (a model of `models.providers[]`, as
 // `<provider id>/<model id>`, one the agent can reach: `omp-config.mjs`), the thinking level, its memory, the installation's standing instructions for it and the skills it may not use. The run's
 // `config.yml` is built from this block each time a run starts, so a change applies to the next run. Every field has a default, so the block is only written to change one.
@@ -1773,10 +1725,6 @@ const DispatchAgentSchema = z
 // one-line description (`.describe`) so a settings screen can be generated from this schema.
 export const DispatchSettingsSchema = z
   .object({
-    // Removed (LOR-1111): omp is the only coding agent. A tenant file that names one of these three keys does not load.
-    harnesses: z.any().optional().describe("Removed (LOR-1111): omp is the only coding agent, so there is no agent to enable, default or choose. A tenant file that names it does not load."),
-    defaultHarness: z.any().optional().describe("Removed (LOR-1111): omp is the only coding agent, so there is no agent to enable, default or choose. A tenant file that names it does not load."),
-    claudeConfigDir: z.any().optional().describe("Removed (LOR-1111): omp is the only coding agent, so there is no agent to enable, default or choose. A tenant file that names it does not load."),
     worktreeRoot: nonEmpty()
       .default("~/.local/state/agent-pickup/worktrees")
       .describe("Directory under which each run's git worktree is created, as <root>/<repo>/<name>."),
@@ -1799,8 +1747,6 @@ export const DispatchSettingsSchema = z
         z
           .object({
             url: nonEmpty().describe("The repository's https address, https://<host>/<owner>/<repository>."),
-            // LOR-813: kept in the shape only so the file that still names it fails to load with words that say what to do (the superRefine of `DispatchSettingsSchema`).
-            credential: z.any().optional().describe("Removed (LOR-813): the GitHub App replaced a repository's own key. A tenant file that names it does not load."),
             roles: z
               .array(nonEmpty())
               .min(1)
@@ -1817,14 +1763,9 @@ export const DispatchSettingsSchema = z
       )
       .default([])
       .describe("Repositories the installation clones into the first of repoRoots and keeps fetched, added from the Settings area; each is offered to a run like any other repository."),
-    // LOR-813: kept in the shape only so the file that still names it fails to load with words that say what to do (the superRefine below).
-    github: z.any().optional().describe("Removed (LOR-813): each person connects their own GitHub to the installation's GitHub App from Settings. A tenant file that names it does not load."),
     branchPrefix: nonEmpty()
       .default("dispatch")
       .describe("Prefix of the branch each run works on, e.g. dispatch/lor-12."),
-    // Removed (LOR-1120): a run never pushes but its own branch, whatever anyone chooses, and how it asks for approval is each person's own setting.
-    protectedBranches: z.any().optional().describe("Removed (LOR-1120): a run pushes its own branch and no other, so there is no list of branches to protect. A tenant file that names it does not load."),
-    askBeforeRisky: z.any().optional().describe("Removed (LOR-1120): how an assignment asks for approval is each person's own setting, and `dispatch.approval` is the one everybody starts from. A tenant file that names it does not load."),
     // LOR-1120: what a person's assignments ask for until they choose otherwise (`approval.mjs`). Each person's own choice, bounded by their role, replaces it field by field.
     approval: z
       .object({
@@ -1843,7 +1784,6 @@ export const DispatchSettingsSchema = z
       .max(1440)
       .default(30)
       .describe("How long a run waits for the owner's answer to a permission question before treating it as a no."),
-    sandbox: z.any().optional().describe("Removed (LOR-1127): every assignment runs in a container of the worker image, so there is no sandbox to choose. A tenant file that names it does not load."),
     eventsMaxBytes: z
       .number()
       .int()
@@ -1891,17 +1831,6 @@ export const DispatchSettingsSchema = z
   })
   .strict()
   .superRefine((d, ctx) => {
-    if (d.sandbox !== undefined) ctx.addIssue({ code: "custom", path: ["sandbox"], message: "dispatch.sandbox was removed (LOR-1127): every assignment runs in a container of the worker image, so there is no sandbox to choose. Delete the key dispatch.sandbox from tenant.yaml." });
-    for (const key of ["protectedBranches", "askBeforeRisky"]) {
-      if (d[key] !== undefined) ctx.addIssue({ code: "custom", path: [key], message: `dispatch.${key} was removed (LOR-1120): a run pushes its own branch and no other, and how an assignment asks for approval is each person's own setting, started from dispatch.approval. Delete the key dispatch.${key} from tenant.yaml.` });
-    }
-    for (const key of ["harnesses", "defaultHarness", "claudeConfigDir"]) {
-      if (d[key] !== undefined) ctx.addIssue({ code: "custom", path: [key], message: removedAgentKeyMessage(`dispatch.${key}`) });
-    }
-    // LOR-813: the two keys of the earlier connection (LOR-781) and of the per-repository keys (LOR-794) are gone, not migrated: a file that names one fails to load and says what to delete.
-    if (d.github !== undefined) {
-      ctx.addIssue({ code: "custom", path: ["github"], message: removedKeyMessage("dispatch.github", d.github?.credential) });
-    }
     for (const [index, repo] of d.repos.entries()) {
       // LOR-940: a repository is shared with roles (or everyone) or owned by people, never both.
       if (repo.owners !== undefined && repo.roles !== undefined) {
@@ -1909,9 +1838,6 @@ export const DispatchSettingsSchema = z
       }
       if (repo.owners !== undefined && new Set(repo.owners).size !== repo.owners.length) {
         ctx.addIssue({ code: "custom", path: ["repos", index, "owners"], message: `dispatch.repos[${index}].owners names the same person twice` });
-      }
-      if (repo.credential !== undefined) {
-        ctx.addIssue({ code: "custom", path: ["repos", index, "credential"], message: removedKeyMessage(`dispatch.repos[${index}].credential`, repo.credential) });
       }
     }
     // LOR-794: an address is judged by the one parser (https, GitHub or the configured host, `<host>/<owner>/<repo>`), and a repository's
@@ -1967,7 +1893,7 @@ export const TenantSchema = z
     secrets: z.record(z.string().regex(SECRET_NAME, "a secret is named in lowercase letters, digits and hyphens"), SecretSchema).optional(),
     // How long the escalation service keeps the gates it holds (`packages/harness-local/gate-broker.mjs`):
     // a question nobody answers is closed as expired after `pendingTtlHours`, an answered one is
-    // deleted after `resolvedTtlDays`. Defaults keep an existing tenant file loading unchanged.
+    // deleted after `resolvedTtlDays`.
     gates: z
       .object({
         pendingTtlHours: z.number().int().min(1).max(720).default(48).describe("Hours before an unanswered question is closed as expired."),
@@ -1982,7 +1908,7 @@ export const TenantSchema = z
     containerBrowser: ContainerBrowserSchema.optional(),
     // The credentials the coding agents run with. Optional; see `compose-profile.mjs`.
     containerHarness: ContainerHarnessSchema.optional(),
-    // v6 (LOR-413/414, LOR-1126): the deploy profile, `compose` and nothing else. `.prefault({})` so a tenant file with no `deploy:` block parses as `{ profile: "compose" }`.
+    // How the installation is reached (`ingress`). A tenant file with no `deploy:` block parses as `{}`.
     deploy: DeploySchema.prefault({}),
     // LOR-405: the tokens->userId map render-env.mjs renders for the fork's inbox push route.
     // Optional, same as a tenant with `features.inboxPush: false` and no dispatch layer next
@@ -2005,8 +1931,7 @@ export const TenantSchema = z
     // credit cap's.
     spend: SpendSchema.optional(),
     // LOR-418: the tenant's own roles (names, per-feature grants, admin capabilities, member
-    // emails). `.default([])` so every tenant file that predates the field keeps loading with
-    // no roles, exactly the shape a `sync-roles` run interprets as "nothing to assert".
+    // emails). No roles is the shape a `sync-roles` run interprets as "nothing to assert".
     roles: z.array(RoleSchema).default([]),
     // LOR-634: the Settings service (`features.settings`).
     settings: SettingsSchema.prefault({}),
@@ -2109,9 +2034,6 @@ export const TenantSchema = z
         if (whoKind(grant.who) === "role" && !roleNames.has(roleNameOf(grant.who))) ctx.addIssue({ code: "custom", path: ["models", "providers", index, "grants", at, "who"], message: `provider "${provider.id}" grants to "${grant.who}", but no role is called "${roleNameOf(grant.who)}"` });
       }
     }
-    // LOR-1111: the per-role list of coding agents is gone, not migrated: a file that names one fails to load and says what to delete.
-    for (const [index, role] of tenant.roles.entries()) for (const key of ["agents", "defaultAgent"]) if (role[key] !== undefined) ctx.addIssue({ code: "custom", path: ["roles", index, key], message: removedAgentKeyMessage(`roles[${index}].${key}`) });
-    for (const key of ["agents", "defaultAgent"]) if (tenant.access.member[key] !== undefined) ctx.addIssue({ code: "custom", path: ["access", "member", key], message: removedAgentKeyMessage(`access.member.${key}`) });
     const paletteHues = new Set(Object.keys(tenant.brand.palette));
 
     if (!paletteHues.has(tenant.brand.mark.hue)) {
@@ -2341,9 +2263,9 @@ export const TenantSchema = z
       }
       const watch = tenant.servers.find((s) => s.name === "watch");
       if (!watch) {
-        ctx.addIssue({ code: "custom", path: ["servers"], message: 'features.watch requires a server named "watch" (its loopback URL is the port the unit binds)' });
+        ctx.addIssue({ code: "custom", path: ["servers"], message: 'features.watch requires a server named "watch" (its loopback URL is the port the service binds)' });
       } else if (!loopbackServerPort(watch)) {
-        ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "watch" must be streamable-http on http://127.0.0.1:<port>/mcp, the only address the unit binds' });
+        ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "watch" must be streamable-http on http://127.0.0.1:<port>/mcp, the only address the service binds' });
       } else if (watch.auth.kind !== "header" || watch.auth.ref !== "WATCH_API_KEY" || watch.healthcheck?.tool !== "watch_list") {
         ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "watch" must use header auth with ref WATCH_API_KEY and healthcheck tool watch_list, so doctor can prove it with a real call' });
       } else {
@@ -2360,9 +2282,9 @@ export const TenantSchema = z
       }
       const pages = tenant.servers.find((s) => s.name === "pages");
       if (!pages) {
-        ctx.addIssue({ code: "custom", path: ["servers"], message: 'features.pages requires a server named "pages" (its loopback URL is the port the unit binds)' });
+        ctx.addIssue({ code: "custom", path: ["servers"], message: 'features.pages requires a server named "pages" (its loopback URL is the port the service binds)' });
       } else if (!loopbackServerPort(pages)) {
-        ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "pages" must be streamable-http on http://127.0.0.1:<port>/mcp, the only address the unit binds' });
+        ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "pages" must be streamable-http on http://127.0.0.1:<port>/mcp, the only address the service binds' });
       } else if (pages.auth.kind !== "header" || pages.auth.ref !== "PAGES_API_KEY" || pages.healthcheck?.tool !== "page_list") {
         ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "pages" must use header auth with ref PAGES_API_KEY and healthcheck tool page_list, so doctor can prove it with a real call' });
       } else {
@@ -2382,9 +2304,9 @@ export const TenantSchema = z
       }
       const artifacts = tenant.servers.find((s) => s.name === "artifacts");
       if (!artifacts) {
-        ctx.addIssue({ code: "custom", path: ["servers"], message: 'features.artifacts requires a server named "artifacts" (its loopback URL is the port the unit binds)' });
+        ctx.addIssue({ code: "custom", path: ["servers"], message: 'features.artifacts requires a server named "artifacts" (its loopback URL is the port the service binds)' });
       } else if (!loopbackServerPort(artifacts)) {
-        ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "artifacts" must be streamable-http on http://127.0.0.1:<port>/mcp, the only address the unit binds' });
+        ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "artifacts" must be streamable-http on http://127.0.0.1:<port>/mcp, the only address the service binds' });
       } else if (artifacts.auth.kind !== "header" || artifacts.auth.ref !== ARTIFACTS_CREDENTIAL || artifacts.healthcheck?.tool !== "list_artifacts") {
         ctx.addIssue({ code: "custom", path: ["servers"], message: `server "artifacts" must use header auth with ref ${ARTIFACTS_CREDENTIAL} and healthcheck tool list_artifacts, so doctor can prove it with a real call` });
       } else {
@@ -2405,30 +2327,6 @@ export const TenantSchema = z
   .superRefine(checkComposeProfile);
 
 /** @typedef {z.infer<typeof TenantSchema>} Tenant */
-
-// Values a tenant file written for an earlier release still carries. They are refused with the rename
-// rather than accepted as an alias (a second spelling would live forever) or left to a bare enum error.
-const RENAMED_VALUES = [
-  { path: "brand.mark.glyph", from: "vera", to: "check" },
-  { path: "voices[].avatar.glyph", from: "vera", to: "check" },
-];
-
-function renamedValues(parsed) {
-  const found = [];
-  const at = (obj, keys) => keys.reduce((o, k) => (o && typeof o === "object" ? o[k] : undefined), obj);
-  for (const { path, from, to } of RENAMED_VALUES) {
-    if (path.includes("[]")) {
-      const [list, ...rest] = path.split("[].");
-      const items = at(parsed, list.split("."));
-      (Array.isArray(items) ? items : []).forEach((item, i) => {
-        if (at(item, rest.join(".").split(".")) === from) found.push({ path: `${list}[${i}].${rest.join(".")}`, from, to });
-      });
-    } else if (at(parsed, path.split(".")) === from) {
-      found.push({ path, from, to });
-    }
-  }
-  return found;
-}
 
 /**
  * Reads and validates `<dir>/tenant.yaml`.
@@ -2470,49 +2368,6 @@ export function parseTenantText(raw, label = "tenant.yaml") {
     throw new Error(`tenant.yaml: ${filePath} is not valid YAML (${err.message})`);
   }
 
-  if (parsed && typeof parsed === "object" && parsed.features && typeof parsed.features === "object" && "adminPanel" in parsed.features) {
-    throw new Error(`tenant.yaml: ${filePath} features.adminPanel: the LibreChat admin panel was removed (the head's Settings area replaces it); delete the line and the ADMIN_PANEL_SESSION_SECRET credential`);
-  }
-
-  const renamed = renamedValues(parsed);
-  if (renamed.length) {
-    throw new Error(renamed.map((r) => `tenant.yaml: ${filePath} ${r.path}: "${r.from}" was renamed "${r.to}"; edit the tenant file (the tenants repository and the code that reads it change in the same step)`).join("\n"));
-  }
-
-  // retired (LOR-673, LOR-674): `features.answerFromHead` and `gates.publicUrl` are accepted and dropped, so a tenant file that
-  // still names them loads: the head's own question path is the only one, and there is no gate page left to serve on a public
-  // hostname. Delete the lines when convenient.
-  if (parsed && typeof parsed === "object") {
-    if (parsed.features && typeof parsed.features === "object") delete parsed.features.answerFromHead;
-    if (parsed.gates && typeof parsed.gates === "object") delete parsed.gates.publicUrl;
-  }
-  // retired (LOR-920): the prompt's rules and profile are each person's own always-on files in their library, so `rulesFile`,
-  // `profileFile` and `corpus` no longer name anything the render reads. A file that still names them loads with a warning
-  // (LOR-925 turns the warning into a refusal), and what it named is kept on `tenant.retiredFiles` for the skills service's one-time
-  // copy of the two prompt files into the owner's library (`packages/skills/migrate-libraries.mjs`).
-  const retiredFiles = {};
-  if (parsed && typeof parsed === "object") {
-    for (const field of Object.keys(RETIRED_PROMPT_FIELDS)) {
-      if (typeof parsed[field] === "string") retiredFiles[field] = parsed[field];
-      if (field in parsed) {
-        delete parsed[field];
-        const note = `tenant.yaml: ${filePath} ${field}: ${RETIRED_PROMPT_FIELDS[field]}`;
-        if (!WARNED.has(note)) {
-          WARNED.add(note);
-          console.warn(`${note}; delete the line (a later release refuses a tenant file that still names it, LOR-925)`);
-        }
-      }
-    }
-    // `skills.groups` (voices that might share a skill without asking) has no effect since the libraries: warned and dropped the same way.
-    if (parsed.skills && typeof parsed.skills === "object" && "groups" in parsed.skills) {
-      delete parsed.skills.groups;
-      const note = `tenant.yaml: ${filePath} skills.groups: it no longer has any effect, a skill is for the voices it names and only its person widens that`;
-      if (!WARNED.has(note)) {
-        WARNED.add(note);
-        console.warn(`${note}; delete the line (a later release refuses a tenant file that still names it, LOR-925)`);
-      }
-    }
-  }
   const result = TenantSchema.safeParse(parsed, { error: fieldMessage });
   if (!result.success) {
     const issues = withoutShadowedIssues(result.error.issues);
@@ -2521,15 +2376,5 @@ export function parseTenantText(raw, label = "tenant.yaml") {
     throw Object.assign(new Error(messages.join("\n")), { issues: issues.map((issue) => ({ path: issue.path, message: issue.message })) });
   }
 
-  // Not enumerable, so a copy of the tenant (a serialisation, a spread) is the tenant the schema describes.
-  Object.defineProperty(result.data, "retiredFiles", { value: Object.freeze(retiredFiles), enumerable: false });
   return result.data;
 }
-
-/** The fields the render no longer reads, and what to tell a tenant file that still names one (each warning is given once per file and field). */
-const RETIRED_PROMPT_FIELDS = Object.freeze({
-  rulesFile: "the rules moved into the owner's library (rules/rules.md); the skills service copied this file there when it started",
-  profileFile: "the profile moved into the owner's library (rules/profile.md); the skills service copied this file there when it started",
-  corpus: "the corpus is no longer read: the prompt's rules and profile come from each person's own library",
-});
-const WARNED = new Set();

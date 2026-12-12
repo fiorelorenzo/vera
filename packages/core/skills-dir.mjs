@@ -11,8 +11,8 @@ export function skillsDirFor(tenant, home = homedir()) {
   return configured === "~" || configured.startsWith("~/") ? join(home, configured.slice(1)) : configured;
 }
 
-// The home the skills service resolves `~` against: the services' home on the compose profile (`ASSISTANT_SVC_HOME`, else the
-// directory called `home` beside the administrator's, as `composeProfileLines` defaults it), the process's own elsewhere.
-export function skillsHomeFor(tenant, env = process.env, home = homedir()) {
-  return tenant.deploy?.profile === "compose" ? (env.ASSISTANT_SVC_HOME ?? join(dirname(home), "home")) : home;
+// The home the skills service resolves `~` against: the services' home (`ASSISTANT_SVC_HOME`, else the
+// directory called `home` beside the administrator's, as `composeProfileLines` defaults it).
+export function skillsHomeFor(env = process.env, home = homedir()) {
+  return env.ASSISTANT_SVC_HOME ?? join(dirname(home), "home");
 }

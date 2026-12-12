@@ -69,7 +69,7 @@ import { AGENT_CHANNELS, AGENT_SOCKETS_ENV } from "@assistant/core/agent-sockets
 import { listenOnSocket } from "@assistant/memory/socket-listener.mjs";
 
 const HOST = "127.0.0.1";
-// Overridable so a test starts its own instance without touching the live `assistant-dispatch.service`.
+// Overridable so a test starts its own instance without touching the live `dispatch` service.
 const SERVED_TENANT = loadTenant(tenantDir());
 const PORT = dispatchPort(SERVED_TENANT.dispatch);
 

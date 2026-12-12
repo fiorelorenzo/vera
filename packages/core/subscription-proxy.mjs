@@ -130,21 +130,17 @@ export function ownerOfNote(note) {
 }
 
 /**
- * `{ owner, name, grants, holders, legacy }` of an account's note, or null when it is not ours (unassigned). `grants` are who it is given to and
- * with which models (`[{ who, models }]`); `holders` are their `who`s. A note from before the pool names its connector alone (`legacy`: the
- * account carries the connector's person prefix, not its own, and is the connector's for every model).
+ * `{ owner, name, grants, holders }` of an account's note, or null when it is not ours (unassigned, or not a pool note). `grants` are who it is given to and
+ * with which models (`[{ who, models }]`); `holders` are their `who`s.
  */
 export function poolOfNote(note) {
   const owner = ownerOfNote(note);
   if (owner === null) return null;
   const value = JSON.parse(note);
-  if ((value.v === 2 || value.v === 3) && Array.isArray(value.g)) {
-    const grants = normalizeGrants(value.g);
-    const name = typeof value.n === "string" && value.n.trim() !== "" ? value.n.trim().slice(0, MAX_ACCOUNT_NAME) : null;
-    return { owner, name, grants, holders: grants.map((grant) => grant.who), legacy: false };
-  }
-  const grants = owner.email === null ? [] : normalizeGrants([{ who: owner.email, models: [ALL_MODELS] }]);
-  return { owner, name: null, grants, holders: grants.map((grant) => grant.who), legacy: true };
+  if (!((value.v === 2 || value.v === 3) && Array.isArray(value.g))) return null;
+  const grants = normalizeGrants(value.g);
+  const name = typeof value.n === "string" && value.n.trim() !== "" ? value.n.trim().slice(0, MAX_ACCOUNT_NAME) : null;
+  return { owner, name, grants, holders: grants.map((grant) => grant.who) };
 }
 
 const q = (value) => JSON.stringify(String(value));

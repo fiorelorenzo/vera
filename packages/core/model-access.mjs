@@ -58,22 +58,22 @@ export const allowsModel = (granted, model) => granted !== null && (granted.all 
  */
 export function providerGrants(tenant, provider) {
   const own = Array.isArray(provider.grants) ? provider.grants : [];
-  const legacy = [];
+  const fromRoles = [];
   const fromList = (who, refs) => {
     const ids = [];
     for (const ref of Array.isArray(refs) ? refs : []) {
       if (ref === ALL_MODELS) {
-        legacy.push({ who, models: [ALL_MODELS] });
+        fromRoles.push({ who, models: [ALL_MODELS] });
         return;
       }
       const parts = splitModelRef(ref);
       if (parts?.providerId === provider.id) ids.push(parts.modelId);
     }
-    if (ids.length > 0) legacy.push({ who, models: ids });
+    if (ids.length > 0) fromRoles.push({ who, models: ids });
   };
   for (const role of tenant?.roles ?? []) if (role.admin !== true) fromList(roleWho(role.name), role.models);
   fromList(roleWho("member"), tenant?.access?.member?.models);
-  return normalizeGrants([...own, ...legacy]);
+  return normalizeGrants([...own, ...fromRoles]);
 }
 
 /** What `email` may use of an API key: everything for an administrator, else what its grants say. */

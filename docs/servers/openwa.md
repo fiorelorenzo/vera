@@ -11,7 +11,7 @@ paragraph). OpenWA has one tool per verb, so the gate lands on the verb.
 [OpenWA](https://github.com/rmyndharis/OpenWA) 0.34.0 (MIT), one container from
 `packages/openwa/docker-compose.yml`, project `openwa`, bound to `127.0.0.1:2785`. Its own
 `POST /mcp` is the MCP endpoint (`MCP_ENABLED=true`), the LibreChat container reaches it on
-loopback because it runs with `network_mode: host`. There is no unit: the compose file's
+loopback because it runs with `network_mode: host`. The compose file's
 `restart: unless-stopped` and `AUTO_START_SESSIONS=true` bring the container and the linked
 session back after a reboot, the same as Hindsight.
 

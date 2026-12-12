@@ -17,7 +17,7 @@ switch. A person's own Account settings offer only the plans a model of their ro
 | --- | --- |
 | Gate | `features.subscriptionProxy` (a `subscription` provider requires it). Off, no container, no file, no key. |
 | Compose service | `subscription-proxy` (container `assistant-subscription-proxy`), profile `subscription-proxy`. `features.subscriptionProxy` puts the profile into `COMPOSE_PROFILES` (`packages/cli/lib/render.mjs`, `COMPOSE_PROFILE_FEATURES`) on every deploy profile, so `assistant up` and the Settings apply start it like `meilisearch`. |
-| No unit | It is not a `UNITS` row and not a `service-spec.mjs` entry (it is not a `run-service.mjs` service). On a devbox it is still this container. |
+| Not a `SERVICES` entry | It is not a row of `SERVICE_FEATURE` and not a `service-spec.mjs` entry (it is not a `run-service.mjs` service). |
 | Image | `eceasy/cli-proxy-api`, pinned by tag and by the digest of the manifest list (`SUBSCRIPTION_PROXY_IMAGE` in `packages/core/subscription-proxy.mjs` and `image:` in `compose.yml`; a test keeps them equal). `deploy/pins/bump.mjs`, run by hand when a release is prepared, proposes newer releases (`docs/install.md`, "Pins"). |
 | Network | `network_mode: host`, no `ports:`. The rendered config makes it bind `127.0.0.1:<port>` itself (`ASSISTANT_SUBSCRIPTION_PROXY_PORT`, default 8331). Nothing publishes it and no tunnel or ingress route reaches it: only the head and the host services (Settings, budget guard) call it. |
 | Hardening | uid 1000, read-only root, `cap_drop: [ALL]`, `no-new-privileges`, tmpfs `/tmp`, `init`, 512 MB, 256 pids. Measured on a real run: the only writes are the two mounts below (`docker diff` lists mount points only). |
@@ -32,7 +32,7 @@ switch. A person's own Account settings offer only the plans a model of their ro
 | `<credential root>/subscription-proxy-api.key` (0600) | the client key the head presents, and each service whose model is on a plan. Reaches the head as `SUBSCRIPTION_PROXY_API_KEY` in `secrets.env`, only when a `subscription` provider exists. | `ensureProxyKeys` at render, never rotated |
 | `<credential root>/subscription-proxy-management.key` (0600) | the management key: Settings (which reads the real credentials directory), the budget guard and each service whose model is on a plan (its own copy under `<state>/svc/<service>/credentials`, through `SERVICE_CREDENTIALS`) present it to `/v8/management/*`, which also needs a loopback client. The head never has it. | `ensureProxyKeys` at render, never rotated |
 
-`<credential root>` is `deploy.credentialRoot`, else `<clients dir>/<tenant id>`. Rotating a key: delete the file and render; the
+`<credential root>` is `<clients dir>/<tenant id>`. Rotating a key: delete the file and render; the
 config and every holder follow on the next `assistant apply`.
 
 The head gets `TENANT_SUBSCRIPTION_PROXY_URL=http://127.0.0.1:<port>` in `librechat.env`. Both plans are `endpoints.custom[]`
@@ -109,9 +109,7 @@ and taking one away stops its use on the next request. How, and why this way (LO
 - **Isolation.** A person's turn only ever carries the prefix of an account given to them, since the head takes prefixes from that answer
   and from nowhere else; the proxy would serve any account to a request that named its prefix, but no person can learn a prefix (the head's
   `route` is not forwarded to a browser) or compute one (the identity key is the head's and the host services').
-- **Accounts connected before the pool** carry their connector's person prefix (`subscriptionPrefix`) and a note with no list: the service
-  gives the head that prefix for the connector alone, so they keep working with no migration step until an administrator gives them (which
-  restamps the account with its own prefix). `docs/servers/settings.md`, "Accounts", has the sign-in, the move question and the routes.
+- **Accounts.** `docs/servers/settings.md`, "Accounts", has the sign-in, the move question and the routes.
 - **A repeated sign-in** to an account someone else holds no longer takes it over: the service puts the credential's prefix and note back
   and asks the signer whether to move it (or, for an administrator, share it); only the confirmation changes it.
 
@@ -184,13 +182,10 @@ agent --(the run's token, the model `claude-opus-5-5`)--> relay --(the proxy's c
 
 ## Moving an installation onto the pool
 
-Deploy order matters because the head now asks the Settings service for every turn: (1) the Settings service (host unit
-`assistant-settings.service`, `assistant apply` restarts it) and (2) the head image with this change (`node deploy/overlay/build.mjs`,
-`assistant up`). Between the two, turns keep working on the accounts connected before the pool (the old head still computes the connector's person prefix); a new head in front of an old service is refused with the account text, because the old service has no `route` read. The head reads
+Deploy order matters because the head now asks the Settings service for every turn: (1) the Settings service (`assistant apply` restarts it) and (2) the head image with this change (`node deploy/overlay/build.mjs`,
+`assistant up`). A new head in front of an old service is refused with the account text, because the old service has no `route` read. The head reads
 `TENANT_SETTINGS_URL` and `TENANT_SETTINGS_API_KEY`, which `features.settings` already renders. No tenant file change, no credential change
-and no sign-in is needed: the two accounts connected before the pool keep their person prefix and note and keep serving their connector.
-To give them to others, an administrator opens Settings, Models and accounts, "Manage" on the account (its "who uses it" list: each person or role with all models or a chosen subset, LOR-835): that restamps it with its
-own prefix, and the list of holders is the whole truth from then on.
+and no sign-in is needed. An administrator opens Settings, Models and accounts, "Manage" on an account (its "who uses it" list: each person or role with all models or a chosen subset, LOR-835); the list of holders is the whole truth.
 
 ## Upgrading the pinned image
 

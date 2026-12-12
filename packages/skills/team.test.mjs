@@ -53,7 +53,6 @@ test("a team skill is one commit under team/, written by an administrator, with 
     assert.match(log, /Actor: team:admin@example\.com/);
     assert.match(log, /Why: the team agreed on a greeting/);
     assert.deepEqual(changes, [{ action: "create", name: "greeting-new-clients" }]);
-    assert.equal((await store.status()).count, 0, "the top level of the store is not the team's");
     assert.deepEqual(store.libraryKeys(), []);
     assert.deepEqual((await store.teamList()).map((s) => s.name), ["greeting-new-clients"]);
     assert.equal((await store.teamGet("greeting-new-clients")).body, skill().body);

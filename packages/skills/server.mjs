@@ -27,9 +27,6 @@ import { serveMcp } from "./mcp-http.mjs";
 import { createTeamRoutes } from "./team-http.mjs";
 import { createLibraryRoutes } from "./library-http.mjs";
 import { collectUsage } from "./usage.mjs";
-import { createMigrationRoutes } from "./migration-http.mjs";
-import { createOperatorRoutes } from "./operator-http.mjs";
-import { createPeople } from "./people.mjs";
 import { buildCatalog } from "./catalog.mjs";
 import { PRODUCT_REPO_ROOT } from "@assistant/core/skill-trees.mjs";
 import { createAuthorizer } from "@assistant/core/identity-service.mjs";
@@ -102,16 +99,13 @@ const service = createService({
   // proof run); unset, it is the tenant's GitHub repo, pushed with the GitHub App's token when Settings is set up (else the box's own git credentials).
   remote: process.env.ASSISTANT_SKILLS_REMOTE ?? `https://github.com/${tenant.skills.repo}.git`,
   auth,
-  // The voice -> agent map `assistant sync` writes. On the devbox that is this state directory; on a compose install the sync runs on the
-  // administrator's side, so compose mounts that file here and names it.
+  // The voice -> agent map `assistant sync` writes: the sync runs on the administrator's side, so compose mounts that file here and names it.
   agentsFile: process.env.ASSISTANT_AGENTS_FILE ?? join(stateDir, "agents.json"),
   learnerStatePath: join(stateDir, "skills", "learner.json"),
   learnerLogPath: join(stateDir, "skills", "learner.log.jsonl"),
   sourcesStatePath: join(stateDir, "skills", "sources.json"),
   // A fetched repository is read from the state directory, on the box's real disk, not from /tmp (a memory filesystem on some boxes).
   sourcesTmpDir: join(stateDir, "skills", "fetch"),
-  migrationStatePath: join(stateDir, "skills", "migration.json"),
-  tenantDir: tenantDirFor(tenantId),
   mongo,
   complete,
   authorize: named,
@@ -127,11 +121,7 @@ const teamRoutes = createTeamRoutes({
   log,
 });
 // LOR-919: each person's own library, for the person the identity names.
-const libraryRoutes = createLibraryRoutes({ store: service.store, authorize: named, migration: service.migration, usage: ({ key, days }) => collectUsage({ mongo, days, userKey: key }), log, repoRoot: PRODUCT_REPO_ROOT });
-// LOR-920: the operator's command that forgets the head's database copies of personal skills (no person's identity: the bearer alone).
-const migrationRoutes = createMigrationRoutes({ migration: service.migration, log });
-// LOR-925: the operator's import of a corpus into a person's library (the bearer alone, the person named by email), through the same library a person writes through.
-const operatorRoutes = createOperatorRoutes({ store: service.store, resolvePerson: createPeople({ tenant: currentTenant, mongo }), log });
+const libraryRoutes = createLibraryRoutes({ store: service.store, authorize: named, usage: ({ key, days }) => collectUsage({ mongo, days, userKey: key }), log, repoRoot: PRODUCT_REPO_ROOT });
 
 const server = serveMcp({
   port: tenant.skills.port,
@@ -140,7 +130,7 @@ const server = serveMcp({
   tools: service.tools.definitions,
   call: service.tools.call,
   status: () => service.status(),
-  http: async (req, res) => (await libraryRoutes(req, res)) || (await migrationRoutes(req, res)) || (await operatorRoutes(req, res)) || teamRoutes(req, res),
+  http: async (req, res) => (await libraryRoutes(req, res)) || teamRoutes(req, res),
   onListening: (addr) => log({ level: "info", msg: "skills MCP server listening", host: addr.address, port: addr.port, dir }),
 });
 

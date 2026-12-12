@@ -122,18 +122,6 @@ test("the list says how each repository stands from the dispatch service, and sa
   assert.deepEqual(readdirSync(down.dir).includes("repos"), false);
 });
 
-test("the token connection and a repository's own key of the releases before the GitHub App cannot come back: a change that writes either is refused, naming what replaced it", async (t) => {
-  const s = await makeSettings();
-  t.after(s.cleanup);
-  const head = await s.store.head();
-  const keyed = await s.settings.change(ADMIN, { ops: [{ op: "set", path: ["dispatch", "repos"], value: [{ url: "https://github.com/acme/widgets", credential: "CONN_REPO_WIDGETS" }] }] }).catch((err) => err);
-  assert.ok([403, 422].includes(keyed.status), `${keyed.status}: ${keyed.message}`);
-  assert.match(JSON.stringify(keyed.problems ?? keyed.message), /GitHub App|dispatch\.repos\[0\]\.credential|not in credentials/);
-  const connected = await s.settings.change(ADMIN, { ops: [{ op: "set", path: ["dispatch", "github"], value: { credential: "CONN_GITHUB" } }] }).catch((err) => err);
-  assert.ok([403, 422].includes(connected.status), `${connected.status}: ${connected.message}`);
-  assert.equal(await s.store.head(), head, "nothing was committed");
-});
-
 // LOR-940: repositories each person's own.
 test("an administrator's add with shared: true and no roles makes an entry for every role, not a personal one", async (t) => {
   const s = await makeSettings();

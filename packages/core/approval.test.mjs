@@ -72,7 +72,7 @@ test("a change of roles that frees someone more than the actor is free is named;
   assert.deepEqual(capsLoosenedBeyond(before, up, "max@example.com"), [], "up to the actor's own is theirs to give");
 });
 
-test("the tenant file: dispatch.approval has a default, a role carries its cap, and the two keys it replaced no longer load", () => {
+test("the tenant file: dispatch.approval has a default, a role carries its cap", () => {
   const raw = readFileSync(HOMEBASE, "utf8");
   const tenant = parseTenantText(raw, "tenant.yaml");
   assert.deepEqual(defaultApproval(tenant), { mode: "yolo", ask: [...DEFAULT_ASK], allow: [], restrictedFolders: [] });
@@ -84,12 +84,6 @@ test("the tenant file: dispatch.approval has a default, a role carries its cap, 
   assert.deepEqual([set.dispatch.approval.mode, set.dispatch.approval.allow, set.dispatch.approval.ask.length > 0], ["write", ["pnpm test*"], true]);
   assert.deepEqual(set.roles[0].approval, { maxMode: "always-ask", allowPatterns: false });
 
-  for (const key of ["protectedBranches", "askBeforeRisky"]) {
-    const old = parse(raw);
-    old.dispatch = { ...old.dispatch };
-    old.dispatch[key] = key === "askBeforeRisky" ? true : ["main"];
-    assert.throws(() => parseTenantText(stringify(old), "tenant.yaml"), new RegExp(`dispatch\\.${key} was removed \\(LOR-1120\\)`));
-  }
   const bad = parse(raw);
   bad.dispatch = { ...bad.dispatch, approval: { mode: "reckless" } };
   assert.throws(() => parseTenantText(stringify(bad), "tenant.yaml"));

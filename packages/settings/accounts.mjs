@@ -9,9 +9,8 @@
 // name under the installation's identity key, `accountPrefix`) and `note` is `{"o":"<head user id>","e":"<email>","v":3,"n":"<name>","g":[...]}`:
 // who connected it, the name the administrator gave it, and who it is given to with which models (LOR-835: `g` holds an email, `role:<name>` or
 // `service:<id>` for every model and `{"w","m"}` for a subset of model ids; the notes of the pool before grants, `v: 2` with emails only, read
-// as "these people, every model"). An account with no note is unassigned: administrators see it and may remove it, nobody
-// else sees it, and no turn is routed to it. An account connected before the pool has a note with no `v`/`g` and its connector's person
-// prefix (`subscriptionPrefix`): it is the connector's alone, every model, and keeps working untouched until an administrator gives it.
+// as "these people, every model"). An account with no note, or a note that is not a pool note, is unassigned: administrators see it and may remove it, nobody
+// else sees it, and no turn is routed to it.
 //
 // The same rule serves the model picker (`choices`, LOR-836: one group per account the person may use, the models granted, the pick of
 // a model naming the account) and its preview for an administrator (LOR-837, `choices` of a named person): `modelChoicesFor`, which also
@@ -37,7 +36,7 @@ import { ALL, modelsOf, canUseVoice, normalizeEmail, ownerEmail, roleOf } from "
 import { ALL_MODELS, MAX_ACCOUNT_NAME, normalizeGrants, normalizeModels, normalizeWho, roleNameOf, whoKind } from "@assistant/core/model-grants.mjs";
 import { allowsModel, modelChoicesFor, modelsGranted } from "@assistant/core/model-access.mjs";
 import { ACCOUNT_SERVICE_IDS, SERVICE_HOLDER_PREFIX, serviceHolder, serviceOfHolder, subscriptionProviders } from "@assistant/core/model-providers.mjs";
-import { PROXY_SERVICES, accountPrefix, createProxyClient, ownerOfNote, poolNote, poolOfNote, readManagementKey, subscriptionPrefix } from "@assistant/core/subscription-proxy.mjs";
+import { PROXY_SERVICES, accountPrefix, createProxyClient, ownerOfNote, poolNote, poolOfNote, readManagementKey } from "@assistant/core/subscription-proxy.mjs";
 import { ChangeError } from "./changes.mjs";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -159,12 +158,11 @@ export function createAccounts({ audit, tenantNow, can, credentialRoot, identity
   const isMine = (account, caller) => Boolean(caller?.userId) && ownerOfNote(account.note)?.id === caller.userId;
   /**
    * What the caller may use of this account: `{ all, ids }` (the models granted by the grants that are theirs, by their email or their role), or
-   * `null`. An account connected before the pool is its connector's alone, every model.
+   * `null`.
    */
   function grantedTo(tenant, account, caller) {
     const pool = poolOfNote(account.note);
     if (pool === null || !caller?.userId) return null;
-    if (pool.legacy) return pool.owner.id === caller.userId ? { all: true, ids: new Set() } : null;
     return modelsGranted(tenant, caller.email, pool.grants);
   }
   /** Whether the account is given to the caller at all, for any model. */
@@ -174,8 +172,8 @@ export function createAccounts({ audit, tenantNow, can, credentialRoot, identity
     const proxy = await proxyOf(tenant);
     return proxy.state === "up" && proxy.accounts.some((account) => account.service === service && holds(tenant, account, caller));
   }
-  /** The prefix a turn on this account carries: its own, or its connector's person prefix for an account connected before the pool. */
-  const prefixOf = (key, account, pool = poolOfNote(account.note)) => (pool?.legacy ? subscriptionPrefix(key, pool.owner.id) : accountPrefix(key, account.name));
+  /** The prefix a turn on this account carries: its own. */
+  const prefixOf = (key, account) => accountPrefix(key, account.name);
 
   /** `{ state: "off" }`, `{ state: "down" }` or `{ state: "up", client, accounts }`: whether the proxy is set up here, answers, and what it holds. */
   async function proxyOf(tenant) {
@@ -262,11 +260,10 @@ export function createAccounts({ audit, tenantNow, can, credentialRoot, identity
 
   // ---- the picker ----------------------------------------------------------------------------------------------------
 
-  /** An account as `modelChoicesFor` reads it: its name and address, and who it is given to (its connector too, when it predates the pool and the caller is that connector). */
-  function choiceAccount(account, caller) {
+  /** An account as `modelChoicesFor` reads it: its name and address, and who it is given to. */
+  function choiceAccount(account) {
     const pool = poolOfNote(account.note);
     const grants = [...(pool?.grants ?? [])];
-    if (pool?.legacy && caller?.userId === pool.owner.id && caller.email) grants.push({ who: normalizeEmail(caller.email), models: [ALL_MODELS] });
     return { id: account.name, service: account.service, name: pool?.name ?? null, detail: account.email ?? account.label ?? null, grants: normalizeGrants(grants) };
   }
 
@@ -295,7 +292,7 @@ export function createAccounts({ audit, tenantNow, can, credentialRoot, identity
     if (email === "") throw fail("This request does not say whose it is.", "invalid", 400);
     const proxy = await proxyOf(tenant);
     const asked = userId === undefined ? { email } : { email, userId };
-    const accounts = proxy.state === "up" ? proxy.accounts.filter((account) => account.state === "ok").map((account) => choiceAccount(account, asked)) : [];
+    const accounts = proxy.state === "up" ? proxy.accounts.filter((account) => account.state === "ok").map((account) => choiceAccount(account)) : [];
     const stored = userId === undefined ? null : readPreferences();
     const autoSwitch = Object.fromEntries(PROXY_SERVICES.map((service) => [service, stored === null ? true : preferenceOf(stored, userId, service).autoSwitch]));
     const groups = modelChoicesFor(tenant, email, { accounts, autoSwitch });
@@ -352,7 +349,7 @@ export function createAccounts({ audit, tenantNow, can, credentialRoot, identity
         // The signer's own account, signed in again: it keeps working as it did, and whoever it is given to keeps it.
         stamp = { prefix: accountPrefix(key, account.name), note: poolNote({ uid: prior.owner.id, email: prior.owner.email ?? session.email, name: prior.name, grants: prior.grants }) };
       } else {
-        stamp = { prefix: prefixOf(key, account, prior), note: before };
+        stamp = { prefix: prefixOf(key, account), note: before };
         pending ??= { id: account.name, label: account.label ?? account.email ?? account.name, note: before, holders: prior.holders };
       }
       try {

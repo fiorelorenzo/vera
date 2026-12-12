@@ -44,17 +44,11 @@ test("access.multiUser is an unknown key: the single-user switch is gone", () =>
   assert.match(load((t) => { t.access = { owner: "owner@example.com", multiUser: false }; }).error, /multiUser/);
 });
 
-test("omp is the only coding agent: a tenant that names none loads, and one that still names the choice does not, and is told which key to delete (LOR-1111)", () => {
+test("omp is the only coding agent: a tenant that names none loads, with no choice among agents on it", () => {
   assert.equal(load((t) => { delete t.dispatch; }).error, undefined);
   const bare = load((t) => { t.dispatch = { port: 8319 }; });
   assert.equal(bare.error, undefined);
   for (const key of ["harnesses", "defaultHarness"]) assert.equal(key in bare.tenant.dispatch, false);
-  // The owner's live tenant shape.
-  const live = load((t) => { t.dispatch = { harnesses: ["omp", "claude", "codex", "gemini"], defaultHarness: "omp" }; });
-  assert.match(live.error, /dispatch\.harnesses was removed \(LOR-1111\): omp is the only coding agent.*Delete the key dispatch\.harnesses from tenant\.yaml/);
-  assert.match(live.error, /Delete the key dispatch\.defaultHarness from tenant\.yaml/);
-  assert.match(load((t) => { t.dispatch = { claudeConfigDir: "~/.claude-work" }; }).error, /Delete the key dispatch\.claudeConfigDir from tenant\.yaml/);
-  assert.match(load((t) => { t.dispatch = { sandbox: "required" }; }).error, /dispatch\.sandbox was removed \(LOR-1127\): every assignment runs in a container of the worker image.*Delete the key dispatch\.sandbox from tenant\.yaml/);
 });
 
 test("roles carry grants, voices and connectors that must exist; the admin role carries none", () => {
@@ -230,22 +224,6 @@ test("the voice picker (LOR-761): off for every role and the member role by defa
   assert.equal(canPickVoice(member.tenant, "owner@example.com"), true, "an owner in no role follows the member role: list them in a role to give them a switch of their own");
 
   assert.match(load((t) => { team(t); t.roles = [{ name: "sales", capabilities: {}, voicePicker: "yes" }]; }).error, /voicePicker/);
-});
-
-test("a role no longer lists coding agents: a file that does says which key to delete (LOR-1111)", () => {
-  const withRoles = (extra, member = {}) => (t) => {
-    team(t);
-    t.roles = [
-      { name: "ops", admin: true, capabilities: {}, members: ["boss@example.com"] },
-      { name: "coders", capabilities: {}, members: ["cody@example.com"], ...extra },
-    ];
-    t.access.member = member;
-  };
-  assert.equal(load(withRoles({})).error, undefined);
-  assert.match(load(withRoles({ agents: ["codex"] })).error, /Delete the key roles\[1\]\.agents from tenant\.yaml/);
-  assert.match(load(withRoles({ defaultAgent: "codex" })).error, /Delete the key roles\[1\]\.defaultAgent from tenant\.yaml/);
-  assert.match(load(withRoles({}, { agents: ["omp"] })).error, /Delete the key access\.member\.agents from tenant\.yaml/);
-  assert.match(load(withRoles({}, { defaultAgent: "omp" })).error, /Delete the key access\.member\.defaultAgent from tenant\.yaml/);
 });
 
 test("a shared sign-in loads with the delegation and question services: they are role-based like every other capability", () => {

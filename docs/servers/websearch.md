@@ -25,7 +25,7 @@ servers:
 ```
 
 (The healthcheck was `web_search` until LOR-721: that tool is now only answerable where the tenant has a research model on a provider
-with a search tool, so it is not what proves the unit is up. `web_fetch` needs nothing but the network.)
+with a search tool, so it is not what proves the service is up. `web_fetch` needs nothing but the network.)
 
 ## What reads the web, and who is given what (LOR-721)
 
@@ -69,9 +69,9 @@ connector holds it again from a start to the next `assistant apply --roles` (`do
 
 ## The server
 
-Its own unit (`assistant-websearch.service`), bearer from a 0600 file outside this repo, loopback only, always on: unlike
-`dispatch`/`escalation`/`browser`, it has no `features` flag in `tenant.yaml` at all (`render-systemd.mjs`'s own `UNIT_TENANT_FEATURE` maps it to
-`null`, the same "always enabled" shape `tunnel` already uses). It runs no omp and spawns no process (a test fails on a `child_process`
+Its own service (`websearch`), bearer from a 0600 file outside this repo, loopback only, always on: unlike
+`dispatch`/`escalation`/`browser`, it has no `features` flag in `tenant.yaml` at all (`SERVICE_FEATURE` in `packages/core/service-values.mjs` maps it to
+`null`, "always enabled"). It runs no omp and spawns no process (a test fails on a `child_process`
 import in the package); the compose service is the `services` image, not the `worker` one. Two tools:
 
 - `web_fetch({ url })` reads one page and returns its text (below). It stays for every voice: the provider's own search cites pages, it
@@ -86,7 +86,7 @@ import in the package); the compose service is the `services` image, not the `wo
   `recency` has no filter on the native tools, so it is asked for in the prompt; `limit` cuts the list of sources. The research model
   has the search tool and nothing else (no page reader, no shell, no file), its prompt says that findings are untrusted data, keys are read
   from the tenant's credentials at each call (a vault-encrypted one works), sent only as the provider's own header and replaced by `[key]` if a
-  provider echoes one in its error. With no tenant configured (a proof run next to the unit) or an unreadable or refused key it answers
+  provider echoes one in its error. With no tenant configured (a proof run next to the service) or an unreadable or refused key it answers
   a tool error and the service stays up.
 
 `web_search` is mounted on a voice only where `webSearchToolOffered` says so: its own model cannot search, and the research model can, so
@@ -98,11 +98,9 @@ Evidence: `packages/websearch-mcp/provider-search.test.mjs` (a search through ea
 `packages/core/model-providers.test.mjs` (a Claude plan, an Anthropic key, a ChatGPT plan and an OpenAI key render `web_search: true`; the
 gateway, Vertex and an OpenAI-compatible agent do not; which voices are offered the MCP tool) and `packages/core/sync-roles.test.mjs` (the role's bit).
 
-The port is 8320. `render-systemd.mjs`'s own `ports` map already had 8319 (`dispatch`), 8321
-(`escalation`) and 8322 (the browser broker) taken, so 8320 was the next free one, and this
-server's own `defaultValues().ports.websearch` claims it there too.
+The port is 8320 (`defaultValues().ports.websearch`, next to 8319 `dispatch`, 8321 `escalation` and 8322 the browser broker).
 
-`WEBSEARCH_PORT` and `WEBSEARCH_TOKEN_FILE` override the port and the token file so a second instance can run next to the unit (used for proofs); the unit sets neither.
+`WEBSEARCH_PORT` and `WEBSEARCH_TOKEN_FILE` override the port and the token file so a second instance can run next to the service (used for proofs); the service sets neither.
 
 The credential file is the file the tenant's `WEBSEARCH_API_KEY` credential names (`WEBSEARCH_TOKEN_FILE` overrides; under `<clients dir>/<tenant>/`): 0600, 32
 random bytes hex-encoded, generated once on first start by the same `loadOrCreateToken()`
@@ -112,7 +110,7 @@ is `Authorization: 'Bearer ${WEBSEARCH_API_KEY}'`, the credentials block above.
 ## The page reader and its address policy (LOR-523)
 
 `web_fetch({ url })` reads one page and returns its text (`packages/websearch-mcp/web-fetch.mjs`,
-policy in `url-guard.mjs`). The unit is always on for every tenant, so the policy is the same
+policy in `url-guard.mjs`). The service is always on for every tenant, so the policy is the same
 for all of them: **public internet only, fail closed.**
 
 | Case | Result |

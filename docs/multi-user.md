@@ -222,7 +222,7 @@ a member's voice behaves like the owner's.
 **Team skills and personal skills (LOR-707, LOR-708).** Two more kinds of skill sit beside the product's and a person's own, and
 neither is the owner's. The **team's skills** are written by an administrator from the Settings area (`settings.write`, through the
 skills service, `docs/skills.md`) into `<working copy>/team`, which `DEPLOYMENT_SKILLS_DIR` lists: every person and every voice resolves them. A **personal
-skill** is a skill of the head's own skills page (which, in a tenant of this product, writes the person's library; the database ones are copied there by the cutover, `docs/skills.md`):
+skill** is a skill of the head's own skills page (which, in a tenant of this product, writes the person's library, `docs/skills.md`):
 
 - creating, importing and editing one is the `skills.create` capability of the person's role (`requireSkillCreate`, a 403
   `CAPABILITY_NOT_GRANTED` naming it, and `canCreateSkill` for the agent's own authoring tool). It is off for `access.member` and

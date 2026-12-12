@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The Settings service (LOR-634): `assistant-settings.service`, one per tenant with `features.settings`. Loopback HTTP that the
+// The Settings service (LOR-634): `settings` service, one per tenant with `features.settings`. Loopback HTTP that the
 // head's Settings area calls with a key and the signed identity of the person; it validates, commits, applies and audits
 // what an admin changes (`settings.mjs`). Usage: node service.mjs [--port 8328]
 //

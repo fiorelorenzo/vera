@@ -9,7 +9,7 @@ decision (what a tenant looks like, how to render one, what "healthy" means) liv
 `packages/core`'s own modules (LOR-370/LOR-368/LOR-372) or in this package's own `lib/`; the
 CLI only resolves a tenant, wires flags to those modules, and reports the result. It never
 restarts anything: `render` and `sync` only ever print the next command an operator runs
-(`systemctl --user daemon-reload`, `docker compose up -d`), and `doctor` only ever reads.
+(`docker compose up -d`), and `doctor` only ever reads.
 
 ```bash
 corepack pnpm assistant -- render all --tenant homebase
@@ -34,14 +34,14 @@ target into `--out` (default `~/.local/state/assistant/<id>/`, always outside a 
 | `compose` | `compose.env` (the variables `compose.yml` interpolates and the Compose profiles the tenant's features turn on), each service's own copy of its credentials under `svc/`, the proxy's `caddy/Caddyfile` (or the tunnel's files) and Hindsight's env file |
 | `all` (default) | all of the above |
 
-Nothing here ever runs `docker` itself; `render systemd` was removed with the host profiles (LOR-1126).
+Nothing here ever runs `docker` itself.
 
 `render` resolves a ref under `<clients dir>/<tenant>/` (or an object ref's own `{ path }` under the
 clients root), where the clients dir is `ASSISTANT_CLIENTS_DIR` (default
 `~/.config/assistant/credentials`; set it in `install.env` for a box that keeps credentials
 elsewhere). `ASSISTANT_TENANT_DIR` does the same job for the tenant directory.
 
-Two more targets since the cutover: `avatars` draws every voice's avatar PNG (and the PWA icon
+Two more targets: `avatars` draws every voice's avatar PNG (and the PWA icon
 set) into `<tenantDir>/build/`, which is what `sync --write` uploads; `compose` writes
 `<out>/compose.env`, the interpolation variables `deploy/compose/compose.yml` reads (state dir,
 data dir, repo, push state, `LIBRECHAT_IMAGE` from `<out>/image` when present). `all` does both.
@@ -137,7 +137,7 @@ get a session (see `lib/mcp-probe.mjs`'s own header comment).
 
 ## `up --tenant <id> [--compose <path>] [--dry-run]`
 
-The one command a fresh box runs, and the one the cutover of 2026-09-17 used (LOR-386):
+The one command a fresh box runs (LOR-386):
 
 1. `render all` into the state dir (`~/.local/state/assistant/<id>/`).
 2. `docker compose -f <compose> --project-directory <state> --env-file <state>/compose.env up -d`.
@@ -190,14 +190,6 @@ tenant exits 2.
   MCP mount can name it in `credentials:` and `transport.env`. Prints the path, never the value.
   Re-run it after rotating the master.
 
-## `skills forget-database-copies --tenant <id> [--dry-run] [--discard-files]` (LOR-920)
-
-After the skills service copied every personal skill of the head's database into its author's library (`docs/skills.md`, "The cutover"), this deletes the database copies of the people whose copy is recorded as complete, and prints what it deletes. Nothing calls it automatically. A person whose skills left files the library could not carry is skipped unless `--discard-files` is given; `--dry-run` deletes nothing.
-
-## `library import --tenant <id> --person <email> --from <dir> [--machine <id> --machine-skills <a,b,c>] [--notes <file>] [--dry-run]` (LOR-925)
-
-Puts a skills corpus into one person's library through the skills service, as that person, and lists what it did not import. `docs/skills.md`, "Importing a corpus", has the rules. Exit 0 when the import ran, even if some skills were refused (they are listed with their reasons); a person the installation does not know, a missing key file or an unreachable service stops it with one sentence.
-
 ## `vault` (LOR-1148)
 
 ```
@@ -215,13 +207,11 @@ moved (named in the output) or is sealed under a key the installation does not h
 
 ```
 assistant backup  [--tenant <id>] [--root <dir>] [--out <dir>] [--passphrase-file <f> | --key-file <f> | --new-key-file <f>] [--dry-run]
-assistant backup  --from-devbox --tenant <id> [--out <dir>] <the same secret flags> [--quiesce] [--mongo-container <name>] [--chrome-dir <dir>] [--profile <name>]...
 assistant restore <archive> [--tenant <id>] [--root <dir>] [--passphrase-file <f> | --key-file <f>] [--force] [--dry-run] [--skip-up]
 ```
 
 Own parser, like `install`: a passphrase is never an argument, and the commands name an installation by its root (`--root`, `$ASSISTANT_ROOT`, default `/srv/assistant`), not through the tenants root.
-On a machine with nothing but Docker they are run as `install.sh backup ...` and `install.sh restore ...`. `docs/install.md`, "Backup and restore", has what a copy holds, what restore refuses and
-how the devbox is moved.
+On a machine with nothing but Docker they are run as `install.sh backup ...` and `install.sh restore ...`. `docs/install.md`, "Backup and restore", has what a copy holds and what restore refuses.
 
 ## `version`, `update` and `rollback` (LOR-779)
 

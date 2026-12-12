@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkSchedule, delayUntilNext, TIMER_SCHEDULES } from "./schedule.mjs";
+import { checkSchedule, delayUntilNext, SCHEDULES } from "./schedule.mjs";
 
 const at = (iso) => new Date(iso); // local time, no zone suffix
 
@@ -37,5 +37,5 @@ test("a malformed schedule is refused, naming the field", () => {
 });
 
 test("every timer unit has a valid schedule", () => {
-  for (const [name, schedule] of Object.entries(TIMER_SCHEDULES)) assert.doesNotThrow(() => checkSchedule(schedule), name);
+  for (const [name, schedule] of Object.entries(SCHEDULES)) assert.doesNotThrow(() => checkSchedule(schedule), name);
 });

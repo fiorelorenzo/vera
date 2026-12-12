@@ -1,4 +1,4 @@
-// LOR-778: writing a backup. The plan (`sources.mjs`, or `devbox.mjs` for the one-time import of this box's devbox layout) is a list of groups;
+// LOR-778: writing a backup. The plan (`sources.mjs`) is a list of groups;
 // each group stops what writes the files it reads, reads them into the archive and starts again what it stopped, so the head is down only while
 // its own database and files are read, and Hindsight while its volume is. A failure at any point starts again what was stopped, and leaves no
 // archive: the file is written under a name that is not an archive's and renamed only when it is whole.
@@ -17,25 +17,17 @@ const mib = (n) => `${(n / 1024 / 1024).toFixed(n > 10 * 1024 * 1024 ? 0 : 1)} M
 
 /**
  * @param {object} args
- * @param {{ tenantId: string, source: object, version?: string }} args.about
+ * @param {{ tenantId: string, version?: string }} args.about
  * @param {{ quiesce: string[], steps: { meta: object, open: () => AsyncIterable<Buffer> }[] }[]} args.groups
  * @param {import("node:stream").Writable} args.sink - where the encrypted bytes go.
  * @param {import("./format.mjs").Secret} args.secret
  * @param {ReturnType<import("./docker.mjs").createDocker>} args.docker
- * @param {"stop" | "refuse"} [args.whenBusy] - what to do with a writer that is running: stop it for the copy (an installation of this product), or refuse (a machine this product only reads).
  * @param {(line: string) => void} [args.log]
  * @param {(phase: string) => void} [args.phase] - the current step in words, for a caller that shows progress.
  */
-export async function writeBackup({ about, groups, sink, secret, docker, whenBusy = "stop", log = () => {}, phase = () => {} }) {
+export async function writeBackup({ about, groups, sink, secret, docker, log = () => {}, phase = () => {} }) {
   const entries = groups.flatMap((g) => g.steps.map((s) => s.meta));
   const manifest = buildManifest({ ...about, entries });
-
-  // Before anything is written: a writer that must stop and may not is a refusal, not a half copy.
-  const busy = [];
-  for (const group of groups) for (const name of group.quiesce) if (await docker.isRunning(name)) busy.push(name);
-  if (whenBusy === "refuse" && busy.length) {
-    throw new BackupError(`${[...new Set(busy)].join(", ")} ${busy.length === 1 ? "is" : "are"} running and writing the files that would be copied: stop ${busy.length === 1 ? "it" : "them"} first (docker stop ${[...new Set(busy)].join(" ")}) for a copy that is whole, or pass --quiesce to let this command stop ${busy.length === 1 ? "it" : "them"} for the copy and start ${busy.length === 1 ? "it" : "them"} again`);
-  }
 
   const writer = await createArchiveWriter(sink, secret);
   const sizes = [];

@@ -4,9 +4,9 @@
 //
 //   live      nothing to do: it is read the next time it is used
 //   sync      `assistant apply --class sync`  (agents, then the head restarts), and the roles when roles changed
-//   service   restart the named host units
-//   render    `assistant apply --class render --skip-sync` (= `assistant up` up to the head running what was rendered), the units, the named
-//             units restarted, then `assistant apply --class sync`: the sync asks the head for every server's tools, and a service that reads
+//   service   restart the named services
+//   render    `assistant apply --class render --skip-sync` (= `assistant up` up to the head running what was rendered), the services a feature switch added or took away, the named
+//             services restarted, then `assistant apply --class sync`: the sync asks the head for every server's tools, and a service that reads
 //             the tenant once at start (the browser broker, which a new browser's tools need) has to run the change by then
 //   rebuild   baked into the head's image. `settings.rebuild: queue` renders what can be rendered and says the image must be
 //             rebuilt; `run` builds it, then renders
@@ -15,32 +15,32 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, w
 import { join } from "node:path";
 
 const KEEP = 60;
-const OWN_UNIT = "assistant-settings.service";
+const OWN_SERVICE = "settings";
 const DOCTOR = { kind: "apply", class: "doctor" };
 const RENDER = { kind: "apply", class: "render", roles: false, doctor: false, sync: false };
 
 /**
  * The steps for a restart class. `roles` adds the roles sync; `rebuild` is `queue` or `run`; `enable` and `disable` are the
- * units a feature switch adds or takes away (`units.mjs`), installed and started, or stopped and removed, by the `units` step. `doctor: false` leaves the
+ * services a feature switch adds or takes away (`feature-services.mjs`), started, or stopped and removed, by the `services` step. `doctor: false` leaves the
  * closing doctor out of a render: a Telegram key saved before anybody signed in (LOR-782) renders and starts everything, and the doctor would fail on the one
  * thing that is not there yet, the login the person makes next.
  */
 export function planFor(request) {
   const plan = basePlan(request);
   const { enable = [], disable = [] } = request;
-  if ((enable.length > 0 || disable.length > 0) && !plan.some((s) => s.kind === "units")) {
-    // A switch for a unit changed under a class that does not render: still install or remove the unit, before any restart.
-    const at = plan.findIndex((s) => s.kind === "restartUnit");
-    plan.splice(at === -1 ? plan.length : at, 0, { kind: "units", enable, disable });
+  if ((enable.length > 0 || disable.length > 0) && !plan.some((s) => s.kind === "services")) {
+    // A switch for a service changed under a class that does not render: still start or remove the service, before any restart.
+    const at = plan.findIndex((s) => s.kind === "restartService");
+    plan.splice(at === -1 ? plan.length : at, 0, { kind: "services", enable, disable });
   }
   return plan;
 }
 
 function basePlan({ restart, services = [], roles = false, rebuild = "queue", enable = [], disable = [], doctor = true }) {
   // Restarting the Settings service from a job it is running would end the job: the operator does that one.
-  const gone = new Set([...disable, OWN_UNIT]);
-  const restarts = services.filter((unit) => !gone.has(unit)).map((unit) => ({ kind: "restartUnit", unit }));
-  const units = { kind: "units", enable, disable };
+  const gone = new Set([...disable, OWN_SERVICE]);
+  const restarts = services.filter((service) => !gone.has(service)).map((service) => ({ kind: "restartService", service }));
+  const toggle = { kind: "services", enable, disable };
   switch (restart) {
     case "live":
       return roles ? [{ kind: "apply", class: "sync", roles: true }] : [];
@@ -48,19 +48,19 @@ function basePlan({ restart, services = [], roles = false, rebuild = "queue", en
       return [{ kind: "apply", class: "sync", roles }];
     case "service":
       return [...restarts, ...(roles ? [{ kind: "apply", class: "sync", roles: true }] : [])];
-    // The doctor is the last step, after the units a feature switch added are installed and started: run inside `up` it would report
-    // the new unit inactive and fail a change that is fine (LOR-659). The sync comes after the restarts: run inside `up` it asked the head
+    // The doctor is the last step, after the services a feature switch added are started: run inside `up` it would report
+    // the new service inactive and fail a change that is fine (LOR-659). The sync comes after the restarts: run inside `up` it asked the head
     // for a new browser's tools while the broker still ran the old tenant, and failed the change (measured renaming a browser, 2026-11-21).
     case "render":
-      return [{ ...RENDER }, units, ...restarts, { kind: "apply", class: "sync", roles }, ...(doctor ? [DOCTOR] : [])];
+      return [{ ...RENDER }, toggle, ...restarts, { kind: "apply", class: "sync", roles }, ...(doctor ? [DOCTOR] : [])];
     case "rebuild":
-      return [...(rebuild === "run" ? [{ kind: "rebuild" }] : []), { ...RENDER }, units, ...restarts, { kind: "apply", class: "sync", roles }, DOCTOR];
+      return [...(rebuild === "run" ? [{ kind: "rebuild" }] : []), { ...RENDER }, toggle, ...restarts, { kind: "apply", class: "sync", roles }, DOCTOR];
     default:
       throw new Error(`unknown restart class ${restart}`);
   }
 }
 
-const label = (step) => (step.kind === "apply" ? `apply:${step.class}${step.roles ? "+roles" : ""}${step.doctor === false ? " (no doctor)" : ""}${step.sync === false ? " (no sync)" : ""}` : step.kind === "restartUnit" ? `restart:${step.unit}` : step.kind === "units" ? `units (+${step.enable.length} -${step.disable.length})` : step.kind);
+const label = (step) => (step.kind === "apply" ? `apply:${step.class}${step.roles ? "+roles" : ""}${step.doctor === false ? " (no doctor)" : ""}${step.sync === false ? " (no sync)" : ""}` : step.kind === "restartService" ? `restart:${step.service}` : step.kind === "services" ? `services (+${step.enable.length} -${step.disable.length})` : step.kind);
 
 /**
  * @param {{ dir: string, executor: { run(step: object): Promise<{ok: boolean, code: number|null, output: string}> }, now?: () => Date, rebuild?: "queue"|"run" }} options
@@ -122,7 +122,7 @@ export function createJobs({ dir, executor, now = () => new Date(), rebuild = "q
     }
     job.status = job.needsRebuild ? "needs-rebuild" : "done";
     job.message = job.needsRebuild ? "Saved and applied as far as it goes: this change is part of the head's image, which an operator must rebuild (several minutes)." : job.steps.length === 0 ? "Saved. It takes effect the next time it is used." : "Applied.";
-    if (job.services.includes(OWN_UNIT)) job.message += ` The Settings service itself reads this at start: an operator restarts ${OWN_UNIT}.`;
+    if (job.services.includes(OWN_SERVICE)) job.message += ` The Settings service itself reads this at start: an operator restarts it.`;
     job.finishedAt = now().toISOString();
     save(job);
   }
