@@ -10,7 +10,7 @@
 // never reachable from outside the container, because a CDP socket is full control of the
 // browser and has no authentication of its own. Everything that can change the browser goes
 // through `/mcp`, which needs the per-instance bearer, and `/mcp` is what the guard shim
-// fronts on the other side (`packages/browser-guard/mcp-http-client.mjs`). The one other door
+// fronts on the other side (`guard/mcp-http-client.mjs`). The one other door
 // that needs the same bearer is `POST /cdp` (LOR-765), which carries `Storage.setCookies` and
 // `Storage.getCookies` for the cookie import a person starts in Settings, the three window calls the full-screen fit makes
 // (`Target.getTargets`, `Browser.getWindowForTarget`, `Browser.setWindowBounds`), and the two that close the tabs a Google sign-in left
@@ -35,7 +35,7 @@
 //
 // One child serves every client. chrome-devtools-mcp requires an explicit `pageId` on its
 // page-scoped tools and several server instances already share one Chrome without crosstalk
-// (packages/browser-guard/profile-broker.mjs's header measures it), so the same holds for
+// (src/services/browser-broker/profile-broker.mjs's header measures it), so the same holds for
 // one server instance behind several HTTP clients. What the multiplexer has to do is keep
 // JSON-RPC ids from colliding (each client numbers its requests from 1), answer a second
 // `initialize` without re-initializing the child, and never let a client's declared
@@ -48,7 +48,7 @@ import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 
 // The child's lines end at "\n" only, as the MCP SDK frames them. `node:readline` also ends one at U+2028, U+2029 and a bare "\r",
 // which JSON allows inside a string, so a page title or text that held one reached this as two halves that neither parsed, and the
-// call failed after the request timeout. (The same ten lines are in packages/browser-guard/lines.mjs; this file ships without packages/.)
+// call failed after the request timeout. (The same ten lines are in guard/lines.mjs; this file ships without packages/.)
 function onLines(stream, onLine) {
   let buf = "";
   stream.setEncoding("utf8");
@@ -405,7 +405,7 @@ export function createFront({ token, cdpUrl, mcp, screen = null }) {
   });
   // The screen is the whole browser: a person's keyboard and mouse on it open any page. So the upgrade needs the profile's bearer like every other door that can
   // change the browser; the egress sidecar's pipe is not a check (anything that reaches the published port reaches the front). The only legitimate client holds
-  // the master secret and derives this bearer (`packages/harness-container/index.mjs`, `screenHeaders`). The same holds for the raw debugging door's sockets.
+  // the master secret and derives this bearer (`src/browsers/index.mjs`, `screenHeaders`). The same holds for the raw debugging door's sockets.
   const refuse = (socket, line) => {
     socket.on("error", () => socket.destroy());
     socket.end(`HTTP/1.1 ${line}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);

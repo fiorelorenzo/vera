@@ -28,12 +28,12 @@ COPY --chown=node:node build/legal/ /app/client/dist/legal/
 # LOR-766: what the tenant's stdio servers run, from the image and not from the box underneath. A server that runs inside the head (a `stdio` entry of
 # the tenant file) names a path; this is where those paths are, so an install that is only Docker has them and a rebuilt data volume loses nothing.
 #   /app/browser-guard  the shim that fronts a browser server (every mutating call is cleared with the escalation service first) and the head's approval hook,
-#                       copied from `packages/browser-guard` by `build.mjs` (it imports relative paths only, `standalone-mount.test.mjs`)
+#                       copied from `guard` by `build.mjs` (it imports relative paths only, `standalone-mount.test.mjs`)
 #   /app/mcp            the MCP packages a tenant mounts over stdio, pinned by the lockfile beside this file (`mcp/`). The database connector (`@bytebase/dbhub`) is
 #                       one, and the catalog's PostgreSQL connector (LOR-834) starts it through `node /app/mcp/postgres-launch.mjs`, which is copied beside the packages (docs/servers/database.md).
 #                       No install script runs.
 COPY --chown=node:node build/browser-guard/ /app/browser-guard/
-# LOR-923: the client a person's machine downloads to connect, `vera.mjs` and `connect.sh` of `packages/connect`, which the head serves at `/connect/vera.mjs` and `/connect.sh`.
+# LOR-923: the client a person's machine downloads to connect, `vera.mjs` and `connect.sh` of `connect`, which the head serves at `/connect/vera.mjs` and `/connect.sh`.
 COPY --chown=node:node build/connect/ /app/connect/
 COPY --chown=node:node mcp/package.json mcp/package-lock.json /app/mcp/
 RUN cd /app/mcp && npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm cache clean --force

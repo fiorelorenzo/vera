@@ -42,7 +42,7 @@ already in. So:
 | `subscription`, `service: codex` | the same, through the proxy's `POST /v1/responses` | no | yes |
 | `vertex`, `bedrock`, `google`, `openai-compatible` | nothing of its own (`web_search: false` on an anthropic-family agent, none on the rest) | yes, where the tenant has a research model on `anthropic`, `openai` or `google` (below); else no | yes |
 
-`hasNativeWebSearch` (`packages/core/model-providers.mjs`) is the one place that table lives, `agentModelFields` writes the agent's parameter
+`hasNativeWebSearch` (`src/providers/model-providers.mjs`) is the one place that table lives, `agentModelFields` writes the agent's parameter
 from it and `webSearchToolOffered` / `offeredToolKeys` decide the MCP tool, so `sync-agents` and the deterministic stack never disagree.
 `deep_research` is gone: a broad or multi-source question is `dispatch_research` (`docs/servers/dispatch.md`, "Research runs"), a coding
 agent that searches and reads the pages, not a loop of search calls inside a tool.
@@ -70,7 +70,7 @@ connector holds it again from a start to the next `assistant apply --roles` (`do
 ## The server
 
 Its own service (`websearch`), bearer from a 0600 file outside this repo, loopback only, always on: unlike
-`dispatch`/`escalation`/`browser`, it has no `features` flag in `tenant.yaml` at all (`SERVICE_FEATURE` in `packages/core/service-values.mjs` maps it to
+`dispatch`/`escalation`/`browser`, it has no `features` flag in `tenant.yaml` at all (`SERVICE_FEATURE` in `src/tenant/service-values.mjs` maps it to
 `null`, "always enabled"). It runs no omp and spawns no process (a test fails on a `child_process`
 import in the package); the compose service is the `services` image, not the `worker` one. Two tools:
 
@@ -93,10 +93,10 @@ import in the package); the compose service is the `services` image, not the `wo
 a voice is never given a tool that can only fail, and a voice that searches natively never gets a slower second search. A tenant that has no research
 model that can search (every provider a plan) simply has no `web_search`: `web_fetch` and `dispatch_research` remain.
 
-Evidence: `packages/websearch-mcp/provider-search.test.mjs` (a search through each native tool, the server's tool list without
+Evidence: `src/services/websearch/provider-search.test.mjs` (a search through each native tool, the server's tool list without
 `deep_research` and with no omp on `PATH`, and no `child_process` in the package, with mocked providers: nothing in it calls a real API),
-`packages/core/model-providers.test.mjs` (a Claude plan, an Anthropic key, a ChatGPT plan and an OpenAI key render `web_search: true`; the
-gateway, Vertex and an OpenAI-compatible agent do not; which voices are offered the MCP tool) and `packages/core/sync-roles.test.mjs` (the role's bit).
+`src/providers/model-providers.test.mjs` (a Claude plan, an Anthropic key, a ChatGPT plan and an OpenAI key render `web_search: true`; the
+gateway, Vertex and an OpenAI-compatible agent do not; which voices are offered the MCP tool) and `src/render/sync-roles.test.mjs` (the role's bit).
 
 The port is 8320 (`defaultValues().ports.websearch`, next to 8319 `dispatch`, 8321 `escalation` and 8322 the browser broker).
 
@@ -109,7 +109,7 @@ is `Authorization: 'Bearer ${WEBSEARCH_API_KEY}'`, the credentials block above.
 
 ## The page reader and its address policy (LOR-523)
 
-`web_fetch({ url })` reads one page and returns its text (`packages/websearch-mcp/web-fetch.mjs`,
+`web_fetch({ url })` reads one page and returns its text (`src/services/websearch/web-fetch.mjs`,
 policy in `url-guard.mjs`). The service is always on for every tenant, so the policy is the same
 for all of them: **public internet only, fail closed.**
 
@@ -145,4 +145,4 @@ How it holds:
   read; anything else is refused. HTML is reduced to text (scripts and styles dropped).
 - Refusals and failures come back as an MCP tool error (`refused: ...` for the policy).
 
-Other workspace packages reuse the guarded reader with `import { fetchPage, htmlToText } from "@assistant/websearch-mcp/web-fetch.mjs"` (add `"@assistant/websearch-mcp": "workspace:*"` to the consumer's dependencies); `fetchPage(url, { maxBytes?, maxRedirects?, timeoutMs? })` resolves to `{ status, url, type, body, truncated }` or rejects with `BlockedTargetError` (`url-guard.mjs`).
+Other services reuse the guarded reader with `import { fetchPage, htmlToText } from "../websearch/web-fetch.mjs"`; `fetchPage(url, { maxBytes?, maxRedirects?, timeoutMs? })` resolves to `{ status, url, type, body, truncated }` or rejects with `BlockedTargetError` (`url-guard.mjs`).

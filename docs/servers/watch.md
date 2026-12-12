@@ -111,7 +111,7 @@ branch), re-implemented here.
 ## Reading pages
 
 `fetch-page.mjs` exports `fetchPage(url) -> { url, text }`, the only place the engine touches the
-web, and it delegates to the web reader's own fetch (`packages/websearch-mcp/web-fetch.mjs`,
+web, and it delegates to the web reader's own fetch (`src/services/websearch/web-fetch.mjs`,
 LOR-523). A watch is therefore held to the same policy as `web_fetch`: http(s) only, public
 addresses only (judged on the address the socket connects to, including hex-mapped IPv6, NAT64
 and 6to4 forms), every redirect hop judged again, no cookies or credentials, 15 s timeout, 2 MiB
@@ -169,6 +169,6 @@ only creates its own after it starts):
 
 ```
 umask 077; openssl rand -hex 32 > <clients dir>/homebase/watch.token
-node packages/cli/bin/assistant.mjs up --tenant homebase
-node packages/cli/bin/assistant.mjs up --tenant homebase
+node src/cli/bin/assistant.mjs up --tenant homebase
+node src/cli/bin/assistant.mjs up --tenant homebase
 ```

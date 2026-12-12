@@ -35,7 +35,7 @@ disagrees with this file is the one to fix, and a decision that changes this fil
 - **Subscription windows are read from omp only.** `harness-local/model-gateway.mjs` `usage()` runs
   `omp auth-gateway check --json`; `budget-guard` logs the verdict and never stops anything (LOR-440).
 - **omp is also behind three other things**: dispatch narration translation (`ModelGateway.translate/complete`),
-  `deep_research` and `web_search` (`packages/websearch-mcp`, `omp -p`), and the default worker harness. Claude Code,
+  `deep_research` and `web_search` (`src/services/websearch`, `omp -p`), and the default worker harness. Claude Code,
   Codex and Gemini workers run over ACP already (LOR-606 to LOR-615).
 - **Projects exist.** The fork has chat projects (`chatProject.ts`, the sidebar's project workspace, `chatProjectId` on a
   conversation). Nothing about a model hangs off them.

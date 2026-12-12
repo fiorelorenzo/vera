@@ -1,0 +1,773 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { layoutFor } from "../install.mjs";
+import { DEFAULTS, runUpdate, tail } from "./run.mjs";
+import { readActive } from "./head-switch.mjs";
+import { readJson, updatePaths } from "./state.mjs";
+
+const digest = (c) => `sha256:${c.repeat(64)}`;
+const images = (c) => ({ head: `r/librechat@${digest(c)}`, services: `r/assistant-services@${digest(c)}`, worker: `r/assistant-worker@${digest(c)}` });
+const COMPOSE = "name: librechat\nservices:\n  api:\n    image: x\n  api-next:\n    image: x\n";
+const SERVICES = ["api", "api-next", "head-switch", "mongodb", "escalation", "settings", "docker-guard-settings", "dispatch", "reap", "docker-guard-agents"];
+
+/**
+ * An installation on disk (a root, its state and install.env, a tenant with no browser) and an engine that answers from a script: every `docker` call is recorded in order,
+ * the door is the file the switch writes, and a head answers on the port a test has up.
+ */
+function world({ current = "1.0.0", doctor = [0], layoutDoor = true, health = {}, procNet = () => "", runs = [], previous = null, composeText = COMPOSE, candidateUp = true, signal = "ok", onSync = null } = {}) {
+  const root = mkdtempSync(join(tmpdir(), "update-run-"));
+  const L = { ...layoutFor(root, "t"), tenantId: "t" };
+  for (const dir of [L.state, L.configHome, join(L.tenantDir), join(L.product, "deploy/compose"), L.svcHome]) mkdirSync(dir, { recursive: true });
+  writeFileSync(join(L.tenantDir, "tenant.yaml"), "id: t\n");
+  writeFileSync(join(L.product, "deploy/compose/compose.yml"), composeText);
+  writeFileSync(L.installEnv, `ASSISTANT_SERVICES_IMAGE=${images("a").services}\nASSISTANT_WORKER_IMAGE=${images("a").worker}\nASSISTANT_HEAD_IMAGE=${images("a").head}\n`);
+  writeFileSync(join(L.state, "image"), "assistant-librechat:old\n");
+  writeFileSync(join(L.state, "image.base"), `${images("a").head}\n`);
+  const p = updatePaths(L.state);
+  mkdirSync(p.dir, { recursive: true });
+  writeFileSync(p.release, JSON.stringify({ version: current, images: images("a"), overlay: "assistant-librechat:old", installedAt: "2026-01-01T00:00:00Z" }));
+  if (previous) {
+    mkdirSync(p.previousDir, { recursive: true });
+    writeFileSync(p.previousRelease, JSON.stringify(previous.record));
+    mkdirSync(join(p.previousDir, "product/deploy/compose"), { recursive: true });
+    writeFileSync(join(p.previousDir, "product/deploy/compose/compose.yml"), previous.compose ?? COMPOSE);
+  }
+  const calls = [];
+  const doctorCodes = [...doctor];
+  let now = Date.parse("2026-11-01T12:00:00Z");
+  const doorPort = () => readActive(L.state);
+  const up = new Set(Object.keys(health).length ? Object.keys(health).map(Number) : [3081]);
+  // The door (a container) or, on an installation with none, the head itself answers on 3080.
+  const here = { door: layoutDoor, directHead: !layoutDoor };
+  const runDir = join(L.svcHome, ".local/state/agent-pickup/runs");
+  for (const r of runs) {
+    mkdirSync(runDir, { recursive: true });
+    writeFileSync(join(runDir, `${r}.json`), JSON.stringify({ identifier: r, state: "running", worktree: null }));
+  }
+  const lines = [];
+  const io = {
+    log: (line) => lines.push(line),
+    now: () => now,
+    sleep: async (ms) => { now += ms; sleeps.push(ms); onSleep?.(); },
+    procNet: async () => [procNet(now), ""],
+    fetch: async (url, init) => {
+      const u = new URL(url);
+      if (u.port === "3080" && !here.door) {
+        calls.push("direct 3080");
+        if (!here.directHead) throw new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } });
+        return new Response("ok", { status: 200 });
+      }
+      if (u.port === "3080") {
+        const port = doorPort();
+        calls.push(`door ${port}`);
+        return new Response("ok", { status: up.has(port) ? 200 : 502, headers: init?.headers?.["x-assistant-probe"] ? { "x-assistant-head": String(port) } : {} });
+      }
+      const ok = up.has(Number(u.port)) && (health[u.port] ?? 200) === 200;
+      return new Response("ok", { status: ok ? 200 : 503 });
+    },
+    exec: async (cmd, args) => {
+      const line = `${cmd} ${args.join(" ")}`;
+      calls.push(line);
+      const out = (stdout = "", code = 0) => ({ code, stdout, stderr: "" });
+      if (args[0] === "exec" && args.includes("sh")) {
+        if (signal === "throw") throw new Error("docker is gone");
+        return signal === "fail" ? { code: 1, stdout: "", stderr: "cat: can't open '/tmp/librechat-head.pid': No such file or directory" } : out();
+      }
+      if (args[0] === "ps") return out(layoutDoor ? "assistant-head-switch\n" : "");
+      if (args[0] === "image" && args[1] === "inspect") return out();
+      if (args[0] === "images") return out("");
+      if (args[0] === "compose" && args.includes("config")) return out(SERVICES.join("\n"));
+      if (args[0] === "run" && args.includes("doctor")) return out("", doctorCodes.length > 1 ? doctorCodes.shift() : doctorCodes[0]);
+      if (args[0] === "run" && args.includes("build.mjs")) return out();
+      if (args[0] === "run" && args.includes("render")) return out();
+      if (args[0] === "run" && args.includes("sync")) { onSync?.(join(L.state, "librechat.yaml")); return out(); }
+      if (args[0] === "compose" && args.includes("api-next") && args.includes("up")) { if (candidateUp) up.add(3082); return out(); }
+      if (args[0] === "compose" && args.includes("stop") && args.at(-1) === "api") { here.directHead = false; return out(); }
+      if (args[0] === "compose" && args.includes("up") && args.at(-1) === "head-switch") { here.door = true; return out(); }
+      if (args[0] === "compose" && args.includes("rm") && args.at(-1) === "head-switch") { here.door = false; return out(); }
+      if (args[0] === "compose" && args.includes("api") && args.includes("up")) { if (here.door) up.add(3081); else here.directHead = true; return out(); }
+      if (args[0] === "compose" && args.includes("api-next") && args.includes("rm")) { up.delete(3082); return out(); }
+      return out();
+    },
+  };
+  const sleeps = [];
+  let onSleep = null;
+  return { L, io, calls, lines, p, up, sleeps, doorPort, setOnSleep: (fn) => { onSleep = fn; }, clock: () => now, runDir, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+}
+
+const target = (version, c = "b") => ({ version, images: images(c) });
+const indexOfCall = (calls, re, from = 0) => calls.findIndex((c, i) => i >= from && re.test(c));
+const FAST = { doctorPauseSeconds: 0, healthSeconds: 10, drainSeconds: 30 };
+
+test("an update moves the door to the next head before the running head's container is touched, and back only after the replaced one answers", async () => {
+  const w = world();
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "u1", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.deepEqual(result, { outcome: "done", message: null });
+    const c = w.calls;
+    const candidate = indexOfCall(c, /compose .*--profile head-next .*up -d --no-deps api-next/);
+    const toNext = indexOfCall(c, /^door 3082$/);
+    const doctor = indexOfCall(c, /run .* doctor /);
+    const replace = indexOfCall(c, /compose .* up -d --no-deps api$/);
+    const toHead = indexOfCall(c, /^door 3081$/, replace);
+    // The Settings guard names the head's image: replaced with the other services while the previous head still ran, it is made again once the new head is the head.
+    const guard = indexOfCall(c, /compose .* up -d --no-deps docker-guard-settings$/, replace);
+    assert.ok(guard > replace && guard < toHead, "the guard follows the head before the door goes back to it");
+    const removeNext = indexOfCall(c, /compose .* rm -sf api-next/);
+    assert.ok(candidate >= 0 && candidate < toNext, "the next head starts, then the door moves to it");
+    assert.ok(toNext < doctor, "doctor runs with the next head answering");
+    assert.ok(doctor < replace, "the running head's container is made again only after doctor passed");
+    assert.ok(replace < toHead && toHead < removeNext, "the door goes back to the replaced head before the next head is removed");
+    assert.equal(c.filter((l) => /stop api|rm -f assistant-librechat/.test(l)).length, 0, "the head that answered is never stopped on its own");
+    const sync = c.find((l) => /^docker run .* sync --tenant /.test(l));
+    assert.ok(sync && sync.includes("-e LIBRECHAT_URL=http://127.0.0.1:3082") && sync.includes("-e LIBRECHAT_CONTAINER=assistant-librechat-next"), "the agents are synced, and their stdio tools read, through the next head");
+    assert.equal(w.doorPort(), 3081);
+    const record = readJson(w.p.release);
+    assert.equal(record.version, "1.1.0");
+    assert.equal(readJson(w.p.previousRelease).version, "1.0.0", "what it replaced is kept to go back to");
+    assert.equal(readJson(w.p.status).outcome, "done");
+    assert.ok(!existsSync(w.p.lock), "the lock is released");
+    assert.ok(!existsSync(join(w.L.state, "image.next")), "the next head's image is now the head's");
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("a release that fails doctor puts the door back on the head that kept running and the previous release back, and the head's container is never replaced", async () => {
+  const w = world({ doctor: [1, 1, 1] });
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "u2", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "rolled-back");
+    assert.match(result.message, /did not pass `doctor`/);
+    const c = w.calls;
+    assert.equal(c.filter((l) => /run .* doctor /.test(l)).length, 3, "doctor is tried three times before the update is called failed");
+    const back = indexOfCall(c, /^door 3081$/, indexOfCall(c, /^door 3082$/));
+    const removeNext = indexOfCall(c, /compose .* rm -sf api-next/);
+    assert.ok(back > 0 && back < removeNext, "the door goes back before the next head is removed");
+    assert.equal(w.doorPort(), 3081);
+    assert.equal(c.filter((l) => /compose .* up -d --no-deps api$/.test(l)).length, 0, "the head's container was not made again");
+    assert.equal(readJson(w.p.release).version, "1.0.0", "the record still says the release it came from");
+    assert.equal(readFileSync(w.L.installEnv, "utf8").includes(images("b").services), false, "install.env is back to the previous images");
+    assert.equal(readFileSync(join(w.L.state, "image"), "utf8").trim(), "assistant-librechat:old");
+    assert.equal(readJson(w.p.status).outcome, "rolled-back");
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("an update that is undone leaves the rollback where it was: the release the last update that stayed had replaced, or nothing when none had", async () => {
+  const older = { version: "0.9.0", images: images("a"), overlay: "assistant-librechat:older", installedAt: "2026-01-01T00:00:00Z" };
+  const kept = world({ doctor: [1, 1, 1], previous: { record: older } });
+  try {
+    const result = await runUpdate({ layout: kept.L, plan: { id: "u3", kind: "update", target: target("1.1.0"), options: FAST }, io: kept.io });
+    assert.equal(result.outcome, "rolled-back");
+    assert.equal(readJson(kept.p.previousRelease).version, "0.9.0", "a rollback still goes to the release the last update that stayed replaced");
+    assert.equal(existsSync(kept.p.earlier), false);
+  } finally {
+    kept.cleanup();
+  }
+  const first = world({ doctor: [1, 1, 1] });
+  try {
+    const result = await runUpdate({ layout: first.L, plan: { id: "u4", kind: "update", target: target("1.1.0"), options: FAST }, io: first.io });
+    assert.equal(result.outcome, "rolled-back");
+    assert.equal(existsSync(first.p.previousRelease), false, "no update has replaced anything, so there is nothing to roll back to");
+  } finally {
+    first.cleanup();
+  }
+});
+
+test("a check that fails once and passes on the second attempt is an update that succeeded", async () => {
+  const w = world({ doctor: [1, 0] });
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "u3", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "done");
+    assert.equal(w.calls.filter((l) => /run .* doctor /.test(l)).length, 2);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("a next head that never answers is removed, the door never moves, and the installation is as it was", async () => {
+  const w = world({ candidateUp: false });
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "u4", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "rolled-back");
+    assert.match(result.message, /the next head did not answer on 127\.0\.0\.1:3082/);
+    assert.ok(!w.calls.includes("door 3082"), "traffic was never sent to it");
+    assert.ok(w.calls.some((l) => /rm -sf api-next/.test(l)));
+    assert.equal(w.doorPort(), 3081);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("the old head is stopped only when nothing is connected to it: connections still open hold it, and the cap lets go", async () => {
+  const w = world({ procNet: () => "  sl  local_address rem_address st\n   0: 0100007F:0C09 0100007F:9C40 01 0 0 0 0\n" });
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "u5", kind: "update", target: target("1.1.0"), options: { ...FAST, drainSeconds: 20 } }, io: w.io });
+    assert.equal(result.outcome, "done");
+    // The head that was running kept a connection open throughout: the update waited the cap, 20 s of two-second looks, and went on.
+    assert.ok(w.sleeps.filter((ms) => ms === 2000).length >= 10, "it waited");
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("the agent service is replaced only once no coding agent is working, and the rest of the release is in place before it waits", async () => {
+  const w = world({ runs: ["run-a"] });
+  try {
+    let wakes = 0;
+    w.setOnSleep(() => {
+      // The run ends after the update has waited for it for a while.
+      if (w.calls.some((l) => /compose .* up -d --no-deps api$/.test(l)) && ++wakes === 4) rmSync(join(w.runDir, "run-a.json"));
+    });
+    const result = await runUpdate({ layout: w.L, plan: { id: "u6", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "done");
+    const replaceHead = indexOfCall(w.calls, /compose .* up -d --no-deps api$/);
+    const agents = indexOfCall(w.calls, /compose .* up -d --no-deps docker-guard-agents dispatch reap/);
+    assert.ok(replaceHead > 0 && agents > replaceHead, "the head is in place before the agent service is touched");
+    assert.ok(wakes >= 4, "it waited for the run");
+    assert.ok(!w.calls.slice(0, agents).some((l) => /up -d --no-deps.*\bdispatch\b/.test(l)), "dispatch was not recreated while a run was working");
+    const during = w.calls.slice(0, agents).find((l) => /compose .* up -d --no-deps .*escalation/.test(l));
+    assert.ok(during && !/dispatch|reap|docker-guard-agents/.test(during), "the other services are replaced without waiting");
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("an agent that outlasts the wait leaves the release in place, says what is left, and a second run finishes it", async () => {
+  const w = world({ runs: ["run-a"] });
+  try {
+    const first = await runUpdate({ layout: w.L, plan: { id: "u7", kind: "update", target: target("1.1.0"), options: { ...FAST, agentsWaitSeconds: 30 } }, io: w.io });
+    assert.equal(first.outcome, "waiting");
+    assert.match(first.message, /still working/);
+    const record = readJson(w.p.release);
+    assert.equal(record.version, "1.1.0");
+    assert.deepEqual(record.pending, ["agents"]);
+    assert.equal(w.doorPort(), 3081, "the head had been replaced and the door was back on it");
+    rmSync(join(w.runDir, "run-a.json"));
+    const second = await runUpdate({ layout: w.L, plan: { id: "u8", kind: "update", resume: true, target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(second.outcome, "done");
+    assert.equal(readJson(w.p.release).pending, undefined);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("an update is refused when the installation already runs that release or a newer one, and nothing is changed", async () => {
+  const w = world({ current: "1.2.0" });
+  try {
+    for (const version of ["1.2.0", "1.1.0"]) {
+      const result = await runUpdate({ layout: w.L, plan: { id: `u-${version}`, kind: "update", target: target(version), options: FAST }, io: w.io });
+      assert.equal(result.outcome, "failed");
+      assert.match(result.message, /already runs 1\.2\.0|older than 1\.2\.0/);
+    }
+    assert.equal(w.calls.filter((l) => /compose|run /.test(l)).length, 0, "no container was touched");
+    assert.equal(readFileSync(w.L.installEnv, "utf8").includes(images("b").services), false);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("an installation with no door gets one in the update, and the one gap is the head stopped to give up its port", async () => {
+  const w = world({ layoutDoor: false });
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "u9", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "done");
+    const candidate = indexOfCall(w.calls, /--profile head-next .* up -d --no-deps api-next/);
+    const stop = indexOfCall(w.calls, /compose .* stop api$/);
+    const door = indexOfCall(w.calls, /compose .* up -d --no-deps head-switch/);
+    assert.ok(candidate > 0 && candidate < stop && stop < door, "the next head is up and proven before the running one stops, and the door starts right after");
+    assert.equal(w.calls.filter((l) => /compose .* stop api$/.test(l)).length, 1);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("a failure after the running head was stopped for the door takes the door down and makes the head again where it was", async () => {
+  const w = world({ layoutDoor: false, doctor: [1, 1, 1] });
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "u10", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "rolled-back");
+    const stop = indexOfCall(w.calls, /compose .* stop api$/);
+    const removeDoor = indexOfCall(w.calls, /compose .* rm -sf head-switch/);
+    const remake = indexOfCall(w.calls, /compose .* up -d --no-deps api$/, removeDoor);
+    assert.ok(stop > 0 && stop < removeDoor && removeDoor < remake, "the door goes before the head takes its port back");
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("the subscription streams of a head are ended right after the door left it and before it is drained, for the running head and for the candidate", async () => {
+  let w;
+  w = world({ procNet: () => { w.calls.push("procNet"); return ""; } });
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "u20", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "done");
+    const c = w.calls;
+    const old = indexOfCall(c, /^docker exec assistant-librechat sh -c pid="\$\(cat \/tmp\/librechat-head\.pid\)" && .* && kill -USR2 "\$pid"$/);
+    const next = indexOfCall(c, /^docker exec assistant-librechat-next sh -c pid=.* kill -USR2 /);
+    const toNext = indexOfCall(c, /^door 3082$/);
+    const replace = indexOfCall(c, /compose .* up -d --no-deps api$/);
+    const toHead = indexOfCall(c, /^door 3081$/, replace);
+    const removeNext = indexOfCall(c, /compose .* rm -sf api-next/);
+    assert.ok(toNext >= 0 && old > toNext, "the running head is signalled once the door has moved to the candidate");
+    assert.ok(indexOfCall(c, /^procNet$/) > old && indexOfCall(c, /^procNet$/) < replace, "and before its connections are counted");
+    assert.ok(next > toHead, "the candidate is signalled once the door is back on the replaced head");
+    assert.ok(indexOfCall(c, /^procNet$/, toHead) > next && next < removeNext, "and before its connections are counted");
+    assert.equal(c.filter((l) => /kill -USR2/.test(l)).length, 2, "one signal for each head, no more");
+    assert.ok(w.lines.some((l) => /the head that was running: its subscription streams were asked to end/.test(l)));
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("a head that cannot be signalled (no pid file, no handler, the engine refusing) is said once and drained as before, and the update still succeeds", async () => {
+  for (const signal of ["fail", "throw"]) {
+    let w;
+    w = world({ signal, procNet: () => "  sl  local_address rem_address st\n   0: 0100007F:0C09 0100007F:9C40 01 0 0 0 0\n" });
+    try {
+      const result = await runUpdate({ layout: w.L, plan: { id: `u21-${signal}`, kind: "update", target: target("1.1.0"), options: { ...FAST, drainSeconds: 10 } }, io: w.io });
+      assert.equal(result.outcome, "done", signal);
+      assert.equal(w.calls.filter((l) => /kill -USR2/.test(l)).length, 2, "each head is tried once");
+      assert.equal(w.lines.filter((l) => /the head that was running: its subscription streams could not be ended/.test(l)).length, 1, "said once for the running head");
+      assert.equal(w.lines.filter((l) => /the next head: its subscription streams could not be ended/.test(l)).length, 1, "and once for the candidate");
+      assert.ok(w.sleeps.filter((ms) => ms === 2000).length >= 5, "the drain waited its cap as it always did");
+    } finally {
+      w.cleanup();
+    }
+  }
+});
+
+test("a rollback is an update to the release it replaced: the same dance, no migrations, and the release it left becomes the one to go back to", async () => {
+  const w = world({ current: "1.1.0", previous: { record: { version: "1.0.0", images: images("a"), overlay: "assistant-librechat:older", installedAt: "2026-01-01T00:00:00Z" } } });
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "r1", kind: "rollback", target: { version: "1.0.0", images: images("a") }, options: FAST }, io: w.io });
+    assert.equal(result.outcome, "done");
+    assert.equal(readJson(w.p.release).version, "1.0.0");
+    assert.equal(readJson(w.p.previousRelease).version, "1.1.0", "the newer release is what a second rollback returns to");
+    assert.ok(w.calls.some((l) => /--profile head-next .* up -d --no-deps api-next/.test(l)), "it moves the head the way an update does");
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("a rollback to a release from before the door stops the head for a few seconds, and says so before it does anything unless it is told to", async () => {
+  const old = "name: librechat\nservices:\n  api:\n    image: x\n";
+  const previous = { record: { version: "0.9.0", images: images("a"), overlay: "assistant-librechat:older", installedAt: "2026-01-01T00:00:00Z" }, compose: old };
+  const refused = world({ current: "1.0.0", previous });
+  try {
+    const r = await runUpdate({ layout: refused.L, plan: { id: "r2", kind: "rollback", target: { version: "0.9.0", images: images("a") }, options: FAST }, io: refused.io });
+    assert.equal(r.outcome, "failed");
+    assert.match(r.message, /no door in front of its head.*--allow-downtime/);
+    assert.equal(refused.calls.filter((l) => /compose .* up|compose .* stop/.test(l)).length, 0);
+  } finally {
+    refused.cleanup();
+  }
+  const allowed = world({ current: "1.0.0", previous });
+  try {
+    const r = await runUpdate({ layout: allowed.L, plan: { id: "r3", kind: "rollback", target: { version: "0.9.0", images: images("a") }, options: { ...FAST, allowDowntime: true } }, io: allowed.io });
+    assert.equal(r.outcome, "done");
+    assert.ok(allowed.calls.some((l) => /rm -f assistant-head-switch assistant-librechat-next/.test(l)), "the door and the next head go");
+    assert.ok(!allowed.calls.some((l) => /--profile head-next/.test(l)), "no candidate: the release has no such service");
+    assert.ok(allowed.calls.some((l) => /compose .* up -d --no-deps --remove-orphans api$/.test(l)));
+    assert.ok(!allowed.calls.some((l) => /kill -USR2/.test(l)), "no door, no drain, nothing to end");
+  } finally {
+    allowed.cleanup();
+  }
+});
+
+test("a second updater is refused while one runs, and a dead one's lock does not hold the next", async () => {
+  const w = world();
+  try {
+    const live = { id: "other", startedAt: "x" };
+    writeFileSync(w.p.lock, JSON.stringify(live));
+    writeFileSync(w.p.status, JSON.stringify({ outcome: "running", heartbeat: new Date(w.clock()).toISOString() }));
+    await assert.rejects(runUpdate({ layout: w.L, plan: { id: "u11", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io }), /already running/);
+    writeFileSync(w.p.status, JSON.stringify({ outcome: "running", heartbeat: new Date(w.clock() - 10 * 60_000).toISOString() }));
+    const result = await runUpdate({ layout: w.L, plan: { id: "u12", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "done");
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("the defaults wait long enough for a streamed answer and for an agent, and not forever", () => {
+  assert.ok(DEFAULTS.drainSeconds >= 300 && DEFAULTS.drainSeconds <= 3600);
+  assert.ok(DEFAULTS.agentsWaitSeconds >= 3600);
+});
+
+test("a command that died on an uncaught error is reported by its error, not by its stack", () => {
+  const stderr = [
+    "file:///opt/assistant/src/render/sync-agents.mjs:286",
+    "    throw new Error(",
+    "          ^",
+    "",
+    "Error: chat: the eager set costs 21,104 budget tokens, over the ceiling of 21,000.",
+    "Nothing was written. Defer something, or raise the ceiling deliberately in the tenant file.",
+    "    at enforceCeiling (file:///opt/assistant/src/render/sync-agents.mjs:286:11)",
+    "    at file:///opt/assistant/src/render/sync-agents.mjs:410:3",
+    "",
+    "Node.js v24.22.0",
+  ].join("\n");
+  assert.equal(tail({ stderr }), "Error: chat: the eager set costs 21,104 budget tokens, over the ceiling of 21,000. | Nothing was written. Defer something, or raise the ceiling deliberately in the tenant file.");
+  assert.equal(tail({ stdout: "one\ntwo\nthree\nfour\nfive" }), "two | three | four | five", "output with no error keeps its last lines");
+});
+
+test("the next head is asked for the tools only once the replaced services are healthy, and one that never is rolls the update back by name", async () => {
+  const w = world();
+  try {
+    const exec = w.io.exec;
+    let asked = 0;
+    w.io.exec = async (cmd, args) => {
+      if (args[0] === "compose" && args.includes("ps")) {
+        await exec(cmd, args);
+        asked += 1;
+        return { code: 0, stdout: asked < 3 ? "hindsight starting\nwatch\n" : "hindsight healthy\nwatch\n", stderr: "" };
+      }
+      return exec(cmd, args);
+    };
+    const result = await runUpdate({ layout: w.L, plan: { id: "u-h", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "done");
+    const lastPs = w.calls.findLastIndex((c) => /compose .* ps --format/.test(c));
+    assert.ok(lastPs !== -1 && lastPs < indexOfCall(w.calls, /--profile head-next .*up -d --no-deps api-next/), "the candidate starts after the last health read");
+    assert.equal(asked, 3);
+  } finally {
+    w.cleanup();
+  }
+  const v = world();
+  try {
+    const exec = v.io.exec;
+    v.io.exec = async (cmd, args) => (args[0] === "compose" && args.includes("ps") ? { code: 0, stdout: "hindsight unhealthy\n", stderr: "" } : exec(cmd, args));
+    const result = await runUpdate({ layout: v.L, plan: { id: "u-u", kind: "update", target: target("1.1.0"), options: FAST }, io: v.io });
+    assert.equal(result.outcome, "rolled-back");
+    assert.match(result.message, /hindsight \(unhealthy\)/);
+    assert.equal(indexOfCall(v.calls, /--profile head-next .*up -d --no-deps api-next/), -1, "no candidate is started");
+  } finally {
+    v.cleanup();
+  }
+});
+
+test("with no coding agent working the agent service is replaced with the others, before the next head is checked, and only once", async () => {
+  const w = world();
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "u-a", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "done");
+    const ups = w.calls.filter((l) => /compose .* up -d --no-deps .*\bdispatch\b/.test(l));
+    assert.equal(ups.length, 1, "the agent group is made once");
+    assert.match(ups[0], /docker-guard-agents dispatch reap .*escalation/, "the guard first, then dispatch, with the other services");
+    assert.ok(w.calls.indexOf(ups[0]) < indexOfCall(w.calls, /run .* doctor /), "doctor sees the agent service of the release");
+  } finally {
+    w.cleanup();
+  }
+});
+
+/** The world with a container browser: its tag names image `new`, and the engine lists the tenant's browser containers as `boxes` ({ profile, image, running, screen }). */
+function browserWorld(boxes, { ensure = () => 200, load } = {}) {
+  const w = world();
+  writeFileSync(join(w.L.tenantDir, "tenant.yaml"), "id: t\ncontainerBrowser:\n  image: assistant-browser:t\n");
+  writeFileSync(join(w.L.state, "browser-gate.key"), "k".repeat(40));
+  // `sidecarOnly`: a profile whose browser container is gone and only its egress sidecar is left (what a start that did not finish leaves).
+  const names = boxes.flatMap((b) => [`/b-${b.profile}`, `/b-${b.profile}--egress`].map((name, i) => ({ ...b, name, id: `${name}#${i}` })).filter((n) => !b.sidecarOnly || n.name.endsWith("--egress")));
+  if (load) w.io.load = load;
+  const stopped = new Set();
+  const exec = w.io.exec;
+  w.io.exec = async (cmd, args) => {
+    const out = (stdout = "", code = 0) => ({ code, stdout, stderr: "" });
+    if (args[0] === "image" && args[1] === "inspect" && args[2] === "--format") { w.calls.push(`${cmd} ${args.join(" ")}`); return out("sha256:new\n"); }
+    if (args[0] === "ps" && args[1] === "-aq") { w.calls.push(`${cmd} ${args.join(" ")}`); return out(names.map((n) => n.id).join("\n")); }
+    if (args[0] === "inspect") {
+      w.calls.push(`${cmd} ${args.join(" ")}`);
+      return out(names.filter((n) => args.includes(n.id)).map((n) => `${n.name}\t${n.profile}\t${n.image}\t${n.running && !stopped.has(n.profile)}`).join("\n"));
+    }
+    if (args[0] === "exec") { w.calls.push(`docker exec ${args[1]}`); return out("", boxes.find((b) => args[1] === `b-${b.profile}`)?.screen ? 3 : 0); }
+    if (args[0] === "stop") { w.calls.push(`docker stop ${args.slice(1).join(" ")}`); for (const n of args.slice(1)) stopped.add(n.replace(/^b-/, "").replace(/--egress$/, "")); return out(); }
+    return exec(cmd, args);
+  };
+  const fetch = w.io.fetch;
+  w.io.fetch = async (url, init) => {
+    if (String(url) === "http://127.0.0.1:8322/ensure") {
+      const { profile } = JSON.parse(init.body);
+      w.calls.push(`ensure ${profile} key=${init.headers["x-browser-gate-key"]?.length}`);
+      const answered = await ensure(profile, init);
+      const { status = 200, body = {} } = typeof answered === "number" ? { status: answered } : answered;
+      return new Response(JSON.stringify(body), { status });
+    }
+    return fetch(url, init);
+  };
+  return w;
+}
+
+test("the browsers on another image are brought up on the release's before the next head is asked for their tools, and the ones already on it are left alone", async () => {
+  const w = browserWorld([
+    { profile: "chat", image: "sha256:old", running: true },
+    { profile: "idle", image: "sha256:old", running: false },
+    { profile: "fresh", image: "sha256:new", running: true },
+  ]);
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "b1", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "done");
+    const c = w.calls;
+    const stop = indexOfCall(c, /^docker stop b-chat b-chat--egress$/);
+    const ensureChat = indexOfCall(c, /^ensure chat key=40$/);
+    const ensureIdle = indexOfCall(c, /^ensure idle key=40$/);
+    const candidate = indexOfCall(c, /--profile head-next .*up -d --no-deps api-next/);
+    const sync = indexOfCall(c, /^docker run .* sync --tenant /);
+    assert.ok(indexOfCall(c, /compose .* up -d --no-deps/) < stop, "after the services");
+    assert.ok(stop > 0 && stop < ensureChat, "a browser that is up is stopped, then the broker starts it on the new image");
+    assert.ok(ensureIdle > 0 && ensureChat < candidate && ensureIdle < candidate && candidate < sync, "all of it before the next head and the sync");
+    assert.equal(c.filter((l) => /^docker stop /.test(l)).length, 1, "a stopped browser is not stopped again, and one on the image is not touched");
+    assert.equal(c.filter((l) => /^ensure fresh/.test(l)).length, 0);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("an update whose browsers are all on the image already asks the broker for nothing, so running it again changes nothing", async () => {
+  const w = browserWorld([{ profile: "chat", image: "sha256:new", running: true }]);
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "b2", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "done");
+    assert.equal(w.calls.filter((l) => /^ensure |^docker stop /.test(l)).length, 0);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("a browser a person holds the screen of is left on its image, and the update goes on", async () => {
+  const w = browserWorld([{ profile: "chat", image: "sha256:old", running: true, screen: true }]);
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "b3", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "done");
+    assert.equal(w.calls.filter((l) => /^ensure |^docker stop /.test(l)).length, 0);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("a browser that does not come up on the new image rolls the update back before any head is started, and the browsers are put back on the previous image last", async () => {
+  let asked = 0;
+  const w = browserWorld([{ profile: "chat", image: "sha256:old", running: true }], { ensure: () => (++asked === 1 ? 503 : 200) });
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "b4", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "rolled-back");
+    assert.match(result.message, /chat browser did not come up on the new image/);
+    assert.equal(indexOfCall(w.calls, /--profile head-next .*up -d --no-deps api-next/), -1, "no candidate is started");
+    assert.equal(asked, 2, "asked again when the previous release is back");
+    assert.ok(w.calls.findLastIndex((l) => /^ensure chat/.test(l)) > w.calls.findLastIndex((l) => /compose .* up -d --no-deps/.test(l)), "after the previous services are back");
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("the next head starts again after the sync only when a voice now opens another agent, not when the sync only rewrote the block in its own shape", async () => {
+  const rendered = 'modelSpecs:\n  enforce: false\n  list:\n    - name: chat\n      preset:\n        endpoint: agents\n        agent_id: agent_a\n';
+  const syncShape = (agent) => `# >>> generated by sync-agents.mjs\nmodelSpecs:\n  enforce: false\n  prioritize: true\n  list:\n    - name: "chat"\n      iconURL: "/images/chat.png"\n      preset:\n        endpoint: 'agents'\n        agent_id: "${agent}"\n# <<< end generated modelSpecs\n`;
+  for (const [agent, restarts] of [["agent_a", false], ["agent_b", true]]) {
+    const w = world({ onSync: (file) => writeFileSync(file, syncShape(agent)) });
+    try {
+      writeFileSync(join(w.L.state, "librechat.yaml"), rendered);
+      const result = await runUpdate({ layout: w.L, plan: { id: `u-sync-${agent}`, kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+      assert.equal(result.outcome, "done");
+      assert.equal(w.calls.some((l) => l === "docker restart assistant-librechat-next"), restarts, restarts ? "a voice that opens another agent is read by a new start" : "the same agents in another shape are not");
+    } finally {
+      w.cleanup();
+    }
+  }
+});
+
+test("a profile reduced to its egress sidecar, on the release's image, gets its browser started and nothing is stopped", async () => {
+  const w = browserWorld([{ profile: "info", image: "sha256:new", running: true, sidecarOnly: true }, { profile: "whole", image: "sha256:new", running: true }]);
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "b-side", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "done");
+    const c = w.calls;
+    assert.equal(c.filter((l) => /^ensure info key=40$/.test(l)).length, 1, "the browser of the profile that has none is asked for");
+    assert.equal(c.filter((l) => /^ensure whole/.test(l)).length, 0, "a profile with both containers on the image is left alone");
+    assert.equal(c.filter((l) => /^docker stop /.test(l)).length, 0, "the sidecar is on the image already: stopping it would only cost a start");
+    assert.equal(c.filter((l) => /^docker exec b-/.test(l)).length, 0, "no browser is up, so there is no screen to ask about");
+    assert.ok(w.lines.some((l) => /the info browser is started on assistant-browser:t \(only its egress sidecar was left\)/.test(l)));
+    assert.ok(indexOfCall(c, /^ensure info/) < indexOfCall(c, /--profile head-next .*up -d --no-deps api-next/), "before the sync reads its tools");
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("a sidecar-only profile whose sidecar is on another image is stopped and started again, and a rollback puts such a browser back too", async () => {
+  let asked = 0;
+  const w = browserWorld([{ profile: "info", image: "sha256:old", running: true, sidecarOnly: true }], { ensure: () => (++asked === 1 ? 503 : 200) });
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "b-side2", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "rolled-back");
+    assert.equal(w.calls.filter((l) => /^docker stop b-info--egress$/.test(l)).length, 1, "a sidecar on the old image goes before the browser is made on the new one");
+    assert.equal(asked, 2, "the rollback asked again, so the profile is not left with a sidecar and no browser");
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("a browser on a loaded box is given a deadline that follows the load, and the log says how long it took and where", async () => {
+  const w = browserWorld([{ profile: "chat", image: "sha256:old", running: false }], {
+    load: () => ({ load1: 13, cpus: 8 }),
+    ensure: async () => {
+      await w.io.sleep(15_000);
+      return { body: { startedMs: 9000, waitedMs: 3000 } };
+    },
+  });
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "b-load", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "done", "15 s is past the 10 s of the health deadline and inside the one a box at load 13 on 8 cores gets");
+    assert.ok(w.lines.some((l) => /the chat browser is started on .* it has 20 s \(load 13\.0 on 8 cores\)/.test(l)), w.lines.join("\n"));
+    assert.ok(w.lines.some((l) => /the chat browser answers after 15 s \(stopping 0 s, waiting for memory 3 s, the broker starting its containers and Chrome 9 s, the rest 3 s\)/.test(l)), w.lines.join("\n"));
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("a browser that outlasts its deadline fails the update by name with the time it took", async () => {
+  const w = browserWorld([{ profile: "chat", image: "sha256:old", running: false }], {
+    load: () => ({ load1: 1, cpus: 8 }),
+    ensure: async () => {
+      await w.io.sleep(11_000);
+      throw Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
+    },
+  });
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "b-slow", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "rolled-back");
+    assert.match(result.message, /the chat browser did not come up within 10 s \(The operation was aborted due to timeout\); stopping it took 0 s, the broker's start 11 s before it gave up/);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("one ask to the broker never outlasts what the engine's fetch tolerates: a start that takes longer is asked for again until the deadline", async () => {
+  const signals = [];
+  let asks = 0;
+  const w = browserWorld([{ profile: "chat", image: "sha256:old", running: false }], {
+    ensure: async (_profile, init) => {
+      signals.push(init.signal instanceof AbortSignal);
+      if (++asks === 1) {
+        await w.io.sleep(240_000);
+        throw Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
+      }
+      await w.io.sleep(60_000);
+      return 200;
+    },
+  });
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "b-ask", kind: "update", target: target("1.1.0"), options: { ...FAST, healthSeconds: 400 } }, io: w.io });
+    assert.equal(result.outcome, "done");
+    assert.equal(asks, 2);
+    assert.deepEqual(signals, [true, true], "every ask carries a deadline of its own");
+    assert.ok(w.lines.some((l) => /the chat browser has not answered after 240 s; asking again/.test(l)));
+  } finally {
+    w.cleanup();
+  }
+});
+
+// ---- the data of a service whose image migrates it (LOR-1088, LOR-905) --------------------------------------------------------
+const WITH_DATA = (openwa, hindsight) => `${COMPOSE}  openwa:\n    image: ghcr.io/x/openwa:${openwa}\n  hindsight:\n    image: ghcr.io/x/hindsight:${hindsight}\n`;
+const VOLUMES = { "assistant-openwa": "librechat_openwa-data", "assistant-hindsight": "librechat_hindsight-data" };
+
+/** The world with OpenWA and Hindsight in the project, on `from` images, and a release whose compose file names `to` (the product's files are put in place by a container: the fake writes it there). */
+function dataWorld({ from = ["0.23.7", "0.9.2"], to = ["0.34.0", "1.2.1"], copyFails = null, doctor } = {}) {
+  const w = world({ composeText: WITH_DATA(...from), doctor });
+  const exec = w.io.exec;
+  w.io.exec = async (cmd, args) => {
+    const joined = args.join(" ");
+    if (joined.includes("copyProductParts")) writeFileSync(join(w.L.product, "deploy/compose/compose.yml"), WITH_DATA(...to));
+    if (args[0] === "compose" && args.includes("config") && args.includes("--services")) { w.calls.push(`${cmd} ${joined}`); return { code: 0, stdout: [...SERVICES, "openwa", "hindsight"].join("\n"), stderr: "" }; }
+    if (args[0] === "inspect" && VOLUMES[args.at(-1)]) { w.calls.push(`${cmd} ${joined}`); return { code: 0, stdout: `${VOLUMES[args.at(-1)]}\n`, stderr: "" }; }
+    if (args[0] === "run" && joined.includes("cp -a /from/. /to/") && copyFails && joined.includes(copyFails)) { w.calls.push(`${cmd} ${joined}`); return { code: 1, stdout: "", stderr: "cp: no space left on device" }; }
+    return exec(cmd, args);
+  };
+  return w;
+}
+const copies = (calls) => calls.map((l, i) => ({ l, i })).filter(({ l }) => /^docker run .*cp -a \/from\/\. \/to\/$/.test(l));
+const copyOf = (l) => ({ from: /-v ([^ ]+):\/from:ro/.exec(l)?.[1], to: /-v ([^ ]+):\/to /.exec(l)?.[1] });
+
+test("an update that replaces OpenWA's and Hindsight's image copies their volumes aside, stopped, before either new image starts, and removes the copies once it stays", async () => {
+  const w = dataWorld();
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "d1", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "done");
+    const c = w.calls;
+    const made = copies(c);
+    assert.deepEqual(made.map(({ l }) => copyOf(l)), [
+      { from: "librechat_openwa-data", to: "librechat_openwa-data.pre-update" },
+      { from: "librechat_hindsight-data", to: "librechat_hindsight-data.pre-update" },
+    ], "each volume into a copy of its own, and nothing is copied back");
+    const services = indexOfCall(c, /compose .* up -d --no-deps .*escalation/);
+    for (const [name, at] of [["assistant-openwa", made[0].i], ["assistant-hindsight", made[1].i]]) {
+      const stop = indexOfCall(c, new RegExp(`^docker stop -t 60 ${name}$`));
+      assert.ok(stop >= 0 && stop < at && at < services, `${name} is stopped, then its volume copied, before the services are replaced`);
+    }
+    assert.match(made[0].l, /--network none .*--user 0 .*--entrypoint sh r\/assistant-services@sha256:b{64} /, "by the release's own services image, as root with no network");
+    assert.ok(indexOfCall(c, /^docker volume rm -f librechat_openwa-data\.pre-update$/, services) > 0, "the copy is removed once the update stays");
+    assert.ok(indexOfCall(c, /^docker volume rm -f librechat_hindsight-data\.pre-update$/, services) > 0);
+    assert.equal(existsSync(w.p.data), false);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("an update that rolls back for another reason puts OpenWA's and Hindsight's data back before the previous images start on it, and the same update can be run again", async () => {
+  const w = dataWorld({ doctor: [1] });
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "d2", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "rolled-back");
+    const c = w.calls;
+    const all = copies(c);
+    assert.equal(all.length, 4, "two copies aside, two put back");
+    assert.deepEqual(all.slice(2).map(({ l }) => copyOf(l)), [
+      { from: "librechat_openwa-data.pre-update", to: "librechat_openwa-data" },
+      { from: "librechat_hindsight-data.pre-update", to: "librechat_hindsight-data" },
+    ]);
+    const servicesUp = indexOfCall(c, /compose .* up -d --no-deps .*escalation/);
+    const back = all[2].i;
+    const stopBack = c.findLastIndex((l, i) => i < back && /^docker stop -t 60 assistant-openwa$/.test(l));
+    const rendered = c.findLastIndex((l) => /^docker run .* render /.test(l));
+    const previousServices = c.findLastIndex((l) => /compose .* up -d --no-deps/.test(l));
+    assert.ok(stopBack > servicesUp, "the container the new image runs is stopped while its volume is replaced");
+    assert.ok(rendered < back && back < previousServices, "after the previous release's files are back and rendered, before the services are made again from them");
+    assert.ok(indexOfCall(c, /^docker volume rm -f librechat_hindsight-data\.pre-update$/, back) > back, "the copies go once the data is back");
+    assert.equal(existsSync(w.p.data), false);
+    // The installation is what it was: the same update runs again from it.
+    const again = await runUpdate({ layout: w.L, plan: { id: "d2b", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(again.outcome, "rolled-back", "(doctor fails again here, which is the same path)");
+    assert.equal(copies(w.calls).length, 8);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("a copy that cannot be made stops the update before any new image starts, and nothing is copied back over the data that was never touched", async () => {
+  const w = dataWorld({ copyFails: "hindsight-data" });
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "d3", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "rolled-back");
+    assert.match(result.message, /copying librechat_hindsight-data to librechat_hindsight-data\.pre-update failed \(exit 1\): cp: no space left on device/);
+    assert.equal(copies(w.calls).filter(({ l }) => /\/from:ro/.test(l) && copyOf(l).to === "librechat_hindsight-data").length, 0);
+    assert.equal(copies(w.calls).filter(({ l }) => copyOf(l).to === "librechat_openwa-data").length, 0, "the copy of OpenWA that was finished is not put back: no new image ever started on it");
+    assert.ok(w.calls.some((l) => /^docker volume rm -f librechat_hindsight-data\.pre-update$/.test(l)), "the half copy is removed");
+    assert.ok(indexOfCall(w.calls, /compose .* up -d --no-deps/, indexOfCall(w.calls, /^docker stop -t 60 assistant-hindsight$/)) > 0, "the services are started again from the previous files, Hindsight included");
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("an update that leaves the images of OpenWA and Hindsight alone copies and stops nothing", async () => {
+  const w = dataWorld({ to: ["0.23.7", "0.9.2"] });
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "d4", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "done");
+    assert.equal(copies(w.calls).length, 0);
+    assert.equal(w.calls.filter((l) => /^docker stop -t 60 /.test(l)).length, 0);
+  } finally {
+    w.cleanup();
+  }
+});

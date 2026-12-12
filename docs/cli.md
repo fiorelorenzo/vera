@@ -1,12 +1,12 @@
 # The `assistant` CLI
 
-`assistant` (`packages/cli`, LOR-373) is the one binary that operates a tenant's deployment:
+`assistant` (`src/cli`, LOR-373) is the one binary that operates a tenant's deployment:
 render its config, sync its agents, check that it actually works, or do
 all three in sequence on a fresh box.
 It has no framework dependency; its commands and a handful of flags are parsed by hand in
-`packages/cli/lib/args.mjs`. Every real
+`src/cli/lib/args.mjs`. Every real
 decision (what a tenant looks like, how to render one, what "healthy" means) lives in
-`packages/core`'s own modules (LOR-370/LOR-368/LOR-372) or in this package's own `lib/`; the
+`src/tenant`'s own modules (LOR-370/LOR-368/LOR-372) or in this package's own `lib/`; the
 CLI only resolves a tenant, wires flags to those modules, and reports the result. It never
 restarts anything: `render` and `sync` only ever print the next command an operator runs
 (`docker compose up -d`), and `doctor` only ever reads.
@@ -18,7 +18,7 @@ corepack pnpm assistant -- doctor --tenant homebase
 corepack pnpm assistant -- up --tenant homebase
 ```
 
-(or `node packages/cli/bin/assistant.mjs <command> ...` directly, which every example below
+(or `node src/cli/bin/assistant.mjs <command> ...` directly, which every example below
 uses for brevity).
 
 ## `render [librechat|env|compose|avatars|all] --tenant <id> [--out <dir>]`
@@ -48,7 +48,7 @@ data dir, repo, push state, `LIBRECHAT_IMAGE` from `<out>/image` when present). 
 
 `--preflight` renders everything except the credentials (no `secrets.env`, no key created): what the Settings
 service (`docs/servers/settings.md`) runs on a scratch copy of a changed tenant to see that the change renders before it saves it.
-A credential typed in the head is a vault file; `render env` decrypts it into `secrets.env` (`packages/core/vault.mjs`).
+A credential typed in the head is a vault file; `render env` decrypts it into `secrets.env` (`src/secrets/vault.mjs`).
 
 ## `apply --tenant <id> --class <sync|render|doctor> [--roles] [--skip-doctor] [--skip-sync] [--compose <path>] [--dry-run]` (LOR-634, LOR-659)
 
@@ -67,7 +67,7 @@ bound by the schema, not by what the head may write. Commits and the rules are i
 
 ## `sync [--write] [--record] --tenant <id>`
 
-Wraps `node packages/core/sync-agents.mjs`, pointing it at this tenant's directory via its own
+Wraps `node src/render/sync-agents.mjs`, pointing it at this tenant's directory via its own
 `ASSISTANT_TENANT_DIR` env var and forwarding `--write`/`--record`. No agent-sync logic is
 duplicated here.
 
@@ -151,7 +151,7 @@ The one command a fresh box runs (LOR-386):
    When it returns, `up` waits (at most 180 s) for every container it started that is not ready yet, a hosted Google account for instance, which answers its healthcheck
    about 45 s after it starts: the sync asks the head for the server's tools, so a server that is not ready then is `no tools after three attempts`. A container still not
    ready at the end is reported and `up` goes on; `doctor` says what is wrong with it. The head is not restarted for a server that came up after it started: the sync reinitializes
-   the server's connection when the head lists no tools for it (`packages/core/head-tools.mjs`), and the fork's reinitialize route clears the connection layer's circuit breaker first, so the first
+   the server's connection when the head lists no tools for it (`src/tenant/head-tools.mjs`), and the fork's reinitialize route clears the connection layer's circuit breaker first, so the first
    reinitialize after the server is healthy connects (LOR-799; the head answered "unreachable" for minutes before). When `librechat.yaml` is not the file the head started on, the head is
    restarted (once the containers are ready) before the sync. What the head started on is recorded in `<state>/head-config.json` each time this tool restarts it (the head reads the file once, when it starts, so neither the file nor a
    copy taken at the start of the run says what it holds, and the installer renders before it calls `up`); a head that is not the one recorded is restarted.

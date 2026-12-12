@@ -3,8 +3,8 @@
 A tenant is one deployment of the assistant: persona, brand, domain, mounted servers, voices,
 and which credential names each server needs. Its files live in **a directory of their own,
 outside this repository**: the tenants are private to whoever operates them, so this product
-never carries one. This repository holds the loader and the schema (`packages/core/tenant.mjs`),
-the documented placeholder for the shape (`packages/core/tenant.example.yaml`), and a complete,
+never carries one. This repository holds the loader and the schema (`src/tenant/tenant.mjs`),
+the documented placeholder for the shape (`src/tenant/tenant.example.yaml`), and a complete,
 invented example directory (`examples/tenants/example/`: `tenant.yaml`, `prompts/`, `legal/`,
 brand assets) to copy from. This document is about that boundary, not about the schema fields
 (the rest of it).
@@ -12,7 +12,7 @@ brand assets) to copy from. This document is about that boundary, not about the 
 ## Install-time settings: what belongs to the box
 
 Where a box keeps things is not part of any tenant and not part of the code. Each of these has a
-neutral default and one environment variable that overrides it (`packages/core/install.mjs`):
+neutral default and one environment variable that overrides it (`src/tenant/install.mjs`):
 
 | Variable | Meaning | Default |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ the CLI that rendered it (never set `ASSISTANT_TENANT_DIR` in it). Write absolut
 | `ASSISTANT_DATA`, `ASSISTANT_PUSH_STATE` | the head's data and Web Push directories (default `<state dir>/data`, `<state dir>/push`); a service that pushes and the head's container must agree on the latter, and a push with the directory missing says so |
 | `ASSISTANT_REGISTRY` | the registry prefix an overlay image is pushed under |
 | `ASSISTANT_PROJECT_UPDATE_COMMAND` | an executable a dispatched worker runs for a project's closing update; unset, the worker is told this installation has none |
-| `ASSISTANT_NEUTRALITY_TERMS` | extra comma-separated names the product skills must not carry (`node packages/skills/lint-trees.mjs` also reads every tenant under the tenants root) |
+| `ASSISTANT_NEUTRALITY_TERMS` | extra comma-separated names the product skills must not carry (`node src/services/skills/lint-trees.mjs` also reads every tenant under the tenants root) |
 
 There is **no default tenant id** anywhere. A process with neither `ASSISTANT_TENANT_DIR` nor a
 tenant id (`--tenant <id>`) fails with a message saying so.
@@ -66,7 +66,7 @@ misconfigured":
 
 ## The CLI says so, it does not crash (LOR-373)
 
-The CLI (`packages/cli/lib/tenant-resolve.mjs`, the one place every command resolves `--tenant`
+The CLI (`src/cli/lib/tenant-resolve.mjs`, the one place every command resolves `--tenant`
 through) distinguishes the three states and prints a message naming which happened and the exact
 command that fixes it:
 
@@ -101,7 +101,7 @@ that would otherwise trip the same check.
 A value typed in the head's Settings area (`features.settings`, LOR-635) is stored in that same file, but encrypted: one line,
 `assistant-vault:v2:<key id>:<...>`, AES-256-GCM bound to the tenant and the credential's name, under a key in
 `ASSISTANT_VAULT_KEY_FILE` (default `<config home>/vault.key`, 0600, never in the head's database or a git history).
-`readCredential` (`packages/core/vault.mjs`) reads both that and a bare hand-made file, which is what the renderer
+`readCredential` (`src/secrets/vault.mjs`) reads both that and a bare hand-made file, which is what the renderer
 uses, so nothing existing changes. Back the key up beside `install.env`: without it those credentials are typed again.
 `docs/servers/settings.md` has the rules and what this does not cover.
 
@@ -122,8 +122,8 @@ Three tenants ship with the product, all invented:
 
 - `examples/tenants/example/`: a complete tenant directory (`tenant.yaml`, `prompts/`, `legal/`,
   brand assets) to copy and edit. Every example in these docs points at it.
-- `packages/core/tenant.example.yaml`: the same shape with every field commented; the schema's own test fixture.
-- `packages/core/tenant.homebase.fixture.yaml` and `packages/core/tenant.acme.fixture.yaml`: the
+- `src/tenant/tenant.example.yaml`: the same shape with every field commented; the schema's own test fixture.
+- `src/tenant/tenant.homebase.fixture.yaml` and `src/tenant/tenant.acme.fixture.yaml`: the
   test fixtures, a personal-shape tenant (`homebase`, persona Aria, agents and browsers in containers, email-only
   auth) and a client-shape one (`acme`, persona Ivy, no agents and no browser, Google SSO, several
   users). The tests and the CI `boot` job run on them, so the shapes below are exercised, not
@@ -135,7 +135,7 @@ There is no `harness` field: a tenant file that names one does not load. What a 
 the worker image, with the gate store the escalation service owns (the `containerHarness` block gives the agents their environment). `features.browser` runs a voice's Chrome
 in a hardened container of its own, configured by the required `containerBrowser` block (`docs/servers/browser-container.md`). A tenant with neither (the `acme` fixture) needs
 no worktree, gate or browser substrate to name. A voice of a tenant that mounts `dispatch` is told it hands work to workers. See `AGENTS.md`'s "Reaching the box's own tools"
-for why every call to `docker`, `git worktree` and `omp` lives in `packages/harness-local` and `packages/harness-container`.
+for why every call to `docker`, `git worktree` and `omp` lives in `src/agents` and `src/browsers`.
 
 ## The prompt's first two blocks: where the rules and the profile live now (LOR-768, LOR-920)
 
@@ -212,7 +212,7 @@ one that advertises the hint, so promoting it to `readTools` is a deliberate edi
 A server that signs each person in themselves (`auth.kind: oauth` or `oauth-user`), sets `gateUnclassified: true` and is narrowed by no voice (`deny`, `keep`) may
 be mounted before anyone has signed in to it (LOR-772, LOR-773: the wizards add a connector first and sign in after, because adding one restarts the head).
 `assistant sync` lists its tools through the sync account's own connection; where that account has not signed in and the list stays empty it no longer stops:
-it warns and gives each voice the server's pin (`sys__all__sys_mcp_<name>`, `packages/core/open-ended-server.mjs`), which the head expands at run time into
+it warns and gives each voice the server's pin (`sys__all__sys_mcp_<name>`, `src/shared/open-ended-server.mjs`), which the head expands at run time into
 the tools of the connection of whoever is asking. Any other server with an empty list still stops the sync, because writing it would strip the voices' tools.
 
 ## The `servers[].memory` and `voices[].client` fields (LOR-638, LOR-934): two archives, one server each
@@ -298,7 +298,7 @@ servers:
 A stdio server that is fronted by the browser guard (`/app/browser-guard/mcp-shim.mjs`) can keep a picture of each page its
 page-changing calls leave, for the head to draw as a card under the call. It is a flag in that mount's own `args`, before
 the `--`, the way `--secret-tools` is, and a switch of no other kind: there is no `tenant.yaml` key, no schema change, and
-the renderer copies `args` through unchanged (`packages/core/render-librechat.test.mjs` pins both flags and that a mount that
+the renderer copies `args` through unchanged (`src/render/render-librechat.test.mjs` pins both flags and that a mount that
 does not name it stays as it was). `env:` takes credential names and never values, which is why it is not an environment
 variable in a tenant file.
 
@@ -406,7 +406,7 @@ isolation runbook that gates a client tenant's block.
 ## The `deploy` key (LOR-641, LOR-1126): the compose installation
 
 Vera has one way to run: the compose installation (`docs/install.md`). Every service of the product is a service of one compose project
-(`deploy/compose/compose.yml`, a Compose profile per service the tenant's features turn on), a proxy of its own terminates TLS. `tenant.yaml`'s `deploy` object (`packages/core/tenant.mjs`) holds one key:
+(`deploy/compose/compose.yml`, a Compose profile per service the tenant's features turn on), a proxy of its own terminates TLS. `tenant.yaml`'s `deploy` object (`src/tenant/tenant.mjs`) holds one key:
 
 - `ingress`, optional: how the head is reached from outside (`acme`, `internal`, `tunnel`, `none`; `docs/install.md`, "Reaching the head"). `ingress.kind: tunnel`
   is a `cloudflared` container of the project. Each credential file is kept under `<clients dir>/<tenant>/`
@@ -437,21 +437,21 @@ depends on that flag today.
 | `memory` | the `memory-gate` and `hindsight` services of the install (LOR-763) (the model it extracts with is `models.routing.memoryAgent`, `docs/servers/hindsight.md`). The gate also cleans every archive on the schedule of `memory.cleanup` (LOR-873: `schedule` `daily`, `weekly` or `off`, weekly by default; `at`, `HH:MM` in `locale.timezone`, 04:30 by default; `staleExperienceDays`, 180 by default), which an administrator sets in Settings and which applies without a restart | the primary personal memory server (`memory: personal`, LOR-638) | `TENANT_MEMORY_URL` (`librechat.env`, LOR-575): the server's origin plus `/v1/default/banks/<its identity>`, the one bank the head's memory page (`/memory`) reads; `TENANT_MEMORY_API_KEY` in `secrets.env`, the same value as the server's own header credential under a fixed name; `TENANT_MEMORY_CLEANUP_URL`, the gate's `/cleanup/<bank>` the page starts a cleanup at, with `MEMORY_GATE_KEY`. None is rendered for a tenant with the flag off, and the page's route then answers 404 | the server's own healthcheck if it declares one |
 | `inboxPush` | none | none | `TENANT_INBOX_TOKENS` (LOR-405; token -> userId, one row per `tenant.inbox.senders` entry) rendered by `renderSecrets` into `secrets.env`; a tenant with `inbox` unset (or the flag off) configures no senders and the route answers 503 | none yet |
 | `budgetGuard` | the `budget-guard` service (every 10 minutes), rendered when there is a window to read: a `subscription` provider (or the proxy alone, `subscriptionProxy`), or `spend.perUser` (LOR-706). It reads every provider's windows (each person's own subscription accounts through the proxy) and tells the administrators (an account's owner, for a subscription) once per window at `spend.alerts` (`docs/usage.md`, "Limit windows"). Measure, log and notify only: it never pauses or limits the chat (LOR-440), and the one-generation-at-a-time cap it used to pair with was removed 2026-09-30 | none | none | the service's container running and healthy |
-| `meilisearch` | none (a compose service, gated by a Compose profile instead: `packages/cli/lib/render.mjs` writes `COMPOSE_PROFILES=meilisearch` when the flag is on) | none (search is over chat history already in Mongo, never an MCP server) | `SEARCH` (`render-env.mjs`); `MEILI_HOST`/`MEILI_NO_ANALYTICS`/the master key live in `compose.yml`/`secrets.env` directly, never the rendered template | the compose service's own healthcheck, read via `docker compose ps` (`checkMeilisearch`, LOR-401) |
+| `meilisearch` | none (a compose service, gated by a Compose profile instead: `src/cli/lib/render.mjs` writes `COMPOSE_PROFILES=meilisearch` when the flag is on) | none (search is over chat history already in Mongo, never an MCP server) | `SEARCH` (`render-env.mjs`); `MEILI_HOST`/`MEILI_NO_ANALYTICS`/the master key live in `compose.yml`/`secrets.env` directly, never the rendered template | the compose service's own healthcheck, read via `docker compose ps` (`checkMeilisearch`, LOR-401) |
 | `skills` | the `skills` service (LOR-497: the tenant's skills repo working copy, the reflection loop, the owner's skills tools; MCP and, for the team's skills (LOR-707, `docs/skills.md`), an HTTP API on `skills.port`, default 8323). Default `false`: every tenant that predates it renders nothing new. Needs the `skills` block, the `SKILLS_API_KEY` credential and a model gateway (the loop needs one) | the `skills` server (`SERVER_FEATURE`), mountable on a voice only with the flag on; its bearer is `SKILLS_API_KEY`. `render.mjs` also bind-mounts the working copy read-only at `/skills` (`ASSISTANT_SKILLS` in `compose.env`) | `DEPLOYMENT_SKILLS_DIR=/skills` and `DEPLOYMENT_SKILLS_WATCH_INTERVAL_MS=5000` (a `{{#if skills}}` block), which make the head load and hot-reload it | the `skills` row: `/status` on the service (repo pushes, working copy clean, every voice's agent scoped, learner running), plus the server's real `list_skills` call and the service's container running and healthy. `planFeatureChecks` fails the flag under `harness: none` |
-| `routineNotify` | the `routine-notify` service (LOR-560: tells the owner on their phone what their scheduled chats did, `packages/routine-notify`; no port). Default `false`. Needs `inbox.senders` with exactly one distinct user (several are refused at load and at render, the token reaches one phone); the unit pins `ROUTINE_NOTIFY_USER_ID` to that user | none | none | the service's container running and healthy |
-| `selfMonitor` | the `self-monitor` service (LOR-783: `assistant self-monitor` once a minute, `packages/cli/lib/self-monitor.mjs`; a compose service with a read-only Docker guard of its own, `docs/install.md`, "The installation tells you when a part stops working"). Default `false`; `standard` and `full` turn it on. The check asks the compose project what runs; refused at load otherwise) and, to tell anyone anything, `access.ownerUserId` | none | none | the `self-monitor` and `docker-guard-monitor` containers |
-| `watch` | the `watch` service (LOR-560: `packages/watch-mcp`, the URL and price watcher, MCP on the port of the `watch` server entry, default 8324). Default `false`. Needs the `WATCH_API_KEY` credential, a `watch` server entry on `http://127.0.0.1:<port>/mcp` with header auth on that ref and healthcheck `watch_list`, and one inbox user | the `watch` server (`SERVER_FEATURE`), mountable on a voice only with the flag on; list `create` and `delete` in its `writeTools` | none | the service's container running and healthy; the `watch` server row, a real `watch_list` call |
-| `pages` | the `pages` service (LOR-545: `packages/pages-mcp`, saved drafts and documents with version-checked writes, MCP on the port of the `pages` server entry, default 8325). Default `false`. Needs the `PAGES_API_KEY` credential and a `pages` server entry on `http://127.0.0.1:<port>/mcp` with header auth on that ref and healthcheck `page_list`; no inbox user. Each page is its creator's (the head signs the person into the mount, audience `pages`; `docs/multi-user.md`) | the `pages` server (`SERVER_FEATURE`), mountable on a voice only with the flag on; list `page_create`, `page_edit`, `page_delete` and `page_restore` in its `writeTools` (the tool names do not start with `pages_`, so the head keeps them whole in the approval key) | none | the service's container running and healthy; the `pages` server row, a real `page_list` call |
-| `artifacts` | the `artifacts` service (LOR-649: `packages/artifacts`, the one writer of the artifacts directory with an HTTP API and an MCP endpoint over it, on the port of the `artifacts` server entry, default 8327; `docs/servers/artifacts.md`). Needs the `ARTIFACTS_API_KEY` credential and an `artifacts` server entry on `http://127.0.0.1:<port>/mcp` with header auth on that ref, healthcheck `list_artifacts` and `close_artifact` in `writeTools`. The unit also reads the escalation service's directory, so a publish is pushed like any other. Each artifact is the person's it was published for (audience `artifacts`), and its push goes to that person's devices only (`docs/multi-user.md`) | the `artifacts` server (`SERVER_FEATURE`), mountable on a voice only with the flag on; deferred unless a measured reason makes a tool eager | `TENANT_ARTIFACTS_DIR=/artifacts`, `TENANT_ARTIFACTS_RETENTION_DAYS`, `TENANT_ARTIFACTS_NOTICE_DAYS` and `TENANT_ARTIFACTS_URL` in `librechat.env` (LOR-617, LOR-649), `ARTIFACTS_API_KEY` in `secrets.env` (the service's one bearer, written like every declared credential) and `ASSISTANT_ARTIFACTS` in `compose.env`, which compose bind-mounts read-only at `/artifacts` (an empty folder in the state dir without the flag). Default `false`; on in the `homebase` fixture. The directory is `artifacts.dir` (default `~/.local/state/agent-artifacts`), the days come from `artifacts.retentionDays` (14) and `artifacts.noticeDays` (10, must be less), and `artifacts.maxBytes` (32 MiB) caps one request and one artifact decoded. On: the head's Artifacts page (`/artifacts`, `/artifacts/<slug>`) and its nav entry, one push per new artifact (the push needs `escalation`, the page does not), and the service every publisher goes through. Off: the routes answer 404 and nothing is mounted | the service's container running and healthy; the `artifacts` server row, a real `list_artifacts` call |
-| `browserPanel` | the `browser-live` service (LOR-601: `packages/browser-guard/live-server.mjs`, the live reader behind the head's browser panel, loopback `127.0.0.1:8326`, `BROWSER_LIVE_PORT` to override). Default `false`: the chat draws the per-profile browser card as before. Needs `browser`, `escalation` and `dispatch` (take control goes through dispatch's head surface), and **`auth.kind: email-only`**: the panel shows every profile to every signed-in user and there is no per-user scoping yet (LOR-637, LOR-638), so a `google-sso` tenant is refused at load. Its settings are the `browserPanel:` block (`neverPicture` host patterns added to the built-in list of password managers, banks, account pages and QR pairing pages; `neverPictureWords`; `pictures: {<mount>: on|off}`; `machineProfiles`, every profile of the box's registry and not only the mounted and Settings-made ones), all defaulted | none | `TENANT_BROWSER_PANEL=true` and `TENANT_BROWSER_LIVE_URL=http://127.0.0.1:8326` in `librechat.env` (a `{{#if browserPanel}}` block); the head's existing key `BROWSER_GATE_KEY` authenticates its requests, and `/api/config` carries `browserPanelEnabled`. `docs/servers/browser.md`, "The browser panel" | the service's container running and healthy |
-| `settings` | the `settings` service (LOR-634: `packages/settings`, the host side of the head's Settings area, loopback `127.0.0.1:<settings.port>`, default 8328; `docs/servers/settings.md`). Default `false`. Needs the `SETTINGS_API_KEY` credential (the head's bearer; `render` creates the file) and someone holding the `settings.*` capabilities (`access.owner`, an `admin` role, or a role's `grants`) | none (not an MCP server) | `TENANT_SETTINGS_URL` in `librechat.env` (`settings.url`, else the loopback port) and `TENANT_SETTINGS_API_KEY` in `secrets.env` | the service's container running and healthy |
+| `routineNotify` | the `routine-notify` service (LOR-560: tells the owner on their phone what their scheduled chats did, `src/services/routine-notify`; no port). Default `false`. Needs `inbox.senders` with exactly one distinct user (several are refused at load and at render, the token reaches one phone); the unit pins `ROUTINE_NOTIFY_USER_ID` to that user | none | none | the service's container running and healthy |
+| `selfMonitor` | the `self-monitor` service (LOR-783: `assistant self-monitor` once a minute, `src/services/self-monitor/self-monitor.mjs`; a compose service with a read-only Docker guard of its own, `docs/install.md`, "The installation tells you when a part stops working"). Default `false`; `standard` and `full` turn it on. The check asks the compose project what runs; refused at load otherwise) and, to tell anyone anything, `access.ownerUserId` | none | none | the `self-monitor` and `docker-guard-monitor` containers |
+| `watch` | the `watch` service (LOR-560: `src/services/watch`, the URL and price watcher, MCP on the port of the `watch` server entry, default 8324). Default `false`. Needs the `WATCH_API_KEY` credential, a `watch` server entry on `http://127.0.0.1:<port>/mcp` with header auth on that ref and healthcheck `watch_list`, and one inbox user | the `watch` server (`SERVER_FEATURE`), mountable on a voice only with the flag on; list `create` and `delete` in its `writeTools` | none | the service's container running and healthy; the `watch` server row, a real `watch_list` call |
+| `pages` | the `pages` service (LOR-545: `src/services/pages`, saved drafts and documents with version-checked writes, MCP on the port of the `pages` server entry, default 8325). Default `false`. Needs the `PAGES_API_KEY` credential and a `pages` server entry on `http://127.0.0.1:<port>/mcp` with header auth on that ref and healthcheck `page_list`; no inbox user. Each page is its creator's (the head signs the person into the mount, audience `pages`; `docs/multi-user.md`) | the `pages` server (`SERVER_FEATURE`), mountable on a voice only with the flag on; list `page_create`, `page_edit`, `page_delete` and `page_restore` in its `writeTools` (the tool names do not start with `pages_`, so the head keeps them whole in the approval key) | none | the service's container running and healthy; the `pages` server row, a real `page_list` call |
+| `artifacts` | the `artifacts` service (LOR-649: `src/services/artifacts`, the one writer of the artifacts directory with an HTTP API and an MCP endpoint over it, on the port of the `artifacts` server entry, default 8327; `docs/servers/artifacts.md`). Needs the `ARTIFACTS_API_KEY` credential and an `artifacts` server entry on `http://127.0.0.1:<port>/mcp` with header auth on that ref, healthcheck `list_artifacts` and `close_artifact` in `writeTools`. The unit also reads the escalation service's directory, so a publish is pushed like any other. Each artifact is the person's it was published for (audience `artifacts`), and its push goes to that person's devices only (`docs/multi-user.md`) | the `artifacts` server (`SERVER_FEATURE`), mountable on a voice only with the flag on; deferred unless a measured reason makes a tool eager | `TENANT_ARTIFACTS_DIR=/artifacts`, `TENANT_ARTIFACTS_RETENTION_DAYS`, `TENANT_ARTIFACTS_NOTICE_DAYS` and `TENANT_ARTIFACTS_URL` in `librechat.env` (LOR-617, LOR-649), `ARTIFACTS_API_KEY` in `secrets.env` (the service's one bearer, written like every declared credential) and `ASSISTANT_ARTIFACTS` in `compose.env`, which compose bind-mounts read-only at `/artifacts` (an empty folder in the state dir without the flag). Default `false`; on in the `homebase` fixture. The directory is `artifacts.dir` (default `~/.local/state/agent-artifacts`), the days come from `artifacts.retentionDays` (14) and `artifacts.noticeDays` (10, must be less), and `artifacts.maxBytes` (32 MiB) caps one request and one artifact decoded. On: the head's Artifacts page (`/artifacts`, `/artifacts/<slug>`) and its nav entry, one push per new artifact (the push needs `escalation`, the page does not), and the service every publisher goes through. Off: the routes answer 404 and nothing is mounted | the service's container running and healthy; the `artifacts` server row, a real `list_artifacts` call |
+| `browserPanel` | the `browser-live` service (LOR-601: `src/services/browser-live/live-server.mjs`, the live reader behind the head's browser panel, loopback `127.0.0.1:8326`, `BROWSER_LIVE_PORT` to override). Default `false`: the chat draws the per-profile browser card as before. Needs `browser`, `escalation` and `dispatch` (take control goes through dispatch's head surface), and **`auth.kind: email-only`**: the panel shows every profile to every signed-in user and there is no per-user scoping yet (LOR-637, LOR-638), so a `google-sso` tenant is refused at load. Its settings are the `browserPanel:` block (`neverPicture` host patterns added to the built-in list of password managers, banks, account pages and QR pairing pages; `neverPictureWords`; `pictures: {<mount>: on|off}`; `machineProfiles`, every profile of the box's registry and not only the mounted and Settings-made ones), all defaulted | none | `TENANT_BROWSER_PANEL=true` and `TENANT_BROWSER_LIVE_URL=http://127.0.0.1:8326` in `librechat.env` (a `{{#if browserPanel}}` block); the head's existing key `BROWSER_GATE_KEY` authenticates its requests, and `/api/config` carries `browserPanelEnabled`. `docs/servers/browser.md`, "The browser panel" | the service's container running and healthy |
+| `settings` | the `settings` service (LOR-634: `src/services/settings`, the host side of the head's Settings area, loopback `127.0.0.1:<settings.port>`, default 8328; `docs/servers/settings.md`). Default `false`. Needs the `SETTINGS_API_KEY` credential (the head's bearer; `render` creates the file) and someone holding the `settings.*` capabilities (`access.owner`, an `admin` role, or a role's `grants`) | none (not an MCP server) | `TENANT_SETTINGS_URL` in `librechat.env` (`settings.url`, else the loopback port) and `TENANT_SETTINGS_API_KEY` in `secrets.env` | the service's container running and healthy |
 | `quickPrompts` | none (the job runs in the head's process, beside the scheduler; no service of its own). LOR-762, `docs/design/brief-quick-prompts.md`. Default `false`. Needs no credential and no server entry: it reads the person's own conversations, schedules, runs and memory through what the head already reaches, and writes the model call through the endpoint of `models.services.quickPrompts` (by default the title model). The `quickPrompts:` block and `models.services.quickPrompts` are below | none | `TENANT_QUICK_PROMPTS` in `librechat.env`: `{ max, model, fallback }` (`/api/config` says `quickPromptsEnabled`; with the flag off the variable is absent, `/api/tenant/quick-prompts` answers 404 and no job runs) | none |
 | `face` | none (the face is drawn in the head). LOR-1012, LOR-1015. Default `true`: every installation's root voice has one. Needs no credential and no server entry; it is drawn from `brand.palette` (the hue of the root voice's avatar) and `persona.personality.statusWords` is what it says | none | `TENANT_FACE` in `librechat.env`: `{ default, palette, words? }` (`/api/config` carries it as `face`; with the flag off the variable is absent and the head draws the mark) | none |
-| `subscriptionProxy` | none (a compose service, gated by a Compose profile like `meilisearch`: `packages/cli/lib/render.mjs` writes `COMPOSE_PROFILES=subscription-proxy` when the flag is on; LOR-701, LOR-720; `docs/servers/subscription-proxy.md`). Default `false`. A `subscription` provider needs it (the loader refuses the provider otherwise); the flag alone runs the proxy so a person can sign in to their account before any provider exists. Needs no credential in `tenant.yaml`: `render` makes the proxy's two keys under the tenant's credential root | the `subscription` providers' endpoints (`providers`, above) | `TENANT_SUBSCRIPTION_PROXY_URL` in `librechat.env`; `SUBSCRIPTION_PROXY_API_KEY` in `secrets.env` (only with a subscription provider) | the compose service's health and a real management call (`assistant doctor`) |
+| `subscriptionProxy` | none (a compose service, gated by a Compose profile like `meilisearch`: `src/cli/lib/render.mjs` writes `COMPOSE_PROFILES=subscription-proxy` when the flag is on; LOR-701, LOR-720; `docs/servers/subscription-proxy.md`). Default `false`. A `subscription` provider needs it (the loader refuses the provider otherwise); the flag alone runs the proxy so a person can sign in to their account before any provider exists. Needs no credential in `tenant.yaml`: `render` makes the proxy's two keys under the tenant's credential root | the `subscription` providers' endpoints (`providers`, above) | `TENANT_SUBSCRIPTION_PROXY_URL` in `librechat.env`; `SUBSCRIPTION_PROXY_API_KEY` in `secrets.env` (only with a subscription provider) | the compose service's health and a real management call (`assistant doctor`) |
 
 `meilisearch` is the one flag this table's four columns do not fully
-cover: it gates a `docker compose` profile through `packages/cli/lib/render.mjs`, not a service of the table (LOR-401).
+cover: it gates a `docker compose` profile through `src/cli/lib/render.mjs`, not a service of the table (LOR-401).
 That module writes the profile name into the rendered `compose.env` only when the flag is
 on; `docker compose up -d` never starts a profiled service whose profile is inactive, so the
 `meilisearch` container in `deploy/compose/compose.yml` does not exist at all
@@ -518,7 +518,7 @@ proxy's Claude Code system prompt cannot turn a title into a chat answer; not a 
 `librechat.yaml` always carries `transactions: { enabled: true }` (the spend ledger; `balance` stays opt-in with
 `spend`), and `librechat.env` carries `TENANT_MODEL_PROVIDERS`, a JSON map `{ "<endpoint>": { "<model id>": { providerId, providerKind } } }` (the endpoint is LibreChat's name for the agent's provider: `anthropic`, `openAI`, `google`, `bedrock`, or the custom endpoint's name)
 the head's ledger reads to tag each spend with its provider. `TENANT_MODEL_CHOICES` is the same providers with the names a person reads, a JSON array
-`[{ id, label, kind, endpoint, models: [{ id, label }] }]` (`modelChoices` in `packages/core/model-providers.mjs`); the head's model picker (LOR-703)
+`[{ id, label, kind, endpoint, models: [{ id, label }] }]` (`modelChoices` in `src/providers/model-providers.mjs`); the head's model picker (LOR-703)
 lists from it what the person's role allows and resolves a reference `<provider id>/<model id>` to an agent's `provider` and `model` through
 `TENANT_MODEL_PROVIDERS`. Anthropic-only parameters (`web_search: false`, prompt caching, thinking) go only to an agent whose client speaks Anthropic (the `anthropic` endpoint or a Claude plan's custom one),
 for an override as for a stored voice (`parametersFor` in the fork's `tenantModel.js` reads the kind and service the map carries).
@@ -627,7 +627,7 @@ that service**, exactly as accounts are given to a person: an account's holders 
 `service:research` next to people's emails (Settings, Models and accounts, "Manage" on the account; `docs/servers/subscription-proxy.md`, "A service holds an account").
 The service reads the proxy's credential list with the management key (a file the render makes, which the service is given a copy of), keeps the
 signed-in accounts of the provider's plan that name it, and calls the proxy with the client key and the model `<account prefix>/<model id>`
-(`packages/core/service-subscription.mjs`, `provider-client.mjs`). **No account given is a refusal, never a fallback**: translation posts the original,
+(`src/providers/service-subscription.mjs`, `provider-client.mjs`). **No account given is a refusal, never a fallback**: translation posts the original,
 the learner skips and tries again when an account is given, research answers a tool error, and Settings lists the service under "Una cosa richiede la
 tua attenzione". `titles` is the exception: a title is made inside a person's turn, so that person's own accounts pay and its row chooses only the model.
 
@@ -639,7 +639,7 @@ model is the one used.
 
 **Web search.** A voice whose model sits on a provider that searches the web itself (`anthropic`, `openai`, or a Claude or ChatGPT
 `subscription`) is given the model's own search: `sync-agents` writes `model_parameters.web_search: true` on its agent and the model
-searches and cites with no MCP call (`hasNativeWebSearch`, `packages/core/model-providers.mjs`, `docs/servers/websearch.md`). That
+searches and cites with no MCP call (`hasNativeWebSearch`, `src/providers/model-providers.mjs`, `docs/servers/websearch.md`). That
 needs the person's role to hold the `WEB_SEARCH.USE` bit, which follows the websearch connector in the role's `connectors` (`sync-roles`;
 a role that lists none holds every connector). A voice whose model cannot search
 (`openai-compatible`, `vertex`, `bedrock`, `google`) is instead offered the websearch server's `web_search` tool, answered by the
@@ -735,7 +735,7 @@ registers with the provider as `process.env.DOMAIN_SERVER + process.env.OPENID_C
 `DOMAIN_SERVER` is this tenant's own `https://<domain>` (`render-env.mjs`), and
 `OPENID_CALLBACK_URL` is rendered as that literal path. `doctor` fetches the issuer's own
 `/.well-known/openid-configuration` for a `google-sso` tenant and reports its
-`authorization_endpoint` (`checkOpenIdConfig`, `packages/cli/lib/doctor.mjs`); unreachable
+`authorization_endpoint` (`checkOpenIdConfig`, `src/cli/lib/doctor.mjs`); unreachable
 (offline) skips with one line rather than failing the run, since the issuer is third-party
 infrastructure this deployment does not control.
 
@@ -766,7 +766,7 @@ insufficienti. Saldo: ..."), rendered by the client's own error component rather
 HTTP error; there is nothing for `render-librechat.mjs` to set. The `homebase` fixture leaves
 `spend` unset on purpose, its cost guard is `features.budgetGuard` (LOR-396); a tenant that
 omits the key renders no `balance:` block at all, LibreChat's off default. The shape is
-exercised by `packages/core/tenant.acme.fixture.yaml` (LOR-419); a live client tenant adds the
+exercised by `src/tenant/tenant.acme.fixture.yaml` (LOR-419); a live client tenant adds the
 block once its refill value is tuned on measurements.
 
 `spend.alerts` (LOR-706) is the one other key of `spend`, and it is independent of `perUser`: a list of one to four fractions in `(0, 1]`,
@@ -776,7 +776,7 @@ range or not ascending fails the load, naming `spend.alerts`.
 
 ## A client tenant (LOR-408): no agents, vendor connectors (LOR-412)
 
-`packages/core/tenant.acme.fixture.yaml` is the shape of a client deployment: a shared internal
+`src/tenant/tenant.acme.fixture.yaml` is the shape of a client deployment: a shared internal
 tool for a few dozen non-technical people, not a second copy of a single-owner assistant. What
 such a tenant file says:
 
@@ -828,7 +828,7 @@ locale:
 
 The old string form (`locale: it-IT`) still loads and means `{ default: it-IT, supported: [it-IT] }`.
 Every tag, in `default` and in `supported`, is resolved the way the head resolves one
-(`packages/core/client-locales.mjs`, a copy of `client/src/locales/i18n.ts`: `it-IT` is `it`, `pt` is
+(`src/render/client-locales.mjs`, a copy of `client/src/locales/i18n.ts`: `it-IT` is `it`, `pt` is
 `pt-PT`), and a tag the head ships no language for fails `assistant render` and `loadTenant`
 with the list it ships. The default must be one of the supported languages. `timezone` is an IANA name; `render-env` writes
 `TENANT_TIMEZONE`, `/api/config` carries it as `defaultTimezone`, and the schedule form starts in it (a zone the person's browser does not
@@ -1114,7 +1114,7 @@ LibreChat has no yaml for this. `configSchema.strict()` refuses an unknown top-l
 only yaml that reaches permissions is the `interface:` block, which seeds exactly the two
 system roles USER and ADMIN (`packages/api/src/app/permissions.ts:132`). A custom role lives
 only in the database. The file is the source of truth;
-`node packages/core/sync-roles.mjs` (dry run) / `--write` (apply) is what converges an
+`node src/render/sync-roles.mjs` (dry run) / `--write` (apply) is what converges an
 instance onto it, over the admin HTTP API the panel uses. The sync refuses to run as a
 non-admin (the grants route will not let a caller assign what they do not hold), and it
 never moves the syncing account out of ADMIN: a run that locked its own operator out
@@ -1149,7 +1149,7 @@ is where the twenty-person maintenance problem actually lives.
 
 ## The settings schema (LOR-633): every field describes itself
 
-`tenantJsonSchema()` (`packages/core/tenant-json-schema.mjs`) returns the tenant schema as a JSON Schema (draft
+`tenantJsonSchema()` (`src/tenant/tenant-json-schema.mjs`) returns the tenant schema as a JSON Schema (draft
 2020-12) from which a settings screen can be generated. Every property of every object, at any depth, carries
 `x-assistant`:
 
@@ -1174,7 +1174,7 @@ own `x-assistant` lists the groups and restart classes, labelled in both languag
 When a field needs several steps it takes the broadest class (`render` includes `sync`, `rebuild` includes `render`).
 No long-running service re-reads `tenant.yaml` while it runs, so `live` is only what a fresh process reads.
 
-The metadata is a table keyed by field path in `packages/core/tenant-fields.mjs`, not part of the zod schema: the
+The metadata is a table keyed by field path in `src/tenant/tenant-fields.mjs`, not part of the zod schema: the
 label and help are in two languages, with a group and a restart class, which zod's `.meta()` and `z.toJSONSchema` have no
 place for, so the walker in `tenant-json-schema.mjs` is a small converter for the zod types this schema uses. A field's English help falls back to its `.describe()` text, which is
 where `dispatch.*` and `gates.*` already keep it. Paths are `a.b` for a property, `a[].b` for a property of every array

@@ -38,7 +38,7 @@ credentials:
 
 Nothing secret is in the tenant file, in an argument or in the environment of anything but the launcher. The connection (host, port, database, user, password, SSL mode and the tunnel with its key) is **one
 credential**: a JSON document, base64 encoded (`deploy/overlay/mcp/postgres-connection.mjs`: base64 is what keeps a password with a `$`, a quote or a `#`, or a key with its line breaks, intact through `secrets.env` and the
-compose file). It is sealed by the vault like any key typed in the head (`packages/core/vault.mjs`), listed as a credential the head may set or remove (`CONN_*`, one per connector), and reaches
+compose file). It is sealed by the vault like any key typed in the head (`src/secrets/vault.mjs`), listed as a credential the head may set or remove (`CONN_*`, one per connector), and reaches
 the head's process through the stdio `env` field, which names the credential and renders as `${NAME}`, as for any stdio server. It is replaced by removing the connector and adding it again (the area says so); removing the
 connector removes the credential.
 

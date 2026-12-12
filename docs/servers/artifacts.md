@@ -361,7 +361,7 @@ would be a new behaviour on something already published.
 
 ## The push
 
-`packages/escalation/artifacts-watch.mjs` watches the same directory, so a publish through the service is pushed
+`src/services/escalation/artifacts-watch.mjs` watches the same directory, so a publish through the service is pushed
 once, keyed on the slug and `createdAt`, and a close clears the notification. A seen mark rewrites the manifest
 but neither its slug nor its `createdAt`, so it never pushes again. A test publishes through the service and runs
 the watcher over the result.

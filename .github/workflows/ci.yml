@@ -100,7 +100,7 @@ jobs:
         run: python3 .github/kit/bin/pr_lint.py --github
 
   # The cheap gate: the example tenant renders, a syntax check across the packages, the locale parity guards, and the whole host suite. The suite includes the tests that
-  # drive a real headless Chrome and the real chrome-devtools-mcp (`packages/escalation/secret-real-chrome.test.mjs`): the runner's own `google-chrome` serves, and the MCP
+  # drive a real headless Chrome and the real chrome-devtools-mcp (`src/services/escalation/secret-real-chrome.test.mjs`): the runner's own `google-chrome` serves, and the MCP
   # server is installed below from the browser container's lockfile, the version that ships.
   check:
     name: check
@@ -133,7 +133,7 @@ jobs:
         run: |
           out="$RUNNER_TEMP/example-render"
           ASSISTANT_TENANTS_ROOT="$PWD/examples/tenants" ASSISTANT_CLIENTS_DIR="$RUNNER_TEMP/no-credentials" \
-            node packages/cli/bin/assistant.mjs render librechat --tenant example --out "$out"
+            node src/cli/bin/assistant.mjs render librechat --tenant example --out "$out"
 
       # Cheapest first: a syntax error in any package fails in well
       # under a second, before any test spawns.
@@ -246,7 +246,7 @@ jobs:
   #
   # `det` (LOR-553) is the deterministic eval tier: the head booted with its model and its MCP servers replaced by `@copilotkit/aimock`, and the scenarios that need no judgement
   # (the approval card, a decline, a subagent resumed after approval, a tool the policy refuses) run against it. It needs no account and no network beyond the VM, and the stack is
-  # a throwaway compose project on loopback 3093 (`packages/cli/lib/det-stack.mjs`). A scenario can carry a `knownGap` marker: it stays green while it fails, and one that starts
+  # a throwaway compose project on loopback 3093 (`tools/det-stack.mjs`). A scenario can carry a `knownGap` marker: it stays green while it fails, and one that starts
   # passing turns this job red until the marker is removed (none carry one now). `doctor` is not part of it and stays a live-box check.
   image:
     name: fork base image, boot and deterministic scenarios
@@ -272,11 +272,11 @@ jobs:
         run: node deploy/fork/base-image.mjs --no-release-tag
 
       - name: Boot homebase and request every surface
-        run: node packages/cli/lib/ci-boot.mjs --tenant homebase
+        run: node tools/ci-boot.mjs --tenant homebase
 
       - name: Boot acme and request every surface
         if: github.event_name != 'pull_request'
-        run: node packages/cli/lib/ci-boot.mjs --tenant acme
+        run: node tools/ci-boot.mjs --tenant acme
 
       - name: Run the deterministic scenarios
         run: pnpm run eval:det

@@ -164,6 +164,6 @@ only creates its own after it starts):
 
 ```
 umask 077; openssl rand -hex 32 > <clients dir>/homebase/pages.token
-node packages/cli/bin/assistant.mjs up --tenant homebase
-node packages/cli/bin/assistant.mjs up --tenant homebase
+node src/cli/bin/assistant.mjs up --tenant homebase
+node src/cli/bin/assistant.mjs up --tenant homebase
 ```

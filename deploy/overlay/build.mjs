@@ -27,11 +27,11 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { forkBaseTag } from "../fork/base-tag.mjs";
 import { stageBrowserGuard, stageConnect, stageMcpPackages, stageStdioPackages } from "./stage.mjs";
-import { loadTenant } from "../../packages/core/tenant.mjs";
-import { loadInstallEnv, tenantDirFor } from "../../packages/core/install.mjs";
-import { renderAvatars } from "../../packages/core/brand/render-avatars.mjs";
-import { renderBrand } from "../../packages/core/brand/render-brand.mjs";
-import { renderLegal } from "../../packages/core/render-legal.mjs";
+import { loadTenant } from "../../src/tenant/tenant.mjs";
+import { loadInstallEnv, tenantDirFor } from "../../src/tenant/install.mjs";
+import { renderAvatars } from "../../src/render/brand/render-avatars.mjs";
+import { renderBrand } from "../../src/render/brand/render-brand.mjs";
+import { renderLegal } from "../../src/render/render-legal.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(HERE, "..", "..");

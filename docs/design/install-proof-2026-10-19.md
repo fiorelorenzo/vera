@@ -29,7 +29,7 @@ Fontconfig error: Cannot load default config file: File not found
 created the first admin admin@example.test
 running: docker compose -f /srv/assistant/product/deploy/compose/compose.yml --project-directory /srv/assistant/home/.local/state/assistant/assistant --env-file /srv/assistant/home/.local/state/assistant/assistant/compose.env up -d
 waiting for http://127.0.0.1:3080/health ...
-running: node /opt/assistant/packages/core/sync-agents.mjs --write (ASSISTANT_TENANT_DIR=/srv/assistant/home/.config/assistant/tenants/assistant, LIBRECHAT_CONFIG=/srv/assistant/home/.local/state/assistant/assistant/librechat.yaml)
+running: node /opt/assistant/src/render/sync-agents.mjs --write (ASSISTANT_TENANT_DIR=/srv/assistant/home/.config/assistant/tenants/assistant, LIBRECHAT_CONFIG=/srv/assistant/home/.local/state/assistant/assistant/librechat.yaml)
 warning: websearch has no measurement on record; run with --record once 3 tools looks right
 websearch: 3 of 3 mounted, 0 denied, 1,061 tokens -> chat
 warning: dispatch has no measurement on record; run with --record once 11 tools looks right
@@ -91,7 +91,7 @@ Fontconfig error: Cannot load default config file: File not found
 the admin admin@example.test already exists and signs in
 running: docker compose -f /srv/assistant/product/deploy/compose/compose.yml --project-directory /srv/assistant/home/.local/state/assistant/assistant --env-file /srv/assistant/home/.local/state/assistant/assistant/compose.env up -d
 waiting for http://127.0.0.1:3080/health ...
-running: node /opt/assistant/packages/core/sync-agents.mjs --write (ASSISTANT_TENANT_DIR=/srv/assistant/home/.config/assistant/tenants/assistant, LIBRECHAT_CONFIG=/srv/assistant/home/.local/state/assistant/assistant/librechat.yaml)
+running: node /opt/assistant/src/render/sync-agents.mjs --write (ASSISTANT_TENANT_DIR=/srv/assistant/home/.config/assistant/tenants/assistant, LIBRECHAT_CONFIG=/srv/assistant/home/.local/state/assistant/assistant/librechat.yaml)
 warning: websearch has no measurement on record; run with --record once 3 tools looks right
 websearch: 3 of 3 mounted, 0 denied, 1,061 tokens -> chat
 warning: dispatch has no measurement on record; run with --record once 11 tools looks right
@@ -150,7 +150,7 @@ exit=0
 
 `POST https://assistant.example.test/api/auth/login` from a client container on the server (SNI and Host of the tenant, the proxy's own
 certificate) answered 200 with a token. The installer itself proved the account is an ADMIN through `GET /api/user`
-(`packages/install/admin.mjs`) before it went on.
+(`src/install/admin.mjs`) before it went on.
 
 ## The full preset, with a real model, on a clean server (second round)
 
@@ -216,7 +216,7 @@ Done.
 exit=0
 ```
 
-One short chat turn through the head's own API as the installed admin (`packages/evals/client.mjs`), and the browser container the broker
+One short chat turn through the head's own API as the installed admin (`tools/evals/client.mjs`), and the browser container the broker
 started through the docker guard, driven through the same HTTP client the head's browser mount uses (navigate to the one allowed host, snapshot):
 
 ```
@@ -227,7 +227,7 @@ browser snapshot: "## Latest page snapshot\nuid=3_0 RootWebArea \"Example Domain
 ```
 
 The guard logged no refusal during the round. What stopped the browser in the first rounds, each fixed and covered by a test in
-`packages/install/docker-guard.test.mjs`: the guard did not know the ids the docker CLI starts and waits on (and the `kill` verb it forwards);
+`src/install/docker-guard.test.mjs`: the guard did not know the ids the docker CLI starts and waits on (and the `kill` verb it forwards);
 it buffered `POST /containers/<id>/wait`, whose headers the CLI waits for before it starts the container; and a client that hung up on that call
 crashed the guard, which left the egress sidecar without its second network.
 
@@ -255,7 +255,7 @@ chat turn answer: "pong"
 --- agent container probe (from the dispatch container, through the agents guard)
 ```
 
-The last block is a coding agent's container as dispatch starts it (`packages/harness-local/agent-container.mjs`) through the agents guard: no Mongo, no Settings
+The last block is a coding agent's container as dispatch starts it (`src/agents/agent-container.mjs`) through the agents guard: no Mongo, no Settings
 service, no host-loopback dispatch, no administrator's home, no credential in its environment, a read-only root, only the run's worktree writable; the one host address
 it reaches is the bridge gateway, where dispatch answers `/worker/<run>` and nothing else (a `/mcp` request gets 404).
 

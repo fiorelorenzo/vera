@@ -33,12 +33,12 @@ assistant-librechat:<base-tag> -c 'ls client/dist/assets; cat client/dist/manife
 
 | File in `client/dist/` | What the overlay does to it |
 | --- | --- |
-| `assets/favicon-16x16.png`, `favicon-32x32.png`, `apple-touch-icon-180x180.png`, `icon-192x192.png`, `maskable-icon.png` | Overwritten in place with `packages/core/brand/render-avatars.mjs`'s icon set (`packages/core/brand/render-brand.mjs` renames each to the exact filename above) |
+| `assets/favicon-16x16.png`, `favicon-32x32.png`, `apple-touch-icon-180x180.png`, `icon-192x192.png`, `maskable-icon.png` | Overwritten in place with `src/render/brand/render-avatars.mjs`'s icon set (`src/render/brand/render-brand.mjs` renames each to the exact filename above) |
 | `assets/logo.svg` | Overwritten with the tenant's own `mark.svg` (the login page's logo, `client/src/components/Auth/AuthLayout.tsx`) |
 | `manifest.webmanifest` | Replaced wholesale: the built one already carries LibreChat's own name/colors baked in, so diffing it is more work than regenerating it from `tenant.yaml`'s `brand.pwa` |
 | `index.html`'s `<title>`, description meta, theme-color meta | Rewritten in place by `deploy/overlay/patch-index.mjs` from a small JSON file, idempotently (a re-run leaves the file identical) |
 | `assets/index.*.css`'s `--accent-primary`/`-hover` and `--surface-submit`/`-hover` (LOR-406) | Rewritten in place by `deploy/overlay/patch-css.mjs` from `tenant.brand.theme`, a no-op when the tenant has none |
-| `legal/` | Populated with `packages/core/render-legal.mjs`'s rendered privacy/terms pages (LOR-377) and their product stylesheet `legal/legal.css` (LOR-578): the head font, `color-scheme: light dark`, one `<main>`, the surface from `brand.pwa.backgroundColor`/`backgroundColorDark` and links from `brand.theme.accent` |
+| `legal/` | Populated with `src/render/render-legal.mjs`'s rendered privacy/terms pages (LOR-377) and their product stylesheet `legal/legal.css` (LOR-578): the head font, `color-scheme: light dark`, one `<main>`, the surface from `brand.pwa.backgroundColor`/`backgroundColorDark` and links from `brand.theme.accent` |
 
 Nothing else in `index.html` changes: the favicon links, the apple-touch-icon link and the
 manifest's own `icons` array already point at the filenames above, so only the bytes at each
@@ -60,7 +60,7 @@ rings, gradients) and `--surface-submit`/`-hover` (the send/sign-in button's own
 gizmo blocks never redefine either, inheriting them unchanged), so eight literal values total
 at fixed selector+property pairs, a deterministic regex replace is safe. The rewrite is
 **safe**: `deploy/overlay/patch-css.mjs`, wired into `build.mjs`/the Dockerfile the same way
-`patch-index.mjs` is, driven by an optional `brand.theme` on the tenant (`packages/core/
+`patch-index.mjs` is, driven by an optional `brand.theme` on the tenant (`src/tenant/
 tenant.mjs`'s `ThemeSchema`) that a tenant without an opinion (a single-owner tenant: "the primary stays
 neutral, the client hues remain the only colour signal," `docs/design/brief.md`) simply
 omits, leaving the fork's own teal untouched.

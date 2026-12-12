@@ -1,8 +1,8 @@
 # Removing a browser profile: a Docker-in-Docker proof, 2026-11-01 (LOR-790)
 
-A throwaway `docker:29-dind` (pinned as `packages/install/isolation-image.mjs` pins it), memory off, run under the box's Docker-in-Docker lock and removed afterwards. In it: the services image built
-from this branch (`docker build --target services`) and the browser image, loaded with `docker load`; `packages/install/docker-guard.mjs` in `DOCKER_GUARD_MODE=settings` on a volume socket; and the real
-Settings service (`packages/settings/service.mjs`) on the dind's host network with `DOCKER_HOST` pointing at that socket, serving a tenant with `harness: container`, one voice (`acme`) and the made-profile range 19720 to 19729.
+A throwaway `docker:29-dind` (pinned as `tools/proofs/isolation-image.mjs` pins it), memory off, run under the box's Docker-in-Docker lock and removed afterwards. In it: the services image built
+from this branch (`docker build --target services`) and the browser image, loaded with `docker load`; `src/install/docker-guard.mjs` in `DOCKER_GUARD_MODE=settings` on a volume socket; and the real
+Settings service (`src/services/settings/service.mjs`) on the dind's host network with `DOCKER_HOST` pointing at that socket, serving a tenant with `harness: container`, one voice (`acme`) and the made-profile range 19720 to 19729.
 Every call went through the service's HTTP API with the bearer and a signed identity of the tenant's owner. What the proof does not install: the head, Mongo and the rest of the compose project; the service's executor was not used.
 
 ```

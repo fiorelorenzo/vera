@@ -68,7 +68,7 @@ jobs:
             dry=true
             version="0.0.0-dry.$RUN_ID"
           fi
-          node -e 'import("./packages/install/update/release.mjs").then((m) => { if (!m.isVersion(process.argv[1])) { console.error(`"${process.argv[1]}" is not a release version (1.4.0, or 1.4.0-rc.1)`); process.exit(1); } })' "$version"
+          node -e 'import("./src/install/update/release.mjs").then((m) => { if (!m.isVersion(process.argv[1])) { console.error(`"${process.argv[1]}" is not a release version (1.4.0, or 1.4.0-rc.1)`); process.exit(1); } })' "$version"
           {
             echo "dry=$dry"
             echo "version=$version"

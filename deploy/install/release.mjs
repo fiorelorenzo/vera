@@ -8,7 +8,7 @@
 // release that removes what an earlier one added (docs/install.md, "Releases and migrations"). `--source` is the repository the images belong to (`https://github.com/<owner>/<repo>`): the release image carries it as `org.opencontainers.image.source`, which links a GHCR package to the repository. Needs `docker` logged in to the registry with a token that may write packages.
 import { spawn } from "node:child_process";
 import { parseArgs } from "node:util";
-import { publishRelease } from "../../packages/install/update/publish.mjs";
+import { publishRelease } from "../../src/install/update/publish.mjs";
 
 function exec(cmd, args, { input } = {}) {
   return new Promise((resolve) => {

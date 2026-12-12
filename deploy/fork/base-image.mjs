@@ -31,8 +31,8 @@
 import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { digestOfPush } from "../../packages/install/update/publish.mjs";
-import { createRegistry } from "../../packages/install/update/registry.mjs";
+import { digestOfPush } from "../../src/install/update/publish.mjs";
+import { createRegistry } from "../../src/install/update/registry.mjs";
 import { FORK_PREFIX, forkBaseTag, forkTree } from "./base-tag.mjs";
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");

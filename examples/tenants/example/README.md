@@ -6,7 +6,7 @@ Try it without installing anything:
 
 ```bash
 ASSISTANT_TENANTS_ROOT=examples/tenants ASSISTANT_CLIENTS_DIR=/tmp/assistant-credentials \
-  node packages/cli/bin/assistant.mjs render librechat --tenant example --out /tmp/assistant-example
+  node src/cli/bin/assistant.mjs render librechat --tenant example --out /tmp/assistant-example
 ```
 
 A real tenant lives in its own repository (the operator's), at `<ASSISTANT_TENANTS_ROOT>/<id>/`.

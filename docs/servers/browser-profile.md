@@ -70,4 +70,4 @@ Each mount names its `owner` (an email) and the profile is that person's alone. 
 stay separate Chrome instances and processes, as above, but the host knows no person at the mount: who may call one is
 the fork's check (`canReachServer`), and who may watch one in the panel is the panel service's
 (`docs/servers/browser.md`, "Several users"). The profile name a request carries maps to its mount with
-`mountOfProfile` (`@assistant/browser-guard/profile-mount.mjs`), so every surface asks the same question.
+`mountOfProfile` (`src/services/browser-broker/profile-mount.mjs`), so every surface asks the same question.

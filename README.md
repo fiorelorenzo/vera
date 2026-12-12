@@ -16,7 +16,7 @@ knows no person and no client.
 ```bash
 git clone <this repository> assistant && cd assistant
 corepack pnpm install
-node packages/cli/bin/assistant.mjs render librechat --tenant example --out /tmp/assistant-example   # with ASSISTANT_TENANTS_ROOT=examples/tenants
+node src/cli/bin/assistant.mjs render librechat --tenant example --out /tmp/assistant-example   # with ASSISTANT_TENANTS_ROOT=examples/tenants
 ```
 
 On a machine with only Docker, `assistant install` makes a whole installation (`docs/install.md`).

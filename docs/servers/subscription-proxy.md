@@ -3,7 +3,7 @@
 An administrator connects the installation's Claude and ChatGPT (Codex) plan accounts from Settings and gives each to people and to the internal services that run with no person (a person may
 also sign in to their own), and a turn on a `subscription` provider spends only the accounts given to the person whose turn it is (a service, the accounts given to it). The engine is CLIProxyAPI (`eceasy/cli-proxy-api`, router-for-me, MIT), a container of the compose
 project; no API key. This page is the deploy half: what runs, where, with which files and keys, and how to move the
-pinned image. How an account is signed in, given, owned and read is `packages/core/subscription-proxy.mjs` and the Accounts API of the
+pinned image. How an account is signed in, given, owned and read is `src/providers/subscription-proxy.mjs` and the Accounts API of the
 Settings service. The head asks that service which accounts a turn may use, so a `subscription` provider needs `features.settings`.
 
 The plan accounts of Settings (the "Accounts and keys" table of the Models and accounts area) appear wherever the proxy runs (`subscriptionProxyEnabled` in the head's startup config, from
@@ -16,9 +16,9 @@ switch. A person's own Account settings offer only the plans a model of their ro
 | | |
 | --- | --- |
 | Gate | `features.subscriptionProxy` (a `subscription` provider requires it). Off, no container, no file, no key. |
-| Compose service | `subscription-proxy` (container `assistant-subscription-proxy`), profile `subscription-proxy`. `features.subscriptionProxy` puts the profile into `COMPOSE_PROFILES` (`packages/cli/lib/render.mjs`, `COMPOSE_PROFILE_FEATURES`) on every deploy profile, so `assistant up` and the Settings apply start it like `meilisearch`. |
+| Compose service | `subscription-proxy` (container `assistant-subscription-proxy`), profile `subscription-proxy`. `features.subscriptionProxy` puts the profile into `COMPOSE_PROFILES` (`src/cli/lib/render.mjs`, `COMPOSE_PROFILE_FEATURES`) on every deploy profile, so `assistant up` and the Settings apply start it like `meilisearch`. |
 | Not a `SERVICES` entry | It is not a row of `SERVICE_FEATURE` and not a `service-spec.mjs` entry (it is not a `run-service.mjs` service). |
-| Image | `eceasy/cli-proxy-api`, pinned by tag and by the digest of the manifest list (`SUBSCRIPTION_PROXY_IMAGE` in `packages/core/subscription-proxy.mjs` and `image:` in `compose.yml`; a test keeps them equal). `deploy/pins/bump.mjs`, run by hand when a release is prepared, proposes newer releases (`docs/install.md`, "Pins"). |
+| Image | `eceasy/cli-proxy-api`, pinned by tag and by the digest of the manifest list (`SUBSCRIPTION_PROXY_IMAGE` in `src/providers/subscription-proxy.mjs` and `image:` in `compose.yml`; a test keeps them equal). `deploy/pins/bump.mjs`, run by hand when a release is prepared, proposes newer releases (`docs/install.md`, "Pins"). |
 | Network | `network_mode: host`, no `ports:`. The rendered config makes it bind `127.0.0.1:<port>` itself (`ASSISTANT_SUBSCRIPTION_PROXY_PORT`, default 8331). Nothing publishes it and no tunnel or ingress route reaches it: only the head and the host services (Settings, budget guard) call it. |
 | Hardening | uid 1000, read-only root, `cap_drop: [ALL]`, `no-new-privileges`, tmpfs `/tmp`, `init`, 512 MB, 256 pids. Measured on a real run: the only writes are the two mounts below (`docker diff` lists mount points only). |
 | Healthcheck | None: the image has no shell and no HTTP client. `doctor` is the probe. |
@@ -60,7 +60,7 @@ version of it in 1 of 4 (a 439-character answer), and through `@librechat/agents
 title looked fine most of the time. A live conversation was saved with such a sentence (cut at the 200 characters `sanitizeTitle` allows)
 and an earlier one as "Claude Code Anthropic".
 
-A Claude plan's custom endpoint therefore renders `titleMethod: structured` (`buildEndpoints`, `packages/core/render-librechat.mjs`): the
+A Claude plan's custom endpoint therefore renders `titleMethod: structured` (`buildEndpoints`, `src/render/render-librechat.mjs`): the
 agents library binds a `{ language, title }` tool with `tool_choice: { type: "tool", name: "extract" }` and reads the title from the
 tool call's arguments, so prose cannot be the answer. The proxy keeps both the tool and the forced `tool_choice` and returns the tool
 call under the same name (19 of 19 calls gave a five-word title: English and Italian questions, the one that failed above, and four
@@ -97,7 +97,7 @@ and taking one away stops its use on the next request. How, and why this way (LO
   request can name one prefix, never a set. There is no per-credential access list, and a credential copy kept per person would diverge
   (refresh tokens rotate: two files for one account invalidate each other).
 - **The mechanism.** One prefix per account (`accountPrefix`: an HMAC of the credential's name under the identity key) and a note on the
-  credential naming who it is given to (`packages/settings/accounts.mjs`). The head asks the Settings service, before every request of a
+  credential naming who it is given to (`src/services/settings/accounts.mjs`). The head asks the Settings service, before every request of a
   turn, for the accounts the verified session user may spend (`GET /v1/accounts/route`, the signed identity of the session, nothing a
   client or a model sends names the person), takes the first one's prefix and, when that account answers with a limit (429) or a
   signed-out error, sends the same request with the next one's. The service orders them by room left (a window used up goes last, else
@@ -123,11 +123,11 @@ note) next to the emails, set from the same Manage panel (`PUT /v1/accounts/:id/
 - **The prefix.** The account keeps its own prefix (`accountPrefix`), stamped when it was given: the pool never made a prefix per holder, only one per account, so a
   service does not get a prefix of its own. The service computes the prefix of each account that names it from the account's credential name and the
   installation's identity key (the host services hold that key, as for every identified call), and never learns another's.
-- **The call** (`packages/core/provider-client.mjs`, `service-subscription.mjs`). A Claude plan: `POST <proxy>/v1/messages` with the client key as `x-api-key` and the model
+- **The call** (`src/providers/provider-client.mjs`, `service-subscription.mjs`). A Claude plan: `POST <proxy>/v1/messages` with the client key as `x-api-key` and the model
   `<prefix>/<model id>`. A ChatGPT plan: `POST <proxy>/v1/chat/completions` with the client key as a Bearer token, or `/v1/responses` for a web search. The first account answers; a
   limit (429) or a signed-out account (401, 403) makes the service try the next one it was given, and anything else stops. An error text never carries the key or a prefix.
 - **Which files.** The service reads the proxy's credential list with the management key and presents the client key: a service whose model is on a plan is given copies of
-  both key files (`SERVICE_CREDENTIALS`, `packages/install/service-spec.mjs`), as the budget guard is given the management key. A service on an API key is given that provider's key
+  both key files (`SERVICE_CREDENTIALS`, `src/install/service-spec.mjs`), as the budget guard is given the management key. A service on an API key is given that provider's key
   and neither.
 - **No account given** is a refusal with the reason, never a fallback to another account or provider: translation posts the original text, the learner skips and reads the same
   conversations once an account is given, research answers a tool error, and Settings shows the service in "Una cosa richiede la tua attenzione" and on its row.
@@ -140,7 +140,7 @@ On the compose install Hindsight runs on a bridge of its own and extracts what a
 `subscription` provider, the memory role is a holder like the four services above: `service:memory` sits in an account's holders (Settings, "Manage", "Memory"; `ACCOUNT_SERVICE_IDS`),
 and the accounts that name it are the only ones that pay for a retain's extraction.
 
-- **Why a relay.** The proxy binds the host's loopback, which Hindsight cannot reach, and its config has one `host`, so it cannot also bind the bridge without leaving loopback only. `packages/memory/model-relay.mjs`, run by the memory gate's container (host network), listens on a Unix socket, `model-relay.sock` in `<root>/run/sockets/memory/`, and calls the proxy on the loopback like any service. It listens on no address of the host, since a host firewall such as `ufw` drops a container's packets to those; Hindsight reaches the socket through `hindsight-relay`, a neighbour on its bridge at `172.30.6.12:8334` that forwards to it (`docs/servers/hindsight.md`, "A plan as the extraction model").
+- **Why a relay.** The proxy binds the host's loopback, which Hindsight cannot reach, and its config has one `host`, so it cannot also bind the bridge without leaving loopback only. `src/services/memory-gate/model-relay.mjs`, run by the memory gate's container (host network), listens on a Unix socket, `model-relay.sock` in `<root>/run/sockets/memory/`, and calls the proxy on the loopback like any service. It listens on no address of the host, since a host firewall such as `ufw` drops a container's packets to those; Hindsight reaches the socket through `hindsight-relay`, a neighbour on its bridge at `172.30.6.12:8334` that forwards to it (`docs/servers/hindsight.md`, "A plan as the extraction model").
 - **The call.** Hindsight sends its own key and the bare model id; the relay refuses any other key, any path but the plan's, and anything of `/v8/management/*`. It asks the proxy for the
   credential list with the management key, keeps the signed-in accounts of the plan whose holders name `service:memory`, computes each prefix (`accountPrefix`) and posts the request with
   `model: <prefix>/<model id>` and the client key (`x-api-key` for `/v1/messages`, a bearer otherwise). A 429, 401 or 403 tries the next account the role was given; anything else stops.
@@ -160,7 +160,7 @@ sign-in. How a run is wired is `docs/servers/dispatch.md` ("Coding agents on a c
 agent --(the run's token, the model `claude-opus-5-5`)--> relay --(the proxy's client key, `<prefix>/claude-opus-5-5`)--> proxy
 ```
 
-- **Where.** `packages/dispatch-mcp/agent-relay.mjs`, in the dispatch service's process, on a Unix socket, `relay.sock` in the agents' directory of sockets (`<root>/run/sockets/agents/`); the agent's container mounts that directory read-only and a forwarder it starts reaches the socket at `http://127.0.0.1:8335` inside the container (`docs/servers/dispatch.md`, "How a container reaches the run's services"). It starts with the
+- **Where.** `src/services/dispatch/agent-relay.mjs`, in the dispatch service's process, on a Unix socket, `relay.sock` in the agents' directory of sockets (`<root>/run/sockets/agents/`); the agent's container mounts that directory read-only and a forwarder it starts reaches the socket at `http://127.0.0.1:8335` inside the container (`docs/servers/dispatch.md`, "How a container reaches the run's services"). It starts with the
   dispatch service when the install serves its agents from the pool (`servesAgentsFromPool`: `features.dispatch`, `features.subscriptionProxy`, `features.settings`; `relay` is then one of `ASSISTANT_AGENT_PATHS`) and stops with a sentence naming the path when it cannot make its socket.
   The dispatch service is given copies of the proxy's client key and the Settings key for it, and never the management key (`SERVICE_CREDENTIALS`).
 - **Paths.** The plans' own: `POST /v1/messages` and `/v1/messages/count_tokens` for Claude, `/v1/responses` and `/v1/chat/completions` for ChatGPT; the path decides the plan. Nothing of the proxy's management
