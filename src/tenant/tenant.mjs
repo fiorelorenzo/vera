@@ -663,7 +663,7 @@ const ServerSchema = z
     // `deny`/`ask` tool-approval patterns for this server; see `ApprovalSchema` above. Most
     // servers have neither, so this defaults to empty rather than being required everywhere.
     approval: ApprovalSchema.default({ ask: [], deny: [] }),
-    // This server's mutating tools, declared once per server (the SEN-31 rule: a
+    // This server's mutating tools, declared once per server (the rule: a
     // write must not happen without an explicit click) and merged by `render-librechat.mjs`
     // into the same endpoint-level `toolApproval.ask` list the gate already uses,
     // with a one-line `reason` the in-chat card shows. Same pattern convention as `approval`

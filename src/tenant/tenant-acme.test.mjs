@@ -201,7 +201,7 @@ test("renderLibrechat: endpoints.bedrock, registration.allowedDomains, memory.ag
     // The footer is an env var, not an `interface` key (the fork's interfaceSchema
     // has no `customFooter` and strips one this file would carry); see the env test above.
     assert.ok(!("customFooter" in rendered.interface));
-    // Acme is the multi-user tenant the cap exists for (absorbs SEN-34), so the
+    // Acme is the multi-user tenant the cap exists for, so the
     // fixture carries `spend` and the render must carry the whole balance block it maps to.
     assert.deepEqual(rendered.balance, {
       enabled: true,

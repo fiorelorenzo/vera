@@ -7,7 +7,7 @@
 //       file): the credential's env var is non-empty in the running container, AND one real
 //       `tools/call` against the server directly from the host succeeds. A header-auth server
 //       with no `healthcheck` yet, or an oauth/none-auth server, is reported `skipped`, never a
-//       false "pass" from a check that only proves half of what SEN-63 needs (see
+//       false "pass" from a check that only proves half of what doctor needs (see
 //       mcp-probe.mjs's own header on why the initialize banner alone proves nothing);
 //       A later check extends (c): a server that also sets `gateUnclassified` is then asked
 //       for `tools/list`, and its row fails naming every advertised tool that `readTools`,
@@ -172,7 +172,7 @@ export async function checkServer({ server, tenant, clientsDir, compose, checkEn
   }
   if (server.auth.kind !== "header") {
     // A declared `healthcheck` on an OAuth server is NOT a dead field - it names
-    // the real `tools/call` that proves this server (the same rule SEN-63 states: the
+    // the real `tools/call` that proves this server (the same rule: the
     // `Initialized` banner proves nothing). What doctor cannot do from the host is run it:
     // the token lives in Mongo under a user id, encrypted, and doctor logs in as nobody.
     // Say so, so a reader of `doctor --json` sees the reason, not just a bare kind.

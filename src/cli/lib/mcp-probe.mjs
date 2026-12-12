@@ -1,5 +1,5 @@
 // Speaks MCP's streamable-http transport directly from the host, the one real network call
-// `doctor` exists for (SEN-63): a healthy `initialize` banner does not prove a header
+// What `doctor` exists for: a healthy `initialize` banner does not prove a header
 // credential resolved (a server like team-hub validates only at `tools/call`), so the verdict
 // this module hands back is always the `tools/call` result, never the `initialize` one, even
 // though it has to run `initialize` first to get a session.

@@ -451,7 +451,7 @@ test("defaultOutDir is keyed by the requested tenant id, under ~/.local/state/ve
 // --- doctor: a fake MCP server standing in for a real header-auth server -------------------
 
 /** Answers `initialize` unconditionally, and `tools/call` with `isError: true` unless the
- * Authorization header is exactly `expectedAuth` - the SEN-63 shape (a healthy banner, a real
+ * Authorization header is exactly `expectedAuth`: a healthy banner and a real
  * call that only a right credential passes). */
 function startFakeMcpServer(expectedAuth) {
   return new Promise((resolve) => {
