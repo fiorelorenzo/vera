@@ -62,9 +62,9 @@ jobs:
       run:
         working-directory: apps/librechat
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version-file: apps/librechat/.nvmrc
           cache: npm
@@ -101,9 +101,9 @@ jobs:
       run:
         working-directory: apps/librechat
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version-file: apps/librechat/.nvmrc
           cache: npm
@@ -134,7 +134,7 @@ jobs:
 
       - name: Keep the results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: jest-results-${{ strategy.job-index }}
           path: ${{ runner.temp }}/jest
@@ -171,9 +171,9 @@ jobs:
       E2E_LABEL_PORT: 19089
       E2E_ASSISTANTS_PORT: 19090
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version-file: apps/librechat/.nvmrc
           cache: npm
@@ -192,7 +192,7 @@ jobs:
 
       - name: Keep the results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-results-${{ matrix.shard }}
           path: apps/librechat/e2e/playwright-report/results.json
@@ -201,7 +201,7 @@ jobs:
 
       - name: Keep the report of a failed run
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-mock-report-${{ matrix.shard }}
           path: |
@@ -232,11 +232,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -275,11 +275,11 @@ jobs:
       VERA_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       RELEASE: ${{ vars.NIGHTLY_INSTALL_RELEASE }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -294,7 +294,7 @@ jobs:
 
       - name: Keep the proof's log
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: registry-proof-log
           path: ${{ runner.temp }}/registry-proof.log
@@ -315,15 +315,15 @@ jobs:
       actions: read
       issues: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       # `package.json` names pnpm, which setup-node would then look for to cache; nothing here installs anything.
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: '*-results-*'
           path: results
@@ -338,7 +338,7 @@ jobs:
 
       - name: Keep tonight's retried passes for the next nights
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nightly-retried
           path: retried/retried.json
