@@ -44,7 +44,7 @@ over a rewrite of an upstream file.
 ## What never goes in the fork directory at all
 
 Configuration, secrets, prompts and compose files stay in the rest of this repo
-(`deploy/compose/`, `packages/core/sync-agents.mjs`, the env file outside git) or in the tenants
+(`deploy/compose/`, `src/render/sync-agents.mjs`, the env file outside git) or in the tenants
 repo. The directory holds the head's code and nothing else. This is not tidiness: it is what keeps
 it safe to merge into and to extract a patch from without checking what else is in the tree.
 
@@ -58,7 +58,7 @@ it safe to merge into and to extract a patch from without checking what else is 
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on GitHub-hosted `ubuntu-latest` runners: a fresh VM per job, so no job reads another's leftovers and none takes a lock. A pull request and a push to `main` run at most three jobs and `ci`; everything slower runs at night (`.github/workflows/nightly.yml`). The only required context is `ci`, which requires every job that ran for the event to have succeeded. A release does not wait for any suite: `install-images.yml` proves the release it just published by installing it from the registry in a host that starts empty.
+`.github/workflows/ci.yml` runs on GitHub-hosted `ubuntu-latest` runners: a fresh VM per job, so no job reads another's leftovers and none takes a lock. A pull request and a push to `main` run at most three jobs and `ci`; everything slower runs at night (`.github/workflows/nightly.yml`). The only required context is `ci`, which requires every job that ran for the event to have succeeded. A release does not wait for any suite: `release.yml` builds and publishes it on a `v*` tag, and the nightly's `install` lane proves an install from the registry.
 
 | Job | What |
 | -- | -- |
@@ -314,7 +314,7 @@ All `TENANT-ONLY`; the contract, the rules and what is built are in `docs/write-
 - **Head, server side.** `packages/api/src/agents/hitl/card.ts` is the pure half (the composer's request, the schema its answer must fit, the facts band, the call's hash, `resolveCardClick`); `api/server/services/cardComposer/index.js` is the call (`TENANT_CARD_COMPOSER`, `{ model }`, written by `render-env.mjs` when `models.services.cards` or the title model is set) and reuses `services/quickPrompts/model.js` `completeForPerson`, which takes a `context` (the ledger row, `approval-card`) and a `signal`. `AgentClient`'s interrupt handler (`api/server/controllers/agents/client.js`) publishes the pause at once with the card code draws from the call (`waitingCardFor`: `pendingAction.card`, `status: composing`, and the server-only `cardBinding`), and `exposePendingApproval` then starts `finishCard`, which asks the model and writes its words into the stored pause through `ApprovalLifecycle.amendPending` (a guarded write that loses to a decision) and sends the pause again, filled, or without a card when the composer failed; `toClientPendingAction` strips the binding. `api/server/controllers/agents/resume.js` replaces the posted `decisions` with `resolveCardClick`'s when the body names a `card`. The `Agents.ApprovalCard*` types are in `packages/data-provider/src/types/agents.ts`.
 - **Client.** `client/src/components/Chat/ActionCard/` (`ActionCard`, `ComposedApprovalCard`, `CardNote`, `ApprovalPointer`, `useComposedCard`, `model.ts`); `ThreadToolApproval` (`Messages/Content/ToolApproval.tsx`) and `QuestionBand` (`ToolResultCards/BrowserSessionCard.tsx`, which the browser panel draws too) draw the card for a call that has one; `Chat/approval/Review.tsx` (the app's wrapper of the composer's review) draws the pointer and no toggle for an action whose pending action has a card.
 - **Edits to `packages/chat`** a merge must keep: `useResumeSubmit`'s `submitToolApproval(actionId, card?)` and the host's `submitToolApproval` body carry `card` (`components/approval/context.tsx`, `react/approval.ts`), and the app's `submitToolApproval` mutation posts it (`client/src/data-provider/SSE/mutations.ts`).
-- **Specs.** `packages/api/src/agents/hitl/card.spec.ts`, `client/src/components/Chat/ActionCard/__tests__/`, the Settings services rules (`TenantSettings/__tests__/services.rules.test.ts`), `packages/core/tenant.test.mjs` and `render-env.test.mjs`, and the deterministic scenarios `write-composed-card` and `write-composed-decline` (the driver waits for the composer's words before it presses a button when a scenario pins them).
+- **Specs.** `packages/api/src/agents/hitl/card.spec.ts`, `client/src/components/Chat/ActionCard/__tests__/`, the Settings services rules (`TenantSettings/__tests__/services.rules.test.ts`), `src/tenant/tenant.test.mjs` and `render-env.test.mjs`, and the deterministic scenarios `write-composed-card` and `write-composed-decline` (the driver waits for the composer's words before it presses a button when a scenario pins them).
 
 ## Cards a voice presents (LOR-995, LOR-996)
 
@@ -323,7 +323,7 @@ All `TENANT-ONLY`; what the tool does and every rule it keeps is in `docs/write-
 - **Head, server side.** `packages/api/src/agents/hitl/presentCard.ts` (the tool, its strict schema, `normalizeCard`, `cardAsQuestions`, `cardOutcome`); `run.ts` equips it as a second `graphTools` entry wherever `ask_user_question` is equipped, with the names the agent holds (`agent.tools`, `toolDefinitions`, `toolRegistry`, read before the ask tool is taken off them), exempts it from the approval policy the way the ask tool is, and keeps it off eager execution. `isAskToolName` (`askUserQuestionTool.ts`) is how the stamping, the answer provenance and the abort filter (`resume.ts`, `protection.ts`, `GenerationJobManager.ts`) treat the two tools alike; `intent.ts`, `background.ts` and `schedules/authorization/run.ts` list the new name beside the old.
 - **Shared rules.** `packages/data-provider/src/cards.ts` (`PRESENT_CARD_*`, the effects, `resolveOpenTarget`, `isActionableCardButton`): the server and the client read the same link rule.
 - **Client.** `Chat/ActionCard/PresentedCard.tsx` (the card on the live pause and for a card that does not wait), `PresentedToolCall.tsx` (the stored call a reload reads), `presented.ts` (reading the card back from the pause's questions or the call's arguments); `Part.tsx` draws the live pause as a card in its `claim` renderer and the stored call in its `tools` map under `present_card`; `ActionCard` takes any button of the seven effects and draws no footer for a card with no composer model.
-- **Tenant.** `voices[].asks` (`packages/core/tenant.mjs`, `sync-agents.mjs` puts `ask_user_question` in the agent's tools when it is true).
+- **Tenant.** `voices[].asks` (`src/tenant/tenant.mjs`, `sync-agents.mjs` puts `ask_user_question` in the agent's tools when it is true).
 - **Specs.** `presentCard.spec.ts`, `presentCard.integration.spec.ts`, `resume.spec.ts`, `data-provider/src/cards.spec.ts`, `ActionCard/__tests__/PresentedCard.spec.tsx`, and the det scenarios `present-card-call-tool` and `present-card-unmounted-tool`.
 
 ## Every ask on the action card's frame (LOR-997)
@@ -368,7 +368,7 @@ is fine, but `docker compose` and the services read the repo path they were star
 ```bash
 node deploy/fork/base-image.mjs --ensure   # 7 minutes; instant when this source tree was already built
 node deploy/overlay/build.mjs --tenant <id>
-assistant up --tenant <id>      # node packages/cli/bin/assistant.mjs up --tenant <id>
+assistant up --tenant <id>      # node src/cli/bin/assistant.mjs up --tenant <id>
 ```
 
 `base-image.mjs` runs `docker build` with `apps/librechat` as the context and tags the image twice:
@@ -403,7 +403,7 @@ it); `deploy/overlay/build.mjs` calls the same function (`docs/overlay.md`), so 
 overlay agree on the release and the source.
 
 **The nightly `image` lane builds the same image, and `boot` and `det` refuse a base built from another
-tree** (`packages/cli/lib/ci-boot.mjs`, `assertBaseMatchesSource`, which replaced the check against
+tree** (`tools/ci-boot.mjs`, `assertBaseMatchesSource`, which replaced the check against
 the submodule's gitlink): they read `git rev-parse HEAD:apps/librechat`, look up
 `assistant-librechat:src-<tree12>` and compare its revision label with the full hash. There is no
 `assistant-librechat:tenant` tag to move by hand before a PR any more; a base built for another
@@ -411,7 +411,7 @@ tree, or by an old `docker build` with no label, fails with both trees named. Pa
 to `ci-boot.mjs`, `run-det.mjs` or `build.mjs` to use a different one, the label check still holds.
 
 **A shallow checkout cannot date the source.** The tag's time is the last commit that changed `apps/librechat`, which a checkout of depth one does not have: the `image` job tags only
-`src-<tree12>` (`--no-release-tag`), and `images.yml` and `install-images.yml` check out the full history before they derive a release tag.
+`src-<tree12>` (`--no-release-tag`), and `release.yml` checks out the full history before it derives a release tag.
 
 Measured 2026-09-19: `npm ci` plus `npm run frontend` inside the image take **7m12s** and produce
 **4.4 GB**; the frontend build alone outside the container is 33s on this box. Upstream's
@@ -516,7 +516,7 @@ the ones that name this voice after the allowlist, the way `markPersonalSkillIds
 own agent id. An agent that is no voice gets none.
 
 The renderer wraps BLOCK 1's body and BLOCK 2's body in `<!-- assistant:rules -->` and `<!-- assistant:profile -->` marker lines
-(`packages/core/render-prompt.mjs`, kept apart by `prompt-dewrap.mjs`). `fillPersonRules` (`packages/api/src/agents/personRules.ts`), run in
+(`src/render/render-prompt.mjs`, kept apart by `prompt-dewrap.mjs`). `fillPersonRules` (`packages/api/src/agents/personRules.ts`), run in
 `initializeAgent` before `replaceSpecialVars`, swaps in the signed-in person's `rules/rules.md` then `rules/writing.md`, and
 `rules/profile.md`, from the people directory when they are not empty (cached by mtime and size), and strips the markers and the blank
 run they leave either way: a person with no files reads the text a tenant read before the markers.
@@ -530,8 +530,8 @@ audience `skills`; `enabled()` also needs `DEPLOYMENT_SKILLS_PEOPLE_DIR`, so a h
 import is the skill, a zip or `.skill` is its SKILL.md plus `references/*.md`, and anything else in it is refused with a sentence. After a
 write the answer carries the skill and the registry is reloaded once (`checkDeploymentSkillsNow` in `deploymentWatch.ts`), so the list does
 not wait for the watch's next tick. The page tells the client a library skill is the person's own (`author` is the person; the client's
-`classifySkill` reads `sourceMetadata.person` as personal). `ownSkillIds` (`Skills/personal.js`) reads no database skill of a person once
-the service's `databaseCopy.complete` is true for them. The GitHub skill sync is off with the tenant layer (`Skills/sync.js`, the admin
+`classifySkill` reads `sourceMetadata.person` as personal). `ownSkillIds` (`Skills/personal.js`) reads no database skill of a person while
+the library is wired. The GitHub skill sync is off with the tenant layer (`Skills/sync.js`, the admin
 `/sync` routes). A merge of upstream must keep: the `libraryPage.*` handlers in the routes of `routes/skills.js`, the `tenantActive()`
 guards in `sync.js` and `routes/admin/skills.js`, the early return in `ownSkillIds`, the `export` of `serializeSkill` (`handlers.ts`),
 `personSkillId` (`deployment.ts`) and `checkDeploymentSkillsNow` (`deploymentWatch.ts`), and the person branch of `classifySkill`.
@@ -544,7 +544,7 @@ agents' proposals as a pinned entry at the top (`docs/design/DECISIONS.md`, 2026
 below is `TENANT-ONLY`, under `client/src/components/Skills/library/` and `api/server/routes/tenantLibrary.js`.
 
 - **The routes** (`routes/tenantLibrary.js`, mounted at `/api/tenant/library`, behind `requireJwtAuth` and `requireSection('skills')`, `Cache-Control:
-  no-store`, 404 unless `library.enabled()`): a call of the skills service's `/v1/library/` API through the client of the cutover
+  no-store`, 404 unless `library.enabled()`): a call of the skills service's `/v1/library/` API through the library client
   (`services/Skills/library.js`, whose `request(user, method, path, body)` is the one door), signed for `req.user` (audience `skills`). The
   person is the session's: no query, body or header names another, no header of the caller is forwarded (the machine headers are the
   machine relay's alone), and every part of a request is checked against its own shape and rebuilt before it is sent (a body carries
@@ -673,7 +673,7 @@ five upstream ones:
 ### Notifications: who is told, and when (Slack's rule)
 
 The page raises no system notification of its own any more. The host sender
-(`packages/dispatch-mcp/push-routing.mjs`) reads `presence.json`, written by the api container
+(`src/services/dispatch/push-routing.mjs`) reads `presence.json`, written by the api container
 next to `subscriptions.json`, and decides per message:
 
 | state at send time | what happens |
@@ -688,15 +688,15 @@ wave runs in a detached copy of `librechat-say.mjs --escalate`, so a short-lived
 exit. Pushes go out with `Urgency: high`: with `normal`, an Android phone in Doze holds the push
 until its next maintenance window. Every push ends in `showNotification` because iOS revokes a
 subscription after a few silent pushes. The push payload and the toast carry `plainPreview`
-(`packages/core/chat-strings.mjs`) of the message, so markdown never reaches either. Each
+(`src/render/chat-strings.mjs`) of the message, so markdown never reaches either. Each
 `say` logs one `[push]` line with the plan and the counts.
 
 **The VAPID private key never enters the container.** The api process runs third-party MCP
 servers and a browser, so it only records subscriptions into `/app/tenant-push`
 (bind-mounted from `~/.local/state/librechat-push`); the host's `librechat-say.mjs`
-(`packages/dispatch-mcp/librechat-say.mjs` in the assistant repo since LOR-405; it speaks
+(`src/services/dispatch/librechat-say.mjs` in the assistant repo since LOR-405; it speaks
 this route's own protocol, not a corpus-shared concern) reads that file and signs and sends
-through `packages/dispatch-mcp/web-push.mjs`, with the key pair in
+through `src/services/dispatch/web-push.mjs`, with the key pair in
 `librechat-vapid.json` in the assistant's config home (`~/.config/assistant`, 0600). A `410`/`404` from the push service drops
 the subscription from the file, which is what keeps it from becoming a list of failures.
 
@@ -731,7 +731,7 @@ Slack's other rule: a notification handled on one device is gone from the rest. 
 things the channel did not have, all in the commit that carries the push.
 
 **Every push has a name.** `tag` is set by every sender and is the only handle the host keeps on a
-notification once it has left (`packages/core/push-tags.mjs`, thrown on by `pushToSubscribers` and
+notification once it has left (`src/shared/push-tags.mjs`, thrown on by `pushToSubscribers` and
 `pushToEveryDevice` when it is missing):
 
 | Push | `tag` | Sent by |
@@ -763,7 +763,7 @@ is invisible), except the device that reported a click, which closed its own not
    conversation's chat tag, and the worker also closes the conversation's run notes and browser
    questions (their `data.conversationId`), but never a gate's link.
 3. *A question is answered.* A gate on the decision page (or in the head, or ended with its run):
-   `packages/escalation/server.mjs` closes `gate-<id>` when `decideGate` resolves and again from the
+   `src/services/escalation/server.mjs` closes `gate-<id>` when `decideGate` resolves and again from the
    poll for every pushed gate that is no longer pending (`gate-close.mjs`, once per gate, `closedAt` in
    the state). A browser question: `chatDecision` in `browser-gate-route.mjs` closes
    `browser-ask-<toolUseId>` the moment the card's answer is recorded.
@@ -828,7 +828,7 @@ of the app) ignores a close and reports no click.
 Describes the host side (the head's half is the next section). With several users (`docs/multi-user.md`) the push
 state stays the same three flat files (`subscriptions.json`, `presence.json`, `close-requests/`), and every reader here
 narrows them to one recipient: `pushToSubscribers`, `pushToEveryDevice`, the delayed second wave (`escalate`) and
-`closeNotifications` in `packages/dispatch-mcp/librechat-say.mjs` take a `userId` and keep only the subscription entries
+`closeNotifications` in `src/services/dispatch/librechat-say.mjs` take a `userId` and keep only the subscription entries
 and presence entries stamped with it. An entry with no `userId` is the owner's (`access.ownerUserId`, else the one user
 the inbox senders name), and so is a push with no `userId`. A push is never a broadcast: a push for one user reaches no
 other user's device, however the presence of the other user looks, and the delayed wave, the sent-tags ledger and a
@@ -847,7 +847,7 @@ body, a query or a tool argument.
 - **Dispatch client** (`services/TenantDispatchClient.js`). Every function takes the `user` first (`listRuns(user)`,
   `runOutput(user, id, ...)`, `answerRun`, `requestHandoff`, `endHandoff`) and sends `identityHeaders(user, {aud:'dispatch'})` on
   every request. The one process-wide MCP session stays: the server keeps sessions in a plain `Map` bound to no identity
-  (`packages/dispatch-mcp/server.mjs`), so what makes a call somebody's is the header on each request, `initialize` included.
+  (`src/services/dispatch/server.mjs`), so what makes a call somebody's is the header on each request, `initialize` included.
   The retry-once on a 400 is unchanged and re-signs. With several users an unsignable user (no `ASSISTANT_IDENTITY_KEY`, no
   email) throws an error marked `unidentified`; nothing is sent.
 - **Escalation client** (`services/TenantEscalationClient.js`): `resolveGate(user, ...)` and `gateLink(user, ...)` send
@@ -874,7 +874,7 @@ body, a query or a tool argument.
   writes the `userId` of the subscription whose endpoint matches (the endpoint is the credential, the body names no user; an
   entry with none writes none). `isKnownEndpoint` became `knownSubscription`, returning the entry.
 - **Memory page** (`services/tenantBank.js`, `services/memoryBrowser.js`, `routes/memoryBrowser.js`): `bankFor(access, user)`
-  as `packages/core/memory-bank.mjs` (owner by email or `ownerUserId` keeps the bare identity, anyone else `<identity>-<id>`,
+  as `src/tenant/memory-bank.mjs` (owner by email or `ownerUserId` keeps the bare identity, anyone else `<identity>-<id>`,
   an id outside `[a-z0-9-]{1,64}` is refused), applied to `{{ASSISTANT_USER_BANK}}` in `TENANT_MEMORY_URL` from
   `TENANT_ACCESS`. The source cache is keyed by bank too.
 - **Tests.** `services/__tests__/tenantClients.spec.js` (two users, session reuse, retry, fail closed),
@@ -889,7 +889,7 @@ The host half is `docs/multi-user.md`; this is what the head does, and which ups
 
 - **The person is `req.user`, never an argument.** `api/server/services/tenantIdentity.js` signs (`x-assistant-identity`, 60 s,
   `ASSISTANT_IDENTITY_KEY`), `api/server/services/tenantAccess.js` reads `TENANT_ACCESS` (once per value) and resolves a
-  role by the rule of `packages/core/capabilities.mjs` (`accessOf`: the owner and the admin role are everything, a member of a
+  role by the rule of `src/tenant/capabilities.mjs` (`accessOf`: the owner and the admin role are everything, a member of a
   declared role holds its `grants`/`voices`/`connectors`, everyone else holds `member`; an empty list is every voice or
   connector). Its spec spawns node and compares every person, capability, voice and connector with `capabilities.mjs` and
   `scope.mjs` over the export `access-export.mjs` renders. With no readable `TENANT_ACCESS` nobody holds
@@ -945,7 +945,7 @@ The host half is `docs/multi-user.md`; this is what the head does, and which ups
 - **Settings.** `/api/config` carries `settingsAccess: { read, write, credentials, users }`, each from `can()`
   (`TStartupConfig.settingsAccess`); The Settings routes are not here.
 - **The hook context** (`ToolApprovalHookContext.userEmail`, filled from `req.user.email` in `client.js` and `run.ts`) is what
-  `packages/browser-guard/chat-approval-hook.mjs` signs the escalation call with.
+  `guard/chat-approval-hook.mjs` signs the escalation call with.
 - **Upstream files touched, each line marked `TENANT-ONLY`:** `packages/api/src/utils/env.ts` (one call and an import),
   `utils/index.ts` (export), `mcp/utils.ts` (pattern in `hasRuntimeContextPlaceholder`), `mcp/connection.ts` (`tenantHeaders`
   param, field, `getRequestHeaders`), `mcp/MCPConnectionFactory.ts` (field, constructor, three constructions),
@@ -975,7 +975,7 @@ deepened the backoff, until the head was restarted. Measured 2026-11-02 in a thr
 the first when its healthcheck passed, answered `unreachable` and the third connected 24 s in; with the one line, the first one connected in 1 s. `forceNew` already cleared it for a chat turn's connection; the route did not.
 
 The catalog read (`GET /api/mcp/tools`) keeps its own backoff, five minutes after a failed passive discovery (`DEFAULT_RECOVERY_POLICY.discoveryBackoffMs` in `catalog/recovery.ts`), which is why the
-agent sync asks for a reinitialize when the list is empty (`packages/core/head-tools.mjs`) rather than waiting for the list to fill. A merge of upstream must keep the call before `reinitMCPServer`
+agent sync asks for a reinitialize when the list is empty (`src/tenant/head-tools.mjs`) rather than waiting for the list to fill. A merge of upstream must keep the call before `reinitMCPServer`
 (it is also before the re-inspection `resolveMCPReinitializeConfig` does inside it). Spec: `api/server/routes/__tests__/mcp.spec.js`, "clears the server circuit breaker before it reconnects".
 
 ## Which conversation a run reports back into (LOR-336)
@@ -1024,13 +1024,13 @@ agent of the chat, not the agent a subagent's tool belongs to. So the patch is t
 - `packages/api/src/mcp/MCPManager.ts` puts it in the `tools/call` `params._meta` as `assistant/agentId`, next to `librechat/conversationId`, **for loopback servers only** (the gate is loopback; a remote
   server is never told which agent runs). It is set from the tool's own context and never from `toolArguments`, so nothing the model writes can reach it (the model's arguments are `params.arguments`; `_meta` is the head's).
   Marked `TENANT-ONLY`.
-- The gate (`packages/memory/gate.mjs`, `voice-tags.mjs`) reads it only from a call made with the head's key, removes it before forwarding, maps the agent to a voice with the voice -> agent
+- The gate (`src/services/memory-gate/gate.mjs`, `voice-tags.mjs`) reads it only from a call made with the head's key, removes it before forwarding, maps the agent to a voice with the voice -> agent
   map the agent sync writes (`<state>/agents.json`; the compose install mounts that file into the gate's container, `ASSISTANT_AGENTS_FILE`) and the voice to its tags with the tenant file
   (`voices[].client`). Both files are read again when they change. An agent the map does not know, in a tenant that has a client voice, may read but not write: a refusal, never a guess.
 
 The mapping lives with the gate on purpose: the head's `TENANT_VOICE_AGENTS` env (LOR-920) is written at render time and goes stale for a voice the sync creates after it, which for a skill is
 a delay and for a client's tag would be a write stored untagged. Not covered: the Agents API routes `/v1` and `/v1/responses` (`packages/api/src/agents/openai/service.ts`) call MCP
-tools without an `agentId`, so a write through them carries no voice's tags (an API-key caller is not a voice of the picker). Spec: `packages/memory/gate.test.mjs`,
+tools without an `agentId`, so a write through them carries no voice's tags (an API-key caller is not a voice of the picker). Spec: `src/services/memory-gate/gate.test.mjs`,
 `voice-tags.test.mjs`.
 
 ## The tasks tray: dispatched tasks live on the composer (2026-10-15, LOR-597)
@@ -1190,7 +1190,7 @@ Tenant-only files; upstream's own pages (skills, prompts, the agents marketplace
   long one do not move the frame by a scrollbar's width. Projects' list uses it; the project's own page keeps its layout and only
   the frame.
 - **`client/src/components/Loading/`.** `Loading` is the one loader of a page, a panel or a card that waits (LOR-829, superseding
-  the skeletons of LOR-693): the tenant mark's own open check (`packages/core/brand/avatar.mjs`, `drawCheck`) drawn stroke by
+  the skeletons of LOR-693): the tenant mark's own open check (`src/render/brand/avatar.mjs`, `drawCheck`) drawn stroke by
   stroke along its path and rubbed out from its start (the `mark-draw` keyframe in `tailwind.config.cjs`, `pathLength` 1, never a
   pulse of the whole mark), 56px, centred in the room it fills, alone (no skeleton, no spinner, no `children`), and one line in
   words that fades in after `LOADING_LATE_MS` (1s). Under `prefers-reduced-motion: reduce` the mark is whole and still and the
@@ -1543,7 +1543,7 @@ that is not showing what will run; the panel is the one place that draws it. The
 The gap: the approval card sits in front of every gated call, so it cannot tell a retry from a
 new request. A turn whose tool response was lost, a model that re-issues a call it never saw
 answered, or a resume delivered twice ends with a second card for a send that already left, and
-approving it sends twice. LOR-516's receipts cover only `packages/dispatch-mcp`, which this repo
+approving it sends twice. LOR-516's receipts cover only `src/services/dispatch`, which this repo
 owns; `gws`, `openwa` and `slack` are third-party servers that keep no record. The fix (commit
 `eeaa71e00`) adds `api/server/services/mcpWriteReceipts.js`, wired into `createToolInstance._call` in
 `api/server/services/MCP.js`, plus an optional `resultObserver` on `MCPManager.callTool`.
@@ -1888,7 +1888,7 @@ Layout and wording are the decision rows of 2026-10-06 and 2026-10-07 (`docs/des
   item that dead-ends. A person who types `/memory` anyway gets a page that says the deployment has no memory.
 - **Bound to two banks by the deployment, never by the browser.** `TENANT_MEMORY_URL` is the person's own bank URL
   (`<origin>/v1/default/banks/{{ASSISTANT_USER_BANK}}`), `TENANT_GROUP_MEMORY_URL` the group's fixed one (LOR-638), and `TENANT_MEMORY_API_KEY` the key, both rendered by `render-env` from the
-  tenant's memory server (`packages/core/render-env.mjs`: the personal memory server's origin and its
+  tenant's memory server (`src/render/render-env.mjs`: the personal memory server's origin and its
   `identity`, the group server's fixed bank, the key being that server's own header credential under a fixed name). Nothing is rendered when
   `features.memory` is off. `GET /api/memory-browser/items` takes `type`, `q`, `offset`, `limit`, `archive`, `tags` and, since LOR-1069,
   `from` and `to` (a window of days, `YYYY-MM-DD`, both included, UTC: Hindsight's `start_date` and `end_date` on `time_field=mentioned_at`, the axis the
@@ -1988,7 +1988,7 @@ Layout and wording are the decision rows of 2026-10-06 and 2026-10-07 (`docs/des
 
 ## Memory keys and the remote memory path (2026-11-18, LOR-900)
 
-A person's coding agents (omp, Claude Code, Codex), on this machine or another, reach that person's own Hindsight archive through the head's origin with a per-person **memory key** (`mk_` and 64 lowercase hex), with no new port. The memory gate (`packages/memory/gate.mjs`, outside the fork) is the only thing that holds and checks keys; the head manages them on the person's behalf and relays bytes.
+A person's coding agents (omp, Claude Code, Codex), on this machine or another, reach that person's own Hindsight archive through the head's origin with a per-person **memory key** (`mk_` and 64 lowercase hex), with no new port. The memory gate (`src/services/memory-gate/gate.mjs`, outside the fork) is the only thing that holds and checks keys; the head manages them on the person's behalf and relays bytes.
 
 - **The memory map (LOR-1076, `docs/design/DECISIONS.md` 2026-12-01).** Memoria opens on a Mappa tab on a desktop and on Elenco on a phone (`?view=map|list`);
   the team archive is the list alone. Five `GET` routes under `/api/memory-browser/map` (`services/memoryMap.js`), each on the signed-in person's own bank
@@ -2008,7 +2008,7 @@ A person's coding agents (omp, Claude Code, Codex), on this machine or another, 
 
 A **machine** is a computer where a person's coding agents run, connected to the head with one key of its own that gives it the person's memory, skills, rules and connectors (`docs/design/DECISIONS.md`, 2026-11-20). This is the head's half: the records, the pairing that makes one and the relay a machine calls with its key, and the Connections page's Machines tab and wizard (below). The install script and the client are LOR-923 ("Machines: the client", below). Everything on the server is tenant-only code (`services/machines.js`, `services/relayPipe.js`, `routes/machines.js`, `routes/machinesRemote.js`, `middleware/limiters/machinePairLimiters.js`) and two models in `packages/data-schemas` (`Machine`, `MachinePairing`).
 
-- **Records** (`Machine`): per person `{ id, name, os, hostname, createdAt, lastSeenAt, lastSyncAt, clientVersion, agents: [{ name, version, configured: { memory, skills, rules } }], receives: { memory, skills, rules }, keyHash, keyPrefix }`. `id` is a slug of the name when the machine is made (`work-laptop`, then `work-laptop-2`), unique per person by index and valid for `isMachineId` in `packages/core/library-layout.mjs` (a spec cross-checks it); it never changes on a rename, since it names the machine's notes in the library, its memory tag and its history. The key (`vm_` and 64 hex) is stored as its SHA-256 only, `select: false`, and no route returns it or its hash; `keyPrefix` is its first 11 characters, for the page. A machine is removed by deleting the row, which revokes it at once because the relay looks the hash up on every call.
+- **Records** (`Machine`): per person `{ id, name, os, hostname, createdAt, lastSeenAt, lastSyncAt, clientVersion, agents: [{ name, version, configured: { memory, skills, rules } }], receives: { memory, skills, rules }, keyHash, keyPrefix }`. `id` is a slug of the name when the machine is made (`work-laptop`, then `work-laptop-2`), unique per person by index and valid for `isMachineId` in `src/tenant/library-layout.mjs` (a spec cross-checks it); it never changes on a rename, since it names the machine's notes in the library, its memory tag and its history. The key (`vm_` and 64 hex) is stored as its SHA-256 only, `select: false`, and no route returns it or its hash; `keyPrefix` is its first 11 characters, for the page. A machine is removed by deleting the row, which revokes it at once because the relay looks the hash up on every call.
 - **Session routes** (`/api/machines`, `routes/machines.js`, behind `requireJwtAuth` and `requireSection('connections')`, `Cache-Control: no-store`): `GET /` lists the person's machines then their memory keys as memory-only machines (`memory-<gate key id>`, `memoryOnly: true`, `receives: { memory: true, skills: false, rules: false }`, `lastSeenAt` the key's last use; `memoryKeysAvailable: false` when the gate did not answer); `PATCH /:id` `{ name }` renames; `DELETE /:id` removes (a memory-only one is revoked at the gate, `keysRequest`); `POST /tickets` `{ name, receives?, replaces? }` makes a pairing ticket; `GET /requests` lists the requests waiting for the person with their code; `POST /requests/:id/approve|refuse`. The person is always the session's: another person's machine, ticket or request is a 404 with the same answer as one that does not exist.
 - **Pairing** (`MachinePairing`, one row per ticket for its whole story, with only hashes of the ticket and of the poll token): a ticket (`vt_` and 64 hex, answered once) lasts ten minutes, is single use and at most three per person are open at a time (open tickets and requests still waiting; a fourth is 409 `TOO_MANY_TICKETS`; the count is taken after the insert, so two racing calls cannot both pass). `POST /api/machines/remote/pair` `{ ticket, hostname, os, agents }` spends the ticket with one atomic update (`open` to `requested`) and answers `{ code, pollToken }`: the code is 8 characters of an alphabet without I, L, O, 0 and 1, shown `XXXX-XXXX`, unique among the person's waiting requests; an unknown, spent, burned or expired ticket is one answer (404 `TICKET_INVALID`). A request waits ten minutes. The person approves or refuses it by its id in the list (`requested` to `approved` or `refused`, atomic and bound to the session's person, so another person's session finds nothing). `POST /api/machines/remote/pair/poll` `{ pollToken }` answers `{ status: 'pending' | 'refused' | 'expired' }`, or, to the one poll that moves the row from `approved` to `collected` within ten minutes of the approval, `{ status: 'approved', key, machineId, receives, base }` (`receives` is what the person ticked, which the client reads to know what to set up) (`base` is `DOMAIN_CLIENT`, else the request's own origin, plus `/api/machines/remote`). The key is made in that poll and is nowhere afterwards; a poll with an unknown, collected or too late token is `expired`. A refused or expired request burns the ticket (state `refused` or `burned`; a ticket makes one request, ever). With `replaces: 'memory-<id>'` (a memory-only machine, checked at the gate) the new key revokes that memory key once handed over. Rows are removed two hours after the ticket was made (TTL index).
 - **Rate limits** (`machinePairLimiters.js`): the two machine calls with no session are limited by address and by the secret they carry (ticket: 5 in ten minutes; pair: 20 per address; poll token: 400, poll address: 600), through the same limiter cache as the login's.
@@ -2025,18 +2025,18 @@ A **machine** is a computer where a person's coding agents run, connected to the
   - cleanup notice: `{ disconnected: true }` (nothing else is read): the client has removed what it set up, because the person disconnected it (its next call was refused) or because `disconnect` ran on the machine. The row is deleted. A live key may send it; a **revoked** key is accepted for this body and for no other (any other body is 401 `MACHINE_KEY_INVALID`, as every other relay path is).
   - `DELETE /api/machines/:id` on a machine with a live key **revokes** it: `revokedAt` is set, the relay refuses the key from that moment, the row stays and `GET /api/machines` shows `revokedAt`, so the page says «Disconnected, files not cleaned up» until the cleanup notice arrives or the person deletes the row again (a second `DELETE` removes it). A memory-only machine is a gate key and is revoked and gone at once.
   - `GET /api/machines` also answers `rules: { openProposals, currentRevision }` (the person's open proposals from `GET /v1/library/proposals?state=open` and the library head commit from `GET /v1/library/history?limit=1`, asked with the person's signed identity; each is `null` when the skills service is not configured or does not answer), and each machine has `revokedAt`, `skills` (null until reported) and `revision` (null until reported). A machine is up to date with the rules when its `revision` equals `currentRevision`.
-  - `GET /api/machines/:id/activity` answers `{ entries }`, what the machine wrote to the person's library: `GET /v1/library/history?machine=<id>&limit=20`, which the skills service filters by the `Machine` trailer (`packages/skills/library.mjs`, `library-http.mjs`; a malformed id is 400). 502 `SKILLS_UNAVAILABLE` when the service does not answer; another person's or a memory-only machine is 404.
+  - `GET /api/machines/:id/activity` answers `{ entries }`, what the machine wrote to the person's library: `GET /v1/library/history?machine=<id>&limit=20`, which the skills service filters by the `Machine` trailer (`src/services/skills/library.mjs`, `library-http.mjs`; a malformed id is 400). 502 `SKILLS_UNAVAILABLE` when the service does not answer; another person's or a memory-only machine is 404.
   - `DELETE /api/machines/tickets/:ticketId` (the id `POST /tickets` answers) burns an unspent ticket, or one whose request still waits, so its code cannot be approved: 204, or 404 for another person's or an already used one.
   - **Hook switches and states (LOR-944)**. `Machine` also holds `hooks` (a map of hook id to boolean; an id that is absent is on, so a machine made before the switches has every hook on), `hooksChangedAt` and `hookStates` (`[{ agent, hook, state }]`). The ids are `reflect-gate`, `gmail-format-guard` and `ui-render-reminder`; the client's own session-start sync is not one of them and cannot be switched. `GET /api/machines` shows every machine with `hooks` (every id as a boolean), `hookStates` and `hooksChangedAt`. `PATCH /api/machines/:id/hooks` `{ hooks: { <id>: boolean } }` (the session, `connections`) sets the ids named and stamps `hooksChangedAt`: 400 `INVALID_HOOKS` for an unknown id, a value that is not a boolean or an empty object, 404 for another person's, a disconnected or a memory-only machine; it answers the machine's view. The status report gains `hooks?: [{ agent, hook, state }]` (at most 24; `state` is `installed`, `edited`, `off`, `absent` or `skipped`): an entry with an agent, hook or state this head does not know is dropped and the first of a pair wins, a list that is too long or not a list is 400, and a status without `hooks` leaves what is stored. `GET /api/machines/remote/settings` (any live key, not tied to a flag) answers `{ hooks: { <id>: boolean } }` with every id; it is its own route because the bundle can answer 304, or 403 for a machine given neither skills nor rules.
   - **Hook settings in Vera (LOR-945)**. A person's hook settings are one `HookSettings` row (`user`, `tenantId`, `gmail.typedClosingServers`: Vera connector names, `^[a-z0-9][a-z0-9-]{0,62}$`, at most 20, written once; the model is in `packages/data-schemas`), for all of their machines. `GET`/`PUT /api/machines/hook-settings` (the session, `connections`) read and store them as `{ gmail: { typedClosingServers }, updatedAt }` (empty and `updatedAt: null` while there are none; 400 `INVALID_HOOK_SETTINGS` for a bad name or more than 20, nothing stored). `GET /api/machines/remote/settings` also answers `hookSettings: { gmail } | null`. `POST /api/machines/remote/settings/adopt` `{ hookSettings }` (a key) stores a machine's own `hooks.json` only when the person has no settings (one atomic upsert with `$setOnInsert`, so two machines offering at once cannot both win): `{ adopted: true|false }`, 400 `INVALID_HOOK_SETTINGS` for a body that is not the shape, 405 for anything but a POST.
-- **Tests**: `routes/__tests__/machines.spec.js` (a real in-memory MongoDB and loopback gate and skills service: ticket single use and expiry, the limit of three, approval bound to the person, the key handed over once, the relay's refusals and what it forwards, the status), `machinesRemote.limits.spec.js` (the limiters), `memoryRemote.spec.js` (unchanged, still passing on the shared pipe); `packages/skills/library-http.test.mjs` for the machine's agent actor.
+- **Tests**: `routes/__tests__/machines.spec.js` (a real in-memory MongoDB and loopback gate and skills service: ticket single use and expiry, the limit of three, approval bound to the person, the key handed over once, the relay's refusals and what it forwards, the status), `machinesRemote.limits.spec.js` (the limiters), `memoryRemote.spec.js` (unchanged, still passing on the shared pipe); `src/services/skills/library-http.test.mjs` for the machine's agent actor.
 
 ## Machines: the connectors (2026-11-21, LOR-936)
 
-Vera is the one source of a person's MCP connectors: a connector is added, signed in to and removed in Vera (the Connections page), and a connected machine's coding agents get the same connectors, under the same names. The name is `<service>-<whose>` (`linear-acme`) and is identical in Vera and on the machine; the product depends on no connector name except the feature servers it already requires by name. This is the head's half (`services/machineConnectors.js`, `services/tenantMcpCall.js`, the relay's `connectors` routes) and the Settings service's (`packages/settings/machine-connectors.mjs`); the client's is "Machines: the client" below.
+Vera is the one source of a person's MCP connectors: a connector is added, signed in to and removed in Vera (the Connections page), and a connected machine's coding agents get the same connectors, under the same names. The name is `<service>-<whose>` (`linear-acme`) and is identical in Vera and on the machine; the product depends on no connector name except the feature servers it already requires by name. This is the head's half (`services/machineConnectors.js`, `services/tenantMcpCall.js`, the relay's `connectors` routes) and the Settings service's (`src/services/settings/machine-connectors.mjs`); the client's is "Machines: the client" below.
 
 - **A fourth flag, `connectors`** (`receives` and each agent's `configured`, `services/machines.js` `FLAGS`, `packages/data-schemas` `Machine` and `MachinePairing`, default `false` in the schema): the wizard's step one ticks it with the other three. A machine made before it existed has no value, which reads as `false` (`receivesView` answers every flag as a boolean, so `GET /api/machines` never omits it); it does not receive connectors until it is connected again (there is no route that changes what a connected machine receives). Within a ticket that names its `receives`, `connectors` is **off unless named** (`OPT_IN`), so a page from before the flag asks for what it always did; a ticket that names nothing gets everything the person can see, connectors included. The section grant is the Connections page's (`SECTION_OF.connectors = 'connections'`): a person who can reach `/api/machines` at all can give them, and the relay re-checks it on every call like the others.
-- **Which connectors a person has** is the Settings service's answer, asked on every call as the person the machine's key names (`GET /v1/machine/connectors`, bearer `SETTINGS_API_KEY` and the signed identity, audience `settings`; no capability is needed): the servers of the tenant file that are **not** an installation service or a browser mount (`isOwnService`: dispatch, skills, artifacts, watch, pages, the memory mounts and `browser`/`browser-<profile>` keep their own doors on a machine), that the person **reaches** (`canReachServer`: a personal connector is its owner's alone, a shared one is the roles' `connectors` list) and that **at least one voice the person may use mounts**. Each comes with those voices `{ id, label, client, deny, keep }`. `client` is read through one helper, `clientOfVoice(tenant, voiceId)` (today: the voice's memory mount carries a `client:<x>` tag, the rule of `isClientVoice` in `personal.mjs`; the one place to change when the tenant file says it on the voice), `null` for a voice that is the person's own. Spec: `packages/settings/machine-connectors.test.mjs`.
+- **Which connectors a person has** is the Settings service's answer, asked on every call as the person the machine's key names (`GET /v1/machine/connectors`, bearer `SETTINGS_API_KEY` and the signed identity, audience `settings`; no capability is needed): the servers of the tenant file that are **not** an installation service or a browser mount (`isOwnService`: dispatch, skills, artifacts, watch, pages, the memory mounts and `browser`/`browser-<profile>` keep their own doors on a machine), that the person **reaches** (`canReachServer`: a personal connector is its owner's alone, a shared one is the roles' `connectors` list) and that **at least one voice the person may use mounts**. Each comes with those voices `{ id, label, client, deny, keep }`. `client` is read through one helper, `clientOfVoice(tenant, voiceId)` (today: the voice's memory mount carries a `client:<x>` tag, the rule of `isClientVoice` in `personal.mjs`; the one place to change when the tenant file says it on the voice), `null` for a voice that is the person's own. Spec: `src/services/settings/machine-connectors.test.mjs`.
 - **The list** (`GET /api/machines/remote/connectors`, a key): `{ connectors: [{ name, title, voices: [{ id, label, client }] }] }`, only the connectors the head itself has (`getMCPSetupData`: one the tenant file names that the head has not applied yet is not offered), `title` the connector's own title or its name, never a tool list, a `deny` or a `keep`. Refusals, in this order: 404 for any path under `/connectors` that is not served, 405 for another method, 401, 403 `NOT_RECEIVED` (`needs: 'connectors'`), 403 `SECTION_NOT_GRANTED`, then 404 `CONNECTORS_NOT_CONFIGURED` (the installation has no Settings service), 502 `CONNECTORS_UNAVAILABLE`.
 - **The MCP endpoint** (`POST /api/machines/remote/connectors/<name>/mcp`, a key): Streamable HTTP, stateless, JSON answers only (no event stream, no session; `GET` and `DELETE` are 405), a body of up to 4 MB. `initialize` (echoes a protocol version it speaks: 2025-11-25, 2025-06-18 or 2025-03-26, else the newest), `ping`, `tools/list`, `tools/call`; notifications are accepted with a 202; a batch of up to 32 is answered as an array. Any other method is `-32601`. **It is the head's own connection as the person**: `tools/list` is `connect()` and `tools/call` is `invokeTool()` of `services/tenantMcpCall.js` (the code the connector wizards' Check step uses, moved there; the Check route still passes its spec), so an http connector, one that runs in the head's image and one each person signs in to with their own account all work alike, and **no credential of a connector ever leaves the head**. The call returns the tool's raw MCP result (`content`, `structuredContent`, `isError`), not the text formatted for a model. A connector the person needs to sign in to answers `-32000 Sign in to this connector first.` to `tools/list` and an error result to `tools/call`; what a failing server said is never relayed or logged (the class of the failure is). A call is cut at 120 s.
 - **Re-checked on every call**: the key (a removed machine is refused at once), the flag, the person's section, and the connector list itself (a connector removed from the tenant file, a role that lost it, a voice that no longer mounts it: 404 `NOT_FOUND`, the same answer as for one that never existed, before any connection to the connector is made).
@@ -2048,20 +2048,20 @@ Vera is the one source of a person's MCP connectors: a connector is added, signe
 
 A connected machine reads the keys it is granted, by name, through the head (`docs/design/DECISIONS.md`, 2026-12-01; the Settings service's half, `secrets:` and the audit, is `docs/servers/settings.md`, "Machine keys"). The head holds none of them and decides nothing: `services/machineSecrets.js` carries each call to the Settings service as the person the machine's key names and with the machine's id, and the service answers from the tenant file's `secrets:` section. The relay's routes (`routes/machinesRemote.js`), each behind the machine key, looked up on every call, so a revoked machine is refused from that moment exactly as on the connectors; a path that cannot be a key name is a 404 before the key is read:
 
-- `GET /secrets`: `{ secrets: [{ name, kind, note, path }] }`, the keys whose `machines` list this machine and whose `owner` is the person.
-- `POST /secrets/<name>/lease`: `{ ttlSec? }` (no other field; the machine id and the person are the key's) answers `{ name, kind, type, path, value, lease: { id, expiresAt } }`, `Cache-Control: no-store`: a short lease from the secrets broker (LOR-1149, `docs/servers/secrets-broker.md`) with the value it hands back. `DELETE /secrets/leases/<id>` gives it back when the command that read the key has ended (`{ released }`). A 429 `TOO_MANY` is a machine holding 32 live leases.
-- `GET /secrets/<name>`: `{ name, kind, type, path, value, lease }`, `Cache-Control: no-store`, the same under a lease the client does not give back (what a client older than 1.8.0 calls). A key not granted to this machine and person is a 404 that looks like a name that does not exist; one with no value is a 409 `NOT_SET`; the installation's own credentials are a 403. The value is in no log line, in no header and in nothing the head keeps; a spec holds it to that.
-- `PUT /secrets/<name>`: `{ value, note?, kind?, path? }` (any other field is a 400, and the machine id is the key's, never the body's; at most 64 KB of body, the Settings service takes 16 KB of value). It sets the value from a machine whose person holds `secrets.write` (else 403), and a new name is owned by that person and granted to that machine.
+- `GET /secrets`: `{ secrets: [{ name, type, note, path }] }`, the keys whose grants name this machine and whose `owner` is the person.
+- `POST /secrets/<name>/lease`: `{ ttlSec? }` (no other field; the machine id and the person are the key's) answers `{ name, type, path, value, lease: { id, expiresAt } }`, `Cache-Control: no-store`: a short lease from the secrets broker (LOR-1149, `docs/servers/secrets-broker.md`) with the value it hands back. `DELETE /secrets/leases/<id>` gives it back when the command that read the key has ended (`{ released }`). A 429 `TOO_MANY` is a machine holding 32 live leases.
+- `GET /secrets/<name>`: `{ name, type, path, value, lease }`, `Cache-Control: no-store`, the same under a lease the client does not give back (what a client older than 1.8.0 calls). A key not granted to this machine and person is a 404 that looks like a name that does not exist; one with no value is a 409 `NOT_SET`; the installation's own credentials are a 403. The value is in no log line, in no header and in nothing the head keeps; a spec holds it to that.
+- `PUT /secrets/<name>`: `{ value, note?, type?, path? }` (any other field is a 400, and the machine id is the key's, never the body's; at most 64 KB of body, the Settings service takes 16 KB of value). It sets the value from a machine whose person holds `secrets.write` (else 403), and a new name is owned by that person and granted to that machine.
 
 The statuses the service answers on purpose (400, 403, 404, 409, 413, 422, 429) are relayed with their code upper-cased and their sentence; any other answer, a service that is down or one that answers something unexpected is a 502 `SECRETS_UNAVAILABLE`, an install with no Settings service a 404 `SECRETS_NOT_CONFIGURED`. A new capability, `secrets.write`, is in the head's `tenantAccess.js` table and the People view's list, with its labels in both locales.
 
-The client's half is `packages/connect/vera.mjs` (client 1.6.0; since 1.8.0 it reads every key under a lease and gives it back when the command has ended: `secret get` and `secret file` at once, `secret run` and `env with` when the child ends, a refusal or a command that cannot start included; a head that does not answer the give-back leaves the lease to its own end, a minute or two). It keeps no value: each command asks the head, uses the value and lets it go; if the head is down the keys are unavailable.
+The client's half is `connect/vera.mjs` (client 1.9.0; it reads every key under a lease and gives it back when the command has ended: `secret get` and `secret file` at once, `secret run` and `env with` when the child ends, a refusal or a command that cannot start included; a head that does not answer the give-back leaves the lease to its own end, a minute or two). It keeps no value: each command asks the head, uses the value and lets it go; if the head is down the keys are unavailable.
 
-- `vera secret list`: name, kind and note of each granted key.
+- `vera secret list`: name, type and note of each granted key.
 - `vera secret get <name> [--show]`: the value and a newline on standard output, for `$(...)`. When standard output is a terminal it refuses (exit 2, before asking the head) unless `--show`.
-- `vera secret run <name>... -- <command>`: reads every key first (one refusal runs nothing), then runs the command with each as a variable: `linear-vortex` is `LINEAR_VORTEX`, and a `kind: env` key adds its `KEY=value` lines (`export`, `#` comments and one pair of quotes understood, no expansion). A key may not set what a child loads, runs or looks for: `PATH`, `HOME`, `SHELL`, `IFS`, `PROMPT_COMMAND`, `BASH_ENV`, `BASH_FUNC_*`, `ENV`, `NODE_OPTIONS`, `NODE_PATH`, `LD_*`, `DYLD_*`, the `PYTHON*`, `PERL5*`, `RUBY*` and Java option variables, `GIT_SSH*`, `GIT_CONFIG*`, `GIT_EXEC_PATH`, `GIT_ASKPASS` and `SSH_ASKPASS`. A signal sent to the client reaches the child, and a child that ends later than its own shutdown is left to; only `env with` kills one that has not ended ten seconds after a signal. Nothing is written to disk; the exit code is the command's (128 plus the number for a signal that ended it, 127 when it does not exist).
+- `vera secret run <name>... -- <command>`: reads every key first (one refusal runs nothing), then runs the command with each as a variable: `linear-vortex` is `LINEAR_VORTEX`, and a key of type `env` adds its `KEY=value` lines (`export`, `#` comments and one pair of quotes understood, no expansion). A key may not set what a child loads, runs or looks for: `PATH`, `HOME`, `SHELL`, `IFS`, `PROMPT_COMMAND`, `BASH_ENV`, `BASH_FUNC_*`, `ENV`, `NODE_OPTIONS`, `NODE_PATH`, `LD_*`, `DYLD_*`, the `PYTHON*`, `PERL5*`, `RUBY*` and Java option variables, `GIT_SSH*`, `GIT_CONFIG*`, `GIT_EXEC_PATH`, `GIT_ASKPASS` and `SSH_ASKPASS`. A signal sent to the client reaches the child, and a child that ends later than its own shutdown is left to; only `env with` kills one that has not ended ten seconds after a signal. Nothing is written to disk; the exit code is the command's (128 plus the number for a signal that ended it, 127 when it does not exist).
 - `vera secret file <name> <path>`: a file of mode 0600 (made 0600 before it holds anything) for a tool that only reads a file.
-- `vera secret set <name> [--note <text>] [--kind env] [--path <file>]`: the value is read from standard input and nowhere else (a terminal on standard input is refused, so nothing is typed where it would echo or land in `argv`); a trailing newline is dropped. The head makes the name and grants it to this machine, or replaces the value of one the machine is granted.
+- `vera secret set <name> [--note <text>] [--type <type>] [--path <file>]`: the value is read from standard input and nowhere else (a terminal on standard input is refused, so nothing is typed where it would echo or land in `argv`); a trailing newline is dropped. The head makes the name and grants it to this machine, or replaces the value of one the machine is granted.
 - `vera env with <name> -- <command> [--force]`: writes an env key to the `path` it carries as a 0600 file, runs the command, and removes the file when it ends: after a failing command, one that does not start, and on SIGINT, SIGTERM, SIGHUP, SIGQUIT or SIGUSR2, which are watched before the file exists and passed to the child (a child that has not ended ten seconds after one is killed); a last `exit` handler covers the rest. The path must be absolute or `~/`, name an env file (`.env`, `.env.*`, `*.env` or `.dev.vars`) and, once its folder is followed to where it really is, lie inside the home folder; the head cannot make it write anywhere else (`vera secret file` writes any path you name). A file already there that is not what the head holds is the person's: it is refused unless `--force`; the same text is a leftover of a run that was killed (SIGKILL cannot be caught) and is taken over.
 
 ## Machines: everyone's, for the administrators (2026-11-21, LOR-932)
@@ -2079,9 +2079,9 @@ The skills service's `GET /v1/team/catalog` (proxied at `/api/tenant/team-skills
 
 ## Machines: the client (2026-11-20, LOR-923)
 
-What runs on the person's machine: `packages/connect` (`@assistant/connect`), plain Node ESM with nothing but Node 20's standard library, since it
+What runs on the person's machine: `connect` (`connect/`), plain Node ESM with nothing but Node 20's standard library, since it
 runs on machines with nothing else installed. `vera.mjs` is the whole client in one file and `connect.sh` the POSIX installer. The head serves
-both from its own image, which carries them at `/app/connect` (`deploy/overlay/stage.mjs` copies them from `packages/connect`, `Dockerfile`), so a machine gets
+both from its own image, which carries them at `/app/connect` (`deploy/overlay/stage.mjs` copies them from `connect`, `Dockerfile`), so a machine gets
 the client of the version the installation runs, from no checkout.
 
 - **Serving** (`routes/connectAssets.js`, tenant-only, mounted in `index.js` beside the relay, no session): `GET /connect.sh` and `GET /connect/vera.mjs`,
@@ -2099,8 +2099,8 @@ the client of the version the installation runs, from no checkout.
 - **`vera sync [--quiet] [--force]`**: one `GET skills/bundle` with `If-None-Match`; an unchanged revision moves nothing. Otherwise it writes
   `~/.local/share/vera/tree.<revision>/skills/<name>/...` (every file of the skill's folder as the bundle carries it, text or base64; files 0444, those under `scripts/` 0555, directories 0555, a path outside the skill refused) and `rules.md` (profile, rules,
   writing, then this machine's notes, each under a heading), swaps the `current` link in one rename, removes the other trees (omp reads the tree through its `skills.customDirectories` entry). Then `POST status` `{ clientVersion, lastSyncAt, agents, skills: { authored, agent,
-  learned, vendored, product }, revision }`. A 401 runs `disconnect --local`. `connect`, `sync`, `install` and `disconnect` take one lock (`~/.local/share/vera/lock`, made exclusively, holding a pid and a time; a stale one is taken over under a second exclusive file, so two processes that find it together cannot both get it) and every manifest read and write happens inside it; a quiet sync that finds it held leaves it be, so `--quiet` never fails an agent's session. A name is written once (the first skill of a name wins) and the status counts what was written. A skill an agent writes into a folder of its own is not looked at: omp reads Vera's tree directly and Vera links nothing into another agent's folder (client 1.7.0 dropped the LOR-929 adoption of skills left in `~/.claude/skills` and `~/.codex/skills`; the backups it made under `~/.local/share/vera/adopted/` stay where they are). **The client keeps itself at the installation's version (LOR-931)**: at the end of a sync that got 200 or 304 from the bundle (after the status post), it asks `GET <origin>/connect/vera.mjs` with `If-None-Match` (the ETag it stored, sent only while the installed file still hashes to it). On a 200 it refuses a download over 2 MiB, not UTF-8, without the `#!/usr/bin/env node` first line or without `export const CLIENT_VERSION`; one identical to the installed file only records the ETag; otherwise it writes a temp file in `~/.local/share/vera/`, runs `node --check` on it and then `node <temp> help` (exit 0 and output starting with `vera `, so a client that parses but cannot start never lands), keeps the old one as `~/.local/share/vera/vera.mjs.prev` (the previous `.prev` is overwritten), gives the new one the installed file's mode and renames it over `~/.local/share/vera/vera.mjs`, so the next invocation runs the new client (no re-exec). Only that installed file is replaced (never the module a checkout or a test runs from; a missing or linked file is left alone). A failure never fails the sync: a quiet sync says nothing, otherwise one line `Client not updated: <why>.`; success says `Client updated to <version>.`. Tests: `packages/connect/vera.update.test.mjs`.
-- **The bundle** (`GET /api/machines/remote/skills/bundle`, answered by the skills service at `/v1/library/bundle`, `packages/skills/library-bundle.mjs`): this
+  learned, vendored, product }, revision }`. A 401 runs `disconnect --local`. `connect`, `sync`, `install` and `disconnect` take one lock (`~/.local/share/vera/lock`, made exclusively, holding a pid and a time; a stale one is taken over under a second exclusive file, so two processes that find it together cannot both get it) and every manifest read and write happens inside it; a quiet sync that finds it held leaves it be, so `--quiet` never fails an agent's session. A name is written once (the first skill of a name wins) and the status counts what was written. A skill an agent writes into a folder of its own is not looked at: omp reads Vera's tree directly and Vera links nothing into another agent's folder (client 1.7.0 dropped the LOR-929 adoption of skills left in `~/.claude/skills` and `~/.codex/skills`; the backups it made under `~/.local/share/vera/adopted/` stay where they are). **The client keeps itself at the installation's version (LOR-931)**: at the end of a sync that got 200 or 304 from the bundle (after the status post), it asks `GET <origin>/connect/vera.mjs` with `If-None-Match` (the ETag it stored, sent only while the installed file still hashes to it). On a 200 it refuses a download over 2 MiB, not UTF-8, without the `#!/usr/bin/env node` first line or without `export const CLIENT_VERSION`; one identical to the installed file only records the ETag; otherwise it writes a temp file in `~/.local/share/vera/`, runs `node --check` on it and then `node <temp> help` (exit 0 and output starting with `vera `, so a client that parses but cannot start never lands), keeps the old one as `~/.local/share/vera/vera.mjs.prev` (the previous `.prev` is overwritten), gives the new one the installed file's mode and renames it over `~/.local/share/vera/vera.mjs`, so the next invocation runs the new client (no re-exec). Only that installed file is replaced (never the module a checkout or a test runs from; a missing or linked file is left alone). A failure never fails the sync: a quiet sync says nothing, otherwise one line `Client not updated: <why>.`; success says `Client updated to <version>.`. Tests: `connect/vera.update.test.mjs`.
+- **The bundle** (`GET /api/machines/remote/skills/bundle`, answered by the skills service at `/v1/library/bundle`, `src/services/skills/library-bundle.mjs`): this
   machine's view and nothing else: the person's skills with `agents: true` and `machines` absent or naming this machine (every regular file of the skill's folder, no dotfile or symlink), the product's `shared` and
   `worker` skills (`origin: product`), the three rules files and this machine's own notes, each only when the machine receives skills or rules. `revision` is
   the first 12 characters of the SHA-256 of that content (the name of the tree the client writes), `library` is the head commit of the person's library (the newest entry
@@ -2111,7 +2111,7 @@ the client of the version the installation runs, from no checkout.
   `agents: true` skill, and so is a team skill marked "Also for coding agents" (`metadata.agents: true` in its file, `agents` in the team routes' PUT body, off by default; origin `team`, counted
   as `team` in the status). A name is in a bundle once, in the head's own order: the product's skill, then the team's, then the person's; the one dropped is listed in the bundle's `skipped`
   (`{ name, origin, reason }`) and the client says so.
-- **The MCP server** (`POST /api/machines/remote/skills/mcp`, `/v1/library/mcp`, `packages/skills/library-mcp.mjs`): `skills` (it was `vera-skills`) with `list_skills`,
+- **The MCP server** (`POST /api/machines/remote/skills/mcp`, `/v1/library/mcp`, `src/services/skills/library-mcp.mjs`): `skills` (it was `vera-skills`) with `list_skills`,
   `get_skill`, `write_skill` (with `files`, the skill's whole folder besides SKILL.md, as the run tools take it; the relay and the service take a body of up to 6,000,000 bytes on the skills paths for it), `edit_skill`, `delete_skill`, `skill_history` and `propose_rule_change` (a machine may target its own `machines/<its id>/notes.md` and the rules files, never another machine's notes; the library refuses it for the HTTP route too), each the library's own function as the machine's agent
   (`x-assistant-agent`), so the lint, the daily budget and the rule that an agent proposes changes to the always-on text are the library's. A refusal answers
   with the lint's reasons. Stateless. A write says it reaches the machine at the next sync: the server cannot start a sync on the machine.
@@ -2134,8 +2134,8 @@ the client of the version the installation runs, from no checkout.
   { disconnected: true }`; when the relay cannot be reached nothing is removed and the sentence names `--local`), then removes everything in the manifest, the tree, the state, the
   key file, the wrapper and the client, and the directories it made.
 - **Generic hooks and the browser door (client 1.2.0, LOR-932)**. `vera install` also installs three hooks, as copies (omp skips a symlinked hook) recorded in the manifest like every other file, so `disconnect` removes exactly them
-  and a hook the person edited after install keeps their edit. Their sources are `packages/connect/hooks/`, product-neutral (no person, account or machine); because the head serves `vera.mjs` alone, `embed-hooks.mjs` embeds
-  them in `vera.mjs` between two markers (`node packages/connect/embed-hooks.mjs` rewrites the region, `--check` fails when it is stale, and `vera.hooks.test.mjs` runs that check). **`reflect-gate`** (a nudge, once per session, when a run hit friction: two tool errors,
+  and a hook the person edited after install keeps their edit. Their sources are `connect/hooks/`, product-neutral (no person, account or machine); because the head serves `vera.mjs` alone, `embed-hooks.mjs` embeds
+  them in `vera.mjs` between two markers (`node connect/embed-hooks.mjs` rewrites the region, `--check` fails when it is stale, and `vera.hooks.test.mjs` runs that check). **`reflect-gate`** (a nudge, once per session, when a run hit friction: two tool errors,
   a repeated call, a correction, or "write this down"; it points at the person's Vera skills through the `skills` tools, so it is installed only on a machine that receives skills or rules; `VERA_REFLECT_OFF` turns it off for an automated pass), **`ui-render-reminder`**
   (once per session, on the first edit of a UI file: render it and look before claiming it works) and **`gmail-format-guard`** (a Gmail draft or send must be `body_format: "html"`, and a body that types its own closing (a sign-off line and a name) is refused,
   `include_signature: false` included since client 1.5.1 (LOR-981), because Gmail's compose window puts the account's signature back when the draft is opened and the closing came out twice; a server whose signature carries no name, such as a shared mailbox signed with a logo, is listed in the machine's own
@@ -2152,9 +2152,9 @@ the client of the version the installation runs, from no checkout.
 - **Every worktree of a mapped checkout (client 1.4.0, LOR-938)**. The walk above finds checkouts in the mapped folder; each one it finds (and a mapped folder that is itself a checkout) also brings every worktree `git worktree list --porcelain` reports for it, wherever that worktree lives: under a dot-directory the walk skips, or outside the mapped folder altogether, where the agents usually make theirs. A bare or prunable worktree is skipped, and so is one whose directory or `.git` is gone, so a writer never makes a deleted worktree's directory again; a locked one is kept. `worktree list` runs once per repository in a reconcile, and worktrees do not count against the walk's 200. All worktrees of a repository share one `info/exclude`, so its line is one manifest entry per exclude file and path that lists the checkouts needing it: written once, kept while any of them still does, removed with the last (an entry a 1.3.1 client wrote is read as one claim and rewritten at the next sync). A worktree that goes away is retired through the manifest like any place that left. Connecting a machine that is already connected keeps its folder mappings; only `vera disconnect` drops them. This replaces the per-repository `post-checkout` hooks an older setup used to copy a checkout's files into each new worktree.
 - **The hooks are switched per machine in Vera (client 1.5.0, LOR-944)**. Every sync (after the bundle and the connectors, before the status) asks `GET /api/machines/remote/settings` and reconciles the three hooks above with `{ hooks }`: a hook that is on is written as at the connection, one that is off has its file removed while it still is the copy this client wrote. A copy the person edited stays where it is and is reported `edited` (omp loads every file under `hooks/post/`, so an edited copy there cannot be switched off: the sync says so and the state stays `edited`). A person's edit is never overwritten. The last answer is kept in `state.json` (`machineSettings`); when the call fails (offline, a 5xx, a head that does not have the route, an answer that is not the shape) the hooks and the kept answer are left as they are, the sync says so and still succeeds. `vera install` honours the kept switches too. The status the client posts gains `hooks: [{ agent, hook, state }]`, the state of each hook for omp: `installed`, `edited`, `off`, `skipped` (on, left out on purpose: a file of that name that is not this client's, or the machine receives neither skills nor rules for the reflect hook). The Machines tab's details row lists the hooks with a switch each, saved at once, and each agent's state in an icon and words; until the machine has synced after a change it says «Waiting for the machine». `reconcileHooks` and `fetchMachineSettings` are exported from `vera.mjs`. **The hooks' settings are in Vera too (LOR-945)**: the settings answer carries `hookSettings`, and the client writes `~/.config/vera/hooks.json` (`{ "gmail": { "typedClosingServers": [...] } }`, which the hooks read as before; the hook code did not change) from it at every sync, as a `json` entry of the manifest that keeps the file's first content, so `disconnect` puts it back byte for byte or removes a file it made. A file that already holds the same mailboxes is left as it is. Where Vera has none yet (`hookSettings: null`) and the machine's file names mailboxes, the client offers them once with `POST /settings/adopt` (the first offer wins, a name that is not a Vera connector name is left out and said); a machine whose file differs from what Vera holds is overwritten at its next sync, and the sync output says what the file named and what it names now. A head that sends no `hookSettings` is not acted on. The Machines tab shows them under the table («Impostazioni degli hook»): the Gmail mailboxes as toggle chips of the person's own Google connectors, saved at once, and a stored name that is no longer one of them as «non più presente» with Remove (`machines/HookSettings.tsx`).
 - **Omp only (client 1.7.0, LOR-1114)**. omp is the only coding agent Vera sets up on a machine (Claude Code, Codex and Gemini are no longer coding agents of Vera; the subscription proxy that lets omp spend a Claude or ChatGPT plan is unchanged). `vera connect`, `install` and `sync` write connectors, skills, rules, memory and hooks into omp's files only; the `auth-headers` command, the `claude mcp` calls, the Codex TOML tables, the links into other agents' `skills/` folders, the disabled `memory` stub and the Python and shell hooks are gone. A machine an earlier client set up gets what that client wrote in Claude Code's and Codex's files removed once, at the next `sync` (or `install`, whichever runs first): each manifest entry recorded for `claude` or `codex` is undone exactly as `disconnect` would undo it (a marked block, an inserted line or table, a JSON key or hook cut out of the text, a link, a hook file that is still the copy the client wrote, a directory it made once it is empty, a `claude mcp remove` for a server it added through the CLI, and the git exclude lines of project files it made), and the sync says so in one line. The cut is by the manifest's record, so a line, key, hook or skill the person has in those files stays, and a file the person changed since keeps their change; once the entries are gone a later sync finds nothing to do. Test: `vera.agents.test.mjs`.
-- **Tests**: `packages/connect/vera.connectors.test.mjs` (user and folder scope for omp, the renames, a vanished connector, foreign entries left alone, the omp shadow stub, the git exclude, the 403 and offline cases), `packages/connect/vera.agents.test.mjs` (per agent against a temporary HOME holding the owner's own files: install then disconnect is byte-identical, install
+- **Tests**: `connect/vera.connectors.test.mjs` (user and folder scope for omp, the renames, a vanished connector, foreign entries left alone, the omp shadow stub, the git exclude, the 403 and offline cases), `connect/vera.agents.test.mjs` (per agent against a temporary HOME holding the owner's own files: install then disconnect is byte-identical, install
   twice is a no-op, an omp setting the person has is never replaced, and the one-time removal of what an earlier client wrote for Claude Code and Codex leaves the person's own entries alone), `vera.connect.test.mjs` (the pairing, the printed code, the polling and its
-  limits, `connect.sh` run for real with a fake `curl`) against an in-process fake relay, `packages/skills/library-bundle.test.mjs` (the bundle and the MCP server), and the
+  limits, `connect.sh` run for real with a fake `curl`) against an in-process fake relay, `src/services/skills/library-bundle.test.mjs` (the bundle and the MCP server), and the
   relay specs in `routes/__tests__/machines.spec.js`.
   `vera.hooksettings.test.mjs` (hooks.json written from Vera's settings and put back by `disconnect`, adopted once, a differing file overwritten with a note, nothing adopted when settings exist), `vera.hookswitch.test.mjs` (the switches: off unwires and removes an unchanged file, an edited one stays and is reported, a failing `/settings` changes nothing, on again wires it back; `fakeRelay`'s `state.hooks` and `settingsAnswer`), `vera.browser.test.mjs` (the door against a fake head, `fakeBrowserHead` in `testkit.mjs`: list, stable ports and the token file, a JSON call and a 3 MB WebSocket echo through the door, the rewriting, refusals, the service installed once and removed) and `vera.hooks.test.mjs`
   (installed, wired, idempotent, removed on disconnect, a person's hook left alone, and what each hook does when `python3` and a Node with TypeScript support are there).
@@ -2244,7 +2244,7 @@ route is unchanged. Tests: `browserSessions.test.ts` (per-tab frames and steps, 
   composer already use). The band of a call shows when the action has a request for it: the lead is composed from the tool and the host
   (`com_ui_browser_ask_<tool>`, the host of a navigation's target or of the selected tab, "this site" when unknown), the request's
   `description` (the guard's reason) is shown as written, and the buttons are the tool's own yes (`com_ui_browser_yes_<tool>`, the
-  wording of `packages/core/chat-strings.mjs` `confirmActions`) and "No, leave it", on `variant="submit"` and an outlined
+  wording of `src/render/chat-strings.mjs` `confirmActions`) and "No, leave it", on `variant="submit"` and an outlined
   `text-text-destructive`. A click records one decision for that `tool_call_id` in the `ApprovalContext` (`setDecision`) and, when
   `isReady(actionId)` (every request of the action decided), calls the same `submitToolApproval` the review panel uses, so the answer
   that completes the batch sends one submit with every decision. An answer can be changed until the batch is sent; while it is
@@ -2320,7 +2320,7 @@ route is unchanged. Tests: `browserSessions.test.ts` (per-tab frames and steps, 
 
 Three commits on branch `feat/browser-panel` (plain Conventional Commits: the `Product-patch:` trailer and the ceiling are going away,
 LOR-622; the patch count line is the integrator's). Tenant-only files, behind `features.browserPanel` (`docs/servers/browser.md`, "The
-browser panel"). The host side is `assistant-browser-live.service`; this section is the head's.
+browser panel"). The host side is `browser-live` service; this section is the head's.
 
 When `TENANT_BROWSER_PANEL=true` the head replaces the per-profile `BrowserSessionCard` with a fixed right-hand browser panel. It is a 400 px
 column beside the artifacts slot on a desktop (the artifacts slot is untouched) and a bottom sheet under 768 px, opened by a "Browser" pill in
@@ -2448,7 +2448,7 @@ the card ("La mail non è partita: la card di approvazione è in attesa della tu
 avvenuto ... è ferma sulla scheda di approvazione"). The run did pause before the model could answer, and the decision did
 resume it: the model's answer came after the no. What it read was the card's own question text. The SDK stores a declined call
 as the tool result "Blocked: <reason>" and, when the decision carries no reason, uses the policy's `reason`: for a tenant's
-`writeTools` that is `WRITE_TOOLS_REASON` (`packages/core/render-librechat.mjs`: "... It has not happened yet: approve to let it
+`writeTools` that is `WRITE_TOOLS_REASON` (`src/render/render-librechat.mjs`: "... It has not happened yet: approve to let it
 through, edit the arguments first ... or reject to stop it."). The thread card sent `reason: undefined` for a no with nothing
 typed, so the model was handed a sentence that says the call can still be approved. The browser band had already hit this on
 2026-10-15 and worded its own no on the client (see "The browser card"), which is why a browser click was acknowledged and a
@@ -2497,7 +2497,7 @@ browser.
 - **`supported` is not read by the head.** The default wins over any browser language, so a browser
   language outside `supported` gets the default too; `supported` is the tenant's claim of what its
   text is fit for and is checked at render time against the locales the head ships
-  (`packages/core/client-locales.mjs`, compared with the fork's `i18n.ts` by a test whenever the
+  (`src/render/client-locales.mjs`, compared with the fork's `i18n.ts` by a test whenever the
   fork's files are on disk).
 - **Tests** (fork): `packages/api/src/html/locale.spec.ts` (injection, absent without a value, not
   stacked, inert against a closing script tag, CSP nonce) and `client/src/locales/tenantDefault.spec.ts`
@@ -2617,7 +2617,7 @@ the routes answer 404 without it.
   `TENANT_ARTIFACTS_RETENTION_DAYS` and `TENANT_ARTIFACTS_NOTICE_DAYS` into `librechat.env`. Nothing in the head
   writes there. Since LOR-649 it also writes `TENANT_ARTIFACTS_URL` (the artifacts service's loopback address, the
   api container runs on the host network) and `ARTIFACTS_API_KEY` (`secrets.env`: the service's one bearer, in the head's
-  env like every credential the tenant declares). The service (`packages/artifacts`, `docs/servers/artifacts.md`) is the one writer
+  env like every credential the tenant declares). The service (`src/services/artifacts`, `docs/servers/artifacts.md`) is the one writer
   of the directory; the head still reads it from the mount and posts only "it was opened".
 - **Seen.** The list's "new" badge means not yet opened, not younger than a day. Asking for an artifact's ticket is
   opening it: the route posts `POST /artifacts/<slug>/seen` to the service (best effort, 3 s; a service that is down
@@ -2688,7 +2688,7 @@ the routes answer 404 without it.
   `req.range`, whose parser answers "unsatisfiable" for a malformed header too. A `206` adds `no-transform` to its
   `Cache-Control`, which keeps the app's `compression()` from gzipping a slice of a text file under a `Content-Range`
   that names the plain bytes.
-- **The push.** A new artifact is pushed once by the escalation service (`packages/escalation/artifacts-watch.mjs`,
+- **The push.** A new artifact is pushed once by the escalation service (`src/services/escalation/artifacts-watch.mjs`,
   which holds the VAPID key), tagged `artifact-<slug>` so LOR-600's close works: handled on one device, closed on the
   rest, and closed everywhere when the artifact is. The service worker (`client/sw/tenant-push.js`) learned one field,
   `path`, a path on this origin the tap opens (`/artifacts/<slug>`); anything that is not one is ignored.
@@ -2700,7 +2700,7 @@ the routes answer 404 without it.
   `readManifest` and `readThumb` and answers as if another person's artifact did not exist (a call that names no user sees
   nothing); the list, thumbnail and ticket routes pass it, and `markSeen` signs the person for the audience `artifacts`
   (and sends nothing without an identity). `ownsRecord` and `isOwner` in `services/tenantAccess.js` are the rule, cross-checked
-  by a spec against `packages/core/scope.mjs`. `/view/<ticket>/` keeps no session: a ticket is minted only for an artifact the
+  by a spec against `src/tenant/scope.mjs`. `/view/<ticket>/` keeps no session: a ticket is minted only for an artifact the
   session owns.
 - **Sharing (LOR-759).** An artifact is private to the person it was published for until they share it, from the viewer's Share button,
   with chosen people of the installation or with everyone in it (`share: { everyone, users }` in the manifest, written only by the
@@ -2778,8 +2778,8 @@ and `features.face`"). `api/server/services/tenantFace.js` parses it once per va
 `/api/config` carries it as `face` to a signed-in person only, and without it the head has no face. The client draws it from `client/src/components/Face`: `Face` is
 the drawing (nine expressions, the palette as custom properties, a transition on the motion tokens between expressions, loops only inside
 `prefers-reduced-motion: no-preference`), `RootFace` is the face where a surface's mark would be, with the mark as its `fallback` when the tenant or the person has
-the face off (`useRootFace`, the person's switch being `store.showFace`, per device). `faceSpec.js` is a copy of `packages/core/brand/face.mjs`'s geometry, which the fork
-cannot import; `packages/core/face.test.mjs` fails when the two differ. The expression follows the activity store (`hooks/Activity`): `Face/faceModel.ts` is the pure rule (thinking and writing think, a tool works, a browser browses, waiting for the person waits, a failed turn is sorry until the next turn starts, `done` shows for a moment when work ends, `listening` while the open chat's composer holds a draft; an expression stays at least `FACE_MIN_HOLD_MS`), `useFaceExpression(conversationId?)` (loaded on demand through `Face/LiveFace`, so avatars do not import the activity store) owns its one timer, and `faceModel.spec.ts` replays the activity suite's recorded turns (`hooks/Activity/__fixtures__/recordedTurns.ts`) through it. The face stands where the root voice's mark was: `RootAvatar` swaps it in for an avatar drawn from an image address when that address is the root voice's own (`useRootVoice`: the picker's `softDefault` spec, or a tenant's only one; a client voice never matches), which covers `URLIcon` (the picker, the header's selector, `ConvoIconURL`), `ConvoIcon`, `MessageEndpointIcon` (the bubbles); the sidebar rows and the header follow their conversation's activity (`liveFace`), a menu row or a bubble rests; `Landing` draws it at 96 px above the greeting; and `Parts/EmptyText` draws it with its line (after `LOADING_LATE_MS`) for the root voice's leading working answer, in place of the dot. A pending button keeps `InlineMark`, a client voice keeps its avatar, and the tenant's or the person's switch off gives every surface its old mark. The composer draws no root-voice mark of its own, so nothing is added there; the face listens from the header and the new chat. The PWA icon, the maskable icon and the favicon are not changed here (LOR-1064).
+the face off (`useRootFace`, the person's switch being `store.showFace`, per device). `faceSpec.js` is a copy of `src/render/brand/face.mjs`'s geometry, which the fork
+cannot import; `src/tenant/face.test.mjs` fails when the two differ. The expression follows the activity store (`hooks/Activity`): `Face/faceModel.ts` is the pure rule (thinking and writing think, a tool works, a browser browses, waiting for the person waits, a failed turn is sorry until the next turn starts, `done` shows for a moment when work ends, `listening` while the open chat's composer holds a draft; an expression stays at least `FACE_MIN_HOLD_MS`), `useFaceExpression(conversationId?)` (loaded on demand through `Face/LiveFace`, so avatars do not import the activity store) owns its one timer, and `faceModel.spec.ts` replays the activity suite's recorded turns (`hooks/Activity/__fixtures__/recordedTurns.ts`) through it. The face stands where the root voice's mark was: `RootAvatar` swaps it in for an avatar drawn from an image address when that address is the root voice's own (`useRootVoice`: the picker's `softDefault` spec, or a tenant's only one; a client voice never matches), which covers `URLIcon` (the picker, the header's selector, `ConvoIconURL`), `ConvoIcon`, `MessageEndpointIcon` (the bubbles); the sidebar rows and the header follow their conversation's activity (`liveFace`), a menu row or a bubble rests; `Landing` draws it at 96 px above the greeting; and `Parts/EmptyText` draws it with its line (after `LOADING_LATE_MS`) for the root voice's leading working answer, in place of the dot. A pending button keeps `InlineMark`, a client voice keeps its avatar, and the tenant's or the person's switch off gives every surface its old mark. The composer draws no root-voice mark of its own, so nothing is added there; the face listens from the header and the new chat. The PWA icon, the maskable icon and the favicon are not changed here (LOR-1064).
 
 ## Quick prompts: suggested first messages under the greeting (2026-11-01, LOR-762)
 
@@ -3026,7 +3026,7 @@ panel offered add/edit/remove to the ADMIN role only (LOR-838: it is no longer d
   the pure rules, `useSpend.ts` the reads, `SpendChip.tsx`, `UsageRings.tsx` the concentric rings of LOR-755), mounted in `ChatForm.tsx` after the model chip; an agent's card cost is
   `runCost` in `Chat/Agents/agentModel.ts`. Specs: `Chat/Input/SpendChip/__tests__/*`, `Chat/Agents/__tests__/{AgentLaunchCard,launchModel}.spec.*`,
   `TenantSettings/__tests__/usage.panel.test.tsx`.
-- **Ledger on**: `packages/core/render-librechat.mjs` writes `transactions: { enabled: true }` for every tenant.
+- **Ledger on**: `src/render/render-librechat.mjs` writes `transactions: { enabled: true }` for every tenant.
 
 ## The subscription prefix (2026-10-23)
 
@@ -3038,9 +3038,7 @@ says so in its header comment, nothing goes upstream) and is one module, `packag
 
 - **What the proxy needs.** It runs with `force-model-prefix`: an account stamped with a prefix is served only for a request whose
   model is `<prefix>/<model>`. An account's prefix is `accountPrefix(identity key, credential name)` (`a` and the first 24 hex
-  characters of HMAC-SHA256 of `subscription-account-prefix\0<name>`, computed by the host services only, see "The pool" below); an
-  account connected before the pool still carries its connector's person prefix (`u`, `subscriptionPrefix`), which the Settings service
-  hands the head for that connector alone. The person is the verified session's (`req.user.id`, the identity claim `uid`).
+  characters of HMAC-SHA256 of `subscription-account-prefix\0<name>`, computed by the host services only, see "The pool" below). The person is the verified session's (`req.user.id`, the identity claim `uid`).
 - **Where it is applied: the last step.** `subscriptionFetch({ endpoint, user, baseFetch })` answers a `fetch` for the model client of
   an endpoint that has a subscription model, `undefined` for any other. At every call it reads the JSON body, replaces `model` with
   `<prefix>/<model>`, drops a stale `content-length` and sends through `baseFetch` (default `globalThis.fetch`, read per call).
@@ -3050,7 +3048,7 @@ says so in its header comment, nothing goes upstream) and is one module, `packag
 - **Decided by the model's kind, not the endpoint name.** `subscriptionKindOf(endpoint, model)` reads `TENANT_MODEL_PROVIDERS` on
   every call (absent or invalid JSON: no subscription endpoint): `subscription` when that endpoint's entry for the model has
   `providerKind: 'subscription'` (and for any model of an endpoint whose every listed model is one: a provider's own custom endpoint),
-  `other` for a model of another kind under the same endpoint name (an omp gateway or a direct key on `anthropic`), which is sent
+  `other` for a model of another kind under the same endpoint name (a direct key on `anthropic`), which is sent
   as it is with its errors untouched. A call with no body (a model list) passes through and spends no account.
 - **Its wirings.** (1) `initializeAnthropic` (`endpoints/anthropic/initialize.ts`) sets `llmConfig.clientOptions.fetch` (the Anthropic
   SDK's own option; `ChatAnthropic` spreads `clientOptions` into the client) for the built-in endpoint when its models are subscription ones (an install
@@ -3180,7 +3178,7 @@ The pieces: `sequential` in `BaseOptionsSchema` (`packages/data-provider/src/mcp
 `createToolInstance` (`api/server/services/MCP.js`) marks `toolInstance.mcpSequential`; `mapOrderedByKey`
 (`packages/api/src/agents/toolOrder.ts`) runs calls that share a key one after another, each waiting for the previous
 one to settle, and the rest at once; the handler keys a call by `mcpRawServerName` when its tool is sequential; the
-renderer (`packages/core/render-librechat.mjs`) sets `sequential: true` on every browser mount.
+renderer (`src/render/render-librechat.mjs`) sets `sequential: true` on every browser mount.
 
 A merge of upstream must keep: the `mapOrderedByKey` call replacing `Promise.all(toolCalls.map(...))` with its key
 function, the `mcpSequential` marker, and the schema field with its `omitServerManagedFields` entry.

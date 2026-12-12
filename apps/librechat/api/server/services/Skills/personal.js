@@ -29,9 +29,8 @@ async function ownSkillIds(ids, user) {
   if (ids.length === 0 || !author || !Skill) {
     return [];
   }
-  // LOR-920: once the person's database skills are copied into their library, the library is where they are read (the
-  // registry carries it); the database ones are not read any more. Until then they are, exactly as before.
-  if (await library.copyComplete(user)) {
+  // LOR-920: with the library wired, it is where a person's skills are read (the registry carries it); the database ones are not.
+  if (library.enabled()) {
     return [];
   }
   const own = await Skill.find({ _id: { $in: ids }, author })

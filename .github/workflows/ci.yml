@@ -13,7 +13,7 @@ name: CI
 # Every job runs on a GitHub-hosted `ubuntu-latest` VM: a fresh machine per job, nothing carried from one job to the next. A draft pull request runs only the secret scan and the
 # kit checks (the first steps of `check`); marking it ready for review runs the rest. A new push to a pull request cancels its previous run.
 #
-# A release is proven by its own workflow, which installs the release it just published from the registry in a host that starts empty (`install-images.yml`).
+# A release is proven by its own workflow, which installs the release it just published from the registry in a host that starts empty (`release.yml`).
 #
 # A pull request from a fork runs this workflow with a read-only token and no secret. Nothing here uses a secret, and no workflow in this repository runs on
 # `pull_request_target`: keep it so, because a workflow that checks out a fork's code must never also hold a credential.
@@ -112,7 +112,7 @@ jobs:
         run: |
           out="$RUNNER_TEMP/example-render"
           ASSISTANT_TENANTS_ROOT="$PWD/examples/tenants" ASSISTANT_CLIENTS_DIR="$RUNNER_TEMP/no-credentials" \
-            node packages/cli/bin/assistant.mjs render librechat --tenant example --out "$out"
+            node src/cli/bin/assistant.mjs render librechat --tenant example --out "$out"
 
       # Cheapest first: a syntax error in any package fails in well under a second, before any test spawns. The client half of the locale parity guard (LOR-572) is part of it.
       - name: Syntax and locale checks

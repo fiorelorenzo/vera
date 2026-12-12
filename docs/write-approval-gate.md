@@ -229,7 +229,7 @@ chosen to avoid, for a verb class Linear itself calls reversible.
   2026-09-15, LOR-243's own asymmetry, and it had no distinguishing tool name to gate by; since
   2026-09-29 WhatsApp is the `openwa` server instead, whose verbs are named and sit in
   `approval.ask`, see `docs/servers/openwa.md`). The
-  browser already has the right mechanism at the right layer for this — `packages/browser-guard/mcp-shim.mjs`
+  browser already has the right mechanism at the right layer for this — `guard/mcp-shim.mjs`
   (LOR-240), which inspects the actual navigated URL/arguments and classifies risk per call, not
   per tool name — and putting a second, coarser gate in front of it would double-confirm the
   same click through two different UIs without adding safety. See `AGENTS.md`'s browser-guard
@@ -407,7 +407,7 @@ call a card was drawn for, in every tenant that runs the fork, whether or not it
   checkpoint they answer the question next month. There is no backfill: a decision made before
   the day the patch shipped has no row.
 - **What it is not:** not tamper-evident (a person with write access to the database can change
-  a row), and not the browser gate's log (`packages/escalation/decision-log.mjs`, LOR-514), which
+  a row), and not the browser gate's log (`src/services/escalation/decision-log.mjs`, LOR-514), which
   covers only calls through the browser shim and is a host file the head cannot read. The page
   that shows the rows is the approval ledger page (LOR-574, `docs/fork.md`).
 
@@ -471,7 +471,7 @@ a voice shows on purpose (no paused call) can carry `reply`, `call_tool`, `open`
    validated (the button is dropped), when the card is drawn (the client draws no button the record does not hold), and at the resume
    route, which already refuses a decision outside the list (`findDisallowedDecisions`, 403) or an `edit` without `editedArguments`
    (`findIncompleteDecisions`, 400). So the browser mounts, whose hook offers `approve` and `reject` only
-   (`packages/browser-guard/chat-approval-hook.mjs`, for the reason it gives: an edited answer would run something nobody asked about), never
+   (`guard/chat-approval-hook.mjs`, for the reason it gives: an edited answer would run something nobody asked about), never
    show `approve_edit`, whatever the composer asked for. A model-proposed edit is a second, narrower gate on top of `edit` being allowed: the
    tenant lists, per tool, the fields a patch may touch (`servers[].writeTools` entries gain an optional `editable` list of top-level string
    fields, such as a mail's `subject` and `body`); a tool that lists none offers no model-proposed edit, and a patch that names another
@@ -484,7 +484,7 @@ a voice shows on purpose (no paused call) can carry `reply`, `call_tool`, `open`
    request, so a page cannot post a different effect for a button. The resume refuses with 409 when the pending interrupt's hash is no
    longer the record's (the arguments changed under the card), and an approval is used up by the first click, so a second click, a
    second tab or a replayed request answers with the first outcome and runs nothing. Where a call is already bound elsewhere the card
-   uses that binding and adds none: a browser call's approval is the one-shot, per-call yes of `packages/escalation/call-binding.mjs`
+   uses that binding and adds none: a browser call's approval is the one-shot, per-call yes of `src/services/escalation/call-binding.mjs`
    (`callHash`, re-checked at execution against the rules that match the call that comes back, so a call matched by a rule the yes was not
    given under is a new question), and a gated write is still receipted by the hash of its arguments, so an approved send that is
    re-issued is replayed, not sent twice. For a browser call the escalation service's `ask` verdict carries the `callHash`, and the card
@@ -550,7 +550,7 @@ The first milestone composes the card of a paused call and draws it. The effects
 - **The budget.** 4 seconds, counted from the moment the pause is on screen. The pause is published at once with the waiting card (`waitingCard`: the facts band and the yes and no, each bound, `status: composing`); the composer is asked afterwards and never waited on. Its answer is written into the stored pause (`ApprovalLifecycle.amendPending`, a guarded write in the resolve's own compare-and-set) and sent again to the clients as the same pause with the card filled (`fillCard`, `status: composed`). A late answer is discarded and the composer's request is aborted. An answer that does not parse, breaks a limit (80, 600 and 32 characters, four buttons), has no button the gate offered, a composer that throws, a plan model with no account for the person: the head removes the card from the stored pause and tells the clients, and today's card is drawn. A button pressed first wins: nothing is written or sent after it.
 - **The click.** The client posts `card: { id, buttonId }` with the decisions it derived; the resume route replaces `decisions` with what the stored record says for that button (`resolveCardClick`), refuses another card (400), an unknown button (400), a decision the interrupt did not offer (400) and a call whose arguments changed since the card was drawn (409). `decline` carries only the person's own note; `reply` carries its label. The one-shot is the route's existing answered-once record. The record's effects and hash are server-only (`cardBinding`, stripped by `toClientPendingAction`).
 - **Where it is drawn.** `Chat/ActionCard`: one component (`ActionCard`), wired by `ComposedApprovalCard`. In the thread under the call that paused (`ThreadToolApproval`), in the browser band of the profile's card and of the browser panel (`QuestionBand`), and as a one-line pointer in the composer ("Vera aspetta la tua risposta", scrolls to the card) in place of the review panel and its toggle. A decided card stays in the thread folded to one line (outcome, icon, time) until the call's own result replaces it.
-- **Scenarios.** `packages/evals/scenarios-det/write-composed-card.json` and `write-composed-decline.json` (`viaCard`: the scripted decision presses the composed card's button, and `expect.composed` pins the card's title and the effects of its buttons), with the composer answered by `double/fixtures/write-composed.json` on the `cards` service of `double/tenant.det.yaml`.
+- **Scenarios.** `tools/evals/scenarios-det/write-composed-card.json` and `write-composed-decline.json` (`viaCard`: the scripted decision presses the composed card's button, and `expect.composed` pins the card's title and the effects of its buttons), with the composer answered by `double/fixtures/write-composed.json` on the `cards` service of `double/tenant.det.yaml`.
 
 ### Cards a voice presents (LOR-995, LOR-996)
 

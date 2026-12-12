@@ -1,0 +1,554 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DEFAULT_IMAGES, composeProfileLines, profilesFor, renderComposeProfile } from "./render-compose.mjs";
+import { credentialFilesOf, serviceSpec, serviceValues } from "./service-spec.mjs";
+import { WHERE, composeTenant } from "./fixture.mjs";
+
+const valuesOf = (tenant) => serviceValues(tenant, WHERE);
+/** A standard tenant with its memory taken out, servers and mounts too (the loader refuses a mount of a server whose feature is off). */
+const withoutMemory = (t) => {
+  t.features.memory = false;
+  t.servers = t.servers.filter((s) => !s.memory);
+  for (const voice of t.voices) { voice.servers = voice.servers.filter((n) => !["memory", "team-memory"].includes(n)); voice.keep = {}; }
+};
+
+test("the profiles are one per enabled service plus the ingress service the tenant asks for", () => {
+  const standard = composeTenant({ features: "standard" });
+  assert.deepEqual(profilesFor(standard, valuesOf(standard)), ["dispatch", "escalation", "websearch", "reap", "self-monitor", "routine-notify", "watch", "pages", "artifacts", "settings", "secrets-broker", "memory-gate", "hindsight", "proxy"]);
+  const minimal = composeTenant({ features: "minimal", ingress: { kind: "none" } });
+  assert.deepEqual(profilesFor(minimal, valuesOf(minimal)), ["websearch"], "no ingress kind none runs no proxy and no tunnel");
+  const tunnel = composeTenant({ features: "minimal", ingress: { kind: "tunnel" } });
+  assert.deepEqual(profilesFor(tunnel, valuesOf(tunnel)), ["websearch", "tunnel"]);
+  const internal = composeTenant({ features: "minimal", ingress: { kind: "internal" } });
+  assert.deepEqual(profilesFor(internal, valuesOf(internal)), ["websearch", "proxy"]);
+});
+
+test("the reaper runs wherever dispatch does, and nowhere else (LOR-784)", () => {
+  const standard = composeTenant({ features: "standard" });
+  assert.ok(profilesFor(standard, valuesOf(standard)).includes("reap"));
+  const off = composeTenant({ features: "standard" });
+  off.features.dispatch = false;
+  assert.ok(!profilesFor(off, valuesOf(off)).includes("reap"), "no dispatch, no worktree to reap");
+});
+
+test("the full preset brings the browser broker, the panel's reader and the timers", () => {
+  const full = composeTenant({ features: "full", browserEgress: ["example.com"] });
+  const profiles = profilesFor(full, valuesOf(full));
+  for (const name of ["browser-broker", "browser-live", "reap"]) assert.ok(profiles.includes(name), name);
+  assert.ok(!profiles.includes("budget-guard"), "the guard has windows to measure only with a subscription or a per-user allowance");
+});
+
+test("hindsight.env is written for a tenant with memory, 0600, with Hindsight's own key and the memory model's provider key, and goes when memory does (LOR-763)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "render-hindsight-"));
+  try {
+    const tenant = composeTenant({ features: "standard", ingress: { kind: "none" } });
+    const creds = join(dir, "creds", tenant.id);
+    mkdirSync(creds, { recursive: true });
+    writeFileSync(join(creds, "hindsight.token"), "hs-token-value\n");
+    writeFileSync(join(creds, "anthropic-api-key.secret"), "sk-ant-value\n");
+    const where = { outDir: join(dir, "state"), home: join(dir, "home"), data: join(dir, "data"), pushState: join(dir, "push"), clientsDir: join(dir, "creds") };
+    const wrote = renderComposeProfile(tenant, where);
+    const file = join(where.outDir, "hindsight.env");
+    assert.ok(wrote.includes(file));
+    assert.equal(statSync(file).mode & 0o777, 0o600);
+    const text = readFileSync(file, "utf8");
+    assert.match(text, /^HINDSIGHT_API_TENANT_API_KEY=hs-token-value$/m);
+    assert.match(text, /^HINDSIGHT_API_LLM_API_KEY=sk-ant-value$/m);
+    assert.match(text, /^HINDSIGHT_API_LLM_MODEL=claude-sonnet-5$/m, "the memory model of the tenant: the cheaper model the installer chose for titles and memory");
+    // A key that is not there stops the render with its name, not a Hindsight that starts on nothing.
+    rmSync(join(creds, "hindsight.token"));
+    assert.throws(() => renderComposeProfile(tenant, where), /credential HINDSIGHT_API_KEY for Hindsight cannot be read/);
+    // No memory, no file with the keys.
+    const off = composeTenant({ features: "standard", ingress: { kind: "none" } }, withoutMemory);
+    renderComposeProfile(off, where);
+    assert.ok(!existsSync(file));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a preflight render makes none of the box's directories, a real one still makes the services' (LOR-794)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "render-preflight-"));
+  try {
+    const tenant = composeTenant({ features: "standard", ingress: { kind: "none" } }, withoutMemory);
+    const where = { outDir: join(dir, "state"), home: join(dir, "home"), svcHome: join(dir, "services-home"), data: join(dir, "data"), pushState: join(dir, "push"), clientsDir: join(dir, "creds") };
+    renderComposeProfile(tenant, { ...where, preflight: true });
+    for (const path of [where.svcHome, where.data, where.pushState]) assert.ok(!existsSync(path), `${path} was not made`);
+    renderComposeProfile(tenant, where);
+    assert.ok(existsSync(join(where.svcHome, "projects")), "a real render still makes the repository folder the services use");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("hindsight is a profile of its own, with the gate and only on the compose profile with memory, and gets no credentials directory of a service", () => {
+  const standard = composeTenant({ features: "standard" });
+  const { profiles, services } = composeProfileLines(standard, { home: "/h", tenantDir: "/t", clientsDir: "/c", env: {}, values: valuesOf(standard) });
+  assert.ok(profiles.includes("memory-gate") && profiles.includes("hindsight"));
+  assert.ok(services.includes("memory-gate") && !services.includes("hindsight"), "it is a third party's container: it reads hindsight.env and nothing from the credentials directory");
+  const minimal = composeTenant({ features: "minimal" });
+  assert.ok(!profilesFor(minimal, valuesOf(minimal)).includes("hindsight"));
+  const noGate = composeTenant({ features: "standard" }, withoutMemory);
+  assert.ok(!profilesFor(noGate, valuesOf(noGate)).some((p) => p === "hindsight" || p === "memory-gate"));
+});
+
+test("compose.env gets the box's paths, the images (from install.env or the defaults) and the Docker group only when known", () => {
+  const tenant = composeTenant({ features: "minimal" });
+  const { lines } = composeProfileLines(tenant, { home: "/srv/assistant/home", tenantDir: "/t", clientsDir: "/c", env: { ASSISTANT_SERVICES_IMAGE: "svc:2", DOCKER_GID: "998" }, values: valuesOf(tenant) });
+  assert.ok(lines.includes("ASSISTANT_HOME=/srv/assistant/home"));
+  assert.ok(lines.includes("ASSISTANT_TENANT_DIR=/t"));
+  assert.ok(lines.includes("ASSISTANT_CLIENTS_DIR=/c"));
+  assert.ok(lines.includes("ASSISTANT_SERVICES_IMAGE=svc:2"));
+  assert.ok(lines.includes(`ASSISTANT_WORKER_IMAGE=${DEFAULT_IMAGES.ASSISTANT_WORKER_IMAGE}`));
+  assert.ok(lines.includes("DOCKER_GID=998"));
+  const bare = composeProfileLines(tenant, { home: "/h", tenantDir: "/t", clientsDir: "/c", env: {}, values: valuesOf(tenant) });
+  assert.ok(!bare.lines.some((l) => l.startsWith("DOCKER_GID")));
+});
+
+test("rendering writes the Caddyfile for acme and internal, the token file 0600 for a tunnel, and creates the head's bind sources", () => {
+  const dir = mkdtempSync(join(tmpdir(), "render-compose-"));
+  try {
+    const acme = composeTenant({ features: "minimal", ingress: { kind: "acme", email: "ops@example.test" } });
+    const out = join(dir, "state");
+    const wrote = renderComposeProfile(acme, { outDir: out, home: join(dir, "home"), data: join(dir, "data"), pushState: join(dir, "push"), clientsDir: dir });
+    assert.deepEqual(wrote, [join(out, "caddy/Caddyfile")]);
+    assert.match(readFileSync(wrote[0], "utf8"), /assistant\.example\.test \{/);
+    for (const sub of ["images", "uploads", "logs", "mongo"]) assert.ok(existsSync(join(dir, "data", sub)), sub);
+    assert.ok(existsSync(join(dir, "push")) && existsSync(join(dir, "home/.cache/tmp")));
+
+    const tunnel = composeTenant({ features: "minimal", ingress: { kind: "tunnel" } });
+    const credDir = join(dir, "creds", "assistant");
+    mkdirSync(credDir, { recursive: true });
+    writeFileSync(join(credDir, "tunnel-token.secret"), "tok-123\n");
+    const out2 = join(dir, "state2");
+    mkdirSync(out2);
+    const wrote2 = renderComposeProfile(tunnel, { outDir: out2, home: join(dir, "home"), data: join(dir, "data"), pushState: join(dir, "push"), clientsDir: join(dir, "creds") });
+    assert.deepEqual(wrote2, [join(out2, "tunnel.env")]);
+    assert.equal(readFileSync(wrote2[0], "utf8"), "TUNNEL_TOKEN=tok-123\n");
+    assert.equal(statSync(wrote2[0]).mode & 0o777, 0o600);
+    assert.ok(!existsSync(join(out2, "caddy")), "a tunnel runs no proxy");
+
+    const none = composeTenant({ features: "minimal", ingress: { kind: "none" } });
+    const out3 = join(dir, "state3");
+    mkdirSync(out3);
+    assert.deepEqual(renderComposeProfile(none, { outDir: out3, home: join(dir, "home"), data: join(dir, "data"), pushState: join(dir, "push"), clientsDir: dir }), []);
+    assert.throws(() => renderComposeProfile(tunnel, { outDir: out2, home: join(dir, "home"), data: join(dir, "data"), pushState: join(dir, "push"), clientsDir: join(dir, "nowhere") }), /tunnel token TUNNEL_TOKEN cannot be read/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+import { renderServiceCredentials } from "./render-compose.mjs";
+import { readdirSync } from "node:fs";
+
+test("each enabled service gets its own copy of its credential files, 0600 in 0700 directories, re-synchronised at every render", () => {
+  const dir = mkdtempSync(join(tmpdir(), "svc-creds-"));
+  try {
+    const tenant = composeTenant({ features: "standard" });
+    const clients = join(dir, "creds");
+    mkdirSync(join(clients, tenant.id), { recursive: true });
+    for (const file of ["watch.token", "pages.token", "dispatch-inbox.token", "dispatch.token", "jwt-secret.secret", "settings.token"]) writeFileSync(join(clients, tenant.id, file), `value of ${file}\n`);
+    const out = join(dir, "state");
+    const report = renderServiceCredentials(tenant, { outDir: out, clientsDir: clients, services: ["watch", "pages"] });
+    assert.deepEqual(readdirSync(join(out, "svc/watch/credentials", tenant.id)).sort(), ["dispatch-inbox.token", "watch.token"]);
+    assert.deepEqual(readdirSync(join(out, "svc/pages/credentials", tenant.id)), ["pages.token"]);
+    assert.equal(statSync(join(out, "svc/pages/credentials", tenant.id, "pages.token")).mode & 0o777, 0o600);
+    assert.equal(statSync(join(out, "svc/pages/credentials", tenant.id)).mode & 0o777, 0o700);
+    assert.ok(!report.some((r) => r.files.includes("jwt-secret.secret") || r.files.includes("settings.token")), "the head's and the settings keys are in no service's copy");
+    // A changed original is rewritten in place; a service no longer enabled keeps nothing; a file it no longer needs is removed.
+    writeFileSync(join(clients, tenant.id, "pages.token"), "rotated\n");
+    writeFileSync(join(out, "svc/pages/credentials", tenant.id, "stale.token"), "x");
+    // A caller with a partial list wipes nothing it was not told to retire: another service's copy (a hosted server's, a name this function does not know) stays.
+    mkdirSync(join(out, "svc/openwa/credentials", tenant.id), { recursive: true });
+    writeFileSync(join(out, "svc/openwa/credentials", tenant.id, "k"), "x");
+    const again = renderServiceCredentials(tenant, { outDir: out, clientsDir: clients, services: ["pages"], retire: ["watch"] });
+    assert.ok(existsSync(join(out, "svc/openwa/credentials", tenant.id, "k")));
+    assert.equal(readFileSync(join(out, "svc/pages/credentials", tenant.id, "pages.token"), "utf8"), "rotated\n");
+    assert.deepEqual(readdirSync(join(out, "svc/pages/credentials", tenant.id)), ["pages.token"]);
+    assert.ok(!existsSync(join(out, "svc/watch")));
+    // A credential whose file is not there is reported, not invented.
+    rmSync(join(clients, tenant.id, "pages.token"));
+    assert.deepEqual(renderServiceCredentials(tenant, { outDir: out, clientsDir: clients, services: ["pages"] })[0].missing, ["pages.token"]);
+    assert.equal(again[0].service, "pages");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("LOR-845: a `{ path }` credential is copied where the service resolves it, beside the tenant's folder, and removed when the service stops using it", async () => {
+  const { resolveCredentialPath } = await import("../render/render-env.mjs");
+  const { probedServers } = await import("./service-spec.mjs");
+  const dir = mkdtempSync(join(tmpdir(), "svc-path-creds-"));
+  try {
+    const tenant = composeTenant({ features: "standard" });
+    tenant.servers.push({ name: "crm", transport: { kind: "streamable-http", url: "https://crm.example.test/mcp" }, auth: { kind: "header", header: "Authorization", scheme: "Bearer", ref: "CRM_KEY" }, healthcheck: { tool: "ping", args: {} }, readTools: ["ping"], writeTools: [], mounts: [] });
+    tenant.credentials.CRM_KEY = { path: "other/crm.pat" };
+    assert.ok(probedServers(tenant).some((s) => s.name === "crm"));
+    const clients = join(dir, "creds");
+    mkdirSync(join(clients, "other"), { recursive: true });
+    writeFileSync(join(clients, "other/crm.pat"), "crm-key\n");
+    const out = join(dir, "state");
+    const [report] = renderServiceCredentials(tenant, { outDir: out, clientsDir: clients, services: ["self-monitor"] });
+    assert.deepEqual(report.files, ["other/crm.pat"]);
+    // The service reads it the way the host does, with its own credentials directory in place of the host's.
+    const base = join(out, "svc/self-monitor/credentials");
+    assert.equal(readFileSync(resolveCredentialPath(base, tenant, tenant.credentials.CRM_KEY), "utf8"), "crm-key\n");
+    assert.equal(statSync(join(base, "other/crm.pat")).mode & 0o777, 0o600);
+    assert.equal(statSync(join(base, "other")).mode & 0o777, 0o700);
+    // A copy nobody names any more goes, the folder it was in with it; the tenant's own folder stays.
+    writeFileSync(join(base, "stray"), "x");
+    tenant.servers = tenant.servers.filter((s) => s.name !== "crm");
+    renderServiceCredentials(tenant, { outDir: out, clientsDir: clients, services: ["self-monitor"] });
+    assert.deepEqual(readdirSync(base), [tenant.id]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("compose.env names the services' home beside the administrator's, and the config home the push key is read from", () => {
+  const tenant = composeTenant({ features: "minimal" });
+  const { lines, svcHome } = composeProfileLines(tenant, { home: "/srv/assistant/admin", tenantDir: "/t", clientsDir: "/c", env: {}, values: valuesOf(tenant) });
+  assert.ok(lines.includes("ASSISTANT_HOME=/srv/assistant/admin"));
+  assert.ok(lines.includes("ASSISTANT_SVC_HOME=/srv/assistant/home"));
+  assert.equal(svcHome, "/srv/assistant/home");
+  assert.ok(lines.includes(`ASSISTANT_TENANT_ID=${tenant.id}`));
+  assert.ok(lines.includes("ASSISTANT_CONFIG_HOME=/srv/assistant/admin/.config/assistant"));
+  assert.ok(composeProfileLines(tenant, { home: "/h/admin", tenantDir: "/t", clientsDir: "/c", env: { ASSISTANT_SVC_HOME: "/elsewhere" }, values: valuesOf(tenant) }).lines.includes("ASSISTANT_SVC_HOME=/elsewhere"));
+});
+
+test("the proxy and tunnel images are pinned by digest", () => {
+  for (const key of ["ASSISTANT_PROXY_IMAGE", "ASSISTANT_TUNNEL_IMAGE"]) assert.match(DEFAULT_IMAGES[key], /@sha256:[0-9a-f]{64}$/, key);
+});
+
+test("a credential an admin typed in the head (a vault envelope) is opened on the administrator's side: the service's copy is the plain value, and the vault key is not given", async () => {
+  const { credentialAad, writeVaultCredential } = await import("../secrets/vault.mjs");
+  const dir = mkdtempSync(join(tmpdir(), "svc-vault-"));
+  try {
+    const tenant = composeTenant({ features: "standard" });
+    const clients = join(dir, "creds");
+    mkdirSync(join(clients, tenant.id), { recursive: true });
+    const env = { ASSISTANT_VAULT_KEY_FILE: join(dir, "vault.key"), ASSISTANT_CONFIG_HOME: dir };
+    writeVaultCredential(join(clients, tenant.id, "pages.token"), "typed-in-the-head", { aad: credentialAad(tenant.id, "PAGES_API_KEY"), env });
+    const saved = process.env.ASSISTANT_VAULT_KEY_FILE;
+    process.env.ASSISTANT_VAULT_KEY_FILE = env.ASSISTANT_VAULT_KEY_FILE;
+    try {
+      renderServiceCredentials(tenant, { outDir: join(dir, "state"), clientsDir: clients, services: ["pages"] });
+    } finally {
+      if (saved === undefined) delete process.env.ASSISTANT_VAULT_KEY_FILE; else process.env.ASSISTANT_VAULT_KEY_FILE = saved;
+    }
+    assert.equal(readFileSync(join(dir, "state/svc/pages/credentials", tenant.id, "pages.token"), "utf8"), "typed-in-the-head\n");
+    assert.deepEqual(readdirSync(join(dir, "state/svc/pages/credentials", tenant.id)), ["pages.token"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+import { COMPOSE_OWNED, mongoAuthLines, withoutOwned } from "./render-compose.mjs";
+import { mongoUri } from "../shared/mongo-uri.mjs";
+
+test("Mongo authenticates on a new database, remembers it, and leaves an existing unauthenticated one alone", () => {
+  const dir = mkdtempSync(join(tmpdir(), "mongo-auth-"));
+  try {
+    const tenant = composeTenant({ features: "minimal" });
+    const clients = join(dir, "creds");
+    mkdirSync(join(clients, tenant.id), { recursive: true });
+    writeFileSync(join(clients, tenant.id, tenant.credentials.MONGO_PASSWORD), "p@ss/w:rd\n");
+    const out = join(dir, "state");
+    const data = join(dir, "data");
+    // A new database (no data directory, or an empty one): authentication on, the marker written, the URI percent-encoded.
+    const lines = mongoAuthLines(tenant, { clientsDir: clients, outDir: out, data });
+    assert.deepEqual(lines.slice(0, 3), ["ASSISTANT_DB_AUTH_MODE=--auth", "ASSISTANT_DB_USER=assistant", "ASSISTANT_DB_PASSWORD=p@ss/w:rd"]);
+    assert.equal(lines[3], "ASSISTANT_DB_URI=mongodb://assistant:p%40ss%2Fw%3Ard@127.0.0.1:27018/LibreChat?authSource=admin");
+    assert.ok(existsSync(join(out, "mongo-auth")));
+    // Once the database has data the decision stays: the marker says it was made with authentication.
+    mkdirSync(join(data, "mongo"), { recursive: true });
+    writeFileSync(join(data, "mongo", "WiredTiger"), "x");
+    assert.equal(mongoAuthLines(tenant, { clientsDir: clients, outDir: out, data }).length, 4);
+    // An existing database made without it (no marker, data present) keeps --noauth: --auth over it would lock the head out.
+    rmSync(join(out, "mongo-auth"));
+    assert.deepEqual(mongoAuthLines(tenant, { clientsDir: clients, outDir: out, data }), ["ASSISTANT_DB_AUTH_MODE=--noauth", "ASSISTANT_DB_URI=mongodb://127.0.0.1:27018/LibreChat"], "said explicitly, not left to a default");
+    // A tenant with no database password credential gets nothing.
+    assert.deepEqual(mongoAuthLines({ id: "t", credentials: {} }, { clientsDir: clients, outDir: out, data }), ["ASSISTANT_DB_AUTH_MODE=--noauth", "ASSISTANT_DB_URI=mongodb://127.0.0.1:27018/LibreChat"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a service builds the database address from its password file when it reads the database, and from nothing else", () => {
+  const dir = mkdtempSync(join(tmpdir(), "mongo-uri-"));
+  try {
+    const file = join(dir, "pw");
+    writeFileSync(file, "s3cret value\n");
+    assert.equal(mongoUri({}), "mongodb://127.0.0.1:27018/LibreChat", "no password file: unauthenticated loopback");
+    assert.equal(mongoUri({ MONGO_PASSWORD_FILE: file }), "mongodb://assistant:s3cret%20value@127.0.0.1:27018/LibreChat?authSource=admin");
+    assert.equal(mongoUri({ MONGO_PASSWORD_FILE: file, SKILLS_MONGO_URI: "mongodb://elsewhere/x" }), "mongodb://elsewhere/x");
+    writeFileSync(file, "\n");
+    assert.throws(() => mongoUri({ MONGO_PASSWORD_FILE: file }), /empty/);
+    assert.throws(() => mongoUri({ MONGO_PASSWORD_FILE: join(dir, "nope") }));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("only the two services that read the database are given its password; the password's file is the copy they were given", () => {
+  for (const n of ["skills", "routine-notify"]) assert.ok(credentialFilesOf(n, composeTenant({ features: "full", browserEgress: ["example.com"] }, (t) => { t.features.skills = true; t.skills = { repo: "o/s" }; t.credentials.SKILLS_API_KEY = "skills.token"; })).includes("mongo-password.secret"), n);
+  const t = composeTenant({ features: "standard" });
+  for (const n of ["websearch", "budget-guard", "dispatch", "watch", "pages", "artifacts", "escalation", "browser-broker"]) assert.ok(!credentialFilesOf(n, t).includes("mongo-password.secret"), `${n} has no database password`);
+  const v = serviceValues(t, WHERE);
+  assert.equal(v.mongoPasswordFile, `${WHERE.clientsDir}/${t.id}/mongo-password.secret`);
+});
+
+test("a credential that does not open stops the render with its name; a file that is not there is reported; the copies are written atomically", () => {
+  const dir = mkdtempSync(join(tmpdir(), "svc-fail-"));
+  try {
+    const tenant = composeTenant({ features: "standard" });
+    const clients = join(dir, "creds");
+    mkdirSync(join(clients, tenant.id), { recursive: true });
+    // A vault envelope that cannot be opened (no key, or the wrong one): loud, naming the credential and the service.
+    writeFileSync(join(clients, tenant.id, "pages.token"), "assistant-vault:v2:0123456789abcdef:AAAA\n");
+    const saved = process.env.ASSISTANT_VAULT_KEY_FILE;
+    process.env.ASSISTANT_VAULT_KEY_FILE = join(dir, "no-such-key");
+    try {
+      assert.throws(() => renderServiceCredentials(tenant, { outDir: join(dir, "state"), clientsDir: clients, services: ["pages"] }), /credential PAGES_API_KEY for the pages service cannot be read/);
+    } finally {
+      if (saved === undefined) delete process.env.ASSISTANT_VAULT_KEY_FILE; else process.env.ASSISTANT_VAULT_KEY_FILE = saved;
+    }
+    // Absent is a report, not a failure.
+    rmSync(join(clients, tenant.id, "pages.token"));
+    assert.deepEqual(renderServiceCredentials(tenant, { outDir: join(dir, "state"), clientsDir: clients, services: ["pages"] })[0].missing, ["pages.token"]);
+    // No temp file is left behind after a good write.
+    writeFileSync(join(clients, tenant.id, "pages.token"), "ok\n");
+    renderServiceCredentials(tenant, { outDir: join(dir, "state"), clientsDir: clients, services: ["pages"] });
+    assert.deepEqual(readdirSync(join(dir, "state/svc/pages/credentials", tenant.id)), ["pages.token"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the database's settings are names of this product's own, rendered explicitly, and dropped from the environment of whoever runs compose for the project", () => {
+  const yml = readFileSync(new URL("../../deploy/compose/compose.yml", import.meta.url), "utf8");
+  assert.ok(!/\$\{MONGO_/.test(yml), "no MONGO_* interpolation: a shell's MONGO_URI would outrank compose.env");
+  for (const name of COMPOSE_OWNED) assert.ok(yml.includes("${" + name), name);
+  const env = withoutOwned({ PATH: "/bin", ASSISTANT_DB_URI: "mongodb://elsewhere", ASSISTANT_DB_AUTH_MODE: "--noauth", ASSISTANT_DB_PASSWORD: "x", ASSISTANT_DB_USER: "u", MONGO_URI: "kept: not ours" });
+  assert.deepEqual(env, { PATH: "/bin", MONGO_URI: "kept: not ours" });
+});
+
+test("a process that read the old release's image names at its start cannot hold compose on them: they are dropped like the database's settings (LOR-779)", () => {
+  const env = withoutOwned({ PATH: "/bin", ASSISTANT_SERVICES_IMAGE: "services@old", ASSISTANT_WORKER_IMAGE: "worker@old", ASSISTANT_PROXY_IMAGE: "proxy@old", ASSISTANT_TUNNEL_IMAGE: "tunnel@old", ASSISTANT_HEAD_IMAGE: "kept: compose does not read it" });
+  assert.deepEqual(env, { PATH: "/bin", ASSISTANT_HEAD_IMAGE: "kept: compose does not read it" });
+  assert.deepEqual(Object.keys(DEFAULT_IMAGES).filter((name) => name in env), []);
+});
+
+test("the skills service reads the map the sync writes: one file, made before the first up, never overwritten, and named by the service's environment (LOR-768)", async () => {
+  const { parse } = await import("yaml");
+  const compose = parse(readFileSync(new URL("../../deploy/compose/compose.yml", import.meta.url), "utf8"), { merge: true });
+  const skills = compose.services.skills;
+  const mount = skills.volumes.find((v) => v.endsWith(":/run/assistant/agents.json:ro"));
+  assert.ok(mount?.startsWith("${ASSISTANT_STATE:-/nonexistent}/agents.json:"), "the file the sync writes in the state directory is the one mounted");
+  assert.equal(skills.environment.ASSISTANT_AGENTS_FILE, "/run/assistant/agents.json");
+  assert.equal(skills.environment.HOME, compose.services.watch.environment.HOME, "the rest of the service environment is still the shared one");
+
+  const dir = mkdtempSync(join(tmpdir(), "render-agents-"));
+  try {
+    const tenant = composeTenant({ features: "standard", ingress: { kind: "none" } }, (t) => { withoutMemory(t); t.features.skills = true; t.skills = { repo: "o/s" }; t.credentials.SKILLS_API_KEY = "skills.token"; });
+    const where = { outDir: join(dir, "state"), home: join(dir, "home"), svcHome: join(dir, "services-home"), data: join(dir, "data"), pushState: join(dir, "push"), clientsDir: join(dir, "creds") };
+    renderComposeProfile(tenant, { ...where, preflight: true });
+    assert.ok(!existsSync(join(where.outDir, "agents.json")), "a preflight makes nothing");
+    renderComposeProfile(tenant, where);
+    const file = join(where.outDir, "agents.json");
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), {}, "a file, not a directory the daemon would make");
+    writeFileSync(file, `${JSON.stringify({ chat: "agent_1" })}\n`);
+    renderComposeProfile(tenant, where);
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { chat: "agent_1" }, "a render never forgets what the sync wrote");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a locally managed tunnel: its routes are rendered for the tenant's own hostnames, its credentials reach only the 0600 env file, and a credential that is not this tunnel's stops the render (LOR-768)", async () => {
+  const { parse } = await import("yaml");
+  const dir = mkdtempSync(join(tmpdir(), "render-tunnel-"));
+  try {
+    const id = "2f6c1d0e-8b3a-4c57-9e41-0a7d5b6c3f18";
+    const tenant = composeTenant({ features: "minimal", ingress: { kind: "tunnel" } }, (t) => {
+      t.deploy.ingress = { kind: "tunnel", tunnelCredentialsRef: "TUNNEL_CREDENTIALS", tunnelId: id };
+      t.credentials.TUNNEL_CREDENTIALS = "tunnel-credentials.json";
+      t.domain = "head.example.test";
+      t.domainAliases = ["old.example.test"];
+    });
+    const credDir = join(dir, "creds", tenant.id);
+    mkdirSync(credDir, { recursive: true });
+    const secret = `tunnel-secret-${"s".repeat(24)}`;
+    const file = join(credDir, "tunnel-credentials.json");
+    const write = (over = {}) => writeFileSync(file, `${JSON.stringify({ AccountTag: "acct", TunnelSecret: secret, TunnelID: id, ...over })}\n`);
+    write();
+    const out = join(dir, "state");
+    const where = { outDir: out, home: join(dir, "home"), data: join(dir, "data"), pushState: join(dir, "push"), clientsDir: join(dir, "creds") };
+    const wrote = renderComposeProfile(tenant, where);
+    assert.deepEqual(wrote, [join(out, "tunnel/config.yml"), join(out, "tunnel.env")]);
+
+    // The routes: every hostname of the tenant to the head, anything else a 404, the id, and no secret.
+    const config = readFileSync(wrote[0], "utf8");
+    assert.deepEqual(parse(config).ingress, [
+      { hostname: "head.example.test", service: "http://127.0.0.1:3080" },
+      { hostname: "old.example.test", service: "http://127.0.0.1:3080" },
+      { service: "http_status:404" },
+    ]);
+    assert.equal(parse(config).tunnel, id);
+    assert.ok(!config.includes(secret) && !config.includes("acct"), "the routing table carries no credential");
+    assert.equal(statSync(wrote[0]).mode & 0o777, 0o644);
+    assert.equal(statSync(join(out, "tunnel")).mode & 0o777, 0o755, "a directory the container's user can read");
+
+    // The credentials: one line of JSON in single quotes, in the 0600 file, as the variable cloudflared reads.
+    const env = readFileSync(wrote[1], "utf8");
+    assert.match(env, /^TUNNEL_CRED_CONTENTS='\{.*\}'\n$/);
+    assert.deepEqual(JSON.parse(env.slice("TUNNEL_CRED_CONTENTS='".length, -2)), { AccountTag: "acct", TunnelSecret: secret, TunnelID: id });
+    assert.equal(statSync(wrote[1]).mode & 0o777, 0o600);
+
+    // Someone else's tunnel, a file that is not credentials, and a missing file each stop the render, naming the credential and never the secret.
+    write({ TunnelID: "00000000-0000-0000-0000-000000000000" });
+    assert.throws(() => renderComposeProfile(tenant, where), (e) => /TUNNEL_CREDENTIALS/.test(e.message) && /00000000-0000-0000-0000-000000000000/.test(e.message) && !e.message.includes(secret));
+    writeFileSync(file, "not json");
+    assert.throws(() => renderComposeProfile(tenant, where), /TUNNEL_CREDENTIALS[\s\S]*not JSON/);
+    write({ TunnelSecret: undefined });
+    assert.throws(() => renderComposeProfile(tenant, where), /no TunnelSecret/);
+    rmSync(file);
+    assert.throws(() => renderComposeProfile(tenant, where), /tunnel credential TUNNEL_CREDENTIALS cannot be read/);
+
+    // A tenant that goes back to a token has no routes of its own left behind: its routes are Cloudflare's.
+    write();
+    renderComposeProfile(tenant, where);
+    const remote = composeTenant({ features: "minimal", ingress: { kind: "tunnel" } });
+    writeFileSync(join(credDir, "tunnel-token.secret"), "tok-123\n");
+    mkdirSync(join(dir, "creds", remote.id), { recursive: true });
+    writeFileSync(join(dir, "creds", remote.id, "tunnel-token.secret"), "tok-123\n");
+    renderComposeProfile(remote, where);
+    assert.ok(!existsSync(join(out, "tunnel/config.yml")));
+    assert.equal(readFileSync(join(out, "tunnel.env"), "utf8"), "TUNNEL_TOKEN=tok-123\n");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the artifacts service is given the operator key when the credential root has one, and only its own copy; without one the render reports it and goes on (LOR-768)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "render-operator-"));
+  try {
+    const tenant = composeTenant({ features: "standard" }, (t) => { t.features.artifacts = true; t.credentials.ARTIFACTS_API_KEY = "artifacts.token"; });
+    const root = join(dir, "creds", tenant.id);
+    mkdirSync(root, { recursive: true });
+    writeFileSync(join(root, "artifacts.token"), "head-key\n");
+    const out = join(dir, "state");
+    const [without] = renderServiceCredentials(tenant, { outDir: out, clientsDir: join(dir, "creds"), services: ["artifacts"] });
+    assert.deepEqual(without.files, ["artifacts.token"]);
+    assert.deepEqual(without.missing, ["artifacts-operator.token"]);
+    writeFileSync(join(root, "artifacts-operator.token"), "operator-key\n", { mode: 0o600 });
+    const [withKey] = renderServiceCredentials(tenant, { outDir: out, clientsDir: join(dir, "creds"), services: ["artifacts", "pages"] });
+    assert.deepEqual(withKey.files.sort(), ["artifacts-operator.token", "artifacts.token"]);
+    assert.equal(readFileSync(join(out, "svc/artifacts/credentials", tenant.id, "artifacts-operator.token"), "utf8"), "operator-key\n");
+    assert.ok(!existsSync(join(out, "svc/pages/credentials", tenant.id, "artifacts-operator.token")), "no other service holds it");
+    assert.equal(statSync(join(out, "svc/artifacts/credentials", tenant.id, "artifacts-operator.token")).mode & 0o777, 0o600);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// --- LOR-779: the door the head is reached at --------------------------------------------------------------------------
+
+test("compose.env puts the head behind its door: the two head ports, the root, the door's profile, and the next head's image only while an update names one", () => {
+  const dir = mkdtempSync(join(tmpdir(), "render-door-"));
+  try {
+    const tenant = composeTenant({ features: "minimal", ingress: { kind: "none" } });
+    const where = { home: join(dir, "admin"), tenantDir: "/t", clientsDir: "/c", env: {}, values: valuesOf(tenant), outDir: join(dir, "state") };
+    mkdirSync(where.outDir, { recursive: true });
+    const first = composeProfileLines(tenant, where);
+    assert.ok(first.lines.includes("ASSISTANT_HEAD_PORT=3081") && first.lines.includes("ASSISTANT_HEAD_NEXT_PORT=3082"));
+    assert.ok(first.lines.includes(`ASSISTANT_ROOT=${dir}`), "the root is where the administrator's home sits");
+    assert.ok(first.profiles.includes("head-switch"));
+    assert.ok(!first.services.includes("head-switch"), "it is no run-service container: no credentials directory of its own");
+    assert.ok(!first.lines.some((l) => l.startsWith("LIBRECHAT_IMAGE_NEXT")), "no update in the middle: no next head");
+    writeFileSync(join(where.outDir, "image.next"), "assistant-librechat:1.2.0-t.1\n");
+    assert.ok(composeProfileLines(tenant, where).lines.includes("LIBRECHAT_IMAGE_NEXT=assistant-librechat:1.2.0-t.1"));
+    assert.ok(composeProfileLines(tenant, { ...where, env: { ASSISTANT_ROOT: "/srv/box" } }).lines.includes("ASSISTANT_ROOT=/srv/box"), "the installer's own setting wins");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a render writes the door's files, keeps the head the door points at, and a preflight writes none", () => {
+  const dir = mkdtempSync(join(tmpdir(), "render-door-files-"));
+  try {
+    const tenant = composeTenant({ features: "minimal", ingress: { kind: "none" } });
+    const where = { outDir: join(dir, "state"), home: join(dir, "home"), data: join(dir, "data"), pushState: join(dir, "push"), clientsDir: join(dir, "creds") };
+    renderComposeProfile(tenant, { ...where, preflight: true });
+    assert.ok(!existsSync(join(where.outDir, "head-switch")), "a preflight asks whether a change renders and changes nothing");
+    renderComposeProfile(tenant, where);
+    assert.match(readFileSync(join(where.outDir, "head-switch/Caddyfile"), "utf8"), /reverse_proxy 127\.0\.0\.1:3081/);
+    writeFileSync(join(where.outDir, "head-switch/active"), "3082\n");
+    renderComposeProfile(tenant, where);
+    assert.match(readFileSync(join(where.outDir, "head-switch/Caddyfile"), "utf8"), /reverse_proxy 127\.0\.0\.1:3082/, "an update moved the door: a render in the middle of it does not move it back");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the memory gate reads the sync's voice -> agent map to tag a client voice's writes: the same file as the skills service, made before the first up for a tenant with memory only (LOR-934)", async () => {
+  const { parse } = await import("yaml");
+  const compose = parse(readFileSync(new URL("../../deploy/compose/compose.yml", import.meta.url), "utf8"), { merge: true });
+  const gate = compose.services["memory-gate"];
+  assert.ok(gate.volumes.includes("${ASSISTANT_STATE:-/nonexistent}/agents.json:/run/assistant/agents.json:ro"), "the file the sync writes in the state directory is the one mounted");
+  assert.equal(gate.environment.ASSISTANT_AGENTS_FILE, "/run/assistant/agents.json");
+
+  const dir = mkdtempSync(join(tmpdir(), "render-gate-agents-"));
+  try {
+    const where = { outDir: join(dir, "state"), home: join(dir, "home"), svcHome: join(dir, "services-home"), data: join(dir, "data"), pushState: join(dir, "push"), clientsDir: join(dir, "creds") };
+    const tenant = composeTenant({ features: "standard", ingress: { kind: "none" } });
+    assert.equal(tenant.features.memory, true);
+    assert.ok(!tenant.features.skills, "the memory alone is what asks for the file");
+    const creds = join(dir, "creds", tenant.id);
+    mkdirSync(creds, { recursive: true });
+    writeFileSync(join(creds, "hindsight.token"), "hs-token-value\n");
+    writeFileSync(join(creds, "anthropic-api-key.secret"), "sk-ant-value\n");
+    renderComposeProfile(tenant, { ...where, preflight: true });
+    assert.ok(!existsSync(join(where.outDir, "agents.json")), "a preflight makes nothing");
+    renderComposeProfile(tenant, where);
+    const file = join(where.outDir, "agents.json");
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), {}, "a file, not a directory the daemon would make");
+    writeFileSync(file, `${JSON.stringify({ chat: "agent_1" })}\n`);
+    renderComposeProfile(tenant, where);
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { chat: "agent_1" }, "a render never forgets what the sync wrote");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a real render makes what the secrets broker is mounted with, once and never again: its service key, the vault key and the directory of retired keys (LOR-1149)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "render-broker-"));
+  try {
+    const tenant = composeTenant({ features: "standard", ingress: { kind: "none" } }, withoutMemory);
+    const home = join(dir, "home");
+    const where = { outDir: join(dir, "state"), home, svcHome: join(dir, "services-home"), data: join(dir, "data"), pushState: join(dir, "push"), clientsDir: join(dir, "creds"), env: { ASSISTANT_CONFIG_HOME: join(home, ".config", "assistant") } };
+    renderComposeProfile(tenant, { ...where, preflight: true });
+    assert.ok(!existsSync(join(where.outDir, "broker.key")), "a preflight makes no key");
+    renderComposeProfile(tenant, where);
+    const key = readFileSync(join(where.outDir, "broker.key"), "utf8");
+    assert.match(key, /^[0-9a-f]{64}\n$/);
+    assert.equal(statSync(join(where.outDir, "broker.key")).mode & 0o777, 0o600);
+    const vault = join(home, ".config", "assistant");
+    assert.equal(statSync(join(vault, "vault.key")).mode & 0o777, 0o600);
+    assert.ok(statSync(join(vault, "vault-keys")).isDirectory());
+    const vaultKey = readFileSync(join(vault, "vault.key"), "utf8");
+    renderComposeProfile(tenant, where);
+    assert.equal(readFileSync(join(where.outDir, "broker.key"), "utf8"), key, "never replaced");
+    assert.equal(readFileSync(join(vault, "vault.key"), "utf8"), vaultKey, "the vault's key is not touched by a second render");
+    // No Settings service, no broker, no keys.
+    const off = composeTenant({ features: "minimal", ingress: { kind: "none" } });
+    const other = join(dir, "other");
+    renderComposeProfile(off, { ...where, outDir: join(other, "state"), home: join(other, "home"), env: { ASSISTANT_CONFIG_HOME: join(other, "cfg") } });
+    assert.ok(!existsSync(join(other, "state", "broker.key")) && !existsSync(join(other, "cfg")));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

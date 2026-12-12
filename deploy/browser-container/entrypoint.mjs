@@ -67,7 +67,7 @@ wm.on("exit", (code, signal) => log(`window manager exited code=${code} signal=$
 
 // The container is the sandbox. Chrome's own needs user namespaces, which a container with
 // every capability dropped and the default seccomp profile is refused, so it is switched off
-// here and the confinement is what `packages/harness-container/docker.mjs` sets around it.
+// here and the confinement is what `src/browsers/docker.mjs` sets around it.
 const chromeArgs = [
   "--no-sandbox",
   // Cookies and saved passwords copied from a devbox profile were encrypted with Chrome's basic store (a fixed key, no keyring); without this flag the container's

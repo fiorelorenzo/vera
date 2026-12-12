@@ -79,7 +79,7 @@ async function ask(user, path, init = {}) {
   }
 }
 
-/** The keys granted to `machine` for `user`: `{ secrets: [{ name, kind, note, path }] }`, never a value. */
+/** The keys granted to `machine` for `user`: `{ secrets: [{ name, type, note, path }] }`, never a value. */
 async function listFor(user, machine) {
   const answer = await ask(user, `/v1/machine/secrets?machineId=${encodeURIComponent(machine.id)}`);
   if (answer.status === 200 && !Array.isArray(answer.body.secrets)) {
@@ -89,7 +89,7 @@ async function listFor(user, machine) {
 }
 
 /**
- * The value of `name`, for `machine` and `user`: `{ name, kind, type, path, value, lease }`, the value under a short lease the service made for it (it ends by itself: an older
+ * The value of `name`, for `machine` and `user`: `{ name, type, path, value, lease }`, the value under a short lease the service made for it (it ends by itself: an older
  * client does not give it back). What a client that does not know the lease route reads.
  */
 async function read(user, machine, name) {
@@ -103,7 +103,7 @@ async function read(user, machine, name) {
   return answer;
 }
 
-/** A lease on `name` for `machine` and `user`, `{ ttlSec? }` long: `{ name, kind, type, path, value, lease: { id, expiresAt } }`, for a client that gives the lease back when its command ended. */
+/** A lease on `name` for `machine` and `user`, `{ ttlSec? }` long: `{ name, type, path, value, lease: { id, expiresAt } }`, for a client that gives the lease back when its command ended. */
 async function lease(user, machine, name, fields) {
   const answer = await ask(user, `/v1/machine/secrets/${encodeURIComponent(name)}/lease`, {
     method: 'POST',
@@ -127,7 +127,7 @@ async function release(user, machine, id) {
 }
 
 /**
- * Sets the value of `name` from `machine`: `{ value, note?, kind?, path? }`. A new name is granted to this machine and owned by the person; the Settings
+ * Sets the value of `name` from `machine`: `{ value, note?, type?, path? }`. A new name is granted to this machine and owned by the person; the Settings
  * service refuses a person who does not hold `secrets.write`.
  */
 async function put(user, machine, name, fields) {

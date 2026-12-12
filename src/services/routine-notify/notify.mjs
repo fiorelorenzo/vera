@@ -1,0 +1,159 @@
+// Tells the owner what his scheduled chats did (LOR-552, and the fatigue rule of LOR-550).
+//
+// The head runs a schedule inside its api process and records every outcome as a `scheduleruns`
+// row, but it has no completion hook and the web-push key lives outside the container, so
+// nothing reaches the phone (`docs/scheduling.md`). This module is the decision half: given the
+// rows that changed since last time and the schedules the head has switched off, it says which
+// messages to send and what to remember. It does no I/O of its own; `store.mjs` reads Mongo and
+// `server.mjs` posts through `librechat-say.mjs`.
+//
+// What gets a message, and why:
+//   success          one short note, in the run's own conversation, so the push opens the result. It carries the first line of the
+//                    answer when there is one (LOR-1081), so the phone says what came out and not only that something did.
+//   error            ONE message for the first failure after a success (or after a schedule was
+//                    switched back on). A schedule that fails every night is not a notification
+//                    every night; the switch-off below is the second and last message.
+//   requires_action  the run is parked on an approval nobody is looking at. This is the one a
+//                    silent system makes worst: the head keeps the checkpoint for 24 hours and
+//                    then settles the run `interrupted`.
+//   interrupted      the run stopped without a result (approval expired, crash, restart).
+//   schedule off     the head disabled it (too many failures, no balance, a credential that needs
+//                    him). Said once; switching it back on forgets it, so a second switch-off
+//                    is said again and the failure count starts over, as in OpenBot's rule.
+// `started`, `skipped_overlap` and `skipped_balance` rows are not outcomes and say nothing; a
+// balance skip that repeats ends in the switch-off message.
+
+import { chatStrings } from "../../render/chat-strings.mjs";
+
+/** How many `${runId}:${status}` keys are remembered to survive the inclusive cursor. */
+export const SEEN_LIMIT = 500;
+const ERROR_CLIP = 240;
+
+/** The English phrasebook; `server.mjs` passes the tenant's (`chatStrings(locale).routine`). */
+const DEFAULT_STRINGS = chatStrings("en").routine;
+
+function clip(text, max) {
+  const flat = String(text ?? "").replace(/\s+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+}
+
+/** A run's error as the person reads it: the head's own fixed texts in the phrasebook's words, anything else (a provider's or a tool's) clipped as it came. */
+function errorText(error, strings) {
+  const flat = clip(error, ERROR_CLIP);
+  return strings.errors?.[flat] ?? flat;
+}
+
+/** @returns {{ cursor: string|null, seen: string[], lastOutcome: Record<string,"success"|"error">, disabled: string[] }} */
+export function emptyState() {
+  return { cursor: null, seen: [], lastOutcome: {}, disabled: [] };
+}
+
+/**
+ * @param {object} args
+ * @param {Array<{_id: unknown, scheduleId: string, status: string, error?: string, conversationId?: string, updatedAt: Date|string}>} args.runs
+ *   Rows with `updatedAt >= state.cursor`, any order.
+ * @param {Array<{id: string, name?: string, disabledReason?: string}>} args.disabled
+ *   Every schedule that is currently off with a reason, newest state, not just the new ones.
+ * @param {Record<string, string>} args.names scheduleId -> display name, for the runs and the disabled.
+ * @param {ReturnType<typeof emptyState>} args.state
+ * @param {Record<string, string>} [args.resultLines] conversationId -> the first line of what the run answered; a success whose chat has none says only that it finished
+ * @param {typeof DEFAULT_STRINGS} [args.strings] `chatStrings(locale).routine`
+ * @returns {{ messages: Array<{key: string, text: string, conversationId?: string, apply: (state: ReturnType<typeof emptyState>) => void}> }}
+ *   `apply` records one message as delivered. The caller applies them in order and stops at the
+ *   first send that fails, so an undelivered message is planned again on the next tick.
+ */
+export function planNotifications({ runs, disabled, names, state, resultLines = {}, strings = DEFAULT_STRINGS }) {
+  const messages = [];
+  const nameOf = (id) => names[id] ?? strings.unnamed;
+  const seen = new Set(state.seen);
+  const ordered = [...runs].sort((a, b) => new Date(a.updatedAt) - new Date(b.updatedAt) || String(a._id).localeCompare(String(b._id)));
+
+  // `lastOutcome` as it will be after the messages planned so far, so two failures in one batch
+  // (a catch-up after the notifier was down) produce one message, not two.
+  const projected = { ...state.lastOutcome };
+  // A schedule that is on again is forgotten: its next failure is a first failure, and a second
+  // switch-off is news. `deliver` records the same forgetting in the state it returns.
+  const nowDisabled = new Set(disabled.map((s) => s.id));
+  const recovered = state.disabled.filter((id) => !nowDisabled.has(id));
+  for (const id of recovered) delete projected[id];
+
+  for (const run of ordered) {
+    const key = `${run._id}:${run.status}`;
+    if (seen.has(key)) continue;
+    const at = new Date(run.updatedAt).toISOString();
+    const done = (state_) => {
+      state_.seen = [...state_.seen, key].slice(-SEEN_LIMIT);
+      state_.cursor = at;
+    };
+    const name = nameOf(run.scheduleId);
+    if (run.status === "success") {
+      projected[run.scheduleId] = "success";
+      const line = run.conversationId != null ? resultLines[run.conversationId] : undefined;
+      messages.push({
+        key,
+        conversationId: run.conversationId,
+        text: line ? strings.successLine(name, line) : strings.success(name),
+        apply: (s) => { s.lastOutcome[run.scheduleId] = "success"; done(s); },
+      });
+    } else if (run.status === "error") {
+      const first = projected[run.scheduleId] !== "error";
+      projected[run.scheduleId] = "error";
+      messages.push({
+        key,
+        conversationId: run.conversationId,
+        text: first ? strings.failed(name, errorText(run.error, strings)) : null,
+        apply: (s) => { s.lastOutcome[run.scheduleId] = "error"; done(s); },
+      });
+    } else if (run.status === "requires_action") {
+      messages.push({ key, conversationId: run.conversationId, text: strings.approval(name), apply: done });
+    } else if (run.status === "interrupted") {
+      messages.push({ key, conversationId: run.conversationId, text: strings.interrupted(name, errorText(run.error, strings)), apply: done });
+    }
+    // Everything else is not an outcome: it advances nothing and is cheap to read again.
+  }
+
+  const known = new Set(state.disabled);
+  for (const schedule of disabled) {
+    if (known.has(schedule.id)) continue;
+    const name = schedule.name ?? nameOf(schedule.id);
+    messages.push({
+      key: `disabled:${schedule.id}`,
+      text: strings.disabled(name, strings.reasons[schedule.disabledReason] ?? null),
+      apply: (s) => { s.disabled = [...new Set([...s.disabled, schedule.id])]; },
+    });
+  }
+  return { messages, recovered };
+}
+
+/**
+ * Applies the plan: sends each message with text, in order, records it, and stops at the first
+ * send that throws (nothing after it is recorded, so it is planned again next tick). Silent
+ * messages (`text: null`, a repeated failure) are recorded without a send.
+ *
+ * `persist(state)` is awaited after each recorded message; if it throws, delivery stops and the
+ * error propagates (the caller must not keep sending into state it cannot save).
+ * @returns {Promise<{ sent: number, failed: string|null, state: ReturnType<typeof emptyState> }>}
+ */
+export async function deliver({ plan, state, send, persist = async () => {} }) {
+  const next = structuredClone(state);
+  for (const id of plan.recovered) {
+    next.disabled = next.disabled.filter((x) => x !== id);
+    delete next.lastOutcome[id];
+  }
+  let sent = 0;
+  for (const message of plan.messages) {
+    if (message.text != null) {
+      try {
+        await send({ text: message.text, conversationId: message.conversationId });
+      } catch (error) {
+        return { sent, failed: String(error?.message ?? error), state: next };
+      }
+      sent += 1;
+    }
+    message.apply(next);
+    // After every message, not once at the end: a crash, a SIGTERM or a full disk part-way
+    // through a batch must cost at most the one message in flight, never the whole batch again.
+    await persist(next);
+  }
+  return { sent, failed: null, state: next };
+}

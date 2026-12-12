@@ -39,7 +39,7 @@
         "arm64": { "url": "https://download.docker.com/linux/static/stable/aarch64/docker-{version}.tgz" }
       },
       "changelog": "https://docs.docker.com/engine/release-notes/",
-      "notes": "The browser broker reaches the daemon through docker-guard, whose policy and fixtures replay the calls the real CLI sent (`packages/install/docker-guard*.test.mjs`): a CLI that words a call differently fails them here.",
+      "notes": "The browser broker reaches the daemon through docker-guard, whose policy and fixtures replay the calls the real CLI sent (`src/install/docker-guard*.test.mjs`): a CLI that words a call differently fails them here.",
       "sites": [
         { "file": "deploy/install/Dockerfile", "pattern": "^ARG DOCKER_VERSION=(?<version>\\S+)$" },
         { "file": "deploy/install/Dockerfile", "pattern": "^ARG DOCKER_SHA256_AMD64=(?<amd64>[0-9a-f]{64})$" },
@@ -93,7 +93,7 @@
       "source": { "kind": "floating-tag" },
       "image": { "ref": "node", "tag": "24-trixie-slim" },
       "changelog": "https://hub.docker.com/_/node/tags?name=24-trixie-slim",
-      "notes": "The base of the services and worker images. The tag does not move: its digest does, with Node's patch releases and Debian's security updates. The Dockerfile refuses a git older than 2.40 and `packages/harness-local/safe-git.test.mjs` reads this line.",
+      "notes": "The base of the services and worker images. The tag does not move: its digest does, with Node's patch releases and Debian's security updates. The Dockerfile refuses a git older than 2.40 and `src/agents/safe-git.test.mjs` reads this line.",
       "sites": [
         { "file": "deploy/install/Dockerfile", "pattern": "^ARG NODE_IMAGE=node:24-trixie-slim@sha256:(?<digest>[0-9a-f]{64})$" }
       ]
@@ -116,8 +116,8 @@
       "notes": "The proxy, the head's door and Telegram's gate. The tag is the 2.10 line and does not move: its digest does, with Caddy's patch releases. A new minor is a change of the tag at every site by hand.",
       "sites": [
         { "file": "deploy/compose/compose.yml", "pattern": "caddy:2\\.10-alpine@sha256:(?<digest>[0-9a-f]{64})" },
-        { "file": "packages/install/render-compose.mjs", "pattern": "caddy:2\\.10-alpine@sha256:(?<digest>[0-9a-f]{64})" },
-        { "file": "packages/install/service-spec.mjs", "pattern": "caddy:2\\.10-alpine@sha256:(?<digest>[0-9a-f]{64})" }
+        { "file": "src/install/render-compose.mjs", "pattern": "caddy:2\\.10-alpine@sha256:(?<digest>[0-9a-f]{64})" },
+        { "file": "src/install/service-spec.mjs", "pattern": "caddy:2\\.10-alpine@sha256:(?<digest>[0-9a-f]{64})" }
       ]
     },
     "cloudflared": {
@@ -127,7 +127,7 @@
       "changelog": "https://github.com/cloudflare/cloudflared/compare/{from}...{version}",
       "sites": [
         { "file": "deploy/compose/compose.yml", "pattern": "cloudflare/cloudflared:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" },
-        { "file": "packages/install/render-compose.mjs", "pattern": "cloudflare/cloudflared:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" }
+        { "file": "src/install/render-compose.mjs", "pattern": "cloudflare/cloudflared:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" }
       ]
     },
     "docker-dind": {
@@ -137,7 +137,7 @@
       "changelog": "https://hub.docker.com/_/docker/tags?name=29-dind",
       "notes": "The host the isolation proof runs in. CI no longer runs that proof (docs/install.md, \"Proof\"): run it by hand with the new digest before this lands.",
       "sites": [
-        { "file": "packages/install/isolation-image.mjs", "pattern": "DIND_DIGEST = \"sha256:(?<digest>[0-9a-f]{64})\"" }
+        { "file": "tools/proofs/isolation-image.mjs", "pattern": "DIND_DIGEST = \"sha256:(?<digest>[0-9a-f]{64})\"" }
       ]
     },
     "mongo": {
@@ -164,10 +164,10 @@
       "source": { "kind": "github-release", "repo": "taylorwilsdon/google_workspace_mcp", "tagPrefix": "v" },
       "image": { "ref": "ghcr.io/taylorwilsdon/google_workspace_mcp", "tag": "{version}" },
       "changelog": "https://github.com/taylorwilsdon/google_workspace_mcp/compare/v{from}...v{version}",
-      "notes": "Several Google accounts are isolated by one property of one release (the session store's binding of a session to an email), which a bump can undo silently: follow docs/servers/gws.md, \"Upgrade procedure\" (`packages/cli/compose.test.mjs`, then steps 4, 7 and 8 of the runbook) before this lands.",
+      "notes": "Several Google accounts are isolated by one property of one release (the session store's binding of a session to an email), which a bump can undo silently: follow docs/servers/gws.md, \"Upgrade procedure\" (`src/cli/compose.test.mjs`, then steps 4, 7 and 8 of the runbook) before this lands.",
       "sites": [
         { "file": "deploy/compose/compose.yml", "pattern": "google_workspace_mcp:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" },
-        { "file": "packages/core/hosted-servers.mjs", "pattern": "google_workspace_mcp:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" }
+        { "file": "src/tenant/hosted-servers.mjs", "pattern": "google_workspace_mcp:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" }
       ]
     },
     "cli-proxy-api": {
@@ -178,7 +178,7 @@
       "notes": "The subscription proxy (docs/servers/subscription-proxy.md). Read the notes for the credential file format, `force-model-prefix`, the usage statistics and what it does when a refresh token is revoked.",
       "sites": [
         { "file": "deploy/compose/compose.yml", "pattern": "eceasy/cli-proxy-api:v(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" },
-        { "file": "packages/core/subscription-proxy.mjs", "pattern": "eceasy/cli-proxy-api:v(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" }
+        { "file": "src/providers/subscription-proxy.mjs", "pattern": "eceasy/cli-proxy-api:v(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" }
       ]
     },
     "openwa": {
@@ -189,7 +189,7 @@
       "notes": "The WhatsApp gateway (docs/servers/openwa.md): read the notes for the session, API key and webhook routes the product calls.",
       "sites": [
         { "file": "deploy/compose/compose.yml", "pattern": "openwa:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" },
-        { "file": "packages/core/hosted-servers.mjs", "pattern": "openwa:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" },
+        { "file": "src/tenant/hosted-servers.mjs", "pattern": "openwa:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" },
         { "file": "docs/servers/openwa.md", "pattern": "OpenWA\\]\\(https://github.com/rmyndharis/OpenWA\\) (?<version>[0-9.]+) \\(MIT\\)" }
       ]
     },
@@ -201,21 +201,21 @@
       "notes": "Memory's database migrates on start and starting the old image again does not undo it: take `assistant backup` first and follow docs/servers/hindsight.md, \"Upgrading\" (the environment names, the REST and MCP routes the memory gate and the head call, the model calls, the data). An update copies Hindsight's data before the new image starts and refuses a later rollback past it (docs/install.md).",
       "sites": [
         { "file": "deploy/compose/compose.yml", "pattern": "vectorize-io/hindsight:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" },
-        { "file": "packages/memory/hindsight-compose.mjs", "pattern": "vectorize-io/hindsight:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" }
+        { "file": "src/services/memory-gate/hindsight-compose.mjs", "pattern": "vectorize-io/hindsight:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" }
       ]
     },
     "telegram-mcp": {
       "scope": "mcp",
       "source": { "kind": "github-tag", "repo": "chigwell/telegram-mcp", "tagPrefix": "v" },
       "changelog": "https://github.com/chigwell/telegram-mcp/compare/v{from}...v{version}",
-      "notes": "Upstream publishes no image: compose builds it from the exact commit of the tag, and that container holds Telegram logins. Read the diff of the range: every tool upstream marks destructive must stay unregistered (`TELEGRAM_EXPOSED_TOOLS`, docs/servers/telegram.md) and `packages/telegram/accounts.py` starts upstream's `main.py`.",
+      "notes": "Upstream publishes no image: compose builds it from the exact commit of the tag, and that container holds Telegram logins. Read the diff of the range: every tool upstream marks destructive must stay unregistered (`TELEGRAM_EXPOSED_TOOLS`, docs/servers/telegram.md) and `sidecars/telegram/accounts.py` starts upstream's `main.py`.",
       "sites": [
         { "file": "deploy/compose/compose.yml", "pattern": "telegram-mcp\\.git#(?<commit>[0-9a-f]{40})" },
         { "file": "deploy/compose/compose.yml", "pattern": "telegram-mcp:(?<version>\\d+\\.\\d+\\.\\d+)-(?<commit7>[0-9a-f]{7})" },
         { "file": "deploy/compose/compose.yml", "pattern": "telegram-mcp \\(Apache-2\\.0\\) v(?<version>\\d+\\.\\d+\\.\\d+)" },
-        { "file": "packages/core/hosted-servers.mjs", "pattern": "telegram-mcp\\.git#(?<commit>[0-9a-f]{40})" },
-        { "file": "packages/core/hosted-servers.mjs", "pattern": "telegram-mcp:(?<version>\\d+\\.\\d+\\.\\d+)-(?<commit7>[0-9a-f]{7})" },
-        { "file": "packages/core/hosted-servers.mjs", "pattern": "telegram-mcp \\(Apache-2\\.0\\) v(?<version>\\d+\\.\\d+\\.\\d+)" },
+        { "file": "src/tenant/hosted-servers.mjs", "pattern": "telegram-mcp\\.git#(?<commit>[0-9a-f]{40})" },
+        { "file": "src/tenant/hosted-servers.mjs", "pattern": "telegram-mcp:(?<version>\\d+\\.\\d+\\.\\d+)-(?<commit7>[0-9a-f]{7})" },
+        { "file": "src/tenant/hosted-servers.mjs", "pattern": "telegram-mcp \\(Apache-2\\.0\\) v(?<version>\\d+\\.\\d+\\.\\d+)" },
         { "file": "docs/servers/telegram.md", "pattern": "telegram-mcp\\]\\(https://github.com/chigwell/telegram-mcp\\) v(?<version>\\d+\\.\\d+\\.\\d+) \\(Apache-2\\.0" },
         { "file": "docs/servers/telegram.md", "pattern": "commit of its v(?<version>\\d+\\.\\d+\\.\\d+) tag" }
       ]
@@ -232,8 +232,8 @@
         { "file": "deploy/browser-container/Dockerfile", "pattern": "^ARG CHROME_VERSION=(?<version>\\S+)$" },
         { "file": "deploy/browser-container/Dockerfile", "pattern": "^ARG CHROME_SHA256=(?<sha256>[0-9a-f]{64})$" },
         { "file": "deploy/browser-container/Dockerfile", "pattern": "assistant-browser:(?<version>[0-9.]+)-mcp" },
-        { "file": "packages/harness-container/config.mjs", "pattern": "assistant-browser:(?<version>[0-9.]+)-mcp" },
-        { "file": "packages/install/install.mjs", "pattern": "assistant-browser:(?<version>[0-9.]+)-mcp" },
+        { "file": "src/browsers/config.mjs", "pattern": "assistant-browser:(?<version>[0-9.]+)-mcp" },
+        { "file": "src/install/install.mjs", "pattern": "assistant-browser:(?<version>[0-9.]+)-mcp" },
         { "file": "docs/servers/browser-container.md", "pattern": "assistant-browser:(?<version>[0-9.]+)-mcp" }
       ]
     },
@@ -241,13 +241,13 @@
       "scope": "harness",
       "source": { "kind": "npm", "package": "chrome-devtools-mcp" },
       "changelog": "https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/CHANGELOG.md",
-      "notes": "The guard's table of the server's tools is read from this exact version: `packages/browser-guard/secret-tools.test.mjs` fails until `tools/list` of the new version is read again and `PINNED_VERSION`, `PINNED_TOOLS` and `KNOWN_TOOLS` are updated. That is the proof working: do it on this branch. The version is also in the browser image's tag.",
+      "notes": "The guard's table of the server's tools is read from this exact version: `guard/secret-tools.test.mjs` fails until `tools/list` of the new version is read again and `PINNED_VERSION`, `PINNED_TOOLS` and `KNOWN_TOOLS` are updated. That is the proof working: do it on this branch. The version is also in the browser image's tag.",
       "post": [{ "cwd": "deploy/browser-container", "run": ["npm", "install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"] }],
       "sites": [
         { "file": "deploy/browser-container/package.json", "pattern": "\"chrome-devtools-mcp\": \"(?<version>[0-9.]+)\"" },
         { "file": "deploy/browser-container/Dockerfile", "pattern": "assistant-browser:[0-9.]+-mcp(?<version>[0-9.]+)" },
-        { "file": "packages/harness-container/config.mjs", "pattern": "assistant-browser:[0-9.]+-mcp(?<version>[0-9.]+)" },
-        { "file": "packages/install/install.mjs", "pattern": "assistant-browser:[0-9.]+-mcp(?<version>[0-9.]+)" },
+        { "file": "src/browsers/config.mjs", "pattern": "assistant-browser:[0-9.]+-mcp(?<version>[0-9.]+)" },
+        { "file": "src/install/install.mjs", "pattern": "assistant-browser:[0-9.]+-mcp(?<version>[0-9.]+)" },
         { "file": "docs/servers/browser-container.md", "pattern": "assistant-browser:[0-9.]+-mcp(?<version>[0-9.]+)" }
       ]
     },

@@ -218,7 +218,6 @@ describe('the limit windows', () => {
           who: 'bo@example.com',
           userId: 'u2',
         },
-        { providerId: 'omp', kind: 'omp-gateway', who: null, userId: null, limits: [] },
       ],
     });
     wrap(<UsageWindows scope="all" lang="en" />);

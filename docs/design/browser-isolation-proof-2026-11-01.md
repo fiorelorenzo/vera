@@ -1,8 +1,8 @@
 # One person's browser, unreachable from another person's agents: a Docker-in-Docker proof, 2026-11-01 (LOR-777)
 
-`deploy/install/browser-isolation-proof.sh` (under the box's Docker-in-Docker lock), a throwaway `docker:29-dind` (pinned as `packages/install/isolation-image.mjs` pins it), memory off: no Hindsight, no head,
+`deploy/install/browser-isolation-proof.sh` (under the box's Docker-in-Docker lock), a throwaway `docker:29-dind` (pinned as `tools/proofs/isolation-image.mjs` pins it), memory off: no Hindsight, no head,
 no database. In it: the browser image built from this branch (`deploy/browser-container`, so the front with the bearer on the screen's WebSocket), the services image only as a place to run node
-(`assistant-services:cut`, with this branch's `packages/harness-container` and `packages/harness` source files laid over it), two people's browsers (`alice`, `bob`) started by the real container harness
+(`assistant-services:cut`, with this branch's `src/browsers` and `src/agents` source files laid over it), two people's browsers (`alice`, `bob`) started by the real container harness
 (`createBrowserProfiles(...).up`), a handoff holding bob's screen open, and three workers of alice made with a dispatched worker's confinement (`--cap-drop ALL`, `no-new-privileges`, `--read-only`,
 uid 1000), one per network a worker could be on. Each was told bob's port and given, as the strongest thing a worker could hold, alice's own bearer and the master secret (a real run is given neither).
 The dind and its containers were removed afterwards (`containers left in the dind after the run: none`).

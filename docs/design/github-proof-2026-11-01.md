@@ -28,7 +28,7 @@ endpoint, its supervisor, the agent container it makes through the agents' docke
 Everything the steps do goes through a door a person or the head uses: the Settings HTTP API with the bearer the head holds and a signed identity, and the dispatch MCP endpoint with its
 bearer and a signed identity.
 
-The doubles, all in `packages/install/github-proof/` and `packages/install/github-proof.mjs`:
+The doubles, all in `tools/proofs/github-proof/` and `tools/proofs/github-proof.mjs`:
 
 - **A stand-in for a GitHub Enterprise server** (`stub-github.mjs`) on `git.stub.test`, HTTPS on 443. It serves git smart HTTP with `git http-backend` for three repositories (`acme/widgets`, private,
   the token may push; `acme/gadgets`, private, read only; `acme/open`, served to anyone) and the REST calls the product makes under `/api/v3`: `GET /user`, `GET /user/repos` (with
@@ -241,7 +241,7 @@ the run after the disconnect: pushes attempted 1, none with the token (acme/widg
 ## Observations
 
 - Found by this proof, fixed, and now checked by it: the first version of the product code fetched `origin` before cutting a worktree without the token (`git fetch acme/widgets ... credentials none/none -> 401` and
-  nothing after it, in every run on `widgets`; `packages/harness-local/worker-runner.mjs`, the fetch is tolerated), so a run on a private repository branched from the clone as the sync last left it, up to 30 minutes old.
+  nothing after it, in every run on `widgets`; `src/agents/worker-runner.mjs`, the fetch is tolerated), so a run on a private repository branched from the clone as the sync last left it, up to 30 minutes old.
   The fetch now carries the connection's token in the environment of that call; the log lines above are the result (`none/none -> 401`, then `basic/ok`, with the run's branch containing a commit pushed after the clone).
   After a disconnect the same fetch is refused again (`credentials none/none -> 401`, nothing after it), as it should be.
 - The setup command of a repository runs in each fresh worktree: `pnpm install` ran in the run's worktree and rewrote the stand-in's minimal `pnpm-lock.yaml` (`M pnpm-lock.yaml` in the agent's first status). That is a property of the stand-in's lockfile, not of the product.

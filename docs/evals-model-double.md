@@ -1,6 +1,6 @@
 # Evals: the model double
 
-The deterministic eval tier (`packages/evals`) replaces the two things that make a run with a real model provider
+The deterministic eval tier (`tools/evals`) replaces the two things that make a run with a real model provider
 cost tokens and never say the same thing twice, the model and the MCP
 servers, with [`@copilotkit/aimock`](https://github.com/CopilotKit/aimock), and keeps
 everything else real: the LibreChat fork image, the rendered `librechat.yaml` and env, the
@@ -12,12 +12,12 @@ gateway and no subscription tokens, then the scenarios of LOR-553 on top of it. 
 
 ## What runs
 
-`packages/cli/lib/det-stack.mjs` boots a throwaway compose project the way
-`packages/cli/lib/ci-boot.mjs` does (fresh `~/.cache/tmp` run directory, a project named
+`tools/det-stack.mjs` boots a throwaway compose project the way
+`tools/ci-boot.mjs` does (fresh `~/.cache/tmp` run directory, a project named
 `assistant-det-<run>`, every container prefixed with it, one published port, `127.0.0.1:3093`), with
 these differences:
 
-- The tenant is `packages/evals/double/tenant.det.yaml`: voice `chat` (delegates to `helper`),
+- The tenant is `tools/evals/double/tenant.det.yaml`: voice `chat` (delegates to `helper`),
   an MCP server `double` whose `create_note` is in `writeTools` and whose `purge_notes` is in
   `approval.deny` (both voices mount it and offer it, so only that policy stands in the way),
   and a second server `vault` mounted by `helper` only.
@@ -35,12 +35,12 @@ these differences:
 - `ALLOW_REGISTRATION=true` for that one throwaway instance, so the run's user is created over
   HTTP and its random password never rides on an argv.
 
-`packages/evals/double/serve.mjs` is the one process in the sidecar: aimock's `LLMock` with the
+`tools/evals/double/serve.mjs` is the one process in the sidecar: aimock's `LLMock` with the
 fixtures in `double/fixtures/`, and one `MCPMock` per server in `double/aimock.json`. It is a
 launcher rather than the stock `aimock` CLI for the reasons in the next section.
 
-`packages/evals/run-det.mjs` starts the stack, drives each scenario in
-`packages/evals/scenarios-det/` through the existing `client.mjs` and `transcript.mjs` (the live
+`tools/evals/run-det.mjs` starts the stack, drives each scenario in
+`tools/evals/scenarios-det/` through the existing `client.mjs` and `transcript.mjs` (the live
 tier's own login and reply reading, pointed at this head with `LIBRECHAT_URL`,
 `LIBRECHAT_CREDS` and `ASSISTANT_AGENTS_JSON`), answers each approval card with the scripted
 decision, and compares cards, executed tool calls and the reply (`det.mjs`). There is no judge
@@ -124,9 +124,9 @@ of this repo's MCP clients is an SDK client except the head's own:
 | Client | Proposes | Result against `MCPMock` |
 | --- | --- | --- |
 | The head (LibreChat, `@modelcontextprotocol/sdk` 1.30.0, latest `2025-11-25`, supports `2025-03-26`) | `2025-11-25` | Negotiates down and works, once `GET` answers 405 (see above). Stock: broken, as described. |
-| `assistant doctor` (`packages/cli/lib/mcp-probe.mjs`, raw JSON-RPC over `fetch`) | `2024-11-05` | Works: it never reads the version in the answer. `probeHealthcheck` passes against the double and reports the server's own words on an unknown tool. |
-| `packages/core/tool-cost.mjs` (same raw shape) | `2024-11-05` | Same as `doctor` ([INFERENCE]: not run against the double, same wire code). |
-| `packages/browser-guard/mcp-shim.mjs` | none | Not an HTTP MCP client at all. It is a stdio JSON-RPC proxy in front of `chrome-devtools-mcp`, so an HTTP mock cannot stand in behind it. Guard and gate tests need a stdio child, which is not what `MCPMock` is. |
+| `assistant doctor` (`src/cli/lib/mcp-probe.mjs`, raw JSON-RPC over `fetch`) | `2024-11-05` | Works: it never reads the version in the answer. `probeHealthcheck` passes against the double and reports the server's own words on an unknown tool. |
+| `src/shared/tool-cost.mjs` (same raw shape) | `2024-11-05` | Same as `doctor` ([INFERENCE]: not run against the double, same wire code). |
+| `guard/mcp-shim.mjs` | none | Not an HTTP MCP client at all. It is a stdio JSON-RPC proxy in front of `chrome-devtools-mcp`, so an HTTP mock cannot stand in behind it. Guard and gate tests need a stdio child, which is not what `MCPMock` is. |
 
 The "minimal stub" the card allowed for was not needed: the gap is one status code, so the
 answer is a short launcher around the unchanged mock, not a second implementation.

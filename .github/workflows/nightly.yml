@@ -26,7 +26,7 @@ env:
     fork-jest   on
     e2e         on
     image       on
-    install     off   # needs a release already published to the registry (`install-images.yml`): set the repository variable NIGHTLY_INSTALL_RELEASE to its version, then switch on
+    install     off   # needs a release already published to the registry (`release.yml`): set the repository variable NIGHTLY_INSTALL_RELEASE to its version, then switch on
 
 concurrency:
   # A night never cancels another run and never waits for one.
@@ -225,7 +225,7 @@ jobs:
   #
   # `det` (LOR-553) is the deterministic eval tier: the head booted with its model and its MCP servers replaced by `@copilotkit/aimock`, and the scenarios that need no judgement
   # (the approval card, a decline, a subagent resumed after approval, a tool the policy refuses) run against it, on a throwaway compose project on loopback 3093
-  # (`packages/cli/lib/det-stack.mjs`). A scenario can carry a `knownGap` marker: it stays green while it fails, and one that starts passing turns this job red until the marker is
+  # (`tools/det-stack.mjs`). A scenario can carry a `knownGap` marker: it stays green while it fails, and one that starts passing turns this job red until the marker is
   # removed.
   image:
     name: fork base image, boot and deterministic scenarios
@@ -251,17 +251,17 @@ jobs:
         run: node deploy/fork/base-image.mjs --no-release-tag
 
       - name: Boot homebase and request every surface
-        run: node packages/cli/lib/ci-boot.mjs --tenant homebase
+        run: node tools/ci-boot.mjs --tenant homebase
 
       - name: Boot acme and request every surface
-        run: node packages/cli/lib/ci-boot.mjs --tenant acme
+        run: node tools/ci-boot.mjs --tenant acme
 
       - name: Run the deterministic scenarios
         run: pnpm run eval:det
 
   # The install proof from a registry (`docs/install.md`, "Proof of the install from a registry"): in a Docker-in-Docker host that starts empty, `install.sh --registry <prefix> --release
   # <version>`, then doctor, a sign-in as the first administrator and a chat turn answered by a model double. It installs images that are already published, so it needs a release
-  # in the registry (`install-images.yml` publishes one) and its version in the repository variable NIGHTLY_INSTALL_RELEASE; until the first release is published, the lane stays `off`.
+  # in the registry (`release.yml` publishes one) and its version in the repository variable NIGHTLY_INSTALL_RELEASE; until the first release is published, the lane stays `off`.
   install:
     name: install proof from the registry
     needs: lanes

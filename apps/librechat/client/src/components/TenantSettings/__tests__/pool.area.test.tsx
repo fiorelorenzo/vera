@@ -529,58 +529,6 @@ describe('accounts and keys', () => {
     expect(screen.getByTestId('provider-claude')).toBeTruthy();
     expect(screen.queryByText(/subscription proxy/)).toBeNull();
   });
-
-  it('draws the installation gateway with the windows the guard reads for it', () => {
-    const gateway = {
-      id: 'gateway',
-      kind: 'omp-gateway',
-      label: 'Gateway',
-      models: [{ id: 'claude-x', label: 'Claude X' }],
-    };
-    mockWindows = ok({
-      at: null,
-      alerts: [0.8, 0.95],
-      scope: 'all',
-      readings: [
-        {
-          providerId: 'gateway',
-          kind: 'omp-gateway',
-          who: null,
-          userId: null,
-          limits: [{ id: '5h', usedFraction: 0.5, resetsAt: null }],
-        },
-      ],
-    });
-    setup({
-      state: state({
-        config: {
-          ...config,
-          voices: [],
-          models: {
-            ...config.models,
-            providers: [gateway],
-            routing: { chat: 'gateway/claude-x', memoryAgent: 'gateway/claude-x' },
-            titles: { language: 'conversation' },
-            services: { titles: { model: 'gateway/claude-x' } },
-          },
-        },
-        credentials: [
-          {
-            ref: 'OMP_GATEWAY_TOKEN',
-            set: true,
-            updatedAt: null,
-            source: 'file',
-            editable: false,
-            reason: null,
-            usedBy: [],
-          },
-        ],
-      }),
-    });
-    const row = screen.getByTestId('provider-gateway');
-    expect(within(row).getAllByRole('meter')).toHaveLength(1);
-    expect(row.textContent).toContain('50% used');
-  });
 });
 
 describe('who sees what', () => {

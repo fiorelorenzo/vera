@@ -9,7 +9,7 @@
 #   search over chat history, not a document index). It sits behind the `meilisearch` compose
 #   profile, which a tenant's own `features.meilisearch` flag activates by putting
 #   `COMPOSE_PROFILES=meilisearch` into `compose.env` at render time
-#   (`packages/cli/lib/render.mjs`): `docker compose up -d` never starts a profiled service
+#   (`src/cli/lib/render.mjs`): `docker compose up -d` never starts a profiled service
 #   whose profile is inactive, so a tenant that leaves the flag off gets no container and no
 #   failed-connection log line, matching `SEARCH=false` in its own env (render-env.mjs,
 #   LOR-397).
@@ -45,7 +45,7 @@ name: librechat
 
 # The compose profile's shared service shape (LOR-641): see the long comment above the `dispatch` service.
 # Every default below is what an inactive profile parses with; a tenant on the compose profile gets the real values
-# from compose.env (`packages/cli/lib/render.mjs`).
+# from compose.env (`src/cli/lib/render.mjs`).
 #
 # Two homes. `ASSISTANT_HOME` is the administrator's: the installer's, the Settings service's, the one that holds the tenant, the
 # credentials, the vault, the rendered state (`secrets.env`, `image`) and the push key. `ASSISTANT_SVC_HOME` is the services': working
@@ -79,7 +79,7 @@ x-identity-mount: &identity-mount ${ASSISTANT_CONFIG_HOME:-/nonexistent}/identit
 x-gate-key-mount: &gate-key-mount ${ASSISTANT_STATE:-/nonexistent}/browser-gate.key:/run/assistant/browser-gate.key:ro
 x-broker-key-mount: &broker-key-mount ${ASSISTANT_STATE:-/nonexistent}/broker.key:/run/assistant/broker.key:ro
 x-settings-records-mount: &settings-records-mount ${ASSISTANT_STATE:-/nonexistent}/settings:/run/assistant/settings:ro
-# LOR-816: the two directories of Unix sockets (`packages/core/agent-sockets.mjs`, `<root>/run/sockets/{agents,memory}` in compose.env), made by the installer and `assistant up` and mounted at their own paths,
+# LOR-816: the two directories of Unix sockets (`src/shared/agent-sockets.mjs`, `<root>/run/sockets/{agents,memory}` in compose.env), made by the installer and `assistant up` and mounted at their own paths,
 # since the daemon resolves a bind's source on the host and the agents guard names the same path. `agents`: dispatch's run channel and model relay and the memory gate's run-token
 # listener, which a coding agent's container is given read-only. `memory`: Hindsight's model relay, which `hindsight-relay` puts on a port of Hindsight's bridge.
 x-agent-sockets-mount: &agent-sockets-mount ${ASSISTANT_AGENT_SOCKETS:-/nonexistent}:${ASSISTANT_AGENT_SOCKETS:-/nonexistent}
@@ -153,7 +153,7 @@ services:
       # dispatch layer, which signs and sends. The VAPID private key never enters this
       # container, which runs third-party MCP servers and a browser (LOR-334).
       - ${ASSISTANT_PUSH_STATE:?set by assistant render}:/app/tenant-push
-      # The tenant's learned skills (LOR-497), read-only: `assistant-skills.service` writes the
+      # The tenant's learned skills (LOR-497), read-only: `skills` service writes the
       # working copy on the host and the head only ever reads it (hot-reloaded, see
       # `DEPLOYMENT_SKILLS_DIR` in librechat.env). A tenant without `features.skills` gets an
       # empty directory the head loads nothing from (`compose.env` names it, `render` creates it).
@@ -248,7 +248,7 @@ services:
     restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
     user: "1000:1000"
     # Off by default (LOR-401): only active when `features.meilisearch` puts `meilisearch` into
-    # `COMPOSE_PROFILES` (`packages/cli/lib/render.mjs`). A profiled service is skipped
+    # `COMPOSE_PROFILES` (`src/cli/lib/render.mjs`). A profiled service is skipped
     # entirely by `docker compose up -d` unless its profile is active, so this is what keeps the
     # container from existing at all for a tenant that leaves the flag off, not just from being
     # reachable.
@@ -284,7 +284,7 @@ services:
     # LOR-411: Google Workspace over MCP, per USER. This container is its own OAuth 2.1
     # authorization server: it registers clients dynamically (DCR), speaks PKCE, and binds each
     # MCP session to the Google account that authorized it, immutably. The tenant-side gate is
-    # `auth.kind: oauth-user` on a server in `tenant.yaml` (packages/core/tenant.mjs's
+    # `auth.kind: oauth-user` on a server in `tenant.yaml` (src/tenant/tenant.mjs's
     # ServerAuthSchema); render.mjs adds the `gws` profile to `compose.env` when any server
     # declares it. No such server, no container - the same "absent, not merely unreachable"
     # posture as the profile above.
@@ -357,9 +357,9 @@ services:
   subscription-proxy:
     # Each person's own Claude and ChatGPT plan, served to the head with no API key (docs/servers/subscription-proxy.md). CLIProxyAPI
     # (router-for-me, MIT), a mirror: never forked, never patched. The tag and the digest move together and are the same string as
-    # `SUBSCRIPTION_PROXY_IMAGE` in packages/core/subscription-proxy.mjs (a test keeps them equal); the upgrade procedure is in the doc.
+    # `SUBSCRIPTION_PROXY_IMAGE` in src/providers/subscription-proxy.mjs (a test keeps them equal); the upgrade procedure is in the doc.
     # Behind the `subscription-proxy` profile, which `features.subscriptionProxy` puts into `compose.env` at render time
-    # (`packages/cli/lib/render.mjs`): it is a container with no systemd unit, on every deploy profile.
+    # (`src/cli/lib/render.mjs`): it is not one of the product's `run-service.mjs` services.
     image: eceasy/cli-proxy-api:v8.0.40@sha256:0a0ed62b20fa48ad9a5321cef1fbe98a6c02237827b04ee30ecceb8fb39b36e0
     container_name: assistant-subscription-proxy
     profiles: [subscription-proxy]
@@ -390,14 +390,14 @@ services:
       - ${ASSISTANT_DATA:?set by assistant render}/subscription-proxy:/auths
 
   # ---------------------------------------------------------------------------------------------
-  # LOR-766: the servers an installation hosts (`hosted` on a server of the tenant file, `packages/core/hosted-servers.mjs`). Each is behind a profile that a hosted
-  # server of that kind turns on at render time (`packages/cli/lib/render.mjs`), and `packages/install/service-spec.mjs` (`HOSTED_CONTAINERS`) is what a test keeps this file equal to.
-  # They publish loopback and nothing else, and the files each reads are rendered under the state directory (`packages/install/render-hosted.mjs`, 0600).
+  # LOR-766: the servers an installation hosts (`hosted` on a server of the tenant file, `src/tenant/hosted-servers.mjs`). Each is behind a profile that a hosted
+  # server of that kind turns on at render time (`src/cli/lib/render.mjs`), and `src/install/service-spec.mjs` (`HOSTED_CONTAINERS`) is what a test keeps this file equal to.
+  # They publish loopback and nothing else, and the files each reads are rendered under the state directory (`src/install/render-hosted.mjs`, 0600).
   # ---------------------------------------------------------------------------------------------
   gws-accounts:
     # The Google accounts of the tenant, each its own process on its own loopback port and pinned to one Google account (docs/servers/gws.md, "Several accounts"). The same image as `gws`
     # (a test keeps both pins equal); what differs is how it runs: `gws` is a per-user OAuth 2.1 authorization server, this is the single-account mode behind a guard that refuses a
-    # call for any other address. The supervisor and the guard are `packages/gws/`, mounted from the product's copy; the accounts are the rendered `gws-accounts.json`.
+    # call for any other address. The supervisor and the guard are `sidecars/gws/`, mounted from the product's copy; the accounts are the rendered `gws-accounts.json`.
     image: ghcr.io/taylorwilsdon/google_workspace_mcp:1.28.0@sha256:56f120ec6d04bcf70176ebd2515572cffd00f3359955d2b0a5ef7437fc0c8856
     container_name: assistant-gws-accounts
     restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
@@ -427,7 +427,7 @@ services:
       # request lines out of `docker logs` (FastMCP hands this level to uvicorn; the workspace server's own lines follow WORKSPACE_MCP_LOG_LEVEL and are unchanged) (LOR-800).
       - FASTMCP_LOG_LEVEL=WARNING
     volumes:
-      - ${ASSISTANT_REPO:?set by assistant render}/packages/gws:/opt/gws:ro
+      - ${ASSISTANT_REPO:?set by assistant render}/sidecars/gws:/opt/gws:ro
       - ${ASSISTANT_STATE:?set by compose.env in the state dir}/gws-accounts.json:/etc/gws/accounts.json:ro
       # The OAuth client file of each account, a copy this container alone is given (never in the head's secrets.env).
       - ${ASSISTANT_STATE}/svc/gws-accounts/credentials:/run/assistant/credentials:ro
@@ -495,7 +495,7 @@ services:
     # telegram-mcp (Apache-2.0) v3.3.1, Telethon over MTProto: each person's own Telegram account, a user session and not a bot (docs/servers/telegram.md). Upstream publishes no image, so
     # compose builds it from the exact commit of that tag the first time it is needed (never a branch: this container holds Telegram logins) and tags it; `ASSISTANT_TELEGRAM_IMAGE`
     # names one built elsewhere. `TELEGRAM_EXPOSED_TOOLS` in the rendered env keeps every tool upstream marks destructive unregistered. One process per person (LOR-937): the supervisor
-    # (`packages/telegram/accounts.py`, mounted from the product's copy) starts upstream's `main.py` for each account of the rendered `telegram/accounts.json` that is signed in, on a port of its own
+    # (`sidecars/telegram/accounts.py`, mounted from the product's copy) starts upstream's `main.py` for each account of the rendered `telegram/accounts.json` that is signed in, on a port of its own
     # and with its own directory of the volume (`/app/data/<account>/`); the gate routes each person's bearer to their own process.
     build:
       context: https://github.com/chigwell/telegram-mcp.git#43e4eb3fee73f53ec491c71aef4fb878c0c57b35
@@ -523,7 +523,7 @@ services:
     mem_limit: 512m
     volumes:
       - telegram-data:/app/data
-      - ${ASSISTANT_REPO:?set by assistant render}/packages/telegram:/opt/telegram:ro
+      - ${ASSISTANT_REPO:?set by assistant render}/sidecars/telegram:/opt/telegram:ro
       - ${ASSISTANT_STATE}/telegram/accounts.json:/etc/telegram/accounts.json:ro
     networks:
       - telegram
@@ -582,7 +582,7 @@ services:
       start_period: 10s
 
   telegram-login:
-    # LOR-782, LOR-937: where each person signs their own Telegram account in from the Connections page. Idle (`signal.pause`): the Settings service runs `packages/telegram/pair.py` in it with `docker exec -i`, through the
+    # LOR-782, LOR-937: where each person signs their own Telegram account in from the Connections page. Idle (`signal.pause`): the Settings service runs `sidecars/telegram/pair.py` in it with `docker exec -i`, through the
     # settings guard, which lets it exec into this project's containers and nothing else, naming the person's session (`TELEGRAM_SESSION_NAME=/app/data/<account>/telegram`) on the command. The same image, user,
     # volume and API id and hash as telegram-mcp, so the session it makes is the one that account's process reads; no published port. The login is made under a session name of its own and
     # moved over the real one only once Telegram accepted it (pair.py), so a login that goes wrong never touches the session a process runs on.
@@ -618,12 +618,12 @@ services:
       start_period: 10s
 
   # ---------------------------------------------------------------------------------------------
-  # The compose profile's services (LOR-641, `deploy.profile: compose`, docs/install.md).
+  # The product's services (LOR-641, docs/install.md).
   #
   # Every service below is one service of the product, each behind a compose profile named after
-  # it: `COMPOSE_PROFILES` in compose.env (written by `assistant render`, `packages/cli/lib/render.mjs`) lists
+  # it: `COMPOSE_PROFILES` in compose.env (written by `assistant render`, `src/cli/lib/render.mjs`) lists
   # the ones the tenant's features enable, and a tenant on any other profile starts none of them. What each
-  # runs is `packages/install/run-service.mjs <name>`: it asks `packages/install/service-spec.mjs`, which a test
+  # runs is `src/install/run-service.mjs <name>`: it asks `src/install/service-spec.mjs`, which a test
   # keeps equal to the unit template, what the command and the environment are for this tenant.
   #
   # Shared by every one of them (the `x-service` block below): the host's network namespace, as the head
@@ -634,7 +634,7 @@ services:
   # one thing everywhere) with the credentials directory laid over it read-only. A service that must
   # write a secret does not exist: the installer makes every credential before the first start.
   #
-  # Three of them reach Docker, each through a guard's socket (`packages/install/docker-guard.mjs`) and
+  # Three of them reach Docker, each through a guard's socket (`src/install/docker-guard.mjs`) and
   # none with the daemon's own: `browser-broker` through `docker-guard` (the calls and container shapes the
   # browser harness makes), `dispatch` through `docker-guard-agents`, `settings` through `docker-guard-settings`
   # (the browser harness's calls and the administration of this project). The guards are the only containers
@@ -646,17 +646,17 @@ services:
     labels:
       com.assistant.inputs: ${ASSISTANT_INPUTS_DISPATCH:-none}
     profiles: [dispatch]
-    command: ["node", "packages/install/run-service.mjs", "dispatch"]
+    command: ["node", "src/install/run-service.mjs", "dispatch"]
     environment:
       <<: *service-env
-      # The coding agents run in containers of their own (packages/harness-local/agent-container.mjs), started through the agents guard, never the
+      # The coding agents run in containers of their own (src/agents/agent-container.mjs), started through the agents guard, never the
       # daemon's own socket, on a network that has no route to the host's loopback. Nothing of the host is reached by an address (a host firewall drops a container's packets to it,
       # LOR-816): the run's channel, and with the subscription proxy and Settings on the agents' model relay (LOR-811, for the run's own token), are Unix sockets in this directory, which each
       # agent's container is given read-only; the memory gate's run-token listener is a socket in it too (below).
       DOCKER_HOST: unix:///run/docker-guard/docker.sock
       ASSISTANT_AGENT_IMAGE: ${ASSISTANT_WORKER_IMAGE:-assistant-worker:latest}
       # LOR-1170: an agent is on the INTERNAL network `assistant-agent-runs`, which has no route out; the only thing with one is that run's egress sidecar, which the supervisor makes on `assistant-agents`
-      # (the route-out bridge) and joins to the internal one (`packages/harness-local/egress-sidecar-container.mjs`).
+      # (the route-out bridge) and joins to the internal one (`src/agents/egress-sidecar-container.mjs`).
       ASSISTANT_AGENT_NETWORK: assistant-agent-runs
       ASSISTANT_AGENT_EGRESS_NETWORK: assistant-agents
       ASSISTANT_AGENT_SOCKETS: ${ASSISTANT_AGENT_SOCKETS:-/nonexistent}
@@ -678,7 +678,7 @@ services:
       - *broker-key-mount
     # The run's channel is how every agent reaches its run: a service that is up and has no listener there is not a service that works (docs/servers/dispatch.md).
     healthcheck:
-      test: ["CMD", "node", "packages/install/socket-health.mjs", "${ASSISTANT_AGENT_SOCKETS:-/nonexistent}/run.sock"]
+      test: ["CMD", "node", "src/install/socket-health.mjs", "${ASSISTANT_AGENT_SOCKETS:-/nonexistent}/run.sock"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -690,7 +690,7 @@ services:
     labels:
       com.assistant.inputs: ${ASSISTANT_INPUTS_ESCALATION:-none}
     profiles: [escalation]
-    command: ["node", "packages/install/run-service.mjs", "escalation"]
+    command: ["node", "src/install/run-service.mjs", "escalation"]
     volumes:
       - *svc-home
       - *tenant-mount
@@ -708,7 +708,7 @@ services:
     labels:
       com.assistant.inputs: ${ASSISTANT_INPUTS_BROWSER_BROKER:-none}
     profiles: [browser-broker]
-    command: ["node", "packages/install/run-service.mjs", "browser-broker"]
+    command: ["node", "src/install/run-service.mjs", "browser-broker"]
     environment:
       <<: *service-env
       # The docker CLI the browser harness shells out to talks to the guard, never to the daemon.
@@ -735,7 +735,7 @@ services:
     labels:
       com.assistant.inputs: ${ASSISTANT_INPUTS_DOCKER_GUARD:-none}
     profiles: [browser-broker]
-    command: ["node", "packages/install/docker-guard.mjs"]
+    command: ["node", "src/install/docker-guard.mjs"]
     environment:
       <<: *service-env
       DOCKER_GUARD_SOCKET: /run/docker-guard/docker.sock
@@ -769,7 +769,7 @@ services:
     networks:
       agents: {}
       agent-runs: {}
-    command: ["node", "packages/install/docker-guard.mjs"]
+    command: ["node", "src/install/docker-guard.mjs"]
     environment:
       HOME: ${ASSISTANT_SVC_HOME:-/nonexistent}
       ASSISTANT_TENANT_DIR: /run/assistant/tenant
@@ -778,7 +778,7 @@ services:
       DOCKER_GUARD_UPSTREAM: /var/run/docker.sock
       ASSISTANT_AGENT_IMAGE: ${ASSISTANT_WORKER_IMAGE:-assistant-worker:latest}
       # LOR-1170: an agent is on the INTERNAL network `assistant-agent-runs`, which has no route out; the only thing with one is that run's egress sidecar, which the supervisor makes on `assistant-agents`
-      # (the route-out bridge) and joins to the internal one (`packages/harness-local/egress-sidecar-container.mjs`).
+      # (the route-out bridge) and joins to the internal one (`src/agents/egress-sidecar-container.mjs`).
       ASSISTANT_AGENT_NETWORK: assistant-agent-runs
       ASSISTANT_AGENT_EGRESS_NETWORK: assistant-agents
       ASSISTANT_AGENT_SOCKETS: ${ASSISTANT_AGENT_SOCKETS:-/nonexistent}
@@ -791,7 +791,7 @@ services:
 
   # LOR-816: a container shaped like a coding agent's, which does nothing but prove the way one reaches the installation. It is on the agents' network with the agents' socket directory
   # read-only at the fixed path and the forwarders an agent's container starts (`agent-entry.mjs`), and its healthcheck asks each channel the installation serves at the loopback address an
-  # agent is given (`packages/install/agent-paths.mjs`, `ASSISTANT_AGENT_PATHS`). The installation's own check reads its health, and `assistant doctor` runs the same program in it and names the path.
+  # agent is given (`src/install/agent-paths.mjs`, `ASSISTANT_AGENT_PATHS`). The installation's own check reads its health, and `assistant doctor` runs the same program in it and names the path.
   # It is the worker image so that it is the same container an agent's is, and has no credential, no worktree and no other mount.
   agents-probe:
     image: ${ASSISTANT_WORKER_IMAGE:-assistant-worker:latest}
@@ -805,7 +805,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     tmpfs: ["/tmp"]
     working_dir: /opt/assistant
-    command: ["node", "packages/harness-local/agent-entry.mjs", "sleep", "infinity"]
+    command: ["node", "src/agents/agent-entry.mjs", "sleep", "infinity"]
     environment:
       ASSISTANT_AGENT_PATHS: ${ASSISTANT_AGENT_PATHS:-run}
     networks:
@@ -813,7 +813,7 @@ services:
     volumes:
       - ${ASSISTANT_AGENT_SOCKETS:-/nonexistent}:/run/assistant/agent-sockets:ro
     healthcheck:
-      test: ["CMD", "node", "packages/install/agent-paths.mjs"]
+      test: ["CMD", "node", "src/install/agent-paths.mjs"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -827,7 +827,7 @@ services:
     <<: *service
     container_name: assistant-docker-guard-monitor
     profiles: [self-monitor]
-    command: ["node", "packages/install/docker-guard.mjs"]
+    command: ["node", "src/install/docker-guard.mjs"]
     environment:
       <<: *service-env
       DOCKER_GUARD_MODE: monitor
@@ -849,7 +849,7 @@ services:
     labels:
       com.assistant.inputs: ${ASSISTANT_INPUTS_BROWSER_LIVE:-none}
     profiles: [browser-live]
-    command: ["node", "packages/install/run-service.mjs", "browser-live"]
+    command: ["node", "src/install/run-service.mjs", "browser-live"]
     volumes:
       - *svc-home
       - *tenant-mount
@@ -865,15 +865,15 @@ services:
     labels:
       com.assistant.inputs: ${ASSISTANT_INPUTS_WEBSEARCH:-none}
     profiles: [websearch]
-    command: ["node", "packages/install/run-service.mjs", "websearch"]
+    command: ["node", "src/install/run-service.mjs", "websearch"]
     volumes:
       - *svc-home
       - *tenant-mount
       - ${ASSISTANT_STATE:-/nonexistent}/svc/websearch/credentials:/run/assistant/credentials:ro
-      # On a plan, the research model's account is named by its prefix, an HMAC under the identity key (packages/core/service-subscription.mjs).
+      # On a plan, the research model's account is named by its prefix, an HMAC under the identity key (src/providers/service-subscription.mjs).
       - *identity-mount
 
-  # LOR-638: the memory gate between every agent and Hindsight (packages/memory/gate.mjs). Reads the real Hindsight key and the head's key from
+  # LOR-638: the memory gate between every agent and Hindsight (src/services/memory-gate/gate.mjs). Reads the real Hindsight key and the head's key from
   # its credentials copy; run tokens live in the services' shared home, where the dispatch service writes them.
   memory-gate:
     <<: *service
@@ -881,11 +881,11 @@ services:
     labels:
       com.assistant.inputs: ${ASSISTANT_INPUTS_MEMORY_GATE:-none}
     profiles: [memory-gate]
-    command: ["node", "packages/install/run-service.mjs", "memory-gate"]
+    command: ["node", "src/install/run-service.mjs", "memory-gate"]
     environment:
       <<: *service-env
       # Besides the loopback, the gate listens on a Unix socket in the agents' directory, for run tokens only (LOR-816: no address of the host, which a firewall drops), and, with the memory
-      # model on a plan, serves Hindsight's model relay (packages/memory/model-relay.mjs) on a socket of the memory directory, which `hindsight-relay` below puts on a port of Hindsight's bridge.
+      # model on a plan, serves Hindsight's model relay (src/services/memory-gate/model-relay.mjs) on a socket of the memory directory, which `hindsight-relay` below puts on a port of Hindsight's bridge.
       ASSISTANT_AGENT_SOCKETS: ${ASSISTANT_AGENT_SOCKETS:-/nonexistent}
       ASSISTANT_MEMORY_SOCKETS: ${ASSISTANT_MEMORY_SOCKETS:-/nonexistent}
       # The voice -> agent map `assistant sync` writes (LOR-934): the gate tags a write with the client of the voice whose agent the head names, one file mounted read-only like the skills service's.
@@ -894,13 +894,13 @@ services:
       - *svc-home
       - *tenant-mount
       - ${ASSISTANT_STATE:-/nonexistent}/svc/memory-gate/credentials:/run/assistant/credentials:ro
-      # The identity key, to compute the prefix of the account given to the memory role (a memory model on a plan: the relay, packages/memory/model-relay.mjs).
+      # The identity key, to compute the prefix of the account given to the memory role (a memory model on a plan: the relay, src/services/memory-gate/model-relay.mjs).
       - *identity-mount
       - *agent-sockets-mount
       - *memory-sockets-mount
       - ${ASSISTANT_STATE:-/nonexistent}/agents.json:/run/assistant/agents.json:ro
     healthcheck:
-      test: ["CMD", "node", "packages/install/socket-health.mjs", "${ASSISTANT_AGENT_SOCKETS:-/nonexistent}/memory.sock"]
+      test: ["CMD", "node", "src/install/socket-health.mjs", "${ASSISTANT_AGENT_SOCKETS:-/nonexistent}/memory.sock"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -908,12 +908,12 @@ services:
 
   # LOR-763: Hindsight, the memory the gate above forwards to, a service of the install itself (docs/servers/hindsight.md). The full image, which carries its
   # own Postgres and local embedders, so the only call it makes outside is the tenant's memory model; pinned by tag and digest, and a test keeps the string
-  # equal to `HINDSIGHT_IMAGE` in packages/memory/hindsight-compose.mjs (the paths the gate and the head's memory page call are checked against 1.2.1: docs/servers/hindsight.md, "Upgrading").
+  # equal to `HINDSIGHT_IMAGE` in src/services/memory-gate/hindsight-compose.mjs (the paths the gate and the head's memory page call are checked against 1.2.1: docs/servers/hindsight.md, "Upgrading").
   # Behind the `hindsight` profile, which `assistant render` turns on with `features.memory` on this profile, next to `memory-gate`.
   # Not on the host's network like the services above, and publishing nothing: it sits on the `memory` bridge at 172.30.6.10, the address the gate and the head's
   # memory page (both on the host's namespace, which routes to a bridge) name; no other machine reaches it. It reaches nothing of the host: its model, where that is a plan, is the
   # `hindsight-relay` below, a neighbour on the bridge. Its configuration is `hindsight.env`, rendered
-  # under the state directory (0600, `packages/memory/hindsight-compose.mjs`); its data, Postgres and all, is the named volume `hindsight-data`.
+  # under the state directory (0600, `src/services/memory-gate/hindsight-compose.mjs`); its data, Postgres and all, is the named volume `hindsight-data`.
   hindsight:
     image: ghcr.io/vectorize-io/hindsight:1.2.1@sha256:d2bc230a714e933affd63753e181a0579328fdcbbc021800a76e0bc7b6e76b31
     container_name: assistant-hindsight
@@ -947,7 +947,7 @@ services:
 
   # LOR-816: where Hindsight reaches a plan. The memory gate's process (the host's network, so the subscription proxy's loopback is its own) serves the memory role's model relay on a
   # Unix socket in the memory directory; this container, a neighbour of Hindsight on the bridge at a fixed address, is given that directory and answers on port 8334 for it
-  # (`packages/install/socket-forward.mjs`, bytes both ways and nothing else). Hindsight is a third party's image and holds no mount and no route to the host: a packet from the bridge to the
+  # (`src/install/socket-forward.mjs`, bytes both ways and nothing else). Hindsight is a third party's image and holds no mount and no route to the host: a packet from the bridge to the
   # host's own address is what a host firewall drops, and this is a packet to a neighbour. Hindsight's container is never touched, so recreating it leaves the path as it was. Only
   # with a memory model on a plan (`render-compose.mjs`, `profilesFor`).
   hindsight-relay:
@@ -962,7 +962,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     tmpfs: ["/tmp"]
     working_dir: /opt/assistant
-    command: ["node", "packages/install/socket-forward.mjs"]
+    command: ["node", "src/install/socket-forward.mjs"]
     environment:
       FORWARD: 8334=${ASSISTANT_MEMORY_SOCKETS:-/nonexistent}/model-relay.sock
     networks:
@@ -971,7 +971,7 @@ services:
     volumes:
       - ${ASSISTANT_MEMORY_SOCKETS:-/nonexistent}:${ASSISTANT_MEMORY_SOCKETS:-/nonexistent}:ro
     healthcheck:
-      test: ["CMD", "node", "packages/install/socket-health.mjs", "${ASSISTANT_MEMORY_SOCKETS:-/nonexistent}/model-relay.sock"]
+      test: ["CMD", "node", "src/install/socket-health.mjs", "${ASSISTANT_MEMORY_SOCKETS:-/nonexistent}/model-relay.sock"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -980,7 +980,7 @@ services:
     mem_limit: 64m
 
   # LOR-768, opt-in (`memory.loopbackPorts` in the tenant file, `docs/servers/hindsight.md`): Hindsight's API and UI on the host's loopback, for the tools of the same machine that already speak
-  # to Hindsight directly. A forwarder on the memory bridge (the services image, `packages/install/tcp-forward.mjs`): docker publishes its two ports on 127.0.0.1 and nothing else, never
+  # to Hindsight directly. A forwarder on the memory bridge (the services image, `src/install/tcp-forward.mjs`): docker publishes its two ports on 127.0.0.1 and nothing else, never
   # 0.0.0.0, and the service pipes them to Hindsight's address. The default ports are a devbox's (8888 and 9999); the render writes the tenant's into compose.env.
   hindsight-loopback:
     image: ${ASSISTANT_SERVICES_IMAGE:-assistant-services:latest}
@@ -994,7 +994,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     tmpfs: ["/tmp"]
     working_dir: /opt/assistant
-    command: ["node", "packages/install/tcp-forward.mjs"]
+    command: ["node", "src/install/tcp-forward.mjs"]
     environment:
       FORWARD: 8888=172.30.6.10:8888,9999=172.30.6.10:9999
     networks:
@@ -1017,7 +1017,7 @@ services:
     labels:
       com.assistant.inputs: ${ASSISTANT_INPUTS_SKILLS:-none}
     profiles: [skills]
-    command: ["node", "packages/install/run-service.mjs", "skills"]
+    command: ["node", "src/install/run-service.mjs", "skills"]
     # The voice -> agent map `assistant sync` writes is in the administrator's state directory, which no service mounts as a directory: this one file is
     # mounted read-only and named by `ASSISTANT_AGENTS_FILE`. The sync rewrites it in place (same inode), and `render` makes it (`{}`) before the first `up`, so
     # the bind source is never a directory the daemon made.
@@ -1038,7 +1038,7 @@ services:
     labels:
       com.assistant.inputs: ${ASSISTANT_INPUTS_WATCH:-none}
     profiles: [watch]
-    command: ["node", "packages/install/run-service.mjs", "watch"]
+    command: ["node", "src/install/run-service.mjs", "watch"]
     volumes:
       - *svc-home
       - *tenant-mount
@@ -1053,7 +1053,7 @@ services:
     labels:
       com.assistant.inputs: ${ASSISTANT_INPUTS_PAGES:-none}
     profiles: [pages]
-    command: ["node", "packages/install/run-service.mjs", "pages"]
+    command: ["node", "src/install/run-service.mjs", "pages"]
     volumes:
       - *svc-home
       - *tenant-mount
@@ -1066,7 +1066,7 @@ services:
     labels:
       com.assistant.inputs: ${ASSISTANT_INPUTS_ROUTINE_NOTIFY:-none}
     profiles: [routine-notify]
-    command: ["node", "packages/install/run-service.mjs", "routine-notify"]
+    command: ["node", "src/install/run-service.mjs", "routine-notify"]
     volumes:
       - *svc-home
       - *tenant-mount
@@ -1080,7 +1080,7 @@ services:
     labels:
       com.assistant.inputs: ${ASSISTANT_INPUTS_ARTIFACTS:-none}
     profiles: [artifacts]
-    command: ["node", "packages/install/run-service.mjs", "artifacts"]
+    command: ["node", "src/install/run-service.mjs", "artifacts"]
     volumes:
       - *svc-home
       - *tenant-mount
@@ -1089,14 +1089,14 @@ services:
       - ${ASSISTANT_ARTIFACTS:-/nonexistent}:/run/assistant/artifacts
 
   # The timer units. A `run-service.mjs` whose service has a schedule loops: it runs the job at each tick and
-  # survives a failed run (packages/install/schedule.mjs, which a test keeps equal to the timer units).
+  # survives a failed run (src/install/schedule.mjs, which a test keeps equal to the timer units).
   budget-guard:
     <<: *service-worker
     container_name: assistant-budget-guard
     labels:
       com.assistant.inputs: ${ASSISTANT_INPUTS_BUDGET_GUARD:-none}
     profiles: [budget-guard]
-    command: ["node", "packages/install/run-service.mjs", "budget-guard"]
+    command: ["node", "src/install/run-service.mjs", "budget-guard"]
     environment:
       <<: *service-env
       ASSISTANT_SUBSCRIPTION_PROXY_PORT: ${ASSISTANT_SUBSCRIPTION_PROXY_PORT:-8331}
@@ -1108,7 +1108,7 @@ services:
       - *push-mount
       - *vapid-mount
 
-  # LOR-784: the hourly reap of finished runs' worktrees (packages/dispatch-mcp/reap.mjs, through reap.sh). A run's supervisor is a process of the
+  # LOR-784: the hourly reap of finished runs' worktrees (src/services/reap/reap.mjs, through reap.sh). A run's supervisor is a process of the
   # dispatch container, and the reaper keeps a worktree whose supervisor is still alive by looking for it in /proc, so this container joins dispatch's
   # process namespace: it sees the same supervisors and nothing else of the host. It mounts what dispatch does for the worktrees and the run records
   # (the services' home) and the tenant, and nothing more: no socket, no push key, no credential.
@@ -1119,7 +1119,7 @@ services:
       com.assistant.inputs: ${ASSISTANT_INPUTS_REAP:-none}
     profiles: [reap]
     pid: "service:dispatch"
-    command: ["node", "packages/install/run-service.mjs", "reap"]
+    command: ["node", "src/install/run-service.mjs", "reap"]
     depends_on:
       dispatch:
         condition: service_started
@@ -1128,7 +1128,7 @@ services:
       - *tenant-mount
       - ${ASSISTANT_STATE:-/nonexistent}/svc/reap/credentials:/run/assistant/credentials:ro
 
-  # LOR-783: the installation's own check (`assistant self-monitor`, once a minute, packages/cli/lib/self-monitor.mjs). It asks the daemon which containers run through the monitor guard's
+  # LOR-783: the installation's own check (`assistant self-monitor`, once a minute, src/services/self-monitor/self-monitor.mjs). It asks the daemon which containers run through the monitor guard's
   # read-only socket, calls the connectors that declare a healthcheck with the keys of its own credential copy, and pushes the owner through the push directory and key the other
   # pushers hold. What it has seen is `state.json` in its own directory, which the Settings service reads. The Docker address and the project name are what only a container needs.
   self-monitor:
@@ -1137,7 +1137,7 @@ services:
     labels:
       com.assistant.inputs: ${ASSISTANT_INPUTS_SELF_MONITOR:-none}
     profiles: [self-monitor]
-    command: ["node", "packages/install/run-service.mjs", "self-monitor"]
+    command: ["node", "src/install/run-service.mjs", "self-monitor"]
     environment:
       <<: *service-env
       ASSISTANT_DOCKER_SOCKET: /run/docker-guard/docker.sock
@@ -1160,14 +1160,14 @@ services:
   # so it needs Docker, but through `docker-guard-settings`'s socket, never the daemon's own (LOR-793). It also holds the
   # compose file and the state directory at their host paths, and writes the tenant directory, so it is the
   # one service whose mounts are not the shared set. Its API is loopback and bearer-only and runs only the
-  # allowlisted steps `packages/settings` defines (packages/install/settings-executor.mjs maps them to compose).
+  # allowlisted steps `src/services/settings` defines (src/install/settings-executor.mjs maps them to compose).
   settings:
     <<: *service
     container_name: assistant-settings
     labels:
       com.assistant.inputs: ${ASSISTANT_INPUTS_SETTINGS:-none}
     profiles: [settings]
-    command: ["node", "packages/install/run-service.mjs", "settings"]
+    command: ["node", "src/install/run-service.mjs", "settings"]
     environment:
       # The administrator's side: its own home, the tenant and the credentials at their real paths. Its renders and `up` mount the product's host copy
       # into the head: that is the tree it names, at its host path.
@@ -1195,7 +1195,7 @@ services:
       - ${ASSISTANT_AGENT_SOCKETS:-/nonexistent}:${ASSISTANT_AGENT_SOCKETS:-/nonexistent}:ro
       - ${ASSISTANT_MEMORY_SOCKETS:-/nonexistent}:${ASSISTANT_MEMORY_SOCKETS:-/nonexistent}:ro
 
-  # LOR-1149: the secrets broker (`packages/broker`): the one process that opens the value of a machine key and hands it out as a short-lived lease to a run, a paired machine or a
+  # LOR-1149: the secrets broker (`src/services/secrets-broker`): the one process that opens the value of a machine key and hands it out as a short-lived lease to a run, a paired machine or a
   # sandbox job that holds a grant. It holds the vault key and the credentials READ-ONLY (never the state directory, never a socket of the agents), the tenant read-only to read the grants
   # from, its own directory under the services' home (the ledger of leases and its audit chain) and the service key the Settings service and dispatch present. It listens on the host's
   # loopback only. It is not given the identity key: it trusts the services that hold its key to say who asks, as the memory gate trusts dispatch for a run's token.
@@ -1205,7 +1205,7 @@ services:
     labels:
       com.assistant.inputs: ${ASSISTANT_INPUTS_SECRETS_BROKER:-none}
     profiles: [secrets-broker]
-    command: ["node", "packages/install/run-service.mjs", "secrets-broker"]
+    command: ["node", "src/install/run-service.mjs", "secrets-broker"]
     environment:
       <<: *service-env
       ASSISTANT_VAULT_KEY_FILE: /run/assistant/vault/vault.key
@@ -1227,7 +1227,7 @@ services:
     labels:
       com.assistant.inputs: ${ASSISTANT_INPUTS_DOCKER_GUARD_SETTINGS:-none}
     profiles: [settings]
-    command: ["node", "packages/install/docker-guard.mjs"]
+    command: ["node", "src/install/docker-guard.mjs"]
     environment:
       <<: *service-env
       DOCKER_GUARD_MODE: settings

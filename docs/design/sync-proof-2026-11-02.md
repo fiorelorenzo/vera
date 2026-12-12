@@ -23,11 +23,11 @@ Each process of a run signed in for itself (the agent sync, the role sync, the c
 ## What changed
 
 - `apps/librechat/api/server/routes/mcp.js`: the reinitialize route calls `MCPConnection.clearCooldown(serverName)` after the 404 for a server that is not configured and before it reconnects (`docs/fork.md`, "Reinitialize is a retry").
-- `packages/core/head-tools.mjs`: the sync's read of a server's tools (it was `toolsOf` inside `sync-agents.mjs`). An empty list is followed by a reinitialize, and a second look at once when the head says it connected, instead
+- `src/tenant/head-tools.mjs`: the sync's read of a server's tools (it was `toolsOf` inside `sync-agents.mjs`). An empty list is followed by a reinitialize, and a second look at once when the head says it connected, instead
   of after a fixed pause; a pause (3 s, then 6 s) only after a reinitialize that did not connect; the error names what the head last answered.
-- `packages/cli/lib/up.mjs`: `up` no longer restarts the head because a container had to be waited for (LOR-798's workaround). It still waits for the containers (the sync should not race them) and still restarts the head before the
+- `src/cli/lib/up.mjs`: `up` no longer restarts the head because a container had to be waited for (LOR-798's workaround). It still waits for the containers (the sync should not race them) and still restarts the head before the
   sync when the head did not start on the config now rendered (the head reads `librechat.yaml` once, when it starts; no reinitialize can add a server).
-- `packages/core/head-session.mjs`: the agent sync, the role sync and the cost audit sign in through it. The access token is kept in `<credentials>/librechat-session` (0600, beside the login it belongs to), and used while its
+- `src/tenant/head-session.mjs`: the agent sync, the role sync and the cost audit sign in through it. The access token is kept in `<credentials>/librechat-session` (0600, beside the login it belongs to), and used while its
   expiry has two minutes or more left and `GET /api/user` says the head still accepts it. A token of another account or head, one nearly expired, or one refused is not used. A directory that cannot be written costs the next process a sign-in.
 
 ## The run

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // LOR-376: rewrites the three brand-bearing tags LibreChat's built `index.html` hardcodes -
 // `<title>`, the description meta, the theme-color meta - from a small JSON file
-// (`packages/core/brand/render-brand.mjs`'s own `patch-index.json`). Runs inside the overlay
+// (`src/render/brand/render-brand.mjs`'s own `patch-index.json`). Runs inside the overlay
 // image's `RUN` step, after the fork's own build has already produced the file, so this never
 // touches the fork's source. Dependency-free on purpose: only `node:fs`, no `npm install` step
 // of its own inside the image build. Idempotent: it replaces the current attribute value with

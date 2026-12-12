@@ -139,14 +139,14 @@ describe('GET /api/tenant/usage', () => {
       process.env.TENANT_MODEL_PROVIDERS = JSON.stringify({
         anthropic: { 'claude-sonnet': { providerId: 'direct', providerKind: 'anthropic' } },
         gateway: {
-          'claude-sonnet': { providerId: 'plan', providerKind: 'omp-gateway' },
-          'claude-haiku': { providerId: 'plan', providerKind: 'omp-gateway' },
+          'claude-sonnet': { providerId: 'plan', providerKind: 'subscription' },
+          'claude-haiku': { providerId: 'plan', providerKind: 'subscription' },
         },
       });
       await request(app).get('/api/tenant/usage');
       expect({ ...mockAggregateUsage.mock.calls[0][0].modelProviders }).toEqual({
         'claude-sonnet': { providerId: 'direct', providerKind: 'anthropic' },
-        'claude-haiku': { providerId: 'plan', providerKind: 'omp-gateway' },
+        'claude-haiku': { providerId: 'plan', providerKind: 'subscription' },
       });
     });
 

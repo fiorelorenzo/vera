@@ -13,7 +13,6 @@ read-only `--dry-run` at the end.
 | a second fresh installation restores it, and the owner signs in and finds them | "4. Restore onto a second fresh installation" |
 | restore refuses a wrong key, and a non-empty installation | "3. Refusals" |
 | the Settings area's backup (the owner only, a directory outside the home, a key shown once) writes a copy the same restore opens | "2. The backup" |
-| the one-time import of a devbox layout reads, and does not change, what it reads, and restores into a fresh installation | "5. The devbox layout" |
 
 ## 1. The installation
 
@@ -103,55 +102,3 @@ What the owner finds on the second installation (`curl` against `127.0.0.1:3080`
   said `updated Assistant agent_...`, not `created`: no duplicate agent.
 
 Not run: the real Hindsight (above), a restore of an `acme`/`tunnel` ingress (the proof used `--ingress none`), and the Backup area in a browser (the client has its own tests; this proof called the routes it talks to).
-
-## 5. The devbox layout, on fixtures
-
-`/fx/home` is a fixture shaped like this box's devbox, with invented content (`tenant vera`, one other tenant in the same git repository, a credentials directory with a `path:` reference to a
-sibling directory, `install.env` naming the credentials, data and push directories, the services' state under `~/.local/state`, `~/.local/share/assistant/vera/skills`, an artifacts directory, a
-database data directory written by a throwaway `mongod` that was stopped cleanly, the three named volumes of the devbox's other projects, two Chrome profiles with caches and a `backups` directory).
-101 files, 187 entries; their digests, names, modification times and modes were recorded before and after.
-
-```
-$ HOME=/fx/home assistant backup --from-devbox --tenant vera --out /out/dev        (a container named hindsight uses the Hindsight volume)
-backup: hindsight is running and writing the files that would be copied: stop it first (docker stop hindsight) for a copy that is whole, or pass --quiesce ...
-
-$ ... --quiesce
-history:tenant ... tree:tenant ... tree:config ... tree:credentials ... tree:credentials-shared ... tree:skills ... tree:artifacts ... tree:push ... tree:state ... tree:svc-state ... tree:data ... mongo:head
-stopping hindsight for the copy
-volume:compose:hindsight-data: 0.1 MiB
-starting hindsight again
-volume:extra:openwa-data ... volume:extra:telegram-data ... profile:chrome:personal ... profile:chrome:scratch
-Backup written: /out/dev/assistant-vera-20261101T055919Z.asbk (0.3 MiB, 17 entries).
-
-$ diff before after            contents: identical (101 files); names, mtimes and modes: identical (187 entries)
-```
-
-The database was dumped from a **copy** of the fixture's data directory (the fixture has no running database container), opened by a throwaway `mongo:8.0.20`; the scratch directory and the
-container were removed.
-
-Restore onto a fresh installation (`install.sh --features full --id vera --skip-up`: at the time of this proof `--skip-up` still started the head and its database; it now starts nothing, and restore starts the database itself when it has to ask whether the installation is empty. `--features full` is what gives the tenant a browser, so that the profile volumes have somewhere to go):
-
-```
-restoring history:tenant ... tree:tenant ... tree:config ... tree:credentials ... tree:credentials-shared ...
-the restored tenant's deployment profile is tunnel, not compose: it is not rendered
-restoring tree:skills ... tree:artifacts ... tree:push ... tree:state ... tree:svc-state ... tree:data ... mongo:head ... volume:... profile:chrome:personal ... profile:chrome:scratch
-the restored tenant is not on the compose profile (it is the devbox's): nothing was started. Make the tenant a compose install (...)
-Restored 17 parts of tenant vera.
-```
-
-Found afterwards: the tenant file is the devbox's (`harness: local`, `profile: tunnel`); its git log is the fixture's two commits plus `restore: the tenant as it was backed up` (the uncommitted line
-of the working tree), with **no** commit or file of the other tenant; the vault, identity and audit keys, the inbox token and the push key are the devbox's; the credentials directory holds the
-installation's own credentials **and** the devbox's `jwt-secret.secret` (`devbox-jwt-secret`) and `personal/linear.pat` under the shared credentials directory (mode 0700); the services' state is under
-`home/.local/state` (`agent-escalation`, `assistant/vera/{watch,pages,skills,routine-notify...}`); skills, artifacts, push, images and uploads are in place; `librechat_hindsight-data`,
-`librechat_openwa-data` and `librechat_telegram-data` carry the markers and the digests of the devbox volumes (`fdb6dbdc69dc7d20` for the Hindsight stand-in's blob), labelled as compose volumes; the
-two Chrome profiles are volumes `assistant-browser-vera--personal--profile` and `--scratch--profile` with the made-profile labels, `Default/Cookies` intact, owner uid 10001, and the caches left out;
-the database holds the fixture's conversation, message and account (`A devbox conversation`, `hello from the devbox`, `owner@example.test`).
-
-A first attempt found two defects that this branch fixes: the helper container mounted a volume at `/data`, where the database image declares volumes of its own (refused with a read-only
-mount error), and the imported profile came out owned by uid 1000, not the browser's 10001 (`tar --owner` does not apply to extraction).
-
-## 6. The real devbox layout, read-only
-
-`assistant backup --from-devbox --tenant <this box's tenant> --dry-run` on this box lists what a backup would hold, from the real layout, and touches nothing: the history, the tenant, config,
-credentials and the shared credential files, skills, artifacts, push, state, the services' state, data, the database, the three volumes (and the containers that use them) and six Chrome
-profiles. No archive was written from the live directories.

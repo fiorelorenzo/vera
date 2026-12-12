@@ -34,7 +34,7 @@ servers:
     memory: personal                # one memory archive per person, the gate binds it
 ```
 
-Every field has metadata in `packages/core/tenant-fields.mjs` (label, help in Italian and English, group, restart
+Every field has metadata in `src/tenant/tenant-fields.mjs` (label, help in Italian and English, group, restart
 class). What the schema refuses: an `access` block with no `owner`; a role or `member` naming a voice or connector the
 tenant does not have; `grants` on the `admin: true` role (it holds everything); `servers[].owner`
 on a service of the installation (`dispatch`, `escalation`, a memory server, `skills`, `watch`, `pages`, `artifacts`), or
@@ -49,14 +49,14 @@ two people apart. So the head says who is calling, in one header, signed:
 x-assistant-identity: v1.<base64url {uid, email, iat, exp, aud?}>.<base64url HMAC-SHA256(identity.key, "v1." + claims)>
 ```
 
-`packages/core/identity.mjs` signs and verifies it (`verifyIdentity` never throws; a missing, malformed, forged,
+`src/secrets/identity.mjs` signs and verifies it (`verifyIdentity` never throws; a missing, malformed, forged,
 expired, future or wrong-audience value is a refusal). The key is `<config home>/identity/<tenant id>.key` (0600 in a 0700 directory, 32 random bytes, beside the credentials and not in the
-state directory, because the worker permission policy treats the config home as a credential store; created by `assistant render` through a temp file and a link so a race never leaves an empty key, never rotated or overwritten by it, `packages/core/identity-key.mjs`), written into the head's
+state directory, because the worker permission policy treats the config home as a credential store; created by `assistant render` through a temp file and a link so a race never leaves an empty key, never rotated or overwritten by it, `src/secrets/identity-key.mjs`), written into the head's
 `secrets.env` as `ASSISTANT_IDENTITY_KEY` and read per request by every host service. A lifetime is at most 300
 seconds (the head signs a fresh value per request, 60 s by default). A user id in a request body, a query string, a
 tool argument or an MCP `_meta` is never read: the model and a page can name any user, and cannot sign one.
 
-The role is **not** in the header. It is resolved from the tenant file by email (`packages/core/capabilities.mjs`):
+The role is **not** in the header. It is resolved from the tenant file by email (`src/tenant/capabilities.mjs`):
 
 1. the owner (`access.owner`) and the members of the role marked `admin: true` are administrators: every capability,
    voice and connector, except the ones that belong to one person (below);
@@ -105,7 +105,7 @@ personal voice, or a voice for his own client work, on an installation he shares
 The three additions (LOR-770) are one switch each, per role, in the Settings area (People and roles, "What they can do"). Today's grants already
 hold them, so no installation loses anything: `settings.write` holds all three (whoever may change the connectors may add one) and `browser.use`
 holds `browsers.add` (a person who uses their own profiles has always made them). A role that has either is shown with those switches ticked and
-fixed, naming the grant that holds them; one that has neither ticks them on their own. The rule is `IMPLIED` in `packages/core/capabilities.mjs`
+fixed, naming the grant that holds them; one that has neither ticks them on their own. The rule is `IMPLIED` in `src/tenant/capabilities.mjs`
 (the head's `tenantAccess.js` carries the same table, and its test compares the two on the same fixture). Taking profile creation from a role
 that holds `browser.use` is not possible: `browser.use` still holds it. `dispatch.use` holds `repositories.add` the same way (LOR-940).
 
@@ -114,7 +114,7 @@ that holds `browser.use` is not possible: `browser.use` still holds it. `dispatc
 them). `canUseVoice` and `canUseConnector` answer for a role's `voices` and `connectors`.
 
 A role's `connectors` list the OUTSIDE services a person's assistant may use (Linear, a mailbox, the web, memory). The installation's own
-services are not on it, because something else already decides who reaches them (`packages/core/service-servers.mjs`, rendered into
+services are not on it, because something else already decides who reaches them (`src/tenant/service-servers.mjs`, rendered into
 `TENANT_ACCESS` as `serviceServers`, read by `canUseConnector` and the head's `canReachConnector`): `dispatch` follows `dispatch.use`,
 `skills` and `artifacts` follow the section of the same name, `watch`,
 `pages` and `escalation` reach everyone (each keeps one record per person). A browser mount is not on the list either: it names its owner
@@ -145,7 +145,7 @@ section, which is what everyone saw before, so a tenant that names none changes 
 admin role see everything (`sections` on the admin role is refused). Chats, the browser panel (`browser.use`) and the task tray
 (`dispatch.use`) are not sections.
 
-Each role and `access.member` also carry `approval` (LOR-1120): `maxMode`, the most permissive approval mode (omp's `always-ask-cached`, `always-ask`, `write`, `yolo`) its people may choose for their own assignments, and `allowPatterns: false` to take away the shell commands they could list as never asking. Unset, nothing is held back; on the admin role it is refused (an administrator holds no bound). A person sets their own from their own settings page and the role only bounds it (`capabilities.mjs`, `accessOf().approval`; `packages/core/approval.mjs`); `docs/servers/settings.md`, "Approval of assignments". `capabilities.mjs` (`sectionsOf`, `canSee`) is the one rule; the head mirrors it
+Each role and `access.member` also carry `approval` (LOR-1120): `maxMode`, the most permissive approval mode (omp's `always-ask-cached`, `always-ask`, `write`, `yolo`) its people may choose for their own assignments, and `allowPatterns: false` to take away the shell commands they could list as never asking. Unset, nothing is held back; on the admin role it is refused (an administrator holds no bound). A person sets their own from their own settings page and the role only bounds it (`capabilities.mjs`, `accessOf().approval`; `src/tenant/approval.mjs`); `docs/servers/settings.md`, "Approval of assignments". `capabilities.mjs` (`sectionsOf`, `canSee`) is the one rule; the head mirrors it
 (`tenantAccess.js`, cross-checked by a spec).
 
 Each role and `access.member` also carry `models` (LOR-699): the models, as `<provider id>/<model id>`, that its people may pick besides their
@@ -222,7 +222,7 @@ a member's voice behaves like the owner's.
 **Team skills and personal skills (LOR-707, LOR-708).** Two more kinds of skill sit beside the product's and a person's own, and
 neither is the owner's. The **team's skills** are written by an administrator from the Settings area (`settings.write`, through the
 skills service, `docs/skills.md`) into `<working copy>/team`, which `DEPLOYMENT_SKILLS_DIR` lists: every person and every voice resolves them. A **personal
-skill** is a skill of the head's own skills page (which, in a tenant of this product, writes the person's library; the database ones are copied there by the cutover, `docs/skills.md`):
+skill** is a skill of the head's own skills page (which, in a tenant of this product, writes the person's library, `docs/skills.md`):
 
 - creating, importing and editing one is the `skills.create` capability of the person's role (`requireSkillCreate`, a 403
   `CAPABILITY_NOT_GRANTED` naming it, and `canCreateSkill` for the agent's own authoring tool). It is off for `access.member` and
@@ -257,7 +257,7 @@ edit or remove to anyone but an administrator.
 
 ## Who owns a record
 
-`packages/core/scope.mjs`. A caller comes from the header (`callerFromHeaders`; `authorize` adds the capability
+`src/tenant/scope.mjs`. A caller comes from the header (`callerFromHeaders`; `authorize` adds the capability
 check). A request with no identity is a 401, a record belongs to the user it was stamped with, and **a record with no stamp
 belongs to the owner**: that is the whole migration of an installation that grows users (nothing is rewritten). An
 administrator does not read another person's records, and not even the owner reaches a server that has another
@@ -288,7 +288,7 @@ one and 200 to the owner's signed identity.
 ## Pages and artifacts
 
 Both are services of the installation (`servers[].owner` is refused on them) that keep a person's documents, so both read the person
-from the signed header (`packages/core/service-access.mjs`: the one place `authorize`, `owns` and `stamp` are bound to the tenant and
+from the signed header (`src/tenant/service-access.mjs`: the one place `authorize`, `owns` and `stamp` are bound to the tenant and
 the key), on every call, and never from a body, an argument or `_meta`. A call with no identity, a forged one or one
 minted for another audience is a 401 (an MCP tool answers an error), and a document that is not the caller's is "not found" in every
 call, with the answer an id that never existed gets.
@@ -385,7 +385,7 @@ for the first administrator and for an operator at a shell; without an account `
 
 ## Head side (the fork, not changed here; lands with the fork import)
 
-1. `api/server/services/tenantIdentity.js`: `identityHeaders(user, { aud })`, HMAC as `identity.mjs` (uid, email, 60 s), key `ASSISTANT_IDENTITY_KEY`, cross-checked by a spec against `packages/core/identity.mjs`.
+1. `api/server/services/tenantIdentity.js`: `identityHeaders(user, { aud })`, HMAC as `identity.mjs` (uid, email, 60 s), key `ASSISTANT_IDENTITY_KEY`, cross-checked by a spec against `src/secrets/identity.mjs`.
 2. (**landed**, `docs/fork.md`) `TenantDispatchClient`, `TenantEscalationClient`, `tenantRuns.js`, `tenantBrowser.js` (live stream and pictures, aud `browser-live`; handoffs, aud `dispatch`): take `req.user` and send the header on every call; remove the "runs carry no owner" note.
 3. MCP transport: replace `{{ASSISTANT_IDENTITY:<aud>}}` in a server's headers with a freshly signed value per request (custom fetch on the streamable-http transport; a connection outlives a 60 s token); `{{ASSISTANT_USER_BANK}}` in a server URL, in `TENANT_MEMORY_URL` and in the memory page route, from `bankFor`. **Landed for MCP mounts** (`docs/fork.md`, "Several users: identity on MCP calls, roles and the hook context"): both placeholders resolve in `processMCPEnv` for the session's user, and a connection recomputes the identity header on every request (`MCPConnection.tenantHeaders`) instead of keeping the one it was built with. `bankOf` (`tenantAccess.js`) is what `TENANT_MEMORY_URL` and the memory page route call; the page route is wired by the routes change (`tenantBank.js`).
 4. (**landed**) The PreToolUse hook context gets `userEmail`; the resume path for `/browser-gate/chat-decision` signs the answering user (aud `escalation`).

@@ -67,7 +67,7 @@ servers:
    Google login, not LibreChat's `/api/auth/openid/callback`, which LOR-400 already registered).
    Other Google settings: none needed beyond enabling the Workspace APIs the tool set uses.
 2. `<clients dir>/<tenant>/google-mcp-client-id.secret` and
-   `google-mcp-client-secret.secret` (or the tenant's `deploy.credentialRoot`), mode 0600,
+   `google-mcp-client-secret.secret`, mode 0600,
    matching the `clientIdRef`/`clientSecretRef` names.
 3. The state directory the container writes into must belong to uid 1000 before first boot:
    `install -d -o 1000 -g 1000 <ASSISTANT_DATA>/gws`. Measured the failure the other way: a
@@ -94,7 +94,7 @@ Upstream's multi-user mode is its flagship feature and its maintainer asserts it
 (closed as completed in upstream issue #162, an unreproduced report of cross-user bleed);
 this repo does not take that on trust for a connector that hands twenty people's inboxes to a
 model. The connector ships DISABLED in a client's `tenant.yaml` (the block is commented
-out, the fixture in `packages/core/tenant.acme.fixture.yaml` carries the live shape so every
+out, the fixture in `src/tenant/tenant.acme.fixture.yaml` carries the live shape so every
 renderer is proven against it) until this runbook passes end to end with two real accounts.
 Uncommenting the server block IS turning the connector on.
 
@@ -148,7 +148,7 @@ act gated by the eight steps above.
 ## Several accounts, run by the install (LOR-766)
 
 A person with more than one Google account (a personal one, a client's, a shared mailbox) gives each its own server, the shape the single-account servers above have always had, and has the install run them. A server of the tenant file that says
-`hosted: { kind: google-workspace }` is one account, served by the `gws-accounts` compose service (`deploy/compose/compose.yml`; `packages/gws/`):
+`hosted: { kind: google-workspace }` is one account, served by the `gws-accounts` compose service (`deploy/compose/compose.yml`; `sidecars/gws/`):
 
 ```yaml
 servers:
@@ -168,7 +168,7 @@ servers:
     # ... as above, its own client file and port
 ```
 
-- **One process per account.** The container's entrypoint (`packages/gws/accounts.py`) starts one `guard.py` per `hosted` server, on the port of the server's url (127.0.0.1, 1024 and up, never 8780, a port another hosted server or the install already has), with the
+- **One process per account.** The container's entrypoint (`sidecars/gws/accounts.py`) starts one `guard.py` per `hosted` server, on the port of the server's url (127.0.0.1, 1024 and up, never 8780, a port another hosted server or the install already has), with the
   account's own OAuth client in that process's environment only (never a file, argv or the parent's environment) and its own store, `data/gws-accounts/<server name>/{credentials,logs}`. A process that dies is started again with a growing delay; the others are not touched.
   The Google client is the JSON Google gives (`installed` or `web`); it reaches the container as a copy of its own (`<state>/svc/gws-accounts/credentials`), and it is a file name, not a `credentials:` entry, so `secrets.env` and the head never hold it. A file made from the Settings
   area is sealed by the vault under `<tenant>/<file name>` (as a `credentials:` entry's is under `<tenant>/<name>`) and opened by the render, on the administrator's side, only for that copy.
@@ -243,7 +243,7 @@ way. A message is still forwarded whole with `forward_message_id` and `include_f
 ## Upgrade procedure
 
 Move the tag and the digest together in `deploy/compose/compose.yml` (the image line is
-`1.28.0@sha256:56f120...`), re-run `packages/cli/compose.test.mjs`, and re-run steps 4, 7 and 8
+`1.28.0@sha256:56f120...`), re-run `src/cli/compose.test.mjs`, and re-run steps 4, 7 and 8
 of the runbook before pushing the tenant's stack - those three are the ones that would catch a
 session-store regression, which is the only class of upstream change that can silently undo
 isolation.

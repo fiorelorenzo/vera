@@ -11,8 +11,7 @@ export type ProviderKind =
   | 'bedrock'
   | 'vertex'
   | 'openai-compatible'
-  | 'subscription'
-  | 'omp-gateway';
+  | 'subscription';
 
 type Spec = {
   /** LibreChat's built-in endpoint the kind renders, or `null` for a custom endpoint named by the provider's id. */
@@ -62,12 +61,6 @@ export const KIND_SPEC: Record<ProviderKind, Spec> = {
     baseURL: 'refused',
     region: 'refused',
   },
-  'omp-gateway': {
-    endpoint: 'anthropic',
-    credential: 'OMP_GATEWAY_TOKEN',
-    baseURL: 'refused',
-    region: 'refused',
-  },
 };
 
 /**
@@ -93,7 +86,7 @@ export const SERVICE_IDS = [
 ] as const;
 export type ServiceId = (typeof SERVICE_IDS)[number];
 
-/** The kinds a person may add from the page, in the order they are offered. `omp-gateway` is the operator's. */
+/** The kinds a person may add from the page, in the order they are offered. */
 export const ADDABLE_KINDS: readonly ProviderKind[] = [
   'anthropic',
   'openai',
@@ -110,17 +103,10 @@ export const KIND_OPTIONS: readonly KindOption[] = ADDABLE_KINDS.flatMap((kind):
   kind === 'subscription' ? SERVICES.map((service) => ({ kind, service })) : [{ kind }],
 );
 
-/** The kinds nobody adds or removes the identity of from the page: listed, with their models and label editable. */
-export const MANAGED_KINDS: readonly ProviderKind[] = ['omp-gateway'];
-
 /** Kinds that render LibreChat's one built-in `anthropic` endpoint: at most one provider of them exists. A Claude plan is not one of them. */
-export const ANTHROPIC_IDENTITY_KINDS: readonly ProviderKind[] = [
-  'anthropic',
-  'vertex',
-  'omp-gateway',
-];
+export const ANTHROPIC_IDENTITY_KINDS: readonly ProviderKind[] = ['anthropic', 'vertex'];
 
-/** Whether a provider renders LibreChat's one built-in `anthropic` endpoint: the three kinds above. */
+/** Whether a provider renders LibreChat's one built-in `anthropic` endpoint: the two kinds above. */
 export const rendersBuiltInAnthropic = (provider: { kind?: unknown }): boolean =>
   (ANTHROPIC_IDENTITY_KINDS as readonly unknown[]).includes(provider.kind);
 

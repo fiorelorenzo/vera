@@ -133,7 +133,7 @@ export type KindBlock = 'present' | 'shared' | null;
 
 export function kindBlock(kind: ProviderKind, providers: readonly Provider[]): KindBlock {
   if (isSingleton(kind) && providers.some((provider) => provider.kind === kind)) return 'present';
-  // Anthropic, Vertex and the omp gateway render the one built-in `anthropic` endpoint, so they exclude each other. A plan is a custom
+  // Anthropic and Vertex render the one built-in `anthropic` endpoint, so they exclude each other. A plan is a custom
   // endpoint, so it never blocks nor is blocked.
   if (rendersBuiltInAnthropic({ kind }) && providers.some(rendersBuiltInAnthropic)) return 'shared';
   return null;

@@ -1,0 +1,32 @@
+// What a pay-per-use provider billed each person over a period, read from the head's `transactions` ledger (LOR-706). The same rows
+// and the same dollars as `GET /api/tenant/usage` (a credit row is never a spend; a million credits is a dollar; a subscription's rows
+// are what a plan covered, not what was billed). Throws when the database cannot be read: the caller logs `unmeasured`, never a
+// zero in its place.
+import { mongoUri } from "../shared/mongo-uri.mjs";
+
+const CREDITS_PER_USD = 1e6;
+const SUBSCRIPTION_KINDS = ["subscription"];
+
+/** The aggregation: billable US dollars per user over `[from, to)`. Exported for the test. */
+export function spendPipeline(from, to) {
+  return [
+    { $match: { createdAt: { $gte: from, $lt: to }, tokenType: { $in: ["prompt", "completion"] }, providerKind: { $nin: SUBSCRIPTION_KINDS } } },
+    { $group: { _id: "$user", credits: { $sum: { $abs: "$tokenValue" } } } },
+  ];
+}
+
+/**
+ * @param {{ from: Date, to: Date }} period
+ * @param {{ uri?: string, connect?: (uri: string) => Promise<{ connect: () => Promise<unknown>, db: () => any, close: () => Promise<void> }> }} [deps]
+ * @returns {Promise<Array<{ userId: string, costUsd: number }>>}
+ */
+export async function readSpend({ from, to }, { uri = mongoUri(), connect = async (u) => new (await import("mongodb")).MongoClient(u, { serverSelectionTimeoutMS: 10_000 }) } = {}) {
+  const client = await connect(uri);
+  try {
+    await client.connect();
+    const rows = await client.db().collection("transactions").aggregate(spendPipeline(from, to)).toArray();
+    return rows.filter((row) => row._id != null).map((row) => ({ userId: String(row._id), costUsd: row.credits / CREDITS_PER_USD }));
+  } finally {
+    await client.close();
+  }
+}

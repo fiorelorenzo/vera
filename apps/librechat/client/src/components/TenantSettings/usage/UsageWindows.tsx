@@ -52,7 +52,6 @@ export const WINDOW_NAMES: Record<string, TranslationKeys> = {
 };
 
 const KIND_NAMES: Record<string, TranslationKeys> = {
-  'omp-gateway': 'com_ui_usage_kind_omp',
   'api-key': 'com_ui_usage_kind_api_key',
 };
 

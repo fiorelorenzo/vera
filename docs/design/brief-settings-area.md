@@ -83,7 +83,7 @@ the key (typed once, never rendered back, with a Test), then done, which gives i
 roles; a repeated sign-in to an account someone else holds asks "keep it, or give it to me instead". `?area=accounts`, `?area=usage` (the alert push) and
 `?area=agents` open this area, the last three scrolled to their part. The files are `areas/Models.tsx`, `models/` (`AccountsTable`, `ModelsTable`, `AgentsTable`,
 `Strip`, `GivenTo`, `PeoplePicker`, `Grid`, `AddDialog`, `AddKeySteps`, `AddPlanDone`, `ProviderEditor`, `pool.ts` for the rules, `kinds.ts`, the facts of each kind
-copied from `packages/core/model-providers.mjs`, `ops.ts`), `accounts/` and `usage/` (the same components as the person's own Account settings) and
+copied from `src/providers/model-providers.mjs`, `ops.ts`), `accounts/` and `usage/` (the same components as the person's own Account settings) and
 `useAgents.ts`.
 
 **Persone e ruoli.** The owner, each role as a card (members, what they can do as a checklist of ten capabilities in words (`skills.create` lets a role write personal skills, LOR-708; the last three, LOR-770, are adding a supported connector, adding a connector by its address and adding a browser profile, ticked and fixed with the grant that holds them when the role has `settings.write` or `browser.use`), which

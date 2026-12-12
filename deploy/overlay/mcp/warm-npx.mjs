@@ -1,4 +1,4 @@
-// LOR-1161: fetches, once, while the head's image is built, the packages a tenant's `npx` servers run (`packages/core/stdio-pin.mjs`'s `npxPackageSets`, written by `stage.mjs` as
+// LOR-1161: fetches, once, while the head's image is built, the packages a tenant's `npx` servers run (`src/shared/stdio-pin.mjs`'s `npxPackageSets`, written by `stage.mjs` as
 // `build/npx-packages.json`). `npx -y name@1.2.3` looks for the package in `~/.npm/_npx/<hash of the specs>` and installs it there when it is missing; with it in the image, a head
 // (the running one, the next one an update starts beside it, a restart) finds it and starts the server with no download or install (npm still reads the package's metadata, a read), so two starts never write into one cache.
 // `npm exec --package=<spec> -- <command>` names the same directory `npx -y <spec>` does (measured with npm 10: the same hash), which is what makes the copy the one the server finds.

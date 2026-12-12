@@ -434,9 +434,6 @@ describe('personal skills over the skills service’s library (LOR-920)', () => 
   });
   const realFetch = global.fetch;
   let fetchMock;
-  /** What the service says about the person's database skills; `list` is its answer to `GET /v1/library/skills`. */
-  let copyComplete;
-
   beforeEach(() => {
     process.env.TENANT_ACCESS = JSON.stringify(ACCESS);
     // wired to the service the way a rendered head is: its address, the bearer, the people directory the head reads, the identity key
@@ -445,11 +442,10 @@ describe('personal skills over the skills service’s library (LOR-920)', () => 
     process.env.DEPLOYMENT_SKILLS_PEOPLE_DIR = '/people';
     process.env.ASSISTANT_IDENTITY_KEY = 'i'.repeat(48);
     process.env.TENANT_VOICE_AGENTS = JSON.stringify({ agent_a: 'chat', agent_b: 'work' });
-    copyComplete = false;
     fetchMock = jest.fn(async (url, init) => {
       const { pathname } = new URL(url);
       if (init.method === 'GET' && pathname === '/v1/library/skills') {
-        return answer(200, { skills: [], databaseCopy: { complete: copyComplete } });
+        return answer(200, { skills: [] });
       }
       if (init.method === 'GET') {
         return answer(404, { ok: false, code: 'not_found', message: 'no such skill' });
@@ -547,10 +543,10 @@ describe('personal skills over the skills service’s library (LOR-920)', () => 
     expect(await runInTenant(async () => Skill.countDocuments({}))).toBe(0);
   });
 
-  it('keeps reading a person’s database skills until the service says they are copied, then reads them no more', async () => {
+  it('reads a person’s database skills no more once the library is wired', async () => {
     // written before the library was wired: the database holds a skill of Wren and one of the boss
     delete process.env.TENANT_SKILLS_URL;
-    const wrenId = await wrenWritesOne();
+    await wrenWritesOne();
     as('boss');
     const bossId = (
       await request(app)
@@ -559,11 +555,6 @@ describe('personal skills over the skills service’s library (LOR-920)', () => 
     ).body._id;
     process.env.TENANT_SKILLS_URL = 'http://127.0.0.1:8330';
 
-    as('wren');
-    expect(names(await request(app).get('/api/skills'))).toEqual(['wrens-checklist']);
-    expect((await request(app).get(`/api/skills/${wrenId}`)).status).toBe(200);
-
-    copyComplete = true;
     as('boss');
     expect(names(await request(app).get('/api/skills'))).toEqual([]);
     expect((await request(app).get(`/api/skills/${bossId}`)).status).toBe(404);
@@ -573,11 +564,6 @@ describe('personal skills over the skills service’s library (LOR-920)', () => 
     ).toBe(404);
     expect((await request(app).delete(`/api/skills/${bossId}`)).status).toBe(404);
     expect((await runInTenant(async () => Skill.findById(bossId).lean())).body).toBe('# Checklist');
-    // the service was asked for the boss, as the boss
-    const asked = fetchMock.mock.calls
-      .filter(([, init]) => init.method === 'GET')
-      .map(([, init]) => claimsOf(init).email);
-    expect(asked).toContain('personal-boss@example.com');
   });
 
   it('is exactly the database page when the service is not wired, with the tenant layer on', async () => {

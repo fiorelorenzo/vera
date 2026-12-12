@@ -47,7 +47,7 @@ the server write at the resume route, and the client page.
 There are two gates and only one of them logs. This brief is about the one that does not.
 
 - **The browser gate already has a decision log (LOR-514, Done).**
-  `packages/escalation/decision-log.mjs` appends one JSONL row per decision to
+  `src/services/escalation/decision-log.mjs` appends one JSONL row per decision to
   `~/.local/state/agent-escalation/browser-decisions.jsonl` (0600, no argument values, an
   `initiator` the tool call cannot set). It covers calls that go through the browser shim and the
   escalation service, and nothing else. On the live box that file does not exist yet (the state

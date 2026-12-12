@@ -34,7 +34,7 @@ is `POST /artifacts/<id>/seen`, with its own key. There is still one store and o
 **Decision: the corpus command does not write the store directly any more.** It is a thin client of the HTTP API
 and fails with a clear message when the service does not answer. A second writer in another language would
 duplicate the validation, the thumbnail, the size cap and the seen mark, and would race the sweep. The cost is
-that publishing needs the unit running, which `assistant doctor` checks.
+that publishing needs the service running, which `assistant doctor` checks.
 
 ## Whose an artifact is
 
@@ -123,7 +123,7 @@ key's file is a credential like the others: a worker's permission policy asks be
 `features.artifacts` turns on the `artifacts` compose service.
 The tenant file refuses to load with the flag on and no `ARTIFACTS_API_KEY` credential, no `artifacts` server
 entry (`http://127.0.0.1:<port>/mcp`, header auth on `ARTIFACTS_API_KEY`, healthcheck `list_artifacts`), or an
-entry whose `writeTools` lacks `close_artifact`. The unit's port is the entry's port (default 8327); the
+entry whose `writeTools` lacks `close_artifact`. The service's port is the entry's port (default 8327); the
 directory, retention days and size cap come from the tenant's `artifacts:` block.
 
 ```yaml
@@ -148,7 +148,7 @@ artifacts:            # all optional
 ```
 
 The rendered mount also carries `x-assistant-identity: {{ASSISTANT_IDENTITY:artifacts}}`, which the head fills per
-request. The unit and the compose service read the tenant (`ASSISTANT_TENANT_DIR`) and the identity key (`<config home>/identity/<tenant>.key`,
+request. The service reads the tenant (`ASSISTANT_TENANT_DIR`) and the identity key (`<config home>/identity/<tenant>.key`,
 mounted read-only into the compose service) per call, so an access change shows without a restart of the service; restart it after an access change,
 as for the other services.
 
@@ -361,7 +361,7 @@ would be a new behaviour on something already published.
 
 ## The push
 
-`packages/escalation/artifacts-watch.mjs` watches the same directory, so a publish through the service is pushed
+`src/services/escalation/artifacts-watch.mjs` watches the same directory, so a publish through the service is pushed
 once, keyed on the slug and `createdAt`, and a close clears the notification. A seen mark rewrites the manifest
 but neither its slug nor its `createdAt`, so it never pushes again. A test publishes through the service and runs
 the watcher over the result.
@@ -431,7 +431,7 @@ valid UTF-8.
 
 The page is written by an agent and its script runs while the thumbnail is made, so headless Chrome is started
 with every host name resolving to nothing and every request sent to a proxy that is not there (loopback included,
-so the box's own services are unreachable), a throwaway profile and its sandbox on; the unit runs with
-`NoNewPrivileges` and the other cheap `Protect*` and `Restrict*` directives that leave Chrome's user-namespace
+so the box's own services are unreachable), a throwaway profile and its sandbox on; the service's container runs with
+`no-new-privileges`, which leaves Chrome's user-namespace
 sandbox alone. JavaScript stays on, so a page that draws itself with a script still gets a picture. The render
 happens before the store's lock is taken: a slow one (up to 60 s) holds up only its own publish.

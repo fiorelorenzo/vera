@@ -22,20 +22,20 @@ graph TD
         Other["gws-*, linear-*, jira-acme,<br/>slack-acme, meetings, staffhub-acme"]
     end
     subgraph worker["Coding agents"]
-        DispatchMod["packages/dispatch-mcp/dispatch.mjs"]
-        WorkerRunnerAdapter["packages/harness-local/tenant-runner.mjs<br/>worker-runner.mjs + worker-supervisor.mjs, run-guards.mjs"]
+        DispatchMod["src/services/dispatch/dispatch.mjs"]
+        WorkerRunnerAdapter["src/agents/tenant-runner.mjs<br/>worker-runner.mjs + worker-supervisor.mjs, run-guards.mjs"]
     end
     subgraph gate["Gates"]
-        EscServer["packages/escalation/server.mjs"]
-        Handoff["packages/escalation/handoff.mjs"]
-        GateBrokerAdapter["packages/harness-local/gate-broker.mjs<br/>create() / list() / resolve()"]
+        EscServer["src/services/escalation/server.mjs"]
+        Handoff["src/services/escalation/handoff.mjs"]
+        GateBrokerAdapter["src/agents/gate-broker.mjs<br/>create() / list() / resolve()"]
         GateStore[("~/.local/state/agent-escalation/gates/<br/>one file per gate, one per answer")]
     end
     subgraph browsers["Browsers"]
-        Broker["packages/browser-guard/profile-broker.mjs"]
-        BrowserProfilesAdapter["packages/harness-container/for-tenant.mjs + index.mjs<br/>list() / up() / handoff() / handoffEnd()<br/>create() / importCookies()"]
+        Broker["src/services/browser-broker/profile-broker.mjs"]
+        BrowserProfilesAdapter["src/browsers/for-tenant.mjs + index.mjs<br/>list() / up() / handoff() / handoffEnd()<br/>create() / importCookies()"]
     end
-    BudgetGuard["packages/harness-local/budget-guard.mjs"]
+    BudgetGuard["src/services/budget-guard/budget-guard.mjs"]
     subgraph vendor["Tools outside this repo"]
         Model["the model's provider, at its baseURL when it has one"]
         OmpChrome["docker: one browser container per profile"]
@@ -60,13 +60,13 @@ graph TD
     GateBrokerAdapter -->|"atomic file writes, no other process needed"| GateStore
     EscServer -->|"a single-use decision link per pending gate"| Push
     Handoff -->|"served().browserProfiles.handoff/.handoffEnd"| BrowserProfilesAdapter
-    SettingsSvc["packages/settings/browsers.mjs"] -->|"browserProfilesFor(tenant).list/.create/.importCookies"| BrowserProfilesAdapter
+    SettingsSvc["src/services/settings/browsers.mjs"] -->|"browserProfilesFor(tenant).list/.create/.importCookies"| BrowserProfilesAdapter
     Handoff -->|"served().gateBroker"| GateBrokerAdapter
     BudgetGuard -->|"the subscription proxy's readings"| Model
 ```
 
-Every call this product makes into `omp` or the browser containers routes through a `packages/harness-local` or
-`packages/harness-container` module, which are the only places allowed to name them. A tenant with `features.browser` off has no browser profiles and each call answers
+Every call this product makes into `omp` or the browser containers routes through a `src/agents` or
+`src/browsers` module, which are the only places allowed to name them. A tenant with `features.browser` off has no browser profiles and each call answers
 `NotEnabled`. The gate store has no orchestrator behind it: it is a directory of files the escalation service owns. What `AGENTS.md`'s rule protects is the absence of a second path: a
 new call into the box's own tooling belongs in those packages, never in the caller.
 
@@ -74,23 +74,23 @@ new call into the box's own tooling belongs in those packages, never in the call
 
 | Component | Depends on | Names a tool of the box, or neutral | The line that creates the coupling |
 | --- | --- | --- | --- |
-| `packages/harness-local/budget-guard.mjs` | the subscription proxy's readings (`packages/core/subscription-proxy.mjs`) and the spend ledger | **neutral**: policy (compare against the thresholds, log, tell the administrators; never touches `docker`, LOR-440) over what the readers return | `readSpend`, `createProxyClient(...)` |
-| `packages/harness-local/worker-runner.mjs`, built by `tenant-runner.mjs` | `git worktree`, the repo's setup command, a scan of the tenant's repo roots, Linear's API with the owner's key, and a detached `worker-supervisor.mjs` that speaks omp's RPC protocol (`packages/omp-rpc`) to omp in a container of the worker image | **names `docker`, `git` and `omp`** | `startWorker({ identifier, worktreePath, prompt, mcpServers, eventsFile, finish, observer })` returns the supervisor's pid; typed events go to `runs/<id>.events.jsonl` (`packages/harness/run-events.mjs`) |
-| `packages/dispatch-mcp/dispatch.mjs` | `workerRunnerFor(tenant)` for the worktree, the worker, the repo list and the issue reads and writes; `modelGatewayFor(tenant).translate` for the finished-run announcement; `createLinear` from `harness-local/linear-api.mjs` for `dispatch_create_issue`'s own GraphQL | **neutral** (it names no vendor CLI) | `runner().createWorktree({...})`, `runner().startWorker({...})`, `runner().listRepos()` |
-| `packages/dispatch-mcp/dispatch-observer.mjs` | `modelGatewayFor(tenant).translate` for each milestone line posted mid-run | **neutral** | `translate({ text: body, targetLocale: tenant().locale.default })` |
-| `packages/dispatch-mcp/server.mjs` | delegates to `dispatch.mjs`; calls `escalation/handoff.mjs` for `request_handoff`; asks `@assistant/core/identity-service.mjs` who is calling and `scope.mjs` whose a run is (`docs/multi-user.md`) | **neutral** | `const DISPATCH_MODULE = join(dirname(fileURLToPath(import.meta.url)), "dispatch.mjs")` |
-| `packages/escalation/server.mjs` | `served().gateBroker` for `list`/`resolve`/`prune`; `dispatch-mcp/dispatch.mjs`'s `listRuns`/`chatTargetOf` and `librechat-say.mjs`'s `pushToEveryDevice` by path (which run a gate belongs to, and the push itself) | **neutral** | `gateBroker.list({ status: "pending" })`, `gateBroker.resolve({ gateId, resolution })` |
-| `packages/memory/gate.mjs` | Hindsight's HTTP and MCP endpoints, `run-tokens.mjs` (per-run tokens under the runs directory), `gate-key.mjs` (`MEMORY_GATE_KEY`); `dispatch-mcp` issues and revokes a run's token | **neutral** (the coding agents' memory tools, and the head's, are pointed at it) | `forward(req, { bank, tags })`: the gate holds the real Hindsight key, binds each caller to one bank, unions the caller's tags into every write and refuses the destructive tools; no caller holds the key |
-| `packages/escalation/browser-gate.mjs`, `browser-gate-route.mjs` | nothing: the classifier and the decision are plain code, and a browser confirmation is asked in the chat, not through a gate | not applicable | not applicable |
-| `packages/escalation/handoff.mjs` | `served().browserProfiles.handoff`/`.handoffEnd` and `.gateBroker` | **neutral** | `browserProfiles.handoff({ profile, reason })`, checked for `.enabled === false` before the gate is created; `gateBroker.create({ runId, kind: "handoff", question, options })` (plus `userId` on a multi-user installation: the gate is its opener's) |
-| `packages/settings/browsers.mjs` | `browserProfilesFor(tenant).list`/`.create`/`.importCookies` | **neutral** | the profiles a tenant owns (its browser mounts' debugging ports plus the ones this service made), `create({ name, purpose })`, `importCookies({ name, cookies })` with cookies already validated by `cookies.mjs`; each result checked for `.enabled === false`, and a `profile_busy` error is a 409 |
-| `packages/browser-guard/profile-broker.mjs` | `browserLifecycleFor(tenant)`'s `list()`/`.up()` | **neutral**: it takes a profiles object by constructor injection | `createBroker({ browserProfiles, stop, isPinned })` |
-| `packages/harness-container/index.mjs` (+ `docker.mjs`, `token.mjs`, `for-tenant.mjs`) | `docker` CLI (run/start/stop/rm, named volumes and their labels, an `--internal` network and an egress sidecar per voice), one browser container per voice from `deploy/browser-container/Dockerfile`, and the container's own front over loopback HTTP (`/health`, `/screen`, `/websockify`) with the profile's bearer; a profile made from Settings is a labelled profile volume | **names `docker`** | `docker run -d --cap-drop ALL --security-opt no-new-privileges:true --read-only --network <name>--net ...` for the browser, `-p 127.0.0.1:<port>:8931` on the egress sidecar; bearer = HMAC-SHA256(master, `assistant-browser:<tenant>:<voice>`) |
-| `packages/browser-guard/mcp-http-client.mjs` | the container's `POST /mcp` over loopback HTTP, the broker's `/ensure` on a refused connection | **neutral**: a stdio-to-HTTP child the guard shim spawns in place of `chrome-devtools-mcp` for a container voice | `fetch(\`${BASE}/mcp\`, { headers: { authorization: \`Bearer ${TOKEN}\` } })` |
-| `packages/harness-local/gate-broker.mjs` | nothing outside this repo: a directory of files under `~/.local/state/agent-escalation/gates/` (`ESCALATION_GATES_DIR` overrides it) | **neutral** (a store this product owns) | a gate is written once under a fresh id; its answer is `<id>.resolved.json`, created exclusively, so two processes answering one gate cannot both land and no lock exists to leave behind; `prune()` (housekeeping, called by the escalation service) is beside it |
-| `packages/core/sync-agents.mjs` | `tenant.yaml` plus LibreChat's own HTTP API | **neutral** | reads the tenant file, writes `librechat.yaml`'s `modelSpecs` block over HTTP |
-| `packages/cli` (`render`/`up`/`doctor`) | `docker compose`, the proxy's and the tunnel's own HTTP endpoints | **neutral** | `doctor` and `render` name `omp` only for the coding agent; nothing there requires it |
-| the rendered `librechat.yaml` (the LibreChat container) | the provider the tenant declares; an `anthropic` provider's `baseURL` is rendered as `ANTHROPIC_REVERSE_PROXY` | **neutral** | `packages/core/render-env.mjs` writes the address from the provider, not from the box |
+| `src/services/budget-guard/budget-guard.mjs` | the subscription proxy's readings (`src/providers/subscription-proxy.mjs`) and the spend ledger | **neutral**: policy (compare against the thresholds, log, tell the administrators; never touches `docker`, LOR-440) over what the readers return | `readSpend`, `createProxyClient(...)` |
+| `src/agents/worker-runner.mjs`, built by `tenant-runner.mjs` | `git worktree`, the repo's setup command, a scan of the tenant's repo roots, Linear's API with the owner's key, and a detached `worker-supervisor.mjs` that speaks omp's RPC protocol (`src/agents/omp-rpc`) to omp in a container of the worker image | **names `docker`, `git` and `omp`** | `startWorker({ identifier, worktreePath, prompt, mcpServers, eventsFile, finish, observer })` returns the supervisor's pid; typed events go to `runs/<id>.events.jsonl` (`src/agents/run-events.mjs`) |
+| `src/services/dispatch/dispatch.mjs` | `workerRunnerFor(tenant)` for the worktree, the worker, the repo list and the issue reads and writes; `modelGatewayFor(tenant).translate` for the finished-run announcement; `createLinear` from `harness-local/linear-api.mjs` for `dispatch_create_issue`'s own GraphQL | **neutral** (it names no vendor CLI) | `runner().createWorktree({...})`, `runner().startWorker({...})`, `runner().listRepos()` |
+| `src/services/dispatch/dispatch-observer.mjs` | `modelGatewayFor(tenant).translate` for each milestone line posted mid-run | **neutral** | `translate({ text: body, targetLocale: tenant().locale.default })` |
+| `src/services/dispatch/server.mjs` | delegates to `dispatch.mjs`; calls `escalation/handoff.mjs` for `request_handoff`; asks `src/secrets/identity-service.mjs` who is calling and `scope.mjs` whose a run is (`docs/multi-user.md`) | **neutral** | `const DISPATCH_MODULE = join(dirname(fileURLToPath(import.meta.url)), "dispatch.mjs")` |
+| `src/services/escalation/server.mjs` | `served().gateBroker` for `list`/`resolve`/`prune`; `dispatch-mcp/dispatch.mjs`'s `listRuns`/`chatTargetOf` and `librechat-say.mjs`'s `pushToEveryDevice` by path (which run a gate belongs to, and the push itself) | **neutral** | `gateBroker.list({ status: "pending" })`, `gateBroker.resolve({ gateId, resolution })` |
+| `src/services/memory-gate/gate.mjs` | Hindsight's HTTP and MCP endpoints, `run-tokens.mjs` (per-run tokens under the runs directory), `gate-key.mjs` (`MEMORY_GATE_KEY`); `dispatch-mcp` issues and revokes a run's token | **neutral** (the coding agents' memory tools, and the head's, are pointed at it) | `forward(req, { bank, tags })`: the gate holds the real Hindsight key, binds each caller to one bank, unions the caller's tags into every write and refuses the destructive tools; no caller holds the key |
+| `src/services/escalation/browser-gate.mjs`, `browser-gate-route.mjs` | nothing: the classifier and the decision are plain code, and a browser confirmation is asked in the chat, not through a gate | not applicable | not applicable |
+| `src/services/escalation/handoff.mjs` | `served().browserProfiles.handoff`/`.handoffEnd` and `.gateBroker` | **neutral** | `browserProfiles.handoff({ profile, reason })`, checked for `.enabled === false` before the gate is created; `gateBroker.create({ runId, kind: "handoff", question, options })` (plus `userId` on a multi-user installation: the gate is its opener's) |
+| `src/services/settings/browsers.mjs` | `browserProfilesFor(tenant).list`/`.create`/`.importCookies` | **neutral** | the profiles a tenant owns (its browser mounts' debugging ports plus the ones this service made), `create({ name, purpose })`, `importCookies({ name, cookies })` with cookies already validated by `cookies.mjs`; each result checked for `.enabled === false`, and a `profile_busy` error is a 409 |
+| `src/services/browser-broker/profile-broker.mjs` | `browserLifecycleFor(tenant)`'s `list()`/`.up()` | **neutral**: it takes a profiles object by constructor injection | `createBroker({ browserProfiles, stop, isPinned })` |
+| `src/browsers/index.mjs` (+ `docker.mjs`, `token.mjs`, `for-tenant.mjs`) | `docker` CLI (run/start/stop/rm, named volumes and their labels, an `--internal` network and an egress sidecar per voice), one browser container per voice from `deploy/browser-container/Dockerfile`, and the container's own front over loopback HTTP (`/health`, `/screen`, `/websockify`) with the profile's bearer; a profile made from Settings is a labelled profile volume | **names `docker`** | `docker run -d --cap-drop ALL --security-opt no-new-privileges:true --read-only --network <name>--net ...` for the browser, `-p 127.0.0.1:<port>:8931` on the egress sidecar; bearer = HMAC-SHA256(master, `assistant-browser:<tenant>:<voice>`) |
+| `guard/mcp-http-client.mjs` | the container's `POST /mcp` over loopback HTTP, the broker's `/ensure` on a refused connection | **neutral**: a stdio-to-HTTP child the guard shim spawns in place of `chrome-devtools-mcp` for a container voice | `fetch(\`${BASE}/mcp\`, { headers: { authorization: \`Bearer ${TOKEN}\` } })` |
+| `src/agents/gate-broker.mjs` | nothing outside this repo: a directory of files under `~/.local/state/agent-escalation/gates/` (`ESCALATION_GATES_DIR` overrides it) | **neutral** (a store this product owns) | a gate is written once under a fresh id; its answer is `<id>.resolved.json`, created exclusively, so two processes answering one gate cannot both land and no lock exists to leave behind; `prune()` (housekeeping, called by the escalation service) is beside it |
+| `src/render/sync-agents.mjs` | `tenant.yaml` plus LibreChat's own HTTP API | **neutral** | reads the tenant file, writes `librechat.yaml`'s `modelSpecs` block over HTTP |
+| `src/cli` (`render`/`up`/`doctor`) | `docker compose`, the proxy's and the tunnel's own HTTP endpoints | **neutral** | `doctor` and `render` name `omp` only for the coding agent; nothing there requires it |
+| the rendered `librechat.yaml` (the LibreChat container) | the provider the tenant declares; an `anthropic` provider's `baseURL` is rendered as `ANTHROPIC_REVERSE_PROXY` | **neutral** | `src/render/render-env.mjs` writes the address from the provider, not from the box |
 
 ## State that lives outside the repo, and what a fresh box loses without it
 
@@ -126,4 +126,3 @@ back on a fresh installation of the same tenant id; the third column is what is 
 | `admin/.config/assistant/credentials/<id>/registry-login` | the pull token for the registry releases come from | an update cannot pull until it is given again (`ASSISTANT_REGISTRY_USER`/`ASSISTANT_REGISTRY_TOKEN` to `install.sh update`) |
 
 Not in a copy, because each can be made again from the product: the images, the search index, caches, a coding agent's worktrees and the repositories under `home/projects`.
-A box that ran the old devbox layout moves in once: `assistant backup --from-devbox` reads the rows of a devbox (and the Chrome profiles of `~/.local/share/chrome-profiles`) from where that layout kept them.
