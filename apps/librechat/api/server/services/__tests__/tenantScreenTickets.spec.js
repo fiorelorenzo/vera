@@ -34,8 +34,9 @@ describe('tenantScreenTickets', () => {
 
   it('refuses a ticket after its time to live', () => {
     const now = Date.now();
+    const spy = jest.spyOn(Date, 'now').mockReturnValue(now);
     const { ticket } = tickets.issue(ada, 'personal');
-    const spy = jest.spyOn(Date, 'now').mockReturnValue(now + tickets.TTL_MS - 1);
+    spy.mockReturnValue(now + tickets.TTL_MS - 1);
     const live = tickets.issue(ada, 'personal').ticket;
     expect(tickets.consume(live, 'personal')).toBe(ada);
     spy.mockReturnValue(now + tickets.TTL_MS);
