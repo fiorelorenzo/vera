@@ -207,7 +207,7 @@ test("only a guard container may hold the daemon's socket, and only to run the g
   assert.equal(judge({ ...item, url: "/v1.56/containers/create?name=vera-docker-guard-monitor" }).allow, true);
   // The settings guard itself is the installer's: it is not recreated, stopped or removed by the service it confines.
   assert.match(refusal(judge({ ...item, url: "/v1.56/containers/create?name=vera-docker-guard-settings" })), /recreated by the installer/);
-  assert.match(refusal(judge({ ...item, url: "/v1.56/containers/create?name=0123456789ab_assistant-docker-guard-settings" })), /recreated by the installer/);
+  assert.match(refusal(judge({ ...item, url: "/v1.56/containers/create?name=0123456789ab_vera-docker-guard-settings" })), /recreated by the installer/);
 });
 
 test("an exec is only on a project container, never privileged, and its start is only for an exec the guard saw made", () => {

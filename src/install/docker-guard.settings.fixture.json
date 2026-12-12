@@ -1030,7 +1030,7 @@
   {
     "label": "recreate: the temporary name",
     "method": "POST",
-    "url": "/v1.56/containers/create?name=e597d02787d3_assistant-pages",
+    "url": "/v1.56/containers/create?name=e597d02787d3_vera-pages",
     "body": {
       "Hostname": "",
       "Domainname": "",
