@@ -13,6 +13,8 @@ name: Nightly
 # happens on: the mock suite retries a failing test twice, and a test that needed a retry on three of the last fourteen nights fails the night. Jest has no retries here.
 
 on:
+  push:
+    branches: [lor-1184-nightly]
   schedule:
     - cron: '17 1 * * *'
   workflow_dispatch:
