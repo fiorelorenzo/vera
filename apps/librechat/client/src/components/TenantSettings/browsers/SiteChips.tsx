@@ -21,7 +21,7 @@ type Account = BrowserProfile['accounts'][number];
 const serviceOf = (label: string) => label.replace(/\s*\(.+\)$/, '');
 
 /**
- * What a profile is signed in to, as one chip per site: the product's logo (`Logo`, LOR-785; the letter mark where there is no picture, never a bare
+ * What a profile is signed in to, as one chip per site: the product's logo (`Logo`; the letter mark where there is no picture, never a bare
  * host) and its name, with a tick where the browser showed the account. With a `limit` it is the row's short form (the first few and "N more", the
  * names without their accounts); without one, the whole list for the panel, where a long run of sites whose account is unknown is one line that opens.
  */

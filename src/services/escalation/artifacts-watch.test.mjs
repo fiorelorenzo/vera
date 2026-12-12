@@ -48,7 +48,7 @@ test("a new artifact is pushed once, tagged for the cross-device close, linking 
     await w.tick();
     assert.equal(pushes.length, 1, "the second pass finds it already pushed");
     assert.deepEqual(pushes[0], { from: "Aria · new", text: "Browser panel (vera)", tag: "artifact-aria-browser-panel", path: "/artifacts/aria-browser-panel" });
-    assert.ok(isTag(pushes[0].tag), "the tag has the shape LOR-600's close accepts");
+    assert.ok(isTag(pushes[0].tag), "the tag has the shape ENG-600's close accepts");
   } finally {
     b.done();
   }
@@ -275,7 +275,7 @@ test("with several users the push and the close go to the person the manifest na
   }
 });
 
-// LOR-759: the audience of an artifact is its owner, the people it is shared with, and, shared with everyone, every subscriber.
+// The audience of an artifact is its owner, the people it is shared with, and, shared with everyone, every subscriber.
 function sharing(b, { subscribers = () => [], now = () => START, push, ownerUserId } = {}) {
   const pushes = [];
   const closes = [];
@@ -449,7 +449,7 @@ test("the owner's id and no id are one person: pushed once, whichever the manife
   }
 });
 
-test("a public link (LOR-760) is nobody's audience: turning it on or off pushes to no one, and its secret is in no payload, manifest read or ledger", async () => {
+test("a public link is nobody's audience: turning it on or off pushes to no one, and its secret is in no payload, manifest read or ledger", async () => {
   const b = box();
   const secret = Array.from({ length: 32 }, (_, i) => "abcdefghijklmnop"[(i * 7) % 16]).join("");
   try {

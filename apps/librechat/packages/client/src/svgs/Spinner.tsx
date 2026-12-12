@@ -17,7 +17,7 @@ interface SpinnerProps {
 }
 
 /**
- * The product's pending indicator for call sites that predate `Button`'s `loading` (LOR-829, LOR-1085): the same
+ * The product's pending indicator for call sites that predate `Button`'s `loading`: the same
  * `MarkGlyph` as the page loader and the pending buttons, so the path, its draw keyframe and the reduced-motion rule
  * live in one place. The `spinner` class stays as the marker specs and callers look the element up by.
  */

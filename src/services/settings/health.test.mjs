@@ -1,4 +1,4 @@
-// LOR-783: the Settings service's read of the installation's own check: who may ask, what a person is told (broken parts first, in the check's own words), the check that is not
+// The Settings service's read of the installation's own check: who may ask, what a person is told (broken parts first, in the check's own words), the check that is not
 // running any more, and an installation that has it off.
 import test from "node:test";
 import assert from "node:assert/strict";

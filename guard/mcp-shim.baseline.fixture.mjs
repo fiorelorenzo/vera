@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// TEST FIXTURE, not shipped and never edited: the browser shim exactly as it was on main before the typed-password tools
-// (LOR-522), copied byte for byte from `git show origin/main:guard/mcp-shim.mjs` (after LOR-519/LOR-521).
+// TEST FIXTURE, not shipped and never edited: the browser shim exactly as it was on main before the typed-password tools,
+// copied byte for byte from `git show origin/main:guard/mcp-shim.mjs` (after the snapshot-before-click and password-handoff changes).
 // `mcp-shim-dark.test.mjs` runs the same session through this and through the real shim with the tools switched off and asserts
 // that nothing the model, the child or the service sees differs. It is the baseline that test is a difference against; if main's
 // shim changes on purpose, copy the new one here.
-// LOR-240, the half that was missing: the gate in the actual call path.
+// The half that was missing: the gate in the actual call path.
 //
 // `escalation/browser-gate.mjs` was a correct, tested gate that nothing called. The browser
 // tools reach Vera as an MCP server, so a control that depends on the model choosing
@@ -38,10 +38,10 @@
 
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-// LOR-591: the one deliberate change since the copy, mirrored here so the comparison stays about LOR-522 alone.
+// The one deliberate change since the copy, mirrored here so the comparison stays about that change alone.
 import { screenshotArgs, fitScreenshotForModel } from "./model-screenshot.mjs";
 import { detectChallenge } from "./challenge-detect.mjs";
-// LOR-594: the second deliberate change since the copy, mirrored here for the same reason: what the gate asks about.
+// The second deliberate change since the copy, mirrored here for the same reason: what the gate asks about.
 import { judgeCall, parseSnapshot, splitSnapshot, hasSnapshotLines, createLabelCache, targetFor } from "./gate-rules.mjs";
 
 const sep = process.argv.indexOf("--");
@@ -56,7 +56,7 @@ if (childArgv.length === 0) {
 const urlFlag = childArgv.indexOf("--browserUrl");
 const CDP_URL = (urlFlag >= 0 ? childArgv[urlFlag + 1] : process.env.BROWSER_CDP_URL) || "http://127.0.0.1:9391";
 const GATE_URL = process.env.BROWSER_GATE_URL || "http://127.0.0.1:8321/browser-gate";
-// LOR-514: who started the run this shim serves, for the gate's decision log. It is the
+// Who started the run this shim serves, for the gate's decision log. It is the
 // environment the launcher gave this process, never a tool argument: the model chooses the
 // arguments of every call it makes and cannot choose the environment of the process serving
 // it. Whatever starts a shim for a dispatched worker, a schedule or a memory pass sets the kind
@@ -72,7 +72,7 @@ const RUN_ID = process.env.BROWSER_RUN_ID || null;
 // The wait is the human's, not the machine's: a gate sits on his phone until he answers, and
 // the other traffic on this pipe keeps flowing while it does.
 const GATE_TIMEOUT_MS = Number(process.env.BROWSER_GATE_HTTP_TIMEOUT_MS ?? 6 * 60 * 60 * 1000);
-// LOR-347: the profile behind that CDP url is normally STOPPED, and this is what makes sure it
+// The profile behind that CDP url is normally STOPPED, and this is what makes sure it
 // is running before a call reaches it. The broker is asked by port rather than by name, so the
 // profile is never named twice in two places that could disagree.
 const BROKER_URL = process.env.BROWSER_BROKER_URL || "http://127.0.0.1:8322/ensure";
@@ -109,7 +109,7 @@ async function openPages() {
 // mutating call would have to round-trip, so a restarting escalation service would stop the
 // browser entirely instead of only stopping the actions that need an answer.
 //
-// LOR-594: it runs the very function the service classifies with (`gate-rules.mjs`'s `judgeCall`) on the
+// It runs the very function the service classifies with (`gate-rules.mjs`'s `judgeCall`) on the
 // patterns the service serves, so a candidate is exactly a call the service would hold. What a click acts on
 // is read from the shim's own copy of the last snapshots (`labels`), and what the service reads on its side is
 // the copy `noteSnapshot` posts to it.
@@ -161,7 +161,7 @@ async function clear(tool, args) {
   return { approved: answer?.approved === true, gated: answer?.gated === true, declined: answer?.declined === true, askInChat: answer?.askInChat === true, class: answer?.class, reason: answer?.reason, decisionId: answer?.decisionId, labelsStale: answer?.labelsStale === true };
 }
 
-// LOR-594: the labels of every tree the browser server hands the model, kept here for the pre-filter and posted to the service,
+// The labels of every tree the browser server hands the model, kept here for the pre-filter and posted to the service,
 // which judges a click before the tool runs (the head's hook) from the same data. Not only `take_snapshot`: `wait_for` always
 // returns a fresh snapshot, and so do the input tools with `includeSnapshot`, and each one renumbers the uids the model will use
 // next. The tools that can only echo page text (a script's result, the console, the network) are not read: a page writes those.
@@ -204,7 +204,7 @@ async function postLabels(body) {
 }
 postLabels({ reset: true });
 
-// LOR-514: how a call the gate let through ended. Best effort by nature: the action has already
+// How a call the gate let through ended. Best effort by nature: the action has already
 // happened, so a failure to report it is logged here and nothing can be undone.
 async function reportOutcome(decision, tool, ok) {
   try {
@@ -219,7 +219,7 @@ async function reportOutcome(decision, tool, ok) {
   }
 }
 
-// LOR-518: a bot challenge is recognised here, in code, not by the model. The tools whose results
+// A bot challenge is recognised here, in code, not by the model. The tools whose results
 // show what a page says are scanned; a hit asks the escalation service to raise the screen
 // handoff and the model's tool result gets one more line telling it so and that it must wait. The
 // shim never touches the challenge. Fails soft in the one direction that matters: if the service
@@ -380,10 +380,10 @@ rl.on("line", (line) => {
       });
       return;
     }
-    // LOR-519: a person holds this profile, or handed it back and the agent has not re-read it.
+    // A person holds this profile, or handed it back and the agent has not re-read it.
     // Everything but a pure read is held while he drives (new_page, select_page, resize_page
     // move his window too), so this is a read list, not the gate's MUTATING list. The service
-    // writes the LOR-514 decision-log row for a refusal before it answers.
+    // writes the decision-log row for a refusal before it answers.
     if (name === "take_snapshot") lastSnapshotAt = Date.now();
     else if (!READ_ONLY.has(name)) {
       const held = await handoffControl(name);
@@ -422,7 +422,7 @@ rl.on("line", (line) => {
         content: [{
           type: "text",
           text: verdict.declined
-            // LOR-513: a decline is bound to the action, not to its wording. Say so, or the model
+            // A decline is bound to the action, not to its wording. Say so, or the model
             // reads "refused" as "phrase it differently".
             ? `Refused by the browser guard: the owner already declined this action (\`${name}\`, ${verdict.class ?? "unknown"}). `
               + `Rewording the call does not make it a different action and no new question was sent to them. `
@@ -438,7 +438,7 @@ rl.on("line", (line) => {
 });
 rl.on("close", () => child.stdin.end());
 
-// LOR-519: the escalation service owns the handoff record, so it decides; the shim only reports
+// The escalation service owns the handoff record, so it decides; the shim only reports
 // when it last read the page. Unlike the gate this fails open: it can only add a refusal, and an
 // unreachable service already stops every gated action through the gate above. The service logs
 // and counts its own failed checks (/health `browserControlFailures`), so a broken check is loud
@@ -486,7 +486,7 @@ async function handoffControl(tool) {
   }
 }
 
-// One place for the refusal a held profile produces. The decision-log row (LOR-514) is written by
+// One place for the refusal a held profile produces. The decision-log row is written by
 // the escalation service in the same request that decides, with this shim's initiator and run id,
 // before the answer comes back, so a refusal that reaches the model always has its row.
 function refuseHeld(id, name, held) {

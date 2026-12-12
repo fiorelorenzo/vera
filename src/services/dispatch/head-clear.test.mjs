@@ -1,4 +1,4 @@
-// LOR-675: a run that ended leaves the head's tray once it was opened (`seen`) or cleared (`dismissed`), and that is
+// A run that ended leaves the head's tray once it was opened (`seen`) or cleared (`dismissed`), and that is
 // remembered ON THE RUN, so every device of the person sees the same list. Contracts:
 //   - the mark persists in the run record and is returned by the head's list (`seenAt`, `dismissedAt`);
 //   - it is per person: another user's run is answered as one that does not exist, and "clear all" touches only the

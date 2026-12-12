@@ -38,7 +38,7 @@ test("only the services that run omp are given the agents' credentials, read fro
   const { home, env } = installed();
   try {
     assert.equal(resolveRun("budget-guard", env).env.ANTHROPIC_API_KEY, "sk-test");
-    assert.equal(resolveRun("websearch", env).env.ANTHROPIC_API_KEY, undefined, "the websearch service runs no omp (LOR-721): a provider key reaches it as a mounted credential file, never as an agent's environment");
+    assert.equal(resolveRun("websearch", env).env.ANTHROPIC_API_KEY, undefined, "the websearch service runs no omp: a provider key reaches it as a mounted credential file, never as an agent's environment");
     assert.equal(resolveRun("watch", env).env.ANTHROPIC_API_KEY, undefined, "a service that runs no agent never sees the key");
     assert.equal(resolveRun("escalation", env).env.ANTHROPIC_API_KEY, undefined);
   } finally {

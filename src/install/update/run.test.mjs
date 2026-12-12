@@ -669,7 +669,7 @@ test("one ask to the broker never outlasts what the engine's fetch tolerates: a 
   }
 });
 
-// ---- the data of a service whose image migrates it (LOR-1088, LOR-905) --------------------------------------------------------
+// ---- the data of a service whose image migrates it --------------------------------------------------------
 const WITH_DATA = (openwa, hindsight) => `${COMPOSE}  openwa:\n    image: ghcr.io/x/openwa:${openwa}\n  hindsight:\n    image: ghcr.io/x/hindsight:${hindsight}\n`;
 const VOLUMES = { "vera-openwa": "librechat_openwa-data", "vera-hindsight": "librechat_hindsight-data" };
 

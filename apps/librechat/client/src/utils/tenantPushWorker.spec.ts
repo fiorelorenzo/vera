@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY (see client/sw/tenant-push.js). LOR-600: the worker's handling of a close push and of
+ * TENANT-ONLY (see client/sw/tenant-push.js). The worker's handling of a close push and of
  * a click, run against a fake registration. The worker is a plain script (it is emitted next to
  * the generated service worker, not bundled), so it is read from disk and evaluated with a fake
  * `self`, the way the browser would run it.
@@ -138,14 +138,14 @@ describe('a push that is a notification', () => {
       from: 'Vera',
       text: 'done',
       conversationId: 'c1',
-      tag: 'run-LOR-9',
+      tag: 'run-ENG-9',
       at: 1234,
-      path: '/c/c1?task=LOR-9',
+      path: '/c/c1?task=ENG-9',
     });
     const [n] = w.visible();
-    expect(n.tag).toBe('run-LOR-9');
+    expect(n.tag).toBe('run-ENG-9');
     expect(n.timestamp).toBe(1234);
-    expect(n.data).toEqual({ conversationId: 'c1', path: '/c/c1?task=LOR-9' });
+    expect(n.data).toEqual({ conversationId: 'c1', path: '/c/c1?task=ENG-9' });
   });
 
   it('a push from a sender that sent no tag falls back to the conversation’s chat tag', async () => {
@@ -184,7 +184,7 @@ describe('a close push', () => {
 
   it('closes a conversation’s run note and browser question but never a gate’s decision link', async () => {
     const w = boot();
-    await w.push({ from: 'Vera', text: 'n', conversationId: 'c1', tag: 'run-LOR-1', at: 10 });
+    await w.push({ from: 'Vera', text: 'n', conversationId: 'c1', tag: 'run-ENG-1', at: 10 });
     await w.push({ from: 'Vera', text: 'q', conversationId: 'c1', tag: 'browser-ask-t1', at: 10 });
     await w.push({
       from: 'Vera',
@@ -250,11 +250,11 @@ describe('a click', () => {
       from: 'Vera',
       text: 'q',
       conversationId: 'c1',
-      tag: 'run-LOR-9',
-      path: '/c/c1?task=LOR-9',
+      tag: 'run-ENG-9',
+      path: '/c/c1?task=ENG-9',
     });
     await w.click(w.shown[0]);
-    expect(w.opened).toEqual([`${SCOPE}c/c1?task=LOR-9`]);
+    expect(w.opened).toEqual([`${SCOPE}c/c1?task=ENG-9`]);
   });
 
   it('lets the path win over the conversation when a push carries both', async () => {
@@ -369,7 +369,7 @@ describe('a click', () => {
 });
 
 /**
- * LOR-749: the tap on a screen handoff's push brought the app to the front on an empty new chat instead of opening the
+ * The tap on a screen handoff's push brought the app to the front on an empty new chat instead of opening the
  * conversation with the screen. The path is right in the push (`src/services/escalation/handoff.mjs`, `handoffPathFor`), so
  * what these pin is that the window that is already open ends up on it whichever step of opening it the device refuses.
  */

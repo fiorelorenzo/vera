@@ -1,4 +1,4 @@
-// LOR-813: what an installation's GitHub App is, as pure functions: where its host's API and pages are, the manifest an administrator posts to GitHub to create it,
+// What an installation's GitHub App is, as pure functions: where its host's API and pages are, the manifest an administrator posts to GitHub to create it,
 // and the signed token the app proves itself to GitHub with. Nothing here reads a file, calls GitHub or holds a secret; `src/services/settings/github.mjs` does that.
 //
 // One app per installation, public (an organisation can install a public app; a private one is installable only by its owner's account). It asks for the least a
@@ -11,7 +11,7 @@ import { GITHUB_HOST } from "./repo-url.mjs";
 export const APP_PERMISSIONS = Object.freeze({ contents: "write", pull_requests: "write", metadata: "read" });
 /** What the write token of a run carries (the app's metadata read is implied by any token): push a branch and open a pull request. Only the dispatch service holds it (`access: "write"` of `run-token`): the agent's own git reaches GitHub through the run's channel, which checks every ref. */
 export const RUN_PERMISSIONS = Object.freeze({ contents: "write", pull_requests: "write" });
-/** What the token an agent can hold carries (`access: "read"`, the default of `run-token`): read the repository and its pull requests, change nothing, so a token an agent prints or sends anywhere can push no ref and merge nothing (LOR-1162). */
+/** What the token an agent can hold carries (`access: "read"`, the default of `run-token`): read the repository and its pull requests, change nothing, so a token an agent prints or sends anywhere can push no ref and merge nothing. */
 export const RUN_READ_PERMISSIONS = Object.freeze({ contents: "read", pull_requests: "read" });
 /** What the clone and the fetch of the installation's own repository folder carry. */
 export const CLONE_PERMISSIONS = Object.freeze({ contents: "read" });

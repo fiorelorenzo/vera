@@ -50,7 +50,7 @@ test("it clears once a check has succeeded after the last failure", async () => 
   assert.equal((await checkOpenHandoffs(tenant, health(stillBroken), 1, NOW)).status, "fail", "a later failure re-opens it");
 });
 
-test("a container harness is checked like a local one: its browsers have a screen since LOR-764, so a handoff past its deadline is a finding", async () => {
+test("a container harness is checked like a local one: its browsers have a screen, so a handoff past its deadline is a finding", async () => {
   const open = [{ profile: "chat", requestedBy: "person", requestedAt: "2026-01-01T00:00:00Z", deadline: new Date(NOW - 1000).toISOString() }];
   for (const harness of ["local", "container"]) {
     const r = await checkOpenHandoffs({ harness, features: { escalation: true } }, health({ openHandoffs: open }), 1, NOW);

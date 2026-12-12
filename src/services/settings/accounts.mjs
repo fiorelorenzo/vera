@@ -1,4 +1,4 @@
-// The Accounts API (docs/servers/settings.md, "Accounts"): the Claude and ChatGPT plan accounts of an installation, the pool (LOR-722). A
+// The Accounts API (docs/servers/settings.md, "Accounts"): the Claude and ChatGPT plan accounts of an installation, the pool. A
 // person signs in to their own account from the head's Settings area; an administrator connects any number and gives each to one or more
 // people (a person may hold several per service); a turn on a `subscription` provider is routed only across the accounts given to the person
 // whose turn it is. The accounts live in the subscription proxy (`src/providers/subscription-proxy.mjs`); this file is the one place that
@@ -7,19 +7,19 @@
 //
 // Ownership is stored in the proxy's credential, not in a file of ours: `prefix` is the account's own routing prefix (HMAC of its credential
 // name under the installation's identity key, `accountPrefix`) and `note` is `{"o":"<head user id>","e":"<email>","v":3,"n":"<name>","g":[...]}`:
-// who connected it, the name the administrator gave it, and who it is given to with which models (LOR-835: `g` holds an email, `role:<name>` or
+// who connected it, the name the administrator gave it, and who it is given to with which models (`g` holds an email, `role:<name>` or
 // `service:<id>` for every model and `{"w","m"}` for a subset of model ids; the notes of the pool before grants, `v: 2` with emails only, read
 // as "these people, every model"). An account with no note, or a note that is not a pool note, is unassigned: administrators see it and may remove it, nobody
 // else sees it, and no turn is routed to it.
 //
-// The same rule serves the model picker (`choices`, LOR-836: one group per account the person may use, the models granted, the pick of
-// a model naming the account) and its preview for an administrator (LOR-837, `choices` of a named person): `modelChoicesFor`, which also
+// The same rule serves the model picker (`choices`: one group per account the person may use, the models granted, the pick of
+// a model naming the account) and its preview for an administrator (`choices` of a named person): `modelChoicesFor`, which also
 // reads the API keys' grants from the tenant file. `route` is asked for the model of the turn and returns only accounts that grant it.
 //
 // Routing (`route`, `next`). The proxy serves an account only for its own prefix, and a model name carries one prefix, so the head asks
 // this service for the caller's accounts before every request, from the signed identity alone, and tries them in the order given (most
 // headroom first), the next one when a limit error answers. Taking an account away is a note change: the next request does not see it.
-// A person may turn that switch off per service (LOR-812, `preferences`): `route` then names exactly one account, the one they chose (else the
+// A person may turn that switch off per service (`preferences`): `route` then names exactly one account, the one they chose (else the
 // earliest-added usable one they hold), even when it is at its limit, so the turn fails with that account's own limit message; `[]` when it is
 // not usable or no longer theirs. The preference is stored here, in `preferencesFile`, keyed by the signed identity's user id.
 //
@@ -268,9 +268,9 @@ export function createAccounts({ audit, tenantNow, can, credentialRoot, identity
   }
 
   /**
-   * `{ person, role, proxy: { state }, groups }`: the model picker of the caller (LOR-836): one group per account, plan or key, they may use, each
+   * `{ person, role, proxy: { state }, groups }`: the model picker of the caller: one group per account, plan or key, they may use, each
    * with the models granted and a `ref` that names the account when it is a plan's. With `{ person }` (an email), an administrator reads
-   * the picker of that person exactly as they get it (LOR-837); their own switch between accounts is theirs alone, so it is read as on.
+   * the picker of that person exactly as they get it; their own switch between accounts is theirs alone, so it is read as on.
    * A plan account that does not work (signed out, an error) is not offered; `proxy.state` says when the proxy cannot be asked at all, and
    * then no plan is offered, while the keys still are.
    */
@@ -685,7 +685,7 @@ export function createAccounts({ audit, tenantNow, can, credentialRoot, identity
     if (!key) throw fail("This installation has no identity key to name an account with.", "not_configured", 409);
     const { autoSwitch, usable } = await candidates(tenant, caller, service, "account.route", { wait: false, model, account });
     const answer = { service, autoSwitch, accounts: usable.map((entry) => ({ id: entry.account.name, prefix: prefixOf(key, entry.account) })) };
-    // Nothing usable: say whether the caller holds an account that is not working right now, so a refusal can name it instead of saying none is given (LOR-823).
+    // Nothing usable: say whether the caller holds an account that is not working right now, so a refusal can name it instead of saying none is given.
     if (answer.accounts.length === 0) answer.unavailable = await unavailableFor(tenant, caller, service, model);
     return answer;
   }

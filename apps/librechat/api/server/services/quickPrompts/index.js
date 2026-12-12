@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Quick prompts").
  *
- * Wires the quick prompts job to the head's own parts (LOR-762): the person from the user store, the root voice from the rendered
+ * Wires the quick prompts job to the head's own parts: the person from the user store, the root voice from the rendered
  * model specs, the person's open runs from dispatch (their identity signed per call), their own memory bank, the model from
  * `model.js`. Started once after the server listens; a failure to start is logged and never stops the head.
  */

@@ -1,10 +1,10 @@
-// LOR-813: everything dispatch does with GitHub for a run, in one place, against the Settings service's GitHub App routes (`src/tenant/github-settings.mjs`).
+// everything dispatch does with GitHub for a run, in one place, against the Settings service's GitHub App routes (`src/tenant/github-settings.mjs`).
 //
 //   reservation   a run on a repository of `dispatch.repos` is refused, with the Settings service's own words, unless the app is installed on the repository AND the person's own
 //                 GitHub says they can push to it. Nothing is reserved on a refusal. A repository that is not in `dispatch.repos` is not checked and gets no token, as before.
 //   start         the run's channel and key for `startWorker`, after a first WRITE token proved that the run can push (`runStart`).
 //   the route     `GET /worker/<id>/github-token`: a READ-ONLY installation token for the run's person and repository (contents and pull requests read), asked of Settings again once the held one
-//                 is within ten minutes of its expiry. It is what the agent's `gh` and a script holding the run's key can reach, so it can push and merge nothing (LOR-1162). Refused for a wrong key,
+//                 is within ten minutes of its expiry. It is what the agent's `gh` and a script holding the run's key can reach, so it can push and merge nothing. Refused for a wrong key,
 //                 a finished run or a run with no covered repository: `runToken`.
 //   the bridge    the WRITE token (contents and pull requests write) never leaves the dispatch service: the agent's git reaches GitHub through `git-bridge.mjs`, which checks every ref a push
 //                 names against the run's own branch before it forwards the push with this token: `tokenFor`, `authorize`.
@@ -114,7 +114,7 @@ export function createRunGithub({ settings, tenant, bearer, readRun, noteRun, no
     },
 
     /**
-     * The answer of `GET /worker/<id>/github-token` for the key presented: `{ status, token }` or `{ status, error }`. The token is the READ-ONLY one (LOR-1162): this route is what a script that
+     * The answer of `GET /worker/<id>/github-token` for the key presented: `{ status, token }` or `{ status, error }`. The token is the READ-ONLY one: this route is what a script that
      * holds the run's key reaches, and a token that can push is held by the push bridge alone. A wrong key, an unknown run and a finished run all answer the same 401 to a key that is not the run's
      * (no run is confirmed to exist); a right key on a run that has ended is told so.
      */

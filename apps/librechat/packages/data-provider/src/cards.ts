@@ -1,5 +1,5 @@
 /**
- * The card a voice puts in the chat on purpose (`present_card`, LOR-995; docs/write-approval-gate.md, "Cards a model composes"):
+ * The card a voice puts in the chat on purpose (`present_card`; docs/write-approval-gate.md, "Cards a model composes"):
  * the limits of what the model may write, the effects a button may carry and the one rule for what an `open` effect may open. The
  * server validates a card with these before it is drawn and the client checks the same rules before it acts, because a card that
  * does not wait is the model's own arguments and nothing else vouches for them.

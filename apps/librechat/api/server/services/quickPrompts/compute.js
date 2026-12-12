@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Quick prompts").
  *
- * One person's quick prompts, from digest to document (LOR-762, LOR-973):
+ * One person's quick prompts, from digest to document:
  *
  *   1. build the digest (`digest.js`); no item at all writes an empty set and calls nothing;
  *   2. an unchanged `inputsHash` stops here, before the model, and only records that the attempt saw the latest activity;
@@ -37,7 +37,7 @@ function sourceOf(item) {
 
 /**
  * The words of a text that carry its meaning, in any language: lower case, accents folded, split on anything that is not a
- * letter, a digit or a hyphen, and kept when four letters or longer or when they hold a digit (`lor-911`, `2026`). Short words
+ * letter, a digit or a hyphen, and kept when four letters or longer or when they hold a digit (`eng-911`, `2026`). Short words
  * are mostly articles and prepositions, which a restatement adds without changing what is asked.
  */
 function wordsOf(text) {

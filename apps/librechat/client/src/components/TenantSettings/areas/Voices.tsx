@@ -30,7 +30,7 @@ function VoiceEditor({ index, p, onBack }: { index: number; p: AreaProps; onBack
   const mounted = (get('servers') as string[] | undefined) ?? [];
   // Two groups: what a person added (a connector), and the installation's own services (dispatch, web search, watches, pages, skills, artifacts,
   // memory), switched on for the installation in Features and given to a voice here. A browser is neither: a voice is given a browser from the
-  // browser's own panel (Browsers, Manage), because a browser belongs to a person (LOR-932).
+  // browser's own panel (Browsers, Manage), because a browser belongs to a person.
   const connectors = servers.filter((s) => isHeadConnector(s));
   const builtIns = servers.filter(
     (s) => s.personal !== true && !isHeadConnector(s) && !isBrowserMount(s.name),

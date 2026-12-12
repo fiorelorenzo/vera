@@ -125,7 +125,7 @@ test.describe('agent conversation starters', () => {
       await page.goto(`${NEW_CHAT_PATH}?agent_id=${encodeURIComponent(agentId)}`, {
         timeout: 10000,
       });
-      /** The head draws the person's quick prompts under the greeting and never an agent's starters (LOR-762). */
+      /** The head draws the person's quick prompts under the greeting and never an agent's starters. */
       await expect(page.getByRole('textbox', { name: 'Message input' })).toBeVisible({
         timeout: 30000,
       });

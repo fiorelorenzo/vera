@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The worker's end of a screen handoff (LOR-248/LOR-249): a dispatched run that hits a login
+// The worker's end of a screen handoff: a dispatched run that hits a login
 // wall, a 2FA or one-time code, a CAPTCHA, or needs a confirmation it cannot give itself while
 // driving an `chrome-profiles` profile runs HERE and blocks until the owner answers on his phone or the
 // window expires. Same channel and the same box-wide ration as Vera's own request

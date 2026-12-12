@@ -73,7 +73,7 @@ export function CompositeCitation(props: CompositeCitationProps) {
     return null;
   }
 
-  /** In an answer, web sources are their numbers (LOR-1056); a group that cites a file keeps the paged pill. */
+  /** In an answer, web sources are their numbers; a group that cites a file keeps the paged pill. */
   const numbered = sources.map((source) =>
     (source as FileCitationSource).refType === 'file' ? undefined : answer?.numberOf(source),
   );
@@ -348,7 +348,7 @@ export function Citation(props: CitationComponentProps) {
     return null;
   }
 
-  /** In an answer, a web source is its number (LOR-1056); the card and the list under the answer carry the rest. */
+  /** In an answer, a web source is its number; the card and the list under the answer carry the rest. */
   const number = isFileType ? undefined : answer?.numberOf(refData as typeof refData & CitationRef);
   const numbered =
     number == null ? undefined : answer?.sources.find((source) => source.n === number);

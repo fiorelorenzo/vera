@@ -7,7 +7,7 @@
  * @property {string} name
  * @property {boolean} up - whether this profile currently answers to a live browser session.
  * @property {string} cdpUrl - where a session on this profile can be reached over the Chrome
- *   DevTools Protocol, whether or not `up` is true right now (LOR-395: a caller that starts a
+ *   DevTools Protocol, whether or not `up` is true right now (a caller that starts a
  *   profile from `up` needs this to hand the browser tool its `app.cdp_url`).
  * @property {number} [slot] - the number the profile's ports derive from, when it has one.
  * @property {string} [purpose] - what the profile is for, in the words of whoever made it.
@@ -77,7 +77,7 @@
  * @property {number} landed - how many the browser's own store held afterwards (it drops what it dislikes silently).
  * @property {string[]} rejectedDomains - the domains of the ones that did not land.
  * @property {Array<{ domain: string, count: number }>} domains - the cookies that landed, per domain.
- * @property {import("./cookie-meta.mjs").SessionCookie[]} [cookies] - the whole store as the browser held it afterwards: names, domains and expiry, never a value (LOR-775).
+ * @property {import("./cookie-meta.mjs").SessionCookie[]} [cookies] - the whole store as the browser held it afterwards: names, domains and expiry, never a value.
  */
 
 /**
@@ -96,7 +96,7 @@
 /**
  * @typedef {Object} ClosePagesArgs
  * @property {string} name - a profile `list` reported.
- * @property {string} state - the OAuth `state` of one Google sign-in (LOR-1134): the tabs whose address carries it, raw or percent-encoded (the sign-in's redirect page and the Google
+ * @property {string} state - the OAuth `state` of one Google sign-in: the tabs whose address carries it, raw or percent-encoded (the sign-in's redirect page and the Google
  *   pages that nest it in their own address), are closed; every other tab stays.
  *
  * @typedef {import("./page-close.mjs").ClosePagesResult} ClosePagesResult
@@ -157,10 +157,10 @@ export const PROFILE_NAME = /^[a-z][a-z0-9-]{1,31}$/;
  *   puts cookies into a profile's store and reports what the store held afterwards; rejects with
  *   {@link ProfileBusyError} while a person is in the profile.
  * @property {(args: { name: string }) => Promise<SessionRead | import("../shared/not-enabled.mjs").NotEnabled>} readSession - what a running profile
- *   shows of its sign-ins (LOR-775): its cookies as names, domains and expiry (never a value) and its open tabs' addresses and titles.
+ *   shows of its sign-ins: its cookies as names, domains and expiry (never a value) and its open tabs' addresses and titles.
  *   Read-only; never starts a profile (`{ up: false }` for one that is not running) and never waits for a person to leave it.
- * @property {(args: ClosePagesArgs) => Promise<ClosePagesResult | import("../shared/not-enabled.mjs").NotEnabled>} closePages - closes in a running profile the tabs of one Google sign-in
- *   (LOR-1134). Never starts a profile (`{ up: false, closed: 0 }` for one that is not running); a tab that will not close is not counted; rejects when the browser cannot be reached.
+ * @property {(args: ClosePagesArgs) => Promise<ClosePagesResult | import("../shared/not-enabled.mjs").NotEnabled>} closePages - closes in a running profile the tabs of one Google sign-in.
+ * Never starts a profile (`{ up: false, closed: 0 }` for one that is not running); a tab that will not close is not counted; rejects when the browser cannot be reached.
  */
 
 export const BROWSER_PROFILES_METHODS = ["list", "up", "handoff", "handoffEnd", "create", "importCookies", "remove", "readSession", "closePages"];

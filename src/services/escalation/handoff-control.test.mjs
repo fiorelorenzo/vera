@@ -1,4 +1,4 @@
-// LOR-519: while a handoff is open the shim refuses every mutating call, and after it ends the
+// While a handoff is open the shim refuses every mutating call, and after it ends the
 // first mutating call is refused until take_snapshot ran. The verdict is tested pure, then
 // through the real shim (a real child process) against a fake escalation service that serves
 // the real verdict function, so the protocol between the two is exercised, not assumed.
@@ -63,7 +63,7 @@ test("browserControl maps the CDP port to a profile and reads that profile's own
   const known = await browserControl({ payload: { cdpPort: 9391 }, profiles });
   assert.equal(known.allowed, true, "another profile is not held");
   assert.notEqual(known.verified, false, "a known profile with no handoff was looked at");
-  // LOR-533: an answer that did not look says so, and the browser shim's frame check reads it as no frame.
+  // An answer that did not look says so, and the browser shim's frame check reads it as no frame.
   const unknown = await browserControl({ payload: { cdpPort: 9999 }, profiles });
   assert.equal(unknown.allowed, true, "unknown port: no objection");
   assert.equal(unknown.verified, false);

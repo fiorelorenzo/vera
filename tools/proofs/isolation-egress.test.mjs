@@ -1,4 +1,4 @@
-// LOR-769: what the isolated install proof refuses and how it reads a refusal. A refusal that is missed here is an install that reached
+// What the isolated install proof refuses and how it reads a refusal. A refusal that is missed here is an install that reached
 // the machine under it and was still called green, so each case is a way that could happen.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -57,7 +57,7 @@ test("retries of one connection are one refusal, and the hook says who asked", (
   assert.deepEqual(refusedConnections([]), []);
 });
 
-test("the host firewall is UFW's default: loopback and what the host asked for are answered, the ports the proof opens are open, everything new is logged and then dropped (LOR-816)", () => {
+test("the host firewall is UFW's default: loopback and what the host asked for are answered, the ports the proof opens are open, everything new is logged and then dropped", () => {
   const rules = firewallRules({ allowTcp: [4410] });
   assert.deepEqual(rules[0], ["-A", "INPUT", "-i", "lo", "-j", "ACCEPT"]);
   assert.deepEqual(rules[1].slice(0, 4), ["-A", "INPUT", "-m", "conntrack"]);

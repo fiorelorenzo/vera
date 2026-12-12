@@ -1,4 +1,4 @@
-// LOR-772, LOR-773: the connector proof's stand-in MCP server, against a real HTTPS client with a throwaway CA: the OAuth flow of the MCP authorization spec (discovery, dynamic
+// The connector proof's stand-in MCP server, against a real HTTPS client with a throwaway CA: the OAuth flow of the MCP authorization spec (discovery, dynamic
 // registration, authorization code with PKCE S256, refresh), the strictness that makes a wrong client fail, the key site, and what the log says. No Docker.
 import test from "node:test";
 import assert from "node:assert/strict";

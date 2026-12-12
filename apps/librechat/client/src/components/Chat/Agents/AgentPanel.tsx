@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The agent panel (LOR-713 to LOR-715, LOR-716): what opens in the right panel slot (`components/RightPanel`: a column
+ * The agent panel: what opens in the right panel slot (`components/RightPanel`: a column
  * beside the chat, a drawer, a bottom sheet on a phone) when a chip over the composer, a launch card's "Open", a push or
  * `?task=<run>` asks for one agent's transcript. This is only the shell: it picks the run among THIS conversation's agents
  * and gives the transcript (`RunTranscript`) the height it fills; the question or gate a run waits on is answered inside the
@@ -13,7 +13,7 @@
  *
  * A run of another conversation is never shown: the run is looked up in this conversation's own list, and one that is not
  * there reads as not in this conversation. An agent that ended counts as read once the person has opened it and its
- * transcript is on screen (LOR-675), on every device, not before.
+ * transcript is on screen, on every device, not before.
  *
  * Mounted by the slot only while the panel is open, so its reads stop with it.
  */
@@ -42,7 +42,7 @@ export default function AgentPanel({
   const localize = useLocalize();
   const conversationId = useRecoilValue(store.conversationIdByIndex(0));
   // A new chat has no agents of its own, but a run started from outside the chat reports into none and its push opens
-  // `/c/new?task=<run>` (LOR-671): there the panel reads those runs, and only those.
+  // `/c/new?task=<run>`: there the panel reads those runs, and only those.
   const scope = hasAgentsScope(conversationId) ? conversationId : NO_CONVERSATION;
   const [selected, setSelected] = useRecoilState(store.agentPanelRun);
   const setPanel = useSetRecoilState(store.rightPanel);

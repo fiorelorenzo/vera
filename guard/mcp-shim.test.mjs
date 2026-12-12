@@ -1,4 +1,4 @@
-// LOR-518 and LOR-514 at the shim itself: a real shim process in front of a fake browser server,
+// The challenge route and the audit log at the shim itself: a real shim process in front of a fake browser server,
 // talking to a fake escalation service. What is asserted is what leaves the process: the requests
 // the service receives and the tool results the model reads.
 import { test } from "node:test";

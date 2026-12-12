@@ -1,4 +1,4 @@
-// Who an artifact is shared with (LOR-759), read the same way by every process that looks at a manifest: the artifacts
+// Who an artifact is shared with, read the same way by every process that looks at a manifest: the artifacts
 // service (`src/services/artifacts/store.mjs`) and the push watcher (`src/services/escalation/artifacts-watch.mjs`).
 //
 // The manifest's `share` is `{ everyone: boolean, users: string[] }`, absent when the artifact is private. Only the

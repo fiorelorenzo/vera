@@ -3,7 +3,7 @@ import { apiBaseUrl, request } from 'librechat-data-provider';
 import { REPOS_KEY } from './useRepos';
 
 /**
- * The GitHub app and each person's own connection to it (LOR-813, `docs/servers/settings.md`, "The GitHub app"): one app per
+ * The GitHub app and each person's own connection to it (`docs/servers/settings.md`, "The GitHub app"): one app per
  * installation, created from a manifest, and one sign-in per person. The state and the removals go through the Settings proxy; the two
  * starts go to the head's own route, which keeps the single-use binding in a cookie the page never sees (`api/server/routes/tenantGithub.js`).
  * No token, secret or binding is in any answer drawn here.

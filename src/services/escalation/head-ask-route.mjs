@@ -1,4 +1,4 @@
-// LOR-672, LOR-673: the questions the head answers in its own cards, for the signed-in person.
+// The questions the head answers in its own cards, for the signed-in person.
 //
 // A push opens the app on a question (`push-path.mjs`), and the card there reads and answers it through the head's
 // tenant route (`api/server/routes/tenantAsks.js`), which calls THIS service with the key the head shares with it
@@ -30,7 +30,7 @@ const MAX_TEXT = 2000;
 const SETTLED_VISIBLE_MS = 60_000;
 const QUESTION_SHOWN = 4000;
 
-/** The key a lease's question is about, as the card says it: only the short strings the service wrote, never anything else the gate holds (LOR-1151). */
+/** The key a lease's question is about, as the card says it: only the short strings the service wrote, never anything else the gate holds. */
 function leaseOf(gate) {
   const lease = gate.form?.lease;
   if (lease === null || typeof lease !== "object" || Array.isArray(lease) || typeof lease.secret !== "string") return null;

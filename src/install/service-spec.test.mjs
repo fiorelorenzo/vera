@@ -14,7 +14,7 @@ const HOME = "/srv/vera/home";
 const REPO = "/opt/vera";
 const WHERE = { repo: REPO, home: HOME, tenantDir: `${HOME}/.config/vera/tenants/vera`, clientsDir: `${HOME}/.config/vera/credentials`, installEnv: `${HOME}/.config/vera/install.env` };
 
-/** The full preset plus the skills service (it needs a repository of its own: no preset turns it on). Memory is in the preset (LOR-763): the scaffold makes its servers and its key. */
+/** The full preset plus the skills service (it needs a repository of its own: no preset turns it on). Memory is in the preset: the scaffold makes its servers and its key. */
 function fullTenant(over = {}) {
   const tenant = buildTenant({ domain: "vera.example.test", adminEmail: "admin@vera.example.test", features: "full", browserEgress: ["example.com"], ...over });
   // The budget guard runs where there is a window to read: a per-user allowance is one.
@@ -67,13 +67,13 @@ test("the budget guard and the agent-environment flags", () => {
   assert.equal(serviceSpec("budget-guard", values, { repo: REPO, home: HOME }).image, "worker");
   assert.equal(serviceSpec("dispatch", values, { repo: REPO, home: HOME }).image, "worker");
   assert.equal(serviceSpec("escalation", values, { repo: REPO, home: HOME }).image, "services");
-  assert.equal(serviceSpec("websearch", values, { repo: REPO, home: HOME }).agentEnv, false, "the websearch service runs no omp (LOR-721)");
+  assert.equal(serviceSpec("websearch", values, { repo: REPO, home: HOME }).agentEnv, false, "the websearch service runs no omp");
   assert.equal(serviceSpec("websearch", values, { repo: REPO, home: HOME }).image, "services", "so it needs no coding agent in its image");
   assert.equal(serviceSpec("watch", values, { repo: REPO, home: HOME }).agentEnv, false);
   assert.equal(serviceSpec("browser-broker", values, { repo: REPO, home: HOME }).docker, true);
 });
 
-test("the reaper is a scheduled worker-image service that runs the cron entry's own script, the lock and time limit included (LOR-784)", () => {
+test("the reaper is a scheduled worker-image service that runs the cron entry's own script, the lock and time limit included", () => {
   const values = serviceValues(fullTenant(), WHERE);
   const spec = serviceSpec("reap", values, { repo: REPO, home: HOME, node: "/usr/local/bin/node" });
   assert.deepEqual(spec.command, ["bash", `${REPO}/src/services/reap/reap.sh`], "a shell script is run by bash, not handed to node");
@@ -101,7 +101,7 @@ test("a service is given only the credential files it uses: its own key, the inb
   assert.deepEqual(of("watch"), ["dispatch-inbox.token", "watch.token"]);
   assert.deepEqual(of("routine-notify"), ["dispatch-inbox.token", "mongo-password.secret"]);
   assert.deepEqual(of("browser-broker"), ["browser-master"]);
-  // Nothing hands out the head's keys, another service's bearer, or the vault; the settings key goes to the services that call the Settings service's own routes (LOR-813: dispatch, for the GitHub App's tokens).
+  // Nothing hands out the head's keys, another service's bearer, or the vault; the settings key goes to the services that call the Settings service's own routes (dispatch, for the GitHub App's tokens).
   const all = new Set(Object.keys(SERVICE_CREDENTIALS).flatMap(of));
   for (const secret of ["jwt-secret.secret", "creds-key.secret", "creds-iv.secret", "jwt-refresh-secret.secret"]) assert.ok(!all.has(secret), secret);
   assert.ok(of("dispatch").includes("settings.token"), "dispatch asks the Settings service for a run's GitHub token");
@@ -116,7 +116,7 @@ test("a service is given only the credential files it uses: its own key, the inb
   mixed.voices[0].model = "local/qwen-3";
   assert.deepEqual(credentialFilesOf("websearch", mixed), [mixed.credentials.ANTHROPIC_API_KEY, "websearch.token"].sort(), "that voice is offered web_search, answered by the research model: its provider's key");
   assert.ok(!credentialFilesOf("escalation", mixed).includes("local-llm.key"));
-  assert.ok(of("escalation").includes("browser-master"), "the handoff opens a container profile's screen with that profile's own derived key (LOR-764)");
+  assert.ok(of("escalation").includes("browser-master"), "the handoff opens a container profile's screen with that profile's own derived key");
   const noBrowser = fullTenant();
   delete noBrowser.containerBrowser;
   assert.ok(!credentialFilesOf("escalation", noBrowser).includes("browser-master"), "a tenant with no container browser has no master to hand out");
@@ -127,7 +127,7 @@ test("a service is given only the credential files it uses: its own key, the inb
 test("a service whose model is on a plan is given the proxy's client and management keys, and only that service (an API-key service gets its provider's key instead)", () => {
   const tenant = fullTenant();
   tenant.features.subscriptionProxy = true;
-  // The relay of the agents (LOR-811) is a separate reason for dispatch to hold the client key: it needs `features.settings` too, which this test leaves off.
+  // The relay of the agents is a separate reason for dispatch to hold the client key: it needs `features.settings` too, which this test leaves off.
   tenant.features.settings = false;
   tenant.models.providers.push({ id: "plan", kind: "subscription", service: "claude", label: "Claude plan", models: [{ id: "claude-haiku-4-5", label: "Haiku" }] });
   const keys = ["subscription-proxy-api.key", "subscription-proxy-management.key"];
@@ -140,7 +140,7 @@ test("a service whose model is on a plan is given the proxy's client and managem
   for (const name of ["websearch", "pages", "watch", "artifacts", "escalation"]) assert.ok(keys.every((file) => !credentialFilesOf(name, tenant).includes(file)), name);
 });
 
-test("LOR-811: on an install that serves its agents from the pool the dispatch service holds the proxy's client key and the Settings key for its relay, never the management key; no other service does", () => {
+test("on an install that serves its agents from the pool the dispatch service holds the proxy's client key and the Settings key for its relay, never the management key; no other service does", () => {
   const tenant = fullTenant();
   tenant.features.subscriptionProxy = true;
   tenant.features.settings = true;
@@ -158,7 +158,7 @@ test("LOR-811: on an install that serves its agents from the pool the dispatch s
   }
 });
 
-test("the installation's check is a scheduled services-image service that runs the CLI's own command, once a minute, and is given only the keys of the connectors it calls (LOR-783)", () => {
+test("the installation's check is a scheduled services-image service that runs the CLI's own command, once a minute, and is given only the keys of the connectors it calls", () => {
   const tenant = fullTenant();
   tenant.servers.push({ name: "crm", transport: { kind: "streamable-http", url: "https://crm.example.test/mcp" }, auth: { kind: "header", header: "Authorization", scheme: "Bearer", ref: "CRM_KEY" }, healthcheck: { tool: "ping", args: {} }, readTools: ["ping"], writeTools: [], mounts: [] });
   tenant.credentials.CRM_KEY = "crm.token";
@@ -172,14 +172,14 @@ test("the installation's check is a scheduled services-image service that runs t
   assert.ok(!files.some((ref) => ["DISPATCH_API_KEY", "WATCH_API_KEY", "PAGES_API_KEY", "ARTIFACTS_API_KEY", "WEBSEARCH_API_KEY"].includes(ref)), "the install's own servers are on its loopback and are watched through their containers");
 });
 
-test("the services that send Web Push are marked in the table, and the budget guard's usage alerts are among them (LOR-783)", () => {
+test("the services that send Web Push are marked in the table, and the budget guard's usage alerts are among them", () => {
   const pushers = Object.entries(SERVICES).filter(([, def]) => def.push).map(([name]) => name).sort();
   assert.deepEqual(pushers, ["budget-guard", "dispatch", "escalation", "routine-notify", "self-monitor", "watch"]);
   const values = serviceValues(fullTenant(), WHERE);
   assert.equal(serviceSpec("budget-guard", values, { repo: REPO, home: HOME }).push, true);
 });
 
-test("LOR-768: dispatch is given the Linear key file a tenant names as a path of its own credentials, and no other file", () => {
+test("dispatch is given the Linear key file a tenant names as a path of its own credentials, and no other file", () => {
   const tenant = fullTenant();
   tenant.dispatch = { ...tenant.dispatch, linearTokenFile: `/run/vera/credentials/${tenant.id}/linear-personal.pat` };
   assert.ok(credentialFilesOf("dispatch", tenant).includes("linear-personal.pat"));
@@ -189,7 +189,7 @@ test("LOR-768: dispatch is given the Linear key file a tenant names as a path of
   }
 });
 
-test("the skills service holds its own bearer and not the Settings key, which would let it sign the owner's identity (LOR-915)", () => {
+test("the skills service holds its own bearer and not the Settings key, which would let it sign the owner's identity", () => {
   const tenant = fullTenant();
   assert.ok(tenant.credentials.SETTINGS_API_KEY, "the standard install has the Settings key");
   const files = credentialFilesOf("skills", tenant);

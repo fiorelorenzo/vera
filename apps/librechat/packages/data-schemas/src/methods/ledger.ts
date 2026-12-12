@@ -2,7 +2,7 @@ import type { PipelineStage } from 'mongoose';
 import type { TransactionData } from '~/types';
 import logger from '~/config/winston';
 
-/** The ways the usage API folds the ledger (LOR-705). */
+/** The ways the usage API folds the ledger. */
 export const USAGE_GROUP_BY = [
   'person',
   'voice',
@@ -57,12 +57,12 @@ export interface UsageQuery {
    */
   modelProviders?: UsageModelProviders;
   /**
-   * The provider an untagged row belongs to when its model is not in `modelProviders`: before LOR-698 Vera rendered
+   * The provider an untagged row belongs to when its model is not in `modelProviders`: Vera used to render
    * one chat endpoint (LibreChat's `anthropic`), so such a row ran on the provider that renders to it today. A tagged
    * row is never re-attributed. Absent: those rows stay unknown.
    */
   legacyProvider?: UsageModelProviders[string];
-  /** Only this conversation's rows, a person's chat turns and the coding agents they started from it (LOR-724). */
+  /** Only this conversation's rows, a person's chat turns and the coding agents they started from it. */
   conversationId?: string;
 }
 
@@ -82,7 +82,7 @@ export interface UsageSums {
   /**
    * The part of `costUsd` a coding-agent run spent (rows with a `runId`; a chat turn has none), and the part of that
    * which `subscriptionCostUsd` also holds. What is left, `costUsd` minus `agentCostUsd`, is the head's own turns, so a
-   * conversation's total is the sum of both and no second count exists (LOR-724).
+   * conversation's total is the sum of both and no second count exists.
    */
   agentCostUsd: number;
   agentSubscriptionCostUsd: number;
@@ -125,7 +125,7 @@ function roundSums<T extends UsageSums>(sums: T): T {
   };
 }
 
-/** A row is untagged when it has no `providerKind` (written before LOR-704, or the provider was unknown). */
+/** A row is untagged when it has no `providerKind` (written before providers were recorded, or the provider was unknown). */
 const UNTAGGED = { $eq: [{ $ifNull: ['$providerKind', null] }, null] };
 
 /** `field` of the provider listed for the row's `model`, null when no provider lists it. */

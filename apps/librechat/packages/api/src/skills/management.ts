@@ -153,15 +153,15 @@ export interface SkillManagementDeps {
   fileWriteLimiters?: RequestHandler[];
   getSkillById: SkillsHandlersDeps['getSkillById'];
   canUseLearnedSkills?: SkillsHandlersDeps['canUseLearnedSkills'];
-  /** LOR-708: database skills are personal (with several users): another person's is not found, a manager's capability included. */
+  /** database skills are personal (with several users): another person's is not found, a manager's capability included. */
   personalSkillsOnly?: SkillsHandlersDeps['personalSkillsOnly'];
   ownsPersonalSkill?: (user: ServerRequest['user'], skill: { author?: unknown }) => boolean;
   /**
-   * LOR-920: whether the person's database skills have all been copied into their library, which is where they are read and
+   * Whether the person's database skills have all been copied into their library, which is where they are read and
    * written from then on. True answers not found for their own database document, as for one that does not exist. Absent: never.
    */
   personalSkillsInLibrary?: (user: ServerRequest['user']) => Promise<boolean>;
-  /** LOR-708: whether the person may write a personal skill (`skills.create`); absent: anyone the role bits allow. */
+  /** Whether the person may write a personal skill (`skills.create`); absent: anyone the role bits allow. */
   canCreateSkills?: (user: ServerRequest['user']) => boolean;
   getRoleByName: AgentManagementReadDeps['getRoleByName'];
   checkPermission: AgentManagementReadDeps['checkPermission'];

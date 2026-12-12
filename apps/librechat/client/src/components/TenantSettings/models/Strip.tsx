@@ -7,7 +7,7 @@ import type { Attention, Section } from './pool';
 const SHOWN = 5;
 
 /**
- * The one line at the top of the merged Models area (LOR-725): everything that needs the administrator, worst first, each naming the
+ * The one line at the top of the merged Models area: everything that needs the administrator, worst first, each naming the
  * row that set it and a way to it. Never a percentage and never a cost: those live in the account's row and in the spend table, and a
  * figure drawn in two places would one day disagree.
  */

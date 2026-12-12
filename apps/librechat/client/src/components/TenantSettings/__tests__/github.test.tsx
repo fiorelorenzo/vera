@@ -119,7 +119,7 @@ const area = (connection: unknown, entry = '/?area=repositories') => {
   );
 };
 
-/** A person's own GitHub link, as their Connections page draws it (the administrator's area does not, LOR-953). */
+/** A person's own GitHub link, as their Connections page draws it (the administrator's area does not). */
 const yours = (connection: Record<string, unknown>) =>
   render(
     <QueryClientProvider client={client()}>

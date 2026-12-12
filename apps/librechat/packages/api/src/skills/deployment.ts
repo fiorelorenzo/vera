@@ -34,7 +34,7 @@ export const DEPLOYMENT_SKILLS_OWNER_DIRS_ENV = 'DEPLOYMENT_SKILLS_OWNER_DIRS';
  */
 export const DEPLOYMENT_SKILLS_OPTIONAL_DIRS_ENV = 'DEPLOYMENT_SKILLS_OPTIONAL_DIRS';
 /**
- * The directory that holds each person's library (`<dir>/<person key>/skills/<name>/SKILL.md`, LOR-920). It is NOT part of
+ * The directory that holds each person's library (`<dir>/<person key>/skills/<name>/SKILL.md`). It is NOT part of
  * `DEPLOYMENT_SKILLS_DIR`: a skill of it is loaded for its person only (`ids`, `mergeDeploymentSkillIds` with `personKey`),
  * and two people's skills of one name coexist. Absent means no libraries; a directory that does not exist yet is skipped.
  */
@@ -56,7 +56,7 @@ export function personSkillId(personKey: string, name: string): Types.ObjectId {
 }
 
 /**
- * Whether `skill` is in another person's library than `user`'s (LOR-920): such a skill must answer not found to anyone but its
+ * Whether `skill` is in another person's library than `user`'s: such a skill must answer not found to anyone but its
  * person, whatever the request or the role, because its id is a hash of a key and a name and so can be guessed.
  */
 export function isOtherPersonsSkill(
@@ -124,14 +124,14 @@ export type DeploymentSkill = {
     plugin?: string;
     /** The skill comes from a directory of `DEPLOYMENT_SKILLS_OWNER_DIRS`: the owner's own procedures. */
     ownerOnly?: true;
-    /** LOR-920: the person whose library the skill is in; only that person's runs resolve it. */
+    /** The person whose library the skill is in; only that person's runs resolve it. */
     person?: string;
-    /** LOR-920: the voices (`metadata.voices`) a person's skill is for; an agent gets it when its voice is listed. */
+    /** The voices (`metadata.voices`) a person's skill is for; an agent gets it when its voice is listed. */
     voices?: string[];
-    /** LOR-920: `metadata.agents`, whether the person's coding agents get the skill too (the head ignores it). */
+    /** `metadata.agents`, whether the person's coding agents get the skill too (the head ignores it). */
     agents?: boolean;
     /**
-     * TENANT-ONLY (LOR-727): the last segment of the directory the skill was loaded from (`shared`, `head`, `team`, ...), so the
+     * TENANT-ONLY: the last segment of the directory the skill was loaded from (`shared`, `head`, `team`, ...), so the
      * skills page can say where a skill comes from.
      */
     root?: string;
@@ -320,7 +320,7 @@ export class DeploymentSkillRegistry {
   }
 
   /**
-   * The ids a caller may use. A person's library skill (LOR-920) is included for `personKey` only: with no
+   * The ids a caller may use. A person's library skill is included for `personKey` only: with no
    * `personKey` no library skill is, and another person's never is.
    */
   ids(options: { includeOwnerOnly?: boolean; personKey?: string } = {}): Types.ObjectId[] {
@@ -510,7 +510,7 @@ export function resolveDeploymentSkillDirectories(options: LoadDeploymentSkillsO
   explicitlyConfigured: boolean;
   ownerDirectories: string[];
   optionalDirectories: string[];
-  /** `DEPLOYMENT_SKILLS_PEOPLE_DIR`, absolute, or undefined when the head has no libraries (LOR-920). */
+  /** `DEPLOYMENT_SKILLS_PEOPLE_DIR`, absolute, or undefined when the head has no libraries. */
   peopleDirectory?: string;
 } {
   const env = options.env ?? process.env;
@@ -696,7 +696,7 @@ export async function loadDeploymentSkillsFromDirectories(
 }
 
 /**
- * Each person's library (LOR-920): `<peopleDirectory>/<person key>/skills/<name>/SKILL.md`. A skill is seeded
+ * Each person's library: `<peopleDirectory>/<person key>/skills/<name>/SKILL.md`. A skill is seeded
  * `deployment-skill:person:<key>:<name>` so two people's skills of one name coexist, and carries its person, voices and agents
  * in `sourceMetadata`. A name a product, team or learned directory already has (`claimed`) wins and the person's is skipped
  * with a warning naming the person: the shared one must never be shadowed. A malformed person skill is skipped with a warning

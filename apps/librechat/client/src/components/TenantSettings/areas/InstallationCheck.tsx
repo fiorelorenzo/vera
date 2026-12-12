@@ -5,7 +5,7 @@ import { Block, Callout, card } from '../ui';
 import { formatWhen } from '~/utils';
 
 /**
- * What the installation's own check last saw (LOR-783): one sentence on whether everything works, and, for each part that does not, the check's own words and since when.
+ * What the installation's own check last saw: one sentence on whether everything works, and, for each part that does not, the check's own words and since when.
  * It is drawn only where the check is on and has answered; a service that cannot be asked leaves the area as it was.
  */
 export default function InstallationCheck({ lang }: { lang: string }) {

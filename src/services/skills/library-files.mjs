@@ -1,4 +1,4 @@
-// The files a library skill carries besides its SKILL.md (LOR-925): scripts, templates, loose notes, binary assets, and the
+// The files a library skill carries besides its SKILL.md: scripts, templates, loose notes, binary assets, and the
 // `references/*.md` the format always had (a subset of these). This module says which files are text (and so scanned by the lint), how a
 // request's `{ path, content | contentBase64 }` becomes bytes, and how a skill folder on disk is read, so the library, the HTTP routes and the
 // importer agree.

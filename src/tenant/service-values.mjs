@@ -1,4 +1,4 @@
-// What each service of the installation is given, computed from the tenant (LOR-368, LOR-641, LOR-1126): which services run (`SERVICE_FEATURE`, `featuresFromTenant`), on which ports, with which
+// What each service of the installation is given, computed from the tenant: which services run (`SERVICE_FEATURE`, `featuresFromTenant`), on which ports, with which
 // credential files and settings (`mergeValues`). The compose install renders its services from these (`src/install/service-spec.mjs`), so a port, a token file or a retention changed
 // in the tenant file reaches a container exactly as it reaches every other reader of the same function.
 import { resolveCredentialPath } from "../render/render-env.mjs";
@@ -12,7 +12,7 @@ import { artifactsDirFor } from "./artifacts-dir.mjs";
 
 /**
  * One row per service the product owns, in start order: the compose service's name, and the tenant's own `features` flag that gates it. A tenant that disables the flag never gets
- * the service. `null` is a service no flag gates: web search (LOR-444) runs whatever else is on. `src/install/service-spec.mjs` holds what each one runs.
+ * the service. `null` is a service no flag gates: web search runs whatever else is on. `src/install/service-spec.mjs` holds what each one runs.
  */
 export const SERVICE_FEATURE = {
   dispatch: "dispatch",
@@ -20,9 +20,9 @@ export const SERVICE_FEATURE = {
   "browser-broker": "browser",
   websearch: null,
   "budget-guard": "budgetGuard",
-  // LOR-784: the hourly reap of finished runs' worktrees, which runs wherever dispatch does.
+  // The hourly reap of finished runs' worktrees, which runs wherever dispatch does.
   reap: "dispatch",
-  // LOR-783: the installation's own check: it pushes the owner when something stops working and when it works again.
+  // The installation's own check: it pushes the owner when something stops working and when it works again.
   "self-monitor": "selfMonitor",
   skills: "skills",
   "routine-notify": "routineNotify",
@@ -31,7 +31,7 @@ export const SERVICE_FEATURE = {
   artifacts: "artifacts",
   "browser-live": "browserPanel",
   settings: "settings",
-  // LOR-1149: the secrets broker hands out the machine keys as short-lived leases. It runs wherever the Settings service does: the keys are the ones Settings makes, and a tenant with no Settings has none to lease.
+  // The secrets broker hands out the machine keys as short-lived leases. It runs wherever the Settings service does: the keys are the ones Settings makes, and a tenant with no Settings has none to lease.
   "secrets-broker": "settings",
   "memory-gate": "memory",
 };
@@ -60,8 +60,8 @@ export function defaultValues() {
   };
 }
 
-// What the two LOR-560 services need beyond a flag, resolved from the tenant: the notifier runs one pass per inbox sender and the
-// watcher posts each alert as the user it belongs to, both resolving the sender and its token from the tenant itself (LOR-637),
+// What the notifier and the watcher services need beyond a flag, resolved from the tenant: the notifier runs one pass per inbox sender and the
+// watcher posts each alert as the user it belongs to, both resolving the sender and its token from the tenant itself,
 // so the service pins neither (the two values are rendered empty). For watch, its port and bearer file.
 function postingAs(tenant, features, clientsDir) {
   const out = {};
@@ -90,7 +90,7 @@ function servingPages(tenant, features, clientsDir) {
   return { pagesPort: port, pagesTokenFile: resolveCredentialPath(clientsDir, tenant, tenant.credentials.PAGES_API_KEY) };
 }
 
-// What the artifacts service needs beyond a flag (LOR-649): its port and bearer file from the `artifacts`
+// What the artifacts service needs beyond a flag: its port and bearer file from the `artifacts`
 // server entry and the `ARTIFACTS_API_KEY` credential, the directory it writes (the same one the head
 // mounts and the push watcher reads: `artifactsDirFor`), and the settings of the `artifacts:` block.
 function servingArtifacts(tenant, features, clientsDir) {

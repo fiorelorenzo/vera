@@ -1,4 +1,4 @@
-// LOR-674: the screen of a handoff, shown inside the head.
+// The screen of a handoff, shown inside the head.
 //
 // A handoff (`handoff.mjs`) starts a websockify on 127.0.0.1 that carries the profile's VNC screen as a WebSocket, and the
 // record keeps its port (`screen`). The head's signed-in session opens that screen here, never anything else: this module is
@@ -51,7 +51,7 @@ function closeFrame(code, reason) {
  * @param {(record: object) => Promise<"resolved"|"already-answered">} deps.answerGate - answers the handoff's own gate "I am done"
  * @param {(port: number, host: string) => import("node:net").Socket} [deps.dial]
  * @param {(tenant: object) => object} [deps.profileRecords] - the records of the profiles Settings made (`profile-access.mjs`), read per request
- * @param {(profile: string) => Promise<Record<string, string> | null> | Record<string, string> | null} [deps.screenHeaders] - what a profile's own screen asks of its client besides the upgrade: a container browser's bearer (LOR-777). Absent on a host whose websockify asks nothing.
+ * @param {(profile: string) => Promise<Record<string, string> | null> | Record<string, string> | null} [deps.screenHeaders] - what a profile's own screen asks of its client besides the upgrade: a container browser's bearer. Absent on a host whose websockify asks nothing.
  */
 export function createScreenRoute({ tenant, keyRefusal, authorize, openHandoffOn, isHandoffOpen, endHandoff, answerGate, fit = null, idleMs = IDLE_MS, dial = connect, profileRecords = (t) => readProfileRecords(profileRecordsFile(t.id)), screenHeaders = () => null, sweepMs = SWEEP_MS, settleMs = SETTLE_MS, log = () => {} }) {
   const live = new Map(); // handoff id -> sockets to cut when it closes
@@ -149,7 +149,7 @@ export function createScreenRoute({ tenant, keyRefusal, authorize, openHandoffOn
     socket.on("end", () => upstream.destroy());
     socket.on("close", () => upstream.destroy());
     upstream.once("connect", async () => {
-      // A container browser's front asks the profile's own bearer of its screen (LOR-777); a devbox's websockify asks nothing and has no such headers.
+      // A container browser's front asks the profile's own bearer of its screen; a devbox's websockify asks nothing and has no such headers.
       let extra = null;
       try {
         extra = await screenHeaders(match[1]);

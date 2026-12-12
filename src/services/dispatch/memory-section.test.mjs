@@ -1,4 +1,4 @@
-// LOR-644, LOR-638: the worker's brief says when to recall and retain and whose archive it is; a run with no archive gets no memory section at all.
+// The worker's brief says when to recall and retain and whose archive it is; a run with no archive gets no memory section at all.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

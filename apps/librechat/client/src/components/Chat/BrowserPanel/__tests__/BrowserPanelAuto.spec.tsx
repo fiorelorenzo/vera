@@ -273,7 +273,7 @@ const step = (fn: () => void) =>
     jest.advanceTimersByTime(0);
   });
 
-describe('the head opens the browser panel when the assistant drives a browser (LOR-985)', () => {
+describe('the head opens the browser panel when the assistant drives a browser', () => {
   it("opens once, on the profile of the first call, not as the person's remembered choice, and again for none of the later calls", async () => {
     mount();
     expect(readout.panel).toBeNull();
@@ -374,7 +374,7 @@ describe('the head opens the browser panel when the assistant drives a browser (
   });
 });
 
-describe('the head closes what it opened the moment the browser work is over (LOR-986, LOR-1158)', () => {
+describe('the head closes what it opened the moment the browser work is over', () => {
   it('closes as the turn ends, leaves the remembered choice alone, and draws no countdown', async () => {
     mount();
     await step(() => controls.submitting(true));
@@ -456,7 +456,7 @@ describe('the head closes what it opened the moment the browser work is over (LO
   });
 });
 
-describe('the head brings the panel forward for a question (LOR-987)', () => {
+describe('the head brings the panel forward for a question', () => {
   it('opens it on the profile of a pending browser approval, with the question in view', async () => {
     mount();
     await step(() => controls.submitting(true));

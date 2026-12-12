@@ -1,4 +1,4 @@
-# LOR-529: the image a client voice's browser runs in (src/browsers).
+# The image a client voice's browser runs in (src/browsers).
 #
 # Build from the repo root, with this directory as the build context:
 #   docker build -t vera-browser:158.0.8127.36-mcp1.10.1 deploy/browser-container
@@ -18,10 +18,10 @@
 # The Debian packages Chrome needs float with the base image's own repository, which is the one
 # thing here that is not byte-pinned; they are runtime libraries, not code this product calls.
 #
-# The screen (LOR-764): Xtigervnc is the X display Chrome runs on and the VNC server a person's handoff is carried from,
+# The screen: Xtigervnc is the X display Chrome runs on and the VNC server a person's handoff is carried from,
 # xrandr resizes it for the full-screen fit, and openbox is what lets a window be maximised to it. Both are Debian packages of the base image's own repository, like the libraries above.
 #
-# The same image also runs the egress sidecar (egress-proxy.mjs, LOR-544): one pin, one build,
+# The same image also runs the egress sidecar (egress-proxy.mjs): one pin, one build,
 # and the sidecar gets the same non-root user and no more than node needs.
 #
 # Nothing in the image holds a secret: the per-instance bearer arrives as an environment

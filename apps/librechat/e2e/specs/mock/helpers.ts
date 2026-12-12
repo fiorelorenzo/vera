@@ -52,8 +52,8 @@ export const modelSelectorTrigger = (page: Page) =>
 export type SettingsSection = 'Account' | 'This device' | 'Data and privacy';
 
 /**
- * Picks a section on the Settings page, once the page is open. Settings is one page, not a dialog
- * (LOR-1026): the rail's buttons pick the section, and what the stock dialog kept under its
+ * Picks a section on the Settings page, once the page is open. Settings is one page, not a dialog:
+ * the rail's buttons pick the section, and what the stock dialog kept under its
  * Account and Data tabs sits under Account and Data and privacy.
  */
 export async function chooseSettingsSection(page: Page, section: SettingsSection) {
@@ -186,7 +186,7 @@ export function mockReply(page: Page) {
  * Type a message and wait only for generation admission. Use this lower-level
  * helper when a test intentionally observes a live, paused, aborted, or failed run.
  */
-/** A run in progress takes Enter as "send after this answer" unless the person chose otherwise (LOR-1054). The specs that
+/** A run in progress takes Enter as "send after this answer" unless the person chose otherwise. The specs that
  *  drive the steering path (Enter adds to the answer, Ctrl/Cmd+Enter queues) say so as that person would: this device's
  *  preference, set before the page loads. */
 export async function preferSteerDuringRun(page: Page): Promise<void> {

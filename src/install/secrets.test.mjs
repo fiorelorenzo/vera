@@ -82,7 +82,7 @@ test("a recipe that needs something it was not given fails naming it", () => {
   }
 });
 
-test("LOR-768: a browser voice's bearer is derived for that voice, so its mount and its container agree", () => {
+test("a browser voice's bearer is derived for that voice, so its mount and its container agree", () => {
   const dir = join(mkdtempSync(join(tmpdir(), "secrets-")), "tenant");
   try {
     ensureCredentials({ dir, plan: [{ ref: "A", file: "a.token", recipe: "derived-browser-token", profile: "seaview" }, { ref: "B", file: "b.token", recipe: "derived-browser-token" }], browser: { id: "vera", masterFile: "browser-master" } });
@@ -94,7 +94,7 @@ test("LOR-768: a browser voice's bearer is derived for that voice, so its mount 
   }
 });
 
-test("LOR-768: a browser bearer made from another master is made again from the one in the directory, and one that already agrees is left alone", () => {
+test("a browser bearer made from another master is made again from the one in the directory, and one that already agrees is left alone", () => {
   const dir = join(mkdtempSync(join(tmpdir(), "secrets-")), "tenant");
   try {
     const plan = [{ ref: "A", file: "a.token", recipe: "derived-browser-token", profile: "chat" }, { ref: "B", file: "b.token", recipe: "derived-browser-token", profile: "work" }];

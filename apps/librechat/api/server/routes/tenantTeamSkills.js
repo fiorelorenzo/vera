@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream.
  *
- * The Settings area's Skills area, server half (LOR-707): a proxy to the host's skills service (`TENANT_SKILLS_URL`, loopback,
+ * The Settings area's Skills area, server half: a proxy to the host's skills service (`TENANT_SKILLS_URL`, loopback,
  * `docs/skills.md`), which owns the team's skills, the repository they live in, the lint gate and the history. The head holds no
  * capability logic and writes no host file: it says WHO is asking, with the signed identity of the signed-in person
  * (`tenantIdentity.js`, audience `skills`), and the service decides what that person may see (`settings.read`) and change

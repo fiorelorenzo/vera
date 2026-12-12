@@ -500,7 +500,7 @@ describe('the panel: tabs', () => {
     expect(steps[0].textContent).not.toMatch(/Hidden page/);
   });
 
-  it('names a blank history step as an empty tab, never as a reserved page (LOR-656)', () => {
+  it('names a blank history step as an empty tab, never as a reserved page', () => {
     const state = parseLiveState({
       at: 1,
       profiles: [
@@ -641,7 +641,7 @@ describe('the panel: logos', () => {
     ]);
     const marks = screen.getAllByTestId('logo');
     expect(marks.every((mark) => mark.dataset.logo === 'letter')).toBe(true);
-    // The blank tab and the blank step carry the dashed page, not a letter mark (LOR-1160): two tab cards with a logo, one with the icon.
+    // The blank tab and the blank step carry the dashed page, not a letter mark: two tab cards with a logo, one with the icon.
     const tabs = within(screen.getByTestId('browser-live-tabs'));
     expect(tabs.getAllByTestId('logo')).toHaveLength(2);
     expect(tabs.getAllByTestId('browser-blank-icon')).toHaveLength(1);
@@ -650,7 +650,7 @@ describe('the panel: logos', () => {
     expect(history.getAllByTestId('logo')).toHaveLength(2);
   });
 
-  it('a blank tab shows the dashed page and no letters in its card and in its history step (LOR-1160)', () => {
+  it('a blank tab shows the dashed page and no letters in its card and in its history step', () => {
     const state = parseLiveState({
       at: 1,
       profiles: [
@@ -680,7 +680,7 @@ describe('the panel: logos', () => {
     expect(screen.queryAllByTestId('logo')).toHaveLength(0);
   });
 
-  it('lists the tabs in a wrapping grid carried by the panel scroll, never a row that scrolls sideways (LOR-1159)', () => {
+  it('lists the tabs in a wrapping grid carried by the panel scroll, never a row that scrolls sideways', () => {
     const tabs = Array.from({ length: 7 }, (_, index) =>
       tab(String(index).repeat(32), {
         title: `Tab ${index}`,
@@ -813,7 +813,7 @@ describe('the panel: what a person can do', () => {
     expect(screen.queryByRole('button', { name: 'Prendi il controllo' })).toBeNull();
   });
 
-  it("taking control opens the screen in full screen, from the button and from a link's intent; a handoff already the person's own does not (LOR-1156)", () => {
+  it("taking control opens the screen in full screen, from the button and from a link's intent; a handoff already the person's own does not", () => {
     renderPanel(body());
     expect(screen.queryByTestId('screen-view')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Prendi il controllo' }));
@@ -942,7 +942,7 @@ describe('the panel: what a person can do', () => {
     expect(screen.queryByTestId('screen-view')).toBeNull();
   });
 
-  it("takes the screen of a handoff the person's agent, a voice or a run opened: the button is on, says so, and opens it (LOR-1210)", () => {
+  it("takes the screen of a handoff the person's agent, a voice or a run opened: the button is on, says so, and opens it", () => {
     renderPanel(body({ state: heldState('other') }));
     expect(screen.queryByTestId('screen-view')).toBeNull();
     const button = screen.getByRole('button', { name: 'Prendi il controllo' }) as HTMLButtonElement;

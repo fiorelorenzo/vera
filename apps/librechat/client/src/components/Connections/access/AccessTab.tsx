@@ -42,7 +42,7 @@ const HOLDER_WORD = {
   job: 'com_access_holder_job',
 } as const satisfies Record<'run' | 'machine' | 'job', TranslationKeys>;
 
-/** Where a row happened, in words: "Run LOR-1149", "Machine desktop-2". */
+/** Where a row happened, in words: "Run ENG-1149", "Machine desktop-2". */
 function useHolderText() {
   const localize = useLocalize();
   return (row: AccessRow) => {
@@ -414,7 +414,7 @@ function Mine({ answer, lang }: { answer: AccessAnswer; lang: string }) {
 }
 
 /**
- * The Access views (LOR-1150): who held which key, from where, when and how it ended, over the last month, read from the broker's record through the Settings
+ * The Access views: who held which key, from where, when and how it ended, over the last month, read from the broker's record through the Settings
  * service. For an administrator (`mine` false) it is every key they may see, as a lens per key or per person; for a person it is their own rows, flat. A value
  * is nowhere in the answer, and another person's personal key is not in an administrator's.
  */

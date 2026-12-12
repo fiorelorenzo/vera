@@ -16,7 +16,7 @@ type Option = {
 };
 
 /**
- * The first question of Add in the administrator's Connections area (LOR-1106): whose the new connector is. The installation's goes on to
+ * The first question of Add in the administrator's Connections area: whose the new connector is. The installation's goes on to
  * the wizard here, where the voices and roles that use it are chosen; one's own goes to the person's Connections page, whose wizard stamps
  * the owner and mounts it on that person's voices. One click on a card answers; Cancel goes back to the list.
  */

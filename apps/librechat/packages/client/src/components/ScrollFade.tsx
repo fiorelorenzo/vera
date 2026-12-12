@@ -25,7 +25,7 @@ function maskFor(axis: Axis, rtl: boolean, { start, end }: Overflow): CSSPropert
 }
 
 /**
- * The cue that a row or list scrolls (LOR-1038): a fade on each edge that has more beyond it, gone once the end is
+ * The cue that a row or list scrolls: a fade on each edge that has more beyond it, gone once the end is
  * reached. Returns a callback ref (so it works on an element that mounts late, like a popover) and the mask style to put
  * on the same element. The element must be the one that scrolls.
  */

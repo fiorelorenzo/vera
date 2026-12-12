@@ -1,4 +1,4 @@
-// `veractl self-monitor --tenant <id> [--compose <path>] [--json]` (LOR-783): one pass of the installation's own check. The compose service runs it every minute.
+// `veractl self-monitor --tenant <id> [--compose <path>] [--json]`: one pass of the installation's own check. The compose service runs it every minute.
 //
 // What it checks is what `veractl doctor` checks on the compose profile, as the same functions: every container the tenant's features enable is running and not
 // unhealthy (`judgeComposeServices`), the way in answers (`checkIngress`), and the connectors that declare a healthcheck answer a real call (`checkServer`, which

@@ -1,8 +1,8 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
- * The composer's account and cost chip (LOR-724), beside the model chip (LOR-703): which plan account the next turn spends and how close
- * it is to its limit, and what this conversation has cost, its agents included. The chip is one small control (LOR-755): the plan's windows
+ * The composer's account and cost chip, beside the model chip: which plan account the next turn spends and how close
+ * it is to its limit, and what this conversation has cost, its agents included. The chip is one small control: the plan's windows
  * as concentric rings (weekly outside, 5-hour inside), the tightest window's number beside them only in warning or error, then the
  * conversation's total as an amount alone. The words (every window and how it stands) are in its accessible name, its tooltip and the popover. A tap opens the details: the
  * account and every one of its windows (the Usage area's own bars), and the cost as rows of "chat turns" and "agents", each as money

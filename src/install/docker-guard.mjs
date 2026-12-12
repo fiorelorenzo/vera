@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// LOR-641: the Docker socket the browser broker is given. The broker starts and stops the browser containers
+// The Docker socket the browser broker is given. The broker starts and stops the browser containers
 // (`harness: container`, `src/browsers`) through the `docker` CLI, and the daemon's own socket is
 // root on the machine: whoever holds it can start a privileged container with the host's filesystem in it. So the
 // broker never holds it. It holds this one instead: a socket that forwards to the daemon only the calls the browser
@@ -13,8 +13,8 @@
 // answer back. Everything it refuses it logs, with the reason, to stderr.
 //
 // It has five modes, one container each (`deploy/compose/compose.yml`): the browser's (this policy), the coding agents' (`DOCKER_GUARD_MODE=agents`),
-// the sandbox jobs' (`DOCKER_GUARD_MODE=jobs`: a short script on a person's files, LOR-1007), the Settings service's (`DOCKER_GUARD_MODE=settings`: the browser's calls
-// plus the administration of the compose project, LOR-793) and the installation's own check's (`DOCKER_GUARD_MODE=monitor`: one list of the project's containers, read only, LOR-783).
+// the sandbox jobs' (`DOCKER_GUARD_MODE=jobs`: a short script on a person's files), the Settings service's (`DOCKER_GUARD_MODE=settings`: the browser's calls
+// plus the administration of the compose project) and the installation's own check's (`DOCKER_GUARD_MODE=monitor`: one list of the project's containers, read only).
 //
 // What it does not do, stated plainly: it is not a sandbox for the broker process (a compromised broker can still start
 // and stop the tenant's own browser containers, which is its job), and it forwards what it allows unrewritten, so the
@@ -47,7 +47,7 @@ export function policyFromTenant(tenant) {
     prefix: `${prefix}${tenant.id}--`,
     runtime: config.runtime,
     ports: new Set(Object.values(config.voices).map((v) => v.port)),
-    // LOR-765: the range a profile made from Settings is published in. Its record is the labels on its profile volume, so the guard judges those too.
+    // The range a profile made from Settings is published in. Its record is the labels on its profile volume, so the guard judges those too.
     created: createdOf(config),
     voices: Object.keys(config.voices),
     // The ids the daemon gave the containers this guard let be created: the CLI starts and waits on a container it just made by
@@ -61,9 +61,9 @@ export function policyFromTenant(tenant) {
  * The agents policy (`DOCKER_GUARD_MODE=agents`): what dispatch may ask the daemon for to run a coding agent in a container of its own
  * (`src/agents/agent-container.mjs`). One image (the worker image), one network, names under one prefix, binds only under the
  * roots the tenant's dispatch settings name, and the same confinement as the browsers'. Nothing else of the API. The one bind that is not under those roots is the agents' socket
- * directory (`socketsDir`, LOR-816): that directory itself, at `AGENT_SOCKETS_TARGET`, read-only, and nothing above or below it.
+ * directory (`socketsDir`): that directory itself, at `AGENT_SOCKETS_TARGET`, read-only, and nothing above or below it.
  *
- * LOR-1170: with `egressNetwork` (the route-out network, `VERA_AGENT_EGRESS_NETWORK`) `network` is the INTERNAL one the agents are on, and the guard also lets one egress sidecar per run be made on the route-out
+ * With `egressNetwork` (the route-out network, `VERA_AGENT_EGRESS_NETWORK`) `network` is the INTERNAL one the agents are on, and the guard also lets one egress sidecar per run be made on the route-out
  * network (`checkEgressCreate`) and joined to the internal one: the only container that is on both. An agent's container then must be given the resolver that routes nowhere.
  *
  * @param {{ id: string, dispatch?: { worktreeRoot?: string, repoRoots?: string[], extraRepos?: string[] } }} tenant
@@ -74,7 +74,7 @@ export function agentsPolicyFromTenant(tenant, { image, network, egressNetwork, 
   const d = tenant.dispatch ?? {};
   const clean = (p) => normalize(expand(p)).replace(/\/+$/, "");
   const stageRoot = clean("~/.cache/tmp");
-  // A research run (LOR-817) has no worktree: its scratch directory is `<state>/research/<run>` of the dispatch service (`researchScratchRoot`), mounted read-write and nothing of git beside it.
+  // A research run has no worktree: its scratch directory is `<state>/research/<run>` of the dispatch service (`researchScratchRoot`), mounted read-write and nothing of git beside it.
   const roots = [d.worktreeRoot ?? "~/.local/state/agent-pickup/worktrees", ...(d.repoRoots ?? ["~/projects"]), ...(d.extraRepos ?? [])].map(clean).concat(clean("~/.local/state/agent-pickup/research"), stageRoot);
   return { kind: "agents", tenantId: tenant.id, image, network, prefix: AGENT_PREFIX(tenant.id), label: AGENT_LABEL, roots, stageRoot, socketsDir: socketsDir ? clean(socketsDir) : null, egressNetwork: egressNetwork || null, ids: new Map() };
 }
@@ -259,10 +259,10 @@ export function checkCreateBody(policy, name, body) {
   return null;
 }
 
-/** LOR-813: the three names a run on a repository the GitHub App covers is given, an address and a key for its own channel and the host (`run-github.mjs`): the one exception to the product's `VERA_` names. Never a token. */
+/** The three names a run on a repository the GitHub App covers is given, an address and a key for its own channel and the host (`run-github.mjs`): the one exception to the product's `VERA_` names. Never a token. */
 const AGENT_ENV_ALLOWED = /^(?:VERA_RUN_CHANNEL|VERA_RUN_KEY|VERA_GITHUB_HOST)=/;
 /**
- * LOR-1162: and the three kinds of `GIT_CONFIG_*` that point a covered run's git at its channel (`github-run-env.mjs`): the count, and `url.<the run's channel>/git/<repo>.git.insteadOf` set to the repository's
+ * And the three kinds of `GIT_CONFIG_*` that point a covered run's git at its channel (`github-run-env.mjs`): the count, and `url.<the run's channel>/git/<repo>.git.insteadOf` set to the repository's
  * own https address. Nothing else of git's environment (a program git would run, a proxy, a config file) is one a run may set.
  */
 const AGENT_GIT_ROUTE_ENV = [
@@ -276,7 +276,7 @@ const BIND = /^([^:]+):([^:]+)(?::(ro|rw))?$/;
 
 /**
  * The reason a `src:dst[:mode]` bind is refused for an agent, or `null`: same path both sides, absolute, no `..`, under a root the tenant's dispatch settings name.
- * The stage directory (`~/.cache/tmp`) is never mounted whole, and a run's staged omp directory (`dispatch-<run slug>.omp-agent`, LOR-795: the memory gate's address and
+ * The stage directory (`~/.cache/tmp`) is never mounted whole, and a run's staged omp directory (`dispatch-<run slug>.omp-agent`: the memory gate's address and
  * the run's token) only read-only and only into the container whose name carries that run's slug: another run's directory is refused.
  */
 function agentBindProblem(policy, bind, name) {
@@ -361,7 +361,7 @@ export function checkAgentCreate(policy, name, body) {
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
- * One run's egress sidecar's create body (LOR-1170, `egress-sidecar-container.mjs`): the worker image running exactly the sidecar's program, as 1000:1000 with no capability, a read-only root, one small tmpfs, the
+ * One run's egress sidecar's create body (`egress-sidecar-container.mjs`): the worker image running exactly the sidecar's program, as 1000:1000 with no capability, a read-only root, one small tmpfs, the
  * agents' socket directory read-only and nothing else, and the ROUTE-OUT network, which an agent's container never is on. Its environment is its proxy token, its run and its egress key, each in the one shape it has.
  * @returns {string | null}
  */
@@ -429,7 +429,7 @@ export function decideAgents(policy, { method, path, query = new URLSearchParams
     const why = name.endsWith(EGRESS_SUFFIX) ? checkEgressCreate(policy, name, body) : checkAgentCreate(policy, name, body);
     return why ? no(why) : { allow: true };
   }
-  // LOR-1170: the run's sidecar joins the internal network the agents are on before it starts: that one container, that one network, nothing set on the endpoint.
+  // The run's sidecar joins the internal network the agents are on before it starts: that one container, that one network, nothing set on the endpoint.
   if (method === "POST" && policy.egressNetwork && (m = p.match(/^\/networks\/([^/]+)\/connect$/))) {
     if (decodeURIComponent(m[1]) !== policy.network) return no(`only the agents' network ${policy.network} may be joined`);
     if (!objectOrNull(body) || foldCollision(body) || unknownKey(body, new Set(["Container", "EndpointConfig"])) || !zero(body.EndpointConfig ?? {})) return no("network connect names a container and nothing set on its endpoint");
@@ -453,7 +453,7 @@ export function decideAgents(policy, { method, path, query = new URLSearchParams
 }
 
 // -- the jobs policy ------------------------------------------------------------------------------------
-// LOR-1007: what the workspace service asks the daemon for to run a short job on a person's files: a script the
+// What the workspace service asks the daemon for to run a short job on a person's files: a script the
 // chat voice wrote, in a container that has no network, one person's files read-only, one empty directory to write results into, and nothing
 // else. Its own mode and its own guard container, so the service that can start a job cannot start a coding agent and dispatch cannot start a job.
 
@@ -510,7 +510,7 @@ function jobBindProblem(policy, binds, name) {
 }
 
 /**
- * One job container-create body against the confined shape (LOR-1007): the job image, uid 1000, no capability, no privilege gain, Docker's own seccomp profile, a read-only root with a
+ * One job container-create body against the confined shape: the job image, uid 1000, no capability, no privilege gain, Docker's own seccomp profile, a read-only root with a
  * bounded tmpfs `/tmp`, no network at all, no stdin, bounded memory (no swap), processes and CPU, removed when it ends, the three binds of `jobBindProblem`, one fixed set of environment names
  * and one of two programs running one script the service staged. A model decides what the script says; it never decides any of this.
  * @returns {string | null}
@@ -595,7 +595,7 @@ export function decideJobs(policy, { method, path, query = new URLSearchParams()
   return no(`${method} ${p} is not a call the jobs harness makes`);
 }
 
-// -- the backup's helpers (LOR-778) -------------------------------------------------------------------
+// -- the backup's helpers -------------------------------------------------------------------
 // "Back up now" in Settings reads the install's volumes and writes a copy into a directory of the owner's choosing. The service has no daemon of its own to do that with, so
 // it asks this guard for throwaway containers of exactly two kinds (`src/install/backup/helper.mjs` is the one definition of both, and this guard imports it):
 //   - a volume read: root with `DAC_READ_SEARCH` and nothing else, no network, a read-only root, one volume of this project (or this tenant's browser profile) mounted
@@ -733,7 +733,7 @@ function decideBackup(policy, { method, path, query = new URLSearchParams(), bod
   return no(`${method} ${p} is not a call the backup makes`);
 }
 
-// -- the updater (LOR-779) ----------------------------------------------------------------------------
+// -- the updater ----------------------------------------------------------------------------
 // "Update now" in Settings starts ONE kind of container through this guard: the updater, a throwaway container of the services image that runs `veractl update` or
 // `veractl rollback` for the install (`src/install/update/helper.mjs` is the one definition of its shape, and this guard imports it). It mounts the install's root and
 // the daemon's own socket: the one place this guard hands a container the socket, so the create is pinned to the letter there (`updaterCreateProblem`). Once made, it is
@@ -783,7 +783,7 @@ function decideUpdate(policy, { method, path, query = new URLSearchParams(), bod
 }
 
 // -- the settings policy ------------------------------------------------------------------------------
-// LOR-793: what the Settings service (`src/services/settings`) asks the daemon for. It asks two kinds of thing. In process, the container
+// What the Settings service (`src/services/settings`) asks the daemon for. It asks two kinds of thing. In process, the container
 // browser harness's own calls (a made profile's volumes, its containers' start and stop for a cookie import): those are the browser
 // policy above, unchanged. And through the `docker compose` CLI, the administration of the install's own project (`up -d`, `restart`,
 // `stop`, `rm`, `ps`, `exec`): those are judged here. A compose project is made of containers whose shapes the product's own compose
@@ -818,9 +818,9 @@ export function settingsPolicyFromTenant(tenant, { project = "librechat", images
     ...policyFromTenant(tenant.containerBrowser ? tenant : { ...tenant, containerBrowser: { voices: {} } }),
     kind: "settings",
     execs: new Set(),
-    // LOR-778: the backup's throwaway containers: the one image, and the one directory the owner configured for copies (read from the Settings service's record at each call).
+    // The backup's throwaway containers: the one image, and the one directory the owner configured for copies (read from the Settings service's record at each call).
     backup: backupImage ? { image: backupImage, dir: () => configuredBackupDir({ record: backupRecord ?? "", defaultDir: backupDefaultDir, keepOut: backupKeepOut }) } : null,
-    // LOR-779: the updater, the one container that holds the daemon's socket: the services image and the install's root it is created with (the tenant is this guard's own).
+    // The updater, the one container that holds the daemon's socket: the services image and the install's root it is created with (the tenant is this guard's own).
     update: updateImage ? { image: updateImage, root: updateRoot ?? "" } : null,
     project: {
       name: project,
@@ -1029,7 +1029,7 @@ export function decideProject(policy, { method, path, query = new URLSearchParam
 }
 
 /**
- * The monitor policy (`DOCKER_GUARD_MODE=monitor`, LOR-783): what the installation's own check asks the daemon for, and nothing else. It reads one list, the containers of
+ * The monitor policy (`DOCKER_GUARD_MODE=monitor`): what the installation's own check asks the daemon for, and nothing else. It reads one list, the containers of
  * the compose project with their state and health, so a service that stopped is seen; it creates, starts, stops, execs and reads no log.
  *
  * @param {{ id: string }} tenant
@@ -1061,7 +1061,7 @@ export function decideMonitor(policy, { method, path, query = new URLSearchParam
 const profileOfObject = (policy, name) => (typeof name === "string" && name.startsWith(policy.prefix) ? name.slice(policy.prefix.length).replace(/--(egress|net|profile|workspace)$/, "") : null);
 
 /**
- * LOR-790: Settings removes a profile it made (its containers, network and both volumes), so a DELETE of a browser object is allowed, and only for a profile that is
+ * Settings removes a profile it made (its containers, network and both volumes), so a DELETE of a browser object is allowed, and only for a profile that is
  * not a voice of the tenant file: those are the operator's, and the one door that reaches them is the CLI's own guard (`DOCKER_GUARD_MODE=browser`). `null` when the call is
  * not a delete of a voice's object.
  */
@@ -1427,13 +1427,13 @@ export function settingsOptionsFromEnv(env = process.env) {
     images: list(env.DOCKER_GUARD_IMAGES),
     imageRepos: [...list(env.DOCKER_GUARD_IMAGE_REPOS), head],
     bindRoots: colons(env.DOCKER_GUARD_BIND_ROOTS),
-    // LOR-778: the image the backup's helpers run in (the one the install runs its services from), the Settings service's record of the owner's backup directory, the directory
+    // The image the backup's helpers run in (the one the install runs its services from), the Settings service's record of the owner's backup directory, the directory
     // used when the record names none, and the directories holding the install's keys, where a copy is never written.
     backupImage: env.DOCKER_GUARD_BACKUP_IMAGE || undefined,
     backupRecord: env.DOCKER_GUARD_BACKUP_RECORD || undefined,
     backupDefaultDir: env.DOCKER_GUARD_BACKUP_DEFAULT_DIR || undefined,
     backupKeepOut: colons(env.DOCKER_GUARD_BACKUP_KEEP_OUT),
-    // LOR-779: the image and the root of the updater Settings starts (the services image, the install's root).
+    // The image and the root of the updater Settings starts (the services image, the install's root).
     updateImage: env.DOCKER_GUARD_UPDATE_IMAGE || undefined,
     updateRoot: env.DOCKER_GUARD_UPDATE_ROOT || undefined,
   };

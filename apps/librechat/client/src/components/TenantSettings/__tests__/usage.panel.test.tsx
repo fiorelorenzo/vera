@@ -68,7 +68,7 @@ const report = (over = {}) => ({
 describe('the ledger panel', () => {
   afterEach(() => jest.clearAllMocks());
 
-  it("says how much of a conversation's cost its agents spent, as money and as what a plan would have cost (LOR-724)", async () => {
+  it("says how much of a conversation's cost its agents spent, as money and as what a plan would have cost", async () => {
     mockGet.mockResolvedValue(
       report({
         groupBy: 'conversation',

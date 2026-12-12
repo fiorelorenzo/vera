@@ -1,11 +1,11 @@
-// LOR-376: turns the icon set `renderAvatars` already wrote to `<buildDir>/brand/` and
+// turns the icon set `renderAvatars` already wrote to `<buildDir>/brand/` and
 // `<buildDir>/mark.svg` into the exact filenames the fork's build actually references
 // (`client/vite.config.ts`'s VitePWA plugin, `client/index.html`'s favicon/apple-touch-icon
 // links), plus the files the overlay's own Dockerfile needs: a standalone
 // `manifest.webmanifest` (the built one ships with LibreChat's own brand baked in, so the
 // overlay replaces it wholesale rather than diffing it), `patch-index.json`, the small JSON
 // `deploy/overlay/patch-index.mjs` reads to rewrite `<title>`, the description meta and the
-// theme-color meta in the built `index.html`, and `patch-css.json` (LOR-406), the JSON
+// theme-color meta in the built `index.html`, and `patch-css.json`, the JSON
 // `deploy/overlay/patch-css.mjs` reads to rewrite the built CSS's accent colour - bare `null`
 // when `tenant.brand.theme` is unset, so that script's own no-op path fires and the overlay
 // never needs a per-tenant conditional in the Dockerfile.

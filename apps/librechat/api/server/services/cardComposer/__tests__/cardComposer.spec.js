@@ -1,4 +1,4 @@
-/** The head's half of the approval card composer (LOR-993): the card drawn at once, when it asks the model, what it writes back, and every way it leaves today's card. */
+/** The head's half of the approval card composer: the card drawn at once, when it asks the model, what it writes back, and every way it leaves today's card. */
 const { cardComposerModel, waitingCardFor, finishCard } = require('../index');
 
 const PAYLOAD = {

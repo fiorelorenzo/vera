@@ -1,4 +1,4 @@
-// A coding agent or a dispatched run that creates a skill the person's agents already have a skill for is refused with the skills it repeats (LOR-929), against a real git
+// A coding agent or a dispatched run that creates a skill the person's agents already have a skill for is refused with the skills it repeats, against a real git
 // working copy: what lands, what the refusal names, and what the commit records when the writer says its skill is a different subject.
 import { test } from "node:test";
 import assert from "node:assert/strict";

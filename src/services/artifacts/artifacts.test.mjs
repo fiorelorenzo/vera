@@ -435,15 +435,15 @@ test("an existing artifact written by the old command is listed, opened and clos
   }
 });
 
-test("a run's id is stamped from the dispatch header only, never from a body or an argument (LOR-731)", async () => {
+test("a run's id is stamped from the dispatch header only, never from a body or an argument", async () => {
   const s = await start();
   try {
-    const made = await s.call("POST", "/artifacts", { body: { ...BODY, runId: "forged-run" }, headers: { "x-vera-run": "lor-731" } });
+    const made = await s.call("POST", "/artifacts", { body: { ...BODY, runId: "forged-run" }, headers: { "x-vera-run": "eng-731" } });
     assert.equal(made.status, 201);
     const manifest = JSON.parse(readFileSync(join(s.dir, "demo-one", "artifact.json"), "utf8"));
-    assert.equal(manifest.runId, "lor-731", "the header, not the body");
-    assert.equal((await (await s.call("GET", "/artifacts/demo-one")).json()).runId, "lor-731", "a reader can tell whose card it belongs on");
-    assert.equal((await (await s.call("GET", "/artifacts")).json()).items[0].runId, "lor-731");
+    assert.equal(manifest.runId, "eng-731", "the header, not the body");
+    assert.equal((await (await s.call("GET", "/artifacts/demo-one")).json()).runId, "eng-731", "a reader can tell whose card it belongs on");
+    assert.equal((await (await s.call("GET", "/artifacts")).json()).items[0].runId, "eng-731");
 
     const plain = await s.call("POST", "/artifacts", { body: { ...BODY, slug: "demo-two", runId: "forged-run" } });
     assert.equal(plain.status, 201);
@@ -454,7 +454,7 @@ test("a run's id is stamped from the dispatch header only, never from a body or 
 
     const mcp = await s.call("POST", "/mcp", { body: { jsonrpc: "2.0", id: 1, method: "initialize", params: {} } });
     const sid = mcp.headers.get("mcp-session-id");
-    const viaTool = await s.call("POST", "/mcp", { headers: { "mcp-session-id": sid, "x-vera-run": "lor-1" }, body: { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "publish_artifact", arguments: { ...BODY, slug: "demo-four", runId: "lor-1" } } } });
+    const viaTool = await s.call("POST", "/mcp", { headers: { "mcp-session-id": sid, "x-vera-run": "eng-1" }, body: { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "publish_artifact", arguments: { ...BODY, slug: "demo-four", runId: "eng-1" } } } });
     assert.match(JSON.stringify(await viaTool.json()), /unknown argument\(s\): runId/, "the model's own tool has no runId to set");
   } finally { s.stop(); }
 });

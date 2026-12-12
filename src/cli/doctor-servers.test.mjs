@@ -1,4 +1,4 @@
-// LOR-798: the verdict on a server is whether the server answers, never how busy `doctor` itself was. The closing `doctor` of an install
+// The verdict on a server is whether the server answers, never how busy `doctor` itself was. The closing `doctor` of an install
 // ended with every early row `initialize: This operation was aborted` while the servers answered in milliseconds, because the
 // environment check of the servers after them held the event loop (`spawnSync` of two `docker compose` calls each) for longer than
 // the 10 s limit already running on the early requests. The `docker` here is a script that takes a fixed time per call, the way the

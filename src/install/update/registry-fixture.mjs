@@ -1,4 +1,4 @@
-// LOR-779: a registry for tests: one repository of releases (`<prefix>/own/vera-release`), served over HTTP on a loopback port the way a real registry answers the three reads
+// A registry for tests: one repository of releases (`<prefix>/own/vera-release`), served over HTTP on a loopback port the way a real registry answers the three reads
 // the update makes (the tag list, a manifest, its config blob), with the token challenge of GHCR when asked and an image index when asked.
 import { createServer } from "node:http";
 import { releaseLabels } from "./release.mjs";

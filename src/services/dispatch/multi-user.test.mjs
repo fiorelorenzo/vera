@@ -1,4 +1,4 @@
-// LOR-637: runs belong to the person who started them. Two accounts on one installation (Alice and Bob) each see only
+// runs belong to the person who started them. Two accounts on one installation (Alice and Bob) each see only
 // their own runs, questions and messages; a member with no `dispatch.use` is turned away at the HTTP door; an old run
 // file with no stamp is the owner's and nobody else's.
 //
@@ -139,22 +139,22 @@ test("a duplicate identifier that is someone else's live run says it is taken an
   const worktree = join(home, "wt-live");
   mkdirSync(worktree, { recursive: true });
   aloneInTheState(() => {
-    writeRun("LOR-900", { kind: "issue", state: "running", dryRun: false, worktree, userId: USERS.alice.uid });
-    const refusal = (who) => { try { dispatch.dispatchIssue({ identifier: "LOR-900", caller: who }); } catch (e) { return e.message; } return null; };
-    assert.equal(refusal(bob), "LOR-900 already has an assignment in progress");
+    writeRun("ENG-900", { kind: "issue", state: "running", dryRun: false, worktree, userId: USERS.alice.uid });
+    const refusal = (who) => { try { dispatch.dispatchIssue({ identifier: "ENG-900", caller: who }); } catch (e) { return e.message; } return null; };
+    assert.equal(refusal(bob), "ENG-900 already has an assignment in progress");
     assert.match(refusal(alice), /already has an assignment in progress \(state=running, worktree=/, "its own person is told what they were told before");
-    assert.equal(readRun("LOR-900").userId, USERS.alice.uid, "the refusal wrote nothing");
-    rmSync(join(RUNS, "lor-900.json"));
+    assert.equal(readRun("ENG-900").userId, USERS.alice.uid, "the refusal wrote nothing");
+    rmSync(join(RUNS, "eng-900.json"));
   });
 });
 
 test("a dry-run reservation of the same identifier by someone else is not blocked by a record that is not live", () => {
   // Cap stays global and the duplicate rule is unchanged: only a LIVE run holds an identifier.
   aloneInTheState(() => {
-    writeRun("LOR-901", { kind: "issue", state: "done", userId: USERS.alice.uid });
-    assert.equal(dispatch.dispatchIssue({ identifier: "LOR-901", caller: bob }).identifier, "LOR-901");
-    assert.equal(readRun("LOR-901").userId, USERS.bob.uid);
-    rmSync(join(RUNS, "lor-901.json"));
+    writeRun("ENG-901", { kind: "issue", state: "done", userId: USERS.alice.uid });
+    assert.equal(dispatch.dispatchIssue({ identifier: "ENG-901", caller: bob }).identifier, "ENG-901");
+    assert.equal(readRun("ENG-901").userId, USERS.bob.uid);
+    rmSync(join(RUNS, "eng-901.json"));
   });
 });
 
@@ -176,7 +176,7 @@ test("a gate a worker opens for its run (worker-ask --gate) takes the run's stam
   assert.equal("userId" in made.find((g) => g.runId === "task-ask-old"), false);
 });
 
-test("worker-ask with no --gate opens a gate when the run has no conversation to carry its question, and not when it has one (LOR-1196)", () => {
+test("worker-ask with no --gate opens a gate when the run has no conversation to carry its question, and not when it has one", () => {
   const gates = join(home, "ask-gates-chat");
   const ask = (run) => {
     try {
@@ -233,7 +233,7 @@ const DISPATCH_TOOLS = ["dispatch_issue", "dispatch_repo_task", "dispatch_create
 
 /**
  * The status of one POST on a connection of its own. Not `fetch`: its pool reuses the connection the 401 before it was answered on,
- * and on CI's loaded runners that reuse failed now and then with "other side closed" before any status was read (LOR-807).
+ * and on CI's loaded runners that reuse failed now and then with "other side closed" before any status was read.
  */
 const statusOf = (url, headers, body) =>
   new Promise((resolve, reject) => {
@@ -331,7 +331,7 @@ test("multi-user: a browser profile is its owner's alone: another account, and a
   assert.equal(JSON.parse(scoped.data).granted, false, "a voice's own URL does not widen it");
 });
 
-test("multi-user: a machine named on the handoff surface is checked like the person it acts for, and a name that is no machine is a 400 (LOR-946)", async () => {
+test("multi-user: a machine named on the handoff surface is checked like the person it acts for, and a name that is no machine is a 400", async () => {
   const fromMachine = (who, id = "ada-laptop") => ({ ...as(who), "x-vera-machine": id });
   const unavailable = /not available to this account/;
   const mine = JSON.parse((await multi.call("/handoff/personal", "end_handoff", {}, fromMachine(USERS.alice))).data);
@@ -346,7 +346,7 @@ test("multi-user: a machine named on the handoff surface is checked like the per
   assert.equal((await multi.rpc("/mcp", "initialize", {}, { headers: fromMachine(USERS.alice, "Not A Machine") })).status, 200, "only the handoff surface reads it");
 });
 
-test("multi-user: a profile Settings made is its owner's through request_handoff, as the panel lists it (LOR-749)", async () => {
+test("multi-user: a profile Settings made is its owner's through request_handoff, as the panel lists it", async () => {
   mkdirSync(join(home, ".local/state/vera/homebase/settings"), { recursive: true });
   writeFileSync(join(home, ".local/state/vera/homebase/settings/browser-profiles.json"), JSON.stringify({ scratch: { createdBy: USERS.alice.email, owner: USERS.alice.email } }));
   const closing = async (path, who, profile) => JSON.parse((await multi.call(path, "end_handoff", { profile }, as(who))).data);
@@ -359,7 +359,7 @@ test("multi-user: a profile Settings made is its owner's through request_handoff
   assert.doesNotMatch((await closing("/mcp", USERS.alice, "personal")).reason, unavailable, "a mount is reached by its identity, the profile the panel calls it");
 });
 
-test("multi-user: a voice is told its own person's browser profiles and accounts, and the list follows what the browser detects (LOR-776)", async () => {
+test("multi-user: a voice is told its own person's browser profiles and accounts, and the list follows what the browser detects", async () => {
   const records = join(home, ".local/state/vera/homebase/settings/browser-profiles.json");
   mkdirSync(join(home, ".local/state/vera/homebase/settings"), { recursive: true });
   const signIn = (key, name, account) => ({ key, name, site: `${key}.example`, account, known: true, expiresAt: null, since: "2026-10-30T10:00:00Z" });
@@ -380,7 +380,7 @@ test("multi-user: a voice is told its own person's browser profiles and accounts
   assert.equal((await multi.rpc("/mcp", "tools/call", { name: "list_browser_profiles", arguments: {} }, { session: await multi.open("/mcp", as(USERS.carol)), headers: as(USERS.carol) })).status, 403);
 });
 
-test("multi-user: a browser mount added to the tenant file after start is accepted without a restart (LOR-776)", async () => {
+test("multi-user: a browser mount added to the tenant file after start is accepted without a restart", async () => {
   const live = await startServer({ env: { HOME: home, VERA_CLIENTS_DIR: join(home, "clients"), DISPATCH_TENANT_CACHE_MS: "0" } });
   const file = join(tenantDir, "tenant.yaml");
   const before = readFileSync(file, "utf8");

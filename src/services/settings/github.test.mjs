@@ -1,4 +1,4 @@
-// LOR-813: the GitHub App of an installation and each person's own GitHub, against a model of GitHub (`tools/proofs/github-proof/github-model.mjs`) that judges
+// The GitHub App of an installation and each person's own GitHub, against a model of GitHub (`tools/proofs/github-proof/github-model.mjs`) that judges
 // the app's signed token, narrows an installation token to what it was asked for, runs tokens out, and makes a pull request's author whoever's token opened it.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -206,7 +206,7 @@ test("a run's token is an installation token narrowed to exactly one repository,
   t.after(s.cleanup);
   await (await connect(ALICE, "alice-gh")).finish();
   const basic = (token) => `Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`;
-  // LOR-1162: the token nobody asked more of is the read one: an agent that holds it (`gh`, the credential helper's `token`) can push and merge nothing.
+  // The token nobody asked more of is the read one: an agent that holds it (`gh`, the credential helper's `token`) can push and merge nothing.
   const viewing = await gh.runToken(ALICE, { repo: "acme/widgets" });
   assert.match(viewing.token, /^ghs_/);
   assert.deepEqual(model.state.tokens.get(viewing.token).permissions, { metadata: "read", contents: "read", pull_requests: "read" });
@@ -237,7 +237,7 @@ test("a run's token is an installation token narrowed to exactly one repository,
   await rejects(gh.cloneToken(ADMIN, { repo: "acme/open" }), { status: 404, code: "not_installed" });
 });
 
-test("after the vault's key is rotated the app's key and a person's tokens still open: the GitHub records are read through the key ring (LOR-1148)", async (t) => {
+test("after the vault's key is rotated the app's key and a person's tokens still open: the GitHub records are read through the key ring", async (t) => {
   const { s, gh, connect } = await world();
   t.after(s.cleanup);
   await (await connect(ALICE, "alice-gh")).finish();
@@ -287,7 +287,7 @@ test("disconnecting removes the person's tokens and revokes them at GitHub; the 
   assert.deepEqual(byName, { widgets: [true, true, "ok"], gadgets: [true, false, "no_push"], open: [false, false, "not_installed"] });
   assert.equal("hasKey" in list.repos[0] || "access" in list.repos[0] || "canPush" in list.repos[0], false, "no per-repository key any more");
   const other = await s.settings.repos.list(NOBODY).catch((err) => err);
-  assert.equal(other.status, 403, "listing the repositories takes settings.read, or the right to add one's own (LOR-940)");
+  assert.equal(other.status, 403, "listing the repositories takes settings.read, or the right to add one's own");
   assert.deepEqual((await s.settings.repos.list(ALICE)).repos.map((r) => r.name), ["widgets", "gadgets", "open"], "a person who may start runs is shown the repositories offered to them");
 
   const before = [...model.state.tokens].filter(([, v]) => v.kind === "user").map(([k]) => k);
@@ -378,7 +378,7 @@ test("no skills repository, no app, and an app that is not on the repository eac
   await rejects(uninstalled.gh.skillsToken(), { status: 404, code: "not_installed", message: /not installed on acme\/open.*administrator should install the app on that repository/ });
 });
 
-// LOR-941: the picker's list.
+// The picker's list.
 test("reachable lists only repositories the person can push to, across installations, marked against the list", async (t) => {
   const { model, s, gh, connect } = await world();
   t.after(s.cleanup);

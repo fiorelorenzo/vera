@@ -1,4 +1,4 @@
-// A person's always-on text (LOR-919): the rules files and each machine's notes are the person's to write, an agent only
+// A person's always-on text: the rules files and each machine's notes are the person's to write, an agent only
 // proposes, and the person decides. Real git, as the library's other tests.
 import { test } from "node:test";
 import assert from "node:assert/strict";

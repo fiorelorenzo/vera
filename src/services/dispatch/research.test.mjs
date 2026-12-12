@@ -1,4 +1,4 @@
-// LOR-719: `dispatch_research`, the third way to start an agent. A fresh $HOME and the multi-user fixture tenant; the reservation
+// `dispatch_research`, the third way to start an agent. A fresh $HOME and the multi-user fixture tenant; the reservation
 // is a dry run where a worker would start (`DISPATCH_DRY_RUN=1`), and the cap is proved against records, so no agent is ever
 // launched here (the whole run, against a fake agent, is `research-run.test.mjs`).
 import { test, before, after, afterEach } from "node:test";
@@ -40,7 +40,7 @@ const materializing = (identifier) => readdirSync("/proc").some((pid) => {
   if (!/^\d+$/.test(pid)) return false;
   try { return readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").join(" ").includes(`--internal-materialize ${identifier}`); } catch { return false; }
 });
-/** Waits, bounded, for the dry run's materializer to be done with the run's record: how long a fresh node process takes to start is up to the box, not the test (LOR-908). */
+/** Waits, bounded, for the dry run's materializer to be done with the run's record: how long a fresh node process takes to start is up to the box, not the test. */
 const materialized = async (identifier) => {
   for (const until = Date.now() + 20_000; materializing(identifier); await wait(25)) {
     if (Date.now() > until) throw new Error(`${identifier}: the materializer did not end`);
@@ -108,7 +108,7 @@ test("the cap is the one cap: live research runs fill it for the other entrances
 
   alone();
   live("task-a", "task");
-  live("LOR-1", "issue");
+  live("ENG-1", "issue");
   assert.throws(() => noDryRun(() => dispatch.dispatchResearch({ question: "one too many", caller: alice })), /agent limit reached: 2\/2 assignment\(s\) in progress/);
 
   alone();
@@ -159,7 +159,7 @@ before(async () => {
   token = readFileSync(join(home, "clients", "homebase", "dispatch.token"), "utf8").trim();
 });
 after(() => child?.kill("SIGTERM"));
-// A failing test shows what its own server said (LOR-807), so a crash or a refusal reads as that, not as a closed socket.
+// A failing test shows what its own server said, so a crash or a refusal reads as that, not as a closed socket.
 afterEach((t) => {
   if (!t.passed) console.error(`dispatch server output:\n${serverOutput()}`);
 });

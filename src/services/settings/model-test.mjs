@@ -1,4 +1,4 @@
-// LOR-699: "does this provider answer with this key?": the check a person runs from the Models area before or after saving a provider.
+// "does this provider answer with this key?": the check a person runs from the Models area before or after saving a provider.
 // It sends ONE tiny completion with the provider's own API (Anthropic Messages, OpenAI Responses, Google generateContent, a chat completion
 // for an OpenAI-compatible service) and, when that worked or the model was not found, one request for the provider's list of models, so the
 // person can pick from what it really serves. Fifteen seconds in all (`AbortSignal.timeout`, shared by both requests), no redirect followed, a
@@ -159,7 +159,7 @@ export const MAX_CATALOG_MODELS = 500;
 const MAX_PAGES = 10;
 
 /**
- * LOR-726: the models a provider says it serves, with no completion (nothing is spent): the list request of the provider's own API,
+ * The models a provider says it serves, with no completion (nothing is spent): the list request of the provider's own API,
  * every page of it (at most ten), under the same rules as the test call: the address judged by the connector policy and the connection
  * pinned to what was judged, no redirect, fifteen seconds in all, the key sent to that one host and never returned or kept.
  * @param {{ resolveHost?: Function, transport?: Function, timeoutMs?: number }} [options]

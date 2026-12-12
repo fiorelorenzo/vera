@@ -14,7 +14,7 @@ export const PAGE_MUTATING_TOOLS = [
   "upload_file", "handle_dialog", "evaluate_script", "navigate_page",
 ];
 
-/** LOR-522: not a chrome-devtools-mcp tool; the shim answers it, only on a mount with the secret tools. */
+/** Not a chrome-devtools-mcp tool; the shim answers it, only on a mount with the secret tools. */
 export const SECRET_TOOL = "fill_secret";
 
 /** Every tool the guard can hold. The shim narrows it by whether its mount has the secret tools. */

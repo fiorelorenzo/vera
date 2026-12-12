@@ -1,4 +1,4 @@
-// LOR-811: what the dispatch service decides about a run's way to the pool: whose accounts, whether the install serves agents from it, the synchronous route question a
+// What the dispatch service decides about a run's way to the pool: whose accounts, whether the install serves agents from it, the synchronous route question a
 // reservation asks (the Settings service is another process, here a child of the test, so the waiting thread does not hold the server it waits for), and the token a run gets.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -88,12 +88,12 @@ test("a Settings service that does not answer holds no account for the reservati
 
 test("a run is given a token bound to its person and the plans they hold, and none when they hold none; the end of the run takes it away", () => {
   const record = { userId: "u-ann", userEmail: "ann@example.com" };
-  const relay = issueRunRelay({ tenant, record, identifier: "LOR-9", services: ["claude"], dir, env: { VERA_AGENT_SOCKETS: "/srv/vera/run/sockets/agents" } });
+  const relay = issueRunRelay({ tenant, record, identifier: "ENG-9", services: ["claude"], dir, env: { VERA_AGENT_SOCKETS: "/srv/vera/run/sockets/agents" } });
   assert.deepEqual([relay.origin, relay.services], ["http://127.0.0.1:8335", ["claude"]]);
-  assert.deepEqual(lookupRelayToken({ dir, token: relay.token }), { runId: "LOR-9", userId: "u-ann", email: "ann@example.com" });
-  assert.equal(issueRunRelay({ tenant, record, identifier: "LOR-10", services: [], dir, env: { VERA_AGENT_SOCKETS: "/srv/vera/run/sockets/agents" } }), null, "no account, no token");
-  assert.equal(issueRunRelay({ tenant, record: { userId: "u-ann" }, identifier: "LOR-11", services: ["claude"], dir, env: { VERA_AGENT_SOCKETS: "/srv/vera/run/sockets/agents" } }), null, "no email to sign for, no token");
-  assert.equal(revokeRunRelay({ tenantId: "t", identifier: "LOR-9", dir }), 1);
+  assert.deepEqual(lookupRelayToken({ dir, token: relay.token }), { runId: "ENG-9", userId: "u-ann", email: "ann@example.com" });
+  assert.equal(issueRunRelay({ tenant, record, identifier: "ENG-10", services: [], dir, env: { VERA_AGENT_SOCKETS: "/srv/vera/run/sockets/agents" } }), null, "no account, no token");
+  assert.equal(issueRunRelay({ tenant, record: { userId: "u-ann" }, identifier: "ENG-11", services: ["claude"], dir, env: { VERA_AGENT_SOCKETS: "/srv/vera/run/sockets/agents" } }), null, "no email to sign for, no token");
+  assert.equal(revokeRunRelay({ tenantId: "t", identifier: "ENG-9", dir }), 1);
   assert.equal(lookupRelayToken({ dir, token: relay.token }), null);
   assert.deepEqual(readdirSync(dir).filter((name) => name.endsWith(".json")), []);
 });

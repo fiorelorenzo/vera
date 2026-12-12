@@ -1,4 +1,4 @@
-// LOR-825: the official marks the product ships, and how a connector is recognised as the service that wears one.
+// The official marks the product ships, and how a connector is recognised as the service that wears one.
 //
 // A connector wears its service's official mark (`docs/decisions.md`, 2026-11-09, "A connector wears its service's official mark"). Which
 // service it is comes from what the connector IS, in this order, the first that answers:

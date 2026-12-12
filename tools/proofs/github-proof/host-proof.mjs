@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// LOR-813: the GitHub App flow end to end on one machine with no Docker and no root: the pieces of the product that make it, wired as they are in an installation, against the stand-in for GitHub
+// The GitHub App flow end to end on one machine with no Docker and no root: the pieces of the product that make it, wired as they are in an installation, against the stand-in for GitHub
 // (`stub-github.mjs`, over plain HTTP on a loopback port) of the Docker-in-Docker proof (`tools/proofs/github-proof.mjs`, which also runs the images, the head's callbacks and `gh`).
 //
 //   node tools/proofs/github-proof/host-proof.mjs [--log <file>]
@@ -9,7 +9,7 @@
 //                           two callbacks and their states, the sealed secrets and tokens, the renewal of a person's token, the access check, the installation tokens, the pull request
 //   the dispatch side       `src/tenant/github-settings.mjs` (the client of those routes), `src/services/dispatch/run-github.mjs` (the reservation check, a run's first token, the route a run's
 //                           credential helper asks, `open_pull_request`) and `run-key.mjs`, `repo-sync.mjs`'s `runGit` for the clone
-//   the run's git channel   `src/services/dispatch/git-bridge.mjs`: the agent's `git` reaches the stand-in for GitHub through it, with the run's write token, which the agent never holds (LOR-1162)
+//   the run's git channel   `src/services/dispatch/git-bridge.mjs`: the agent's `git` reaches the stand-in for GitHub through it, with the run's write token, which the agent never holds
 //   the worker image's      `deploy/install/git-credential-vera-github`, run by the real `git`: it answers for the run's channel with the run's key, and for GitHub with nothing
 //   helper
 // What is not: the stand-in for GitHub (a model of the parts the app touches, with installation tokens that run out after seconds and a person's token that runs out after 45), the browser (this

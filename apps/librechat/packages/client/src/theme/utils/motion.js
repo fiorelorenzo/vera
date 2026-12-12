@@ -1,5 +1,5 @@
 /**
- * The product's motion tokens (LOR-1017), the one place a duration or an easing is named.
+ * The product's motion tokens, the one place a duration or an easing is named.
  *
  * Plain CommonJS so the Tailwind preset can read it and components can import it. The CSS side lives in
  * `client/src/style.css` as `--motion-*` custom properties; `motion.spec.ts` fails if the two ever differ.

@@ -1,4 +1,4 @@
-// LOR-769: the four things the isolated install proof asks of a running installation, run INSIDE it (`isolation-proof.mjs` starts this in a
+// The four things the isolated install proof asks of a running installation, run INSIDE it (`isolation-proof.mjs` starts this in a
 // container of the services image, with the installation's root mounted at its own path, exactly as `install.sh` starts the installer).
 //
 //   node tools/proofs/isolation-steps.mjs <chat|plan|paths|memory|handoff|repo-task|accounts|profile-wizard> --root <dir> [--tenant <id>]
@@ -119,7 +119,7 @@ async function gate(L, tenant, method, path, body) {
 const stubConfigFile = (L) => join(L.root, "proof", "stub-proxy.json");
 
 /**
- * LOR-816: the installation as one that has a memory model on a plan, which is the case where Hindsight reaches the host (the gate's model relay) and the agents are served from the
+ * The installation as one that has a memory model on a plan, which is the case where Hindsight reaches the host (the gate's model relay) and the agents are served from the
  * subscription pool (the relay in dispatch). The tenant file is edited as Settings would (the memory model on a ChatGPT plan, the proxy on; the chat voice stays on the gateway the double
  * answers), and the stand-in for the proxy's accounts is written: one Claude account the administrator holds, one ChatGPT account given to the memory role. The proof's orchestrator starts the
  * stand-in, renders again and brings up the services that changed (`isolation-proof.mjs`).
@@ -338,7 +338,7 @@ async function repoTask(L, tenantId) {
   log(`assignment ${started.identifier} ended ${run.state}`);
   const output = await call("run_output", { identifier: started.identifier }).catch((e) => `(no output: ${e.message})`);
   log(`agent output: ${typeof output === "string" ? output.slice(0, 200) : JSON.stringify(output).slice(0, 200)}`);
-  // LOR-816: the stub agent used each channel from inside its container, as a real one does: its run's channel and the memory gate by MCP, the model relay by a plain call.
+  // The stub agent used each channel from inside its container, as a real one does: its run's channel and the memory gate by MCP, the model relay by a plain call.
   const eventsFile = readdirSync(join(L.svcHome, ".local/state/agent-pickup/runs")).find((name) => name === `${started.identifier.toLowerCase()}.events.jsonl`);
   if (!eventsFile) throw new Error(`no event log of ${started.identifier} under the services' runs directory`);
   // A tool call is several events (its title comes with the first, its answer with the last): folded, it is one row.
@@ -355,7 +355,7 @@ async function repoTask(L, tenantId) {
 
 // ---- entry ----------------------------------------------------------------------------------------------------------------------------
 
-// ---- accounts (LOR-775) ---------------------------------------------------------------------------------------------------------------
+// ---- accounts ---------------------------------------------------------------------------------------------------------------
 
 const run = (file, args) => new Promise((resolve) => execFile(file, args, { maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => resolve({ code: error ? (typeof error.code === "number" ? error.code : 1) : 0, stdout, stderr })));
 
@@ -443,7 +443,7 @@ async function accounts(L, tenantId) {
   log("no cookie value is in the record, the audit trail, the service's log or the list's answer");
 }
 
-// ---- the profile wizard (LOR-774) -----------------------------------------------------------------------------------------------------
+// ---- the profile wizard -----------------------------------------------------------------------------------------------------
 
 /**
  * What the browser wizard does through its routes, as the head's page makes the calls (the Settings API with the head's key and the person's signed identity, the head's own

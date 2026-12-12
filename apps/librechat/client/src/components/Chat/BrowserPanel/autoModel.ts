@@ -1,14 +1,14 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * What makes the head bring the browser panel forward by itself (LOR-985 to LOR-987), as a pure function of the activity
+ * What makes the head bring the browser panel forward by itself, as a pure function of the activity
  * state. The decision row of 2026-12-01 (`docs/decisions.md`, "Browsers"):
  *
  *   - it opens on the first browser call of a turn, on that profile;
  *   - it comes forward for a pending browser approval or a handoff the person is asked to take, on that profile, with
  *     the question in view;
  *   - at the end of the turn it closes at once, unless something still drives a browser (someone other than this chat) or
- *     waits for the person (LOR-1158: there is no grace, no countdown and no pin);
+ *     waits for the person (there is no grace, no countdown and no pin);
  *   - a panel the person opened never closes by itself, and a close the person made during a turn holds until the next one.
  */
 import type { ActivityFeed, ActivityState } from '~/hooks/Activity/activityModel';

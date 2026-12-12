@@ -1,4 +1,4 @@
-// Test support for LOR-601, not shipped: a stand-in for one Chrome profile's debugging port, faithful where the live
+// Test support for the live browser reader, not shipped: a stand-in for one Chrome profile's debugging port, faithful where the live
 // reader (`live-reader.mjs`) touches it.
 //
 //   - HTTP: `/json/version` (with the browser's WebSocket address) and `/json/list` (the page targets plus one
@@ -6,7 +6,7 @@
 //   - WebSocket (a minimal RFC 6455 server, the runtime has a client and no server): the flattened-session commands the
 //     reader sends, `Target.attachToTarget`, `Runtime.evaluate` (the visibility read and the frame probe, whose answer is
 //     built from the tab's fields), `Page.getNavigationHistory` and `Page.captureScreenshot`;
-//   - the behaviour that decides the design: a screenshot of a tab that is not the visible one is NEVER answered (LOR-599),
+//   - the behaviour that decides the design: a screenshot of a tab that is not the visible one is NEVER answered,
 //     and a tab can be told to hang on any screenshot;
 //   - every command received, in order, so a test can prove which ones the reader sends and that it sends nothing that
 //     opens, closes, focuses or navigates a tab.

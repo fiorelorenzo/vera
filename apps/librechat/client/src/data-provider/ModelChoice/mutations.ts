@@ -8,7 +8,7 @@ import type {
 import type { UseMutationResult } from '@tanstack/react-query';
 
 /**
- * Sets or clears the model a saved conversation runs on (LOR-703). The detail cache is written with the answer so the
+ * Sets or clears the model a saved conversation runs on. The detail cache is written with the answer so the
  * composer's chip, which reads it, refreshes; the caller updates the live conversation state.
  */
 export const useSetConversationModelOverrideMutation = (): UseMutationResult<

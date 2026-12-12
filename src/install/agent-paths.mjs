@@ -1,4 +1,4 @@
-// LOR-816: what a coding agent's container can reach of the installation, asked from inside a container shaped like an agent's (`agents-probe` in compose.yml: the agents' network, the
+// What a coding agent's container can reach of the installation, asked from inside a container shaped like an agent's (`agents-probe` in compose.yml: the agents' network, the
 // agents' socket directory read-only, and the forwarders `agent-entry.mjs` starts). `node agent-paths.mjs` asks each channel named in VERA_AGENT_PATHS (`run`, `memory`, `relay`: the
 // ones this installation serves) at the loopback address an agent is given, exits 0 when every one answers and 1 naming each that does not, with one line per channel on stdout.
 // It is the container's healthcheck (so the installation's own check sees a path that failed) and what `veractl doctor` runs in it to name the path.

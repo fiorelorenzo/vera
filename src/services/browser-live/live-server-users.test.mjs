@@ -1,4 +1,4 @@
-// LOR-638: the live panel: whose profiles a stream shows, who may fetch a picture, and which
+// The live panel: whose profiles a stream shows, who may fetch a picture, and which
 // debugging port is ever opened. Two users: A owns `browser-a`, B owns `browser-b`.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -54,7 +54,7 @@ async function service() {
     captureTimeoutMs: 300,
   });
   const opts = (port) => ({ reader, readKey: () => KEY, port, tenant, authorize: createAuthorizer({ tenant, tenantId: "t", aud: "browser-live" }), mounts: ["browser-a", "browser-b"] });
-  // Port 0: the server answers to the port it is given, read once it listens, never one probed and released first (LOR-966).
+  // Port 0: the server answers to the port it is given, read once it listens, never one probed and released first.
   const server = createLiveServer(opts(0));
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const { port } = server.address();
@@ -171,7 +171,7 @@ test("a profile Settings made for one person is on that person's stream only, th
     });
     const scopeOf = (_t, caller) => (name) => owners[name] === caller.email;
     const opts = (port) => ({ reader, readKey: () => KEY, port, tenant, authorize: createAuthorizer({ tenant, tenantId: "t", aud: "browser-live" }), mounts: () => Object.keys(owners), scopeOf });
-    // Port 0: the server answers to the port it is given, read once it listens, never one probed and released first (LOR-966).
+    // Port 0: the server answers to the port it is given, read once it listens, never one probed and released first.
     const server = createLiveServer(opts(0));
     await new Promise((r) => server.listen(0, "127.0.0.1", r));
     const { port } = server.address();

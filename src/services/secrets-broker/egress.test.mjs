@@ -1,4 +1,4 @@
-// LOR-1170: a key that says `inject` is lent to a run's egress proxy and to nobody else of the run: the proxy leases it for one of the hosts the key names, its leases are its own, and the run is told
+// A key that says `inject` is lent to a run's egress proxy and to nobody else of the run: the proxy leases it for one of the hosts the key names, its leases are its own, and the run is told
 // where the proxy adds it and is refused the value.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -67,13 +67,13 @@ test("each use is a row of the audit with the host it was for and who held it, a
   assert.ok(!f.auditText().includes(VALUE));
   f.edit((text) => text.replace(/\n {2}linear-api:\n(?: {4}.*\n)+/, "\n"));
   await assert.rejects(f.broker.use(egress(), lease.id), refused(404, "not_found"));
-  assert.equal((await f.broker.list({ run: "LOR-1149" })).leases[0].state, "revoked");
+  assert.equal((await f.broker.list({ run: "ENG-1149" })).leases[0].state, "revoked");
 });
 
 test("the run ending takes the proxy's leases with it", async (t) => {
   const f = fixture(t);
   await f.broker.issue(egress(), { secret: "linear-api", scope: "host:api.linear.test" });
-  assert.deepEqual(await f.broker.revoke({ run: "LOR-1149" }, { label: "run ended" }), { revoked: 1 });
+  assert.deepEqual(await f.broker.revoke({ run: "ENG-1149" }, { label: "run ended" }), { revoked: 1 });
 });
 
 test("only egress is a way a run is asked on behalf of: any other word is refused", async (t) => {

@@ -1,6 +1,6 @@
 import { classifySkill, readersOf } from '../skills/origin';
 
-/** LOR-727: what a person's own skills page can tell about a row from what the list answers. */
+/** What a person's own skills page can tell about a row from what the list answers. */
 describe('classifySkill', () => {
   const deployment = (meta: Record<string, unknown>) => ({
     source: 'deployment',
@@ -25,7 +25,7 @@ describe('classifySkill', () => {
     expect(classifySkill({})).toEqual({ origin: 'personal', group: null });
   });
 
-  it('tells a skill of the person’s own library (LOR-920) from the product’s: it is personal', () => {
+  it('tells a skill of the person’s own library from the product’s: it is personal', () => {
     expect(classifySkill(deployment({ root: 'people', person: 'alice' }))).toEqual({
       origin: 'personal',
       group: null,

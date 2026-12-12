@@ -1,4 +1,4 @@
-// What starts omp (LOR-1115, LOR-731): over RPC, behind its permission gate and with the run's own MCP servers and no others (harnesses.mjs, header).
+// What starts omp: over RPC, behind its permission gate and with the run's own MCP servers and no others (harnesses.mjs, header).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { OMP_QUIET_FLAGS, NOT_SIGNED_IN_MESSAGE, ompLaunch, sessionModelRef } from "./harnesses.mjs";
@@ -6,13 +6,13 @@ import { mcpFiles } from "./omp-mcp.mjs";
 import { APPROVAL_PIN_ENV } from "./omp-gate-extension.mjs";
 import { approvalPin } from "./approval-overlay.mjs";
 
-const GATE = "/stage/dispatch-lor-1.omp-gate.mjs";
+const GATE = "/stage/dispatch-eng-1.omp-gate.mjs";
 
 test("omp is started over RPC in the approval mode it was given, loading the gate and nothing else, and calling nobody it was not asked to", () => {
   const launch = ompLaunch({ ompGate: GATE });
   assert.equal(launch.command, "omp");
-  assert.deepEqual(launch.args, ["--mode", "rpc-ui", "--offline", "--no-spotlight", "--no-judge", "--approval-mode", "always-ask", "--trusted-extension", GATE], "no call home beside the run's own (LOR-1113); a run that was given no mode asks for every write and command");
-  assert.deepEqual(launch.env, { [APPROVAL_PIN_ENV]: JSON.stringify(approvalPin({ mode: "always-ask", ask: [], allow: [], restrictedFolders: [] })) }, "the run's approval travels to the gate in the environment, by name (LOR-1163)");
+  assert.deepEqual(launch.args, ["--mode", "rpc-ui", "--offline", "--no-spotlight", "--no-judge", "--approval-mode", "always-ask", "--trusted-extension", GATE], "no call home beside the run's own; a run that was given no mode asks for every write and command");
+  assert.deepEqual(launch.env, { [APPROVAL_PIN_ENV]: JSON.stringify(approvalPin({ mode: "always-ask", ask: [], allow: [], restrictedFolders: [] })) }, "the run's approval travels to the gate in the environment, by name");
 });
 
 test("the person's approval mode is omp's own flag, each of the four, and a mode omp does not know is refused, never passed on", () => {
@@ -23,7 +23,7 @@ test("the person's approval mode is omp's own flag, each of the four, and a mode
   assert.throws(() => ompLaunch({ ompGate: GATE, approval: { mode: "reckless", ask: [], allow: [], restrictedFolders: [] } }), /approval mode it does not know/);
 });
 
-test("the pin the gate sets above the repository's files carries the person's whole choice, and is what every launch of the run is given (LOR-1163)", () => {
+test("the pin the gate sets above the repository's files carries the person's whole choice, and is what every launch of the run is given", () => {
   const approval = { mode: "write", ask: ["git push*"], allow: ["pnpm test*"], restrictedFolders: ["docs/private"] };
   const pin = JSON.parse(ompLaunch({ ompGate: GATE, approval }).env[APPROVAL_PIN_ENV]);
   assert.deepEqual(pin, approvalPin(approval));
@@ -79,10 +79,10 @@ test("a person with no account is told where to get one: under Settings", () => 
   assert.match(NOT_SIGNED_IN_MESSAGE, /Settings, Models and accounts/);
 });
 
-test("the run's servers are an mcp.json with the secret in no file: a header names an environment variable, and the value is the environment's (LOR-731)", () => {
-  const { json, env } = mcpFiles([{ name: "vera", url: "http://127.0.0.1:8319/worker/lor-1", headers: { Authorization: "Bearer run-token" } }, { name: "memory", url: "http://127.0.0.1:8333/mcp" }]);
+test("the run's servers are an mcp.json with the secret in no file: a header names an environment variable, and the value is the environment's", () => {
+  const { json, env } = mcpFiles([{ name: "vera", url: "http://127.0.0.1:8319/worker/eng-1", headers: { Authorization: "Bearer run-token" } }, { name: "memory", url: "http://127.0.0.1:8333/mcp" }]);
   assert.deepEqual(JSON.parse(json), { mcpServers: {
-    vera: { type: "http", url: "http://127.0.0.1:8319/worker/lor-1", headers: { Authorization: "${RUN_MCP_VERA_AUTHORIZATION}" } },
+    vera: { type: "http", url: "http://127.0.0.1:8319/worker/eng-1", headers: { Authorization: "${RUN_MCP_VERA_AUTHORIZATION}" } },
     memory: { type: "http", url: "http://127.0.0.1:8333/mcp" },
   } });
   assert.ok(!json.includes("run-token"));

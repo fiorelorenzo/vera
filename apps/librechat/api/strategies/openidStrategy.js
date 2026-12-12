@@ -46,7 +46,7 @@ const getLogStores = require('~/cache/getLogStores');
 const { isInvitedAddress } = require('~/server/services/tenantInvites');
 
 /**
- * `isEmailDomainAllowed`, or an address an administrator invited (TENANT-ONLY, LOR-780: under `google-sso` an invite lets that
+ * `isEmailDomainAllowed`, or an address an administrator invited (TENANT-ONLY: under `google-sso` an invite lets that
  * Google account in whatever the allowed domain is, while the address stays in a role). False with no read where there is no tenant layer.
  */
 async function emailAllowed(email, allowedDomains) {

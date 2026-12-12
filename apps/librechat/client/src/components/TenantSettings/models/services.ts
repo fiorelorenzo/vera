@@ -9,7 +9,7 @@ import { modelGroups, providersOf, splitRef } from './ops';
 import type { ModelGroup } from './ops';
 
 /**
- * The internal services' pure rules (LOR-698): the jobs that run with no person at the keyboard, each with a model of its own
+ * The internal services' pure rules: the jobs that run with no person at the keyboard, each with a model of its own
  * (`models.services.<id>.model`), who pays for each, and which models each may be given. Copied from `src/providers/model-providers.mjs`
  * (`SERVICE_IDS`, `ACCOUNT_SERVICE_IDS`, `NATIVE_SEARCH_KINDS`); the Settings service judges every change again and its refusal is shown
  * in its own words. No React, so each rule is unit tested.
@@ -26,7 +26,7 @@ export type AccountServiceId = (typeof ACCOUNT_SERVICE_IDS)[number];
 
 /**
  * Whom an account can be given to besides a person and a service of the table above: the memory role (`service:memory`). It has no row of its
- * own here (its model is the memory model of the Models table), but Hindsight extracts with an account given to it (LOR-792).
+ * own here (its model is the memory model of the Models table), but Hindsight extracts with an account given to it.
  */
 export type HolderId = AccountServiceId | 'memory';
 

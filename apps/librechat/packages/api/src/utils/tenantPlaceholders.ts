@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
- * The two placeholders a rendered `librechat.yaml` carries for an installation with several people (LOR-637, LOR-638),
+ * The two placeholders a rendered `librechat.yaml` carries for an installation with several people,
  * which the head fills per person and per request:
  *
  *   `{{VERA_IDENTITY:<aud>}}`  the signed identity of the signed-in person for the service named `aud`

@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { createConnectorTest, MAX_BODY_BYTES, MAX_LIST_BYTES } from "./connector-test.mjs";
 import { ADMIN, EDITOR, NOBODY, READER, makeSettings } from "./test-support.mjs";
 
-// Invented per run, so no value that looks like a key is committed (gitleaks, LOR-632).
+// Invented per run, so no value that looks like a key is committed (gitleaks).
 const KEY = randomBytes(16).toString("hex");
 const PUBLIC = async () => [{ address: "93.184.216.34", family: 4 }];
 

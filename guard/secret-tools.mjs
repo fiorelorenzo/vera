@@ -1,4 +1,4 @@
-// LOR-522: the two synthetic tools the browser shim adds next to chrome-devtools-mcp's own, the
+// The two synthetic tools the browser shim adds next to chrome-devtools-mcp's own, the
 // code that runs inside the page for them, and the guard that decides what the model may still do
 // while a typed password exists. Pure and import-free: the shim runs in the LibreChat container,
 // where this directory is mounted and nothing else of the repo is.

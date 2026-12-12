@@ -53,7 +53,7 @@ const chatProjectSchema: Schema<IChatProjectDocument> = new Schema<IChatProjectD
       type: String,
       default: null,
     },
-    /** TENANT-ONLY (LOR-703): the `<provider id>/<model id>` the project's conversations default to; unset follows the voice. */
+    /** TENANT-ONLY: the `<provider id>/<model id>` the project's conversations default to; unset follows the voice. */
     modelOverride: {
       type: String,
     },

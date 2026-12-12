@@ -1,4 +1,4 @@
-// The product's hooks, switched per machine in Vera (LOR-944): the client asks the head for this machine's switches on every sync and reconciles the hooks
+// The product's hooks, switched per machine in Vera: the client asks the head for this machine's switches on every sync and reconciles the hooks
 // with them. A hook that is off has its unchanged copy removed; a copy the person edited stays and is reported `edited`; when the head cannot answer,
 // nothing changes. Everything runs against a temporary HOME and a fake head.
 import { test } from "node:test";

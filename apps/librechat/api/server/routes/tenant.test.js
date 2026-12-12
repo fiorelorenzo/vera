@@ -43,7 +43,7 @@ function setTokens(map) {
   delete process.env.TENANT_INBOX_TOKENS_FILE;
 }
 
-describe('POST /api/tenant/inbox, multi-sender token map (LOR-405)', () => {
+describe('POST /api/tenant/inbox, multi-sender token map', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     process.env = { ...originalEnv };
@@ -117,7 +117,7 @@ describe('POST /api/tenant/inbox, multi-sender token map (LOR-405)', () => {
   });
 });
 
-describe('postNote, the in-process post the artifacts page makes (LOR-728)', () => {
+describe('postNote, the in-process post the artifacts page makes', () => {
   const { postNote } = require('./tenant');
   const note = {
     userId: 'user-a',

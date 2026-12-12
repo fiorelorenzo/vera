@@ -87,7 +87,7 @@ afterEach(() => {
   }
 });
 
-describe('the Skills page’s routes into the person’s library (LOR-924)', () => {
+describe('the Skills page’s routes into the person’s library', () => {
   it('answers 404 when the library is not enabled, and 401 without a session', async () => {
     const noSession = await request(app).get('/api/tenant/library/rules');
     expect(noSession.status).toBe(401);

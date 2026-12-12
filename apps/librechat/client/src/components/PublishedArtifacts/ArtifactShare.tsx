@@ -87,7 +87,7 @@ function Person({
 }
 
 /**
- * Who sees one artifact besides its owner (LOR-759): the owner's button in the viewer's bar and the dialog it opens. Everything is
+ * Who sees one artifact besides its owner: the owner's button in the viewer's bar and the dialog it opens. Everything is
  * saved as it is changed, one request that replaces the whole share and answers the new one, so there is no Save and nothing to
  * lose; the line under the title says in words what is true now. The server decides who may share at all, this only never offers
  * the control to anyone else.

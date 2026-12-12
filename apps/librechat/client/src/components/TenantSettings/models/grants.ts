@@ -6,7 +6,7 @@ import type { StagedEdit } from './catalogOps';
 import { pickableRoles, providersOf, roleModels, roleModelsPath, splitRef } from './ops';
 
 /**
- * Who uses an account or a key, with which models (LOR-835): the pure rules the access grid and the account rows share. A grant is
+ * Who uses an account or a key, with which models: the pure rules the access grid and the account rows share. A grant is
  * `{ who, models }` (`src/providers/model-grants.mjs`); the Settings service judges every list again and its refusal is shown in its own
  * words. No React, so each rule is unit tested.
  */

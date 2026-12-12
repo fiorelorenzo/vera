@@ -1,4 +1,4 @@
-// LOR-598: what the head's task panel does to a dispatched run. Three contracts:
+// What the head's task panel does to a dispatched run. Three contracts:
 //   - `answerRunFromHead`: an option by position or free text, bound to the question he saw, once
 //     (a retry with the same key is the same answer), never from the model;
 //   - the run's record of its Orca gate (`attachGate`/`settleGate`) and the `waitingOn` row it gives;
@@ -187,7 +187,7 @@ test("a run that is no longer live waits on nothing: its question and gate are n
   assert.equal(row("task-slow").waitingOn, null);
 });
 
-test("the model's list shows the gate a live run waits on, with no tenant switch (LOR-673)", () => {
+test("the model's list shows the gate a live run waits on, with no tenant switch", () => {
   writeRun("task-gate");
   dispatch.attachGate("task-gate", { id: "g_on", question: "q", options: ["y"] });
   writeRun("task-gateq");
@@ -280,7 +280,7 @@ test("head_request_handoff is on /head only, and a profile that is not a plain n
   assert.equal(JSON.parse(viaHead.data).granted, false, viaHead.data);
 });
 
-test("head_end_handoff is gone: the screen's Done is the escalation service's /head/screen/done, not a dispatch tool (LOR-674)", async () => {
+test("head_end_handoff is gone: the screen's Done is the escalation service's /head/screen/done, not a dispatch tool", async () => {
   for (const path of ["/mcp", "/head"]) {
     const out = await call(path, "head_end_handoff", { profile: "personal" });
     assert.equal(out.isError, true);

@@ -1,4 +1,4 @@
-// Test helpers (LOR-698): turn a loaded fixture tenant (`tenant.homebase.fixture.yaml`: one anthropic provider "claude") into
+// Test helpers: turn a loaded fixture tenant (`tenant.homebase.fixture.yaml`: one anthropic provider "claude") into
 // a tenant on another provider, in memory. The loader is not run again, so a helper only has to leave the tenant the way
 // the loader would have: every model reference names a provider and a model it lists, and every credential a provider
 // uses is declared.

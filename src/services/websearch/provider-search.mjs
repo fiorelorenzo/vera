@@ -1,4 +1,4 @@
-// The one thing behind the `web_search` tool (LOR-721, LOR-700): a call to the research model's own provider with its NATIVE web search
+// The one thing behind the `web_search` tool: a call to the research model's own provider with its NATIVE web search
 // tool (Anthropic `web_search`, OpenAI Responses `web_search`, Google `googleSearch`), the answer and then the pages it cited. It is the
 // search of a voice whose own model cannot search the web (`webSearchToolOffered`, model-providers.mjs); a voice whose model can never
 // reaches it, the model searches itself and cites with no MCP call. No process is spawned: nothing here shells out to omp or anything else.

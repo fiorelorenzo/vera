@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
- * The head's question cards (LOR-672, LOR-673): the questions that reach the owner through a push open the app on a
+ * The head's question cards: the questions that reach the owner through a push open the app on a
  * card, and the card reads and answers them here. Two kinds that no run's task panel answers:
  *
  *   password   a request the browser guard made (`request_secret`): the card shows the site and profile the escalation
@@ -13,7 +13,7 @@
  *
  *   GET  /api/tenant/asks                          the signed-in person's open questions
  *   GET  /api/tenant/asks/stream                   SSE: an `asks` event, with no body, each time a question is created or closed, so
- *                                                  an open head refetches the list at once (LOR-988); the list's own poll is only
+ *                                                  an open head refetches the list at once; the list's own poll is only
  *                                                  the path after a reconnect
  *   POST /api/tenant/asks/:gateId/secret           { value }: the password typed in the card
  *   POST /api/tenant/asks/:gateId/cancel           the person declines a password request
@@ -21,7 +21,7 @@
  *
  * Every endpoint is behind the deployment's own session auth (`requireJwtAuth`: a bearer token a page on another site
  * cannot send, so a POST here is not forgeable cross-site) and every call to the escalation service carries the signed
- * identity of the signed-in session (`x-vera-identity`, LOR-637): a question belongs to the
+ * identity of the signed-in session (`x-vera-identity`): a question belongs to the
  * person it was made for and a session that cannot be signed is a 401. The chat voice's model has no route here: it
  * holds neither the session nor the key.
  */

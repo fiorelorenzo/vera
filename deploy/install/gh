@@ -1,5 +1,5 @@
 #!/bin/sh
-# LOR-813, LOR-1162: `gh` of the worker image (the real binary is /usr/lib/vera/gh; this is the one on PATH). A run on a repository the installation's GitHub App covers is given no
+# `gh` of the worker image (the real binary is /usr/lib/vera/gh; this is the one on PATH). A run on a repository the installation's GitHub App covers is given no
 # token to keep: this asks the run's own channel for a fresh one at each call (`git-credential-vera-github token`), narrowed to the run's one repository and READ-ONLY (contents and pull
 # requests read), so `gh` keeps working past the hour a token lives and can read the repository and its pull requests, and push and merge nothing: a push goes through the channel's git, which
 # checks the ref (src/services/dispatch/git-bridge.mjs). Nothing falls back: an inherited GH_TOKEN or GITHUB_TOKEN is removed, so a call that

@@ -85,7 +85,7 @@ test("a torn last line is skipped, a missing file is empty, exit codes follow th
   assert.deepEqual(["end_turn", "cancelled", "needs-login", "refusal", "agent-exited", "max_tokens"].map(exitCodeOf), [0, 130, 3, 1, 1, 1]);
 });
 
-// LOR-710: the whole transcript.
+// The whole transcript.
 test("the transcript kinds fold into rows and fields; a tool row carries its input, content and locations", () => {
   const f = foldRunEvents(ev([
     { type: "thought", text: "I should read first.", startedAt: "2026-10-19T10:00:00.000Z", endedAt: "2026-10-19T10:00:04.000Z" },
@@ -181,7 +181,7 @@ test("a page does not take a line the writer is still appending, and counts a li
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("sub-agents fold by id: one row each, the last value of every field kept, an ended one stops being busy (LOR-1116)", () => {
+test("sub-agents fold by id: one row each, the last value of every field kept, an ended one stops being busy", () => {
   const at = (n) => `2026-12-03T10:00:0${n}.000Z`;
   const events = [
     { seq: 1, at: at(0), type: "subagent", id: "b", index: 1, agent: "task", status: "running", description: "Rewrite the parser" },
@@ -199,7 +199,7 @@ test("sub-agents fold by id: one row each, the last value of every field kept, a
   assert.deepEqual(foldRunEvents([]).subagents, []);
 });
 
-test("what the person said, a plan waiting for them and an agent's question are rows that change in place (LOR-1116, LOR-1117)", () => {
+test("what the person said, a plan waiting for them and an agent's question are rows that change in place", () => {
   const events = [
     { seq: 1, at: "2026-12-03T10:00:00.000Z", type: "plan.proposed", id: "p1", title: "split-the-parser", status: "asked", gateId: "gate-1", text: "# Plan" },
     { seq: 2, at: "2026-12-03T10:00:05.000Z", type: "plan.proposed", id: "p1", title: "split-the-parser", status: "refine", feedback: "tests first" },

@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * What the launch card (LOR-713) shows, decided without drawing anything: the seed the start tool's `structuredContent`
+ * What the launch card shows, decided without drawing anything: the seed the start tool's `structuredContent`
  * gives (or, for a message saved before the head carried it, the identifier its text names), and how the run's own live
  * state takes over from it. Pure, so the card's states are testable without a render.
  */
@@ -146,7 +146,7 @@ export interface CardView {
   canOpen: boolean;
   /** Where the state and the line come from: the tool's own result, or the run's live state. */
   source: 'seed' | 'live';
-  /** What the agent reports it cost, live or final; null while the card knows no run record (LOR-724). */
+  /** What the agent reports it cost, live or final; null while the card knows no run record. */
   cost: RunCost | null;
 }
 

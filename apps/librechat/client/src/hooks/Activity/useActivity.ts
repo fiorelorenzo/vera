@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The store of what the assistant is doing, one value per conversation (LOR-982), and the one place that writes it.
+ * The store of what the assistant is doing, one value per conversation, and the one place that writes it.
  * Readers (`useActivity`) never write; `useActivitySync` is mounted once, in `Presentation` inside the browser provider
  * (it needs the live browser feed), and derives the value from the sources with `reduceActivity`.
  */

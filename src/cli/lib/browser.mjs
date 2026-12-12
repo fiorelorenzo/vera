@@ -1,17 +1,17 @@
-// `veractl browser <reset|token> --tenant <id> [--voice <name>]` (LOR-529): the operator's two
+// `veractl browser <reset|token> --tenant <id> [--voice <name>]`: the operator's two
 // levers on a tenant's browsers (`features.browser`).
 //
 //   reset  removes the voice's browser container and deletes its profile volume, so the next
 //          call starts a browser with no cookies, no logins and no history. Without --voice it
 //          resets every browser the tenant file names; a profile made from Settings is reset
-//          by naming it (--voice <profile>), and stays, empty (LOR-765). The workspace volume (downloads, screenshots) is
+//          by naming it (--voice <profile>), and stays, empty. The workspace volume (downloads, screenshots) is
 //          kept, the line OpenBot's own `reset` draws.
 //   token  derives the voice's bearer from the master secret and writes it to
 //          `browser-<voice>.token` in the tenant's credential root (0600), so the voice's MCP
 //          mount can name it in `credentials:` and `stdio.env` and render it into the head
 //          container. It prints the path, never the value. The master stays on the host. Without
 //          --voice it writes the tenant file's voices'; a profile made from Settings is named
-//          with --voice <profile>, which is how a voice gets a mount on it (LOR-765).
+//          with --voice <profile>, which is how a voice gets a mount on it.
 import { clientsDir as installClientsDir } from "../../tenant/install.mjs";
 import { mkdirSync, writeFileSync, renameSync, chmodSync } from "node:fs";
 import { dirname, basename, join } from "node:path";

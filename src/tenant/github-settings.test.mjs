@@ -1,4 +1,4 @@
-// LOR-813: the dispatch side's client of the Settings service's GitHub routes, and the clone token path (the repository sync and the fetch a run makes before it cuts its worktree).
+// The dispatch side's client of the Settings service's GitHub routes, and the clone token path (the repository sync and the fetch a run makes before it cuts its worktree).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createCloneTokens, createGithubSettings, createSkillsAuth } from "./github-settings.mjs";

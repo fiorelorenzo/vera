@@ -1,4 +1,4 @@
-// LOR-634: what runs a step of an apply plan. The service never shells out itself: it hands a step to an executor, and an
+// What runs a step of an apply plan. The service never shells out itself: it hands a step to an executor, and an
 // executor is a small object, `{ run(step) }`, returning `{ ok, code, output }`. A step is one of
 //
 //   { kind: "preflight", tenantsRoot, out }          render a copy of the changed tenant to see that it renders
@@ -30,7 +30,7 @@ export function allowedServices() {
   return services;
 }
 
-/** The executor a plan's steps run through, built with `options` (`composeExecutor`): the compose installation is the only deployment (LOR-1126). */
+/** The executor a plan's steps run through, built with `options` (`composeExecutor`): the compose installation is the only deployment. */
 export function executorFor(options) {
   return composeExecutor({ ...options, repoRoot: options.repoRoot ?? DEFAULT_REPO_ROOT, services: options.services ?? allowedServices() });
 }

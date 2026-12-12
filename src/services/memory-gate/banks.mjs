@@ -1,4 +1,4 @@
-// The banks a fresh install creates in its own Hindsight (LOR-763): the owner's personal archive and the installation's group archive, each with
+// The banks a fresh install creates in its own Hindsight: the owner's personal archive and the installation's group archive, each with
 // Memory Defense turned on in redaction mode (what `apply-memory-defense.sh` does for a devbox's bank, which also explains why: a credential that lands in
 // the one store every agent reads is worse than one printed once).
 //

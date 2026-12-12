@@ -3049,7 +3049,7 @@ describe('ResumeAgentController (POST /agents/chat/resume)', () => {
       expect(mockInitializeClient).not.toHaveBeenCalled();
     });
 
-    describe('answering once (LOR-595)', () => {
+    describe('answering once', () => {
       it('acknowledges a repeat of the decision already applied instead of answering 409', async () => {
         mockGenerationJobManager.getJob.mockResolvedValue(makeToolApprovalJob());
         const first = await post(approveBody());

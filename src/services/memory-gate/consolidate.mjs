@@ -1,4 +1,4 @@
-// LOR-889: the consolidation step of the memory cleanup. Hindsight's own consolidation (facts into observations) only acts on new memories,
+// The consolidation step of the memory cleanup. Hindsight's own consolidation (facts into observations) only acts on new memories,
 // so the facts that already repeat each other stay. This step merges them, with the memory model the tenant chose in Settings
 // (`models.routing.memoryAgent`, `memory-model.mjs`):
 //

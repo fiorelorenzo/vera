@@ -268,7 +268,7 @@ describe('HeaderMenu', () => {
     expect(rows()[0]).toHaveAttribute('data-kind', 'item');
   });
 
-  /** Temporary chat has one entry, the header's toggle (LOR-1057): the overflow menu offers none, whatever the mode. */
+  /** Temporary chat has one entry, the header's toggle: the overflow menu offers none, whatever the mode. */
   it('offers no temporary chat entry', () => {
     render(<HeaderMenu />);
 

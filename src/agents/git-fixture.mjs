@@ -8,7 +8,7 @@ import { recordPin } from "./worktree-pin.mjs";
 const ENV = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
 export const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", env: ENV });
 
-export function realWorktree(name = "lor-9") {
+export function realWorktree(name = "eng-9") {
   const dir = mkdtempSync(join(tmpdir(), "agent-"));
   const repo = join(dir, "projects", "repo");
   const wt = join(dir, "worktrees", "repo", name);

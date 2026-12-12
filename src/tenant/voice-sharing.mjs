@@ -1,10 +1,10 @@
-// Who may see a voice's agent in the head (LOR-639). The agents belong to the account `sync-agents.mjs` signs in as, and
+// Who may see a voice's agent in the head. The agents belong to the account `sync-agents.mjs` signs in as, and
 // the head refuses an agent to anyone it is not shared with, so on a multi-user installation each voice is shared, as a
 // viewer, with exactly the head roles whose people may talk to it, and taken back from every other role this file
 // manages. A viewer reads the whole agent (its prompt, its tools), so a role that does not hold a voice must not see it:
 // sharing every voice with every role was tried on 2026-10-20 and let a member read the client voices' prompts.
 //
-// A voice with an owner (`voices[].owner`, LOR-1122) is shared with no role at all, the ADMIN role included: it is shared, as a viewer,
+// A voice with an owner (`voices[].owner`) is shared with no role at all, the ADMIN role included: it is shared, as a viewer,
 // with its owner's own head user, and with nobody else.
 //
 // The head roles are the ones `sync-roles.mjs` keeps: `USER` for everyone in no declared role (`access.member`), the

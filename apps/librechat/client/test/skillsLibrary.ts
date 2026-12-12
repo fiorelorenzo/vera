@@ -11,7 +11,7 @@ import { makeSkill } from './itemFactories';
 
 /**
  * A person's library as the head's routes answer it (`routes/tenantLibrary.js`), and the Skills page's list around it, for the specs of the
- * Skills page (LOR-924): `answer` plays the routes against a world a spec can read back, so a test sees what the page wrote.
+ * Skills page: `answer` plays the routes against a world a spec can read back, so a test sees what the page wrote.
  */
 
 const NOW = Date.now();

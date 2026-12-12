@@ -1,4 +1,4 @@
-// A person's library (LOR-919) runs against a real git working copy, as the store's tests do: who may write what, and which
+// A person's library runs against a real git working copy, as the store's tests do: who may write what, and which
 // commit records it, is exactly what a mock of git would hide.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -17,7 +17,7 @@ const skill = (over = {}) => ({
   body: "Read the `ci` check on the PR before saying it is green.",
   ...over,
 });
-// Skills of one description are one subject to the check that keeps an agent from writing a second one (LOR-929): tests that need several agent-written skills give each its own.
+// Skills of one description are one subject to the check that keeps an agent from writing a second one: tests that need several agent-written skills give each its own.
 const apart = (name) => skill({ name, description: `Use when ${name.replace(/-/g, " ")} comes up.` });
 const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" });
 const refused = (promise, pattern) => assert.rejects(promise, (err) => err instanceof SkillError && pattern.test(`${err.message} ${err.problems.join(" ")}`));
@@ -268,7 +268,7 @@ test("the note of an import is read with the import tier: a temporary directory'
   });
 });
 
-// LOR-925: a write to a skill that exists is refused only for what it adds, whoever writes and under whichever tier.
+// A write to a skill that exists is refused only for what it adds, whoever writes and under whichever tier.
 const keyOf = (n) => ["sk", "ant", "a".repeat(n)].join("-");
 const ALL_AGENTS = { voices: [], agents: true, machines: null };
 const IMPORTED_BODY = "First line.\nDo it \u2014 then stop.\nMail first.last@client.example for the proof.\nLast line.";

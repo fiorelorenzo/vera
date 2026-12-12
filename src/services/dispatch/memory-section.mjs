@@ -1,4 +1,4 @@
-// The memory section of a worker's brief (LOR-644, LOR-638): when to recall, what to retain, whose archive it is and where a fact for
+// The memory section of a worker's brief: when to recall, what to retain, whose archive it is and where a fact for
 // the group goes. Pure, so a test can read it without a tenant or a run.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";

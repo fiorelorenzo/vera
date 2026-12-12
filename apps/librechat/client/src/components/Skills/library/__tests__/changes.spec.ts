@@ -13,7 +13,7 @@ const entry = (over: Partial<HistoryEntry>): HistoryEntry => ({
   ...over,
 });
 
-describe('the changes feed (LOR-1079)', () => {
+describe('the changes feed', () => {
   it('lists what the learner and the coding agents wrote, edited or deleted, newest first, and nothing the person did', () => {
     const changes = changesOf([
       entry({

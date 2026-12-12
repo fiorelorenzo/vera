@@ -1,4 +1,4 @@
-// LOR-510: `servers[].gateUnclassified` + `readTools`. A tool nobody classified is a write on an
+// `servers[].gateUnclassified` + `readTools`. A tool nobody classified is a write on an
 // opted-in server. The rendered block is judged here by the SDK's own rules, re-stated from
 // `@librechat/agents`' `createToolPolicyHook.ts` (deny -> ask -> allow -> bypass -> dontAsk ->
 // fallthrough ask; anchored globs where `*` is `.*` and every other metacharacter is escaped),
@@ -82,7 +82,7 @@ test("a tenant with no opted-in server keeps mode bypass and no allow list", () 
   assert.ok(!("allow" in policy));
 });
 
-test("homebase fixture: the group memory server opts in, so a tool it does not list as a read asks (LOR-638)", () => {
+test("homebase fixture: the group memory server opts in, so a tool it does not list as a read asks", () => {
   const policy = toolApprovalOf(loadFixture("tenant.homebase.fixture.yaml"));
   assert.equal(policy.mode, "default");
   assert.equal(decide(policy, "recall_mcp_team-memory"), "allow");
@@ -98,7 +98,7 @@ test("acme fixture: a hubspot tool the file never named raises a card, a declare
   assert.equal(decide(policy, "search_crm_objects_mcp_crm-acme"), "allow");
   assert.equal(decide(policy, "tool_guidance_mcp_crm-acme"), "allow");
   assert.equal(decide(policy, "tool_guidance_2_mcp_crm-acme"), "ask");
-  // Slack and Brevo opted in too (LOR-557): an unlisted or write tool asks, a listed read does not.
+  // Slack and Brevo opted in too: an unlisted or write tool asks, a listed read does not.
   assert.equal(decide(policy, "slack_send_message_mcp_slack-acme"), "ask");
   assert.equal(decide(policy, "slack_brand_new_tool_mcp_slack-acme"), "ask");
   assert.equal(decide(policy, "slack_read_channel_mcp_slack-acme"), "allow");

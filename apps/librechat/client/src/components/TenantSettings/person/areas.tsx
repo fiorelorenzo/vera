@@ -39,7 +39,7 @@ const Memory = () => (
 
 /**
  * A person's own sections of Impostazioni (2026-12-01, One settings page for everyone and Which pages live in the rail): account and profile, this device's
- * preferences, Connessioni, how the person's assignments ask for approval (LOR-1120), Memoria's tools, data and privacy. Skills are a page of the rail, not a section. `my-connections` is not `connections`: that id is
+ * preferences, Connessioni, how the person's assignments ask for approval, Memoria's tools, data and privacy. Skills are a page of the rail, not a section. `my-connections` is not `connections`: that id is
  * the administrator's area, whose address has always meant everyone's connections.
  */
 export const PERSON_AREAS: PersonArea[] = [

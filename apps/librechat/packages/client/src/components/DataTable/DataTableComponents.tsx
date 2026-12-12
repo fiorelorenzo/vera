@@ -133,7 +133,7 @@ export const MemoizedTableRow: React.MemoExoticComponent<(props: GenericRowProps
   );
 
 /**
- * Loading body: the single large tenant mark, centred in a full-width row (LOR-829). Packages cannot import the
+ * Loading body: the single large tenant mark, centred in a full-width row. Packages cannot import the
  * head's `Loading`, so this renders the shared `Spinner` at its large size.
  */
 export const LoadingRow: React.NamedExoticComponent<{

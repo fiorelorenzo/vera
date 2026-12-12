@@ -596,7 +596,7 @@ const publicActivityEnvelope = (
   };
 };
 
-/** Registers an open stream with whatever ends it from outside (the head's SIGUSR2 for an update, LOR-963); `end` closes the subscription and the response. */
+/** Registers an open stream with whatever ends it from outside (the head's SIGUSR2 for an update); `end` closes the subscription and the response. */
 export type TrackSubagentActivityStream = (res: Response, end: () => void) => unknown;
 
 /** Streams one active child task after the same parent/tenant authorization as its durable view. */

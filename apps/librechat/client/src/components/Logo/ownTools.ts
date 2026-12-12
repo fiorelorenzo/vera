@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * Vera's own tools wear an icon of the head's own icon set (lucide), not a service's mark (LOR-935, `docs/decisions.md`): they are
+ * Vera's own tools wear an icon of the head's own icon set (lucide), not a service's mark (`docs/decisions.md`): they are
  * no third party's. Which tool a server is comes from what it IS, never from a name the person gave it: a memory server by its `memory`
  * field (a per-person archive or the team's, whatever it is called); the installation's feature servers by the name the product requires of
  * them (`dispatch`, `pages`, `skills`, `artifacts`, `watch`, `escalation`, `websearch`).

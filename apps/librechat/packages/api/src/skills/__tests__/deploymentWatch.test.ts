@@ -300,7 +300,7 @@ describe('startDeploymentSkillsWatch', () => {
   });
 });
 
-describe('startDeploymentSkillsWatch with the people directory (LOR-920)', () => {
+describe('startDeploymentSkillsWatch with the people directory', () => {
   it('reloads when a person edits a skill, keeps two people apart and survives a broken skill', async () => {
     const people = path.join(root, 'people');
     await writeSkill('alpha');

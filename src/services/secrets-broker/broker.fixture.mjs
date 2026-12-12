@@ -48,7 +48,7 @@ secrets:
     file: secrets/run-only.secret
     owner: ${OWNER}
     grants:
-      - { run: LOR-1149 }
+      - { run: ENG-1149 }
   keeper-own:
     file: secrets/keeper-own.secret
     owner: ${KEEPER}
@@ -112,5 +112,5 @@ export function makeBroker({ owner = OWNER } = {}) {
   };
 }
 
-export const RUN = (over = {}) => ({ kind: "run", run: "LOR-1149", runId: "run_1", person: OWNER, ...over });
+export const RUN = (over = {}) => ({ kind: "run", run: "ENG-1149", runId: "run_1", person: OWNER, ...over });
 export const MACHINE = (over = {}) => ({ kind: "machine", machine: "desktop-2", person: OWNER, ...over });

@@ -64,7 +64,7 @@ type ProjectHandlerDependencies = Pick<
 };
 
 /**
- * TENANT-ONLY (LOR-703): the head's own rule for who may pick which model, injected by the route (the allowed list lives in
+ * TENANT-ONLY: the head's own rule for who may pick which model, injected by the route (the allowed list lives in
  * the head's `tenantModel`, asked of the Settings service, not in this package). `null` accepts; a string is the refusal's message, in the person's language.
  */
 export type ModelOverrideCheck = (

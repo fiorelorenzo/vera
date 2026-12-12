@@ -1,6 +1,6 @@
 // Turns the sub-agent frames omp's RPC mode streams once the host subscribed (`set_subagent_subscription` at level `progress`: `subagent_lifecycle` and `subagent_progress`, `docs/rpc.md`,
 // "Subagent subscriptions") into the typed `subagent` events `./run-events.mjs` documents, one line per change of a sub-agent, so a run that fans out shows each of them
-// in the task panel while it runs: its kind, what it is doing, its result and its cost (LOR-1116).
+// in the task panel while it runs: its kind, what it is doing, its result and its cost.
 //
 // A progress frame arrives as often as the sub-agent does something, so a change is written only when it says something new (the tool it is on, its intent, its description, its count of
 // tool calls) and at most once a second per sub-agent; the last numbers it reported (its cost, its tokens) are kept and go out with the next such line and with the line that says it ended.

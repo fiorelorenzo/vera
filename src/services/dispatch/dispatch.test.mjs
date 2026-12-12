@@ -1,8 +1,8 @@
-// Two contracts this file exists to defend (LOR-393):
+// Two contracts this file exists to defend:
 //
 //   - The reservation plan `--internal-reserve` computes under `DISPATCH_DRY_RUN=1` is exactly
 //     what the pre-move corpus `dispatch.mjs` computed for the same input (proven once, by
-//     hand, in the LOR-393 PR body; this pins it so a later change cannot regress it silently).
+//     hand, in the PR body; this pins it so a later change cannot regress it silently).
 //   - A tenant with `features.dispatch` off cannot reserve a real run: `dispatchIssue`/
 //     `dispatchTask` refuse before touching anything substrate-specific, naming the tenant, not a
 //     raw CLI error or a stack trace.
@@ -50,7 +50,7 @@ test("DISPATCH_MODULE resolves inside src/services/dispatch (sibling of server.m
   assert.equal(dirname(DISPATCH_MJS), HERE);
 });
 
-test("dry-run reservation plan for an issue matches the pre-move corpus dispatch.mjs (LOR-393 PR body)", () => {
+test("dry-run reservation plan for an issue matches the pre-move corpus dispatch.mjs (ENG-393 PR body)", () => {
   const identifier = "LOR393-TEST-DRYRUN-ISSUE";
   forgetRun(identifier);
   try {
@@ -70,7 +70,7 @@ test("dry-run reservation plan for an issue matches the pre-move corpus dispatch
   }
 });
 
-test("dry-run reservation plan for an ad-hoc task matches the pre-move corpus dispatch.mjs (LOR-393 PR body)", () => {
+test("dry-run reservation plan for an ad-hoc task matches the pre-move corpus dispatch.mjs (ENG-393 PR body)", () => {
   const identifier = "task-lor393-test-dryrun";
   forgetRun(identifier);
   try {

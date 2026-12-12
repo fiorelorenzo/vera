@@ -1,4 +1,4 @@
-// LOR-779: the order an update does things in, and what undoes each of them. Pure: no Docker, no files. `run.mjs` does what this says, and the tests of this file
+// The order an update does things in, and what undoes each of them. Pure: no Docker, no files. `run.mjs` does what this says, and the tests of this file
 // are the tests of the order, because the order is what makes an update safe: the head that answers is never stopped until the next one has been proven.
 //
 //   resolve     the release is read and refused when it cannot be reached from here
@@ -8,9 +8,9 @@
 //   migrate     the release's migrations that only add (`migrations.mjs`): the release that runs now keeps working on what they leave
 //   render      everything the installation's files say is rendered again, with the release's own code
 //   data        a service whose image migrates its own data when it starts (OpenWA, Hindsight: `data.mjs`) and that the release moves to another image is stopped and its volume
-//               is copied aside, before the new image first starts (LOR-1088, LOR-905); a rollback never gets here, it is refused earlier when it would cross such a move
+//               is copied aside, before the new image first starts; a rollback never gets here, it is refused earlier when it would cross such a move
 //   services    every service that can be replaced without losing work is (a changed one is recreated, an unchanged one is left alone)
-//   browsers    every browser profile whose container is not on the release's browser image is brought up on it and waited for until it answers (LOR-930): the sync of the
+//   browsers    every browser profile whose container is not on the release's browser image is brought up on it and waited for until it answers: the sync of the
 //               agents through the next head is the first thing that reads a browser's tools, and gives a browser about ten seconds
 //   direct-swap only a rollback to a release that has no door: the door goes and the head is made again where it was (the head stops for a few seconds), and none of the six steps
 //               between `candidate` and `drain-next` runs
@@ -81,7 +81,7 @@ export const DOOR_SERVICE = "head-switch";
  * Dispatch runs each coding agent's supervisor inside its own container, `reap` joins that container's process namespace, and the agents guard is the daemon connection every
  * agent's standard input and output goes through: replacing one of them ends a run that is working. They are replaced when none is: with the other services when no run is working
  * as the update starts them (the usual case), else in the `agents` step once the last one ends. `agents-probe` goes with them, since its health is whether an agent's container
- * reaches dispatch (LOR-816): a new probe in front of the previous dispatch is unhealthy for no fault of either.
+ * reaches dispatch: a new probe in front of the previous dispatch is unhealthy for no fault of either.
  */
 export const AGENT_GROUP = Object.freeze(["dispatch", "reap", "docker-guard-agents", "agents-probe"]);
 
@@ -184,7 +184,7 @@ export const drained = (samples, { quiet = 3 } = {}) => samples.length >= quiet 
 /**
  * Which agent each voice of the picker opens, from the text of `librechat.yaml`: what the agent sync changes that a head has to start again to read. The render and the sync
  * write the modelSpecs block in two shapes (the sync's comments and quoting, the picker's `iconURL`, the order the voices synced in), so comparing the text restarted the next
- * head in every update, a second start before the door could move (LOR-964). Those differences open the same agents, and the head that runs once the update is done is started
+ * head in every update, a second start before the door could move. Those differences open the same agents, and the head that runs once the update is done is started
  * from the render's block anyway. A file that does not parse never compares equal to one that does, so the next head starts again on it.
  * @param {string} text - the text of `librechat.yaml`
  * @returns {string} a key that is the same for two files whose voices open the same agents

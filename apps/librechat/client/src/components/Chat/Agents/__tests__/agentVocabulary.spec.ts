@@ -2,7 +2,7 @@ import english from '~/locales/en/translation.json';
 import italian from '~/locales/it/translation.json';
 
 /**
- * LOR-1052, LOR-1042 (docs/decisions.md, 2026-12-01, "Coding agents in the chat"): one word per concept, in both languages.
+ * (docs/decisions.md, 2026-12-01, "Coding agents in the chat"): one word per concept, in both languages.
  * A person reads Ferma, Scrivi all'agente, Agente di supporto, Fermato, Non riuscito and Riprova, and never run, worker, dispatch or
  * steer for a coding agent or the support agents inside a conversation. The composer's own steering strings are another card's.
  */

@@ -1,4 +1,4 @@
-// LOR-539: the parts of `lib/det-stack.mjs` that decide whether the deterministic stack is
+// The parts of `lib/det-stack.mjs` that decide whether the deterministic stack is
 // isolated from the box and really answers from the double, checked without a daemon. What
 // needs one (the boot itself) is `tools/evals/run-det.mjs`.
 import assert from "node:assert/strict";

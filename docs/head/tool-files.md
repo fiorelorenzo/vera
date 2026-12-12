@@ -108,7 +108,7 @@ document, store, note, text block) and `fileLimits`.
 - **Not covered.** A replayed approved write (`receipt.replay`) is not rewritten. The Assistants endpoint gets the text only. A media
   object whose `data` is not base64, or whose `mimetype` is missing, is not this feature's and stays as written.
 - **Specs.** `mcpInlineFiles.spec.js` (a PDF in a framed result, key orders, a photo, markers, malformed JSON, a forged key, the per-result
-  limit, the size cap, a type refusal, a storage failure, the `Received resource ... Resource Text:` form), the LOR-1140 cases in
+  limit, the size cap, a type refusal, a storage failure, the `Received resource ... Resource Text:` form), the file-link cases in
   `MCP.fileLinks.wire.spec.js` (the real `createMCPTool` over a stub server), `specs/mcp.spec.ts`, `render-librechat.test.mjs`.
 - **A merge of upstream must keep** the `absorbInlineFiles` call in `createToolInstance._call`, and `inlineFiles` in
   `BaseOptionsSchema` and in `omitServerManagedFields`.
@@ -142,6 +142,6 @@ The pieces are `api/server/services/mcpFileAttachments.js`, one wrapper around t
   message the person attached files to: one line per file with its name, type and `file_id`, appended to the message's `fileContext`.
 - **Specs.** `mcpFileAttachments.spec.js` (whose file, the shape sent, every refusal, the files note), the outbound cases in
   `MCP.fileLinks.wire.spec.js` (a fetched file sent back to a stub server by its id, a foreign id refused before the server sees the
-  call, a server with no `fileLinks` untouched), the LOR-911 case in `BaseClient.test.js` and in `ArgumentsPreview.test.tsx`.
+  call, a server with no `fileLinks` untouched), the tool-result file case in `BaseClient.test.js` and in `ArgumentsPreview.test.tsx`.
 - **A merge of upstream must keep** `withConversationFiles` inside `callUpstream`, the `ConversationFileError` name in `provesNotRun`,
   and the files note in `addFileContextToMessage`.

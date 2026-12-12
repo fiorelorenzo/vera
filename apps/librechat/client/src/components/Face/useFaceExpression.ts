@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The expression the face wears in one conversation (LOR-1013): the activity store's value (`useActivity`) through the hold rules of
+ * The expression the face wears in one conversation: the activity store's value (`useActivity`) through the hold rules of
  * `faceModel`. It owns the one timer the rules need, the wait until a held expression may change or `done` may end, and nothing
  * else: a conversation that is idle sets no timer.
  */

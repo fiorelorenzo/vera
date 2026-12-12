@@ -15,8 +15,8 @@ const RELAY = '/api/machines/remote';
 const NO_RULES = { openProposals: null, currentRevision: null };
 
 /**
- * Everyone's machines (LOR-932): where each person's coding agents run, with the person it belongs to, its state and last sync, the agents it found, what it
- * receives and its client's version, and a filter by person as the Browsers and Repositories tabs have (LOR-943). Read only: a machine is its person's to name,
+ * Everyone's machines: where each person's coding agents run, with the person it belongs to, its state and last sync, the agents it found, what it
+ * receives and its client's version, and a filter by person as the Browsers and Repositories tabs have. Read only: a machine is its person's to name,
  * disconnect and read (the Connections page), so an administrator sees that it exists and whether it is alive, never what it holds or wrote.
  */
 export default function Machines({ lang }: AreaProps) {

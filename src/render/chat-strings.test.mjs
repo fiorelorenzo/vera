@@ -4,12 +4,12 @@ import { chatStrings, clipReadable, clipToBytes, plainPreview } from "./chat-str
 
 test("resolves the tenant's language for the run-started announcement", () => {
   assert.equal(
-    chatStrings("it-IT").started("LOR-458", "vera", "homebase/lor-458", "Run the eval harness"),
-    "Incarico **LOR-458** avviato su `vera`, branch `homebase/lor-458`: Run the eval harness",
+    chatStrings("it-IT").started("ENG-458", "vera", "homebase/eng-458", "Run the eval harness"),
+    "Incarico **ENG-458** avviato su `vera`, branch `homebase/eng-458`: Run the eval harness",
   );
   assert.equal(
-    chatStrings("en-US").started("LOR-458", "vera", "homebase/lor-458", "Run the eval harness"),
-    "Assignment **LOR-458** started on `vera`, branch `homebase/lor-458`: Run the eval harness",
+    chatStrings("en-US").started("ENG-458", "vera", "homebase/eng-458", "Run the eval harness"),
+    "Assignment **ENG-458** started on `vera`, branch `homebase/eng-458`: Run the eval harness",
   );
 });
 
@@ -35,13 +35,13 @@ test("resolves the tenant's language for the run-finished announcement, both out
   const it = chatStrings("it");
   assert.equal(it.outcomeFinished, "completato");
   assert.match(it.outcomeFailed(2), /uscita 2/);
-  assert.equal(it.finished("LOR-458", it.outcomeFinished, "12 min", "Run the eval harness"), "Incarico **LOR-458** completato dopo 12 min: Run the eval harness");
+  assert.equal(it.finished("ENG-458", it.outcomeFinished, "12 min", "Run the eval harness"), "Incarico **ENG-458** completato dopo 12 min: Run the eval harness");
   assert.match(it.noReport, /Nessun report/);
 
   const en = chatStrings("en");
   assert.equal(en.outcomeFinished, "finished");
   assert.match(en.outcomeFailed(2), /exit 2/);
-  assert.equal(en.finished("LOR-458", en.outcomeFinished, "12 min", "Run the eval harness"), "Assignment **LOR-458** finished after 12 min: Run the eval harness");
+  assert.equal(en.finished("ENG-458", en.outcomeFinished, "12 min", "Run the eval harness"), "Assignment **ENG-458** finished after 12 min: Run the eval harness");
 });
 
 test("resolves the tenant's language for the handoff closed/expired announcements", () => {
@@ -51,7 +51,7 @@ test("resolves the tenant's language for the handoff closed/expired announcement
   assert.match(it.handoffExpired("personal"), /Handoff su `personal` scaduto/);
 });
 
-test("a handoff the person started from the panel expires without saying anyone stays blocked (LOR-652)", () => {
+test("a handoff the person started from the panel expires without saying anyone stays blocked", () => {
   for (const locale of ["it-IT", "en"]) {
     const s = chatStrings(locale);
     const byPerson = s.handoffExpired("Personale", { byPerson: true });
@@ -139,10 +139,10 @@ test("clipToBytes never splits a surrogate pair", () => {
 });
 
 test("plainPreview reduces a dispatch announcement to what the rendered message showed", () => {
-  const md = "**LOR-458** completato dopo 12 min: `vera`: fix [the PR](https://github.com/x/y/pull/9)\n\n## Risultato\n- fixed `run_output` and **bold _nested_**\n- 2nd\n\n---\n| a | b |\n|---|---|\n| 1 | 2 |\n> quote";
+  const md = "**ENG-458** completato dopo 12 min: `vera`: fix [the PR](https://github.com/x/y/pull/9)\n\n## Risultato\n- fixed `run_output` and **bold _nested_**\n- 2nd\n\n---\n| a | b |\n|---|---|\n| 1 | 2 |\n> quote";
   assert.equal(
     plainPreview(md),
-    "LOR-458 completato dopo 12 min: vera: fix the PR\nRisultato\n• fixed run_output and bold nested\n• 2nd\na · b\n1 · 2\nquote",
+    "ENG-458 completato dopo 12 min: vera: fix the PR\nRisultato\n• fixed run_output and bold nested\n• 2nd\na · b\n1 · 2\nquote",
   );
 });
 

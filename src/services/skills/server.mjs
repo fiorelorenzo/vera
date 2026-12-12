@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The skills service (LOR-497): one process per tenant that
+// The skills service: one process per tenant that
 //   - owns the skills repo working copy (commits, pushes, pulls),
 //   - keeps each voice agent's skill allowlist in step with it,
 //   - runs the reflection loop that learns from conversations, and
@@ -67,12 +67,12 @@ const log = (event) => process.stdout.write(`${JSON.stringify({ at: new Date().t
 const gateway = modelGatewayFor(tenant);
 const complete = tenant.models.services.skills ? (args) => gateway.complete({ ...args, service: "skills" }) : null;
 
-// The push goes through the installation's GitHub App: Settings alone holds the app's key and makes a token narrowed to the skills repository (LOR-915), for this service's own bearer: it holds no key that signs a person. A remote the operator pointed
+// The push goes through the installation's GitHub App: Settings alone holds the app's key and makes a token narrowed to the skills repository, for this service's own bearer: it holds no key that signs a person. A remote the operator pointed
 // elsewhere, or a tenant with no Settings service, keeps the box's own git credentials.
 const auth = !process.env.VERA_SKILLS_REMOTE && tenant.skills.repo && tenant.features.settings ? createSkillsAuth({ tenant, key: () => token }) : null;
 
 const mongo = createMongo();
-// LOR-707: the team skills' API, and (LOR-920) the identity every chat tool acts as. The tenant file is read again for every request, so a
+// The team skills' API, and the identity every chat tool acts as. The tenant file is read again for every request, so a
 // role changed in Settings takes effect on the next call; the last good copy stands when the file is mid-edit.
 let lastTenant = tenant;
 const currentTenant = () => {
@@ -120,7 +120,7 @@ const teamRoutes = createTeamRoutes({
   catalog: () => buildCatalog({ tenant: currentTenant(), store: service.store, mongo, repoRoot: PRODUCT_REPO_ROOT }),
   log,
 });
-// LOR-919: each person's own library, for the person the identity names.
+// Each person's own library, for the person the identity names.
 const libraryRoutes = createLibraryRoutes({ store: service.store, authorize: named, usage: ({ key, days }) => collectUsage({ mongo, days, userKey: key }), log, repoRoot: PRODUCT_REPO_ROOT });
 
 const server = serveMcp({

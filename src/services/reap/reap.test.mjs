@@ -1,4 +1,4 @@
-// What the reaper does with the worktrees the container harness made (LOR-606): found through the run
+// What the reaper does with the worktrees the container harness made: found through the run
 // records, removed with git, kept when something exists only there. A fresh $HOME and a real git
 // repo; nothing here can reach a live run, Linear or GitHub (no token, no remote).
 import { test, after } from "node:test";
@@ -106,21 +106,21 @@ test("a run whose supervisor is still alive is never touched, and a pid that was
 
 test("an issue run whose card is not known to be Done keeps its worktree, preserved, and is not removed", async () => {
   const r = repo("issue");
-  const wt = await run("LOR-7001", r, { kind: "issue", state: "running" });
+  const wt = await run("ENG-7001", r, { kind: "issue", state: "running" });
   // No Linear key in this sandbox: the issue cannot be read, which reads as "keep".
   assert.equal(await reap.reapFinished(), 0);
   assert.ok(existsSync(wt.path));
   assert.ok(existsSync(join(wt.path, reap.PRESERVE_MARKER)));
-  assert.equal(state("LOR-7001"), "running");
+  assert.equal(state("ENG-7001"), "running");
 });
 
 test("dry runs and runs that never got a worktree are skipped", async () => {
   mkdirSync(RUNS, { recursive: true });
-  writeFileSync(join(RUNS, "lor-7002.json"), JSON.stringify({ identifier: "LOR-7002", kind: "issue", state: "running", worktree: join(home, "nowhere", "lor-7002"), dryRun: true }));
+  writeFileSync(join(RUNS, "eng-7002.json"), JSON.stringify({ identifier: "ENG-7002", kind: "issue", state: "running", worktree: join(home, "nowhere", "eng-7002"), dryRun: true }));
   assert.equal(await reap.reapFinished(), 0);
 });
 
-test("reaping a run revokes its memory tokens (LOR-638)", async () => {
+test("reaping a run revokes its memory tokens", async () => {
   const { loadTenant } = await import("../../tenant/tenant.mjs");
   const { issueRunMemory } = await import("../dispatch/run-memory.mjs");
   const { lookupRunToken } = await import("../memory-gate/run-tokens.mjs");

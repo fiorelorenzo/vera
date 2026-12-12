@@ -446,7 +446,7 @@ const deleteUserController = async (req, res) => {
         onSessionsDeleted: () => clearSessionHintCookie(res),
       },
     );
-    /** TENANT-ONLY (LOR-762): the person's quick prompts are deleted with them. */
+    /** TENANT-ONLY: the person's quick prompts are deleted with them. */
     await require('~/server/services/quickPrompts').deleteSet(user.id);
     const deleteResult = await deletionAttempt.commit(() =>
       db.deleteUserById(user.id, {

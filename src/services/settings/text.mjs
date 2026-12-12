@@ -1,4 +1,4 @@
-// LOR-659: the words the Settings service writes into a tenant's history (a commit's subject, the name a hand edit is credited to), in
+// The words the Settings service writes into a tenant's history (a commit's subject, the name a hand edit is credited to), in
 // the tenant's own language: `locale.default`, Italian or English. The names of the fields come from `tenant-fields.mjs` (`label.it`,
 // `label.en`), the one place a setting's name is written, so the history reads in the same words as the Settings area.
 import { fieldFor } from "./fields.mjs";

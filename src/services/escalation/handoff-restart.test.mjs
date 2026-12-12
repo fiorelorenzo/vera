@@ -1,4 +1,4 @@
-// LOR-520: a restart during a handoff must leave no reachable screen link and must free the
+// A restart during a handoff must leave no reachable screen link and must free the
 // slot. The screen exposure is a fake (a set of exposed profiles); the restart is a record whose
 // owner process has exited, planted in a fresh $HOME exactly as a real request writes it.
 import { test } from "node:test";

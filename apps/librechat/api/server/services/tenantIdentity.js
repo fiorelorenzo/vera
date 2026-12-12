@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
- * The signed identity of the signed-in person (LOR-637), the value the head sends the host services in
+ * The signed identity of the signed-in person, the value the head sends the host services in
  * `x-vera-identity` so they know whose call it is. Byte for byte what `src/secrets/identity.mjs` signs and
  * verifies (a spec cross-checks the two):
  *

@@ -17,7 +17,7 @@
  *                                                  screen itself is `routes/tenantScreen.js` (a ticket, then a WebSocket,
  *                                                  then "I am done").
  *
- * Every call to the live service and to dispatch carries the signed identity of the signed-in person (LOR-637):
+ * Every call to the live service and to dispatch carries the signed identity of the signed-in person:
  * the live service streams each viewer only the profiles they can reach, so nothing here is shared between users
  * (no per-process cache) and a session that cannot be signed is a 401.
  *
@@ -71,7 +71,7 @@ router.use((_req, res, next) => {
 
 /**
  * The live service's server-sent events, relayed as they come: `path` names the stream there (`/live/stream?pictures=0|1`, the
- * panel's, or `/live/activity`, the light feed the head keeps open whenever it is open: LOR-983).
+ * panel's, or `/live/activity`, the light feed the head keeps open whenever it is open).
  */
 const relayLive = (path) =>
   relayStream({
@@ -157,7 +157,7 @@ router.get(
 );
 
 /**
- * LOR-785: the logo of a site one of the person's profiles has open or has just been to. The live service decides (their profile, a site that
+ * The logo of a site one of the person's profiles has open or has just been to. The live service decides (their profile, a site that
  * profile shows, never a page the panel will not describe) and answers 404 for anything else; the head passes the picture on, as `sendLogo` says.
  */
 router.get(

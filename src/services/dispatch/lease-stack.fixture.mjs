@@ -57,7 +57,7 @@ export async function startLeaseStack() {
     writeRun: (identifier, extra = {}) => writeFileSync(join(RUNS, `${identifier.toLowerCase()}.json`), JSON.stringify({ identifier, runId: `run_${identifier}`, kind: "task", state: "running", startedAt: "2026-12-04T10:00:00.000Z", userId: OWNER.uid, userEmail: OWNER.email, ...extra })),
     /** The key the run is given: the same HMAC the service checks. */
     keyOf: (identifier) => runKeyFor(bearer, readRun(identifier)),
-    /** The key the run's egress proxy asks with (LOR-1170): never the run's own. */
+    /** The key the run's egress proxy asks with: never the run's own. */
     egressKeyOf: (identifier) => egressKeyFor(bearer, readRun(identifier)),
     async stop() {
       child.kill("SIGTERM");

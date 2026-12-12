@@ -1,4 +1,4 @@
-// LOR-544: the one door out of a client voice's browser container, and the one door in.
+// The one door out of a client voice's browser container, and the one door in.
 //
 // The browser container sits on a docker `--internal` network: no route to anything but the
 // containers on that network, so a raw socket (bash /dev/tcp, node net.connect, a DNS lookup)
@@ -197,7 +197,7 @@ export function createEgressProxy({ rules = [], mode = "allowlist", resolve = as
     upstream.on("close", () => socket.destroy());
   });
 
-  // Who may use the proxy (LOR-777): when `allowPeer` is given, a connection from any other address is cut before a byte of it is read. The proxy listens on the bridge too, where
+  // Who may use the proxy: when `allowPeer` is given, a connection from any other address is cut before a byte of it is read. The proxy listens on the bridge too, where
   // another container could otherwise spend this voice's allowlist.
   if (allowPeer) {
     server.on("connection", (socket) => {
@@ -243,7 +243,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   }
   const proxyPort = Number(process.env.EGRESS_PROXY_PORT ?? 3128);
   const frontPort = Number(process.env.EGRESS_FRONT_PORT ?? 8931);
-  // The proxy listens on every interface of this container, including the one on the bridge with a route out, so it answers only the browser container it serves (LOR-777):
+  // The proxy listens on every interface of this container, including the one on the bridge with a route out, so it answers only the browser container it serves:
   // the address FRONT_UPSTREAM's host resolves to on the internal network. Another container on the bridge could otherwise spend this voice's allowlist, or, with
   // `egress: public`, use a public path out that is the voice's.
   const browserAddresses = { at: 0, list: [] };

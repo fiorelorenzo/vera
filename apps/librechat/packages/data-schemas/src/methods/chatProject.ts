@@ -22,7 +22,7 @@ export type CreateChatProjectInput = {
   instructions?: string;
 };
 
-/** `modelOverride` (LOR-703): a `<provider id>/<model id>` reference to set, `null` to clear. */
+/** `modelOverride`: a `<provider id>/<model id>` reference to set, `null` to clear. */
 export type UpdateChatProjectInput = Partial<CreateChatProjectInput> & {
   modelOverride?: string | null;
   contextRevision?: number;

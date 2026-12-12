@@ -23,8 +23,8 @@ const BODY: Record<ConnectionsTab, (props: AreaProps) => JSX.Element | null> = {
 };
 
 /**
- * Connections (LOR-943): the four areas Connectors, Browsers, Machines and Repositories as the tabs of one, the same tabs in the same order as a person's own
- * Connections page (LOR-922), here over everyone's: each tab's table has an owner column and a filter by person where the thing can be a person's, and the
+ * Connections: the four areas Connectors, Browsers, Machines and Repositories as the tabs of one, the same tabs in the same order as a person's own
+ * Connections page, here over everyone's: each tab's table has an owner column and a filter by person where the thing can be a person's, and the
  * installation's own parts (its connectors and keys, its GitHub app) stay where they were. The old `?area=connectors|browsers|machines|repositories` open the
  * matching tab (`areaFor`), so a wizard's `add`, `step` and `server`, and GitHub's return, reach the tab that reads them. A wizard replaces the tab it was
  * opened from, in place, as it always did, so the tabs are not drawn over it.

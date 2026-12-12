@@ -34,7 +34,7 @@ const modelSpecs = {
 };
 
 // The base tenant has the voice picker ON for everyone, so the role rules below are read on their own; the picker's own rules
-// (LOR-761) have their describe block, which turns it off.
+// have their describe block, which turns it off.
 const ACCESS = {
   owner: 'owner@example.com',
   ownerUserId: 'u0',
@@ -97,7 +97,7 @@ afterEach(() => {
   delete process.env.TENANT_ACCESS;
 });
 
-describe('a voice description names only the voices the person may use (LOR-729)', () => {
+describe('a voice description names only the voices the person may use', () => {
   const EVERY = ['Vera', 'Support', 'Finance'];
   const text = 'Agenda e memoria, e chiama Support o Finance per una cosa loro.';
   const specs = {
@@ -244,7 +244,7 @@ describe('a request naming a voice the role does not allow is refused', () => {
   });
 });
 
-describe('the voice picker is a switch of the role, and off starts every chat on the default voice (LOR-761)', () => {
+describe('the voice picker is a switch of the role, and off starts every chat on the default voice', () => {
   /** The base tenant with the picker off for the member role and `sales`, on for the administrator role that lists the owner. */
   const picker = ({
     member = false,
@@ -437,7 +437,7 @@ describe('the voice picker is a switch of the role, and off starts every chat on
   });
 });
 
-describe('the builder and a voice (LOR-695)', () => {
+describe('the builder and a voice', () => {
   const BUILDER = {
     owner: 'owner@example.com',
     agents: 'personal',
@@ -545,7 +545,7 @@ describe('the builder and a voice (LOR-695)', () => {
   });
 });
 
-describe('a voice with an owner is that person’s alone, administrators included (LOR-1122)', () => {
+describe('a voice with an owner is that person’s alone, administrators included', () => {
   const BOSS = { id: 'u-boss', email: 'boss@example.com' };
   const owned = () => {
     process.env.TENANT_ACCESS = JSON.stringify({

@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/head/approvals.md ("Approval cards a model composes").
  *
- * The head's half of the approval card composer (LOR-993): what the tenant file says about it (`TENANT_CARD_COMPOSER`, `{ model }`,
+ * The head's half of the approval card composer: what the tenant file says about it (`TENANT_CARD_COMPOSER`, `{ model }`,
  * written only where `models.services.cards` or the title model is set), the card drawn at once from the call alone (`waitingCardFor`),
  * and the one call that asks that model for its words (`finishCard`). The pure part (what the model is told, the schema it must answer
  * in, the facts band, the binding) is `packages/api/src/agents/hitl/card.ts`. A tenant with no model, a person whose plan model has no

@@ -23,7 +23,7 @@ function errorStatus(error: unknown): number | undefined {
 const MAX_PAGE_HEIGHT = 100_000;
 
 /**
- * The height the head's frame should have so the shell's sheet holds the whole page and the head's page is what scrolls (LOR-878),
+ * The height the head's frame should have so the shell's sheet holds the whole page and the head's page is what scrolls,
  * or `null` until the page has said how tall it is (the frame then fills the height and the page scrolls inside, as before).
  *
  * The agent's page posts `{ artifactFrame: 'height', height }` (`services/artifactFrame.js`). Only a message whose source is the
@@ -197,7 +197,7 @@ export default function ArtifactViewer({ slug }: { slug: string }) {
 
       {src != null ? (
         /**
-         * The sheet is as tall as the page and this box is what scrolls, under the header (LOR-878); until the page says how tall it
+         * The sheet is as tall as the page and this box is what scrolls, under the header; until the page says how tall it
          * is, the frame fills the height and the page scrolls inside. The questions float over the visible corner, not the sheet's.
          */
         <div className="relative flex min-h-0 w-full flex-1 flex-col">
@@ -209,7 +209,7 @@ export default function ArtifactViewer({ slug }: { slug: string }) {
               title={localize('com_artifacts_frame_title', { title: data?.title ?? slug })}
               src={src}
               /**
-               * No `sandbox` here, on purpose: the frame holds the shell the route serves (LOR-758), a real-origin document with no
+               * No `sandbox` here, on purpose: the frame holds the shell the route serves, a real-origin document with no
                * script and a policy that allows none, and the agent's page is the shell's one child, sandboxed there with no
                * `allow-same-origin`. A sandboxed shell would have an opaque origin, and its frame of the page would look to the route
                * like any other site's.

@@ -1,4 +1,4 @@
-// The deterministic tier's own logic (LOR-553), without a daemon: how a scenario file is
+// The deterministic tier's own logic, without a daemon: how a scenario file is
 // validated, how a turn is driven through approval cards, and how an outcome is judged.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -351,7 +351,7 @@ test("loadDetScenario rejects a malformed parallel group", () => {
   assert.equal(loadDetScenario(write([GROUP])).expect.mcpCalls.length, 1);
 });
 
-// LOR-995: a voice's own card is an ask pause; the driver answers it with the button's id and nothing else.
+// A voice's own card is an ask pause; the driver answers it with the button's id and nothing else.
 const presentPause = (actionId) => ({
   active: true,
   status: "requires_action",

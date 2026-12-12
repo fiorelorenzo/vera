@@ -1,4 +1,4 @@
-// LOR-779: `veractl version`, `veractl update` and `veractl rollback` (docs/install.md, "Updating, rolling back and the version"). Like `install`, `backup` and `restore` they parse their own
+// `veractl version`, `veractl update` and `veractl rollback` (docs/install.md, "Updating, rolling back and the version"). Like `install`, `backup` and `restore` they parse their own
 // arguments; `install.sh version|update|rollback` runs them in a container of the installation's own services image with its root and the engine's socket, which is also
 // how the Settings service runs them (through its Docker guard, `update/helper.mjs`).
 //
@@ -101,7 +101,7 @@ export async function runVersion(opts, { env, log }) {
 
 /**
  * `fetchImpl` with a deadline for a caller that names none: the update's health probes ask a local port and want an answer in seconds. A caller that brings its own `signal` (the
- * browsers step waits minutes for a Chrome to start) keeps it: the 10 s deadline replacing it aborted a browser's start about ten seconds in, whatever deadline the step meant (LOR-1091).
+ * browsers step waits minutes for a Chrome to start) keeps it: the 10 s deadline replacing it aborted a browser's start about ten seconds in, whatever deadline the step meant.
  */
 export const withDefaultTimeout = (fetchImpl, ms) => (url, init) => fetchImpl(url, { ...init, signal: init?.signal ?? AbortSignal.timeout(ms) });
 
@@ -151,8 +151,8 @@ export async function runStart(kind, opts, { env, log, io = realIo(log) }) {
   if (kind === "rollback") {
     const previous = previousRecord(L.state);
     if (!previous) refuse("there is no earlier release to go back to (no update has replaced one)");
-    // A service whose image migrates its data when it starts (OpenWA, Hindsight) is not put back on an older image over data the newer one migrated, and a rollback keeps no copy of it
-    // (LOR-905). Said here, by the image that runs now: the rollback itself runs in the older release's image, which does not know to ask.
+    // A service whose image migrates its data when it starts (OpenWA, Hindsight) is not put back on an older image over data the newer one migrated, and a rollback keeps no copy of it.
+    // Said here, by the image that runs now: the rollback itself runs in the older release's image, which does not know to ask.
     const text = (file) => (existsSync(file) ? readFileSync(file, "utf8") : null);
     const why = rollbackRefusal(text(join(L.product, "deploy/compose/compose.yml")), text(join(p.previousDir, "product/deploy/compose/compose.yml")), { leaving: info.running.version });
     if (why) refuse(why);

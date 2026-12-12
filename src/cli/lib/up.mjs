@@ -1,4 +1,4 @@
-// `veractl up --tenant <id> [--compose <path>] [--dry-run]` (LOR-373). Render everything, then
+// `veractl up --tenant <id> [--compose <path>] [--dry-run]`. Render everything, then
 // bring the stack up, wait for health, sync, then doctor. The bring-up is `docker compose up -d`,
 // recreating the containers (not restarting them: see the trap below), relying on Docker's own
 // `restart: unless-stopped` for crash recovery.
@@ -76,7 +76,7 @@ export async function runUp({ repoRoot, tenant: tenantId, compose: composeArg, d
   const drawn = avatarDigests(tenantDir);
   await runRender({ repoRoot, tenant: tenantId, target: "all", out: outDir }, log);
 
-  // LOR-816: the directories of Unix sockets exist, owned by the administrator's uid (the services', 1000), before compose bind-mounts them: a source the daemon finds missing is made as root.
+  // The directories of Unix sockets exist, owned by the administrator's uid (the services', 1000), before compose bind-mounts them: a source the daemon finds missing is made as root.
   const root = parseEnvFile(readFileSync(join(outDir, "compose.env"), "utf8")).VERA_ROOT;
   if (root) ensureSocketDirs(root);
   log(`running: docker ${composeArgs.join(" ")}`);
@@ -172,7 +172,7 @@ export function needsConfigReload({ configAfter, startedBefore, startedAfter, lo
  * What happens between `docker compose up -d` and the sync. Every container `up -d` started is waited for until it is ready (bounded), because a hosted server is not ready when
  * `up -d` returns and the sync asks the head for its tools. Then the head: restarted when its config is not the one it started on (it reads `librechat.yaml` once, when it
  * starts), and only after the containers are ready, so that it connects to servers that answer. It is not restarted for a container that had to be waited for: a server the head
- * could not reach when it started is connected by the sync's reinitialize (LOR-799, `src/tenant/head-tools.mjs`).
+ * could not reach when it started is connected by the sync's reinitialize (`src/tenant/head-tools.mjs`).
  *
  * @param {{ compose: string, outDir: string, startedBefore: string | null, restart: () => Promise<void>, log: (line: string) => void }} args
  */

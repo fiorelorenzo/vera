@@ -58,7 +58,7 @@ function show(path = '/skills/rules', lang = 'en') {
 const writes = (method: string) => world.calls.filter((call) => call.method === method);
 const tab = (name: string | RegExp) => screen.getByRole('tab', { name });
 
-describe('the always-on rules in the Skills page (LOR-924)', () => {
+describe('the always-on rules in the Skills page', () => {
   beforeEach(() => {
     world = makeWorld();
   });

@@ -1,4 +1,4 @@
-// An index over the runs directory (LOR-711): conversation id -> the runs asked for in it, so the head can read one
+// An index over the runs directory: conversation id -> the runs asked for in it, so the head can read one
 // conversation's agents and count them for the sidebar without reading every run file of every person each time.
 //
 // The run files stay the truth. The index holds each record it has parsed, keyed by the file it came from, and is

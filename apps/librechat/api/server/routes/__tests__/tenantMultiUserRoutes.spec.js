@@ -94,7 +94,7 @@ describe('tenant routes', () => {
       mockRunEvents.mockResolvedValue({
         ok: false,
         code: 'not-found',
-        reason: 'no assignment recorded for LOR-1',
+        reason: 'no assignment recorded for ENG-1',
       });
       await request(app)
         .get('/api/tenant/runs/counts')
@@ -105,7 +105,7 @@ describe('tenant routes', () => {
         .query({ conversationId, userId: 'user-ada' })
         .set('x-test-user', as(bob));
       const stolen = await request(app)
-        .get('/api/tenant/runs/LOR-1/events')
+        .get('/api/tenant/runs/ENG-1/events')
         .query({ userId: 'user-ada' })
         .set('x-test-user', as(bob));
       expect(mockRunCounts.mock.calls[0][0]).toMatchObject({ id: 'user-bob' });
@@ -118,18 +118,18 @@ describe('tenant routes', () => {
       mockAnswerRun.mockResolvedValue({ ok: true });
       mockResolveGate.mockResolvedValue({ status: 200, body: { ok: true } });
       mockGateLink.mockResolvedValue({ status: 200, body: { ok: true } });
-      await request(app).post('/api/tenant/runs/LOR-1/answer').set('x-test-user', as(bob)).send({
+      await request(app).post('/api/tenant/runs/ENG-1/answer').set('x-test-user', as(bob)).send({
         questionId: 'q',
         optionIndex: 0,
         idempotencyKey: 'idem-0001-abcdef',
         userId: 'user-ada',
       });
       await request(app)
-        .post('/api/tenant/runs/LOR-1/gate/gate_1')
+        .post('/api/tenant/runs/ENG-1/gate/gate_1')
         .set('x-test-user', as(ada))
         .send({ optionIndex: 1, idempotencyKey: 'idem-0001-abcdef', userId: 'user-bob' });
       await request(app)
-        .post('/api/tenant/runs/LOR-1/gate/gate_1/link')
+        .post('/api/tenant/runs/ENG-1/gate/gate_1/link')
         .set('x-test-user', as(bob))
         .send({});
       expect(mockAnswerRun.mock.calls[0][0]).toMatchObject({ id: 'user-bob' });
@@ -139,11 +139,11 @@ describe('tenant routes', () => {
 
     it("checks the stream against the caller's own list: a run of another user is 404", async () => {
       mockListRuns.mockImplementation(async (user) =>
-        user.id === 'user-ada' ? [{ identifier: 'LOR-1', state: 'done' }] : [],
+        user.id === 'user-ada' ? [{ identifier: 'ENG-1', state: 'done' }] : [],
       );
-      mockRunOutput.mockResolvedValue({ identifier: 'LOR-1', state: 'done', output: '' });
+      mockRunOutput.mockResolvedValue({ identifier: 'ENG-1', state: 'done', output: '' });
       const bobs = await request(app)
-        .get('/api/tenant/runs/LOR-1/stream')
+        .get('/api/tenant/runs/ENG-1/stream')
         .set('x-test-user', as(bob));
       expect(bobs.status).toBe(404);
       expect(mockRunOutput).not.toHaveBeenCalled();
@@ -154,22 +154,22 @@ describe('tenant routes', () => {
       for (const [method, url] of [
         ['get', '/api/tenant/runs'],
         ['get', '/api/tenant/runs/counts'],
-        ['get', '/api/tenant/runs/LOR-1/events'],
-        ['post', '/api/tenant/runs/LOR-1/answer'],
-        ['post', '/api/tenant/runs/LOR-1/gate/gate_1'],
-        ['get', '/api/tenant/runs/LOR-1/stream'],
+        ['get', '/api/tenant/runs/ENG-1/events'],
+        ['post', '/api/tenant/runs/ENG-1/answer'],
+        ['post', '/api/tenant/runs/ENG-1/gate/gate_1'],
+        ['get', '/api/tenant/runs/ENG-1/stream'],
         ['post', '/api/tenant/browser/handoff'],
-        ['post', '/api/tenant/runs/LOR-1/seen'],
-        ['post', '/api/tenant/runs/LOR-1/dismiss'],
+        ['post', '/api/tenant/runs/ENG-1/seen'],
+        ['post', '/api/tenant/runs/ENG-1/dismiss'],
         ['post', '/api/tenant/runs/dismiss-finished'],
-        ['post', '/api/tenant/runs/LOR-1/stop'],
-        ['post', '/api/tenant/runs/LOR-1/message'],
-        ['post', '/api/tenant/runs/LOR-1/retry'],
-        ['get', '/api/tenant/runs/LOR-1/changes'],
-        ['post', '/api/tenant/runs/LOR-1/subagents/sub-a/message'],
-        ['post', '/api/tenant/runs/LOR-1/subagents/sub-a/stop'],
-        ['post', '/api/tenant/runs/LOR-1/gate/gate_1/form'],
-        ['post', '/api/tenant/runs/LOR-1/gate/gate_1/answer'],
+        ['post', '/api/tenant/runs/ENG-1/stop'],
+        ['post', '/api/tenant/runs/ENG-1/message'],
+        ['post', '/api/tenant/runs/ENG-1/retry'],
+        ['get', '/api/tenant/runs/ENG-1/changes'],
+        ['post', '/api/tenant/runs/ENG-1/subagents/sub-a/message'],
+        ['post', '/api/tenant/runs/ENG-1/subagents/sub-a/stop'],
+        ['post', '/api/tenant/runs/ENG-1/gate/gate_1/form'],
+        ['post', '/api/tenant/runs/ENG-1/gate/gate_1/answer'],
       ]) {
         const res = await request(app)[method](url).set('x-test-user', as(noEmail)).send({});
         expect(res.status).toBe(401);
@@ -191,47 +191,47 @@ describe('tenant routes', () => {
       expect(mockRunChanges).not.toHaveBeenCalled();
     });
 
-    it("stops, writes to and retries a run as the signed-in user: Bob's call carries Bob, never a user from the path or body (LOR-1050)", async () => {
+    it("stops, writes to and retries a run as the signed-in user: Bob's call carries Bob, never a user from the path or body", async () => {
       mockStopRun.mockResolvedValue({ ok: true, changed: true });
       mockMessageRun.mockResolvedValue({ ok: true, id: 'n1', repeated: false });
       mockRetryRun.mockResolvedValue({ ok: true, identifier: 'task-2', repeated: false });
       mockRunChanges.mockResolvedValue({ ok: true, files: [] });
       await request(app)
-        .post('/api/tenant/runs/LOR-1/stop')
+        .post('/api/tenant/runs/ENG-1/stop')
         .set('x-test-user', as(bob))
         .send({ userId: ada.id });
       await request(app)
-        .post('/api/tenant/runs/LOR-1/message')
+        .post('/api/tenant/runs/ENG-1/message')
         .set('x-test-user', as(bob))
         .send({ text: 'hi', idempotencyKey: 'idem-0001-abcdef', userId: ada.id });
       await request(app)
-        .post('/api/tenant/runs/LOR-1/retry')
+        .post('/api/tenant/runs/ENG-1/retry')
         .set('x-test-user', as(bob))
         .send({ idempotencyKey: 'idem-0002-abcdef', userId: ada.id });
-      await request(app).get('/api/tenant/runs/LOR-1/changes').set('x-test-user', as(bob));
+      await request(app).get('/api/tenant/runs/ENG-1/changes').set('x-test-user', as(bob));
       expect(mockStopRun).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'user-bob' }),
-        'LOR-1',
+        'ENG-1',
       );
       expect(mockMessageRun.mock.calls[0][0]).toMatchObject({ id: 'user-bob' });
       expect(mockRetryRun.mock.calls[0][0]).toMatchObject({ id: 'user-bob' });
       expect(mockRunChanges).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'user-bob' }),
-        'LOR-1',
+        'ENG-1',
       );
     });
 
-    it("clears a finished run as the signed-in user: Bob's call carries Bob, never a user from the path or body (LOR-675)", async () => {
-      mockClearRun.mockResolvedValue({ ok: true, identifier: 'LOR-1', changed: true });
+    it("clears a finished run as the signed-in user: Bob's call carries Bob, never a user from the path or body", async () => {
+      mockClearRun.mockResolvedValue({ ok: true, identifier: 'ENG-1', changed: true });
       mockClearFinishedRuns.mockResolvedValue({ ok: true, cleared: [] });
       await request(app)
-        .post('/api/tenant/runs/LOR-1/dismiss')
+        .post('/api/tenant/runs/ENG-1/dismiss')
         .set('x-test-user', as(bob))
         .send({ userId: ada.id });
       await request(app).post('/api/tenant/runs/dismiss-finished').set('x-test-user', as(bob));
       expect(mockClearRun).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'user-bob' }),
-        'LOR-1',
+        'ENG-1',
         'dismissed',
       );
       expect(mockClearFinishedRuns).toHaveBeenCalledWith(

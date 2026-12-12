@@ -1,4 +1,4 @@
-// LOR-1007: what the jobs guard lets the workspace service create. The create body is the one the real docker CLI sent for `docker run --rm --network none --read-only --tmpfs ...
+// What the jobs guard lets the workspace service create. The create body is the one the real docker CLI sent for `docker run --rm --network none --read-only --tmpfs ...
 // -v <person>:/work:ro -v <job>/out:/out -v <job>/job:/job:ro ... python3 /job/main.py` (captured against a stand-in daemon, docker 29.5.3, API 1.54).
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -135,7 +135,7 @@ test("a key the daemon reads as another, or one the CLI does not send, is refuse
 
 test("the verdict names only job containers: a name of another harness, a bad id, another image's inspect and the rest of the API are refused", () => {
   const create = (name, body = FIXTURE.body) => decide(policy, { method: "POST", path: "/v1.54/containers/create", query: new URLSearchParams(name === undefined ? {} : { name }), body });
-  for (const name of [undefined, "", "vera-agent-vera--lor-9-abc123", "vera-job-other--0a1b2c3d4e5f", "vera-job-vera--0A1B2C3D4E5F", "vera-job-vera--0a1b2c3d4e5", "vera-job-vera--0a1b2c3d4e5f0", "vera-job-vera--../x"]) assert.equal(create(name).allow, false, String(name));
+  for (const name of [undefined, "", "vera-agent-vera--eng-9-abc123", "vera-job-other--0a1b2c3d4e5f", "vera-job-vera--0A1B2C3D4E5F", "vera-job-vera--0a1b2c3d4e5", "vera-job-vera--0a1b2c3d4e5f0", "vera-job-vera--../x"]) assert.equal(create(name).allow, false, String(name));
   // A body for another job id than the name's: its binds are that job's, not this container's.
   const other = clone(FIXTURE.body);
   assert.equal(create("vera-job-vera--ffffffffffff", other).allow, false);
@@ -146,7 +146,7 @@ test("the verdict names only job containers: a name of another harness, a bad id
   for (const verb of ["json", "logs", "wait", "attach", "resize", "start", "stop", "kill"]) {
     const method = ["json", "logs"].includes(verb) ? "GET" : "POST";
     assert.equal(at(method, `/v1.54/containers/${NAME}/${verb}`).allow, true, verb);
-    assert.equal(at(method, `/v1.54/containers/vera-agent-vera--lor-9-abc123/${verb}`).allow, false, `${verb} on an agent's container`);
+    assert.equal(at(method, `/v1.54/containers/vera-agent-vera--eng-9-abc123/${verb}`).allow, false, `${verb} on an agent's container`);
     assert.equal(at(method, `/v1.54/containers/vera-browser/${verb}`).allow, false, `${verb} on a browser's container`);
   }
   for (const [method, path] of [["GET", "/v1.54/containers/json"], ["POST", "/v1.54/containers/prune"], ["POST", `/v1.54/containers/${NAME}/exec`], ["GET", `/v1.54/containers/${NAME}/archive`], ["PUT", `/v1.54/containers/${NAME}/archive`], ["POST", `/v1.54/containers/${NAME}/update`], ["POST", "/v1.54/networks/create"], ["POST", "/v1.54/volumes/create"], ["POST", "/v1.54/images/create"], ["POST", "/v1.54/build"]]) assert.equal(at(method, path).allow, false, `${method} ${path}`);

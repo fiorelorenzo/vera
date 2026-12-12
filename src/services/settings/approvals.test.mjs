@@ -1,4 +1,4 @@
-// LOR-1120: how a person's assignments ask for approval, kept per person (the signed identity's user id) and bounded by the role: what is stored, what a run is started with, what a
+// How a person's assignments ask for approval, kept per person (the signed identity's user id) and bounded by the role: what is stored, what a run is started with, what a
 // role's cap refuses at saving and cuts at the next run, who may ask, and the route's shape over HTTP.
 import test from "node:test";
 import assert from "node:assert/strict";

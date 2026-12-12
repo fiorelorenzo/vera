@@ -1,4 +1,4 @@
-// LOR-1161: which stdio commands run a package that is not pinned, read the way each runner reads its arguments.
+// Which stdio commands run a package that is not pinned, read the way each runner reads its arguments.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { npxPackageSets, unpinnedStdioPackage } from "./stdio-pin.mjs";

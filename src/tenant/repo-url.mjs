@@ -1,4 +1,4 @@
-// LOR-794: which repository addresses an installation clones, and what each one is called on disk.
+// Which repository addresses an installation clones, and what each one is called on disk.
 //
 // A repository is added from Settings by its address. The address is the one place a token could be sent to a host the writer chose, so it
 // is judged here, once, by the schema (`dispatch.repos`), by the Settings service when it builds the change and by dispatch when it clones
@@ -52,7 +52,7 @@ export function parseRepoUrl(text, { host: configured } = {}) {
 }
 
 /**
- * LOR-813: which repository of `dispatch.repos` a checkout is, judged by what the checkout itself says (its remotes), never by its folder's name: the entry whose address is
+ * Which repository of `dispatch.repos` a checkout is, judged by what the checkout itself says (its remotes), never by its folder's name: the entry whose address is
  * one of `remoteUrls`, with the host, owner and name the GitHub App is asked about. A run gets a token for such a repository and for no other: a checkout that only carries a
  * listed repository's name but points elsewhere, an `ssh` or local remote, or a repository that is not in the list is not covered.
  *

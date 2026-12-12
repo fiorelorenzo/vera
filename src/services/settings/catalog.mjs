@@ -1,4 +1,4 @@
-// LOR-723, LOR-726: the model catalog. One list of every model each configured provider serves, and what the installation does with it:
+// The model catalog. One list of every model each configured provider serves, and what the installation does with it:
 //
 //   enabled     the model is in `models.providers[].models[]` of the tenant file. That list IS the set of models Vera offers: a role's
 //               `models`, a voice's `model` and the routing can name only a model of it, so enabling a model is an ordinary, audited,

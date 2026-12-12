@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// LOR-777: one person's browser profiles, unreachable from another person's agents, proven in a Docker-in-Docker host.
+// One person's browser profiles, unreachable from another person's agents, proven in a Docker-in-Docker host.
 //
 //   deploy/install/browser-isolation-proof.sh [options]        (takes the box's DinD lock, then runs this)
 //

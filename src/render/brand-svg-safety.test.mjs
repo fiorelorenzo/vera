@@ -1,4 +1,4 @@
-// LOR-688: `brand/svg-safety.mjs` judges an uploaded SVG; `render-avatars.mjs` judges the same way before it embeds one.
+// `brand/svg-safety.mjs` judges an uploaded SVG; `render-avatars.mjs` judges the same way before it embeds one.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";

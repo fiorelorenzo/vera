@@ -109,7 +109,7 @@ test("mayManage: settings.write holds any profile; browser.use holds one's own",
   assert.equal(mayCreate({ tenant: MULTI, can: realCan, email: READER.email }), false);
 });
 
-test("making a profile follows browsers.add: alone it is enough, browser.use and settings.write hold it, another addition does not (LOR-770)", async (t) => {
+test("making a profile follows browsers.add: alone it is enough, browser.use and settings.write hold it, another addition does not", async (t) => {
   const tenant = {
     ...MULTI,
     roles: [
@@ -414,7 +414,7 @@ test("an adapter error that reaches the audit trail is a code, never its message
   assert.ok(!readFileSync(audit.file, "utf8").includes(SECRET));
 });
 
-// ---- what a profile is signed in to (LOR-775) --------------------------------------------------------------------------------
+// ---- what a profile is signed in to --------------------------------------------------------------------------------
 
 const live = (domain, name, extra = {}) => ({ name, value: SECRET, domain, path: "/", secure: true, httpOnly: true, expires: FUTURE, ...extra });
 
@@ -516,7 +516,7 @@ test("a browser that cannot be read does not stop the others, never throws out o
   assert.deepEqual((await browsers.list(OWNER)).profiles[0].accounts, []);
 });
 
-// ---- a site confirmed by hand (LOR-774) --------------------------------------------------------------------------------------
+// ---- a site confirmed by hand --------------------------------------------------------------------------------------
 
 test("confirm: a site the browser could not read is kept as a note beside the verified ones, never as a detected sign-in, and a verified account is not repeated by it", async (t) => {
   const { browsers, entries } = await withChrome(t, [live(".github.com", "user_session"), live(".google.com", "SAPISID")], {
@@ -543,7 +543,7 @@ test("confirm: a host that is not a site is a 422 and nothing is kept; a profile
   assert.ok(!existsSync(file) || !readFileSync(file, "utf8").includes("github.com"));
 });
 
-// ---- a display name (LOR-844) ------------------------------------------------------------------------------------------------
+// ---- a display name ------------------------------------------------------------------------------------------------
 
 test("rename: the name is kept in the record, shown by the list, never makes the profile look made here, and an empty one takes it back", async (t) => {
   const tenant = { ...MULTI, servers: [{ ...mount("browser-alice", 9392, "alice@example.com"), title: { it: "Chrome di Alice", en: "Alice's Chrome" } }, ...MULTI.servers.filter((s) => s.name !== "browser-alice")] };

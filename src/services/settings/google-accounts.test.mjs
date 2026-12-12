@@ -1,4 +1,4 @@
-// LOR-800: adding a Google account from Settings. The account's container is a stand-in HTTP server on a real port (its MCP endpoint answers `start_google_auth` with a link, its
+// adding a Google account from Settings. The account's container is a stand-in HTTP server on a real port (its MCP endpoint answers `start_google_auth` with a link, its
 // `/oauth2callback` answers as the real one does), the vault and the files are real, the browser is a fake adapter. What this proves: the client file never leaves the vault's file
 // (no answer, audit entry or log line holds it), a redirect is handed to the account only when it is this flow's, and who may do what.
 import test from "node:test";
@@ -185,7 +185,7 @@ test("a client file taken back is removed only when no account uses it and only 
 
 test("the list says which accounts answer, the next free port of the range and whether there are browsers; another kind of install gets none", async (t) => {
   const r = await rig(t);
-  // A port the test holds and that answers nobody: one probed and released could be taken by another process before it is used (LOR-966).
+  // A port the test holds and that answers nobody: one probed and released could be taken by another process before it is used.
   const dead = await startDeadPort();
   t.after(() => dead.close());
   const closed = dead.port;

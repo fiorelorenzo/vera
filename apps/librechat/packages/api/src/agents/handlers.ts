@@ -7069,7 +7069,7 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
             const batchCodeApiRateLimitBudget = createCodeApiRateLimitBudget(
               batchReq?.config?.endpoints?.agents?.codeApiMaxRetryWaitMs,
             );
-            // Product patch (LOR-1139): calls to a sequential MCP server (a browser) run in the order written.
+            // Product patch: calls to a sequential MCP server (a browser) run in the order written.
             const results: ToolExecuteResult[] = await mapOrderedByKey(
               toolCalls,
               async (tc: ToolCallRequest) => {

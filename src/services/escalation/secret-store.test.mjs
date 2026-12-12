@@ -1,4 +1,4 @@
-// LOR-522, LOR-672: the lifetime of one password request. What is asserted is what a caller can observe:
+// The lifetime of one password request. What is asserted is what a caller can observe:
 // who can hand the value in, when it is released and to whom, and what the audit rows and the
 // counts the service serves can show. The canary is a value no test string contains by accident.
 import { test } from "node:test";
@@ -55,7 +55,7 @@ test("a text field, an unknown profile and an unattended run are refused; a work
   assert.equal(s.store.create({ ...s.base, fieldType: "text" }).code, "notAPasswordField");
   assert.equal(s.store.create({ ...s.base, profile: null }).code, "unknownProfile");
   for (const initiator of ["scheduled", "memory", "unknown", undefined]) assert.equal(s.store.create({ ...s.base, initiator }).code, "initiatorNotAllowed", String(initiator));
-  assert.equal(s.store.create({ ...s.base, initiator: "worker", runId: "LOR-1" }).ok, true);
+  assert.equal(s.store.create({ ...s.base, initiator: "worker", runId: "ENG-1" }).ok, true);
   assert.equal(s.store.create({ ...s.base, label: "   " }).code, "badRequest");
 });
 

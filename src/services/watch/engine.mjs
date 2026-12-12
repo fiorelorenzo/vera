@@ -16,7 +16,7 @@ export const HOST_GAP_MS = 5 * 60_000;
 /** `watch_check_now` on one watch is allowed once per this long. */
 export const CHECK_NOW_COOLDOWN_MS = 60_000;
 
-/** `access` says whose a watch is (LOR-637). `owns(watch, caller)`: whether a watch is the caller's; `stamp(caller)`: what a new watch is stamped with. */
+/** `access` says whose a watch is. `owns(watch, caller)`: whether a watch is the caller's; `stamp(caller)`: what a new watch is stamped with. */
 export function createEngine({ store, fetchPage, alert, now = () => new Date(), id = () => randomUUID(), log = () => {}, strings = chatStrings("en").watch, access }) {
   const running = new Set();
   const flushing = new Set();

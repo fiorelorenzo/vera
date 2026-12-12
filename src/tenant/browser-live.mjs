@@ -24,7 +24,7 @@ export const DEFAULT_NEVER_PICTURE_HOSTS = Object.freeze([
   "login.microsoftonline.com", "login.live.com", "account.microsoft.com", "login.microsoft.com",
   // Pairing pages: a QR code in the stream is a session takeover.
   "web.whatsapp.com", "web.telegram.org", "webk.telegram.org", "webz.telegram.org", "web.signal.org",
-  // AWS sign-in confirmation and device-code pages (LOR-746): the page shows the verification code a developer tool uses to take
+  // AWS sign-in confirmation and device-code pages: the page shows the verification code a developer tool uses to take
   // over the session, and the IAM Identity Center portal (`*.awsapps.com`) is where that code is entered. The device-code pages of
   // other CLIs live on a path of a host that serves ordinary pages (`github.com/login/device`), which a host list cannot name.
   "signin.aws.amazon.com", "*.signin.aws.amazon.com", "device.sso.*.amazonaws.com", "*.awsapps.com",

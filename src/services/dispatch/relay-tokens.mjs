@@ -1,4 +1,4 @@
-// Per-run tokens for the agents' model relay (LOR-811, `agent-relay.mjs`). A coding agent in a container of the compose install spends the accounts of the subscription pool
+// Per-run tokens for the agents' model relay (`agent-relay.mjs`). A coding agent in a container of the compose install spends the accounts of the subscription pool
 // its person holds, and the only thing it is given for that is one of these: a random token bound to the run, the person's user id and email, and nothing of the proxy.
 //
 // The dispatch service issues a token when the run starts and revokes it when the run ends (the same two moments as the run's memory token, `run-memory.mjs`). A token is a file

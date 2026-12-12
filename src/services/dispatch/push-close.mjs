@@ -1,4 +1,4 @@
-// LOR-600: the host's half of "clear a notification from every device once it is handled on one".
+// The host's half of "clear a notification from every device once it is handled on one".
 //
 // Small file protocols in the push state directory (beside `subscriptions.json` and
 // `presence.json`), because the container never holds the VAPID key and so never sends:

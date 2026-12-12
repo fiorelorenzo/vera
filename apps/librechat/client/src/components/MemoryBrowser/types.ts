@@ -79,7 +79,7 @@ export type CleanupReport = {
     duplicates: number;
     incomplete: number;
     stale: number;
-    /** The merge step (LOR-889); absent from a report written before it. */
+    /** The merge step; absent from a report written before it. */
     merged?: number;
     mergedInto?: number;
     narration?: number;

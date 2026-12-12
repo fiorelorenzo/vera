@@ -1,4 +1,4 @@
-// Hand-rolled argv parsing (LOR-373): four commands and a handful of flags do not need a CLI
+// Hand-rolled argv parsing: four commands and a handful of flags do not need a CLI
 // framework as a dependency. Every flag every command actually reads is parsed the same way
 // here; a command's own runner picks only the ones it cares about, so an irrelevant flag (e.g.
 // `--json` on `render`) is accepted and simply ignored rather than rejected, the same way an
@@ -7,9 +7,9 @@ import { CliError } from "./errors.mjs";
 
 const COMMANDS = ["render", "sync", "doctor", "up", "apply", "config", "browser", "self-monitor"];
 const RENDER_TARGETS = ["librechat", "env", "compose", "avatars", "all"];
-// LOR-529: the operator's two levers on a tenant's browsers.
+// The operator's two levers on a tenant's browsers.
 const BROWSER_SUBCOMMANDS = ["reset", "token"];
-// LOR-634: the operator's side of the versioned tenant configuration (the head's Settings area is the other).
+// The operator's side of the versioned tenant configuration (the head's Settings area is the other).
 const CONFIG_SUBCOMMANDS = ["export", "import", "history", "undo"];
 
 function usage() {
@@ -45,7 +45,7 @@ export function parseArgs(argv) {
     record: false,
     json: false,
     dryRun: false,
-    // `doctor --offline` (LOR-408): skips every check that needs live infrastructure (the
+    // `doctor --offline`: skips every check that needs live infrastructure (the
     // tunnel fetch, systemctl, docker compose, the OIDC issuer) for a tenant that has not
     // been stood up yet, replacing each with a "skipped (offline)" line rather than a real
     // failure a brand-new tenant could never pass. Only `doctor` reads this; every other
@@ -53,14 +53,14 @@ export function parseArgs(argv) {
     offline: false,
     // `browser reset|token --voice <name>`: the voice whose browser the operator's lever acts on.
     voice: undefined,
-    // `apply --class sync|render [--roles]` (LOR-634): what the Settings service asks the host to do after a change.
+    // `apply --class sync|render [--roles]`: what the Settings service asks the host to do after a change.
     // `render --preflight`: render everything except the credentials, to see whether a change would render.
     class: undefined,
     roles: false,
     preflight: false,
     skipDoctor: false,
     skipSync: false,
-    // `config import|history|undo` (LOR-634): the file to import, the version to undo, who is credited.
+    // `config import|history|undo`: the file to import, the version to undo, who is credited.
     file: undefined,
     commit: undefined,
     as: undefined,

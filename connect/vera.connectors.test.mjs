@@ -1,4 +1,4 @@
-// The connectors a person has in Vera, on a machine (LOR-936): written under their Vera name into omp's user file, or (when every voice that mounts one is
+// The connectors a person has in Vera, on a machine: written under their Vera name into omp's user file, or (when every voice that mounts one is
 // a client's) only into the folders this machine maps to that client and the git checkouts below them; taken out again, one server at a time through the
 // manifest, when they leave the list; and never anywhere the person's own files are touched (Claude Code's and Codex's files included: this client does not
 // write there). Everything runs against a temporary HOME and a fake head. A machine key is built at run time (testkit) and never appears as a literal here.

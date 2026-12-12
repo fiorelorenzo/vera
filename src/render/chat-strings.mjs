@@ -1,7 +1,7 @@
 // The handful of phrases the dispatch/escalation harness posts directly into a LibreChat
 // conversation itself, never through the model: the run-started and run-finished lines
-// `dispatch.mjs` posts around a worker's life (LOR-334), and the handoff-closed/handoff-
-// expired lines `escalation/handoff.mjs` posts around a browser handoff (LOR-248/LOR-249).
+// `dispatch.mjs` posts around a worker's life, and the handoff-closed/handoff-
+// expired lines `escalation/handoff.mjs` posts around a browser handoff.
 // Nothing about `render-prompt.mjs`'s persona rule ("Answer in ${language} unless the person
 // you are answering writes another language") reaches these: that rule lives in the prompt
 // the model reads, and these lines are never seen by a model at all, so they defaulted to
@@ -22,7 +22,7 @@
 // where a word ends, so a long task description or worker report reads as if it just stopped
 // mid-word ("Usa le skill del..."), and the trailing "..." is indistinguishable from the
 // author's own ellipsis, so a reader cannot tell "the sentence trails off" from "content is
-// missing" (LOR-463: a worker's own final report, and the task description that started the
+// missing" (a worker's own final report, and the task description that started the
 // same run, both cut this way in one live conversation, read by the owner as a broken/truncated
 // message). The counts themselves (120, 1200) were not derived from anything either: the only
 // real bounds on a chat line are the ones the transport imposes, so `clipToBytes` takes those
@@ -41,19 +41,19 @@ const STRINGS = {
     noReport: "No report was produced. Its trace is in `run_output`.",
     // Said under a report the chat message carries only the start of (`finish-notice.mjs`).
     reportExcerpt: "This is the start of the report: the whole of it, with its sources, is in the agents panel.",
-    // LOR-569: the words around a tenant's own name. `legal` are the two page titles
+    // The words around a tenant's own name. `legal` are the two page titles
     // (`render-legal.mjs`: "<word> · <persona>"); `pushTitle` is the title of a push whose caller
     // named no sender and whose tenant has no persona name to stand in (`librechat-say.mjs`).
     legal: { privacy: "Privacy", terms: "Terms" },
     pushTitle: "Vera",
-    // LOR-706: the push the budget guard sends once per window and threshold. `window` is the window's own name.
+    // The push the budget guard sends once per window and threshold. `window` is the window's own name.
     usageAlert: {
       spend: "Pay-per-use spending",
       window: { "5h": "5-hour window", "7d": "weekly window", "30d": "30-day window", extra: "extra usage", budget: "allowance" },
       title: (persona) => `${persona} · usage limit`,
       body: ({ provider, window, percent, reset, who }) => `${who ? `${who}: ` : ""}${provider} is at ${percent}% of its ${window}${reset ? `, which resets at ${reset}` : ""}. Nothing is stopped.`,
     },
-    // LOR-783: what the installation's own check pushes (`cli/lib/self-monitor.mjs`). `reason` is the check's own sentence, as `doctor` words it, and is never reworded.
+    // What the installation's own check pushes (`cli/lib/self-monitor.mjs`). `reason` is the check's own sentence, as `doctor` words it, and is never reworded.
     health: {
       title: (persona) => `${persona} · installation check`,
       down: (what, reason) => `${what} is not working: ${reason}.`,
@@ -62,7 +62,7 @@ const STRINGS = {
       upMany: (count) => `${count} parts of the installation are working again:`,
       more: (count) => `and ${count} more`,
     },
-    // LOR-617: the push for a new artifact (`escalation/artifacts-watch.mjs`): the sender line is the
+    // The push for a new artifact (`escalation/artifacts-watch.mjs`): the sender line is the
     // persona's name plus this, the body is the artifact's title and its project.
     artifact: {
       from: (persona) => `${persona} · new artifact to look at`,
@@ -70,17 +70,17 @@ const STRINGS = {
     },
     handoffClosed: (profile, resolution, assistantWaits = false) =>
       `Handoff on \`${profile}\` closed: ${resolution ?? "answered"}. ${assistantWaits ? "Write here to pick it up." : "Resuming."}`,
-    // `byPerson`: the person's own "take control" in the browser panel (LOR-652). Nothing else asked for
+    // `byPerson`: the person's own "take control" in the browser panel. Nothing else asked for
     // that screen, so nothing is blocked, and `profile` is then the name the panel shows for it.
     handoffExpired: (profile, { byPerson = false } = {}) =>
       byPerson
         ? `Control of the ${profile} browser expired with no answer; the screen is closed.`
         : `Handoff on \`${profile}\` expired with no answer; the screen is closed. Whatever asked for it is blocked.`,
-    // LOR-522, LOR-672: the line a password request is announced with: the gate's question, so the push's first
+    // The line a password request is announced with: the gate's question, so the push's first
     // paragraph. The card the person types into is the head's own (client locales).
     secretAsk: (profile, host, label) =>
       `A password is needed for ${host} (${profile} profile). Vera calls it "${label}", which is its own word and not checked. Enter it in the app, in the request's card, not in the chat.`,
-    // LOR-568: what the escalation service says to the owner (the gate's task, the handoff page)
+    // What the escalation service says to the owner (the gate's task, the handoff page)
     // and to the voice (refusals it relays). `owner` is the tenant's `owner.name`
     // or `null`; `who(owner)` names them, never a literal first name, so a client tenant's voice
     // is never pointed at the wrong person.
@@ -156,7 +156,7 @@ const STRINGS = {
       // The two answers a dispatched worker's permission question offers the owner (worker-supervisor).
       workerGateAllow: "Yes, allow",
       workerGateDeny: "No",
-      // The two answers to the question a push that would publish changed agent configuration (.mcp.json, .claude/, ...) raises (LOR-731).
+      // The two answers to the question a push that would publish changed agent configuration (.mcp.json, .claude/, ...) raises.
       workerConfigPushAnyway: "Push it anyway",
       workerConfigDrop: "Drop those changes",
       // The reason a handoff started from the browser panel's "take control" shows on the phone and on the screen's gate.
@@ -165,7 +165,7 @@ const STRINGS = {
       otherProfile: (profile) => `the open handoff is on another profile (${profile}); this one has none open`,
       notRevoked: (message, deadline) => `the screen could not be closed (${message}); it is still open and expires at ${deadline}`,
     },
-    // What a dispatched worker's permission question says to the person (`harness-local/worker-supervisor.mjs`, LOR-744, LOR-1120):
+    // What a dispatched worker's permission question says to the person (`harness-local/worker-supervisor.mjs`):
     // the action in plain words, never a tool or a run id. The command itself is shown under the question, as the agent wrote it.
     worker: {
       // omp's own approval question (`harness-local/approval-prompt.mjs`): the action in plain words, why omp asks in the person's settings' terms, and the command or the call as the agent wrote it under it.
@@ -186,18 +186,18 @@ const STRINGS = {
       },
       configTitle: "Push a branch that changes agent configuration",
       configQuestion: (files, more) => `A coding agent is about to push a branch that changes agent configuration: ${files}${more > 0 ? ` and ${more} more` : ""}.\n\nEvery coding agent that opens this repository loads these files (MCP servers, hooks, permission rules). Push them as they are, or drop those changes from the branch and push the rest?`,
-      // LOR-1117: the agent's plan waiting for approval and its own question, as the push and the run's row say them (the plan and the form themselves are shown in the task panel).
+      // The agent's plan waiting for approval and its own question, as the push and the run's row say them (the plan and the form themselves are shown in the task panel).
       planQuestion: (title) => `A coding agent has a plan ready${title ? `: ${title}` : ""}. Read it, then approve it or ask for changes.`,
       askQuestion: (text) => `A coding agent asks: ${text}`,
     },
-    // LOR-567: what the scheduled-chat notifier (`routine-notify/notify.mjs`) says and who it says
+    // What the scheduled-chat notifier (`routine-notify/notify.mjs`) says and who it says
     // it as. `reasons` is keyed by the head's `disabledReason` codes; `failed` and `interrupted`
     // get the run's own error text already clipped, which stays in whatever language the head wrote.
     routine: {
       from: "Schedules",
       unnamed: "unnamed schedule",
       success: (name) => `Scheduled run "${name}" is done.`,
-      // The same note with the first line of the answer, which is what the phone shows (LOR-1081).
+      // The same note with the first line of the answer, which is what the phone shows.
       successLine: (name, line) => `${name}: ${line}`,
       failed: (name, error) => `Scheduled run "${name}" failed${error ? `: ${error.replace(/[.\s]+$/, "")}` : ""}. I will not repeat this until it works again or is switched off.`,
       approval: (name) => `Scheduled run "${name}" is waiting for your approval. It expires after 24 hours.`,
@@ -220,7 +220,7 @@ const STRINGS = {
         "File resolution failed": "a file it uses could not be found",
       },
     },
-    // LOR-567: the alerts `watch-mcp/watch.mjs` owes. `failure` is keyed by `FetchFailure.kind`, a
+    // The alerts `watch-mcp/watch.mjs` owes. `failure` is keyed by `FetchFailure.kind`, a
     // fixed vocabulary: the watched server's own words never reach a sentence.
     watch: {
       from: "Watch",
@@ -428,7 +428,7 @@ export function chatStrings(locale) {
 }
 
 /**
- * The escalation phrasebook plus the name the tenant's owner goes by in it (LOR-568): `who` is
+ * The escalation phrasebook plus the name the tenant's owner goes by in it: `who` is
  * `owner` when the tenant has one and the phrasebook's own "the owner" otherwise, so a text never
  * carries a first name the tenant did not give.
  */

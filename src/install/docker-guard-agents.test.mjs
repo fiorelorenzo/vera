@@ -14,7 +14,7 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
 const HOME = "/srv/vera/home";
 const SOCKETS = "/srv/vera/run/sockets/agents";
 const policy = agentsPolicyFromTenant({ id: "vera", dispatch: { worktreeRoot: "~/.local/state/agent-pickup/worktrees", repoRoots: ["~/projects"], extraRepos: [] } }, { image: "vera-worker:dev", network: "vera-agents", home: HOME, socketsDir: SOCKETS });
-const NAME = "vera-agent-vera--lor-9-abc123";
+const NAME = "vera-agent-vera--eng-9-abc123";
 const create = (name, body) => decide(policy, { method: "POST", path: "/v1.56/containers/create", query: new URLSearchParams({ name }), body });
 const refused = (mutate, name = NAME) => { const b = clone(FIXTURE.body); mutate(b); const v = create(name, b); assert.equal(v.allow, false, JSON.stringify(v)); return v.reason; };
 
@@ -24,7 +24,7 @@ test("the agent container exactly as the docker CLI sends it is allowed", () => 
   assert.equal(policy.socketsDir, SOCKETS);
 });
 
-test("a pooled run's container (LOR-811), as the docker CLI sends it, is allowed, and holds the relay's address and its own token and nothing of the proxy or the pool", () => {
+test("a pooled run's container, as the docker CLI sends it, is allowed, and holds the relay's address and its own token and nothing of the proxy or the pool", () => {
   assert.deepEqual(create(NAME, RELAY_FIXTURE.body), { allow: true });
   const { Env, Cmd, HostConfig } = RELAY_FIXTURE.body;
   const names = Env.map((entry) => entry.split("=")[0]);
@@ -85,7 +85,7 @@ test("the agents' container cannot be widened: privilege, namespaces, devices, p
   assert.match(refused((b) => { b.hostconfig = {}; }), /which the daemon reads as one/);
 });
 
-test("an agent's container is given exactly the user namespaces Codex's sandbox needs (LOR-822): the repository's seccomp profile and no AppArmor profile, and any other security option is refused", () => {
+test("an agent's container is given exactly the user namespaces Codex's sandbox needs: the repository's seccomp profile and no AppArmor profile, and any other security option is refused", () => {
   const opts = FIXTURE.body.HostConfig.SecurityOpt;
   assert.deepEqual(opts.map((o) => o.split("=")[0]).sort(), ["apparmor", "no-new-privileges:true", "seccomp"], "as the real docker CLI sends them: the profile's contents, not its path");
   assert.equal(opts.find((o) => o.startsWith("apparmor=")), "apparmor=unconfined");
@@ -121,16 +121,16 @@ test("an agent's container is given exactly the user namespaces Codex's sandbox 
   assert.deepEqual(create(NAME, FIXTURE.body), { allow: true });
 });
 
-test("a run's channel address, key and host (LOR-813) are the only VERA_ names an agent's container may be given, and the guard still refuses any other", () => {
+test("a run's channel address, key and host are the only VERA_ names an agent's container may be given, and the guard still refuses any other", () => {
   const given = (...names) => { const b = clone(FIXTURE.body); for (const n of names) b.Env.push(n); return create(NAME, b); };
   assert.deepEqual(given("VERA_RUN_CHANNEL=http://127.0.0.1:8319/worker/x", "VERA_RUN_KEY=abc", "VERA_GITHUB_HOST=github.com"), { allow: true });
   assert.equal(given("VERA_RUN_KEYS=abc").allow, false);
   assert.equal(given("VERA_REPO_ROOT=/x").allow, false);
 });
 
-test("a covered run's git is pointed at its channel by three GIT_CONFIG_ names of one shape (LOR-1162), and no other name of git's environment is allowed", () => {
+test("a covered run's git is pointed at its channel by three GIT_CONFIG_ names of one shape, and no other name of git's environment is allowed", () => {
   const given = (...names) => { const b = clone(FIXTURE.body); for (const n of names) b.Env.push(n); return create(NAME, b); };
-  const route = ["GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=url.http://127.0.0.1:8319/worker/lor-9/git/acme/widgets.git.insteadOf", "GIT_CONFIG_VALUE_0=https://github.com/acme/widgets.git", "GIT_CONFIG_KEY_1=url.http://127.0.0.1:8319/worker/lor-9/git/acme/widgets.git.insteadOf", "GIT_CONFIG_VALUE_1=https://github.com/acme/widgets"];
+  const route = ["GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=url.http://127.0.0.1:8319/worker/eng-9/git/acme/widgets.git.insteadOf", "GIT_CONFIG_VALUE_0=https://github.com/acme/widgets.git", "GIT_CONFIG_KEY_1=url.http://127.0.0.1:8319/worker/eng-9/git/acme/widgets.git.insteadOf", "GIT_CONFIG_VALUE_1=https://github.com/acme/widgets"];
   assert.deepEqual(given(...route), { allow: true });
   for (const refused of [
     "GIT_CONFIG_KEY_0=core.sshCommand", "GIT_CONFIG_KEY_0=core.fsmonitor", "GIT_CONFIG_KEY_0=credential.helper", "GIT_CONFIG_KEY_0=url.http://evil.example/x.git.insteadOf",
@@ -140,7 +140,7 @@ test("a covered run's git is pointed at its channel by three GIT_CONFIG_ names o
 });
 
 test("a bind must be the same clean absolute path on both sides, under a root the tenant's dispatch settings name", () => {
-  const wt = `${HOME}/.local/state/agent-pickup/worktrees/repo/lor-9`;
+  const wt = `${HOME}/.local/state/agent-pickup/worktrees/repo/eng-9`;
   const withBinds = (...binds) => refused((b) => { b.HostConfig.Binds = binds; });
   assert.match(withBinds("/:/host"), /clean absolute|outside the directories/);
   assert.match(withBinds(`${HOME}:${HOME}`), /outside the directories/, "the whole home is not a root");
@@ -320,35 +320,35 @@ test("the path the daemon is asked is the path that was judged: a dot-segment is
 });
 
 test("a run's staged omp directory (the gate's address and the run's token) is mounted read-only into its own container only", () => {
-  const wt = `${HOME}/.local/state/agent-pickup/worktrees/repo/lor-9`;
+  const wt = `${HOME}/.local/state/agent-pickup/worktrees/repo/eng-9`;
   const stage = `${HOME}/.cache/tmp`;
-  const mine = `${stage}/dispatch-lor-9.omp-agent`;
-  const theirs = `${stage}/dispatch-lor-10.omp-agent`;
+  const mine = `${stage}/dispatch-eng-9.omp-agent`;
+  const theirs = `${stage}/dispatch-eng-10.omp-agent`;
   const withBinds = (...binds) => { const b = clone(FIXTURE.body); b.HostConfig.Binds = [`${wt}:${wt}`, ...binds]; return b; };
   assert.equal(create(NAME, withBinds(`${mine}:${mine}:ro`)).allow, true, "its own, read-only");
-  assert.equal(create(NAME, withBinds(`${stage}/dispatch-lor-9.omp-settings.yml:${stage}/dispatch-lor-9.omp-settings.yml:ro`)).allow, true, "the overlay files staged beside it are what they were");
+  assert.equal(create(NAME, withBinds(`${stage}/dispatch-eng-9.omp-settings.yml:${stage}/dispatch-eng-9.omp-settings.yml:ro`)).allow, true, "the overlay files staged beside it are what they were");
   const other = create(NAME, withBinds(`${theirs}:${theirs}:ro`));
   assert.equal(other.allow, false);
-  assert.match(other.reason, /staged for run lor-10, not for this container/, "another run's directory");
-  assert.match(create(NAME, withBinds(`${theirs}/config.yml:${theirs}/config.yml:ro`)).reason, /staged for run lor-10/, "nor a file in it");
-  assert.match(create("vera-agent-vera--lor-9-abc123", withBinds(`${stage}/dispatch-lor-9-x.omp-agent:${stage}/dispatch-lor-9-x.omp-agent:ro`)).reason, /staged for run lor-9-x/, "a slug that only starts like the run's");
+  assert.match(other.reason, /staged for run eng-10, not for this container/, "another run's directory");
+  assert.match(create(NAME, withBinds(`${theirs}/config.yml:${theirs}/config.yml:ro`)).reason, /staged for run eng-10/, "nor a file in it");
+  assert.match(create("vera-agent-vera--eng-9-abc123", withBinds(`${stage}/dispatch-eng-9-x.omp-agent:${stage}/dispatch-eng-9-x.omp-agent:ro`)).reason, /staged for run eng-9-x/, "a slug that only starts like the run's");
   assert.match(create(NAME, withBinds(`${mine}:${mine}`)).reason, /mounted read-only/, "no mode is read-write");
   assert.match(create(NAME, withBinds(`${mine}:${mine}:rw`)).reason, /mounted read-only/);
   assert.match(create(NAME, withBinds(`${stage}:${stage}:ro`)).reason, /stage directory/, "the whole stage directory holds every run's");
-  assert.equal(create("vera-agent-vera--lor-10-abc123", withBinds(`${theirs}:${theirs}:ro`)).allow, true, "and it is that run's own where it belongs");
+  assert.equal(create("vera-agent-vera--eng-10-abc123", withBinds(`${theirs}:${theirs}:ro`)).allow, true, "and it is that run's own where it belongs");
 });
 
 test("the container of an omp run bound to memory, as the docker CLI sends it, is allowed; with another run's staged directory in it, it is not", () => {
   assert.deepEqual(create(NAME, OMP_FIXTURE.body), { allow: true });
   const stage = `${HOME}/.cache/tmp`;
   const b = clone(OMP_FIXTURE.body);
-  b.HostConfig.Binds[b.HostConfig.Binds.findIndex((bind) => bind.includes("omp-agent"))] = `${stage}/dispatch-lor-10.omp-agent:${stage}/dispatch-lor-10.omp-agent:ro`;
+  b.HostConfig.Binds[b.HostConfig.Binds.findIndex((bind) => bind.includes("omp-agent"))] = `${stage}/dispatch-eng-10.omp-agent:${stage}/dispatch-eng-10.omp-agent:ro`;
   const v = create(NAME, b);
   assert.equal(v.allow, false);
-  assert.match(v.reason, /staged for run lor-10/);
+  assert.match(v.reason, /staged for run eng-10/);
 });
 
-test("the agents' socket directory is the one bind outside the roots a run is given: that directory, read-only, at the fixed path, and nothing above or below it (LOR-816)", () => {
+test("the agents' socket directory is the one bind outside the roots a run is given: that directory, read-only, at the fixed path, and nothing above or below it", () => {
   const binds = RELAY_FIXTURE.body.HostConfig.Binds;
   assert.ok(binds.includes(`${SOCKETS}:/run/vera/agent-sockets:ro`), "as the docker CLI sends it");
   assert.deepEqual(create(NAME, RELAY_FIXTURE.body), { allow: true });
@@ -370,7 +370,7 @@ test("the agents' socket directory is the one bind outside the roots a run is gi
   assert.match(checkAgentCreate(bare, NAME, withSockets(`${SOCKETS}:/run/vera/agent-sockets:ro`)), /outside the directories|from nowhere else/);
 });
 
-test("a research run's container, as the docker CLI sends it, is allowed: its scratch directory, the permission gate, its staged omp directory and the sockets, no git (LOR-817)", () => {
+test("a research run's container, as the docker CLI sends it, is allowed: its scratch directory, the permission gate, its staged omp directory and the sockets, no git", () => {
   const { Binds } = RESEARCH_FIXTURE.body.HostConfig;
   assert.deepEqual(Binds.slice().sort(), [`${HOME}/.local/state/agent-pickup/research/res-1:${HOME}/.local/state/agent-pickup/research/res-1`, `${HOME}/.cache/tmp/dispatch-res-1.omp-settings.yml:${HOME}/.cache/tmp/dispatch-res-1.omp-settings.yml:ro`, `${HOME}/.cache/tmp/dispatch-res-1.omp-gate.mjs:${HOME}/.cache/tmp/dispatch-res-1.omp-gate.mjs:ro`, `${HOME}/.cache/tmp/dispatch-res-1.omp-agent:${HOME}/.cache/tmp/dispatch-res-1.omp-agent:ro`, `${SOCKETS}:/run/vera/agent-sockets:ro`].sort());
   assert.deepEqual(create("vera-agent-vera--res-1-abc123", RESEARCH_FIXTURE.body), { allow: true });

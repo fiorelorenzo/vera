@@ -29,7 +29,7 @@ const STATE = {
 const repoOf = (url: string) => url.replace(/^https:\/\/github\.com\//, '');
 
 /**
- * Where the people's external skills come from (LOR-932): each source of each person with its owner, the state of its last fetch and when it ran, and how
+ * Where the people's external skills come from: each source of each person with its owner, the state of its last fetch and when it ran, and how
  * many skills it put in their library. The skills' names and what they say are the person's own and are not listed. Read only: a source is added, refreshed
  * and removed from the person's own Skills page.
  */

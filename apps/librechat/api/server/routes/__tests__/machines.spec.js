@@ -1138,7 +1138,7 @@ describe('status', () => {
   });
 });
 
-describe('hook switches and the states a client reports (LOR-944)', () => {
+describe('hook switches and the states a client reports', () => {
   const ALL_ON = {
     'reflect-gate': true,
     'gmail-format-guard': true,
@@ -1305,7 +1305,7 @@ describe('disconnecting, and what the page shows of a machine', () => {
     );
     expect(row.revision).toBe('abc123');
     expect(row.revokedAt).toBeNull();
-    /** The team's skills (LOR-923) are a sixth count: counted when sent, zero for a client that predates it, never a reason to refuse. */
+    /** The team's skills are a sixth count: counted when sent, zero for a client that predates it, never a reason to refuse. */
     expect(row.skills).toEqual({ ...skillsBody, team: 0 });
     const withTeam = { ...skillsBody, team: 3 };
     expect((await request(app).post(STATUS).set(auth).send({ skills: withTeam })).status).toBe(200);

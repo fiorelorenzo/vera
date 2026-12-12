@@ -1,4 +1,4 @@
-// The worker runner (LOR-606..608): reserve a run, create the worktree it branches from, start the worker, remove the worktree when the run is over (the types below): a worker is omp speaking its RPC protocol, started in a container of the worker image by a detached supervisor process
+// The worker runner: reserve a run, create the worktree it branches from, start the worker, remove the worktree when the run is over (the types below): a worker is omp speaking its RPC protocol, started in a container of the worker image by a detached supervisor process
 // (`worker-supervisor.mjs`), in a plain `git worktree` this module creates under a root the tenant chooses. Nothing here names Orca, a terminal or a vendor CLI other than `git`
 // and the shell that runs a repo's setup command.
 //
@@ -80,7 +80,7 @@ function git(args, { cwd, timeout = 120_000, tolerate = false, env } = {}) {
 
 /**
  * The command that prepares a fresh worktree of this repo and where it comes from: `settings` (the tenant's `dispatch.setupCommands`, an empty string saying
- * none), `lockfile` (what the package manager's lockfile in the checkout says) or `none`. The Settings area shows it (LOR-781), and a run executes the same one.
+ * none), `lockfile` (what the package manager's lockfile in the checkout says) or `none`. The Settings area shows it, and a run executes the same one.
  * @returns {{ command: string | null, source: "settings" | "lockfile" | "none" }}
  */
 export function setupCommandSource(repoName, worktreePath, settings) {
@@ -130,11 +130,11 @@ export function scanRepos(roots, extra = [], { skip = [] } = {}) {
  */
 export const OMP_UNGATED_OFF = "eval:\n  py: false\n  js: false\nbrowser:\n  enabled: false\ncomputer:\n  enabled: false\n";
 
-/** omp's `ask` tool waits for the person for as long as they take (`ask.timeout: 0`: no deadline that submits the form's preselected answers by itself), and does not write a notification to the terminal its host does not have (LOR-1117). */
+/** omp's `ask` tool waits for the person for as long as they take (`ask.timeout: 0`: no deadline that submits the form's preselected answers by itself), and does not write a notification to the terminal its host does not have. */
 const OMP_ASK = 'ask:\n  timeout: 0\n  notify: "off"\n';
 
 /**
- * What every run's omp is given beside its skills (LOR-1115, LOR-1120): the permission gate, the settings that go with it, and how the run's person asked omp to ask (`approval-overlay.mjs`). The gate is `omp-gate-extension.mjs`, copied to the stage directory as a
+ * What every run's omp is given beside its skills: the permission gate, the settings that go with it, and how the run's person asked omp to ask (`approval-overlay.mjs`). The gate is `omp-gate-extension.mjs`, copied to the stage directory as a
  * file of this run's own (read-only, removed when the run ends), because it is what `--trusted-extension` loads and a sandbox or a container sees only what was staged for it. The settings go
  * into the run's overlay (appended to the skills one, or made as one): the project-level MCP configuration is off (`mcp.enableProjectConfig`: the run's servers are `omp-mcp.mjs`'s and no
  * others), omp waits for them to connect before the first turn (`mcp.startupTimeoutMs: 0`), and a `tool_call` handler may wait as long as the owner has to answer a question
@@ -189,16 +189,16 @@ function withOmpGate(staged, { stageDir, slug, askTimeoutMinutes, approval }) {
 /**
  * @typedef {Object} StartWorkerArgs
  * @property {string} runId - `ReserveResult.runId`.
- * @property {string} identifier - the dispatch run's own identifier (`LOR-12`, `task-4f2a1c`): the key of its record and of its gates.
+ * @property {string} identifier - the dispatch run's own identifier (`ENG-12`, `task-4f2a1c`): the key of its record and of its gates.
  * @property {string} worktreePath - `CreateWorktreeResult.path`.
  * @property {string} branch - the branch the run owns: the one a push is allowed to name.
  * @property {string} prompt - the worker's whole brief.
  * @property {Array<{ name: string, url: string, headers?: Record<string,string> }>} [mcpServers] - HTTP MCP servers this one session may use.
  * @property {string} eventsFile - where the typed events (`run-events.mjs`) are appended.
- * @property {string} [controlFile] - where the head leaves what it asks of the worker's supervisor while the run works: a note to the agent, a message to or the stopping of one of its sub-agents (`run-control.mjs`, LOR-1116).
- * @property {boolean} [plan] - the run starts in the agent's plan mode, and its plan is held until the person approves it in the task panel (LOR-1117). Ignored for a research run.
- * @property {{ channel: string, key: string, host: string, token: string }} [github] - the run's way to GitHub when the GitHub App covers its repository (LOR-813): its own channel's address, the key that opens that channel's `github-token` route for this run, the host, and the run's first installation token (given only to a process of the box, for `gh`). Not an app secret, not a user token.
- * @property {{ skills: Array<{ name: string, origin: string, files: Array<{ path: string, content?: string, contentBase64?: string }> }>, rules: { profile?: string, rules?: string, writing?: string } }} [library] - what the run's person's coding agents get of their library (LOR-925), as the skills service answers for that person alone: the skills with every file, and the always-on rules. Staged by `worker-skills.mjs`; a research run is given none.
+ * @property {string} [controlFile] - where the head leaves what it asks of the worker's supervisor while the run works: a note to the agent, a message to or the stopping of one of its sub-agents (`run-control.mjs`).
+ * @property {boolean} [plan] - the run starts in the agent's plan mode, and its plan is held until the person approves it in the task panel. Ignored for a research run.
+ * @property {{ channel: string, key: string, host: string, token: string }} [github] - the run's way to GitHub when the GitHub App covers its repository: its own channel's address, the key that opens that channel's `github-token` route for this run, the host, and the run's first installation token (given only to a process of the box, for `gh`). Not an app secret, not a user token.
+ * @property {{ skills: Array<{ name: string, origin: string, files: Array<{ path: string, content?: string, contentBase64?: string }> }>, rules: { profile?: string, rules?: string, writing?: string } }} [library] - what the run's person's coding agents get of their library, as the skills service answers for that person alone: the skills with every file, and the always-on rules. Staged by `worker-skills.mjs`; a research run is given none.
  * @property {{ command: string, args: string[] }} [finish] - run when the worker has ended, with the exit code appended to `args`.
  * @property {"research"} [mode] - a research run: `worktreePath` is a scratch directory that holds no repository, `branch` is null, no product skills are staged, and the permission policy only allows or denies (it never asks the owner).
  * @property {string} [observer] - absolute path of a module `{ create({ identifier, eventsFile }) -> { onEvent(event), flush() } }` that sees each event as it is written.
@@ -231,7 +231,7 @@ function withOmpGate(staged, { stageDir, slug, askTimeoutMinutes, approval }) {
 
 /**
  * @param {Partial<typeof DEFAULTS> & { linearTokenFile?: string, linearTeamId?: string }} [given] - the tenant's `dispatch` block.
- * @param {{ linear?: ReturnType<typeof createLinear>, home?: string, tmpDir?: string, supervisorFile?: string, gateBrokerModule?: string, spawnFn?: typeof spawn, workerSkills?: false | { repoRoot?: string }, workerEnv?: () => Record<string, string>, githubClone?: (run: { remoteUrls: string[] }) => Promise<{ origin: string, token: string } | null> }} [deps] - `workerSkills: false` is the tenant's `skillTrees.workers: false`: the run gets no product skills. `workerEnv` is extra environment for the agent's process, evaluated at each start. `githubClone` answers, for a repository (its remotes), the read-only installation token its fetch is made with, or null (LOR-813).
+ * @param {{ linear?: ReturnType<typeof createLinear>, home?: string, tmpDir?: string, supervisorFile?: string, gateBrokerModule?: string, spawnFn?: typeof spawn, workerSkills?: false | { repoRoot?: string }, workerEnv?: () => Record<string, string>, githubClone?: (run: { remoteUrls: string[] }) => Promise<{ origin: string, token: string } | null> }} [deps] - `workerSkills: false` is the tenant's `skillTrees.workers: false`: the run gets no product skills. `workerEnv` is extra environment for the agent's process, evaluated at each start. `githubClone` answers, for a repository (its remotes), the read-only installation token its fetch is made with, or null.
  * @returns {WorkerRunner}
  */
 export function createWorkerRunner(given = {}, deps = {}) {
@@ -270,7 +270,7 @@ export function createWorkerRunner(given = {}, deps = {}) {
         if (why || realpathSync(join(repoPath, ".git")) !== pin.commonDir) throw new Error(`${path} already exists and is not a worktree of ${repoPath}${why ? ` (${why})` : ""}`);
       } else {
         // A repository the GitHub App covers is fetched with a read-only installation token of that one repository, as the sync that cloned it does: without it a private repository's
-        // fetch is refused (tolerated) and the run would branch from the clone as the last sync left it, up to half an hour old (LOR-781, LOR-813). The header is this one call's, not the service's.
+        // fetch is refused (tolerated) and the run would branch from the clone as the last sync left it, up to half an hour old. The header is this one call's, not the service's.
         const clone = await deps.githubClone?.({ remoteUrls: remoteUrlsOf(join(repoPath, ".git")) });
         const env = clone ? withExtraHeader(process.env, clone) : undefined;
         git(["fetch", "origin", "--quiet", "--no-recurse-submodules"], { cwd: repoPath, tolerate: true, timeout: 120_000, ...(env ? { env } : {}) });
@@ -323,12 +323,12 @@ export function createWorkerRunner(given = {}, deps = {}) {
 
     async startWorker({ identifier, worktreePath, branch, prompt, mcpServers = [], eventsFile, controlFile, plan, finish, observer, gateLabels, locale, userId, mode, approval = null, memory = null, relay = null, github = null, library = null, agent = OMP_DEFAULT_SETTINGS }) {
       // Every assignment runs in its own container of the worker image (`agent-container.mjs`); an installation that has none (`VERA_AGENT_IMAGE`, `VERA_AGENT_NETWORK`) starts nothing,
-      // before anything is staged. The run is given a directory that holds only its gate address and its token, mounted read-only into that run's container alone (LOR-795).
+      // before anything is staged. The run is given a directory that holds only its gate address and its token, mounted read-only into that run's container alone.
       if (!deps.agentContainer) throw new Error("the agent was not started: every assignment runs in a container of the worker image, and this installation has none (VERA_AGENT_IMAGE and VERA_AGENT_NETWORK are not set for the dispatch service)");
       mkdirSync(tmpDir, { recursive: true });
       const slug = identifier.toLowerCase();
-      // LOR-630: the product's shared and worker skills, as omp reads them natively.
-      // LOR-925: and, for a run that is not a research run, what the run's person's coding agents get of their library, with their always-on rules (`library`, from the skills service).
+      // The product's shared and worker skills, as omp reads them natively.
+      // And, for a run that is not a research run, what the run's person's coding agents get of their library, with their always-on rules (`library`, from the skills service).
       // A research run is given none: they are about repositories, pull requests and commits, and it has none of them. Every run is given the settings overlay of the gate (`withOmpGate`).
       const prepared = mode === "research"
         ? { skills: {}, staged: [] }
@@ -348,12 +348,12 @@ export function createWorkerRunner(given = {}, deps = {}) {
       const configFile = join(tmpDir, `dispatch-${slug}.supervisor.json`);
       const pin = mode === "research" ? null : (() => { try { return readPin(worktreePath); } catch { return null; } })();
       const remoteUrls = pin ? remoteUrlsOf(pin.commonDir) : [];
-      // LOR-813: the run's way to GitHub, given to THIS run alone and only when dispatch found its repository covered by the GitHub App (`github`, from the run's own record): its channel, its key
+      // The run's way to GitHub, given to THIS run alone and only when dispatch found its repository covered by the GitHub App (`github`, from the run's own record): its channel, its key
       // and its host, from which git and gh (the worker image's credential helper and wrapper) ask for a fresh token each time (`github-run-env.mjs`). A research run, and a run anywhere else, is given nothing.
       const push = mode === "research" || !github ? null : { env: runGithubEnv(github), names: Object.keys(runGithubEnv(github)) };
       // Where omp keeps this run's conversation (`open_session`, `worker-supervisor.mjs`): in the container's own omp agent directory, which goes when the container does (a run whose container ended cannot be resumed, and says so).
       const sessionDir = "/tmp/.omp/agent/run-session";
-      // LOR-811: omp spends the person's accounts of the subscription pool through the agents' relay (`relay`: its origin, the run's own token and the plans the person
+      // omp spends the person's accounts of the subscription pool through the agents' relay (`relay`: its origin, the run's own token and the plans the person
       // holds, decided by dispatch as the run starts). Never the proxy's key and no prefix: the token alone, by name, in the supervisor's environment. A run given it is
       // not also given the installation's key variables: what somebody gave on purpose is what the run spends.
       const pooled = relay ? relayEnv(relay) : null;
@@ -364,7 +364,7 @@ export function createWorkerRunner(given = {}, deps = {}) {
         prompt: `${prompt}${rulesInPrompt}`,
         mcpServers,
         eventsFile,
-        // What the head asks of the supervisor while the run works (a note to the agent, stopping a sub-agent) and whether the run starts in plan mode (LOR-1116, LOR-1117).
+        // What the head asks of the supervisor while the run works (a note to the agent, stopping a sub-agent) and whether the run starts in plan mode.
         ...(controlFile ? { controlFile } : {}),
         ...(plan === true && mode !== "research" ? { plan: true } : {}),
         cleanup: [...staged.staged, ompContainer.dir],
@@ -373,7 +373,7 @@ export function createWorkerRunner(given = {}, deps = {}) {
         observer,
         gateLabels,
         ...(locale ? { locale } : {}),
-        // The run's stamp (LOR-637), so the permission question it raises is the same person's: written only when there is one.
+        // The run's stamp, so the permission question it raises is the same person's: written only when there is one.
         ...(userId ? { userId } : {}),
         ...(mode === "research" ? { mode } : {}),
         gateBrokerModule: deps.gateBrokerModule ?? GATE_BROKER,
@@ -407,12 +407,12 @@ export function createWorkerRunner(given = {}, deps = {}) {
         // `deps.workerEnv` (the container harness's credentials for the agents, read from their files at each
         // start, never copied anywhere) is passed to the container by name. A run on the pool carries none of the agent's key variables.
         env: (() => {
-          // The run's egress key (LOR-1170) is the supervisor's and its sidecar's alone: it is not one of `push.names`, so the agent's container is never given it.
+          // The run's egress key is the supervisor's and its sidecar's alone: it is not one of `push.names`, so the agent's container is never given it.
           const env = { ...process.env, ...(deps.workerEnv?.() ?? {}), ...(push?.env ?? {}), ...(github?.egressKey ? { VERA_EGRESS_KEY: github.egressKey } : {}) };
           // The service's own PATH is the supervisor's (it finds `docker`): no credential file moves it.
           if (process.env.PATH === undefined) delete env.PATH;
           else env.PATH = process.env.PATH;
-          // omp's telemetry is off: nothing of the service's own OTEL_* settings reaches a worker (LOR-1113).
+          // omp's telemetry is off: nothing of the service's own OTEL_* settings reaches a worker.
           for (const name of Object.keys(env)) if (name.startsWith("OTEL_")) delete env[name];
           for (const name of pooled ? KEY_ENV_NAMES : []) delete env[name];
           return { ...env, ...(pooled ?? {}) };

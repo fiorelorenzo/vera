@@ -58,7 +58,7 @@ test("a backup that is opened with a key file says so when none is given", async
   await assert.rejects(resolveSecret({ keyFile: bad }, how({ mode: "read", kind: "key" })), /64 hex/);
 });
 
-test("a restored tenant's missing credentials are made before the render, the ones the copy has are kept, and each browser voice's bearer is derived from the master it came with (LOR-768)", () => {
+test("a restored tenant's missing credentials are made before the render, the ones the copy has are kept, and each browser voice's bearer is derived from the master it came with", () => {
   const dir = scratch();
   const tenantDir = join(dir, "config/tenants/vera");
   const clientsDir = join(dir, "config/credentials");

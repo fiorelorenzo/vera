@@ -5,7 +5,7 @@ const receivesDefinition = {
   memory: { type: Boolean, required: true },
   skills: { type: Boolean, required: true },
   rules: { type: Boolean, required: true },
-  /** LOR-936: a machine made before connectors existed has no value, which reads as false. */
+  /** A machine made before connectors existed has no value, which reads as false. */
   connectors: { type: Boolean, default: false },
 };
 
@@ -15,7 +15,7 @@ const agentDefinition = {
   configured: { type: new Schema(receivesDefinition, { _id: false }), required: true },
 };
 
-/** LOR-944: what a client reports of one of the product's hooks for one agent. */
+/** What a client reports of one of the product's hooks for one agent. */
 const machineHookStates = ['installed', 'edited', 'off', 'absent', 'skipped'];
 
 const hookStateDefinition = {
@@ -24,7 +24,7 @@ const hookStateDefinition = {
   state: { type: String, enum: machineHookStates, required: true },
 };
 
-/** TENANT-ONLY (LOR-922, docs/head/machines.md, "Machines"). */
+/** TENANT-ONLY (docs/head/machines.md, "Machines"). */
 export const machineSchema: Schema<IMachineDocument> = new Schema<IMachineDocument>(
   {
     user: { type: String, required: true, immutable: true },
@@ -59,7 +59,7 @@ export const machineSchema: Schema<IMachineDocument> = new Schema<IMachineDocume
     },
     /** The library revision the client last synced to. */
     revision: { type: String, maxlength: 64 },
-    /** LOR-944: which of the product's hooks are switched on for this machine; an id that is not here is on, as is every hook of a machine made before this. */
+    /** Which of the product's hooks are switched on for this machine; an id that is not here is on, as is every hook of a machine made before this. */
     hooks: { type: Map, of: Boolean },
     /** When the person last changed a switch: the client has not applied it until it syncs after this. */
     hooksChangedAt: { type: Date },
@@ -84,7 +84,7 @@ const pairingStates = [
   'burned',
 ];
 
-/** TENANT-ONLY (LOR-922, docs/head/machines.md, "Machines"): a pairing ticket and the request a machine made with it. */
+/** TENANT-ONLY (docs/head/machines.md, "Machines"): a pairing ticket and the request a machine made with it. */
 export const machinePairingSchema: Schema<IMachinePairingDocument> =
   new Schema<IMachinePairingDocument>(
     {

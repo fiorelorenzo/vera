@@ -1,4 +1,4 @@
-// LOR-528, narrowed by LOR-594: the browser guard's rules, against the Italian a logged-in profile
+// The browser guard's rules, against the Italian a logged-in profile
 // actually shows. The guard asks only when a call moves money, deletes, sends in his name, rotates a key or
 // goes live, so it reads what a call ACTS ON: the label of the element a click lands on (resolved from the last
 // snapshot), the value a field is given, and, for a click it cannot resolve, whether the page is itself an action
@@ -253,7 +253,7 @@ test("the action path is the path, not the host", () => {
 // Typing.
 const CARD = "4242 4242 4242 4242";
 const IBAN = "IT60 X054 2811 1010 0000 0123 456";
-test("typing a card number asks, in any field; an IBAN does not (LOR-1141: the ask is on the click that commits)", () => {
+test("typing a card number asks, in any field; an IBAN does not (the ask is on the click that commits)", () => {
   assert.deepEqual(classifyBrowserAction(typing("fill", { uid: "1_2", value: CARD }, { name: "Notes" })), { gated: true, class: "purchase" });
   assert.deepEqual(classifyBrowserAction(typing("type_text", { text: CARD })), { gated: true, class: "purchase" });
   assert.equal(classifyBrowserAction(typing("fill", { uid: "1_2", value: IBAN })).gated, false);
@@ -322,7 +322,7 @@ test("the cases the owner named: link, tab and menu entry pass; Paga, Conferma b
   assert.deepEqual(classifyBrowserAction(clickOn("Effettua il pagamento", { role: "button" })), { gated: true, class: "purchase" });
 });
 
-// LOR-743: a button that only opens a history or a list of payments reads, it does not pay.
+// A button that only opens a history or a list of payments reads, it does not pay.
 test("a button named for a history or a list of payments does not ask; one that performs a payment still does", () => {
   for (const name of ["Cronologia pagamenti", "Payment history", "Storico pagamenti", "Ricevute", "Storico ordini", "Order history", "Receipts", "Elenco bonifici"]) {
     assert.equal(classifyBrowserAction(clickOn(name, { role: "button", url: "http://127.0.0.1:8080/shop" })).gated, false, name);

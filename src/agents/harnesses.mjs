@@ -1,13 +1,13 @@
-// omp, the one coding agent a dispatch run is given (LOR-1111), and how it is started over its RPC protocol (LOR-1115): the command that speaks it on stdio inside the run's container, and
+// omp, the one coding agent a dispatch run is given, and how it is started over its RPC protocol: the command that speaks it on stdio inside the run's container, and
 // what to tell the person when it has no account to spend. Nothing here talks to the agent: `worker-supervisor.mjs` wraps what `ompLaunch` returns in `docker run` of the worker image
 // (`agent-container.mjs`) and spawns that.
 //
 // `omp --mode rpc-ui` is the binary of the worker image (it pins it, `deploy/install/Dockerfile`, `docs/servers/dispatch.md`, "Workers over omp's RPC protocol, in plain worktrees"). It has no login: it spends the person's accounts
 // of the subscription pool through the agents' relay (`pool-env.mjs`: the relay's origin and the run's token, in the container's environment by name), or the installation's key.
 //
-// It calls nobody it was not asked to (LOR-1113): see `OMP_QUIET_FLAGS`.
+// It calls nobody it was not asked to: see `OMP_QUIET_FLAGS`.
 //
-// A worker's MCP servers are the run's own and no others (LOR-731): omp's RPC mode has no per-session list of them (ACP's `session/new` had one), so the run is given an `mcp.json` in the agent
+// A worker's MCP servers are the run's own and no others: omp's RPC mode has no per-session list of them (ACP's `session/new` had one), so the run is given an `mcp.json` in the agent
 // directory it reads (`omp-mcp.mjs`), whose headers name the run's token by environment variable and not by value, and its settings overlay turns the project-level discovery off
 // (`mcp.enableProjectConfig: false`, `worker-runner.mjs`).
 
@@ -36,7 +36,7 @@ export function expandHome(p, home = homedir()) {
  */
 
 /**
- * The flags every worker's omp starts with (LOR-1113): no call home beside the run's own. `--offline` keeps the auxiliary features (the version check, the model catalog refresh,
+ * The flags every worker's omp starts with: no call home beside the run's own. `--offline` keeps the auxiliary features (the version check, the model catalog refresh,
  * titles, memories, web search) on the active model's provider; `--no-spotlight` and `--no-judge` are the two it covers, named so that the guarantee does not depend on how
  * `--offline` is worded in a later release. Telemetry is off by the environment (nothing in a worker's environment names an `OTEL_` variable, `worker-runner.mjs`), and
  * `update.auto` is never set.
@@ -57,7 +57,7 @@ function planModelOf(ref) {
 /**
  * The command, arguments and environment that start omp over its RPC protocol (`omp --mode rpc-ui`).
  *
- * `--approval-mode` is the person's own (LOR-1120, `src/tenant/approval.mjs`, handed over as `settings.approval`): omp asks by it, and its prompts reach the person through the
+ * `--approval-mode` is the person's own (`src/tenant/approval.mjs`, handed over as `settings.approval`): omp asks by it, and its prompts reach the person through the
  * supervisor. A run with none named is started in `always-ask`, the strictest of the three that let a run work: nothing writes or runs without a yes. Beside it, the guard is the extension
  * `--trusted-extension` loads (`omp-gate-extension.mjs`, staged per run as `settings.ompGate`), which puts every tool call to the supervisor's guards, whatever the mode. `--trusted-extension` loads that file and nothing else (no extension of the worktree's, the box's or a plugin's), and a load failure
  * ends the start, so omp never runs without its gate. A launch with no gate is refused here, not started ungated.
@@ -77,15 +77,15 @@ export function ompLaunch(settings = {}) {
   return {
     ...(linked.length ? { execTmp: true } : {}),
     command: linked.length ? "sh" : "omp",
-    // LOR-630: the settings overlay that adds the product's skill trees and the run's MCP and handler settings (worker-skills.mjs, worker-runner.mjs).
-    // LOR-795, LOR-1125: a run is also given its own `config.yml`, built from the installation's settings (models by role, thinking, memory, skills) and from what only the run knows, such as the memory gate and the run's token (`omp-config.mjs`, `agent-stage.mjs`, `stageOmpContainerDir`).
+    // The settings overlay that adds the product's skill trees and the run's MCP and handler settings (worker-skills.mjs, worker-runner.mjs).
+    // A run is also given its own `config.yml`, built from the installation's settings (models by role, thinking, memory, skills) and from what only the run knows, such as the memory gate and the run's token (`omp-config.mjs`, `agent-stage.mjs`, `stageOmpContainerDir`).
     args: [
       ...(linked.length ? ["-c", 'mkdir -p "$HOME/.omp/agent" && while [ "$1" != -- ]; do ln -sf "$1" "$HOME/.omp/agent/$(basename "$1")"; shift; done && shift && exec omp "$@"', "omp-link", ...linked, "--"] : []),
-      // `rpc-ui`: omp's tool UI is on, so its `ask` tool is offered and puts its form to the host (`form`), which the task panel answers (LOR-1117). Under `--mode rpc` it has no tool UI and the tool is not offered.
+      // `rpc-ui`: omp's tool UI is on, so its `ask` tool is offered and puts its form to the host (`form`), which the task panel answers. Under `--mode rpc` it has no tool UI and the tool is not offered.
       "--mode", "rpc-ui",
       ...OMP_QUIET_FLAGS,
       "--approval-mode", approval.mode,
-      // Plan mode (LOR-1117): omp starts in its read-only plan mode and the plan is held at its `propose` call until the person approves it (`worker-supervisor.mjs`, `reviewPlan`). `--plan-yolo` is omp's one plan
+      // Plan mode: omp starts in its read-only plan mode and the plan is held at its `propose` call until the person approves it (`worker-supervisor.mjs`, `reviewPlan`). `--plan-yolo` is omp's one plan
       // mode a host without a terminal has, and it resolves the model that implements the plan before it starts a session (`--plan-yolo-into`, default the `smol` role): `@default` is the `default` role of
       // the configuration and, when the installation names none (the usual case, `omp-config.mjs`), omp fuzzy-matches the literal text against model ids and can land on one the run has no key for, which
       // ended a run at start (omp 19.4.3: "No API key for google-vertex/claude-fable-5-1@default"). What the run plans with is whatever omp picks for it from the accounts it was given, which only omp
@@ -95,7 +95,7 @@ export function ompLaunch(settings = {}) {
       ...(settings.skills?.ompConfig ? ["--config", settings.skills.ompConfig] : []),
       ...(settings.ompAgentConfig ? ["--config", settings.ompAgentConfig] : []),
     ],
-    // LOR-1163: the whole of the run's approval, which the gate extension sets as runtime overrides above any file of the repository (`pinApproval`). A value of the container's environment, by name.
+    // The whole of the run's approval, which the gate extension sets as runtime overrides above any file of the repository (`pinApproval`). A value of the container's environment, by name.
     env: { [APPROVAL_PIN_ENV]: JSON.stringify(approvalPin(approval)) },
   };
 }

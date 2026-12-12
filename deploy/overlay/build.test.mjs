@@ -1,4 +1,4 @@
-// LOR-415: the argument/flag surface of `build.mjs`, the docker argv each shape produces, the
+// The argument/flag surface of `build.mjs`, the docker argv each shape produces, the
 // registry-ref derivation, and the state `image` file's contract with `veractl render`. Flat
 // at the package root because the test glob is exactly two path segments deep. Nothing here
 // runs docker: `--dry-run` renders for real, prints the exact `docker build` / `docker buildx
@@ -176,7 +176,7 @@ test("--dry-run with no flags is the unchanged local build, tagged locally only"
 });
 
 test("a pushed overlay ref flows through `veractl render compose` into LIBRECHAT_IMAGE", (t) => {
-  // The contract `--push` exists for (LOR-415's acceptance: after a --push build, `veractl
+  // The contract `--push` exists for (after a --push build, `veractl
   // up` pulls the tag): the state file records the registry ref, `veractl render` reads it
   // into compose.env's LIBRECHAT_IMAGE, and compose.yml interpolates that into `image:`. Both
   // files here are the real ones; only the daemon is not involved.
@@ -197,7 +197,7 @@ test("a pushed overlay ref flows through `veractl render compose` into LIBRECHAT
 });
 
 test("an overlay is stamped on a base tagged before the patch count was retired, and on one tagged after", (t) => {
-  // LOR-622: `--base` reads the tag back out of the ref and never parses it, so the rollback
+  // `--base` reads the tag back out of the ref and never parses it, so the rollback
   // tags (`...-product.57`) keep resolving to an overlay name of the same shape as a dated one.
   const tenantDir = fixtureTenantDir("oldnew");
   const stateDir = join(tenantDir, "state");

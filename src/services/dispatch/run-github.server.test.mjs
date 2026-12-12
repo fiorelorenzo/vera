@@ -1,4 +1,4 @@
-// LOR-813 at the door of the real service: `GET /worker/<id>/github-token` and the run's `open_pull_request` tool on a running `server.mjs`, and a reservation refused by the real
+// At the door of the real service: `GET /worker/<id>/github-token` and the run's `open_pull_request` tool on a running `server.mjs`, and a reservation refused by the real
 // `--internal-reserve` subprocess. The Settings service is a fake (`github-settings.fixture.mjs`); no GitHub is reached.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -45,7 +45,7 @@ before(async () => {
   writeFileSync(file, `${text.replace(/^credentials:\n/m, "credentials:\n  SETTINGS_API_KEY: settings.token\n")}\nsettings:\n  url: ${fake.url}\n`);
   Object.assign(process.env, { HOME: home, TMPDIR: join(home, ".cache/tmp"), VERA_TENANT_DIR: tenantDir, VERA_CLIENTS_DIR: clients, VERA_IDENTITY_KEY_FILE: identityKeyFile, ANTHROPIC_API_KEY: "test", VERA_AGENT_IMAGE: "vera-worker:test", VERA_AGENT_NETWORK: "vera-agents" });
   delete process.env.NODE_TEST_CONTEXT;
-  // LOR-816: the agents' containers reach a run's channel through a Unix socket in a directory, never an address of the host.
+  // The agents' containers reach a run's channel through a Unix socket in a directory, never an address of the host.
   const sockets = join(home, "run-sockets");
   mkdirSync(sockets, { recursive: true });
   const { child, port } = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "DISPATCH_PORT", env: { ...process.env, VERA_AGENT_SOCKETS: sockets } });
@@ -111,7 +111,7 @@ test("the github-token route answers a run's own key with the narrowed token as 
   assert.equal(good.status, 200);
   assert.match(good.headers.get("content-type"), /^text\/plain/);
   assert.equal(good.headers.get("cache-control"), "no-store");
-  assert.equal(await good.text(), "ghs_read_1_acme_widgets", "the read-only token: what an agent can reach cannot push (LOR-1162)");
+  assert.equal(await good.text(), "ghs_read_1_acme_widgets", "the read-only token: what an agent can reach cannot push");
   assert.deepEqual(fake.requests.map((r) => ({ path: r.path, body: r.body, uid: r.uid })), [{ path: "/v1/github/run-token", body: { repo: "acme/widgets", host: "github.com", access: "read" }, uid: USERS.alice.uid }]);
   const again = await tokenOf(onLoopback, "task-a", keyOf("task-a"));
   assert.equal(await again.text(), "ghs_read_1_acme_widgets", "held: no second request to Settings");
@@ -119,7 +119,7 @@ test("the github-token route answers a run's own key with the narrowed token as 
   assert.equal((await viaSocket("/mcp", { method: "POST" })).status, 404, "the socket serves a run's channel and nothing else");
 });
 
-test("a run's git channel is served on the loopback and on the run channel's socket, behind the run's key: a push of main is refused there with git's own report, before Settings or GitHub is asked for anything (LOR-1162)", async () => {
+test("a run's git channel is served on the loopback and on the run channel's socket, behind the run's key: a push of main is refused there with git's own report, before Settings or GitHub is asked for anything", async () => {
   const alice = { userId: USERS.alice.uid, userEmail: USERS.alice.email };
   writeRun("task-git", { ...alice, branch: "dispatch/task-git", github: { host: "github.com", repo: "acme/widgets" } });
   writeRun("task-git-old", { ...alice, state: "done", branch: "dispatch/task-git-old", github: { host: "github.com", repo: "acme/widgets" } });

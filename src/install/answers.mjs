@@ -1,4 +1,4 @@
-// LOR-641: `veractl install`'s command line, and the questions it asks for what the command line left out.
+// `veractl install`'s command line, and the questions it asks for what the command line left out.
 //
 // A secret is never an argument (an argv is readable by every process of the machine): the model key, the
 // tunnel token and the admin's password each come from a file (`--…-file`), from an

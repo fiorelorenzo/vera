@@ -1,4 +1,4 @@
-// LOR-598: the head resolves a worker's gate. What the route must refuse, and that an answer lands once.
+// The head resolves a worker's gate. What the route must refuse, and that an answer lands once.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
@@ -17,7 +17,7 @@ function setup({ handoff = { id: "h1", profile: "outpost" }, gate = { id: "gate_
   const calls = { resolved: [], settled: [], saved: 0, lookups: 0, handoffLookups: [] };
   const state = { postedGates: {} };
   const deps = {
-    runGate: (identifier) => (identifier === "LOR-9" ? gate : null),
+    runGate: (identifier) => (identifier === "ENG-9" ? gate : null),
     lookupGate: async () => { calls.lookups += 1; return live; },
     handoffOfGate: (gateId) => { calls.handoffLookups.push(gateId); return handoff; },
     resolveGate: async (gateId, resolution) => { calls.resolved.push({ gateId, resolution }); },
@@ -28,7 +28,7 @@ function setup({ handoff = { id: "h1", profile: "outpost" }, gate = { id: "gate_
   };
   return { route: createHeadGateRoute(deps), link: createHeadGateLink(deps), calls, state, deps };
 }
-const ask = (over = {}) => ({ identifier: "LOR-9", gateId: "gate_1", optionIndex: 0, idempotencyKey: "tap-0001-aaaa", ...over });
+const ask = (over = {}) => ({ identifier: "ENG-9", gateId: "gate_1", optionIndex: 0, idempotencyKey: "tap-0001-aaaa", ...over });
 
 test("resolves with the option the live gate offers at that position, then settles the run's record", async () => {
   const { route, calls, state } = setup();
@@ -37,7 +37,7 @@ test("resolves with the option the live gate offers at that position, then settl
   assert.equal(out.status, 200);
   assert.equal(out.body.ok, true);
   assert.deepEqual(calls.resolved, [{ gateId: "gate_1", resolution: "hold" }]);
-  assert.deepEqual(calls.settled, [{ identifier: "LOR-9", gateId: "gate_1", by: "user" }]);
+  assert.deepEqual(calls.settled, [{ identifier: "ENG-9", gateId: "gate_1", by: "user" }]);
   assert.equal(state.postedGates.gate_1.resolvedBy, "head");
   assert.ok(state.postedGates.gate_1.resolvedAt);
   assert.ok(calls.saved >= 1);
@@ -66,7 +66,7 @@ test("a gate already answered where else (the decision page) is refused and sett
   const out = await route(ask());
   assert.deepEqual([out.status, out.body.code], [409, "answered"]);
   assert.equal(calls.resolved.length, 0);
-  assert.deepEqual(calls.settled, [{ identifier: "LOR-9", gateId: "gate_1", by: "gone" }]);
+  assert.deepEqual(calls.settled, [{ identifier: "ENG-9", gateId: "gate_1", by: "gone" }]);
 });
 
 test("another answer won the race: the tap is told answered, no receipt is kept, and a retry with its key is not a replay", async () => {
@@ -77,7 +77,7 @@ test("another answer won the race: the tap is told answered, no receipt is kept,
   assert.deepEqual([first.status, first.body.code], [409, "answered"]);
   assert.equal(state.postedGates.gate_1.resolvedKey, undefined, "no receipt for an answer that did not land");
   assert.equal(state.postedGates.gate_1.resolvedBy, undefined);
-  assert.deepEqual(calls.settled, [{ identifier: "LOR-9", gateId: "gate_1", by: "gone" }], "settled as answered elsewhere, never 'by user'");
+  assert.deepEqual(calls.settled, [{ identifier: "ENG-9", gateId: "gate_1", by: "gone" }], "settled as answered elsewhere, never 'by user'");
   const retry = await rt(ask());
   assert.deepEqual([retry.status, retry.body.code], [409, "answered"]);
   assert.equal(retry.body.replay, undefined);
@@ -88,7 +88,7 @@ test("another answer won the race: the tap is told answered, no receipt is kept,
 test("the run and the gate must be each other's", async () => {
   const { route, calls } = setup();
   assert.equal((await route(ask({ gateId: "gate_other" }))).status, 404);
-  assert.equal((await route(ask({ identifier: "LOR-1" }))).status, 404);
+  assert.equal((await route(ask({ identifier: "ENG-1" }))).status, 404);
   assert.equal(calls.resolved.length, 0);
 });
 
@@ -116,28 +116,28 @@ test("a gate that left the store is gone, not answered", async () => {
 
 test("the link route names the profile of the open handoff the gate belongs to (no address), and refuses a plain gate", async () => {
   const hand = setup({ gate: { id: "gate_1", kind: "handoff" }, live: { status: "pending", question: "Come help", options: ["done"] } });
-  const out = await hand.link({ identifier: "LOR-9", gateId: "gate_1" });
+  const out = await hand.link({ identifier: "ENG-9", gateId: "gate_1" });
   assert.deepEqual([out.status, out.body], [200, { ok: true, profile: "outpost" }]);
   assert.deepEqual(hand.calls.handoffLookups, ["gate_1"]);
 
   const plain = setup();
-  assert.equal((await plain.link({ identifier: "LOR-9", gateId: "gate_1" })).body.code, "not-resolvable");
+  assert.equal((await plain.link({ identifier: "ENG-9", gateId: "gate_1" })).body.code, "not-resolvable");
   const settled = setup({ gate: { id: "gate_1", kind: "handoff", resolvedAt: "x" } });
-  assert.equal((await settled.link({ identifier: "LOR-9", gateId: "gate_1" })).status, 404);
+  assert.equal((await settled.link({ identifier: "ENG-9", gateId: "gate_1" })).status, 404);
   const answered = setup({ gate: { id: "gate_1", kind: "handoff" }, live: { status: "resolved", question: "x", options: [] } });
-  assert.deepEqual([(await answered.link({ identifier: "LOR-9", gateId: "gate_1" })).status, (await answered.link({ identifier: "LOR-9", gateId: "gate_1" })).body.code], [409, "answered"]);
+  assert.deepEqual([(await answered.link({ identifier: "ENG-9", gateId: "gate_1" })).status, (await answered.link({ identifier: "ENG-9", gateId: "gate_1" })).body.code], [409, "answered"]);
   const none = setup({ gate: { id: "gate_1", kind: "handoff" }, live: { status: "pending", question: "x", options: [] }, handoff: null });
-  assert.deepEqual([(await none.link({ identifier: "LOR-9", gateId: "gate_1" })).status, (await none.link({ identifier: "LOR-9", gateId: "gate_1" })).body.code], [404, "no-screen"]);
+  assert.deepEqual([(await none.link({ identifier: "ENG-9", gateId: "gate_1" })).status, (await none.link({ identifier: "ENG-9", gateId: "gate_1" })).body.code], [404, "no-screen"]);
 });
 
-// --- LOR-1117: the agent's plan and its own question ---
+// --- the agent's plan and its own question ---
 
 const FORM_HTML = '<form><fieldset><legend>Store</legend><label><input type="radio" name="store" value="sqlite"> SQLite</label><label><input type="radio" name="store" value="redis"> Redis</label></fieldset></form>';
 function planSetup({ kind = "plan", form = kind === "plan" ? { title: "split-the-parser", plan: "# Plan\n\n1. tokenizer" } : { html: FORM_HTML }, held = { id: "gate_1", kind, options: [], resolvedAt: null }, status = "pending" } = {}) {
   const calls = { resolved: [], settled: [], saved: 0 };
   const state = { postedGates: {} };
   const deps = {
-    runGate: (identifier) => (identifier === "LOR-9" ? held : null),
+    runGate: (identifier) => (identifier === "ENG-9" ? held : null),
     lookupGate: async () => ({ status, kind, question: "A coding agent has something for you.", options: [], form }),
     resolveGate: async (gateId, resolution) => { calls.resolved.push({ gateId, resolution }); },
     settle: (identifier, gateId, opts) => { calls.settled.push({ identifier, gateId, ...opts }); return true; },
@@ -147,18 +147,18 @@ function planSetup({ kind = "plan", form = kind === "plan" ? { title: "split-the
   };
   return { form: createHeadGateForm(deps), answer: createHeadGateAnswer(deps), calls, state, deps };
 }
-const give = (answer, over = {}) => ({ identifier: "LOR-9", gateId: "gate_1", answer, idempotencyKey: "tap-0101-aaaa", ...over });
+const give = (answer, over = {}) => ({ identifier: "ENG-9", gateId: "gate_1", answer, idempotencyKey: "tap-0101-aaaa", ...over });
 
 test("the panel reads a plan or a form from the gate itself, only while it is pending and only for the run that holds it", async () => {
   const plan = planSetup();
-  const shown = await plan.form({ identifier: "LOR-9", gateId: "gate_1" });
+  const shown = await plan.form({ identifier: "ENG-9", gateId: "gate_1" });
   assert.deepEqual([shown.status, shown.body.kind, shown.body.form.title], [200, "plan", "split-the-parser"]);
-  assert.equal((await planSetup({ kind: "ask" }).form({ identifier: "LOR-9", gateId: "gate_1" })).body.form.html, FORM_HTML);
-  assert.equal((await plan.form({ identifier: "LOR-1", gateId: "gate_1" })).status, 404, "the run and the gate are each other's");
-  assert.equal((await plan.form({ identifier: "LOR-9", gateId: "gate_other" })).status, 404);
-  assert.equal((await planSetup({ status: "resolved" }).form({ identifier: "LOR-9", gateId: "gate_1" })).body.code, "answered");
-  assert.equal((await planSetup({ held: { id: "gate_1", kind: "gate", options: ["a"] } }).form({ identifier: "LOR-9", gateId: "gate_1" })).body.code, "not-resolvable");
-  assert.equal((await planSetup({ form: null }).form({ identifier: "LOR-9", gateId: "gate_1" })).body.code, "no-form");
+  assert.equal((await planSetup({ kind: "ask" }).form({ identifier: "ENG-9", gateId: "gate_1" })).body.form.html, FORM_HTML);
+  assert.equal((await plan.form({ identifier: "ENG-1", gateId: "gate_1" })).status, 404, "the run and the gate are each other's");
+  assert.equal((await plan.form({ identifier: "ENG-9", gateId: "gate_other" })).status, 404);
+  assert.equal((await planSetup({ status: "resolved" }).form({ identifier: "ENG-9", gateId: "gate_1" })).body.code, "answered");
+  assert.equal((await planSetup({ held: { id: "gate_1", kind: "gate", options: ["a"] } }).form({ identifier: "ENG-9", gateId: "gate_1" })).body.code, "not-resolvable");
+  assert.equal((await planSetup({ form: null }).form({ identifier: "ENG-9", gateId: "gate_1" })).body.code, "no-form");
   assert.equal((await plan.form({ identifier: "../x", gateId: "gate_1" })).status, 400);
 });
 
@@ -167,7 +167,7 @@ test("a plan is approved or refined from the panel: the gate is resolved with th
   const out = await approve.answer(give({ action: "approve" }));
   assert.deepEqual([out.status, out.body.ok], [200, true]);
   assert.deepEqual(parsePlanResolution(approve.calls.resolved[0].resolution), { action: "approve" });
-  assert.deepEqual(approve.calls.settled, [{ identifier: "LOR-9", gateId: "gate_1", by: "user" }]);
+  assert.deepEqual(approve.calls.settled, [{ identifier: "ENG-9", gateId: "gate_1", by: "user" }]);
   assert.equal(approve.state.postedGates.gate_1.resolvedBy, "head");
   const retry = await approve.answer(give({ action: "approve" }));
   assert.deepEqual([retry.status, retry.body.replay], [200, true]);
@@ -194,12 +194,12 @@ test("a form is answered with its values or dismissed, and nothing else is taken
     assert.equal(refused.status, 400, JSON.stringify(bad));
     assert.equal(setup.calls.resolved.length, 0);
   }
-  assert.equal((await planSetup().answer({ identifier: "LOR-9", gateId: "gate_1", answer: "approve" })).status, 400, "an answer is an object");
+  assert.equal((await planSetup().answer({ identifier: "ENG-9", gateId: "gate_1", answer: "approve" })).status, 400, "an answer is an object");
   assert.equal((await planSetup().answer(give({ action: "approve" }, { idempotencyKey: "a b" }))).status, 400);
 });
 
 test("a plan or a form is answered for the run that holds it and only while it is pending; a choice gate is not answered this way", async () => {
-  assert.equal((await planSetup().answer(give({ action: "approve" }, { identifier: "LOR-1" }))).status, 404);
+  assert.equal((await planSetup().answer(give({ action: "approve" }, { identifier: "ENG-1" }))).status, 404);
   assert.equal((await planSetup().answer(give({ action: "approve" }, { gateId: "gate_other" }))).status, 404);
   const answered = planSetup({ status: "resolved" });
   assert.deepEqual([(await answered.answer(give({ action: "approve" }))).body.code, answered.calls.settled[0].by], ["answered", "gone"]);
@@ -263,14 +263,14 @@ test("/head/gate answers nobody without the key, and a keyed request is answered
 test("the answer never carries an address: the profile comes from the service's own handoff record, never from the gate's question", async () => {
   const evil = "https://evil.example/h/5e8e4a39-5a3b-4a39-9d37-2f6f0f4b9a10/AbCdEfGhIjKlMnOpQrStUv";
   const hand = setup({ gate: { id: "gate_1", kind: "handoff" }, live: { status: "pending", question: `I need you (x): ${evil}`, options: ["done"] }, handoff: { id: "h1", profile: "outpost" } });
-  const out = await hand.link({ identifier: "LOR-9", gateId: "gate_1" });
+  const out = await hand.link({ identifier: "ENG-9", gateId: "gate_1" });
   assert.deepEqual(out.body, { ok: true, profile: "outpost" });
   assert.doesNotMatch(JSON.stringify(out.body), /evil|https?:/);
 });
 
 test("a password gate and a plain gate open no screen", async () => {
   const pw = setup({ gate: { id: "gate_1", kind: "password" }, live: { status: "pending", question: "x", options: [] } });
-  assert.equal((await pw.link({ identifier: "LOR-9", gateId: "gate_1" })).body.code, "not-resolvable");
+  assert.equal((await pw.link({ identifier: "ENG-9", gateId: "gate_1" })).body.code, "not-resolvable");
   assert.deepEqual(pw.calls.handoffLookups, []);
 });
 

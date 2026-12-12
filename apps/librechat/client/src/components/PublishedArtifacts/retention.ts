@@ -10,7 +10,7 @@ export type Lifetime = {
 };
 
 /**
- * Where an artifact is in its life (LOR-877), or `null` when it never expires. It deletes itself at `expiresAt`; an artifact filed
+ * Where an artifact is in its life, or `null` when it never expires. It deletes itself at `expiresAt`; an artifact filed
  * before that field existed has none, and goes `retentionDays` after `createdAt`. The list turns the date amber from `noticeDays`
  * of those days on, which is the last `retentionDays - noticeDays` days. Pure, so a test fixes the clock.
  */

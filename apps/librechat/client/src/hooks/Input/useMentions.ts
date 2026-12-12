@@ -177,7 +177,7 @@ export default function useMentions({
       return models;
     });
 
-    // TENANT-ONLY (LOR-761): with the voice picker off the voices are not offered to switch to by mention either.
+    // TENANT-ONLY: with the voice picker off the voices are not offered to switch to by mention either.
     const voiceMentions = startupConfig?.voicePicker === false ? [] : modelSpecs;
     const mentions = [
       ...voiceMentions.map((modelSpec) => ({

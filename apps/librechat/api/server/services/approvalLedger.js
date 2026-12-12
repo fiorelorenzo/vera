@@ -12,7 +12,7 @@ const db = require('~/models');
  *  - `recordApprovalOutcome`, when an approved call ends, with the same `done` / `failed` /
  *    `unknown` words the receipts use. The receipts call it for a call `toolApproval.ask` gates;
  *    for every other MCP call the person approved in a card (a browser mount's, asked by a hook)
- *    `_call` calls it through `takeApprovedCall` (LOR-653).
+ *    `_call` calls it through `takeApprovedCall`.
  *
  * A ledger that cannot be written never blocks the approval or the call: the failure is logged
  * at error level and the person's decision still takes effect.
@@ -77,7 +77,7 @@ function takeApprovedCall({ userId, conversationId, toolCallId }) {
 }
 
 /**
- * What the model reads after a call a person approved in the chat card (LOR-657). Without it the
+ * What the model reads after a call a person approved in the chat card. Without it the
  * model sees an ordinary result and, having never seen the card, tells the user the call passed
  * with no approval. It is informational only: the head appends it to the result of a call that
  * consumed the person's approval (`takeApprovedCall`), and nothing reads it back, so a model or a

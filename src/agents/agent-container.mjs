@@ -1,4 +1,4 @@
-// LOR-641: a coding agent in a container of its own. On the compose install the dispatch service runs each worker's supervisor
+// A coding agent in a container of its own. On the compose install the dispatch service runs each worker's supervisor
 // (a trusted process that owns the run's record, its gates and its finish command), and the AGENT, the model-driven process that
 // reads a repository and runs what it likes, is started in a container made for it: its own network (no loopback of the host, so no
 // database and no service of the project), its own mount namespace (the worktree, the repository's git directory and what the run staged for
@@ -8,7 +8,7 @@
 // The agent still speaks its protocol (omp's RPC) over stdio: `docker run -i` carries the two pipes, so `worker-supervisor.mjs` changes nothing but the command
 // it spawns. What the agent reaches of the installation (its run's channel, the memory gate, the model relay) is a directory of Unix sockets, mounted read-only, and a forwarder
 // (`agent-entry.mjs`) that the container starts before the agent: the agent is given `http://127.0.0.1:<port>` as it always was, and no packet goes to an address of the host,
-// which a host firewall would drop (LOR-816). Docker is reached through `docker-guard`'s agents socket (`src/install/docker-guard.mjs`), which creates only containers of this
+// which a host firewall would drop. Docker is reached through `docker-guard`'s agents socket (`src/install/docker-guard.mjs`), which creates only containers of this
 // shape from the worker image on this network, with binds only under the roots the tenant's dispatch settings name.
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -53,20 +53,20 @@ export function agentContainerFromEnv(env = process.env, tenantId) {
     network: env.VERA_AGENT_NETWORK,
     tenantId,
     ...(env[AGENT_SOCKETS_ENV] ? { sockets: env[AGENT_SOCKETS_ENV] } : {}),
-    // LOR-1170: with a route-out network named, `network` is the INTERNAL network the agent is on and every run is given an egress sidecar on both (`egress-sidecar-container.mjs`, `egress-proxy.mjs`); the compose
+    // With a route-out network named, `network` is the INTERNAL network the agent is on and every run is given an egress sidecar on both (`egress-sidecar-container.mjs`, `egress-proxy.mjs`); the compose
     // install always names it. Without it the agent is on `network` and nothing stands between it and that network's route out: a container configuration of a test, not of an installation.
     ...(env.VERA_AGENT_EGRESS_NETWORK ? { egress: { network: env.VERA_AGENT_EGRESS_NETWORK } } : {}),
   };
 }
 
-/** The name a run's container is made under, and the word its staged omp directory carries: `LOR-9` is `lor-9`. */
+/** The name a run's container is made under, and the word its staged omp directory carries: `ENG-9` is `eng-9`. */
 export const runSlug = (identifier) => String(identifier).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24) || "run";
 
 /** What a run's staged omp directory (memory's gate address and the run's token, `agent-stage.mjs` `stageOmpContainerDir`) is called: `dispatch-<run slug>.omp-agent`. */
 export const OMP_STAGED_DIR = /^dispatch-([a-z0-9][a-z0-9-]*)\.omp-agent$/;
 
 /**
- * What a run staged for omp, read-only: the settings overlay file (`worker-skills.mjs`, `worker-runner.mjs`) and the permission gate extension (`omp-gate-extension.mjs`), each as THE FILE, and (LOR-925) the directory of the skills of the run's person,
+ * What a run staged for omp, read-only: the settings overlay file (`worker-skills.mjs`, `worker-runner.mjs`) and the permission gate extension (`omp-gate-extension.mjs`), each as THE FILE, and the directory of the skills of the run's person,
  * which the overlay names. Never the directory that holds them: that is the stage directory every run of the installation stages into, and the run would see what the others were given.
  */
 export function stagedMounts(skills = {}, ompGate = null) {
@@ -158,7 +158,7 @@ export function containerLaunch(launch, { container, cwd, identifier, skills, om
     ...(proxy ? ["--dns", NO_ROUTE_DNS] : []),
     "--workdir", cwd,
     ...mounts.flatMap((m) => ["-v", `${m.path}:${m.path}${m.mode === "ro" ? ":ro" : ""}`]),
-    // The one directory of the installation an agent is given: the sockets of its run's channel, the memory gate and the model relay (LOR-816). Read-only is enough to connect.
+    // The one directory of the installation an agent is given: the sockets of its run's channel, the memory gate and the model relay. Read-only is enough to connect.
     ...(container.sockets ? ["-v", `${container.sockets}:${AGENT_SOCKETS_TARGET}:ro`] : []),
     "-e", "HOME=/tmp",
     ...names.flatMap((n) => ["-e", n]),

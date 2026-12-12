@@ -1,6 +1,6 @@
 // Starts one of the repo's servers as a child process on port 0 and reads the port it actually bound from its
 // "listening on http://127.0.0.1:<port>" line. A test never asks for a free port first and starts the server on it
-// later: another process on the shared runner can take that number in between (LOR-966).
+// later: another process on the shared runner can take that number in between.
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 

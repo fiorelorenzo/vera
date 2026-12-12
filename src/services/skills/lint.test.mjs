@@ -79,7 +79,7 @@ test("with the owner's name, an instruction to hide something from them or act w
   assert.match(named.join("\n"), /hide something from the owner/);
 });
 
-// LOR-919: a skill of a person's library names who gets it (voices, coding agents, machines) instead of requiring a voice,
+// A skill of a person's library names who gets it (voices, coding agents, machines) instead of requiring a voice,
 // and the always-on text (rules, a machine's notes) gets the safety scans without the address and phone ones.
 const librarySkill = (patch = {}) => ({ ...good(), voices: [], audience: { voices: [], agents: true, machines: null }, origin: "authored", ...patch });
 
@@ -106,7 +106,7 @@ test("the library's size limits are the corpus's, wider than a learned skill's",
   assert.equal(LIBRARY_LIMITS.bodyChars, 20000);
 });
 
-// LOR-921: an external source's skills are someone else's text.
+// An external source's skills are someone else's text.
 const vendored = (patch = {}) => librarySkill({ origin: "vendored:acme", ...patch });
 const asVendored = { knownVoices, limits: VENDORED_LIMITS, vendored: true };
 
@@ -134,7 +134,7 @@ test("always-on text may name its person's address but not carry a payload or an
   assert.match(lintAlwaysOn("rules.md", "One rule \u2014 another.", {}).join("\n"), /em dash/);
 });
 
-// LOR-921: a vendored skill's text is someone else's and up to 100,000 characters, scanned synchronously under the store's lock,
+// A vendored skill's text is someone else's and up to 100,000 characters, scanned synchronously under the store's lock,
 // so every scan must be linear in the length. Each text below is the worst shape found for one pattern.
 const ADVERSARIAL = {
   "curl repeated, no pipe": "curl ",
@@ -201,7 +201,7 @@ test("a long file path is not an opaque blob, an encoded run still is", () => {
   const paths = [
     "See /home/user/.config/orca-service/claude-config/skills/parallel-backlog-execution for it.",
     "Edit /home/user/projects/personal/pitchbox/shared/src/voice-metrics.ts next.",
-    "cd /home/user/projects/personal/vera-lor-925/packages/skills/node_modules/.bin",
+    "cd /home/user/projects/personal/vera-eng-925/packages/skills/node_modules/.bin",
   ];
   for (const text of paths) for (const run of [found, plain, imported]) assert.equal(run(text), "", text);
   // Capitals and constants in a path are accepted only in the person's own import.

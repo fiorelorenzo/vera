@@ -1,4 +1,4 @@
-// LOR-1120: how a run's omp is told to ask: what its person chose (the Settings service's answer, asked as them), cut to their role against the tenant file as it is now, and the strictest mode
+// How a run's omp is told to ask: what its person chose (the Settings service's answer, asked as them), cut to their role against the tenant file as it is now, and the strictest mode
 // where the Settings service cannot say. Two people on the same installation are started with different approval.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";

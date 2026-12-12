@@ -40,7 +40,7 @@ function fakeBrowsers() {
   return {
     calls,
     profileNames: ["acme", "outpost"],
-    // A profile made from Settings is not in `profileNames` and is still a profile of the tenant (LOR-765).
+    // A profile made from Settings is not in `profileNames` and is still a profile of the tenant.
     has: async (name) => ["acme", "outpost", "made-one"].includes(name),
     reset: async ({ name }) => {
       calls.push(["reset", name]);

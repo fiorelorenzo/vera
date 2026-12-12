@@ -236,7 +236,7 @@ export function DraftReach({
 }
 
 /**
- * "Show the voice picker" (LOR-761): one tick on a role, off unless the file says `true`. The administrator role carries it too, since
+ * "Show the voice picker": one tick on a role, off unless the file says `true`. The administrator role carries it too, since
  * its people hold every voice either way and the picker is the only thing the switch decides for them.
  */
 export function VoicePickerToggle({

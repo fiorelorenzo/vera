@@ -1,4 +1,4 @@
-// LOR-832: the two tools a browser mount adds for its own Chrome profile when its args carry `--handoff-tools`:
+// The two tools a browser mount adds for its own Chrome profile when its args carry `--handoff-tools`:
 //
 //   request_handoff({ reason, page? })  hands this mount's profile screen to the person, for a login wall, a one-time code or a CAPTCHA.
 //   end_handoff()                       closes the handoff the voice opened, when the person writes in chat that they are done.

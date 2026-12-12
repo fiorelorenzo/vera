@@ -1,4 +1,4 @@
-// LOR-406: a plausible bug here (skip a sibling, compress the wrong bytes, create a sibling
+// A plausible bug here (skip a sibling, compress the wrong bytes, create a sibling
 // that never existed) ships stale bytes to any real browser silently, so it earns direct
 // coverage rather than trusting `patch-css.test.mjs`'s end-to-end run alone.
 import { test } from "node:test";

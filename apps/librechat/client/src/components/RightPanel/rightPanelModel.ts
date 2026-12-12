@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * What the right panel slot decides without drawing anything (LOR-678): which panels exist, how wide each may be, how a
+ * What the right panel slot decides without drawing anything: which panels exist, how wide each may be, how a
  * width is kept, and what a deep link (`?browser=`, `&control=1`, `&ask=`, `?task=`) asks the slot to open. Pure, so the
  * rules are testable without a render.
  */
@@ -14,7 +14,7 @@ export type RightPanelMode = 'column' | 'drawer' | 'sheet';
 /** What a deep link asked for; `stamp` makes two identical links two requests. */
 export interface RightPanelIntent {
   /** `auto`: the head raised it itself (a handoff the assistant asked for), not the person's tap; its screen opens in the
-   * panel, never full screen over the chat (LOR-1156). */
+   * panel, never full screen over the chat. */
   browser?: { profile: string; control: boolean; ask: string | null; auto?: boolean };
   task?: string | null;
   /** A question that belongs to no profile: it opens the tasks panel. */

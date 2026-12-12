@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// LOR-248/LOR-249: hand the screen from Vera (or a worker) to the owner, inside the head, through
+// hand the screen from Vera (or a worker) to the owner, inside the head, through
 // a logged-in browser profile, rationed to one open handoff on the box at a time.
 //
 // The transport is the one this service uses for a worker's question: create a gate of
-// `kind: "handoff"`, through the gate broker adapter (LOR-394), and the escalation service's own poller (already live,
+// `kind: "handoff"`, through the gate broker adapter, and the escalation service's own poller (already live,
 // `pollGates` in `server.mjs`) turns any pending gate into a push to the owner's phone (for a handoff, a path that opens the
-// browser panel on the profile in control mode: `handoffPathFor`, LOR-674), then resolves it back when they answer. This
+// browser panel on the profile in control mode: `handoffPathFor`), then resolves it back when they answer. This
 // file adds nothing to that transport; it only decides what question to ask (a login wall, a
 // 2FA/one-time code, a CAPTCHA, or a confirmation it cannot give itself) and owns the one resource a plain confirmation
 // gate does not: a live browser whose screen, a loopback websockify the record keeps the port of, the head shows to the
@@ -13,9 +13,9 @@
 //
 // `escalationHealthy` is imported from `browser-gate.mjs` rather than duplicated.
 // `gateBroker` is the gate broker adapter, the same one `secret-notify.mjs` calls into.
-// `handoff`/`handoffEnd` come from the browser profiles adapter (LOR-394's own addition to LOR-395's file): this file shells out to nothing itself.
+// `handoff`/`handoffEnd` come from the browser profiles adapter : this file shells out to nothing itself.
 //
-// **Why one handoff at a time, box-wide** (LOR-249). The VNC server behind a handoff takes no
+// **Why one handoff at a time, box-wide**. The VNC server behind a handoff takes no
 // password (the skill's own note: "the window is the control, not the token"), so a second
 // open link is how the owner taps the wrong one and drives the wrong browser as themselves. The
 // ration is enforced by one file, `current.json` under `~/.local/state/agent-handoff/`,
@@ -73,7 +73,7 @@ const STATE_DIR = join(HOME, ".local/state/agent-handoff");
 const LOCK = join(STATE_DIR, "handoff.lock");
 const CURRENT_FILE = join(STATE_DIR, "current.json");
 const LOG_FILE = join(STATE_DIR, "handoff.log");
-// LOR-405: the tenant-push route's own client, beside dispatch.mjs in the product, not a
+// The tenant-push route's own client, beside dispatch.mjs in the product, not a
 // corpus file reached by absolute path any more.
 const LIBRECHAT_SAY = join(dirname(THIS_FILE), "..", "dispatch", "librechat-say.mjs");
 
@@ -86,7 +86,7 @@ function tenant() {
   return (cachedTenant ??= loadTenant(tenantDir()));
 }
 
-/** The escalation phrasebook for this tenant and what it calls its owner (LOR-568). `en` and no
+/** The escalation phrasebook for this tenant and what it calls its owner. `en` and no
  * name when the tenant cannot be loaded: a refusal that cannot be worded must still be said. */
 export function tenantText() {
   try {
@@ -96,7 +96,7 @@ export function tenantText() {
   }
 }
 
-/** The tenant's locale for text a person reads outside the chat (LOR-522's password form); `en`
+/** The tenant's locale for text a person reads outside the chat (the password form); `en`
  * when the tenant cannot be loaded, because a form that cannot be worded must still be shown. */
 export function tenantLocale() {
   try {
@@ -106,7 +106,7 @@ export function tenantLocale() {
   }
 }
 
-/** The title of a push this service sends (LOR-585): the tenant's persona name, `Vera` in the
+/** The title of a push this service sends: the tenant's persona name, `Vera` in the
  * tenant's language when it has none, and the English word when the tenant cannot be loaded. */
 export function tenantPushTitle() {
   try {
@@ -116,7 +116,7 @@ export function tenantPushTitle() {
   }
 }
 
-/** The tenant the service serves, for the identity checks (LOR-637). Throws when it cannot be loaded: a service that cannot tell who is asking refuses. */
+/** The tenant the service serves, for the identity checks. Throws when it cannot be loaded: a service that cannot tell who is asking refuses. */
 export const servedTenant = () => tenant();
 
 /** The tenant's `gates` settings (how long the gate store keeps a question); the schema's defaults
@@ -141,7 +141,7 @@ export function tenantFeature(name) {
   }
 }
 
-/** The tenant's artifacts directory (`artifacts.dir`, LOR-617), or the default when the tenant cannot be loaded. */
+/** The tenant's artifacts directory (`artifacts.dir`), or the default when the tenant cannot be loaded. */
 export function tenantArtifactsDir() {
   try {
     return artifactsDirFor(tenant());
@@ -183,7 +183,7 @@ function writeAtomic(file, record) {
   renameSync(tmp, file);
 }
 
-// LOR-519: the slot holds one record, so the previous profile's last handoff is overwritten by
+// The slot holds one record, so the previous profile's last handoff is overwritten by
 // the next profile's. The browser shim still has to know, per profile, that a handoff ended
 // after its last snapshot, so every write is mirrored under the profile's name.
 const BY_PROFILE_DIR = join(STATE_DIR, "by-profile");
@@ -256,9 +256,9 @@ function internalAcquire({ profile, reason, requestedBy, timeoutMs, pid, userId 
     if (!expired && !ownerGone) {
       // A person taking the screen of a handoff that was opened for them (by their agent, a voice, a dispatch run or a connected
       // machine's agent, or their own tap on another device) is attached to that handoff: it is theirs, so a second record and a second gate
-      // would only be refused by the first (LOR-1210).
+      // would only be refused by the first.
       if (requestedBy === "person" && openedFor(existing, profile, userId)) return { ok: true, attached: existing };
-      // The slot is one for the whole installation: another person's handoff is not described to this one (LOR-637).
+      // The slot is one for the whole installation: another person's handoff is not described to this one.
       if ((userId || existing.userId) && (existing.userId ?? null) !== (userId ?? null)) return { ok: false, reason: tenantText().s.slotBusy };
       return {
         ok: false,
@@ -358,8 +358,8 @@ async function profileDisplayName(profile, deps) {
 }
 
 /**
- * The person handed the browser back on a handoff of a conversation: that conversation's next turn starts by itself
- * (LOR-1154), instead of a line asking them to write. `requestedBy: "person"` (a take-control from the panel) resumes only
+ * The person handed the browser back on a handoff of a conversation: that conversation's next turn starts by itself,
+ * instead of a line asking them to write. `requestedBy: "person"` (a take-control from the panel) resumes only
  * when the conversation's latest turn used the same browser, which the head decides. `true` when the head admitted the
  * turn; a worker never resumes this way (it resumes on the gate's answer), and a handoff with no conversation has none.
  * `deps` are test seams.
@@ -379,7 +379,7 @@ export async function resumeAfterHandoff(
 }
 
 /**
- * The chat line for a handoff whose window ended with no answer (LOR-652). One the person started
+ * The chat line for a handoff whose window ended with no answer. One the person started
  * from the browser panel (`requestedBy: "person"`) is worded for the panel: the profile's display
  * name, and nothing said about a requester staying blocked, because the person was the requester.
  * A handoff Vera or a worker asked for keeps the wording that says whatever asked is blocked.
@@ -395,7 +395,7 @@ export async function expiredLine(
 }
 
 // Polls the gate to resolution or expiry, then revokes the exposure and releases the lock
-// either way: "closed by the run rather than by him remembering" (LOR-248). Returned as a
+// either way: "closed by the run rather than by him remembering". Returned as a
 // promise a blocking caller (`worker-handoff.mjs`) awaits directly, and a non-blocking one (the
 // Vera's tool call) leaves running: the shape `escalation/server.mjs`'s `/browser-gate` route
 // keeps for the same measured reason (an MCP client gives up on a held-open call long before six hours pass).
@@ -438,7 +438,7 @@ async function pollAndClose({ id, profile, gateId, deadline, conversationId, req
       updateCurrent(id, { status: "resumed", resolvedAt: new Date().toISOString(), note: mine.resolution ?? null });
       log(`handoff ${id} (${profile}) resumed: ${mine.resolution ?? "(no reply text)"}`);
       // Vera does not exist between turns: when it asked, or the person took control from a conversation that was
-      // using this browser, that conversation's next turn is started (LOR-1154). A worker blocked on this handoff resumes by
+      // using this browser, that conversation's next turn is started. A worker blocked on this handoff resumes by
       // itself. Only when the turn could not be started does the line tell the person to write.
       const line = chatStrings(tenant().locale.default).handoffClosed(profile, mine.resolution, requestedBy === "vera" || requestedBy === "person");
       if (await resumeAfterHandoff({ id, profile, requestedBy, conversationId, userId, answer: mine.resolution ?? null, fallback: line })) {
@@ -467,7 +467,7 @@ async function pollAndClose({ id, profile, gateId, deadline, conversationId, req
  * The callable entrance, for both Vera and a worker. `profile` MUST be a name the
  * browser profiles adapter's own `list()` already reported; `reason` MUST say in one line
  * what it is for and what he is expected to do, or the request is refused before anything is
- * opened (LOR-249: "not worth sending" otherwise). `page`, when given, is the http(s) URL the
+ * opened ("not worth sending" otherwise). `page`, when given, is the http(s) URL the
  * link should land on: without it the human gets whatever the window last showed, which on a
  * freshly started profile is `about:blank` (measured 2026-09-16), so a caller that knows the
  * page that needs him names it. Returns once the link exists and the gate
@@ -497,7 +497,7 @@ export async function requestHandoff({
   // (`file:`, `chrome:`): the model supplies it, so only a web page is accepted.
   if (pageUrl && !/^https?:\/\/\S+$/.test(pageUrl)) throw new Error(tenantText().s.pageMustBeHttp);
 
-  // The screen is shown in the head's browser panel (LOR-674) and nowhere else: a tenant without the panel has nowhere to put
+  // The screen is shown in the head's browser panel and nowhere else: a tenant without the panel has nowhere to put
   // it, so nothing is opened rather than a screen nobody can reach left exposed until its deadline.
   if (!tenantFeature("browserPanel")) return { granted: false, reason: tenantText().s.panelRequired };
 
@@ -529,7 +529,7 @@ export async function requestHandoff({
     // reached through `screen-route.mjs`, never by an address given out).
     screenPort = Number(new URL(handoffResult.url).port);
     if (!Number.isInteger(screenPort) || screenPort < 1024 || screenPort > 65535) throw new Error("the browser tool named no usable screen port");
-    // From here the screen is exposed, whatever happens to the rest of the setup (LOR-519 asks
+    // From here the screen is exposed, whatever happens to the rest of the setup (the guard asks
     // for a fresh snapshot after any handoff that exposed it).
     updateCurrent(record.id, { exposed: true, screen: { port: screenPort } });
   } catch (e) {
@@ -549,7 +549,7 @@ export async function requestHandoff({
       // A worker's handoff belongs to its run (the push opens it, the head answers it); Vera's has no run.
       runId: String(requestedBy).startsWith("worker:") ? String(requestedBy).slice("worker:".length) : null,
       kind: "handoff",
-      // A screen the person took from the panel themselves is already in front of them: no push to their devices (LOR-683 follow-up).
+      // A screen the person took from the panel themselves is already in front of them: no push to their devices.
       ...(requestedBy === "person" ? { silent: true } : {}),
       question: text.s.handoffQuestion(profileName, reasonText),
       options: text.s.handoffOptions,
@@ -571,7 +571,7 @@ export async function requestHandoff({
 
   // `conversationId` is the chat the push opens on (`handoffPathFor`), never an address of the screen.
   updateCurrent(record.id, { gateId, runId, conversationId: conversationId ?? null });
-  // A worker's handoff is on its run's record too (LOR-598), as a `handoff` with its option, so the
+  // A worker's handoff is on its run's record too, as a `handoff` with its option, so the
   // head's task panel can answer it and open its screen in the panel.
   if (String(requestedBy).startsWith("worker:")) {
     try {
@@ -643,7 +643,7 @@ export function handoffPathFor(gate) {
 export async function endHandoff({ profile = null, requester = "vera", caller } = {}) {
   const cur = readCurrent();
   if (!cur || cur.status !== "open") return { closed: false, reason: tenantText().s.noneOpen };
-  // Another person's handoff is answered as no handoff at all (LOR-637); no `caller` is the host itself.
+  // Another person's handoff is answered as no handoff at all; no `caller` is the host itself.
   if (caller && !ownsRecord(tenant(), caller, cur.userId)) return { closed: false, reason: tenantText().s.noneOpen };
   const by = requester === "person" ? "the person" : "Vera";
   if (cur.requestedBy !== requester) {

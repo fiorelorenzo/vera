@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Web reading MCP server (LOR-444, LOR-721). Streamable HTTP on 127.0.0.1:8320, bearer-authenticated, path /mcp, exposing two tools: a page
+// Web reading MCP server. Streamable HTTP on 127.0.0.1:8320, bearer-authenticated, path /mcp, exposing two tools: a page
 // reader that runs in this process, and a search for the voices whose own model cannot search the web.
 //
 // Port 8320: `packages/core/render-systemd.mjs`'s own `ports` map already has 8319 (dispatch), 8321 (escalation) and 8322 (the browser
@@ -9,8 +9,8 @@
 // is never offered `web_search` here (sync-agents.mjs, `offeredToolKeys`); a broad question goes to `dispatch_research`, a coding agent's
 // research run, not to this server. What is left, and why it is here:
 //
-//   web_fetch({ url }) -> one page as text, public addresses only (url-guard.mjs, web-fetch.mjs; policy in docs/servers/websearch.md,
-//     LOR-523). The one tool that reads a page the model was given an address of: the provider's own search cites pages, it does not
+//   web_fetch({ url }) -> one page as text, public addresses only (url-guard.mjs, web-fetch.mjs; policy in docs/servers/websearch.md).
+//     The one tool that reads a page the model was given an address of: the provider's own search cites pages, it does not
 //     open an arbitrary one.
 //
 //   web_search({ query, limit?, recency? }) -> the research model's provider searching with its own native tool, the answer and then the

@@ -1,4 +1,4 @@
-// Which users one notifier process speaks to, and how (LOR-637).
+// Which users one notifier process speaks to, and how.
 //
 // One pass per inbox user, each with its own cursor and already-told set (`routine-notify.<userId>.json`), each reading only
 // that user's schedules (`store.mjs` scopes by user) and each posting through that user's own sender and devices

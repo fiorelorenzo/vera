@@ -221,7 +221,7 @@ describe('agents chat message-ID ingress', () => {
     expect(controller).toHaveBeenCalledTimes(1);
   });
 
-  it('refuses a voice the role does not allow before the endpoint option is built (TENANT, LOR-639)', () => {
+  it('refuses a voice the role does not allow before the endpoint option is built (TENANT)', () => {
     const router = require('../chat');
     const handles = router.stack.map((layer) => layer.handle);
     const gate = handles.findIndex((handle) => handle?.name === 'tenantVoiceGate');

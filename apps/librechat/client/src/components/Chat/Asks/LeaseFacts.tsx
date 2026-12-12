@@ -1,6 +1,6 @@
 /**
- * TENANT-ONLY. What the question card says when the question is about leasing a key (LOR-1151): which key, for which host or repository, and who asks, in place of
- * the question's text, and the three answers in the person's language. The answer itself stays the option's position (`GateAsk`). Drawn on the action card's frame (LOR-997):
+ * TENANT-ONLY. What the question card says when the question is about leasing a key: which key, for which host or repository, and who asks, in place of
+ * the question's text, and the three answers in the person's language. The answer itself stays the option's position (`GateAsk`). Drawn on the action card's frame:
  * the rows are the card's facts band, and the "waiting" is the card's chip.
  */
 import type { CardFact } from '@librechat/chat/components';

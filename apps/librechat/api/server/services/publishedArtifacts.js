@@ -19,7 +19,7 @@ const { identityHeaders } = require('./tenantIdentity');
  * An artifact belongs to the person it was published for: the
  * service stamps the manifest with their `userId` and a manifest with none is the owner's. Everything here that names a
  * person (`listArtifacts`, `readManifest`, `readThumb`) takes the signed-in `user` and answers as if an artifact that is
- * not theirs did not exist; a call that names no user sees nothing. The owner may share it (LOR-759): the manifest's `share` names
+ * not theirs did not exist; a call that names no user sees nothing. The owner may share it: the manifest's `share` names
  * the people, or everyone, who then see it read only (`roleOf` is the one rule, `src/services/artifacts/store.mjs` applies the same
  * one), and only a manifest the service wrote can say so.
  *
@@ -233,7 +233,7 @@ async function canRead(slug, user) {
 }
 
 /**
- * Whether `token` is the public link of artifact `slug` right now (LOR-760): read from the manifest on every call, so turning the
+ * Whether `token` is the public link of artifact `slug` right now: read from the manifest on every call, so turning the
  * link off or closing the artifact ends it with the next request. The service is the only writer of the token; this compares in
  * constant time and says nothing about why a link does not open (no such artifact, a link that is off, a wrong token: all `false`).
  */
@@ -261,7 +261,7 @@ async function readTitle(slug) {
 /**
  * The questions an artifact asks, as the page shows them, from the manifest's own: anything that is not a well-formed question
  * or answer is left out (the manifest is data an agent wrote), every text is clipped, and a choice's answer must be one of its
- * options. `[]` for an artifact that asks none (every one published before LOR-728).
+ * options. `[]` for an artifact that asks none (every one published before an artifact could ask).
  */
 function readQuestions(stored) {
   if (!Array.isArray(stored)) {
@@ -349,7 +349,7 @@ async function readManifest(slug, user) {
     question: clip(raw.question, QUESTION_MAX),
     by: clip(raw.by, BY_MAX),
     createdAt: new Date(createdMs).toISOString(),
-    /** When it clears itself (LOR-877): the date the publisher filed, null for never, and for a manifest older than that createdAt plus the deployment's days. */
+    /** When it clears itself: the date the publisher filed, null for never, and for a manifest older than that createdAt plus the deployment's days. */
     expiresAt: expiryOf(raw.expiresAt, createdMs),
     /**
      * Whether this person has opened it: the service writes `seenAt` the first time the owner does and `seenBy[<their id>]` the
@@ -358,11 +358,11 @@ async function readManifest(slug, user) {
     seen: Number.isFinite(
       Date.parse(role === 'owner' ? raw.seenAt : raw.seenBy?.[String(user?.id ?? user?._id ?? '')]),
     ),
-    /** `owner` answers and shares; `reader` sees it, its questions and their answers, read only (LOR-759). */
+    /** `owner` answers and shares; `reader` sees it, its questions and their answers, read only. */
     role,
     /** Who else sees it: only the owner is told. */
     ...(role === 'owner' ? { share: readShare(raw.share) ?? { everyone: false, users: [] } } : {}),
-    /** Whether a public view-only link is on (LOR-760); the owner also gets its secret, to build the address the dialog shows. */
+    /** Whether a public view-only link is on; the owner also gets its secret, to build the address the dialog shows. */
     public: typeof raw.publicToken === 'string' && PUBLIC_TOKEN.test(raw.publicToken),
     ...(role === 'owner' &&
     typeof raw.publicToken === 'string' &&
@@ -370,7 +370,7 @@ async function readManifest(slug, user) {
       ? { publicToken: raw.publicToken }
       : {}),
     /**
-     * What it asks and what was answered (LOR-728, LOR-875): `answered` of `total` count the REQUIRED questions only (the list's
+     * What it asks and what was answered: `answered` of `total` count the REQUIRED questions only (the list's
      * "1 of 2 answered"), the optional ones are counted apart. `complete` is every required one answered; `allAnswered` every
      * question, required or optional, which is what posts the answers by itself.
      */

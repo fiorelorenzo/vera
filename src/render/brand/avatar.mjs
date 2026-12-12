@@ -1,4 +1,4 @@
-// The mark generator (LOR-375): one construction for every voice and for the tenant's own
+// The mark generator: one construction for every voice and for the tenant's own
 // mark, so a new voice gets an avatar from the tenant file and no designer
 // (`docs/decisions.md`, row of 2026-09-17, construction B). A
 // spec is `{ kind: "glyph" | "logo" | "initial", glyph?, logo?, letter?, hue }` (the shape
@@ -14,7 +14,7 @@ const RING_WIDTH = 1.5;
 // The 40-of-64 safe zone a logo or a letter is fitted into, centred (`docs/decisions.md`):
 // inset 12 on every side of the 64 grid.
 const SAFE = { x: 12, y: 12, w: 40, h: 40 };
-// The disc variant (LOR-389): LibreChat crops every agent avatar to a circle, so the tile the
+// The disc variant: LibreChat crops every agent avatar to a circle, so the tile the
 // picker and the chat bubble actually show is a disc, and a square logo fits a circle of radius
 // 30 up to a 44-of-64 box (44/2 * sqrt(2) = 31.1, inside the ring at 29.25). The square stays for
 // the PWA icon set and mark.svg, where the OS applies its own mask.

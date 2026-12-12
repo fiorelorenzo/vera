@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// LOR-1152: `vera-lease`, the worker image's way to use a key it holds a grant on. A run is given no key and no token in its environment: only the ADDRESS of its own channel on the
+// `vera-lease`, the worker image's way to use a key it holds a grant on. A run is given no key and no token in its environment: only the ADDRESS of its own channel on the
 // dispatch service (VERA_RUN_CHANNEL, forwarded by agent-entry.mjs to the channel's socket) and the run's own KEY for it (VERA_RUN_KEY), which opens that one run's routes until it
 // ends. This asks the channel for a LEASE on a key (`docs/servers/secrets-broker.md`), reads the value under it, turns it into what a tool expects, and gives the lease back. The value is
 // in the memory of this process and, for the command it runs, in that command's environment or in a file that is removed when the command ends: never in the run's own environment, never in a

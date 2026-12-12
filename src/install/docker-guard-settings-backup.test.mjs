@@ -1,4 +1,4 @@
-// LOR-778 on LOR-793: "Back up now" in Settings (`src/services/settings/backups.mjs` -> `src/install/backup`) lists containers, stops and starts the head, Hindsight and
+// "Back up now" in Settings (`src/services/settings/backups.mjs` -> `src/install/backup`) lists containers, stops and starts the head, Hindsight and
 // the browsers, reads volumes and writes the copy into the owner's directory, all through throwaway containers of the services image. The service holds no daemon
 // socket of its own, so every call goes through the settings guard. The calls in the fixture are the ones the real docker CLI (29.5.3, API 1.54) sent to a recording proxy
 // in front of a real daemon for the code of `backup/docker.mjs` and `backup/sink.mjs` (a volume read, a probe, a write, a rename, a discard, a listing, a prune, the

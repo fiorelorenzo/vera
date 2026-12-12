@@ -1,4 +1,4 @@
-// LOR-816: the subscription proxy as the isolated install proof has it: a stand-in at 127.0.0.1:8331 (where the real proxy listens) that answers what the memory gate's relay and the
+// The subscription proxy as the isolated install proof has it: a stand-in at 127.0.0.1:8331 (where the real proxy listens) that answers what the memory gate's relay and the
 // Settings service ask of it, and forwards the model call to the model double. The real proxy signs in to a person's Claude or ChatGPT plan, which a proof has no account of; everything
 // on this side of it is the product's own: the relay in the gate's process, the `hindsight-relay` service, the socket, Hindsight, and the pool route of the Settings service.
 //

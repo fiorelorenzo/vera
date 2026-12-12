@@ -1,4 +1,4 @@
-// LOR-707: the team's skills are written by an administrator through the skills service's API, into `team/` of the same git
+// The team's skills are written by an administrator through the skills service's API, into `team/` of the same git
 // working copy, through the same lint gate and with the same commit-per-change history and undo as the learned skills. These run
 // against a real git repo and a real HTTP server, because the scope of a write (nothing outside `team/`, nobody but an
 // administrator) is exactly what a mock would hide.
@@ -271,7 +271,7 @@ test("the service writes a team skill into every voice's agent document the mome
   }
 });
 
-test("a team skill has an agents flag, off by default, kept across an edit, and written only when it is on (LOR-923)", async () => {
+test("a team skill has an agents flag, off by default, kept across an edit, and written only when it is on", async () => {
   await withStore({}, async (store, dir) => {
     await store.teamWrite(skill(), ADMIN, { why: "first" });
     const file = join(dir, "team", "greeting-new-clients", "SKILL.md");

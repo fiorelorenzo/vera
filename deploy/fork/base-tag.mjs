@@ -7,19 +7,19 @@
 //   the ref (`sync.mjs` rewrites it with each release it merges). It names the release the line is
 //   based on, not a promise that nothing newer from upstream was merged in.
 // - `<yyyymmddHHMM>`: the committer time, in UTC, of the last commit that changed
-//   `apps/librechat` (LOR-629): the time of the source, not of the build, and not of whatever
+//   `apps/librechat`: the time of the source, not of the build, and not of whatever
 //   unrelated commit of this repo happens to be HEAD, so one source always gets one tag.
 // - `<tree7>`: the first seven characters of the git tree hash of `apps/librechat` at the ref: the
 //   content itself, the same value the image's `org.opencontainers.image.revision` label
 //   carries (`deploy/fork/base-image.mjs`), and the boot job checks the base against it.
 //
-// No patch count anywhere (LOR-622). A tag is sortable with a version sort (`sort -V`), the
+// No patch count anywhere. A tag is sortable with a version sort (`sort -V`), the
 // timestamp ordering two sources of one upstream release and the upstream tag ordering
 // releases; the tags built before 2026-10-19 (`<upstream-tag>-product.<n>`, `<n>` the number
 // of commits over the tag, `v0.8.8-rc3-product.57` the last one) have a small `<n>`, so they
 // sort before every dated tag of the same release, and stay valid names to roll back to: no
 // code here parses a tag back apart. A tag whose last part is a commit sha, not a tree
-// (`...-product.202610191432.fc22435`, built from the fork repo until LOR-629), stays valid too.
+// (`...-product.202610191432.fc22435`, built from the fork repo before it moved into this one), stays valid too.
 //
 // `node deploy/fork/base-tag.mjs [<ref>]` prints the tag of this repo at `<ref>` (default
 // `HEAD`), which is what the build command in docs/fork.md interpolates.

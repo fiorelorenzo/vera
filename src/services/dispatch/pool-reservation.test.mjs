@@ -1,4 +1,4 @@
-// LOR-811: whether a person's assignment can be given to omp on a compose install that serves its agents from the subscription pool, decided at the reservation through the
+// Whether a person's assignment can be given to omp on a compose install that serves its agents from the subscription pool, decided at the reservation through the
 // Settings route as that person: omp is ready for someone who holds a usable account of either plan or when the installation gave it a key, and a person who has neither is refused,
 // before anything is created, with the sentence that says to get an account given. The route is a recording stand-in (`usePoolRoute`).
 import { test, after } from "node:test";
@@ -83,7 +83,7 @@ test("a person who holds no account of either plan is refused at the reservation
   assert.throws(() => dispatch.dispatchResearch({ question: "what?", caller: owner }), /omp has no account to spend/);
 });
 
-test("a person whose only account is not usable right now is refused with that account named, not told none is given (LOR-823)", () => {
+test("a person whose only account is not usable right now is refused with that account named, not told none is given", () => {
   forget();
   held[OWNER.userId] = { claude: false, codex: false };
   unusable[OWNER.userId] = { claude: [{ id: "acct", label: "tech@example.com", state: "expired", resetsAt: null }] };

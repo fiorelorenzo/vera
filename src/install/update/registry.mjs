@@ -1,4 +1,4 @@
-// LOR-779: the part of an OCI registry the update reads, over the registry's own HTTP API: which releases exist (`tags/list` of the manifest image) and what
+// The part of an OCI registry the update reads, over the registry's own HTTP API: which releases exist (`tags/list` of the manifest image) and what
 // one names (its manifest, its config's labels, `release.mjs`). It needs no Docker daemon, so the Settings service can look for a newer release by itself, with
 // the pull token of the install (`read:packages` on GHCR) and nothing else. It speaks the registry token dance (a 401 that names a realm, a token fetched with
 // the same login) and plain Basic, and it speaks plain HTTP only to a loopback registry (the proof's) or when told to.

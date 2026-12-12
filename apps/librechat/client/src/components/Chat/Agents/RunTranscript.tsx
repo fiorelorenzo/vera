@@ -1,9 +1,9 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The transcript of ONE coding agent (LOR-716): header, the outcome card of an assignment that ended (LOR-1051), the
+ * The transcript of ONE coding agent: header, the outcome card of an assignment that ended, the
  * assignment, then the rows of what the agent did, the question it waits on in place, and the row of named controls at
- * the end (LOR-1050). "Rivedi le modifiche" swaps the body for the whole branch's changes. Mounted by the panel shell (right panel on desktop, bottom
+ * the end. "Rivedi le modifiche" swaps the body for the whole branch's changes. Mounted by the panel shell (right panel on desktop, bottom
  * sheet under 768px) as `<RunTranscript runId run />`; it fills the height its parent gives it and owns its
  * own scroll. The log is read in pages and followed live (`useRunEvents`); the view draws only the newest
  * window of it and reveals older rows when the person scrolls up, so a long run never mounts thousands of rows.
@@ -129,7 +129,7 @@ function Assignment({ text, research }: { text: string; research: boolean }) {
   );
 }
 
-/** What the run published through its own channel (LOR-731): one link each to the Artifacts page. */
+/** What the run published through its own channel: one link each to the Artifacts page. */
 export function RunArtifacts({
   artifacts,
 }: {
@@ -192,7 +192,7 @@ export default function RunTranscript({
   const live = run?.status === 'running' || run?.status === 'waiting';
   const { events, status, retry } = useRunEvents(runId, live);
   const folded = useMemo(() => foldTranscript(events, { live }), [events, live]);
-  // The agents the agent started inside the assignment (LOR-1116), from the same events.
+  // The agents the agent started inside the assignment, from the same events.
   const helpers = useMemo(() => foldHelpers(events), [events]);
   const summary = useMemo(
     () => summarizeRun(folded.items, folded.ended, run?.prUrl, run?.report),

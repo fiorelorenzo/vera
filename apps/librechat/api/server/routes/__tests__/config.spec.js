@@ -1627,7 +1627,7 @@ describe('GET /api/config', () => {
   });
 });
 
-/** TENANT-ONLY: the picker lists the signed-in person's voices and the Settings area reads `can()` (LOR-639). */
+/** TENANT-ONLY: the picker lists the signed-in person's voices and the Settings area reads `can()`. */
 describe('GET /api/config for several people', () => {
   const specs = {
     list: [
@@ -1696,7 +1696,7 @@ describe('GET /api/config for several people', () => {
     });
   });
 
-  it('lists a voice with an owner for that person alone, a second administrator included (LOR-1122)', async () => {
+  it('lists a voice with an owner for that person alone, a second administrator included', async () => {
     process.env.TENANT_ACCESS = JSON.stringify({
       ...access,
       roles: [
@@ -1720,7 +1720,7 @@ describe('GET /api/config for several people', () => {
     expect(await listOf('owner@example.com')).toEqual(['support']);
   });
 
-  it("tells the skills picker whether the head adds a person's own skills to every agent's catalog (LOR-708)", async () => {
+  it("tells the skills picker whether the head adds a person's own skills to every agent's catalog", async () => {
     mockGetAppConfig.mockResolvedValue({ ...baseAppConfig, modelSpecs: specs });
     const flag = async () =>
       (await request(createApp(person('sam@example.com'))).get('/api/config')).body.personalSkills;
@@ -1731,7 +1731,7 @@ describe('GET /api/config for several people', () => {
     expect(await flag()).toBe(false);
   });
 
-  it('tells each person whether they see the voice picker, and opens a new chat on their start voice when they do not (LOR-761)', async () => {
+  it('tells each person whether they see the voice picker, and opens a new chat on their start voice when they do not', async () => {
     process.env.TENANT_ACCESS = JSON.stringify({
       ...access,
       member: { ...access.member, voices: ['vera', 'support'] },
@@ -1758,7 +1758,7 @@ describe('GET /api/config for several people', () => {
     expect(defaults(olga)).toEqual(['vera']);
   });
 
-  it("offers each person the Settings service's groups for them, with the names the picker shows (LOR-703)", async () => {
+  it("offers each person the Settings service's groups for them, with the names the picker shows", async () => {
     process.env.TENANT_ACCESS = JSON.stringify(access);
     process.env.TENANT_MODEL_PROVIDERS = JSON.stringify({
       anthropic: {

@@ -869,7 +869,7 @@ export const registry: SettingEntry[] = [
     show: (ctx) => ctx.planAccountsEnabled,
     Component: PlanAccounts,
   },
-  // Account · Suggestions (LOR-762): the person deletes the quick prompts written for them and stops the job for them
+  // Account · Suggestions: the person deletes the quick prompts written for them and stops the job for them
   {
     id: 'clearSuggestions',
     tab: ACCOUNT,
@@ -879,7 +879,7 @@ export const registry: SettingEntry[] = [
     show: (ctx) => ctx.quickPromptsEnabled,
     Component: ClearSuggestions,
   },
-  // Account · My usage (LOR-705): every person's own rows and limits
+  // Account · My usage: every person's own rows and limits
   {
     id: 'myUsage',
     tab: ACCOUNT,

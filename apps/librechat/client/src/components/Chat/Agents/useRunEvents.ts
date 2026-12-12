@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * A run's whole typed transcript, read with `GET /api/tenant/runs/:id/events?cursor=&limit=` (LOR-710, LOR-716):
+ * A run's whole typed transcript, read with `GET /api/tenant/runs/:id/events?cursor=&limit=`:
  * pages forward from the start, because the log is addressed by line (`seq`, the cursor is the last one the
  * reader has) and a page never answers "the last 200". A live run is followed from `nextCursor` each time the
  * run's own SSE stream (`useTenantRunStream`) says something changed, and once more when it ends, so the tail

@@ -44,7 +44,7 @@ function jump(section: Section) {
 }
 
 /**
- * Models and accounts (LOR-725, LOR-835, LOR-837): the one place the assistant's spending is looked after. At the top, "what does this
+ * Models and accounts: the one place the assistant's spending is looked after. At the top, "what does this
  * person see?" reads a chosen person's model picker (administrators only). The strip says what needs the administrator; three tables
  * follow, each a list of one kind of thing: accounts and keys (with their windows, their models and who uses them with which models),
  * the internal services (each with its own model and who pays for it), and spend. Who has which model is the account's

@@ -1,4 +1,4 @@
-// A person's library (LOR-919): the skills, the always-on rules and each machine's notes of one person, under
+// A person's library: the skills, the always-on rules and each machine's notes of one person, under
 // `people/<key>/` of the skills working copy (`../../tenant/library-layout.mjs`). Built on the store's own primitives (its
 // one lock, git, the commit-per-change and the snapshot it restores when a commit fails), so a library write cannot skip the
 // lint, the history or the lock any more than a learned or a team skill write can.
@@ -38,7 +38,7 @@ const oneLine = (text) => {
   return line.length > 200 ? `${line.slice(0, 197)}...` : line;
 };
 
-/** A skill an external source put here (LOR-921): its text is the source's, so only the source's own refresh writes it. */
+/** A skill an external source put here: its text is the source's, so only the source's own refresh writes it. */
 const isVendored = (origin) => typeof origin === "string" && origin.startsWith("vendored:");
 
 /**
@@ -113,7 +113,7 @@ export function createLibraries(k, { knownVoices, ownerName, limits: override = 
     }
 
     /**
-     * What one machine of this person gets (LOR-923): the skills that reach its coding agents (`agents: true`, on every machine or on this
+     * What one machine of this person gets: the skills that reach its coding agents (`agents: true`, on every machine or on this
      * one), each with every file, and the always-on text (the three rules files and this machine's notes). Nothing of another machine.
      */
     function bundle({ machine, skills = true, rules = true }) {
@@ -138,7 +138,7 @@ export function createLibraries(k, { knownVoices, ownerName, limits: override = 
     }
 
     /**
-     * What the person's coding agents get of this library (LOR-925): every skill given to them (`agents: true`) with no machine restriction, or restricted to `machine`
+     * What the person's coding agents get of this library: every skill given to them (`agents: true`) with no machine restriction, or restricted to `machine`
      * when one is named, each with every file of its folder (SKILL.md first), and the three always-on rules files. A dispatched run is given this for the person who
      * started it. Another person's library is not reachable from here: it is this person's directory.
      * The view is read under the store's lock, so it is never half of a write, and it stops at the library's own totals: more skills than a library may hold, or a skill with more files or
@@ -155,7 +155,7 @@ export function createLibraries(k, { knownVoices, ownerName, limits: override = 
           if (!skill || skill.error || !skill.audience.agents) continue;
           const only = skill.audience.machines;
           if (only !== null && !(machine && only.includes(machine))) continue;
-          // A vendored skill's folder is held to a source's ceilings (LOR-929, `VENDORED_LIMITS`), as it was when the source wrote it, not to what a person writes.
+          // A vendored skill's folder is held to a source's ceilings (`VENDORED_LIMITS`), as it was when the source wrote it, not to what a person writes.
           const cap = isVendored(skill.origin) ? { ...limits, ...VENDORED_LIMITS } : limits;
           const bytes = skill.files.reduce((sum, f) => sum + f.size, 0) + skill.body.length;
           if (skill.files.length > cap.files) throw new SkillError("a skill is too large to hand out", [`${name} has ${skill.files.length} files (limit ${cap.files})`], "too_large");
@@ -175,7 +175,7 @@ export function createLibraries(k, { knownVoices, ownerName, limits: override = 
     }
 
     /**
-     * What a skill a coding agent creates may repeat (LOR-929): the skills this person's agents already get, the library's (every origin), the product's and the team's. A name more than one of
+     * What a skill a coding agent creates may repeat: the skills this person's agents already get, the library's (every origin), the product's and the team's. A name more than one of
      * them has is the one the head loads first (product, then team, then library), as in a bundle. Only a new name is compared: replacing a skill of the library is not a creation.
      * @returns {Array<{name: string, description: string, origin: string, editable: boolean, score: number, shared: string[]}>}
      */
@@ -257,7 +257,7 @@ export function createLibraries(k, { knownVoices, ownerName, limits: override = 
         const usable = existing && !existing.error ? existing : null;
         const audience = resolveAudience(actor, usable, input.audience);
         const origin = actor.kind === "person" && typeof input.origin === "string" ? input.origin : (usable?.origin ?? (isAgent(actor) ? "agent" : isLearner(actor) ? "learned" : "authored"));
-        // The skill's folder after this write (LOR-925). `files`, when given, is the whole set besides SKILL.md; `references`, when given and `files` is not, replaces only the
+        // The skill's folder after this write. `files`, when given, is the whole set besides SKILL.md; `references`, when given and `files` is not, replaces only the
         // flat references/*.md and leaves every other file; with neither, every file stays as it is. A kept file has no bytes here: it is counted, not read again.
         const given = input.files === undefined ? null : decodeFiles(input.files);
         if (given?.problems.length) throw new SkillError("the skill was refused", given.problems);

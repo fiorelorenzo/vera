@@ -1,4 +1,4 @@
-// LOR-1148: the migration is the Settings service's start. It writes the index of every secret and changes no value; a second start finds it right and writes nothing.
+// The migration is the Settings service's start. It writes the index of every secret and changes no value; a second start finds it right and writes nothing.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";

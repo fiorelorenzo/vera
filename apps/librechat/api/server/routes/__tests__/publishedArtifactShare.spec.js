@@ -49,7 +49,7 @@ app.use('/api/artifacts', reads);
 app.use('/api/artifacts', answers);
 app.use('/api/artifacts', share);
 
-describe('sharing an artifact (LOR-759)', () => {
+describe('sharing an artifact', () => {
   let tmp;
   let root;
   let fetchSpy;
@@ -196,7 +196,7 @@ describe('sharing an artifact (LOR-759)', () => {
     (await request(app).get('/api/artifacts/items')).body.items.map((i) => i.slug);
   const put = (slug, body) => request(app).post(`/api/artifacts/items/${slug}/share`).send(body);
 
-  describe('the public link (LOR-760)', () => {
+  describe('the public link', () => {
     const link = (slug, body) =>
       request(app).post(`/api/artifacts/items/${slug}/public`).send(body);
 
@@ -494,7 +494,7 @@ describe('sharing an artifact (LOR-759)', () => {
     expect(serviceCalls).toEqual([]);
   });
 
-  describe('deleting an artifact (LOR-877)', () => {
+  describe('deleting an artifact', () => {
     const close = (slug) => request(app).post(`/api/artifacts/items/${slug}/close`).send({});
 
     it('passes the owner call to the service as the signed-in person and the artifact is gone', async () => {

@@ -32,7 +32,7 @@ function firstLetter(label) {
 }
 
 /** Loads a `{kind, glyph?, logo?, hue}` avatar/mark field into a renderer-ready spec. Also read by the
- * escalation service's decision page (LOR-590), which draws the tenant's mark inline. */
+ * escalation service's decision page, which draws the tenant's mark inline. */
 export async function loadSpec(avatar, tenantDir, label) {
   if (avatar.kind === "logo") {
     const file = join(tenantDir, avatar.logo);
@@ -83,7 +83,7 @@ export async function renderAvatars(tenant, { outDir, tenantDir } = {}) {
   for (const voice of tenant.voices) {
     const spec = await loadSpec(voice.avatar, dir, textIn(tenant, voice.label));
     // Agent avatars are discs: LibreChat crops them to a circle in the picker and the chat
-    // bubble, so a square there loses its corners and its ring (LOR-389, measured 2026-09-17).
+    // bubble, so a square there loses its corners and its ring (measured 2026-09-17).
     const svg = renderAvatarSvg(spec, tenant.brand.palette, { theme: "light", shape: "disc" });
     await writeSvgAndPng(svg, join(avatarsDir, `${voice.id}.svg`), join(avatarsDir, `${voice.id}.png`), 512);
   }

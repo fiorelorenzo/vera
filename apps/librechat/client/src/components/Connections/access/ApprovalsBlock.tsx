@@ -74,7 +74,7 @@ function WithdrawDialog({ approval, onClose }: { approval: Approval; onClose: ()
 }
 
 /**
- * The standing approvals (LOR-1151): a person's yes to one key on one host or repository, which lets unattended work (a scheduled chat, a wave) lease it with no
+ * The standing approvals: a person's yes to one key on one host or repository, which lets unattended work (a scheduled chat, a wave) lease it with no
  * question for 30 days. Each can be withdrawn here; the next lease then asks again. A person sees their own; whoever reads settings also sees those on keys they may see.
  */
 export function ApprovalsBlock({

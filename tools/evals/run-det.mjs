@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// `node tools/evals/run-det.mjs [--scenario <id>] [--base <image>] [--api-port <n>] [--keep]`
-// (LOR-553): boots the throwaway stack with the model and MCP doubles
+// `node tools/evals/run-det.mjs [--scenario <id>] [--base <image>] [--api-port <n>] [--keep]`:
+// boots the throwaway stack with the model and MCP doubles
 // (`tools/det-stack.mjs`), runs every deterministic scenario against it
 // (`det.mjs`), tears the stack down, and exits 0 only when each scenario passed or is a named
 // known gap. No gateway, no subscription, no live deployment. `pnpm run eval:det` is the entry.

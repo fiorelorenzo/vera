@@ -1,13 +1,13 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * What a logo is for the page (LOR-785, `docs/decisions.md` 2026-10-30): a reference to a connector or to a site, the address the
+ * What a logo is for the page (`docs/decisions.md` 2026-10-30): a reference to a connector or to a site, the address the
  * head answers it at, and the picture fetched with the session and kept as a data URL (an `<img src>` cannot carry the session, and a data
  * URL needs no object URL to revoke). The page never asks a site or a connector for its picture: the head's own origin serves it, from
  * what the install fetched from that one site or server. A reference with no picture (a 404, a type that is not an image, a failure) is
  * `null`, and `Logo` draws the letter mark.
  *
- * The one resolver the wizards (LOR-772 to LOR-774) call is `<Logo logo={...} name={...} />` with a `LogoRef`; a new kind of reference is a
+ * The one resolver the wizards call is `<Logo logo={...} name={...} />` with a `LogoRef`; a new kind of reference is a
  * new case of `LogoRef` and of `logoUrl`.
  */
 import { useQuery } from '@tanstack/react-query';
@@ -21,7 +21,7 @@ export type LogoRef =
   | { kind: 'profile-site'; profile: string; host: string }
   /** A site a profile has open or just visited, in the browser panel (the live service's), by the mount's name. */
   | { kind: 'tab-site'; profile: string; host: string }
-  /** A connector of the product's catalog (LOR-772), by its id: the logo the product ships with it. */
+  /** A connector of the product's catalog, by its id: the logo the product ships with it. */
   | { kind: 'catalog'; id: string }
   /** One of Vera's own tools (memory, dispatch, pages, ...), by what it is: the page draws an icon of its own icon set (`ownTools.ts`), nothing is fetched. */
   | { kind: 'own'; tool: OwnTool }

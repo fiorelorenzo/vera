@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Polls the head's scheduled chats and tells the owner what they did, on his phone (LOR-552).
+// Polls the head's scheduled chats and tells the owner what they did, on his phone.
 // Usage: node server.mjs --tenant <id>
 //
 // Not a server: no port, nothing to authenticate to. It reads the loopback Mongo and posts

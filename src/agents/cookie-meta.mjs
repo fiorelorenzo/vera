@@ -1,4 +1,4 @@
-// The two things the product keeps of a browser's sign-ins, as the one place that decides what leaves the browser's own answer (LOR-775): a cookie as
+// The two things the product keeps of a browser's sign-ins, as the one place that decides what leaves the browser's own answer: a cookie as
 // `{ domain, name, path, secure, httpOnly, expires }` and nothing else, so its value is never copied and no caller, log line or record downstream can hold
 // one; and an open tab as its address and title, from which the caller derives an account and keeps only that.
 

@@ -1,4 +1,4 @@
-// LOR-637: the hook signs the identity of the user the head's context carries, and sends nothing it cannot sign.
+// The hook signs the identity of the user the head's context carries, and sends nothing it cannot sign.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";

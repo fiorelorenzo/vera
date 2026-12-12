@@ -1,4 +1,4 @@
-// LOR-699: what a change to `models` (providers, their model lists, the defaults, the internal services' models) and to the models a role may
+// What a change to `models` (providers, their model lists, the defaults, the internal services' models) and to the models a role may
 // pick would do to a running installation, judged on the raw documents before and after, with every reason in words. Pure but for the
 // address check, which the caller passes in (`changes.mjs`'s `checkConnectorUrl`: one address policy for connectors, the page reader and
 // here). Nothing here writes anything; `prepareChange` throws what it returns.
@@ -35,7 +35,7 @@ function modelHolders(doc) {
   for (const [index, voice] of (Array.isArray(doc?.voices) ? doc.voices : []).entries()) add(`voices[${index}].model`, `the voice "${voice?.label ?? voice?.id}"`, voice?.model);
   for (const [index, role] of (Array.isArray(doc?.roles) ? doc.roles : []).entries()) for (const [at, ref] of (Array.isArray(role?.models) ? role.models : []).entries()) add(`roles[${index}].models[${at}]`, `the role "${role?.name}"`, ref);
   for (const [at, ref] of (Array.isArray(doc?.access?.member?.models) ? doc.access.member.models : []).entries()) add(`access.member.models[${at}]`, "the member role", ref);
-  // LOR-1125: the models of the coding agent's roles.
+  // The models of the coding agent's roles.
   for (const [role, ref] of Object.entries(isObject(doc?.dispatch?.agent?.models) ? doc.dispatch.agent.models : {})) add(`dispatch.agent.models.${role}`, `the coding agent's "${role}" model`, ref);
   return out;
 }

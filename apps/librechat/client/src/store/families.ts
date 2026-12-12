@@ -153,7 +153,7 @@ const conversationAssistantIdByIndex = selectorFamily<string | null, string | nu
       get(conversationByIndex(index))?.assistant_id ?? null,
 });
 
-/** The composer of this chat holds a draft (TENANT-ONLY, LOR-1013): the root voice's face listens while it does. Written by `ChatForm` only. */
+/** The composer of this chat holds a draft (TENANT-ONLY): the root voice's face listens while it does. Written by `ChatForm` only. */
 const composerHasDraftByIndex = atomFamily<boolean, string | number>({
   key: 'composerHasDraftByIndex',
   default: false,

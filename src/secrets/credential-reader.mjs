@@ -1,4 +1,4 @@
-// The one reader of a tenant's credential by NAME (LOR-700 uses it for a provider's key and a search API's key; the container harness for the
+// The one reader of a tenant's credential by NAME (the model code uses it for a provider's key and a search API's key; the container harness for the
 // coding agents' environment). A credential is a name in `tenant.yaml`'s `credentials:` map; its value is a file under
 // the install's credentials directory: a bare value as made by hand, or one typed in the head's Settings and encrypted (`vault.mjs`).
 import { resolveCredentialPath } from "../render/render-env.mjs";

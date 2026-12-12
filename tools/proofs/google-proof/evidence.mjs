@@ -1,4 +1,4 @@
-// LOR-800: where the secrets of the Google wizard proof are, and where they are not, after its steps. Run by `google-proof.mjs` in a container of the services image that mounts what the proof
+// Where the secrets of the Google wizard proof are, and where they are not, after its steps. Run by `google-proof.mjs` in a container of the services image that mounts what the proof
 // collected in the Docker-in-Docker host at /proof (the clients it made, what the stand-in for Google was handed, `docker inspect` and `docker logs` of every container, what each Google
 // process's environment holds) and the installation's root. It looks for every secret of the run, by category, in every place, and says which hits are by design.
 //

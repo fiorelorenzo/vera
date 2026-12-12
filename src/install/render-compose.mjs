@@ -1,12 +1,12 @@
-// LOR-641: what `veractl render` adds for the compose installation:
+// What `veractl render` adds for the compose installation:
 //
 //   compose.env   the interpolation variables the service block of `deploy/compose/compose.yml` reads: where the
 //                 box's home, the tenant and the credentials are, which images run, the Docker group, and the
 //                 compose profiles (one per enabled service, plus the ingress) that decide what starts
 //   caddy/Caddyfile   the proxy's configuration, for ingress kinds `acme` and `internal`
 //   tunnel.env    the tunnel token as the `TUNNEL_TOKEN` variable cloudflared reads, or a locally managed tunnel's credentials as `TUNNEL_CRED_CONTENTS` (0600), for kind `tunnel`
-//   tunnel/config.yml  a locally managed tunnel's routes, for the tenant's hostnames (LOR-768)
-//   hindsight.env Hindsight's own configuration (its API key and the tenant's memory model with that provider's key, 0600), for a tenant with memory (LOR-763)
+//   tunnel/config.yml  a locally managed tunnel's routes, for the tenant's hostnames
+//   hindsight.env Hindsight's own configuration (its API key and the tenant's memory model with that provider's key, 0600), for a tenant with memory
 //
 // The pure parts (`composeProfileLines`, `profilesFor`) are tested on their own; `renderComposeProfile` is the one
 // function that writes.
@@ -59,7 +59,7 @@ export function gwsAccountsDigest(tenant, { clientsDir }) {
 }
 
 /**
- * A short digest of what a service reads once when it starts (LOR-904, LOR-917): the content of each credential file it is given and the blocks of the tenant file it reads (`TENANT_INPUTS`).
+ * A short digest of what a service reads once when it starts: the content of each credential file it is given and the blocks of the tenant file it reads (`TENANT_INPUTS`).
  * It names nothing secret (a SHA-256 cut to 16 hex characters). A service carries it as a label (compose.yml), so a credential replaced or a block changed makes the next `up -d` start exactly the
  * services that read it, and a file the service is not given moves nothing of its.
  */
@@ -80,7 +80,7 @@ export function serviceInputsDigest(name, tenant, { clientsDir }) {
 
 /**
  * A short digest of what the Telegram gate routes: each account's port and the names of the environment variables that hold its bearers (never a bearer). The Caddyfile is a bind-mounted file, which compose
- * does not look at, so the gate carries this as a label and is started again when a person's account is added or removed (LOR-937).
+ * does not look at, so the gate carries this as a label and is started again when a person's account is added or removed.
  */
 export function telegramGateDigest(tenant) {
   return createHash("sha256").update(JSON.stringify(telegramAccounts(tenant).map(({ port, tokenVar, userTokenVar }) => [port, tokenVar, userTokenVar]))).digest("hex").slice(0, 16);
@@ -105,11 +105,11 @@ export const DEFAULT_IMAGES = {
  */
 export function profilesFor(tenant, values) {
   const profiles = enabledServices(values);
-  // LOR-763: the memory gate's own Hindsight is a service of the project with no `run-service.mjs` (a third party's image), started with the gate.
+  // The memory gate's own Hindsight is a service of the project with no `run-service.mjs` (a third party's image), started with the gate.
   if (values.features.memory && runsHindsight(tenant)) profiles.push("hindsight");
-  // LOR-816: a memory model on a plan is reached through the gate's relay socket, which this service puts on a port of Hindsight's bridge.
+  // A memory model on a plan is reached through the gate's relay socket, which this service puts on a port of Hindsight's bridge.
   if (values.features.memory && memoryPlan(tenant)) profiles.push(HINDSIGHT_RELAY_SERVICE.profile);
-  // LOR-768: the opt-in publication of that Hindsight on the host's loopback.
+  // The opt-in publication of that Hindsight on the host's loopback.
   if (loopbackPortsOf(tenant) && profiles.includes("hindsight")) profiles.push(HINDSIGHT_LOOPBACK.profile);
   const kind = tenant.deploy.ingress?.kind ?? "acme";
   if (kind === "acme" || kind === "internal") profiles.push("proxy");
@@ -133,9 +133,9 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
   const sockets = socketDirsOf(root);
   const lines = [
     `VERA_HOME=${home}`,
-    // The root the installation lives under (`<root>/admin` is the administrator's home): the Settings guard names it as the one directory an updater container may mount (LOR-779).
+    // The root the installation lives under (`<root>/admin` is the administrator's home): the Settings guard names it as the one directory an updater container may mount.
     `VERA_ROOT=${root}`,
-    // LOR-816: the directories of Unix sockets the services listen in and the containers are given; the settings guard names them as bind roots, never the whole root.
+    // The directories of Unix sockets the services listen in and the containers are given; the settings guard names them as bind roots, never the whole root.
     `${AGENT_SOCKETS_ENV}=${sockets.agents}`,
     `${MEMORY_SOCKETS_ENV}=${sockets.memory}`,
     `VERA_SVC_HOME=${svcHome}`,
@@ -152,12 +152,12 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
   lines.push(...mongoAuthLines(tenant, { clientsDir, outDir, data }));
   const loopback = loopbackPortsOf(tenant);
   if (loopback) lines.push(`VERA_HINDSIGHT_LOOPBACK_API=${loopback.api}`, `VERA_HINDSIGHT_LOOPBACK_UI=${loopback.ui}`);
-  // LOR-779: the head listens on a port of its own and `head-switch` owns 3080, so that a second head can run beside it while an update is checked (`update/head-switch.mjs`).
+  // The head listens on a port of its own and `head-switch` owns 3080, so that a second head can run beside it while an update is checked (`update/head-switch.mjs`).
   // The next release's head image is named only while an update is in the middle of putting it in place (`<state>/image.next`).
   lines.push(`VERA_HEAD_PORT=${HEAD_PORT}`, `VERA_HEAD_NEXT_PORT=${NEXT_PORT}`);
   const nextImage = outDir && existsSync(join(outDir, "image.next")) ? readFileSync(join(outDir, "image.next"), "utf8").trim() : "";
   if (nextImage) lines.push(`LIBRECHAT_IMAGE_NEXT=${nextImage}`);
-  // LOR-800: `up -d` recreates a container only when its definition changed, and the accounts a hosted Google container runs, and the client file of each, are bind-mounted files. The digest of what it
+  // `up -d` recreates a container only when its definition changed, and the accounts a hosted Google container runs, and the client file of each, are bind-mounted files. The digest of what it
   // was given is a label of the container (compose.yml), so an account added or a client file replaced from the Settings area makes the next `up` start it again on them.
   if (hostedOf(tenant, "google-workspace").length) lines.push(`VERA_GWS_ACCOUNTS_DIGEST=${gwsAccountsDigest(tenant, { clientsDir })}`);
   if (hostedOf(tenant, "telegram").length) lines.push(`VERA_TELEGRAM_GATE_DIGEST=${telegramGateDigest(tenant)}`);
@@ -167,17 +167,17 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
   // (`src/cli/lib/render.mjs`), not from here, and its port is what compose.yml interpolates.
   if (tenant.features.subscriptionProxy) lines.push(`VERA_SUBSCRIPTION_PROXY_PORT=${subscriptionProxyPort(env)}`);
   // The services that get a credentials directory of their own: every one that runs from the services or worker image.
-  // LOR-816: the channels a coding agent's container is served (`agents-probe` asks each from inside a container shaped like one).
+  // The channels a coding agent's container is served (`agents-probe` asks each from inside a container shaped like one).
   const channels = [...(profiles.includes("dispatch") ? ["run"] : []), ...(profiles.includes("memory-gate") ? ["memory"] : []), ...(profiles.includes("dispatch") && servesAgentsFromPool(tenant) ? ["relay"] : [])];
   if (channels.length) lines.push(`VERA_AGENT_PATHS=${channels.join(",")}`);
   const services = profiles.filter((n) => !["proxy", "tunnel", "settings", "hindsight", "head-switch", HINDSIGHT_LOOPBACK.profile, HINDSIGHT_RELAY_SERVICE.profile].includes(n));
-  // LOR-766: the hosted Google accounts' container is not one of `SERVICES`, but it is given its own copy of the OAuth client files like one.
+  // The hosted Google accounts' container is not one of `SERVICES`, but it is given its own copy of the OAuth client files like one.
   if (hostedOf(tenant, "google-workspace").length) services.push("gws-accounts");
   return { lines, profiles, svcHome, services };
 }
 
 /**
- * Mongo's authentication (LOR-641). The compose profile runs the head's database with `--auth` and one user, so a coding agent or a service on the host's
+ * Mongo's authentication. The compose profile runs the head's database with `--auth` and one user, so a coding agent or a service on the host's
  * network namespace cannot read the conversations without the password (the password is in the head's connection string and in the copies of the three services
  * that read the database, and in no other). It is turned on only for a database that is new, or that this function turned on before: an existing data directory
  * made with `--noauth` has no user, and `--auth` over it would lock the head out, so it keeps `--noauth` until the operator migrates it (docs/install.md).
@@ -241,14 +241,14 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
         if (!["ENOENT", "EROFS", "EACCES"].includes(error?.code)) throw error;
       }
     }
-    // LOR-816: the two directories of Unix sockets the services listen in and the agents' containers and Hindsight's relay are given. A bind source the daemon finds missing is made as
+    // The two directories of Unix sockets the services listen in and the agents' containers and Hindsight's relay are given. A bind source the daemon finds missing is made as
     // root, and no service could make a socket in it. The installer and `veractl up` make them too; the Settings container, which has no root to make them in, finds them made.
     try {
       ensureSocketDirs(root);
     } catch (error) {
       if (!["ENOENT", "EROFS", "EACCES"].includes(error?.code)) throw error;
     }
-    // LOR-1149: what the secrets broker is mounted with, which compose would otherwise make as root: its service key (`<state>/broker.key`, never replaced), and the vault's key and the
+    // What the secrets broker is mounted with, which compose would otherwise make as root: its service key (`<state>/broker.key`, never replaced), and the vault's key and the
     // directory of retired keys beside it, read-only into the broker. The vault key is made here as it is at the first sealed value, so the mount has a file to name.
     if (tenant.features.settings) {
       ensureBrokerKey(outDir);
@@ -259,7 +259,7 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
   }
   for (const r of renderServiceCredentials(tenant, { outDir, clientsDir, services, retire: [...Object.keys(SERVICES), ...Object.keys(HOSTED_CONTAINERS)] })) wrote.push(join(outDir, "svc", r.service));
 
-  // LOR-779: the door the head is reached at. A render keeps the head the switch points at (an update may have moved it to the next head) and never moves it.
+  // The door the head is reached at. A render keeps the head the switch points at (an update may have moved it to the next head) and never moves it.
   if (!preflight) writeSwitch(outDir);
   const kind = tenant.deploy.ingress?.kind ?? "acme";
   if (kind === "acme" || kind === "internal") {
@@ -358,7 +358,7 @@ export function renderServiceCredentials(tenant, { outDir, clientsDir, services,
       try {
         // A credential an admin typed into the head is a vault envelope on disk: it is opened HERE, on the administrator's side, with the vault key, and the
         // service is given the plain value it has always read. The vault key itself reaches no service.
-        // A file given by name (not a `credentials:` entry: a Google account's OAuth client, LOR-800) is sealed under its own name, `<tenant>/<file>`.
+        // A file given by name (not a `credentials:` entry: a Google account's OAuth client) is sealed under its own name, `<tenant>/<file>`.
         value = `${readCredential(from, { aad: credentialAad(tenant.id, ref ?? file) })}\n`;
       } catch (err) {
         // A file that is not there is reported (the service will say so when it starts); anything else (a vault credential that does not open, an unreadable file)

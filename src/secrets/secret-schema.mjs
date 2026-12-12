@@ -1,7 +1,7 @@
-// LOR-1147: one schema for every secret Vera holds. A secret is an entry with a TYPE (what it is), an owner CLASS (personal to one person, or shared by
+// One schema for every secret Vera holds. A secret is an entry with a TYPE (what it is), an owner CLASS (personal to one person, or shared by
 // role) and GRANTS (who may read it, from where). This file is that schema and nothing else: pure, no I/O. The tenant file's `secrets:` section is read
 // through it (`src/tenant/tenant.mjs`), the Settings service resolves every read and every list through it (`src/services/settings/secrets.mjs`), and the
-// index of every secret the installation holds (`secret-index.mjs`, LOR-1148) records the same entry shape.
+// index of every secret the installation holds (`secret-index.mjs`) records the same entry shape.
 //
 // Type. What the value is, which decides how it may be delivered and typed: `token` (one line), `env` (a whole .env file), `ssh-key` (a private key),
 // `dsn` (a connection string), `cloud` (cloud credentials: a JSON or ini text) and `file` (any other file). A fixed set of types is HELD, never declared:
@@ -13,10 +13,10 @@
 //
 // Grant. One object whose present fields must ALL match the request: `person` (an email), `role` (a role name), `surface` (where the read is made from:
 // `machine:<id>` for a paired machine, and later the sandbox or a container), `run` (one assignment's id), and `mode`, which is not a condition but what a matching grant
-// requires: `auto` (the default) lends the key at once, `ask` asks the person first (LOR-1151). A key a paired machine reads has the grant
+// requires: `auto` (the default) lends the key at once, `ask` asks the person first. A key a paired machine reads has the grant
 // `{ surface: machine:<id> }`: on a personal entry the class already limits it to the owner, so the machine AND the person must match.
 //
-// Injection (LOR-1170). A `token` may say `inject: { hosts, header, prefix? }`: it is then delivered to a run only by the run's egress proxy (`src/agents/egress-proxy.mjs`), which adds
+// Injection. A `token` may say `inject: { hosts, header, prefix? }`: it is then delivered to a run only by the run's egress proxy (`src/agents/egress-proxy.mjs`), which adds
 // `header: <prefix><value>` to the requests the run makes to those hosts and to no others, so the run uses the key without ever holding it. A run itself cannot lease such a key (the broker refuses it);
 // a paired machine's read is not changed.
 import { isIP } from "node:net";
@@ -156,7 +156,7 @@ export const granted = (entry, context) => matching(entry, context).length > 0;
 
 /**
  * How a granted read is lent: `null` when it is not granted, `auto` when some grant that meets it lends the key at once, `ask` when every grant that meets it asks first. A grant with no `mode`
- * is `auto`, so every key held before LOR-1151 lends as it did.
+ * is `auto`, so every key held before modes existed lends as it did.
  */
 export function grantMode(entry, context) {
   const found = matching(entry, context);

@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
- * When the administrators are told (`spend.alerts`, LOR-706): the shares of a limit window at which the host's guard sends one
+ * When the administrators are told (`spend.alerts`): the shares of a limit window at which the host's guard sends one
  * notification per window. One to four thresholds in percent, each higher than the one before. A bad list is explained in place
  * and never staged, so the foot bar can only ever hold a value the service will accept. Nothing is stopped at a threshold.
  */

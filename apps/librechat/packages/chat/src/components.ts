@@ -169,7 +169,7 @@ export { default as AskPopover } from './components/composer/ask/Popover';
 export type { LiveAsk, AskAnswerView, AskPopoverProps } from './components/composer/ask/Popover';
 export type { AskOption } from './components/parts/AskOptions';
 export { default as AutoHeight } from './components/parts/AutoHeight';
-/** The frame and the parts every ask is drawn in (LOR-997). */
+/** The frame and the parts every ask is drawn in. */
 export {
   CARD_CHIP_CLASS,
   CARD_STATE_ICON,

@@ -32,7 +32,7 @@ function buildPruneDeps(user) {
     },
     findAccessibleSkillIds: async () =>
       mergeDeploymentSkillIds(
-        // LOR-708: a personal skill is its author's alone, so the states kept for it are its author's.
+        // A personal skill is its author's alone, so the states kept for it are its author's.
         await ownSkillIds(
           await findAccessibleResources({
             userId: user.id,

@@ -1,5 +1,5 @@
 // The shared secret the head signs a signed-in person's identity with, and the host services verify
-// (`identity.mjs`). Same idea as `browser-gate-key.mjs` (LOR-513): `veractl render` creates the key when absent, never
+// (`identity.mjs`). Same idea as `browser-gate-key.mjs`: `veractl render` creates the key when absent, never
 // replaces one that exists, and writes its value into the rendered `secrets.env` as `VERA_IDENTITY_KEY`, the head's side.
 //
 // It lives under the config home (`<config home>/identity/<tenant id>.key`, 0600, directory 0700), beside the credentials

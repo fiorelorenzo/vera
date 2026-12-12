@@ -1,4 +1,4 @@
-// omp's own approval prompt, as it reaches the run's supervisor (LOR-1120).
+// omp's own approval prompt, as it reaches the run's supervisor.
 //
 // When omp's approval mode (or a `bash.patterns` rule, or a restricted folder) says a tool call needs its person's yes, omp opens a dialog through the extension UI. Over RPC that is
 // a plain-text `select` (`extension_ui_request`, method `select`): the title is the whole prompt, the options are the choices (omp 19.4.1: `requestApproval`, `approvalChoiceLabels`

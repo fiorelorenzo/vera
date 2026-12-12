@@ -44,7 +44,7 @@ test("a tunnel names the credential that holds its token, and only a tunnel does
   assert.throws(() => load((d) => { composeOn(d); d.credentials.TUNNEL_TOKEN = "t"; d.deploy.ingress = { kind: "acme", tunnelTokenRef: "TUNNEL_TOKEN" }; }), /only used with kind "tunnel"/);
 });
 
-test("a tunnel is remotely managed (a token) or locally managed (a credentials file and the tunnel's id), never both, never half of the second (LOR-768)", () => {
+test("a tunnel is remotely managed (a token) or locally managed (a credentials file and the tunnel's id), never both, never half of the second", () => {
   const ID = "2f6c1d0e-8b3a-4c57-9e41-0a7d5b6c3f18";
   const tunnel = (ingress) => (d) => { composeOn(d); Object.assign(d.credentials, { TUNNEL_TOKEN: "tunnel.secret", TUNNEL_CREDENTIALS: "tunnel.json" }); d.deploy.ingress = { kind: "tunnel", ...ingress }; };
   const ok = load(tunnel({ tunnelCredentialsRef: "TUNNEL_CREDENTIALS", tunnelId: ID }));

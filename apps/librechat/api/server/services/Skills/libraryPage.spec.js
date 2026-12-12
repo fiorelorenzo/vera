@@ -96,7 +96,7 @@ function makeApp(library, user = ADA) {
   return app;
 }
 
-describe('the skills page over the skills service’s library (LOR-920)', () => {
+describe('the skills page over the skills service’s library', () => {
   const original = getDeploymentSkillRegistry();
   beforeEach(() => {
     setDeploymentSkillRegistry(

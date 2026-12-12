@@ -1,4 +1,4 @@
-// LOR-1170: how a run's egress proxy holds the leases of the keys it adds to the run's requests.
+// How a run's egress proxy holds the leases of the keys it adds to the run's requests.
 //
 // The proxy asks the run's channel (`/worker/<id>`, dispatch) with the run's EGRESS key (`src/services/dispatch/run-key.mjs`), and dispatch asks the broker as that run `via: "egress"`: the one caller that may
 // lease a key that says `inject`, and only for a host that key names. One lease per key and host, made when the proxy first needs it and made again, quietly, when its clock runs out. The value is read

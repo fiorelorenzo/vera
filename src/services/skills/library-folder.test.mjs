@@ -1,4 +1,4 @@
-// A library skill carries its whole folder (LOR-925): scripts, templates, loose notes and binary assets besides SKILL.md and references/. Against a real git
+// A library skill carries its whole folder: scripts, templates, loose notes and binary assets besides SKILL.md and references/. Against a real git
 // working copy and a real server, as the library's own tests run: what the lint accepts and refuses, what a write replaces and what it leaves alone,
 // that the bytes come back as they went in, and that a dispatched run writes as itself.
 import { test } from "node:test";
@@ -303,11 +303,11 @@ test("the API carries the folder in and out: PUT files, GET them back, and a fol
 test("a call with the run header writes as that run", async () => {
   await withApi(async ({ call, dir, store }) => {
     const run = (id) => ({ "x-vera-run": id });
-    // Each run skill has its own description: skills of one description are one subject to the check that keeps a run from writing a second one (LOR-929).
+    // Each run skill has its own description: skills of one description are one subject to the check that keeps a run from writing a second one.
     const w = (name, id) => call("PUT", `/v1/library/skills/${name}`, { headers: run(id), body: { description: `Use when ${name.replace(/-/g, " ")} comes up.`, body: base.body, why: "a run's lesson" } });
     assert.equal((await w("first-run-skill", "task-aaaa1111")).status, 200);
     assert.match(git(dir, "log", "-1", "--format=%b"), new RegExp(`Actor: run:${A}/task-aaaa1111`));
-    assert.equal((await w("second-run-skill", "LOR-925")).status, 200);
+    assert.equal((await w("second-run-skill", "ENG-925")).status, 200);
     assert.equal((await store.library(A).get("first-run-skill")).origin, "agent");
     // The person's own write is not a run's; a run cannot choose voices, set audience or take a person's decision.
     assert.equal((await call("PUT", "/v1/library/skills/by-the-person", { body: { description: base.description, body: base.body } })).status, 200);

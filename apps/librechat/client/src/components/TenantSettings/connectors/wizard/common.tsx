@@ -31,7 +31,7 @@ export const WIZARD_KEYS = [
   'scope',
   'free',
   'ask',
-  // The Google account wizard (LOR-800): the account's address and short name, and the sign-in flow's id (not secret: it names a flow the service holds).
+  // The Google account wizard: the account's address and short name, and the sign-in flow's id (not secret: it names a flow the service holds).
   'email',
   'label',
   'flow',

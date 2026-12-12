@@ -59,7 +59,7 @@ router.use(
 router.use(moderateText);
 router.use(checkAgentAccess);
 router.use(checkAgentResourceAccess);
-/** TENANT-ONLY: a voice the person's role does not allow is refused before anything runs (LOR-639). */
+/** TENANT-ONLY: a voice the person's role does not allow is refused before anything runs. */
 router.use(tenantVoiceGate);
 router.use(validateConvoAccess);
 router.use(guardSubagentThreadTurn);

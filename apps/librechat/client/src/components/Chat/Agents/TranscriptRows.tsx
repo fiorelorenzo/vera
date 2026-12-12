@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The rows of a coding agent's transcript (LOR-716). One component per kind of row; the rules that decide
+ * The rows of a coding agent's transcript. One component per kind of row; the rules that decide
  * WHICH row (bursts, thought folding, the arithmetic) live in `transcriptModel.ts`. Colour is never the only
  * signal: a state carries an icon and a word, a diff line carries its sign.
  */

@@ -1,4 +1,4 @@
-// The servers that are the installation's own services, not connectors (LOR-696). A role's `connectors` list says which of the
+// The servers that are the installation's own services, not connectors. A role's `connectors` list says which of the
 // OUTSIDE services a person's assistant may use (Linear, a mailbox, the web); the installation's own services are not on that list,
 // because something else already decides who reaches them:
 //
@@ -10,7 +10,7 @@
 // users), and an owned server is that person's alone whatever any role lists (`canReachServer`, `scope.mjs`), so the list never
 // decided it.
 //
-// Memory is part of the installation too (LOR-638): every server declared `memory: personal | group` is open to every role, because each
+// Memory is part of the installation too: every server declared `memory: personal | group` is open to every role, because each
 // person's archive is theirs alone and the group archive is written only through an approval card. Pure, no I/O. The web search stays a
 // connector: a role may leave it out.
 import { isBrowserMount } from "../../guard/gated-tools.mjs";

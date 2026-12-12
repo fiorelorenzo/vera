@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The manual pin bumps (LOR-1128): for every tool `deploy/pins/manifest.json` lists, finds its newest release and, when it is newer than the pin on main, opens ONE pull request that
+// The manual pin bumps: for every tool `deploy/pins/manifest.json` lists, finds its newest release and, when it is newer than the pin on main, opens ONE pull request that
 // moves the pin (and its checksum or digest) in every file that carries it, so CI and the proofs run on the change. Nothing is applied to an installation: a bump is a proposal until a
 // person merges it and a release carries it. Run by hand with the local `gh` login when a Vera release is being prepared, never on a schedule; `docs/install.md`, "Pins", is the how-to.
 //
@@ -236,7 +236,7 @@ async function main(argv) {
   const args = parseArgs(argv);
   const manifest = loadManifest(join(REPO_ROOT, "deploy/pins/manifest.json"));
   validate(manifest, JSON.parse(readFileSync(join(REPO_ROOT, ".github/workflow.json"), "utf8")).commits.scopes);
-  if (args.card && !/^[A-Z]+-\d+$/.test(args.card)) throw new Error(`--card ${args.card} is not a tracker card id like LOR-1128`);
+  if (args.card && !/^[A-Z]+-\d+$/.test(args.card)) throw new Error(`--card ${args.card} is not a tracker card id like LOR-123`);
   const results = await runBumps({
     root: REPO_ROOT,
     manifest,

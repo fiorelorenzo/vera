@@ -3,7 +3,7 @@ import { useModelGroups } from '~/components/Chat/Input/ModelChoice/useModelChoi
 import { labelForRef } from '~/components/Chat/Input/ModelChoice/modelChoice';
 
 /**
- * LOR-1055: the model that wrote this answer, beside the voice's name in its header, so a regenerated answer says which model wrote it
+ * The model that wrote this answer, beside the voice's name in its header, so a regenerated answer says which model wrote it
  * and its first sibling does not. Mounted only for an answer that carries a model, so no other row reads the model list.
  */
 export default function AnswerModelName({ modelRef }: { modelRef: string }) {

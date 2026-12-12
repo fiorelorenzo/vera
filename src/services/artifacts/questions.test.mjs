@@ -1,4 +1,4 @@
-// LOR-728: an artifact asks questions, the person answers them on its page, and the answers are readable by the agent
+// An artifact asks questions, the person answers them on its page, and the answers are readable by the agent
 // that published it and posted back into the conversation it was published from. What a consumer sees: who may answer,
 // how many are answered, when the post is owed and that it is owed once, what `get_artifact` returns.
 import { test } from "node:test";

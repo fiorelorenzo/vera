@@ -1,5 +1,5 @@
 // Speaks MCP's streamable-http transport directly from the host, the one real network call
-// `doctor` exists for (LOR-373, SEN-63): a healthy `initialize` banner does not prove a header
+// `doctor` exists for (SEN-63): a healthy `initialize` banner does not prove a header
 // credential resolved (a server like team-hub validates only at `tools/call`), so the verdict
 // this module hands back is always the `tools/call` result, never the `initialize` one, even
 // though it has to run `initialize` first to get a session.
@@ -94,7 +94,7 @@ export async function probeHealthcheck({ url, headers, healthcheck, timeoutMs })
 }
 
 /**
- * `initialize`, then `tools/list` to the end of its pages (LOR-511). Same wire shape and the
+ * `initialize`, then `tools/list` to the end of its pages. Same wire shape and the
  * same `rpc` as `probeHealthcheck`; its own session, since a probe is one-shot.
  *
  * @param {{ url: string, headers: Record<string, string>, timeoutMs?: number }} target

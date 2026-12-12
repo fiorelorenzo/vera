@@ -71,7 +71,7 @@ async function defaultAvatarPaint(page: Page, mode: Mode) {
     .toBe(mode === 'dark');
 
   /**
-   * The picture's still disc (LOR-1138) is an `aria-hidden` div too, and stands in until the image
+   * The picture's still disc is an `aria-hidden` div too, and stands in until the image
    * fails. Only the default avatar carries the glyph, so waiting on that one never reads the disc
    * that React is about to replace.
    */

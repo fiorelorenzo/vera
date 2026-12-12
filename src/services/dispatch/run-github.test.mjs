@@ -1,4 +1,4 @@
-// LOR-813: what dispatch does with GitHub for a run, against a fake of the Settings service (`github-settings.fixture.mjs`; no GitHub): the reservation's refusal in the service's own words,
+// What dispatch does with GitHub for a run, against a fake of the Settings service (`github-settings.fixture.mjs`; no GitHub): the reservation's refusal in the service's own words,
 // a run's token narrowed to its one repository, the route's key and expiry rules, `open_pull_request` as the run's person and nobody else, and `list_repos`'s per-person marks.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -70,7 +70,7 @@ test("a run's start asks for the write token (to prove the run can push), and wh
   const start = await github.runStart(records.get("task-a"), { channel: "http://127.0.0.1:8319/worker/task-a" });
   assert.deepEqual(fake.requests.map((r) => ({ path: r.path, body: r.body, uid: r.uid })), [{ path: "/v1/github/run-token", body: { repo: "acme/widgets", host: "github.com", access: "write" }, uid: ALICE.userId }], "one repository, for the run's person");
   assert.deepEqual(Object.keys(start).sort(), ["channel", "egressKey", "host", "key", "repo"]);
-  assert.notEqual(start.egressKey, start.key, "the run's egress proxy asks with a key of its own (LOR-1170)");
+  assert.notEqual(start.egressKey, start.key, "the run's egress proxy asks with a key of its own");
   assert.equal(start.repo, "acme/widgets");
   assert.equal(JSON.stringify(start).includes("ghs_"), false, "the agent is given no token, of either access");
   assert.equal(start.key, runKeyFor(BEARER, { identifier: "task-a", runId: "run_task-a" }));
@@ -97,7 +97,7 @@ test("the github-token route: a wrong key, another run's key and an unknown run 
   assert.equal((await github.runToken("task-old", keyOf("task-old"))).status, 410, "a finished run is given no more tokens");
   assert.equal((await github.runToken("task-none", keyOf("task-none"))).status, 404, "a run with no covered repository has none to give");
   const good = await github.runToken("task-a", keyOf("task-a"));
-  assert.deepEqual(good, { status: 200, token: "ghs_read_1_acme_widgets" }, "the token an agent can reach cannot push (LOR-1162): the write one stays in the dispatch service");
+  assert.deepEqual(good, { status: 200, token: "ghs_read_1_acme_widgets" }, "the token an agent can reach cannot push: the write one stays in the dispatch service");
   assert.equal(fake.requests[0].uid, ALICE.userId);
   assert.deepEqual(fake.requests[0].body, { repo: "acme/widgets", host: "github.com", access: "read" });
   assert.equal(JSON.stringify(good).includes(USER_TOKEN), false);
@@ -107,14 +107,14 @@ test("the github-token route: a wrong key, another run's key and an unknown run 
 });
 
 test("a run key is the same for the same run, differs per run and per re-dispatch, and is compared whole", () => {
-  const a = { identifier: "LOR-1", runId: "run_1" };
+  const a = { identifier: "ENG-1", runId: "run_1" };
   assert.equal(runKeyFor(BEARER, a), runKeyFor(BEARER, { ...a }));
-  assert.notEqual(runKeyFor(BEARER, a), runKeyFor(BEARER, { identifier: "LOR-1", runId: "run_2" }), "the same issue dispatched again has a new run id and a new key");
+  assert.notEqual(runKeyFor(BEARER, a), runKeyFor(BEARER, { identifier: "ENG-1", runId: "run_2" }), "the same issue dispatched again has a new run id and a new key");
   assert.notEqual(runKeyFor(BEARER, a), runKeyFor("another-bearer", a));
   assert.equal(runKeyMatches(BEARER, a, runKeyFor(BEARER, a)), true);
   assert.equal(runKeyMatches(BEARER, a, runKeyFor(BEARER, a).slice(0, 63)), false);
   assert.equal(runKeyMatches(BEARER, a, undefined), false);
-  assert.equal(runKeyMatches(BEARER, { identifier: "LOR-1" }, "x"), false);
+  assert.equal(runKeyMatches(BEARER, { identifier: "ENG-1" }, "x"), false);
 });
 
 test("the run's token is held until ten minutes before it expires and asked for again after: a run longer than an hour keeps pushing", async () => {

@@ -75,7 +75,7 @@ const feed = (s: any, canWrite = true) =>
     <ChangesFeed state={s} directory={directory} canWrite={canWrite} onOpenLearned={jest.fn()} />,
   );
 
-describe('the Modifiche tab (LOR-1079)', () => {
+describe('the Modifiche tab', () => {
   beforeEach(() => {
     mockUndo.mockReset();
     mockDecide.mockReset();

@@ -1,11 +1,11 @@
-// A person's library over HTTP (LOR-919): the skills, the always-on rules, each machine's notes and the proposals of the
+// A person's library over HTTP: the skills, the always-on rules, each machine's notes and the proposals of the
 // person the head signs for. It rides on the skills service's loopback port beside the team's routes, behind the same bearer,
 // and the person is the one of the signed identity (`x-vera-identity`, audience `skills`), never a key or a name in the
 // path or the body: a person reaches their own library and nobody else's. Reading needs only the identity; writing needs the
 // `skills.create` capability of the person's role.
 //
-//   GET    /v1/library/bundle                  one machine's whole view (LOR-923), for the machine the head's relay names, with an ETag
-//   POST   /v1/library/mcp                     the `skills` MCP server a machine's coding agent talks to (LOR-923, library-mcp.mjs)
+//   GET    /v1/library/bundle                  one machine's whole view, for the machine the head's relay names, with an ETag
+//   POST   /v1/library/mcp                     the `skills` MCP server a machine's coding agent talks to (library-mcp.mjs)
 //   GET    /v1/library/skills                  the person's skills with who gets each, and the library's limits
 //   GET    /v1/library/skills/:name            one skill with its body, references and every file of its folder (text, or base64 for anything else)
 //   PUT    /v1/library/skills/:name            { description, body, references?, files?, audience?, origin?, why?, distinctFrom? } create or replace; `files` is the whole folder besides SKILL.md,

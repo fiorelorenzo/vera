@@ -5,13 +5,13 @@ export type ArtifactAnswer = {
   at: string;
 };
 
-/** What an artifact asks (LOR-728): a multiple choice (`options`, the person picks one) or an open question. */
+/** What an artifact asks: a multiple choice (`options`, the person picks one) or an open question. */
 export type ArtifactQuestion = {
   id: string;
   text: string;
   kind: 'choice' | 'open';
   options?: string[];
-  /** The person may leave it unanswered (LOR-875); absent means required. */
+  /** The person may leave it unanswered; absent means required. */
   optional?: boolean;
   answer?: ArtifactAnswer;
 };
@@ -25,7 +25,7 @@ export type PublishedArtifact = {
   by: string;
   /** ISO time the agent published it. */
   createdAt: string;
-  /** ISO time it deletes itself (LOR-877), or `null` when it never does. The head's list always carries it; absent only from an older head. */
+  /** ISO time it deletes itself, or `null` when it never does. The head's list always carries it; absent only from an older head. */
   expiresAt?: string | null;
   /** Whether a person has opened it (the artifacts service records the first time). The list's "new" badge is `!seen`. */
   seen: boolean;
@@ -33,7 +33,7 @@ export type PublishedArtifact = {
   /**
    * How many of its REQUIRED questions are answered, of how many it has: the list's "1 of 2 answered". `total` is 0 for an artifact
    * that asks nothing or only optional questions (no counter). `complete`: every required one is answered. `allAnswered`: every
-   * question, optional ones too, which is what posts the answers by itself (LOR-875).
+   * question, optional ones too, which is what posts the answers by itself.
    */
   answered: number;
   total: number;
@@ -42,13 +42,13 @@ export type PublishedArtifact = {
   complete: boolean;
   allAnswered: boolean;
   /**
-   * What this person is to it (LOR-759): `owner` answers and shares it, `reader` has it shared with them and sees it, its questions
+   * What this person is to it: `owner` answers and shares it, `reader` has it shared with them and sees it, its questions
    * and their answers read only.
    */
   role: 'owner' | 'reader';
   /** On the owner's list row: whether anyone else sees it (the list shows a "shared" mark). */
   shared?: boolean;
-  /** Whether a public view-only link is on (LOR-760): anyone holding it sees the page, so the viewer says so. */
+  /** Whether a public view-only link is on: anyone holding it sees the page, so the viewer says so. */
   public?: boolean;
   /** The conversation it was published from, where the answers are posted. */
   conversationId?: string;

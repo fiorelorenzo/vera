@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Single dispatch module (LOR-167; moved out of the agents corpus into this product by
-// LOR-393, "the prompts were the same case, LOR-367"). Exports two entrances against Linear
+// Single dispatch module (moved out of the agents corpus into this product).
+// Exports two entrances against Linear
 // issues:
 //
 //   dispatchIssue({ identifier, reason, max?, workspace? })
@@ -25,7 +25,7 @@
 // materialization updates the state file.
 //
 // The worker is an agent speaking omp's RPC protocol to a supervisor process the
-// worker runner starts detached (`src/agents/worker-supervisor.mjs`, LOR-606/607), so
+// worker runner starts detached (`src/agents/worker-supervisor.mjs`), so
 // restarting this service never kills a run. What the worker did is the typed event log
 // `runs/<slug>.events.jsonl` (`../../agents/run-events.mjs`); `runOutput`, the report
 // and the head's live log all read it, and nothing parses text any more.
@@ -96,7 +96,7 @@ const HOME = homedir();
 // scratch repo) never shares records, the lock or the log with the live one.
 const STATE_DIR = process.env.DISPATCH_STATE_DIR ?? join(HOME, ".local/state/agent-pickup");
 const RUNS_DIR = join(STATE_DIR, "runs");
-// conversation id -> runs (LOR-711), over the run files, which stay the truth (run-index.mjs).
+// conversation id -> runs, over the run files, which stay the truth (run-index.mjs).
 const runIndex = createRunIndex({ dir: RUNS_DIR });
 const LOCK = join(STATE_DIR, "dispatch.lock");
 const LOG = process.env.DISPATCH_LOG_FILE ?? join(HOME, ".local/state/dispatch-reap.log");
@@ -119,7 +119,7 @@ const OBSERVER_FILE = join(dirname(THIS_FILE), "dispatch-observer.mjs");
 // The periodic reap is the `reap` compose service (`reap.sh`); this is the on-demand entry the finish handler
 // below spawns the instant a run's own shell exits.
 const REAP_FILE = join(dirname(THIS_FILE), "..", "reap", "reap.mjs");
-// LOR-405: beside this file now, same reason as RENDER_FILE above (it speaks this route's
+// beside this file now, same reason as RENDER_FILE above (it speaks this route's
 // own protocol, not a corpus-shared concern) rather than the corpus's shared chat helper it
 // used to be (`src/services/escalation/handoff.mjs` still imports the corpus copy independently).
 const LIBRECHAT_SAY = join(dirname(THIS_FILE), "librechat-say.mjs");
@@ -185,7 +185,7 @@ function freshTenant() {
 
 async function repoMap(identifier = "a repo", caller) {
   const listed = (await runner().listRepos());
-  // LOR-781: a repository added from Settings may be offered to chosen roles only. LOR-940: a personal one to its owners only, and a folder the clone sync is removing to nobody (read per call).
+  // A repository added from Settings may be offered to chosen roles only. A personal one to its owners only, and a folder the clone sync is removing to nobody (read per call).
   const current = freshTenant();
   const leaving = leavingRepos(repoSyncStateFile(HOME));
   return new Map(listed.repos.filter((r) => canUseRepo(current, whoOf(caller), r.name, { leaving })).map((r) => [r.name, { path: r.path }]));
@@ -203,7 +203,7 @@ async function resolveRepo(repo, caller) {
   return entry;
 }
 
-// --- GitHub (LOR-813) ----------------------------------------------------------------------------------------------------------
+// --- GitHub ----------------------------------------------------------------------------------------------------------
 // One GitHub App per installation, each person's own GitHub connected to it from Settings. Everything dispatch does with it is `run-github.mjs`; this file wires it to the
 // run records and the bearer. The Settings service says who may use which repository and holds every secret: nothing here ever holds an app secret or a person's own token.
 let cachedRunGithub = null;
@@ -221,7 +221,7 @@ export function githubRun() {
   }));
 }
 
-// --- Leases on keys (LOR-1149) -----------------------------------------------------------------------------------------------
+// --- Leases on keys -----------------------------------------------------------------------------------------------
 let cachedRunLeases = null;
 /** A run's leases on the keys it holds a grant on (`run-lease.mjs`), through the secrets broker, which is the only holder of a value. Made on first use. */
 export function runLeases() {
@@ -235,7 +235,7 @@ export function runLeases() {
 }
 
 /**
- * The gate store as a run's lease asks use it (LOR-1151): a question opens on the run, in the person's task panel, with the options to tap; it is read until it is answered and closed when it
+ * The gate store as a run's lease asks use it: a question opens on the run, in the person's task panel, with the options to tap; it is read until it is answered and closed when it
  * is. The same store `worker-ask.mjs --gate` uses.
  */
 function runLeaseGates() {
@@ -264,7 +264,7 @@ function runLeaseGates() {
   };
 }
 
-// --- The person's library (LOR-925) ---------------------------------------------------------------------------------------------
+// --- The person's library ---------------------------------------------------------------------------------------------
 let cachedRunLibrary = null;
 /**
  * The skills service as a run reaches it (`run-library.mjs`); null when the tenant has no skills service. The tenant is read as it is at each call, so a service moved to another port in
@@ -318,7 +318,7 @@ export async function listTrackedRepos({ caller } = {}) {
   }
 }
 
-// --- omp must be ready for the person (LOR-730, LOR-1111) ------------------------------------------------------
+// --- omp must be ready for the person ------------------------------------------------------
 // omp is the one coding agent, and every assignment runs in a container of the worker image. An installation with no worker image, or on which omp has no account to spend for the person, refuses the assignment with
 // the sentence that says how to fix it, at reservation, before anything is created (`agent-state.mjs`).
 
@@ -354,7 +354,7 @@ function composeOf(caller) {
 }
 
 /**
- * LOR-811: which plans of the subscription pool `caller` holds a usable account of, on a compose install that serves its agents from it (the proxy on, the agents' bridge known),
+ * Which plans of the subscription pool `caller` holds a usable account of, on a compose install that serves its agents from it (the proxy on, the agents' bridge known),
  * else undefined. The question is the Settings service's own route (`pool-route.mjs`), asked as the person; a reservation reads it more than once, so an
  * answer is kept for a couple of seconds, and a reservation drops what is kept before it asks (`assertAgentReady`). A caller with no identity is the owner.
  */
@@ -371,7 +371,7 @@ function poolHeldOf(current, caller, userId) {
   const route = poolRoute(current);
   const plans = plansHeldSync({ route, person });
   const held = { claude: plans.includes("claude"), codex: plans.includes("codex") };
-  // None usable: does the person hold an account that is not working right now? The refusal says so (LOR-823) instead of saying none is given.
+  // None usable: does the person hold an account that is not working right now? The refusal says so instead of saying none is given.
   if (plans.length === 0) {
     const unavailable = unavailableSentenceSync({ route, person });
     if (unavailable !== null) held.unavailable = unavailable;
@@ -427,7 +427,7 @@ function readRun(identifier, caller) {
   return isMine(record, caller) ? record : null;
 }
 
-// Whose a run is (LOR-637). No `caller` is the host itself (the CLI, the reaper, the escalation service's own
+// Whose a run is. No `caller` is the host itself (the CLI, the reaper, the escalation service's own
 // housekeeping): it sees every run. A caller sees its own runs, and a run with no
 // stamp is the owner's. A run that is not the caller's is
 // answered as one that does not exist, never as a refusal.
@@ -454,7 +454,7 @@ function endedUsage(eventsFile) {
 }
 
 /**
- * What a run that is still going has reported so far (LOR-724): the newest `usage` event of its log, with the newest cost
+ * What a run that is still going has reported so far: the newest `usage` event of its log, with the newest cost
  * the agent ever put on one (a later update may carry the context window and no cost). Null when the log has none. Only a
  * live run is read, at most the dispatch cap of them, so the head's list does not parse every ended run's log each poll;
  * once the run ends its final `usage` is on the record (`endedUsage`) and this is no longer asked.
@@ -470,7 +470,7 @@ function liveUsage(eventsFile) {
   return last ? { costUsd, used: last.used ?? null, size: last.size ?? null } : null;
 }
 
-// LOR-1145: what the head's question stream compares (`escalation/asks-feed.mjs`): one line per live run holding an open plain
+// What the head's question stream compares (`escalation/asks-feed.mjs`): one line per live run holding an open plain
 // question (a `worker-ask` with no gate), so a question reaches the head as fast as a gate does. A record is parsed again only when its
 // file changed (size and mtime), because the stream looks every half second and most run files are not touched between two looks.
 const questionLines = new Map();
@@ -522,7 +522,7 @@ function allRuns(caller) {
 // looking at a list is not the same as repeating what is in it.
 const MAX_RELAYS = 2;
 
-// What a run is blocked on, as one row (LOR-598): the worker's question while it is open, and/or
+// What a run is blocked on, as one row: the worker's question while it is open, and/or
 // the gate the run has pending. `kind` says which surface answers it: `question` (a prose or
 // options question: `answerRunFromHead`, or the model's `answer_run`), `gate` (a named-option choice:
 // the escalation service's `/head/gate`), `handoff` (a screen, one option) and `password` (a typed
@@ -531,7 +531,7 @@ const MAX_RELAYS = 2;
 //
 // Only a LIVE run waits on anything: a worker that timed out, was killed or finished is not
 // listening, so a question or gate it left behind is not shown as something to answer. The gate a
-// live run waits on is always shown (LOR-673): the head's own cards answer every question, so there
+// live run waits on is always shown: the head's own cards answer every question, so there
 // is no switch that hides it.
 function waitingOf(r) {
   if (!LIVE_STATES.has(r.state)) return null;
@@ -549,7 +549,7 @@ function waitingOf(r) {
 }
 
 export function listRuns({ consume = false, forHead = false, caller, conversationId } = {}) {
-  // `conversationId` is the head's read of one conversation's agents (LOR-711): the index, not every file.
+  // `conversationId` is the head's read of one conversation's agents: the index, not every file.
   const runs = conversationId === undefined ? allRuns(caller) : runsOfConversation(conversationId, caller);
   if (consume) {
     for (const r of runs) {
@@ -588,7 +588,7 @@ export function listRuns({ consume = false, forHead = false, caller, conversatio
     startedAt: r.startedAt,
     finishedAt: r.finishedAt ?? null,
     exitCode: r.exitCode ?? null,
-    // Which coding agent the run was given (LOR-616).
+    // Which coding agent the run was given.
     // The head's own reader (`forHead`, the `/head` surface) also needs where the run reports
     // to and, once it is over, what it concluded: the tray shows both without a second call per
     // run. The model's `list_runs` does not carry them, so its rows cost what they cost before.
@@ -596,7 +596,7 @@ export function listRuns({ consume = false, forHead = false, caller, conversatio
   }));
 }
 
-// --- public: a conversation's agents (LOR-711) ----------------------------------
+// --- public: a conversation's agents ----------------------------------
 // What the head's sidebar and its in-conversation chips read: the runs asked for in ONE conversation, counted per
 // conversation, and one run's whole transcript in pages. The ownership rule is the one every read here has
 // (`isMine`): another person's run is not listed, not counted and not readable, and is answered as one that does
@@ -660,7 +660,7 @@ export function runEvents(identifier, { cursor = 0, limit = 200, caller } = {}) 
 }
 
 /**
- * What the head draws as a card when a run starts (LOR-710): the start tools return it as MCP `structuredContent`
+ * What the head draws as a card when a run starts: the start tools return it as MCP `structuredContent`
  * beside their text. Null when the record is not there.
  */
 export function startCard(identifier) {
@@ -683,7 +683,7 @@ export function startCard(identifier) {
 // event log, so it is computed once per run and end time and kept: a poll every few seconds must
 // not re-read every finished run's whole log. Live runs have no report yet, and a run that ended long
 // ago is not in the tray any more. The window is the tray's retention bound for a run nobody opened
-// (seven days, `RECENT_WINDOW_MS` in the head's `useTenantRuns.ts`: keep the two equal, LOR-675).
+// (seven days, `RECENT_WINDOW_MS` in the head's `useTenantRuns.ts`: keep the two equal).
 const REPORT_RECENT_MS = 7 * 24 * 3600_000;
 const REPORT_MAX_CHARS = 4000;
 // Only a report that was read is kept (a failed read or a run with no report yet is read again next
@@ -795,7 +795,7 @@ export function answerRun(identifier, { answer, by = "vera", key = null, caller 
   return { identifier, questionId: question.id, answeredAt: question.answeredAt };
 }
 
-// The same answer, from the head (LOR-598): his tap on a card in the chat, carried by the head's
+// The same answer, from the head: his tap on a card in the chat, carried by the head's
 // own route, never by the model. Three things differ from `answerRun`:
 //   - the caller names the QUESTION it showed (`questionId`), so a tap on a card that has since
 //     been replaced by a newer question answers nothing;
@@ -835,9 +835,9 @@ export function answerRunFromHead(identifier, { questionId, optionIndex, answer,
 }
 const MAX_HEAD_ANSWER_CHARS = 4000;
 
-// --- public: clearing a finished run from the head's list (LOR-675) --------------------------
+// --- public: clearing a finished run from the head's list --------------------------
 // What the head's tray shows of a run that ended is remembered ON THE RUN, per person because a run is one
-// person's (`readRun` answers a run that is not the caller's as one that does not exist, LOR-637): `seenAt`
+// person's (`readRun` answers a run that is not the caller's as one that does not exist): `seenAt`
 // when he opened it, `dismissedAt` when he cleared it. Either takes the run out of the tray's list and the
 // composer chip, on every device he has, because the head reads this record and not its own storage. A run
 // that ended and nobody opened stays listed until the head's retention bound, so a result is never lost
@@ -869,7 +869,7 @@ export function clearFinishedRuns({ caller } = {}) {
   return { ok: true, cleared };
 }
 
-// --- public: what the person does about a run (LOR-1050, LOR-1051) ----------------------------
+// --- public: what the person does about a run ----------------------------
 // Stop it, write to it, run it again, read what it changed. Each is the signed-in person's own tap on their own run (`isMine`: another
 // person's run is answered as one that does not exist, so nothing here can reach it), and each is on the head's surface only: the model
 // reaches dispatch through `/mcp`, which has none of them (`head-run-actions.test.mjs`).
@@ -964,7 +964,7 @@ async function carryOut(record, command, { timeoutMs = 3000 } = {}) {
 }
 
 /**
- * What the person does about one sub-agent of a run that is going (LOR-1116): `steer` sends it a message as its user, `cancel` stops it and leaves the agent and the other sub-agents going.
+ * What the person does about one sub-agent of a run that is going: `steer` sends it a message as its user, `cancel` stops it and leaves the agent and the other sub-agents going.
  * The signed-in person's own tap on their own run, on `/head` only. The supervisor does it with omp's `steer_subagent` and `cancel_subagent` and answers; a sub-agent that already ended
  * is not an error for a stop (`changed: false`), and for a message it is refused in omp's words.
  */
@@ -1094,7 +1094,7 @@ export async function runChanges(identifier, { caller } = {}) {
   }
 }
 
-// --- public: the gate a run is blocked on (LOR-598) ---------------------------------------
+// --- public: the gate a run is blocked on ---------------------------------------
 // A worker's gate (`worker-ask.mjs --gate`, or the supervisor's own question about a permission) is
 // the gate broker's record; this is the run's record of it, so the head can show what the run waits
 // on and the escalation service can tell which run a gate belongs to. One open gate per run: a second
@@ -1297,7 +1297,7 @@ async function internalReserve({ identifier, reason, max, kind = "issue", repo, 
   // wedges the cap forever: measured 2026-09-11, two abandoned dry-run records left the loop at
   // 2/2 with nothing running, and every real dispatch was refused until they were deleted by
   // hand. So the cap counts runs something still supports, and a record that nothing supports
-  // is marked `stale` rather than deleted, because LOR-170's rule is that evidence survives.
+  // is marked `stale` rather than deleted, because the rule is that evidence survives.
   //
   // Three ways a record stops being live, all of them cheap to check inside the lock:
   //   - it was a dry run, which must never occupy a slot a real issue needs
@@ -1370,7 +1370,7 @@ async function internalReserve({ identifier, reason, max, kind = "issue", repo, 
     const entry = await resolveRepo(repo, caller);
     if (!task || !String(task).trim()) throw new Error("an assignment needs a description of the work: nothing to hand an agent");
     worktree = plannedWorktree(basename(entry.path));
-    // LOR-813: a repository the GitHub App covers is used by a person who may push to it, or not at all; refused here with the Settings service's words, before anything is reserved.
+    // A repository the GitHub App covers is used by a person who may push to it, or not at all; refused here with the Settings service's words, before anything is reserved.
     const { github, githubReadOnly } = await guardGithub(caller, entry.path);
     const reserved = (await runner().reserve({ objective: `Ad-hoc task on ${basename(entry.path)}` }));
     runId = reserved.runId;
@@ -1396,10 +1396,10 @@ async function internalReserve({ identifier, reason, max, kind = "issue", repo, 
     identifier, reason: reason ?? null, branch, worktree, runId, dryRun,
     // The conversation this run was asked for in, so its notes and its outcome go back to
     // the thread the owner was in rather than to whichever one happens to be newest when the
-    // run ends (LOR-336). Null for a shell dispatch, which has no thread behind
+    // run ends. Null for a shell dispatch, which has no thread behind
     // them; the inbox route then falls back to the most recent one.
     conversationId: conversationId ?? null,
-    // The agent starts in plan mode and the person approves its plan before it works (LOR-1117): never for a research, which changes nothing.
+    // The agent starts in plan mode and the person approves its plan before it works: never for a research, which changes nothing.
     ...(plan === true && kind !== "research" ? { plan: true } : {}),
     ...stampOf(caller),
     // The person's email beside their id: the agents' relay asks the Settings service which accounts they may spend with both (`run-relay.mjs`), and the
@@ -1423,7 +1423,7 @@ const memorySection = () => {
   }
 };
 
-/** Removes the run's tokens, the memory gate's and the agents' relay's, and ends the leases it holds on keys (LOR-1149): the run ended, failed to start or was reaped. Quiet when there is no tenant to name the directories. */
+/** Removes the run's tokens, the memory gate's and the agents' relay's, and ends the leases it holds on keys: the run ended, failed to start or was reaped. Quiet when there is no tenant to name the directories. */
 function revokeRunTokens(identifier) {
   void runLeases().endRun(identifier);
   try {
@@ -1439,7 +1439,7 @@ function revokeRunTokens(identifier) {
 }
 
 /**
- * LOR-811: what the run is given of the agents' relay, or null when the pool does not serve it. Decided now, as the run starts, through the Settings service's route as the
+ * What the run is given of the agents' relay, or null when the pool does not serve it. Decided now, as the run starts, through the Settings service's route as the
  * run's person (the same question the reservation asked, here asked from where waiting is allowed): a person who holds a usable account of the agent's plan gets the relay and
  * a token of the run's own, and no key of the installation beside it (`worker-runner.mjs`); one who holds none runs on the installation's API key where there is one, and is
  * refused with the sentence that says to get an account given where there is not (the account may have been taken away since the reservation).
@@ -1466,7 +1466,7 @@ export function useApprovalRoute(route) {
 }
 
 /**
- * LOR-1120: how this run's omp is told to ask its person for approval: what they chose in their settings, or the installation's default (`dispatch.approval`), cut to what their role
+ * How this run's omp is told to ask its person for approval: what they chose in their settings, or the installation's default (`dispatch.approval`), cut to what their role
  * allows (`src/tenant/approval.mjs`), as the Settings service answers for the person's signed identity (`approval-route.mjs`), read from the tenant file as it is now so that a
  * role's cap lowered since the person last saved applies to this run. A person the run does not name (a one-user installation that signs nobody) is the owner at the default. Where the
  * Settings service cannot say what the person chose, the run asks for every write and every command (`always-ask`), whatever the default is: not on a mode nobody chose.
@@ -1631,10 +1631,10 @@ async function internalMaterialize(identifier) {
     }
   }
   try {
-    // LOR-813: a run on a repository the GitHub App covers is given its channel, its key and its first token (`run-github.mjs`). A token that cannot be made now (the person disconnected
+    // A run on a repository the GitHub App covers is given its channel, its key and its first token (`run-github.mjs`). A token that cannot be made now (the person disconnected
     // since the reservation, the app was removed) fails the start with the Settings service's sentence, before a worktree is cut: a run that cannot push is not started to find out.
     const covered = isResearch || !record.github ? null : await githubRun().runStart(record, { channel: workerChannel(identifier) });
-    // LOR-1152: every run that is not a research run is also given its channel and its own key, so that `vera-lease` can lease it a key it holds a grant on; a covered run has them already.
+    // Every run that is not a research run is also given its channel and its own key, so that `vera-lease` can lease it a key it holds a grant on; a covered run has them already.
     const github = isResearch ? null : covered ?? runLeases().handleFor(record, { channel: workerChannel(identifier) });
     // A research run works in a directory of its own with no repository in it: nothing to branch from, no setup command.
     const created = isResearch
@@ -1677,7 +1677,7 @@ async function internalMaterialize(identifier) {
       log(`MEMORY SETUP FAILED ${identifier}: ${String(e.message || e).slice(0, 200)}`);
     }
     const relay = await runRelayFor({ record, identifier });
-    // LOR-925: the library of the person the run is for (the skills given to their coding agents, and their rules), as the skills service answers for the signed identity of that person alone.
+    // The library of the person the run is for (the skills given to their coding agents, and their rules), as the skills service answers for the signed identity of that person alone.
     // A research run has no repository and is given none, as it is given no product skills. Losing it loses the library and nothing else, as the channel and the memory above do.
     let library = null;
     if (offersLibrary(record.kind ?? "issue")) {
@@ -1687,7 +1687,7 @@ async function internalMaterialize(identifier) {
         log(`LIBRARY SETUP FAILED ${identifier}: ${String(e.message || e).slice(0, 200)}`);
       }
     }
-    // What omp is configured with (LOR-1125): the installation's settings as the file holds them now, so a change in Settings is what the next run starts with.
+    // What omp is configured with: the installation's settings as the file holds them now, so a change in Settings is what the next run starts with.
     const agent = ompSettingsOf(freshTenant());
     const approval = isResearch ? null : await approvalFor({ ...record, identifier });
     const started = (await runner().startWorker({
@@ -1704,7 +1704,7 @@ async function internalMaterialize(identifier) {
       ...(library ? { library } : {}),
       agent,
       eventsFile,
-      // What the head asks of the supervisor while the run works (a note to the agent, a sub-agent to stop), and whether the agent plans first (LOR-1116, LOR-1117).
+      // What the head asks of the supervisor while the run works (a note to the agent, a sub-agent to stop), and whether the agent plans first.
       controlFile: controlPathOf(eventsFile),
       ...(record.plan === true && !isResearch ? { plan: true } : {}),
       observer: OBSERVER_FILE,
@@ -1729,11 +1729,11 @@ async function internalMaterialize(identifier) {
     await addComment(`Dispatched from Vera.\n\nWorktree: \`${worktree.path}\`\nBranch: \`${branch}\`\n\nI will comment again with the evidence when the PR is up.`);
     log(`MATERIALIZED ${identifier} (${record.kind ?? "issue"}) -> ${isResearch ? `scratch ${worktree.path}` : record.repoName} supervisor=${started.handle}${isResearch ? "" : ` branch=${branch}`}`);
 
-    // The start, in the chat, for the same reason the end is there (LOR-334): without it the first thing he hears
+    // The start, in the chat, for the same reason the end is there: without it the first thing he hears
     // about a twenty-minute run is that it finished. A run started from a conversation already shows its start there,
-    // as the launch card the head draws from the start tool's `structuredContent` and keeps live (LOR-713), so a
+    // as the launch card the head draws from the start tool's `structuredContent` and keeps live, so a
     // text note with the identifier beside it would say the same thing twice: only a run with no conversation (one
-    // started from a shell) still gets the note, which the head keeps in the agents panel (LOR-671).
+    // started from a shell) still gets the note, which the head keeps in the agents panel.
     //
     // Quiet on failure and after the record is written: a chat that is down must not stop a
     // run that is otherwise working.
@@ -1832,7 +1832,7 @@ export function chatTargetOf(identifier) {
   return readRun(identifier)?.conversationId ?? null;
 }
 
-/** Puts an artifact the run published on the run's own record (LOR-731), which is where the head's card for the run reads it. Never throws past a missing run. */
+/** Puts an artifact the run published on the run's own record, which is where the head's card for the run reads it. Never throws past a missing run. */
 export function noteRunArtifact(identifier, { slug, title }) {
   const record = readRun(identifier);
   if (!record) return false;
@@ -1848,7 +1848,7 @@ export function workerGateLabels() {
 }
 
 /**
- * The user a run is stamped with (LOR-637), or null for a run that has none (the owner's). What a run does on its own behalf (a push, a gate, a chat line) goes
+ * The user a run is stamped with, or null for a run that has none (the owner's). What a run does on its own behalf (a push, a gate, a chat line) goes
  * to this user and nobody else.
  */
 export function runUserOf(identifier) {
@@ -1860,7 +1860,7 @@ export function callerOwnsRun(identifier, caller) {
   return readRun(identifier, caller) !== null;
 }
 
-// The two writes a worker makes on its own card (LOR-608), through the tracker
+// The two writes a worker makes on its own card, through the tracker
 // and the run's own record: identity is the run, so a worker cannot touch another issue, and an
 // ad-hoc task has no card to touch. Never throw past a missing issue: they answer `{ ok }`.
 function issueRunOf(identifier) {
@@ -1897,7 +1897,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 // matching what filing an issue by hand in Linear's own UI defaults to.
 const PRIORITY = { none: 0, urgent: 1, high: 2, medium: 3, low: 4 };
 
-// Every issue this tool files belongs to Vera's OWN backlog (LOR-454: it exists to
+// Every issue this tool files belongs to Vera's OWN backlog (it exists to
 // grow Vera's own product tracker from chat, not an arbitrary repo's), so the project/
 // milestone default and the repo label below come from the tenant's `dispatch.linearInitiative`
 // and `dispatch.linearRepoLabel`, regardless of which repo the resulting work actually touches.
@@ -1997,7 +1997,7 @@ async function resolveOpenMilestoneId(projectId, milestone) {
 }
 
 // --- public: createIssue ------------------------------------------------------
-// LOR-454: the gap `dispatch_issue` left is creation, not dispatch -- it can only start a
+// The gap `dispatch_issue` left is creation, not dispatch -- it can only start a
 // worker on an issue that already exists. This is the tool that lets Vera file that
 // issue itself instead of falling back to the raw Linear MCP server's `save_issue`, which
 // accepts an issue missing a project, a milestone or a priority; this one refuses to.
@@ -2045,7 +2045,7 @@ export async function createIssue({
   if (!created.issueCreate.success) throw new Error(`createIssue: Linear refused to create "${title}"`);
   const issue = created.issueCreate.issue;
 
-  // Same thread convention every other dispatch surface uses (LOR-336): store the calling
+  // Same thread convention every other dispatch surface uses: store the calling
   // conversation on the issue so a later resume (or startNow, right below) lands in it.
   await syncIssueThread(issue.identifier, conversationId);
 
@@ -2076,7 +2076,7 @@ if (process.argv[1] === THIS_FILE) {
     // and no issue to watch, so its end is the only honest end-of-run signal, and a Linear run
     // that did NOT end on its own (it failed, was cancelled, was not signed in) is marked failed
     // so it stops holding a slot nothing is working on; a Linear run that did is closed by
-    // reapFinished after a merged PR. The third (LOR-325) is what turns "reaped by the next hourly
+    // reapFinished after a merged PR. The third is what turns "reaped by the next hourly
     // cron" into "reaped now": handed off to a short-lived, detached follow-up rather than done
     // inline here.
     const identifier = process.argv[3];
@@ -2091,7 +2091,7 @@ if (process.argv[1] === THIS_FILE) {
         writeRunAtomic(identifier, {
           ...cur,
           ...(ending ? { state: exitCode === 0 ? "finished" : "failed", exitCode, finishedAt: endedAt } : {}),
-          // What the agent reported using, on the record too (LOR-710): the head's list and the ledger read it from here.
+          // What the agent reported using, on the record too: the head's list and the ledger read it from here.
           ...(usage ? { usage } : {}),
           updatedAt: endedAt,
         });
@@ -2128,7 +2128,7 @@ if (process.argv[1] === THIS_FILE) {
       } catch {
         report = "";
       }
-      // LOR-460: `report` is the worker's own free-text final answer, never seen by a model,
+      // `report` is the worker's own free-text final answer, never seen by a model,
       // so it defaults to English regardless of the tenant's language. Best-effort only: any
       // A thrown error keeps the original English `report`,
       // matching this handler's own quiet-on-chat-failure philosophy around `sayQuietly`
@@ -2144,12 +2144,12 @@ if (process.argv[1] === THIS_FILE) {
       const notice = finishNotice({ strings, kind: cur.kind ?? "issue", identifier, exitCode, outcome, elapsed, subject, failure, report });
       /** Back into the thread the run was asked for in, not into whichever one is newest
        * when it ends: an hour of other conversations can pass while a worker runs, and the
-       * outcome belongs next to the request (LOR-336). Null for a run started outside the chat: the
-       * head then keeps the note in the tasks panel and never writes it into another thread (LOR-671). */
+       * outcome belongs next to the request. Null for a run started outside the chat: the
+       * head then keeps the note in the tasks panel and never writes it into another thread. */
       const said = await sayQuietly({ text: notice.text, ...(notice.preview ? { preview: notice.preview } : {}), from: identifier, run: identifier, conversationId: cur.conversationId ?? null, userId: cur.userId ?? null });
       if (!said.ok) log(`CHAT ANNOUNCE FAILED ${identifier}: ${said.error}`);
 
-      // Kick the same cleanup the hourly cron runs, right on this transition (LOR-325).
+      // Kick the same cleanup the hourly cron runs, right on this transition.
       // If this run is not actually eligible (unpushed commits, issue not yet Done, PR not
       // yet merged), reapNow leaves it exactly as reapFinished/reapTasks already would from
       // the cron path, for that pass to reconsider later; this never re-decides anything.

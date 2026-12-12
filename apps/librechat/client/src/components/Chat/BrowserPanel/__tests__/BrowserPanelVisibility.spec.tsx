@@ -261,7 +261,7 @@ function expectUnchanged() {
   expect(screen.getByRole('tablist')).toBeTruthy();
 }
 
-describe('a hidden page changes nothing the person sees (LOR-1157)', () => {
+describe('a hidden page changes nothing the person sees', () => {
   it('during a turn: capture stops, the panel and its content stay, and the return shows no loader', async () => {
     mount();
     await step(() => send('activity', feedPayload(false)));

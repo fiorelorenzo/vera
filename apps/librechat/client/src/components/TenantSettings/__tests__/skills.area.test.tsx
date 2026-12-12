@@ -256,7 +256,7 @@ describe('the Skills area', () => {
   });
 });
 
-describe('every skill, by origin (LOR-727)', () => {
+describe('every skill, by origin', () => {
   const section = (name: string) => screen.getByRole('region', { name });
 
   it('groups the rows by where they come from, each with who uses it', () => {
@@ -336,7 +336,7 @@ describe('the skill editor', () => {
     );
   });
 
-  it('offers "Also for coding agents", off for a new skill, and sends what was chosen (LOR-923)', () => {
+  it('offers "Also for coding agents", off for a new skill, and sends what was chosen', () => {
     openWriter();
     const box = screen.getByRole('checkbox', { name: 'Also for coding agents' });
     expect(box).not.toBeChecked();

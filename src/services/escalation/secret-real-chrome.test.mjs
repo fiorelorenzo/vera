@@ -1,4 +1,4 @@
-// LOR-522 against the real thing: the real escalation server, the real shim, the real
+// The typed-password flow against the real thing: the real escalation server, the real shim, the real
 // chrome-devtools-mcp and a real headless Chrome, with the MODEL played as an adversary. Every
 // attack here was reproduced against an earlier version of this feature by one of its two reviews.
 //
@@ -176,7 +176,7 @@ async function boot(t, { shimEnv = {} } = {}) {
   writeFileSync(keyFile, `${GATE_KEY}\n`, { mode: 0o600 });
   const idKeyFile = join(home, "identity.key");
   writeFileSync(idKeyFile, `${ID_KEY}\n`, { mode: 0o600 });
-  // The server listens on port 0 and says which port it got (LOR-966); the portal's redirects read `escPort` when they are asked.
+  // The server listens on port 0 and says which port it got; the portal's redirects read `escPort` when they are asked.
   const { child: server, port, base, output } = await startListeningServer({
     script: join(HERE, "server.mjs"),
     portEnv: "ESCALATION_PORT",

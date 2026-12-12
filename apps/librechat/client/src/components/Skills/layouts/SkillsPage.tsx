@@ -45,7 +45,7 @@ const tabOf = (value: string | null): SkillTab =>
   (SKILL_TABS as readonly string[]).includes(value ?? '') ? (value as SkillTab) : 'mine';
 
 /**
- * The Skill page on the shared frame (LOR-1059, LOR-1079): title and one line, five origin tabs and Modifiche with its count of what is not seen, the
+ * The Skill page on the shared frame: title and one line, five origin tabs and Modifiche with its count of what is not seen, the
  * destinations as chips, a gridded list (cards on a phone) with the pinned rules above it, and the skill that is open in a side panel. Which tab,
  * and which skill, are in the address, so a link opens the same page.
  */

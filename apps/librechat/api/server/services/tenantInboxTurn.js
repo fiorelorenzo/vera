@@ -2,7 +2,7 @@ const { logger } = require('@librechat/data-schemas');
 
 /**
  * Product patch: where an inbox post lands relative to the turn it interrupted (docs/head/notifications.md,
- * "The inbox: an announcement is never a sibling of an answer", LOR-655).
+ * "The inbox: an announcement is never a sibling of an answer").
  *
  * `POST /api/tenant/inbox` chooses the thread's leaf as the new message's parent. While a turn is
  * answering, the leaf is the person's own message: the answer is saved only when the turn ends, so

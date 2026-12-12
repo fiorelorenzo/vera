@@ -69,7 +69,7 @@ export default function useSideNavLinks({
     permissionType: PermissionTypes.AGENTS,
     permission: Permissions.CREATE,
   });
-  /** Product patch (LOR-696): the server's answer for the sections of the rail this person's role lists. */
+  /** Product patch: the server's answer for the sections of the rail this person's role lists. */
   const { sees } = useTenantSections();
 
   const { agentsConfig } = useGetAgentsConfig({ endpointsConfig });
@@ -134,7 +134,7 @@ export default function useSideNavLinks({
     }
 
     // LibreChat's own memories panel (and its "use memory" toggle) is not drawn: this product has ONE memory, Hindsight's
-    // /memory page (LOR-729). The upstream panel stays in the tree so a merge of upstream stays a merge.
+    // /memory page. The upstream panel stays in the tree so a merge of upstream stays a merge.
 
     if (hasAccessToBookmarks) {
       links.push({
@@ -162,7 +162,7 @@ export default function useSideNavLinks({
     }
 
     // LibreChat's own MCP builder panel is not drawn: people add and manage their connectors in the Connections section of
-    // Impostazioni (/settings?area=my-connections, LOR-838, LOR-1078). The upstream panel stays in the tree so a merge of upstream stays a merge.
+    // Impostazioni (/settings?area=my-connections). The upstream panel stays in the tree so a merge of upstream stays a merge.
 
     if (includeHidePanel && hidePanel) {
       links.push({

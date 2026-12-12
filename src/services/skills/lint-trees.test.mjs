@@ -1,4 +1,4 @@
-// LOR-630: the one lint for the product's three skill trees. The first test is the gate itself: the
+// The one lint for the product's three skill trees. The first test is the gate itself: the
 // trees as committed must be clean, so `pnpm test` fails on a bad product skill the way
 // `pnpm run check` does.
 import { test } from "node:test";

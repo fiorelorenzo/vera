@@ -196,7 +196,7 @@ test("a research run answers allow or deny from its own guards and never asks th
   } finally { r.cleanup(); }
 });
 
-// --- omp's own approval, answered by the person (LOR-1120) --------------------------------------------------------------
+// --- omp's own approval, answered by the person --------------------------------------------------------------
 
 const ASKING = { mode: "always-ask" };
 const ask = (id, name, input, extra = {}) => ({ call: { id, name, input, ...extra } });
@@ -288,13 +288,13 @@ test("under never ask nothing is asked, but a push to main is refused all the sa
     ask("p3", "bash", { command: "git push --force origin master" }),
     ask("p4", "bash", { command: "gh pr merge 5 --squash" }),
     ask("p5", "read", { path: "~/.ssh/id_ed25519" }),
-    ask("p6", "bash", { command: "git push origin lor/lor-9" }, { output: "pushed" }),
+    ask("p6", "bash", { command: "git push origin lor/eng-9" }, { output: "pushed" }),
     ask("p7", "bash", { command: "pnpm test" }, { output: "ok" }),
-  ]] }, { gateBroker: broker, approval: { mode: "yolo", ask: [], allow: [] }, cfg: { cwd: f.wt, branch: "lor/lor-9" } });
+  ]] }, { gateBroker: broker, approval: { mode: "yolo", ask: [], allow: [] }, cfg: { cwd: f.wt, branch: "lor/eng-9" } });
   try {
     assert.equal(broker.gates.size, 0, "never ask means nothing is put to the owner");
     const outcome = (id) => new RegExp(`call:${id}:(ran|blocked: [^]*?)(?=call:|$)`).exec(said(r))[1];
-    for (const id of ["p1", "p2", "p3"]) assert.match(outcome(id), /^blocked: .*not this run's branch lor\/lor-9/, id);
+    for (const id of ["p1", "p2", "p3"]) assert.match(outcome(id), /^blocked: .*not this run's branch lor\/eng-9/, id);
     assert.match(outcome("p4"), /^blocked: gh pr merge/);
     assert.match(outcome("p5"), /^blocked: .*credentials/);
     assert.equal(outcome("p6"), "ran", "the run's own branch is the one thing a push may name");
@@ -478,7 +478,7 @@ test("an observer sees every event as it is written; one that throws does not hu
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-// LOR-637: the permission question of a run is the run's person's, and only when the run has one.
+// The permission question of a run is the run's person's, and only when the run has one.
 test("a permission question takes the run's stamp (two people's runs raise two people's gates), and an unstamped run's carries none", async () => {
   const script = [[ask("p9", "bash", { command: "pnpm test" })]];
   const stamped = fakeBroker(ALLOW_LABEL);
@@ -491,7 +491,7 @@ test("a permission question takes the run's stamp (two people's runs raise two p
   } finally { a.cleanup(); b.cleanup(); }
 });
 
-// LOR-710: the log of one run is bounded as a whole, and what matters at the end survives the bound.
+// The log of one run is bounded as a whole, and what matters at the end survives the bound.
 test("past eventsMaxBytes one truncated marker is written, then only permission, usage, the final answer and the end", async () => {
   const big = { command: `echo ${"x".repeat(400)}` };
   const tools = Array.from({ length: 30 }, (_, i) => ({ tool: { id: `t${i}`, input: big, output: "ok" } }));
@@ -540,7 +540,7 @@ test("the writer does not count a dropped event, and a reopened file keeps its b
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-// LOR-710: the usage of the run: input is what the cache did not serve, the cache is on top.
+// The usage of the run: input is what the cache did not serve, the cache is on top.
 test("usage: input is what the cache did not serve, the cache is on top, the model is the agent's own", async () => {
   const r = await run({ model: "claude-opus-9", tokens: { input: 100, output: 7, total: 152, cacheRead: 40, cacheWrite: 5 }, scripts: [[{ msg: "ok" }]] });
   try {
@@ -614,7 +614,7 @@ test("a run with no worker image ends as an error without starting an agent: not
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("a research run in a container of its own starts: the scratch directory and its gate are its only mounts of the host besides the sockets, and a worktree run with no record of its git directory still does not (LOR-817)", async () => {
+test("a research run in a container of its own starts: the scratch directory and its gate are its only mounts of the host besides the sockets, and a worktree run with no record of its git directory still does not", async () => {
   const dir = mkdtempSync(join(tmpdir(), "supervisor-ctr-"));
   try {
     const container = { image: "vera-worker:dev", network: "vera-agents", tenantId: "t", sockets: "/srv/vera/run/sockets/agents" };
@@ -641,7 +641,7 @@ test("a research run in a container of its own starts: the scratch directory and
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("a run with a route-out network is started behind its own egress sidecar: made before any agent, its address given to every container of the run, stopped when the run ends (LOR-1170)", async () => {
+test("a run with a route-out network is started behind its own egress sidecar: made before any agent, its address given to every container of the run, stopped when the run ends", async () => {
   const dir = mkdtempSync(join(tmpdir(), "supervisor-egress-"));
   try {
     const container = { image: "vera-worker:dev", network: "vera-agent-runs", tenantId: "t", sockets: "/srv/vera/run/sockets/agents", egress: { network: "vera-agents" } };
@@ -663,7 +663,7 @@ test("a run with a route-out network is started behind its own egress sidecar: m
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("a run whose egress sidecar does not start does not start: no agent, an error that says why, and nothing left running (LOR-1170)", async () => {
+test("a run whose egress sidecar does not start does not start: no agent, an error that says why, and nothing left running", async () => {
   const dir = mkdtempSync(join(tmpdir(), "supervisor-egress-"));
   try {
     const container = { image: "vera-worker:dev", network: "vera-agent-runs", tenantId: "t", sockets: "/srv/vera/run/sockets/agents", egress: { network: "vera-agents" } };
@@ -675,7 +675,7 @@ test("a run whose egress sidecar does not start does not start: no agent, an err
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-// --- sub-agents (LOR-1116) ---------------------------------------------------------------------------------------------------------------------------------
+// --- sub-agents ---------------------------------------------------------------------------------------------------------------------------------
 
 /** What a run that fans out to three sub-agents does: they start, report, and end; `stop` holds the turn until the person stops one of them. */
 const fanOut = (middle = [], tail = []) => [[
@@ -811,7 +811,7 @@ test("a request is carried out once, in the order it was written, and an empty n
   } finally { r.cleanup(); }
 });
 
-// --- a plan the person approves (LOR-1117) -----------------------------------------------------------------------------------------------------------
+// --- a plan the person approves -----------------------------------------------------------------------------------------------------------
 
 const proposal = (id, title = "split-the-parser") => ({ gate: { id, tool: "propose", input: { title }, plan: { title, text: "# Split the parser\n\n1. Move the tokenizer.\n2. Add tests." } } });
 
@@ -913,7 +913,7 @@ test("a propose call in a run that is not in plan mode is an ordinary call: no p
   } finally { r.cleanup(); }
 });
 
-// --- a question of the agent's own (LOR-1117) --------------------------------------------------------------------------------------------------------
+// --- a question of the agent's own --------------------------------------------------------------------------------------------------------
 
 /** What the agent was answered with: the fake writes the reply to the dialog as a message. */
 const dialogReply = (r) => JSON.parse(r.events.find((e) => e.type === "message" && e.text.startsWith("dialog:")).text.slice("dialog:".length));
@@ -1005,7 +1005,7 @@ test("two questions that arrive together are asked one after the other: the run'
   } finally { r.cleanup(); }
 });
 
-// --- the gate store keeps what the person has not answered (LOR-1117) ---------------------------------------------------------------------------------
+// --- the gate store keeps what the person has not answered ---------------------------------------------------------------------------------
 
 test("a plan waiting for the person is a file in the gate store: a new broker over the same directory (a restarted service) still lists it whole, and the person's answer reaches the run", async () => {
   const gatesDir = mkdtempSync(join(tmpdir(), "gates-"));
@@ -1044,7 +1044,7 @@ test("an ask waiting for the person survives the same restart, with its form, an
   } finally { rmSync(gatesDir, { recursive: true, force: true }); }
 });
 
-// --- the approval prompt beside the plan and ask gates (LOR-1120, LOR-1117) -------------------------------------------------
+// --- the approval prompt beside the plan and ask gates -------------------------------------------------
 
 test("a person's approval mode asks about commands only: a plan, an agent's form and a command arriving in one run each go to their own gate, and none is taken for another", async () => {
   const broker = fakeBroker((n, args) => (args.kind === "plan" ? planResolution({ action: "approve" }) : args.kind === "ask" ? askResolution({ data: { choice: "a" } }) : ALLOW_LABEL));

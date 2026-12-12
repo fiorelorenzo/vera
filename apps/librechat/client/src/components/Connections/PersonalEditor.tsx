@@ -27,7 +27,7 @@ type Props = {
 };
 
 /**
- * What a person can change about a connector of their own: the voices that use it (LOR-839), which of its actions ask first, its key, and
+ * What a person can change about a connector of their own: the voices that use it, which of its actions ask first, its key, and
  * removing it. The voices and the actions are saved with one button (one change, to the person's own route); the key and the removal go at once.
  */
 export function PersonalEditor({

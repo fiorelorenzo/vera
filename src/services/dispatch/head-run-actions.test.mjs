@@ -1,4 +1,4 @@
-// LOR-1050, LOR-1051: what a person does about their own agent from the head: stop it, write to it, give it again, read what it changed. Contracts:
+// What a person does about their own agent from the head: stop it, write to it, give it again, read what it changed. Contracts:
 //   - each action is the signed-in person's, on their own run: another person's run is answered as one that does not exist and nothing of it changes;
 //   - a stop ends the supervisor's turn (SIGTERM), is idempotent, closes a run whose process is already gone, and refuses one that is not going or has not started;
 //   - a note is the person's own, delivered to the worker like Vera's, idempotent by key, refused once the run is over;
@@ -189,7 +189,7 @@ test("a retry the reservation refuses says why in the reservation's own words an
 // --- what a run changed -------------------------------------------------------------------------------------
 
 test("a finished task's changes are the whole branch by file, with each patch, counts and the pull request's state", async () => {
-  const { repo, wt } = realWorktree("lor-9");
+  const { repo, wt } = realWorktree("eng-9");
   writeFileSync(join(wt, "a.txt"), "1\n2\n3\n");
   writeFileSync(join(wt, "b.txt"), "new\n");
   git(wt, "add", "-A");
@@ -199,12 +199,12 @@ test("a finished task's changes are the whole branch by file, with each patch, c
   git(wt, "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "-m", "three");
   const probed = [];
   dispatch.usePullRequestProbe(async (url) => { probed.push(url); return { state: "MERGED", isDraft: false }; });
-  writeRun("task-diff", alice, { state: "finished", exitCode: 0, repoPath: repo, worktree: wt, branch: "lor/lor-9", pullRequest: { number: 7, url: "https://github.com/acme/app/pull/7", openedAt: "2026-10-15T10:04:00.000Z" } });
+  writeRun("task-diff", alice, { state: "finished", exitCode: 0, repoPath: repo, worktree: wt, branch: "lor/eng-9", pullRequest: { number: 7, url: "https://github.com/acme/app/pull/7", openedAt: "2026-10-15T10:04:00.000Z" } });
 
   const out = await dispatch.runChanges("task-diff", { caller: alice });
 
   assert.equal(out.ok, true);
-  assert.deepEqual([out.branch, out.base, out.source, out.truncated], ["lor/lor-9", "main", "git", false]);
+  assert.deepEqual([out.branch, out.base, out.source, out.truncated], ["lor/eng-9", "main", "git", false]);
   assert.deepEqual(out.files.map((f) => [f.path, f.status, f.added, f.removed]), [["a.txt", "M", 3, 0], ["b.txt", "A", 1, 0]]);
   assert.match(out.files[0].patch, /\+2\n\+3\n\+4/);
   assert.deepEqual([out.pullRequest.number, out.pullRequest.state, out.pullRequest.draft], [7, "merged", false]);
@@ -212,19 +212,19 @@ test("a finished task's changes are the whole branch by file, with each patch, c
 });
 
 test("once the worktree is gone the branch is read from the repository, and a branch that is gone too is said so", async () => {
-  const { repo, wt } = realWorktree("lor-10");
+  const { repo, wt } = realWorktree("eng-10");
   writeFileSync(join(wt, "c.txt"), "c\n");
   git(wt, "add", "-A");
   git(wt, "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "-m", "c");
   git(repo, "worktree", "remove", "--force", wt);
   dispatch.usePullRequestProbe(async () => ({ state: "OPEN", isDraft: true }));
-  writeRun("task-nowt", alice, { state: "finished", exitCode: 0, repoPath: repo, worktree: wt, branch: "lor/lor-10", pullRequest: { number: 8, url: "https://github.com/acme/app/pull/8" } });
+  writeRun("task-nowt", alice, { state: "finished", exitCode: 0, repoPath: repo, worktree: wt, branch: "lor/eng-10", pullRequest: { number: 8, url: "https://github.com/acme/app/pull/8" } });
 
   const out = await dispatch.runChanges("task-nowt", { caller: alice });
   assert.deepEqual(out.files.map((f) => [f.path, f.status]), [["c.txt", "A"]]);
   assert.deepEqual([out.pullRequest.state, out.pullRequest.draft], ["open", true]);
 
-  git(repo, "branch", "-D", "lor/lor-10");
+  git(repo, "branch", "-D", "lor/eng-10");
   const gone = await dispatch.runChanges("task-nowt", { caller: alice });
   assert.deepEqual([gone.ok, gone.code], [false, "gone"]);
   assert.equal(gone.pullRequest.number, 8, "the pull request is still told");
@@ -310,7 +310,7 @@ test("a member with no dispatch capability is turned away at the door of the fou
   assert.equal(readRun("task-http-dan").stopRequestedAt, undefined);
 });
 
-// --- a note to the agent at once, and one sub-agent written to or stopped (LOR-1116) ------------------------------------------------------------------------
+// --- a note to the agent at once, and one sub-agent written to or stopped ------------------------------------------------------------------------
 
 /** The run's own events file, where its supervisor writes what it did, and a stand-in supervisor: this test process reads the control file as the real one does and answers by `answer(request)`. */
 function withSupervisor(identifier, answer) {

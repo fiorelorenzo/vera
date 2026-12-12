@@ -48,7 +48,7 @@ async function openAgentLanding(page: Page, agentId: string) {
     timeout: 15000,
   });
   const main = page.locator('main');
-  /** The head shows no voice description on the new chat screen (LOR-762), so the draft is what marks it as drawn. */
+  /** The head shows no voice description on the new chat screen, so the draft is what marks it as drawn. */
   await expect(main.getByRole('textbox', { name: 'Message input' })).toBeVisible({
     timeout: 30000,
   });

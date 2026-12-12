@@ -1,4 +1,4 @@
-// LOR-1149: where the sealed file of a machine key (`secrets:` entry with a `file`) is, and what binds its envelope to its name. Shared by the Settings service, which seals a
+// Where the sealed file of a machine key (`secrets:` entry with a `file`) is, and what binds its envelope to its name. Shared by the Settings service, which seals a
 // value into it, and the secrets broker, which is the only code that opens it to hand the value out (`src/services/secrets-broker`).
 import { resolve, sep } from "node:path";
 import { credentialAad } from "./vault.mjs";

@@ -1,4 +1,4 @@
-// LOR-529: the only Docker this package knows how to do, and the confinement it applies.
+// The only Docker this package knows how to do, and the confinement it applies.
 //
 // Shelled out to the `docker` CLI rather than a client library: the repo already reaches every
 // other substrate this way, and the verbs needed are a handful. There is no passthrough here
@@ -22,7 +22,7 @@ export const PROFILE_LABEL = "com.vera.browser.profile";
 // A hash of everything about the instance that, if it changed, means the running container is
 // not what this configuration asks for: the image id, the credential digest and every flag.
 export const SPEC_LABEL = "com.vera.browser.spec";
-// LOR-765: a profile made from Settings is its profile volume and nothing else on disk: these three labels on that volume are the whole record of
+// A profile made from Settings is its profile volume and nothing else on disk: these three labels on that volume are the whole record of
 // it (that it was made, the loopback port it answers on, and the one line its maker gave for it), so every process that reaches the daemon sees
 // the same profiles and there is no second place that can disagree.
 export const CREATED_LABEL = "com.vera.browser.created";
@@ -91,7 +91,7 @@ const labelFlags = (labels) => Object.entries(labels).flatMap(([k, v]) => ["--la
  *   --pids-limit / --memory   a runaway page is that instance's problem, not the box's;
  *                             --memory-swap equal to --memory means no swap either
  *   --shm-size                Chrome crashes on Docker's 64 MB default /dev/shm
- *   --network <internal>      the container's ONLY network is an `--internal` one (LOR-544): no
+ *   --network <internal>      the container's ONLY network is an `--internal` one: no
  *                             route out, so a raw socket fails at the kernel. It publishes no
  *                             port itself; the egress sidecar pipes the loopback port to it
  *   --dns 192.0.2.1           an unroutable resolver (RFC 5737), so a daemon that forwards an

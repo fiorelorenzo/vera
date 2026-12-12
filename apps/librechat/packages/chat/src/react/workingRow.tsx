@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
- * Where the elapsed time of a working answer is drawn (LOR-1110). `MessageRow` (this package) provides it around the answer's body and footer. The
+ * Where the elapsed time of a working answer is drawn. `MessageRow` (this package) provides it around the answer's body and footer. The
  * working row (`WorkingRow`) registers the element its line keeps for the time; while one is registered, the row's footer timer
  * draws its reading there instead of under the message, so the time appears once, on the status line. Tiny and react-only: the
  * row itself loads lazily with the activity store, the context must not.

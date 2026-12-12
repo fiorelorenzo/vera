@@ -1,4 +1,4 @@
-"""The hosted Telegram accounts of an installation, one telegram-mcp process each (LOR-937).
+"""The hosted Telegram accounts of an installation, one telegram-mcp process each.
 
 Runs as the entrypoint of the `telegram-mcp` compose service, inside the telegram-mcp image, with the rendered `telegram/accounts.json`:
 

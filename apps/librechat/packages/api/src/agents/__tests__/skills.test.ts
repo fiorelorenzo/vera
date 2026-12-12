@@ -582,7 +582,7 @@ describe('resolveAgentScopedSkillIds', () => {
     });
   });
 
-  describe('personal skills (LOR-708)', () => {
+  describe('personal skills', () => {
     const voice = (skills: string[]) => persistedAgent(skills, true, SkillsScope.selected);
 
     it("adds the person's own skills to a voice's selected allowlist, and nothing else outside it", () => {
@@ -631,7 +631,7 @@ describe('resolveAgentScopedSkillIds', () => {
     });
   });
 
-  describe("a person's library skills reach the voices they name (LOR-920)", () => {
+  describe("a person's library skills reach the voices they name", () => {
     let root: string;
     let ids: Record<string, Types.ObjectId>;
     const savedVoices = process.env.TENANT_VOICE_AGENTS;

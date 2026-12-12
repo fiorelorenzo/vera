@@ -455,7 +455,7 @@ describe('GateAsk', () => {
   });
 });
 
-describe('GateAsk, a lease’s question (LOR-1151)', () => {
+describe('GateAsk, a lease’s question', () => {
   const lease = (over: Partial<GateAskModel> = {}) =>
     gate({
       question: 'The run asks to use the key "team-ssh" for the host prod.example.com. Allow it?',
@@ -465,7 +465,7 @@ describe('GateAsk, a lease’s question (LOR-1151)', () => {
         type: 'ssh-key',
         class: 'shared',
         scope: 'host:prod.example.com',
-        asker: 'LOR-1149',
+        asker: 'ENG-1149',
       },
       ...over,
     });
@@ -477,7 +477,7 @@ describe('GateAsk, a lease’s question (LOR-1151)', () => {
     expect(facts).toContain('team-ssh');
     expect(facts).toContain('ssh-key · shared');
     expect(facts).toContain('host prod.example.com');
-    expect(facts).toContain('LOR-1149');
+    expect(facts).toContain('ENG-1149');
     expect(screen.queryByTestId('ask-gate-question')).toBeNull();
     expect([0, 1, 2].map((i) => screen.getByTestId(`ask-gate-option-${i}`).textContent)).toEqual([
       'Allow once',

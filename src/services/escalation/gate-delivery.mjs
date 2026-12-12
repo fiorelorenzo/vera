@@ -1,4 +1,4 @@
-// LOR-585, LOR-673: how a pending gate reaches the owner's phone. The question goes out as a Web Push to
+// How a pending gate reaches the owner's phone. The question goes out as a Web Push to
 // every subscribed device and a tap opens the installed app on the question, inside the head, where it is
 // answered by the signed-in session (`head-gate-route.mjs`, `head-ask-route.mjs`). Nothing here mints a link,
 // a token or an address of another origin: the push carries a path of the app (`push-path.mjs`), so there is
@@ -9,13 +9,13 @@
 //     (`/c/new?task=<run>` when the run has no conversation);
 //   - a password request: `/c/new?browser=<profile>&ask=<gateId>`, the browser panel on the request;
 //   - a screen handoff: whatever `handoffPath` says (the browser panel with its screen control open);
-//   - any other gate (no run, one the run's record does not hold, or a choice or a question of a run with no conversation, LOR-1196): `/c/new?ask=<gateId>`, the question card.
+//   - any other gate (no run, one the run's record does not hold, or a choice or a question of a run with no conversation): `/c/new?ask=<gateId>`, the question card.
 import { plainPreview } from "../../render/chat-strings.mjs";
 import { appPath } from "../../shared/push-path.mjs";
 import { gateTag, runTag } from "../../shared/push-tags.mjs";
 
-/** The question as a notification line: its first paragraph (the details below it are for the card,
- * LOR-590), as plain text, with every address removed. */
+/** The question as a notification line: its first paragraph (the details below it are for the card),
+ * as plain text, with every address removed. */
 export function previewOf(question) {
   const lead = String(question ?? "").trim().split(/\n[ \t]*\n/)[0];
   const text = lead.replace(/https?:\/\/\S+/g, "").replace(/\s*(?:->|→)\s*$/gm, "");
@@ -41,7 +41,7 @@ export const HANDOFF_LINK_GRACE_MS = 30_000;
  * @param {() => number} [deps.now]
  */
 export function createGateDelivery({ route, push, from, recordGate = () => {}, askOf = () => null, handoffPath = () => null, browserPanel = () => true, expire = async () => {}, now = Date.now }) {
-  // A push goes to the person the gate is for and to nobody else (LOR-637). Without one (an unstamped gate) the call
+  // A push goes to the person the gate is for and to nobody else. Without one (an unstamped gate) the call
   // has no recipient argument and the transport picks the owner.
   const pushFor = (userId, payload) => (userId ? push(payload, { userId }) : push(payload));
 
@@ -66,7 +66,7 @@ export function createGateDelivery({ route, push, from, recordGate = () => {}, a
     // A gate the person is looking at already (a screen they took from the panel) is recorded as delivered and pushes nothing.
     if (gate.silent === true) return { delivered: true, decisionId: HEAD_DELIVERY, kind: routed.kind, run: routed.run, silent: true, ...(userId ? { userId } : {}) };
     // The run keeps the gate (its id, options and kind) from the moment the service sees it, even when the push
-    // below cannot be sent: the head's task panel reads it from the run (LOR-598). The panel can only answer a gate
+    // below cannot be sent: the head's task panel reads it from the run. The panel can only answer a gate
     // the run's record holds, so the run's path below needs this to have worked (a run that already holds another
     // open gate, or one whose record is gone, gets the question card instead).
     let held = false;
@@ -87,7 +87,7 @@ export function createGateDelivery({ route, push, from, recordGate = () => {}, a
       target = path ? { path, tag: gateTag(gate.id) } : runTarget;
       if (!target) {
         // `handoff.mjs` creates the gate a moment before its record names it, so a young one is retried on the next poll. An older
-        // one belongs to no open handoff (it ended, or it never named a profile) and nobody can ever take that screen (LOR-685).
+        // one belongs to no open handoff (it ended, or it never named a profile) and nobody can ever take that screen.
         const age = now() - Date.parse(gate.createdAt ?? "");
         if (Number.isFinite(age) && age < HANDOFF_LINK_GRACE_MS) throw new Error("this screen handoff names no profile yet, so the push has nowhere to open");
         target = { gone: true, why: "the screen it hands over is not open" };

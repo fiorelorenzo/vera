@@ -1,4 +1,4 @@
-// A person's memory keys (LOR-900): the bearer their own coding agents (omp, Claude Code, Codex), on this machine or another one, present to reach
+// A person's memory keys: the bearer their own coding agents (omp, Claude Code, Codex), on this machine or another one, present to reach
 // that person's archive and nothing else. Made and revoked on the head's memory page, which asks the gate (`gate.mjs`, `/keys/<bank>`) on the
 // person's behalf; the gate is the one holder and the one checker.
 //

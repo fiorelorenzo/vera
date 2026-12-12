@@ -1,5 +1,5 @@
 /**
- * LOR-963: an update's drain waits for the connections open on the head it replaces, and the subscription streams
+ * An update's drain waits for the connections open on the head it replaces, and the subscription streams
  * every open tab holds never end by themselves. On SIGUSR2 the head ends each of them with a normal end of response
  * (`services/tenantStreams.js`); a chat answer stream, which is the work the drain exists for, is left alone, and the head
  * keeps serving.
@@ -198,7 +198,7 @@ describe('the registry', () => {
   it('logs and still handles the signal when the pid file cannot be written', () => {
     const proc = new EventEmitter();
     proc.pid = 1;
-    armDrainSignal({ file: path.join(os.tmpdir(), 'no-such-dir-lor-963', 'head.pid'), proc });
+    armDrainSignal({ file: path.join(os.tmpdir(), 'no-such-dir', 'head.pid'), proc });
     expect(mockLogger.warn).toHaveBeenCalledWith(expect.stringContaining('could not write'));
     expect(proc.listenerCount('SIGUSR2')).toBe(1);
   });
@@ -253,14 +253,14 @@ describe('the head delivering SIGUSR2 to its real subscription routes', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     endSubscriptionStreams();
-    mockListRuns.mockResolvedValue([{ identifier: 'LOR-7', state: 'running' }]);
+    mockListRuns.mockResolvedValue([{ identifier: 'ENG-7', state: 'running' }]);
     mockRunOutput.mockResolvedValue({ output: 'one\ntwo', state: 'running', rows: [] });
   });
 
   it('ends the inbox, browser and run streams normally, releases what they hold, and leaves a chat stream and the head alone', async () => {
     const inbox = open(port, '/api/tenant/inbox/stream');
     const browser = open(port, '/api/tenant/browser/stream?pictures=0');
-    const run = open(port, '/api/tenant/runs/LOR-7/stream');
+    const run = open(port, '/api/tenant/runs/ENG-7/stream');
     const answer = open(port, '/api/agents/chat/stream/abc');
     await until(
       () =>

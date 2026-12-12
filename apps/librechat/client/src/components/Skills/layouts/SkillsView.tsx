@@ -8,7 +8,7 @@ import { PageShell } from '~/components/PageShell';
 import { Loading } from '~/components/Loading';
 import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
 import SkillsPage from './SkillsPage';
-// TENANT-ONLY (LOR-924): the always-on rules, pinned above the list, open in their own page.
+// TENANT-ONLY: the always-on rules, pinned above the list, open in their own page.
 import RulesView from '~/components/Skills/library/RulesView';
 import { RULES_PATH } from '~/components/Skills/library/model';
 

@@ -1,4 +1,4 @@
-// The artifacts store (LOR-649): one directory per artifact under one root, the layout the head's
+// The artifacts store: one directory per artifact under one root, the layout the head's
 // Artifacts page (fork `api/server/services/publishedArtifacts.js`) and the push for a new one
 // (`src/services/escalation/artifacts-watch.mjs`) already read:
 //
@@ -16,14 +16,13 @@
 // segment, and nothing here executes or fetches what an artifact holds. The html is never rendered
 // here; the head serves it inside a sandboxed frame.
 //
-// Whose it is (LOR-637): an artifact carries the `userId` it was published for (the signed identity
+// Whose it is: an artifact carries the `userId` it was published for (the signed identity
 // of the caller, `access.stamp`), and a manifest with none is the owner's, which is how every artifact written before
-// there were several users stays the owner's. It is private by default. The person it belongs to may share it (LOR-759,
-// `share`) with chosen people of the installation or with everyone in it: they find it in their list and open it read only.
+// there were several users stays the owner's. It is private by default. The person it belongs to may share it (// `share`) with chosen people of the installation or with everyone in it: they find it in their list and open it read only.
 // `roleOf` is the one rule every call goes by: owner (writes, answers, shares, closes), reader (reads, records their own
 // opening), or nobody, for whom the artifact is "not found" in every call. A publish over another person's id, or over one
 // that is only shared with the caller, is refused as taken. Every method that serves a caller takes it last; the in-process
-// sweep names none and sees everything. `artifact.json` also holds, written only here: `share?`, `seenBy?`, `publicToken?` (LOR-760: the view-only link anyone holding it may open, the owner's to turn on and off).
+// sweep names none and sees everything. `artifact.json` also holds, written only here: `share?`, `seenBy?`, `publicToken?` (the view-only link anyone holding it may open, the owner's to turn on and off).
 import { mkdtempSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -269,7 +268,7 @@ export function createArtifactStore({ dir, retentionDays = 14, maxBytes = 32 * 1
     const optionalAnswered = optionalQuestions.filter((q) => q.answer).length;
     const postedMs = Date.parse(m.posted?.at);
     const conversationId = typeof m.conversationId === "string" && CONVERSATION_ID.test(m.conversationId) ? m.conversationId : undefined;
-    // LOR-877: an explicit `expiresAt` (a date, or null for never); a manifest with none is older and expires at createdAt + retentionDays.
+    // An explicit `expiresAt` (a date, or null for never); a manifest with none is older and expires at createdAt + retentionDays.
     const expiresMs = Date.parse(m.expiresAt);
     const explicitExpiry = m.expiresAt === null || Number.isFinite(expiresMs);
     return {
@@ -437,10 +436,10 @@ export function createArtifactStore({ dir, retentionDays = 14, maxBytes = 32 * 1
     if (total > maxBytes) throw fail(413, "too_large", `the artifact is ${total} bytes, the limit is ${maxBytes}`);
     const custom = files.find((f) => f.rel === "thumb.png");
     if (custom && (custom.bytes.length > THUMB_MAX_BYTES || !custom.bytes.subarray(0, 8).equals(PNG_MAGIC))) throw fail(400, "invalid_field", "thumb.png must be a PNG of at most 2 MiB");
-    // The run that publishes (LOR-731), stamped as the person is: it comes from the dispatch server's own header (`http.mjs`), never from an argument or a body.
+    // The run that publishes, stamped as the person is: it comes from the dispatch server's own header (`http.mjs`), never from an argument or a body.
     if (ctx?.runId !== undefined && !(typeof ctx.runId === "string" && RUN_ID.test(ctx.runId))) throw fail(400, "invalid_field", `the run id must match ${RUN_ID.source}`);
     const runId = ctx?.runId;
-    // LOR-877: days until it clears itself (1 to 365), null for never, omitted for the installation default.
+    // days until it clears itself (1 to 365), null for never, omitted for the installation default.
     const days = input.expiresInDays === undefined ? retentionDays : input.expiresInDays;
     if (days !== null && !(typeof days === "number" && Number.isInteger(days) && days >= 1 && days <= 365)) throw fail(400, "invalid_field", "expiresInDays must be a whole number of days from 1 to 365, or null for never");
 
@@ -645,7 +644,7 @@ export function createArtifactStore({ dir, retentionDays = 14, maxBytes = 32 * 1
   }
 
   /**
-   * Turn the public view-only link of `slug` on or off (LOR-760), `{ enabled: boolean }`. Owner only, like `share`: the signed identity
+   * Turn the public view-only link of `slug` on or off, `{ enabled: boolean }`. Owner only, like `share`: the signed identity
    * decides, never a field of the body. On mints a token the first time and keeps it while it is on (asking again does not rotate the
    * link); off removes it, so the old address is a 404 at once and a later "on" is a new address. Resolves the owner's view, whose
    * `publicToken` is what the head builds the address from. A reader sees only `public` (whether it is on), never the token.

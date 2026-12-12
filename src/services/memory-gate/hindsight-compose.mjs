@@ -1,4 +1,4 @@
-// Hindsight as a service of the compose install (LOR-763): where the memory gate reaches it, and the environment file that configures it.
+// Hindsight as a service of the compose install: where the memory gate reaches it, and the environment file that configures it.
 //
 // Hindsight is a service of the install itself (`deploy/compose/compose.yml`, service `hindsight`, profile `hindsight`): the full image (its own Postgres and local
 // embedders, so the only outside call is the extraction model), its data in the named volume `hindsight-data`, no published port. It sits on a bridge of its own at a fixed address;
@@ -8,7 +8,7 @@
 // providers, and Hindsight is given that provider's credential the way any service is, read through the vault on the administrator's side at render
 // time (`hindsightEnv`) and written to a 0600 file only the container's `env_file` reads. A plan is the exception: Hindsight holds no account and no key of the proxy's,
 // it calls the relay of `model-relay.mjs`, which spends the accounts given to the memory role, at the address of the `hindsight-relay` service on its bridge (a forwarder to
-// the relay's Unix socket: no packet leaves the bridge for the host's own address, which a host firewall would drop, LOR-816).
+// the relay's Unix socket: no packet leaves the bridge for the host's own address, which a host firewall would drop).
 import { splitModelRef, providerOfRef, credentialOf } from "../../providers/model-providers.mjs";
 import { HINDSIGHT_RELAY } from "../../shared/agent-sockets.mjs";
 
@@ -20,10 +20,10 @@ export const HINDSIGHT_NETWORK = { name: "vera-memory", subnet: "172.30.6.0/24",
 export const HINDSIGHT_PORT = 8888;
 
 /**
- * Where Hindsight reaches a plan (LOR-792). The subscription proxy answers on the host's loopback, which Hindsight's bridge does not have, so the memory gate's process (host
+ * Where Hindsight reaches a plan. The subscription proxy answers on the host's loopback, which Hindsight's bridge does not have, so the memory gate's process (host
  * network) listens on a Unix socket for the model calls of the memory role (`src/services/memory-gate/model-relay.mjs`) and the `hindsight-relay` service, a container on this bridge
  * that is given that socket's directory, answers on `address:port` and forwards to it (`src/install/socket-forward.mjs`). A container that is a neighbour on the bridge is
- * reached by bridge traffic; a packet to the host's own address (the gateway's) is what a host firewall drops, and what this replaced (LOR-816). Hindsight's own container is
+ * reached by bridge traffic; a packet to the host's own address (the gateway's) is what a host firewall drops, and what this replaced. Hindsight's own container is
  * never touched, so recreating it leaves the path as it was.
  */
 export const HINDSIGHT_RELAY_SERVICE = { service: "hindsight-relay", profile: "hindsight-relay", address: "172.30.6.12", port: HINDSIGHT_RELAY.port };
@@ -35,7 +35,7 @@ export const COMPOSE_HINDSIGHT_URL = `http://${HINDSIGHT_NETWORK.address}:${HIND
 export const HINDSIGHT_UI_PORT = 9999;
 
 /**
- * LOR-768, opt-in (`memory.loopbackPorts` in the tenant file): the install's Hindsight published on the host's loopback for the tools of the same machine that already speak to
+ * Opt-in (`memory.loopbackPorts` in the tenant file): the install's Hindsight published on the host's loopback for the tools of the same machine that already speak to
  * it directly (a coding agent's own memory server, a browser on the UI). A small service of the install on the memory bridge forwards the two ports; docker publishes them on
  * `127.0.0.1` only, never `0.0.0.0`. The container is the one in `deploy/compose/compose.yml` (`hindsight-loopback`), and this is what the render and the doctor know of it.
  */
@@ -53,12 +53,12 @@ export const RERANKER_MAX_CANDIDATES = 100;
 /**
  * How similar a new observation must be to an existing one of the same scope before Hindsight asks its model whether they state the same thing (its default is 0.97). The
  * model still decides; this only decides when it is asked. In the owner's archive the observations that do repeat each other measured 0.85 to 0.96 with Hindsight's local
- * embedder, so at 0.97 almost none was ever put to the model (LOR-887, 2026-11-18).
+ * embedder, so at 0.97 almost none was ever put to the model (2026-11-18).
  */
 export const CONSOLIDATION_DEDUP_THRESHOLD = 0.9;
 
 /**
- * What the consolidation is for, for every bank that sets no mission of its own: one observation per subject, across languages, with no narration of past sessions (LOR-887).
+ * What the consolidation is for, for every bank that sets no mission of its own: one observation per subject, across languages, with no narration of past sessions.
  * Without it Hindsight tracks "anything notable" and created one observation per fact: 84% of the owner's observations rested on a single fact. No apostrophe: the env file
  * quotes the value with single quotes.
  */
@@ -156,17 +156,17 @@ export function hindsightEnv(tenant, { read }) {
     envLine("HINDSIGHT_API_LLM_MAX_CONCURRENT", 2),
     envLine("HINDSIGHT_API_RETAIN_LLM_MAX_CONCURRENT", 2),
     // The local cross-encoder reranks 300 candidates by default whatever the recall's budget, and that is nearly all of a recall's time on this CPU: 12 to 15 s on a quiet
-    // box and 79 s on a busy one, past the 60 s the chat gives a memory call (measured 2026-11-17, LOR-872). 100 costs a third of that.
+    // box and 79 s on a busy one, past the 60 s the chat gives a memory call (measured 2026-11-17). 100 costs a third of that.
     envLine("HINDSIGHT_API_RERANKER_MAX_CANDIDATES", RERANKER_MAX_CANDIDATES),
     // A key still to be given in Settings (or a provider that is briefly down) must not keep the memory service from starting: it answers, and a retain says why it failed.
     envLine("HINDSIGHT_API_SKIP_LLM_VERIFICATION", "true"),
-    // Merge related observations instead of keeping one per fact (LOR-887): what the consolidation is for, and when the model is asked whether two observations are one.
+    // Merge related observations instead of keeping one per fact: what the consolidation is for, and when the model is asked whether two observations are one.
     envLine("HINDSIGHT_API_OBSERVATIONS_MISSION", OBSERVATIONS_MISSION),
     envLine("HINDSIGHT_API_CONSOLIDATION_DEDUP_THRESHOLD", CONSOLIDATION_DEDUP_THRESHOLD),
     // The worker id defaults to the hostname, which changes on every recreate; a task left `processing` under the old one is never recovered (the devbox's note).
     envLine("HINDSIGHT_API_WORKER_ID", "hindsight"),
     // The control plane (a web UI on 9999) is the devbox owner's; here the head's memory page is the person's view and nothing else listens, unless the tenant publishes Hindsight on the
-    // machine's loopback (`memory.loopbackPorts`, LOR-768): then the UI is what those tools and their owner open, and it runs.
+    // machine's loopback (`memory.loopbackPorts`): then the UI is what those tools and their owner open, and it runs.
     envLine("HINDSIGHT_ENABLE_CP", loopbackPortsOf(tenant) ? "true" : "false"),
   );
   return `${lines.join("\n")}\n`;

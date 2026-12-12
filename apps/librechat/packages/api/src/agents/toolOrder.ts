@@ -1,5 +1,5 @@
 /**
- * Product patch (LOR-1139): maps `items` with `fn`, running items that share a non-null key one
+ * Product patch: maps `items` with `fn`, running items that share a non-null key one
  * after another in array order (each waits for the previous one with that key to settle, success
  * or failure) and everything else concurrently. Results keep input order; a rejection propagates
  * like `Promise.all`.

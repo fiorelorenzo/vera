@@ -1,4 +1,4 @@
-// The doubles themselves (LOR-539, LOR-554): the fixtures are valid and each belongs to a
+// The doubles themselves: the fixtures are valid and each belongs to a
 // scenario, and the launcher (`double/serve.mjs`) serves the model and the MCP servers the way
 // the head and this repo's own MCP clients need. The launcher runs on 127.0.0.1 with an
 // OS-assigned port for the length of the file; nothing here needs Docker.

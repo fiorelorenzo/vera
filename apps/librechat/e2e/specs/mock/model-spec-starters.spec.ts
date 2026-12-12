@@ -13,7 +13,7 @@ const STARTER_PROMPTS = [
 
 /**
  * The head no longer reads a spec's, an agent's or an assistant's `conversation_starters`: the pills under the
- * greeting are the person's quick prompts (LOR-762), which a tenant turns on with `features.quickPrompts` and which
+ * greeting are the person's quick prompts, which a tenant turns on with `features.quickPrompts` and which
  * this profile leaves off. A spec that still carries starters must draw none of them, and must draw no row of its own.
  */
 test.describe('model spec conversation starters', () => {

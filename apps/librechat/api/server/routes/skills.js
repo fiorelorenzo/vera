@@ -111,7 +111,7 @@ const checkSkillCreate = generateCheckAccess({
 const { fileUploadIpLimiter, fileUploadUserLimiter } = createFileLimiters();
 
 router.use(requireJwtAuth);
-/** TENANT-ONLY (LOR-696): skills are a section of the tenant file's roles, besides the role's own bits. */
+/** TENANT-ONLY: skills are a section of the tenant file's roles, besides the role's own bits. */
 router.use(requireSection('skills'));
 router.use(configMiddleware);
 router.use(checkSkillAccess);
@@ -121,7 +121,7 @@ router.use(checkSkillAccess);
 // ---------------------------------------------------------------------------
 const { getSkillsHandlers } = require('~/server/services/Skills/handlers');
 const handlers = getSkillsHandlers();
-/** TENANT-ONLY (LOR-920): a person's own skills over the skills service's library; each is a pass-through without one. */
+/** TENANT-ONLY: a person's own skills over the skills service's library; each is a pass-through without one. */
 const libraryPage = createLibraryPageHandlers(library);
 
 // ---------------------------------------------------------------------------

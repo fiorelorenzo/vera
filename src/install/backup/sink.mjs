@@ -1,4 +1,4 @@
-// LOR-778: the directory a copy is written to. A directory this process can write is written directly; one it cannot (a Settings service sees only
+// The directory a copy is written to. A directory this process can write is written directly; one it cannot (a Settings service sees only
 // its own home, while the owner may name any directory of the machine) is written through a throwaway container that mounts it, as uid 1000, the
 // user every service of the project runs as, so a directory that user cannot write is refused with the one command that fixes it.
 //
@@ -89,7 +89,7 @@ export function backupDirectory({ dir, docker, image, directUnder }) {
           stream: counter,
           finish: async () => { await closed; renameSync(part, join(dir, name)); return { bytes }; },
           // The file may not be open yet (the stream opens it lazily): it is removed once it is closed, not before, or it would come back.
-          // Resolves once the part is gone, so the caller can say "nothing is left" truthfully (LOR-778: it was fire and forget, and a failed backup was reported finished while its part was still there).
+          // Resolves once the part is gone, so the caller can say "nothing is left" truthfully (it was fire and forget, and a failed backup was reported finished while its part was still there).
           abort: () =>
             new Promise((resolve) => {
               const remove = () => {

@@ -1025,7 +1025,7 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
     );
   }
 
-  // A click on a composed card's button (LOR-993): the decision is read from the card's stored record, never from the request, and
+  // A click on a composed card's button: the decision is read from the card's stored record, never from the request, and
   // replaces whatever `decisions` the client posted. A card that is not this action's, a button it does not have, a call whose
   // arguments changed since the card was drawn or a decision the gate did not offer is refused here and runs nothing.
   if (req.body.card != null) {

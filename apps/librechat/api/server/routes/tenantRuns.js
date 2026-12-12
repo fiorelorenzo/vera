@@ -1,9 +1,9 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The live run panel (LOR-334) and the task tray's data (LOR-596, LOR-598): a window onto a
+ * The live run panel and the task tray's data: a window onto a
  * dispatched worker's own output and what it waits on, and the signed-in person's way to answer,
- * proxied from the dispatch MCP server (dispatch-mcp/server.mjs, loopback-only, LOR-168) rather than
+ * proxied from the dispatch MCP server (dispatch-mcp/server.mjs, loopback-only) rather than
  * reading its out files directly, since that server already owns resolving an identifier to a run
  * record and refusing one it does not recognise.
  *
@@ -28,15 +28,15 @@
  *                                                 password gate points at, passed through: `{ ok, profile }` for a
  *                                                 handoff (the page opens the screen in the head, through
  *                                                 `/api/tenant/screen/:profile/ticket`), never a link to follow.
- *   POST /api/tenant/runs/:id/stop                "Ferma l'incarico" (LOR-1050): the agent ends its turn and the run closes as stopped.
- *   POST /api/tenant/runs/:id/message             "Scrivi all'agente": his own note to an agent that is going, carried to it at once (LOR-1116).
- *   POST /api/tenant/runs/:id/subagents/:sub/message  a message to one running sub-agent of the run (LOR-1116).
+ *   POST /api/tenant/runs/:id/stop                "Ferma l'incarico": the agent ends its turn and the run closes as stopped.
+ *   POST /api/tenant/runs/:id/message             "Scrivi all'agente": his own note to an agent that is going, carried to it at once.
+ *   POST /api/tenant/runs/:id/subagents/:sub/message  a message to one running sub-agent of the run.
  *   POST /api/tenant/runs/:id/subagents/:sub/stop     stops one running sub-agent; the agent and the others go on.
- *   POST /api/tenant/runs/:id/gate/:gateId/form   what the agent's plan or its own question looks like, from the gate (LOR-1117).
+ *   POST /api/tenant/runs/:id/gate/:gateId/form   what the agent's plan or its own question looks like, from the gate.
  *   POST /api/tenant/runs/:id/gate/:gateId/answer his answer to that plan (approve, refine) or form (its values, dismissed), never through the model.
  *   POST /api/tenant/runs/:id/retry               "Riprova": a run that did not finish, given again as a new one.
- *   GET  /api/tenant/runs/:id/changes             what a run changed, whole: its branch's diff by file and its pull request's state (LOR-1051).
- *   POST /api/tenant/runs/:id/seen                a run that ended was opened (LOR-675): it leaves his list.
+ *   GET  /api/tenant/runs/:id/changes             what a run changed, whole: its branch's diff by file and its pull request's state.
+ *   POST /api/tenant/runs/:id/seen                a run that ended was opened: it leaves his list.
  *   POST /api/tenant/runs/:id/dismiss             a run that ended was cleared: the same, by his tap.
  *   POST /api/tenant/runs/dismiss-finished        "clear all finished": every ended run he has not opened.
  *
@@ -52,8 +52,8 @@
  * this server (it reaches dispatch through the `dispatch` mount's URL, a different surface) and `by` is
  * never read from the request. They are not a barrier against a dispatch worker, which runs as the same
  * user and can read the dispatch bearer and the gate key (docs/servers/dispatch.md). Every call
- * carries the signed identity of the signed-in session (`x-vera-identity`,
- * LOR-637): dispatch and escalation stamp a run, its question and
+ * carries the signed identity of the signed-in session (`x-vera-identity`):
+ * dispatch and escalation stamp a run, its question and
  * its gate with their user and answer only their own, a session that cannot be signed is a 401, and the
  * stream's "is this run listed" check is against the caller's own list.
  *
@@ -143,7 +143,7 @@ function withGateAnswerable(runs) {
     if (!gate) {
       return run;
     }
-    // A plan and an agent's own question carry no options to tap: the panel draws what the gate holds (LOR-1117).
+    // A plan and an agent's own question carry no options to tap: the panel draws what the gate holds.
     const headResolvable =
       gate.kind === 'plan' ||
       gate.kind === 'ask' ||
@@ -165,7 +165,7 @@ router.get('/', requireJwtAuth, requireIdentity('dispatch'), async (req, res) =>
       conversationId === undefined
         ? await listRuns(req.user)
         : await listRuns(req.user, { conversationId });
-    /** A run that ended enters the spend ledger (LOR-704); the write never delays or fails the list. */
+    /** A run that ended enters the spend ledger; the write never delays or fails the list. */
     try {
       void runLedger().observe(req.user, runs, { transactions: getTransactionsConfig(req.config) });
     } catch (error) {

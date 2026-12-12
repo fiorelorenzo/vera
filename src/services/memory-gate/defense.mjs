@@ -1,4 +1,4 @@
-// Memory Defense on a bank (LOR-763, LOR-786): the one policy every bank of an installation carries, and the call that makes a bank carry it.
+// Memory Defense on a bank: the one policy every bank of an installation carries, and the call that makes a bank carry it.
 // Used by the installer for the two banks it creates (`banks.mjs`) and by the memory gate for every other bank the first time it sees it,
 // which is how a later person's bank (`<identity>-<user key>`, made by Hindsight on a first write) has it from that write on.
 

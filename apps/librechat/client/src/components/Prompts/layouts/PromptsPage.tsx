@@ -208,7 +208,7 @@ function PromptPanel({
 }
 
 /**
- * The Prompt page on the shared frame (LOR-1059): title and one line, three tabs (all, mine, shared) with the categories as chips, a gridded list
+ * The Prompt page on the shared frame: title and one line, three tabs (all, mine, shared) with the categories as chips, a gridded list
  * (cards on a phone) and the open prompt in a side panel. The editor is `/prompts/:promptId/edit`.
  */
 export default function PromptsPage() {

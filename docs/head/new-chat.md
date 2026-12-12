@@ -30,7 +30,7 @@ added, so nothing shared is rebuilt. It is deleted with the person (`UserControl
 **Reading** (`GET /api/tenant/quick-prompts`, `services/quickPrompts/read.js`). One document read. A set is shown unmarked up to 7 days after `computedAt` and dropped
 after; a prompt about a run that is no longer open (dispatch's own list for the person, 1.5 s bound, kept when dispatch does not answer) or a schedule that is gone is
 left out, and so is a follow-up whose conversation is gone or was updated after `computedAt` (the person already took it further); a prompt of a source this version does
-not draw (`recent` and `again`, written before LOR-973) is left out until the job writes the next set; never more than `max`. A follow-up carries `origin` (the conversation's
+not draw (`recent` and `again`, written by an earlier version) is left out until the job writes the next set; never more than `max`. A follow-up carries `origin` (the conversation's
 title) and `conversationId`. A person with no conversation at all gets the tenant's `fallback`; a person with history and no set gets none.
 `DELETE /api/tenant/quick-prompts` is "Clear suggestions" (Account settings, `SettingsTabs/Account/ClearSuggestions.tsx`): the set is deleted, `cleared: true`
 stays so the job skips the person. There is no way back in this version (a later off switch needs no migration).

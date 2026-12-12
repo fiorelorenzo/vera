@@ -33,7 +33,7 @@ import {
 } from './ops';
 
 /**
- * The merged area's pure rules (LOR-725, LOR-835): the four sections and their anchors, the rows of the model list that an account's panel
+ * The merged area's pure rules: the four sections and their anchors, the rows of the model list that an account's panel
  * shows with what each is the default for, and the one worst-of strip over everything. No React, so each rule is unit tested; the Settings
  * service still judges every change and its refusal is shown in its own words.
  */
@@ -55,7 +55,7 @@ export const isSection = (value: unknown): value is Section =>
 const ALIASES: Record<string, Section> = { accounts: 'accounts', usage: 'spend' };
 
 /**
- * The old Connectors, Browsers, Machines and Repositories areas, now the tabs of the Connections area (LOR-943): each tab's id is its old area's id. Their
+ * The old Connectors, Browsers, Machines and Repositories areas, now the tabs of the Connections area: each tab's id is its old area's id. Their
  * addresses keep working, with every other parameter they carried (`add`, `step`, `server`, the GitHub return's `github`), which the tab's page reads as it did.
  */
 const isTab = (value: string): value is ConnectionsTab =>

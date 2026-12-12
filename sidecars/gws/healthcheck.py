@@ -1,4 +1,4 @@
-"""The container healthcheck of `gws-accounts` (LOR-766): every configured account answers `/health` on its own port.
+"""The container healthcheck of `gws-accounts`: every configured account answers `/health` on its own port.
 
 Exit 0 when all do, 1 with the failing accounts named on stderr. The image's own check probes one port (`PORT`, default 8000), which is
 nothing this container listens on.

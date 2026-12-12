@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. The card a worker's question is answered in when it belongs to no run's task panel (LOR-673): the
+ * TENANT-ONLY. The card a worker's question is answered in when it belongs to no run's task panel: the
  * question as the worker wrote it (data, shown as plain text, never as markup or a link), one button per option it
  * offered, or a line of text when it offered none. The push opens the app on it (`/c/new?ask=<id>`).
  *
@@ -7,7 +7,7 @@
  * what is sent. A second tap while one is in flight does nothing, and a retry after a failure is the same answer
  * (the hook keeps the idempotency key).
  *
- * Drawn on the action card's frame (LOR-997): the states are the card's (waiting, working with the V in the chosen button, done, expired,
+ * Drawn on the action card's frame: the states are the card's (waiting, working with the V in the chosen button, done, expired,
  * failed with the question still open and what went wrong), the chip says which, and the buttons are the card's.
  */
 import { useEffect, useId, useRef, useState } from 'react';

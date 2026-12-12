@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The launch card (LOR-713): what the message shows when the assistant hands an assignment to a coding agent. It is
+ * The launch card: what the message shows when the assistant hands an assignment to a coding agent. It is
  * drawn under the call row of a start tool (`dispatch_issue`, `dispatch_repo_task`, `dispatch_research`), from that call's
  * `structuredContent` (or, for an older message, the identifier its text names), and from the moment this
  * conversation's agent list has the run, from the run's live state: the card follows the agent from "Starting up" to

@@ -1,4 +1,4 @@
-// LOR-832: a browser mount hands its own profile's screen over. A real shim process in front of a fake browser server, talking to a fake dispatch
+// A browser mount hands its own profile's screen over. A real shim process in front of a fake browser server, talking to a fake dispatch
 // service. What is asserted is what leaves the process: which tools the model is offered, and which request the dispatch service receives.
 import { test } from "node:test";
 import assert from "node:assert/strict";

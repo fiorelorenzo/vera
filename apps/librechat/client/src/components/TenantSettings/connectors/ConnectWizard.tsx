@@ -69,8 +69,8 @@ const HEADINGS = {
 } as const;
 
 /**
- * The wizard of the Add button's list (LOR-772): the catalog entry the address names decides which one opens. A Google account (`auth.kind`
- * `hosted`, LOR-800) and a WhatsApp or Telegram account (`messaging`, LOR-937) have their own wizards, since they are containers of the installation and not a vendor's server; every other entry is the one
+ * The wizard of the Add button's list: the catalog entry the address names decides which one opens. A Google account (`auth.kind`
+ * `hosted`) and a WhatsApp or Telegram account (`messaging`) have their own wizards, since they are containers of the installation and not a vendor's server; every other entry is the one
  * below. The catalog is the same query for both, so choosing a card of the other kind on the first step swaps them without a second call.
  */
 export function ConnectWizard(props: {
@@ -125,7 +125,7 @@ export function ConnectWizard(props: {
 }
 
 /**
- * Wizard 1, a connector from the product's list (LOR-772): Choose, Connect, Who uses it, Add, Check. The place is in the address
+ * Wizard 1, a connector from the product's list: Choose, Connect, Who uses it, Add, Check. The place is in the address
  * (`?area=connectors&add=supported&step=connect&catalog=linear&server=linear`), so a reload, the head's restart or a tab opened later
  * lands on the same step. A key, a client id or a client secret is typed once, held here, sent in the one change the Add step makes and
  * cleared the moment that call settles: it is never in the address, in a sentence or in an answer, and a reload asks for it again.
@@ -155,7 +155,7 @@ function SupportedWizard({
   const [key, setKey] = useState('');
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
-  // A database (LOR-834): what the form holds, and what the check of it found. The verdict belongs to the form as it was when it was checked
+  // A database: what the form holds, and what the check of it found. The verdict belongs to the form as it was when it was checked
   // (`stamp` moves with every edit), so a connection that was changed after it worked is not one that works.
   const [form, setForm] = useState<PostgresForm | null>(null);
   const [verdict, setVerdict] = useState<{ stamp: number; value: DatabaseVerdict }>({
@@ -175,7 +175,7 @@ function SupportedWizard({
   const servers: Array<Record<string, any>> = state.config.servers ?? [];
   const voices: Array<Record<string, any>> = state.config.voices ?? [];
   const roles: Array<Record<string, any>> = state.config.roles ?? [];
-  // A change that carries a key or an app's secret needs the right to manage keys (LOR-770); the others carry no credential.
+  // A change that carries a key or an app's secret needs the right to manage keys; the others carry no credential.
   const canKeys = state.capabilities.includes('credentials.write');
 
   const server = params.get('server') ?? '';

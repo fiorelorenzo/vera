@@ -1,4 +1,4 @@
-// LOR-688: what an SVG may carry to be a picture here. A logo uploaded in Settings is embedded into the voice avatars
+// What an SVG may carry to be a picture here. A logo uploaded in Settings is embedded into the voice avatars
 // (`render-avatars.mjs`), rasterised on the box, and served back to the browser, so it must be a plain drawing: no script,
 // no event handler, no embedded document, nothing that points outside the file, no DTD or entity (the way a file is
 // made to read another file or grow a billion times). `svgProblem` is the one judge both the Settings upload and the

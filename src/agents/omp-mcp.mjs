@@ -1,4 +1,4 @@
-// The MCP servers of a dispatch run, as omp reads them over RPC (LOR-1115).
+// The MCP servers of a dispatch run, as omp reads them over RPC.
 //
 // ACP gave each session its servers in `session/new` (a url and headers, held in memory). omp's RPC mode has no such command: it reads `mcp.json` from its agent directory
 // and from the project, and the project's (and every other tool's, `.mcp.json`, `.claude/`, `.codex/`) is switched off for a worker (`mcp.enableProjectConfig: false` in the run's

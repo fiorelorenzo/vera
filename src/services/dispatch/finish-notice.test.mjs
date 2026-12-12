@@ -1,4 +1,4 @@
-// LOR-1143: what a finished run's note shows the person. A research note used to be a heading whose question was cut mid-sentence, then the report; the push and the toast showed only that
+// What a finished run's note shows the person. A research note used to be a heading whose question was cut mid-sentence, then the report; the push and the toast showed only that
 // heading, so the person read a question and never the answer. The note now carries the answer on every surface.
 import { test } from "node:test";
 import assert from "node:assert/strict";

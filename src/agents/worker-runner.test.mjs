@@ -60,31 +60,31 @@ test("createWorktree cuts a branch from origin's default branch under the tenant
     sh(other, "git", ...GIT, "commit", "-q", "-m", "second");
     sh(other, "git", "push", "-q", "origin", "main");
 
-    const wt = await runner.createWorktree({ repoPath: s.repo, name: "lor-12" });
-    assert.equal(wt.path, join(s.root, "wt", "demo", "lor-12"));
-    assert.equal(wt.branch, "agent/lor-12");
+    const wt = await runner.createWorktree({ repoPath: s.repo, name: "eng-12" });
+    assert.equal(wt.path, join(s.root, "wt", "demo", "eng-12"));
+    assert.equal(wt.branch, "agent/eng-12");
     assert.equal(wt.setup, null, "no lockfile, no setup command");
     assert.ok(existsSync(join(wt.path, "b.txt")), "cut from the fetched origin/main");
-    assert.equal(sh(wt.path, "git", "rev-parse", "--abbrev-ref", "HEAD"), "agent/lor-12");
-    assert.throws(() => sh(wt.path, "git", "config", "--get", "branch.agent/lor-12.remote"), "no upstream: a push is deliberate");
+    assert.equal(sh(wt.path, "git", "rev-parse", "--abbrev-ref", "HEAD"), "agent/eng-12");
+    assert.throws(() => sh(wt.path, "git", "config", "--get", "branch.agent/eng-12.remote"), "no upstream: a push is deliberate");
 
     // Asking again for the same worktree reuses it; a path that is someone else's is refused.
-    assert.equal((await runner.createWorktree({ repoPath: s.repo, name: "lor-12" })).path, wt.path);
+    assert.equal((await runner.createWorktree({ repoPath: s.repo, name: "eng-12" })).path, wt.path);
     mkdirSync(join(s.root, "wt", "demo", "squatter"), { recursive: true });
     await assert.rejects(() => runner.createWorktree({ repoPath: s.repo, name: "squatter" }), /already exists and is not a worktree/);
     // The trusted record of its git directory was made at creation, and a kept worktree whose pointer an agent rewrote is not reused.
-    assert.equal(readPin(wt.path).gitDir, join(realpathSync(s.repo), ".git", "worktrees", "lor-12"));
+    assert.equal(readPin(wt.path).gitDir, join(realpathSync(s.repo), ".git", "worktrees", "eng-12"));
     assert.ok(existsSync(pinFile(wt.path)));
     const goodPointer = readFileSync(join(wt.path, ".git"), "utf8");
     writeFileSync(join(wt.path, ".git"), "gitdir: /tmp/elsewhere\n");
-    await assert.rejects(() => runner.createWorktree({ repoPath: s.repo, name: "lor-12" }), /is not a worktree of .*(points at|cannot be followed)/);
+    await assert.rejects(() => runner.createWorktree({ repoPath: s.repo, name: "eng-12" }), /is not a worktree of .*(points at|cannot be followed)/);
     writeFileSync(join(wt.path, ".git"), goodPointer);
 
     assert.deepEqual(await runner.removeWorktree({ path: wt.path }), { removed: true });
     assert.ok(!existsSync(pinFile(wt.path)), "the record goes with the worktree");
     assert.ok(!existsSync(wt.path));
-    assert.ok(!sh(s.repo, "git", "worktree", "list").includes("lor-12"), "git forgot it too");
-    assert.equal(sh(s.repo, "git", "branch", "--list", "agent/lor-12"), "agent/lor-12", "the branch, which holds the evidence, stays");
+    assert.ok(!sh(s.repo, "git", "worktree", "list").includes("eng-12"), "git forgot it too");
+    assert.equal(sh(s.repo, "git", "branch", "--list", "agent/eng-12"), "agent/eng-12", "the branch, which holds the evidence, stays");
   } finally { s.cleanup(); }
 });
 
@@ -92,11 +92,11 @@ test("removeWorktree prunes the record of a directory that is already gone, give
   const s = sandbox();
   try {
     const runner = s.runner();
-    const wt = await runner.createWorktree({ repoPath: s.repo, name: "lor-1" });
+    const wt = await runner.createWorktree({ repoPath: s.repo, name: "eng-1" });
     rmSync(wt.path, { recursive: true });
-    assert.ok(sh(s.repo, "git", "worktree", "list").includes("lor-1"));
+    assert.ok(sh(s.repo, "git", "worktree", "list").includes("eng-1"));
     assert.deepEqual(await runner.removeWorktree({ path: wt.path, repoPath: s.repo }), { removed: true });
-    assert.ok(!sh(s.repo, "git", "worktree", "list").includes("lor-1"));
+    assert.ok(!sh(s.repo, "git", "worktree", "list").includes("eng-1"));
     assert.deepEqual(await runner.removeWorktree({ path: join(s.root, "nowhere") }), { removed: true }, "nothing there, nothing to do");
   } finally { s.cleanup(); }
 });
@@ -188,9 +188,9 @@ test("startWorker writes a private config for a detached supervisor and returns 
     };
     const runner = s.runner({}, { spawnFn });
     const out = await runner.startWorker({
-      runId: "r", identifier: "LOR-9", worktreePath: "/w", branch: "agent/lor-9", prompt: "brief",
-      mcpServers: [{ name: "vera", url: "http://127.0.0.1:1/worker/LOR-9", headers: { Authorization: "Bearer x" } }],
-      eventsFile: "/runs/lor-9.events.jsonl", finish: { command: "node", args: ["d.mjs", "--internal-finish", "LOR-9"] }, observer: "/o.mjs",
+      runId: "r", identifier: "ENG-9", worktreePath: "/w", branch: "agent/eng-9", prompt: "brief",
+      mcpServers: [{ name: "vera", url: "http://127.0.0.1:1/worker/ENG-9", headers: { Authorization: "Bearer x" } }],
+      eventsFile: "/runs/eng-9.events.jsonl", finish: { command: "node", args: ["d.mjs", "--internal-finish", "ENG-9"] }, observer: "/o.mjs",
     });
     assert.deepEqual(out, { handle: "4242" });
     assert.equal(spawned.opts.detached, true);
@@ -199,8 +199,8 @@ test("startWorker writes a private config for a detached supervisor and returns 
     assert.equal(spawned.opts.cwd, s.root, "the supervisor does not sit in the worktree");
     assert.match(spawned.args[0], /worker-supervisor\.mjs$/);
     const c = spawned.config;
-    assert.deepEqual([c.identifier, c.cwd, c.branch, c.prompt, c.eventsFile, c.observer], ["LOR-9", "/w", "agent/lor-9", "brief", "/runs/lor-9.events.jsonl", "/o.mjs"]);
-    assert.deepEqual(c.finish, { command: "node", args: ["d.mjs", "--internal-finish", "LOR-9"] });
+    assert.deepEqual([c.identifier, c.cwd, c.branch, c.prompt, c.eventsFile, c.observer], ["ENG-9", "/w", "agent/eng-9", "brief", "/runs/eng-9.events.jsonl", "/o.mjs"]);
+    assert.deepEqual(c.finish, { command: "node", args: ["d.mjs", "--internal-finish", "ENG-9"] });
     assert.deepEqual([c.settings.approval.mode, c.approval.mode], ["always-ask", "always-ask"], "a run that was handed no approval asks for every write and command");
     assert.equal("harness" in c, false, "omp is the one agent: the run names none");
     assert.deepEqual(c.container, { image: "vera-worker:test", network: "vera-agents", tenantId: "t", passEnv: [] }, "and it starts in a container of the worker image");
@@ -225,7 +225,7 @@ test("startWorker for a research run carries its mode to the supervisor and stag
     await runner.startWorker({ ...base, identifier: "task-1", worktreePath: "/w", branch: "agent/task-1" });
     const [research, ordinary] = configs;
     assert.equal(research.mode, "research");
-    // No product skills for a run with no repository: its overlay is the gate's settings alone (the permission gate itself is every run's, LOR-1115).
+    // No product skills for a run with no repository: its overlay is the gate's settings alone (the permission gate itself is every run's).
     assert.match(research.settings.skills.ompConfig, /dispatch-research-1\.omp-settings\.yml$/);
     assert.deepEqual(Object.keys(research.settings.skills), ["ompConfig"]);
     assert.equal(readFileSync(research.settings.skills.ompConfig, "utf8"), "mcp:\n  enableProjectConfig: false\n  startupTimeoutMs: 0\nextensionHandlers:\n  toolCallTimeoutMs: 1920000\nask:\n  timeout: 0\n  notify: \"off\"\neval:\n  py: false\n  js: false\nbrowser:\n  enabled: false\ncomputer:\n  enabled: false\ntools:\n  approval: {\"eval\":\"deny\",\"browser\":\"deny\",\"computer\":\"deny\",\"debug\":\"deny\"}\n");
@@ -238,15 +238,15 @@ test("startWorker for a research run carries its mode to the supervisor and stag
   } finally { s.cleanup(); }
 });
 
-test("the run's person's approval reaches omp as its mode (the flag) and its own settings (the overlay), and what omp is launched with is what they chose (LOR-1120)", async () => {
+test("the run's person's approval reaches omp as its mode (the flag) and its own settings (the overlay), and what omp is launched with is what they chose", async () => {
   const s = sandbox();
   try {
     const configs = [];
     const spawnFn = (_cmd, args) => { configs.push(JSON.parse(readFileSync(args[1], "utf8"))); return { pid: 1, unref() {} }; };
     const runner = s.runner({}, { spawnFn, workerSkills: false });
-    const start = (identifier, approval) => runner.startWorker({ runId: "r", identifier, worktreePath: "/w", branch: "agent/lor-5", prompt: "p", eventsFile: "/e", approval });
-    await start("LOR-5", { mode: "always-ask", ask: ["git push*"], allow: ["pnpm test*"], restrictedFolders: ["~/private-notes"] });
-    await start("LOR-6", { mode: "yolo", ask: [], allow: [], restrictedFolders: [] });
+    const start = (identifier, approval) => runner.startWorker({ runId: "r", identifier, worktreePath: "/w", branch: "agent/eng-5", prompt: "p", eventsFile: "/e", approval });
+    await start("ENG-5", { mode: "always-ask", ask: ["git push*"], allow: ["pnpm test*"], restrictedFolders: ["~/private-notes"] });
+    await start("ENG-6", { mode: "yolo", ask: [], allow: [], restrictedFolders: [] });
     const [careful, free] = configs;
     assert.deepEqual([careful.settings.approval.mode, free.settings.approval.mode], ["always-ask", "yolo"]);
     const flag = (config) => { const args = ompLaunch(config.settings).args; return args[args.indexOf("--approval-mode") + 1]; };
@@ -257,7 +257,7 @@ test("the run's person's approval reaches omp as its mode (the flag) and its own
     assert.equal(overlay(free).bash, undefined);
     assert.deepEqual(overlay(free).tools.approval, { eval: "deny", browser: "deny", computer: "deny", debug: "deny" }, "the tools no tool call shows the guards are denied in every mode");
     assert.equal(overlay(careful).mcp.enableProjectConfig, false, "beside the settings the run always has");
-    // LOR-1163: and the same values reach the gate extension as the pin it sets above every file of the repository, from the launch's environment.
+    // And the same values reach the gate extension as the pin it sets above every file of the repository, from the launch's environment.
     const pin = (config) => JSON.parse(ompLaunch(config.settings).env[APPROVAL_PIN_ENV]);
     assert.deepEqual(pin(careful)["bash.patterns"], overlay(careful).bash.patterns);
     assert.deepEqual([pin(careful)["tools.approvalMode"], pin(careful)["tools.restrictedFolders"]], ["always-ask", ["~/private-notes"]]);
@@ -272,7 +272,7 @@ test("startWorker hands the agent's process the container harness's workerEnv, r
     const spawnFn = (cmd, args, opts) => { seen.push(opts.env); return { pid: 1, unref() {} }; };
     let key = "k1";
     const runner = s.runner({}, { spawnFn, workerEnv: () => ({ OPENAI_API_KEY: key, PATH: "/evil" }) });
-    const start = () => runner.startWorker({ runId: "r", identifier: "LOR-9", worktreePath: "/w", branch: "b", prompt: "p", eventsFile: "/e" });
+    const start = () => runner.startWorker({ runId: "r", identifier: "ENG-9", worktreePath: "/w", branch: "b", prompt: "p", eventsFile: "/e" });
     await start();
     key = "k2";
     await start();
@@ -281,28 +281,28 @@ test("startWorker hands the agent's process the container harness's workerEnv, r
   } finally { s.cleanup(); }
 });
 
-test("startWorker keeps the service's OTEL_* settings out of the agent's process: omp's telemetry stays off (LOR-1113)", async () => {
+test("startWorker keeps the service's OTEL_* settings out of the agent's process: omp's telemetry stays off", async () => {
   const s = sandbox();
   process.env.OTEL_EXPORTER_OTLP_ENDPOINT = "http://collector:4318";
   try {
     const seen = [];
     const spawnFn = (cmd, args, opts) => { seen.push(opts.env); return { pid: 1, unref() {} }; };
-    await s.runner({}, { spawnFn, workerEnv: () => ({ OTEL_SDK_DISABLED: "false" }) }).startWorker({ runId: "r", identifier: "LOR-9", worktreePath: "/w", branch: "b", prompt: "p", eventsFile: "/e" });
+    await s.runner({}, { spawnFn, workerEnv: () => ({ OTEL_SDK_DISABLED: "false" }) }).startWorker({ runId: "r", identifier: "ENG-9", worktreePath: "/w", branch: "b", prompt: "p", eventsFile: "/e" });
     assert.deepEqual(Object.keys(seen[0]).filter((k) => k.startsWith("OTEL_")), []);
   } finally { delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT; s.cleanup(); }
 });
 
 test("issue calls go to the tracker; status and comments never throw", async () => {
   const linear = {
-    fetchIssue: async ({ identifier, tolerate }) => (identifier === "LOR-1" ? { identifier, title: "t", url: "u", description: "d", state: "Todo", labels: ["vera"] } : null),
+    fetchIssue: async ({ identifier, tolerate }) => (identifier === "ENG-1" ? { identifier, title: "t", url: "u", description: "d", state: "Todo", labels: ["vera"] } : null),
     setIssueStatus: async () => ({ ok: true }),
     addIssueComment: async () => ({ ok: false }),
   };
   const r = createWorkerRunner({}, { linear });
-  assert.equal((await r.fetchIssue({ identifier: "LOR-1" })).issue.title, "t");
-  assert.equal((await r.fetchIssue({ identifier: "LOR-2" })).issue, null);
-  assert.deepEqual(await r.setIssueStatus({ identifier: "LOR-1", status: "In Progress" }), { ok: true });
-  assert.deepEqual(await r.addIssueComment({ identifier: "LOR-1", body: "b" }), { ok: false });
+  assert.equal((await r.fetchIssue({ identifier: "ENG-1" })).issue.title, "t");
+  assert.equal((await r.fetchIssue({ identifier: "ENG-2" })).issue, null);
+  assert.deepEqual(await r.setIssueStatus({ identifier: "ENG-1", status: "In Progress" }), { ok: true });
+  assert.deepEqual(await r.addIssueComment({ identifier: "ENG-1", body: "b" }), { ok: false });
 });
 
 test("linear-api: reads an issue, moves it to a state by name, comments, and says so when the key is missing", async () => {
@@ -316,23 +316,23 @@ test("linear-api: reads an issue, moves it to a state by name, comments, and say
     if (/commentCreate/.test(query)) return { json: async () => ({ data: { commentCreate: { success: true } } }) };
     if (/issueUpdate/.test(query)) return { json: async () => ({ data: { issueUpdate: { success: true } } }) };
     if (/team\{ states/.test(query)) return { json: async () => ({ data: { issue: { id: "uuid-1", team: { states: { nodes: [{ id: "s1", name: "Todo" }, { id: "s2", name: "In Review" }] } } } } }) };
-    if (/title url description/.test(query)) return { json: async () => ({ data: { issue: { identifier: "LOR-5", title: "T", url: "https://linear.app/x", description: null, state: { name: "Todo" }, labels: { nodes: [{ name: "repo:vera" }] } } } }) };
+    if (/title url description/.test(query)) return { json: async () => ({ data: { issue: { identifier: "ENG-5", title: "T", url: "https://linear.app/x", description: null, state: { name: "Todo" }, labels: { nodes: [{ name: "repo:vera" }] } } } }) };
     return { json: async () => ({ data: { issue: { id: "uuid-1" } } }) };
   };
   try {
     const linear = createLinear({ tokenFile, fetch });
-    assert.deepEqual(await linear.fetchIssue({ identifier: "LOR-5" }), { identifier: "LOR-5", title: "T", url: "https://linear.app/x", description: "", state: "Todo", labels: ["repo:vera"] });
+    assert.deepEqual(await linear.fetchIssue({ identifier: "ENG-5" }), { identifier: "ENG-5", title: "T", url: "https://linear.app/x", description: "", state: "Todo", labels: ["repo:vera"] });
     assert.equal(calls[0].auth, "lin_api_secret", "the key goes in raw, not as a Bearer token");
-    assert.deepEqual(await linear.setIssueStatus({ identifier: "LOR-5", status: "in review" }), { ok: true });
+    assert.deepEqual(await linear.setIssueStatus({ identifier: "ENG-5", status: "in review" }), { ok: true });
     assert.equal(calls.find((c) => /issueUpdate/.test(c.query)).variables.s, "s2");
-    assert.deepEqual(await linear.setIssueStatus({ identifier: "LOR-5", status: "No Such State" }), { ok: false });
-    assert.deepEqual(await linear.addIssueComment({ identifier: "LOR-5", body: "hello" }), { ok: true });
+    assert.deepEqual(await linear.setIssueStatus({ identifier: "ENG-5", status: "No Such State" }), { ok: false });
+    assert.deepEqual(await linear.addIssueComment({ identifier: "ENG-5", body: "hello" }), { ok: true });
 
     const noKey = createLinear({ fetch });
-    await assert.rejects(() => noKey.fetchIssue({ identifier: "LOR-5" }), /no Linear API key is configured/);
-    assert.equal(await noKey.fetchIssue({ identifier: "LOR-5", tolerate: true }), null);
-    assert.deepEqual(await noKey.setIssueStatus({ identifier: "LOR-5", status: "Done" }), { ok: false });
-    assert.deepEqual(await noKey.addIssueComment({ identifier: "LOR-5", body: "x" }), { ok: false });
+    await assert.rejects(() => noKey.fetchIssue({ identifier: "ENG-5" }), /no Linear API key is configured/);
+    assert.equal(await noKey.fetchIssue({ identifier: "ENG-5", tolerate: true }), null);
+    assert.deepEqual(await noKey.setIssueStatus({ identifier: "ENG-5", status: "Done" }), { ok: false });
+    assert.deepEqual(await noKey.addIssueComment({ identifier: "ENG-5", body: "x" }), { ok: false });
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -343,9 +343,9 @@ test("a run is refused, before anything is staged, when the installation has no 
   try {
     let spawned = 0;
     const spawnFn = () => { spawned++; return { pid: 1, unref() {} }; };
-    const wt = await s.runner().createWorktree({ repoPath: s.repo, name: "lor-5" });
+    const wt = await s.runner().createWorktree({ repoPath: s.repo, name: "eng-5" });
     const runner = s.runner({}, { spawnFn, agentContainer: undefined, workerSkills: false });
-    await assert.rejects(() => runner.startWorker({ runId: "r", identifier: "LOR-5", worktreePath: wt.path, branch: wt.branch, prompt: "p", eventsFile: "/e" }), /the agent was not started: every assignment runs in a container of the worker image.*VERA_AGENT_IMAGE/);
+    await assert.rejects(() => runner.startWorker({ runId: "r", identifier: "ENG-5", worktreePath: wt.path, branch: wt.branch, prompt: "p", eventsFile: "/e" }), /the agent was not started: every assignment runs in a container of the worker image.*VERA_AGENT_IMAGE/);
     assert.equal(spawned, 0, "no supervisor");
     assert.equal(existsSync(join(s.root, "tmp")), false, "and nothing was staged for it");
   } finally { s.cleanup(); }
@@ -362,13 +362,13 @@ test("an omp run bound to a person's bank gets a directory of its own with the g
     const configs = [];
     const spawnFn = (_cmd, args) => { configs.push(JSON.parse(readFileSync(args[1], "utf8"))); return { pid: 1, unref() {} }; };
     const memory = { url: "http://127.0.0.1:8333", token: "run-token-9", bank: "homebase-u-alice" };
-    const wt = await s.runner().createWorktree({ repoPath: s.repo, name: "lor-9" });
+    const wt = await s.runner().createWorktree({ repoPath: s.repo, name: "eng-9" });
     const start = (extra = {}) => s.runner({}, { spawnFn, workerSkills: false })
-      .startWorker({ runId: "r", identifier: "LOR-9", worktreePath: wt.path, branch: wt.branch, prompt: "p", eventsFile: "/e", mcpServers: [{ name: "vera", url: "http://127.0.0.1:8319/worker/LOR-9", headers: { Authorization: "Bearer run-token" } }], ...extra });
+      .startWorker({ runId: "r", identifier: "ENG-9", worktreePath: wt.path, branch: wt.branch, prompt: "p", eventsFile: "/e", mcpServers: [{ name: "vera", url: "http://127.0.0.1:8319/worker/ENG-9", headers: { Authorization: "Bearer run-token" } }], ...extra });
 
     await start({ memory });
     const run = configs[0];
-    const cdir = join(s.root, "tmp", "dispatch-lor-9.omp-agent");
+    const cdir = join(s.root, "tmp", "dispatch-eng-9.omp-agent");
     assert.equal(run.settings.ompContainerDir, cdir);
     assert.equal(run.settings.ompAgentConfig, join(cdir, "config.yml"));
     assert.ok(run.cleanup.includes(cdir), "it goes with the run");
@@ -376,8 +376,8 @@ test("an omp run bound to a person's bank gets a directory of its own with the g
     assert.deepEqual(staged, { memory: { backend: "hindsight" }, hindsight: { apiUrl: "http://127.0.0.1:8333", apiToken: "run-token-9", bankId: "homebase-u-alice", scoping: "global", recallTimeoutMs: OMP_RECALL_TIMEOUT_MS } }, "nothing of the machine's configuration is in it");
     assert.equal(statSync(join(cdir, "config.yml")).mode & 0o222, 0, "read-only");
     assert.deepEqual(ompLaunch(run.settings).args.slice(-2), ["--config", join(cdir, "config.yml")], "omp reads it as an overlay over its own agent directory");
-    // The run's MCP servers are the only ones omp reads: the machine's `mcp.json` is not the run's (LOR-731), and the run's own names no secret.
-    assert.deepEqual(JSON.parse(readFileSync(join(cdir, "mcp.json"), "utf8")), { mcpServers: { vera: { type: "http", url: "http://127.0.0.1:8319/worker/LOR-9", headers: { Authorization: "${RUN_MCP_VERA_AUTHORIZATION}" } } } });
+    // The run's MCP servers are the only ones omp reads: the machine's `mcp.json` is not the run's, and the run's own names no secret.
+    assert.deepEqual(JSON.parse(readFileSync(join(cdir, "mcp.json"), "utf8")), { mcpServers: { vera: { type: "http", url: "http://127.0.0.1:8319/worker/ENG-9", headers: { Authorization: "${RUN_MCP_VERA_AUTHORIZATION}" } } } });
     assert.equal(run.settings.ompMcpFile, join(cdir, "mcp.json"), "linked into the container's agent directory before omp starts");
     assert.equal(ompLaunch(run.settings).args[2], "omp-link");
     assert.equal(statSync(join(cdir, "mcp.json")).mode & 0o222, 0, "read-only");
@@ -401,18 +401,18 @@ test("a run's config.yml is built from the settings it is given and nothing else
     writeFileSync(join(agent, "config.yml"), "modelRoles:\n  default: openai/box-model\ndefaultThinkingLevel: max\n");
     const configs = [];
     const spawnFn = (_cmd, args) => { configs.push(JSON.parse(readFileSync(args[1], "utf8"))); return { pid: 1, unref() {} }; };
-    const wt = await s.runner().createWorktree({ repoPath: s.repo, name: "lor-12" });
+    const wt = await s.runner().createWorktree({ repoPath: s.repo, name: "eng-12" });
     const model = (selector) => ({ selector, provider: "anthropic", plan: null });
     const start = (extra) => s.runner({}, { spawnFn, workerSkills: false })
-      .startWorker({ runId: "r", identifier: "LOR-12", worktreePath: wt.path, branch: wt.branch, prompt: "the brief", eventsFile: "/e", mcpServers: [], ...extra });
-    const stagedConfig = () => readFileSync(join(s.root, "tmp", "dispatch-lor-12.omp-agent", "config.yml"), "utf8");
+      .startWorker({ runId: "r", identifier: "ENG-12", worktreePath: wt.path, branch: wt.branch, prompt: "the brief", eventsFile: "/e", mcpServers: [], ...extra });
+    const stagedConfig = () => readFileSync(join(s.root, "tmp", "dispatch-eng-12.omp-agent", "config.yml"), "utf8");
 
     await start({ memory: null, agent: { ...OMP_DEFAULT_SETTINGS, models: { default: model("anthropic/claude-sonnet-5") }, thinking: "low", skills: { enabled: true, ignored: ["hallmark"] }, rules: "Never touch the lockfile." } });
     const first = stagedConfig();
     assert.deepEqual(parseYaml(first), { modelRoles: { default: "anthropic/claude-sonnet-5" }, defaultThinkingLevel: "low", skills: { ignoredSkills: ["hallmark"] } });
     assert.match(configs[0].prompt, /^the brief\n\n## Standing instructions of this installation\n\nThese hold for every assignment here, before any skill\.\n\nNever touch the lockfile\.\n$/, "the installation's rules are in the brief");
-    assert.equal(configs[0].settings.ompAgentConfig, join(s.root, "tmp", "dispatch-lor-12.omp-agent", "config.yml"));
-    removeStaged(join(s.root, "tmp", "dispatch-lor-12.omp-agent"));
+    assert.equal(configs[0].settings.ompAgentConfig, join(s.root, "tmp", "dispatch-eng-12.omp-agent", "config.yml"));
+    removeStaged(join(s.root, "tmp", "dispatch-eng-12.omp-agent"));
 
     await start({ memory: null, agent: { ...OMP_DEFAULT_SETTINGS, models: { default: model("anthropic/claude-opus-5"), smol: model("anthropic/claude-haiku-4-5") }, thinking: "high", skills: { enabled: false, ignored: [] } } });
     const second = stagedConfig();
@@ -420,29 +420,29 @@ test("a run's config.yml is built from the settings it is given and nothing else
     assert.notEqual(first, second);
     for (const text of [first, second]) assert.doesNotMatch(text, /box-model|max/, "nothing of the machine's configuration");
     assert.doesNotMatch(configs[1].prompt, /Standing instructions of this installation/);
-    removeStaged(join(s.root, "tmp", "dispatch-lor-12.omp-agent"));
+    removeStaged(join(s.root, "tmp", "dispatch-eng-12.omp-agent"));
 
     // A run started with no settings at all (a test, a one-off script) is the defaults: no configuration of its own beyond the run's.
     await start({});
     assert.equal("ompAgentConfig" in configs[2].settings, false);
-    removeStaged(join(s.root, "tmp", "dispatch-lor-12.omp-agent"));
+    removeStaged(join(s.root, "tmp", "dispatch-eng-12.omp-agent"));
   } finally { s.cleanup(); }
 });
 
-// --- a run's way to GitHub (LOR-813) ------------------------------------------------------------------
+// --- a run's way to GitHub ------------------------------------------------------------------
 
-const GITHUB_RUN = { channel: "http://127.0.0.1:8319/worker/LOR-7", key: "k".repeat(64), host: "github.com", repo: "acme/widgets" };
+const GITHUB_RUN = { channel: "http://127.0.0.1:8319/worker/ENG-7", key: "k".repeat(64), host: "github.com", repo: "acme/widgets" };
 
-test("a run given its way to GitHub: by NAME in the container's pass-through, by value in the supervisor's environment, never in the config file, no token, and its git pointed at the channel (LOR-1162)", async () => {
+test("a run given its way to GitHub: by NAME in the container's pass-through, by value in the supervisor's environment, never in the config file, no token, and its git pointed at the channel", async () => {
   const s = sandbox();
   try {
     const seen = [];
     const configs = [];
     const spawnFn = (_cmd, args, opts) => { seen.push(opts.env); configs.push(readFileSync(args[1], "utf8")); return { pid: 1, unref() {} }; };
     const container = { image: "i", network: "n", tenantId: "t", passEnv: ["ANTHROPIC_API_KEY"] };
-    const wt = await s.runner().createWorktree({ repoPath: s.repo, name: "lor-7" });
+    const wt = await s.runner().createWorktree({ repoPath: s.repo, name: "eng-7" });
     const start = (extra = {}) => s.runner({}, { spawnFn, agentContainer: container, workerSkills: false })
-      .startWorker({ runId: "r", identifier: "LOR-7", worktreePath: wt.path, branch: wt.branch, prompt: "p", eventsFile: "/e", ...extra });
+      .startWorker({ runId: "r", identifier: "ENG-7", worktreePath: wt.path, branch: wt.branch, prompt: "p", eventsFile: "/e", ...extra });
 
     await start();
     assert.equal(seen[0].VERA_RUN_KEY, undefined, "a repository the app does not cover: nothing");
@@ -453,14 +453,14 @@ test("a run given its way to GitHub: by NAME in the container's pass-through, by
     assert.equal(seen[1].VERA_RUN_KEY, GITHUB_RUN.key, "the key is in the supervisor's environment");
     assert.equal(seen[1].VERA_GITHUB_HOST, "github.com");
     assert.equal(seen[1].GH_TOKEN, process.env.GH_TOKEN, "a container's gh is the image's wrapper, which asks the channel: the first token is not given to it");
-    // LOR-1162: git's own address for the repository is the channel's, so a push is checked there; the two forms a remote is recorded in both go to it.
+    // git's own address for the repository is the channel's, so a push is checked there; the two forms a remote is recorded in both go to it.
     assert.deepEqual([seen[1].GIT_CONFIG_COUNT, seen[1].GIT_CONFIG_KEY_0, seen[1].GIT_CONFIG_VALUE_0, seen[1].GIT_CONFIG_KEY_1, seen[1].GIT_CONFIG_VALUE_1], [
-      "2", "url.http://127.0.0.1:8319/worker/LOR-7/git/acme/widgets.git.insteadOf", "https://github.com/acme/widgets.git", "url.http://127.0.0.1:8319/worker/LOR-7/git/acme/widgets.git.insteadOf", "https://github.com/acme/widgets",
+      "2", "url.http://127.0.0.1:8319/worker/ENG-7/git/acme/widgets.git.insteadOf", "https://github.com/acme/widgets.git", "url.http://127.0.0.1:8319/worker/ENG-7/git/acme/widgets.git.insteadOf", "https://github.com/acme/widgets",
     ]);
     assert.deepEqual(JSON.parse(configs[1]).container.passEnv, ["ANTHROPIC_API_KEY", "VERA_RUN_CHANNEL", "VERA_RUN_KEY", "VERA_GITHUB_HOST", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_KEY_1", "GIT_CONFIG_VALUE_1", "GIT_CONFIG_COUNT"], "the container is told the NAMES");
     assert.equal(configs[1].includes(GITHUB_RUN.key), false, "the values are in no file");
 
-    // LOR-1152: a run that is not on a covered repository is given its channel and its key all the same (what `vera-lease` leases a key through), and no GitHub host.
+    // A run that is not on a covered repository is given its channel and its key all the same (what `vera-lease` leases a key through), and no GitHub host.
     await start({ github: { channel: GITHUB_RUN.channel, key: GITHUB_RUN.key } });
     assert.equal(seen[2].VERA_RUN_CHANNEL, GITHUB_RUN.channel);
     assert.equal(seen[2].VERA_RUN_KEY, GITHUB_RUN.key);
@@ -472,7 +472,7 @@ test("a run given its way to GitHub: by NAME in the container's pass-through, by
     await start({ mode: "research", github: GITHUB_RUN });
     assert.equal(seen[3].VERA_RUN_KEY, undefined, "a research run has no repository and is given nothing");
 
-    // LOR-1170: the egress key is the supervisor's (and its sidecar's) and is not one of the names the agent's container is given.
+    // The egress key is the supervisor's (and its sidecar's) and is not one of the names the agent's container is given.
     await start({ github: { ...GITHUB_RUN, egressKey: "e".repeat(64) } });
     assert.equal(seen[4].VERA_EGRESS_KEY, "e".repeat(64), "the supervisor makes the sidecar with it");
     assert.equal(JSON.parse(configs[4]).container.passEnv.some((name) => name.includes("EGRESS")), false, "the agent's container is never told its name");
@@ -498,11 +498,11 @@ test("a worktree of a repository the GitHub App covers is cut after a fetch that
     try {
       const asked = [];
       const run = (githubClone, name) => s.runner({}, { githubClone }).createWorktree({ repoPath: s.repo, name });
-      await run(async () => null, "lor-10");
+      await run(async () => null, "eng-10");
       const before = Number.parseInt(process.env.GIT_CONFIG_COUNT ?? "0", 10) || 0;
       const lastOf = (name) => process.env[`GIT_CONFIG_${name}_${before - 1}`] ?? null;
       assert.deepEqual(JSON.parse(readFileSync(seen, "utf8")), { count: process.env.GIT_CONFIG_COUNT ?? null, key: lastOf("KEY"), value: lastOf("VALUE") }, "a repository the app cannot make a token for is fetched as it always was");
-      await run(async ({ remoteUrls }) => { asked.push(remoteUrls); return { origin: "https://github.com", token }; }, "lor-11");
+      await run(async ({ remoteUrls }) => { asked.push(remoteUrls); return { origin: "https://github.com", token }; }, "eng-11");
       const got = JSON.parse(readFileSync(seen, "utf8"));
       assert.equal(got.count, String(before + 1), "added after whatever configuration the box's environment already carries");
       assert.equal(got.key, "http.https://github.com/.extraHeader", "scoped to the host");
@@ -514,7 +514,7 @@ test("a worktree of a repository the GitHub App covers is cut after a fetch that
   } finally { s.cleanup(); }
 });
 
-// --- a run's person's library (LOR-925) -----------------------------------------------------------------
+// --- a run's person's library -----------------------------------------------------------------
 
 const MD = (name) => `---\nname: ${name}\ndescription: Use when ${name} comes up, and the steps are not in front of you.\n---\n\nbody of ${name}\n`;
 const LIBRARY = { skills: [{ name: "making-a-page", origin: "authored", files: [{ path: "SKILL.md", content: MD("making-a-page") }, { path: "scripts/check.sh", content: "#!/bin/sh\necho ok\n" }] }], rules: { profile: "A works alone.\n", rules: "", writing: "Short words.\n" } };
@@ -525,11 +525,11 @@ test("a run is given its person's library: skills where omp reads skills, rules 
   try {
     const configs = [];
     const spawnFn = (_cmd, args) => { configs.push(JSON.parse(readFileSync(args[1], "utf8"))); return { pid: 1, unref() {} }; };
-    const wt = await s.runner().createWorktree({ repoPath: s.repo, name: "lor-9" });
+    const wt = await s.runner().createWorktree({ repoPath: s.repo, name: "eng-9" });
     const start = (deps, extra = {}) => s.runner({}, { spawnFn, workerSkills: { repoRoot: join(s.root, "none") }, ...deps })
-      .startWorker({ runId: "r", identifier: "LOR-9", worktreePath: wt.path, branch: wt.branch, prompt: "brief", eventsFile: "/e", library: LIBRARY, mcpServers: [{ name: "vera", url: "http://127.0.0.1:1/mcp" }], ...extra });
-    const person = join(s.root, "tmp", "dispatch-lor-9.person-skills");
-    const cdir = join(s.root, "tmp", "dispatch-lor-9.omp-agent");
+      .startWorker({ runId: "r", identifier: "ENG-9", worktreePath: wt.path, branch: wt.branch, prompt: "brief", eventsFile: "/e", library: LIBRARY, mcpServers: [{ name: "vera", url: "http://127.0.0.1:1/mcp" }], ...extra });
+    const person = join(s.root, "tmp", "dispatch-eng-9.person-skills");
+    const cdir = join(s.root, "tmp", "dispatch-eng-9.omp-agent");
 
     // The rules are the brief's: the agent's container has no agent directory of the person's own to put an AGENTS.md in.
     await start({});

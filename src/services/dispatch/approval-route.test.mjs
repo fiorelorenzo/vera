@@ -1,4 +1,4 @@
-// LOR-1120: how the dispatch service learns how a run's person wants their assignment to ask for approval: the Settings service's route as that person (a signed identity of audience
+// How the dispatch service learns how a run's person wants their assignment to ask for approval: the Settings service's route as that person (a signed identity of audience
 // `settings`), and an answer that is not what that route says is no answer.
 import { test } from "node:test";
 import assert from "node:assert/strict";

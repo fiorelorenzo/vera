@@ -7,10 +7,10 @@ import { useLocalize } from '~/hooks';
 import type { Origin, Reach } from '../library/model';
 
 interface SkillListProps {
-  /** TENANT-ONLY (LOR-924): each skill with where it comes from and who gets it. */
+  /** TENANT-ONLY: each skill with where it comes from and who gets it. */
   rows: Array<{ skill: TSkillSummary; origin: Origin; reach: Reach }>;
   activeSkillId?: string;
-  /** TENANT-ONLY (LOR-727): what an empty list says when a filter hides every skill. */
+  /** TENANT-ONLY: what an empty list says when a filter hides every skill. */
   emptyText?: string;
 }
 

@@ -1,7 +1,7 @@
 const { accessFromEnv, bankFor } = require('~/server/services/tenantBank');
 
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/memory.md ("Memory keys and the remote memory path", LOR-900).
+ * TENANT-ONLY. Never goes upstream: see docs/head/memory.md ("Memory keys and the remote memory path").
  *
  * The signed-in person's memory keys, held and checked by the memory gate (`src/services/memory-gate/gate.mjs`); the head only manages them on
  * the person's behalf. The gate is `TENANT_MEMORY_GATE_URL` (an origin) and `MEMORY_GATE_KEY` the head's bearer. The bank is the session's

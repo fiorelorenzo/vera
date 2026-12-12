@@ -168,7 +168,7 @@ describe('recordApprovalOutcome', () => {
 });
 
 /**
- * LOR-653: an MCP call approved in a card is remembered until it runs, so `_call` can tell the
+ * An MCP call approved in a card is remembered until it runs, so `_call` can tell the
  * ledger how it ended even when no policy gates the tool (a browser mount's, asked by a hook).
  */
 describe('takeApprovedCall', () => {

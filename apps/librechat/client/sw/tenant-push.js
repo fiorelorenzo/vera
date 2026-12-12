@@ -9,7 +9,7 @@
 // subscription after a few, which is how a phone stops receiving notifications for good while the
 // desktop keeps working.
 //
-// Closing (LOR-600). Every notification is shown under a `tag` the sender chose (`chat-<conversation>`,
+// Closing. Every notification is shown under a `tag` the sender chose (`chat-<conversation>`,
 // `run-<run>`, `gate-<gate>`, `browser-ask-<tool use>`), so a newer push replaces an older one on the
 // device and a `{ type: 'close', tags, conversationId, at }` push can take it down: handled on one
 // device (clicked, its conversation opened, its question answered), gone from all of them. A close
@@ -180,7 +180,7 @@ self.addEventListener('push', (event) => {
 });
 
 /**
- * Opening a tap's target in a window of the app that is already open (LOR-749). One step is never trusted to be the only
+ * Opening a tap's target in a window of the app that is already open. One step is never trusted to be the only
  * one: Chromium rejects `WindowClient.navigate()` for a window this worker does not control, rejects `focus()` when the
  * window is not allowed one, and an Android installed app that is brought to the front by the tap and then left on the
  * page it was on is exactly "the app came up on an empty new chat". So, in this order, each with its own failure handled:

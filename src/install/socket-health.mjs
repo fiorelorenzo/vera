@@ -1,4 +1,4 @@
-// LOR-816: the healthcheck of a service that listens on a Unix socket, or forwards to one: `node socket-health.mjs <socket path>...` exits 0 when every socket accepts a connection
+// The healthcheck of a service that listens on a Unix socket, or forwards to one: `node socket-health.mjs <socket path>...` exits 0 when every socket accepts a connection
 // within a few seconds, and 1, naming the first that does not, when one is missing or nobody listens on it. A service that is running with no socket is not serving what it is for,
 // and `doctor` and the installation's own check read the container's health.
 import { connect } from "node:net";

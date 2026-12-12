@@ -1,4 +1,4 @@
-// LOR-889: the memory model as the cleanup calls it. It is the model the tenant chose for memory in Settings (`models.routing.memoryAgent`),
+// The memory model as the cleanup calls it. It is the model the tenant chose for memory in Settings (`models.routing.memoryAgent`),
 // the one Hindsight extracts with, reached the way a service reaches its model (`provider-gateway.mjs`): a provider's API with the provider's
 // key, or a plan through the subscription proxy with the accounts given to the memory role (`service:memory`). A model on a provider kind this
 // client has no adapter for (bedrock, vertex) is not reachable from here, so the consolidation step is skipped with that reason.

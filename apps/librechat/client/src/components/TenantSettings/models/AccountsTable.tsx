@@ -580,7 +580,7 @@ type Props = {
 };
 
 /**
- * Accounts and keys (LOR-725, LOR-835): every plan account and every key the assistant spends, one row each, with what it is called, what
+ * Accounts and keys: every plan account and every key the assistant spends, one row each, with what it is called, what
  * state it is in, how full its windows are (the one place a window's percentage is drawn), and who uses it with which models. Manage opens
  * the account: its name, the grid of people and roles by models, and the models of its provider. A provider is never a level: it appears
  * here only as the key behind it, as the models of a plan account's panel, or, for a plan, as a row of its own while no account is

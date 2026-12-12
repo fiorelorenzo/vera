@@ -1,5 +1,5 @@
-// What a dispatch run is never allowed, whatever its person chose (LOR-610, LOR-1120). Every tool call of the worker's omp is put to the run's supervisor first
-// (`omp-gate-extension.mjs`, LOR-1115); this module is the whole of what the supervisor refuses on its own, kept apart from the runner so it is one pure function with
+// What a dispatch run is never allowed, whatever its person chose. Every tool call of the worker's omp is put to the run's supervisor first
+// (`omp-gate-extension.mjs`); this module is the whole of what the supervisor refuses on its own, kept apart from the runner so it is one pure function with
 // focused tests.
 //
 // How an assignment asks for approval is not here. It is omp's own: the approval mode, the commands that always ask or never ask, and the folders that always ask are each
@@ -83,12 +83,12 @@ const readable = (p, c) => inWorktree(p, c) || inScratch(p, c) || c.readRoots.so
 
 /**
  * Where, under a home, a credential or the installation's trust state lives. No run reads or writes one (`secretPlace`), and no run's container is given one: `agent-container.test.mjs` checks that none of them,
- * and no directory above one, is among the mounts of a run (LOR-1162).
+ * and no directory above one, is among the mounts of a run.
  */
 export const CREDENTIAL_PLACES = Object.freeze([
   ".ssh", ".gnupg", ".aws", ".config/vera", ".config/gh", ".config/gcloud", ".kube", ".docker/config.json", ".netrc", ".npmrc", ".config/orca-service", ".claude/.credentials.json", ".omp/agent",
-  // The installation's own state: run records, gates, the shared keys the head and the services trust each other with
-  // (LOR-637). A worker that could read or edit these could sign as a user or rewrite whose run is whose.
+  // The installation's own state: run records, gates, the shared keys the head and the services trust each other with.
+  // A worker that could read or edit these could sign as a user or rewrite whose run is whose.
   ".local/state/vera", ".local/state/agent-pickup", ".local/state/agent-escalation", ".local/state/librechat-push",
 ]);
 

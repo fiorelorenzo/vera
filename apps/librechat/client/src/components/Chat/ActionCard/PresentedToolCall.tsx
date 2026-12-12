@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. The stored `present_card` tool call of a message, drawn on the action card (LOR-995): the record a reload reads. The
+ * TENANT-ONLY. The stored `present_card` tool call of a message, drawn on the action card: the record a reload reads. The
  * live pause owns the card while the run waits on it (`Part.tsx`'s claim), so a call still waiting draws nothing here; once the
  * person answered it folds to the card and the button they chose, and a card nobody answered before the turn ended reads expired.
  * A card that does not wait is drawn only after the tool confirmed it showed it.

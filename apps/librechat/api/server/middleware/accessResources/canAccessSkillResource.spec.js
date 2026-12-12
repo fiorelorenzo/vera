@@ -51,7 +51,7 @@ describe('canAccessSkillResource and the owner-only deployment skills', () => {
   });
 });
 
-describe('canAccessSkillResource and personal skills (LOR-708)', () => {
+describe('canAccessSkillResource and personal skills', () => {
   const { getSkillById } = require('~/models');
   const SKILL = { _id: 'abc', author: 'u-author' };
   beforeEach(() => {
@@ -105,7 +105,7 @@ describe('canAccessSkillResource and personal skills (LOR-708)', () => {
   });
 });
 
-describe("canAccessSkillResource and another person's library skill (LOR-920)", () => {
+describe("canAccessSkillResource and another person's library skill", () => {
   const run2 = (userId, id, requiredPermission) => {
     const req = { params: { id }, user: { id: userId, email: 'boss@example.com' } };
     const res = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() };

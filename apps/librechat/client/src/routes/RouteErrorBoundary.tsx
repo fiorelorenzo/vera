@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * What a real crash shows (LOR-1060): its own page, with no sidebar (it may be what broke), one sentence, `Ricarica`, and the
+ * What a real crash shows: its own page, with no sidebar (it may be what broke), one sentence, `Ricarica`, and the
  * error's message folded under "Details for support" with a copy button. Never a stack trace on screen, never a log download.
  * An unknown address is not a crash: it lands on `NotFound`.
  */

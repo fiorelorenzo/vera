@@ -1,4 +1,4 @@
-// A dispatched worker's way into its person's memory archive (LOR-638). The run gets a token from the memory gate, bound to the bank of
+// A dispatched worker's way into its person's memory archive. The run gets a token from the memory gate, bound to the bank of
 // the person who dispatched it and to the tags its writes carry, and never the real Hindsight key. Pure over its arguments, so a test
 // reads it without a tenant on disk or a run.
 import { bankFor, personalServer } from "../../tenant/memory-bank.mjs";

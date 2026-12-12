@@ -27,7 +27,7 @@ const NOW = new Date().toISOString();
 const lease = (over: Partial<LeaseRow> = {}): LeaseRow => ({
   id: 'ls_a',
   secret: 'team-ssh',
-  holder: { kind: 'run', person: 'ada@example.com', run: 'LOR-1149', runId: 'run_1' },
+  holder: { kind: 'run', person: 'ada@example.com', run: 'ENG-1149', runId: 'run_1' },
   issuedAt: NOW,
   endedAt: NOW,
   endReason: 'released',
@@ -131,7 +131,7 @@ describe('the Access views', () => {
     fireEvent.click(within(ssh).getByRole('button', { name: /team-ssh/ }));
     const details = within(ssh).getAllByTestId('access-detail');
     expect(details).toHaveLength(3);
-    expect(within(ssh).getByText('Run LOR-1149')).toBeTruthy();
+    expect(within(ssh).getByText('Run ENG-1149')).toBeTruthy();
     expect(within(ssh).getAllByText('Sandbox nightly')).toHaveLength(2);
     expect(within(ssh).getByText('host prod.example.com')).toBeTruthy();
     expect(within(ssh).getAllByText('Giulia Bianchi').length).toBeGreaterThan(0);
@@ -171,7 +171,7 @@ describe('the Access views', () => {
     expect(screen.queryByRole('radio', { name: 'By person' })).toBeNull();
     const rows = screen.getAllByTestId('access-mine-row');
     expect(rows).toHaveLength(2);
-    expect(within(rows[0]).getByText('Run LOR-1149')).toBeTruthy();
+    expect(within(rows[0]).getByText('Run ENG-1149')).toBeTruthy();
     expect(within(rows[1]).getByText('Revoked from Settings')).toBeTruthy();
     expect(screen.queryByText(/not even to an administrator/)).toBeNull();
   });

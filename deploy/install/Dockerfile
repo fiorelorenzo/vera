@@ -1,4 +1,4 @@
-# LOR-641: the images a compose install runs the product's host services from.
+# The images a compose install runs the product's host services from.
 #
 # Build from the repo root (the build context is the repository, trimmed by .dockerignore):
 #   docker build -f deploy/install/Dockerfile --target services -t vera-services:dev .
@@ -94,7 +94,7 @@ RUN v="$(git --version | sed 's/[^0-9.]//g')" && dpkg --compare-versions "$v" ge
 # compose v2 plugin (the settings executor and the installer) and the buildx plugin, which makes
 # `docker build` use the daemon's BuildKit: the head image an install or an update stamps
 # (`deploy/overlay/build.mjs`) took 406 s on the legacy builder and 15 s on BuildKit, same base, no
-# cache (measured 2026-11-24, LOR-962). Static binaries, no daemon.
+# cache (measured 2026-11-24). Static binaries, no daemon.
 RUN set -eu; \
     case "${TARGETARCH}" in \
       amd64) docker_arch=x86_64;  docker_sha="${DOCKER_SHA256_AMD64}"; compose_arch=x86_64;  compose_sha="${COMPOSE_SHA256_AMD64}"; buildx_sha="${BUILDX_SHA256_AMD64}" ;; \
@@ -155,14 +155,14 @@ RUN set -eu; \
     echo "${omp_sha}  /usr/local/bin/omp" | sha256sum -c -; \
     chmod 755 /usr/local/bin/omp
 
-# LOR-813: a run on a repository the GitHub App covers is given no token to keep, only its channel's address and a key (VERA_RUN_CHANNEL, VERA_RUN_KEY). The git credential
+# A run on a repository the GitHub App covers is given no token to keep, only its channel's address and a key (VERA_RUN_CHANNEL, VERA_RUN_KEY). The git credential
 # helper answers `git push` and `git fetch` by asking that channel for a fresh installation token (git's system configuration, so the agent's own home, a tmpfs, holds nothing of
 # it), and the `gh` wrapper, which is the `gh` on PATH (the real binary is /usr/lib/vera/gh), does the same before it runs `gh`. Both use curl, which the services image has.
 RUN install -m 0755 /opt/vera/deploy/install/git-credential-vera-github /usr/local/bin/git-credential-vera-github \
     && install -m 0755 /opt/vera/deploy/install/gh /usr/local/bin/gh \
     && git config --system credential.helper vera-github
 
-# LOR-1152: `vera-lease`, the way a run uses a key it holds a grant on: it asks the same channel for a short LEASE and turns it into a git credential, an AWS `credential_process`, a Docker
+# `vera-lease`, the way a run uses a key it holds a grant on: it asks the same channel for a short LEASE and turns it into a git credential, an AWS `credential_process`, a Docker
 # login, a variable or a file for one command (`docs/servers/secrets-broker.md`, "Using a leased key from a run"). Nothing is configured system-wide: a run says which key serves which tool.
 # A node script of one file: the image's node runs it. The sandbox image of the plan does not exist yet; it takes the same two files.
 RUN install -m 0755 /opt/vera/deploy/install/vera-lease /usr/local/bin/vera-lease \

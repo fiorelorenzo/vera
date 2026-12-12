@@ -347,7 +347,7 @@ describe('what a model answer becomes', () => {
     expect(out[2]).not.toHaveProperty('origin');
   });
 
-  // The owner's set of 2026-11-28 (LOR-973): every prompt was a title of the digest rewritten as a request.
+  // The owner's set of 2026-11-28: every prompt was a title of the digest rewritten as a request.
   const restated = [
     [
       'Prima frase sezione regole UI',
@@ -357,18 +357,18 @@ describe('what a model answer becomes', () => {
       'Test profili browser LinkedIn',
       'Rivediamo i test dei profili browser per LinkedIn e cosa non funziona',
     ],
-    ['Bozza email di test LOR-911', 'Scrivi una bozza di email di test per il ticket LOR-911'],
-    ['Prova tecnica LOR-767 pull request', 'Controlla la pull request della prova tecnica LOR-767'],
+    ['Bozza email di test ENG-911', 'Scrivi una bozza di email di test per il ticket ENG-911'],
+    ['Prova tecnica ENG-767 pull request', 'Controlla la pull request della prova tecnica ENG-767'],
   ];
   const followUps = [
-    ['Bozza email di test LOR-911', "Allega il PDF alla bozza per LOR-911 e preparala per l'invio"],
+    ['Bozza email di test ENG-911', "Allega il PDF alla bozza per ENG-911 e preparala per l'invio"],
     [
       'Prima frase sezione regole UI',
       'Scrivi il resto della sezione sulle regole UI partendo dalla prima frase',
     ],
     [
       'Test profili browser LinkedIn',
-      'Cosa resta aperto tra i test dei profili LinkedIn e la prova LOR-767?',
+      'Cosa resta aperto tra i test dei profili LinkedIn e la prova ENG-767?',
     ],
     [
       'Stripe webhook retries',
@@ -388,10 +388,10 @@ describe('what a model answer becomes', () => {
 
   it('drops a restatement of any conversation of the digest, not only the item it names', () => {
     const digestItems = [
-      { id: 't1', kind: 'topic', ref: 'c-1', title: 'Bozza email di test LOR-911', count: 1 },
+      { id: 't1', kind: 'topic', ref: 'c-1', title: 'Bozza email di test ENG-911', count: 1 },
       { id: 'm1', kind: 'memory', text: 'Works on LOR tickets' },
     ];
-    const text = 'Scrivi una bozza di email di test per il ticket LOR-911';
+    const text = 'Scrivi una bozza di email di test per il ticket ENG-911';
     expect(acceptPrompts([{ item: 'm1', text }], digestItems, 4)).toEqual([]);
   });
 
@@ -690,7 +690,7 @@ describe('what the screen reads', () => {
     ]);
   });
 
-  it('draws nothing of a set written before LOR-973, whose kinds this version does not draw', async () => {
+  it('draws nothing of a set written before ENG-973, whose kinds this version does not draw', async () => {
     await put([
       { text: 'Old wording', source: 'recent', kind: 'topic' },
       { text: 'Old again', source: 'again', kind: 'topic' },

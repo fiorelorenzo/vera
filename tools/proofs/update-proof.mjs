@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// LOR-779: the update, in a host that is nothing of this machine. `docker:dind` with a registry inside it; three releases published to that registry; an installation made from the
+// The update, in a host that is nothing of this machine. `docker:dind` with a registry inside it; three releases published to that registry; an installation made from the
 // first by `install.sh --release`; then
 //
 //   1  `install.sh version --check` says what runs and that a newer release exists

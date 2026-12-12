@@ -3900,7 +3900,7 @@ export type TTenantTexts = {
 };
 
 /**
- * Product patch (LOR-1015): the root voice's face. Absent when the tenant turned `features.face` off, and the head then draws the mark.
+ * Product patch: the root voice's face. Absent when the tenant turned `features.face` off, and the head then draws the mark.
  * `palette` is the one palette entry the face is drawn in (the tenant's own colours, light and dark); `words` holds the lines the tenant
  * wrote for the face's expressions, each by language code with the `default` language always present.
  */
@@ -3916,7 +3916,7 @@ export type TFaceConfig = {
 };
 
 /**
- * Product patch (LOR-703, LOR-836): one group of the model chip's list, with only the models the signed-in person may use: one group per
+ * Product patch: one group of the model chip's list, with only the models the signed-in person may use: one group per
  * account, plan or key (the Settings service builds them, `src/providers/model-access.mjs`). A plan account's group has an `accountId`, its
  * models' `ref` is `<provider id>/<model id>#<account id>` (the pick uses THAT account), and `alsoOn` lists the person's other accounts
  * that hold the same model when their switch between accounts is on; a key's `ref` is `<provider id>/<model id>`.
@@ -4118,7 +4118,7 @@ export type TStartupConfig = {
   memoryGroupEnabled?: boolean;
   /** Product patch: this deployment mounts the box's artifacts directory, so the head offers the artifacts page. */
   artifactsEnabled?: boolean;
-  /** Product patch (LOR-762): the tenant turned quick prompts on. */
+  /** Product patch: the tenant turned quick prompts on. */
   quickPromptsEnabled?: boolean;
   /** Product patch: this deployment has a dispatch layer, so the head lists its runs in the tasks tray. */
   dispatchEnabled?: boolean;
@@ -4128,42 +4128,42 @@ export type TStartupConfig = {
   browserPanelEnabled?: boolean;
   /** The deployment has the Settings service (`TENANT_SETTINGS_URL`); the menu entry still waits for `/state` to answer. */
   settingsEnabled?: boolean;
-  /** Product patch (LOR-707): the skills service is behind this deployment, so Settings has a Skills area for the team's skills. */
+  /** Product patch: the skills service is behind this deployment, so Settings has a Skills area for the team's skills. */
   teamSkillsEnabled?: boolean;
-  /** Product patch (LOR-701): the subscription proxy is behind this deployment, so Settings has an Accounts area for plan sign-ins. */
+  /** Product patch: the subscription proxy is behind this deployment, so Settings has an Accounts area for plan sign-ins. */
   subscriptionProxyEnabled?: boolean;
   /** Product patch: this deployment's text in the languages it speaks, when it speaks more than one. */
   tenantTexts?: TTenantTexts;
-  /** Product patch (LOR-1015): the root voice's face, when the tenant has it on; absent, the head draws the mark. */
+  /** Product patch: the root voice's face, when the tenant has it on; absent, the head draws the mark. */
   face?: TFaceConfig;
-  /** Product patch (LOR-639): what the signed-in person may do in the Settings area, from their role (`can()` on the api). */
+  /** Product patch: what the signed-in person may do in the Settings area, from their role (`can()` on the api). */
   settingsAccess?: { read: boolean; write: boolean; credentials: boolean; users: boolean };
   /**
-   * Product patch (LOR-696): the sections of the rail the signed-in person sees (`skills`, `files`, `memory`, ...), from their role
+   * Product patch: the sections of the rail the signed-in person sees (`skills`, `files`, `memory`, ...), from their role
    * in the tenant file. Absent on a head that predates the list: every section is shown.
    */
   sections?: string[];
   /**
-   * Product patch (LOR-708): the head adds a person's own skills to the catalog of every agent on top of its allowlist (the tenant
+   * Product patch: the head adds a person's own skills to the catalog of every agent on top of its allowlist (the tenant
    * layer is on). The `$` picker offers them on an agent whose allowlist does not name them. Absent or false: only the allowlist.
    */
   personalSkills?: boolean;
   /**
-   * Product patch (LOR-761): whether the signed-in person sees the voice picker, from their role in the tenant file. `false` hides the
+   * Product patch: whether the signed-in person sees the voice picker, from their role in the tenant file. `false` hides the
    * picker and the voice mention; a new chat then opens on the spec marked `default`. Absent on a head that predates it: shown.
    */
   voicePicker?: boolean;
   /**
-   * Product patch (LOR-703, LOR-836): the groups (one per account, plan or key) with only the models the signed-in person may use, for
+   * Product patch: the groups (one per account, plan or key) with only the models the signed-in person may use, for
    * the composer's model chip and a project's default model. Empty: the voice's own model only.
    */
   modelChoices?: TModelChoiceGroup[];
   /**
-   * Product patch (LOR-729): the display label of every model of the catalog, by LibreChat endpoint then model id, whatever the
+   * Product patch: the display label of every model of the catalog, by LibreChat endpoint then model id, whatever the
    * person's role may pick. A voice runs on a model the role does not list, and the model chip names it by its label, not its id.
    */
   modelLabels?: Record<string, Record<string, string>>;
-  /** Product patch (LOR-729): the IANA zone a new schedule starts in, when the tenant names one; absent: the browser's. */
+  /** Product patch: the IANA zone a new schedule starts in, when the tenant names one; absent: the browser's. */
   defaultTimezone?: string;
   /** Admin panel link, only present for users with admin access */
   adminPanelURL?: string;

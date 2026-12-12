@@ -1,4 +1,4 @@
-// What the head needs to draw the root voice's face (LOR-1012, LOR-1015): the switch, the palette entry the face is drawn in
+// What the head needs to draw the root voice's face: the switch, the palette entry the face is drawn in
 // and the lines it says, as the one object `render-env.mjs` writes into `TENANT_FACE` and `/api/config` carries to the page.
 // The page holds no colour of its own: it paints the face from this entry, so a tenant's face is its own palette's.
 import { FACE_EXPRESSIONS } from "../render/brand/face.mjs";

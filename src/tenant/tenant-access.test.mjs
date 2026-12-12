@@ -155,7 +155,7 @@ test("what the head is told is the owner, the roles' grants and members, and the
   assert.doesNotMatch(JSON.stringify(head), /token|secret|key/i, "nothing secret is exported");
 });
 
-test("what a role may pick (LOR-699): references a provider lists, none on the admin role, exported to the head, and the same answer from capabilities.mjs", async () => {
+test("what a role may pick: references a provider lists, none on the admin role, exported to the head, and the same answer from capabilities.mjs", async () => {
   const { accessOf, modelsOf } = await import("./capabilities.mjs");
   const ok = load((t) => {
     team(t);
@@ -184,7 +184,7 @@ test("what a role may pick (LOR-699): references a provider lists, none on the a
   assert.match(load((t) => { team(t); t.roles = [{ name: "boss", admin: true, capabilities: {}, members: ["b@example.com"], models: ["claude/claude-opus-5"] }]; }).error, /admin role "boss" lists models, but its members may pick every model already/);
 });
 
-test("the voice picker (LOR-761): off for every role and the member role by default, a switch of each role, the admin role's too, exported and answered the same by capabilities.mjs", async () => {
+test("the voice picker: off for every role and the member role by default, a switch of each role, the admin role's too, exported and answered the same by capabilities.mjs", async () => {
   const { accessOf, canPickVoice } = await import("./capabilities.mjs");
   const plain = load((t) => {
     team(t);
@@ -271,7 +271,7 @@ test("with access.agents central, a role naming the builder or the marketplace b
   assert.equal(load((t) => { role({ AGENTS: ["USE", "CREATE"], MARKETPLACE: ["USE"] })(t); t.access.agents = "personal"; }).error, undefined);
 });
 
-test("a voice may name its owner, mounts only that person's servers and the installation's services, and a shared voice cannot spawn it (LOR-1122)", () => {
+test("a voice may name its owner, mounts only that person's servers and the installation's services, and a shared voice cannot spawn it", () => {
   const owned = (t) => {
     t.servers.find((s) => s.name === "example-notes").owner = "Sam@Example.com";
     const voice = t.voices.find((v) => v.id === "support");

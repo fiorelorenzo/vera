@@ -1,4 +1,4 @@
-// LOR-779: what a release is. A release is a set of image references, each pinned by digest, under a version:
+// What a release is. A release is a set of image references, each pinned by digest, under a version:
 //
 //   head      the head's base image (`<registry>/librechat@sha256:...`), which the install stamps its tenant's brand onto
 //   services  the image every service of the install runs from (`<registry>/vera-services@sha256:...`)

@@ -1,4 +1,4 @@
-// LOR-781: a repository an administrator added from Settings is offered to the roles chosen: `list_repos` and the repo check of a task show it to them, and to an
+// A repository an administrator added from Settings is offered to the roles chosen: `list_repos` and the repo check of a task show it to them, and to an
 // administrator, and to nobody else. The tenant file is read afresh, so a change of who is offered a repository applies to the next call.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -23,7 +23,7 @@ const dispatchLines = [
   "  - url: https://github.com/acme/widgets",
   "    roles: [team]",
   "  - url: https://github.com/acme/open",
-  // LOR-940: personal ones, the second joined by two people.
+  // personal ones, the second joined by two people.
   "  - url: https://github.com/acme/diary",
   "    owners: [alice@example.com]",
   "  - url: https://github.com/acme/shared-diary",

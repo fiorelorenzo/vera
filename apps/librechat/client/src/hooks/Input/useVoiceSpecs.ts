@@ -7,7 +7,7 @@ import { useAgentsMapContext } from '~/Providers';
 /**
  * The installation's voices as the picker lists them: the model specs of the startup config, cut down to the agents the person may
  * reach (`agentsMap` is already permission-filtered). A spec that is not an agent stays. The header's picker and the regenerate menu
- * (LOR-1055) read the one list, so they cannot disagree about which voices exist.
+ * read the one list, so they cannot disagree about which voices exist.
  */
 export function voiceSpecsOf(
   specs: TModelSpec[] | undefined,

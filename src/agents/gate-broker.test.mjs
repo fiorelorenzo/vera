@@ -79,9 +79,9 @@ test("two processes racing to answer one gate: exactly one lands", async () => {
 
 test("a gate survives a restart: a new broker on the same directory sees it and can answer it", async () => {
   const { broker, dir, done } = fresh();
-  const { gateId } = await broker.create({ runId: "LOR-9", question: "Q?", options: ["x"] });
+  const { gateId } = await broker.create({ runId: "ENG-9", question: "Q?", options: ["x"] });
   const again = createGateBroker({ dir: () => dir });
-  assert.equal((await again.list({ runId: "LOR-9", status: "pending" })).gates[0].id, gateId);
+  assert.equal((await again.list({ runId: "ENG-9", status: "pending" })).gates[0].id, gateId);
   await again.resolve({ gateId, resolution: "x" });
   assert.equal((await broker.list({ gateId })).gates[0].status, "resolved");
   done();
@@ -120,7 +120,7 @@ test("a malformed request is refused, never turned into a path", async () => {
 
 test("a lease's question carries which key it is about, and no other gate carries any other form", async () => {
   const { broker, done } = fresh();
-  const form = { lease: { secret: "team-ssh", scope: "host:prod.example.com", asker: "LOR-1" } };
+  const form = { lease: { secret: "team-ssh", scope: "host:prod.example.com", asker: "ENG-1" } };
   const { gateId } = await broker.create({ question: "Allow it?", options: ["Allow once", "Deny"], kind: "gate", form });
   assert.deepEqual((await broker.list({ gateId })).gates[0].form, form);
   await assert.rejects(() => broker.create({ question: "q", kind: "gate", form: { html: "<p>" } }), /only a plan or an ask gate carries a form/);

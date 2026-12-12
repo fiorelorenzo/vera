@@ -1,4 +1,4 @@
-// The shape an `importCookies` caller must hand over, checked before anything is started or sent (LOR-765). The Settings service has already parsed a
+// The shape an `importCookies` caller must hand over, checked before anything is started or sent. The Settings service has already parsed a
 // person's file into this shape (`src/services/settings/cookies.mjs`); this is the harness refusing what a caller that skipped that step could send, because
 // the cookies go to a browser over a door that takes whatever JSON it is given and Chrome drops a field it dislikes without saying which.
 //

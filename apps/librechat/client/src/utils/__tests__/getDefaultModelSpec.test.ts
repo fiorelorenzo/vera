@@ -176,7 +176,7 @@ describe('getDefaultModelSpec', () => {
   });
 });
 
-describe('agentToKeepOnNewChat (LOR-1102)', () => {
+describe('agentToKeepOnNewChat', () => {
   const agentsOnly = createStartupConfig([createModelSpec('soft-spec', { softDefault: true })], {
     addedEndpoints: [EModelEndpoint.agents],
   });

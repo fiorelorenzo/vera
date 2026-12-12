@@ -1,4 +1,4 @@
-// LOR-756: the remote window follows the head's full-screen layer.
+// The remote window follows the head's full-screen layer.
 //
 // A scaled-up picture gains no detail, so while the person holds control in full screen the profile's X desktop (an
 // Xtigervnc, one per profile) is given the size of the viewport and its Chrome window is maximised to fill it; leaving full

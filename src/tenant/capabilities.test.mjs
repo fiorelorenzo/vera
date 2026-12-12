@@ -39,7 +39,7 @@ test("a member cannot reach Settings or dispatch; an admin can", () => {
   assert.equal(can(tenant, "sam@example.com", "settings.read"), false);
 });
 
-test("skills.create is off for a member and a role until it is granted, and on for an administrator (LOR-708)", () => {
+test("skills.create is off for a member and a role until it is granted, and on for an administrator", () => {
   const tenant = team({ rest: { roles: [{ name: "ops", admin: true, members: ["boss@example.com"], grants: [] }, { name: "writers", members: ["wren@example.com"], grants: ["skills.create"] }] } });
   assert.equal(can(tenant, "nobody@example.com", "skills.create"), false);
   assert.equal(can(tenant, "wren@example.com", "skills.create"), true);
@@ -47,7 +47,7 @@ test("skills.create is off for a member and a role until it is granted, and on f
   assert.equal(can(tenant, "owner@example.com", "skills.create"), true);
 });
 
-// LOR-770: the roles of an installation as they were before the three additions were capabilities of their own. Nobody may lose what they could do.
+// The roles of an installation as they were before the three additions were capabilities of their own. Nobody may lose what they could do.
 test("an installation's roles from before the additions keep every addition they could make, and gain nothing else", () => {
   const before = {
     access: { owner: "owner@example.com", member: { grants: ["browser.use", "dispatch.use"], voices: [ALL], connectors: [ALL] } },
@@ -77,7 +77,6 @@ test("an addition can be granted alone, and holds nothing else", () => {
   assert.equal(can(tenant, "ann@example.com", "settings.write"), false);
 });
 
-// LOR-940
 test("dispatch.use holds repositories.add, and nothing else does", () => {
   const tenant = team({ rest: { roles: [{ name: "sales", members: ["sam@example.com"], grants: ["dispatch.use"] }, { name: "adders", members: ["ann@example.com"], grants: ["repositories.add"] }, { name: "ed", members: ["ed@example.com"], grants: ["settings.write"] }] } });
   assert.equal(can(tenant, "sam@example.com", "repositories.add"), true, "sales holds dispatch.use");
@@ -130,7 +129,7 @@ test("voices and connectors are lists of ids, and the admin gets every one", () 
   assert.equal(canUseConnector(tenant, "nobody@example.com", "dispatch"), true, "the built-in member role defaults to every connector");
 });
 
-test("the voice picker is a switch of the role that lists the person, off unless it says so; the member role's covers everyone in no role (LOR-761)", () => {
+test("the voice picker is a switch of the role that lists the person, off unless it says so; the member role's covers everyone in no role", () => {
   const tenant = team({ access: { member: { voicePicker: false } }, rest: { roles: [{ name: "ops", admin: true, members: ["boss@example.com", "owner@example.com"], voicePicker: true }, { name: "sales", members: ["Sam@Example.com"], voicePicker: true }, { name: "support", members: ["lia@example.com"] }] } });
   assert.equal(canPickVoice(tenant, "owner@example.com"), true, "the owner, listed in the administrator role, follows its switch");
   assert.equal(canPickVoice(tenant, "boss@example.com"), true);
@@ -162,7 +161,7 @@ test("dispatch.use and browser.use are role-based whatever the sign-in: only the
   }
 });
 
-// --- sections (LOR-696) and where agents are made (LOR-695) ------------------------------------------------------
+// --- sections and where agents are made ------------------------------------------------------
 
 const sectioned = (agents = "central") =>
   team({
@@ -240,7 +239,7 @@ test("the installation's own services follow their capability or section, never 
   assert.equal(canUseConnector(tenant, "nobody@example.com", "crm"), true, "the member role lists every connector");
 });
 
-// LOR-1122: a voice and its connectors that belong to one person are that person's alone, administrators included.
+// A voice and its connectors that belong to one person are that person's alone, administrators included.
 test("a voice and a server with an owner are held by that person only, whatever role anyone holds", () => {
   const tenant = team({ rest: { voices: [{ id: "chat" }, { id: "mine", owner: "Boss@Example.com" }], servers: [{ name: "crm" }, { name: "boss-notes", owner: "boss@example.com" }] } });
   tenant.roles[0].members.push("second@example.com");

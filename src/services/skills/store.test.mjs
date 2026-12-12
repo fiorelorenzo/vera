@@ -236,7 +236,7 @@ test("sync pushes commits that never reached the remote, and pulling a brand-new
   }
 });
 
-// LOR-630: the head loads the product's own skills before a person's, so a library skill under a
+// The head loads the product's own skills before a person's, so a library skill under a
 // product name would never be read; the write is refused for every actor, with a reason that says so.
 test("a name the product's own trees own is refused for the person and for a learner", async () => {
   await withStore({ reservedNames: () => ["keeping-notes"] }, async (store, dir, changes, lib) => {
@@ -248,7 +248,7 @@ test("a name the product's own trees own is refused for the person and for a lea
   });
 });
 
-// LOR-915: the token reaches git through the environment of the one child that talks to the remote. A real smart-HTTP remote (git's own CGI behind a server that asks for Basic
+// The token reaches git through the environment of the one child that talks to the remote. A real smart-HTTP remote (git's own CGI behind a server that asks for Basic
 // credentials) proves the helper hands it over; a bare local path proves a store with no `auth` is unchanged.
 async function httpRemote(root, token) {
   const bare = join(root, "remote.git");

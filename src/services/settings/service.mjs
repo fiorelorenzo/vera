@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The Settings service (LOR-634): `settings` service, one per tenant with `features.settings`. Loopback HTTP that the
+// The Settings service: `settings` service, one per tenant with `features.settings`. Loopback HTTP that the
 // head's Settings area calls with a key and the signed identity of the person; it validates, commits, applies and audits
 // what an admin changes (`settings.mjs`). Usage: node service.mjs [--port 8328]
 //
@@ -48,7 +48,7 @@ ensureSettingsKey(tenant, clientsDir());
 const keyFile = settingsKeyPath(tenant, clientsDir());
 const stateRoot = process.env.VERA_STATE_DIR ?? defaultStateDir(id);
 
-// LOR-1148: the index of every secret the installation holds is made, and kept right, at each start. It writes the index and nothing else: no value, no envelope, no key
+// The index of every secret the installation holds is made, and kept right, at each start. It writes the index and nothing else: no value, no envelope, no key
 // is touched, so it is safe to run on every start and a start without it still works (a failure is a warning, not a stop).
 try {
   log({ level: "info", msg: "secret index", ...reconcileIndex({ tenant, env: process.env, settingsDir: settingsDirOf(id) }) });
@@ -91,14 +91,14 @@ const server = createServer({
   log,
 });
 server.listen(port, host, () => log({ level: "info", msg: "settings service listening", host, port, tenant: id, repository: where.root }));
-// LOR-726: every provider's model list is read at start (the ones not read within a day) and then hourly when one is due, so a model
+// Every provider's model list is read at start (the ones not read within a day) and then hourly when one is due, so a model
 // added upstream is in the catalog within a day; nothing in it is offered to anyone until an administrator enables it.
 settings.scheduleModelRefresh();
-// LOR-775: what each running browser profile is signed in to, read every minute (`SETTINGS_BROWSER_ACCOUNTS_SECONDS`).
+// What each running browser profile is signed in to, read every minute (`SETTINGS_BROWSER_ACCOUNTS_SECONDS`).
 settings.scheduleBrowserAccounts({ tickMs: Math.max(5, Number(process.env.SETTINGS_BROWSER_ACCOUNTS_SECONDS) || 60) * 1000 });
-// LOR-778: the owner's scheduled backups, when the owner turned them on.
+// The owner's scheduled backups, when the owner turned them on.
 backups.start();
-// LOR-779: the registry is looked at every few hours, so the Updates area already says a newer release exists when an administrator opens it.
+// The registry is looked at every few hours, so the Updates area already says a newer release exists when an administrator opens it.
 updates.start();
 
 for (const signal of ["SIGINT", "SIGTERM"]) {

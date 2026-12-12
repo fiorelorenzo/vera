@@ -1,4 +1,4 @@
-// LOR-641: in an agent's own container (the compose install) the repository's git configuration is read-only to the agent, so the commands that would write it
+// In an agent's own container (the compose install) the repository's git configuration is read-only to the agent, so the commands that would write it
 // fail with a message that reads like a mistake of the agent's. The prompts carry this sentence there, and nowhere else.
 import { agentContainerFromEnv } from "../../agents/agent-container.mjs";
 
@@ -9,7 +9,7 @@ export function gitRemoteNote(env, branch) {
 }
 
 /**
- * LOR-813: how the agent opens its pull request, for the worker prompts' `{{OPEN_PR}}` (`{{OWNER}}` is filled in after). On a repository the installation's GitHub App covers (the run has a
+ * How the agent opens its pull request, for the worker prompts' `{{OPEN_PR}}` (`{{OWNER}}` is filled in after). On a repository the installation's GitHub App covers (the run has a
  * `github` on its record) it is the `open_pull_request` tool of its own channel, which opens it as the person with their own GitHub account, and `gh pr create` is refused; anywhere
  * else (a repository put on the box by hand, with the box's own `gh`) the tool is not listed and the agent opens it as it always did.
  * @param {{ covered: boolean, readOnly?: boolean, branch: string }} run

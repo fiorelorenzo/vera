@@ -58,7 +58,7 @@ import { SettingRow } from '~/components/TenantSettings/ui';
 import { rotateWeekFrom } from '~/utils/clock';
 import { cn } from '~/utils';
 
-/** What a new schedule opens with when it starts from a message (LOR-1081): the voice and the words the person already tried. */
+/** What a new schedule opens with when it starts from a message: the voice and the words the person already tried. */
 export type SchedulePrefill = { agent_id?: string; prompt?: string };
 
 interface ScheduleFormPanelProps {
@@ -108,7 +108,7 @@ const PREVIEW_RUN_COUNT = 3;
 
 const FORM_ID = 'schedule-form';
 
-/** The zone a new schedule starts in: the tenant's, when it names one the runtime knows (LOR-729), else the browser's. */
+/** The zone a new schedule starts in: the tenant's, when it names one the runtime knows, else the browser's. */
 export const startingTimezone = (tenantTimezone?: string): string => {
   if (tenantTimezone != null && tenantTimezone !== '') {
     try {
@@ -255,7 +255,7 @@ export default function ScheduleFormPanel({
     { select: (res) => res.data },
   );
 
-  // TENANT-ONLY (LOR-761): with the voice picker off the form offers the person's start voice and their own agents, not the other
+  // TENANT-ONLY: with the voice picker off the form offers the person's start voice and their own agents, not the other
   // voices (the head refuses to save one); a routine already on another voice keeps showing it.
   const agentItems = useMemo(
     () =>

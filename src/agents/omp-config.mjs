@@ -1,4 +1,4 @@
-// What omp does in an assignment is set in Vera, never read from a machine (LOR-1125): the models of each role, the thinking level, the memory, the installation's standing
+// What omp does in an assignment is set in Vera, never read from a machine: the models of each role, the thinking level, the memory, the installation's standing
 // instructions and the skills it may not use are `dispatch.agent` of the tenant file, edited in Settings, and the `config.yml` a run's omp reads is built here from them (and from what
 // only the run knows: its memory gate and the plans its person holds), at the moment the run starts. Nothing here reads a file, the machine's `~/.omp` included. Pure.
 //
@@ -12,8 +12,7 @@ import { OMP_POOL_PROVIDER } from "./pool-env.mjs";
 /**
  * How long a worker's omp waits for Hindsight to answer a recall before it gives up (omp's own default is 30 s). A recall is not a lookup: Hindsight scores up to 300 candidates
  * with a cross-encoder on the box's CPU, which took 2 s at best and 10 to 40 s while several agents shared the box (2026-10-29, Hindsight's log over 72 h: 10th percentile 1.9 s,
- * median 11 s, 90th percentile 43 s, longest 110 s), so a worker that recalled during a wave got "recall request timed out after 30s" and went on without its memory (LOR-748,
- * task-dd7220cf). The timeout covers the longest recall measured; it does not make one faster (`docs/servers/hindsight.md`, "Recall latency"). The default of `dispatch.agent.memory`.
+ * median 11 s, 90th percentile 43 s, longest 110 s), so a worker that recalled during a wave got "recall request timed out after 30s" and went on without its memory (* task-dd7220cf). The timeout covers the longest recall measured; it does not make one faster (`docs/servers/hindsight.md`, "Recall latency"). The default of `dispatch.agent.memory`.
  */
 export const OMP_RECALL_TIMEOUT_MS = 120_000;
 

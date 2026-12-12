@@ -1,5 +1,5 @@
 /**
- * What the Machines tab draws and how it reads a machine (LOR-922). The shapes are the head's own (`GET /api/machines`, `docs/head/machines.md`,
+ * What the Machines tab draws and how it reads a machine. The shapes are the head's own (`GET /api/machines`, `docs/head/machines.md`,
  * "Machines: pairing and the relay"); the state a row shows is worked out here from them, never sent by the head.
  */
 
@@ -22,7 +22,7 @@ export const SKILL_ORIGINS = [
 export type SkillOrigin = (typeof SKILL_ORIGINS)[number];
 export type SkillCounts = Record<SkillOrigin, number>;
 
-/** The hooks the `vera` client installs on a machine, by the id the head switches them with (LOR-944), in the order they are listed. */
+/** The hooks the `vera` client installs on a machine, by the id the head switches them with, in the order they are listed. */
 export const HOOK_IDS = ['reflect-gate', 'gmail-format-guard', 'ui-render-reminder'] as const;
 export type HookId = (typeof HOOK_IDS)[number];
 /** What a client reports of one hook for one agent: `skipped` is on but not installed on purpose (no python3, a file of that name that is not the client's, no skills or rules). */

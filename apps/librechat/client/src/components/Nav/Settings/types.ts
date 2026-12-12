@@ -67,7 +67,7 @@ export interface SettingsContextValue {
   adminPanelURL: string;
   /** Product patch: a `subscription` provider is set up for this person's role, so the Account tab carries their plan accounts. */
   planAccountsEnabled: boolean;
-  /** Product patch (LOR-762): the tenant turned quick prompts on, so the Account tab offers "Clear suggestions". */
+  /** Product patch: the tenant turned quick prompts on, so the Account tab offers "Clear suggestions". */
   quickPromptsEnabled: boolean;
   /** The head lets people share a chat by link: without it the list of shared links would always be empty. */
   sharedLinksEnabled: boolean;
@@ -198,7 +198,7 @@ export const TABS: TabMeta[] = [
 ];
 
 /**
- * The sections of a person's own Impostazioni that the registry fills (LOR-1049): each is some of the registry's tabs, with the blocks of a tab it
+ * The sections of a person's own Impostazioni that the registry fills: each is some of the registry's tabs, with the blocks of a tab it
  * takes when it takes only some. Connessioni and the memory tools are drawn from their own components beside these.
  */
 export type RegistryPageSection = 'account' | 'device' | 'memory' | 'data';

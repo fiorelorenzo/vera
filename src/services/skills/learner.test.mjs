@@ -2,7 +2,7 @@
 // it reflects and when it does not, what it is allowed to touch, what it is shown, and that a
 // refusal reaches the model so it can fix its own work. The model is scripted; the store is a real
 // git working copy, so a scope rule that only holds against a mock cannot pass. What it learns lands in the library of the person whose
-// conversation it was (LOR-920), scoped to the voice that had it.
+// conversation it was, scoped to the voice that had it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";

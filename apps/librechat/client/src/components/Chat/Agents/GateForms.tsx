@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The two things an agent can put to the person while it works, answered where the person already is (LOR-1117): the task panel.
+ * The two things an agent can put to the person while it works, answered where the person already is: the task panel.
  *
  *   plan   the agent planned in its read-only plan mode and waits for the person: read the plan, approve it or say what to change
  *   ask    the agent's own question (omp's `ask` tool): its form drawn natively, a group of options with a free-text "Other", a field, a

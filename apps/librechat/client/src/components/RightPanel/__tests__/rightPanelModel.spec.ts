@@ -112,9 +112,9 @@ describe('deep links', () => {
   });
 
   it('?task=<run> opens the tasks panel on that run, and keeps a question with it', () => {
-    expect(intentFromSearch('?task=LOR-672', 6)).toEqual({ task: 'LOR-672', ask: null, stamp: 6 });
-    expect(intentFromSearch('?task=LOR-672&ask=g1', 7)).toEqual({
-      task: 'LOR-672',
+    expect(intentFromSearch('?task=ENG-672', 6)).toEqual({ task: 'ENG-672', ask: null, stamp: 6 });
+    expect(intentFromSearch('?task=ENG-672&ask=g1', 7)).toEqual({
+      task: 'ENG-672',
       ask: 'g1',
       stamp: 7,
     });
@@ -123,7 +123,7 @@ describe('deep links', () => {
   });
 
   it('the browser wins over a task when a link names both', () => {
-    expect(intentFromSearch('?browser=personal&task=LOR-1', 10)?.browser?.profile).toBe('personal');
+    expect(intentFromSearch('?browser=personal&task=ENG-1', 10)?.browser?.profile).toBe('personal');
   });
 
   it('ignores a value that is not the shape a route accepts, so nothing unchecked reaches a lookup', () => {

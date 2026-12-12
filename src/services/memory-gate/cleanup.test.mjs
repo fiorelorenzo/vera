@@ -114,7 +114,7 @@ const close = (server) => new Promise((resolve) => { server.close(resolve); serv
 test("a pass invalidates up to the cap with a reason, never retries a retain, drops old records, recovers consolidation and reports it", async () => {
   const facts = Array.from({ length: 5 }, (_, i) => ({ id: `dup-${i}`, fact_type: "world", text: "The same fact again.", mentioned_at: ago(i) }));
   const operations = [
-    // LOR-881: a retain re-sends a whole document, so retrying this old one would put back an older copy of a session sent again since.
+    // A retain re-sends a whole document, so retrying this old one would put back an older copy of a session sent again since.
     { id: "op-transient", task_type: "retain", status: "failed", created_at: ago(2), error_message: "Fact extraction failed: APIConnectionError: Connection error." },
     { id: "op-old-failed", task_type: "batch_retain", status: "failed", created_at: ago(40), error_message: "Connection error." },
     { id: "op-old-done", task_type: "consolidation", status: "completed", created_at: ago(31) },

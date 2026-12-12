@@ -9,7 +9,7 @@ import { grantWords } from './grants';
 import { useHolderName } from './uses';
 
 /**
- * The signature of the merged Models area (LOR-725): who has a thing, said the same way on an account, a model and a coding agent. A
+ * The signature of the merged Models area: who has a thing, said the same way on an account, a model and a coding agent. A
  * chip list in the row (`GivenChips`) and, under it when the row is opened, one panel to change it (`GivenPanel`): a tick list of the
  * people or roles that can be given it. Nothing narrows an "everyone" thing, and a thing nobody has is drawn amber with its words, never
  * only its colour, because a person given nothing is the safe state and still one the administrator has to see.
@@ -73,7 +73,7 @@ export function GivenChips({
 }
 
 /**
- * Who uses an account or a key, with which models (LOR-835): one chip per grant, "Ann · all models" or "Sales (role) · 2 of 5 models", so
+ * Who uses an account or a key, with which models: one chip per grant, "Ann · all models" or "Sales (role) · 2 of 5 models", so
  * two people on one account can be told apart by what they have. A role is named with its hint, a service by its name. An empty list
  * says what `empty` says; `note` is a muted line under the chips.
  */

@@ -1,4 +1,4 @@
-// LOR-633: the tenant schema as a JSON Schema a settings screen can be generated from.
+// The tenant schema as a JSON Schema a settings screen can be generated from.
 //
 // The schema is walked here, and the metadata a screen needs (a label and help text in Italian and
 // English, a group, a restart class) lives in a parallel table keyed by the field's path,

@@ -1,4 +1,4 @@
-// LOR-838: the Connections page's routes over HTTP: a signed-in person with neither settings.read nor settings.write reaches them, and only them.
+// The Connections page's routes over HTTP: a signed-in person with neither settings.read nor settings.write reaches them, and only them.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { can as realCan } from "../../tenant/capabilities.mjs";

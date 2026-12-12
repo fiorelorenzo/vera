@@ -1,5 +1,5 @@
 #!/bin/sh
-# LOR-777: the browser isolation proof (docs/servers/browser-container.md, "Isolation between people"). Runs tools/proofs/browser-isolation-proof.mjs under the box's one
+# The browser isolation proof (docs/servers/browser-container.md, "Isolation between people"). Runs tools/proofs/browser-isolation-proof.mjs under the box's one
 # Docker-in-Docker lock, so two proofs (this one, the isolated install proof, a backup proof, a CI run) never share the machine's 16 GB. The lock is held for the whole run and
 # released by the shell that took it, also when the proof fails or is interrupted.
 #

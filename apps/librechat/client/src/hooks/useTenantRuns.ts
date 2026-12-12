@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The data layer of a conversation's coding agents (LOR-596, LOR-598, LOR-711, LOR-713 to LOR-715): the runs
+ * The data layer of a conversation's coding agents: the runs
  * asked for in THIS conversation, live, with what each waits on, the per conversation counts the sidebar marks
  * come from, and the three things the person can do about a run from the head. It is UI-free: the chips, the
  * launch card and the panel read it, and nothing here draws.
@@ -15,7 +15,7 @@
  *   - the query's own interval, 3s while any run is going or waiting, 10s otherwise.
  *
  * What the person has already dealt with is not remembered here but on the run itself, by the dispatch
- * layer, per person (LOR-675): an ended run they opened (`seenAt`) or cleared (`dismissedAt`) is
+ * layer, per person: an ended run they opened (`seenAt`) or cleared (`dismissedAt`) is
  * dropped from `recent`, on every device, as soon as the `runs` event reaches it. An ended run nobody
  * opened stays for a week (`RECENT_WINDOW_MS`), so a result is never lost silently.
  *
@@ -365,7 +365,7 @@ export class TenantRunActionError extends Error {
   }
 }
 
-/** What the agent's plan or its own question looks like, as the gate holds it (`POST .../gate/:gateId/form`, LOR-1117): `form` is `{ title, plan }` for a plan and `{ html }` for a question. */
+/** What the agent's plan or its own question looks like, as the gate holds it (`POST .../gate/:gateId/form`): `form` is `{ title, plan }` for a plan and `{ html }` for a question. */
 export interface TenantGateForm {
   kind: 'plan' | 'ask';
   question: string;
@@ -424,8 +424,8 @@ async function send(token: string, path: string, body: Record<string, unknown>) 
 /**
  * What he can do about a run that waits: answer its question (an option of the record by position,
  * or free text), resolve the gate it holds (an option by position, never free text), and open the
- * screen or form a handoff or password gate points at. And about any run of his that is going or did not finish
- * (LOR-1050): stop it, write to it, give it again. Each resolves when it landed and rejects
+ * screen or form a handoff or password gate points at. And about any run of his that is going or did not finish:
+ * stop it, write to it, give it again. Each resolves when it landed and rejects
  * with a `TenantRunActionError`; a success refetches the runs.
  */
 export function useTenantRunActions() {
@@ -470,7 +470,7 @@ export function useTenantRunActions() {
     [settle],
   );
 
-  /** The profile whose screen a worker's handoff opens (LOR-674). There is no address any more: the screen is shown inside the
+  /** The profile whose screen a worker's handoff opens. There is no address any more: the screen is shown inside the
    * app, in the browser panel's control mode, so the caller opens the panel on this profile (`?browser=<profile>&control=1`). */
   const gateScreenProfile = useCallback(
     async (identifier: string, gateId: string): Promise<string> => {
@@ -488,7 +488,7 @@ export function useTenantRunActions() {
     [token],
   );
 
-  /** What the agent's plan or its own question looks like (LOR-1117): read from the gate on demand, never from the run's list. */
+  /** What the agent's plan or its own question looks like: read from the gate on demand, never from the run's list. */
   const gateForm = useCallback(
     async (identifier: string, gateId: string): Promise<TenantGateForm> => {
       const json = await send(
@@ -517,7 +517,7 @@ export function useTenantRunActions() {
     [settle],
   );
 
-  /** A message to one running sub-agent (LOR-1116): the agent's own helper, as its user. */
+  /** A message to one running sub-agent: the agent's own helper, as its user. */
   const subagentMessage = useCallback(
     async (identifier: string, subagentId: string, text: string): Promise<void> => {
       await settle(

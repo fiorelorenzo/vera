@@ -10,7 +10,7 @@
 // writes for himself use only headings, paragraphs, `**bold**` and `-` lists on purpose (see a tenant's
 // `legal/*.md`), so this supports exactly that rather than pulling in a dependency for four
 // constructs. Like every other renderer here, it never shells out and
-// the caller (the CLI, LOR-373) decides whether the result is copied anywhere a server reads.
+// the caller (the CLI) decides whether the result is copied anywhere a server reads.
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -81,7 +81,7 @@ function markdownToHtml(markdown) {
 
 /** The `<html lang>` of a page: the tenant's own `locale`, reduced to its primary subtag the way
  * `chatStrings` reads it, so "it-IT" and "it" both give "it". The page's text is the tenant's own
- * and is in that language; only the title words come from the phrasebook (LOR-569). */
+ * and is in that language; only the title words come from the phrasebook. */
 function documentLanguage(locale) {
   return String(locale ?? "en").toLowerCase().split("-")[0];
 }
@@ -141,7 +141,7 @@ ${script}</body>
 
 /**
  * Replaces `{{retentionDays}}` in a legal page with the tenant's decided
- * `retention.conversationsDays` (LOR-421), so the number the employee reads on the privacy
+ * `retention.conversationsDays`, so the number the employee reads on the privacy
  * page is the same number `render-librechat.mjs` rendered into
  * `interface.temporaryChatRetention`, not a copy that can drift. The token is the tenant's
  * own prose in the tenant's own language (the privacy pages are Italian text the tenant
@@ -280,11 +280,11 @@ function write(outDir, path, content) {
  * (matching the URL `render-librechat.mjs`'s `buildInterface` derives from the same fields).
  * A tenant that gives a policy in several languages gets a page per language and the page the
  * link names (`legalPage`). A page may carry `{{retentionDays}}`, filled here from
- * `tenant.retention` before the Markdown pass (LOR-421, see `fillRetentionTokens`). Returns the
+ * `tenant.retention` before the Markdown pass (see `fillRetentionTokens`). Returns the
  * path of the page each link names; never touches anything else under `outDir`.
  *
  * This only produces the bytes: copying `outDir`'s legal pages into whatever directory the
- * container serves as static files is the overlay image's job (LOR-376/LOR-386), noted in the
+ * container serves as static files is the overlay image's job, noted in the
  * PR since no compose volume or overlay does that yet.
  *
  * @param {import("../tenant/tenant.mjs").Tenant} tenant

@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
- * The plan account's windows drawn as concentric rings (LOR-755): the longest window outside, the shortest inside, each filled
+ * The plan account's windows drawn as concentric rings: the longest window outside, the shortest inside, each filled
  * clockwise from twelve o'clock to its used share in its own state's colour, on a track. One window is one ring, a little
  * heavier. Decoration only: the chip's accessible name and the popover say every window in words, so the colour is never the
  * only signal and the drawing is hidden from assistive technology.

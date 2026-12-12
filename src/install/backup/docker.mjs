@@ -1,4 +1,4 @@
-// LOR-778: every call a backup or a restore makes to the Docker engine and to the tools it shells out to, in one place, so the sequences in
+// Every call a backup or a restore makes to the Docker engine and to the tools it shells out to, in one place, so the sequences in
 // `run.mjs` and `restore.mjs` are tested against a fake of this object and the proof against a real engine uses the same code.
 //
 // Nothing here is a shell: each call is `docker` and an argument list. A value that must not be seen on a command line (a database password)
@@ -59,7 +59,7 @@ export function createDocker({ bin = "docker", spawn = nodeSpawn, env = process.
     const w = watch(child, what, okCodes);
     return (async function* read() {
       // A child closes its stdout a moment before it exits: only a reader that stops early ends it. Ending one that had
-      // said everything turned its exit 0 into "stopped by SIGTERM" whenever the box was busy (LOR-1167, restore.test.mjs).
+      // said everything turned its exit 0 into "stopped by SIGTERM" whenever the box was busy (restore.test.mjs).
       let drained = false;
       try {
         for await (const chunk of child.stdout) yield chunk;

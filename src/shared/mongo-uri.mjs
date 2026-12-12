@@ -1,4 +1,4 @@
-// LOR-641: the address of the head's database for a process that reads it directly (the skills loop, the routine notifier, the usage report). On a devbox
+// The address of the head's database for a process that reads it directly (the skills loop, the routine notifier, the usage report). On a devbox
 // Mongo listens unauthenticated on loopback (`--noauth`) and the address is a constant. On the compose install Mongo authenticates, and the password is a
 // credential file a service is given a copy of (`MONGO_PASSWORD_FILE`); it is read when the address is built, never kept in an environment variable of
 // its own, so it is not in `/proc/<pid>/environ` of a service for a model to read.

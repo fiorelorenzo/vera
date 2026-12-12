@@ -1,4 +1,4 @@
-// Who may use an account or a key, with which models (LOR-835): the one shape both kinds of account share. A GRANT is `{ who, models }`:
+// Who may use an account or a key, with which models: the one shape both kinds of account share. A GRANT is `{ who, models }`:
 //
 //   who     a person's email (lowercase), `role:<name>` (every member of a declared role, or `role:member` for everyone in no declared role)
 //           or `service:<id>` (an internal service that holds accounts like a person does, `ACCOUNT_SERVICE_IDS`)

@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. The one frame every ask is drawn in (LOR-994, LOR-997): a flat surface with a hairline whose colour says the state and
+ * TENANT-ONLY. The one frame every ask is drawn in: a flat surface with a hairline whose colour says the state and
  * nothing else, the same padding and radius, and an optional 200 ms arrival (a fade and an 8 px rise, none of it under reduced motion).
  * A card that arrives inside a `Reveal` (the thread, the ask stack) leaves the arrival to it. Presentational: what the card asks and
  * what its buttons do stay with the caller.

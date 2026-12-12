@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Guard for the Italian locale (LOR-380). Compares
+// Guard for the Italian locale. Compares
 // client/src/locales/en/translation.json against
 // client/src/locales/it/translation.json and reports:
 //

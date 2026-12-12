@@ -150,7 +150,7 @@ async function keepHeldMcpTools({
 }
 
 /**
- * TENANT-ONLY (LOR-639): the MCP tool keys (and whole-server entries) of `tools` that `canReachServer` allows, split
+ * TENANT-ONLY: the MCP tool keys (and whole-server entries) of `tools` that `canReachServer` allows, split
  * against the same server lists as the loader and the hold check. What the model is shown, so a connector a person's
  * role does not include is never offered to them; the execution-time half is the `canReachServer` of `keepHeldMcpTools`.
  * A key that resolves to no known server is judged as `canReachServer(null)`.
@@ -165,7 +165,7 @@ function keepReachableMcpTools({ tools, servers, canReachServer }) {
 }
 
 /**
- * TENANT-ONLY (LOR-697): the servers an agent's tool list mounts, in first-seen order: the ones its MCP keys and
+ * TENANT-ONLY: the servers an agent's tool list mounts, in first-seen order: the ones its MCP keys and
  * whole-server entries resolve to (the same split the loader and `keepHeldMcpTools` use).
  * @param {{ tools: ReadonlyArray<unknown> | undefined, servers: { names: string[], aliases: Map<string, string> } }} params
  * @returns {string[]}

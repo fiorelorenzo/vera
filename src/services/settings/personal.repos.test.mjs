@@ -1,4 +1,4 @@
-// LOR-940: the repository half of the personal rule (`personal.mjs`): what a person's own change may do to `dispatch.repos`, and what a change from Settings may not do to somebody else's entry.
+// The repository half of the personal rule (`personal.mjs`): what a person's own change may do to `dispatch.repos`, and what a change from Settings may not do to somebody else's entry.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { foreignProblems, personalVerdict, withoutPersonal } from "./personal.mjs";

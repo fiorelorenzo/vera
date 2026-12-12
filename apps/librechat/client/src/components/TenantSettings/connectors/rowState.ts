@@ -5,9 +5,9 @@ import type { KeyStatus } from './ops';
 export type RowState = 'working' | 'sign_in' | 'key' | 'failing' | 'unchecked';
 
 /**
- * A connector's state from what the service kept (LOR-772): a key that is missing is "Key missing" whatever else; an OAuth connector
+ * A connector's state from what the service kept: a key that is missing is "Key missing" whatever else; an OAuth connector
  * with no check that passed is "Sign-in missing" (nobody has signed in yet, or the sign-in is gone); otherwise the last check's own
- * answer, or "Not checked" when it was never made. A Google account of the installation (LOR-800) reads "Sign-in missing" until a check
+ * answer, or "Not checked" when it was never made. A Google account of the installation reads "Sign-in missing" until a check
  * has been made (nobody has signed in as far as the page knows), and after one says what that check found, a failure included.
  */
 export function rowState(status: KeyStatus, check: ConnectorCheckRecord | undefined): RowState {

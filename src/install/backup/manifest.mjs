@@ -1,4 +1,4 @@
-// LOR-778: what an archive says about itself. The manifest is the first entry of every archive; a restore reads it, checks it against the
+// What an archive says about itself. The manifest is the first entry of every archive; a restore reads it, checks it against the
 // machine it is asked to restore onto, and only then touches anything. It lists the entries in the order they follow, so a stream that has
 // an entry the manifest does not name (or lacks one it does) is a damaged archive, not a surprise halfway through.
 //

@@ -34,7 +34,7 @@ const noticeKey = (result: TeamSkillChange): TranslationKeys => {
 
 type Readers = 'all' | 'voices' | 'agents';
 
-/** The filter over every section: a name search and who reads the skill (LOR-727). */
+/** The filter over every section: a name search and who reads the skill. */
 const reads = (readers: Readers, voices: boolean, agents: boolean) =>
   readers === 'all' || (readers === 'voices' ? voices : agents);
 
@@ -65,7 +65,7 @@ function PersonalLine({ personal }: { personal: SkillsCatalog['personal'] }) {
   );
 }
 
-/** Every skill the assistant has, by where it comes from, and who reads it: the voices, the coding agents or both (LOR-727). */
+/** Every skill the assistant has, by where it comes from, and who reads it: the voices, the coding agents or both. */
 export default function Skills({ lang }: AreaProps) {
   const localize = useLocalize();
   const { data: startupConfig } = useGetStartupConfig();

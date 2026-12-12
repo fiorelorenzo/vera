@@ -410,7 +410,7 @@ describe('listMemoryItems', () => {
   });
 });
 
-describe('listMemoryItems with a bank per person (LOR-638)', () => {
+describe('listMemoryItems with a bank per person', () => {
   /** Read when each test starts: the bank's URL only exists once `beforeAll` has started the server. */
   const saved = {};
   const base = () => process.env.TENANT_MEMORY_URL.split('/v1/')[0];
@@ -451,7 +451,7 @@ describe('listMemoryItems with a bank per person (LOR-638)', () => {
   });
 });
 
-describe('the group archive and tag filters (LOR-638)', () => {
+describe('the group archive and tag filters', () => {
   const GROUP_BANK = '/v1/default/banks/team';
   const author = '65f0c0ffee0123456789abce';
   // The tenant's administrators, not LibreChat's own ADMIN role: the owner and the members of an admin role.

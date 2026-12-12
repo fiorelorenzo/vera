@@ -28,7 +28,7 @@ export const DEFAULT_LIMITS = Object.freeze({
   references: 5,
 });
 
-/** A person's library (LOR-919) holds skills written for coding agents as well as voices, so its sizes are the corpus's
+/** A person's library holds skills written for coding agents as well as voices, so its sizes are the corpus's
  * that the library replaces, not a learned skill's; the counts and budgets bound how much one person and one agent write. */
 export const LIBRARY_LIMITS = Object.freeze({
   ...DEFAULT_LIMITS,
@@ -41,7 +41,7 @@ export const LIBRARY_LIMITS = Object.freeze({
   perPerson: 300,
   sourcesPerPerson: 20,
   rulesTokens: 8000,
-  // A skill's folder (LOR-925): its files besides SKILL.md, all of them together with SKILL.md in bytes, and how many characters of one text file the scans read.
+  // A skill's folder: its files besides SKILL.md, all of them together with SKILL.md in bytes, and how many characters of one text file the scans read.
   files: 40,
   bytes: 2_000_000,
   fileChars: 100_000,
@@ -50,10 +50,10 @@ export const LIBRARY_LIMITS = Object.freeze({
   depth: 4,
 });
 
-/** What an external source's skills are held to (LOR-921): they are someone else's text, so the sizes and the two style rules of
+/** What an external source's skills are held to: they are someone else's text, so the sizes and the two style rules of
  * this repo's own writing (the `Use when` opening, no em dash) are accepted, but not without bound: the safety scans do not run on
  * a text over its limit (their cost is not linear in the length), so these are a ceiling well above any real skill, and a text over
- * one is refused. A source brings a skill's whole folder (LOR-929), so the files and the bytes are raised to what a published skill
+ * one is refused. A source brings a skill's whole folder, so the files and the bytes are raised to what a published skill
  * carries with room to spare (the largest we know: about 320 files, or about 7 MB of images and fixtures in 190 files); the ceiling stays a
  * bound because every text of a folder is scanned synchronously under the store's lock, a pass over a folder at the byte ceiling taking
  * about a second. One file stays at the library's own size, the most the machine bundle carries. */
@@ -86,7 +86,7 @@ const REFERENCE_NAME = /^[a-z0-9][a-z0-9._-]{0,60}\.md$/;
 const EM_DASH = /\u2014/;
 
 // Every pattern below runs over text that may be someone else's and up to 100,000 characters, synchronously, while the store's
-// lock is held (an external source's skills, LOR-921), so each one must cost time linear in the text: no unbounded quantifier
+// lock is held (an external source's skills), so each one must cost time linear in the text: no unbounded quantifier
 // that a failing match can backtrack over from many starting points. Where a repeat could run over a long line it is bounded
 // (`{0,400}`), where a match may only start at the beginning of a run a lookbehind says so, and what a regular expression cannot
 // say linearly is a function (`looksLikeBlob`). `lint.test.mjs` times the worst text of each shape.
@@ -245,7 +245,7 @@ function scanEmDash(label, text, out, tally) {
  *   `tally`, when given, is filled with how many times each text-scan problem matched (keyed by its message), which `lintLibraryChange` reads.
  *   `ownerName` (the tenant's `owner.name`) adds the patterns that refuse an instruction to hide something from, or act
  *   without, that person; without it only the generic "user"/"owner" wording is caught.
- *   `requireVoices: false` is the product trees' shape (`metadata.voices` optional, LOR-630); `knownVoices: null` skips the
+ *   `requireVoices: false` is the product trees' shape (`metadata.voices` optional); `knownVoices: null` skips the
  *   membership check, since the product names no tenant's voices and a tenant's own are only known when it loads.
  * @returns {string[]} one human-readable problem per line; empty means the skill may be written
  */
@@ -305,7 +305,7 @@ export function lintSkill(skill, { knownVoices, limits: override, requireVoices 
   }
   if (files) lintFolder(files, { limits, ownerName, mdBytes: skill.mdBytes ?? 0, style, dash: style && !vendored, contact, scans, tally }, problems);
 
-  // Everything above is structural; the text scans below are skipped with `scans: false`, which is how an external source's trusted fetch (LOR-929) tells a
+  // Everything above is structural; the text scans below are skipped with `scans: false`, which is how an external source's trusted fetch tells a
   // scan's finding from a structural problem without reading the messages: findings are the full lint minus the structural lint. A text already refused for
   // its size is not scanned: the patterns are not linear in the length, and the size refusal is the reason the writer has to fix first.
   const texts = scans
@@ -354,7 +354,7 @@ function lintFileText(path, text, { limits, ownerName, style, dash, contact, sca
 }
 
 /**
- * The lint of a skill's folder (LOR-925): how many files and bytes it carries, that every path is one the library and the head accept, and, for each file whose text is
+ * The lint of a skill's folder: how many files and bytes it carries, that every path is one the library and the head accept, and, for each file whose text is
  * given, the scans of its kind. A file whose text is not given (one that is kept as it was) is counted and not read again.
  * @param {Array<{path: string, size: number, text?: string | null}>} files
  */
@@ -386,7 +386,7 @@ function lintFolder(files, { limits, ownerName, mdBytes, style, dash, contact, s
 }
 
 /**
- * The lint of a skill in a person's library (LOR-919): every check of `lintSkill` with the library's limits, except that a
+ * The lint of a skill in a person's library: every check of `lintSkill` with the library's limits, except that a
  * voice is not required, plus who gets it: some voice or the coding agents, machines only for coding agents, and a known
  * origin. `vendored` is an external source's skill (`VENDORED_LIMITS`, passed as `limits`): every safety scan still runs, and a
  * description that does not open with `Use when` and an em dash are accepted. `style: false` drops the em dash rule alone (an import: text that exists is copied, not
@@ -411,7 +411,7 @@ export function lintLibrarySkill(skill, { knownVoices, limits: override, ownerNa
 }
 
 /**
- * The lint of a write to a skill that already exists (LOR-925): only the problems the write introduces refuse it. `current` is the skill as it stands and `next` what it
+ * The lint of a write to a skill that already exists: only the problems the write introduces refuse it. `current` is the skill as it stands and `next` what it
  * would become, both linted the writer's own way (the same options), and a problem of `next` stands unless `current` already had it: the same message, which names the
  * file, and, for a scan that counts what it found (an em dash, a credential, an address), no more matches than before. Text a write did not touch can therefore never refuse
  * it, while a write that adds an em dash, a second credential or an address under its own tier is refused as ever. A skill that does not exist yet is `next` alone:

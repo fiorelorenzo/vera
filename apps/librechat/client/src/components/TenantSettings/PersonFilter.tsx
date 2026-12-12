@@ -5,7 +5,7 @@ import type { PeopleProfiles } from './usePeople';
 const ALL = '';
 
 /**
- * The filter by person that the administrator's Browsers, Machines and Repositories tables share (LOR-932, LOR-943): `counts` is how many rows each
+ * The filter by person that the administrator's Browsers, Machines and Repositories tables share: `counts` is how many rows each
  * owner has. It is offered only where there is more than one owner to tell apart, and a person who no longer has a row falls back to everyone.
  */
 export function usePersonFilter(counts: Map<string, number>) {

@@ -1,4 +1,4 @@
-// The artifacts service's HTTP surface (LOR-649), loopback only. One server, two doors onto the one
+// The artifacts service's HTTP surface, loopback only. One server, two doors onto the one
 // store:
 //
 //   REST    GET  /artifacts            the open artifacts, the caller's and the ones shared with them
@@ -10,14 +10,14 @@
 //           POST /artifacts/:id/answers  the person's answers to its questions `{ answers: { <question id>: <value> } }`
 //           POST /artifacts/:id/posted   the answers were posted into the conversation `{ messageId? }`, idempotent
 //           POST /artifacts/sweep      delete the old ones (the caller's own)
-//           POST /artifacts/:id/public the public view-only link `{ enabled: boolean }`, the owner only (LOR-760)
+//           POST /artifacts/:id/public the public view-only link `{ enabled: boolean }`, the owner only
 //           POST /artifacts/:id/share  who else may read it `{ everyone?: boolean, users?: string[] }`, the owner only; replaces the share
 //   MCP     POST /mcp                  streamable HTTP, the four tools
 //   GET /health                        `{ ok: true }`, no key: is something listening here
 //
 // The bearer is not enough: the head says who is calling in a signed `x-vera-identity` header (audience `artifacts`,
 // `docs/multi-user.md`), a request with none is a 401, and an artifact is private to the person it was published for (a
-// record with no stamp is the owner's) until they share it (LOR-759, `POST /artifacts/:id/share`): a person it is shared with
+// record with no stamp is the owner's) until they share it (`POST /artifacts/:id/share`): a person it is shared with
 // lists and opens it read only (`role: "reader"`), and answering, posting, closing and sharing are refused to them with a 403
 // `read_only`. A person it is not shared with gets "not found" on every route and in every tool, and `/mcp` reads the person
 // from the same header on each call.

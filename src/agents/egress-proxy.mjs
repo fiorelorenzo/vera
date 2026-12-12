@@ -1,4 +1,4 @@
-// LOR-1170: the egress proxy of one run, the run's only way out, and the place a leased key is put on a request.
+// The egress proxy of one run, the run's only way out, and the place a leased key is put on a request.
 //
 // The agent's container is on an `--internal` network with this proxy (`egress-sidecar.mjs`, one container per run, started by the run's supervisor): no route to anything else, so a raw socket fails at the
 // kernel and the proxy variables are not a setting the agent could ignore. What it does with a request depends on the host:

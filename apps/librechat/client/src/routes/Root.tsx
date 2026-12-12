@@ -146,10 +146,10 @@ function RootLayout() {
   useHealthCheck(isAuthenticated);
   /** Out-of-band messages from the dispatch layer, rendered as they arrive. */
   useTenantInbox(isAuthenticated);
-  /** The keyboard of a phone must never cover the composer (LOR-677). */
+  /** The keyboard of a phone must never cover the composer. */
   useKeyboardInset();
   useDeepLinkRedirect(isAuthenticated);
-  /** A tap on a push opens its target here when the app is already open (LOR-749). */
+  /** A tap on a push opens its target here when the app is already open. */
   useNotificationOpen();
 
   const assistantsMap = useAssistantsMap({ isAuthenticated });
@@ -201,7 +201,7 @@ function RootLayout() {
             <AgentsMapContext.Provider value={agentsMap}>
               <PromptGroupsProvider>
                 <Banner onHeightChange={setBannerHeight} />
-                {/* The visible height while the phone's keyboard is up (`useKeyboardInset`, LOR-677), else `100dvh`. */}
+                {/* The visible height while the phone's keyboard is up (`useKeyboardInset`), else `100dvh`. */}
                 <div
                   className="relative flex"
                   style={{

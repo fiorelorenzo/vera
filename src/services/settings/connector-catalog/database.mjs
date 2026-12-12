@@ -1,4 +1,4 @@
-// LOR-834: the shape of a database connector's server (the catalog's `postgres` entry, `auth.kind: "database"`), the one thing the other catalog entries have no counterpart for: it is not
+// The shape of a database connector's server (the catalog's `postgres` entry, `auth.kind: "database"`), the one thing the other catalog entries have no counterpart for: it is not
 // a vendor's address but a process of the head's own image, started over stdio (`deploy/overlay/mcp/postgres-launch.mjs`, docs/servers/database.md), and its connection is one credential.
 //
 //   transport  { kind: stdio, command: node, args: [<launcher>] or [<launcher>, --read-only], env: { POSTGRES_CONNECTION: <the credential's name> } }

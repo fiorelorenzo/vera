@@ -1,4 +1,4 @@
-// Test support for LOR-522, not shipped: a stand-in for `chrome-devtools-mcp` plus the Chrome it
+// Test support for the typed-password tools, not shipped: a stand-in for `chrome-devtools-mcp` plus the Chrome it
 // attaches to, small enough to read and faithful where the secret flow touches it.
 //
 //   - stdio MCP server: `initialize`, `tools/list`, `tools/call` for take_snapshot, take_screenshot,

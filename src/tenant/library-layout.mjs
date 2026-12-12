@@ -1,4 +1,4 @@
-// Where a person's library lives inside the skills service's git working copy (LOR-919). One module names every path, so
+// Where a person's library lives inside the skills service's git working copy. One module names every path, so
 // the skills service, the head and the machine client agree on them, and a key or an id that came from a request never
 // becomes a path without passing the checks here first.
 //
@@ -6,7 +6,7 @@
 //   people/<person key>/rules/{profile,rules,writing}.md  their always-on rules
 //   people/<person key>/machines/<machine id>/notes.md    facts true of one of their machines
 //   people/<person key>/proposals/<id>.json              changes to the always-on text an agent proposed
-//   people/<person key>/sources/<id>.json                an external source of vendored skills (LOR-921)
+//   people/<person key>/sources/<id>.json                an external source of vendored skills
 //
 // The person key is the head's user id as `userKeyOf` (memory-bank.mjs) restricts it.
 
@@ -56,7 +56,7 @@ export function sourceRel(key, id) {
   return `${person(key)}/sources/${id}.json`;
 }
 
-// The files of a skill's folder (LOR-925). A path is at most `depth` segments of `[A-Za-z0-9._-]` (the character set the head's own `isSafeSkillFilePath` accepts, so
+// The files of a skill's folder. A path is at most `depth` segments of `[A-Za-z0-9._-]` (the character set the head's own `isSafeSkillFilePath` accepts, so
 // a published skill's `README.md`, `LICENSE` and `Hero.tsx` are carried as they are), none starting with a dot, so it is also a path the head's loader accepts and one that
 // can never leave the skill's directory. Two paths of one skill that differ only by case are refused by the lint (`lintFolder`): they would be one file on a case-insensitive
 // filesystem. The skills service checks a path when a skill is written, and what stages a skill for a run checks it again before it writes a file.

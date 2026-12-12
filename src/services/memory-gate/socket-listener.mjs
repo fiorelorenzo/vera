@@ -1,5 +1,5 @@
 // A listener on a Unix socket, for a host service that is reached by a container through a directory it is given (`src/shared/agent-sockets.mjs`), never through a
-// network address: a host firewall decides what reaches the host's addresses, and a file is not one of them (LOR-816).
+// network address: a host firewall decides what reaches the host's addresses, and a file is not one of them.
 //
 // A socket file a service that was killed left behind is removed, since nothing else listens there (one service, one socket); anything that is not a socket at that path is
 // never touched. The socket's mode is 0660: the services and the agents' containers are all uid 1000, and nobody else has a reason to connect.

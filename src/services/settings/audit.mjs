@@ -1,4 +1,4 @@
-// LOR-634/635: the audit trail of the Settings service: who did what, when, to what, and how it ended. One JSON object per
+// The audit trail of the Settings service: who did what, when, to what, and how it ended. One JSON object per
 // line, appended only, mode 0600, outside the tenant's repository (a credential change has no commit to show it, and a
 // refused attempt has no commit at all). A value is never recorded: not a credential's, not a changed setting's (the commit
 // holds those); the detail of an entry is names, paths and counts.

@@ -1,4 +1,4 @@
-// LOR-799: the sync reads a server's tools from the head, and an empty answer is a server the head has not connected to, not a server with no tools.
+// The sync reads a server's tools from the head, and an empty answer is a server the head has not connected to, not a server with no tools.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { namesIn, toolsOf } from "./head-tools.mjs";

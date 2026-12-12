@@ -962,7 +962,7 @@ describe('the sign-in', () => {
   });
 });
 
-describe('the wizard an address names while the catalog has not answered (LOR-1136)', () => {
+describe('the wizard an address names while the catalog has not answered', () => {
   const open = (catalogAnswer: () => Promise<unknown>) => {
     mockGet.mockImplementation((url: string) => {
       if (url.endsWith('/connectors/catalog')) return catalogAnswer();

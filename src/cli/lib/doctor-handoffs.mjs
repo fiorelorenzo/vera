@@ -1,4 +1,4 @@
-// LOR-520: `veractl doctor` row for screen handoffs still holding the box's one slot. An open
+// `veractl doctor` row for screen handoffs still holding the box's one slot. An open
 // handoff is a live, exposed browser: one that outlives its deadline or its owner is a finding.
 // Read from the escalation service's `/health` (`openHandoffs`), the same door
 // `checkEscalationGates` uses, so the CLI imports nothing from `src/services/escalation`.
@@ -14,7 +14,7 @@ export async function checkOpenHandoffs(tenant, fetchFn = fetch, port = Number(p
   } catch (e) {
     return { name, status: "fail", reason: `escalation service unreachable: ${e.message}` };
   }
-  // LOR-519: the control route allows a call through when its own check throws. That stays red
+  // The control route allows a call through when its own check throws. That stays red
   // until a check has SUCCEEDED after the last failure: the absence of recent browser traffic
   // says nothing about whether a permanent fault (an unreadable registry) is still there.
   const f = body.browserControlFailures;

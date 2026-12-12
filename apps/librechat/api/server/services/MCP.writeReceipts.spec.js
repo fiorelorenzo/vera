@@ -250,7 +250,7 @@ describe('createMCPTool: a receipt per approved call (patch 31)', () => {
     expect(fs.readdirSync(dir)).toEqual([]);
   });
 
-  describe('the note a person-approved call carries (LOR-657)', () => {
+  describe('the note a person-approved call carries', () => {
     const { recordApprovalDecisions, APPROVED_IN_CHAT_NOTE } = require('./approvalLedger');
 
     /** The decision the resume route records for a card the person answered. */

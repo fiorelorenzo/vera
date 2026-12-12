@@ -86,7 +86,7 @@ test("processes racing to create the key all end up with the same, whole key", a
   assert.equal(Buffer.from(readFileSync(file, "utf8").trim(), "base64").toString("hex"), keys[0]);
 });
 
-// ---- LOR-1148: the envelope names its key and the ring holds what a rotation retired ------------------------------------------------
+// ---- the envelope names its key and the ring holds what a rotation retired ------------------------------------------------
 
 test("an envelope names the key that sealed it and refuses another, and text that starts like an envelope but is not one of ours is refused, never read as a bare value", () => {
   const dir = scratch();

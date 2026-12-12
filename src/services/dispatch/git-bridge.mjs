@@ -1,4 +1,4 @@
-// LOR-1162: the run's git, through the dispatch service. An agent's `git push` and `git fetch` on a repository the GitHub App covers do not reach GitHub with a token of the agent's: they reach the run's
+// The run's git, through the dispatch service. An agent's `git push` and `git fetch` on a repository the GitHub App covers do not reach GitHub with a token of the agent's: they reach the run's
 // channel (`/worker/<id>/git/<owner>/<repo>.git/...`, git's smart HTTP protocol), which forwards them with the run's installation token. The agent holds no token that can write: the credential helper of the
 // worker image gives git the run's key for the channel and nothing for GitHub, and `GET /worker/<id>/github-token` answers with a read-only token (`run-github.mjs`). So a script the agent writes, a git alias, a
 // `git -c`, a changed remote or a request made with `curl` pushes through this file or not at all, and what this file lets through is the run's own branch.

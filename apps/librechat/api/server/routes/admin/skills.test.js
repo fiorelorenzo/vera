@@ -104,7 +104,7 @@ describe('admin skills sync routes', () => {
     expect(mockHandlers.getSyncStatus).toHaveBeenCalled();
   });
 
-  it('is off with the tenant layer: no sync status, run or credential reaches a handler (LOR-920)', async () => {
+  it('is off with the tenant layer: no sync status, run or credential reaches a handler', async () => {
     process.env.TENANT_ACCESS = JSON.stringify({ owner: 'owner@example.com' });
     try {
       const app = createApp();

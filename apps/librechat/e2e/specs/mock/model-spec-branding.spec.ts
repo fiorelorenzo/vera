@@ -21,7 +21,7 @@ test.describe('model spec branding on landing', () => {
 
     const main = page.getByRole('main');
     await expect(main).toContainText(BRANDED_SPEC.label);
-    /** The new chat screen draws the greeting and the quick prompts only (LOR-762): a voice's description
+    /** The new chat screen draws the greeting and the quick prompts only: a voice's description
      *  lives in the model selector, which the last test below checks. */
     await expect(main).not.toContainText(BRANDED_SPEC.descriptionText);
     await expect(main.locator(`img[src$="${BRANDED_SPEC.descriptionIcon}"]`)).toHaveCount(0);

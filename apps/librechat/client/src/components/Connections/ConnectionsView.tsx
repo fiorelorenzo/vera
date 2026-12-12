@@ -82,7 +82,7 @@ function ConnectionsBody({ state, lang, onJob }: BodyProps) {
   const own = entriesOf(servers, state.mine);
   const shared = entriesOf(servers, state.signIns);
   const mayAdd = may.supported || may.custom;
-  // The person's own WhatsApp and Telegram accounts show the state the linked accounts service reads back (LOR-937).
+  // The person's own WhatsApp and Telegram accounts show the state the linked accounts service reads back.
   const linked = useLinkedAccounts(own.some(({ server }) => isMessagingAccount(server)));
   const removingAccount = servers.find(
     (server) => String(server.name) === removing && isMessagingAccount(server),
@@ -470,7 +470,7 @@ function ConnectionsBody({ state, lang, onJob }: BodyProps) {
 }
 
 /**
- * The Connections section of a person's Impostazioni (LOR-838, moved into Settings by LOR-1078): what a person connects to the assistant for themselves.
+ * The Connections section of a person's Impostazioni: what a person connects to the assistant for themselves.
  * Their own connectors (added with the Settings wizards, owned by them), the installation's connectors they sign in to with their own account, their own
  * browsers, the machines they pair and the repositories their coding agents work on. The service answers for what they hold (`GET /connections`); an
  * administrator's view of the same installation is the Connections area of the Amministrazione group.

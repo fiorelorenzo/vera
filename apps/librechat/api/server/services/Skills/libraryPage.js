@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY (LOR-920). Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
  * The head's own skills page, for a person's OWN skills, over the skills service's library (`library.js`) instead of the database.
  * These are middleware placed in front of the page's database handlers (`routes/skills.js`): when the library is not enabled

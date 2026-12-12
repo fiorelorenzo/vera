@@ -1,4 +1,4 @@
-// LOR-601: what the live browser panel may photograph, decided before any shot and from the tab's address and title
+// What the live browser panel may photograph, decided before any shot and from the tab's address and title
 // alone, plus the in-page read for what only the page knows. `live-reader.mjs` asks both.
 //
 // A picture of a logged-in Chrome is the most sensitive thing this product streams, so the rule is a closed door with a

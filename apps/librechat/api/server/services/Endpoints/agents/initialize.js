@@ -704,7 +704,7 @@ const initializeClientWithProvider = async ({
   }
   delete endpointOption.agent;
 
-  /** TENANT-ONLY (LOR-703): the model of this turn, by conversation, then project, then the voice's own, and only one the
+  /** TENANT-ONLY: the model of this turn, by conversation, then project, then the voice's own, and only one the
    *  person's role lists; the voice's stored agent is never touched, this is a per-run copy. */
   const modelChoice = await resolveTurnModel({
     req,
@@ -866,9 +866,9 @@ const initializeClientWithProvider = async ({
     },
   );
 
-  /** TENANT-ONLY (LOR-697): with several people, a person who reaches fewer services than the voice describes is told which. */
+  /** TENANT-ONLY: with several people, a person who reaches fewer services than the voice describes is told which. */
   await addReachNote({ req, agent: primaryAgent, config: primaryConfig });
-  /** TENANT-ONLY (LOR-703): a choice the person's role refuses is skipped; the reply says so once. */
+  /** TENANT-ONLY: a choice the person's role refuses is skipped; the reply says so once. */
   addModelNote(primaryConfig, modelChoice.note);
   /** The model this turn ran on when a choice moved it off the voice's own: the answer carries it (`metadata.model`) and says so. */
   req._turnModelRef = modelChoice.applied?.ref;
@@ -2135,7 +2135,7 @@ const initializeClientWithProvider = async ({
     traceContext: { modelLabel: endpointOption.model_parameters?.modelLabel },
     iconURL: endpointOption.iconURL,
     chatProjectId: endpointOption.chatProjectId,
-    /** TENANT-ONLY (LOR-703): saved with a new conversation only, and only when the person's role lists it. */
+    /** TENANT-ONLY: saved with a new conversation only, and only when the person's role lists it. */
     modelOverride: modelChoice.persist,
     attachments: primaryConfig.requestAttachments ?? primaryConfig.attachments,
     agentContextAttachmentsByAgentId,

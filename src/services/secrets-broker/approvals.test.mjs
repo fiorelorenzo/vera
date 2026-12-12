@@ -1,4 +1,4 @@
-// LOR-1151: a grant that asks first lends only against an approval (once, or standing for one key and one scope for 30 days), and a withdrawn standing approval makes the next lease ask again.
+// A grant that asks first lends only against an approval (once, or standing for one key and one scope for 30 days), and a withdrawn standing approval makes the next lease ask again.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { BrokerError } from "../../secrets/broker-client.mjs";

@@ -1,4 +1,4 @@
-// LOR-688: the pixel size of a PNG, JPEG or WebP read from its own header, so a picture is judged by what it is, not by what its
+// The pixel size of a PNG, JPEG or WebP read from its own header, so a picture is judged by what it is, not by what its
 // file name or its sender says. Pure and bounded: it reads a few dozen bytes (a JPEG's markers up to its frame header) and never
 // decodes a pixel, so a decompression bomb costs nothing here. `null` means "not an image this can measure", which the caller
 // refuses.

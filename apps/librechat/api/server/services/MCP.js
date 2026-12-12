@@ -1377,7 +1377,7 @@ function createToolInstance({
       const receiptConversationId =
         (config?.configurable?.requestBody ?? capturedRequestBody)?.conversationId ??
         config?.metadata?.thread_id;
-      /** Taken once, here: it is both what the ledger learns and what the model is told (LOR-657). */
+      /** Taken once, here: it is both what the ledger learns and what the model is told. */
       const approvedInChat = takeApprovedCall({
         userId,
         conversationId: receiptConversationId,
@@ -1402,7 +1402,7 @@ function createToolInstance({
         toolArguments,
         toolCallId: config?.toolCall?.id,
         /** A call approved in a card that no policy gates (a browser mount's, asked by a hook)
-         * still tells the ledger how it ended (LOR-653). */
+         * still tells the ledger how it ended. */
         approvedInChat,
         /** The approval ledger learns what became of the call the person approved. */
         onOutcome: (result) =>
@@ -1417,7 +1417,7 @@ function createToolInstance({
         throw new WriteReceiptRefusal(receipt.refuse);
       }
       /**
-       * Product patch (LOR-911): a server that declares `fileLinks` takes a file of the conversation
+       * Product patch: a server that declares `fileLinks` takes a file of the conversation
        * back as `attachments: [{ "file_id": ... }]`; the bytes go in only here, so the approval card,
        * the receipt and the ledger keep the arguments the model wrote (docs/head/tool-files.md, "A file of the
        * conversation sent by a tool"). A refusal is tracked as a call that did not run.
@@ -1508,11 +1508,11 @@ function createToolInstance({
       );
 
       /** A call the person approved in the chat says so in its result: the model never sees the
-       *  card, and told nothing it reports that the call passed without one (LOR-657). A replay
+       *  card, and told nothing it reports that the call passed without one. A replay
        *  did not run, so it is not annotated. */
       const approved = approvedInChat && receipt.replay == null ? withApprovalNote(result) : result;
       /**
-       * Product patch (LOR-683): a server that declares `fileLinks` hands files back by a link only it
+       * Product patch: a server that declares `fileLinks` hands files back by a link only it
        * can open. Turn each into a file of the conversation and take the link out of the result
        * (docs/head/tool-files.md, "A file a tool hands back by link"). A server that declares nothing, a replay
        * and a result with no such link pass through unchanged.
@@ -1531,7 +1531,7 @@ function createToolInstance({
           })
         : approved;
       /**
-       * Product patch (LOR-1140): a server that declares `inlineFiles` (a hosted WhatsApp gateway)
+       * Product patch: a server that declares `inlineFiles` (a hosted WhatsApp gateway)
        * carries a message's media as base64 inside the result. Turn each into a file of the
        * conversation and take the base64 out (docs/head/tool-files.md, "A file a tool carries inline").
        */
@@ -1664,7 +1664,7 @@ function createToolInstance({
   toolInstance.mcpRequiresEphemeralConnection = capturedServerConfig
     ? requiresEphemeralUserConnection(capturedServerConfig)
     : true;
-  // Product patch (LOR-1139): a sequential server (a browser) has the calls of one model step run in written order.
+  // Product patch: a sequential server (a browser) has the calls of one model step run in written order.
   toolInstance.mcpSequential = capturedServerConfig?.sequential === true;
   // On Google/Vertex, propagate the union-flattened schema so definitions extracted
   // from this instance don't reach the Gemini converter with unsupported unions.

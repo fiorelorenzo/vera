@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Takes upstream LibreChat into `apps/librechat`, on a fresh branch (LOR-1193).
+// Takes upstream LibreChat into `apps/librechat`, on a fresh branch.
 //
 //   node deploy/fork/sync.mjs [<tag>]               merge a release (omitted: the newest `v*` tag upstream has)
 //   node deploy/fork/sync.mjs pick <sha>...         take single upstream commits, each given by its full sha

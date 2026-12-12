@@ -1,5 +1,5 @@
 /**
- * Where a skill comes from and who reads it (LOR-727), as the head's own skills page can tell from what the list answers. The
+ * Where a skill comes from and who reads it, as the head's own skills page can tell from what the list answers. The
  * Settings area gets both from the skills service; a person's page has only the rows it lists, so it reads the loader's marks
  * (`source: 'deployment'`, `sourceMetadata.root` the directory's last segment, `ownerOnly` for the owner's learned skills).
  */
@@ -18,7 +18,7 @@ type Listed = { source?: string; sourceMetadata?: Record<string, unknown> | unkn
 /** The origin of one row of the head's own skills list. */
 export function classifySkill(skill: Listed): SkillClass {
   const meta = (skill.sourceMetadata ?? {}) as Record<string, unknown>;
-  // A skill of the person's own library (LOR-920): the registry carries it with the person's key, and it is theirs to edit.
+  // A skill of the person's own library: the registry carries it with the person's key, and it is theirs to edit.
   if (typeof meta.person === 'string') {
     return { origin: 'personal', group: null };
   }

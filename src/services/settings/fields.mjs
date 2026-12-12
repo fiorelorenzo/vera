@@ -1,4 +1,4 @@
-// LOR-634/636: what a path of `tenant.yaml` means to the Settings service, read from the schema metadata
+// What a path of `tenant.yaml` means to the Settings service, read from the schema metadata
 // (`tenant-fields.mjs`, `tenant-json-schema.mjs`) and from the one table below that says what the head may write.
 //
 //   - `fieldFor(path)`       the metadata entry of a concrete path (`voices[0].prompt`), with the restart class
@@ -12,7 +12,7 @@
 // out: `id`, `domain`, `deploy` and `containerBrowser` decide where and as whom the
 // deployment runs; `auth` decides who may sign in; `dispatch`, `skills`, `artifacts`,
 // `inbox` and `skillTrees` name paths and commands of the host; `settings` and `features.settings` are
-// the service's own switch (turning it off from inside it would lock everyone out). `models` is the head's since LOR-699 (the
+// the service's own switch (turning it off from inside it would lock everyone out). `models` is the head's (the
 // providers, their models, the defaults and the title model), under the rules of `models.mjs`: a provider's key is a credential
 // and goes through `credentials.write`.
 import { FIELDS, RESTART_CLASSES } from "../../tenant/tenant-fields.mjs";
@@ -27,13 +27,13 @@ export const CAPABILITY = {
   write: "settings.write",
   credentials: "credentials.write",
   users: "users.manage",
-  // LOR-770: the three additions, each its own switch of a role (`connector-adds.mjs`); `settings.write` and `browser.use` hold them already.
+  // The three additions, each its own switch of a role (`connector-adds.mjs`); `settings.write` and `browser.use` hold them already.
   addSupported: "connectors.add_supported",
   addCustom: "connectors.add_custom",
   addBrowser: "browsers.add",
-  // LOR-940: a repository of one's own (`repos.mjs`, `personal.mjs`); `dispatch.use` holds it.
+  // A repository of one's own (`repos.mjs`, `personal.mjs`); `dispatch.use` holds it.
   addRepo: "repositories.add",
-  // LOR-975: name a key a machine may read, grant it, set its value (`secrets.mjs`); reading one is the grant on the key, never this.
+  // name a key a machine may read, grant it, set its value (`secrets.mjs`); reading one is the grant on the key, never this.
   secrets: "secrets.write",
 };
 
@@ -100,15 +100,15 @@ const RULES = [
   ["voices", CAPABILITY.write],
   ["servers", CAPABILITY.write],
   ["models", CAPABILITY.write],
-  // LOR-835: who uses a key is who holds which role, as `roles` is: `users.manage`, not `settings.write`.
+  // Who uses a key is who holds which role, as `roles` is: `users.manage`, not `settings.write`.
   ["models.providers[].grants", CAPABILITY.users],
-  // LOR-706: when the guard tells the administrators (`spend.alerts`); the allowance itself (`spend.perUser`) stays the operator's.
+  // When the guard tells the administrators (`spend.alerts`); the allowance itself (`spend.perUser`) stays the operator's.
   ["spend.alerts", CAPABILITY.write],
-  // LOR-794: the repositories the install clones for the coding agents (`dispatch.repos`). The host they may come from (`dispatch.repoHost`) and the rest of `dispatch` stay the operator's.
+  // The repositories the install clones for the coding agents (`dispatch.repos`). The host they may come from (`dispatch.repoHost`) and the rest of `dispatch` stay the operator's.
   ["dispatch.repos", CAPABILITY.write],
-  // LOR-1125: what the coding agent does in an assignment (its models by role, thinking level, memory, standing instructions, skills): read afresh as each run starts. The rest of `dispatch` stays the operator's.
+  // What the coding agent does in an assignment (its models by role, thinking level, memory, standing instructions, skills): read afresh as each run starts. The rest of `dispatch` stays the operator's.
   ["dispatch.agent", CAPABILITY.write],
-  // LOR-873: when the memory cleanup runs and how old an experience may get. `memory.loopbackPorts` (a port of the machine) stays the operator's.
+  // When the memory cleanup runs and how old an experience may get. `memory.loopbackPorts` (a port of the machine) stays the operator's.
   ["memory.cleanup", CAPABILITY.write],
   ["credentials", CAPABILITY.credentials],
   ["secrets", CAPABILITY.secrets],

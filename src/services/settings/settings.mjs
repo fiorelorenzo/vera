@@ -1,4 +1,4 @@
-// LOR-634..636: the Settings service's core, with no HTTP in it. One object per tenant that reads the configuration, accepts a
+// The Settings service's core, with no HTTP in it. One object per tenant that reads the configuration, accepts a
 // change from an authenticated caller, validates it against the schema and the policy of what the head may write, commits
 // it with the caller as author, applies what needs applying and records every outcome in the audit trail.
 //
@@ -101,7 +101,7 @@ const maxClass = (a, b) => (CLASS_ORDER.indexOf(a) >= CLASS_ORDER.indexOf(b) ? a
  *   env?: NodeJS.ProcessEnv, resolveHost?: (host: string) => Promise<Array<{address: string}>>,
  *   browserProfilesFor?: (tenant: object) => object | Promise<object>, connectorTransport?: Function, modelTransport?: Function, proxyFetch?: typeof fetch,
  * }} options `browserProfilesFor` is how a tenant's browser profiles are reached (`browserProfilesFor(tenant)` of `harness-container/for-tenant.mjs`
- *   in the service, `wire.mjs`); without it there is none and the browser flow answers "not enabled". `connectorCatalog` (LOR-772) is the catalog of supported connectors, `connector-catalog/index.mjs`'s `catalog` unless a test stands in its own: `{ match(server) }` is what `connector-adds.mjs` needs to tell a supported addition from a custom one, and the wizards' doors also use `entries()`, `get(id)` and `logo(id)`. `connectorTransport` and `modelTransport`
+ *   in the service, `wire.mjs`); without it there is none and the browser flow answers "not enabled". `connectorCatalog` is the catalog of supported connectors, `connector-catalog/index.mjs`'s `catalog` unless a test stands in its own: `{ match(server) }` is what `connector-adds.mjs` needs to tell a supported addition from a custom one, and the wizards' doors also use `entries()`, `get(id)` and `logo(id)`. `connectorTransport` and `modelTransport`
  *   stand in for `https.request` in a test (the connector test, the discovery probe and the logo lookup; the model providers' test call and list); `proxyFetch` stands in for `fetch` toward the subscription proxy's model list.
  */
 export function createSettings({ tenantId, tenantDir, store, audit, jobs, executor, scratchDir, can, env = process.env, resolveHost, browserProfilesFor = () => ({ list: async () => notEnabled("Browser profiles are not available here.") }), dispatchStatus = async () => null, connectorCatalog = shippedCatalog, githubTransport, githubNow, connectorTransport, modelTransport, proxyFetch, broker = createBrokerClient({ env }) }) {
@@ -158,7 +158,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
       const cur = await current();
       need(caller, cur.tenant, CAPABILITY.read, "read");
       await sync();
-      // LOR-838: a connector a person added for themselves is shown to an administrator by its name and its owner, nothing more: in the
+      // A connector a person added for themselves is shown to an administrator by its name and its owner, nothing more: in the
       // configuration it is a stub at its own place (what an edit addresses by index stays where it was), and the keys it names are not listed.
       const hidden = withoutPersonal(cur.config, caller.email);
       const personalRefs = refsOfPersonal(cur.config, "", { others: true });
@@ -167,16 +167,16 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
       return {
         revision: await store.head(),
         config: hidden.config,
-        // The caller's own are marked (LOR-839): Settings sends them to the Connections page, where they are managed, instead of listing them as somebody else's.
+        // The caller's own are marked: Settings sends them to the Connections page, where they are managed, instead of listing them as somebody else's.
         personal: hidden.personal.map((each) => (each.owner === normalizeEmail(caller.email) ? { ...each, mine: true } : each)),
         credentials: credentials.list(cur.tenant, cur.config).filter((row) => !personalRefs.has(row.ref)),
-        // The last test call of each provider (LOR-699): when, whether it passed, how long it took, how many models it listed.
+        // The last test call of each provider: when, whether it passed, how long it took, how many models it listed.
         modelTests: testLog.read((cur.tenant.models?.providers ?? []).map((provider) => provider.id)),
-        // The catalog (LOR-723, LOR-726): every model each provider lists, which are enabled, new, hidden or retired, and what uses a retired one.
+        // The catalog: every model each provider lists, which are enabled, new, hidden or retired, and what uses a retired one.
         modelCatalog: catalog.view(cur.tenant),
         jobs: jobs.list(5).map(({ id, status, message, summary, createdAt, finishedAt, restart }) => ({ id, status, message, summary, createdAt, finishedAt, restart })),
         capabilities: Object.values(CAPABILITY).filter((c) => can(cur.tenant, caller.email, c)),
-        // The last check of each connector (LOR-785): when, whether it passed, how many tools it listed and how many of them ask first.
+        // The last check of each connector: when, whether it passed, how many tools it listed and how many of them ask first.
         connectorChecks: connectorChecks.read(connectors),
         // The servers that are the installation's own services or a person's browser: not connectors, so a role's picker leaves them out.
         ownServices: (cur.tenant.servers ?? []).filter((server) => isOwnService(server) || isPersonal(server)).map((server) => server.name),
@@ -315,7 +315,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     }
   }
 
-  /** The words of the history are the tenant's own language (LOR-659): read from the configuration as it is now. */
+  /** The words of the history are the tenant's own language: read from the configuration as it is now. */
   const langNow = async () => languageOf((await current()).tenant);
   const subjectOf = (summary, lang) => subjectFor(summary.map((s) => s.path), lang);
 
@@ -450,12 +450,12 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
    * `action` is the name the audit trail records, its `guard(cur, verdict)` runs once the verdict is known and may refuse it, and the
    * capability of the paths it touches is not asked again (the caller of `change` already settled who may do this one thing). Everything
    * else stays: the revision the caller saw, the schema, the render in a scratch copy, the commit with the caller as author, the job. `internal.plan(cur, request)`, when it is given, gives
-   * the operations once the configuration is read (LOR-937: a person's own WhatsApp or Telegram account, which the service adds and removes itself), as `personal.plan` does.
+   * the operations once the configuration is read (a person's own WhatsApp or Telegram account, which the service adds and removes itself), as `personal.plan` does.
    * @param {{email: string, name?: string, userId?: string}} caller
    * @param {{ ops?: object[], files?: object[], credentials?: Array<{ref: string, action: "set"|"remove", value?: string}>, expectedRevision?: string, note?: string }} request
-   * @param {{ trusted?: boolean, internal?: { action: string, plan?: (cur: object, request: object) => object[], guard?: (cur: object, verdict: object) => void }, personal?: { action: string, fresh?: boolean, plan: (cur: object, request: object) => object[] } }} [options] `personal` (LOR-838): the change is a person's own,
+   * @param {{ trusted?: boolean, internal?: { action: string, plan?: (cur: object, request: object) => object[], guard?: (cur: object, verdict: object) => void }, personal?: { action: string, fresh?: boolean, plan: (cur: object, request: object) => object[] } }} [options] `personal`: the change is a person's own,
    *   made from the Connections page (`connections.mjs`): `plan` gives the operations once the configuration is read (the service stamps the owner and mounts or unmounts the
-   *   connector), the revision the caller saw is required (unless `fresh`: the plan is made from the configuration read under the lock, as a repository's add and remove are, LOR-940), and the change is judged by what it did to the file (`personal.mjs`), not by the capability of each path.
+   *   connector), the revision the caller saw is required (unless `fresh`: the plan is made from the configuration read under the lock, as a repository's add and remove are), and the change is judged by what it did to the file (`personal.mjs`), not by the capability of each path.
    */
   async function change(caller, request, { trusted = false, internal = null, personal = null } = {}) {
     const action = internal?.action ?? personal?.action ?? "change";
@@ -475,7 +475,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         if (!Array.isArray(request.credentials ?? []) || (request.credentials ?? []).length > 20) throw new ChangeError("a change carries at most 20 credentials", { code: "invalid", status: 400 });
         const creds = (request.credentials ?? []).map((c) => ({ ref: String(c?.ref ?? ""), action: c?.action, value: c?.value }));
         if (cur.tenant === null) throw new ChangeError("the current configuration does not load: ask the operator to undo the last change with `veractl config undo`", { code: "broken", status: 409 });
-        // LOR-838: the key of another person's own connector is not set or removed by anyone else, an administrator included.
+        // The key of another person's own connector is not set or removed by anyone else, an administrator included.
         if (!trusted && !internal && !personal) {
           const foreign = refsOfPersonal(cur.config, caller.email, { others: true });
           if (creds.some((c) => foreign.has(c.ref))) throw new ChangeError("that key belongs to another person's own connector: only its owner changes it", { code: "forbidden", status: 403 });
@@ -566,16 +566,16 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
 
   // ---- browsers and connectors ---------------------------------------------------------------------------------------
 
-  // Logos (LOR-785): one fetcher for connectors and sites, behind the address policy of the connector test; its cache lives as long as this service.
+  // Logos: one fetcher for connectors and sites, behind the address policy of the connector test; its cache lives as long as this service.
   const logos = createLogos({ ...(resolveHost ? { resolveHost } : {}), ...(connectorTransport ? { transport: connectorTransport } : {}) });
   const browsers = createBrowsers({ file: join(scratchDir, "browser-profiles.json"), audit, tenantNow: async () => (await current()).tenant, can, adapterFor: browserProfilesFor, current, change, logos, log: (line) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...line })}\n`) });
-  // LOR-794: the repositories the coding agents work on: a change to `dispatch.repos` made through `change`, and how each stands, from the dispatch service.
-  // LOR-813: the installation's GitHub App and each person's own GitHub (`github.mjs`): its records are the service's own files, not the tenant file, so connecting or refreshing is no change.
+  // The repositories the coding agents work on: a change to `dispatch.repos` made through `change`, and how each stands, from the dispatch service.
+  // The installation's GitHub App and each person's own GitHub (`github.mjs`): its records are the service's own files, not the tenant file, so connecting or refreshing is no change.
   const github = createGithub({ current, need, can, head: () => store.head(), audit, tenantId, dir: join(scratchDir, "github"), env, ...(githubTransport ? { transport: githubTransport } : {}), ...(githubNow ? { now: githubNow } : {}), log: (line) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...line })}\n`) });
   const repos = createRepos({ current, need, change, head: () => store.head(), can, dispatchStatus, githubView: github.reposView });
-  // LOR-838: what a person sees of the connectors and browsers that are theirs, and the one change they make to them (`connections.mjs`).
+  // What a person sees of the connectors and browsers that are theirs, and the one change they make to them (`connections.mjs`).
   const connections = createConnections({ current, can, change, undo, head: () => store.head(), credentials, connectorChecks, jobs, browsers, record: recordConnectorCheck, audit, history: () => store.history({ limit: 500 }) });
-  // LOR-936: the connectors a connected machine of a person receives, asked by the head's relay (`machine-connectors.mjs`).
+  // The connectors a connected machine of a person receives, asked by the head's relay (`machine-connectors.mjs`).
   const machineConnectors = createMachineConnectors({ current });
   const secrets = createSecrets({ current, can, audit, credentials, change, stateFile: join(scratchDir, "secret-reads.json"), broker, reindex: async () => { const { tenant } = await current(); if (tenant) reconcileIndex({ tenant, env, settingsDir: scratchDir }); }, env });
   const connectorTest = createConnectorTest({ ...(resolveHost ? { resolveHost } : {}), ...(connectorTransport ? { transport: connectorTransport } : {}) });
@@ -598,7 +598,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
 
   /**
    * A saved connector the caller may test or record a check of: `settings.write` or the capability of its kind. Throws the answer of a refusal.
-   * A connector a person added for themselves (LOR-838) is its owner's alone: they need nothing else to test it, and nobody else may, an administrator
+   * A connector a person added for themselves is its owner's alone: they need nothing else to test it, and nobody else may, an administrator
    * included (another person who cannot read the settings is told there is no such connector).
    */
   function savedConnector(caller, cur, name, action) {
@@ -710,7 +710,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     const cur = await current();
     need(caller, cur.tenant, CAPABILITY.addSupported, "connector.catalog");
     const servers = cur.tenant.servers ?? [];
-    // A hosted entry (LOR-800) and a person's own WhatsApp or Telegram (LOR-937) are containers of the installation's own compose project, and they have no address of their own.
+    // A hosted entry and a person's own WhatsApp or Telegram are containers of the installation's own compose project, and they have no address of their own.
     const entries = (connectorCatalog.entries?.() ?? []).map((entry) => ({
       id: entry.id,
       name: entry.name,
@@ -834,7 +834,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
   }
 
   /**
-   * The logo of a connector of the tenant, by its name (LOR-785, LOR-825): the SVG the tenant gave the server (`servers[].logo`, LOR-935), else the official mark of the service it is, recognised by what it is (the catalog entry
+   * The logo of a connector of the tenant, by its name: the SVG the tenant gave the server (`servers[].logo`), else the official mark of the service it is, recognised by what it is (the catalog entry
    * it exactly is, else the known service at its address, else its hosted kind: `connector-catalog/marks.mjs`), else the icon its server declares when it has one
    * (a handshake with the saved key, sent to that connector's own address only), else its host's favicon, else nothing (the page draws a letter mark). For
    * whoever may see the connector: a holder of `settings.read`, or a person its roles let use it. The same answer, nothing, for a connector that does not
@@ -857,7 +857,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     const own = typeof server.logo === "string" ? await tenantLogo(server.logo) : null;
     if (install && ownMark === null && own === null) return null;
     if (!can(cur.tenant, email, CAPABILITY.read) && !canReachServer(cur.tenant, caller, name)) return null;
-    // A mark the tenant gave the server wins over every one the product recognises (LOR-935).
+    // A mark the tenant gave the server wins over every one the product recognises.
     if (own !== null) return own;
     if (install) return ownMark;
     const shipped = connectorCatalog.logoOf?.(server) ?? null;
@@ -878,7 +878,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
   }
 
   /**
-   * One tiny completion to a provider, with its key, and the models it lists (LOR-699). Two ways to ask: for a provider already saved, with
+   * One tiny completion to a provider, with its key, and the models it lists. Two ways to ask: for a provider already saved, with
    * `provider` (its id) and optionally `model` (one it lists): the stored key is read here and sent to the provider's own address only
    * (a hosted kind's fixed host, or the saved address, judged again by the connector policy), never returned, logged or audited; or before
    * it is saved, with `kind`, `model`, `baseURL` and the `key` typed, which is used for this call and not kept. Whatever the outcome the
@@ -921,7 +921,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     return answer;
   }
 
-  // ---- the model catalog (LOR-723, LOR-726) --------------------------------------------------------------------------
+  // ---- the model catalog --------------------------------------------------------------------------
 
   /** The models of one plan service from the subscription proxy's `/v1/models` (read only, with the proxy's client key). */
   async function listPlan(tenant, service) {

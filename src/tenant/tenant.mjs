@@ -1,8 +1,8 @@
-// The tenant schema and loader (LOR-370). Everything that used to be a constant in
+// The tenant schema and loader. Everything that used to be a constant in
 // sync-agents.mjs (`VOICE_OF`, `DENY`, `KEEP`, `EAGER_CEILING`, `VOICES`), the
 // `mcpServers` block in librechat.yaml, and `APP_TITLE` in the env file becomes one file per
 // tenant: `tenants/<id>/tenant.yaml`. A second tenant is a second file, not a second copy of
-// 1,100 lines. `EXPECT` (measured tool counts/costs) is the one exception: LOR-371 gives it
+// 1,100 lines. `EXPECT` (measured tool counts/costs) is the one exception: it has
 // its own `tenants/<id>/measurements.json` instead, since it is data the sync writes back
 // (`--record`), not data a person authors.
 //
@@ -11,7 +11,7 @@
 // plus a duck-typed reader.
 //
 // Field shapes are traced 1:1 to today's `src/render/sync-agents.mjs` and
-// `deploy/compose/librechat.yaml` (LOR-371 is the mechanical swap that reads THIS instead of
+// `deploy/compose/librechat.yaml` (the mechanical swap reads THIS instead of
 // those constants):
 //   - `servers[]`            <- the `mcpServers:` block (name, transport, auth, chatMenu, timeout)
 //   - `voices[].servers`     <- `VOICE_OF` inverted (server -> voices becomes voice -> servers)
@@ -20,8 +20,8 @@
 //   - `voices[].eager`       <- `ALWAYS_LOADED`, filtered to what this voice mounts
 //   - `voices[].ceiling`     <- `EAGER_CEILING`
 //   - `voices[].subagents`   <- `childVoices` / `allowSelf` on the `chat` entry in `VOICES`
-//   - `voices[].softDefault` <- `softDefault` on the same `VOICES` entries (LOR-371)
-//   - `models.defaults`      <- `MAX_CONTEXT`/`MAX_OUTPUT`, unhomed by LOR-370, homed by LOR-371
+//   - `voices[].softDefault` <- `softDefault` on the same `VOICES` entries
+//   - `models.defaults`      <- `MAX_CONTEXT`/`MAX_OUTPUT`, hardcoded before, homed here
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
@@ -62,7 +62,7 @@ const emailAddress = (message) => z.string().email({ error: message, abort: true
 // (`z.partialRecord(z.enum(keys), value)` reports it as an unrecognized key of the whole record instead).
 const keyedRecord = (keys, value) => z.record(z.string().refine((key) => keys.includes(key), { error: (issue) => enumMessage(keys, issue.input) }), value);
 
-// LOR-571: a string is the text in the tenant's default language; a map keyed by language tag adds
+// A string is the text in the tenant's default language; a map keyed by language tag adds
 // the others. Which keys are allowed depends on `locale`, so the tenant-level refinement below
 // checks them (`tenant-text.mjs`), and the helpers there read either form.
 const translatable = () =>
@@ -82,7 +82,7 @@ const hexColor = () => z.string().regex(/^#[0-9a-fA-F]{6}$/, "must be a 6-digit 
 export const KNOWN_GLYPHS = ["check"];
 
 
-// LOR-1011: the root voice's character. Every field has the product's neutral default (`personality.mjs`), so a tenant that
+// The root voice's character. Every field has the product's neutral default (`personality.mjs`), so a tenant that
 // writes none of them, or one of them, still has a complete personality. `tone`, `traits` and `status` are written into the
 // root voice's prompt, in the language of the tenant file like `description`; `statusWords` are the lines the head's face says
 // for each expression, which a person reads and which can therefore be translated.
@@ -153,7 +153,7 @@ const PaletteEntrySchema = z
 
 // The app-wide accent LibreChat's own build bakes into `client/dist/assets/index.*.css` as
 // two literal `--accent-primary`/`--accent-primary-hover` CSS custom properties, one pair per
-// theme (`deploy/overlay/patch-css.mjs`, LOR-406 spike in `docs/overlay.md`). Optional and
+// theme (`deploy/overlay/patch-css.mjs`, spike in `docs/overlay.md`). Optional and
 // unrelated to `palette`: `palette` names per-voice avatar hues, this is the one hue applied
 // to buttons, links and focus rings across the whole interface. A tenant that omits it (the
 // primary stays neutral and the palette hues remain the only colour signal,
@@ -208,7 +208,7 @@ const LegalSchema = z
   })
   .strict();
 
-// LOR-400: `render-env.mjs` needs these two exact names too (aliased to LibreChat's own
+// `render-env.mjs` needs these two exact names too (aliased to LibreChat's own
 // `OPENID_CLIENT_ID`/`OPENID_CLIENT_SECRET` when it writes `secrets.env`, since `google-sso`
 // wants a descriptive ref name in `tenant.yaml` rather than LibreChat's own terser one).
 // Exported so the two call sites can never drift apart.
@@ -240,14 +240,14 @@ const ModelDefaultsSchema = z
     // * 0.95`, which spends a chunk of the window reserving room for an output length no
     // reply may ever use. Sync/render writes both into every voice's `model_parameters` and
     // into the picker's own preset, so the client shows the same ceiling the server budgets
-    // with. Flagged unhomed by LOR-370; this is that home (LOR-371).
+    // with. Once flagged as unhomed; this is that home.
     maxContextTokens: z.number().int().positive(),
     maxOutputTokens: z.number().int().positive(),
   })
   .strict();
 
-// The rendered `librechat.yaml`'s `titleConvo`/`titleModel`/`titlePrompt` on each endpoint
-// (LOR-388). `language: "conversation"` (the default) asks the title model to write in
+// The rendered `librechat.yaml`'s `titleConvo`/`titleModel`/`titlePrompt` on each endpoint.
+// `language: "conversation"` (the default) asks the title model to write in
 // whatever language the conversation itself is in; `language: "locale"` overrides that and
 // asks for this tenant's own `locale` instead, for a tenant whose own UI language and its
 // users' conversations do not agree (a picker in Italian where a conversation started in
@@ -258,7 +258,7 @@ const ModelTitlesSchema = z
   })
   .strict();
 
-// LOR-399: Bedrock's own Converse API guardrail, applied on every call
+// Bedrock's own Converse API guardrail, applied on every call
 // (`GuardrailConfiguration`, the fork's `packages/api/src/types/bedrock.ts`). `trace` is the
 // tenant's own on/off switch for whether the guardrail's assessment trace is logged (see
 // `docs/tenants.md`'s runbook line: a PII-masking guardrail keeps this on so the
@@ -272,7 +272,7 @@ const BedrockGuardrailSchema = z
   })
   .strict();
 
-// LOR-698: a price per million tokens, an override of the fork's own table for a model the table does not know or
+// A price per million tokens, an override of the fork's own table for a model the table does not know or
 // a contract that differs from the list price. A subscription's rows are priced the same way ("would have cost").
 const ModelPriceSchema = z
   .object({
@@ -283,7 +283,7 @@ const ModelPriceSchema = z
   })
   .strict();
 
-// LOR-835: one grant of an API key (`providers[].grants`).
+// One grant of an API key (`providers[].grants`).
 const ProviderGrantSchema = z
   .object({
     who: nonEmpty(),
@@ -300,7 +300,7 @@ const ProviderModelSchema = z
   })
   .strict();
 
-// LOR-698: one provider LibreChat speaks to. What each kind needs (credential, baseURL, region) is `KIND_SPEC`'s; a field a
+// One provider LibreChat speaks to. What each kind needs (credential, baseURL, region) is `KIND_SPEC`'s; a field a
 // kind does not take is refused rather than silently ignored.
 const ProviderSchema = z
   .object({
@@ -316,13 +316,13 @@ const ProviderSchema = z
     // bedrock picks the AWS region (and, via an `eu.`/`us.`/`global.` cross-region inference profile prefix on each model id,
     // the residency of the profile itself); vertex picks the Google Cloud location.
     region: nonEmpty().optional(),
-    // LOR-399, bedrock only: the Converse API guardrail applied on every call.
+    // Bedrock only: the Converse API guardrail applied on every call.
     guardrail: BedrockGuardrailSchema.optional(),
-    // LOR-399, bedrock only: an application inference profile ARN makes this tenant's Bedrock spend its own line in AWS Cost
+    // Bedrock only: an application inference profile ARN makes this tenant's Bedrock spend its own line in AWS Cost
     // Explorer; `buildBedrockExtras` maps every model id of this provider to this one ARN.
     inferenceProfileArn: nonEmpty().optional(),
     models: z.array(ProviderModelSchema).min(1),
-    // LOR-835: who may use this key and with which models: `[{ who, models }]` (`model-grants.mjs`). `who` is an email, `role:<name>` or
+    // Who may use this key and with which models: `[{ who, models }]` (`model-grants.mjs`). `who` is an email, `role:<name>` or
     // `role:member`; `models` are ids this provider lists, or `*` (the default). Not for a `subscription` provider, whose people are given
     // on each of its accounts (the Accounts API). An administrator may use every model of every key; the role model lists
     // (`roles[].models`) still count as grants of those models to those roles.
@@ -355,7 +355,7 @@ const ProviderSchema = z
       }
     }
     if (spec.needsCredential && !provider.credential) bad(["credential"], `${label} requires a credential (the name of an entry in credentials)`);
-    // LOR-399: guardrail/inferenceProfileArn are AWS Bedrock's own Converse API and Cost Explorer mechanisms.
+    // guardrail/inferenceProfileArn are AWS Bedrock's own Converse API and Cost Explorer mechanisms.
     for (const field of ["guardrail", "inferenceProfileArn"]) {
       if (provider[field] && provider.kind !== "bedrock") bad([field], `${label} does not take ${field} (a bedrock-only option)`);
     }
@@ -366,7 +366,7 @@ const ProviderSchema = z
     }
   });
 
-// LOR-698: the models of the internal services that run with no person at the keyboard (`SERVICE_IDS`): each is a model reference
+// The models of the internal services that run with no person at the keyboard (`SERVICE_IDS`): each is a model reference
 // (`<provider id>/<model id>`), checked against the providers' lists. A service with no entry has no model and is off: translation keeps
 // the original text, the skills learner does not run, no voice is offered `web_search`, and titles use the conversation's own model. The
 // accounts that pay for a service whose model is on a `subscription` provider are given to it in Settings (`service:<id>` among an
@@ -379,9 +379,9 @@ const ModelServicesSchema = z
     skills: ModelServiceSchema.optional(),
     research: ModelServiceSchema.optional(),
     titles: ModelServiceSchema.optional(),
-    // LOR-762: the model that writes each person's quick prompts. Unset, the title model (`quickPromptsModelRef`).
+    // The model that writes each person's quick prompts. Unset, the title model (`quickPromptsModelRef`).
     quickPrompts: ModelServiceSchema.optional(),
-    // LOR-992: the model that writes the title and wording of an approval card. Unset, the title model (`cardsModelRef`).
+    // The model that writes the title and wording of an approval card. Unset, the title model (`cardsModelRef`).
     cards: ModelServiceSchema.optional(),
   })
   .strict();
@@ -474,7 +474,7 @@ const ServerAuthSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("oauth-user"),
-      // LOR-411: a per-user OAuth server THIS deployment runs itself, and the only thing
+      // A per-user OAuth server THIS deployment runs itself, and the only thing
       // that gates its compose service (render.mjs adds the `gws` Compose profile when any
       // server declares this kind; there is no `features` flag, the server list is the gate).
       // Unlike `oauth` (whose authorization server is someone else's - Slack, Atlassian,
@@ -512,11 +512,11 @@ const HealthcheckSchema = z
   })
   .strict();
 
-// The write-approval gate (LOR-342), scoped per server. Mirrors `endpoints.agents.toolApproval`
+// The write-approval gate, scoped per server. Mirrors `endpoints.agents.toolApproval`
 // in `librechat.yaml`: `deny` blocks a matching tool outright even under `mode: bypass`, `ask`
 // suspends it to the checkpointer for an in-chat approve/reject click. Patterns are bare tool
 // names or `tool_search`-style globs (`save_*`), WITHOUT the `_mcp_<server>` suffix: the
-// renderer (LOR-372) appends that suffix itself, once, so a rename of the server does not need
+// renderer appends that suffix itself, once, so a rename of the server does not need
 // every pattern rewritten by hand.
 const ApprovalSchema = z
   .object({
@@ -525,7 +525,7 @@ const ApprovalSchema = z
   })
   .strict();
 
-// LOR-934: the client a voice works for (`voices[].client`) is a slug, and the memory gate writes it as the tag `client:<slug>` on every memory that voice
+// The client a voice works for (`voices[].client`) is a slug, and the memory gate writes it as the tag `client:<slug>` on every memory that voice
 // stores. It is the tag's value half: lowercase letters, digits, dots, hyphens and underscores (`acme`, `site-2`).
 const CLIENT_SLUG = /^[a-z0-9][a-z0-9._-]*$/;
 
@@ -560,7 +560,7 @@ function mountedBank(server) {
   }
 }
 
-// LOR-766: a server the install itself runs (`hosted-servers.mjs`, docs/servers/gws.md, openwa.md, telegram.md). Names of files under the credential root, never
+// A server the install itself runs (`hosted-servers.mjs`, docs/servers/gws.md, openwa.md, telegram.md). Names of files under the credential root, never
 // values, and never a path of the box: a hosted server is a container, and a container has no path of the box's.
 const credentialFile = nonEmpty().regex(CREDENTIAL_FILE_NAME, "a file name under the credential root (letters, digits, dot, dash and underscore; no directory)");
 const HostedSchema = z.discriminatedUnion("kind", [
@@ -576,7 +576,7 @@ const HostedSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("openwa"),
-      // LOR-937: this person's session in the one OpenWA container (its name there), and the name the person's operator key is made under. Stable: renaming the server does not move the session.
+      // This person's session in the one OpenWA container (its name there), and the name the person's operator key is made under. Stable: renaming the server does not move the session.
       account: z.string().regex(ACCOUNT_ID, "an account is a lowercase name of letters, digits and hyphens, starting with a letter (32 at most)"),
       adminKeyFile: credentialFile.optional(),
     })
@@ -584,11 +584,11 @@ const HostedSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("telegram"),
-      // LOR-937: this person's directory of the Telegram volume (their session, aliases and transcripts), stable under a rename of the server.
+      // This person's directory of the Telegram volume (their session, aliases and transcripts), stable under a rename of the server.
       account: z.string().regex(ACCOUNT_ID, "an account is a lowercase name of letters, digits and hyphens, starting with a letter (32 at most)"),
       apiIdFile: credentialFile,
       apiHashFile: credentialFile,
-      // LOR-768, optional: a second bearer the gate lets through, for the tools of the same machine that already speak to Telegram directly (the owner's coding agents), each rotated alone.
+      // Optional: a second bearer the gate lets through, for the tools of the same machine that already speak to Telegram directly (the owner's coding agents), each rotated alone.
       userTokenFile: credentialFile.optional(),
       expectedUsername: z.string().regex(/^[A-Za-z0-9_]{4,32}$/, "a Telegram username without the @").optional(),
     })
@@ -596,7 +596,7 @@ const HostedSchema = z.discriminatedUnion("kind", [
 ]);
 
 /**
- * LOR-766, LOR-937: what only the whole server list can say about the servers the install hosts. WhatsApp and Telegram are each person's own: a server of either kind names its owner, a person has
+ * What only the whole server list can say about the servers the install hosts. WhatsApp and Telegram are each person's own: a server of either kind names its owner, a person has
  * at most one of each, no two share an account, and what the container is started with once (OpenWA's first key, Telegram's application) is named the same by all of a kind.
  * No two Google accounts share a port.
  */
@@ -643,29 +643,29 @@ const ServerSchema = z
     chatMenu: z.boolean(),
     timeout: z.number().int().positive(),
     // The account/profile/bank this server acts as, so a guard has something to check a call
-    // against (LOR-373). Free text, not an enum: it names a Google account, a Linear
+    // against. Free text, not an enum: it names a Google account, a Linear
     // workspace, a Chrome profile, or a memory bank, and those namespaces do not overlap.
     identity: nonEmpty(),
-    // LOR-638: whose this server is. An email: the server (a browser profile, a mailbox, an account) is that user's
+    // whose this server is. An email: the server (a browser profile, a mailbox, an account) is that user's
     // alone, and nobody else's role reaches it. Unset: it is shared, and the roles whose `connectors` list it reach it.
     // Every browser mount must name its owner.
     owner: emailAddress("a server owner must be an email address").optional(),
-    // LOR-638: `install` (the default) is one account for everyone; `user` gives each user their own, which only the
+    // `install` (the default) is one account for everyone; `user` gives each user their own, which only the
     // memory server supports: its `identity` is then the owner's bank and every other user's is `<identity>-<user id>`
     // (`memory-bank.mjs`).
     scope: z.enum(["install", "user"]).default("install"),
-    // LOR-638: which memory this server is, by field and never by name. `personal` mounts the signed-in person's one
+    // Which memory this server is, by field and never by name. `personal` mounts the signed-in person's one
     // private archive (`scope: user`, one bank in the URL); `group` mounts the installation's shared archive (`scope:
     // install`, a fixed bank, every write through an approval card). Unset: not a memory server.
     memory: z.enum(["personal", "group"]).optional(),
-    // LOR-373's healthcheck hook. Optional: most servers have none yet.
+    // The healthcheck hook. Optional: most servers have none yet.
     healthcheck: HealthcheckSchema.optional(),
     // `deny`/`ask` tool-approval patterns for this server; see `ApprovalSchema` above. Most
     // servers have neither, so this defaults to empty rather than being required everywhere.
     approval: ApprovalSchema.default({ ask: [], deny: [] }),
-    // LOR-422: this server's mutating tools, declared once per server (the SEN-31 rule: a
+    // This server's mutating tools, declared once per server (the SEN-31 rule: a
     // write must not happen without an explicit click) and merged by `render-librechat.mjs`
-    // into the same endpoint-level `toolApproval.ask` list the LOR-342 gate already uses,
+    // into the same endpoint-level `toolApproval.ask` list the gate already uses,
     // with a one-line `reason` the in-chat card shows. Same pattern convention as `approval`
     // above: bare tool names or globs (`save_*`), WITHOUT the `_mcp_<server>` suffix the
     // renderer appends. LibreChat evaluates that list outside the model (SDK `decide()`:
@@ -675,10 +675,10 @@ const ServerSchema = z
     // through. Defaults to empty: a server whose writes are already gated by name in
     // `approval.ask` (the owner's own box) declares nothing here.
     writeTools: z.array(nonEmpty()).default([]),
-    // LOR-935: the server's own mark, an SVG file of the tenant directory (`brand/logos/<x>.svg`, relative, never leaving the directory, like a voice's
+    // The server's own mark, an SVG file of the tenant directory (`brand/logos/<x>.svg`, relative, never leaving the directory, like a voice's
     // avatar logo). It wins over every mark the product would recognise, and the head serves it through the same logo routes.
     logo: nonEmpty().refine((path) => /\.svg$/i.test(path) && !path.startsWith("/") && !path.includes("\\") && !path.split("/").includes(".."), "a server's logo is a relative path to an .svg file inside the tenant directory").optional(),
-    // LOR-510: the inverse of `writeTools`, for a server whose tool list grows without this
+    // The inverse of `writeTools`, for a server whose tool list grows without this
     // file changing. `true` makes every tool of the server that `readTools` does not name
     // raise the same approval card a `writeTools` match does, so a tool nobody classified is a
     // write until somebody says otherwise. The renderer cannot ask the server which tools it
@@ -686,9 +686,9 @@ const ServerSchema = z
     // what is known to be safe and let the endpoint fall through to `ask` for the rest
     // (`render-librechat.mjs`'s `buildToolApproval` has the whole account). MCP's
     // `readOnlyHint` annotation cannot count here: it is only visible over the wire, so
-    // `veractl doctor` (LOR-511) is what tells you to add such a tool to `readTools`.
+    // `veractl doctor` is what tells you to add such a tool to `readTools`.
     gateUnclassified: z.boolean().default(false),
-    // LOR-510: tools of this server known not to write (bare names or globs, no
+    // tools of this server known not to write (bare names or globs, no
     // `_mcp_<server>` suffix, same convention as `writeTools`). Only meaningful with
     // `gateUnclassified: true`; the schema refuses it otherwise rather than let it sit unread.
     readTools: z.array(nonEmpty()).default([]),
@@ -697,7 +697,7 @@ const ServerSchema = z
     // this (the default) sends none: most servers do not carry usage instructions worth the
     // context tokens.
     serverInstructions: z.union([z.boolean(), nonEmpty()]).optional(),
-    // LOR-412: a short, plain-language caveat about what this server can and cannot do,
+    // A short, plain-language caveat about what this server can and cannot do,
     // rendered as LibreChat's own `mcpServers.<name>.description` (the fork's
     // `packages/data-provider/src/mcp.ts:175` carries the field, its
     // `packages/api/src/mcp/utils.ts:613` allowlist passes it through to the client, and
@@ -712,7 +712,7 @@ const ServerSchema = z
     // head accepts only letters, digits, spaces, hyphens and apostrophes in it (the fork's
     // `MCP_SERVER_TITLE_PATTERN`), which the tenant check below enforces for every language.
     title: translatable().optional(),
-    // LOR-683: path prefixes under this server's own origin whose links in a tool result are files
+    // path prefixes under this server's own origin whose links in a tool result are files
     // (`["/attachments/"]` for the Google Workspace server, which saves a download and answers with a
     // link only it can open). The head fetches such a link from the server's transport origin and
     // under these prefixes only, stores it as a file of the conversation owned by whoever asked, reads
@@ -721,7 +721,7 @@ const ServerSchema = z
     // Each prefix starts and ends with `/` and carries no query, fragment, backslash, `%` or `..`;
     // a stdio server has no origin to lock to, so it cannot declare any (checked below).
     fileLinks: z.array(nonEmpty()).default([]),
-    // LOR-766: this server is run by a container of the install, not by something of the box underneath. Absent: the entry names an address the
+    // This server is run by a container of the install, not by something of the box underneath. Absent: the entry names an address the
     // install does not serve (a vendor's, or a process of the host).
     hosted: HostedSchema.optional(),
   })
@@ -787,7 +787,7 @@ const ServerSchema = z
         message: `server "${server.name}" declares fileLinks but its transport is ${server.transport.kind}: only a streamable-http server has an origin the links can be locked to`,
       });
     }
-    // LOR-1161: a package a stdio server runs from a registry is pinned, so the head's image carries it and no start downloads it.
+    // A package a stdio server runs from a registry is pinned, so the head's image carries it and no start downloads it.
     if (server.transport.kind === "stdio") {
       const unpinned = unpinnedStdioPackage(server.name, server.transport.command, server.transport.args);
       if (unpinned) ctx.addIssue({ code: "custom", path: ["transport", "args"], message: unpinned });
@@ -831,17 +831,17 @@ const VoiceSchema = z
     label: translatable(),
     description: translatable(),
     // Which voice a new conversation opens on. At most one voice in a tenant should set
-    // this true; the render/sync step does not enforce that today (LOR-371 non-goal), so a
+    // this true; the render/sync step does not enforce that today, so a
     // tenant with two is a data mistake to catch by reading the picker, not a schema error.
     softDefault: z.boolean().default(false),
     // Relative path (from this tenant's own directory) to the voice's own prompt file, e.g.
     // `prompts/voice/chat.md`. `render-prompt.mjs` appends it last, after this tenant's
     // `prompts/surfaces.md` and `prompts/memory.md` and the opening rules block (the corpus's
-    // own for a coding-harness tenant, LOR-367/LOR-436): a voice describes how to talk, never
+    // own for a coding-harness tenant): a voice describes how to talk, never
     // what is allowed.
     prompt: nonEmpty(),
     // How the voice's avatar is drawn: a glyph the generator knows, the voice's own logo file,
-    // or the bare initial (LOR-375). Colours come from `brand.palette` by hue name.
+    // or the bare initial. Colours come from `brand.palette` by hue name.
     avatar: VoiceAvatarSchema,
     model: nonEmpty(),
     // The mount list: today's `VOICE_OF` inverted (server -> voices becomes voice -> servers).
@@ -861,15 +861,15 @@ const VoiceSchema = z
     // tool card while the call runs instead of the raw tool name. Costs one small parameter per
     // tool schema the voice loads, so it is opted into per voice, never tenant-wide.
     describeIntent: z.boolean().default(false),
-    // LOR-995: the voice may stop to ask the person a question (`ask_user_question`) and put a card with buttons in the chat (`present_card`). Both tools
+    // The voice may stop to ask the person a question (`ask_user_question`) and put a card with buttons in the chat (`present_card`). Both tools
     // pause the run on the same interrupt, so they come together; the voice's agent gets `ask_user_question` in its tools and the head equips the card
     // tool beside it. Opt-in per voice: a voice that works unattended (a scheduled chat, a client voice) must not stop to ask.
     asks: z.boolean().default(false),
-    // LOR-934: the client this voice works for, as a slug (`acme`). The memory gate adds the tag `client:<slug>` to every memory the voice writes, from this
+    // The client this voice works for, as a slug (`acme`). The memory gate adds the tag `client:<slug>` to every memory the voice writes, from this
     // field and never from anything the model sends, and the voice counts as a client voice (it is not given a person's own connectors unless the owner
-    // picks them, LOR-839). The memory server is the one `memory: personal` server every voice mounts.
+    // picks them). The memory server is the one `memory: personal` server every voice mounts.
     client: z.string().regex(CLIENT_SLUG, "a client is a lowercase slug (letters, digits, dots, hyphens, underscores), like `acme`").optional(),
-    // LOR-1122: whose this voice is. An email: the voice is that person's alone (nobody else sees it in the picker, in Settings or in a run, an
+    // whose this voice is. An email: the voice is that person's alone (nobody else sees it in the picker, in Settings or in a run, an
     // administrator included) and it mounts only servers owned by the same person or the installation's own services. Unset: shared.
     owner: emailAddress("a voice owner must be an email address").optional(),
     // Only a voice that can spawn children sets this (today: `chat` alone).
@@ -914,28 +914,28 @@ const FeaturesSchema = z
     inboxPush: z.boolean(),
     budgetGuard: z.boolean(),
     meilisearch: z.boolean(),
-    // LOR-497: the self-learning skills loop (`skills` service): a git repo of skills
+    // The self-learning skills loop (`skills` service): a git repo of skills
     // the head hot-reloads, a service that reflects after conversations, and the owner's skills
     // tools. Defaults to false; it needs the `skills` block and the `SKILLS_API_KEY` credential.
     skills: z.boolean().default(false),
-    // LOR-560: `routine-notify` service, the poller that tells the owner what his
+    // `routine-notify` service, the poller that tells the owner what his
     // scheduled chats did (`src/services/routine-notify`). Default false. It posts through the inbox
     // route as one user per pass: it runs once per inbox sender.
     routineNotify: z.boolean().default(false),
-    // LOR-560: `watch` service, the URL and price watcher (`src/services/watch`).
+    // `watch` service, the URL and price watcher (`src/services/watch`).
     // Default false. Needs a `watch` server entry (the loopback URL the service binds), the
     // `WATCH_API_KEY` credential (its bearer) and one inbox user (its alerts are posted as him).
     watch: z.boolean().default(false),
-    // LOR-545: `pages` service, the saved drafts and documents with version-checked
+    // `pages` service, the saved drafts and documents with version-checked
     // writes (`src/services/pages`). Default false. Needs a `pages` server entry (the loopback
     // URL the service binds) and the `PAGES_API_KEY` credential (its bearer). No inbox user.
     pages: z.boolean().default(false),
-    // LOR-617: the head's Artifacts page (`/artifacts`): the sketches, options and diagrams an agent
+    // The head's Artifacts page (`/artifacts`): the sketches, options and diagrams an agent
     // publishes into the tenant's artifacts directory (`artifacts.dir`), opened full screen in a
     // sandboxed frame, plus the push for a new one. On: render mounts that directory read-only into
     // the head and writes `TENANT_ARTIFACTS_DIR`; the escalation service watches it and pushes
     // (so the push needs `escalation`; the page does not). Default false.
-    // LOR-649: also `artifacts` service, the one writer of that directory, with an HTTP API
+    // also `artifacts` service, the one writer of that directory, with an HTTP API
     // and an MCP endpoint over it (`src/services/artifacts`). On, it needs an `artifacts` server entry
     // (the loopback URL the service binds) and the `ARTIFACTS_API_KEY` credential (its bearer).
     artifacts: z.boolean().default(false),
@@ -944,7 +944,7 @@ const FeaturesSchema = z
     // card in the chat (`browser-live` service, `src/services/browser-live/live-server.mjs`). Default false;
     // needs `browser`, `escalation` and `dispatch`, and an `owner` on every browser mount.
     browserPanel: z.boolean().default(false),
-    // LOR-634..636: the Settings area of the head and the service behind it (`settings` service,
+    // The Settings area of the head and the service behind it (`settings` service,
     // `src/services/settings`): an admin changes features, voices, connectors, credentials, roles and the appearance from
     // the head, every change is a commit in the tenant's own history with its author and an undo, and the service
     // applies what needs a render, a sync or a restart. Default false; needs the `SETTINGS_API_KEY` credential (the head's bearer to the service).
@@ -954,21 +954,21 @@ const FeaturesSchema = z
     // it (its endpoint points at the proxy); it may also run with no provider yet, so an account can be signed in first. Default false
     // (docs/servers/subscription-proxy.md).
     subscriptionProxy: z.boolean().default(false),
-    // LOR-762: quick prompts under the greeting of the new chat screen, written for each person from their own conversations, open runs,
+    // quick prompts under the greeting of the new chat screen, written for each person from their own conversations, open runs,
     // schedules and memory by a background job of the head. Default false; with it off the screen shows no prompts and nothing runs.
     quickPrompts: z.boolean().default(false),
-    // LOR-1015: the root voice's animated face (`brand/face.mjs`, the head's `Face`). On by default, since every installation's root
+    // The root voice's animated face (`brand/face.mjs`, the head's `Face`). On by default, since every installation's root
     // voice gets one (`docs/decisions.md`, 2026-12-01); off, the head draws the mark as before and no person is offered the
     // face. Each person can also turn it off for themselves, in their device preferences.
     face: z.boolean().default(true),
-    // LOR-783: the installation checks itself every minute (`doctor`'s container, ingress and connector checks) and pushes the owner once when
+    // The installation checks itself every minute (`doctor`'s container, ingress and connector checks) and pushes the owner once when
     // something breaks (two checks in a row) and once when it works again, with the check's own words; Settings shows the last result. Default
     // false. It runs as the `self-monitor` compose service, and it needs `access.ownerUserId`, the person whose devices it pushes to, to say anything.
     selfMonitor: z.boolean().default(false),
   })
   .strict();
 
-// LOR-762: the quick prompts' own settings (`features.quickPrompts`). Every field has a default.
+// The quick prompts' own settings (`features.quickPrompts`). Every field has a default.
 export const QUICK_PROMPTS_MAX = 8;
 export const QUICK_PROMPT_CHARS = 120;
 const QuickPromptsSchema = z
@@ -982,8 +982,8 @@ const QuickPromptsSchema = z
   })
   .strict();
 
-// The MCP server names `render-librechat.mjs` mounts only when their gating feature is on
-// (LOR-397), and the schema's own load-time cross-check below refuses a voice that mounts one
+// The MCP server names `render-librechat.mjs` mounts only when their gating feature is on,
+// and the schema's own load-time cross-check below refuses a voice that mounts one
 // while its feature is off, naming the voice and the server. A server name absent here is not
 // feature-gated at all: its presence is entirely the tenant's own `servers:` list. A memory server is gated by
 // `features.memory` whatever its name: use `featureOf(server)`, which knows both.
@@ -997,18 +997,18 @@ export const SERVER_FEATURE = {
   artifacts: "artifacts",
 };
 
-/** The `features` flag that gates `server` (LOR-397), or undefined: a memory server by its `memory` field, any other by its name. */
+/** The `features` flag that gates `server`, or undefined: a memory server by its `memory` field, any other by its name. */
 export const featureOf = (server) => (server.memory ? "memory" : SERVER_FEATURE[server.name]);
 
 // Every `features` flag this schema accepts, in declaration order: the fixed list every command that reports or writes
-// one entry per flag (`doctor`'s per-feature skip lines, LOR-397; the install scaffold) walks, so a flag added to
+// one entry per flag (`doctor`'s per-feature skip lines; the install scaffold) walks, so a flag added to
 // `FeaturesSchema` above is only forgotten in one place if it is never added here too.
 export const FEATURE_KEYS = Object.keys(FeaturesSchema.shape);
 
 /** The `pages` tools that change or remove a document: all four must ask for approval. */
 export const PAGES_WRITE_TOOLS = ["page_create", "page_edit", "page_delete", "page_restore"];
 
-/** LOR-649: the credential name of the artifacts service's bearer, and the one tool that deletes an artifact (it needs the approval card). */
+/** The credential name of the artifacts service's bearer, and the one tool that deletes an artifact (it needs the approval card). */
 export const ARTIFACTS_CREDENTIAL = "ARTIFACTS_API_KEY";
 export const ARTIFACTS_WRITE_TOOLS = ["close_artifact"];
 
@@ -1028,7 +1028,7 @@ export function loopbackServerPort(server) {
 import { REPO_HOST_PATTERN, parseRepoUrl } from "./repo-url.mjs";
 import { IngressSchema, ContainerHarnessSchema, MemorySchema, checkComposeProfile } from "./compose-profile.mjs";
 
-// Where and how this tenant's installation is reached (LOR-641, LOR-1126). Vera has one way to run, the compose installation: every service of the product is a compose service and a
+// Where and how this tenant's installation is reached. Vera has one way to run, the compose installation: every service of the product is a compose service and a
 // reverse proxy of its own terminates TLS (`ingress`).
 const DeploySchema = z
   .object({
@@ -1038,13 +1038,13 @@ const DeploySchema = z
   .strict();
 
 // A relative credential ref (either form) containing a `..` path segment: refused at load
-// time regardless of which root it eventually resolves under (LOR-414), since the whole point
+// time regardless of which root it eventually resolves under, since the whole point
 // of a configurable `credentialRoot` is a boundary a ref cannot climb out of.
 function hasParentTraversal(relPath) {
   return relPath.split(/[\\/]+/).some((segment) => segment === "..");
 }
 
-// The out-of-band inbox push route (LOR-334/LOR-405), a fork-only route
+// The out-of-band inbox push route, a fork-only route
 // (`api/server/routes/tenant.js`) that authenticates a bearer token against this map and
 // delivers into `userId`'s conversation. `tokenRef` names an entry in `credentials` below
 // (never a value here, same rule as every other ref in this file), one bearer token per
@@ -1060,7 +1060,7 @@ const InboxSenderSchema = z
     tokenRef: nonEmpty(),
     // The LibreChat user id (a Mongo ObjectId string) this sender's token delivers into.
     userId: nonEmpty(),
-    // LOR-637: the email of that user, so a service that knows a person by email (the owner of a browser profile) can find
+    // The email of that user, so a service that knows a person by email (the owner of a browser profile) can find
     // their user id and so their sender. Optional; with several users, name it on every sender.
     email: emailAddress("an inbox sender email must be an email address").optional(),
   })
@@ -1072,7 +1072,7 @@ const InboxSchema = z
   })
   .strict();
 
-// LOR-421: how long a conversation survives. `conversationsDays` maps onto LibreChat's
+// How long a conversation survives. `conversationsDays` maps onto LibreChat's
 // `interface.temporaryChatRetention`, which is HOURS, min 1, max 8760
 // (packages/data-provider/src/config.ts:2006 in the fork); the schema's bounds are that max
 // divided by 24, so a valid tenant value can never render a config the fork's own schema
@@ -1095,7 +1095,7 @@ const RetentionSchema = z
 // the line that caused it.
 const REFILL_INTERVAL_UNITS = ["seconds", "minutes", "hours", "days", "weeks", "months"];
 
-// The per-user spend cap (LOR-419), rendered into LibreChat's own credit balance. The unit is
+// The per-user spend cap, rendered into LibreChat's own credit balance. The unit is
 // LibreChat's internal one, not euros: a turn costs `amount * getMultiplier(model)` credits
 // (`packages/api/src/middleware/checkBalance.ts:216-223` in the fork), so the conversion to
 // money depends on the model price table and the real ceiling is tuned after a week of
@@ -1113,8 +1113,8 @@ const REFILL_INTERVAL_UNITS = ["seconds", "minutes", "hours", "days", "weeks", "
 //     `refill` per `interval`; an untouched account drifts up to `start` plus one `refill`
 //     per elapsed interval, and the cap bites only once it is spent down.
 //
-// LOR-706: `alerts` are the fractions of a window (a plan's 5 hours or week, a per-user allowance) at which the guard tells the
-// administrators once per window. Never a limit: nothing is stopped at them (LOR-440). They are ascending, distinct, in (0, 1],
+// `alerts` are the fractions of a window (a plan's 5 hours or week, a per-user allowance) at which the guard tells the
+// administrators once per window. Never a limit: nothing is stopped at them. They are ascending, distinct, in (0, 1],
 // at most four, and default to `DEFAULT_SPEND_ALERTS`. `perUser` is optional so an installation on subscriptions alone can
 // still choose when it is told.
 export const DEFAULT_SPEND_ALERTS = Object.freeze([0.8, 0.95]);
@@ -1213,9 +1213,9 @@ export const SYSTEM_CAPABILITIES = [
 // which seeds exactly the two system roles USER and ADMIN
 // (`packages/api/src/app/permissions.ts:132`). So this block is a source of truth the CLI
 // (`sync-roles.mjs`) pushes over the admin HTTP API, and the renderer reads nothing from it:
-// the tenant's `interface:` block already carries the fixed, deployment-wide toggles LOR-372
-// reproduced, and no part of it is derived from a role name.
-// LOR-1120: what a role leaves of how its members' assignments ask for approval (`approval.mjs`): the most permissive approval mode they may pick and whether they may name
+// the tenant's `interface:` block already carries the fixed, deployment-wide toggles,
+// and no part of it is derived from a role name.
+// What a role leaves of how its members' assignments ask for approval (`approval.mjs`): the most permissive approval mode they may pick and whether they may name
 // commands that never ask. Unset, nothing is held back; refused on the admin role, which holds no bound.
 const ApprovalCapSchema = z
   .object({
@@ -1248,29 +1248,29 @@ const RoleSchema = z
     // carrying this flag are dead text, and `checkRoles` below refuses them. Exactly one role
     // per tenant may set it.
     admin: z.boolean().default(false),
-    // LOR-639: the product capabilities this role holds (`capabilities.mjs`), the voices (ids) and connectors (server
+    // The product capabilities this role holds (`capabilities.mjs`), the voices (ids) and connectors (server
     // names) its members get, `["*"]` for every one. A member of the role marked `admin` holds everything, so
     // `checkRoles` refuses `grants` there.
     grants: z.array(z.enum(CAPABILITIES)).default([]),
     voices: z.array(nonEmpty()).min(1).default([SCOPE_ALL]),
     connectors: z.array(nonEmpty()).min(1).default([SCOPE_ALL]),
-    // LOR-761: whether this role's members see the voice picker. Off (the default): they see none, every new chat starts on the
+    // Whether this role's members see the voice picker. Off (the default): they see none, every new chat starts on the
     // tenant's default voice (`voices[].softDefault`, or the first voice they hold) and the head refuses a new chat on another voice
     // for them; a conversation already on another voice keeps working. On: the picker lists the voices in `voices`. Unlike
     // `grants`, `models` and `sections`, the administrator role carries it too (its members hold every voice either way).
     voicePicker: z.boolean().default(false),
-    // LOR-696: the sections of Vera this role's members see (`capabilities.mjs`, `SECTIONS`). Unset, every section: what a
+    // The sections of Vera this role's members see (`capabilities.mjs`, `SECTIONS`). Unset, every section: what a
     // person saw before the list existed. An empty list is allowed (chats only). Refused on the admin role, which sees all.
     sections: z.array(z.enum(SECTIONS)).optional(),
-    // LOR-699: the models (`<provider id>/<model id>`) this role's members may pick besides their voice's own. Empty: the voice's
+    // The models (`<provider id>/<model id>`) this role's members may pick besides their voice's own. Empty: the voice's
     // own model only. Refused on the admin role, which may pick every model. Each reference is checked against the providers.
     models: z.array(nonEmpty()).default([]),
-    // LOR-1120: how far this role's members may loosen the approval of their assignments (`approval.mjs`). Refused on the admin role.
+    // How far this role's members may loosen the approval of their assignments (`approval.mjs`). Refused on the admin role.
     approval: ApprovalCapSchema.optional(),
   })
   .strict();
 
-// LOR-637..639: how an installation tells its users apart. Off (the default), the installation has one user, the
+// How an installation tells its users apart. Off (the default), the installation has one user, the
 // owner: nothing is scoped, no request needs an identity and every record is the owner's, exactly as before this
 // block existed. On, every record (a run, a gate, a push subscription, a memory bank, a browser profile) belongs to
 // the user it was made for, a request with no signed identity is refused (`scope.mjs`), and what a person may do is
@@ -1281,11 +1281,11 @@ const MemberAccessSchema = z
     voices: z.array(nonEmpty()).min(1).default([SCOPE_ALL]),
     connectors: z.array(nonEmpty()).min(1).default([SCOPE_ALL]),
     sections: z.array(z.enum(SECTIONS)).optional(),
-    // LOR-761: as `roles[].voicePicker`.
+    // As `roles[].voicePicker`.
     voicePicker: z.boolean().default(false),
-    // LOR-699: as `roles[].models`.
+    // As `roles[].models`.
     models: z.array(nonEmpty()).default([]),
-    // LOR-1120: as `roles[].approval`.
+    // As `roles[].approval`.
     approval: ApprovalCapSchema.optional(),
   })
   .strict();
@@ -1300,7 +1300,7 @@ const AccessSchema = z
     // goes to the devices subscribed under this id. Unset, it is the one user id the tenant's inbox senders name when
     // there is exactly one (`scope.mjs`, `ownerUserIdOf`).
     ownerUserId: nonEmpty().optional(),
-    // LOR-695: where agents are made. `central` (the default): the voices, edited in Settings only; nobody builds an agent in
+    // Where agents are made. `central` (the default): the voices, edited in Settings only; nobody builds an agent in
     // the head, an administrator included. `personal`: the roles whose sections hold `agents` also build their own, beside the
     // voices; a synced voice is never editable there.
     agents: z.enum(AGENT_MODES).default("central"),
@@ -1309,7 +1309,7 @@ const AccessSchema = z
   })
   .strict();
 
-// Load-time role checks (LOR-418), run over the parsed roles:
+// Load-time role checks, run over the parsed roles:
 //  - every capability name must exist in the fork's own tables (see the two constants above:
 //    an unknown permission TYPE or an unknown bit is silently dropped by the upstream write
 //    path, so it must fail here instead);
@@ -1447,7 +1447,7 @@ function checkRoles(tenant, ctx) {
   }
 }
 
-// LOR-637..639: the load-time checks of `access`, `roles[].grants|voices|connectors`, `servers[].owner|scope`. Every refusal
+// The load-time checks of `access`, `roles[].grants|voices|connectors`, `servers[].owner|scope`. Every refusal
 // names what to change. Pages and artifacts are per person (their documents carry the user they were made for), so they
 // run like the rest.
 const SHARED_SERVICES = ["dispatch", "escalation", "skills", "watch", "pages", "artifacts"];
@@ -1479,7 +1479,7 @@ function checkAccess(tenant, ctx) {
   }
 }
 
-// LOR-832: a screen handoff is a tool of the browser mount that drives the profile (`--handoff-tools`, `browser-guard/handoff-tools.mjs`), not a server
+// A screen handoff is a tool of the browser mount that drives the profile (`--handoff-tools`, `browser-guard/handoff-tools.mjs`), not a server
 // of its own: a mount that turns the tools on must be able to reach the dispatch service the way `dispatch` does, for the profile it drives.
 const HANDOFF_PROFILE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 function checkHandoffMounts(tenant, ctx) {
@@ -1502,7 +1502,7 @@ function checkHandoffMounts(tenant, ctx) {
   }
 }
 
-// LOR-638, LOR-934: the shape of a tenant's memory servers as a set. One archive per person means exactly one personal server (the one that names the
+// The shape of a tenant's memory servers as a set. One archive per person means exactly one personal server (the one that names the
 // person's bank) whenever the tenant has memory at all, mounted by every voice that needs it, and the installation has at most one group archive. What a
 // write is tagged with is the voice's (`voices[].client`), never a second mount of the same bank.
 function checkMemory(tenant, ctx) {
@@ -1537,7 +1537,7 @@ function checkMemory(tenant, ctx) {
   }
 }
 
-// LOR-497: where a tenant's learned skills live and how the loop that writes them is bounded.
+// Where a tenant's learned skills live and how the loop that writes them is bounded.
 // Every number under `limits` and `learner` is optional here on purpose: the defaults belong to
 // `src/services/skills` (`DEFAULT_LIMITS`, `LEARNER_DEFAULTS`), which is the code that enforces
 // them, and a tenant file only names what it changes.
@@ -1550,7 +1550,7 @@ const SkillsSchema = z
     // The email the service authors its commits as. Optional: unset, the package uses a GitHub
     // noreply address, so a tenant never gets somebody else's identity by default.
     gitEmail: z.string().email().optional(),
-    // LOR-925: the id this installation's own box has among the machines of a person's library. A dispatched run is given the library skills that reach coding agents with no
+    // The id this installation's own box has among the machines of a person's library. A dispatched run is given the library skills that reach coding agents with no
     // machine restriction; with this set it is also given the ones restricted to this machine (the skills about this box). Unset, a run gets the unrestricted skills only.
     machine: z
       .string()
@@ -1588,7 +1588,7 @@ const SkillsSchema = z
   })
   .strict();
 
-// LOR-630: the product's own skill trees (`skills/shared`, `skills/head`, `skills/worker`, docs/skills.md). Every field has a
+// The product's own skill trees (`skills/shared`, `skills/head`, `skills/worker`, docs/skills.md). Every field has a
 // default, so the block is only written to change one. `head` mounts `shared` and `head` into the head next to the learned
 // skills; `workers` gives a dispatched worker `shared` and `worker`; `voices` narrows which voices of the tenant see the
 // head's product skills at all (unset: every voice), and a skill's own `metadata.voices` narrows it further.
@@ -1600,7 +1600,7 @@ const SkillTreesSchema = z
   })
   .strict();
 
-// LOR-617: the Artifacts page's settings (`features.artifacts`). Every field has a default, so the block
+// The Artifacts page's settings (`features.artifacts`). Every field has a default, so the block
 // is only written to change one. `retentionDays` and `noticeDays` are what the page says to the person
 // (when an open artifact is deleted, and from which day it warns); the deletion itself is done by whatever
 // publishes the artifacts, so a tenant that changes them changes that tool's sweep to match.
@@ -1612,13 +1612,13 @@ const ArtifactsSchema = z
     retentionDays: z.number().int().positive().default(14),
     // From which day the list says "deleted in N days".
     noticeDays: z.number().int().positive().default(10),
-    // LOR-649: the most one request to the artifacts service, and one artifact once decoded, may carry (bytes).
+    // The most one request to the artifacts service, and one artifact once decoded, may carry (bytes).
     maxBytes: z.number().int().min(65536).max(268435456).default(33554432),
   })
   .strict()
   .refine((a) => a.noticeDays < a.retentionDays, { message: "noticeDays must be less than retentionDays", path: ["noticeDays"] });
 
-// LOR-634: the Settings service's own settings (`features.settings`). Every field has a default.
+// The Settings service's own settings (`features.settings`). Every field has a default.
 export const SETTINGS_CREDENTIAL = "SETTINGS_API_KEY";
 export const DEFAULT_SETTINGS_PORT = 8328;
 const SettingsSchema = z
@@ -1638,10 +1638,10 @@ const SettingsSchema = z
   })
   .strict();
 
-// LOR-529: the container browsers' block shape and cross-field rules live with the code that reads them.
+// The container browsers' block shape and cross-field rules live with the code that reads them.
 import { ContainerBrowserSchema, checkContainerBrowser } from "../browsers/config.mjs";
 
-// LOR-565: the language of the head. `default` is what a person with no choice of their own
+// The language of the head. `default` is what a person with no choice of their own
 // (no cookie, no stored setting) is shown, before the browser's language: the render writes it
 // where the client reads it first (`TENANT_DEFAULT_LOCALE`, docs/tenants.md). `supported` is
 // the set of languages the tenant claims the head and its text are fit for, and must hold the
@@ -1654,7 +1654,7 @@ const LocaleSchema = z.preprocess(
     .object({
       default: nonEmpty(),
       supported: z.array(nonEmpty()).min(1),
-      // LOR-729: the zone a new schedule starts in, when the people of this deployment share one. Absent: the person's own browser's.
+      // The zone a new schedule starts in, when the people of this deployment share one. Absent: the person's own browser's.
       timezone: nonEmpty()
         .refine(
           (zone) => {
@@ -1686,7 +1686,7 @@ const LocaleSchema = z.preprocess(
     }),
 );
 
-// LOR-1125: what the coding agent does in an assignment, set here and edited in Settings, never read from a machine: the model of each of its roles (a model of `models.providers[]`, as
+// What the coding agent does in an assignment, set here and edited in Settings, never read from a machine: the model of each of its roles (a model of `models.providers[]`, as
 // `<provider id>/<model id>`, one the agent can reach: `omp-config.mjs`), the thinking level, its memory, the installation's standing instructions for it and the skills it may not use. The run's
 // `config.yml` is built from this block each time a run starts, so a change applies to the next run. Every field has a default, so the block is only written to change one.
 const DispatchAgentSchema = z
@@ -1721,7 +1721,7 @@ const DispatchAgentSchema = z
   })
   .strict();
 
-// How this tenant's delegation behaves (LOR-606..616). Every field has a default, so a tenant that never mentions `dispatch:` gets the box-neutral behaviour, and every field carries a
+// How this tenant's delegation behaves. Every field has a default, so a tenant that never mentions `dispatch:` gets the box-neutral behaviour, and every field carries a
 // one-line description (`.describe`) so a settings screen can be generated from this schema.
 export const DispatchSettingsSchema = z
   .object({
@@ -1752,7 +1752,7 @@ export const DispatchSettingsSchema = z
               .min(1)
               .optional()
               .describe("The roles whose members are offered this repository (`list_repos`, `dispatch_repo_task`): a declared role's name or `member`. Unset: every role. An administrator is always offered every shared repository."),
-            // LOR-940: a personal repository. Its owners (emails) are the only people offered it, an administrator included; the entry goes with its last owner. Never together with `roles`.
+            // A personal repository. Its owners (emails) are the only people offered it, an administrator included; the entry goes with its last owner. Never together with `roles`.
             owners: z
               .array(z.string().trim().toLowerCase().email("a repository owner must be an email address"))
               .min(1)
@@ -1765,8 +1765,8 @@ export const DispatchSettingsSchema = z
       .describe("Repositories the installation clones into the first of repoRoots and keeps fetched, added from the Settings area; each is offered to a run like any other repository."),
     branchPrefix: nonEmpty()
       .default("dispatch")
-      .describe("Prefix of the branch each run works on, e.g. dispatch/lor-12."),
-    // LOR-1120: what a person's assignments ask for until they choose otherwise (`approval.mjs`). Each person's own choice, bounded by their role, replaces it field by field.
+      .describe("Prefix of the branch each run works on, e.g. dispatch/eng-12."),
+    // What a person's assignments ask for until they choose otherwise (`approval.mjs`). Each person's own choice, bounded by their role, replaces it field by field.
     approval: z
       .object({
         mode: z.enum(APPROVAL_MODES).default(DEFAULT_MODE).describe("The approval mode a person's assignments start from: always-ask-cached, always-ask, write or yolo (never ask)."),
@@ -1832,7 +1832,7 @@ export const DispatchSettingsSchema = z
   .strict()
   .superRefine((d, ctx) => {
     for (const [index, repo] of d.repos.entries()) {
-      // LOR-940: a repository is shared with roles (or everyone) or owned by people, never both.
+      // A repository is shared with roles (or everyone) or owned by people, never both.
       if (repo.owners !== undefined && repo.roles !== undefined) {
         ctx.addIssue({ code: "custom", path: ["repos", index, "owners"], message: `dispatch.repos[${index}] has owners and roles: a repository is either shared with roles or owned by people, not both` });
       }
@@ -1840,7 +1840,7 @@ export const DispatchSettingsSchema = z
         ctx.addIssue({ code: "custom", path: ["repos", index, "owners"], message: `dispatch.repos[${index}].owners names the same person twice` });
       }
     }
-    // LOR-794: an address is judged by the one parser (https, GitHub or the configured host, `<host>/<owner>/<repo>`), and a repository's
+    // An address is judged by the one parser (https, GitHub or the configured host, `<host>/<owner>/<repo>`), and a repository's
     // folder is its name, so two cannot share one.
     const names = new Set();
     for (const [index, repo] of d.repos.entries()) {
@@ -1858,7 +1858,7 @@ export const TenantSchema = z
   .object({
     id: nonEmpty(),
     persona: PersonaSchema,
-    // LOR-568: the person this deployment answers to, by the name Vera uses for them in
+    // The person this deployment answers to, by the name Vera uses for them in
     // the texts it writes to the voice and to their phone (`escalation/*`, via the phrasebook).
     // Optional: a tenant without it is addressed as "the owner", never by someone else's name.
     owner: z.object({ name: nonEmpty() }).strict().optional(),
@@ -1870,10 +1870,10 @@ export const TenantSchema = z
     legal: LegalSchema,
     welcome: translatable(),
     // The line shown at the foot of the interface, naming the tenant and the product.
-    // Rendered as `CUSTOM_FOOTER` in librechat.env (LOR-409), the fork's only live footer
+    // Rendered as `CUSTOM_FOOTER` in librechat.env, the fork's only live footer
     // path: `interfaceSchema` has no `customFooter` key and strips one from librechat.yaml.
     footer: translatable(),
-    // The account menu's Help/FAQ link (LOR-409). Optional with no default on purpose: unset,
+    // The account menu's Help/FAQ link. Optional with no default on purpose: unset,
     // the `HELP_AND_FAQ_URL` block is dropped from the rendered env and the fork's own
     // `https://librechat.ai` stands. A tenant that wants the menu entry gone sets this to
     // `/`, the one value the client hides the entry for (AccountSettings.tsx's `hasHelpFaq`).
@@ -1884,12 +1884,12 @@ export const TenantSchema = z
     voices: z.array(VoiceSchema),
     features: FeaturesSchema,
     // ref -> path under the box's credentials directory for this tenant (an install-time
-    // setting, `<clients dir>/<tenant id>/`), OR (LOR-372, for a credential whose real file
+    // setting, `<clients dir>/<tenant id>/`), OR (for a credential whose real file
     // lives outside that flat layout, e.g. a sibling tenant's directory) `{ path: "<rel-to-clients-root>" }`. Names
     // and paths only, never a value: the loader rejects a file that carries a value instead
     // (see `CREDENTIAL_VALUE_PATTERN` above).
     credentials: z.record(z.string(), z.union([nonEmpty(), z.object({ path: nonEmpty() }).strict()])),
-    // LOR-975: the keys a paired machine reads through the head, by name (`SecretSchema`). Optional: an installation that grants none has none.
+    // The keys a paired machine reads through the head, by name (`SecretSchema`). Optional: an installation that grants none has none.
     secrets: z.record(z.string().regex(SECRET_NAME, "a secret is named in lowercase letters, digits and hyphens"), SecretSchema).optional(),
     // How long the escalation service keeps the gates it holds (`src/agents/gate-broker.mjs`):
     // a question nobody answers is closed as expired after `pendingTtlHours`, an answered one is
@@ -1901,20 +1901,20 @@ export const TenantSchema = z
       })
       .strict()
       .prefault({}),
-    // LOR-606..616: the settings of the coding-agent runs (`features.dispatch`).
+    // The settings of the coding-agent runs (`features.dispatch`).
     dispatch: DispatchSettingsSchema.prefault({}),
-    // LOR-529: required when `features.browser` is on (checked by `checkContainerBrowser`):
+    // required when `features.browser` is on (checked by `checkContainerBrowser`):
     // a client voice's Chrome in a hardened container of its own, see docs/servers/browser-container.md.
     containerBrowser: ContainerBrowserSchema.optional(),
     // The credentials the coding agents run with. Optional; see `compose-profile.mjs`.
     containerHarness: ContainerHarnessSchema.optional(),
     // How the installation is reached (`ingress`). A tenant file with no `deploy:` block parses as `{}`.
     deploy: DeploySchema.prefault({}),
-    // LOR-405: the tokens->userId map render-env.mjs renders for the fork's inbox push route.
+    // The tokens->userId map render-env.mjs renders for the fork's inbox push route.
     // Optional, same as a tenant with `features.inboxPush: false` and no dispatch layer next
     // to it: no senders configured, the route answers 503.
     inbox: InboxSchema.optional(),
-    // LOR-421: how long conversations survive, rendered into `interface` by
+    // How long conversations survive, rendered into `interface` by
     // `render-librechat.mjs`. Optional with no default on purpose: LibreChat's own default is
     // `retentionMode: temporary` and 720 hours (data-provider/src/config.ts:2009 and
     // packages/data-schemas/src/utils/tempChatRetention.ts:8 in the fork), and a tenant that
@@ -1922,40 +1922,40 @@ export const TenantSchema = z
     // unchosen decision written into its rendered config. The renderer only emits the lines
     // when this is set.
     retention: RetentionSchema.optional(),
-    // LOR-768: what the install's memory exposes beyond the head; off unless set (`compose-profile.mjs`).
+    // What the install's memory exposes beyond the head; off unless set (`compose-profile.mjs`).
     memory: MemorySchema.optional(),
-    // LOR-419: the per-user credit cap. Optional: a tenant that leaves it unset gets no
+    // The per-user credit cap. Optional: a tenant that leaves it unset gets no
     // `balance:` block in the rendered `librechat.yaml`, which is LibreChat's own "balance
     // off" default (`packages/data-provider/src/config.ts:2512`). A single-owner tenant leaves it unset
-    // on purpose: its cost ceiling is `features.budgetGuard`'s job (LOR-396), not a
+    // on purpose: its cost ceiling is `features.budgetGuard`'s job, not a
     // credit cap's.
     spend: SpendSchema.optional(),
-    // LOR-418: the tenant's own roles (names, per-feature grants, admin capabilities, member
+    // The tenant's own roles (names, per-feature grants, admin capabilities, member
     // emails). No roles is the shape a `sync-roles` run interprets as "nothing to assert".
     roles: z.array(RoleSchema).default([]),
-    // LOR-634: the Settings service (`features.settings`).
+    // The Settings service (`features.settings`).
     settings: SettingsSchema.prefault({}),
-    // LOR-637..639: users, roles and what each may do.
+    // users, roles and what each may do.
     access: AccessSchema,
-    // LOR-497: the self-learning skills service's own settings. Present exactly when
+    // The self-learning skills service's own settings. Present exactly when
     // `features.skills` is on (the refinement below enforces both directions).
     skills: SkillsSchema.optional(),
-    // LOR-617: the Artifacts page's own settings; used only with `features.artifacts`.
+    // The Artifacts page's own settings; used only with `features.artifacts`.
     artifacts: ArtifactsSchema.prefault({}),
     // The browser panel's settings; read only where `features.browserPanel` is on, defaults otherwise.
     browserPanel: BrowserPanelSchema.prefault({}),
-    // LOR-762: the quick prompts' settings; read only where `features.quickPrompts` is on, defaults otherwise.
+    // The quick prompts' settings; read only where `features.quickPrompts` is on, defaults otherwise.
     quickPrompts: QuickPromptsSchema.prefault({}),
-    // LOR-630: which of the product's skill trees the head and the dispatched workers load; defaults load all of them.
+    // Which of the product's skill trees the head and the dispatched workers load; defaults load all of them.
     skillTrees: SkillTreesSchema.prefault({}),
   })
   .strict()
   .superRefine((tenant, ctx) => {
     const serverNames = new Set(tenant.servers.map((s) => s.name));
     const credentialRefs = new Set(Object.keys(tenant.credentials));
-    // LOR-1125: a role of the coding agent names a model the installation lists and the agent can reach, or the file does not load (the agent would silently choose another).
+    // A role of the coding agent names a model the installation lists and the agent can reach, or the file does not load (the agent would silently choose another).
     for (const { path, message } of ompModelProblems(tenant)) ctx.addIssue({ code: "custom", path, message });
-    // LOR-781: the roles a repository is offered to are roles of this tenant (or the built-in member role).
+    // The roles a repository is offered to are roles of this tenant (or the built-in member role).
     for (const [index, repo] of tenant.dispatch.repos.entries()) {
       const known = new Set(["member", ...tenant.roles.filter((role) => !role.admin).map((role) => role.name)]);
       for (const name of repo.roles ?? []) {
@@ -1963,7 +1963,7 @@ export const TenantSchema = z
       }
     }
 
-    // LOR-975, LOR-1147: a secret is one credential or one file of its own, a file stays under the credentials folder and no two share one; its class, roles and grants are consistent (`secret-schema.mjs`).
+    // A secret is one credential or one file of its own, a file stays under the credentials folder and no two share one; its class, roles and grants are consistent (`secret-schema.mjs`).
     const secretFiles = new Map();
     const secretRoles = new Set(["admin", "member", ...tenant.roles.map((role) => role.name)]);
     for (const [name, secret] of Object.entries(tenant.secrets ?? {})) {
@@ -1986,7 +1986,7 @@ export const TenantSchema = z
       }
     }
 
-    // LOR-698: every provider's credential is a name in `credentials`, and every model reference (a voice's model, a routing
+    // Every provider's credential is a name in `credentials`, and every model reference (a voice's model, a routing
     // entry, the title model) names a provider this tenant declares and a model that provider lists.
     for (const [index, provider] of tenant.models.providers.entries()) {
       const name = credentialOf(provider);
@@ -2013,7 +2013,7 @@ export const TenantSchema = z
     };
     for (const [key, ref] of Object.entries(tenant.models.routing)) checkModelRef(ref, ["models", "routing", key], `routing.${key}`);
     // The internal services (`models.services.<id>.model`): each model is one a provider lists; the research model must sit on a kind whose
-    // own search tool the websearch service can call (LOR-721, `NATIVE_SEARCH_KINDS`: an API key, or a plan through the proxy).
+    // own search tool the websearch service can call (`NATIVE_SEARCH_KINDS`: an API key, or a plan through the proxy).
     for (const [id, service] of Object.entries(tenant.models.services)) {
       checkModelRef(service.model, ["models", "services", id, "model"], `services.${id}.model`);
     }
@@ -2024,10 +2024,10 @@ export const TenantSchema = z
       }
     }
     for (const [index, voice] of tenant.voices.entries()) checkModelRef(voice.model, ["voices", index, "model"], `voice "${voice.id}" model`);
-    // LOR-699: what a role (and the member role) may pick is a model a provider lists, like every other reference.
+    // What a role (and the member role) may pick is a model a provider lists, like every other reference.
     for (const [index, role] of tenant.roles.entries()) for (const [at, ref] of role.models.entries()) checkModelRef(ref, ["roles", index, "models", at], `role "${role.name}" models`);
     for (const [at, ref] of tenant.access.member.models.entries()) checkModelRef(ref, ["access", "member", "models", at], "member models");
-    // LOR-835: a key's grants to a role name a declared role (or the built-in member role).
+    // A key's grants to a role name a declared role (or the built-in member role).
     const roleNames = new Set(["member", ...tenant.roles.map((role) => role.name)]);
     for (const [index, provider] of tenant.models.providers.entries()) {
       for (const [at, grant] of (provider.grants ?? []).entries()) {
@@ -2044,7 +2044,7 @@ export const TenantSchema = z
       });
     }
 
-    // LOR-400: the two provider refs are enforced by the schema itself, so a fixture missing
+    // The two provider refs are enforced by the schema itself, so a fixture missing
     // either fails to load naming both, instead of a runtime OIDC 500 the first time someone
     // tries to sign in.
     if (tenant.auth.kind === "google-sso") {
@@ -2093,7 +2093,7 @@ export const TenantSchema = z
 
     for (const [index, server] of tenant.servers.entries()) {
       const auth = server.auth;
-      // LOR-411: `oauth-user` names the SERVER-side Google client, and both refs are required
+      // `oauth-user` names the SERVER-side Google client, and both refs are required
       // by that arm of the union, so they resolve here exactly like the optional pair on
       // `oauth`: an undefined ref fails the load naming the server, never a container that
       // exits at boot on an empty GOOGLE_OAUTH_CLIENT_ID.
@@ -2128,7 +2128,7 @@ export const TenantSchema = z
       }
     }
 
-    // LOR-571: every translatable field names only languages the tenant supports and holds the
+    // Every translatable field names only languages the tenant supports and holds the
     // default language. The legal files of the map form sit where the pages are served from, so a
     // renderer never has to guess a path.
     const reportText = (path, message) => ctx.addIssue({ code: "custom", path, message });
@@ -2216,7 +2216,7 @@ export const TenantSchema = z
           });
         }
       }
-      // LOR-1122: a voice of one person mounts that person's servers and the installation's own services only. A server of one person on a shared voice stays what it was (LOR-838): the owner's gate (`canUseConnector`) decides who reaches it.
+      // A voice of one person mounts that person's servers and the installation's own services only. A server of one person on a shared voice stays what it was: the owner's gate (`canUseConnector`) decides who reaches it.
       for (const name of voice.servers) {
         const mounted = tenant.servers.find((server) => server.name === name);
         if (!mounted) continue;
@@ -2229,7 +2229,7 @@ export const TenantSchema = z
         }
       }
     }
-    // LOR-630: `skillTrees.voices` names voices the tenant has.
+    // `skillTrees.voices` names voices the tenant has.
     {
       const voiceIds = new Set(tenant.voices.map((v) => v.id));
       for (const [i, voice] of (tenant.skillTrees.voices ?? []).entries()) {
@@ -2238,7 +2238,7 @@ export const TenantSchema = z
         }
       }
     }
-    // LOR-497: the skills service needs somewhere to keep the repo, a token for its own MCP
+    // The skills service needs somewhere to keep the repo, a token for its own MCP
     // server, and voices that exist for its groups and its `skills` mount.
     if (tenant.features.skills) {
       if (!tenant.skills) {
@@ -2250,7 +2250,7 @@ export const TenantSchema = z
     } else if (tenant.skills) {
       ctx.addIssue({ code: "custom", path: ["skills"], message: "a `skills` block is set but features.skills is off" });
     }
-    // LOR-560: both services run once per inbox sender, so each needs at least one sender to post as.
+    // Both services run once per inbox sender, so each needs at least one sender to post as.
     for (const flag of ["routineNotify", "watch"]) {
       if (!tenant.features[flag]) continue;
       if (!(tenant.inbox?.senders?.length > 0)) {
@@ -2297,7 +2297,7 @@ export const TenantSchema = z
         }
       }
     }
-    // LOR-649: the artifacts service. Its own block, like the two above.
+    // The artifacts service. Its own block, like the two above.
     if (tenant.features.artifacts) {
       if (!credentialRefs.has(ARTIFACTS_CREDENTIAL)) {
         ctx.addIssue({ code: "custom", path: ["credentials"], message: `features.artifacts requires the credential "${ARTIFACTS_CREDENTIAL}" (the bearer token of the artifacts service)` });
@@ -2317,7 +2317,7 @@ export const TenantSchema = z
         }
       }
     }
-    // LOR-634: the Settings service's bearer, the key the head sends it.
+    // The Settings service's bearer, the key the head sends it.
     if (tenant.features.settings && !credentialRefs.has(SETTINGS_CREDENTIAL)) {
       ctx.addIssue({ code: "custom", path: ["credentials"], message: `features.settings requires the credential "${SETTINGS_CREDENTIAL}" (the key the head sends the Settings service)` });
     }

@@ -1,4 +1,4 @@
-// The model double and the MCP double in one process on one loopback port (LOR-539, LOR-554).
+// The model double and the MCP double in one process on one loopback port.
 // `aimock.json` (cwd) names the LLM fixture directory and the MCP tools; this file is the
 // launcher because the stock CLI cannot be used for the MCP half: its `MCPMock` answers a
 // `GET /mcp` with 404, and a Streamable HTTP client that holds a session reads a 404 as

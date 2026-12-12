@@ -75,7 +75,7 @@ describe('isTextEntry', () => {
   });
 });
 
-describe('useKeyboardInset (LOR-677)', () => {
+describe('useKeyboardInset', () => {
   const original = Object.getOwnPropertyDescriptor(window, 'visualViewport');
   beforeEach(() => {
     Object.defineProperty(window, 'innerHeight', { value: 844, configurable: true });

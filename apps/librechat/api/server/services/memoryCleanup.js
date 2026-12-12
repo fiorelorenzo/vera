@@ -1,7 +1,7 @@
 const { BANK_PLACEHOLDER, fillBank } = require('~/server/services/tenantBank');
 
 /**
- * Product patch: the memory cleanup of the signed-in person's own bank (LOR-873). Kept apart from `memoryBrowser.js`, whose one
+ * Product patch: the memory cleanup of the signed-in person's own bank. Kept apart from `memoryBrowser.js`, whose one
  * request is a read. `GET` reads the last run and the schedule from the memory gate, `POST` starts a run. The gate's URL is
  * `TENANT_MEMORY_CLEANUP_URL` with the person's bank filled in from the session, never from the request, and `MEMORY_GATE_KEY` the key.
  */

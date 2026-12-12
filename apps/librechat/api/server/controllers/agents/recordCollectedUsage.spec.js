@@ -235,7 +235,7 @@ describe('AgentClient - recordCollectedUsage', () => {
       );
     });
 
-    it('tags the rows with the voice and the conversation project, and no run (LOR-704)', async () => {
+    it('tags the rows with the voice and the conversation project, and no run', async () => {
       client.options.chatProjectId = 'project-9';
 
       await client.recordCollectedUsage({

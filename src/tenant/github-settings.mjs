@@ -1,4 +1,4 @@
-// LOR-813: the dispatch side's way into the Settings service's GitHub App routes (`/v1/github/access`, `run-token`, `clone-token`, `pull-request`; docs/servers/settings.md,
+// The dispatch side's way into the Settings service's GitHub App routes (`/v1/github/access`, `run-token`, `clone-token`, `pull-request`; docs/servers/settings.md,
 // "The GitHub connection", docs/servers/settings.md, "The GitHub App"). Settings holds the app's secrets and every person's own token; this is the only code of the dispatch
 // side that speaks to it, and what comes back is never more than what a run is given: an installation token narrowed to one repository, a pull request's number and address, an answer
 // to "may this person use this repository".
@@ -107,7 +107,7 @@ export function createGithubSettings({ tenant, env = process.env, fetchFn = fetc
     },
     /**
      * An installation token narrowed to this one repository, after Settings checked the person: `{ ok, token, expiresAt }` or `{ ok: false, code, message }`. `access` `read` (`contents` and
-     * `pull_requests` read: what an agent can reach, `GET /worker/<id>/github-token`) or `write` (`contents` and `pull_requests` write: only the push bridge holds it, LOR-1162). No default: a caller says which.
+     * `pull_requests` read: what an agent can reach, `GET /worker/<id>/github-token`) or `write` (`contents` and `pull_requests` write: only the push bridge holds it). No default: a caller says which.
      */
     runToken: (who, repoRef, access) => tokenOf("/v1/github/run-token", who, repoRef, { access }),
     /** A read-only installation token narrowed to this one repository, for the clone sync: no person is asked about (the owner's identity is the housekeeping one). */
@@ -209,7 +209,7 @@ export function createCloneTokens({ settings, now = Date.now }) {
 }
 
 /**
- * LOR-813: the read-only clone token for the repository whose remotes are `remoteUrls`, as `{ origin, token }` for git's `extraHeader` (`withExtraHeader`), or null: a repository that is not
+ * The read-only clone token for the repository whose remotes are `remoteUrls`, as `{ origin, token }` for git's `extraHeader` (`withExtraHeader`), or null: a repository that is not
  * one of `dispatch.repos`, one the GitHub App is not installed on, Settings out of reach. The fetch a run makes before it cuts its worktree uses it, as the clone sync does, so a private
  * repository's run starts from its newest commit. The tenant file is read afresh at each call (a repository an administrator added a moment ago applies to the next run); the token is cached
  * per repository until ten minutes before it expires. It is a read-only token of one repository and is never given to an agent: the agent's own token is the run's (`dispatch.mjs`).

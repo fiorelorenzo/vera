@@ -1,4 +1,4 @@
-// LOR-519/520/521 at the server boundary. These boot the real escalation server (no stubs for
+// The handoff routes at the server boundary. These boot the real escalation server (no stubs for
 // the route or the harness) in a fresh $HOME with a tenant on the container harness (the profile of a debugging port is found in its `containerBrowser` block; the daemon is a stand-in
 // `docker` that has nothing to report) and planted handoff records, because the previous version of this route threw a ReferenceError that its tests,
 // which served the pure verdict function from a fake, never saw.
@@ -49,13 +49,13 @@ test("/browser-gate/control refuses while a handoff is open, then until a fresh 
   const T0 = Date.now() - 60_000;
   s.plant("personal", { id: "11111111-1111-1111-1111-111111111111", profile: "personal", status: "open", exposed: true, reason: "Login su Buffer", resolvedAt: null });
 
-  const held = await s.control({ tool: "click", cdpPort: PERSONAL, lastSnapshotAt: Date.now(), initiator: "worker", runId: "LOR-77" });
+  const held = await s.control({ tool: "click", cdpPort: PERSONAL, lastSnapshotAt: Date.now(), initiator: "worker", runId: "ENG-77" });
   assert.equal(held.allowed, false);
   assert.equal(held.code, "HUMAN_HAS_CONTROL");
-  // LOR-514: the refusal has its decision-log row, with the shim's initiator, and the answer names it.
+  // The refusal has its decision-log row, with the shim's initiator, and the answer names it.
   const [heldRow] = s.rows();
   assert.equal(heldRow.id, held.decisionId);
-  assert.deepEqual([heldRow.tool, heldRow.verdict, heldRow.note, heldRow.initiator, heldRow.runId], ["click", "refused", "held", "worker", "LOR-77"]);
+  assert.deepEqual([heldRow.tool, heldRow.verdict, heldRow.note, heldRow.initiator, heldRow.runId], ["click", "refused", "held", "worker", "ENG-77"]);
   assert.equal((await s.control({ cdpPort: STUDIO, lastSnapshotAt: null })).allowed, true, "another profile is free");
 
   s.plant("personal", { id: "11111111-1111-1111-1111-111111111111", profile: "personal", status: "closed", exposed: true, reason: "Login su Buffer", resolvedAt: new Date(T0).toISOString() });

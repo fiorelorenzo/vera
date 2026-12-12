@@ -397,7 +397,7 @@ test("what the person did not tick at pairing is not set up", async () => {
 ;
 
 
-// ----- what client 1.6 and earlier wrote for Claude Code and Codex (LOR-1114) ----------------------------------------------------
+// ----- what client 1.6 and earlier wrote for Claude Code and Codex ----------------------------------------------------
 
 const sha = (data) => createHash("sha256").update(data).digest("hex");
 const b64 = (data) => Buffer.from(data).toString("base64");

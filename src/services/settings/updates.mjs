@@ -1,4 +1,4 @@
-// LOR-779: the Settings area's Updates: what this installation runs, whether the registry has a newer release, and an administrator's "Update" and "Go back".
+// The Settings area's Updates: what this installation runs, whether the registry has a newer release, and an administrator's "Update" and "Go back".
 //
 // What it cannot do itself, it asks the Docker guard for. An update replaces the very services this one runs in, so it does not run here: it is the install's own
 // `veractl update` (`src/install/update-cli.mjs`) in one throwaway container of the install's services image that this service starts through its guard

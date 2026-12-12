@@ -47,7 +47,7 @@ describe('mapToolApprovalResolutions', () => {
 
   test('a no always tells the model the call did not run, with or without a reason typed', () => {
     // The SDK falls back to the card's own question text when a reject carries no reason, and
-    // that text says the call has not happened yet (LOR-745).
+    // that text says the call has not happened yet.
     const { a, b } = mapToolApprovalResolutions([
       { tool_call_id: 'a', decision: 'reject' },
       { tool_call_id: 'b', decision: 'reject', reason: '   ' },
@@ -929,7 +929,7 @@ describe('attachAskUserQuestionArgs (pause-time stamp)', () => {
   });
 });
 
-describe('a presented card rides the ask stamps (LOR-995)', () => {
+describe('a presented card rides the ask stamps', () => {
   const batch = {
     questions: [
       {

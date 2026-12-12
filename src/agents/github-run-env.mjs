@@ -1,4 +1,4 @@
-// LOR-813, LOR-1162: what a coding agent is given of GitHub, and how its `git` and `gh` reach it.
+// What a coding agent is given of GitHub, and how its `git` and `gh` reach it.
 //
 // An agent on a repository the GitHub App covers is given an ADDRESS and a KEY, never a token that can write: `VERA_RUN_CHANNEL` (its own channel on the dispatch service, `/worker/<id>`),
 // `VERA_RUN_KEY` (a key that opens that one run's routes: `src/services/dispatch/run-key.mjs`) and `VERA_GITHUB_HOST`. Its git is told to send the repository's own address to the channel
@@ -9,7 +9,7 @@
 // None of these is an app secret, a user token or a token that can write. Names only are given to a container (`docker run -e NAME`); the values are in the supervisor's environment and in no file.
 
 /**
- * The variables a run is given: its channel and its key (every run that is not a research run, LOR-1152: they are what `vera-lease` leases a key through), and, only when dispatch found its repository
+ * The variables a run is given: its channel and its key (every run that is not a research run: they are what `vera-lease` leases a key through), and, only when dispatch found its repository
  * covered by the App, the GitHub host and what points its git at the channel. @param {{ channel: string, key: string, host?: string, repo?: string }} run `repo` is `owner/name`
  */
 export function runGithubEnv({ channel, key, host, repo }) {

@@ -1,4 +1,4 @@
-// LOR-777: the part of the browser isolation proof that runs INSIDE the Docker-in-Docker host, in a container of the services image on the dind's host network with
+// The part of the browser isolation proof that runs INSIDE the Docker-in-Docker host, in a container of the services image on the dind's host network with
 // the dind's own Docker socket (`../browser-isolation-proof.mjs` starts it). Two people, two browser containers made by the real container harness
 // (`src/browsers`), a handoff holding the second person's screen open, and three workers of the first person (made like a dispatched worker,
 // `src/agents/agent-container.mjs`) that know the second person's port and try everything that could open a page in it.

@@ -1,8 +1,8 @@
-// LOR-766: the MCP servers an installation runs itself. A server entry of `tenant.yaml` carries `hosted: { kind: ... }` when a
+// The MCP servers an installation runs itself. A server entry of `tenant.yaml` carries `hosted: { kind: ... }` when a
 // container of the install's own compose project serves it, instead of a process of the box underneath: the several Google
 // accounts (`gws-accounts`), WhatsApp (`openwa`) and Telegram (`telegram-mcp` behind its `telegram-gate`). The entry still names
 // the address the head calls (`transport.url`); `hosted` is what turns the container on and says what it is made of.
-// WhatsApp and Telegram are a person's own (LOR-937): one server per person and kind, each with its `owner` and an `account`, the name of that person's session inside the one container.
+// WhatsApp and Telegram are a person's own: one server per person and kind, each with its `owner` and an `account`, the name of that person's session inside the one container.
 //
 // This file is everything the product knows about those three, shared by the tenant schema (the fixed ports), the renderers
 // (profiles, files), `doctor` (which container to ask, which ports are the install's) and the service table
@@ -15,7 +15,7 @@ export const HOSTED_KINDS = ["google-workspace", "openwa", "telegram"];
 export const GWS_USER_SERVER_PORT = 8780;
 
 /**
- * The loopback ports the Settings area gives a Google account it adds (LOR-800): 8771 up to the port below the per-user authorization server's. A server of the tenant file may name
+ * The loopback ports the Settings area gives a Google account it adds: 8771 up to the port below the per-user authorization server's. A server of the tenant file may name
  * another port (the schema only asks it to be free), but only one in this range is what the catalog's Google entry produces, so a person who may add the supported connectors cannot
  * take the port of another service of the box.
  */
@@ -32,7 +32,7 @@ export const TELEGRAM_PORT = 2786;
 export const TELEGRAM_ACCOUNT_PORT = 8801;
 
 /**
- * The files of the credential root the installation holds once, whichever person links an account (LOR-937): the key OpenWA is first started with (the Settings service makes it when
+ * The files of the credential root the installation holds once, whichever person links an account: the key OpenWA is first started with (the Settings service makes it when
  * the first WhatsApp account is added) and the API id and hash of the Telegram application an administrator enters. Every hosted server of a kind names the same file.
  */
 export const OPENWA_ADMIN_KEY_FILE = "openwa-admin.secret";

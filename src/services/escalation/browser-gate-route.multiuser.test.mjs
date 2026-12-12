@@ -1,4 +1,4 @@
-// LOR-637: a browser question belongs to the user it was asked of. Two users, one installation.
+// A browser question belongs to the user it was asked of. Two users, one installation.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";

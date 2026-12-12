@@ -625,7 +625,7 @@ describe('an artifact that asks questions', () => {
     expect(card.className).toContain('absolute');
   });
 
-  it('fills the height until the page says how tall it is, then grows to it and lets the page scroll (LOR-878)', () => {
+  it('fills the height until the page says how tall it is, then grows to it and lets the page scroll', () => {
     open(ticket());
     const frame = screen.getByTestId('artifact-frame') as HTMLIFrameElement;
     expect(frame.className).toContain('h-full');
@@ -786,7 +786,7 @@ describe('an artifact that asks questions', () => {
     expect(decodeURIComponent(href)).toContain('Le mie risposte a');
   });
 
-  describe('with an optional question (LOR-875)', () => {
+  describe('with an optional question', () => {
     const optionalAsked = (over: Partial<PublishedArtifactTicket> = {}) =>
       asked({
         answered: 1,
@@ -853,7 +853,7 @@ describe('an artifact that asks questions', () => {
   });
 });
 
-describe('an artifact shared with the person who opens it (LOR-759)', () => {
+describe('an artifact shared with the person who opens it', () => {
   const asked = (over: Partial<PublishedArtifactTicket> = {}) =>
     ticket({
       role: 'reader',
@@ -951,7 +951,7 @@ describe('an artifact shared with the person who opens it (LOR-759)', () => {
   });
 });
 
-describe('sharing an artifact from its page (LOR-759)', () => {
+describe('sharing an artifact from its page', () => {
   const BEA = { id: 'uBea', name: 'Bea', email: 'bea@example.com' };
   const CAL = { id: 'uCal', name: 'Cal', email: 'cal@example.com' };
   const save = jest.fn();
@@ -1100,7 +1100,7 @@ describe('sharing an artifact from its page (LOR-759)', () => {
   });
 });
 
-describe('deleting an artifact (LOR-877)', () => {
+describe('deleting an artifact', () => {
   const mutate = jest.fn();
   beforeEach(() => {
     jest.useFakeTimers().setSystemTime(NOW);

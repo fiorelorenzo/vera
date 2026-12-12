@@ -402,17 +402,17 @@ const startServer = async () => {
   app.use(metricsMiddleware);
   app.use(noIndex);
   /**
-   * TENANT-ONLY (LOR-900): the remote memory path for a person's coding agents. A key is the credential, so it takes no session, and it is
+   * TENANT-ONLY: the remote memory path for a person's coding agents. A key is the credential, so it takes no session, and it is
    * mounted before the body parsers and the compression: it pipes raw bodies and answers that are event streams (docs/fork.md).
    */
   app.use('/api/memory/remote', require('./routes/memoryRemote'));
   /**
-   * TENANT-ONLY (LOR-922): what a person's machine calls with no session: pairing with a ticket, and the relay to the memory gate and
+   * TENANT-ONLY: what a person's machine calls with no session: pairing with a ticket, and the relay to the memory gate and
    * the skills service with a machine key. Before the body parsers for the same reason as the memory path (docs/fork.md).
    */
   app.use('/api/machines/remote', require('./routes/machinesRemote'));
   /**
-   * TENANT-ONLY (LOR-923): the installer and the client a machine downloads to connect (`/connect.sh`, `/connect/vera.mjs`), no session,
+   * TENANT-ONLY: the installer and the client a machine downloads to connect (`/connect.sh`, `/connect/vera.mjs`), no session,
    * from the head's own image, `/app/connect` (docs/head/machines.md, "Machines: the client").
    */
   app.use(require('./routes/connectAssets'));
@@ -507,41 +507,41 @@ const startServer = async () => {
   app.use('/api/search', routes.search);
   app.use('/api/messages', routes.messages);
   app.use('/api/convos', routes.convos);
-  /** TENANT-ONLY (LOR-780): invite and reset links; two of its calls take no session, so it is mounted before the router below. */
+  /** TENANT-ONLY: invite and reset links; two of its calls take no session, so it is mounted before the router below. */
   app.use('/api/tenant/invites', routes.tenantInvites);
   /** TENANT-ONLY: the out-of-band message channel for this deployment. */
   app.use('/api/tenant', routes.tenant);
-  /** TENANT-ONLY: the live run panel (LOR-334), read-only. */
+  /** TENANT-ONLY: the live run panel, read-only. */
   app.use('/api/tenant/runs', routes.tenantRuns);
   /** TENANT-ONLY: the live browser panel's stream, pictures and handoff (404 unless TENANT_BROWSER_PANEL). */
   app.use('/api/tenant/browser', routes.tenantBrowser);
-  /** TENANT-ONLY: the question cards' reads and answers: a password request, a gate no run's panel answers (LOR-672). */
+  /** TENANT-ONLY: the question cards' reads and answers: a password request, a gate no run's panel answers. */
   app.use('/api/tenant/asks', routes.tenantAsks);
   /** TENANT-ONLY: the person's take-over of a Chrome profile's screen, ticket and done (its WebSocket is attached below). */
   app.use('/api/tenant/screen', routes.tenantScreen);
-  /** TENANT-ONLY: the Settings area's proxy to the host's Settings service (LOR-636). */
+  /** TENANT-ONLY: the Settings area's proxy to the host's Settings service. */
   app.use('/api/tenant/settings', routes.tenantSettings);
-  /** TENANT-ONLY (LOR-813): the GitHub app's round trips through github.com; three of its calls take no session, the cookie is the check. */
+  /** TENANT-ONLY: the GitHub app's round trips through github.com; three of its calls take no session, the cookie is the check. */
   app.use('/api/tenant/github', routes.tenantGithub);
-  /** TENANT-ONLY (LOR-834): the PostgreSQL wizard's check of a connection through the database server, before the connector is saved. */
+  /** TENANT-ONLY: the PostgreSQL wizard's check of a connection through the database server, before the connector is saved. */
   app.use('/api/tenant/connectors/postgres', routes.tenantPostgresTest);
-  /** TENANT-ONLY: the connector wizards' Check step, a connector's state, tools and one free read as the person (LOR-772/773/785). */
+  /** TENANT-ONLY: the connector wizards' Check step, a connector's state, tools and one free read as the person. */
   app.use('/api/tenant/connectors', routes.tenantConnectorCheck);
-  /** TENANT-ONLY: the Settings area's Skills area, a proxy to the skills service's team-skills API (LOR-707). */
+  /** TENANT-ONLY: the Settings area's Skills area, a proxy to the skills service's team-skills API. */
   app.use('/api/tenant/team-skills', routes.tenantTeamSkills);
-  /** TENANT-ONLY: the Skills page's reads and writes in the signed-in person's library besides the skills: rules, notes, proposals, history, undo, audience (LOR-924). */
+  /** TENANT-ONLY: the Skills page's reads and writes in the signed-in person's library besides the skills: rules, notes, proposals, history, undo, audience. */
   app.use('/api/tenant/library', routes.tenantLibrary);
-  /** TENANT-ONLY: what was spent and on what, from the spend ledger (LOR-705). */
+  /** TENANT-ONLY: what was spent and on what, from the spend ledger. */
   app.use('/api/tenant/usage', routes.tenantUsage);
   /** TENANT-ONLY: the person's own Claude and ChatGPT plan accounts, a proxy to the Settings service's accounts API (404 unless TENANT_SETTINGS_URL). */
   app.use('/api/tenant/accounts', routes.tenantAccounts);
-  /** TENANT-ONLY (LOR-1120): how the person's own coding-agent assignments ask for approval, a proxy to the Settings service's approvals API (404 unless TENANT_SETTINGS_URL). */
+  /** TENANT-ONLY: how the person's own coding-agent assignments ask for approval, a proxy to the Settings service's approvals API (404 unless TENANT_SETTINGS_URL). */
   app.use('/api/tenant/approvals', routes.tenantApprovals);
-  /** TENANT-ONLY (LOR-762): a person's quick prompts and their "Clear suggestions". */
+  /** TENANT-ONLY: a person's quick prompts and their "Clear suggestions". */
   app.use('/api/tenant/quick-prompts', routes.tenantQuickPrompts);
-  /** TENANT-ONLY (LOR-932): what the Settings People view needs from the head: profiles (`settings.read`) and memory counts (`users.manage`). */
+  /** TENANT-ONLY: what the Settings People view needs from the head: profiles (`settings.read`) and memory counts (`users.manage`). */
   app.use('/api/tenant/people', routes.tenantPeople);
-  /** TENANT-ONLY (LOR-932): every person's machines, for the administrators (`users.manage`); `/api/machines` is the person's own. */
+  /** TENANT-ONLY: every person's machines, for the administrators (`users.manage`); `/api/machines` is the person's own. */
   app.use('/api/tenant/machines', routes.tenantMachines);
   app.use('/api/pull-requests', preAuthTenantMiddleware, routes.pullRequests);
   app.use('/api/traces', routes.traces);
@@ -606,7 +606,7 @@ const startServer = async () => {
       process.exit(1);
     }
 
-    /** TENANT-ONLY (LOR-963): the pid file and SIGUSR2 an update's drain uses to end the subscription streams (`services/tenantStreams.js`). */
+    /** TENANT-ONLY: the pid file and SIGUSR2 an update's drain uses to end the subscription streams (`services/tenantStreams.js`). */
     require('./services/tenantStreams').armDrainSignal();
 
     if (host === '0.0.0.0') {
@@ -669,7 +669,7 @@ const startServer = async () => {
             'Resolve the cause logged above and restart.',
         );
       }
-      /** TENANT-ONLY (LOR-762): arms the quick prompts job where the tenant turned the feature on; never stops the head. */
+      /** TENANT-ONLY: arms the quick prompts job where the tenant turned the feature on; never stops the head. */
       require('./services/quickPrompts').startQuickPromptsJob();
       serverReady = true;
       logger.info('Server readiness checks passing.');

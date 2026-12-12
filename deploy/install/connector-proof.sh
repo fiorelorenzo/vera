@@ -1,5 +1,5 @@
 #!/bin/sh
-# LOR-772, LOR-773: the connector wizards' proof. Runs tools/proofs/connector-proof.mjs under the box's one Docker-in-Docker lock, so two proofs
+# The connector wizards' proof. Runs tools/proofs/connector-proof.mjs under the box's one Docker-in-Docker lock, so two proofs
 # (this one, the GitHub proof, the isolation proof, a backup proof, a CI run) never share the machine's 16 GB. The lock is held for the whole run and released by the shell that took it, also when
 # the proof fails or is interrupted.
 #

@@ -1,4 +1,4 @@
-// LOR-1170: the proxy's own rules, without the broker or a real API: who may use it, what it hands out, what it refuses before it asks a key for anything. The whole path with a key is `src/services/dispatch/egress-injection.test.mjs`.
+// The proxy's own rules, without the broker or a real API: who may use it, what it hands out, what it refuses before it asks a key for anything. The whole path with a key is `src/services/dispatch/egress-injection.test.mjs`.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { request as httpRequest } from "node:http";

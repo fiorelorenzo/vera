@@ -1,9 +1,9 @@
-// LOR-520: the lifecycle of the one handoff record (`current.json`, see handoff.mjs) as an
+// The lifecycle of the one handoff record (`current.json`, see handoff.mjs) as an
 // explicit, small state machine instead of status strings scattered across its writers.
 //
 //   open        the screen is exposed and nobody has closed it. Covers both "waiting for him to
 //               open the link" and "he is driving": nothing here can tell the two apart, so
-//               every rule that cares (LOR-519) treats them as one.
+//               every rule that cares treats them as one.
 //   resumed     he answered; the link was revoked and the run went on.
 //   closed      closed without his answer (Vera's `end_handoff`, or a setup failure).
 //   expired     the deadline passed with no answer; the link was revoked.
@@ -47,7 +47,7 @@ export function canTransition(from, to) {
 // A compose install runs the process that asks for a handoff (dispatch) and the one that reaps it (escalation) in containers of
 // their own, each with its own PID namespace: the asker's PID means nothing to the reaper, and `/proc/<pid>` there is some other
 // process or none. The record therefore carries the PID namespace it was written in, and a reader in another one cannot tell
-// whether the owner lives: it leaves the handoff to its deadline instead of closing it for an owner it cannot see (LOR-764).
+// whether the owner lives: it leaves the handoff to its deadline instead of closing it for an owner it cannot see.
 const pidNamespaceOf = (procRoot) => {
   try {
     return readlinkSync(`${procRoot}/self/ns/pid`);

@@ -11,7 +11,7 @@ const own = (name = 'a-skill') =>
 const tree = (root: string) =>
   makeSkill({ source: 'deployment', sourceMetadata: { deployment: true, root } });
 
-describe('where a skill comes from and who gets it (LOR-924)', () => {
+describe('where a skill comes from and who gets it', () => {
   it('reads a library skill’s origin from the library, the rest from the loader’s marks', () => {
     expect(originOf(own(), librarySkill('a-skill', { origin: 'authored' }))).toEqual({
       key: 'authored',

@@ -1,4 +1,4 @@
-// LOR-571: text a tenant gives in several languages. The helper, the schema's refusals, and what
+// text a tenant gives in several languages. The helper, the schema's refusals, and what
 // each renderer writes for a tenant that lists two languages, against the same tenant listing one.
 import { test } from "node:test";
 import assert from "node:assert/strict";

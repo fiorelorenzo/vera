@@ -100,7 +100,7 @@ export const describeCadence = (
 ): string => {
   if (isCronCadence(cadence)) {
     // The expressions a person would otherwise read as five fields and that one of the structured cadences says in a
-    // sentence are said that way (LOR-729). Anything else is shown verbatim rather than guessed at: a five-field expression can
+    // sentence are said that way. Anything else is shown verbatim rather than guessed at: a five-field expression can
     // say things no sentence template covers, and a wrong summary of what someone typed is worse than what they already read.
     const plain = plainCadenceOfCron(cadence.expression);
     if (plain != null) {

@@ -1,4 +1,4 @@
-// The typed event log of one worker run (LOR-606, LOR-609): what a `WorkerRunner` implementation
+// The typed event log of one worker run: what a `WorkerRunner` implementation
 // writes while a worker works, and the only thing dispatch reads to know what a run did. It
 // replaces the text trace (`EXIT=`, `=== REPORT ===`, `=== COST ===`) the old terminal pipe used to write
 // and `runOutput` used to parse: a stop reason, a report and a usage are fields now, not

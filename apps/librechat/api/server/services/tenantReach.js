@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
- * What a voice is told about the services its signed-in person reaches (LOR-697). A voice's instructions describe the
+ * What a voice is told about the services its signed-in person reaches. A voice's instructions describe the
  * services the OWNER mounted on it, while the head offers the model only the connectors the person's role reaches
  * (`keepReachableMcpTools`, `tenantAccess.js`): asked "which tools can you use", the voice would otherwise describe
  * services the person cannot use. So, only when the person's reach removed a service this voice

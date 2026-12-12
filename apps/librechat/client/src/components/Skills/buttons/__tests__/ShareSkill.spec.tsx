@@ -34,7 +34,7 @@ const skill = (source: TSkill['source']): TSkill => ({
   frontmatter: {},
 });
 
-describe('Share on a skill (LOR-1070)', () => {
+describe('Share on a skill', () => {
   beforeEach(() => {
     mockCanShare = true;
     mockHasShareRight = true;

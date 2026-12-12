@@ -1,4 +1,4 @@
-// LOR-766: what the head's image carries of the product's own tree. A shim that is missing from the staged copy, or one that imports outside it, kills every browser mount at start.
+// What the head's image carries of the product's own tree. A shim that is missing from the staged copy, or one that imports outside it, kills every browser mount at start.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -39,14 +39,14 @@ test("the MCP packages the image installs are pinned by a lockfile that holds th
   assert.match(lock.packages["node_modules/@bytebase/dbhub"].integrity, /^sha512-/);
 });
 
-test("the image carries the launcher of the PostgreSQL connector and the connection module it imports, beside the pinned packages (LOR-834)", (t) => {
+test("the image carries the launcher of the PostgreSQL connector and the connection module it imports, beside the pinned packages", (t) => {
   const context = scratch(t);
   stageMcpPackages(context);
   const files = readdirSync(join(context, "mcp"));
   for (const needed of ["postgres-launch.mjs", "postgres-connection.mjs"]) assert.ok(files.includes(needed), needed);
 });
 
-test("the image carries the client a machine downloads to connect, the installer and the client and nothing else of its package (LOR-923)", (t) => {
+test("the image carries the client a machine downloads to connect, the installer and the client and nothing else of its package", (t) => {
   const root = scratch(t);
   const dir = stageConnect(root);
   assert.deepEqual(readdirSync(dir).sort(), ["connect.sh", "vera.mjs"]);
@@ -59,9 +59,9 @@ test("the image carries the client a machine downloads to connect, the installer
   assert.match(help.stdout, /^vera /);
 });
 
-// LOR-1161: the head's image fetches the packages a tenant's `npx` servers run, once, while it is built: the next head an update starts beside the running one (and the sync through it)
+// The head's image fetches the packages a tenant's `npx` servers run, once, while it is built: the next head an update starts beside the running one (and the sync through it)
 // used to download the same unpinned package into one cache at the same moment and failed with `ERR_MODULE_NOT_FOUND`.
-test("the image is given the packages the tenant's npx servers run, and nothing when it has none (LOR-1161)", (t) => {
+test("the image is given the packages the tenant's npx servers run, and nothing when it has none", (t) => {
   const root = scratch(t);
   const stdio = (command, args) => ({ transport: { kind: "stdio", command, args } });
   const file = stageStdioPackages(root, { servers: [stdio("npx", ["-y", "mcp-discord@1.5.4"]), stdio("node", ["/app/mcp/x.mjs"])] });
@@ -70,7 +70,7 @@ test("the image is given the packages the tenant's npx servers run, and nothing 
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), [], "staged again for a tenant with none, the old list does not stay");
 });
 
-test("the warm-up script is staged beside the Dockerfile when the context is not the checkout's own directory (LOR-1161)", (t) => {
+test("the warm-up script is staged beside the Dockerfile when the context is not the checkout's own directory", (t) => {
   const context = scratch(t);
   stageMcpPackages(context);
   assert.ok(readdirSync(join(context, "mcp")).includes("warm-npx.mjs"));

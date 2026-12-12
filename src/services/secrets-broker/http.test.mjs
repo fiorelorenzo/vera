@@ -1,4 +1,4 @@
-// LOR-1149: the broker over HTTP, with the client the services use: the service key, a job's own token, what each may do, and that a value is only ever in the answer to its holder.
+// The broker over HTTP, with the client the services use: the service key, a job's own token, what each may do, and that a value is only ever in the answer to its holder.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createBrokerClient, BrokerError } from "../../secrets/broker-client.mjs";
@@ -49,7 +49,7 @@ test("a run, a machine and a job each lease, use and lose a key through the clie
   const res = await raw(url, `/v1/leases/${run.lease.id}/value`, { method: "POST", token: KEY, body: { caller: RUN() } });
   assert.equal(res.headers.get("cache-control"), "no-store");
   // Ends: the run's, then the job's, then the machine gives its own back.
-  assert.deepEqual(await client.revoke({ run: "LOR-1149" }, { label: "run ended" }), { revoked: 1 });
+  assert.deepEqual(await client.revoke({ run: "ENG-1149" }, { label: "run ended" }), { revoked: 1 });
   await assert.rejects(client.use(RUN(), run.lease.id), (err) => err instanceof BrokerError && err.code === "lease_ended" && err.status === 409);
   assert.deepEqual(await client.revokeJob("job-1", { label: "job ended" }), { revoked: 1 });
   await assert.rejects(job.use(leased.lease.id), (err) => err.status === 401, "the job's token is gone with the job");
@@ -61,7 +61,7 @@ test("a run, a machine and a job each lease, use and lose a key through the clie
 test("a job's token opens the lease routes for its own keys and nothing else: no list, no revoke, no minting, and the body cannot name another caller", async (t) => {
   const { url, client } = await start(t);
   const { token } = await client.mintJob({ person: OWNER, job: "job-2", secrets: ["deploy-token"] });
-  for (const [path, method, body] of [["/v1/leases", "GET"], ["/v1/leases/revoke", "POST", { run: "LOR-1149" }], ["/v1/job-tokens", "POST", { person: OWNER, job: "x", secrets: ["deploy-token"] }], ["/v1/job-tokens/job-2/revoke", "POST", {}]]) {
+  for (const [path, method, body] of [["/v1/leases", "GET"], ["/v1/leases/revoke", "POST", { run: "ENG-1149" }], ["/v1/job-tokens", "POST", { person: OWNER, job: "x", secrets: ["deploy-token"] }], ["/v1/job-tokens/job-2/revoke", "POST", {}]]) {
     assert.equal((await raw(url, path, { method, token, body: body ?? undefined })).status, 403, `${method} ${path}`);
   }
   // It says it is a run of another person: the token decides who it is.

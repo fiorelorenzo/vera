@@ -1,4 +1,4 @@
-// LOR-904, LOR-917: `up -d` starts a service again when what it read at start changed (a credential file it is given, the tenant blocks it reads) and leaves every other one running.
+// `up -d` starts a service again when what it read at start changed (a credential file it is given, the tenant blocks it reads) and leaves every other one running.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";

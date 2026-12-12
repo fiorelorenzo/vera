@@ -1,4 +1,4 @@
-// LOR-650: the dispatch path names no person. A second tenant (the acme fixture, Italian, no
+// The dispatch path names no person. A second tenant (the acme fixture, Italian, no
 // `dispatch:` block at all) resolves its tenant directory, port and token file from its own file,
 // and none of the removed personal defaults is left in the code.
 import { test } from "node:test";

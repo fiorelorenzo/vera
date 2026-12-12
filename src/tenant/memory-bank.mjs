@@ -1,6 +1,6 @@
-// Whose memory bank is it (LOR-638). A memory server is declared by field, never by name: `memory: personal` is a mount of
+// Whose memory bank is it. A memory server is declared by field, never by name: `memory: personal` is a mount of
 // the signed-in person's own archive (`scope: user`), `memory: group` is the installation's one shared archive. A tenant has
-// exactly one server per role (LOR-934), mounted by every voice that needs it. Every person has exactly one personal bank: the
+// exactly one server per role, mounted by every voice that needs it. Every person has exactly one personal bank: the
 // installation's owner keeps the personal server's `identity` (so the bank that exists today needs no migration) and anyone
 // else gets `<identity>-<user key>`. What a write carries beyond that is the voice's: a voice that works for a client
 // (`voices[].client`) has its memories tagged `client:<slug>` by the memory gate (`voiceTags`).

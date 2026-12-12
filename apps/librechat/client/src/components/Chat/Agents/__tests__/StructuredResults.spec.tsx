@@ -15,29 +15,29 @@ const structured = (toolCallId: unknown, value: unknown, type: unknown = 'struct
 describe('structuredByCall', () => {
   it('maps each call id to its structured content', () => {
     const map = structuredByCall([
-      structured('call_1', { identifier: 'LOR-1' }),
-      structured('call_2', { identifier: 'LOR-2' }),
+      structured('call_1', { identifier: 'ENG-1' }),
+      structured('call_2', { identifier: 'ENG-2' }),
     ]);
-    expect(map.get('call_1')).toEqual({ identifier: 'LOR-1' });
-    expect(map.get('call_2')).toEqual({ identifier: 'LOR-2' });
+    expect(map.get('call_1')).toEqual({ identifier: 'ENG-1' });
+    expect(map.get('call_2')).toEqual({ identifier: 'ENG-2' });
     expect(map.size).toBe(2);
   });
 
   it('ignores attachments of another type, even with a call id and the same field', () => {
     const map = structuredByCall([
-      structured('call_1', { identifier: 'LOR-1' }, 'file_search'),
-      structured('call_2', { identifier: 'LOR-2' }, 'ui_resources'),
-      structured('call_3', { identifier: 'LOR-3' }, null),
+      structured('call_1', { identifier: 'ENG-1' }, 'file_search'),
+      structured('call_2', { identifier: 'ENG-2' }, 'ui_resources'),
+      structured('call_3', { identifier: 'ENG-3' }, null),
     ]);
     expect(map.size).toBe(0);
   });
 
   it('ignores an attachment with an empty, missing or non-string call id', () => {
     const map = structuredByCall([
-      structured('', { identifier: 'LOR-1' }),
-      structured(undefined, { identifier: 'LOR-2' }),
-      structured(7, { identifier: 'LOR-3' }),
-      { type: 'structured_content', structured_content: { identifier: 'LOR-4' } },
+      structured('', { identifier: 'ENG-1' }),
+      structured(undefined, { identifier: 'ENG-2' }),
+      structured(7, { identifier: 'ENG-3' }),
+      { type: 'structured_content', structured_content: { identifier: 'ENG-4' } },
     ]);
     expect(map.size).toBe(0);
   });
@@ -78,28 +78,28 @@ function Reader({ callId }: { callId?: string | null }) {
 describe('StructuredResultsProvider and useStructuredResult', () => {
   it('serves a call its own structured content', () => {
     render(
-      <StructuredResultsProvider attachments={[structured('call_1', { identifier: 'LOR-1' })]}>
+      <StructuredResultsProvider attachments={[structured('call_1', { identifier: 'ENG-1' })]}>
         <Reader callId="call_1" />
       </StructuredResultsProvider>,
     );
-    expect(screen.getByTestId('value')).toHaveTextContent('{"identifier":"LOR-1"}');
+    expect(screen.getByTestId('value')).toHaveTextContent('{"identifier":"ENG-1"}');
   });
 
   it('serves nothing to another call, to no id, to an empty id, or without a provider', () => {
     const { rerender } = render(
-      <StructuredResultsProvider attachments={[structured('call_1', { identifier: 'LOR-1' })]}>
+      <StructuredResultsProvider attachments={[structured('call_1', { identifier: 'ENG-1' })]}>
         <Reader callId="call_2" />
       </StructuredResultsProvider>,
     );
     expect(screen.getByTestId('value')).toHaveTextContent('null');
     rerender(
-      <StructuredResultsProvider attachments={[structured('call_1', { identifier: 'LOR-1' })]}>
+      <StructuredResultsProvider attachments={[structured('call_1', { identifier: 'ENG-1' })]}>
         <Reader callId={null} />
       </StructuredResultsProvider>,
     );
     expect(screen.getByTestId('value')).toHaveTextContent('null');
     rerender(
-      <StructuredResultsProvider attachments={[structured('call_1', { identifier: 'LOR-1' })]}>
+      <StructuredResultsProvider attachments={[structured('call_1', { identifier: 'ENG-1' })]}>
         <Reader callId="" />
       </StructuredResultsProvider>,
     );
@@ -116,11 +116,11 @@ describe('StructuredResultsProvider and useStructuredResult', () => {
     );
     expect(screen.getByTestId('value')).toHaveTextContent('null');
     rerender(
-      <StructuredResultsProvider attachments={[structured('call_1', { identifier: 'LOR-1' })]}>
+      <StructuredResultsProvider attachments={[structured('call_1', { identifier: 'ENG-1' })]}>
         <Reader callId="call_1" />
       </StructuredResultsProvider>,
     );
-    expect(screen.getByTestId('value')).toHaveTextContent('{"identifier":"LOR-1"}');
+    expect(screen.getByTestId('value')).toHaveTextContent('{"identifier":"ENG-1"}');
   });
 
   it('lets an inner provider (another message) shadow the outer one', () => {

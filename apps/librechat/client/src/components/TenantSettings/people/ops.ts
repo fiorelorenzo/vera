@@ -121,7 +121,7 @@ export const orderGrants = (list: readonly string[]): Capability[] =>
 export const grantsOf = (value: unknown): Capability[] =>
   orderGrants(Array.isArray(value) ? (value as string[]) : []);
 
-// ---- what they see in Vera (LOR-696) -----------------------------------------------------------------------------
+// ---- what they see in Vera -----------------------------------------------------------------------------
 
 /** The sections of the rail a role can be given, in the order a person reads them (`SECTIONS` in `src/tenant/capabilities.mjs`). */
 export const SECTIONS = [

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// LOR-772, LOR-773: the two connector wizards' server side, proven in a Docker-in-Docker host: a person who holds one addition capability only is refused what belongs to the other; an MCP server is
+// The two connector wizards' server side, proven in a Docker-in-Docker host: a person who holds one addition capability only is refused what belongs to the other; an MCP server is
 // found by its address (OAuth with dynamic registration, tools not listable before sign-in), added the way the wizard builds it, applied, and the person is signed in through the head's own sign-in and
 // checked; the tools the person confirms run freely and the others ask; a catalog connector with a key is tested, added, applied and checked as the person; and the key appears nowhere it should not.
 //

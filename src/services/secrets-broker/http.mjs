@@ -1,4 +1,4 @@
-// LOR-1149: the secrets broker's HTTP surface, on loopback. Two kinds of caller reach it, each with the credential that is its own:
+// The secrets broker's HTTP surface, on loopback. Two kinds of caller reach it, each with the credential that is its own:
 //
 //   the services      Settings (for a paired machine, whose key the head's relay checked) and dispatch (for a run, whose own key it checked) present the broker's service key
 //                     (`src/secrets/broker-key.mjs`) and say WHO is asking in `caller`. They may ask for anything the grants allow that caller.

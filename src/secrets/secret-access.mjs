@@ -1,4 +1,4 @@
-// LOR-1150: the counts behind the Access views, from the rows of the broker's access record (`access` in `src/services/secrets-broker/leases.mjs`): per key, who held it and how often, and per person,
+// The counts behind the Access views, from the rows of the broker's access record (`access` in `src/services/secrets-broker/leases.mjs`): per key, who held it and how often, and per person,
 // which keys they held. Pure. The rows hold no value, so neither does this.
 
 /**

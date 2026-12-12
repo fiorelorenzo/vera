@@ -97,7 +97,7 @@ test("the records are read from the Settings state directory, and a missing or b
   }
 });
 
-test("a mount is reached by its identity, the profile name the panel and a handoff use (LOR-749)", () => {
+test("a mount is reached by its identity, the profile name the panel and a handoff use", () => {
   const tenant = {
     access: { multiUser: true, owner: "owner@example.com" },
     roles: [],

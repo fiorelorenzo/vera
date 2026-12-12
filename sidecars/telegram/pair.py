@@ -1,4 +1,4 @@
-"""Signs one person's Telegram account in for the Connections page (LOR-782, LOR-937).
+"""Signs one person's Telegram account in for the Connections page.
 
 Run by the Settings service inside the install's idle `telegram-login` container (the telegram-mcp image, the `telegram-data` volume), as
 `python -u -c <this file>`, with its stdin and stdout as the whole interface: one JSON object per line each way, nothing on argv, nothing on disk but the

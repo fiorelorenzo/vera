@@ -1,4 +1,4 @@
-// LOR-770: who may add a connector, and that an addition cannot carry an edit with it.
+// Who may add a connector, and that an addition cannot carry an edit with it.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";

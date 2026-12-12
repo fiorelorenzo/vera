@@ -3042,7 +3042,7 @@ export async function createRun({
     effectiveToolApprovalPolicy(),
     {
       userId: user?.id,
-      userEmail: user?.email, // TENANT-ONLY (LOR-637)
+      userEmail: user?.email, // TENANT-ONLY
       conversationId: requestBody?.conversationId,
       tenantId: tenantId ?? user?.tenantId,
       appConfig,
@@ -3053,7 +3053,7 @@ export async function createRun({
       ...(resolvedToolApprovalHooks ??
         buildToolApprovalHooks({
           userId: user?.id,
-          userEmail: user?.email, // TENANT-ONLY (LOR-637)
+          userEmail: user?.email, // TENANT-ONLY
           conversationId: requestBody?.conversationId,
           tenantId: tenantId ?? user?.tenantId,
           appConfig,

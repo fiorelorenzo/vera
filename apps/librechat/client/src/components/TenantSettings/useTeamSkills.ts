@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiBaseUrl, request } from 'librechat-data-provider';
 
 /**
- * The Skills area's calls (LOR-707): the head's proxy forwards each one to the skills service with the signed-in person's
+ * The Skills area's calls: the head's proxy forwards each one to the skills service with the signed-in person's
  * identity. The service owns every rule (names, limits, the lint, who may write); the head draws what it answers.
  */
 const KEY = ['tenant-team-skills'] as const;
@@ -26,7 +26,7 @@ export type TeamSkillSummary = {
   references: string[];
   createdAt: string | null;
   updatedAt: string | null;
-  /** The person's coding agents get it too (LOR-923). */
+  /** The person's coding agents get it too. */
   agents: boolean;
   /** The service could not read this skill: what it says, shown instead of the description. */
   error?: string;
@@ -66,7 +66,7 @@ export type TeamSkillHistoryEntry = {
   name: string | null;
 };
 
-/** One row of the catalog (LOR-727): any skill with where it comes from and who reads it. Personal skills are never rows. */
+/** One row of the catalog: any skill with where it comes from and who reads it. Personal skills are never rows. */
 export type CatalogSkill = {
   name: string;
   description: string;
@@ -85,7 +85,7 @@ export type CatalogSkill = {
   error?: string;
 };
 
-/** An external skill source of one person (LOR-921): a public repository on github.com their library fetches skills from, read by `settings.read` as a status and a count. */
+/** An external skill source of one person: a public repository on github.com their library fetches skills from, read by `settings.read` as a status and a count. */
 export type SkillSource = {
   id: string;
   /** `https://github.com/<owner>/<repo>`. */

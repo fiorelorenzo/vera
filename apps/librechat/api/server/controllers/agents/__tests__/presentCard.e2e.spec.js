@@ -1,5 +1,5 @@
 /**
- * `present_card` over the REAL `/agents/chat/resume` controller (LOR-995, LOR-996), with a real Run, the Mongo checkpointer and the
+ * `present_card` over the REAL `/agents/chat/resume` controller, with a real Run, the Mongo checkpointer and the
  * generation job manager, as `askUserQuestion.e2e.spec.js` does for a question. What a card's click may do is the route's and the
  * tool's, never the request's: a button is read against the card the tool rebuilt from its own checkpointed arguments, a body that
  * names an effect, an approval decision or another action is refused, and a click never resolves a pending approval.

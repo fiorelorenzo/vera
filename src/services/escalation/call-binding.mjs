@@ -1,4 +1,4 @@
-// LOR-513: an answer belongs to the call it was given for.
+// An answer belongs to the call it was given for.
 //
 // The browser gate used to remember "yes" for ten minutes and nothing at all about "no", so a
 // declined click came back reworded (a different label, an extra word, a second snapshot uid

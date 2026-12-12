@@ -21,7 +21,7 @@ import { useToolPreparation } from './preparation';
 import CancelledIcon from './CancelledIcon';
 import { useFailedReveal } from './reveal';
 
-/** What a step's settled label and timings do the moment the work ends (LOR-1021): they fade in over the label the shimmer
+/** What a step's settled label and timings do the moment the work ends: they fade in over the label the shimmer
  *  was on, once, on the enter token; nothing moves, so the row keeps its box. */
 const settleClass =
   'motion-safe:animate-in motion-safe:fade-in motion-safe:duration-motion-enter motion-safe:ease-motion-enter';

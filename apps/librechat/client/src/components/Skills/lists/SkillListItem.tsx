@@ -9,7 +9,7 @@ import { useListSkillFilesQuery } from '~/data-provider';
 import { Collapse } from '~/components/ui';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
-// TENANT-ONLY (LOR-924): where a skill comes from and where it arrives, drawn on each row.
+// TENANT-ONLY: where a skill comes from and where it arrives, drawn on each row.
 import { RowMeta } from '../library/RowMeta';
 import type { Origin, Reach } from '../library/model';
 
@@ -340,7 +340,7 @@ function SkillListItem({
                 />
               )}
             </span>
-            {/* TENANT-ONLY (LOR-924): the origin tag and where the skill arrives, in words. */}
+            {/* TENANT-ONLY: the origin tag and where the skill arrives, in words. */}
             <RowMeta origin={origin} reach={reach} />
           </span>
         </button>

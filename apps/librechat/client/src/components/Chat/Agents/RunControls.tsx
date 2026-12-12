@@ -1,12 +1,12 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The row of named controls at the end of an assignment's transcript (LOR-1050, docs/decisions.md, 2026-12-01): each shown
+ * The row of named controls at the end of an assignment's transcript (docs/decisions.md, 2026-12-01): each shown
  * only when it applies and each an action on a run the person owns, sent through the head's signed routes (`useTenantRunActions`),
  * never through the model.
  *
  *   going or waiting   `Ferma l'incarico` (a red outline, one tap, no dialog) and `Scrivi all'agente` (opens a one-line field)
- *   failed, stopped   `Riprova` (the same request again as a new assignment; the person's own stop is offered it too, LOR-1145)
+ *   failed, stopped   `Riprova` (the same request again as a new assignment; the person's own stop is offered it too)
  *   finished           nothing
  *
  * A pending button shows the small V mark and keeps its width. After a stop the agent needs a few seconds to end its turn: the

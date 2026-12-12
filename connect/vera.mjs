@@ -1,15 +1,15 @@
 #!/usr/bin/env node
-// vera: keeps a machine in step with the skills, rules and memory a person keeps in Vera (LOR-923).
+// vera: keeps a machine in step with the skills, rules and memory a person keeps in Vera.
 //
 //   vera connect --origin <url> --ticket <t> [--name <n>]   pair this machine, then sync and install
 //   vera sync [--quiet] [--force]                            fetch this machine's view and swap it in
 //   vera install                                             (re)configure the coding agents found here
 //   vera status                                              what is configured, the last sync, the revision
 //   vera disconnect [--local]                                undo everything this client changed
-//   vera browser list | url <profile> | door                 a person's Vera browsers, from this machine's coding agents (LOR-932)
-//   vera folders add|remove <client> <path> | list           map a client's folders on this machine: where that client's connectors go (LOR-936)
-//   vera secret list | get | run | file | set                the keys Vera holds for this machine, read through the head under a short lease the machine gives back when the command ends, never kept here (LOR-977, LOR-1149)
-//   vera env with <name> -- <command>                        a repo's .env for the time of one command (LOR-977)
+//   vera browser list | url <profile> | door                 a person's Vera browsers, from this machine's coding agents
+//   vera folders add|remove <client> <path> | list           map a client's folders on this machine: where that client's connectors go
+//   vera secret list | get | run | file | set                the keys Vera holds for this machine, read through the head under a short lease the machine gives back when the command ends, never kept here
+//   vera env with <name> -- <command>                        a repo's .env for the time of one command
 //
 // One file and nothing but Node 20's standard library: it runs on machines with nothing else installed, downloaded from the head
 // (`/connect/vera.mjs`) at the installation's own version. It keeps itself there: every sync that reached the head asks
@@ -971,7 +971,7 @@ export function install(ctx, { origin, key, receives, agents, force = false }) {
   return { agents: result, notes };
 }
 
-// ===== connectors: the MCP servers a person has in Vera, on this machine (LOR-936) ==================================================
+// ===== connectors: the MCP servers a person has in Vera, on this machine ==================================================
 
 // The head lists the connectors this person has (`GET /connectors`): a name, and the voices that mount each. A connector reaches a machine under its Vera name
 // (`linear-acme`, never a prefixed one), through the head's own MCP endpoint for it and the machine key. One mounted on a voice that is not a client's goes to omp's
@@ -2664,7 +2664,7 @@ async function browserCommand(ctx, [sub, profile, ...words], flags = {}) {
   return 0;
 }
 
-// ===== keys (LOR-977) =============================================================================================================
+// ===== keys =============================================================================================================
 
 const SECRET_NAME = /^[a-z][a-z0-9-]{0,62}$/;
 const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -2714,7 +2714,7 @@ function checkSecretName(name) {
 }
 
 /**
- * One key from the head, under a lease (LOR-1149): `{ name, type, path, value, leaseId }`. The head's answer to `POST /secrets/<name>/lease` is the value and the id of the lease it
+ * One key from the head, under a lease: `{ name, type, path, value, leaseId }`. The head's answer to `POST /secrets/<name>/lease` is the value and the id of the lease it
  * was read under, which is given back with `giveBack` once the command that needed the key has ended. Nothing is kept: the value lives in the caller's locals until it is used.
  */
 async function readSecret(ctx, config, name) {

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// LOR-376: rewrites the three brand-bearing tags LibreChat's built `index.html` hardcodes -
+// rewrites the three brand-bearing tags LibreChat's built `index.html` hardcodes -
 // `<title>`, the description meta, the theme-color meta - from a small JSON file
 // (`src/render/brand/render-brand.mjs`'s own `patch-index.json`). Runs inside the overlay
 // image's `RUN` step, after the fork's own build has already produced the file, so this never
@@ -13,7 +13,7 @@
 // (`render-brand.mjs`'s own header comment), so this script has exactly three things to do,
 // not five.
 //
-// `refreshCompressedSiblings` (LOR-406) is not optional: the built `index.html.br`/
+// `refreshCompressedSiblings` is not optional: the built `index.html.br`/
 // `index.html.gz` next to it are what a real browser actually receives (`Accept-Encoding: br`),
 // and without this the patch above never reaches one - `docs/overlay.md`'s own screenshot
 // verification is what caught it.

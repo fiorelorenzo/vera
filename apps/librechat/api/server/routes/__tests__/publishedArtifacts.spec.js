@@ -291,7 +291,7 @@ describe('/api/artifacts', () => {
       expect(index.text).toContain('<h1>sketch</h1>');
     });
 
-    describe('the frame (LOR-758)', () => {
+    describe('the frame', () => {
       it('answers the ticket’s directory with the shell: no script can run in it, only this origin may frame it, and the page is its one child', async () => {
         publish(root, 'good-one');
         mockSignedIn = false;
@@ -423,7 +423,7 @@ describe('/api/artifacts', () => {
         expect(one.headers['content-security-policy']).toBe(
           'sandbox allow-scripts allow-popups allow-forms',
         );
-        /** The reset and the height script (LOR-878) go first in the head; the page's own bytes follow untouched. */
+        /** The reset and the height script go first in the head; the page's own bytes follow untouched. */
         expect(one.text).toMatch(
           /^<!doctype html><html><head><style data-artifact-frame>html,body\{margin:0!important\}html\{color-scheme:dark\}<\/style><script data-artifact-frame>[^<]*<\/script><title>t<\/title><\/head><body>x<\/body><\/html>$/,
         );

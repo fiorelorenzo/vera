@@ -55,7 +55,7 @@ describe('TenantDispatchClient: every call carries its own user', () => {
   it("sends A's identity for A and B's for B on the one shared session, aud dispatch", async () => {
     const { listRuns, runOutput } = loadDispatch();
     await listRuns(ada);
-    await runOutput(bob, 'LOR-1');
+    await runOutput(bob, 'ENG-1');
     const tools = calls.filter((c) => c.body.method === 'tools/call');
     expect(tools).toHaveLength(2);
     expect(claimsOf(tools[0].headers['x-vera-identity'])).toMatchObject({
@@ -94,14 +94,14 @@ describe('TenantDispatchClient: every call carries its own user', () => {
         first = false;
         return json(404, {});
       }
-      return json(200, toolResult([{ identifier: 'LOR-1' }]));
+      return json(200, toolResult([{ identifier: 'ENG-1' }]));
     });
-    await expect(listRuns(ada)).resolves.toEqual([{ identifier: 'LOR-1' }]);
+    await expect(listRuns(ada)).resolves.toEqual([{ identifier: 'ENG-1' }]);
     expect(calls.every((c) => c.headers['x-vera-identity'])).toBe(true);
     expect(calls.filter((c) => c.body.method === 'initialize')).toHaveLength(2);
   });
 
-  it("asks a profile's handoff surface as the person with the dispatch bearer, naming the machine (LOR-946)", async () => {
+  it("asks a profile's handoff surface as the person with the dispatch bearer, naming the machine", async () => {
     const { machineHandoff } = loadDispatch();
     const seen = [];
     global.fetch = jest.fn(async (url, init) => {
@@ -191,12 +191,12 @@ describe('TenantEscalationClient: every call carries its own user', () => {
   it('signs aud escalation per user next to the key', async () => {
     const { resolveGate, gateLink } = require('../TenantEscalationClient');
     await resolveGate(ada, {
-      identifier: 'LOR-1',
+      identifier: 'ENG-1',
       gateId: 'g1',
       optionIndex: 0,
       idempotencyKey: 'k',
     });
-    await gateLink(bob, { identifier: 'LOR-2', gateId: 'g2' });
+    await gateLink(bob, { identifier: 'ENG-2', gateId: 'g2' });
     expect(sent[0].url).toBe('http://esc.test/head/gate');
     expect(sent[0].headers['x-browser-gate-key']).toBe('gate-key');
     expect(claimsOf(sent[0].headers['x-vera-identity'])).toMatchObject({

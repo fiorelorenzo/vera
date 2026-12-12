@@ -525,7 +525,7 @@ export interface ButtonProps
     VariantProps<typeof buttonVariants> {
   asChild?: boolean;
   /**
-   * The button waits on a request its press started (LOR-1018). The small V mark (`InlineMark`) takes the place of a
+   * The button waits on a request its press started. The small V mark (`InlineMark`) takes the place of a
    * leading icon, or sits beside the label, the button keeps the width it had, announces `aria-busy`, and a second press
    * is ignored. It stays enabled, so it does not grey out. Not drawn under `asChild`, which has no children of its own
    * to put it in; there `aria-busy` and the ignored press still hold.

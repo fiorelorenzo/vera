@@ -37,10 +37,10 @@ import type { AreaProps } from './types';
 type Door = 'supported' | 'custom';
 
 /**
- * Connectors (LOR-681): the outside services the assistant can use. The ones added from the page are listed with who uses them and
+ * Connectors: the outside services the assistant can use. The ones added from the page are listed with who uses them and
  * whether they work, edited in place and removed in one change; the installation's own services are not connectors and are not listed (features in Features, browser mounts in Browsers); the keys it
- * keeps are folded at the bottom. Adding is one button that replaces the list, in the same page, first with the question of whose the connector is (LOR-1106), then
- * with a wizard (LOR-772, LOR-773): the list of supported connectors for a person who holds `connectors.add_supported`, the address for one who holds
+ * keeps are folded at the bottom. Adding is one button that replaces the list, in the same page, first with the question of whose the connector is, then
+ * with a wizard: the list of supported connectors for a person who holds `connectors.add_supported`, the address for one who holds
  * `connectors.add_custom` (both: the list, with one more card for the address). A connector of one's own is added on the person's Connections page, whose wizard
  * makes it theirs, so that answer leads there. The wizard's place is in the address, so leaving and coming back, a reload or the head's restart resume it.
  */
@@ -62,7 +62,7 @@ export default function Connectors(p: AreaProps) {
   const canKeys = p.state.capabilities.includes('credentials.write');
   // A dialog that saves at once moves the revision and the list indexes under any edit still waiting to be saved.
   const waiting = stagedCount(p.staged) > 0;
-  // Adding is two capabilities of their own (LOR-770): the list of supported connectors, and any address. `settings.write` holds both.
+  // Adding is two capabilities of their own: the list of supported connectors, and any address. `settings.write` holds both.
   const holds = (capability: Capability) =>
     p.state.capabilities.includes(capability) ||
     heldBy(capability, p.state.capabilities) !== undefined;
@@ -134,7 +134,7 @@ export default function Connectors(p: AreaProps) {
     </div>
   );
 
-  // A Google account (LOR-800) and a PostgreSQL database (LOR-834) are checked by the head as the person, with the catalog's one read call; the list is read only when there is one.
+  // A Google account and a PostgreSQL database are checked by the head as the person, with the catalog's one read call; the list is read only when there is one.
   const hosted = mine.some(({ server }) => isHostedAccount(server) || isDatabaseConnector(server));
   const entries = useCatalog(hosted).data?.entries;
   const checkOf = (server: Record<string, any>) => {

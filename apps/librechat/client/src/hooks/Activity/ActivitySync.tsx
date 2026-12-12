@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * Mounted once, in `Presentation` inside the browser provider: it is the one writer of the activity store (LOR-982), and
+ * Mounted once, in `Presentation` inside the browser provider: it is the one writer of the activity store, and
  * draws nothing. It sits there because the live browser's activity feed is the one source that lives in that provider.
  */
 import { useContext } from 'react';

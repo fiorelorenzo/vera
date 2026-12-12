@@ -12,7 +12,7 @@ const BUTTON = {
 } as const;
 
 /**
- * The strip over the Connectors list (LOR-797): what needs the person, worst first, each item naming its row and a way to it (finish a
+ * The strip over the Connectors list: what needs the person, worst first, each item naming its row and a way to it (finish a
  * sign-in, or go to the row). Absent when nothing needs them, so a quiet page stays quiet.
  */
 export function ConnectorStrip({

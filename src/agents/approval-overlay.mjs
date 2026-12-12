@@ -1,4 +1,4 @@
-// What a run's omp is told of how to ask (LOR-1120): omp's own settings for it, as the YAML block of the run's settings overlay (`worker-runner.mjs`, `withOmpGate`), plus the mode
+// What a run's omp is told of how to ask: omp's own settings for it, as the YAML block of the run's settings overlay (`worker-runner.mjs`, `withOmpGate`), plus the mode
 // the supervisor hands omp as `--approval-mode` (`harnesses.mjs`). The block is omp's `tools.approval`, `bash.patterns` and `tools.restrictedFolders`:
 //
 //   tools.approval          `deny` for the tools whose work no tool call shows the guards (eval, browser, computer, debug): omp refuses them in every mode, `yolo` included, beside the
@@ -16,7 +16,7 @@ export const DENIED_TOOLS = Object.freeze(["eval", "browser", "computer", "debug
 export const RESEARCH_APPROVAL = Object.freeze({ mode: "yolo", ask: Object.freeze([]), allow: Object.freeze([]), restrictedFolders: Object.freeze([]) });
 
 /**
- * What the gate extension sets as omp's runtime overrides (`pinApproval`, `omp-gate-extension.mjs`, LOR-1163): every setting that says how a call is approved, with the value this run's person chose, so that no repository file
+ * What the gate extension sets as omp's runtime overrides (`pinApproval`, `omp-gate-extension.mjs`): every setting that says how a call is approved, with the value this run's person chose, so that no repository file
  * (`.omp/config.yml`, `.omp/settings.json`) merges anything into it. The same values the overlay below writes, plus the ones the overlay never mentions and a repository could still set: `bash.allowCompoundCommands`
  * (off, omp's default) and `bash.allowedEnvVars` (none), which widen what an `allow` rule matches.
  * @param {{ mode: string, ask: readonly string[], allow: readonly string[], restrictedFolders: readonly string[] }} approval

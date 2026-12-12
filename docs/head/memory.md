@@ -12,7 +12,7 @@ The head's page for what Vera remembers (a list, a map, a cleanup and the keys a
   (`<origin>/v1/default/banks/{{VERA_USER_BANK}}`), `TENANT_GROUP_MEMORY_URL` the group's fixed one, and `TENANT_MEMORY_API_KEY` the key, both rendered by `render-env` from the
   tenant's memory server (`src/render/render-env.mjs`: the personal memory server's origin and its
   `identity`, the group server's fixed bank, the key being that server's own header credential under a fixed name). Nothing is rendered when
-  `features.memory` is off. `GET /api/memory-browser/items` takes `type`, `q`, `offset`, `limit`, `archive`, `tags` and, since LOR-1069,
+  `features.memory` is off. `GET /api/memory-browser/items` takes `type`, `q`, `offset`, `limit`, `archive`, `tags` and,,
   `from` and `to` (a window of days, `YYYY-MM-DD`, both included, UTC: Hindsight's `start_date` and `end_date` on `time_field=mentioned_at`, the axis the
   list is ordered by; the page's period chips are Sempre, the last 30 days, the last 90 days and this year), and refuses any other, so a `bank_id` or `bank` answers 400 `INVALID_MEMORY_QUERY` like a typo would
   (arrays and objects too). The page's request names no bank. The key leaves the process only in an

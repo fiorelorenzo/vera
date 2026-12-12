@@ -22,10 +22,10 @@ export const EDITOR = { email: "editor@example.com", name: "Ed Editor", userId: 
 export const READER = { email: "reader@example.com", name: "Rae Reader", userId: "u-reader" };
 export const USERMGR = { email: "usermgr@example.com", name: "Uma Manager", userId: "u-usermgr" };
 export const NOBODY = { email: "nobody@example.com", name: "No Body", userId: "u-nobody" };
-// LOR-813: two people who may start coding-agent runs and nothing else (each connects their own GitHub).
+// two people who may start coding-agent runs and nothing else (each connects their own GitHub).
 export const ALICE = { email: "alice@example.com", name: "Alice Dev", userId: "u-alice" };
 export const BOB = { email: "bob@example.com", name: "Bob Dev", userId: "u-bob" };
-// LOR-975: a person who names and grants the keys machines read, and may see the Settings area, and holds nothing else.
+// A person who names and grants the keys machines read, and may see the Settings area, and holds nothing else.
 export const KEEPER = { email: "keeper@example.com", name: "Kay Keeper", userId: "u-keeper" };
 
 const GRANTS = {
@@ -113,7 +113,7 @@ export async function makeSettings({ executor = fakeExecutor(), rebuild = "queue
   const audit = openAudit({ file: join(state, "audit.jsonl"), keyFile: join(t.scratch, "audit.key") });
   const jobs = createJobs({ dir: join(state, "jobs"), executor, rebuild });
   const childEnv = { ...process.env, VERA_CLIENTS_DIR: t.clients, VERA_VAULT_KEY_FILE: join(t.scratch, "vault.key"), ...env };
-  // LOR-1149: the secrets broker, in this process: the engine has the client's methods, so Settings is wired to it as it is to the real service.
+  // The secrets broker, in this process: the engine has the client's methods, so Settings is wired to it as it is to the real service.
   const engine = openBroker({ tenantDir: t.dir, stateDir: join(state, "broker"), env: childEnv });
   // `brokerFor` puts something between Settings and the engine (the real HTTP surface and client, for a test of the door).
   const broker = await brokerFor(engine);

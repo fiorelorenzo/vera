@@ -1,4 +1,4 @@
-// Every skill Vera has, who reads it and where it comes from (LOR-727). One read, for the Settings area's Skills list:
+// Every skill Vera has, who reads it and where it comes from. One read, for the Settings area's Skills list:
 //
 //   product   `skills/shared|head|worker` of this checkout (the same trees the head mounts and `worker-skills.mjs` stages)
 //   team      `team/<name>` of the skills repository, written by an administrator
@@ -130,7 +130,7 @@ function statusOf(status) {
 }
 
 /**
- * Every person's external skill sources (LOR-921), for the Settings people view: where each comes from, who owns it, how its last
+ * Every person's external skill sources, for the Settings people view: where each comes from, who owns it, how its last
  * fetch went and how many skills it holds (a count, never a name). Sorted by owner email, then id; a source whose owner is not known
  * has `owner: null` and sorts last.
  */

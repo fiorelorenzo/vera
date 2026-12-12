@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// Renders `librechat.yaml` from a loaded tenant (LOR-372). The hand-written file this replaces
+// Renders `librechat.yaml` from a loaded tenant. The hand-written file this replaces
 // (`deploy/compose/librechat.yaml`) carries 20 to 60 lines of decision comments per MCP server;
 // those move to `docs/servers/<name>.md` (one file per server, in this repo since they explain
 // PRODUCT decisions, not a tenant's own reasons) and this renderer emits one line pointing at
 // each in their place.
 //
 // This module only builds and returns YAML text. It never writes a file and never shells out to
-// docker: the caller (the CLI, LOR-373) decides where the result lands and whether
+// docker: the caller (the CLI) decides where the result lands and whether
 // anything is restarted.
 //
 // `modelSpecs` here carries the `agent_id` the last `sync-agents.mjs --write` remembered for each
@@ -82,7 +82,7 @@ const STATIC_INTERFACE = {
   fileSearch: false,
   fileCitations: false,
   runCode: false,
-  // LOR-721: the model's own web search. The head seeds USER and ADMIN from this at every start and strips a provider's search tool from a
+  // The model's own web search. The head seeds USER and ADMIN from this at every start and strips a provider's search tool from a
   // turn whose role lacks the bit, so it is on here and `sync-roles` narrows it to the roles that hold the websearch connector (`holdsWeb`).
   // It adds no search of its own: LibreChat's own search tool needs a `webSearch:` block this file never renders and no agent carries it.
   webSearch: true,
@@ -93,7 +93,7 @@ const STATIC_INTERFACE = {
  * toggles. `legal.privacy`/`legal.terms` name markdown SOURCE files (`legal/privacy.md`);
  * what a browser can actually render is the HTML `renderLegal` (see below) writes next to
  * them, at the same path with a `.html` extension, so the URL here points at that instead of
- * the markdown file itself. `tenant.footer` is NOT here (LOR-409): the fork's
+ * the markdown file itself. `tenant.footer` is NOT here: the fork's
  * `interfaceSchema` (packages/data-provider/src/config.ts) has no `customFooter` key and
  * strips one this file would carry (verified against `product`), so the footer renders as
  * `CUSTOM_FOOTER` in librechat.env instead (`render-env.mjs`), which is the path
@@ -101,7 +101,7 @@ const STATIC_INTERFACE = {
  */
 function buildInterface(tenant) {
   const base = `https://${tenant.domain}`;
-  // LOR-421: `tenant.retention.conversationsDays` is in days because that is the unit a
+  // `tenant.retention.conversationsDays` is in days because that is the unit a
   // retention decision is written in; LibreChat's `interface.temporaryChatRetention` is in
   // hours, min 1, max 8760 (fork's packages/data-provider/src/config.ts:2006), and
   // `retentionMode` is the `temporary | all` enum (config.ts:1961-1964, default `temporary`
@@ -129,7 +129,7 @@ function buildInterface(tenant) {
     ...STATIC_INTERFACE,
     // Agents are usable (every voice is one) and `create` stays on whatever `access.agents` says: `interface` seeds the USER
     // and the ADMIN role documents alike, and the sync account is an administrator that writes the voices through the agent
-    // routes, which need ADMIN's AGENTS.CREATE. Who builds an agent is decided elsewhere (LOR-695): `disableBuilder` below, the
+    // routes, which need ADMIN's AGENTS.CREATE. Who builds an agent is decided elsewhere: `disableBuilder` below, the
     // rail's section list, the head's builder gate and the role documents `sync-roles` writes.
     agents: { use: true, create: true, share: false, public: false },
     ...retention,
@@ -143,7 +143,7 @@ const MEMORY_TAGS_HEADER = "X-Memory-Tags";
 const AUTHOR_TAG = "by:{{VERA_USER_KEY}}";
 
 /**
- * LOR-638: the memory mount of a server declared `scope: user`. The URL must mount ONE bank (`.../mcp/<identity>/`), and
+ * The memory mount of a server declared `scope: user`. The URL must mount ONE bank (`.../mcp/<identity>/`), and
  * that segment becomes the placeholder the head replaces per user (`memory-bank.mjs`): the model of one person then holds
  * a URL that names its own bank and nothing else. A multi-bank mount (`.../mcp/`) takes the bank as a tool argument, so
  * it is refused here rather than rendered.
@@ -168,14 +168,14 @@ function buildServerEntry(server, tenant) {
     if (server.transport.env) {
       entry.env = Object.fromEntries(Object.entries(server.transport.env).map(([variable, ref]) => [variable, `\${${ref}}`]));
     }
-    // LOR-514: the browser guard's shim labels every decision it logs with who started the run,
+    // The browser guard's shim labels every decision it logs with who started the run,
     // from its own environment (never a tool argument). A server LibreChat launches is a chat a
     // person is in; the shim itself defaults to `unknown` so a launcher that forgot says so.
     if (server.transport.args.some((a) => String(a).endsWith("browser-guard/mcp-shim.mjs"))) {
-      // LOR-658: the key the service demands on /browser-gate/secret/* and /challenge, from the head's env (`secrets.env`).
+      // The key the service demands on /browser-gate/secret/* and /challenge, from the head's env (`secrets.env`).
       entry.env = { ...entry.env, BROWSER_INITIATOR: "person", BROWSER_GATE_KEY: "${BROWSER_GATE_KEY}" };
     }
-    // LOR-832: a mount that hands its own profile's screen over (`--handoff-tools`) is told which profile, where the dispatch service is and who is asking,
+    // A mount that hands its own profile's screen over (`--handoff-tools`) is told which profile, where the dispatch service is and who is asking,
     // by its environment and never by an argument or a tool argument: the URL names the profile, the bearer is the one `dispatch` already uses (its
     // credential name, read from the `dispatch` server), and the person is the signed-in user the head starts this process for (`{{LIBRECHAT_USER_*}}`
     // resolve in a stdio env as in a header, and make the connection that person's own), signed by the shim with the identity key like the approval hook.
@@ -193,9 +193,9 @@ function buildServerEntry(server, tenant) {
   }
 
   if (server.memory) {
-    // LOR-638: a memory mount authenticates to the memory gate with the head's own key, never with Hindsight's (the gate
+    // A memory mount authenticates to the memory gate with the head's own key, never with Hindsight's (the gate
     // keeps that one). A group memory also says who wrote, filled per request. What a voice's writes carry beyond that
-    // (LOR-934, `client:<slug>`) is not rendered: the head tells the gate which agent is calling and the gate reads the voice's tags from the tenant file.
+    // (`client:<slug>`) is not rendered: the head tells the gate which agent is calling and the gate reads the voice's tags from the tenant file.
     entry.requiresOAuth = false;
     entry.headers = { Authorization: `Bearer \${${MEMORY_GATE_KEY_ENV}}`, ...(server.memory === "group" ? { [MEMORY_TAGS_HEADER]: AUTHOR_TAG } : {}) };
   } else if (server.auth.kind === "none" && server.transport.kind === "streamable-http") {
@@ -227,7 +227,7 @@ function buildServerEntry(server, tenant) {
       entry.oauth = { scope };
     }
   } else if (server.auth.kind === "oauth-user") {
-    // LOR-411: the authorization server is the compose service itself (its own DCR endpoint,
+    // The authorization server is the compose service itself (its own DCR endpoint,
     // PKCE, session-to-email binding). Like the DCR arm above, there is no client id/secret to
     // place in the config - LibreChat registers itself with the AS at runtime - but unlike a
     // vendor AS, `requiresOAuth` is asserted explicitly: the fork's own gate
@@ -244,7 +244,7 @@ function buildServerEntry(server, tenant) {
     if (server.auth.scope) entry.oauth = { scope: server.auth.scope };
   }
   // auth.kind === "none": neither `headers` nor `oauth`, and no `requiresOAuth` key.
-  // LOR-637: on an installation with several users the host services that scope what they do to a person (dispatch, the
+  // On an installation with several users the host services that scope what they do to a person (dispatch, the
   // watcher, pages, artifacts) are told who is calling by a header the head fills in per request with that person's signed
   // identity (`identity.mjs`), never by anything the model passes. The placeholder is replaced by the head; it is not a
   // LibreChat variable, so a head that does not know it sends it as it is and the service refuses it.
@@ -252,7 +252,7 @@ function buildServerEntry(server, tenant) {
   if (audience) entry.headers = { ...entry.headers, [IDENTITY_HEADER]: identityPlaceholder(audience) };
 
   if (server.serverInstructions !== undefined) entry.serverInstructions = server.serverInstructions;
-  // LOR-412: `limit` renders as the fork's own per-server `description` (see `tenant.mjs`'s
+  // `limit` renders as the fork's own per-server `description` (see `tenant.mjs`'s
   // ServerSchema comment for the client component that shows it). LibreChat's
   // `MCPOptionsSchema` accepts it on every transport (`BaseOptionsSchema`, the fork's
   // `packages/data-provider/src/mcp.ts:175`), and the config load passes the whole
@@ -267,16 +267,16 @@ function buildServerEntry(server, tenant) {
   // What a write here saves is read by everyone on the installation: the approval card says so in the person's language
   // (`BaseOptionsSchema.groupMemory`, the client's `approval/wording.ts`).
   if (server.memory === "group") entry.groupMemory = true;
-  // LOR-683: the prefixes whose links in a result are files (`BaseOptionsSchema.fileLinks`, the fork's
+  // The prefixes whose links in a result are files (`BaseOptionsSchema.fileLinks`, the fork's
   // `packages/data-provider/src/mcp.ts`, read by `api/server/services/mcpFileLinks.js`). Emitted only
   // when declared, so a server that declares none renders byte-identical to before.
   if (server.fileLinks?.length > 0) entry.fileLinks = server.fileLinks;
-  // LOR-1140: OpenWA returns a message's media only as base64 inside the result; the head turns it into files
+  // OpenWA returns a message's media only as base64 inside the result; the head turns it into files
   // (`BaseOptionsSchema.inlineFiles`, read by `api/server/services/mcpInlineFiles.js`). Only the hosted openwa kind carries it.
   if (server.hosted?.kind === "openwa") entry.inlineFiles = true;
   entry.timeout = server.timeout;
   entry.chatMenu = server.chatMenu;
-  // LOR-1139: a browser's calls depend on each other (click, then type, then snapshot), so the head runs a step's calls to it in written order.
+  // A browser's calls depend on each other (click, then type, then snapshot), so the head runs a step's calls to it in written order.
   if (isBrowserMount(server.name)) entry.sequential = true;
   return entry;
 }
@@ -299,7 +299,7 @@ const WRITE_TOOLS_REASON =
 // read by everybody on the installation.
 const GROUP_MEMORY_REASON = "If this is the group memory, what is saved there is shared with everyone on this installation, not only with you.";
 
-// The PreToolUse hook that asks a browser mount's gated calls in the chat (LOR-590 follow-up:
+// The PreToolUse hook that asks a browser mount's gated calls in the chat (see
 // `guard/chat-approval-hook.mjs`, docs/servers/browser.md "Confirming a browser
 // action in the chat"). The head loads it from the same read-only mount as the shim, and reaches
 // the escalation service on the host's loopback (the head's compose service runs on the host
@@ -330,7 +330,7 @@ function browserPorts(servers) {
 }
 
 /**
- * Collects every server's `approval.deny`/`.ask` plus LOR-422's `writeTools` into the
+ * Collects every server's `approval.deny`/`.ask` plus the `writeTools` into the
  * endpoint-level `toolApproval` block.
  *
  * `writeTools` merges into `ask`, not into a block of its own, because upstream has exactly
@@ -348,7 +348,7 @@ function browserPorts(servers) {
  * write outright where the tenant asked for a click.
  *
  * Deduplicated because a pattern may legitimately appear in both `approval.ask` (named by a
- * LOR-342-style curation) and a server's `writeTools`; one card cannot be raised twice.
+ * hand-curated list) and a server's `writeTools`; one card cannot be raised twice.
  *
  * The merge is unconditional, deliberately not switched on `features.escalation`: that flag
  * owns the browser guard's escalation service (`src/services/escalation/browser-gate.mjs`,
@@ -357,7 +357,7 @@ function browserPorts(servers) {
  * `docs/write-approval-gate.md`), and conditioning it off the flag would delete the working
  * gate from the tenant that has run it longest. What escalation changes instead is curation:
  * a server whose writes the browser guard already asks for in the chat (`browser`) MUST NOT also list them
- * in `writeTools`, or the same click is confirmed twice through two UIs, the rule LOR-342's
+ * in `writeTools`, or the same click is confirmed twice through two UIs, the rule the
  * browser paragraph already states for `approval.ask`.
  */
 function buildToolApproval(servers) {
@@ -379,8 +379,8 @@ function buildToolApproval(servers) {
     : { enabled: true, mode: "bypass", deny, ask };
   // `reason` is one endpoint-level template the card shows for every paused call; the SDK
   // interpolates `{tool}` (`createToolPolicyHook.mjs:14-17`). Emitted only when some server
-  // actually declares `writeTools` (or opts into LOR-510's gate), so a tenant curated the
-  // LOR-342 way (writes named in `approval.ask`) keeps its
+  // actually declares `writeTools` (or opts into `gateUnclassified`), so a tenant curated the
+  // existing way (writes named in `approval.ask`) keeps its
   // byte-identical block.
   if (declaresWriteTools || unclassifiedGate) {
     policy.reason = servers.some((server) => server.gateUnclassified && server.memory === "group") ? `${WRITE_TOOLS_REASON} ${GROUP_MEMORY_REASON}` : WRITE_TOOLS_REASON;
@@ -394,7 +394,7 @@ function buildToolApproval(servers) {
 }
 
 // Tools LibreChat itself contributes to an agent, with no `_mcp_<server>` suffix. Under
-// `mode: default` (LOR-510) an unmatched name raises a card, so these must be allowed by name
+// `mode: default` an unmatched name raises a card, so these must be allowed by name
 // or every `tool_search` and every subagent spawn would pause: today they pass under `bypass`
 // and the opt-in must not change that. The names are `Constants` in the fork's
 // `@librechat/agents` (`src/common/enum.ts`: `TOOL_SEARCH`, `SUBAGENT`, `SKILL_TOOL`,
@@ -409,7 +409,7 @@ const LIBRECHAT_OWN_TOOL_PATTERNS = [
 ];
 
 /**
- * LOR-510: servers that set `gateUnclassified` make a tool nobody listed a write. The SDK
+ * servers that set `gateUnclassified` make a tool nobody listed a write. The SDK
  * ranks `deny -> ask -> allow -> bypass` (`createToolPolicyHook.ts`, header comment), so an
  * `*_mcp_<server>` ask rule could never be carved back open for the reads: `ask` outranks
  * `allow`. The renderer also cannot learn the server's tool list, and `globToRegex` has no
@@ -447,7 +447,7 @@ function titleLanguageName(locale) {
 }
 
 /**
- * The instruction the title model runs on every message (LOR-388, `tenant.models.titles`).
+ * The instruction the title model runs on every message (`tenant.models.titles`).
  * This is a prompt TO the model, in English regardless of the tenant's own locale, not a UI
  * string. `{convo}` is `@librechat/agents`' own `ChatPromptTemplate` placeholder
  * (`utils/title.ts`: `createCompletionTitleRunnable`, the default `titleMethod: "completion"`, and
@@ -463,7 +463,7 @@ function buildTitlePrompt(tenant) {
   return [`Write a title for this conversation, at most five words, ${directive}.`, `No quotation marks around the title, no trailing period.`, ``, `Conversation:`, `{convo}`].join("\n");
 }
 
-/** The servers a disabled feature (LOR-397) drops before anything else in this module ever
+/** The servers a disabled feature drops before anything else in this module ever
  * sees them: `featureOf` names the `features` flag that gates a server (by name for
  * `dispatch`, `escalation`, `browser`; by its `memory` field for a memory server); one with no flag is not
  * feature-gated at all and always passes through. The tenant schema's own load-time check
@@ -477,7 +477,7 @@ function enabledServers(tenant) {
 }
 
 /**
- * The bedrock provider's `guardrail`/`inferenceProfileArn` (LOR-399), both optional and both refused
+ * The bedrock provider's `guardrail`/`inferenceProfileArn`, both optional and both refused
  * on any other kind by `tenant.mjs`'s own superRefine, so this only ever runs for the bedrock
  * endpoint block.
  *
@@ -529,10 +529,10 @@ const AGENT_CAPABILITIES_WITH_INTENTS = [
  * title generation resolves its config (`api/server/controllers/agents/client.js`'s
  * `titleConvo()`: `appConfig.endpoints?.all ?? appConfig.endpoints?.[agent.endpoint] ?? ...`).
  * Setting these on `endpoints.agents` instead would be silently ignored for every real
- * conversation here (LOR-388).
+ * conversation here.
  */
 function buildEndpoints(tenant, servers, { subscriptionProxyPort }) {
-  // LOR-695: a second, independent closure of the builder with `access.agents: central` (the rail reads `disableBuilder` beside
+  // A second, independent closure of the builder with `access.agents: central` (the rail reads `disableBuilder` beside
   // the role's AGENTS.CREATE bit), so a role document that still holds the bit shows no builder either.
   const agents = { toolApproval: buildToolApproval(servers), ...(agentMode(tenant) === "personal" ? {} : { disableBuilder: true }) };
   if (tenant.voices.some((v) => v.describeIntent)) {
@@ -588,7 +588,7 @@ function buildEndpoints(tenant, servers, { subscriptionProxyPort }) {
 const envNameOf = (ref) => CREDENTIAL_ENV_ALIASES[ref] ?? ref;
 
 /**
- * One `endpoints.custom[]` entry (LOR-698): an `openai-compatible` provider at its own `baseURL` with its credential's
+ * One `endpoints.custom[]` entry: an `openai-compatible` provider at its own `baseURL` with its credential's
  * variable as the key, or a `subscription` provider at the loopback subscription proxy (its client key is the key here; a Claude plan adds
  * `provider: anthropic`, the fork's native Anthropic client, and a ChatGPT plan stays OpenAI-compatible;
  * which person's account serves a turn is the model's prefix, added by the head). The name is the provider's id: it is what
@@ -612,7 +612,7 @@ function buildCustomEndpoint(tenant, provider, titleFields, subscriptionProxyPor
     ...titleFields,
     // The proxy cloaks a Claude plan's requests as Claude Code (it adds that system prompt), so the default `completion` title (the whole
     // instruction and the conversation as ONE user message) is answered as a chat turn: "I should clarify that I'm Claude, not Claude
-    // Code ..." became a conversation's title (LOR-729). `structured` forces a tool call whose schema fixes the shape (`title`, `language`), so
+    // Code ..." became a conversation's title. `structured` forces a tool call whose schema fixes the shape (`title`, `language`), so
     // no system prompt can turn the reply into prose. Only here: every other endpoint has no injected prompt and keeps `completion`.
     ...(claudePlan ? { titleMethod: "structured" } : {}),
     ...(priced.length > 0
@@ -648,7 +648,7 @@ function buildMemory(tenant) {
 }
 
 /**
- * The top-level `balance:` block (LOR-419), from `tenant.spend`. Keys are LibreChat's own
+ * The top-level `balance:` block, from `tenant.spend`. Keys are LibreChat's own
  * `balanceSchema` (`packages/data-provider/src/config.ts:2511-2524` on the fork's `product`
  * branch), and `balance:` is a top-level `librechat.yaml` key inside that repo's
  * `configSchema` (`packages/data-provider/src/config.ts:2907`), which the server reads
@@ -767,7 +767,7 @@ export function renderLibrechat(tenant, { corpusDocsDir = DEFAULT_DOCS_DIR, agen
     // `.optional()` in the fork's own schema, and an explicit YAML `null` there is not
     // "absent", it is a parse failure at container startup.
     ...(balance ? { balance } : {}),
-    // The spend ledger is always on (LOR-704), balance or not: `usage` (docs/usage.md) reads it.
+    // The spend ledger is always on, balance or not: `usage` (docs/usage.md) reads it.
     // It is the fork's own default, written out so a change of default upstream cannot switch it off unseen.
     transactions: { enabled: true },
     registration: buildRegistration(tenant),

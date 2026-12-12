@@ -65,7 +65,7 @@ const LEGEND_SHAPE = {
 } satisfies Record<MemoryType, JSX.Element>;
 
 /**
- * The Mappa tab (LOR-1076, the 2026-12-01 memory map row): the archive in three levels, each a click deeper, with the memory's detail in the page's
+ * The Mappa tab (the 2026-12-01 memory map row): the archive in three levels, each a click deeper, with the memory's detail in the page's
  * docked panel. On a phone, and for anyone who prefers it, the same three levels are a list one taps into.
  */
 export default function MemoryMapView({

@@ -1500,7 +1500,7 @@ it('allows repointing a disabled schedule without MCP preflight', async () => {
   expect(deps.methods.updateScheduleById).toHaveBeenCalled();
 });
 
-describe('the runs list and the unseen count (LOR-1080)', () => {
+describe('the runs list and the unseen count', () => {
   const schedule = fullScheduleDoc();
   const run = (over: Partial<IScheduleRun> = {}): IScheduleRun =>
     ({

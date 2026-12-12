@@ -1,8 +1,8 @@
-// LOR-1148: the index of every secret the installation holds, and the one place that knows how to read and replace the sealed value of each. Before it, five stores
+// The index of every secret the installation holds, and the one place that knows how to read and replace the sealed value of each. Before it, five stores
 // kept secrets (credential files, machine keys' sealed files, the GitHub App's files, the hosted accounts', the proxy's) and nothing answered "who holds what", nor could
 // the vault's key be changed, since no code knew every value it had sealed.
 //
-// What the index is. A list of RECORDS, one per secret: `id`, `type`, `class`, `owner` or `roles` (the same words as `secret-schema.mjs`, LOR-1147), the `origin` that
+// What the index is. A list of RECORDS, one per secret: `id`, `type`, `class`, `owner` or `roles` (the same words as `secret-schema.mjs`), the `origin` that
 // found it, and its `store`: where the value lives and how to open it (the additional authenticated data). The index holds no value and no envelope, so nothing is stored
 // twice: a value is in the store the record names, exactly once, and a key of `secrets:` that is one of the credentials is a record that says so (`alias`) and has no
 // store of its own. It also holds nothing that changes when a value is written (the key id an envelope names, its version): those are read from the store when asked

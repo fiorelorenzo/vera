@@ -62,7 +62,7 @@ const HEADINGS = {
 const stepIndex = (id: GoogleStep): number => GOOGLE_STEPS.indexOf(id);
 
 /**
- * The wizard of a Google account (LOR-800), the connector wizard whose catalog entry is `hosted`: Choose, Google app, Who uses it, Add, Sign in, Check.
+ * The wizard of a Google account, the connector wizard whose catalog entry is `hosted`: Choose, Google app, Who uses it, Add, Sign in, Check.
  * The place is in the address (`?area=connectors&add=supported&step=signin&catalog=google-workspace&server=gws-work&email=...&label=Work&flow=...`), so a
  * reload, the head's restart or a tab opened later lands on the same step. The client file Google gives is chosen on the second step, sent at once and
  * kept by the service only: nothing of it is in the address, in a field or in this component. Leaving before the account was added takes the saved

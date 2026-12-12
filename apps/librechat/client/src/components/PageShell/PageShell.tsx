@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The one shell of every full page of the head that is the product's own (LOR-692): Settings, Artifacts, Memory, the
+ * The one shell of every full page of the head that is the product's own: Settings, Artifacts, Memory, the
  * approval ledger, Insights and Projects. What it fixes, so that moving from one to another leaves the title and the
  * body's left edge where they were: the header's height, the title's size and weight and its inset, the optional meta
  * chip and right-hand actions, the body's side padding and top space, and one frame the header and the body share
@@ -26,7 +26,7 @@ export const PAGE_FRAME = 'mx-auto w-full max-w-[78rem] px-4 md:px-6';
 export const PAGE_LIST = 'w-full max-w-[75rem]';
 export const PAGE_FORM = 'w-full max-w-[45rem]';
 
-/** The same side padding with no width cap, for a page that is its content (an artifact, LOR-878): it uses the whole screen. */
+/** The same side padding with no width cap, for a page that is its content (an artifact): it uses the whole screen. */
 export const PAGE_FRAME_FULL = 'w-full px-4 md:px-6';
 
 /** The leading control's box, 44px to hit; the header pulls it left so its icon, not the box, sits on the page's inset. */

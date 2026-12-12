@@ -41,7 +41,7 @@ function toSdkDecision(resolution: Agents.ToolApprovalResolution): ToolApprovalD
     case 'reject':
       // The SDK hands the model the card's own question text when a no carries no reason, and
       // that text says the call has not happened yet: the model then reports the action as still
-      // waiting on a card already answered (LOR-745). A no always carries the outcome.
+      // waiting on a card already answered. A no always carries the outcome.
       return { type: 'reject', reason: approvalDeclinedReason(resolution.reason) };
     case 'edit':
       // `editedArguments` is required for edit on the wire; default to {} so a

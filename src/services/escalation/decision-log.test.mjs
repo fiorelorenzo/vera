@@ -1,4 +1,4 @@
-// LOR-514: the decision log's own guarantees: no argument value reaches disk, the file is 0600,
+// The decision log's own guarantees: no argument value reaches disk, the file is 0600,
 // rotation by size keeps the newest rows readable, and a row that cannot be written throws.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -122,7 +122,7 @@ test("the key is created atomically: no temp file is left and concurrent creator
   assert.equal(statSync(`${file}.key`).size, 32);
 });
 
-test("a raw-door row keeps the person and profile and is attributed to machine-raw-cdp (LOR-932)", (t) => {
+test("a raw-door row keeps the person and profile and is attributed to machine-raw-cdp", (t) => {
   const log = createDecisionLog({ file: join(dir(t), "d.jsonl") });
   log.append({ event: "raw", tool: "raw.websocket", verdict: "allowed", initiator: "machine-raw-cdp", person: "a@example.test", profile: "shop", args: {} });
   const [row] = readLast(log.file, 1);

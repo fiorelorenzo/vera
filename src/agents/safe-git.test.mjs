@@ -118,15 +118,15 @@ test("B1: with the pointer files intact the trusted git is pinned to the record 
     const out = worktreeGitSync(w.wt, ["status", "--porcelain"], { encoding: "utf8" });
     assert.match(out, /a\.txt/);
     assert.ok(!existsSync(marker), "no filter ran");
-    assert.equal(worktreeGitSync(w.wt, ["rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8" }).trim(), "lor/lor-9");
+    assert.equal(worktreeGitSync(w.wt, ["rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8" }).trim(), "lor/eng-9");
   } finally { rmSync(w.dir, { recursive: true, force: true }); }
 });
 
 test("the record is made without running git in the worktree, refuses a git directory that is not an entry of the repository, and is where no agent mounts", () => {
   const w = realWorktree();
   try {
-    assert.equal(w.pin.gitDir, join(w.pin.commonDir, "worktrees", "lor-9"));
-    assert.equal(pinFile(w.wt), join(w.dir, "worktrees", ".pins", "repo", "lor-9.json"));
+    assert.equal(w.pin.gitDir, join(w.pin.commonDir, "worktrees", "eng-9"));
+    assert.equal(pinFile(w.wt), join(w.dir, "worktrees", ".pins", "repo", "eng-9.json"));
     assert.equal(statSync(pinFile(w.wt)).mode & 0o777, 0o600);
     // A pointer to a git directory outside the repository's worktrees is no worktree of it.
     mkdirSync(join(w.wt, ".evil"));
@@ -230,8 +230,8 @@ test("per-worktree configuration: with the extension on the file is recorded, co
     assert.ok(!existsSync(marker));
     // A worktree recorded with the extension on: the file is made (empty) for a read-only mount, recorded, and an edit is refused.
     rmSync(join(w.pin.gitDir, "config.worktree"));
-    const second = join(w.dir, "worktrees", "repo", "lor-10");
-    plainGit(w.repo, "worktree", "add", "-q", "--no-track", "-b", "lor/lor-10", second, "main");
+    const second = join(w.dir, "worktrees", "repo", "eng-10");
+    plainGit(w.repo, "worktree", "add", "-q", "--no-track", "-b", "lor/eng-10", second, "main");
     const pin = recordPin(second, w.repo);
     assert.equal(pin.worktreeConfig.enabled, true);
     assert.ok(existsSync(join(pin.gitDir, "config.worktree")));
@@ -268,11 +268,11 @@ test("a setup command runs in a worktree this call made, never in one that was k
     plainGit(repo, "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "-m", "one");
     const marker = join(dir, "SETUP-RAN");
     const runner = createWorkerRunner({ ...DEFAULTS, worktreeRoot: join(dir, "wt"), setupCommands: { demo: `echo ran >> ${marker}` } }, { home: dir, tmpDir: join(dir, "tmp") });
-    const first = await runner.createWorktree({ repoPath: repo, name: "lor-1" });
+    const first = await runner.createWorktree({ repoPath: repo, name: "eng-1" });
     assert.equal(first.setup?.ok, true);
     assert.equal(readFileSync(marker, "utf8"), "ran\n");
     // The agent was here; the worktree is reused for a follow-up run: the repository's setup command is not run again.
-    const again = await runner.createWorktree({ repoPath: repo, name: "lor-1" });
+    const again = await runner.createWorktree({ repoPath: repo, name: "eng-1" });
     assert.equal(again.path, first.path);
     assert.equal(again.setup, null);
     assert.equal(readFileSync(marker, "utf8"), "ran\n", "not run on the reused worktree");

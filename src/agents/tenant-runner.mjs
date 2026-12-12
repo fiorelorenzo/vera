@@ -53,7 +53,7 @@ export function workerRunnerFor(tenant) {
     ...(tenant.skillTrees?.workers === false ? { workerSkills: false } : {}),
     workerEnv: () => containerWorkerEnv(tenant),
     githubClone: cloneTokensFor(tenant),
-    // A run with no stamp is the owner's (scope.mjs): the login it is given is the owner's too (LOR-767).
+    // A run with no stamp is the owner's (scope.mjs): the login it is given is the owner's too.
     ownerUserId: tenant.access?.ownerUserId ?? null,
     agentContainer: agentContainerOf(tenant),
   });

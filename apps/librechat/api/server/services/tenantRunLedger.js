@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
- * A coding-agent run's spend enters the same `transactions` ledger a chat turn's does (LOR-704). The dispatch
+ * A coding-agent run's spend enters the same `transactions` ledger a chat turn's does. The dispatch
  * server reports a run's `usage` once it ended (`head_list_runs`, `usage` on the row); the head sees that when
  * the person's run list is read (`routes/tenantRuns.js`) and writes the rows then, tagged with the run, its
  * conversation and project, the person who owns it and the model's provider (`TENANT_MODEL_PROVIDERS`, else

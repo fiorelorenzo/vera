@@ -1,4 +1,4 @@
-// LOR-630: what a dispatched worker is given of the product's skill trees. A shared skill
+// What a dispatched worker is given of the product's skill trees. A shared skill
 // edited once must be what the next run reads, so the staging derives everything from the trees and
 // copies nothing.
 import { test } from "node:test";
@@ -37,7 +37,7 @@ test("omp gets a settings overlay naming both trees, passed with --config", () =
   const f = fixture();
   try {
     const stage = join(f.root, "stage");
-    const out = prepareWorkerSkills({ stageDir: stage, slug: "lor-1", repoRoot: f.root });
+    const out = prepareWorkerSkills({ stageDir: stage, slug: "eng-1", repoRoot: f.root });
     assert.deepEqual(out.names, ["keeping-notes", "opening-changes"]);
     const text = readFileSync(out.skills.ompConfig, "utf8");
     assert.equal(text, ompSkillsOverlay([join(f.root, "skills/shared"), join(f.root, "skills/worker")]));
@@ -63,18 +63,18 @@ test("startWorker stages the run's skills and tells the supervisor what to clean
   try {
     const configs = [];
     const spawnFn = (_cmd, args) => { configs.push(JSON.parse(readFileSync(args[1], "utf8"))); return { pid: 1, unref() {} }; };
-    const common = { identifier: "LOR-4", worktreePath: "/w", branch: "b", prompt: "brief", eventsFile: "/e", mcpServers: [{ name: "vera", url: "http://127.0.0.1:1/mcp" }] };
+    const common = { identifier: "ENG-4", worktreePath: "/w", branch: "b", prompt: "brief", eventsFile: "/e", mcpServers: [{ name: "vera", url: "http://127.0.0.1:1/mcp" }] };
     const make = (deps) => createWorkerRunner({}, { home: f.root, tmpDir: join(f.root, "tmp"), spawnFn, agentContainer: { image: "i", network: "n", tenantId: "t" }, ...deps });
 
     await make({ workerSkills: { repoRoot: f.root } }).startWorker(common);
     assert.ok(configs[0].settings.skills.ompConfig.startsWith(join(f.root, "tmp")));
     // The permission gate is staged beside the overlay, and the run's own omp directory holds its MCP servers: all of it is removed with the run.
     assert.deepEqual(configs[0].cleanup, [configs[0].settings.skills.ompConfig, configs[0].settings.ompGate, configs[0].settings.ompContainerDir]);
-    assert.match(configs[0].settings.ompGate, /dispatch-lor-4\.omp-gate\.mjs$/);
+    assert.match(configs[0].settings.ompGate, /dispatch-eng-4\.omp-gate\.mjs$/);
     assert.equal(configs[0].prompt, "brief");
 
     await make({ workerSkills: false }).startWorker(common);
-    // No skills, but omp still gets the overlay of the gate's settings (LOR-1115), and it is removed with the run.
+    // No skills, but omp still gets the overlay of the gate's settings, and it is removed with the run.
     const overlay = configs[1].settings.skills.ompConfig;
     assert.match(readFileSync(overlay, "utf8"), /mcp:\n {2}enableProjectConfig: false\n {2}startupTimeoutMs: 0\nextensionHandlers:\n {2}toolCallTimeoutMs: 1920000\nask:\n {2}timeout: 0\n {2}notify: "off"\neval:\n {2}py: false\n {2}js: false\nbrowser:\n {2}enabled: false\ncomputer:\n {2}enabled: false\n/);
     assert.deepEqual(configs[1].cleanup, [overlay, configs[1].settings.ompGate, configs[1].settings.ompContainerDir]);
@@ -86,7 +86,7 @@ test("startWorker stages the run's skills and tells the supervisor what to clean
 test("the supervisor removes the staged paths when the run ends", async () => {
   const f = fixture();
   try {
-    const staged = prepareWorkerSkills({ stageDir: join(f.root, "stage"), slug: "lor-5", repoRoot: f.root });
+    const staged = prepareWorkerSkills({ stageDir: join(f.root, "stage"), slug: "eng-5", repoRoot: f.root });
     class FakeClient {
       on() {}
       async start() { return {}; }
@@ -100,7 +100,7 @@ test("the supervisor removes the staged paths when the run ends", async () => {
     }
     assert.equal(existsSync(staged.skills.ompConfig), true);
     await runSupervisor(
-      { identifier: "LOR-5", cwd: f.root, prompt: "p", eventsFile: join(f.root, "events.jsonl"), cleanup: staged.staged, settings: { skills: staged.skills, sessionDir: join(f.root, "session"), ompGate: "/stage/gate.mjs" } },
+      { identifier: "ENG-5", cwd: f.root, prompt: "p", eventsFile: join(f.root, "events.jsonl"), cleanup: staged.staged, settings: { skills: staged.skills, sessionDir: join(f.root, "session"), ompGate: "/stage/gate.mjs" } },
       { Client: FakeClient, launch: ompLaunch({ ompGate: "/stage/gate.mjs", skills: staged.skills }, f.root), gateBroker: null },
     );
     assert.equal(existsSync(staged.skills.ompConfig), false, "the overlay is removed with the run");
@@ -110,7 +110,7 @@ test("the supervisor removes the staged paths when the run ends", async () => {
 test("the skill trees omp reads in place are listed for the permission policy and the sandbox", () => {
   const f = fixture();
   try {
-    assert.deepEqual(prepareWorkerSkills({ stageDir: join(f.root, "stage"), slug: "lor-5", repoRoot: f.root }).readDirs, [join(f.root, "skills/shared"), join(f.root, "skills/worker")]);
+    assert.deepEqual(prepareWorkerSkills({ stageDir: join(f.root, "stage"), slug: "eng-5", repoRoot: f.root }).readDirs, [join(f.root, "skills/shared"), join(f.root, "skills/worker")]);
   } finally { f.cleanup(); }
 });
 
@@ -118,7 +118,7 @@ test("the directory of a run's person's skills is private to its owner: created 
   const f = fixture();
   try {
     const library = { skills: [{ name: "making-a-page", files: [{ path: "SKILL.md", content: skillMd("making-a-page", "x", "a page is made.") }, { path: "scripts/a.sh", content: "echo\n" }] }], rules: {} };
-    const out = prepareWorkerSkills({ stageDir: join(f.root, "stage"), slug: "lor-5", repoRoot: f.root, library });
+    const out = prepareWorkerSkills({ stageDir: join(f.root, "stage"), slug: "eng-5", repoRoot: f.root, library });
     const root = out.skills.personDir;
     assert.equal(lstatSync(root).mode & 0o077, 0, "nobody but the owner reaches it");
     assert.equal(readFileSync(join(root, "making-a-page/scripts/a.sh"), "utf8"), "echo\n");

@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * What the agent's own question is, to a person (LOR-1117). omp's `ask` tool puts one HTML `<form>` of plain semantic HTML to its host
+ * What the agent's own question is, to a person. omp's `ask` tool puts one HTML `<form>` of plain semantic HTML to its host
  * (`docs/rpc.md` of omp, "Extension UI Sub-Protocol", the `form` request); the dispatch supervisor keeps it whole in an `ask` gate and the
  * panel reads it here: the form is parsed into blocks of text and controls (a group of radios or checkboxes, a select, a text field, a deck of
  * yes-or-no cards), the person fills them in the panel's own components, and `buildAskData` writes the answer as the form's data, the way a

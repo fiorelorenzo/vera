@@ -1,4 +1,4 @@
-// LOR-932: who a browser profile belongs to and which voices use it, changed through the Settings service over the homebase fixture: the tenant file's
+// Who a browser profile belongs to and which voices use it, changed through the Settings service over the homebase fixture: the tenant file's
 // half (the mount's owner, the voices' `servers`, a generated mount) goes through the real change path (schema, render, commit, job, audit), the record's half
 // (purpose, a made profile's owner) is the browsers module's own. The adapter is a fake registry; nothing here starts a browser.
 import test from "node:test";

@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. LOR-963: the head ends every subscription stream it holds for an update's drain, with a normal end of response. `sse.js`
+ * TENANT-ONLY. The head ends every subscription stream it holds for an update's drain, with a normal end of response. `sse.js`
  * reports that as a single `readystatechange` to CLOSED (no `error`, no `abort`), so the inbox and a run's log must reconnect on it, once,
  * and a run that ended on its own (`end`) must not.
  */
@@ -141,12 +141,12 @@ describe('the inbox stream', () => {
 
 describe('a run stream', () => {
   const mount = () =>
-    renderHook(() => useTenantRunStream('LOR-7'), {
+    renderHook(() => useTenantRunStream('ENG-7'), {
       wrapper: ({ children }: { children: React.ReactNode }) => (
         <AuthContext.Provider value={{ token: 'tok' } as never}>{children}</AuthContext.Provider>
       ),
     });
-  const runs = () => MockStream.instances.filter((s) => s.url === '/api/tenant/runs/LOR-7/stream');
+  const runs = () => MockStream.instances.filter((s) => s.url === '/api/tenant/runs/ENG-7/stream');
 
   it('reconnects when the head ends it with the run still going, and replaces the log with the fresh connection', () => {
     const { result, unmount } = mount();

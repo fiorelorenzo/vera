@@ -12,7 +12,7 @@ import { LibraryNotice } from './LibraryNotice';
 import { useHistory, useLibraryState, useSetAudience, useUndo } from './api';
 
 /**
- * What the Skills page knows about one skill beyond its text (LOR-924): where it comes from, who gets it, and, for the person's own
+ * What the Skills page knows about one skill beyond its text: where it comes from, who gets it, and, for the person's own
  * library, its history. `active` is false where there is no library (the page is then what it was) and for a skill the head's database
  * still holds, which has no origin or audience to speak of.
  */

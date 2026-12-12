@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * Where a public artifact link lands when it no longer opens (LOR-879): turned off, deleted, expired, or never right. The route
+ * Where a public artifact link lands when it no longer opens: turned off, deleted, expired, or never right. The route
  * sends a person who followed such a link in a tab here (`api/server/routes/publishedArtifacts.js`, `refusePublic`). The page says
  * the same thing whatever the reason, so it never tells anyone whether an artifact exists. A person signed in to the head also gets
  * the way to their own artifacts, where one that is still open and theirs (or shared with them) is; anyone else gets a quiet way in.

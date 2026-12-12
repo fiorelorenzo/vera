@@ -1,4 +1,4 @@
-// LOR-641: `veractl install`, the one command a machine with nothing but Docker runs. It is idempotent: a second run
+// `veractl install`, the one command a machine with nothing but Docker runs. It is idempotent: a second run
 // keeps the tenant, every credential and the admin it finds, and brings the project to what the tenant file says.
 //
 //   1  the box's directories under the root, and a copy of the parts of the product the compose project mounts
@@ -9,7 +9,7 @@
 //   6  the browser image, when the tenant has a browser
 //   7  `render`, then the head and its database only
 //   8  the first admin, proven by signing in; their id goes into the tenant's inbox, the login into the credentials
-//   9  with memory (LOR-763): Hindsight and the memory gate first, then the banks of the installation's own Hindsight (the owner's archive and the group's, Memory Defense on)
+//   9  with memory: Hindsight and the memory gate first, then the banks of the installation's own Hindsight (the owner's archive and the group's, Memory Defense on)
 //  10  `up`: render again, every service, sync, restart the head, `doctor`
 //
 // Everything that touches the machine goes through `io` (`exec`, `fetch`, `log`), so the sequence is tested with fakes and the
@@ -53,7 +53,7 @@ export function layoutFor(root, id) {
   };
 }
 
-/** The parts of the product the compose project mounts from the host: the product skills, the compose file, and the supervisors and guards of the hosted Google accounts (LOR-766) and of each person's Telegram (LOR-937). The head's browser guard is not one: the head's image carries it. */
+/** The parts of the product the compose project mounts from the host: the product skills, the compose file, and the supervisors and guards of the hosted Google accounts and of each person's Telegram. The head's browser guard is not one: the head's image carries it. */
 export const PRODUCT_PARTS = ["deploy/compose", "sidecars/gws", "sidecars/telegram", "skills"];
 
 /**
@@ -221,7 +221,7 @@ export async function runInstall({ parsed, opts, io }) {
 
   // 6. the browser image ---------------------------------------------------------------------------
   // By content, never by the tag's presence: a tag that already exists here may be an older build (an install updated in place kept the old front until the image was
-  // rebuilt, LOR-779). From a registry the tag is pulled every time and points at what the registry holds now; from a checkout the image is built every time, which costs
+  // rebuilt). From a registry the tag is pulled every time and points at what the registry holds now; from a checkout the image is built every time, which costs
   // seconds when nothing changed. `VERA_BROWSER_IMAGE_REF` (a digest reference, set by `install.sh` when it installs a release) is what the tag is pointed at, by digest.
   if (tenant.containerBrowser) {
     const image = tenant.containerBrowser.image ?? "vera-browser:158.0.8127.36-mcp1.10.1";
@@ -234,7 +234,7 @@ export async function runInstall({ parsed, opts, io }) {
     else await must(io, "docker", ["build", "-t", image, join(opts.imageRepo, "deploy/browser-container")], "building the browser image", { inherit: true });
   }
 
-  // 6b. the release this installation runs, and the login it reads the next one with (LOR-779) ----------------
+  // 6b. the release this installation runs, and the login it reads the next one with ----------------
   // `install.sh --release <version>` names the release and its images by digest; an install from a checkout or from tags has no version, and says none. A record written by an
   // earlier update is the better witness and is kept. The registry login is the pull token the person gave the script: kept in the credentials, 0600, so that `veractl update`
   // and the Settings area can look for and pull the next release without it being given again.
@@ -322,7 +322,7 @@ export async function startVoiceBrowsers({ io, tenant, composeArgs, log }) {
   const voiceBrowsers = Object.keys(tenant.containerBrowser?.voices ?? {});
   if (!voiceBrowsers.length) return;
   await must(io, "docker", [...composeArgs, "up", "-d"], "starting the services");
-  // The broker wants the head's service key before it starts anything (LOR-777); the installer is on the box that holds the key file.
+  // The broker wants the head's service key before it starts anything; the installer is on the box that holds the key file.
   const keyFile = process.env.BROWSER_GATE_KEY_FILE ?? (tenant.id ? browserGateKeyFile(defaultStateDir(tenant.id)) : null);
   const key = keyFile ? readBrowserGateKey(keyFile) : null;
   for (const profile of voiceBrowsers) {

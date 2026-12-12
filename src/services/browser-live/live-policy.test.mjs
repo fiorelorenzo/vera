@@ -1,4 +1,4 @@
-// LOR-601: what the live panel may photograph: the closed list as a function, and the in-page privacy read run for real.
+// What the live panel may photograph: the closed list as a function, and the in-page privacy read run for real.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
@@ -15,7 +15,7 @@ test("a host pattern matches the host, never a part of the path or the query", (
   assert.equal(denied({ url: "https://evilweb.whatsapp.com.attacker.example/", title: "" }), false, "a pattern is the whole host");
 });
 
-// LOR-746: the AWS sign-in confirmation and device-code pages show the code a developer tool uses to take over a session.
+// The AWS sign-in confirmation and device-code pages show the code a developer tool uses to take over a session.
 test("the AWS sign-in confirmation and device-code pages are never photographed", () => {
   for (const url of [
     "https://signin.aws.amazon.com/oauth?client_id=arn%3Aaws%3Asignin%3A%3A%3Adevtools%2Fcross-device",

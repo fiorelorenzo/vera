@@ -1,4 +1,4 @@
-// Which browser mount a Chrome profile is (LOR-638): the one place the two names are tied together, so every
+// Which browser mount a Chrome profile is: the one place the two names are tied together, so every
 // surface that is handed a profile name (`request_handoff`, `/handoff/<profile>`, a panel tab, a gate) asks the same
 // question about whose it is. A browser mount is an MCP server named `browser` (the profile `main`) or
 // `browser-<profile>`; the server may carry an `owner` (an email), and then the profile is that person's alone
@@ -20,7 +20,7 @@ export function mountOfProfile(tenant, profile) {
   return (tenant?.servers ?? []).find((server) => isBrowserMount(server.name) && profileOfMount(server) === profile)?.name ?? null;
 }
 
-/** The shim flag that gives a browser mount `request_handoff` and `end_handoff` for its own profile (LOR-832, `handoff-tools.mjs`). */
+/** The shim flag that gives a browser mount `request_handoff` and `end_handoff` for its own profile (`handoff-tools.mjs`). */
 export const HANDOFF_TOOLS_FLAG = "--handoff-tools";
 
 /**

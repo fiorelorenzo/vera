@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. The card a password request is answered in (LOR-672): where the owner sees what is asked (the site
+ * TENANT-ONLY. The card a password request is answered in: where the owner sees what is asked (the site
  * and the browser profile, both the escalation service's own facts, never the page's or the model's word for them)
  * and types the one value, in one step, inside the app. The push opens the app on it (`/c/new?browser=<profile>&ask=<id>`).
  *
@@ -12,7 +12,7 @@
  *   - the page the model drives is not this page: nothing here is reachable from it (the route behind it needs the
  *     signed-in session).
  *
- * Drawn on the action card's frame (LOR-997): its states (waiting with the form, working with the V in the pressed button, done, declined,
+ * Drawn on the action card's frame: its states (waiting with the form, working with the V in the pressed button, done, declined,
  * expired, failed with the field kept, what went wrong and one button to try again), its chip, its facts band and its buttons. Each
  * state keeps its own wording: sent, cancelled, expired, answered on another device.
  */

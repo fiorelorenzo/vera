@@ -294,7 +294,7 @@ function ServiceLine({
 }
 
 /**
- * The internal services (LOR-698): translation, learned skills, web research and conversation titles, one row each with the model it
+ * The internal services: translation, learned skills, web research and conversation titles, one row each with the model it
  * runs on and who pays for it. A model on an API-key provider is paid with that provider's key; on a plan, with the plan accounts given
  * to the service (the Manage panel, saved at once); titles are made inside a person's turn, so that person pays. The model is staged
  * like every other edit and reviewed in the foot bar; a service with no model is off.

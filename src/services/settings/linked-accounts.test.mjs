@@ -1,4 +1,4 @@
-// LOR-782, LOR-937: each person's own WhatsApp and Telegram. OpenWA is a stateful stand-in behind a fake `fetch` that holds a session and a key per person, the Telegram sign-in (`pair.py`) a scripted child
+// Each person's own WhatsApp and Telegram. OpenWA is a stateful stand-in behind a fake `fetch` that holds a session and a key per person, the Telegram sign-in (`pair.py`) a scripted child
 // process behind a fake `spawn`, the docker CLI a fake that answers what the service asks of it. Everything else is the real module: the settings service's own change pipeline (the account is a server
 // of a real tenant file, added and removed by `change`), the capability checks, the state machines, and the files it writes on a real directory.
 import test from "node:test";

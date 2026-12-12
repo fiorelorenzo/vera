@@ -2,7 +2,7 @@ import type { ChangeRequest } from '~/components/TenantSettings/types';
 
 /**
  * The one change the personal editor sends. The actions that ask first are the connector's `approval.ask` list, addressed by the connector's
- * index in the configuration the page read (`GET /connections` keeps `config.servers` index aligned). The voices that use it (LOR-839) are
+ * index in the configuration the page read (`GET /connections` keeps `config.servers` index aligned). The voices that use it are
  * `mounts.<name>`, which the service turns into the voices' own lists: the request never names a voice's place, a role or an owner.
  * A part left `null` is not changed.
  */

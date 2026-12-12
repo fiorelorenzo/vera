@@ -1,4 +1,4 @@
-// LOR-1148: the index's stores, `rekey` and `status`: every sealed value moves to the new key, an envelope of an old key keeps opening, and a rekey stopped half way loses nothing.
+// The index's stores, `rekey` and `status`: every sealed value moves to the new key, an envelope of an old key keeps opening, and a rekey stopped half way loses nothing.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";

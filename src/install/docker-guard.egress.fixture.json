@@ -1,6 +1,6 @@
 {
   "sidecar": {
-    "url": "/v1.54/containers/create?name=vera-agent-vera--lor-9-abc123--egress",
+    "url": "/v1.54/containers/create?name=vera-agent-vera--eng-9-abc123--egress",
     "body": {
       "Hostname": "",
       "Domainname": "",
@@ -14,7 +14,7 @@
       "Env": [
         "HOME=/tmp",
         "VERA_EGRESS_PROXY_TOKEN=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "VERA_EGRESS_RUN=LOR-9",
+        "VERA_EGRESS_RUN=ENG-9",
         "VERA_EGRESS_KEY=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
       ],
       "Cmd": [
@@ -121,7 +121,7 @@
   "connect": {
     "url": "/v1.54/networks/vera-agent-runs/connect",
     "body": {
-      "Container": "vera-agent-vera--lor-9-abc123--egress",
+      "Container": "vera-agent-vera--eng-9-abc123--egress",
       "EndpointConfig": {
         "IPAMConfig": {},
         "Links": null,
@@ -142,7 +142,7 @@
     }
   },
   "agent": {
-    "url": "/v1.54/containers/create?name=vera-agent-vera--lor-9-abc123",
+    "url": "/v1.54/containers/create?name=vera-agent-vera--eng-9-abc123",
     "body": {
       "Hostname": "",
       "Domainname": "",
@@ -155,7 +155,7 @@
       "StdinOnce": true,
       "Env": [
         "HOME=/tmp",
-        "VERA_EGRESS_PROXY=http://run:cccccccccccccccccccccccccccccccccccccccccccccccc@vera-agent-vera--lor-9-abc123--egress:3128"
+        "VERA_EGRESS_PROXY=http://run:cccccccccccccccccccccccccccccccccccccccccccccccc@vera-agent-vera--eng-9-abc123--egress:3128"
       ],
       "Cmd": [
         "node",
@@ -165,14 +165,14 @@
       ],
       "Image": "vera-worker:dev",
       "Volumes": {},
-      "WorkingDir": "/srv/vera/home/.local/state/agent-pickup/research/lor-9",
+      "WorkingDir": "/srv/vera/home/.local/state/agent-pickup/research/eng-9",
       "Entrypoint": null,
       "Labels": {
         "com.vera.agent": "true"
       },
       "HostConfig": {
         "Binds": [
-          "/srv/vera/home/.local/state/agent-pickup/research/lor-9:/srv/vera/home/.local/state/agent-pickup/research/lor-9",
+          "/srv/vera/home/.local/state/agent-pickup/research/eng-9:/srv/vera/home/.local/state/agent-pickup/research/eng-9",
           "/srv/vera/run/sockets/agents:/run/vera/agent-sockets:ro"
         ],
         "ContainerIDFile": "",

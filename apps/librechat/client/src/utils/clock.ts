@@ -30,7 +30,7 @@ export const systemLocale = (): string | undefined => {
 
 /**
  * The locale a "System" clock or week reads: the runtime's own (its region is what tells `en-GB` from `en-US`), unless the person reads
- * the app in another language than their browser's, in which case that language (LOR-729: an Italian screen on an `en-US` browser wrote
+ * the app in another language than their browser's, in which case that language (an Italian screen on an `en-US` browser wrote
  * "9:00 AM"). Only the language is compared, so a regional runtime locale of the app's own language is kept.
  */
 export const clockLocale = (

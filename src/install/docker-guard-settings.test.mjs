@@ -203,7 +203,7 @@ test("only a guard container may hold the daemon's socket, and only to run the g
   // The same body under another name is not a guard.
   const item = fixture("create vera-docker-guard");
   assert.match(refusal(judge({ ...item, url: "/v1.56/containers/create?name=vera-pages" })), /daemon's socket is mounted by the guards/);
-  // The installation's check has a guard of its own (LOR-783): the project may recreate it, with the socket, as the guard's own command.
+  // The installation's check has a guard of its own: the project may recreate it, with the socket, as the guard's own command.
   assert.equal(judge({ ...item, url: "/v1.56/containers/create?name=vera-docker-guard-monitor" }).allow, true);
   // The settings guard itself is the installer's: it is not recreated, stopped or removed by the service it confines.
   assert.match(refusal(judge({ ...item, url: "/v1.56/containers/create?name=vera-docker-guard-settings" })), /recreated by the installer/);

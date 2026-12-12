@@ -345,7 +345,7 @@ export interface IConversation extends Document {
   spec?: string;
   tags?: string[];
   chatProjectId?: string | null;
-  /** TENANT-ONLY (LOR-703): the `<provider id>/<model id>` picked for this conversation. */
+  /** TENANT-ONLY: the `<provider id>/<model id>` picked for this conversation. */
   modelOverride?: string | null;
   tools?: string[];
   maxContextTokens?: number;

@@ -1,4 +1,4 @@
-// The generic hooks the client installs for omp (LOR-932): copies (never links) of the sources in `hooks/`, recorded in the ledger so `disconnect`
+// The generic hooks the client installs for omp: copies (never links) of the sources in `hooks/`, recorded in the ledger so `disconnect`
 // removes exactly them, and never over a hook of the same name the person already has.
 import { test } from "node:test";
 import assert from "node:assert/strict";

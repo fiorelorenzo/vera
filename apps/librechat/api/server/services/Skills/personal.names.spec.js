@@ -9,7 +9,7 @@ jest.mock('mongoose', () => ({}));
 
 const { refuseDeploymentName, deploymentNameTaken } = require('./personal');
 
-describe('a personal skill name and the deployment skills (LOR-920)', () => {
+describe('a personal skill name and the deployment skills', () => {
   beforeEach(() => {
     mockSkills.length = 0;
     mockSkills.push(

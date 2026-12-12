@@ -120,7 +120,7 @@ describe('skillDeps withDeploymentSkillIds', () => {
       await withDeploymentSkillIds(['a'], { id: 'x', email });
       return mergeDeploymentSkillIds.mock.calls[0];
     };
-    // With several users the ids the ACL gives a person are narrowed to the skills they wrote (LOR-708): this person wrote none.
+    // With several users the ids the ACL gives a person are narrowed to the skills they wrote: this person wrote none.
     expect(await asked('owner@example.com')).toEqual([
       [],
       { includeOwnerOnly: true, personKey: 'x' },
@@ -135,7 +135,7 @@ describe('skillDeps withDeploymentSkillIds', () => {
     });
   });
 
-  it("asks for the signed-in person's own library skills, by the user's key and never by a body (LOR-920)", async () => {
+  it("asks for the signed-in person's own library skills, by the user's key and never by a body", async () => {
     const asked = async (user) => {
       mergeDeploymentSkillIds.mockClear();
       await withDeploymentSkillIds([], user);

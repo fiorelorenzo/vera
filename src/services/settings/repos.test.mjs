@@ -122,7 +122,7 @@ test("the list says how each repository stands from the dispatch service, and sa
   assert.deepEqual(readdirSync(down.dir).includes("repos"), false);
 });
 
-// LOR-940: repositories each person's own.
+// repositories each person's own.
 test("an administrator's add with shared: true and no roles makes an entry for every role, not a personal one", async (t) => {
   const s = await makeSettings();
   t.after(s.cleanup);

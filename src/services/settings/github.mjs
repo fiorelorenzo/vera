@@ -1,4 +1,4 @@
-// LOR-813: the installation's GitHub App, and each person's own GitHub, as the Settings service holds them.
+// The installation's GitHub App, and each person's own GitHub, as the Settings service holds them.
 //
 // One app per installation (public, so an organisation can install it), made from the Repositories area by GitHub's manifest flow: an administrator's browser posts a
 // manifest to GitHub, GitHub sends the browser back to the head with a one-time code, the head hands the code to this service and this service converts it into
@@ -35,7 +35,7 @@ export const GITHUB_TIMEOUT_MS = 10_000;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const PAGE = 100;
 const MAX_PAGES = 3;
-/** A person can reach more repositories than an installation list holds (LOR-941): pages read of each list. */
+/** A person can reach more repositories than an installation list holds: pages read of each list. */
 const REACH_PAGES = 10;
 /** How long a start is good for: a person at GitHub's page takes a minute or two. */
 export const STATE_TTL_MS = 10 * 60_000;
@@ -175,7 +175,7 @@ export function createGithub({ current, need, can, head, audit, tenantId, dir, e
   const accesses = new Map();
   /** `<host>/<owner>/<name>` -> `{ at, value }`: whether GitHub itself says the repository is public (an unauthenticated read). */
   const publics = new Map();
-  /** uid -> `{ at, promise }` of what their own GitHub says they can push to, through the app's installations (`reachable`, LOR-941). */
+  /** uid -> `{ at, promise }` of what their own GitHub says they can push to, through the app's installations (`reachable`). */
   const reachables = new Map();
   /** uid -> the refresh in flight, so two callers never spend one refresh token twice. */
   const refreshing = new Map();
@@ -674,8 +674,8 @@ export function createGithub({ current, need, can, head, audit, tenantId, dir, e
   }
 
   /**
-   * `POST /v1/github/run-token` (`access`: `read` by default, or `write`). The write token pushes, so only the dispatch service asks for it, for its own bridge that checks every ref a run pushes
-   * (LOR-1162); the read token is the one the run's agent can reach (`gh`, the credential helper's `token`): it can push and merge nothing.
+   * `POST /v1/github/run-token` (`access`: `read` by default, or `write`). The write token pushes, so only the dispatch service asks for it, for its own bridge that checks every ref a run pushes;
+   * the read token is the one the run's agent can reach (`gh`, the credential helper's `token`): it can push and merge nothing.
    */
   async function runToken(caller, body = {}) {
     const cur = await current();
@@ -800,7 +800,7 @@ export function createGithub({ current, need, can, head, audit, tenantId, dir, e
     return { githubApp: app !== null, rows };
   }
 
-  // ---- what a person can pick (LOR-941) -------------------------------------------------------------------------------
+  // ---- what a person can pick -------------------------------------------------------------------------------
 
   /** One read of GitHub as the person, renewed once on a 401: `{ answer }`, or `{ code }` when they cannot be asked as (`not_connected`, `expired`, `unreachable`). */
   async function asPerson(uid, url) {

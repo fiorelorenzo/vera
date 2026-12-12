@@ -1,4 +1,4 @@
-// A signed-in person's identity, as the head hands it to the host services (LOR-637).
+// A signed-in person's identity, as the head hands it to the host services.
 //
 // Why a signed value. The dispatch server, the escalation service, the live browser service and the
 // watcher are on loopback and sit behind one shared bearer each; none of them can tell two signed-in users

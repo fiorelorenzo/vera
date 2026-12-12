@@ -1,4 +1,4 @@
-// LOR-513: the equivalence hash and the two tables behind it.
+// The equivalence hash and the two tables behind it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { callHash, createCallBinding } from "./call-binding.mjs";

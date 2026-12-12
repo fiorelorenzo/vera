@@ -1,4 +1,4 @@
-// What a machine reads (LOR-923): its bundle and the `skills` MCP server, against a real git working copy and a real server. The
+// What a machine reads: its bundle and the `skills` MCP server, against a real git working copy and a real server. The
 // machine is the one the head's relay names; a request cannot ask for another machine's or another person's view.
 import { test } from "node:test";
 import assert from "node:assert/strict";

@@ -1,4 +1,4 @@
-// LOR-778: what a backup of a compose installation holds, as an ordered plan of groups. A group is the entries that can be read while the same
+// What a backup of a compose installation holds, as an ordered plan of groups. A group is the entries that can be read while the same
 // writers are stopped (`quiesce`): the head while its database and files are read, Hindsight while its volume is, a browser while its profile is.
 // Everything else (the credentials, the tenant, the services' state) is written whole by its writers (a temporary file and a rename, an
 // exclusive create), so it is read with the services running.

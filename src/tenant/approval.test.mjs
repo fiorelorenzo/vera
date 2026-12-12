@@ -1,4 +1,4 @@
-// LOR-1120: a person's approval settings (omp's own choices), the role's bound on them, what a run is started with, and the tenant file's words for both.
+// A person's approval settings (omp's own choices), the role's bound on them, what a run is started with, and the tenant file's words for both.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

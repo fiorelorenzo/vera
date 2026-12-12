@@ -1,4 +1,4 @@
-// LOR-1149: the one place that says whether the value of a machine key may be handed to anyone at all, whatever its grants. Settings applies it when a key is
+// The one place that says whether the value of a machine key may be handed to anyone at all, whatever its grants. Settings applies it when a key is
 // made or set; the secrets broker (`src/services/secrets-broker`), which hands the value out, applies it again at every lease, to what the tenant file says now.
 import { NEW_REF, editableRefs, managedRefs } from "./changes.mjs";
 import { refsOfPersonal } from "./personal.mjs";

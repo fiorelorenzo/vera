@@ -1,4 +1,4 @@
-// LOR-781: what the GitHub proof changes in the tenant file between `install.sh --skip-up` and the install that starts the services: it takes the memory, the
+// What the GitHub proof changes in the tenant file between `install.sh --skip-up` and the install that starts the services: it takes the memory, the
 // watch, the pages and the other services the proof does not use out of the installation (and the voice's mounts of them), and names the one host the proof's
 // GitHub stand-in answers on. Pure functions on a `yaml` Document, so the same code is run in the installation (`steps.mjs`) and tested against a scaffolded tenant.
 import { isMap } from "yaml";

@@ -183,7 +183,7 @@ const runGitHubSkillSyncOnceTermsAccepted = skipUntilTermsAccepted(
 );
 
 async function maybeRunGitHubSkillSyncForRequest(req) {
-  // TENANT-ONLY (LOR-920): the GitHub skill sync is off with the tenant layer. A person's skills are their library's, and the team's
+  // TENANT-ONLY: the GitHub skill sync is off with the tenant layer. A person's skills are their library's, and the team's
   // and the product's come from the deployment, so nothing here may write database skills, and no terms read is spent on it either.
   if (tenantActive()) {
     return false;
@@ -195,7 +195,7 @@ function initializeGitHubSkillSync(appConfig) {
   appConfigRef = appConfig;
   runner = createRunner();
   if (tenantActive()) {
-    // TENANT-ONLY (LOR-920): no scheduler, no run on startup (see `maybeRunGitHubSkillSyncForRequest`).
+    // TENANT-ONLY: no scheduler, no run on startup (see `maybeRunGitHubSkillSyncForRequest`).
     return { runner, scheduler: undefined };
   }
   scheduler = startGitHubSkillSyncScheduler({

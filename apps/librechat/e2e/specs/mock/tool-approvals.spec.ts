@@ -120,7 +120,7 @@ test.describe('tool approvals', () => {
       ]);
 
       // The card tells the person what they answered; the model reads that the person said no and it did
-      // not run, with the typed note after it (LOR-745).
+      // not run, with the typed note after it.
       await expectCompletedApprovalToolOutput(
         page,
         toolCallId,

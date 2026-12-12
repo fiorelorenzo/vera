@@ -4,7 +4,7 @@ import { rowState } from './rowState';
 import type { TranslationKeys } from '~/hooks';
 
 /**
- * What needs the person in the Connectors area (LOR-797), worst first: a connector whose last check failed, one waiting for a sign-in
+ * What needs the person in the Connectors area, worst first: a connector whose last check failed, one waiting for a sign-in
  * or a key. Each item names its row and carries the way to it. It reads what the page already
  * holds (the last check the service kept, the key's state, the linked list), so it never makes a call of its own and never says
  * "all is well": with nothing to say the strip is absent.

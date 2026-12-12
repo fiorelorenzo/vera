@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Quick prompts").
  *
- * What the new chat screen is shown (LOR-762), from the person's one document and the tenant's fixed prompts:
+ * What the new chat screen is shown, from the person's one document and the tenant's fixed prompts:
  *
  *   - a person who cleared their suggestions sees none;
  *   - a set is shown up to 7 days after it was computed (a quiet person's last set is still right) and dropped after, with no marker
@@ -9,8 +9,8 @@
  *   - a prompt about a run that is no longer open, or a schedule that is gone or stopped, is left out, from a cheap check on its id
  *     when the screen reads, not by waiting for the next job;
  *   - a follow-up whose conversation is gone, or moved on after the set was written (the person already took it further), is left
- *     out the same way (LOR-973);
- *   - a prompt of a kind this version does not draw (a set written before LOR-973) is left out until the job writes the next one;
+ *     out the same way;
+ *   - a prompt of a kind this version does not draw (a set written by an earlier version) is left out until the job writes the next one;
  *   - never more than the setting's maximum, even if the setting was lowered after the set was written;
  *   - a person with no conversation at all sees the tenant's fixed prompts (`quickPrompts.fallback`); a person with history and no set
  *     yet sees none, because a fixed prompt would read as a menu to someone who has a past.

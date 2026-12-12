@@ -17,15 +17,15 @@ test("the environment turns the isolation on only when the compose service names
   assert.equal(agentContainerFromEnv({}, "t"), null);
   assert.equal(agentContainerFromEnv({ VERA_AGENT_IMAGE: "i" }, "t"), null);
   assert.deepEqual(agentContainerFromEnv({ VERA_AGENT_IMAGE: "i", VERA_AGENT_NETWORK: "n" }, "t"), { image: "i", network: "n", tenantId: "t" });
-  // LOR-1170: a route-out network named is what puts a run behind its egress sidecar: `network` is then the internal one.
+  // A route-out network named is what puts a run behind its egress sidecar: `network` is then the internal one.
   assert.deepEqual(agentContainerFromEnv({ VERA_AGENT_IMAGE: "i", VERA_AGENT_NETWORK: "n", VERA_AGENT_EGRESS_NETWORK: "out", VERA_AGENT_SOCKETS: "/s" }, "t"), { image: "i", network: "n", tenantId: "t", sockets: "/s", egress: { network: "out" } });
 });
 
-test("an agent with an egress proxy is given its address by name, the resolver that routes nowhere, and is on the one network it was named (LOR-1170)", () => {
+test("an agent with an egress proxy is given its address by name, the resolver that routes nowhere, and is on the one network it was named", () => {
   const w = worktree();
   try {
-    const proxy = `http://run:${"d".repeat(48)}@vera-agent-vera--lor-9-abc123--egress:3128`;
-    const out = containerLaunch({ command: "omp", args: [], env: {} }, { container: { ...container, network: "vera-agent-runs", egress: { network: "vera-agents", proxy } }, cwd: w.wt, identifier: "LOR-9", rand: () => "abc123" });
+    const proxy = `http://run:${"d".repeat(48)}@vera-agent-vera--eng-9-abc123--egress:3128`;
+    const out = containerLaunch({ command: "omp", args: [], env: {} }, { container: { ...container, network: "vera-agent-runs", egress: { network: "vera-agents", proxy } }, cwd: w.wt, identifier: "ENG-9", rand: () => "abc123" });
     const a = out.args;
     const at = (flag) => a[a.indexOf(flag) + 1];
     assert.equal(at("--network"), "vera-agent-runs", "the internal network, never the route-out one");
@@ -34,7 +34,7 @@ test("an agent with an egress proxy is given its address by name, the resolver t
     assert.ok(!a.join(" ").includes("dddd"), "the token is in the docker CLI's environment, not an argument");
     assert.equal(out.env.VERA_EGRESS_PROXY, proxy);
     // Without a proxy nothing of it is there.
-    const plain = containerLaunch({ command: "omp", args: [], env: {} }, { container, cwd: w.wt, identifier: "LOR-9", rand: () => "abc123" });
+    const plain = containerLaunch({ command: "omp", args: [], env: {} }, { container, cwd: w.wt, identifier: "ENG-9", rand: () => "abc123" });
     assert.ok(!plain.args.includes("--dns") && !plain.args.includes("VERA_EGRESS_PROXY"));
     assert.equal(plain.env.VERA_EGRESS_PROXY, undefined);
   } finally { rmSync(w.dir, { recursive: true, force: true }); }
@@ -45,18 +45,18 @@ test("the agent's container has its own network, no capability, a read-only root
   try {
     const out = containerLaunch(
       { command: "/usr/local/bin/node", args: ["/opt/vera/agent.mjs", "--rpc"], env: { OMP_AUTH_BROKER_ACCOUNT_POOL_FILE: "/x", PATH: "/evil" } },
-      { container, cwd: w.wt, identifier: "LOR-9", skills: {}, rand: () => "abc123" },
+      { container, cwd: w.wt, identifier: "ENG-9", skills: {}, rand: () => "abc123" },
     );
     assert.equal(out.command, "docker");
     const a = out.args;
     const at = (flag) => a[a.indexOf(flag) + 1];
     assert.equal(a[0], "run");
     assert.ok(a.includes("-i") && a.includes("--rm") && a.includes("--init"));
-    assert.equal(at("--name"), "vera-agent-vera--lor-9-abc123");
+    assert.equal(at("--name"), "vera-agent-vera--eng-9-abc123");
     assert.equal(at("--network"), "vera-agents");
     assert.equal(at("--user"), "1000:1000");
     assert.equal(at("--cap-drop"), "ALL");
-    // LOR-822: the user namespaces and the mounts a sandbox inside the container makes (seccomp profile by its file, AppArmor off), on top of no new privileges, and nothing else of the confinement relaxed.
+    // The user namespaces and the mounts a sandbox inside the container makes (seccomp profile by its file, AppArmor off), on top of no new privileges, and nothing else of the confinement relaxed.
     assert.deepEqual(a.flatMap((x, i) => (x === "--security-opt" ? [a[i + 1]] : [])), ["no-new-privileges:true", `seccomp=${AGENT_SECCOMP_FILE}`, "apparmor=unconfined"]);
     assert.ok(!a.includes("--cap-add") && !a.includes("--privileged") && !a.some((x) => String(x).startsWith("--userns")));
     assert.ok(a.includes("--read-only"));
@@ -91,19 +91,19 @@ test("a run's staged omp directory is mounted read-only into its own container; 
   const w = worktree();
   try {
     const stage = join(w.dir, "stage");
-    const own = join(stage, "dispatch-lor-9.omp-agent");
-    const other = join(stage, "dispatch-lor-10.omp-agent");
+    const own = join(stage, "dispatch-eng-9.omp-agent");
+    const other = join(stage, "dispatch-eng-10.omp-agent");
     mkdirSync(own, { recursive: true });
     mkdirSync(other, { recursive: true });
     const launch = { command: "omp", args: ["--mode", "rpc"], env: {} };
-    const a = containerLaunch(launch, { container, cwd: w.wt, identifier: "LOR-9", ompDir: own }).args;
+    const a = containerLaunch(launch, { container, cwd: w.wt, identifier: "ENG-9", ompDir: own }).args;
     const mounts = a.flatMap((x, i) => (x === "-v" ? [a[i + 1]] : []));
     assert.ok(mounts.includes(`${own}:${own}:ro`));
     assert.ok(!mounts.some((m) => m.includes(other)) && !mounts.some((m) => m.startsWith(`${stage}:`)), "nothing else of the stage directory");
-    assert.throws(() => containerLaunch(launch, { container, cwd: w.wt, identifier: "LOR-9", ompDir: other }), /not the omp directory staged for this run/);
-    assert.throws(() => containerLaunch(launch, { container, cwd: w.wt, identifier: "LOR-9", ompDir: stage }), /not the omp directory staged/);
-    assert.equal(runSlug("LOR-9"), "lor-9");
-    assert.equal(containerLaunch(launch, { container, cwd: w.wt, identifier: "LOR-9" }).args.some((x) => String(x).includes("omp-agent")), false, "a run with no memory mounts none");
+    assert.throws(() => containerLaunch(launch, { container, cwd: w.wt, identifier: "ENG-9", ompDir: other }), /not the omp directory staged for this run/);
+    assert.throws(() => containerLaunch(launch, { container, cwd: w.wt, identifier: "ENG-9", ompDir: stage }), /not the omp directory staged/);
+    assert.equal(runSlug("ENG-9"), "eng-9");
+    assert.equal(containerLaunch(launch, { container, cwd: w.wt, identifier: "ENG-9" }).args.some((x) => String(x).includes("omp-agent")), false, "a run with no memory mounts none");
   } finally { rmSync(w.dir, { recursive: true, force: true }); }
 });
 
@@ -116,24 +116,24 @@ test("only omp's /tmp may hold code to run: it unpacks its native addon there an
   } finally { rmSync(w.dir, { recursive: true, force: true }); }
 });
 
-test("the socket directory comes from the compose service's environment, and the container is given that one directory read-only and starts the forwarders before the agent (LOR-816)", () => {
+test("the socket directory comes from the compose service's environment, and the container is given that one directory read-only and starts the forwarders before the agent", () => {
   const env = { VERA_AGENT_IMAGE: "i", VERA_AGENT_NETWORK: "n", VERA_AGENT_SOCKETS: "/srv/vera/run/sockets/agents" };
   assert.deepEqual(agentContainerFromEnv(env, "t"), { image: "i", network: "n", tenantId: "t", sockets: "/srv/vera/run/sockets/agents" });
   const w = worktree();
   try {
     const sockets = "/srv/vera/run/sockets/agents";
-    const a = containerLaunch({ command: "omp", args: ["--x"], env: {} }, { container: { ...container, sockets }, cwd: w.wt, identifier: "LOR-9", rand: () => "abc123" }).args;
+    const a = containerLaunch({ command: "omp", args: ["--x"], env: {} }, { container: { ...container, sockets }, cwd: w.wt, identifier: "ENG-9", rand: () => "abc123" }).args;
     const mounts = a.flatMap((x, i) => (x === "-v" ? [a[i + 1]] : []));
     assert.ok(mounts.includes(`${sockets}:/run/vera/agent-sockets:ro`), "the one directory of sockets, read-only, at the fixed path the forwarder looks in");
     assert.equal(mounts.filter((m) => m.includes("/run/")).length, 1, "nothing else of the host's run directory");
     assert.deepEqual(a.slice(a.indexOf("--") + 1), ["vera-worker:dev", "node", "/opt/vera/src/agents/agent-entry.mjs", "omp", "--x"]);
     assert.ok(!a.join(" ").includes("172.30"), "no address of the host or of a bridge");
     // An install without sockets (nothing of this change reaches it) runs the agent as before.
-    assert.deepEqual(containerLaunch({ command: "c", args: [], env: {} }, { container, cwd: w.wt, identifier: "LOR-9" }).args.slice(-3), ["--", "vera-worker:dev", "c"]);
+    assert.deepEqual(containerLaunch({ command: "c", args: [], env: {} }, { container, cwd: w.wt, identifier: "ENG-9" }).args.slice(-3), ["--", "vera-worker:dev", "c"]);
   } finally { rmSync(w.dir, { recursive: true, force: true }); }
 });
 
-test("a research run is given its scratch directory and no git mount: it has no repository, so no record of a git directory (LOR-817)", () => {
+test("a research run is given its scratch directory and no git mount: it has no repository, so no record of a git directory", () => {
   const scratch = mkdtempSync(join(tmpdir(), "research-"));
   try {
     const launch = { command: "omp", args: [], env: {} };
@@ -159,7 +159,7 @@ test("the seccomp profile is Docker's default plus the namespace calls bubblewra
   assert.equal(sent[2], "apparmor=unconfined");
 });
 
-test("no path where a credential or the installation's state lives is in a run's container, and no directory above one: a script the agent writes finds nothing of them to read (LOR-1162)", () => {
+test("no path where a credential or the installation's state lives is in a run's container, and no directory above one: a script the agent writes finds nothing of them to read", () => {
   const home = mkdtempSync(join(tmpdir(), "agent-home-"));
   try {
     const places = CREDENTIAL_PLACES.map((place) => join(home, place));
@@ -168,11 +168,11 @@ test("no path where a credential or the installation's state lives is in a run's
     const w = worktree();
     const staged = join(home, ".cache", "tmp");
     mkdirSync(staged, { recursive: true });
-    const gate = join(staged, "dispatch-lor-9.omp-gate.mjs");
-    const overlay = join(staged, "dispatch-lor-9.omp-settings.yml");
+    const gate = join(staged, "dispatch-eng-9.omp-gate.mjs");
+    const overlay = join(staged, "dispatch-eng-9.omp-settings.yml");
     writeFileSync(gate, "export default () => {}\n");
     writeFileSync(overlay, "mcp: {}\n");
-    const out = containerLaunch({ command: "omp", args: ["--mode", "rpc-ui"], env: {} }, { container: { ...container, sockets: join(home, ".local", "run", "sockets", "agents") }, cwd: w.wt, identifier: "LOR-9", skills: { ompConfig: overlay }, ompGate: gate, rand: () => "abc123" });
+    const out = containerLaunch({ command: "omp", args: ["--mode", "rpc-ui"], env: {} }, { container: { ...container, sockets: join(home, ".local", "run", "sockets", "agents") }, cwd: w.wt, identifier: "ENG-9", skills: { ompConfig: overlay }, ompGate: gate, rand: () => "abc123" });
     const mounts = out.args.flatMap((x, i) => (out.args[i - 1] === "-v" ? [x.split(":")[0]] : []));
     assert.ok(mounts.length >= 3, `the worktree, its repository and what was staged are mounted: ${mounts.join(", ")}`);
     for (const mount of mounts) {

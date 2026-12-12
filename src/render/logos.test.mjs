@@ -1,4 +1,4 @@
-// LOR-785: where a logo may come from and what a fetch may do. A real HTTP server on loopback stands in for every site and every
+// Where a logo may come from and what a fetch may do. A real HTTP server on loopback stands in for every site and every
 // connector; the address policy is not bypassed: the resolver is injected, the transport (`https.request`'s stand-in) first asks the
 // request's own `lookup` (what the socket does) and only then reaches the stand-in server, so a refusal shows as "the server saw nothing".
 import test from "node:test";

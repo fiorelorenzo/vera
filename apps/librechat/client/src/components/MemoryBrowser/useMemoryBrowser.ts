@@ -147,7 +147,7 @@ const ITEMS_URL = `${apiBaseUrl()}/api/memory-browser/items`;
 type Removed = { id: string; archive: MemoryArchive; state: 'invalidated' | 'valid' };
 
 /**
- * Removing a memory is the memory gate's invalidation, never a delete (LOR-1077), and putting it back is the same call the other way: this is
+ * Removing a memory is the memory gate's invalidation, never a delete, and putting it back is the same call the other way: this is
  * what the Annulla of the page does. Both refetch the lists, whose totals change.
  */
 export function useMemoryRemoval(archive: MemoryArchive) {

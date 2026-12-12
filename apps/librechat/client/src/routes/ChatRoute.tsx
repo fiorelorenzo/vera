@@ -186,7 +186,7 @@ export default function ChatRoute() {
         queryParams[key] = value;
       }
     });
-    // TENANT-ONLY (LOR-761): with the voice picker off a link cannot start a chat on another voice, which the head would refuse.
+    // TENANT-ONLY: with the voice picker off a link cannot start a chat on another voice, which the head would refuse.
     if (startupConfig?.voicePicker === false) {
       delete queryParams.spec;
     }

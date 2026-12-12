@@ -1,4 +1,4 @@
-// What omp, the one coding agent, needs for a run (LOR-730): the worker image it runs from and an account to spend, read from the installation's own environment and the pool's answer
+// What omp, the one coding agent, needs for a run: the worker image it runs from and an account to spend, read from the installation's own environment and the pool's answer
 // for the person (`ompState`). No agent is started and no model is called, so this is cheap enough for every reservation. Whether an account still works is not known here: the
 // agent's own answer is, and a run that ended on it (`needs-login`, `run-events.mjs`) says so on its record.
 import { NOT_SIGNED_IN_MESSAGE } from "./harnesses.mjs";
@@ -18,9 +18,9 @@ const KEY_VARIABLES = ["ANTHROPIC_API_KEY", "ANTHROPIC_OAUTH_TOKEN", "OPENAI_API
 /**
  * The state of omp for one person.
  *
- * `poolHeld` is which plans of the subscription pool the person holds a usable account of, `{ claude: boolean, codex: boolean }` (LOR-811): omp spends them through the agents' relay
+ * `poolHeld` is which plans of the subscription pool the person holds a usable account of, `{ claude: boolean, codex: boolean }`: omp spends them through the agents' relay
  * (`src/services/dispatch/agent-relay.mjs`), so it is signed in for them when they hold a usable account of either plan or the installation gave it a key. Absent, the installation does not serve its agents
- * from the pool (the subscription proxy is off) and omp runs on the installation's keys alone. `poolHeld.unavailable` is a sentence naming the account the person holds that is not usable right now, given when they hold none usable but do hold one that is not working (LOR-823). `image` is whether the worker image is configured: without it no run can start.
+ * from the pool (the subscription proxy is off) and omp runs on the installation's keys alone. `poolHeld.unavailable` is a sentence naming the account the person holds that is not usable right now, given when they hold none usable but do hold one that is not working. `image` is whether the worker image is configured: without it no run can start.
  * @param {{ env?: Record<string, string|undefined>, image: boolean, poolHeld?: { claude: boolean, codex: boolean, unavailable?: string } }} options
  * @returns {AgentState}
  */

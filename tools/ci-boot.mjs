@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // `node tools/ci-boot.mjs --tenant <id> [--base <image>] [--api-port <n>]
-// [--break render] [--keep]` (LOR-416): the body of the CI job
-// `production image boots and serves`, on the one way Vera runs, the compose installation (LOR-1126).
-// The problem LOR-416 names is real even though its citation is not: the issue credits an
+// [--break render] [--keep]`: the body of the CI job
+// `production image boots and serves`, on the one way Vera runs, the compose installation.
+// The problem the job answers is real even though its citation was not: the request credited an
 // "AGENTS.md CI rule" about a second job booting the artifact, and no such sentence existed
 // in AGENTS.md before this change (the file names the job now). What does exist is the
 // incident `docs/overlay.md` records: `index.html.gz` inside the image running on the live
@@ -298,7 +298,7 @@ export function log(line) {
  *     least fake thing here. A `brand/*.svg` a voice's avatar or the tenant's mark names gets a
  *     placeholder at that exact relative path, which keeps the `logo` branch of the avatar
  *     generator running: this job proves the pipeline renders and serves whatever the generator
- *     produces, and the real marks are LOR-409's screenshot acceptance, not this one's. */
+ *     produces, and the real marks are the screenshot acceptance's, not this one's. */
 export function materializeTenantDir({ fixturePath, tenantDir }) {
   const tenant = parseYaml(readFileSync(fixturePath, "utf8"));
   tenant.features = { ...tenant.features, meilisearch: true };
@@ -343,7 +343,7 @@ const PLACEHOLDER_LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0
 /** A copy of `deploy/compose/librechat.env.tmpl` with the first line starting `prefix`
  * removed: the negative control needs a broken render without editing the shipped template.
  * `APP_TITLE` is the line whose absence changes a served surface rather than only a string in
- * a file, which is the shape LOR-416's acceptance names: `/api/config` then answers
+ * a file, which is the shape the acceptance names: `/api/config` then answers
  * `appTitle: "LibreChat"`, the fork's own fallback (`api/server/routes/config.js:74` at
  * `product`), which `expectAppTitle` catches. */
 export function renderTemplateWithoutLine({ templatePath, outPath, prefix }) {
@@ -436,7 +436,7 @@ export function patchLibrechatYaml(text, { origin, keepServers = false, withoutM
  * with is the one this run gives it; `assertServedArtifact` supplies the half an env var
  * cannot: that the running container is the image just built, started after the build. */
 export function composeOverlayYaml({ project, apiPort, stamp }) {
-  return `# Written by tools/ci-boot.mjs for one boot of the LOR-416 CI job. Not a
+  return `# Written by tools/ci-boot.mjs for one boot of the ENG-416 CI job. Not a
 # template: this file is layered on deploy/compose/compose.yml with two -f flags, which keeps
 # the real compose file the thing under test. See ci-boot.mjs's header for what each line
 # substitutes and why.
@@ -586,7 +586,7 @@ async function buildOverlay({ tenant, tenantDir, stageDir, base, runId }) {
   // that land at `build/legal/`.
   renderLegal(tenant, tenantDir, buildRoot);
   for (const file of OVERLAY_SOURCES) cpSync(join(OVERLAY_DIR, file), join(stageDir, file));
-  // LOR-766: the browser guard and the pinned MCP packages the Dockerfile COPYs, staged the way build.mjs stages them.
+  // The browser guard and the pinned MCP packages the Dockerfile COPYs, staged the way build.mjs stages them.
   stageBrowserGuard(buildRoot, REPO_ROOT);
   stageConnect(buildRoot, REPO_ROOT);
   stageMcpPackages(stageDir, OVERLAY_DIR);
@@ -718,7 +718,7 @@ async function runBootCheckInner({ tenant: tenantId, base, break: breakWhat }, b
   let envText;
   if (breakWhat === "render") {
     // The negative control: `--break render` must fail the JOB, not merely print something
-    // odd, and the failure LOR-416's acceptance names is a missing `APP_TITLE`.
+    // odd, and the failure the acceptance names is a missing `APP_TITLE`.
     const brokenTemplate = join(runDir, "librechat.env.tmpl");
     const line = renderTemplateWithoutLine({ templatePath: DEFAULT_TEMPLATE_PATH, outPath: brokenTemplate, prefix: "APP_TITLE=" });
     log(`--break render: line ${line} of ${DEFAULT_TEMPLATE_PATH.replace(`${REPO_ROOT}/`, "")} removed for this run only`);

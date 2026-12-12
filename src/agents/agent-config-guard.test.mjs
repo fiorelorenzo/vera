@@ -26,7 +26,7 @@ test("a branch that changes no agent configuration finds none, whatever else it 
     put(f.wt, "src/a.js", "1\n");
     commit(f.wt, "add a", "src/a.js");
     put(f.wt, "src/untracked.js", "x\n");
-    const found = agentConfigChanges(f.wt, { branch: "lor/lor-9" });
+    const found = agentConfigChanges(f.wt, { branch: "lor/eng-9" });
     assert.deepEqual(found.files, []);
     assert.equal(found.base.ref, "refs/heads/main", "no remote here: the local main is the base");
   } finally { rmSync(f.dir, { recursive: true, force: true }); }
@@ -40,13 +40,13 @@ test("committed, staged, edited and untracked agent configuration are all found,
     put(f.wt, ".claude/settings.json", "{}\n");
     put(f.wt, "pkg/.codex/config.toml", "x = 1\n");
     put(f.wt, "src/a.js", "1\n");
-    const first = agentConfigChanges(f.wt, { branch: "lor/lor-9" });
+    const first = agentConfigChanges(f.wt, { branch: "lor/eng-9" });
     assert.deepEqual(first.files, [".claude/settings.json", ".mcp.json", "pkg/.codex/config.toml"]);
-    assert.equal(agentConfigChanges(f.wt, { branch: "lor/lor-9" }).fingerprint, first.fingerprint, "the same content is the same fingerprint");
+    assert.equal(agentConfigChanges(f.wt, { branch: "lor/eng-9" }).fingerprint, first.fingerprint, "the same content is the same fingerprint");
     put(f.wt, ".claude/settings.json", '{"hooks":{}}\n');
-    assert.notEqual(agentConfigChanges(f.wt, { branch: "lor/lor-9" }).fingerprint, first.fingerprint, "an answer is for the content it was given for");
+    assert.notEqual(agentConfigChanges(f.wt, { branch: "lor/eng-9" }).fingerprint, first.fingerprint, "an answer is for the content it was given for");
     rmSync(join(f.wt, ".claude"), { recursive: true });
-    assert.deepEqual(agentConfigChanges(f.wt, { branch: "lor/lor-9" }).files, [".mcp.json", "pkg/.codex/config.toml"], "a file that is gone is not published");
+    assert.deepEqual(agentConfigChanges(f.wt, { branch: "lor/eng-9" }).files, [".mcp.json", "pkg/.codex/config.toml"], "a file that is gone is not published");
   } finally { rmSync(f.dir, { recursive: true, force: true }); }
 });
 
@@ -56,12 +56,12 @@ test("what an earlier push already published is not asked about again", () => {
     put(f.wt, ".mcp.json", "{}\n");
     commit(f.wt, "add the servers", ".mcp.json");
     // The run's branch exists on the remote, at this commit.
-    git(f.wt, "update-ref", "refs/remotes/origin/lor/lor-9", "HEAD");
+    git(f.wt, "update-ref", "refs/remotes/origin/lor/eng-9", "HEAD");
     put(f.wt, "src/a.js", "1\n");
     commit(f.wt, "add a", "src/a.js");
-    assert.deepEqual(agentConfigChanges(f.wt, { branch: "lor/lor-9" }).files, []);
+    assert.deepEqual(agentConfigChanges(f.wt, { branch: "lor/eng-9" }).files, []);
     put(f.wt, ".mcp.json", '{"changed":true}\n');
-    assert.deepEqual(agentConfigChanges(f.wt, { branch: "lor/lor-9" }).files, [".mcp.json"], "a new edit of it is");
+    assert.deepEqual(agentConfigChanges(f.wt, { branch: "lor/eng-9" }).files, [".mcp.json"], "a new edit of it is");
   } finally { rmSync(f.dir, { recursive: true, force: true }); }
 });
 
@@ -76,12 +76,12 @@ test("dropping takes the configuration out of the branch and out of the tree, an
     commit(f.wt, "add b and the config", ".mcp.json", ".claude/settings.json", "src/b.js");
     put(f.wt, ".gemini/settings.json", "{}\n"); // untracked
     put(f.wt, "src/c.js", "3\n"); // untracked, not configuration: stays
-    const found = agentConfigChanges(f.wt, { branch: "lor/lor-9" });
+    const found = agentConfigChanges(f.wt, { branch: "lor/eng-9" });
     assert.deepEqual(found.files, [".claude/settings.json", ".gemini/settings.json", ".mcp.json"]);
 
     const out = dropAgentConfigChanges(f.wt, found);
     assert.equal(out.squashed, 2);
-    assert.deepEqual(agentConfigChanges(f.wt, { branch: "lor/lor-9" }).files, []);
+    assert.deepEqual(agentConfigChanges(f.wt, { branch: "lor/eng-9" }).files, []);
     for (const gone of [".mcp.json", ".claude/settings.json", ".gemini/settings.json"]) assert.equal(existsSync(join(f.wt, gone)), false, gone);
     assert.equal(readFileSync(join(f.wt, "src/b.js"), "utf8"), "2\n");
     assert.equal(readFileSync(join(f.wt, "src/c.js"), "utf8"), "3\n", "an untracked file that is not configuration is left as it was");
@@ -101,7 +101,7 @@ test("dropping puts back the version of a file the base has, and commits nothing
     commit(f.wt, "the base has servers", ".mcp.json");
     git(f.repo, "update-ref", "refs/heads/main", git(f.wt, "rev-parse", "HEAD").trim());
     put(f.wt, ".mcp.json", '{"agent":true}\n');
-    const found = agentConfigChanges(f.wt, { branch: "lor/lor-9" });
+    const found = agentConfigChanges(f.wt, { branch: "lor/eng-9" });
     assert.deepEqual(found.files, [".mcp.json"]);
     assert.equal(dropAgentConfigChanges(f.wt, found).squashed, 0, "nothing was committed: no commit is made");
     assert.equal(readFileSync(join(f.wt, ".mcp.json"), "utf8"), '{"base":true}\n');

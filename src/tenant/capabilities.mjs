@@ -1,4 +1,4 @@
-// Who may do what on an installation (LOR-639): the closed list of product capabilities and the one
+// Who may do what on an installation: the closed list of product capabilities and the one
 // function every surface asks, `can(tenant, who, capability)`.
 //
 // A person is known by their email, taken from the signed identity the head sends (`identity.mjs`). Their
@@ -7,7 +7,7 @@
 //
 //   - the installation's owner (`access.owner`) and the members of the role marked `admin: true` are
 //     administrators: every capability, every voice, every connector, except those that belong to one person
-//     (`voices[].owner`, `servers[].owner`, LOR-1122), which are that person's alone, administrators included;
+//     (`voices[].owner`, `servers[].owner`), which are that person's alone, administrators included;
 //   - a member of a declared role (`roles[].members`) holds that role's `grants`, `voices`, `connectors`;
 //   - everyone else holds the built-in member role (`access.member`), whose default grants are none.
 //
@@ -22,19 +22,19 @@
 //   users.manage       change who holds which role
 //   dispatch.use       start workers, see and answer one's own runs and questions
 //   browser.use        use one's own browser profiles, their panel and "take control"
-//   skills.create      write personal skills in the head's own skills page (LOR-708); a personal skill is its author's alone
-//   connectors.add_supported  add a connector from the catalog of supported ones (LOR-770); the connector is what the catalog lists, nothing else
-//   connectors.add_custom     add a connector by its address (LOR-770), one the catalog does not list
-//   browsers.add       make a new, empty browser profile (LOR-770)
-//   repositories.add   add a repository of one's own (LOR-940); held by `dispatch.use`
-//   secrets.write      name a machine key, grant it to machines and set its value (LOR-975); a machine reads one only through its grant, never by this capability
+//   skills.create      write personal skills in the head's own skills page; a personal skill is its author's alone
+//   connectors.add_supported  add a connector from the catalog of supported ones; the connector is what the catalog lists, nothing else
+//   connectors.add_custom     add a connector by its address, one the catalog does not list
+//   browsers.add       make a new, empty browser profile
+//   repositories.add   add a repository of one's own; held by `dispatch.use`
+//   secrets.write      name a machine key, grant it to machines and set its value; a machine reads one only through its grant, never by this capability
 //
-// The three additions (LOR-770) are held per role like the rest, and today's grants already hold them, so nobody loses what they can do
+// The three additions are held per role like the rest, and today's grants already hold them, so nobody loses what they can do
 // (`IMPLIED`): `settings.write` holds all three (whoever may change the connectors may add one) and `browser.use` holds `browsers.add` (a person who
 // uses their own browser profiles has always made them). A role that holds one of the three alone (a supported connector but not a custom one)
 // can do that addition and nothing else of `settings.write`: the Settings service checks each addition against it (`src/services/settings`).
 //
-// A second, independent axis (LOR-696) is what a person SEES of Vera: the sections of the rail (`SECTIONS` below). A role
+// A second, independent axis is what a person SEES of Vera: the sections of the rail (`SECTIONS` below). A role
 // carries `sections` (the built-in member role too: `access.member.sections`); unset, a person sees every section, which is
 // what every person saw before the list existed, so an installation that never names one changes nothing. The owner and the
 // members of the admin role see every section. `agents` (the person's own agents in the head's builder) is the one section
@@ -54,11 +54,11 @@ import { parseRepoUrl } from "./repo-url.mjs";
 
 export const CAPABILITIES = Object.freeze(["settings.read", "settings.write", "credentials.write", "users.manage", "dispatch.use", "browser.use", "skills.create", "connectors.add_supported", "connectors.add_custom", "browsers.add", "repositories.add", "secrets.write"]);
 
-/** What a grant holds besides itself (LOR-770): the additions that `settings.write` and `browser.use` already allowed before they were capabilities of their own. */
+/** What a grant holds besides itself: the additions that `settings.write` and `browser.use` already allowed before they were capabilities of their own. */
 export const IMPLIED = Object.freeze({
   "settings.write": Object.freeze(["connectors.add_supported", "connectors.add_custom", "browsers.add"]),
   "browser.use": Object.freeze(["browsers.add"]),
-  // LOR-940: whoever may start a run on a repository may add their own.
+  // whoever may start a run on a repository may add their own.
   "dispatch.use": Object.freeze(["repositories.add"]),
 });
 
@@ -100,7 +100,7 @@ export function roleOf(tenant, who) {
 const listOf = (value) => (Array.isArray(value) && value.length > 0 ? value : [ALL]);
 
 /**
- * Whether `who` sees the voice picker (LOR-761): the `voicePicker` switch of the declared role that lists their email (an
+ * Whether `who` sees the voice picker: the `voicePicker` switch of the declared role that lists their email (an
  * administrator's included: the owner, who is an administrator whatever any role says, still follows the role that lists them,
  * which is how the owner keeps the picker for themself with the others' off), else the built-in member role's. Off (the
  * default) is no picker and a new chat on the default voice.
@@ -113,10 +113,10 @@ function pickerOf(tenant, who) {
 
 /**
  * What a person holds: `{ email, role, kind, grants: Set<string>, voices: string[], connectors: string[], models: string[], voicePicker: boolean, approval: { maxMode, allowPatterns } }`.
- * `voices` and `connectors` are `["*"]` for everything, else the ids and server names allowed. `models` (LOR-699) is the model
+ * `voices` and `connectors` are `["*"]` for everything, else the ids and server names allowed. `models` is the model
  * references (`<provider id>/<model id>`) the person may pick besides their voice's own: `["*"]` for an administrator, else
- * the role's list, which is empty (the voice's own model only) when it names none. `voicePicker` (LOR-761) is whether they see the
- * voice picker: a switch of their role, off by default, for an administrator too. `approval` (LOR-1120) is what their role leaves of how their assignments ask for approval
+ * the role's list, which is empty (the voice's own model only) when it names none. `voicePicker` is whether they see the
+ * voice picker: a switch of their role, off by default, for an administrator too. `approval` is what their role leaves of how their assignments ask for approval
  * (`approval.mjs`): `maxMode` is the most permissive approval mode they may pick (null: any) and `allowPatterns` whether they may name commands that never ask; an administrator holds no bound.
  */
 export function accessOf(tenant, who) {
@@ -136,11 +136,11 @@ export const canPickVoice = (tenant, who) => accessOf(tenant, who).voicePicker;
 export const modelsOf = (tenant, who) => accessOf(tenant, who).models;
 
 /**
- * Whether `who` is offered the repository `name` (LOR-781): a repository an administrator added from Settings may be offered to chosen roles only
+ * Whether `who` is offered the repository `name`: a repository an administrator added from Settings may be offered to chosen roles only
  * (`dispatch.repos[].roles`: a declared role's name, or `member`); every other repository, and every repository with no such list, is offered to everyone,
  * and an administrator is offered all of them. `who: null` is the host itself (the command line).
  *
- * LOR-940: a personal repository (`dispatch.repos[].owners`) is offered to its owners only, an administrator included. A folder whose name is in
+ * A personal repository (`dispatch.repos[].owners`) is offered to its owners only, an administrator included. A folder whose name is in
  * `leaving` (the dispatch service is removing it: its entry is gone, or its last owner left) is offered to nobody until it is gone.
  */
 export function canUseRepo(tenant, who, name, { leaving = new Set() } = {}) {
@@ -178,7 +178,7 @@ const ownerOf = (entry) => normalizeEmail(entry?.owner) || null;
 export const voiceOwner = (tenant, voiceId) => ownerOf((tenant?.voices ?? []).find((voice) => voice.id === voiceId));
 
 /**
- * Whether `who` may talk to the voice `voiceId` (LOR-1122): a voice with an owner (`voices[].owner`) is that person's alone, the
+ * Whether `who` may talk to the voice `voiceId`: a voice with an owner (`voices[].owner`) is that person's alone, the
  * installation's owner and every administrator included; any other voice is held by the roles whose `voices` list it.
  */
 export function canUseVoice(tenant, who, voiceId) {
@@ -205,7 +205,7 @@ export function canUseConnector(tenant, who, serverName) {
 export const WEB_CONNECTOR = "websearch";
 
 /**
- * Whether a role (or `access.member`, `source`) may use the model's own web search (LOR-721). The head gates a provider's native search
+ * Whether a role (or `access.member`, `source`) may use the model's own web search. The head gates a provider's native search
  * tool by the role's `WEB_SEARCH.USE` bit, not by the MCP mount, so the bit follows what the web already was: a connector. A role that
  * lists the websearch connector, or lists none (every connector), holds it.
  */
@@ -217,11 +217,11 @@ export function gateAllows(tenant, who, gate) {
   return gate.section === undefined || canSee(tenant, who, gate.section);
 }
 
-// ---- what a person sees of Vera (LOR-696) ----------------------------------------------------------------------------
+// ---- what a person sees of Vera ----------------------------------------------------------------------------
 
 /**
  * The sections of the rail a role can be given, in the order a person reads them. `agents` is a person's own agents in the
- * head's builder (only with `access.agents: personal`); `connections` is the Connections page (LOR-838: the connectors a person added for
+ * head's builder (only with `access.agents: personal`); `connections` is the Connections page (the connectors a person added for
  * themselves, the ones they sign in to with their own account, and their own browsers; it replaced the MCP settings panel). Chats, the browser panel (`browser.use`), the task
  * tray (`dispatch.use`) and, for those who hold `settings.read`, the Settings area are not sections.
  */

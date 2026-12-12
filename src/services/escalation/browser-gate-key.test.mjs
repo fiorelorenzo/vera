@@ -44,7 +44,7 @@ test("preflight and chat-decision refuse a request with no key, a wrong key, and
     assert.equal(ok.status, 200, `${path} with the key reaches the route`);
     assert.notEqual(ok.body.decision, "allow", "an empty body is malformed, never allowed");
   }
-  // LOR-658: the secret routes and the challenge route answer to the same key, never to a bare loopback caller.
+  // The secret routes and the challenge route answer to the same key, never to a bare loopback caller.
   for (const path of ["secret/request", "secret/status", "secret/claim", "challenge"]) {
     assert.equal((await post(path)).status, 403, `${path} without the key`);
     assert.equal((await post(path, "d".repeat(64))).status, 403, `${path} with another key`);

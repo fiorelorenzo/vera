@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// LOR-601: the loopback service the head's browser panel reads (`features.browserPanel`, unit
+// The loopback service the head's browser panel reads (`features.browserPanel`, unit
 // `browser-live` service). It serves what `live-reader.mjs` reads from each Chrome profile's debugging
 // port as a Server-Sent Events stream, and the newest picture of a tab as a JPEG, and nothing else.
 //
@@ -13,7 +13,7 @@
 // server's head surface, not to this service.
 //
 // It reads a profile only while a client is connected, and a client that did not ask for pictures (`pictures=0`, the
-// panel closed) gets the tabs and history alone. `/live/activity` (LOR-983) is lighter still: per profile whether it runs, who holds it
+// panel closed) gets the tabs and history alone. `/live/activity` is lighter still: per profile whether it runs, who holds it
 // and when its tabs last changed, with no title, address, history or picture, and it never makes the service take one. It also answers the logo of a site a person's profile has open (`/live/logo/<profile>/<site>`)
 // and the tenant's palette for the letter mark of one that has none (`/live/palette`).
 
@@ -69,7 +69,7 @@ export function createLiveServer({ reader, readKey, port, heartbeatMs = 15_000, 
     // A function, not a list: a profile made in Settings while this panel is open appears in it without a reconnect.
     const only = (name) => (typeof mounts === "function" ? mounts() : mounts).includes(name) && reach(name);
 
-    // The panel's stream (`state`, with pictures when asked) and the activity feed (`activity`, LOR-983): the same connection and the same
+    // The panel's stream (`state`, with pictures when asked) and the activity feed (`activity`): the same connection and the same
     // checks, a different reader mode. The feed is the one the head keeps open whenever it is open; it carries no picture, address or title.
     const live = url.pathname === "/live/stream" ? "state" : url.pathname === "/live/activity" ? "activity" : null;
     if (live !== null) {
@@ -112,7 +112,7 @@ export function createLiveServer({ reader, readKey, port, heartbeatMs = 15_000, 
     // The tenant's colours, for the letter mark of a site that has no logo (a hue by name, `brand.palette`): the page has no other way to know them.
     if (url.pathname === "/live/palette") return reply(200, { palette: t.brand?.palette ?? {} });
 
-    // A site's logo (LOR-785): of a site this person's profile has open or has just been to, and of none other, so this is not a way to have the
+    // A site's logo: of a site this person's profile has open or has just been to, and of none other, so this is not a way to have the
     // installation fetch an address of the caller's choosing. The answer is the same, nothing, for a profile that is not theirs and for a site with no logo.
     const logo = /^\/live\/logo\/([^/]+)\/([^/]+)$/.exec(url.pathname);
     if (logo) {
@@ -184,7 +184,7 @@ export function gateHandoffClear(gateUrl, timeoutMs = 3000) {
 }
 
 /**
- * The reader's `fetchJson`, sending the bearer a container browser's front wants for its pages (LOR-777). `authFor(port)` answers an `Authorization` header value or null (a devbox's
+ * The reader's `fetchJson`, sending the bearer a container browser's front wants for its pages. `authFor(port)` answers an `Authorization` header value or null (a devbox's
  * Chrome is behind a door that admits this service by what it is).
  */
 export function jsonReader({ authFor = async () => null, fetchImpl = fetch } = {}) {
@@ -247,7 +247,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     pictureTtlMs: Number(process.env.BROWSER_FRAME_TTL_MS ?? 15 * 60 * 1000),
     maxPictures: Number(process.env.BROWSER_FRAME_MAX ?? 40),
     maxPictureBytes: Number(process.env.BROWSER_FRAME_MAX_BYTES ?? 2 * 1024 * 1024),
-    // Near live (LOR-679): the front tab about every BROWSER_LIVE_FRAME_MS while a panel is open (0 = one picture per poll),
+    // Near live: the front tab about every BROWSER_LIVE_FRAME_MS while a panel is open (0 = one picture per poll),
     // a tab in a window of its own every BROWSER_LIVE_BACKGROUND_MS.
     frameMs: Number(process.env.BROWSER_LIVE_FRAME_MS ?? 800),
     backgroundMs: Number(process.env.BROWSER_LIVE_BACKGROUND_MS ?? 4000),

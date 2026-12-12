@@ -211,7 +211,7 @@ export const getDisplayValue = ({
     if (!endpoint) {
       /**
        * A conversation started by a schedule names its voice by agent id, with no spec and with the agents endpoint left out of the
-       * picker (the voices are the picker's specs): it reads as the voice it ran on, not as "Select a model" (LOR-729).
+       * picker (the voices are the picker's specs): it reads as the voice it ran on, not as "Select a model".
        */
       if (isAgentsEndpoint(selectedValues.endpoint)) {
         const voice = modelSpecs.find((s) => s.preset?.agent_id === selectedValues.model);

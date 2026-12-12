@@ -175,7 +175,7 @@ test.describe('prompt manager', () => {
       const { group } = await waitForPersistedPrompt(page, promptName, promptText);
       createdGroupId = group._id ?? createdGroupId;
       expect(createdGroupId).toBeTruthy();
-      /** Creating lands on the new prompt, open for editing (LOR-1029). */
+      /** Creating lands on the new prompt, open for editing. */
       await expect(page).toHaveURL(new RegExp(`/prompts/${createdGroupId}/edit$`));
       await expect(page.getByText(promptName, { exact: true }).first()).toBeVisible();
       await expect(page.getByText(promptText, { exact: true })).toBeVisible();

@@ -1,4 +1,4 @@
-// LOR-637 follow-up: an artifact belongs to the person it was published for, through the HTTP API, the
+// An artifact belongs to the person it was published for, through the HTTP API, the
 // MCP tools and the store. Another person's artifact is "not found" everywhere; an artifact with no stamp is the owner's.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -294,7 +294,7 @@ test("the real service creates its operator key beside the bearer key, 0600, dif
   assert.equal((await fetch(`http://127.0.0.1:${port}/artifacts`, { headers: { authorization: "Bearer nope" } })).status, 401);
 });
 
-// LOR-759: an artifact is private until its owner shares it; a person it is shared with reads it and nothing else.
+// An artifact is private until its owner shares it; a person it is shared with reads it and nothing else.
 const shareBody = (extra = {}) => body("a-share", { questions: [{ id: "q1", text: "Pick one", options: ["red", "blue"] }], files: [{ path: "thumb.png", contentBase64: PNG.toString("base64") }], ...extra });
 
 test("a person an artifact is shared with finds and opens it, and a third person gets not found on every route", async (t) => {
@@ -503,7 +503,7 @@ test("a forged identity cannot share, a body cannot name the owner, and a bad sh
   assert.deepEqual((await (await s.rest(A, "GET", "/artifacts/a-share")).json()).share, { everyone: false, users: ["uB"] }, "a refused share leaves the last one in place");
 });
 
-// LOR-760: the public view-only link is the owner's to turn on and off, and only the service writes it.
+// The public view-only link is the owner's to turn on and off, and only the service writes it.
 const stored = (s, slug) => JSON.parse(readFileSync(join(s.root, slug, "artifact.json"), "utf8"));
 const setPublic = (s, who, slug, payload) => s.rest(who, "POST", `/artifacts/${slug}/public`, payload);
 

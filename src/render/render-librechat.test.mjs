@@ -25,7 +25,7 @@ function fixtureTenant() {
   }
 }
 
-// LOR-560: the watch server was added after the first fixture; this helper drops it again.
+// The watch server was added after the first fixture; this helper drops it again.
 function withoutWatch(tenant) {
   const copy = structuredClone(tenant);
   copy.servers = copy.servers.filter((s) => s.name !== "watch");
@@ -57,7 +57,7 @@ test("modelSpecs carry the remembered agent ids, and an empty id only for a voic
   assert.ok(Object.values(specs(undefined)).every((id) => id === ""), "no map: every id empty, as on a first render");
 });
 
-// LOR-788: `softDefault` marks the voice a new chat opens on, and the render and `sync-agents` must agree on which one that is.
+// `softDefault` marks the voice a new chat opens on, and the render and `sync-agents` must agree on which one that is.
 // The render used to read `subagents`, so a default voice with none lost the mark to the first voice that had them.
 test("modelSpecs mark the softDefault voice and list it first, whether or not it has subagents", () => {
   const tenant = structuredClone(fixtureTenant());
@@ -70,11 +70,11 @@ test("modelSpecs mark the softDefault voice and list it first, whether or not it
   assert.deepEqual(list.filter((s) => s.softDefault).map((s) => s.name), [b.id]);
 });
 
-// LOR-422: `writeTools` merges into the same endpoint-level `ask` list, with a card reason.
-// The homebase fixture curates its gate the LOR-342 way (server `approval.ask` lists, no
+// `writeTools` merges into the same endpoint-level `ask` list, with a card reason.
+// The homebase fixture curates its gate the hand-curated way (server `approval.ask` lists, no
 // `writeTools` anywhere): no `reason` key is emitted for a tenant that declares no write tools.
 test("toolApproval carries no `reason` when no server declares writeTools", () => {
-  // The group memory server opts into the unclassified gate (LOR-638), which carries a reason of its own: leave it out here.
+  // The group memory server opts into the unclassified gate, which carries a reason of its own: leave it out here.
   const tenant = withoutWatch(fixtureTenant());
   tenant.servers = tenant.servers.filter((s) => s.name !== "team-memory");
   for (const voice of tenant.voices) {
@@ -85,7 +85,7 @@ test("toolApproval carries no `reason` when no server declares writeTools", () =
   assert.ok(!("reason" in rendered.endpoints.agents.toolApproval));
 });
 
-// LOR-560: creating or deleting a watch makes the box fetch URLs on the owner's behalf, so both
+// creating or deleting a watch makes the box fetch URLs on the owner's behalf, so both
 // raise the approval card; listing, pausing, resuming and checking one do not. The patterns are
 // matched against the key the head builds, which drops a leading `<server>_` from the tool name,
 // so the test derives the keys from the tool names the real server advertises instead of
@@ -101,7 +101,7 @@ test("the fixture's watch server is mounted over loopback and its approval patte
   assert.deepEqual(gated.sort(), ["watch_create", "watch_delete"]);
 });
 
-// LOR-545: every pages tool that changes or removes a document asks. The tool names are `page_*`,
+// Every pages tool that changes or removes a document asks. The tool names are `page_*`,
 // which does not start with the server name `pages_`, so the head keeps them whole in the key
 // (`page_edit_mcp_pages`); the test derives the keys from the tools the real server advertises.
 test("a pages server's writeTools match the approval keys of page_create, page_edit, page_delete and page_restore only", () => {
@@ -118,7 +118,7 @@ test("a pages server's writeTools match the approval keys of page_create, page_e
   assert.deepEqual(advertised.filter((n) => !gated.includes(n)).sort(), ["page_history", "page_list", "page_read"]);
 });
 
-// LOR-649: only close_artifact (it deletes) asks. The tool names are `*_artifact(s)`, none starting with `artifacts_`,
+// Only close_artifact (it deletes) asks. The tool names are `*_artifact(s)`, none starting with `artifacts_`,
 // so the head keeps them whole in the key; derived from the tools the real server advertises.
 test("an artifacts server's writeTools match the approval key of close_artifact only", () => {
   const tenant = fixtureTenant();
@@ -133,7 +133,7 @@ test("an artifacts server's writeTools match the approval key of close_artifact 
   assert.deepEqual(gated, ["close_artifact"]);
 });
 
-// LOR-683: a server's `fileLinks` render as the fork's own `mcpServers.<name>.fileLinks`; a server that
+// A server's `fileLinks` render as the fork's own `mcpServers.<name>.fileLinks`; a server that
 // declares none carries no key at all, so every other rendered file stays byte-identical.
 test("fileLinks render under the declaring server only", () => {
   const rendered = parseYaml(renderLibrechat(fixtureTenant()));
@@ -144,7 +144,7 @@ test("fileLinks render under the declaring server only", () => {
   }
 });
 
-// LOR-1140: OpenWA returns media only as base64 inside a result, so the hosted openwa kind renders `inlineFiles: true`
+// OpenWA returns media only as base64 inside a result, so the hosted openwa kind renders `inlineFiles: true`
 // (read by the head's `mcpInlineFiles.js`); every other server carries no such key.
 test("inlineFiles render under the hosted openwa server only", () => {
   const tenant = fixtureTenant();
@@ -172,7 +172,7 @@ test("a server's writeTools merge into toolApproval.ask with the `_mcp_` suffix 
 
 // The issue's own acceptance shape: a acme-style tenant (no escalation gate) declaring one
 // write tool per server. The upstream acceptance of this exact block shape, `reason` included,
-// was proven against LibreChat's own `agentsEndpointSchema` in the LOR-422 spike (see the PR
+// was proven against LibreChat's own `agentsEndpointSchema` in a spike (see the PR
 // body); that package is not a dependency of this one, so it is not re-parsed here.
 test("writeTools render the confirmation block for a one-server tenant", () => {
   const tenant = fixtureTenant();
@@ -253,7 +253,7 @@ test("a mount keeps a picture of each page with --page-frames before the --, whi
   assert.deepEqual(both.slice(0, 4), ["/app/browser-guard/mcp-shim.mjs", "--secret-tools", "--page-frames", "--"]);
 });
 
-// LOR-832: a mount that hands its own profile's screen over is told which profile, where dispatch is and who is asking by its environment.
+// A mount that hands its own profile's screen over is told which profile, where dispatch is and who is asking by its environment.
 test("a mount with --handoff-tools gets the dispatch address of its own profile, the bearer and the identity key by name, and the person as placeholders", () => {
   const rendered = parseYaml(renderLibrechat(fixtureTenant()));
   const studio = rendered.mcpServers["browser-studio"];
@@ -324,7 +324,7 @@ test("a stdio server's env carries credential refs as placeholders, never values
   assert.equal(rendered.mcpServers.memory.env, undefined);
 });
 
-// LOR-398/LOR-698: anthropic/bedrock/vertex providers. The fixture's own provider ("claude") keeps every
+// anthropic/bedrock/vertex providers. The fixture's own provider ("claude") keeps every
 // model reference valid when only its kind changes; bedrock swaps in Acme's closed EU model list (the issue's own example ids).
 const bedrockTenant = (extras) => useBedrock(fixtureTenant(), extras);
 const vertexTenant = () => useVertex(fixtureTenant());
@@ -361,7 +361,7 @@ test("a bedrock provider with no guardrail or inferenceProfileArn renders neithe
   assert.ok(!("inferenceProfiles" in rendered.endpoints.bedrock));
 });
 
-// LOR-399: GuardrailConfiguration in the fork's packages/api/src/types/bedrock.ts.
+// GuardrailConfiguration in the fork's packages/api/src/types/bedrock.ts.
 test("endpoints.bedrock.guardrailConfig carries id/version from the provider's guardrail, trace mapped to enabled/disabled", () => {
   const onTenant = bedrockTenant({ guardrail: { id: "acme-pii-mask", version: "3", trace: true } });
   const onRendered = parseYaml(renderLibrechat(onTenant));
@@ -377,7 +377,7 @@ test("endpoints.bedrock.guardrailConfig carries id/version from the provider's g
   assert.equal(offRendered.endpoints.bedrock.guardrailConfig.trace, "disabled");
 });
 
-// LOR-399: `inferenceProfiles` is a model-id -> ARN map (initialize.ts:251-255 in the fork),
+// `inferenceProfiles` is a model-id -> ARN map (initialize.ts:251-255 in the fork),
 // not a rewrite of the model ids themselves; see buildBedrockExtras's own comment.
 test("endpoints.bedrock.inferenceProfiles maps every model id of the provider to its inferenceProfileArn", () => {
   const arn = "arn:aws:bedrock:eu-west-1:123456789012:application-inference-profile/acme";
@@ -387,7 +387,7 @@ test("endpoints.bedrock.inferenceProfiles maps every model id of the provider to
   assert.ok(!("guardrailConfig" in rendered.endpoints.bedrock));
 });
 
-test("titleModel comes from models.services.titles (LOR-398)", () => {
+test("titleModel comes from models.services.titles", () => {
   const tenant = fixtureTenant();
   const rendered = parseYaml(renderLibrechat(tenant));
   assert.equal(rendered.endpoints.anthropic.titleModel, modelIdOf(tenant.models.services.titles.model));
@@ -407,7 +407,7 @@ test("interface carries the tenant's welcome and legal URLs; no customFooter (th
   const tenant = fixtureTenant();
   const rendered = parseYaml(renderLibrechat(tenant));
   assert.equal(rendered.interface.customWelcome, tenant.welcome);
-  // LOR-409: the fork's `interfaceSchema` has no `customFooter` key (verified against
+  // The fork's `interfaceSchema` has no `customFooter` key (verified against
   // `product`: `interfaceSchema.parse({ customFooter: "x" })` returns no such key), so the
   // footer renders as `CUSTOM_FOOTER` in the env instead (`render-env.test.mjs`). Emitting
   // it here was dead config the schema quietly stripped.
@@ -463,7 +463,7 @@ test("with no title service, no endpoint carries a titleModel and every provider
 test("every flag false drops dispatch/escalation/browser/memory from mcpServers, toolApproval and allowedAddresses", () => {
   const tenant = fixtureTenant();
   // Mutating the loaded object directly, same as the "endpoint" test above: `features` all
-  // false is the state a Acme-shaped render starts from (LOR-397's own issue text), and
+  // false is the state a Acme-shaped render starts from, and
   // renderLibrechat never consults `voices[].servers` to decide what to mount, so this alone
   // exercises the filter without needing a tenant that also drops the now-invalid mounts.
   tenant.features = {
@@ -494,7 +494,7 @@ test("every flag true (the homebase fixture) keeps every feature-gated server", 
   }
 });
 
-// --- retention (LOR-421) -----------------------------------------------------------------
+// --- retention -----------------------------------------------------------------
 
 test("tenant.retention renders days into interface.temporaryChatRetention hours plus retentionMode", () => {
   const tenant = fixtureTenant();
@@ -524,7 +524,7 @@ test("mode temporary keeps LibreChat's expiring-only semantics", () => {
   assert.equal(rendered.interface.retentionMode, "temporary");
 });
 
-// LOR-419: `tenant.spend` renders into LibreChat's `balance:` block. The key names are the
+// `tenant.spend` renders into LibreChat's `balance:` block. The key names are the
 // fork's own `balanceSchema` (packages/data-provider/src/config.ts:2511-2524, branch
 // `product`); a typo here is a container startup crash, so the shape is asserted literally.
 test("a tenant with spend renders the balance block with LibreChat's own key names", () => {
@@ -554,7 +554,7 @@ test("an http server with `auth: none` renders requiresOAuth false, so an option
   assert.equal(entry.requiresOAuth, false);
   assert.ok(!("headers" in entry) && !("oauth" in entry));
 });
-// LOR-411: `auth.kind: oauth-user` renders like the DCR arm (no client pair in the config) but
+// `auth.kind: oauth-user` renders like the DCR arm (no client pair in the config) but
 // asserts `requiresOAuth` explicitly, and carries a `scope` only when the tenant pins one.
 test("an oauth-user server renders requiresOAuth with no static credential reference", () => {
   const tenant = fixtureTenant();
@@ -616,7 +616,7 @@ test("a describeIntent voice adds tool_intents to a full capability list; withou
   }
 });
 
-// LOR-638: a memory server declared `scope: user` mounts ONE bank whose name the head fills in per user.
+// A memory server declared `scope: user` mounts ONE bank whose name the head fills in per user.
 function perUserMemory(url = "http://127.0.0.1:8333/mcp/homebase/") {
   const tenant = fixtureTenant();
   tenant.servers = tenant.servers.map((s) => (s.name === "memory" ? { ...s, scope: "user", transport: { ...s.transport, url } } : s));

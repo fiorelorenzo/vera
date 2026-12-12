@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream.
  *
- * A logo (LOR-785) on its way from a host service (the Settings service's connector and site logos, the live browser service's site
+ * A logo on its way from a host service (the Settings service's connector and site logos, the live browser service's site
  * logos) to the person's page: bytes, never JSON, so the page shows them through an `<img>`. What the host service sends is not trusted to
  * be a picture: only the six types a logo can be, at most 128 KB, and always with the headers that keep it inert wherever it is opened (a
  * type nobody can sniff into another, a policy that loads and runs nothing, an inline file name). Everything else is the app's 404, so the

@@ -1,4 +1,4 @@
-// The first line of what a scheduled run answered, for the push that tells the person it finished (LOR-1081).
+// The first line of what a scheduled run answered, for the push that tells the person it finished.
 // Pure: `store.mjs` reads the message, this says what its first line is.
 
 /** What a notification carries of the answer: enough to tell what it is about, short enough for a lock screen. */

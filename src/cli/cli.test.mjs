@@ -33,7 +33,7 @@ import { createPageStore } from "../services/pages/store.mjs";
 import { createTools as createPagesTools } from "../services/pages/tools.mjs";
 import { useBedrock } from "../tenant/tenant-models.fixture.mjs";
 
-// Rendering creates the identity key under the config home (LOR-637): a scratch one, never the real one.
+// Rendering creates the identity key under the config home: a scratch one, never the real one.
 process.env.VERA_CONFIG_HOME ??= (await import("node:fs")).mkdtempSync((await import("node:path")).join((await import("node:os")).tmpdir(), "cli-config-home-"));
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -63,8 +63,8 @@ function tempDir(prefix) {
 }
 
 /** A tenant directory holding a fixture copy, ready for `VERA_TENANT_DIR`. `features`
- * overrides a boolean flag in the fixture's own `features:` block (e.g. `{ meilisearch: true }`,
- * LOR-401): the fixture ships every flag at its fixture value, off for the ones no
+ * overrides a boolean flag in the fixture's own `features:` block (e.g. `{ meilisearch: true }`):
+ * the fixture ships every flag at its fixture value, off for the ones no
  * live tenant has turned on yet, so a test that needs one on flips it here rather than keeping
  * a second fixture file in sync with the first. */
 function fixtureTenantDir(features = {}) {
@@ -311,7 +311,7 @@ test("render all writes librechat.yaml, librechat.env, secrets.env (0600) and th
   }
 });
 
-// LOR-412: the render prints the redirect URL a human must paste into the vendor's console
+// The render prints the redirect URL a human must paste into the vendor's console
 // - for a registered-client server (the homebase fixture's `slack-acme`, the one
 // server whose client id the tenant fixture declares), and never for a Dynamic Client
 // Registration one (`meetings`, `jira-acme`: nothing to register, the host registers
@@ -345,14 +345,14 @@ test("composeEnvContent: COMPOSE_PROFILES is absent when meilisearch is off, nam
   assert.match(offText, /^LIBRECHAT_IMAGE=img:1$/m);
 });
 
-// LOR-630: compose mounts the repo's `skills/` at /skills-product unless the tenant turns the head's product skills off.
+// compose mounts the repo's `skills/` at /skills-product unless the tenant turns the head's product skills off.
 test("composeEnvContent: VERA_SKILLS_PRODUCT is the repo's skills directory, or the empty one with skillTrees.head: false", () => {
   const args = { outDir: "/out", repoRoot: "/repo", image: "img:1", data: "/data", pushState: "/push" };
   assert.match(composeEnvContent({ id: "homebase", features: {}, skillTrees: { head: true } }, args), /^VERA_SKILLS_PRODUCT=\/repo\/skills$/m);
   assert.match(composeEnvContent({ id: "homebase", features: {}, skillTrees: { head: false } }, args), /^VERA_SKILLS_PRODUCT=\/out\/skills-none$/m);
 });
 
-// LOR-411: the `gws` profile is gated by the server list, not a features flag: any server
+// The `gws` profile is gated by the server list, not a features flag: any server
 // declaring `auth.kind: oauth-user` turns it on, alongside whatever the flags already named.
 test("composeEnvContent: the gws profile follows an oauth-user server, not a feature flag", () => {
   const args = { outDir: "/out", repoRoot: "/repo", image: "img:1", data: "/data", pushState: "/push" };
@@ -430,7 +430,7 @@ test("composeEnvContent: features.subscriptionProxy adds its profile", () => {
   assert.match(composeEnvContent(tenant, args), /^COMPOSE_PROFILES=meilisearch,subscription-proxy$/m);
 });
 
-// LOR-1131: the proxy tells the model the date in the zone it runs in, and its image's own zone is Asia/Shanghai.
+// The proxy tells the model the date in the zone it runs in, and its image's own zone is Asia/Shanghai.
 test("composeEnvContent: VERA_TIMEZONE is the tenant's locale.timezone, else UTC", () => {
   const args = { outDir: "/out", repoRoot: "/repo", image: "img:1", data: "/data", pushState: "/push" };
   const tenant = (locale) => ({ id: "homebase", locale, features: { subscriptionProxy: true }, servers: [] });
@@ -657,7 +657,7 @@ test("checkOpenIdConfig: a non-200 discovery response skips, naming the status",
   assert.deepEqual(result, { name: "openid", status: "skipped", reason: "discovery document answered 503" });
 });
 
-// --- doctor: --offline (LOR-408) -------------------------------------------------------------
+// --- doctor: --offline -------------------------------------------------------------
 
 test("runDoctor --offline: every live check reports skipped (offline), exit 0, even for a tenant on a domain and services that do not resolve on this box", async () => {
   const tenantDir = fixtureTenantDir({ meilisearch: true });
@@ -669,18 +669,18 @@ test("runDoctor --offline: every live check reports skipped (offline), exit 0, e
     assert.deepEqual(report.tunnel, { name: "vera.homebase.example.com", status: "skipped", reason: "offline" });
     assert.ok(report.services.every((u) => u.status === "skipped" && u.reason === "offline"));
     assert.deepEqual(report.search, [{ name: "meilisearch", status: "skipped", reason: "offline" }]);
-    // LOR-411: the gws row is gated by the server list, not a feature flag; this fixture
+    // The gws row is gated by the server list, not a feature flag; this fixture
     // declares no oauth-user server, so offline doctor must carry no gws row at all.
     assert.deepEqual(report.gws, []);
     assert.deepEqual(report.openid, { name: "openid", status: "skipped", reason: "offline" });
-    // LOR-520: the open-handoffs row is part of the report, not just an exported function.
+    // The open-handoffs row is part of the report, not just an exported function.
     assert.deepEqual(report.handoffs, { name: "open-handoffs", status: "skipped", reason: "offline" });
   } finally {
     rmSync(tenantDir, { recursive: true, force: true });
   }
 });
 
-// --- doctor: meilisearch's own real check (LOR-401), no MCP server of its own -
+// --- doctor: meilisearch's own real check, no MCP server of its own -
 
 test("checkMeilisearch: pass when the compose healthcheck reports healthy", () => {
   const result = checkMeilisearch("/nonexistent", () => "healthy");
@@ -698,7 +698,7 @@ test("checkMeilisearch: fail, naming that nothing is running, when compose finds
   assert.deepEqual(result, { name: "meilisearch", status: "fail", reason: "container not running" });
 });
 
-// --- doctor: deploy.credentialRoot and the bedrock static-key guard (LOR-414) --------------
+// --- doctor: deploy.credentialRoot and the bedrock static-key guard --------------
 
 function loadFixtureTenant() {
   const dir = fixtureTenantDir();
@@ -732,7 +732,7 @@ test("checkNoStaticAwsKey: fail when tenant.credentials names AWS_ACCESS_KEY_ID"
   assert.match(result.reason, /AWS_ACCESS_KEY_ID/);
 });
 
-// --- doctor: the gws authorization server's own real check (LOR-411) -------------------------
+// --- doctor: the gws authorization server's own real check -------------------------
 
 test("checkGws: pass when the compose healthcheck reports healthy, naming what the pass does not prove", () => {
   const result = checkGws("/nonexistent", () => "healthy");
@@ -836,7 +836,7 @@ test("up --dry-run prints render, compose up -d (project dir and compose.env), t
   }
 });
 
-// --- doctor: gates the escalation service cannot deliver to his phone (LOR-493, LOR-585) ---
+// --- doctor: gates the escalation service cannot deliver to his phone ---
 
 const healthReply = (body, ok = true, status = 200) => async () => ({ ok, status, json: async () => body });
 
@@ -860,7 +860,7 @@ test("checkEscalationGates: fail when the service cannot be reached at all", asy
   assert.match(result.reason, /ECONNREFUSED/);
 });
 
-// LOR-497: compose bind-mounts whatever `VERA_SKILLS` names at /skills. A tenant with the
+// compose bind-mounts whatever `VERA_SKILLS` names at /skills. A tenant with the
 // feature gets its working copy; one without gets an empty directory in its own state dir, so the
 // mount source always exists and the head has nothing to load.
 test("composeEnvContent: VERA_SKILLS is the working copy with the feature on, an empty state-dir folder without", () => {
@@ -891,7 +891,7 @@ test("render compose creates the skills mount source, so docker never creates it
   }
 });
 
-// LOR-617: compose bind-mounts whatever `VERA_ARTIFACTS` names, read-only, at /artifacts. A tenant
+// compose bind-mounts whatever `VERA_ARTIFACTS` names, read-only, at /artifacts. A tenant
 // with the feature gets the box's artifacts directory; one without gets an empty folder in its state dir.
 test("composeEnvContent: VERA_ARTIFACTS is the box's artifacts directory with the feature on, an empty state-dir folder without", () => {
   const args = { outDir: "/out", repoRoot: "/repo", image: "img:1", data: "/data", pushState: "/push", artifacts: "/srv/artifacts" };
@@ -925,7 +925,7 @@ test("render compose creates the artifacts mount source for a tenant with the fe
   }
 });
 
-// --- doctor: the watch server and the two LOR-560 services ------------------------------------
+// --- doctor: the watch server and the notifier and watcher services ------------------------------------
 
 test("checkServer: the fixture's watch entry passes a real watch_list call with the right bearer and fails with another", async () => {
   const stateDir = tempDir("cli-test-watch-");
@@ -980,7 +980,7 @@ test("runDoctor reports the notifier and watch services for a tenant that enable
   assert.ok(off.services.some((u) => u.name === "vera-watch"));
 });
 
-/** The fixture with `features.artifacts` on, the `ARTIFACTS_API_KEY` credential and an `artifacts` server on `port` (LOR-649). */
+/** The fixture with `features.artifacts` on, the `ARTIFACTS_API_KEY` credential and an `artifacts` server on `port`. */
 function artifactsTenantDir(port = 8327) {
   const dir = fixtureTenantDir();
   const file = join(dir, "tenant.yaml");
@@ -1010,7 +1010,7 @@ function artifactsTenantDir(port = 8327) {
   return dir;
 }
 
-// --- doctor: the pages server and its service (LOR-545) ----------------------------------------
+// --- doctor: the pages server and its service ----------------------------------------
 
 /** The fixture with `features.pages` on, the `PAGES_API_KEY` credential and a `pages` server on `port`. */
 function pagesTenantDir(port = 8325) {

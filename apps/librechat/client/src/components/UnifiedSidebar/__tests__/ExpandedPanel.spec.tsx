@@ -199,7 +199,7 @@ describe('ExpandedPanel', () => {
     });
   });
 
-  describe('the administration group (LOR-680)', () => {
+  describe('the administration group', () => {
     const adminEntry = {
       title: 'com_tenant_settings_title' as const,
       icon: NotebookPen,
@@ -348,7 +348,7 @@ describe('ExpandedPanel', () => {
     });
   });
 
-  describe('a page with no panel of its own (LOR-654)', () => {
+  describe('a page with no panel of its own', () => {
     const pageLinks = (): NavLink[] => [
       ...createLinks(),
       {

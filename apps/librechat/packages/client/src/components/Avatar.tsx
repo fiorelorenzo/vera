@@ -70,7 +70,7 @@ const Avatar: React.FC<AvatarProps> = ({
   if (avatarSeed.length > 0 && !imageError) {
     return (
       <div className="relative" style={{ width: pxToRem(size), height: pxToRem(size) }}>
-        {/* A still disc while the picture loads, never a loading mark: the page's own loader is the one mark of the wait (LOR-1138). */}
+        {/* A still disc while the picture loads, never a loading mark: the page's own loader is the one mark of the wait. */}
         {!imageLoaded && (
           <div
             aria-hidden="true"

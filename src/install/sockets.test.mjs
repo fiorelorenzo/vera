@@ -1,4 +1,4 @@
-// LOR-816: what a host firewall cannot cut. The services of the compose install that containers reach (dispatch's run channel and relay, the memory gate's listener for run tokens,
+// What a host firewall cannot cut. The services of the compose install that containers reach (dispatch's run channel and relay, the memory gate's listener for run tokens,
 // Hindsight's model relay) listen on Unix sockets in two directories of the install, and the containers are given those directories; no service names an address of a bridge's gateway.
 import { test } from "node:test";
 import assert from "node:assert/strict";

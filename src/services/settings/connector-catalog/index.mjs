@@ -1,8 +1,8 @@
-// LOR-772: the catalog of the connectors this product supports, and the one judgement it makes: whether a server of the configuration is
+// The catalog of the connectors this product supports, and the one judgement it makes: whether a server of the configuration is
 // exactly what an entry produces (`match`), which is what separates "a connector from the list" from "another service, by address".
 //
 //   entries.mjs     the entries (`ENTRIES`, frozen): address, how it signs in, which of its tools only read, the wording, the sources
-//   marks.mjs       the official marks the product ships (`MARKS`) and how a connector is recognised as one (catalog entry, host of its address, hosted kind; LOR-825)
+//   marks.mjs       the official marks the product ships (`MARKS`) and how a connector is recognised as one (catalog entry, host of its address, hosted kind)
 //   logos/<id>.svg  the official mark of each service, shipped with the product (an SVG is only ever shown through `<img>`); a catalog entry's logo is its mark's
 //
 // `match(server)` is strict on purpose: a custom address that carries a catalog entry's name must not pass for the entry, because the
@@ -181,8 +181,8 @@ export function createConnectorCatalog({ entries = ENTRIES, logoDir = join(HERE,
     /**
      * The server the wizard sends for `entry`: `name` (the entry's id unless another is chosen) and the credential names `refs`
      * (`{ key }` for a key, `{ clientId, clientSecret }` for an app; every one `CONN_*`). A hosted entry is given its `port` (one of `GWS_ACCOUNT_PORTS`), the account's `email` and a
-     * `label` for its title; its client file is named after the server. A database entry (LOR-834) is given the one credential that holds its connection (`refs.connection`), a `label` for its
-     * title and whether it is `readOnly` (which tools run unasked). A messaging entry (LOR-937) is given the person's `account` (their session or directory in the container), the credential `refs.key` that holds the
+     * `label` for its title; its client file is named after the server. A database entry is given the one credential that holds its connection (`refs.connection`), a `label` for its
+     * title and whether it is `readOnly` (which tools run unasked). A messaging entry is given the person's `account` (their session or directory in the container), the credential `refs.key` that holds the
      * door (their key or bearer), and `files`: the names of the files the installation's container is started with, which every account of the kind names alike. The same function `match` is tested against.
      */
     serverFor(entry, { name = entry.id, refs = {}, port = GWS_ACCOUNT_PORTS.from, email, label, readOnly = false, account, files = {} } = {}) {
@@ -263,7 +263,7 @@ export function createConnectorCatalog({ entries = ENTRIES, logoDir = join(HERE,
       return logoFile(mark?.id ?? id);
     },
     /**
-     * The logo `server` wears as `{ type, bytes }`, or null when no service the product ships a mark of is recognised (LOR-825): the entry it exactly is,
+     * The logo `server` wears as `{ type, bytes }`, or null when no service the product ships a mark of is recognised: the entry it exactly is,
      * else the service of its address, else its hosted kind (`marks.mjs`). The caller falls back to what the server declares, then its site's favicon.
      */
     logoOf(server) {

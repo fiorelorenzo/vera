@@ -1,4 +1,4 @@
-// LOR-641: git run by a TRUSTED process (dispatch's reaper and worker runner) in a repository a coding agent may have written to. Git runs programs the
+// git run by a TRUSTED process (dispatch's reaper and worker runner) in a repository a coding agent may have written to. Git runs programs the
 // repository's configuration names: `core.fsmonitor` on every `status`, hooks on a checkout, `core.sshCommand` on a fetch, a pager, an external diff, a
 // credential helper. On the compose install the agent has the repository's git directory read-write (it commits there), so a prompt-injected agent
 // that writes `[core] fsmonitor = <command>` into `.git/config` would have the next trusted `git status` run that command with the trusted side's
@@ -42,7 +42,7 @@ export function safeGitEnv(env = process.env) {
 }
 
 /**
- * LOR-813: `env` with git's environment configuration made to send `Authorization` for one host: a read-only installation token of the GitHub App, as the `http.<origin>/.extraHeader` of
+ * `env` with git's environment configuration made to send `Authorization` for one host: a read-only installation token of the GitHub App, as the `http.<origin>/.extraHeader` of
  * that call alone. Scoped to the repository's own origin (a redirect to another host does not carry it); never in an address, on a command line or in a repository's `.git/config`.
  * Appended after any configuration `env` already carries (`GIT_CONFIG_COUNT`), so a box that sets its own keeps them.
  * @param {NodeJS.ProcessEnv} env @param {{ origin: string, token: string }} auth `origin` is `https://<host>`

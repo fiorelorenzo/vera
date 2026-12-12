@@ -7,7 +7,7 @@ import type { TLoginLayoutContext } from '~/common';
 import { useLocalize } from '~/hooks';
 
 /**
- * TENANT-ONLY (LOR-780, `docs/multi-user.md`, "Adding a person with a link"). The page behind an invite or reset link an administrator made:
+ * TENANT-ONLY (`docs/multi-user.md`, "Adding a person with a link"). The page behind an invite or reset link an administrator made:
  * `/invite#<token>`. The token is in the fragment, so it never reaches a server, a proxy or a referrer; the page reads it, asks
  * the head who the link is for, and posts the token with the password in a body. One page for both: an invite makes the account
  * (and signs the person in, landing them in the app), a reset changes the password and sends them to sign in. Under Google

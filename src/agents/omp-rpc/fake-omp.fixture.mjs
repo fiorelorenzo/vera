@@ -27,7 +27,7 @@
 //   { "toolStart": { id, name, input } }   a tool_execution_start that never ends (for a `die` after it)
 //   { "gate": { id, tool, input, parent?, plan? } }              the permission gate extension's question (`extension_ui_request` input, `vera-permission {json}`); the answer comes back
 //                                         as a message "permission:<answer>". `plan` is the plan text the extension read of the plan file for a `propose` call (`{ title, text }`)
-//   { "call": { id, name, input, tier?, output? } }  a tool call as omp runs it with its guard hook and its own approval (LOR-1120): the hook's question (as `gate`) when the process was started
+//   { "call": { id, name, input, tier?, output? } }  a tool call as omp runs it with its guard hook and its own approval: the hook's question (as `gate`) when the process was started
 //                                         with `--trusted-extension`, then omp's approval resolved by `--approval-mode` and the `--config` overlays the way `resolveApproval` of omp 19.4.1 does
 //                                         (`tools.approval` deny, `bash.patterns` deny / prompt / allow, the mode's tier, `tools.restrictedFolders`), and, where it asks, omp's prompt as a `select`
 //                                         dialog worded as omp words it (`Allow tool: <name>`, `Reason: ...`, `Command: ...`; `Approve`, `Approve <name> for this session`, `Deny`). The call then

@@ -331,7 +331,7 @@ export async function resolveModelSpecSkillIds({
 }
 
 /**
- * The ids of the skills in an accessible list that are the signed-in person's own (LOR-708): a personal skill, written with the
+ * The ids of the skills in an accessible list that are the signed-in person's own: a personal skill, written with the
  * `skills.create` capability, readable by its author alone. The head marks the list it hands the resolver, by identity: the
  * list itself stays the plain array every call site already passes around.
  */
@@ -357,7 +357,7 @@ let voiceMapRaw: string | undefined;
 let voiceMap: Record<string, string> = {};
 
 /**
- * The voice an agent is (LOR-920): `TENANT_VOICE_AGENTS` is the JSON object the render writes, agent id to voice id.
+ * The voice an agent is: `TENANT_VOICE_AGENTS` is the JSON object the render writes, agent id to voice id.
  * An agent that is not a voice (an ephemeral one, or a head without the map) has none.
  */
 function voiceOfAgent(agentId: string | undefined): string | undefined {
@@ -385,7 +385,7 @@ function librarySkillMeta(oid: Types.ObjectId) {
 }
 
 /**
- * Narrows an accessible list to what `voice` may carry: the person's library skills (LOR-920) stay only when their `voices` name
+ * Narrows an accessible list to what `voice` may carry: the person's library skills stay only when their `voices` name
  * the voice, everything else is untouched. The list itself is returned when nothing is dropped, so a person with no library
  * skill reads exactly what they read before (and the personal-skill mark on the list survives).
  */

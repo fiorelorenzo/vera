@@ -1,4 +1,4 @@
-// The limit windows of every provider and the once-per-window alert rule (LOR-706). Pure: no I/O.
+// The limit windows of every provider and the once-per-window alert rule. Pure: no I/O.
 //
 // One shape for every provider kind:
 //
@@ -10,7 +10,7 @@
 //   api-key       the `spend.perUser` allowance as used / limit over its refill interval, from the ledger, one reading per
 //                 person (`providerId: "spend"`: the allowance is per person across every pay-per-use provider, not per provider).
 //
-// A reading never stops anything (LOR-440): it is what the head draws as bars and what the guard compares with
+// A reading never stops anything: it is what the head draws as bars and what the guard compares with
 // `spend.alerts`.
 import { DEFAULT_SPEND_ALERTS } from "../tenant/tenant.mjs";
 import { normalizeEmail, roleOf } from "../tenant/capabilities.mjs";

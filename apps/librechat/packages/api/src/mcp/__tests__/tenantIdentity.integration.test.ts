@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. The per-person identity header on the wire (LOR-637).
+ * TENANT-ONLY. The per-person identity header on the wire.
  *
  * A signed identity lives about a minute and a user's streamable-http connection lives longer, so the connection asks
  * for the header again on every request (`MCPConnection.tenantHeaders`) instead of sending the value it was built with

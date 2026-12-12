@@ -1,4 +1,4 @@
-// What a voice is told about the browser profiles of the person it speaks to (LOR-776): which profile is signed in to which site, and what it is
+// What a voice is told about the browser profiles of the person it speaks to: which profile is signed in to which site, and what it is
 // for, so the model opens the one that fits a site without a line of it in a prompt. Pure: the caller hands over what it read (the tenant, the
 // profile registry, the records Settings keeps), and the answer is a function of those, so it is current at every call and never rendered ahead of time.
 //

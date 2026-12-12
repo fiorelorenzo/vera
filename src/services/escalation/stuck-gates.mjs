@@ -1,9 +1,9 @@
-// LOR-493: a gate the escalation service cannot deliver used to fail silently. The anchor
+// A gate the escalation service cannot deliver used to fail silently. The anchor
 // issue behind every handoff (and, then, browser confirmation) was auto-archived on 2026-09-17, after
 // which each pending gate logged `Linear issue not found` every 7 seconds (about 149,000 lines)
 // while no notification reached his phone and `doctor` stayed green. This remembers which
 // gates are failing to deliver and since when, so `/health` can say so and `doctor` can fail on it
-// (LOR-585: the failures are now a push no device took, or a gate the service cannot route).
+// (the failures are now a push no device took, or a gate the service cannot route).
 //
 // A gate that fails once is noise (a blip); one still failing after `afterMs` is a
 // route that is broken, which is what `report()` returns.

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Post a message into Vera's own chat, as Vera, from outside it.
 //
-// Moved here from the corpus (LOR-405): it speaks the tenant-push route's own protocol
+// Moved here from the corpus: it speaks the tenant-push route's own protocol
 // (`api/server/routes/tenant.js` in the fork), so it belongs with the product code that route
-// serves, the same reasoning LOR-393 already applied to dispatch.mjs. Everything under packages/ imports
+// serves, the same reasoning already applied to dispatch.mjs. Everything under packages/ imports
 // this file directly as a sibling.
 //
 // Why this exists: Vera does not exist between turns (measured 2026-09-12), so
@@ -19,7 +19,7 @@
 //
 // The endpoint is the tenant-only route in the LibreChat clone (`api/server/routes/tenant.js`
 // on branch `product`), reachable only on loopback, authenticated with a bearer token from a
-// `tenant.inbox.senders` entry (LOR-405: a tokens->userId map, not a single fixed pair). The
+// `tenant.inbox.senders` entry (a tokens->userId map, not a single fixed pair). The
 // target user is resolved server-side from the presented token: a caller that could choose
 // the user would be an impersonation primitive.
 //
@@ -31,11 +31,11 @@
 // With no --conversation the server picks the most recently updated conversation, which is
 // where he is actually looking. A note in a thread he cannot see is a note that did not arrive.
 // That fallback is for a person's own command line and the host's notices only: a dispatch run
-// (`say({ run })`) is never posted into a conversation that is not its own (LOR-671).
+// (`say({ run })`) is never posted into a conversation that is not its own.
 //
 // A note posted from inside a running turn (dispatch announces "task started" from the turn that
 // started it) is held by the head until that turn's answer is saved, so it lands after the answer
-// and never beside it (LOR-655). The head then answers 202 with `deferred: true` and the id the
+// and never beside it. The head then answers 202 with `deferred: true` and the id the
 // message will have; this side counts that as delivered, because the turn can be waiting on the
 // very call that posted, and pushes for it as usual.
 import fs from "node:fs";
@@ -69,7 +69,7 @@ import { tenantId } from "../../tenant/tenant-dir.mjs";
 import { defaultStateDir } from "../../secrets/browser-gate-key.mjs";
 
 /**
- * The title of a push whose caller named no sender (LOR-569): the tenant's persona name, or the
+ * The title of a push whose caller named no sender: the tenant's persona name, or the
  * phrasebook's own word in the tenant's language when there is none. `tenant` may be null (a box
  * with no tenant checked out, as in this repo's own CI): the English word then.
  */
@@ -93,7 +93,7 @@ function fallbackTitle() {
 }
 
 const ENDPOINT = process.env.LIBRECHAT_INBOX_URL ?? "http://127.0.0.1:3080/api/tenant/inbox";
-/** The head's resume route beside the inbox (LOR-1154): same host, same sender token. */
+/** The head's resume route beside the inbox: same host, same sender token. */
 const RESUME_ENDPOINT = process.env.LIBRECHAT_RESUME_URL ?? ENDPOINT.replace(/\/inbox$/, "/resume");
 /** The host side of the Web Push volume the head's container mounts (`VERA_PUSH_STATE`,
  * `<state dir>/push` unless `render` was given another). Resolved on use, so importing this file
@@ -116,7 +116,7 @@ const subscriptionFile = () => process.env.LIBRECHAT_PUSH_FILE ?? path.join(push
 /** Which devices are looking at the chat right now, posted by every open page (push-routing.mjs). */
 const presenceFile = () => process.env.LIBRECHAT_PRESENCE_FILE ?? path.join(path.dirname(subscriptionFile()), "presence.json");
 const MOBILE_DELAY_MS = Number(process.env.PUSH_MOBILE_DELAY_MS ?? DEFAULT_MOBILE_DELAY_MS);
-/** LOR-600: where the head leaves close requests for this side to send (the container cannot:
+/** Where the head leaves close requests for this side to send (the container cannot:
  * the VAPID key is here), and the record of what was closed that the delayed wave consults. */
 const closeDir = () => process.env.LIBRECHAT_CLOSE_DIR ?? path.join(path.dirname(subscriptionFile()), "close-requests");
 const closedFile = () => process.env.LIBRECHAT_CLOSED_FILE ?? path.join(path.dirname(subscriptionFile()), "closed-tags.json");
@@ -187,8 +187,8 @@ function parseArgs(argv) {
  *
  * `run` is the identifier of the dispatch run speaking, when one is: its notification is then
  * tagged `run-<run>` instead of the conversation's, so its start, its notes and its end replace
- * one another (LOR-600). It is also sent to the head, which then never writes the run's note into a
- * conversation that is not the run's own (LOR-671): a run with no conversation (started from outside
+ * one another. It is also sent to the head, which then never writes the run's note into a
+ * conversation that is not the run's own: a run with no conversation (started from outside
  * the chat) keeps its notes in the tasks panel, and its push opens that panel (`/c/new?task=<run>`)
  * instead of a thread. The result then carries `inTasks: true` and no `conversationId`.
  *
@@ -233,7 +233,7 @@ export async function say({ text, from, conversationId, run, push = true, userId
           : appPath({ task: run }),
         text: preview,
         /** One notification per conversation, the newest replacing the older (a run's own words:
-         * one per run), so a handled one can be closed on every device by this name (LOR-600). */
+         * one per run), so a handled one can be closed on every device by this name. */
         tag: run && isTag(runTag(run)) ? runTag(run) : chatTag(result.conversationId),
       }, { ...pushDeps, tenant, userId });
     } catch (error) {
@@ -325,7 +325,7 @@ export async function pushToSubscribers(payload, { now = Date.now(), send = send
  * Sends `payload` to every recorded subscription at once, whatever the presence file says. Not
  * the chat's routing (`pushToSubscribers` holds a phone behind an active desktop): a decision
  * link has to reach every device, including the one he is looking at, because the page it opens
- * is the only place the question can be answered (LOR-585). Dead subscriptions are pruned
+ * is the only place the question can be answered. Dead subscriptions are pruned
  * exactly as `deliver` does. `deps.send` is the test seam.
  */
 export async function pushToEveryDevice(payload, { send = sendPush, now = Date.now(), userId, tenant: given } = {}) {
@@ -369,7 +369,7 @@ function scheduleEscalation(job) {
 
 /** Runs one delayed job: still nobody looking after `delayMs` means he left, so the devices
  * that were held back are notified now. Not if the notification was handled meanwhile (a
- * close went out for its tag or conversation after the job was scheduled, LOR-600): the
+ * close went out for its tag or conversation after the job was scheduled): the
  * device it was held for would only be shown something he already dealt with. Exported for
  * the test; `deps` as in `pushToSubscribers`. */
 export async function escalate(job, { now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), send = sendPush, tenant: given } = {}) {
@@ -392,7 +392,7 @@ export async function escalate(job, { now = () => Date.now(), sleep = (ms) => ne
 
 /**
  * Closes the notifications under `tags` (and, for `conversationId`, the conversation's own
- * chat tag and whatever else it holds that a conversation answers for), LOR-600. Not routed by
+ * chat tag and whatever else it holds that a conversation answers for). Not routed by
  * presence, on purpose: the device he is looking at may have shown the very notification that was
  * just handled elsewhere, and a close is invisible. Two exclusions keep an idle close from
  * reaching a device with nothing to close, which on Chrome can draw the browser's own "updated in
@@ -466,9 +466,9 @@ export function drainClosures(deps = {}) {
  * a late close can tell it from a newer one.
  *
  * Where the tap lands is a path of this app (`path`, `push-path.mjs`), never an address: a payload with a
- * `url`, or a `path` that leaves this origin, is refused here, once, for every sender (LOR-673). */
+ * `url`, or a `path` that leaves this origin, is refused here, once, for every sender. */
 function stamped(payload, now) {
-  if (!isTag(payload?.tag)) throw new Error("a push needs a tag (LOR-600): chat-<conversation>, run-<run>, gate-<gate> or browser-ask-<tool use>");
+  if (!isTag(payload?.tag)) throw new Error("a push needs a tag: chat-<conversation>, run-<run>, gate-<gate> or browser-ask-<tool use>");
   if (payload.url !== undefined) throw new Error("a push opens a path of the app (`path`), never an address (`url`)");
   if (payload.path !== undefined && !isAppPath(payload.path)) throw new Error("a push's path must be a path of this app, not an address of another origin");
   return { ...payload, at: payload.at ?? now };
@@ -488,8 +488,7 @@ export async function sayQuietly(args) {
 }
 
 /**
- * Asks the head to start a conversation's next turn because the person handed a browser back (LOR-1154,
- * `api/server/services/tenantResume.js` in the fork). `requestedBy` is the handoff's: `vera` always resumes, `person` (a
+ * Asks the head to start a conversation's next turn because the person handed a browser back (* `api/server/services/tenantResume.js` in the fork). `requestedBy` is the handoff's: `vera` always resumes, `person` (a
  * take-control from the panel) only when the conversation's latest turn used `mount`. Answers the head's `{ resumed, reason? }`,
  * a conversation that is gone or has no agent included; a refused token or a failing head throws.
  */

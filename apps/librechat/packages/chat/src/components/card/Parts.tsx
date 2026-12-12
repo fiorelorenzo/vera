@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. The pieces inside the action card's frame (LOR-994, LOR-997): the heading row, the state chip, the facts band, the row of
+ * TENANT-ONLY. The pieces inside the action card's frame: the heading row, the state chip, the facts band, the row of
  * buttons with the loader in the pressed one, the failure line, the status line and the one line a decided card folds to. Every
  * string arrives already said in the person's language, so the package holds no wording of its own.
  */

@@ -1,4 +1,4 @@
-// LOR-768: `doctor` asks `docker compose ps` about a container (the subscription proxy, the search index). The compose file cannot be read without the
+// `doctor` asks `docker compose ps` about a container (the subscription proxy, the search index). The compose file cannot be read without the
 // install's own directory and interpolation file (`VERA_DATA` is required), so a question put without them fails for every service and reads as "container not running", whatever is
 // running. The test is a `docker` that behaves like that: it refuses the file unless it is given the project, and answers a running container when it is.
 import { test } from "node:test";

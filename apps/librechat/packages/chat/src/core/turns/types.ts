@@ -17,7 +17,7 @@ export type TAskProps = {
 };
 
 /**
- * Where one regenerated answer is written (LOR-1055): another voice (the agent a model spec of the picker targets) or another
+ * Where one regenerated answer is written: another voice (the agent a model spec of the picker targets) or another
  * model (`<provider id>/<model id>`, for that turn only). Neither is stored as the conversation's choice by the model route.
  */
 export type RegenerateChoice = {

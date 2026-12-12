@@ -31,7 +31,7 @@ const NAMES = new Map([
 ]);
 
 /**
- * The site a service's sign-in lives on, for its logo (LOR-785): only where the service IS one site. A service not listed has no logo of
+ * The site a service's sign-in lives on, for its logo: only where the service IS one site. A service not listed has no logo of
  * its own to look up and is drawn as a letter mark; nothing here guesses a host from a name, and a bank is not listed.
  */
 const HOSTS = new Map([
@@ -136,7 +136,7 @@ export function storedSignIns(record) {
 }
 
 /**
- * The sites a person confirmed by hand (LOR-774, `record.confirmed`), checked for shape.
+ * The sites a person confirmed by hand (`record.confirmed`), checked for shape.
  * @param {unknown} record the profile's entry in `browser-profiles.json`
  * @returns {Array<{ host: string, account: string | null, at: string }>}
  */

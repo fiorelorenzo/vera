@@ -1,4 +1,4 @@
-// What a voice is told about its person's browser profiles (LOR-776): only that person's, with what each is signed in to, current at every read.
+// What a voice is told about its person's browser profiles: only that person's, with what each is signed in to, current at every read.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { profilesFor, renderProfiles } from "./profile-listing.mjs";
@@ -57,7 +57,7 @@ test("an account the browser shows later is in the next read, and one that went 
   assert.match(renderProfiles(read(A, records)), /signed in to nothing known/);
 });
 
-test("a site the person confirmed by hand in the browser wizard is told to the voice too (LOR-774)", () => {
+test("a site the person confirmed by hand in the browser wizard is told to the voice too", () => {
   const records = { "work-a": { accounts: { items: [] }, confirmed: [{ host: "acme.io", account: "ada@acme.io", at: "2026-11-01T10:00:00Z" }] } };
   assert.match(renderProfiles(read(A, records)), /acme\.io \(ada@acme\.io\)/);
   assert.doesNotMatch(renderProfiles(read(B, records)), /acme\.io/);

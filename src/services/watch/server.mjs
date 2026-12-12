@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Watch a URL or a price and alert once per change (LOR-551). A streamable-HTTP MCP server on
+// Watch a URL or a price and alert once per change. A streamable-HTTP MCP server on
 // 127.0.0.1 (the six `watch_*` tools) plus the loop that runs the checks.
 // Usage: node server.mjs [--port 8324] --tenant <id>
 // `--tenant` (or VERA_TENANT) names the tenant: its `locale` picks the language the alerts are written in and its

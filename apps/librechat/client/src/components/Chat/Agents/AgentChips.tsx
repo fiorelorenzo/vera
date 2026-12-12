@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The chips over the composer (LOR-714): one `rounded-full` chip per agent of THIS conversation that is going, waits for
+ * The chips over the composer: one `rounded-full` chip per agent of THIS conversation that is going, waits for
  * the person, or ended and was not opened yet; what waits comes first. A chip is the agent's logo and name, then its
  * state's icon and word in the state's colour (`Ti aspetta`, `Al lavoro`, `Finito`, `Non riuscito`): colour, icon and
  * text, never colour alone; every icon is `gap-1.5` from its text. A waiting chip has the warning fill and rings ONCE

@@ -33,7 +33,7 @@ export const createRegenerate =
           overrideQuotes: parentMessage.quotes,
           /** Replay the exact request-scoped reasoning selection used by this turn. */
           overrideReasoning: parentMessage.reasoningOverride ?? null,
-          /** LOR-1055: this regenerated answer, written by another voice or on another model. */
+          /** This regenerated answer, written by another voice or on another model. */
           overrideVoice: options?.voice,
           overrideTurnModel: options?.model,
         },

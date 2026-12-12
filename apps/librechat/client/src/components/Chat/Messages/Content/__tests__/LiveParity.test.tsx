@@ -705,7 +705,7 @@ describe('live fold parity with the cards it hides', () => {
       },
     } as unknown as TAttachment;
     const search = toPart({ name: Tools.web_search, output: 'results' });
-    /** A favicon is decorative here (empty alt, LOR-729): the site it stands for is in its address. */
+    /** A favicon is decorative here (empty alt): the site it stands for is in its address. */
     const sites = (root: HTMLElement) =>
       Array.from(root.querySelectorAll('img')).map((image) =>
         new URL(image.getAttribute('src') ?? '').searchParams.get('domain'),

@@ -308,7 +308,7 @@ test("the gate serves the catalogue to the head's key, read only: a run token, a
   });
 });
 
-test("the themes step on a large archive does not stop the gate: a request is answered within 200 ms while the run is in progress (LOR-1075)", async () => {
+test("the themes step on a large archive does not stop the gate: a request is answered within 200 ms while the run is in progress", async () => {
   const pool = Array.from({ length: 4000 }, (_, i) => `Entity ${i}`);
   const big = Array.from({ length: 25_000 }, (_, i) => ({
     id: `big-${i}`,

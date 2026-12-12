@@ -1,4 +1,4 @@
-// The `skills` MCP server a machine's coding agent talks to (LOR-923), on the skills service's loopback port at
+// The `skills` MCP server a machine's coding agent talks to, on the skills service's loopback port at
 // `/v1/library/mcp`, behind the same bearer and the same signed identity as the library's HTTP routes. The head's machine relay is its
 // only caller (`/api/machines/remote/skills/mcp`): it sets `x-vera-machine` after checking the machine's key, `x-vera-agent`
 // from the client's header of that name and `x-vera-receives` from the machine's record, and a caller can set none of them.

@@ -1,4 +1,4 @@
-// LOR-749: the browser panel's "Ho finito" on a handoff Vera pushed answers the handoff's own gate, through the real
+// The browser panel's "Ho finito" on a handoff Vera pushed answers the handoff's own gate, through the real
 // server. The route's `answerGate` once named a claim set that did not exist, and the unit suite (which serves the route from a
 // fake) stayed green: this boots the real escalation service, plants the open handoff and its gate, and taps "done".
 import { test, after } from "node:test";

@@ -108,11 +108,11 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
     /** The person's hook settings the head holds (`{ gmail: { typedClosingServers } }`) or null; `POST /settings/adopt` stores the first offer, as the head does. */
     hookSettings: null,
     settingsAnswer: null,
-    /** The keys the head grants this machine (LOR-977): name to `{ type, path, note, value }`; `secretRefusals` maps a name to the `{ status, body }` the head answers it with, and `secretWrites` records each PUT. */
+    /** The keys the head grants this machine: name to `{ type, path, note, value }`; `secretRefusals` maps a name to the `{ status, body }` the head answers it with, and `secretWrites` records each PUT. */
     secrets: {},
     secretRefusals: {},
     secretWrites: [],
-    /** The leases the head made (LOR-1149): `{ id, name, state }`, `released` once the machine gave one back with a DELETE. */
+    /** The leases the head made: `{ id, name, state }`, `released` once the machine gave one back with a DELETE. */
     leases: [],
     /** The `skills` MCP: names the library holds that this machine does not get, what a write is refused with (name to text), the writes taken and who made them. */
     libraryOnly: [],
@@ -253,7 +253,7 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
  * A head that answers the browser relay the way `machinesRemote.js` does: `GET /api/machines/remote/browser` lists the person's profiles, and
  * `/browser/<profile>/json/...` and the `/devtools/...` WebSockets answer for the profiles in `state.profiles` (any other is a 403). Every
  * address in an answer is the head's own, as the contract says, so a test sees the door rewrite them. A WebSocket echoes every byte it gets.
- * `/browser/<profile>/handoff` answers as the relay does (LOR-946): a POST opens a handoff (or is refused with `state.handoffRefusal`, a
+ * `/browser/<profile>/handoff` answers as the relay does: a POST opens a handoff (or is refused with `state.handoffRefusal`, a
  * `{ status, body }` when set), a GET says whether it is open (it stays open for `state.handoffPolls` asks, then ends; with
  * `state.handoffExpires` the head's clock is then past the deadline), a DELETE closes it. `state.handoffFailures` makes that many GETs a 502.
  */

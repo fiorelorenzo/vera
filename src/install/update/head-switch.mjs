@@ -1,4 +1,4 @@
-// LOR-779: the head's door. On the compose profile everything reaches the head at 127.0.0.1:3080, and the head itself listens on a port of its own: `3081`
+// The head's door. On the compose profile everything reaches the head at 127.0.0.1:3080, and the head itself listens on a port of its own: `3081`
 // for the container `api`, `3082` for the container `api-next` that an update starts beside it. Between them is `head-switch` (compose.yml), a Caddy that
 // forwards 3080 to whichever of the two `<state>/head-switch/active` names. Moving the switch is writing that file and reloading Caddy: a request already
 // in flight finishes on the head it started on, and the next one goes to the other. Nothing here starts or stops a container; `run.mjs` orders that.
@@ -15,7 +15,7 @@ export const NEXT_CONTAINER = "vera-librechat-next";
 /** The head container that runs behind port 3081 (`api` in compose.yml). */
 export const HEAD_CONTAINER = "vera-librechat";
 /**
- * Where the head's node process writes its own pid when it starts listening (`apps/librechat/api/server/services/tenantStreams.js`, LOR-963). The container's PID 1 is
+ * Where the head's node process writes its own pid when it starts listening (`apps/librechat/api/server/services/tenantStreams.js`). The container's PID 1 is
  * docker-init, then npm, then node, so a signal sent to the container never reaches node: the updater runs `kill -USR2` on this pid with `docker exec`.
  */
 export const HEAD_PID_FILE = "/tmp/librechat-head.pid";

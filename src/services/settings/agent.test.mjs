@@ -1,4 +1,4 @@
-// LOR-1125: what the coding agent does in an assignment (`dispatch.agent`) is the head's to set: its models by role, thinking level, memory, standing instructions and skills.
+// What the coding agent does in an assignment (`dispatch.agent`) is the head's to set: its models by role, thinking level, memory, standing instructions and skills.
 // Real tenant, real store; the executor is a recorder. A change applies to the next run, so it restarts nothing.
 import test from "node:test";
 import assert from "node:assert/strict";

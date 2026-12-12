@@ -70,7 +70,7 @@ export const PendingToolApprovalPanel = memo(function PendingToolApprovalPanel({
     ),
     [],
   );
-  /** A call the card composer worded is answered on its card in the thread; the composer only points to it (LOR-994). */
+  /** A call the card composer worded is answered on its card in the thread; the composer only points to it. */
   if (composedCard != null) {
     return <ApprovalPointer card={composedCard} />;
   }

@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY (see hooks/useNotificationOpen.ts). LOR-749: what the page does when the service worker asks it to open the
+ * TENANT-ONLY (see hooks/useNotificationOpen.ts). What the page does when the service worker asks it to open the
  * target of a tapped push, against a fake `navigator.serviceWorker`: on the route it is on the router carries the query,
  * on another route the address is loaded, and what is not a fresh path of this app is ignored.
  */
@@ -23,8 +23,8 @@ describe('readOpenRequest', () => {
     expect(readOpenRequest({ type: OPEN_PATH_TYPE, path: HANDOFF, at: NOW - 50 }, NOW)).toBe(
       HANDOFF,
     );
-    expect(readOpenRequest({ type: OPEN_PATH_TYPE, path: '/c/new?task=LOR-9' }, NOW)).toBe(
-      '/c/new?task=LOR-9',
+    expect(readOpenRequest({ type: OPEN_PATH_TYPE, path: '/c/new?task=ENG-9' }, NOW)).toBe(
+      '/c/new?task=ENG-9',
     );
   });
 

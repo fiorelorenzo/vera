@@ -1,4 +1,4 @@
-// LOR-533: the picture of each page the agent changed, kept for a card in the chat.
+// The picture of each page the agent changed, kept for a card in the chat.
 //
 // The shim (`mcp-shim.mjs`, switched on per mount by `--page-frames`) takes one screenshot after a page-changing
 // call, keeps it OUT of the model's context and adds one text line, `frame: <id> page: <n>` (the page the call acted on;

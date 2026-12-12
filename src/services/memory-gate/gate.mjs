@@ -8,23 +8,22 @@
 //   - a dispatched worker presents a per-run token (`run-tokens.mjs`) that is bound to its person's bank and to its tags; any
 //     other bank in the URL is refused, and an `X-Memory-Tags` header is ignored;
 //   - a person's own coding agents (omp, Claude Code, Codex, on this machine or another, through the head's `/api/memory/remote`) present a memory key
-//     (`memory-keys.mjs`, LOR-900), bound to that person's bank and adding no tags, like a run token that does not expire; it is served on the loopback
+//     (`memory-keys.mjs`), bound to that person's bank and adding no tags, like a run token that does not expire; it is served on the loopback
 //     listener only. The keys are made and revoked at `/keys/<bank>`, which the gate answers itself for the head (the memory page) and nobody else.
 // Every write is tagged: `retain` and `sync_retain` (MCP, also inside a JSON-RPC batch) and REST retain get the caller's tags
 // unioned into theirs. The destructive tools (`delete_bank`, `clear_memories`, `update_bank`) and the REST calls that do the
 // same (delete or patch a bank, clear its memories or observations, import, webhooks) are refused before anything is forwarded.
 // Only `/mcp/<bank>/` and `/v1/default/banks/<bank>/...` are forwarded, plus `/cleanup/<bank>`, which the gate answers itself for the head (the memory
-// cleanup, LOR-873, `cleanup-runner.mjs`), and `/themes/<bank>` and `/themes/<bank>/members`, the archive's catalogue of themes the cleanup keeps (LOR-1075,
-// `themes.mjs`), which the gate reads from the cleanup's directory and serves to the head's key with GET only: anything else (listing banks, a chunk by id) is not served. The path is
+// cleanup, `cleanup-runner.mjs`), and `/themes/<bank>` and `/themes/<bank>/members`, the archive's catalogue of themes the cleanup keeps (// `themes.mjs`), which the gate reads from the cleanup's directory and serves to the head's key with GET only: anything else (listing banks, a chunk by id) is not served. The path is
 // canonicalised first (each segment decoded once, empty ones dropped, a segment with `/`, `\`, `%` or a dot segment is 400) and the
 // request is forwarded on the rebuilt path. Any body of a write is parsed as JSON whatever its content-type says.
 // A tool result whose text is JSON `{"status":"error", ...}` and carries no `isError` is rewritten to `isError: true` (Hindsight reports
-// some failures that way; LOR-562), in a JSON body or event by event in an SSE stream; everything else streams through unchanged.
-// A recall (the MCP tool or REST) that does not say `prefer_observations` gets `true` (LOR-887): a raw fact an observation already covers
+// some failures that way), in a JSON body or event by event in an SSE stream; everything else streams through unchanged.
+// A recall (the MCP tool or REST) that does not say `prefer_observations` gets `true`: a raw fact an observation already covers
 // is dropped from the answer, so a model reads one memory where it read the fact and its observation; a caller that sets it keeps its value.
 //
 // The first request the gate sees for a bank (since it started) that is a write, or for a bank Hindsight already has, waits for Memory Defense to
-// be on for it: the bank's config is read and, when the policy is not there, written, with the gate's own key (LOR-786). A person's bank is made
+// be on for it: the bank's config is read and, when the policy is not there, written, with the gate's own key. A person's bank is made
 // by Hindsight on their first write without it, and the gate is the one place every write passes on the devbox and on compose alike. A read of a
 // bank that does not exist passes through untouched and creates nothing. When the policy cannot be set the request is 503 and nothing is forwarded.
 //
@@ -232,7 +231,7 @@ function rewriteSseEvent(event) {
 
 /**
  * The REST calls the gate refuses: they delete or rewrite a bank, empty it, bring in untagged rows or send its data elsewhere. `/transfer`, `/clone` and `/aliases` are
- * Hindsight 1.2's (LOR-888): a whole-bank archive in or out, a copy into a bank no policy covers, and a name pointed at this bank (a run could take a future person's bank name).
+ * Hindsight 1.2's: a whole-bank archive in or out, a copy into a bank no policy covers, and a name pointed at this bank (a run could take a future person's bank name).
  */
 function refusedRest(method, rest) {
   if (rest === "") return !["GET", "PUT"].includes(method);
@@ -279,17 +278,17 @@ function reply(res, status, body) {
  * presented, through the forwarder its container starts. It serves run tokens only: the head's key is refused on it as an unknown token, so the one secret that reads
  * every person's archive never has to be a thing an agent can use. The promise rejects when the socket cannot be made.
  *
- * `cleanup`, when given, is the memory cleanup's runner (`cleanup-runner.mjs`, LOR-873), served at `/cleanup/<bank>` to the head's key on the loopback listener
+ * `cleanup`, when given, is the memory cleanup's runner (`cleanup-runner.mjs`), served at `/cleanup/<bank>` to the head's key on the loopback listener
  * only: `GET` is the bank's status, `POST` starts a run of it (202, or 409 while one runs or for ten minutes after the last). The head fills the bank from the signed-in person, as it does for `/mcp/<bank>/`.
  *
- * `themes`, when given, is the catalogue the cleanup keeps (`createThemeStore`, LOR-1075): `/themes/<bank>` answers the themes with their names, aliases and counts and `/themes/<bank>/members` which
+ * `themes`, when given, is the catalogue the cleanup keeps (`createThemeStore`): `/themes/<bank>` answers the themes with their names, aliases and counts and `/themes/<bank>/members` which
  * theme each entity spelling and memory belongs to, to the head's key on the loopback listener only, GET only. The gate never writes it, and it reaches nothing of Hindsight.
  *
- * `keysDir`, when given, holds the people's memory keys (`memory-keys.mjs`, LOR-900): a key is accepted on the loopback listener only (the head's remote path
+ * `keysDir`, when given, holds the people's memory keys (`memory-keys.mjs`): a key is accepted on the loopback listener only (the head's remote path
  * forwards to it), never on the agents' socket, and `/keys/<bank>` (GET lists, POST `{ name }` makes one and answers its token once, DELETE `/keys/<bank>/<id>`
  * revokes one) answers the head's key only, with the bank the head fills from the signed-in person.
  *
- * `voices`, when given, is how the gate learns whose tags a tool call of the head carries (LOR-934, `voice-tags.mjs`): `voices(agentId)` answers the tags of the voice that agent is (`client:<slug>`
+ * `voices`, when given, is how the gate learns whose tags a tool call of the head carries (`voice-tags.mjs`): `voices(agentId)` answers the tags of the voice that agent is (`client:<slug>`
  * for a client's, none for any other) or null for an agent that is no voice of a tenant that has client voices, whose writes are then refused. The head names the agent in each call's `_meta`; a run
  * token's and a memory key's calls carry their own tags and are never given a voice's. Without it, no voice's tags are added.
  *

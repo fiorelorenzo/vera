@@ -458,7 +458,7 @@ describe('logo, loader and research', () => {
   });
 });
 
-describe('artifacts the run published (LOR-731)', () => {
+describe('artifacts the run published', () => {
   it('shows each as a link to its page on the Artifacts route, and nothing when there are none', () => {
     const { unmount } = show(
       [],

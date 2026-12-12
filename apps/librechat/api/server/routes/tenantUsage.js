@@ -1,9 +1,9 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
- * The Usage API (LOR-705): what was spent, in tokens and in US dollars, grouped by what it was for. It reads the
+ * The Usage API: what was spent, in tokens and in US dollars, grouped by what it was for. It reads the
  * fork's own `transactions` ledger (every turn of every voice, every subagent, every coding-agent run, each row tagged
- * with its voice, project, provider and run, LOR-704) and nothing else.
+ * with its voice, project, provider and run) and nothing else.
  *
  *   GET /api/tenant/usage?from=&to=&groupBy=person|voice|model|provider|project|conversation|day&scope=own|all
  *
@@ -16,7 +16,7 @@
  *
  *   GET /api/tenant/usage/windows?scope=own|all
  *
- * The limit windows of every provider as the host's budget guard last read them (LOR-706, `docs/usage.md`): a plan's 5-hour and
+ * The limit windows of every provider as the host's budget guard last read them (`docs/usage.md`): a plan's 5-hour and
  * weekly windows, a person's allowance, each as `usedFraction` and `resetsAt`, with the thresholds the guard alerts at. The guard
  * leaves them in the push directory this head mounts; nothing is read from a provider here. An administrator who sends `scope=all`
  * gets every reading; anyone else only the readings of their own plan and allowance (`userId` is theirs), never the shared omp
@@ -24,7 +24,7 @@
  *
  *   GET /api/tenant/usage/conversation/:conversationId
  *
- * One conversation's cost for the signed-in person, over all time (LOR-724): the same aggregation as the `conversation`
+ * One conversation's cost for the signed-in person, over all time: the same aggregation as the `conversation`
  * grouping above (`aggregateUsage`, the same `shape()`), asked for that one conversation, so the composer's total and a row
  * of the Usage area cannot disagree. The group says how much of its `costUsd` the coding agents started from the conversation
  * spent (`agentCostUsd`, and `agentSubscriptionCostUsd` of that on a plan); the rest is the head's own turns. Before it adds up
@@ -123,7 +123,7 @@ function shape(sums) {
     costUsd: sums.costUsd,
     subscriptionCostUsd,
     billableCostUsd: Math.round((sums.costUsd - subscriptionCostUsd) * 1e6) / 1e6,
-    /** The part of `costUsd` coding agents spent, and the part of that which a plan covered (LOR-724). */
+    /** The part of `costUsd` coding agents spent, and the part of that which a plan covered. */
     agentCostUsd: sums.agentCostUsd,
     agentSubscriptionCostUsd: sums.agentSubscriptionCostUsd,
     subscription: sums.rows > 0 && sums.subscriptionRows === sums.rows,
@@ -135,7 +135,7 @@ function shape(sums) {
 const readOptions = () => ({
   /** Rows written before the tags existed name only their model: read their provider from the registry. */
   modelProviders: modelProviderIndex(),
-  /** Before LOR-698 the one chat endpoint was `anthropic`: an untagged row of an unlisted model ran there. */
+  /** The one chat endpoint used to be `anthropic`: an untagged row of an unlisted model ran there. */
   legacyProvider: legacyChatProvider(),
 });
 

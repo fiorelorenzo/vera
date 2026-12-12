@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Quick prompts").
  *
- * The background job that writes each person's quick prompts (LOR-762), in the head's process beside the scheduler. It never runs
+ * The background job that writes each person's quick prompts, in the head's process beside the scheduler. It never runs
  * for a screen: the new chat screen reads one small document and calls no model.
  *
  * When a person's set is computed:

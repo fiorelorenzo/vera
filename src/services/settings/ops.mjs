@@ -1,4 +1,4 @@
-// LOR-634: a change to `tenant.yaml` as a list of operations on paths, applied to the YAML document itself so the
+// A change to `tenant.yaml` as a list of operations on paths, applied to the YAML document itself so the
 // comments and layout of everything the change does not touch survive (the file is read by people too).
 //
 //   { op: "set",    path: ["voices", 0, "label"], value: "Aria" }   replace or create a value

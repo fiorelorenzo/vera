@@ -1,5 +1,5 @@
 /**
- * The action card's pure rules (LOR-994, docs/write-approval-gate.md, "Cards a model composes"): which pending call a composed card
+ * The action card's pure rules (docs/write-approval-gate.md, "Cards a model composes"): which pending call a composed card
  * belongs to, what each button's effect means on the wire, and how the card's state reads from the approval status.
  */
 import type { Agents, PresentCardEffect } from 'librechat-data-provider';

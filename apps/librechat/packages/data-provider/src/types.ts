@@ -171,7 +171,7 @@ export type TPayload = Partial<TMessage> &
     codeEnvironmentMode?: CodeEnvironmentMode;
     /** Conversation-selected workspaces, with at most one binding per environment. */
     codeWorkspaces?: CodeWorkspaceSelection[];
-    /** Product patch (LOR-1055): `<provider id>/<model id>` one regenerated answer runs on; never stored. */
+    /** Product patch: `<provider id>/<model id>` one regenerated answer runs on; never stored. */
     turnModelOverride?: string;
     /** Browser IANA timezone (e.g. `America/New_York`) used to resolve local-time prompt variables server-side. */
     timezone?: string;
@@ -258,7 +258,7 @@ export type TSubmission = {
   codeEnvironmentMode?: CodeEnvironmentMode;
   /** Conversation-selected workspaces, with at most one binding per environment. */
   codeWorkspaces?: CodeWorkspaceSelection[];
-  /** Product patch (LOR-1055): the model one regenerated answer runs on (`<provider id>/<model id>`). */
+  /** Product patch: the model one regenerated answer runs on (`<provider id>/<model id>`). */
   turnModelOverride?: string;
   /** Stable per-submission idempotency key (uuid) forwarded to the server to dedup retried start-generation requests. */
   clientRequestId?: string;
@@ -416,7 +416,7 @@ export type TChatProject = {
   conversationCount: number;
   lastConversationAt?: string | null;
   lastConversationId?: string | null;
-  /** Product patch (LOR-703): the project's default model, a `<provider id>/<model id>` reference. */
+  /** Product patch: the project's default model, a `<provider id>/<model id>` reference. */
   modelOverride?: string | null;
   createdAt: string;
   updatedAt: string;

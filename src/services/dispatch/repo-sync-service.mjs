@@ -1,4 +1,4 @@
-// LOR-794, LOR-813: `repo-sync.mjs` wired to this installation: the tenant file read afresh when it changes (Settings writes the list there and this
+// `repo-sync.mjs` wired to this installation: the tenant file read afresh when it changes (Settings writes the list there and this
 // service does not restart for it), the GitHub App's read-only clone tokens asked of the Settings service, and the state under the services' own home.
 import { statSync } from "node:fs";
 import { homedir } from "node:os";

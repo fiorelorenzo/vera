@@ -7,7 +7,7 @@ import type { CleanupReport } from './types';
 import { formatAgo } from '~/utils';
 
 /**
- * The cleanup of the person's own memory (LOR-873): when it last ran and what it did, when it runs next, and a button to run it now.
+ * The cleanup of the person's own memory: when it last ran and what it did, when it runs next, and a button to run it now.
  * Not drawn where the installation has no cleanup (the route answers 404 `MEMORY_CLEANUP_NOT_CONFIGURED`).
  */
 export function CleanupPanel() {

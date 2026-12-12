@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The phone's on-screen keyboard must never cover the composer (LOR-677). Browsers disagree about what
+ * The phone's on-screen keyboard must never cover the composer. Browsers disagree about what
  * the keyboard does to the page: some shrink the layout viewport (`interactive-widget=resizes-content`,
  * `index.html`), some only the visual viewport and leave the layout viewport, and so `100dvh`, as tall
  * as before, so everything past the keyboard's top edge is drawn under it. Measured 2026-10-20 on an

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// LOR-346, LOR-348, LOR-349: the browser profiles are off by default and a tool call gets one
+// The browser profiles are off by default and a tool call gets one
 // without the model deciding anything.
 //
 // His ask, 2026-09-15: "i profili sono spenti di default e si accendono on demand, tutto nel
@@ -129,7 +129,7 @@ export function createBroker({
   //   lastUse      last `ensure`, which is what the idle sweep reads
   const state = new Map();
 
-  // LOR-932: an open WebSocket on a profile's raw door is activity. `sockets` counts them; the idle sweep never stops a profile while one is open, and the idle clock restarts (`lastUse`) when the
+  // An open WebSocket on a profile's raw door is activity. `sockets` counts them; the idle sweep never stops a profile while one is open, and the idle clock restarts (`lastUse`) when the
   // last one closes, so a profile used for an hour by a coding agent still gets its full idle window after it lets go.
 
   function entry(profile) {
@@ -365,7 +365,7 @@ export function createBroker({
   return { ensure, sweep, snapshot, resolveTarget, made, holdSocket, authorization };
 }
 
-// LOR-932: the broker's raw door, `/raw/<profile>/(json|devtools)/...`. A coding agent on a connected machine drives a person's profile with plain DevTools HTTP + WebSocket through it; the
+// The broker's raw door, `/raw/<profile>/(json|devtools)/...`. A coding agent on a connected machine drives a person's profile with plain DevTools HTTP + WebSocket through it; the
 // head's machine relay is the caller and signs the person's identity. This hop authenticates (service key AND a signed identity allowed to use that profile), starts the profile on demand
 // like `/ensure`, forwards to the profile's front under `/cdp-raw` with the profile's own bearer, and rewrites the addresses in JSON answers to its own `/raw/<profile>` so the caller only
 // ever sees this hop. The shim's gate does not see these calls, so every WebSocket opened and every `/json/new` and `/json/close` is written to the decision log first (audit before act, a
@@ -575,7 +575,7 @@ export function createBrokerHandler(broker, logLine = log, { readKey = null, ide
       res.writeHead(code, { "content-type": "application/json", "content-length": Buffer.byteLength(text) });
       res.end(text);
     };
-    // LOR-777: the broker starts browsers and names what exists, and anything on the host's loopback could ask. With a key configured every call must carry the service key the head
+    // The broker starts browsers and names what exists, and anything on the host's loopback could ask. With a key configured every call must carry the service key the head
     // and the services already share (`x-browser-gate-key`); no key on the box answers nobody. A call that also carries a signed identity (a service acting for a person) is
     // held to what that person may use: a profile they may not use is refused as "no such profile".
     if (readKey) {
@@ -646,7 +646,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     stop: lifecycle.stop,
     isPinned: lifecycle.isPinned,
     ...(lifecycle.browserProfiles.listMade ? { made: lifecycle.browserProfiles.listMade } : {}),
-    // A container browser's front wants the profile's bearer for its open pages (LOR-777): the container browsers have such fronts.
+    // A container browser's front wants the profile's bearer for its open pages: the container browsers have such fronts.
     ...(lifecycle.browserProfiles.authorizationForPort
       ? {
           authorizationForPort: lifecycle.browserProfiles.authorizationForPort,

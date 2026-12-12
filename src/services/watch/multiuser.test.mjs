@@ -1,4 +1,4 @@
-// LOR-637: two users' watches stay apart: who sees them, who changes them, who is alerted.
+// two users' watches stay apart: who sees them, who changes them, who is alerted.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";

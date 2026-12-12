@@ -1,4 +1,4 @@
-// What a pay-per-use provider billed each person over a period, read from the head's `transactions` ledger (LOR-706). The same rows
+// What a pay-per-use provider billed each person over a period, read from the head's `transactions` ledger. The same rows
 // and the same dollars as `GET /api/tenant/usage` (a credit row is never a spend; a million credits is a dollar; a subscription's rows
 // are what a plan covered, not what was billed). Throws when the database cannot be read: the caller logs `unmeasured`, never a
 // zero in its place.

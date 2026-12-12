@@ -12,7 +12,7 @@ jest.mock('~/hooks', () => {
   };
 });
 
-describe('the language Impostazioni shows as the default (LOR-1062)', () => {
+describe('the language Impostazioni shows as the default', () => {
   it.each([
     ['it-IT', ['it-IT'], 'it'],
     ['en', ['en', 'it'], 'en'],
@@ -24,7 +24,7 @@ describe('the language Impostazioni shows as the default (LOR-1062)', () => {
   });
 });
 
-describe('the row menu (LOR-1063)', () => {
+describe('the row menu', () => {
   it('is named for its row and does nothing until an item is chosen, a removal standing apart in red', () => {
     const remove = jest.fn();
     const test = jest.fn();

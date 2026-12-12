@@ -3,7 +3,7 @@ import { Constants } from 'librechat-data-provider';
 import type { Agents } from 'librechat-data-provider';
 
 /**
- * Approval cards a model composes (LOR-993, docs/write-approval-gate.md, "Cards a model composes").
+ * Approval cards a model composes (docs/write-approval-gate.md, "Cards a model composes").
  *
  * The gate decides that a call asks; this module only words the question. A card is composed from the paused call alone (the tool,
  * its server, the gate's reason and the arguments with secrets masked), never from the conversation, and the model writes only a
@@ -27,7 +27,7 @@ const REPLY_BUTTONS_MAX = 2;
 
 type Effect = Agents.ApprovalCardEffect;
 
-/** The decision a button's effect resumes the paused call with (LOR-991). `respond` and `edit` are never reached from a card here. */
+/** The decision a button's effect resumes the paused call with. `respond` and `edit` are never reached from a card here. */
 const EFFECT_DECISION: Record<Effect, Agents.ToolApprovalDecisionType> = {
   approve: 'approve',
   decline: 'reject',

@@ -46,14 +46,14 @@ const GATE = 'gate-0a1b2c3d-0000-4000-8000-000000000001';
 /** A value no other string in this file contains: the assertions look for it everywhere it must not be. */
 const CANARY = 'Zq9-canary-PASSWORD-7731';
 
-describe('tenant asks: the head answers a question in its own card (LOR-672, LOR-673)', () => {
+describe('tenant asks: the head answers a question in its own card', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockSignedIn = true;
     mockUnidentified = false;
   });
 
-  describe('GET /api/tenant/asks/stream (LOR-988)', () => {
+  describe('GET /api/tenant/asks/stream', () => {
     const listen = () =>
       new Promise((resolve) => {
         const server = app.listen(0, '127.0.0.1', () =>

@@ -3186,7 +3186,7 @@ describe('BaseClient', () => {
     });
   });
 
-  describe('addFileContextToMessage names attached files with their ids (LOR-911)', () => {
+  describe('addFileContextToMessage names attached files with their ids', () => {
     const pdf = { file_id: 'f-pdf', filename: 'contratto.pdf', type: 'application/pdf' };
 
     it('adds the files note to a message the person wrote, so a tool call can send a file on', async () => {
@@ -3715,7 +3715,7 @@ describe('BaseClient', () => {
               messageId: 'assistant-message',
               toolCallId: 'tool-call-1',
               conversationId: 'conversation-1',
-              structured_content: { runId: 'run-1', identifier: 'LOR-1' },
+              structured_content: { runId: 'run-1', identifier: 'ENG-1' },
               forged: 'dropped',
             },
           ],
@@ -3728,7 +3728,7 @@ describe('BaseClient', () => {
           messageId: 'assistant-message',
           toolCallId: 'tool-call-1',
           conversationId: 'conversation-1',
-          structured_content: { runId: 'run-1', identifier: 'LOR-1' },
+          structured_content: { runId: 'run-1', identifier: 'ENG-1' },
         },
       ]);
     });

@@ -1,4 +1,4 @@
-// LOR-779: what an installation remembers about its releases, under `<state>/update/`:
+// What an installation remembers about its releases, under `<state>/update/`:
 //
 //   release.json     the release this installation runs (`ReleaseRecord`, below), written when an update finishes and by the installer
 //   previous/        what an update replaced, whole enough to go back: `release.json`, `install.env`, `image`, `image.base` and the product's files

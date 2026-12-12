@@ -240,7 +240,7 @@ describe('PinnedSection unified list', () => {
     expect(container).not.toBeEmptyDOMElement();
   });
 
-  describe('with the voice picker off (LOR-761)', () => {
+  describe('with the voice picker off', () => {
     const picker = (voicePicker: boolean) => {
       mockFavoritesData.specsMap = {
         support: { name: 'support', label: 'Support' },

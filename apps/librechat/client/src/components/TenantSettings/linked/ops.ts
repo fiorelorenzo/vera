@@ -2,7 +2,7 @@ import type { StatusTone } from '@librechat/client';
 import type { LucideIcon } from 'lucide-react';
 import { LOOK } from '~/components/Status/vocabulary';
 /**
- * Linking WhatsApp and Telegram (LOR-782, LOR-937). The service answers one row per account (each person's own, and every person's for an administrator), read back from the server every time,
+ * Linking WhatsApp and Telegram. The service answers one row per account (each person's own, and every person's for an administrator), read back from the server every time,
  * and runs each pairing as a flow this page polls and the person finishes. This file is the pure logic of both: what a row says and
  * offers, which step of the wizard a flow is on, and how a wait is counted down. No React, so each rule is unit tested; the service
  * still judges every request and its refusal is shown in its own words.

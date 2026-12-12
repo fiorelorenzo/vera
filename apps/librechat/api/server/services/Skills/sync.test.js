@@ -303,7 +303,7 @@ describe('GitHub skill sync service', () => {
     expect(mockGetAppConfig).toHaveBeenCalledWith({ baseOnly: true });
   });
 
-  describe('with the tenant layer (LOR-920)', () => {
+  describe('with the tenant layer', () => {
     const skillSync = {
       github: {
         enabled: true,

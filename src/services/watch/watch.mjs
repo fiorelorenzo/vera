@@ -1,4 +1,4 @@
-// The semantics of a watch (LOR-551), with no I/O: validate a request, decide whether a page
+// The semantics of a watch, with no I/O: validate a request, decide whether a page
 // satisfies the condition, and turn one observation or one failure into the watch's next state
 // and the alerts it owes. Modelled on OpenMuse's monitors (`apps/server/src/engine/service.ts`
 // `observe` and the failure branch next to it, read, not copied): three conditions, an interval

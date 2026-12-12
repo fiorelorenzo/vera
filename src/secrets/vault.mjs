@@ -1,10 +1,10 @@
-// LOR-635: the credential vault. A credential an admin types in the head is stored encrypted, in the file the
+// The credential vault. A credential an admin types in the head is stored encrypted, in the file the
 // renderer already reads credentials from (`<credentials dir>/<tenant>/<ref>`, `resolveCredentialPath`), under a key
 // that lives beside the box's own config and never in the head's database or in a tenant's git history.
 //
 // What the file holds. A hand-made credential file is the bare value (what every deployment already has, and what the
 // services that read their own token file expect). A credential written through the vault is one line, an ENVELOPE:
-// `vera-vault:v2:<key id>:<base64url(iv | tag | ciphertext)>` (LOR-1148), AES-256-GCM with a fresh 96-bit IV and the
+// `vera-vault:v2:<key id>:<base64url(iv | tag | ciphertext)>`, AES-256-GCM with a fresh 96-bit IV and the
 // additional authenticated data `<tenant id>/<ref>`: the ciphertext of one credential cannot be copied under another name or
 // another tenant and still open. The envelope names the key it was sealed with, so more than one key can be held and each value
 // opens with its own. `readCredential` reads a bare file or an envelope; text that starts like an envelope but is not a v2 one (an envelope of another

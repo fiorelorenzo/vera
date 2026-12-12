@@ -146,7 +146,7 @@ async function store(send, converted) {
     rejectedDomains: [...count(rejected).keys()].sort(),
     domains: [...count(landed).entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([domain, n]) => ({ domain, count: n })),
     // What the whole store held afterwards, as names, domains and expiry (never a value): the profile may be stopped as soon as this returns, and the
-    // Settings area works out what it is signed in to from this (LOR-775).
+    // Settings area works out what it is signed in to from this.
     cookies: metaOf(after.result?.cookies),
   };
 }

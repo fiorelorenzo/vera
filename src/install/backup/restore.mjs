@@ -1,4 +1,4 @@
-// LOR-778: restoring a backup onto an installation. The target is a fresh one (`veractl install` with the archive's tenant id, nothing yet said in
+// restoring a backup onto an installation. The target is a fresh one (`veractl install` with the archive's tenant id, nothing yet said in
 // the head): a restore replaces what an installation holds, so it refuses one that holds anything unless it is told to go on.
 //
 // In order, and nothing before the third step changes the machine:

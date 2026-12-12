@@ -3905,7 +3905,7 @@ class AgentClient extends BaseClient {
   }
 
   /**
-   * What this turn's ledger rows are for (LOR-704): the voice that ran it and the conversation's project.
+   * What this turn's ledger rows are for: the voice that ran it and the conversation's project.
    * A chat turn has no run id; the provider of each row comes from the row's own model.
    * @returns {import('@librechat/api').LedgerContext}
    */
@@ -4439,7 +4439,7 @@ class AgentClient extends BaseClient {
       `[AgentClient] Paused ${staged.streamId} for ${staged.interruptType} (action ${staged.pendingAction.actionId})`,
     );
     if (staged.cardWords != null) {
-      // The words of the card on screen (LOR-993): asked after the pause is exposed, never before it, and never awaited by it.
+      // The words of the card on screen: asked after the pause is exposed, never before it, and never awaited by it.
       this.cardFinished = finishCard({
         ...staged.cardWords,
         streamId: staged.streamId,
@@ -4625,7 +4625,7 @@ class AgentClient extends BaseClient {
     );
     pendingAction.toolApprovalBindings = toolApprovalBindings;
 
-    // The card composer (LOR-993): the pause goes out at once with the card code can draw from the call alone (the facts band and the plain
+    // The card composer: the pause goes out at once with the card code can draw from the call alone (the facts band and the plain
     // yes and no, each bound to its effect here, server-only), and `finishCard` fills in the composer's words once the pause is on screen.
     // The composer never decides whether the call asks (the pause is already here) and the call waits whatever it does.
     const acceptLanguage = this.options.req?.headers?.['accept-language'];
@@ -4748,7 +4748,7 @@ class AgentClient extends BaseClient {
       const resolvedToolApprovalHooks = isHITLEnabled(effectiveToolApprovalPolicy)
         ? buildToolApprovalHooks({
             userId: this.options.req?.user?.id,
-            userEmail: this.options.req?.user?.email, // TENANT-ONLY (LOR-637)
+            userEmail: this.options.req?.user?.email, // TENANT-ONLY
             conversationId: this.conversationId,
             tenantId: resolveRequestTenantId(this.options.req ?? {}),
             appConfig,
@@ -5628,7 +5628,7 @@ class AgentClient extends BaseClient {
       const resolvedToolApprovalHooks = isHITLEnabled(agentsEConfig?.toolApproval)
         ? buildToolApprovalHooks({
             userId: this.options.req?.user?.id,
-            userEmail: this.options.req?.user?.email, // TENANT-ONLY (LOR-637)
+            userEmail: this.options.req?.user?.email, // TENANT-ONLY
             conversationId: this.conversationId,
             tenantId: resolveRequestTenantId(this.options.req ?? {}),
             appConfig,
@@ -6299,7 +6299,7 @@ class AgentClient extends BaseClient {
     }
     const { handleLLMEnd, collected: collectedMetadata } = createMetadataAggregator();
     const { req } = this.options;
-    /** TENANT-ONLY (LOR-703): a title keeps the voice's own model, whatever the conversation or the project picked. */
+    /** TENANT-ONLY: a title keeps the voice's own model, whatever the conversation or the project picked. */
     const agent = withoutModelOverride(this.options.agent);
 
     if (req?.body?.isTemporary) {

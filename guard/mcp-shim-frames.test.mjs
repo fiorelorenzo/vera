@@ -1,4 +1,4 @@
-// LOR-533: the picture of each page the agent changed. A real shim process in front of a fake browser server and a
+// The picture of each page the agent changed. A real shim process in front of a fake browser server and a
 // fake escalation service; what is asserted is what leaves the process (the model's tool results and tools/list), what
 // the browser server was asked on the shim's own behalf, and what is on disk afterwards.
 import { test } from "node:test";
@@ -774,7 +774,7 @@ test("the record carries the host the page is on and never its path, and the bus
   });
 });
 
-// LOR-599: bringing a page to the front makes the browser server select it. With page routing on, a page tool without a `pageId`
+// bringing a page to the front makes the browser server select it. With page routing on, a page tool without a `pageId`
 // is refused by the server's own input check (measured on 1.9.0: "Required at pageId"), so no call of the model can land on the
 // page the shim selected; what the model can read is the `[selected]` line of its page lists, and that is put back.
 test("the page the browser server had selected is put back after a frame, unless the model moved it meanwhile", async (t) => {

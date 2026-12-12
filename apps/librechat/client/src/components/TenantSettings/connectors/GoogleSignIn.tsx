@@ -35,9 +35,9 @@ const LINK =
   'inline-flex min-h-11 items-center gap-1.5 self-start text-sm font-medium text-text-primary underline underline-offset-2';
 
 /**
- * Signing in to a Google account (LOR-800), the fifth step of the Google wizard. Google's sign-in opens in one of the person's own browsers inside the
+ * Signing in to a Google account, the fifth step of the Google wizard. Google's sign-in opens in one of the person's own browsers inside the
  * installation (`ScreenView`, the one the browser panel and the profile wizard use) only when that browser is already signed in to Google as exactly this
- * account (LOR-1123): the person confirms the account Google already shows, and the `localhost` address Google then sends the browser to lands inside the
+ * account: the person confirms the account Google already shows, and the `localhost` address Google then sends the browser to lands inside the
  * installation, where the service reads it from the browser's tabs. Without such a browser, or when the person prefers their own, the step shows the link and a
  * box for the address their browser ended on. The step never makes a browser and never removes or ends one: the profile it opens on is the person's
  * and stays as it was. The flow's id is in the address, so a reload keeps the sign-in going. A sign-in is never required to finish the wizard.

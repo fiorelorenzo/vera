@@ -1,4 +1,4 @@
-// LOR-699: what the head may change in `models` and in the models a role may pick, and what it refuses, in words. Real tenant, real
+// What the head may change in `models` and in the models a role may pick, and what it refuses, in words. Real tenant, real
 // store, real vault; the executor is a recorder, the resolver answers public addresses unless a test says otherwise.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -10,7 +10,7 @@ import { ADMIN, EDITOR, USERMGR, makeSettings } from "./test-support.mjs";
 import { editableRefs } from "./changes.mjs";
 import { modelProblems } from "./models.mjs";
 
-// Invented per run, so no value that looks like a key is committed (gitleaks, LOR-632).
+// Invented per run, so no value that looks like a key is committed (gitleaks).
 const KEY = `key-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}-abcdef`;
 const git = (dir, ...args) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" });
 

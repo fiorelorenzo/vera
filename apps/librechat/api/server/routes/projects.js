@@ -18,7 +18,7 @@ const handlers = createProjectHandlers(
     getProjectFiles: db.getProjectFiles,
     getAvailableProjectFiles: db.getAvailableProjectFiles,
   },
-  /** TENANT-ONLY (LOR-703): a project's default model is refused unless the person's role lists it. */
+  /** TENANT-ONLY: a project's default model is refused unless the person's role lists it. */
   { checkModelOverride: (req, ref) => overrideRefusal(req.user, ref, req) },
 );
 router.use(requireJwtAuth);

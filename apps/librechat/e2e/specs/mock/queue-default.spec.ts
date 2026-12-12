@@ -12,7 +12,7 @@ import {
 } from './helpers';
 
 /**
- * A person who never chose how Enter behaves during an answer gets the queue (LOR-1028): the primary action reads
+ * A person who never chose how Enter behaves during an answer gets the queue: the primary action reads
  * "Send after this response", Enter waits as a chip with Edit and Cancel, and nothing enters the live answer. The
  * steering specs set the other preference on purpose; this one runs on the untouched default.
  */

@@ -1,4 +1,4 @@
-// LOR-785 over the service's own HTTP: who gets a logo, from where, and that nothing leaves except to the site or server it belongs to.
+// Logos over the service's own HTTP: who gets a logo, from where, and that nothing leaves except to the site or server it belongs to.
 // `https.request` is replaced by an in-process web (the same stand-in for the connector test and the logos), which asks the request's own
 // `lookup` before it answers, as a socket does: a name the policy refuses is never reached, and every request it does answer is logged.
 import test from "node:test";
@@ -137,7 +137,7 @@ test("a server that declares no icon, or has no key saved, or is signed in to by
   assert.ok(web.seen.every((r) => r.jsonrpc === undefined), "a connector each person signs in to is not asked for a handshake from here");
 });
 
-test("LOR-935: a browser mount wears Chrome's mark, whatever the profile is called, and costs no request", async (t) => {
+test("a browser mount wears Chrome's mark, whatever the profile is called, and costs no request", async (t) => {
   const { call, web } = await start(t, { routes: {} });
   const before = web.seen.length;
   const res = await call("/v1/logos/connector/browser");
@@ -147,7 +147,7 @@ test("LOR-935: a browser mount wears Chrome's mark, whatever the profile is call
   assert.equal(web.seen.length, before);
 });
 
-test("LOR-935: a logo the tenant gave a server wins over every other mark, and a file that is not a plain drawing or leaves the folder is ignored", async (t) => {
+test("a logo the tenant gave a server wins over every other mark, and a file that is not a plain drawing or leaves the folder is ignored", async (t) => {
   const { call, s, saveKey } = await start(t, {
     servers: `  - name: crm-hub
     transport: { kind: streamable-http, url: "https://mcp.slack.com/mcp" }

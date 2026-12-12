@@ -29,7 +29,7 @@ const STATE_WORD = {
 } as const;
 
 /**
- * One browser profile as one row (LOR-932): its name, who has it (for an administrator), the voices that use it, the sites it is signed in to by
+ * One browser profile as one row: its name, who has it (for an administrator), the voices that use it, the sites it is signed in to by
  * their logos, its state, and Sign in and Manage, which opens the panel. The same row is the person's own list, without the owner.
  */
 export function ProfileRow({

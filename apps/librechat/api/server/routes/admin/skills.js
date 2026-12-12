@@ -35,7 +35,7 @@ router.use(
   syncAccess.attachBaseSkillSyncConfig,
 );
 
-// TENANT-ONLY (LOR-920): the GitHub skill sync is off with the tenant layer (`services/Skills/sync.js`), its admin routes too.
+// TENANT-ONLY: the GitHub skill sync is off with the tenant layer (`services/Skills/sync.js`), its admin routes too.
 router.use((_req, res, next) =>
   tenantActive()
     ? res.status(404).json({ error: 'The GitHub skill sync is off on this deployment' })

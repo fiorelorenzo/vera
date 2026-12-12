@@ -31,7 +31,7 @@ export type MessageBodySlotProps = {
   setSiblingIdx: (value: number) => void;
 };
 
-/** What the slot that offers a regenerate with another voice or model (LOR-1055) renders from. */
+/** What the slot that offers a regenerate with another voice or model renders from. */
 export type RegenerateChoicesSlotProps = {
   message: TMessage;
   conversation: TConversation | null;
@@ -40,7 +40,7 @@ export type RegenerateChoicesSlotProps = {
   isLast: boolean;
 };
 
-/** What the slot that turns a person's message into a schedule (LOR-1081) renders from. */
+/** What the slot that turns a person's message into a schedule renders from. */
 export type RecurringSlotProps = {
   message: TMessage;
   conversation: TConversation | null;
@@ -216,12 +216,12 @@ export interface MessagesHost {
   /** Whether a queued follow-up is about to start in this conversation, so no rerun races it. */
   useHasPendingTurn: (conversationId: string) => boolean;
   /**
-   * TENANT-ONLY (LOR-1055). Draws the control beside Regenerate that regenerates once with another
+   * TENANT-ONLY. Draws the control beside Regenerate that regenerates once with another
    * voice or model. Called only while the row's rerun is offered and enabled. Absent, there is none.
    */
   renderRegenerateChoices?: (props: RegenerateChoicesSlotProps) => ReactNode;
   /**
-   * TENANT-ONLY (LOR-1081). Draws the "make recurring" control on a person's own message. Called only
+   * TENANT-ONLY. Draws the "make recurring" control on a person's own message. Called only
    * for a settled user message the viewer may act on. Absent, there is none.
    */
   renderRecurring?: (props: RecurringSlotProps) => ReactNode;
@@ -232,7 +232,7 @@ export interface MessagesHost {
    */
   renderAnswerModel?: (props: { modelRef: string }) => ReactNode;
   /**
-   * TENANT-ONLY (LOR-1154). Draws the system turn the head started because a browser came back, from
+   * TENANT-ONLY. Draws the system turn the head started because a browser came back, from
    * the text of a person-side message. Returns `null` for any other message, which then renders as
    * usual; a non-null result replaces the message's body and gives the row a system heading. Called
    * during render, so it must be a plain function of the message (no hooks), though it may return a

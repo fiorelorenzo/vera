@@ -1,4 +1,4 @@
-// LOR-783: the monitor guard. The installation's own check may read one list, this project's containers with their state and health; it may not create, start, stop,
+// The monitor guard. The installation's own check may read one list, this project's containers with their state and health; it may not create, start, stop,
 // exec, read a log, list another project's containers or an unfiltered list. Through a real guard in front of a stand-in daemon, `guardedPs` reads the list as the check does.
 import { test } from "node:test";
 import assert from "node:assert/strict";

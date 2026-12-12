@@ -1,5 +1,5 @@
-// LOR-622: the base image tag no longer carries a patch count. The format, its UTC clock, its
-// order against the older `<upstream-tag>-product.<n>` tags and its stability per source tree (LOR-629).
+// The base image tag no longer carries a patch count. The format, its UTC clock, its
+// order against the older `<upstream-tag>-product.<n>` tags and its stability per source tree.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";

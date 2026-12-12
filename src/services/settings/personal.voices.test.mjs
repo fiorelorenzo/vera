@@ -1,4 +1,4 @@
-// LOR-1122: a voice that belongs to one person (`voices[].owner`) is that person's alone in Settings: another administrator is shown a stub with nothing of it, cannot change,
+// A voice that belongs to one person (`voices[].owner`) is that person's alone in Settings: another administrator is shown a stub with nothing of it, cannot change,
 // remove or read it, and its history entries are the author's to read.
 import test from "node:test";
 import assert from "node:assert/strict";

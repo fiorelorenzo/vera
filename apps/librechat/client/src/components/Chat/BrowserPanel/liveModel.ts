@@ -158,7 +158,7 @@ function parseProfile(raw: unknown): LiveProfile | null {
   };
 }
 
-/** One profile of the activity feed (LOR-983): the light read, with no tab, title, address or picture. */
+/** One profile of the activity feed: the light read, with no tab, title, address or picture. */
 export interface ActivityFeedProfile {
   name: string;
   label: { it?: string; en?: string };

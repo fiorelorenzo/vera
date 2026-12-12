@@ -1,4 +1,4 @@
-// LOR-688: did a voice's picture change since the last time the sync uploaded it? `sync-agents.mjs` uploads a voice's avatar only
+// did a voice's picture change since the last time the sync uploaded it? `sync-agents.mjs` uploads a voice's avatar only
 // when the agent has none (each upload stores a new timestamped file, so uploading unchanged art on every run would leak disk), and
 // replaces it only under `--avatars`. A picture changed in Settings (a new kind, hue or image) is drawn into `build/avatars` by
 // the render, so the comparison to make is between what that folder held before the render and what it holds after: a different

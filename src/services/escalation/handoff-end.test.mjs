@@ -1,4 +1,4 @@
-// LOR-494: `endHandoff` decides who may close the one open handoff on the box. It reads the
+// `endHandoff` decides who may close the one open handoff on the box. It reads the
 // same `current.json` a real request writes, so the test plants one in a fresh $HOME and runs
 // with no browser to touch: what is under test is the decision and the record.
 import { test } from "node:test";

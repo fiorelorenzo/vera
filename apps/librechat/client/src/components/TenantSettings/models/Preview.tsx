@@ -61,7 +61,7 @@ function PreviewResult({ person }: { person: string }) {
 }
 
 /**
- * "What does this person see?" (LOR-837): an administrator picks someone and reads their model picker exactly as the chat draws it, one
+ * "What does this person see?": an administrator picks someone and reads their model picker exactly as the chat draws it, one
  * group per account, plan or key they may use. Read-only: nothing here changes who has what, that is the account's panel. The person's own
  * switch between accounts is read as on, so a model another of their accounts also holds is marked the way their chip would say it.
  */

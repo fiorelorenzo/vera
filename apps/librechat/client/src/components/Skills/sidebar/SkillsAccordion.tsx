@@ -1,6 +1,6 @@
 import SkillsSidePanel from './SkillsSidePanel';
 
-/** Product patch (LOR-695): no admin-settings footer. The tenant file and Settings are the one source of role permissions. */
+/** Product patch: no admin-settings footer. The tenant file and Settings are the one source of role permissions. */
 export default function SkillsAccordion() {
   return (
     <div className="flex h-full w-full flex-col overflow-hidden">

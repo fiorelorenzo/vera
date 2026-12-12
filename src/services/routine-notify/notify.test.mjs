@@ -300,7 +300,7 @@ test("tick passes the phrasebook it is given down to the plan", async () => {
   assert.match(sent[0].text, /è completata/);
 });
 
-test("LOR-742: one finished run and one failed run each produce exactly one push that opens their own conversation", async () => {
+test("one finished run and one failed run each produce exactly one push that opens their own conversation", async () => {
   const dir = mkdtempSync(join(tmpdir(), "routine-notify-"));
   const statePath = join(dir, "state.json");
   const posted = [];
@@ -325,7 +325,7 @@ test("LOR-742: one finished run and one failed run each produce exactly one push
   assert.equal(posted.length, 2, "exactly one push per run");
 });
 
-test("LOR-742: a schedule that failed once and then ran fine says so again the next time it fails", async () => {
+test("a schedule that failed once and then ran fine says so again the next time it fails", async () => {
   const dir = mkdtempSync(join(tmpdir(), "routine-notify-"));
   const statePath = join(dir, "state.json");
   const posted = [];

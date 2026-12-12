@@ -1,4 +1,4 @@
-// LOR-522: admission is decided at the moment a call is forwarded, not when it arrives. A call can wait a long
+// admission is decided at the moment a call is forwarded, not when it arrives. A call can wait a long
 // time between the two: the gate answers a mutating call only after the classification and, for a gated one,
 // after the person. This runs a real shim against a fake browser server and a fake escalation service whose gate
 // answers `evaluate_script` slowly, so the order is deterministic: the script arrives first and is forwarded last.

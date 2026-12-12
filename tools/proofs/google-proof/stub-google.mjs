@@ -1,4 +1,4 @@
-// LOR-800: the stand-in for Google that the Google wizard proof (`tools/proofs/google-proof.mjs`) runs inside its Docker-in-Docker host. Plain node, no dependency: it runs from the
+// The stand-in for Google that the Google wizard proof (`tools/proofs/google-proof.mjs`) runs inside its Docker-in-Docker host. Plain node, no dependency: it runs from the
 // services image the proof builds, and from a test with a real HTTPS client.
 //
 // It answers for the three names the Google Workspace MCP server (workspace-mcp 1.28.0, `ghcr.io/taylorwilsdon/google_workspace_mcp`) calls, behind one certificate of a throwaway CA:

@@ -1,4 +1,4 @@
-// What a dispatched run's branch changes in the configuration that coding agents load from a repository (LOR-731). A repository's
+// What a dispatched run's branch changes in the configuration that coding agents load from a repository. A repository's
 // `.mcp.json`, `.claude/`, `.omp/`, `.codex/` and `.gemini/` name MCP servers, hooks, permission rules and instructions that every agent
 // opening the repository reads, the owner's included, so a change to one is not like a change to source: it reaches whoever next
 // runs an agent there. The supervisor asks the run's person before the run pushes such a change (`worker-supervisor.mjs`), and this

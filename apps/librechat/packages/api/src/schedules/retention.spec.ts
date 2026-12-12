@@ -7,7 +7,7 @@ import { createSchedulesService } from './service';
 import { resolveScheduledTurnOutcome } from './outcome';
 
 /**
- * LOR-742, LOR-552. The deployed head runs one instance, no Redis, with
+ * The deployed head runs one instance, no Redis, with
  * `SCHEDULES_SINGLE_PROCESS=true`: the scheduler arms, a run fires through the durable
  * trigger, and the generation's completion hook calls `recordScheduleOutcome`, which also
  * attempts "erase-on-settle". Live, every settled run lost its `scheduleruns` row within
@@ -153,7 +153,7 @@ describe('a scheduled run leaves its row on a single instance without Redis', ()
   });
 
   /**
-   * Live 2026-10-29 (LOR-742): a voice whose model the account could not serve ended its turn
+   * Live 2026-10-29: a voice whose model the account could not serve ended its turn
    * with an `error` content part and nothing thrown. The completion hook settled it `success`,
    * so the notifier announced "completed" for a run that failed. The outcome is decided by
    * `resolveScheduledTurnOutcome` from what the turn persisted, exactly as the controller does.

@@ -617,7 +617,7 @@ test.describe('mid-run steering and queuing', () => {
       row.getByRole('button', { name: 'Cancel queued message', exact: true }),
     ).toBeVisible();
 
-    /** Modifica sits on the row itself, beside Annulla (LOR-1028); the menu holds only the preferences. */
+    /** Modifica sits on the row itself, beside Annulla; the menu holds only the preferences. */
     const edit = row.getByRole('button', { name: 'Edit message', exact: true });
     await expect(edit).toBeVisible();
     await edit.click();

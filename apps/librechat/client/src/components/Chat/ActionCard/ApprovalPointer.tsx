@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. What the composer shows while a composed card waits (LOR-994, the 2026-12-01 action card row): one line, "Vera waits for
+ * TENANT-ONLY. What the composer shows while a composed card waits (the 2026-12-01 action card row): one line, "Vera waits for
  * your answer", that scrolls to the card. It floats over the thread's last lines right above the composer, the way the composer's own panels do
  * (`absolute bottom-full` in the composer's popover slot, which sits beside the surface in the flow: a pointer left in the flow would squeeze it).
  * Nothing is pinned; the card is in the thread where the call happened.

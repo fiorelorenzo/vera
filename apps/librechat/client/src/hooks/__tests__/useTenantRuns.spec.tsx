@@ -71,7 +71,7 @@ describe('deriveRunStatus and groupRuns', () => {
     expect(deriveRunStatus(run({ state: 'finished', exitCode: 2 }))).toBe('failed');
     expect(deriveRunStatus(run({ state: 'failed' }))).toBe('failed');
     expect(deriveRunStatus(run({ state: 'stale' }))).toBe('stopped');
-    // A run that was cancelled is stopped, never failed (LOR-1052): 130 is what a cancelled turn exits with.
+    // A run that was cancelled is stopped, never failed: 130 is what a cancelled turn exits with.
     expect(deriveRunStatus(run({ state: 'failed', exitCode: 130 }))).toBe('stopped');
   });
 
@@ -124,7 +124,7 @@ describe('deriveRunStatus and groupRuns', () => {
   });
 });
 
-describe('groupRuns: what the person already dealt with (LOR-675)', () => {
+describe('groupRuns: what the person already dealt with', () => {
   const now = Date.parse('2026-10-15T12:00:00.000Z');
   const ended = (identifier: string, over: Partial<TenantRunSummary> = {}) =>
     run({ identifier, state: 'finished', finishedAt: '2026-10-15T11:00:00.000Z', ...over });
@@ -343,7 +343,7 @@ describe('useConversationRuns: the runs of one conversation', () => {
   });
 });
 
-describe('useConversationRuns: ended runs are cleared server-side (LOR-675)', () => {
+describe('useConversationRuns: ended runs are cleared server-side', () => {
   const originalFetch = global.fetch;
   const finished = (identifier: string, over: Partial<TenantRunSummary> = {}) =>
     own(identifier, { state: 'finished', finishedAt: new Date().toISOString(), ...over });
@@ -728,10 +728,10 @@ describe('useTenantRunActions', () => {
     });
 
     await act(async () => {
-      await result.current.resolveGate('LOR-9', 'gate_1', 0);
+      await result.current.resolveGate('ENG-9', 'gate_1', 0);
     });
 
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/tenant/runs/LOR-9/gate/gate_1');
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/tenant/runs/ENG-9/gate/gate_1');
     expect(bodyOf(fetchMock, 0)).toMatchObject({ optionIndex: 0 });
     expect(wasAnsweredHere('gate_1')).toBe(true);
   });
@@ -764,10 +764,10 @@ describe('useTenantRunActions', () => {
     });
 
     await act(async () => {
-      await expect(result.current.gateScreenProfile('LOR-9', 'gate_1')).resolves.toBe('personal');
+      await expect(result.current.gateScreenProfile('ENG-9', 'gate_1')).resolves.toBe('personal');
     });
     expect(global.fetch).toHaveBeenCalledWith(
-      '/api/tenant/runs/LOR-9/gate/gate_1/link',
+      '/api/tenant/runs/ENG-9/gate/gate_1/link',
       expect.objectContaining({ method: 'POST' }),
     );
     expect(openSpy).not.toHaveBeenCalled();
@@ -784,7 +784,7 @@ describe('useTenantRunActions', () => {
     ]) {
       global.fetch = jest.fn(async () => ok(body)) as unknown as typeof fetch;
       await act(async () => {
-        await expect(result.current.gateScreenProfile('LOR-9', 'gate_1')).rejects.toMatchObject({
+        await expect(result.current.gateScreenProfile('ENG-9', 'gate_1')).rejects.toMatchObject({
           code: 'no-link',
         });
       });
@@ -794,7 +794,7 @@ describe('useTenantRunActions', () => {
       refused(409, { ok: false, code: 'answered' }),
     ) as unknown as typeof fetch;
     await act(async () => {
-      await expect(result.current.gateScreenProfile('LOR-9', 'gate_1')).rejects.toMatchObject({
+      await expect(result.current.gateScreenProfile('ENG-9', 'gate_1')).rejects.toMatchObject({
         code: 'answered',
       });
     });

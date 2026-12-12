@@ -236,7 +236,7 @@ describe('AgentClient code approval persistence', () => {
     expect(saveOptions).not.toHaveProperty('codeWorkspaces');
   });
 
-  it('saves the model a new conversation ran on, and writes nothing for a saved one (LOR-703)', () => {
+  it('saves the model a new conversation ran on, and writes nothing for a saved one', () => {
     const build = (modelOverride) => {
       const client = Object.create(AgentClient.prototype);
       client.agentConfigs = new Map();
@@ -850,7 +850,7 @@ describe('AgentClient - detached subagent usage', () => {
       transactions,
       endpointTokenConfig: { input: 3, output: 4 },
       endpointTokenConfigByAgentId: expect.any(Map),
-      /** The detached child's rows say which voice and project started it (LOR-704). */
+      /** The detached child's rows say which voice and project started it. */
       ledger: { agentId: 'agent-voice', projectId: 'project-1', endpoint: null },
     });
     expect(billing.endpointTokenConfigByAgentId.get('agent-child')).toBe(childTokenConfig);
@@ -2970,7 +2970,7 @@ describe('AgentClient - startup telemetry', () => {
     expect(mockCreateRun.mock.calls.at(-1)?.[0]?.resolvedToolApprovalHooks).toEqual([]);
   });
 
-  it('gives the approval hook the signed-in person id and email, from the session only (TENANT, LOR-637)', async () => {
+  it('gives the approval hook the signed-in person id and email, from the session only (TENANT)', async () => {
     mockIsHITLEnabled.mockReturnValue(true);
     const contexts = [];
     registerToolApprovalHook((context) => {
@@ -4783,7 +4783,7 @@ describe('AgentClient - titleConvo', () => {
       expect(generateTitleCall.clientOptions.model).toBe('gpt-4'); // Should use agent's model
     });
 
-    it("keeps the voice's own endpoint and title model when the conversation picked another model (LOR-703)", async () => {
+    it("keeps the voice's own endpoint and title model when the conversation picked another model", async () => {
       client.options.agent = {
         ...client.options.agent,
         endpoint: EModelEndpoint.anthropic,

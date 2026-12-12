@@ -143,7 +143,7 @@ export function createConnectorTest({ resolveHost = (host) => dnsLookup(host, { 
       if (reply === null || typeof reply !== "object" || reply.jsonrpc !== "2.0") return { ok: false, status: init.status, code: "not_speaking", reason: "The address answers, but it does not speak MCP" };
       if (reply.error || reply.result === null || typeof reply.result !== "object") return { ok: false, status: init.status, code: "handshake", reason: "The address answers like an MCP server, but it refused the handshake" };
 
-      // The logo's lookup (LOR-785) only wants what the server says about itself: the icons of its `serverInfo`, never returned to a browser.
+      // The logo's lookup only wants what the server says about itself: the icons of its `serverInfo`, never returned to a browser.
       if (icons) return { ok: true, status: init.status, icons: Array.isArray(reply.result.serverInfo?.icons) ? reply.result.serverInfo.icons.slice(0, 16) : [] };
 
       // The rest of the session: the id and version the server named, the "initialized" notice, and one `tools/list`.

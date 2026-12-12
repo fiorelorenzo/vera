@@ -2336,8 +2336,7 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
     // A schedule that is not being deleted is never erased, and its run rows are never
     // touched. `recordScheduleOutcome` calls this after EVERY settled run as "erase-on-settle",
     // so without this guard every run of a live schedule lost its `scheduleruns` row the
-    // moment it settled, and the card's `lastRun` was the only record left (LOR-742,
-    // LOR-552: the push notifier reads those rows).
+    // moment it settled, and the card's `lastRun` was the only record left (the push notifier reads those rows).
     if (deleting.deleting !== true) return false;
     if (
       deleting.leaseUntil != null &&

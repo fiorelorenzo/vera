@@ -1,4 +1,4 @@
-// LOR-778: `veractl backup` and `veractl restore`. Like `veractl install`, these have a parser of their own: their flags are answers about where a
+// `veractl backup` and `veractl restore`. Like `veractl install`, these have a parser of their own: their flags are answers about where a
 // copy goes and what opens it, and a secret (a passphrase) is never an argument: it comes from a file, from `VERA_BACKUP_PASSPHRASE` or from a prompt
 // that does not echo it.
 //

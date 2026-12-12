@@ -1,4 +1,4 @@
-// LOR-727: the catalog an administrator reads: every skill with where it comes from and who reads it, and the personal skills as
+// The catalog an administrator reads: every skill with where it comes from and who reads it, and the personal skills as
 // two numbers. Real trees, a real git store and a real HTTP server, since "who sees what" is what a mock would hide.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -133,7 +133,7 @@ test("an unreadable head database is null, not a zero that would read as none", 
   assert.equal(await personalCounts(null), null);
 });
 
-// ---- the sources of every person's library (LOR-932) ----------------------------------------------
+// ---- the sources of every person's library ----------------------------------------------
 
 // User ids shaped like the head's, built here so no key-shaped literal sits in the tree (the secrets scan reads one as a key).
 const userId = (last) => `${"65f0c1a2b3c4d5e6f7a8b9c"}${last}`;

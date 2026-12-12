@@ -123,7 +123,7 @@ describe('GET /api/approvals/ledger', () => {
   });
 });
 
-describe('GET /api/approvals/ledger and the approvals section (LOR-696)', () => {
+describe('GET /api/approvals/ledger and the approvals section', () => {
   const ACCESS = {
     owner: 'owner@example.com',
     member: { grants: [], voices: ['*'], connectors: ['*'], sections: ['files'] },

@@ -1,5 +1,5 @@
 /**
- * LOR-637: the close requests name the user, `seen` is for the caller's own conversation, and
+ * The close requests name the user, `seen` is for the caller's own conversation, and
  * `handled` takes the user from the subscription its endpoint matches.
  */
 const fs = require('node:fs');

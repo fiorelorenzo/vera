@@ -141,7 +141,7 @@ describe('ChatForm code approval mode', () => {
     expect(await screen.findByTestId('code-approval-mode')).toBeEnabled();
   }, 20000);
 
-  test('lets the controls wrap on a phone but keeps the send button on the first line (LOR-729, LOR-755)', async () => {
+  test('lets the controls wrap on a phone but keeps the send button on the first line', async () => {
     renderComposer({ submitting: false });
 
     const mode = await screen.findByTestId('code-approval-mode');

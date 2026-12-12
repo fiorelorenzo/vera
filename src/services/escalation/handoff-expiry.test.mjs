@@ -1,4 +1,4 @@
-// LOR-652: the line the chat gets when a handoff window ends with no answer. One the person started
+// The line the chat gets when a handoff window ends with no answer. One the person started
 // from the browser panel is worded for the panel (the profile's display name, nobody left blocked);
 // one Vera or a worker asked for keeps the wording that says whatever asked is blocked.
 import { test } from "node:test";

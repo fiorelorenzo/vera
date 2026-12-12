@@ -1,4 +1,4 @@
-// LOR-1149: the secrets broker's engine. A caller asks for a key it holds a grant on and gets a LEASE: a handle, bound to the caller, that lets it read the key's value
+// The secrets broker's engine. A caller asks for a key it holds a grant on and gets a LEASE: a handle, bound to the caller, that lets it read the key's value
 // for a bounded time and that can be revoked. The value is never in the lease and never in a file of the caller's: it is read from its sealed store by `use`, each time,
 // for a lease that is still alive, and handed to the caller that holds the lease and to nobody else.
 //
@@ -6,13 +6,13 @@
 //               machine  a paired machine, for its person: `{ kind: "machine", machine, person }`, asserted by the Settings service, which the head's relay reached with the machine's key.
 //               run      a coding agent's assignment, for the person it works for: `{ kind: "run", run, runId, person }`, asserted by dispatch after it checked the run's own key and that the run lives.
 //               job      a sandbox job: `{ kind: "job", job, person, allowed }`, built from the job's own token, which names the keys the job may ask for.
-//             A run's EGRESS PROXY (LOR-1170) is the same run asking with `via: "egress"`: a different principal, so a run cannot use or give back a lease the proxy holds, and the only one that may lease a key that
+//             A run's EGRESS PROXY is the same run asking with `via: "egress"`: a different principal, so a run cannot use or give back a lease the proxy holds, and the only one that may lease a key that
 //             says `inject` (`secret-schema.mjs`), only for one of the hosts that key names. A run asking for itself is refused such a key: it is delivered by the proxy, as a header, and never held by the run.
 //   grant     decided by `secret-schema.mjs` (`granted`) on what the tenant file says AT EACH USE, not when the lease was made: a grant taken away ends the lease at its next use. A machine
 //             is the surface `machine:<id>`; a run is the surface `run` and the run itself; a job is the surface `sandbox`.
 //   lease     `issue` (bounded: `TTL`), `use` (the value; audited each time), `release` (the holder gives it back), `revoke` (an operator, or the end of a run, ends any), `sweep` (ends and
 //             records the leases that ran out). A lease that ended is never revived; a caller asks again, and is judged again.
-//   asking    a grant whose `mode` is `ask` lends the key only against an APPROVAL (LOR-1151): the person's yes to this one lease (`once`, which the caller that was asked uses once, within
+//   asking    a grant whose `mode` is `ask` lends the key only against an APPROVAL: the person's yes to this one lease (`once`, which the caller that was asked uses once, within
 //             minutes) or a STANDING one for one key and one scope (a host or a repository), which any lease of that person for that key and scope uses until it expires after 30 days or is
 //             withdrawn. Without one the issue is a 409 `approval_required`; asking the person is the caller's service's job (a run's gate, the chat's card), which then records the yes here.
 //   access    `access` says, from the audit chain, who held which key and when, for as long as the chain goes back: the Settings Access views read it. It never holds a value.
@@ -411,7 +411,7 @@ export function createBroker({ current, read, audit, ledger, now = Date.now }) {
     },
 
     /**
-     * Records a person's yes to a lease (LOR-1151), for the service that asked them. `kind: "once"` is for the one `caller` that was asked and waits `ONCE_MS` to use it; `kind: "standing"`
+     * Records a person's yes to a lease, for the service that asked them. `kind: "once"` is for the one `caller` that was asked and waits `ONCE_MS` to use it; `kind: "standing"`
      * is for `person` and one `scope` (a host or a repository), lasts `STANDING_DAYS` and is used by every lease of that person for that key and scope; asking again renews it.
      * `by` names who answered (`{ email?, label }`). The key must be one the person holds.
      */

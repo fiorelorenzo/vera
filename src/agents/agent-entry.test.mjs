@@ -26,7 +26,7 @@ test("the agent is started once its channels listen, reaches a service through i
   await new Promise((resolve) => service.listen(socket, resolve));
   const out = join(dir, "agent-out.txt");
   // The "agent": asks its own loopback for the run channel and writes what it was told, then ends with a code of its own.
-  // The forward listens on port 0 and the agent is told the port it got (LOR-966): a port probed first could be taken before it is used.
+  // The forward listens on port 0 and the agent is told the port it got: a port probed first could be taken before it is used.
   const script = (port) => `fetch("http://127.0.0.1:${port}/worker/x").then((r) => r.text()).then((t) => { require("node:fs").writeFileSync(${JSON.stringify(out)}, t); process.exit(7); }, (e) => { require("node:fs").writeFileSync(${JSON.stringify(out)}, "ERR " + e.cause?.code); process.exit(8); });`;
   try {
     const code = await runAgentEntry({ command: process.execPath, args: ([port]) => ["-e", script(port)], forwards: [{ port: 0, socketPath: socket }] });
@@ -51,7 +51,7 @@ test("a channel whose socket is not there is a refused connection for the agent,
   assert.match(errors.join(""), /could not start/);
 });
 
-// LOR-1170: what an agent is told when the run has an egress proxy.
+// What an agent is told when the run has an egress proxy.
 
 test("without an egress proxy the agent is given nothing more", async () => {
   assert.deepEqual(await egressEnv({ env: {} }), {});
@@ -62,10 +62,10 @@ test("with one, the agent is told the proxy under both spellings, to keep the lo
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const system = join(dir, "system.pem");
   writeFileSync(system, "SYSTEM-CERTS\n");
-  const proxy = `http://run:${"a".repeat(48)}@vera-agent-t--lor-1-abc123--egress:3128`;
+  const proxy = `http://run:${"a".repeat(48)}@vera-agent-t--eng-1-abc123--egress:3128`;
   const asked = [];
   const extra = await egressEnv({ env: { VERA_EGRESS_PROXY: proxy }, dir: join(dir, "egress"), system, get: async (url) => (asked.push(url), { status: 200, body: "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n" }) });
-  assert.deepEqual(asked, ["http://vera-agent-t--lor-1-abc123--egress:3128/ca.pem"], "the certificate is asked of the proxy directly, with no token and not through the proxy");
+  assert.deepEqual(asked, ["http://vera-agent-t--eng-1-abc123--egress:3128/ca.pem"], "the certificate is asked of the proxy directly, with no token and not through the proxy");
   for (const name of ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"]) assert.equal(extra[name], proxy);
   assert.equal(extra.NO_PROXY, "127.0.0.1,localhost,::1", "the run's own forwards are on the loopback");
   const ca = join(dir, "egress", "ca.pem");

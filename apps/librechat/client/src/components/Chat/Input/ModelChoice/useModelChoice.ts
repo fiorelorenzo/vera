@@ -37,7 +37,7 @@ export function useModelGroups() {
 }
 
 /**
- * What the model chip needs (LOR-703): the providers the person may pick from, the model in use for this
+ * What the model chip needs: the providers the person may pick from, the model in use for this
  * conversation and where it comes from, and what clearing the conversation's choice would fall back to.
  * `available` is false when the person may pick only the voice's own model, when the conversation is not an
  * agent's, or while the agent has not loaded. `needsPlan` names the plan when the model in use is a plan's and no account the person

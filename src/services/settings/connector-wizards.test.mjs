@@ -1,4 +1,4 @@
-// LOR-772, LOR-773, LOR-785: the service side of the two connector wizards, through the HTTP surface: the catalog, the probe by address, what a
+// The service side of the two connector wizards, through the HTTP surface: the catalog, the probe by address, what a
 // door lets a person do, the last check, the classification of a custom connector's tools.
 import test from "node:test";
 import assert from "node:assert/strict";

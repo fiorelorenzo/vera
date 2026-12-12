@@ -15,7 +15,7 @@ export interface ITransaction extends Document {
   writeTokens?: number;
   readTokens?: number;
   messageId?: string;
-  /** Ledger tags (LOR-704): what the row was for. Null when the row has no such thing or it is unknown. */
+  /** Ledger tags: what the row was for. Null when the row has no such thing or it is unknown. */
   agentId?: string | null;
   projectId?: string | null;
   providerId?: string | null;

@@ -48,7 +48,7 @@ const CHIP_TEXT = {
   account: 'com_tenant_settings_gw_chip',
 } as const;
 
-/** A WhatsApp or Telegram account's state (LOR-937), read from the linked accounts service instead of a connection test. */
+/** A WhatsApp or Telegram account's state, read from the linked accounts service instead of a connection test. */
 const LINKED_NOTE = {
   blocked: 'com_tenant_settings_linked_note_blocked',
   starting: 'com_tenant_settings_linked_note_starting',
@@ -92,7 +92,7 @@ type Props = {
   /** Reopens the wizard at its Check step: offered for an OAuth connector nobody has signed in to. Absent when the person has no wizard. */
   onFinish?: () => void;
   /**
-   * Set for the person's own WhatsApp or Telegram account (LOR-937): its state is the linked accounts service's (`account`, absent while the list is
+   * Set for the person's own WhatsApp or Telegram account: its state is the linked accounts service's (`account`, absent while the list is
    * read), the row offers Link or Link again in place of the connection test, and `onLink` opens the dialog that does it.
    */
   messaging?: {
@@ -135,7 +135,7 @@ export function ConnectorRow({
   const linked = linkedKind?.account;
   const linkedView =
     linked && linkedKind?.telegram ? rowView(linked, linkedKind.telegram) : undefined;
-  // A PostgreSQL connector (LOR-834) runs in the head and holds its connection there: the head checks it as the person, like a Google account.
+  // A PostgreSQL connector runs in the head and holds its connection there: the head checks it as the person, like a Google account.
   const database = isDatabaseConnector(server);
   const test = account || database ? accountTest : serviceTest;
   let detail = hostOf(server);
@@ -147,7 +147,7 @@ export function ConnectorRow({
   const state = rowState(status, check);
   const failure = check && !check.ok ? failureOf(localize, check) : null;
   const names = voices.map((voice) => voiceLabel(voice, lang)).join(', ');
-  // The voices that use it, on the Connections page too (LOR-839): a connector of one's own is given to the voices its owner picked.
+  // The voices that use it, on the Connections page too: a connector of one's own is given to the voices its owner picked.
   let usedBy: ReactNode = names;
   if (voices.length === 0) {
     usedBy = (

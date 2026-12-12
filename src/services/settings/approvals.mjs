@@ -1,4 +1,4 @@
-// How a person's assignments ask for approval (LOR-1120): the person's own choice, kept here, bounded by their role.
+// How a person's assignments ask for approval: the person's own choice, kept here, bounded by their role.
 //
 // The choice is omp's own (`src/tenant/approval.mjs`): the approval mode, the shell commands that always ask or never ask, the folders that always ask. It is stored per
 // person, keyed by the user id of the signed identity (never a field of a request), in `<state>/settings/approval-preferences.json`, and holds only what the person set: a field they did

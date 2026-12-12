@@ -1,4 +1,4 @@
-// LOR-816: what the isolated install proof's stub coding agent does in its container, and what the repo-task step expects to find of it in the run's events. The stub is the product's
+// What the isolated install proof's stub coding agent does in its container, and what the repo-task step expects to find of it in the run's events. The stub is the product's
 // scriptable fake omp (`src/agents/omp-rpc/fake-omp.fixture.mjs`, which speaks omp's RPC protocol); the script makes it use, from inside the container the product made for it, each channel a real agent
 // uses: its run's channel (a real MCP call on the server of the `mcp.json` omp reads from its agent directory), the memory gate (a recall as omp's own memory backend asks it, from the `hindsight` block of the `--config` omp was given) and the model relay, through the forwarders to the sockets.
 

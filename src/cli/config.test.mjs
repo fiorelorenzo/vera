@@ -1,4 +1,4 @@
-// LOR-634: `veractl config` and `veractl apply`, the operator's side of the versioned configuration. They run the same code
+// `veractl config` and `veractl apply`, the operator's side of the versioned configuration. They run the same code
 // the Settings service does, so the cases here are the wiring: what is printed, who a commit is credited to, that an import is
 // validated and applied like a change, and that a dry run writes nothing.
 import "./scratch-home.fixture.mjs";

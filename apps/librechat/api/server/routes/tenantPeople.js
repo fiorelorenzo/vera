@@ -7,7 +7,7 @@ const { personOf } = require('~/server/services/tenantAvatars');
 const { countMemories, isMemoryBrowserConfigured } = require('~/server/services/memoryBrowser');
 
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/machines.md ("The People view reads", LOR-932).
+ * TENANT-ONLY. Never goes upstream: see docs/head/machines.md ("The People view reads").
  *
  * Two reads for the Settings People view, which lists people from the host's configuration and needs what only the head knows about
  * them. Behind the session; `Cache-Control: no-store`; 403 `{ code: 'FORBIDDEN' }` without the capability.

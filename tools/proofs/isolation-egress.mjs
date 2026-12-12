@@ -1,4 +1,4 @@
-// LOR-769: the egress policy of the isolated install proof (`isolation-proof.mjs`) and the reading of what it refused.
+// The egress policy of the isolated install proof (`isolation-proof.mjs`) and the reading of what it refused.
 //
 // The proof runs the whole install inside a `docker:dind` container. That container has a network namespace of its own, and every
 // container the install starts inside it either shares it (the compose project's services run on the "host" network of the dind) or
@@ -24,7 +24,7 @@ export const REFUSED_RANGES = [
 /** The NFLOG group of what the dind's own processes sent, and of what its containers on a bridge sent (forwarded). */
 export const NFLOG_OUTPUT = 7;
 export const NFLOG_FORWARD = 8;
-/** And of what a container sent to the dind's own addresses, the connection a host firewall's default drops (LOR-816). */
+/** And of what a container sent to the dind's own addresses, the connection a host firewall's default drops. */
 export const NFLOG_INPUT = 9;
 
 const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
@@ -74,7 +74,7 @@ export function egressRules({ hostIps = [], gateway, uplink = "eth0" } = {}) {
 }
 
 /**
- * The host firewall of a server, as UFW's default makes it (LOR-816): the INPUT policy is DROP, with loopback and established connections accepted, so a container's connection to an
+ * The host firewall of a server, as UFW's default makes it: the INPUT policy is DROP, with loopback and established connections accepted, so a container's connection to an
  * address of the host (a bridge's gateway included) is dropped and logged, while what the host asked for is answered. A service of the installation that listens on an address and
  * is reached by a container fails here exactly as it does on such a server. `allowTcp` are the ports the proof opens on purpose: the model double stands for an API outside the machine,
  * which a container would reach through the host's uplink and not through its INPUT chain. The policy is the last rule, after the log, so a connection is logged before it is lost.

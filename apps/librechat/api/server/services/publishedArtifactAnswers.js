@@ -4,7 +4,7 @@ const { identityHeaders } = require('./tenantIdentity');
 const { SLUG, readManifest } = require('./publishedArtifacts');
 
 /**
- * Product patch: the answers a person gives to an artifact's questions (LOR-728, docs/head/artifacts.md, "The artifacts page").
+ * Product patch: the answers a person gives to an artifact's questions (docs/head/artifacts.md, "The artifacts page").
  *
  * The artifacts service is the one writer of an artifact: it validates each answer against its question, files it in the
  * manifest and says when the last one is in (`POST /artifacts/<slug>/answers`). This module calls it as the signed-in person

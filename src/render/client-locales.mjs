@@ -1,4 +1,4 @@
-// The locales the head ships, and how the head turns a language tag into one of them (LOR-565).
+// The locales the head ships, and how the head turns a language tag into one of them.
 //
 // A copy of `supportedLocales`, `localeAliases` and `normalizeLocale` in the fork's
 // `client/src/locales/resolve.ts`, because a render must be able to refuse a tenant whose

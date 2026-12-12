@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
- * The ledger as a grid (LOR-705): a totals band over a table of one row per group, tokens and cost side by side. Visible column
+ * The ledger as a grid: a totals band over a table of one row per group, tokens and cost side by side. Visible column
  * rules and a stronger rule under the header; numbers right-aligned in tabular numerals; money in the locale's own format (the
  * ledger stores US dollars, shown as such, never converted). A group whose rows are all of a plan the person already pays for is
  * labelled "would have cost": its figure is what the same tokens cost on an API key, not what was billed.
@@ -72,7 +72,7 @@ export function UsageTotals({ totals, lang }: { totals: UsageSums; lang?: string
 /**
  * What a row's cost cell says: a billed amount, or what a plan's tokens would have cost, with the words that tell them apart, and,
  * where coding agents are part of it, how much of that they spent (a conversation's agents are counted here as the composer's chip
- * counts them: one aggregation computes both, LOR-724).
+ * counts them: one aggregation computes both).
  */
 function CostCell({ group, lang }: { group: UsageSums; lang?: string }) {
   const localize = useLocalize();

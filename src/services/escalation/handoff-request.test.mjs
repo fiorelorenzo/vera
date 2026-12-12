@@ -1,4 +1,4 @@
-// LOR-521/LOR-674: the screen's address is never handed out (the head shows it over the signed-in session), and the tool's
+// The screen's address is never handed out (the head shows it over the signed-in session), and the tool's
 // printed address (its path token included) must not reach the record, the log or the tool result, whatever fails inside
 // `requestHandoff`; the loopback port the record keeps is cleared with the handoff. This drives the real `requestHandoff` in a child process against a fake
 // browser front (the container adapter's own door, over a real socket) and a fake health endpoint, with the gate-creation step failing. What must not be kept now is the profile's
@@ -63,7 +63,7 @@ test("a gate-creation failure leaves no screen address in the record, the mirror
   assert.equal(existsSync(join(state, "links")), false, "no link store is created");
 });
 
-test("a tenant with the browser panel off is refused before anything is opened: there is nowhere to show the screen (LOR-674)", async (t) => {
+test("a tenant with the browser panel off is refused before anything is opened: there is nowhere to show the screen", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "handoff-nopanel-"));
   const front = await startFakeFront();
   const tenantDir = join(home, "tenant");

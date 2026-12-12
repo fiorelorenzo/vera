@@ -54,7 +54,7 @@ async function seedSchedule(page: Page, token: string, agentId: string): Promise
   return schedule;
 }
 
-/** Scheduled chats are a page of their own (LOR-1067): its table lists one row per schedule. */
+/** Scheduled chats are a page of their own: its table lists one row per schedule. */
 async function openSchedulesPage(page: Page) {
   await page.getByRole('button', { name: 'Scheduled chats' }).click();
   await expect(page).toHaveURL(/\/schedules/, { timeout: 15000 });

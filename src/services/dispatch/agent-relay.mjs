@@ -1,4 +1,4 @@
-// How a coding agent in a container spends the person's accounts of the subscription pool (LOR-811). The agents run on their own bridge, where the host's loopback (the
+// How a coding agent in a container spends the person's accounts of the subscription pool. The agents run on their own bridge, where the host's loopback (the
 // subscription proxy's only address) is not, and a plan's accounts are given to people, never to a process: the agent's person is the run's, and what an agent presents here
 // is a per-run token, nothing else.
 //

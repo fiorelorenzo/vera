@@ -1,4 +1,4 @@
-// LOR-778: where everything stateful of one installation is, read from the installation itself. `veractl render` writes
+// Where everything stateful of one installation is, read from the installation itself. `veractl render` writes
 // `<state>/compose.env`, which names the directories (`VERA_DATA`, `VERA_PUSH_STATE`, `VERA_SKILLS`, `VERA_ARTIFACTS`, the two
 // homes, the tenant and the credentials), so a backup and a restore never re-derive a path another part of the product also derives: they read the
 // file the project itself runs from.

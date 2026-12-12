@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Quick prompts").
  *
- * "Clear suggestions" (LOR-762) in the person's own Account settings: deletes the quick prompts written for them and stops the
+ * "Clear suggestions" in the person's own Account settings: deletes the quick prompts written for them and stops the
  * background job for them. It is their own data and the one write the feature adds, so it asks once.
  */
 import { useState } from 'react';

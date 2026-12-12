@@ -7,7 +7,7 @@
 //   - where it listens (`subscriptionProxyPort`, loopback only) and the image it runs, pinned by tag AND digest;
 //   - the two generated keys and the config the render writes (`proxyConfig`): a client key the head presents, a management key only
 //     host services hold, `force-model-prefix` on so a request that names no person's prefix is served by no account;
-//   - whose an account is (LOR-722, the pool): each account carries a prefix of its own (`accountPrefix`) and a note naming who it is given to;
+//   - whose an account is (the pool): each account carries a prefix of its own (`accountPrefix`) and a note naming who it is given to;
 //     the Settings service tells the head, from the verified session user alone, which accounts (prefixes) that person's turn may try, and
 //     the head puts one in front of the model name (`<prefix>/<model>`); the proxy then serves that turn from that account and no other;
 //   - the proxy's management API, as one small client (`createProxyClient`): list, sign in (the provider's authorize page redirects
@@ -82,7 +82,7 @@ export function ensureProxyKeys(root) {
 }
 
 /**
- * A person's prefix: what an account connected before the pool (LOR-722) carries, which the Settings service still hands the head for
+ * A person's prefix: what an account connected before the pool carries, which the Settings service still hands the head for
  * that account's connector alone. HMAC-SHA256 of the head's user id under the installation's identity key, so it is computed only by the
  * head and the host services (the holders of that key) and never shown to anyone. `uid` is the head's user id.
  */
@@ -106,7 +106,7 @@ export function accountPrefix(identityKey, name) {
 
 /**
  * The `note` of an account in the pool: `{"o":"<head user id of who connected it>","e":"<their email>","v":3,"n":"<name>","g":[...]}`.
- * `g` is who the account is given to and with which models (LOR-835, `model-grants.mjs`): a bare `who` string for every model, `{"w","m"}`
+ * `g` is who the account is given to and with which models (`model-grants.mjs`): a bare `who` string for every model, `{"w","m"}`
  * for a subset; `who` is an email (the verified session's email names a person to the Settings service), `role:<name>` or `service:<id>`.
  * `n` is the name the administrator gave the account ("Claude di Seaview"); left out when it has none. An empty `g` is an account nobody
  * spends. A note with `v: 2` (the pool before grants: `g` holds emails only, so every model) reads the same; a note with no `v` is an
@@ -361,7 +361,7 @@ export function createProxyClient({ port = DEFAULT_SUBSCRIPTION_PROXY_PORT, mana
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
-// The model list (LOR-726)
+// The model list
 
 /** A prefix as the proxy lists it in front of a model id: a person's (`u`, `subscriptionPrefix`) or a pooled account's (`a`, `accountPrefix`), then 24 hex digits. */
 const LISTED_PREFIX = /^[ua][0-9a-f]{24}\//;

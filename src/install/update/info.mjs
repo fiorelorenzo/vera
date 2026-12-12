@@ -1,4 +1,4 @@
-// LOR-779: what an installation can say about its releases without asking Docker: the one it runs, the one a rollback goes back to, how the last update went, and (from the
+// What an installation can say about its releases without asking Docker: the one it runs, the one a rollback goes back to, how the last update went, and (from the
 // registry alone, over HTTP) the newest one published. `veractl version` prints this and the Settings area shows it, from the same functions.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";

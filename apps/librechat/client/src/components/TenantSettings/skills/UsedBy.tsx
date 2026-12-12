@@ -18,7 +18,7 @@ const GROUP_KEY: Record<ProductGroup, TranslationKeys> = {
   worker: 'com_tenant_settings_skills_group_worker',
 };
 
-/** Neutral by design (LOR-727): where a skill comes from is not a state, so the tag carries no hue. */
+/** Neutral by design: where a skill comes from is not a state, so the tag carries no hue. */
 const TAG = 'rounded-md bg-surface-tertiary px-1.5 py-0.5 text-xs text-text-secondary';
 
 /** The skill's origin as a small tag, a product skill adding its group in words ("for voices and agents"). */

@@ -1,4 +1,4 @@
-// LOR-779 on LOR-793: "Update now" in Settings starts one throwaway container of the services image through the settings guard, the updater, which runs `veractl update`
+// "Update now" in Settings starts one throwaway container of the services image through the settings guard, the updater, which runs `veractl update`
 // or `veractl rollback` and is given the install's root and the daemon's own socket. That is the one container this guard hands the socket to, so the create is pinned to the
 // letter and these tests try to break the pin. The calls in the fixture are the ones the real docker CLI (the one installed on the box) sent to a recording stand-in for
 // the daemon socket for `docker run -d ...` with the flags of `src/install/update/helper.mjs` (an update, an update with `--to`, a rollback), then `docker inspect`,

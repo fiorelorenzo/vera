@@ -83,7 +83,7 @@ export function usePublishedArtifactTicket(slug: string | undefined) {
 }
 
 /**
- * The person's answers to an artifact's questions, and another go at posting them into the conversation (LOR-728). Both
+ * The person's answers to an artifact's questions, and another go at posting them into the conversation. Both
  * answer with the artifact as the page shows it plus how the post went, which replaces what the ticket query holds (the
  * frame keeps its address: the ticket itself is not asked for again) and has the list read again for its count.
  */
@@ -111,7 +111,7 @@ export function useArtifactAnswers(slug: string, locale: string) {
 }
 
 /**
- * Who an artifact is shared with, by name (LOR-759), read when the owner opens the share dialog and never kept: the share can
+ * Who an artifact is shared with, by name, read when the owner opens the share dialog and never kept: the share can
  * change from another tab, and the dialog must show what the server holds.
  */
 export function useArtifactShare(slug: string, enabled: boolean) {
@@ -159,7 +159,7 @@ export function useShareArtifact(slug: string) {
 }
 
 /**
- * Deletes the artifact for good (LOR-877; the owner's alone, the server refuses anyone else). What the page holds of it is dropped
+ * Deletes the artifact for good (the owner's alone, the server refuses anyone else). What the page holds of it is dropped
  * and the list is read again, so it is gone from both.
  */
 export function useDeleteArtifact(slug: string) {
@@ -178,7 +178,7 @@ export function useDeleteArtifact(slug: string) {
 }
 
 /**
- * Turns the public view-only link on or off (LOR-760). The server answers where it opens (`null` once off), which is folded into the
+ * Turns the public view-only link on or off. The server answers where it opens (`null` once off), which is folded into the
  * share the dialog holds and into the artifact the viewer holds, so the viewer's "public" mark follows without a new ticket.
  */
 export function usePublicLink(slug: string) {

@@ -1,4 +1,4 @@
-// The command a coding agent's container runs before the agent (`agent-container.mjs`, LOR-816): `node agent-entry.mjs <agent command> <args...>`.
+// The command a coding agent's container runs before the agent (`agent-container.mjs`): `node agent-entry.mjs <agent command> <args...>`.
 //
 // The compose install gives an agent's container one directory of Unix sockets, read-only (`src/shared/agent-sockets.mjs`), and no route to the host's addresses. The
 // agent is told the HTTP addresses it has always been told (`http://127.0.0.1:<port>`: its run's channel, the memory gate, the model relay), so this starts a forwarder from

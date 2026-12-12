@@ -418,7 +418,7 @@ describe('resolveAskUserQuestionPart', () => {
     expect(JSON.parse(toolCall.args as string)).toMatchObject({ question: 'What name?' });
   });
 
-  it('stamps the answer on a presented card the same way, so the card does not blink out between the click and the resume (LOR-995)', () => {
+  it('stamps the answer on a presented card the same way, so the card does not blink out between the click and the resume', () => {
     const base = msg({
       content: [
         {

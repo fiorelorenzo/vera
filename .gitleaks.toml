@@ -1,4 +1,4 @@
-# Secret scanner config (LOR-632), read by the `secrets` job in .github/workflows/ci.yml.
+# Secret scanner config, read by the `secrets` job in .github/workflows/ci.yml.
 # The default rule set is on; the allowlist below is the only exception, and it covers invented
 # test values only (RFC 2606 / 6761 reserved names and obviously fake ids), plus the one path
 # below, never a rule.
@@ -9,7 +9,7 @@ useDefault = true
 
 [allowlist]
 description = "invented identities: reserved example domains and the fixtures' placeholder tokens, and the third-party fork"
-# `apps/librechat` is LibreChat, a public project's source with this product's changes (LOR-629):
+# `apps/librechat` is LibreChat, a public project's source with this product's changes:
 # 60-odd findings, all in its own test fixtures, example env files and docs (fake keys, a sample
 # JWT, throwaway PEMs), none ever issued. Scanning another project's tree would bury a real
 # finding in this repo's own files under upstream's noise. The one path in this file.

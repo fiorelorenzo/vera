@@ -1,4 +1,4 @@
-// LOR-519: who holds a browser profile right now, as an answer the browser shim can act on.
+// Who holds a browser profile right now, as an answer the browser shim can act on.
 //
 // While a handoff is open on a profile the person drives it, and an agent click landing in the
 // middle of their typing is how a password ends up in the wrong field. When they hand back, the
@@ -58,7 +58,7 @@ export async function profileForCdpPort(profiles, cdpPort, now = Date.now()) {
 
 /** The route body: `{ cdpPort, lastSnapshotAt }` in, a verdict out, worded by `text` (`escalationText`). An unknown profile or a
  * harness without browser profiles allows the call (this check only ever adds a refusal) and says it did not look:
- * `verified: false`. Nothing reads that for a mutating call; the browser shim's frame check (LOR-533) treats it as "no
+ * `verified: false`. Nothing reads that for a mutating call; the browser shim's frame check treats it as "no
  * frame", because a picture of a page is not a call that can be allowed in the dark. */
 export async function browserControl({ payload, profiles, now = Date.now(), text = escalationText("en") }) {
   const cdpPort = Number(payload?.cdpPort);

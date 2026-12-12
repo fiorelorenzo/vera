@@ -1,4 +1,4 @@
-// LOR-783: the last result of the installation's own check, for the Settings area. The check (`veractl self-monitor`, `src/services/self-monitor/self-monitor.mjs`) writes
+// The last result of the installation's own check, for the Settings area. The check (`veractl self-monitor`, `src/services/self-monitor/self-monitor.mjs`) writes
 // `<state>/self-monitor/state.json` once a minute; this reads it and answers what a person needs: is everything working, which parts are not and since when, and
 // whether the check itself is still running. It is a read, for whoever may read Settings, and it changes nothing.
 import { readFile } from "node:fs/promises";

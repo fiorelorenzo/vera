@@ -82,7 +82,7 @@ function SiteLogo({
 }
 
 /**
- * Adding a browser that is signed in (LOR-774): four steps in an in-area page, the state in the address so a reload resumes. The profile is
+ * Adding a browser that is signed in: four steps in an in-area page, the state in the address so a reload resumes. The profile is
  * made when the person leaves the first step; each site is signed in on the browser's own screen (`ScreenView`, the one the browser panel
  * uses) or with a cookie file; then the browser is read and each site is reported as verified, looks signed in, or not signed in, and a
  * site whose account could not be read is confirmed by the person. Cancelling after the profile exists offers to remove it.

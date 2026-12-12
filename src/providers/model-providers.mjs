@@ -1,4 +1,4 @@
-// The provider registry (LOR-698): `models.providers[]` in `tenant.yaml` names every provider LibreChat speaks to,
+// The provider registry: `models.providers[]` in `tenant.yaml` names every provider LibreChat speaks to,
 // with the models each one serves. A model is always addressed as `<provider id>/<model id>` (a reference), whether
 // it is a voice's model, a routing entry or the title model. This module is the one place that knows what each
 // provider kind needs (the LibreChat provider name an agent carries, the credential's default name, whether a
@@ -96,7 +96,7 @@ export const providerOfKind = (tenant, kind) => tenant.models.providers.find((pr
 /**
  * The internal services that run with no person at the keyboard and each have a model of their own, `models.services.<id>.model`
  * (a `<provider id>/<model id>` reference): `translation` (a worker's narration and final reports), `skills` (the learner's reflection
- * and review), `research` (the websearch service's search model), `titles` (conversation titles, rendered into the head), `quickPrompts` (each person's suggested first messages, written by a job of the head) and `cards` (the card composer, LOR-992: the title and wording of an approval card, written inside a person's turn).
+ * and review), `research` (the websearch service's search model), `titles` (conversation titles, rendered into the head), `quickPrompts` (each person's suggested first messages, written by a job of the head) and `cards` (the card composer: the title and wording of an approval card, written inside a person's turn).
  */
 export const SERVICE_IDS = ["translation", "skills", "research", "titles", "quickPrompts", "cards"];
 
@@ -133,21 +133,21 @@ export const NATIVE_SEARCH_KINDS = ["anthropic", "openai", "google", "subscripti
  * which LibreChat turns into the provider's own tool, with no MCP call in between). Measured or documented per kind:
  *   anthropic     Anthropic's `web_search_20250305` server tool; documented by the API.
  *   openai        the Responses API's `web_search`, which LibreChat switches the turn to; documented by the API.
- *   subscription  `claude`: the same server tool through the subscription proxy, answered 2026-10-23 (LOR-721); `codex`: `POST /v1/responses`
- *                 with `{ type: "web_search" }` answered 2026-10-26 with a search and `url_citation` annotations (LOR-721).
+ *   subscription  `claude`: the same server tool through the subscription proxy, answered 2026-10-23; `codex`: `POST /v1/responses`
+ *                 with `{ type: "web_search" }` answered 2026-10-26 with a search and `url_citation` annotations.
  * Not asked of the rest, and the reason is in each: `vertex`, `bedrock`, `google` and `openai-compatible`
  * have not been measured with the voices' own function tools next to the search tool, and a wrong guess fails every message too.
  */
 export const hasNativeWebSearch = (provider) => provider.kind === "anthropic" || provider.kind === "openai" || provider.kind === "subscription";
 
 /**
- * The model that writes a person's quick prompts (LOR-762): `models.services.quickPrompts`, by default the title model
+ * The model that writes a person's quick prompts: `models.services.quickPrompts`, by default the title model
  * (`models.services.titles`); `undefined` when neither is set (no prompt is written, the tenant's fixed ones still show).
  */
 export const quickPromptsModelRef = (tenant) => serviceModelRef(tenant, "quickPrompts") ?? serviceModelRef(tenant, "titles");
 
 /**
- * The model that writes the title, note and button labels of an approval card (LOR-992): `models.services.cards`, by default the title model
+ * The model that writes the title, note and button labels of an approval card: `models.services.cards`, by default the title model
  * (`models.services.titles`); `undefined` when neither is set (every approval is then drawn with the fixed wording).
  */
 export const cardsModelRef = (tenant) => serviceModelRef(tenant, "cards") ?? serviceModelRef(tenant, "titles");
@@ -165,7 +165,7 @@ export const researchModelRef = (tenant) => serviceModelRef(tenant, "research");
 export const researchCanSearch = (tenant) => NATIVE_SEARCH_KINDS.includes(providerOfRef(tenant, researchModelRef(tenant))?.kind);
 
 /**
- * Whether a voice is offered the websearch server's `web_search` tool (LOR-721): only a voice whose own model cannot search the web
+ * Whether a voice is offered the websearch server's `web_search` tool: only a voice whose own model cannot search the web
  * (`hasNativeWebSearch`), and only where the service has a research model that can. A voice that searches natively is never offered a
  * second, slower search through MCP, and a voice is never offered a tool that can only answer an error.
  */
@@ -174,7 +174,7 @@ export const webSearchToolOffered = (tenant, voice) => !hasNativeWebSearch(provi
 /** The agent tool key of the websearch server's `web_search` tool (`<tool>_mcp_<server>`). */
 export const WEB_SEARCH_TOOL_KEY = "web_search_mcp_websearch";
 
-/** The tools an agent is created with: the mounted ones, and `ask_user_question` for a voice that may ask and show cards (`voices[].asks`, LOR-995), which is what equips it with `present_card` too. */
+/** The tools an agent is created with: the mounted ones, and `ask_user_question` for a voice that may ask and show cards (`voices[].asks`), which is what equips it with `present_card` too. */
 export const agentToolKeys = (voice, mounted) => (voice.asks ? [...mounted, "ask_user_question"] : mounted);
 
 /** `keys`, the tool keys a voice mounts, without the websearch `web_search` tool where the voice is not offered it (`webSearchToolOffered`). */
@@ -201,7 +201,7 @@ export function modelProviderMap(tenant) {
 
 /**
  * `[{ id, label, kind, endpoint, models: [{ id, label }] }]`, one entry per provider in provider order: what the head's model
- * picker (LOR-703) shows a person, with the names the person reads. `endpoint` is the LibreChat name of the provider
+ * picker shows a person, with the names the person reads. `endpoint` is the LibreChat name of the provider
  * (`libreChatProviderName`), the key `modelProviderMap` files its models under, so a reference `<id>/<model id>` and an agent's
  * `provider` and `model` meet at the same model. The head cuts the list down to what a person's role allows.
  */
@@ -225,7 +225,7 @@ export function modelChoices(tenant) {
  * but the server resolves the budget from `model_parameters`. Setting it only in `librechat.yaml` looks right and changes
  * nothing.
  *
- * `web_search` is the model's own search (LOR-721): `true` where the provider answers it (`hasNativeWebSearch`), so the model searches
+ * `web_search` is the model's own search: `true` where the provider answers it (`hasNativeWebSearch`), so the model searches
  * and cites with no MCP call. Where it does not (a Vertex provider, which the built-in `anthropic` endpoint routes), an agent still gets `false` written explicitly:
  * a voice there is offered the websearch server's `web_search` tool instead (`webSearchToolOffered`). A model on a provider that is neither (`google`, `openai-compatible`)
  * carries no `web_search` at all.

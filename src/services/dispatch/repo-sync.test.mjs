@@ -159,7 +159,7 @@ test("a folder that was not made by the sync is never removed or overwritten, wh
 test("a repository an assignment is still working in stays until its worktree is gone", async () => {
   const t = setup();
   await t.sync.reconcile();
-  mkdirSync(join(t.worktreeRoot, "widgets", "lor-1"), { recursive: true });
+  mkdirSync(join(t.worktreeRoot, "widgets", "eng-1"), { recursive: true });
   t.state.entries = [];
   await t.sync.reconcile();
   assert.ok(existsSync(join(t.root, "widgets")));

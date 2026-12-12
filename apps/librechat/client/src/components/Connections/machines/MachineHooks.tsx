@@ -105,7 +105,7 @@ function HookRow({ machine, hook }: { machine: Machine; hook: HookId }) {
 }
 
 /**
- * The product's hooks on one machine (LOR-944): each with its switch, saved at once, and what the machine's client reported for each coding agent. A change reaches the
+ * The product's hooks on one machine: each with its switch, saved at once, and what the machine's client reported for each coding agent. A change reaches the
  * machine at its next sync, so until it has synced the row says it is waiting rather than showing a state that is about to change.
  */
 export function MachineHooks({ machine }: { machine: Machine }) {

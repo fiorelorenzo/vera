@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY (LOR-637). The factory hands every connection it builds the headers to recompute per request, for the
+ * TENANT-ONLY. The factory hands every connection it builds the headers to recompute per request, for the
  * person the connection is for, and only for a trusted config that carries a tenant placeholder.
  */
 import type { IUser } from '@librechat/data-schemas';

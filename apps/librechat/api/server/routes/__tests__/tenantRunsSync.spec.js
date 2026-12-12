@@ -1,5 +1,5 @@
 /**
- * LOR-675 and LOR-671, at the head's routes.
+ * Clearing and reading finished runs, at the head's routes.
  *
  *  - Clearing a finished run (`seen`, `dismiss`, `dismiss-finished`) goes to dispatch AS the signed-in user,
  *    nothing else is trusted, and the other open devices of that user (a second stream) are told within the
@@ -109,7 +109,7 @@ function openStream(server, user) {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
 
-describe('clearing a finished run (LOR-675)', () => {
+describe('clearing a finished run', () => {
   let server;
   beforeAll(
     () =>
@@ -127,28 +127,28 @@ describe('clearing a finished run (LOR-675)', () => {
   });
 
   it('is refused without a session', async () => {
-    const res = await request(app).post('/api/tenant/runs/LOR-1/dismiss');
+    const res = await request(app).post('/api/tenant/runs/ENG-1/dismiss');
     expect(res.status).toBe(401);
     expect(mockClearRun).not.toHaveBeenCalled();
   });
 
   it('passes the signed-in user to dispatch, never an identity from the body', async () => {
-    mockClearRun.mockResolvedValue({ ok: true, identifier: 'LOR-1', changed: true });
+    mockClearRun.mockResolvedValue({ ok: true, identifier: 'ENG-1', changed: true });
 
     const res = await request(app)
-      .post('/api/tenant/runs/LOR-1/dismiss')
+      .post('/api/tenant/runs/ENG-1/dismiss')
       .set('x-test-user', 'alice')
       .send({ userId: 'bob', as: 'seen' });
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ ok: true, changed: true });
-    expect(mockClearRun).toHaveBeenCalledWith({ id: 'alice', role: 'USER' }, 'LOR-1', 'dismissed');
+    expect(mockClearRun).toHaveBeenCalledWith({ id: 'alice', role: 'USER' }, 'ENG-1', 'dismissed');
   });
 
   it('opening a run marks it seen', async () => {
-    mockClearRun.mockResolvedValue({ ok: true, identifier: 'LOR-2', changed: true });
-    await request(app).post('/api/tenant/runs/LOR-2/seen').set('x-test-user', 'alice');
-    expect(mockClearRun).toHaveBeenCalledWith({ id: 'alice', role: 'USER' }, 'LOR-2', 'seen');
+    mockClearRun.mockResolvedValue({ ok: true, identifier: 'ENG-2', changed: true });
+    await request(app).post('/api/tenant/runs/ENG-2/seen').set('x-test-user', 'alice');
+    expect(mockClearRun).toHaveBeenCalledWith({ id: 'alice', role: 'USER' }, 'ENG-2', 'seen');
   });
 
   it("answers a run that is not the user's as not found, and tells no stream", async () => {
@@ -156,7 +156,7 @@ describe('clearing a finished run (LOR-675)', () => {
     const mine = openStream(server, 'bob');
     await mine.opened;
 
-    const res = await request(app).post('/api/tenant/runs/LOR-9/dismiss').set('x-test-user', 'bob');
+    const res = await request(app).post('/api/tenant/runs/ENG-9/dismiss').set('x-test-user', 'bob');
     await settle();
 
     expect(res.status).toBe(404);
@@ -168,7 +168,7 @@ describe('clearing a finished run (LOR-675)', () => {
   it('refuses a run that is still going', async () => {
     mockClearRun.mockResolvedValue({ ok: false, code: 'live', reason: 'running' });
     const res = await request(app)
-      .post('/api/tenant/runs/LOR-3/dismiss')
+      .post('/api/tenant/runs/ENG-3/dismiss')
       .set('x-test-user', 'alice');
     expect(res.status).toBe(409);
   });
@@ -182,30 +182,30 @@ describe('clearing a finished run (LOR-675)', () => {
   });
 
   it("a dismissal on one device reaches the user's second device over the stream, and nobody else's", async () => {
-    mockClearRun.mockResolvedValue({ ok: true, identifier: 'LOR-1', changed: true });
+    mockClearRun.mockResolvedValue({ ok: true, identifier: 'ENG-1', changed: true });
     const desktop = openStream(server, 'alice');
     const phone = openStream(server, 'alice');
     const stranger = openStream(server, 'bob');
     await Promise.all([desktop.opened, phone.opened, stranger.opened]);
 
-    await request(app).post('/api/tenant/runs/LOR-1/dismiss').set('x-test-user', 'alice');
+    await request(app).post('/api/tenant/runs/ENG-1/dismiss').set('x-test-user', 'alice');
     await settle();
 
     const told = (s) => s.events.filter((e) => e.name === 'runs');
     expect(told(phone)).toHaveLength(1);
-    expect(told(phone)[0].data.runs).toEqual(['LOR-1']);
+    expect(told(phone)[0].data.runs).toEqual(['ENG-1']);
     expect(told(desktop)).toHaveLength(1);
     expect(told(stranger)).toEqual([]);
     [desktop, phone, stranger].forEach((s) => s.close());
   });
 
   it('an idempotent repeat changes nothing, so it tells nobody again', async () => {
-    mockClearRun.mockResolvedValue({ ok: true, identifier: 'LOR-1', changed: false });
+    mockClearRun.mockResolvedValue({ ok: true, identifier: 'ENG-1', changed: false });
     const phone = openStream(server, 'alice');
     await phone.opened;
 
     const res = await request(app)
-      .post('/api/tenant/runs/LOR-1/dismiss')
+      .post('/api/tenant/runs/ENG-1/dismiss')
       .set('x-test-user', 'alice');
     await settle();
 
@@ -215,7 +215,7 @@ describe('clearing a finished run (LOR-675)', () => {
   });
 
   it('"clear all finished" clears for the signed-in user and tells their devices', async () => {
-    mockClearFinishedRuns.mockResolvedValue({ ok: true, cleared: ['LOR-4', 'task-5'] });
+    mockClearFinishedRuns.mockResolvedValue({ ok: true, cleared: ['ENG-4', 'task-5'] });
     const phone = openStream(server, 'alice');
     const stranger = openStream(server, 'bob');
     await Promise.all([phone.opened, stranger.opened]);
@@ -225,9 +225,9 @@ describe('clearing a finished run (LOR-675)', () => {
       .set('x-test-user', 'alice');
     await settle();
 
-    expect(res.body).toEqual({ ok: true, cleared: ['LOR-4', 'task-5'] });
+    expect(res.body).toEqual({ ok: true, cleared: ['ENG-4', 'task-5'] });
     expect(mockClearFinishedRuns).toHaveBeenCalledWith({ id: 'alice', role: 'USER' });
-    expect(phone.events.filter((e) => e.name === 'runs')[0].data.runs).toEqual(['LOR-4', 'task-5']);
+    expect(phone.events.filter((e) => e.name === 'runs')[0].data.runs).toEqual(['ENG-4', 'task-5']);
     expect(stranger.events.filter((e) => e.name === 'runs')).toEqual([]);
     phone.close();
     stranger.close();
@@ -235,12 +235,12 @@ describe('clearing a finished run (LOR-675)', () => {
 
   it('a dispatch that cannot be reached is a 502, not a silent success', async () => {
     mockClearRun.mockRejectedValue(new Error('down'));
-    const res = await request(app).post('/api/tenant/runs/LOR-1/seen').set('x-test-user', 'alice');
+    const res = await request(app).post('/api/tenant/runs/ENG-1/seen').set('x-test-user', 'alice');
     expect(res.status).toBe(502);
   });
 });
 
-describe("a run's note never lands in an unrelated conversation (LOR-671)", () => {
+describe("a run's note never lands in an unrelated conversation", () => {
   let server;
   beforeAll(
     () =>
@@ -265,11 +265,11 @@ describe("a run's note never lands in an unrelated conversation (LOR-671)", () =
     const phone = openStream(server, 'alice');
     await phone.opened;
 
-    const res = await post({ text: 'LOR-9 finished', from: 'LOR-9', run: 'LOR-9' });
+    const res = await post({ text: 'ENG-9 finished', from: 'ENG-9', run: 'ENG-9' });
     await settle();
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ run: 'LOR-9', conversationId: null, inTasks: true });
+    expect(res.body).toEqual({ run: 'ENG-9', conversationId: null, inTasks: true });
     expect(mockGetConvosByCursor).not.toHaveBeenCalled();
     expect(mockSaveMessage).not.toHaveBeenCalled();
     expect(mockSaveConvo).not.toHaveBeenCalled();
@@ -281,9 +281,9 @@ describe("a run's note never lands in an unrelated conversation (LOR-671)", () =
   it('a run whose conversation is gone is treated the same way', async () => {
     mockGetConvo.mockResolvedValue(null);
     const res = await post({
-      text: 'LOR-9 started',
-      from: 'LOR-9',
-      run: 'LOR-9',
+      text: 'ENG-9 started',
+      from: 'ENG-9',
+      run: 'ENG-9',
       conversationId: 'deleted-conversation',
     });
     expect(res.body.inTasks).toBe(true);
@@ -294,9 +294,9 @@ describe("a run's note never lands in an unrelated conversation (LOR-671)", () =
   it('a run that has its conversation still posts there', async () => {
     mockGetConvo.mockResolvedValue({ conversationId: 'its-own', endpoint: 'agents' });
     const res = await post({
-      text: 'LOR-9 started',
-      from: 'LOR-9',
-      run: 'LOR-9',
+      text: 'ENG-9 started',
+      from: 'ENG-9',
+      run: 'ENG-9',
       conversationId: 'its-own',
     });
     expect(res.status).toBe(201);

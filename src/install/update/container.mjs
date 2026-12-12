@@ -1,4 +1,4 @@
-// LOR-779: how a container of the product's own image is started to work on the installation: `docker run` with the installation's root and the engine's socket mounted at
+// How a container of the product's own image is started to work on the installation: `docker run` with the installation's root and the engine's socket mounted at
 // the paths they have on the machine, as `install.sh` starts the installer. The update does this for the release being put in place (its render, its sync, its `doctor`, the
 // product files it carries) and for the updater itself, which is such a container too.
 import { join } from "node:path";

@@ -1,4 +1,4 @@
-// LOR-799: what the sync proof does inside the installation (the services image, with the installation's root mounted), between the `install.sh` runs of the host's script.
+// What the sync proof does inside the installation (the services image, with the installation's root mounted), between the `install.sh` runs of the host's script.
 //
 //   node tools/proofs/sync-proof/steps.mjs <phase> --root <dir> [--tenant <id>]
 //

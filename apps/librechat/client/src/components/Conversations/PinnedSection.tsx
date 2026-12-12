@@ -399,7 +399,7 @@ const PinnedSection = ({
     const entries: PinnedEntry[] = [];
     const seen = new Set<string>();
     for (const favorite of favoritesData.favorites) {
-      // LOR-761: with the voice picker off a favourite of another voice is not drawn (it stays stored, with its position).
+      // With the voice picker off a favourite of another voice is not drawn (it stays stored, with its position).
       if (hidesFavorite(startupConfig, favorite)) {
         continue;
       }

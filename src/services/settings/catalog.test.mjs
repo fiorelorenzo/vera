@@ -1,4 +1,4 @@
-// LOR-723, LOR-726: the model catalog. A real tenant, real store and vault; the provider is a server on loopback that stands in for the
+// The model catalog. A real tenant, real store and vault; the provider is a server on loopback that stands in for the
 // OpenAI-compatible service (only the transport is pointed at it, the address policy still judges a public address) and the subscription
 // proxy is a fake `fetch`. What is asserted is what a person or an administrator can observe: what the catalog says, what is offered to whom,
 // and what stays in the tenant file.
@@ -15,7 +15,7 @@ import { API_KEY_FILE } from "../../providers/subscription-proxy.mjs";
 import { ADMIN, EDITOR, READER, makeSettings } from "./test-support.mjs";
 import { reconcile } from "./catalog.mjs";
 
-// Invented per run, so no value that looks like a key is committed (gitleaks, LOR-632).
+// Invented per run, so no value that looks like a key is committed (gitleaks).
 const KEY = `key-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}-abcdef`;
 const LOCAL = { id: "local", kind: "openai-compatible", label: "Local", baseURL: "https://llm.example.com/v1", credential: "CONN_LOCAL_KEY", models: [{ id: "local-1", label: "Local one" }, { id: "local-2", label: "Local two" }] };
 const CHATGPT = { id: "chatgpt", kind: "subscription", service: "codex", label: "ChatGPT", models: [{ id: "gpt-6-luna", label: "GPT-6 Luna" }] };

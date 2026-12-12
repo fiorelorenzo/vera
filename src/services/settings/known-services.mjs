@@ -1,4 +1,4 @@
-// The services a browser profile can be signed in to that the product knows by name (LOR-775), and what each one's sign-in looks like from outside:
+// The services a browser profile can be signed in to that the product knows by name, and what each one's sign-in looks like from outside:
 // which cookies, by NAME, on which hosts, mean "signed in", and, where a page the profile already has open shows it, how to read the account from that
 // tab's address or title. Nothing here reads a cookie's value or a page's content, and nothing makes a request: the detector (`browser-signins.mjs`)
 // is given cookie names, domains and expiry and the open tabs' addresses and titles, and keeps only the verdict.
@@ -6,7 +6,7 @@
 // An entry:
 //   key       the service's key in the `services` list a person keeps (`google`, `github`): the same word, so a detected sign-in and a typed one are one line
 //   name      what a person reads
-//   site      the host whose logo stands for it (LOR-785), always one site of the service
+//   site      the host whose logo stands for it, always one site of the service
 //   hosts     the cookie domains that are the service (a cookie on one of them, or a subdomain, counts)
 //   names     cookie names that are the service's session: any one live cookie of them is "signed in"
 //   pattern   for a service whose session cookie's name was not confirmed: any live HttpOnly cookie on its hosts whose name looks like a session counts

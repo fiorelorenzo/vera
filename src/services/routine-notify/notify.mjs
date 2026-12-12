@@ -1,4 +1,4 @@
-// Tells the owner what his scheduled chats did (LOR-552, and the fatigue rule of LOR-550).
+// Tells the owner what his scheduled chats did (and the fatigue rule).
 //
 // The head runs a schedule inside its api process and records every outcome as a `scheduleruns`
 // row, but it has no completion hook and the web-push key lives outside the container, so
@@ -9,7 +9,7 @@
 //
 // What gets a message, and why:
 //   success          one short note, in the run's own conversation, so the push opens the result. It carries the first line of the
-//                    answer when there is one (LOR-1081), so the phone says what came out and not only that something did.
+//                    answer when there is one, so the phone says what came out and not only that something did.
 //   error            ONE message for the first failure after a success (or after a schedule was
 //                    switched back on). A schedule that fails every night is not a notification
 //                    every night; the switch-off below is the second and last message.

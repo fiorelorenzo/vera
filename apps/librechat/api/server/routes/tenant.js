@@ -15,7 +15,7 @@
  * A note from a dispatch run (`run` in the body) is only ever written into the conversation the run
  * reports into. A run with no conversation of its own, or whose conversation is gone, keeps its notes in
  * the tasks panel (its record and report hold them, and its push opens `?task=<run>`): it is never
- * posted into "the most recently touched conversation" (LOR-671). Only a sender that is not a run
+ * posted into "the most recently touched conversation". Only a sender that is not a run
  * (the handoff and usage notices, a person's own command-line `say`) still falls back to that thread.
  */
 const express = require('express');
@@ -176,7 +176,7 @@ function leafOf(messages) {
 }
 
 /**
- * Posts and the turn that is answering (LOR-655, `services/tenantInboxTurn.js`): one line per
+ * Posts and the turn that is answering (`services/tenantInboxTurn.js`): one line per
  * conversation, and a post waits for the answer of the turn that is running before it picks its
  * parent, so it follows that answer and is never its sibling.
  */
@@ -192,7 +192,7 @@ const order = createInboxOrder({
  * Writes one message into a conversation as the assistant, under the thread's leaf at this moment,
  * and tells every open tab. The parent is chosen here, after any wait, never when the post came in.
  * With `once`, a message that is already in the conversation under `messageId` is left as it is: the
- * caller chose the id, and a retry of the same post (the artifacts page's answers, LOR-728) writes nothing twice.
+ * caller chose the id, and a retry of the same post (the artifacts page's answers) writes nothing twice.
  *
  * @returns {Promise<{ error?: 'gone' | 'unsaved' }>}
  */
@@ -322,7 +322,7 @@ router.post('/inbox', express.json({ limit: '256kb' }), async (req, res) => {
 
     if (!convo && run) {
       /** A run that reports into no conversation (started from outside the chat), or into one that is
-       * gone: its notes live in the tasks panel, not in some other thread (LOR-671). The list is told
+       * gone: its notes live in the tasks panel, not in some other thread. The list is told
        * to refetch, since the run's own start, milestone or finish is what moved it. */
       announceRunsChanged(userId, [run]);
       return res.status(200).json({ run, conversationId: null, inTasks: true });
@@ -362,8 +362,7 @@ router.post('/inbox', express.json({ limit: '256kb' }), async (req, res) => {
 });
 
 /**
- * The host asks the head to start a conversation's next turn because the person handed a browser back (LOR-1154,
- * `services/tenantResume.js`). Same sender token and loopback reach as the inbox; the conversation must be the token's own
+ * The host asks the head to start a conversation's next turn because the person handed a browser back (* `services/tenantResume.js`). Same sender token and loopback reach as the inbox; the conversation must be the token's own
  * person's. Like a note, the resume waits for a turn that is answering there, so its parent is that turn's answer. The open
  * tabs are told (`resume` on the inbox stream) so they start listening for the run the trigger service is about to admit.
  */
@@ -479,7 +478,7 @@ router.get('/inbox/stream', requireJwtAuth, (req, res) => {
   };
   bus.on('message', onMessage);
 
-  /** The person's run list changed (a run cleared on another device): tell this one to refetch (LOR-675).
+  /** The person's run list changed (a run cleared on another device): tell this one to refetch.
    * Not replayed on reconnect: the stream's `open` already makes the client refetch the list. */
   const onRuns = (event) => {
     if (event.userId === userId) {
@@ -488,7 +487,7 @@ router.get('/inbox/stream', requireJwtAuth, (req, res) => {
   };
   bus.on('runs', onRuns);
 
-  /** A conversation is about to answer by itself (LOR-1154): the tab listens for the run. Not replayed on reconnect. */
+  /** A conversation is about to answer by itself: the tab listens for the run. Not replayed on reconnect. */
   const onResume = (event) => {
     if (event.userId === userId) {
       write({ id: event.id, at: event.at, conversationId: event.conversationId }, 'resume');
@@ -607,7 +606,7 @@ router.post('/presence', requireJwtAuth, express.json({ limit: '1kb' }), (req, r
 });
 
 /**
- * Closing a handled notification on every device (LOR-600).
+ * Closing a handled notification on every device.
  *
  * This process cannot send a push (the VAPID key stays on the host, see the subscriptions note
  * above), so reporting "handled" means leaving a request file in `close-requests/` beside the
@@ -693,7 +692,7 @@ function requestClose(request) {
 }
 
 /** The page says the conversation it shows is on screen: whatever was pushed for it is off the
- * devices. TENANT-ONLY (LOR-637): the conversation must be `req.user`'s own (else
+ * devices. TENANT-ONLY: the conversation must be `req.user`'s own (else
  * 404, never "forbidden") and the request names `req.user.id`, so the host closes only that person's
  * devices. */
 router.post(

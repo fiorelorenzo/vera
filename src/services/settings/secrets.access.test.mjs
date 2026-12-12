@@ -1,4 +1,4 @@
-// LOR-1150, LOR-1151: the Access views and the standing approvals as Settings answers them. A person sees their own rows and approvals; whoever reads settings also sees those on keys they
+// The Access views and the standing approvals as Settings answers them. A person sees their own rows and approvals; whoever reads settings also sees those on keys they
 // may see, so a personal key of someone else is not there for an administrator; and no answer holds a value.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -33,7 +33,7 @@ secrets:
       - { surface: run, mode: ask }
 `;
 
-const run = (person, over = {}) => ({ kind: "run", run: "LOR-1150", runId: `run-${person.split("@")[0]}`, person, ...over });
+const run = (person, over = {}) => ({ kind: "run", run: "ENG-1150", runId: `run-${person.split("@")[0]}`, person, ...over });
 
 async function setup(t) {
   const s = await makeSettings({ tenantText: withSecrets });

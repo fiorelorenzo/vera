@@ -1,4 +1,4 @@
-// LOR-1149: the broker as a real process, the way the compose service runs it: it refuses to start without its key, serves on loopback with it, keeps its ledger in its state directory, and a
+// The broker as a real process, the way the compose service runs it: it refuses to start without its key, serves on loopback with it, keeps its ledger in its state directory, and a
 // restart of the process keeps a lease alive and a revocation revoked.
 import test from "node:test";
 import assert from "node:assert/strict";

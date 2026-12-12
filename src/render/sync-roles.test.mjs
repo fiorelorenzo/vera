@@ -1,4 +1,4 @@
-// LOR-418: the role sync's planning logic. renderPermissions/planRole are pure; buildPlan is
+// The role sync's planning logic. renderPermissions/planRole are pure; buildPlan is
 // exercised against a small in-process stand-in for the fork's admin API whose routes and
 // response shapes mirror `api/server/routes/admin/roles.js`, `grants.js` and `users.js`
 // (checked against the fork, branch `product`, 2026-09-22), so the URL paths and payload
@@ -75,7 +75,7 @@ test("a base capability held upstream but undeclared is revoked; a derived one i
   assert.deepEqual(revoked, ["manage:users"], "manage:configs:endpoints is outside the schema's vocabulary: reported, never revoked");
 });
 
-// --- sections (LOR-696) and where agents are made (LOR-695) -------------------------------------
+// --- sections and where agents are made -------------------------------------
 
 test("chats are always on: a role that names no bit and no section still holds AGENTS.USE and MCP_SERVERS.USE, and nothing else of the head's but the web it already reached", () => {
   const perms = renderPermissions(role({ sections: [] }), T);
@@ -98,7 +98,7 @@ test("a held section turns on the bits it needs and a missing one leaves them of
   assert.equal(all.SKILLS.USE && all.MCP_SERVERS.USE, true);
 });
 
-test("SKILLS.CREATE follows the skills.create capability, not the section (LOR-708)", () => {
+test("SKILLS.CREATE follows the skills.create capability, not the section", () => {
   const several = { ...tenantOf(), access: { agents: "central", member: {} } };
   const without = renderPermissions(role({ sections: ["skills"] }), several);
   assert.equal(without.SKILLS.USE, true, "the page opens with the section");
@@ -109,7 +109,7 @@ test("SKILLS.CREATE follows the skills.create capability, not the section (LOR-7
   assert.equal(planMember(several, { permissions: { SKILLS: { USE: true, CREATE: true } } })[0]?.permissions.SKILLS.CREATE, false, "the built-in member role is converged too");
 });
 
-test("the model's own web search follows the websearch connector: a role that lists connectors without it has the bit off, the member role too (LOR-721)", () => {
+test("the model's own web search follows the websearch connector: a role that lists connectors without it has the bit off, the member role too", () => {
   const several = { ...tenantOf(), access: { agents: "central", member: { connectors: ["hindsight"] } } };
   assert.equal(renderPermissions(role({ connectors: ["hindsight", "websearch"] }), several).WEB_SEARCH.USE, true);
   assert.equal(renderPermissions(role({ connectors: ["websearch"] }), several).WEB_SEARCH.USE, true);

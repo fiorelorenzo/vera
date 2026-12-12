@@ -22,7 +22,7 @@ const { getRoleByName } = methods;
 
 const router = express.Router();
 router.use(requireJwtAuth);
-/** TENANT-ONLY (LOR-696): scheduled chats are a section of the tenant file's roles, besides the role's own bits. */
+/** TENANT-ONLY: scheduled chats are a section of the tenant file's roles, besides the role's own bits. */
 router.use(requireSection('schedules'));
 router.use(configMiddleware);
 
@@ -98,10 +98,10 @@ router.delete('/:id/mcp-consent', consentHost.handlers.revoke);
 
 router.get('/', checkSchedulesAccess, handlers.listSchedules);
 router.get('/:id', checkSchedulesAccess, handlers.getSchedule);
-// TENANT-ONLY (LOR-1080): the page's runs list, and the marker that results were opened.
+// TENANT-ONLY: the page's runs list, and the marker that results were opened.
 router.get('/:id/runs', checkSchedulesAccess, handlers.listScheduleRuns);
 router.post('/:id/seen', checkSchedulesAccess, handlers.markResultsSeen);
-// TENANT-ONLY (LOR-761): with the voice picker off a routine cannot be saved on a voice other than the person's start voice.
+// TENANT-ONLY: with the voice picker off a routine cannot be saved on a voice other than the person's start voice.
 router.post('/', checkSchedulesCreate, tenantScheduleVoiceGate, handlers.createSchedule);
 router.patch('/:id', checkSchedulesCreate, tenantScheduleVoiceGate, handlers.updateSchedule);
 router.delete('/:id', checkSchedulesCreate, handlers.deleteSchedule);

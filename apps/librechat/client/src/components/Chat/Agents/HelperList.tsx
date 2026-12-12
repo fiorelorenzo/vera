@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The helpers an assignment started (LOR-1116): when the agent fans a job out to several agents of its own (omp's `task` call), each
+ * The helpers an assignment started: when the agent fans a job out to several agents of its own (omp's `task` call), each
  * one is a row here while it runs, in the order omp numbered them: its kind, what it is doing, what it has cost, its state, and, once it
  * ended, what it said. While the assignment goes the person can write to a helper that is working (it takes the message as its user) or
  * stop it; stopping one leaves the agent and the other helpers going. Both go through the head's own routes

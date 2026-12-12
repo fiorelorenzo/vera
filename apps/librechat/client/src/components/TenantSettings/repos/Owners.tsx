@@ -7,7 +7,7 @@ import type { PeopleProfiles } from '../usePeople';
 import type { OthersRepo, Repo } from '../useRepos';
 
 /**
- * Who a repository belongs to, in the administrator's table (LOR-943): a personal one by its owners, each with their avatar or initials, and a shared one
+ * Who a repository belongs to, in the administrator's table: a personal one by its owners, each with their avatar or initials, and a shared one
  * by the installation, which offers it to roles (the "Offered to" column says which).
  */
 export function RepoOwners({

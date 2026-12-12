@@ -12,7 +12,7 @@ import { ShareSkill } from '../buttons';
 import DeleteSkillDialog from '../dialogs/DeleteSkill';
 import { parseFrontmatter } from '../utils';
 import ViewToggle from './ViewToggle';
-// TENANT-ONLY (LOR-924): who wrote the skill and who changed it last, who gets it, and its history.
+// TENANT-ONLY: who wrote the skill and who changed it last, who gets it, and its history.
 import { SkillBoxes, SkillLine, SkillNotice, useSkillFacts } from '../library/SkillReach';
 import { AvailabilitySection } from '../library/Availability';
 import { USAGE_DAYS, useSkillUsage } from '../library/api';

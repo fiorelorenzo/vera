@@ -1,4 +1,4 @@
-// LOR-813: what the GitHub proof (`tools/proofs/github-proof.mjs`) does INSIDE the installation, in a container of the services image with the installation's root mounted
+// What the GitHub proof (`tools/proofs/github-proof.mjs`) does INSIDE the installation, in a container of the services image with the installation's root mounted
 // at its own path, as `isolation-steps.mjs` does. Every request goes through a door a person or the head uses: the Settings service's HTTP API (the bearer the head holds and the
 // signed identity of the person), the head's own callback routes for the two GitHub flows (with the cookie the head set), the dispatch service's MCP endpoint (the bearer and the
 // signed identity) and the run's own channel (the stub agent calls `open_pull_request` as a model's client would). The "browser" is this script: it does what GitHub's pages do for a

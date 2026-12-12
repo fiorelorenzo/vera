@@ -1,4 +1,4 @@
-// LOR-594: what the browser guard asks about, in one place both halves import.
+// What the browser guard asks about, in one place both halves import.
 //
 // The shim runs inside the LibreChat container and the classifier in the escalation service, and
 // both must reach the same verdict on the same facts: a call one of them holds and the other lets
@@ -16,7 +16,7 @@
 //     a bare "Send" in a compose page. A call whose element the guard cannot resolve (no snapshot,
 //     a key press, a dialog) is let through unless the page it lands on is itself an action page
 //     (a checkout, a payout, an account deletion), where it asks.
-//   - LOR-1141: the ask belongs on the click that commits, not on the typing before it. A click, a
+//   - The ask belongs on the click that commits, not on the typing before it. A click, a
 //     submit key or a dialog answer on a button labelled with a commit verb (confirm, authorize,
 //     pay, execute, send, submit, buy, place order, complete, in Italian or English) asks when the
 //     page it acts on is an action page, even when no class names the label ("CONFERMA" on a
@@ -353,7 +353,7 @@ const SEND_LABEL = /^(send|send\s+now|invia|invia\s+ora|invio|manda|pubblica|pub
 // A button that backs out of a dialog says nothing about what the dialog was for.
 const BACK_OUT = /^(cancel|annulla|no|close|chiudi|back|indietro|dismiss|not\s+now|non\s+ora|ok|esc)$/i;
 
-// LOR-1141: the verbs of the click that commits. Whole words in a label, so "Conferma bonifico" counts and "Confirmation" or
+// The verbs of the click that commits. Whole words in a label, so "Conferma bonifico" counts and "Confirmation" or
 // "Ordina per prezzo" (a sort menu) do not. "Prosegui", "Continua" and "Avanti" lead to a summary and are not here.
 const COMMIT_VERB = /\b(confirm|conferma|authori[sz]e|autorizza|pay|paga|execute|esegui|send|invia|submit|acquista|buy|purchase|place\s+(your\s+)?order|ordina(?!\s+per\b)|complete|completa)\b/i;
 // The roles a person clicks to commit; a field or a heading named "Invia a" is not a commit.
@@ -460,7 +460,7 @@ export function judgeCall(facts, { classes, risky = [] }) {
     for (const e of elements) if (e.found) judgeElement(e);
     unresolvedCheck();
     // No uid at all (a key press, a dialog answer): it goes through unless the page is itself where a payment or a
-    // deletion is confirmed. LOR-1141: a key that presses no button (Tab, an arrow) commits nothing, and an Enter or a space
+    // deletion is confirmed. A key that presses no button (Tab, an arrow) commits nothing, and an Enter or a space
     // whose possible buttons the guard knows is judged through them below, so neither asks on the page alone; an Enter with
     // no button to read (no snapshot, or a focused element that is not in a form) still does.
     const keyJudgedByButtons = tool === "press_key" && (!isSubmitCall(tool, safeJson(argsText)) || (Array.isArray(target.buttons) && target.buttons.length > 0));

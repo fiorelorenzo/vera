@@ -1,4 +1,4 @@
-// What a plan and a question of the agent's own are as gates (LOR-1117). omp's `ask` tool puts one HTML `<form>` to its host and its plan mode puts a plan to approve; Vera answers both in the
+// What a plan and a question of the agent's own are as gates. omp's `ask` tool puts one HTML `<form>` to its host and its plan mode puts a plan to approve; Vera answers both in the
 // run's task panel, through the gate store (`kind: "plan"` and `kind: "ask"`), so a question outlives a restart of any service and the answer never passes through the chat voice's model.
 //
 // The gate carries what the panel draws (`form`: `{ title, plan }` for a plan, `{ html }` for an ask) and is resolved with a JSON text this module writes and reads, so the head's route, the escalation

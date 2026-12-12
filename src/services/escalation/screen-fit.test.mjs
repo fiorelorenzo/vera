@@ -1,4 +1,4 @@
-// LOR-756: the remote window follows the full-screen layer, and goes back. Fakes stand in for `xrandr` and the debugging port;
+// The remote window follows the full-screen layer, and goes back. Fakes stand in for `xrandr` and the debugging port;
 // the same module was also run against a throwaway Xtigervnc and Chrome (see the pull request).
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -123,7 +123,7 @@ test("a window that cannot be reached still gets its desktop back, and a record 
   assert.equal(existsSync(join(dir, "personal.json")), false);
 });
 
-// LOR-764: a container browser's display and window are reached through its driver, not through this host's xrandr and debugging port.
+// A container browser's display and window are reached through its driver, not through this host's xrandr and debugging port.
 function containerRig(t) {
   const { fit: _unused, world, dir } = rig(t);
   const calls = [];

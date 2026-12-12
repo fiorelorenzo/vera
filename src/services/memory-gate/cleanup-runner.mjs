@@ -1,4 +1,4 @@
-// LOR-873: who runs the memory cleanup (`cleanup.mjs`) and when. The memory gate's process (`server.mjs`) creates one runner; the gate's
+// Who runs the memory cleanup (`cleanup.mjs`) and when. The memory gate's process (`server.mjs`) creates one runner; the gate's
 // `/cleanup/<bank>` route (`gate.mjs`, the head's key only) asks it for a bank's status and starts a run by hand, and a timer asks it every few
 // minutes whether the schedule (`cleanup-schedule.mjs`) is due, then cleans every bank Hindsight holds, one after the other.
 //

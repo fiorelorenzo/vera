@@ -11,18 +11,18 @@ import type { LaunchSeed } from '../launchModel';
 import { runCost } from '../agentModel';
 
 const seed = (overrides: Partial<LaunchSeed> = {}): LaunchSeed => ({
-  identifier: 'LOR-1',
+  identifier: 'ENG-1',
   kind: 'issue',
   title: 'Fix the login',
   repo: 'vera',
-  branch: 'agent/lor-1',
+  branch: 'agent/eng-1',
   state: 'starting',
   conversationId: null,
   ...overrides,
 });
 
 const run = (overrides: Partial<TenantRun> = {}): TenantRun => ({
-  identifier: 'LOR-1',
+  identifier: 'ENG-1',
   kind: 'issue',
   repo: 'vera',
   subject: 'Fix the login (live)',
@@ -33,7 +33,7 @@ const run = (overrides: Partial<TenantRun> = {}): TenantRun => ({
   startedAt: '2026-10-22T10:00:00.000Z',
   endedAt: null,
   exitCode: null,
-  branch: 'agent/lor-1',
+  branch: 'agent/eng-1',
   usage: null,
   liveUsage: null,
   seen: false,
@@ -60,28 +60,28 @@ describe('seedFromStructured', () => {
     expect(
       seedFromStructured({
         runId: 'r-1',
-        identifier: 'LOR-714',
+        identifier: 'ENG-714',
         kind: 'issue',
         title: 'Chips over the composer',
         repo: 'vera',
-        branch: 'agent/lor-714',
+        branch: 'agent/eng-714',
         state: 'starting',
         conversationId: '11111111-1111-4111-8111-111111111111',
       }),
     ).toEqual({
-      identifier: 'LOR-714',
+      identifier: 'ENG-714',
       kind: 'issue',
       title: 'Chips over the composer',
       repo: 'vera',
-      branch: 'agent/lor-714',
+      branch: 'agent/eng-714',
       state: 'starting',
       conversationId: '11111111-1111-4111-8111-111111111111',
     });
   });
 
   it('needs only the identifier; the rest is null', () => {
-    expect(seedFromStructured({ identifier: 'LOR-1' })).toEqual({
-      identifier: 'LOR-1',
+    expect(seedFromStructured({ identifier: 'ENG-1' })).toEqual({
+      identifier: 'ENG-1',
       kind: null,
       title: null,
       repo: null,
@@ -92,9 +92,9 @@ describe('seedFromStructured', () => {
   });
 
   it.each([
-    ['not an object', 'LOR-1'],
+    ['not an object', 'ENG-1'],
     ['null', null],
-    ['an array', [{ identifier: 'LOR-1' }]],
+    ['an array', [{ identifier: 'ENG-1' }]],
     ['no identifier', { title: 'x' }],
     ['a numeric identifier', { identifier: 12 }],
     ['an empty identifier', { identifier: '' }],
@@ -112,7 +112,7 @@ describe('seedFromStructured', () => {
 
   it('cleans hostile text: control and bidi characters become spaces, whitespace collapses', () => {
     const seeded = seedFromStructured({
-      identifier: 'LOR-1',
+      identifier: 'ENG-1',
       title: '  Fix\u202Ethe\u0000login\u200B\n\n now  ',
       repo: 'a\u0007b',
     });
@@ -122,7 +122,7 @@ describe('seedFromStructured', () => {
 
   it('turns a field that is blank after cleaning, or not a string, into null', () => {
     const seeded = seedFromStructured({
-      identifier: 'LOR-1',
+      identifier: 'ENG-1',
       title: ' \u200B\n ',
       repo: 42,
       branch: { x: 1 },
@@ -134,7 +134,7 @@ describe('seedFromStructured', () => {
 
   it('bounds long fields, marking the cut', () => {
     const seeded = seedFromStructured({
-      identifier: 'LOR-1',
+      identifier: 'ENG-1',
       title: 'T'.repeat(5000),
       repo: 'r'.repeat(500),
       branch: 'b'.repeat(500),
@@ -155,16 +155,16 @@ describe('seedFromOutput', () => {
     const output = JSON.stringify({
       ok: true,
       runId: 'run-9',
-      identifier: 'LOR-9',
-      branch: 'agent/lor-9',
+      identifier: 'ENG-9',
+      branch: 'agent/eng-9',
       title: 'ignored: the text has no title the card trusts',
     });
     expect(seedFromOutput(output)).toEqual({
-      identifier: 'LOR-9',
+      identifier: 'ENG-9',
       kind: null,
       title: null,
       repo: null,
-      branch: 'agent/lor-9',
+      branch: 'agent/eng-9',
       state: null,
       conversationId: null,
     });
@@ -172,7 +172,7 @@ describe('seedFromOutput', () => {
 
   it('does not take a conversation id from the text', () => {
     const output = JSON.stringify({
-      identifier: 'LOR-9',
+      identifier: 'ENG-9',
       conversationId: '11111111-1111-4111-8111-111111111111',
     });
     expect(seedFromOutput(output)?.conversationId).toBeNull();
@@ -182,9 +182,9 @@ describe('seedFromOutput', () => {
     ['undefined', undefined],
     ['a number', 12],
     ['an empty string', ''],
-    ['text that is not JSON', 'Started LOR-9 on a branch'],
-    ['a JSON array', '[{"identifier":"LOR-9"}]'],
-    ['a JSON string', '"LOR-9"'],
+    ['text that is not JSON', 'Started ENG-9 on a branch'],
+    ['a JSON array', '[{"identifier":"ENG-9"}]'],
+    ['a JSON string', '"ENG-9"'],
     ['a JSON object with no identifier', '{"branch":"b"}'],
     ['a JSON object with a hostile identifier', '{"identifier":"../../etc"}'],
   ])('yields null for %s', (_name, output) => {
@@ -192,7 +192,7 @@ describe('seedFromOutput', () => {
   });
 
   it('yields null for an output over 20,000 characters, even when it is valid JSON', () => {
-    const big = JSON.stringify({ identifier: 'LOR-9', pad: 'x'.repeat(20_000) });
+    const big = JSON.stringify({ identifier: 'ENG-9', pad: 'x'.repeat(20_000) });
     expect(big.length).toBeGreaterThan(20_000);
     expect(seedFromOutput(big)).toBeNull();
   });
@@ -240,11 +240,11 @@ describe('cardView', () => {
   it('shows only the seed as working, with the starting line, until the list has the run', () => {
     const view = cardView(seed(), null, false);
     expect(view).toMatchObject({
-      identifier: 'LOR-1',
+      identifier: 'ENG-1',
       state: 'running',
       title: 'Fix the login',
       repo: 'vera',
-      branch: 'agent/lor-1',
+      branch: 'agent/eng-1',
       line: { key: 'com_ui_agents_card_line_starting' },
       canOpen: false,
       source: 'seed',
@@ -269,7 +269,7 @@ describe('cardView', () => {
   });
 
   it('falls back to the identifier for a title when neither seed nor run has one', () => {
-    expect(cardView(seed({ title: null }), null, false).title).toBe('LOR-1');
+    expect(cardView(seed({ title: null }), null, false).title).toBe('ENG-1');
   });
 
   describe('once the run is live', () => {
@@ -302,7 +302,7 @@ describe('cardView', () => {
     it('falls back to the seed repo and branch when the run has none', () => {
       const view = cardView(seed(), run({ repo: null, branch: null }), true);
       expect(view.repo).toBe('vera');
-      expect(view.branch).toBe('agent/lor-1');
+      expect(view.branch).toBe('agent/eng-1');
     });
 
     it('is live even when the list is not settled', () => {
@@ -486,7 +486,7 @@ describe('kindOfStartTool', () => {
   });
 });
 
-describe('runCost (LOR-724)', () => {
+describe('runCost', () => {
   const over = { status: 'finished' as const, liveUsage: null };
 
   it('is live while the agent runs and reports a cost', () => {

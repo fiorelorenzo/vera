@@ -499,7 +499,7 @@ describe('SkillsCommand', () => {
     expect(screen.getByRole('option', { name: /Style Guide/i })).toBeInTheDocument();
   });
 
-  describe("a person's own skills on a Selected-scope agent (LOR-708)", () => {
+  describe("a person's own skills on a Selected-scope agent", () => {
     const own = makeSkill({
       _id: '1',
       name: 'my-notes',
@@ -666,7 +666,7 @@ describe('filterSkillsForPopover', () => {
     expect(out).toEqual([]);
   });
 
-  describe('isOwn (LOR-708)', () => {
+  describe('isOwn', () => {
     const mine = makeSkill({ _id: '1', name: 'mine', author: 'me' });
     const team = makeSkill({ _id: '2', name: 'team', author: 'sync', source: 'deployment' });
     const other = makeSkill({ _id: '3', name: 'other', author: 'team-lead' });

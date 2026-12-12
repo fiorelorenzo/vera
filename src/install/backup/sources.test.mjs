@@ -1,4 +1,4 @@
-// LOR-778: what a service that may not start a container over a host path (Settings, behind its Docker guard) reads of the installation.
+// What a service that may not start a container over a host path (Settings, behind its Docker guard) reads of the installation.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -21,7 +21,7 @@ test("with a list of what the service has mounted, a tree under it is read here 
   await assert.rejects(treeStep({ key: "data", base: `${root}-sibling`, whole: true }, deps), /outside the directories/, "a sibling that shares a prefix");
 });
 
-test("a backup of an installation carries the hosted Google accounts' sign-ins with the head's data, also for a service that may only read what it has mounted (LOR-768)", async () => {
+test("a backup of an installation carries the hosted Google accounts' sign-ins with the head's data, also for a service that may only read what it has mounted", async () => {
   const root = mkdtempSync(join(tmpdir(), "sources-gws-"));
   const data = join(root, "state/data");
   mkdirSync(join(data, "gws-accounts/gws-personal/credentials"), { recursive: true });

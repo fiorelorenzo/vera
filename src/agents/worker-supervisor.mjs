@@ -1,15 +1,15 @@
 #!/usr/bin/env node
-// The detached process that owns one worker's stdio (LOR-607). `startWorker` spawns it with
+// The detached process that owns one worker's stdio. `startWorker` spawns it with
 // `detached` and `unref`, exactly as `dispatch.mjs` spawns its materializer, so restarting
 // `vera-dispatch` (or the shell that started it) does not kill a worker: omp is a
 // child of THIS process, not of the dispatch server.
 //
 // Everything it does is written down, in order, to the run's event log
 // (`./run-events.mjs` documents the lines):
-//   1. start omp (`omp --mode rpc-ui`, LOR-1115) in the worktree, in a container of the worker image of its own (agent-container.mjs: never a child of this
+//   1. start omp (`omp --mode rpc-ui`) in the worktree, in a container of the worker image of its own (agent-container.mjs: never a child of this
 //      process, never a binary of this machine), negotiate protocol v2, ask it to forward only the
 //      events the panel shows (`set_event_filter`), bind it to the run's session (`open_session`) and send the brief with `prompt`; a run in plan mode first asks an omp of the same launch which model it picks
-//      (`get_state`, no prompt) and starts the run's omp on that model, which plans and implements (`ompLaunch`, `planModel`, LOR-1117);
+//      (`get_state`, no prompt) and starts the run's omp on that model, which plans and implements (`ompLaunch`, `planModel`);
 //   2. map each session event to a typed event (`rpc-events.mjs`);
 //   3. answer what omp asks over the same stdio (`extension_ui_request`): each tool call its guard hook puts to the run's guards (`omp-gate-extension.mjs`,
 //      `run-guards.mjs`: no push but the run's own branch, no credential path, no eval), and each approval prompt omp raises by the person's own settings
@@ -23,7 +23,7 @@
 // An omp that is not signed in refuses the first `prompt` with "No model selected ... /login" within a couple of seconds: that becomes a
 // `needs-login` event and a run that ends with that stop reason and the sentence to fix it, never a hang.
 //
-//   5. show the person what the agent starts and asks while it works (LOR-1116, LOR-1117): the sub-agents it starts (`subagent` events, `subagent-events.mjs`), the plan it proposes in plan mode and
+//   5. show the person what the agent starts and asks while it works: the sub-agents it starts (`subagent` events, `subagent-events.mjs`), the plan it proposes in plan mode and
 //      the form its `ask` tool puts, each a gate of the gate store the task panel answers (`plan` and `ask` kinds), and what the person writes to the agent or to a sub-agent or stops, which the head
 //      leaves in the run's control file (`run-control.mjs`) and the supervisor carries out at once with omp's `steer`, `follow_up`, `steer_subagent` and `cancel_subagent`;
 //
@@ -78,8 +78,8 @@ const STOP_REASONS = { completed: "end_turn", aborted: "cancelled" };
  * @property {{ allow: string, deny: string, pushAnyway?: string, dropChanges?: string }} [gateLabels] - the owner's answers to a permission question (yes, no) and to the question about agent configuration a push would publish, in the tenant's language.
  * @property {string} [locale] - the tenant's default language: what the person's questions are worded in (the phrasebook's `worker`), English when absent.
  * @property {string} [gateBrokerModule] - module path exporting `gateBroker`.
- * @property {string} [userId] - the user the run is for (LOR-637): the stamp the permission question it opens takes.
- * @property {boolean} [plan] - plan mode (LOR-1117): omp starts in its read-only plan mode (`--plan-yolo`), and its `propose` call is held until the person approves the plan in the task panel.
+ * @property {string} [userId] - the user the run is for: the stamp the permission question it opens takes.
+ * @property {boolean} [plan] - plan mode: omp starts in its read-only plan mode (`--plan-yolo`), and its `propose` call is held until the person approves the plan in the task panel.
  * @property {string} [controlFile] - the run's control file (`run-control.mjs`): what the head asks of the supervisor while the run works.
  * @property {"research"} [mode] - a research run: `cwd` is its scratch directory, not a worktree, and its permissions are `guardResearchToolCall`'s (allow or deny, never a question to the owner).
  * @property {{ mode: string, ask: string[], allow: string[], restrictedFolders: string[] }} [approval] - how the run's omp asks (`src/tenant/approval.mjs`); the runner hands it to omp, which asks (the supervisor only answers its prompts).
@@ -192,7 +192,7 @@ export async function runSupervisor(cfg, deps = {}) {
 
   const prompt = cfg.prompt ?? readFileSync(cfg.promptFile, "utf8");
   const mapper = new EventMapper((type, fields) => writer.emit(type, fields), { cwd: cfg.cwd });
-  // The sub-agents omp starts (LOR-1116): the result of one that ended is read from its own transcript.
+  // The sub-agents omp starts: the result of one that ended is read from its own transcript.
   const subagents = new SubagentMapper((type, fields) => writer.emit(type, fields), {
     readResult: async (id) => (client && !client.exited ? resultOf(await client.getSubagentMessages(id)) : null),
   });
@@ -352,7 +352,7 @@ export async function runSupervisor(cfg, deps = {}) {
       writer.emit("permission", { id, title, toolKind: kind === "eval" ? "execute" : kind, category: verdict.category, reason: verdict.reason, decision: "deny", status: "decided", outcome: "rejected" });
       return denial(why);
     }
-    // LOR-731: whatever the person's settings say of a `git push`, what it would publish of the repository's agent configuration is asked first.
+    // whatever the person's settings say of a `git push`, what it would publish of the repository's agent configuration is asked first.
     if (cfg.mode !== "research" && pushesBranch(call)) {
       const guarded = await guardPush({ id, title });
       if (!guarded.allowed) return denial(guarded.why);
@@ -365,7 +365,7 @@ export async function runSupervisor(cfg, deps = {}) {
   const denial = (why, max = 300) => ({ value: `deny: ${String(why || "refused by the run's permission policy").replace(/\s+/g, " ").slice(0, max)}` });
 
   /**
-   * Plan mode ends with the agent's `propose` call, which omp (`--plan-yolo`) would approve by itself. The call is held here instead (LOR-1117): the plan goes to the person in the task panel as a `plan`
+   * Plan mode ends with the agent's `propose` call, which omp (`--plan-yolo`) would approve by itself. The call is held here instead: the plan goes to the person in the task panel as a `plan`
    * gate, and the call is allowed only when they approve it. Their changes come back to the agent as the reason the call was blocked, and it goes on planning. The gate extension read the plan file the call names.
    */
   async function reviewPlan(payload, dialogClosed) {
@@ -499,7 +499,7 @@ export async function runSupervisor(cfg, deps = {}) {
     }
   }
 
-  // --- what the person says to the agent while it works (LOR-1116, LOR-1117) ----------------------
+  // --- what the person says to the agent while it works ----------------------
 
   /** omp's way to take a note from a person: a message that interrupts the agent at its next step while it works, and one that waits for it to be idle when it is not (`docs/rpc.md`, "Steering"). */
   async function steerAgent(current, text) {
@@ -548,7 +548,7 @@ export async function runSupervisor(cfg, deps = {}) {
 
   // The MCP servers of the run, and only these: omp reads them from the `mcp.json` the runner staged (`omp-mcp.mjs`), whose headers name these variables.
   const mcp = mcpFiles(cfg.mcpServers);
-  // LOR-1170: the run's way out. When the installation names a route-out network (`cfg.container.egress`), the agent's containers are on an internal network and the only thing with a route out is this run's own
+  // The run's way out. When the installation names a route-out network (`cfg.container.egress`), the agent's containers are on an internal network and the only thing with a route out is this run's own
   // egress sidecar (`egress-proxy.mjs`), which adds the run's leased keys to its requests for the hosts they name. It is started before anything that starts an agent and stopped when the run ends; a run whose
   // sidecar does not start is not started: it would have no way out, and a way out nothing guards is what this replaces.
   let egress = null;

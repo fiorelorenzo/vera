@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The root voice's face where a surface draws a voice's avatar from an image address (LOR-1014): the picker, the header, the
+ * The root voice's face where a surface draws a voice's avatar from an image address: the picker, the header, the
  * sidebar rows, the chat bubbles. When the address is the root voice's own avatar and this person sees the face, it is the face in
  * a disc (a client voice's address is never it); otherwise `fallback`, the image the surface drew before. A `live` face follows the
  * conversation's activity; a plain one rests, which is what a bubble of an answer long done and a menu row say.

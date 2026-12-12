@@ -46,7 +46,7 @@ export function TemporaryChat() {
 }
 
 /**
- * The amber bar under the header while a chat is temporary (LOR-1057): what the mode means, always in view, with the same switch
+ * The amber bar under the header while a chat is temporary: what the mode means, always in view, with the same switch
  * in words while it can still be changed. Once the first message is sent the toggle retires and the bar stays as a read-only
  * cue. `role="status"` carries the mode change to assistive technology.
  */

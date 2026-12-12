@@ -1,4 +1,4 @@
-// LOR-813: a model of the parts of GitHub that an installation's GitHub App touches, as plain functions over in-memory state. It is the double of the GitHub proof
+// A model of the parts of GitHub that an installation's GitHub App touches, as plain functions over in-memory state. It is the double of the GitHub proof
 // (`tools/proofs/github-proof.mjs`, served over HTTPS by `stub-github.mjs`) and of the Settings service's tests (used as their `transport`), so what the proof
 // shows and what the unit tests assume are one judgement.
 //
@@ -9,7 +9,7 @@
 //                         (the token is narrowed to the repositories and permissions asked for, never wider than the installation, and runs out after `tokenTtlSec`)
 //   a person's own token  the web flow: `authorize` (what GitHub's page does once the person says yes) gives a code; `POST /login/oauth/access_token` turns it into an access
 //                         token that runs out after `userTtlSec` and a single-use refresh token that is renewed with `grant_type=refresh_token`
-//   the person's lists    `GET /user/installations`, `GET /user/installations/{id}/repositories` (LOR-941): the app's installations the person reaches and, in each, the repositories the installation covers that the
+//   the person's lists    `GET /user/installations`, `GET /user/installations/{id}/repositories`: the app's installations the person reaches and, in each, the repositories the installation covers that the
 //                         person has any access to, with `permissions.push` the person's; paginated by `per_page` and `page`, the next page announced as `next`
 //   the person's calls    `GET /user`, `GET /repos/{o}/{r}` (reached only where the app is installed AND the person has access: `permissions.push` is the person's), `POST .../pulls`
 //                         (its author is whoever the token is: a person for a user token, the app's bot for an installation token)

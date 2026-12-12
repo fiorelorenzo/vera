@@ -32,7 +32,7 @@ const isRefusal = (error: unknown): boolean => {
 };
 
 /**
- * TENANT-ONLY (LOR-703). The composer's model chip: the model this conversation runs on, and a list to pick another
+ * TENANT-ONLY. The composer's model chip: the model this conversation runs on, and a list to pick another
  * from, grouped by account, plan or key (a bottom sheet under 768px). A saved conversation writes through its route; a new one keeps
  * the choice in its client state and the first submit carries it. Hidden when the person may pick only the voice's own.
  */

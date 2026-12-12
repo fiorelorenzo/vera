@@ -27,7 +27,7 @@ test("a key or no sign-in has a list the sync account can read, so an empty one 
   assert.equal(isOpenEnded({ ...oauth, auth: { kind: "none" } }, [], []), false);
 });
 
-// LOR-838: a connector a person added for themselves is reached by that person alone, the sync account included.
+// A connector a person added for themselves is reached by that person alone, the sync account included.
 const personal = { name: "crm", owner: "ann@example.com", auth: { kind: "header" }, gateUnclassified: true };
 
 test("a connector with an owner that is not a browser mount is a person's own, whatever it signs in with", () => {
@@ -45,7 +45,7 @@ test("a personal connector is mounted as a whole only when its unclassified tool
   assert.equal(isPinnedPersonal({ ...personal, owner: undefined }, [], []), false);
 });
 
-test("the sync lists its own account's connectors and pins everybody else's (LOR-839)", () => {
+test("the sync lists its own account's connectors and pins everybody else's", () => {
   assert.equal(isOthersConnector(personal, "ann@example.com"), false, "the owner's own: listed, so its voices keep their tool lists");
   assert.equal(isOthersConnector(personal, " Ann@Example.com "), false, "the same account, however it is written");
   assert.equal(isOthersConnector(personal, "sam@example.com"), true);

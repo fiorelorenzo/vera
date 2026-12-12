@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * Which expression the root voice's face wears (LOR-1013), from what the assistant is doing (`ActivityState`, LOR-982). Pure, like
+ * Which expression the root voice's face wears, from what the assistant is doing (`ActivityState`). Pure, like
  * the activity model it reads: `reduceFace(previous, inputs, now)` is a function of its arguments, so a recorded turn can be
  * replayed and the answer does not depend on a clock or a timer. The hook that owns the timer is `useFaceExpression`.
  *

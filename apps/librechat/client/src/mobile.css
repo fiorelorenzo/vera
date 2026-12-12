@@ -142,7 +142,7 @@
    (measured as a real bug 2026-09-24: a configured footer's 2.5rem band
    collapsed to this rule's 0.75rem on an ordinary desktop tab). Folding it
    into this `max()` makes the two compose instead of race. */
-/* `--keyboard-safe-bottom` is set to 0px by `useKeyboardInset` (LOR-677) while the phone's keyboard is up: the
+/* `--keyboard-safe-bottom` is set to 0px by `useKeyboardInset` while the phone's keyboard is up: the
    gesture bar `env(safe-area-inset-bottom)` still reports is then under the keyboard, and counting it again
    would float the composer above a gap. Unset (no keyboard, desktop), it is the real inset, as before. */
 .pwa-bottom-inset {

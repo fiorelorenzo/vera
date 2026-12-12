@@ -394,7 +394,7 @@ const convoSchema: Schema<IConversation> = new Schema(
       default: null,
       index: true,
     },
-    /** TENANT-ONLY (LOR-703): the `<provider id>/<model id>` the person picked for this conversation; unset follows the project, then the voice. */
+    /** TENANT-ONLY: the `<provider id>/<model id>` the person picked for this conversation; unset follows the project, then the voice. */
     modelOverride: {
       type: String,
     },

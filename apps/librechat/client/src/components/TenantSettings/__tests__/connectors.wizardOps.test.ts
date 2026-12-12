@@ -14,7 +14,7 @@ import {
 import type { NewAuth } from '../connectors/ops';
 import type { ChangeRequest } from '../types';
 
-/** What the service's `catalog.match` accepts (docs of LOR-772): these and no other fields on the server entry. */
+/** What the service's `catalog.match` accepts: these and no other fields on the server entry. */
 const SERVER_FIELDS = [
   'name',
   'title',

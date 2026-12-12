@@ -37,7 +37,7 @@ const canAccessSkillResource = (options) => {
     const rawResourceId = req.params[resourceIdParam];
     const deploymentSkill = rawResourceId ? getDeploymentSkillById(rawResourceId) : null;
     if (!deploymentSkill) {
-      // LOR-708: a database skill is personal. The ACL above says whether the person MAY be given it; the head's
+      // A database skill is personal. The ACL above says whether the person MAY be given it; the head's
       // rule is that only its author is, so a skill shared with someone, or made public, still answers not found to them.
       return aclMiddleware(req, res, async (error) => {
         if (error) {
@@ -59,7 +59,7 @@ const canAccessSkillResource = (options) => {
         }
       });
     }
-    // LOR-920: another person's library skill does not exist for this person, whatever they ask and whatever their role.
+    // another person's library skill does not exist for this person, whatever they ask and whatever their role.
     const person = deploymentSkill.sourceMetadata?.person;
     if (person !== undefined && person !== userKeyOf(req.user)) {
       return res.status(404).json({ error: 'Skill not found' });

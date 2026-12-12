@@ -1,4 +1,4 @@
-// What a browser profile is signed in to, worked out from what the browser shows of itself (LOR-775): cookie names, domains and expiry, and the open
+// What a browser profile is signed in to, worked out from what the browser shows of itself: cookie names, domains and expiry, and the open
 // tabs' addresses and titles. Pure: no network, no file, no clock but the `now` it is given.
 //
 // A known service (`known-services.mjs`) is signed in when one live cookie of its session names is on one of its hosts. Any other site with a live

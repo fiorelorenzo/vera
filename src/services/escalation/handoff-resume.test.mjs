@@ -1,4 +1,4 @@
-// LOR-1154: when the person hands a browser back, the conversation the handoff belongs to answers by itself. The poller asks
+// When the person hands a browser back, the conversation the handoff belongs to answers by itself. The poller asks
 // the head to resume it with the browser's mount and the name the panel shows; the head decides whether a take-control from
 // the panel resumes (the conversation's latest turn used that mount).
 import { test } from "node:test";

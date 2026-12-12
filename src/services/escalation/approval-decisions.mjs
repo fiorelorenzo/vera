@@ -1,10 +1,10 @@
-// LOR-515: a gate that reached the phone is answered once.
+// A gate that reached the phone is answered once.
 //
 // Nothing spent the answer, so a duplicate delivery (or a second tap racing the first) could resolve
 // a gate twice. The first valid answer claims the decision synchronously, before any await, so two
 // concurrent requests cannot both pass, and the record carries `resolvedAt` so a later one is refused.
 //
-// LOR-585, LOR-673: who may answer is no longer decided here. The answer is given in the head's own card
+// Who may answer is no longer decided here. The answer is given in the head's own card
 // (`head-gate-route.mjs`, `head-ask-route.mjs`), behind the signed-in session and the signed identity, so
 // there is no actor to compare any more.
 //

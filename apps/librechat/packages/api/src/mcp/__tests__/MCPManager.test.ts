@@ -1708,7 +1708,7 @@ describe('MCPManager', () => {
       );
     });
 
-    it('signs the identity of the user of each call into the request headers, never anyone else (TENANT, LOR-637)', async () => {
+    it('signs the identity of the user of each call into the request headers, never anyone else (TENANT)', async () => {
       const serverConfig: t.StreamableHTTPOptions = {
         type: 'streamable-http',
         url: 'http://127.0.0.1:8101/mcp',

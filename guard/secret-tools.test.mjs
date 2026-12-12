@@ -1,4 +1,4 @@
-// LOR-522: the code that runs inside the page, executed for real against a small object model, the
+// The code that runs inside the page, executed for real against a small object model, the
 // parser of the browser's own page list, and the guard that decides what the model may still do.
 import { test } from "node:test";
 import assert from "node:assert/strict";

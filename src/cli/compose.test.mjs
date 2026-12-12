@@ -1,6 +1,6 @@
-// Structural assertions on `deploy/compose/compose.yml` itself (LOR-401): the tenant-feature
+// Structural assertions on `deploy/compose/compose.yml` itself: the tenant-feature
 // wiring is `composeEnvContent`'s job (see cli.test.mjs), this only proves the static shape of
-// the `meilisearch` service the flag turns on is what LOR-401 promised - a profile, no published
+// the `meilisearch` service the flag turns on is what the feature promises - a profile, no published
 // port, and a real master key rather than a hardcoded one - so a future edit to the compose file
 // that quietly drops one of those trips a test, not a live surprise.
 import { test } from "node:test";
@@ -57,7 +57,7 @@ test("meilisearch never binds every interface: no 0.0.0.0 anywhere in its own se
   assert.ok(!JSON.stringify(compose.services.meilisearch).includes("0.0.0.0"));
 });
 
-// --- LOR-413: every published port stays on loopback, restart policy follows the profile ----
+// --- every published port stays on loopback, restart policy follows the profile ----
 
 test("every service's ports: entry, if any, starts with 127.0.0.1: (never a bare port or 0.0.0.0)", () => {
   const compose = loadCompose();
@@ -77,7 +77,7 @@ test("every service's restart: policy follows COMPOSE_RESTART_POLICY, defaulting
   }
 });
 
-// --- LOR-411: the gws service, gated by `auth.kind: oauth-user` not a features flag ---------
+// --- the gws service, gated by `auth.kind: oauth-user` not a features flag ---------
 
 function gwsService() {
   const service = loadCompose().services.gws;
@@ -140,7 +140,7 @@ test("gws runs unprivileged, next to every other service on this box", () => {
   assert.equal(gwsService().user, "1000:1000");
 });
 
-// --- LOR-641: the compose profile's services ------------------------------------------------------
+// --- the compose profile's services ------------------------------------------------------
 
 const PROFILE_SERVICES = [...Object.keys(SERVICES), "docker-guard", "proxy", "tunnel"];
 
@@ -156,7 +156,7 @@ test("the compose profile has one service for every unit the product runs, each 
   assert.deepEqual(unprofiled, ["api", "mongodb"]);
 });
 
-// --- LOR-763: Hindsight, a service of the install -----------------------------------------------------
+// --- Hindsight, a service of the install -----------------------------------------------------
 
 test("hindsight is pinned by tag and digest to the string the code names, on a profile of its own", () => {
   const service = loadCompose().services.hindsight;
@@ -257,7 +257,7 @@ test("the settings guard allows exactly the images the project runs and mounts e
   for (const variable of binds) assert.ok(roots.includes(variable), `${variable} is mounted from the host and is not a root of the settings guard`);
 });
 
-test("the agents' bridge has a fixed name and subnet, and nothing of the host is reached by an address on it: dispatch and the gate listen on sockets of the directory the agents are given (LOR-816)", () => {
+test("the agents' bridge has a fixed name and subnet, and nothing of the host is reached by an address on it: dispatch and the gate listen on sockets of the directory the agents are given", () => {
   const compose = loadCompose();
   assert.equal(compose.networks.agents.name, "vera-agents");
   assert.equal(compose.networks.agents.ipam.config[0].gateway, "172.30.5.1");
@@ -270,7 +270,7 @@ test("the agents' bridge has a fixed name and subnet, and nothing of the host is
   assert.equal(compose.services.dispatch.depends_on["docker-guard-agents"].condition, "service_started");
 });
 
-test("an agent is on an internal network and its run's egress sidecar is the one thing with a route out: the guard and dispatch name both networks (LOR-1170)", () => {
+test("an agent is on an internal network and its run's egress sidecar is the one thing with a route out: the guard and dispatch name both networks", () => {
   const compose = loadCompose();
   // The agent's network is internal: the daemon gives it no route to anything but the containers on it.
   assert.equal(compose.networks["agent-runs"].name, "vera-agent-runs");
@@ -291,7 +291,7 @@ test("no service is given a home that holds the administrator's files: the servi
   for (const name of Object.keys(SERVICES).filter((n) => n !== "settings")) {
     const volumes = compose.services[name].volumes.map(String);
     assert.ok(volumes.includes("${VERA_SVC_HOME:-/nonexistent}:${VERA_SVC_HOME:-/nonexistent}"), `${name}: the services' home`);
-    // LOR-1149: the secrets broker is the one other holder of the vault: it reads the whole credentials folder and the vault key, read-only (asserted below).
+    // The secrets broker is the one other holder of the vault: it reads the whole credentials folder and the vault key, read-only (asserted below).
     if (name === "secrets-broker") continue;
     assert.ok(volumes.includes(`${"${VERA_STATE:-/nonexistent}"}/svc/${name}/credentials:/run/vera/credentials:ro`), `${name}: its own credentials, read-only`);
     assert.ok(volumes.includes("${VERA_TENANT_DIR:-/nonexistent}:/run/vera/tenant:ro"), `${name}: the tenant, read-only`);
@@ -310,7 +310,7 @@ test("no service is given a home that holds the administrator's files: the servi
   assert.ok(compose.services.settings.volumes.map(String).includes("${VERA_HOME:-/nonexistent}:${VERA_HOME:-/nonexistent}"), "the administrator's side keeps its home");
 });
 
-test("the secrets broker is the one service besides settings that opens the vault, and it mounts exactly what that takes, read-only (LOR-1149)", () => {
+test("the secrets broker is the one service besides settings that opens the vault, and it mounts exactly what that takes, read-only", () => {
   const compose = loadCompose();
   const volumes = compose.services["secrets-broker"].volumes.map(String);
   assert.deepEqual(
@@ -340,7 +340,7 @@ test("only the services that push to a phone get the push key, and only the ones
   assert.deepEqual(Object.keys(SERVICES).filter((n) => SERVICES[n].push).sort(), pushers);
   assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "/run/vera/push")).sort(), pushers);
   // The head's shared key: the two services that answer the head's browser routes, the live reader behind the panel, which answers nobody without it, and the browser broker,
-  // which starts browsers only for a caller that holds it (LOR-777).
+  // which starts browsers only for a caller that holds it.
   assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "browser-gate.key")).sort(), ["browser-broker", "browser-live", "dispatch", "escalation"]);
   assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "/run/vera/artifacts")).sort(), ["artifacts", "escalation"]);
   assert.ok(compose.services.escalation.volumes.map(String).some((v) => v.endsWith("/run/vera/artifacts:ro")), "escalation only reads them");
@@ -374,7 +374,7 @@ test("every command of a profile service runs run-service.mjs by its own name, s
   for (const name of Object.keys(SERVICES)) assert.deepEqual(compose.services[name].command, ["node", "src/install/run-service.mjs", name]);
 });
 
-test("the reaper joins dispatch's process namespace, which is how it tells a run whose supervisor is alive (LOR-784)", () => {
+test("the reaper joins dispatch's process namespace, which is how it tells a run whose supervisor is alive", () => {
   const compose = loadCompose();
   assert.equal(compose.services.reap.pid, "service:dispatch");
   assert.equal(compose.services.reap.depends_on.dispatch.condition, "service_started");
@@ -417,7 +417,7 @@ test("the subscription proxy is a pinned container of the project with no system
   assert.ok(proxy.mem_limit);
   assert.ok(!JSON.stringify(proxy).includes("0.0.0.0"));
   assert.deepEqual(proxy.volumes.map((v) => v.replace(/^\$\{[A-Z_]+[^}]*\}/, "$DIR")), ["$DIR/subscription-proxy.yaml:/CLIProxyAPI/config.yaml:ro", "$DIR/subscription-proxy:/auths"]);
-  // LOR-1131: never the image's own Asia/Shanghai, since the proxy tells the model "Today's date is" in its own zone.
+  // Never the image's own Asia/Shanghai, since the proxy tells the model "Today's date is" in its own zone.
   assert.equal(proxy.environment.TZ, "${VERA_TIMEZONE:-UTC}");
 });
 
@@ -426,7 +426,7 @@ test("the budget guard and the settings service are given the proxy's port", () 
   for (const name of ["budget-guard", "settings"]) assert.match(String(compose.services[name].environment.VERA_SUBSCRIPTION_PROXY_PORT), /VERA_SUBSCRIPTION_PROXY_PORT:-8331/);
 });
 
-// --- LOR-779: the head behind a door, and the head an update starts beside it -----------------------------------------
+// --- the head behind a door, and the head an update starts beside it -----------------------------------------
 
 test("the head and the next head are the same container on two ports, and the next one fires no scheduled chat", () => {
   const { api, "api-next": next } = loadCompose().services;

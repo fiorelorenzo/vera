@@ -24,7 +24,7 @@ const fieldRowClasses = (selected: boolean) =>
   );
 
 /**
- * TENANT-ONLY (LOR-703). The project's default model as a field of the project's settings: the same list as the
+ * TENANT-ONLY. The project's default model as a field of the project's settings: the same list as the
  * composer's chip, drawn inline as a radio group (a dialog is no place for a second floating layer). `value` is a
  * `<provider id>/<model id>` reference or null for "the voice's own model"; the owner of the form decides when it is saved.
  * Renders nothing when the person may pick only the voice's own model.

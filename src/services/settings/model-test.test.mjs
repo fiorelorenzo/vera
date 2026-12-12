@@ -1,4 +1,4 @@
-// The provider test call (LOR-699) against a real HTTP server on loopback standing in for each provider. As in the connector test, the
+// The provider test call against a real HTTP server on loopback standing in for each provider. As in the connector test, the
 // address policy is not bypassed (the public address it sees is an injected resolver's) and only the transport (`https.request`'s
 // stand-in) is pointed at the stand-in server, so each provider's protocol is exercised for real.
 import test from "node:test";
@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { createModelLister, createModelTest } from "./model-test.mjs";
 import { ADMIN, EDITOR, READER, makeSettings } from "./test-support.mjs";
 
-// Invented per run, so no value that looks like a key is committed (gitleaks, LOR-632).
+// Invented per run, so no value that looks like a key is committed (gitleaks).
 const KEY = randomBytes(16).toString("hex");
 const PUBLIC = async () => [{ address: "93.184.216.34", family: 4 }];
 
@@ -259,7 +259,7 @@ async function makeSettingsOver(s, resolveHost, modelTransport) {
   return createSettings({ tenantId: "homebase", tenantDir: s.dir, store: s.store, audit: s.audit, jobs: s.jobs, executor: s.executor, scratchDir: s.state, can: (await import("./test-support.mjs")).can, env: s.env, resolveHost, modelTransport });
 }
 
-// ---- the catalog's reader (LOR-726): the list alone, every page, nothing spent ---------------------------------------------------------
+// ---- the catalog's reader: the list alone, every page, nothing spent ---------------------------------------------------------
 
 test("the lister reads every page of Anthropic's list with the key and sends no completion", async (t) => {
   const seen = [];

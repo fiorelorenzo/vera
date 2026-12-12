@@ -1,12 +1,12 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The header's toggle for the browser panel (LOR-678, LOR-969), at the right end of the header with every other way into
+ * The header's toggle for the browser panel, at the right end of the header with every other way into
  * a right panel: a globe icon on every layout (it says what the panel shows, not where it opens), a label on a desktop,
  * the live state (a dot that is green while any profile runs, and the count of tabs those have open) and a tooltip.
  * The tab count needs the panel's own stream, which is open only while the panel is: with the panel closed the toggle
- * knows what the light activity feed says (LOR-983) and no more, so it says whether a browser runs and, from the activity
- * state (LOR-982), whether the assistant is using one ("In use") or waits for a browser answer the person has not been
+ * knows what the light activity feed says and no more, so it says whether a browser runs and, from the activity
+ * state, whether the assistant is using one ("In use") or waits for a browser answer the person has not been
  * brought to ("Needs you", amber: a person who closed the panel is never overruled by it reopening). It makes no claim
  * before it knows anything: the label alone, never "nothing running". It exists only where a live browser service does;
  * elsewhere it draws nothing.

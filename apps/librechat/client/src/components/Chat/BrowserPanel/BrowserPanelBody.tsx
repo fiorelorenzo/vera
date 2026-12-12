@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * What the browser panel shows inside the right panel slot (`components/RightPanel`, LOR-678, LOR-679): the agent's
+ * What the browser panel shows inside the right panel slot (`components/RightPanel`): the agent's
  * Chrome profiles as chips, the questions a profile is waiting on, one large picture of the chosen tab that follows the
  * page near live and cross-fades between frames, the profile's tabs as a strip of thumbnails (each keeps its last
  * picture), the chosen tab's navigation history, and the one thing a person can do here besides look: take control. Taking
@@ -442,7 +442,7 @@ function History({
  * The footer's one action: take control of the profile, which swaps the picture for its screen. It says why it cannot when
  * it cannot: control cannot be offered for it. A profile that is off is started by taking control. A handoff already open on
  * the profile (the person's agent, a voice or a run handed the browser over) is not a reason to refuse: taking control opens
- * its screen, and the host, which knows whose it is, answers with who holds it when it is not the person's (LOR-1210).
+ * its screen, and the host, which knows whose it is, answers with who holds it when it is not the person's.
  */
 function ControlFooter({
   profile,

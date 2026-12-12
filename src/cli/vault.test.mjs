@@ -1,4 +1,4 @@
-// LOR-1148: `veractl vault status|rekey|drop-old-keys`.
+// `veractl vault status|rekey|drop-old-keys`.
 import "./scratch-home.fixture.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";

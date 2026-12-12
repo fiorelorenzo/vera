@@ -1,4 +1,4 @@
-// LOR-522, LOR-672: the decisions behind the three shim routes, with the notifier replaced by a fake.
+// The decisions behind the three shim routes, with the notifier replaced by a fake.
 // The point of each test is a place where the value could leak, or the shim could be answered with
 // something the model could use to answer for the person.
 import { test } from "node:test";

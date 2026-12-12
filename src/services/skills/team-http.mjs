@@ -1,4 +1,4 @@
-// The team skills' HTTP API (LOR-707): the one way an administrator writes, edits, removes and undoes the skills every voice
+// The team skills' HTTP API: the one way an administrator writes, edits, removes and undoes the skills every voice
 // gets. The Settings area's Skills area reaches it through the head's `/api/tenant/team-skills` proxy; nothing else writes under
 // `<working copy>/team`.
 //
@@ -11,7 +11,7 @@
 //   GET    /v1/team/skills/:name      one skill with its body and references
 //   PUT    /v1/team/skills/:name      { description, body, why?, references?, agents? } create or replace (the lint gate decides); `agents` says the person's coding agents get it too
 //   DELETE /v1/team/skills/:name      remove
-//   GET    /v1/team/catalog           every skill (product, team, learned) with who reads it, and the personal ones as counts (LOR-727)
+//   GET    /v1/team/catalog           every skill (product, team, learned) with who reads it, and the personal ones as counts
 //   GET    /v1/team/history[?name&limit]   the commits that touched the team's skills, newest first
 //   POST   /v1/team/undo              { commit, why? } undo one such commit with a new commit
 //
@@ -20,7 +20,7 @@ import { SkillError, teamActor } from "./store.mjs";
 import { isValidSkillName } from "./lint.mjs";
 import { HttpError, SHA, asText, readJson, referencesOf, sendJson } from "./http-util.mjs";
 
-/** `agents` of a PUT body: whether the person's coding agents get the skill too (LOR-923); absent keeps what the skill has. */
+/** `agents` of a PUT body: whether the person's coding agents get the skill too; absent keeps what the skill has. */
 function agentsOf(value) {
   if (value !== undefined && typeof value !== "boolean") throw new HttpError(400, "agents must be true or false");
   return value;

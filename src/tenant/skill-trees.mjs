@@ -1,4 +1,4 @@
-// The product's own skills (LOR-630): three trees under `<repo>/skills`, one per audience, each in
+// The product's own skills: three trees under `<repo>/skills`, one per audience, each in
 // the layout the head's deployment-skill loader and every coding agent already read,
 // `<tree>/<name>/SKILL.md` plus optional `references/*.md`.
 //
@@ -106,17 +106,17 @@ export function headSkillScopes(tenant, repoRoot = PRODUCT_REPO_ROOT) {
 /** Where compose mounts the repo's `skills/` and the skills service's working copy inside the head. */
 export const PRODUCT_SKILLS_MOUNT = "/skills-product";
 export const SKILLS_MOUNT = "/skills";
-/** The team's skills (LOR-707) are a directory of the working copy: `<working copy>/team/<name>/SKILL.md`. */
+/** The team's skills are a directory of the working copy: `<working copy>/team/<name>/SKILL.md`. */
 export const TEAM_SKILLS_DIRNAME = "team";
 export const TEAM_SKILLS_MOUNT = `${SKILLS_MOUNT}/${TEAM_SKILLS_DIRNAME}`;
-/** Each person's library (LOR-919) is the `people` directory of the same working copy: `<working copy>/people/<person key>/{skills,rules}`. */
+/** Each person's library is the `people` directory of the same working copy: `<working copy>/people/<person key>/{skills,rules}`. */
 export const PEOPLE_SKILLS_MOUNT = `${SKILLS_MOUNT}/${PEOPLE_DIRNAME}`;
 
 /**
  * The directories `DEPLOYMENT_SKILLS_DIR` lists inside the head, in the order the loader reads them
  * (the product's first, so its names win), or none when the tenant has neither the product trees
- * nor the skills feature. The team's skills (LOR-707) come after the product's, so every person and voice resolves them. The working
- * copy's top level is not listed (LOR-920: nothing is learned there any more; each person's skills are read from the people directory,
+ * nor the skills feature. The team's skills come after the product's, so every person and voice resolves them. The working
+ * copy's top level is not listed (nothing is learned there any more; each person's skills are read from the people directory,
  * `DEPLOYMENT_SKILLS_PEOPLE_DIR`, for that person alone).
  */
 export function containerSkillDirs(tenant) {

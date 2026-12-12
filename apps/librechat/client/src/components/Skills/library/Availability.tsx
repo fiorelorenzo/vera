@@ -2,7 +2,7 @@ import { Segmented } from '~/components/TenantSettings/Choices';
 import { useLocalize } from '~/hooks';
 
 /**
- * The person's own switch for one skill, as the Skill sheet drew it (LOR-1079, answer A): not a second control beside "Arriva a" but a state of it,
+ * The person's own switch for one skill, as the Skill sheet drew it (answer A): not a second control beside "Arriva a" but a state of it,
  * "Attiva" or "In pausa per me". Paused, the skill reaches none of the person's destinations and nobody else's change; the destinations they chose
  * are kept and shown off.
  */

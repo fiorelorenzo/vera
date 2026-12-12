@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// LOR-906: refuse to publish a release version that already exists. `vera-release:<version>` is what an install pins by digest, so moving the tag to a new build would make two installs
+// refuse to publish a release version that already exists. `vera-release:<version>` is what an install pins by digest, so moving the tag to a new build would make two installs
 // that say they run one version run different code, and an update to that version would no longer be reproducible. The workflow calls this before it builds anything.
 //
 //   node deploy/install/release-exists.mjs --registry ghcr.io/<owner> --version <1.4.0>

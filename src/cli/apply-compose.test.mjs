@@ -1,4 +1,4 @@
-// LOR-768: the compose file is the product's own (`deploy/compose/compose.yml`), not a layout of the box's home (which a compose install's HOME does not have), so a Settings
+// The compose file is the product's own (`deploy/compose/compose.yml`), not a layout of the box's home (which a compose install's HOME does not have), so a Settings
 // change that needs `veractl apply` does not fail with "no such file or directory".
 import "./scratch-home.fixture.mjs";
 import { test } from "node:test";

@@ -38,7 +38,7 @@ const HEADERS = [
 ] as const;
 
 /**
- * The Repositories tab of the person's Connections page (LOR-942): their own GitHub on top (it comes back here), the repositories that are theirs, each
+ * The Repositories tab of the person's Connections page: their own GitHub on top (it comes back here), the repositories that are theirs, each
  * with Remove, the shared ones the installation offers them (an administrator keeps those, so nothing to remove), and Add repositories, which opens the
  * picker over what their GitHub says they can push to. The service decides who sees and may do what; this draws what it answers.
  */

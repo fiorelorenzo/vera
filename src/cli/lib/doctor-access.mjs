@@ -1,4 +1,4 @@
-// LOR-637: what `veractl doctor` proves about the access model, beyond "the unit is active": that the
+// What `veractl doctor` proves about the access model, beyond "the unit is active": that the
 // identity key exists and is private, and that the dispatch server really refuses a call that names no one and really
 // accepts one the head's key signed (a request with the shared bearer alone is the thing the installation must
 // stop answering). Every installation has several people, so it always runs.

@@ -1,4 +1,4 @@
-// LOR-975: what a change from the head may do to the `secrets:` section of `tenant.yaml`. Pure: no I/O. `changes.mjs` asks it for every change
+// What a change from the head may do to the `secrets:` section of `tenant.yaml`. Pure: no I/O. `changes.mjs` asks it for every change
 // that is not the operator's, next to the rules for `credentials:`.
 //
 // A secret names a value, it never carries one, and what it points at is fixed when it is made: a sealed file `secrets/<name>.secret` of its own, or

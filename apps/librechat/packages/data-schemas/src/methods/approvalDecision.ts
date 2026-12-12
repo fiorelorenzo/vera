@@ -14,7 +14,7 @@ const CURSOR_PATTERN = /^(\d{1,16})\.([0-9a-f]{24})$/;
  * How long the ledger still waits for an approved call's outcome. The outcome is written when
  * the call ends, which is seconds after the decision (a long browser step can take minutes); a
  * row with none after this long never gets one: the api restarted between the decision and the
- * call, the process died mid-call, or the write failed (LOR-653). Past it the page shows the
+ * call, the process died mid-call, or the write failed. Past it the page shows the
  * outcome as unknown instead of pending forever. Derived when read, from the decision time:
  * the stored row is never rewritten, so a late outcome that does arrive still settles it.
  */

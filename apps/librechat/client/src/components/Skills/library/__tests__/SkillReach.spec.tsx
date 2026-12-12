@@ -103,7 +103,7 @@ async function reachBox() {
 const posts = () => world.calls.filter((call) => call.method === 'POST');
 const box = (name: string) => screen.getByRole('region', { name });
 
-describe('a skill’s line, "Arriva a" and "Storia" (LOR-924)', () => {
+describe('a skill’s line, "Arriva a" and "Storia"', () => {
   beforeEach(() => {
     world = makeWorld();
   });

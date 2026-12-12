@@ -1,4 +1,4 @@
-// LOR-816: the doctor asks each path a host firewall used to cut from inside a container, and names the one that fails.
+// The doctor asks each path a host firewall used to cut from inside a container, and names the one that fails.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
