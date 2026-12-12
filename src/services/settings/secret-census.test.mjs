@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { stringify } from "yaml";
 import { loadTenant } from "../../tenant/tenant.mjs";
-import { readCredential, credentialAad, keyId, loadVaultKey, openSealed, loadKeyRing, seal } from "../../secrets/vault.mjs";
+import { MAX_CREDENTIAL_BYTES, readCredential, credentialAad, keyId, loadVaultKey, openSealed, loadKeyRing, seal } from "../../secrets/vault.mjs";
 import { canonical, openSecretIndex } from "../../secrets/secret-index.mjs";
 import { rekey, vaultStatus } from "../../secrets/secret-rekey.mjs";
 import { buildTenant, tenantFiles } from "../../install/scaffold.mjs";
@@ -193,6 +193,34 @@ test("the migration at the service's start writes the index and changes no value
   assert.ok(!plain.includes("vera-vault:"), "no envelope in the index");
   assert.deepEqual(index.sealing(), { kid: keyId(loadVaultKey({ env: fx.env })) });
   assert.equal(statSync(indexFileFor(fx.settingsDir)).mode & 0o777, 0o600);
+});
+
+test("the start of the service writes an index larger than a credential may be, on an installation that has none, and everything that reads it still does", () => {
+  const fx = realInstall();
+  for (let i = 0; i < 200; i += 1) {
+    const name = `retired-${String(i).padStart(3, "0")}`;
+    const value = fake(name);
+    const aad = credentialAad(ID, `secrets/${name}`);
+    writeFileSync(join(fx.creds, "secrets", `${name}.secret`), `${seal(value, { key: loadVaultKey({ env: fx.env }), aad })}\n`, { mode: 0o600 });
+    fx.values.set(`orphan/${name}`, { value, aad });
+  }
+  assert.equal(existsSync(indexFileFor(fx.settingsDir)), false, "the installation has no index yet");
+  const first = reconcileIndex({ tenant: fx.tenant, env: fx.env, settingsDir: fx.settingsDir });
+  assert.equal(first.wrote, true);
+  assert.ok(first.total > 200);
+  const index = openSecretIndex({ file: indexFileFor(fx.settingsDir), tenantId: ID, env: fx.env });
+  const read = index.read();
+  assert.ok(Buffer.byteLength(JSON.stringify(read)) > MAX_CREDENTIAL_BYTES, "the index is larger than a credential may be");
+  assert.equal(read.entries.length, first.total, "every record is in the file");
+  assert.equal(reconcileIndex({ tenant: fx.tenant, env: fx.env, settingsDir: fx.settingsDir }).wrote, false, "the next start leaves it alone");
+  const roots = secretRoots({ tenant: fx.tenant, env: fx.env, settingsDir: fx.settingsDir });
+  const records = canonical(ID, censusOf({ tenant: fx.tenant, roots })).entries;
+  assertAllReadable(fx, records);
+  const report = rekey({ records, roots, env: fx.env, index });
+  assert.deepEqual([report.failed, report.leftover], [[], []]);
+  assert.equal(report.rekeyed, fx.values.size);
+  assert.deepEqual(index.sealing(), { kid: keyId(loadVaultKey({ env: fx.env })) });
+  assert.equal(index.read().entries.length, first.total);
 });
 
 test("a rekey on a copy of the installation leaves every secret readable, moves every sealed value to one new key, and leaves the original alone", () => {
