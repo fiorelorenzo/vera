@@ -48,7 +48,7 @@ jobs:
       HEAVY: ${{ github.event.pull_request.draft != true }}
     steps:
       # Full history: the secret scan walks the commits a pull request adds.
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -89,10 +89,10 @@ jobs:
 
       # From here on a draft stops: pnpm/action-setup reads the version from package.json's "packageManager" field, and actions/setup-node resolves Node from .nvmrc and caches
       # the pnpm store keyed on the lockfile.
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         if: env.HEAVY == 'true'
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         if: env.HEAVY == 'true'
         with:
           node-version-file: .nvmrc
@@ -132,7 +132,7 @@ jobs:
       # What the change is measured against: the pull request's base, or the commit a push to main moved from.
       BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       # `--changedSince` asks git for the commits `HEAD` has and the base does not, and lists the files of each; a merge commit lists none, and a pull request can be made of
       # merges. So HEAD becomes one commit on top of the base that holds the whole net change (the same tree), and the question has one honest answer. The base is fetched at depth
@@ -156,7 +156,7 @@ jobs:
           git reset --soft "$BASE_SHA"
           git -c user.name=ci -c user.email=ci@example.test commit -q -m "net change of this run"
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         if: steps.fork.outputs.changed == 'true'
         with:
           node-version-file: apps/librechat/.nvmrc
@@ -242,7 +242,7 @@ jobs:
       E2E_LABEL_PORT: 19089
       E2E_ASSISTANTS_PORT: 19090
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Did the fork change, and which specs did the change edit
         id: fork
@@ -260,7 +260,7 @@ jobs:
           echo "changed=true" >> "$GITHUB_OUTPUT"
           git diff --name-only --diff-filter=d "$BASE_SHA" HEAD -- apps/librechat/e2e/specs/mock | grep -E '\.spec\.ts$' | sed 's|^apps/librechat/e2e/specs/mock/||' > "$RUNNER_TEMP/edited-specs" || true
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         if: steps.fork.outputs.changed == 'true'
         with:
           node-version-file: apps/librechat/.nvmrc
@@ -295,7 +295,7 @@ jobs:
 
       - name: Keep the report of a failed run
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-smoke-report
           path: |
