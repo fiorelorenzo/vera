@@ -247,17 +247,21 @@ export const clearFn = (nonce) => `() => {
   return { found: true, cleared };
 }`;
 
-/** In-page, no arguments: finds every record an earlier shim left on this page (its Symbol key
- * starts with \`vera.secret.\`), clears what it points at and deletes it. A shim that died while a
- * value was held leaves the value in the page and the record with it; this is how the next one finds
- * it before the model can read it. A page can forge such a record, which only gets its own field cleared. */
-export const sweepFn = `() => {
+/** In-page: finds every record an earlier shim left on this page (its Symbol key starts with \`vera.secret.\`),
+ * clears what it points at and deletes it. A shim that died while a value was held leaves the value in the page
+ * and the record with it; this is how the next one finds it before the model can read it. A page can forge such a
+ * record, which only gets its own field cleared. `keep` is the nonces of this shim's OWN requests and holds: a
+ * sweep that runs after the shim began to ask (the retry of one whose listing failed) must not take the record
+ * of a request that is still open, or the value a person typed for it. The nonces are random and the page never
+ * sees them, so it cannot name one of its records in `keep`'s place. */
+export const sweepFn = (keep = []) => `() => {
+  const keep = new Set(${JSON.stringify(keep.map((nonce) => `vera.secret.${nonce}`))});
   let found = 0;
   let cleared = 0;
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
   for (const sym of Object.getOwnPropertySymbols(window)) {
     const name = Symbol.keyFor(sym);
-    if (typeof name !== "string" || !name.startsWith("vera.secret.")) continue;
+    if (typeof name !== "string" || !name.startsWith("vera.secret.") || keep.has(name)) continue;
     found += 1;
     try {
       const rec = window[sym];

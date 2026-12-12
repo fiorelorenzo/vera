@@ -599,7 +599,10 @@ that bounded wait and no other call anything (with a browser server whose own `l
 every ordinary call and `new_page` stay within a few milliseconds of base). When the listing failed,
 the one thing that could read such a field is refused until a sweep works: a call that runs script
 (`evaluate_script`, an init script, a script address) retries the sweep at most once a minute
-(`BROWSER_INTERNAL_SWEEP_RETRY_MS`) and is refused while it still cannot. A tab that does not answer
+(`BROWSER_INTERNAL_SWEEP_RETRY_MS`) and is refused while it still cannot. A sweep, the retry included, looks
+for an earlier shim's records only: the nonces of this shim's own open requests and holds are named to it
+(`sweepFn(keep)`) and their records are left in the page, so a retry that comes after a request was made does
+not take its field, or the value a person typed for it. A tab that does not answer
 its own sweep is skipped. A graceful end (the client closes the pipe, SIGTERM or SIGINT) clears the
 field of each hold first, on the selected tab only when there are no page ids. A crash cannot, so
 between a crash and the next shim's first call the value is in the page; and the shim that restarts has

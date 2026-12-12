@@ -1047,6 +1047,39 @@ test("a browser server that cannot list its pages costs the first call a bounded
   assert.match(s.textOf(asked), /could not be confirmed|did not answer/);
 });
 
+// The first sweep that cannot list the pages in time leaves script refused until a retry works, and the retry (made by the first script call after
+// its minute) sweeps every page for the records an earlier shim left. A request this shim made since is not an earlier shim's: its record, and the
+// value typed for it, are left where they are. (The fake's first list_pages answers late; the minute is 1 s here.)
+const failedFirstSweep = async (t) => {
+  const s = await boot(t, { shimEnv: { FAKE_SLOW_LIST_MS: "1500", BROWSER_INTERNAL_SWEEP_TAB_MS: "300", BROWSER_INTERNAL_SWEEP_RETRY_MS: "1000" } });
+  await s.gotoLogin(); // the first call: its sweep cannot list the pages in time
+  for (const until = Date.now() + 3000; !/the open pages could not be listed/.test(s.out.shim) && Date.now() < until;) await sleep(25);
+  assert.match(s.out.shim, /the open pages could not be listed/, "the first sweep failed");
+  return s;
+};
+
+test("a sweep retried while a request is open leaves its record alone: the fill that follows still finds the field", async (t) => {
+  const s = await failedFirstSweep(t);
+  const { requestId } = await requestFor(s);
+  assert.ok(requestId);
+  await sleep(1100);
+  const script = await s.tool("evaluate_script", { function: "() => 1" });
+  assert.match(s.textOf(script), /request is open/, "the retry worked, and script is refused for the open request");
+  assert.equal((await s.person(await s.asked())).status, 200);
+  const filled = await s.tool("fill_secret", { requestId });
+  assert.ok(!filled.isError, s.textOf(filled));
+  assert.equal((await s.page()).inputs[1].value, CANARY);
+});
+
+test("a sweep retried while a typed value is held leaves the field holding it", async (t) => {
+  const s = await failedFirstSweep(t);
+  await fillOnce(s);
+  await sleep(1100);
+  const script = await s.tool("evaluate_script", { function: "() => 1" });
+  assert.match(s.textOf(script), /held/, "script is refused for the held value");
+  assert.equal((await s.page()).inputs[1].value, CANARY, "the retry did not clear what the person typed");
+});
+
 test("a submitted password nobody claims keeps script off until the service says it is gone: no clock of the shim's own", async (t) => {
   const s = await boot(t);
   await s.gotoLogin();
