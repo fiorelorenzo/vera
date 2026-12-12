@@ -27,7 +27,7 @@ or a pair cannot be captured, say so and why under the same heading.
 
 ## CI and merge
 
-- CI runs on GitHub-hosted runners, a fresh VM per job: a PR run is `secrets`, `kit`, `check`, `fork-gate` and `image` (the mock e2e suite runs on a push to `main` only), a draft runs `secrets` and `kit` only until it is marked ready, and the isolated install proof is run by hand. PRs do not queue behind one another; a wave of dependent PRs is still integrated into one branch (merge, not rebase, so each PR closes as merged). A failure in a file the PR never touched is rerun alone (`gh run rerun --failed`) before it is called real.
+- CI runs on GitHub-hosted runners, a fresh VM per job: a PR run is `check` (secret scan, kit and PR-text lint, syntax, the whole host suite), `fork` (lint, types and the jest specs related to the change, only when the fork changed) and `e2e` (smoke specs and the e2e specs the PR edited, only when the fork changed), then `ci`. A draft runs the secret scan and the kit checks only until it is marked ready. The whole fork suites, the image build, `boot` and `det` run at night (`.github/workflows/nightly.yml`), and a night that fails opens an issue. The isolated install proof is run by hand. PRs do not queue behind one another; a wave of dependent PRs is still integrated into one branch (merge, not rebase, so each PR closes as merged). A failure in a file the PR never touched is rerun alone (`gh run rerun --failed`) before it is called real.
 - The required check is `ci` (`.github/workflows/ci.yml`); `kit` is one of its inputs. This
   private repo cannot enforce it with a ruleset, so waiting for it is discipline: do not merge
   on red or on pending.

@@ -6,7 +6,7 @@
 //
 //   deploy/install/registry-proof.sh --registry ghcr.io/<owner> --release <version> [options]        (takes the box's DinD lock, then runs this)
 //
-// The release has to be published already (`.github/workflows/install-images.yml`, or `node deploy/install/release.mjs publish`). Options:
+// The release has to be published already (`.github/workflows/release.yml`, or `node deploy/install/release.mjs publish`). Options:
 //   --registry <prefix>  where the release is (default: $VERA_REGISTRY)
 //   --release <version>  the release to install
 //   --keep               leave the dind running at the end (it is named in the last line)

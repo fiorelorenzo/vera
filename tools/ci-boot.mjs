@@ -84,7 +84,7 @@
 // its profile, or a variable its block needs that the render no longer writes, fails here and
 // not on the first `veractl up` of a box. Only `api`, `mongodb` and `meilisearch` are then
 // started: the other services run from the services and worker images a release publishes, and
-// the release's own install proof (`install-images.yml`) boots those. The proxy is not booted
+// the nightly's `install` lane boots those from a published release. The proxy is not booted
 // either: the issue's surface list is the application's, and TLS termination is the
 // deployment's own acceptance (`docs/install.md`), not a CI container's; its Caddyfile is
 // rendered and printed.
@@ -92,8 +92,8 @@
 // The base image (`--base`, the overlay build's `FROM`) defaults to the local image built from
 // `apps/librechat` at HEAD, `vera-librechat:src-<tree12>` (`deploy/fork/base-image.mjs`,
 // `docs/fork.md`, "Building the image"). It is not built here (the fork's `npm ci` plus `npm run
-// frontend` measured 7m12s, the note above `deploy/compose/compose.yml`'s `image:`): the `base`
-// job of `.github/workflows/ci.yml` builds it once per source tree before this one starts, and
+// frontend` measured 7m12s, the note above `deploy/compose/compose.yml`'s `image:`): the step
+// before this one in the `image` lane of `.github/workflows/nightly.yml` builds it, and
 // it must carry the tree it was built from (`assertBaseMatchesSource`). What this job proves is
 // everything past that `FROM`, which is exactly what this repo owns: the render, the brand
 // stamp, the compose file, and the served surfaces.
