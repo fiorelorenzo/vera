@@ -9,7 +9,7 @@
 //     (`/c/new?task=<run>` when the run has no conversation);
 //   - a password request: `/c/new?browser=<profile>&ask=<gateId>`, the browser panel on the request;
 //   - a screen handoff: whatever `handoffPath` says (the browser panel with its screen control open);
-//   - any other gate (no run, or one the run's record does not hold): `/c/new?ask=<gateId>`, the question card.
+//   - any other gate (no run, one the run's record does not hold, or a choice or a question of a run with no conversation, LOR-1196): `/c/new?ask=<gateId>`, the question card.
 import { plainPreview } from "../../render/chat-strings.mjs";
 import { appPath } from "../../shared/push-path.mjs";
 import { gateTag, runTag } from "../../shared/push-tags.mjs";

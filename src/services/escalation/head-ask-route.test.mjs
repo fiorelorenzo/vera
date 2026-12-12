@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { createSecretStore } from "./secret-store.mjs";
 import { createHeadAsks } from "./head-ask-route.mjs";
 import { createHeadGateRoute } from "./head-gate-route.mjs";
+import { createGateRouting } from "./gate-routing.mjs";
 
 const CANARY = "Zq9-canary-PASSWORD-7731";
 const ORIGIN = "https://portal.client.example";
@@ -24,7 +25,7 @@ const create = (store, over = {}) => {
   return made;
 };
 
-function setup({ tenant = MULTI, gates = [], routed = {} } = {}) {
+function setup({ tenant = MULTI, gates = [], routed = {}, route = async (gate) => routed[gate.id] ?? { kind: "service", run: null, conversationId: null, userId: gate.userId ?? null } } = {}) {
   let t = T0;
   const logs = [];
   const rows = [];
@@ -40,7 +41,7 @@ function setup({ tenant = MULTI, gates = [], routed = {} } = {}) {
     secrets,
     listGates: async () => [...store.values()],
     getGate: async (id) => store.get(id) ?? null,
-    route: async (gate) => routed[gate.id] ?? { kind: "service", run: null, conversationId: null, userId: gate.userId ?? null },
+    route,
     resolveGate: async (id, resolution) => {
       const g = store.get(id);
       g.status = "resolved";
@@ -122,6 +123,26 @@ test("list: a gate a run's task panel answers is the panel's and is not listed; 
   const out = await s.asks.list(ALICE);
   assert.deepEqual(ids(out).sort(), ["g-nothead", "g-notheld", "g-service"]);
   assert.equal(out.body.asks.find((a) => a.id === "g-nothead").run, "LOR-9");
+});
+
+test("list and answer: the question of a run with no conversation is a card, answered once; the same question of a run in a conversation is its panel's (LOR-1196)", async () => {
+  // The routing is the real one: the card and the push read the same rule.
+  const held = (identifier) => ({ identifier, waitingOn: { kind: "question", gate: { id: `g-${identifier}` } } });
+  const route = createGateRouting({ dispatchRuns: () => [held("task-cli"), held("task-chat")], chatTargetOf: (identifier) => (identifier === "task-chat" ? "c1" : null) });
+  const s = setup({
+    route,
+    gates: [gate("g-task-cli", { runId: "task-cli", options: [], userId: ALICE.userId }), gate("g-task-chat", { runId: "task-chat", options: [], userId: ALICE.userId })],
+  });
+  const out = await s.asks.list(ALICE);
+  assert.deepEqual(ids(out), ["g-task-cli"]);
+  assert.equal(out.body.asks[0].run, "task-cli");
+
+  const first = await s.asks.answerGate({ gateId: "g-task-cli", text: "the key is in the vault", idempotencyKey: "tap-0010-aaaa" }, ALICE);
+  assert.equal(first.status, 200);
+  const second = await s.asks.answerGate({ gateId: "g-task-cli", text: "another answer", idempotencyKey: "tap-0010-bbbb" }, ALICE);
+  assert.deepEqual([second.status, second.body.code], [409, "answered"]);
+  assert.deepEqual(s.resolved, [{ id: "g-task-cli", resolution: "the key is in the vault" }]);
+  assert.deepEqual(s.settled[0], { identifier: "task-cli", gateId: "g-task-cli", by: "user" });
 });
 
 test("list: the run's person owns a gate that names none", async () => {

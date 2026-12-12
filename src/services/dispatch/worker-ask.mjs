@@ -9,7 +9,8 @@
 // image host is down, do you want me to switch it or wait", which is prose, and for the case
 // where the person is on his phone in a chat and not in the app. Both are offered: with
 // `--gate` this also opens a gate on the run's orchestration task, and whichever surface
-// answers first wins, because both write into the same record.
+// answers first wins, because both write into the same record. A run with no conversation always
+// opens one: there is no chat to carry a question that sits only on the record.
 //
 // Usage, from inside a dispatched worktree:
 //   worker-ask.mjs "one precise question"                       block until answered
@@ -22,7 +23,7 @@
 // A timeout is not a licence to guess: the contract in the worker prompts says to leave the
 // branch committed, say what is still unanswered, and stop.
 
-import { askRun, answerRun, readAnswer, runByWorktree, runUserOf, expireQuestion, attachGate, settleGate } from "./dispatch.mjs";
+import { askRun, answerRun, readAnswer, runByWorktree, runUserOf, chatTargetOf, expireQuestion, attachGate, settleGate } from "./dispatch.mjs";
 // The `--gate` path opens a gate in the gate store (`src/agents/gate-broker.mjs`), the directory of files the escalation service owns.
 import { gateBroker } from "../../agents/gate-broker.mjs";
 
@@ -67,9 +68,11 @@ if (!identifier) {
 const question = askRun(identifier, { text, options });
 
 // The gate is opened AFTER the question is recorded, so a failure here costs the second
-// surface and not the question itself.
+// surface and not the question itself. A run with no conversation (started from the dispatch
+// service) has no chat to carry its question to the owner, so the gate, which reaches his devices
+// as a push and is answered in the head's question card, is its only way to him (LOR-1196).
 let gateId = null;
-if (has("gate")) {
+if (has("gate") || chatTargetOf(identifier) == null) {
   try {
     gateId = await openGate({ runId: identifier, question: text, options });
     // The run keeps the gate's id (and its options), so the head can show what this run waits on
