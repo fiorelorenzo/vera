@@ -12,9 +12,9 @@ const NOW = Date.UTC(2026, 9, 19, 12, 0, 0);
 const user = { id: '65f0c0ffee0123456789abcd', email: 'Ada@Example.com' };
 
 describe('tenantIdentity', () => {
-  it('signs what the host verifies (cross-checked against packages/core/identity.mjs)', () => {
+  it('signs what the host verifies (cross-checked against src/secrets/identity.mjs)', () => {
     const value = signIdentity(user, { aud: 'dispatch', now: NOW, key: KEY });
-    const core = path.resolve(__dirname, '../../../../../../packages/core/identity.mjs');
+    const core = path.resolve(__dirname, '../../../../../../src/secrets/identity.mjs');
     const script = `import(${JSON.stringify(core)}).then((m) => { const r = m.verifyIdentity(process.argv[1], process.argv[2], { now: ${NOW}, aud: 'dispatch' }); process.stdout.write(JSON.stringify(r)); });`;
     const out = JSON.parse(
       execFileSync(process.execPath, ['-e', script, value, KEY], { encoding: 'utf8' }),
