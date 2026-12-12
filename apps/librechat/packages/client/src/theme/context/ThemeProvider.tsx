@@ -175,7 +175,7 @@ export const syncManifestTheme = (mode: ThemeMode): void => {
 };
 
 /**
- * TENANT-ONLY, best-effort: on a real device (fiorelorenzo, Pixel 10, Chrome 153, reinstalled
+ * TENANT-ONLY, best-effort: on a real device (Pixel 10, Chrome 153, reinstalled
  * WebAPK) `syncManifestTheme` alone fixed the status bar but left the bottom gesture-nav bar
  * black in both themes - a second, separately-buggy Chromium code path (the still-open
  * kareadita/kavita#4479 shows the identical symptom on another real app, unresolved across

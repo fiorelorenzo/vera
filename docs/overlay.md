@@ -62,7 +62,7 @@ at fixed selector+property pairs, a deterministic regex replace is safe. The rew
 **safe**: `deploy/overlay/patch-css.mjs`, wired into `build.mjs`/the Dockerfile the same way
 `patch-index.mjs` is, driven by an optional `brand.theme` on the tenant (`src/tenant/
 tenant.mjs`'s `ThemeSchema`) that a tenant without an opinion (a single-owner tenant: "the primary stays
-neutral, the client hues remain the only colour signal," `docs/design/brief.md`) simply
+neutral, the client hues remain the only colour signal") simply
 omits, leaving the fork's own teal untouched.
 
 Two bugs the spike's own screenshot verification caught, both fixed in the same change:
@@ -175,7 +175,7 @@ as it did before this issue, and nothing about the local hand-flow changes.
 
 ## The PWA icon is irreversible — do not install it without confirmation
 
-`docs/design/brief.md`'s own constraint, repeated here because the overlay is the step that
+The product brief's own constraint, repeated here because the overlay is the step that
 turns "generated" into "shipped": once a phone has installed the PWA with one icon, iOS and
 Android both cache that icon on the home screen and there is no clean way to force a refresh
 short of uninstalling and reinstalling the app, which loses the installed-app identity (notification

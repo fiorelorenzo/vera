@@ -357,7 +357,7 @@ test("an omp run bound to a person's bank gets a directory of its own with the g
     // A machine's own omp configuration is never read: whatever is in this home is not what the run is given.
     const agent = join(s.root, ".omp", "agent");
     mkdirSync(agent, { recursive: true });
-    writeFileSync(join(agent, "config.yml"), "memory:\n  backend: hindsight\nhindsight:\n  apiToken: box-real-key\n  bankId: lorenzo\n  mission: m\n");
+    writeFileSync(join(agent, "config.yml"), "memory:\n  backend: hindsight\nhindsight:\n  apiToken: box-real-key\n  bankId: luca\n  mission: m\n");
     writeFileSync(join(agent, "mcp.json"), JSON.stringify({ mcpServers: { "owners-mail": { type: "http", url: "https://mail.example/mcp" } } }));
     const configs = [];
     const spawnFn = (_cmd, args) => { configs.push(JSON.parse(readFileSync(args[1], "utf8"))); return { pid: 1, unref() {} }; };

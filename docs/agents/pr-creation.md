@@ -19,7 +19,7 @@ The PR template's last section is `Screenshots`, and it is never deleted. For an
 could see, one before-and-after pair per change, each pair composed into a single side-by-side
 image, the before from a worktree on `origin/main` with the same data and viewport. The head is
 rendered from a build, not from the Vite dev server (`AGENTS.md`, Traps: "Rendering the head from
-a worktree"); `docs/design/brief.md`'s render-before-claim rule and the `ui-visual-review` skill
+a worktree"); the render-before-claim rule and the `ui-visual-review` skill
 say how to look at it. Attach the image in the command that opens the PR
 (`gh pr create ... --attach ./pair-1.png`, or `gh pr edit <n> --attach ./pair-1.png` on a PR
 already open), and reference it in the body as `![](./pair-1.png)`. If nothing visible changed,

@@ -278,7 +278,7 @@ describe('listApprovalLedger', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockUsers.rows.current = [
-      { _id: mine, name: 'Lorenzo' },
+      { _id: mine, name: 'Luca' },
       { _id: theirs, name: null, username: 'anna', email: 'anna@example.com' },
     ];
     mockAgents.rows.current = [{ id: 'agent_x', name: 'Seaview' }];
@@ -321,7 +321,7 @@ describe('listApprovalLedger', () => {
       decidedAt: '2026-10-06T12:32:00.000Z',
       tool: 'send_gmail_message',
       server: 'gws-personal',
-      who: { name: 'Lorenzo', own: true },
+      who: { name: 'Luca', own: true },
       voice: 'Seaview',
       conversation: { id: 'c1', exists: true },
     });

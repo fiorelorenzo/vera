@@ -1,9 +1,9 @@
 // Writes every asset the mark generator produces for one tenant: a PNG per voice (what
 // `sync-agents.mjs` uploads as the agent avatar), the tenant's own `mark.svg`, and the PWA
-// icon set (`docs/design/brief.md`'s states: 192, 512, a maskable 512, and three favicon
+// icon set (192, 512, a maskable 512, and three favicon
 // sizes). Only the light theme is written to disk — LibreChat has no per-theme icon slot to
 // swap into — but every hue still ships a dark pair in `brand.palette` for a themed surface
-// that reads it directly (the contact sheet in `docs/design/options/`, a future login page).
+// that reads it directly (a future login page).
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, extname } from "node:path";
 import sharp from "sharp";

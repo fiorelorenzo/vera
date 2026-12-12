@@ -138,7 +138,7 @@ const call = (id: string, name: string, output = 'ok'): TMessageContentParts =>
 
 const browser = (id: string, output?: string) => call(id, 'take_snapshot_mcp_browser', output);
 const seaview = (id: string) => call(id, 'click_mcp_browser-seaview');
-const linear = (id: string) => call(id, 'list_issues_mcp_linear-fiorelorenzo', '');
+const linear = (id: string) => call(id, 'list_issues_mcp_linear-example', '');
 const text = (value: string): TMessageContentParts =>
   ({ type: ContentTypes.TEXT, text: value }) as unknown as TMessageContentParts;
 const phase = (start: number, end: number, label: string): TMessageContentParts =>

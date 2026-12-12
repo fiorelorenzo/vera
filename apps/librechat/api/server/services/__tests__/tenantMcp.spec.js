@@ -12,7 +12,7 @@ jest.mock('@librechat/api', () => ({
 const { resolveTenantPlaceholders, registerTenantPlaceholders } = require('../tenantMcp');
 const { bankOf } = require('../tenantAccess');
 
-const CORE = path.resolve(__dirname, '../../../../../../packages/core');
+const SRC = path.resolve(__dirname, '../../../../../../src');
 const KEY = 'k'.repeat(64);
 const ADA = { id: '65f0c0ffee0123456789abcd', email: 'ada@example.com' };
 const BOB = { id: '65f0c0ffee0123456789abce', email: 'Bob@Example.com' };
@@ -40,7 +40,7 @@ const env = (set) => {
 };
 
 const verifyWithCore = (value, aud, now = Date.now()) => {
-  const script = `import(${JSON.stringify(path.join(CORE, 'identity.mjs'))}).then((m) => process.stdout.write(JSON.stringify(m.verifyIdentity(process.argv[1], process.argv[2], { now: ${now}, aud: process.argv[3] }))));`;
+  const script = `import(${JSON.stringify(path.join(SRC, 'secrets/identity.mjs'))}).then((m) => process.stdout.write(JSON.stringify(m.verifyIdentity(process.argv[1], process.argv[2], { now: ${now}, aud: process.argv[3] }))));`;
   return JSON.parse(
     execFileSync(process.execPath, ['-e', script, value, KEY, aud], { encoding: 'utf8' }),
   );
@@ -49,8 +49,8 @@ const verifyWithCore = (value, aud, now = Date.now()) => {
 /** What `src/tenant/memory-bank.mjs` names the bank of each person (`null` for a refusal). */
 const coreBanks = (people) => {
   const script = `
-    const bank = await import(${JSON.stringify(path.join(CORE, 'memory-bank.mjs'))});
-    const scope = await import(${JSON.stringify(path.join(CORE, 'scope.mjs'))});
+    const bank = await import(${JSON.stringify(path.join(SRC, 'tenant/memory-bank.mjs'))});
+    const scope = await import(${JSON.stringify(path.join(SRC, 'tenant/scope.mjs'))});
     const tenant = ${JSON.stringify(tenant)};
     const out = {};
     for (const p of JSON.parse(process.argv[1])) {
@@ -66,7 +66,7 @@ const coreBanks = (people) => {
 
 const exportOf = () => {
   const script = `
-    const { accessForHead } = await import(${JSON.stringify(path.join(CORE, 'access-export.mjs'))});
+    const { accessForHead } = await import(${JSON.stringify(path.join(SRC, 'tenant/access-export.mjs'))});
     process.stdout.write(JSON.stringify(accessForHead(${JSON.stringify(tenant)})));`;
   return execFileSync(process.execPath, ['--input-type=module', '-e', script], {
     encoding: 'utf8',

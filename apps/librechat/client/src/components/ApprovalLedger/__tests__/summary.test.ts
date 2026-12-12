@@ -11,7 +11,7 @@ const row = (over: Partial<LedgerRow>): LedgerRow => ({
   outcome: null,
   withheld: null,
   reason: null,
-  who: { name: 'Lorenzo', own: true },
+  who: { name: 'Luca', own: true },
   voice: null,
   conversation: null,
   ...over,

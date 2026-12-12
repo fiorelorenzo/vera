@@ -43,7 +43,7 @@ jest.mock('@librechat/client', () => ({
 }));
 
 const PAGE: MemoryPage = {
-  bank: 'lorenzo',
+  bank: 'luca',
   items: [
     {
       id: 'm1',

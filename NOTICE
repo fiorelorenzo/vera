@@ -1,0 +1,23 @@
+Vera
+
+Vera is licensed under the GNU Affero General Public License v3.0 only (see LICENSE).
+It includes third-party software, which keeps its own license.
+
+LibreChat
+  Location:  apps/librechat
+  License:   MIT (apps/librechat/LICENSE)
+  Copyright: (c) 2026 LibreChat
+  Source:    https://github.com/danny-avila/LibreChat
+  The chat interface of Vera is a fork of LibreChat.
+
+LibreChat data-schemas
+  Location:  apps/librechat/packages/data-schemas
+  License:   MIT (apps/librechat/packages/data-schemas/LICENSE)
+  Copyright: (c) 2025 LibreChat
+
+LibreChat code vendor package (@librechat/code)
+  Location:  apps/librechat/vendor/code
+  License:   Apache License 2.0 (apps/librechat/vendor/code/LICENSE)
+
+Dependencies installed from npm or as container images are distributed under
+their own licenses, which their packages and images carry.

@@ -132,7 +132,7 @@ test("vera.mjs embeds the hooks/ sources as they are now", () => {
 
 test("the hooks name no person, account or machine", () => {
   for (const name of readdirSync(join(HERE, "hooks"))) {
-    assert.doesNotMatch(source(name), /fiore|lorenzo|rebase|\/home\/|gws-/i, name);
+    assert.doesNotMatch(source(name), /fiore|luca|rebase|\/home\/|gws-/i, name);
   }
 });
 
