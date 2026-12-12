@@ -18,7 +18,7 @@ const FIXTURE = JSON.parse(readFileSync(join(HERE, "docker-guard.update.fixture.
 const IMAGE = "vera-services:latest";
 const ROOT = "/srv/vera";
 const ENV = {
-  DOCKER_GUARD_PROJECT: "librechat",
+  DOCKER_GUARD_PROJECT: "vera",
   DOCKER_GUARD_IMAGES: `${IMAGE},vera-worker:latest,mongo:8.0.20`,
   DOCKER_GUARD_BIND_ROOTS: `${ROOT}/admin:${ROOT}/home`,
   DOCKER_GUARD_UPDATE_IMAGE: IMAGE,
@@ -251,7 +251,7 @@ test("an updater is started, waited on, inspected, read for its logs and removed
 test("a verb on any other container is judged by the rules that were there before, not by the updater's", () => {
   const stop = judge({ method: "POST", url: "/v1.54/containers/vera-mongo/stop" });
   assert.equal(stop.allow, true);
-  assert.deepEqual(stop.owns.label, ["com.docker.compose.project", "librechat"]);
+  assert.deepEqual(stop.owns.label, ["com.docker.compose.project", "vera"]);
   for (const name of ["vera-mongo", "vera-updates", "vera-backup-0123456789abcdef"]) {
     const verdict = judge({ method: "POST", url: `/v1.54/containers/${name}/exec`, body: { Cmd: ["sh"] } });
     assert.doesNotMatch(verdict.reason ?? "", /updater/, name);

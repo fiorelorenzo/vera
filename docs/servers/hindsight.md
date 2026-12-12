@@ -8,7 +8,7 @@ The memory layer keeps what the assistant learns about a person, in Hindsight (`
 
 | Compose service | Container | What | Address |
 | --- | --- | --- | --- |
-| `hindsight` (profile `hindsight`) | `vera-hindsight` | Hindsight itself: the full image (its own Postgres, local embedders, the `hs-rerank-1` reranker), `shm_size: 1g`, `mem_limit: 3g`, data in the volume `librechat_hindsight-data` | `172.30.6.10:8888` on the `vera-memory` bridge, published nowhere; no UI (`HINDSIGHT_ENABLE_CP=false`) |
+| `hindsight` (profile `hindsight`) | `vera-hindsight` | Hindsight itself: the full image (its own Postgres, local embedders, the `hs-rerank-1` reranker), `shm_size: 1g`, `mem_limit: 3g`, data in the volume `vera_hindsight-data` | `172.30.6.10:8888` on the `vera-memory` bridge, published nowhere; no UI (`HINDSIGHT_ENABLE_CP=false`) |
 | `memory-gate` (profile `memory-gate`) | `vera-memory-gate` | `src/services/memory-gate/` on the host network | `127.0.0.1:8333`, plus Unix sockets (below) |
 | `hindsight-relay` (only when the memory model is on a plan) | `vera-hindsight-relay` | forwards Hindsight's model calls to the gate's relay socket | `172.30.6.12:8334` on the memory bridge |
 | `hindsight-loopback` (only with `memory.loopbackPorts`) | `vera-hindsight-loopback` | publishes Hindsight's API and UI on the host's loopback | `127.0.0.1:<api>` and `127.0.0.1:<ui>` |

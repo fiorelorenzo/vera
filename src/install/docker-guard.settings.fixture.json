@@ -40,7 +40,7 @@
         "com.docker.compose.depends_on": "dispatch:service_started:false",
         "com.docker.compose.image": "sha256:feeb6f72cb409e961faf776a49d1d86586c302027ca06496f548304d52cc2707",
         "com.docker.compose.oneoff": "False",
-        "com.docker.compose.project": "librechat",
+        "com.docker.compose.project": "vera",
         "com.docker.compose.project.config_files": "/srv/vera/product/deploy/compose/compose.yml",
         "com.docker.compose.project.environment_file": "/srv/vera/admin/.local/state/vera/vera/compose.env",
         "com.docker.compose.project.working_dir": "/srv/vera/admin/.local/state/vera/vera",
@@ -175,7 +175,7 @@
         "com.docker.compose.depends_on": "",
         "com.docker.compose.image": "sha256:feeb6f72cb409e961faf776a49d1d86586c302027ca06496f548304d52cc2707",
         "com.docker.compose.oneoff": "False",
-        "com.docker.compose.project": "librechat",
+        "com.docker.compose.project": "vera",
         "com.docker.compose.project.config_files": "/srv/vera/product/deploy/compose/compose.yml",
         "com.docker.compose.project.environment_file": "/srv/vera/admin/.local/state/vera/vera/compose.env",
         "com.docker.compose.project.working_dir": "/srv/vera/admin/.local/state/vera/vera",
@@ -311,7 +311,7 @@
         "com.docker.compose.depends_on": "",
         "com.docker.compose.image": "sha256:feeb6f72cb409e961faf776a49d1d86586c302027ca06496f548304d52cc2707",
         "com.docker.compose.oneoff": "False",
-        "com.docker.compose.project": "librechat",
+        "com.docker.compose.project": "vera",
         "com.docker.compose.project.config_files": "/srv/vera/product/deploy/compose/compose.yml",
         "com.docker.compose.project.environment_file": "/srv/vera/admin/.local/state/vera/vera/compose.env",
         "com.docker.compose.project.working_dir": "/srv/vera/admin/.local/state/vera/vera",
@@ -448,7 +448,7 @@
         "com.docker.compose.depends_on": "",
         "com.docker.compose.image": "sha256:feeb6f72cb409e961faf776a49d1d86586c302027ca06496f548304d52cc2707",
         "com.docker.compose.oneoff": "False",
-        "com.docker.compose.project": "librechat",
+        "com.docker.compose.project": "vera",
         "com.docker.compose.project.config_files": "/srv/vera/product/deploy/compose/compose.yml",
         "com.docker.compose.project.environment_file": "/srv/vera/admin/.local/state/vera/vera/compose.env",
         "com.docker.compose.project.working_dir": "/srv/vera/admin/.local/state/vera/vera",
@@ -459,7 +459,7 @@
         "Binds": [
           "/srv/vera/admin/.config/vera/tenants/vera:/run/vera/tenant:ro",
           "/var/run/docker.sock:/var/run/docker.sock:rw",
-          "librechat_docker-guard-socket:/run/docker-guard:rw"
+          "vera_docker-guard-socket:/run/docker-guard:rw"
         ],
         "ContainerIDFile": "",
         "LogConfig": {
@@ -594,7 +594,7 @@
         "com.docker.compose.depends_on": "",
         "com.docker.compose.image": "sha256:feeb6f72cb409e961faf776a49d1d86586c302027ca06496f548304d52cc2707",
         "com.docker.compose.oneoff": "False",
-        "com.docker.compose.project": "librechat",
+        "com.docker.compose.project": "vera",
         "com.docker.compose.project.config_files": "/srv/vera/product/deploy/compose/compose.yml",
         "com.docker.compose.project.environment_file": "/srv/vera/admin/.local/state/vera/vera/compose.env",
         "com.docker.compose.project.working_dir": "/srv/vera/admin/.local/state/vera/vera",
@@ -610,7 +610,7 @@
           "Type": "",
           "Config": null
         },
-        "NetworkMode": "librechat_default",
+        "NetworkMode": "vera_default",
         "PortBindings": {
           "27017/tcp": [
             {
@@ -685,7 +685,7 @@
       },
       "NetworkingConfig": {
         "EndpointsConfig": {
-          "librechat_default": {
+          "vera_default": {
             "IPAMConfig": null,
             "Links": null,
             "Aliases": [
@@ -751,7 +751,7 @@
         "com.docker.compose.depends_on": "docker-guard:service_started:false",
         "com.docker.compose.image": "sha256:feeb6f72cb409e961faf776a49d1d86586c302027ca06496f548304d52cc2707",
         "com.docker.compose.oneoff": "False",
-        "com.docker.compose.project": "librechat",
+        "com.docker.compose.project": "vera",
         "com.docker.compose.project.config_files": "/srv/vera/product/deploy/compose/compose.yml",
         "com.docker.compose.project.environment_file": "/srv/vera/admin/.local/state/vera/vera/compose.env",
         "com.docker.compose.project.working_dir": "/srv/vera/admin/.local/state/vera/vera",
@@ -760,7 +760,7 @@
       },
       "HostConfig": {
         "Binds": [
-          "librechat_docker-guard-socket:/run/docker-guard:ro",
+          "vera_docker-guard-socket:/run/docker-guard:ro",
           "/srv/vera/home:/srv/vera/home:rw",
           "/srv/vera/admin/.config/vera/tenants/vera:/run/vera/tenant:ro",
           "/srv/vera/admin/.local/state/vera/vera/svc/browser-broker/credentials:/run/vera/credentials:ro"
@@ -933,7 +933,7 @@
         "com.docker.compose.depends_on": "mongodb:service_healthy:false",
         "com.docker.compose.image": "sha256:feeb6f72cb409e961faf776a49d1d86586c302027ca06496f548304d52cc2707",
         "com.docker.compose.oneoff": "False",
-        "com.docker.compose.project": "librechat",
+        "com.docker.compose.project": "vera",
         "com.docker.compose.project.config_files": "/srv/vera/product/deploy/compose/compose.yml",
         "com.docker.compose.project.environment_file": "/srv/vera/admin/.local/state/vera/vera/compose.env",
         "com.docker.compose.project.working_dir": "/srv/vera/admin/.local/state/vera/vera",
@@ -951,7 +951,7 @@
           "/srv/vera/admin/.local/state/vera/vera/skills-none:/skills:ro",
           "/srv/vera/product/skills:/skills-product:ro",
           "/srv/vera/admin/.local/state/vera/vera/artifacts:/artifacts:ro",
-          "librechat_librechat-data:/app/data:rw"
+          "vera_librechat-data:/app/data:rw"
         ],
         "ContainerIDFile": "",
         "LogConfig": {
@@ -1068,7 +1068,7 @@
         "com.docker.compose.depends_on": "",
         "com.docker.compose.image": "sha256:feeb6f72cb409e961faf776a49d1d86586c302027ca06496f548304d52cc2707",
         "com.docker.compose.oneoff": "False",
-        "com.docker.compose.project": "librechat",
+        "com.docker.compose.project": "vera",
         "com.docker.compose.project.config_files": "/srv/vera/product/deploy/compose/compose.yml",
         "com.docker.compose.project.environment_file": "/srv/vera/admin/.local/state/vera/vera/compose.env",
         "com.docker.compose.project.working_dir": "/srv/vera/admin/.local/state/vera/vera",
@@ -1171,11 +1171,11 @@
     "body": {
       "Labels": {
         "com.docker.compose.config-hash": "982daa181952ee847c9924297f30fa1a8a75cc0d15b244259b36acc1f01f6598",
-        "com.docker.compose.project": "librechat",
+        "com.docker.compose.project": "vera",
         "com.docker.compose.version": "5.6.0",
         "com.docker.compose.volume": "librechat-data"
       },
-      "Name": "librechat_librechat-data"
+      "Name": "vera_librechat-data"
     }
   },
   {
@@ -1183,7 +1183,7 @@
     "method": "POST",
     "url": "/v1.56/networks/create",
     "body": {
-      "Name": "librechat_default",
+      "Name": "vera_default",
       "Driver": "",
       "Scope": "",
       "IPAM": null,
@@ -1196,7 +1196,7 @@
       "Labels": {
         "com.docker.compose.config-hash": "e2c4940abcb06602a0383afbdd0a4d1902ef68511df96736a6b26f0b42e35864",
         "com.docker.compose.network": "default",
-        "com.docker.compose.project": "librechat",
+        "com.docker.compose.project": "vera",
         "com.docker.compose.version": "5.6.0"
       }
     }
@@ -1259,17 +1259,17 @@
   {
     "label": "list containers",
     "method": "GET",
-    "url": "/v1.56/containers/json?all=1&filters=%7B%22label%22%3A%7B%22com.docker.compose.config-hash%22%3Atrue%2C%22com.docker.compose.project%3Dlibrechat%22%3Atrue%7D%7D"
+    "url": "/v1.56/containers/json?all=1&filters=%7B%22label%22%3A%7B%22com.docker.compose.config-hash%22%3Atrue%2C%22com.docker.compose.project%3Dvera%22%3Atrue%7D%7D"
   },
   {
     "label": "list networks",
     "method": "GET",
-    "url": "/v1.56/networks?filters=%7B%22label%22%3A%7B%22com.docker.compose.project%3Dlibrechat%22%3Atrue%7D%7D"
+    "url": "/v1.56/networks?filters=%7B%22label%22%3A%7B%22com.docker.compose.project%3Dvera%22%3Atrue%7D%7D"
   },
   {
     "label": "list volumes",
     "method": "GET",
-    "url": "/v1.56/volumes?filters=%7B%22label%22%3A%7B%22com.docker.compose.project%3Dlibrechat%22%3Atrue%7D%7D"
+    "url": "/v1.56/volumes?filters=%7B%22label%22%3A%7B%22com.docker.compose.project%3Dvera%22%3Atrue%7D%7D"
   },
   {
     "label": "inspect image",

@@ -809,7 +809,7 @@ const EXEC_KEYS = new Set(["AttachStdin", "AttachStdout", "AttachStderr", "Tty",
  * @param {{ project?: string, images?: string[], imageRepos?: string[], bindRoots?: string[], guards?: string[], self?: string }} [options]
  *   `images` are exact references (a pinned digest, a local tag); `imageRepos` are repositories whose tag may move (the head's overlay image is retagged by a rebuild).
  */
-export function settingsPolicyFromTenant(tenant, { project = "librechat", images = [], imageRepos = [], bindRoots = [], guards = ["vera-docker-guard", "vera-docker-guard-agents", "vera-docker-guard-monitor"], self = "vera-docker-guard-settings", backupImage, backupRecord, backupDefaultDir, backupKeepOut = [], updateImage, updateRoot } = {}) {
+export function settingsPolicyFromTenant(tenant, { project = "vera", images = [], imageRepos = [], bindRoots = [], guards = ["vera-docker-guard", "vera-docker-guard-agents", "vera-docker-guard-monitor"], self = "vera-docker-guard-settings", backupImage, backupRecord, backupDefaultDir, backupKeepOut = [], updateImage, updateRoot } = {}) {
   if (!/^[a-z0-9][a-z0-9_-]*$/.test(project)) throw new Error(`docker-guard: ${JSON.stringify(project)} is not a compose project name`);
   const roots = bindRoots.filter((r) => typeof r === "string" && isAbsolute(r)).map((r) => normalize(r).replace(/\/+$/, "")).filter((r) => r !== "" && r !== "/");
   return {
@@ -1035,7 +1035,7 @@ export function decideProject(policy, { method, path, query = new URLSearchParam
  * @param {{ id: string }} tenant
  * @param {{ project?: string }} [options]
  */
-export function monitorPolicyFromTenant(tenant, { project = "librechat" } = {}) {
+export function monitorPolicyFromTenant(tenant, { project = "vera" } = {}) {
   if (!/^[a-z0-9][a-z0-9_-]*$/.test(project)) throw new Error(`docker-guard: ${JSON.stringify(project)} is not a compose project name`);
   return { kind: "monitor", tenantId: tenant.id, project: { name: project }, prefix: project, image: "(none: read only)", ids: new Map() };
 }

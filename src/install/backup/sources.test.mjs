@@ -30,7 +30,7 @@ test("a backup of an installation carries the hosted Google accounts' sign-ins w
   const ctx = {
     tenantId: "vera", tenant: { credentials: {} }, helperImage: "none:test", tenantsRoot: join(root, "tenants"), configHome: join(root, "config"), credentialRoot: join(root, "cred"), clientsDir: join(root, "clients"),
     skillsDir: null, svcSkillsDir: null, artifactsDir: null, pushDir: join(root, "push"), stateDir: join(root, "state"), svcState: join(root, "svc"), dataDir: data,
-    mongo: { container: "vera-mongo", db: "LibreChat" }, composeVolumes: [], project: "librechat",
+    mongo: { container: "vera-mongo", db: "LibreChat" }, composeVolumes: [], project: "vera",
   };
   const docker = { listVolumes: async () => [], volumeLabels: async () => null, pathsPresent: async () => [] };
   for (const visible of [undefined, [root]]) {

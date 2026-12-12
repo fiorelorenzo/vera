@@ -18,7 +18,7 @@ const fixture = (label) => clone(FIXTURE.find((f) => f.label === label));
 
 const STATE = "/srv/vera/admin/.local/state/vera/vera";
 const ENV = {
-  DOCKER_GUARD_PROJECT: "librechat",
+  DOCKER_GUARD_PROJECT: "vera",
   DOCKER_GUARD_IMAGES: "vera-services:latest,vera-worker:latest,mongo:8.0.20",
   DOCKER_GUARD_HEAD_IMAGE: "vera-librechat:proof",
   DOCKER_GUARD_BIND_ROOTS: `/srv/vera/admin:/srv/vera/home:/srv/vera/product:${STATE}/data`,
@@ -127,7 +127,7 @@ test("at the daemon: the guard asks for the name of a bare id before it judges, 
     const key = req.url.match(/^\/containers\/([^/]+)\/json$/)?.[1];
     if (key) {
       res.writeHead(names[key] ? 200 : 404, { "content-type": "application/json" });
-      return res.end(JSON.stringify(names[key] ? { Name: `/${names[key]}`, Config: { Labels: { "com.docker.compose.project": "librechat" } } } : { message: "no such container" }));
+      return res.end(JSON.stringify(names[key] ? { Name: `/${names[key]}`, Config: { Labels: { "com.docker.compose.project": "vera" } } } : { message: "no such container" }));
     }
     res.writeHead(204);
     res.end();
@@ -155,7 +155,7 @@ test("at the daemon: the guard asks for the name of a bare id before it judges, 
 });
 
 test("a container of another project or tenant, or one not named like the install's, is refused", () => {
-  assert.match(refusal(created("create vera-pages", (b) => { b.Labels["com.docker.compose.project"] = "other"; })), /not labelled com\.docker\.compose\.project=librechat/);
+  assert.match(refusal(created("create vera-pages", (b) => { b.Labels["com.docker.compose.project"] = "other"; })), /not labelled com\.docker\.compose\.project=vera/);
   assert.match(refusal(created("create vera-pages", (b) => { delete b.Labels["com.docker.compose.project"]; })), /not labelled/);
   const item = fixture("create vera-pages");
   assert.match(refusal(judge({ ...item, url: "/v1.56/containers/create?name=other-pages" })), /not one of this project's/);
@@ -163,7 +163,7 @@ test("a container of another project or tenant, or one not named like the instal
   // Another tenant's browser is not this tenant's, as a browser call or as a project one.
   assert.equal(judge({ method: "POST", url: "/v1.56/containers/vera-browser-other--chat/stop" }).allow, true, "named like a project container: the daemon's label read decides");
   assert.match(refusal(judge({ method: "POST", url: "/v1.56/containers/other-thing/stop" })), /not one of this project's/);
-  assert.match(refusal(judge({ method: "POST", url: "/v1.56/volumes/create", body: { Name: "vera-browser-other--x--profile", Labels: { "com.docker.compose.project": "librechat" } } })), /not one of this project's|not one of this harness's/);
+  assert.match(refusal(judge({ method: "POST", url: "/v1.56/volumes/create", body: { Name: "vera-browser-other--x--profile", Labels: { "com.docker.compose.project": "vera" } } })), /not one of this project's|not one of this harness's/);
   assert.match(refusal(judge({ method: "DELETE", url: "/v1.56/volumes/postgres_data" })), /not one of this project's/);
   assert.match(refusal(judge({ method: "GET", url: "/v1.56/containers/json" })), /filtered to this project's label/);
   assert.match(refusal(judge({ method: "GET", url: `/v1.56/containers/json?filters=${encodeURIComponent('{"label":["com.docker.compose.project=other"]}')}` })), /filtered to this project's label/);
@@ -190,7 +190,7 @@ test("a project container cannot be given privilege, a host namespace, a device,
   assert.match(bad((b) => { b.HostConfig.Binds = ["browser-profile-volume:/x"]; }), /not one of this project's/);
   assert.match(bad((b) => { b.HostConfig.Mounts = [{ Type: "bind", Source: "/", Target: "/h" }]; }), /outside/);
   assert.match(bad((b) => { b.HostConfig.Mounts = [{ Type: "bind", Source: "/var/run/docker.sock", Target: "/s" }]; }), /daemon's socket/);
-  assert.match(bad((b) => { b.HostConfig.Mounts = [{ Type: "volume", Source: "librechat_x", Target: "/v", VolumeOptions: { DriverConfig: { Name: "local", Options: { device: "/", o: "bind" } } } }]; }), /volume driver option/);
+  assert.match(bad((b) => { b.HostConfig.Mounts = [{ Type: "volume", Source: "vera_x", Target: "/v", VolumeOptions: { DriverConfig: { Name: "local", Options: { device: "/", o: "bind" } } } }]; }), /volume driver option/);
   assert.match(bad((b) => { b.HostConfig.Mounts = [{ Type: "npipe", Source: "x", Target: "/n" }]; }), /mount type/);
   assert.match(bad((b) => { b.Entrypoint = ["sh"]; b.Image = "x"; }), /not one this install runs/);
   assert.match(bad((b) => { b.capdrop = []; }), /not one compose sets/);
@@ -241,7 +241,7 @@ test("a project network and volume are the project's: a name, a label, the bridg
   assert.match(refusal(vol((b) => { b.Labels = {}; })), /not labelled/);
   assert.match(refusal(vol((b) => { b.DriverOpts = { type: "none", o: "bind", device: "/" }; })), /DriverOpts must be empty/);
   assert.match(refusal(vol((b) => { b.Driver = "nfs"; })), /local volume driver/);
-  assert.match(refusal(judge({ method: "POST", url: "/v1.56/networks/librechat_default/connect", body: { Container: "x", Stray: 1 } })), /network connect/);
+  assert.match(refusal(judge({ method: "POST", url: "/v1.56/networks/vera_default/connect", body: { Container: "x", Stray: 1 } })), /network connect/);
 });
 
 test("the rest of the API is not a call Settings makes: build, swarm, plugins, exec of a foreign container, prune, events of everything", () => {
@@ -261,7 +261,7 @@ test("at the daemon: a verb on a container that is not the project's, or is the 
   const dir = mkdtempSync(join(tmpdir(), "guard-"));
   const upstream = join(dir, "daemon.sock");
   const seen = [];
-  const labels = { "vera-pages": "librechat", "vera-other": "other-project", "vera-docker-guard-settings": "librechat" };
+  const labels = { "vera-pages": "vera", "vera-other": "other-project", "vera-docker-guard-settings": "vera" };
   const daemon = createServer((req, res) => {
     seen.push(`${req.method} ${req.url}`);
     const m = req.url.match(/^\/containers\/([^/]+)\/json$/);

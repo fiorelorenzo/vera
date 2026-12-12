@@ -84,7 +84,7 @@ The one command a fresh machine runs after `install`:
 5. Restarts the head so it reads the new `modelSpecs`, and waits for `/health` again.
 6. `doctor`.
 
-`--dry-run` prints the sequence and runs none of it. The Compose project is named `librechat` in `compose.yml`, so containers and volumes keep their identity across updates. Every command that takes `--compose` (`up`, `apply`, `doctor`, `self-monitor`) falls back to `deploy/compose/compose.yml` of the product.
+`--dry-run` prints the sequence and runs none of it. The Compose project is named `vera` in `compose.yml`, so containers and volumes keep their identity across updates. Every command that takes `--compose` (`up`, `apply`, `doctor`, `self-monitor`) falls back to `deploy/compose/compose.yml` of the product.
 
 The head's image is not built by `up`: `node deploy/overlay/build.mjs --tenant <id>` stamps the tenant's brand on the base image and writes the tag into `<state>/image`, which `render` reads into `LIBRECHAT_IMAGE` ([overlay.md](overlay.md)).
 

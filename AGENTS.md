@@ -159,7 +159,7 @@ the one coding agent: nothing outside `src/agents` shells out to it. The places 
 `veractl render all --tenant <id>` writes `~/.local/state/vera/<id>/{librechat.yaml,
 librechat.env, secrets.env (0600), compose.env, agents.json, caddy/, svc/}` plus
 `<tenantDir>/build/avatars`, always outside a git checkout. `deploy/compose/compose.yml` is
-parametric (`name: librechat`, `VERA_STATE`, `VERA_DATA`, `VERA_REPO`,
+parametric (`name: vera`, `VERA_STATE`, `VERA_DATA`, `VERA_REPO`,
 `VERA_PUSH_STATE`, `LIBRECHAT_IMAGE`, `TENANT_DOMAIN`) and runs with `--project-directory <state>
 --env-file <state>/compose.env`; `compose.env` turns on one Compose profile per service the tenant's features run. There is one way to run, the compose
 installation (`docs/install.md`): every service of the product is a service of that project, a proxy of its own terminates TLS, and the data stays under
