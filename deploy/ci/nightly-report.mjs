@@ -93,7 +93,7 @@ const list = (items) => {
 
 /** The issue's title and body; null when the night is green. */
 export function renderIssue({ date, runUrl, lanes, failed, chronicTests, window = WINDOW, threshold = THRESHOLD }) {
-  const badLanes = Object.entries(lanes).filter(([, result]) => result === "failure" || result === "cancelled");
+  const badLanes = Object.entries(lanes).filter(([, result]) => result === "failure");
   if (badLanes.length === 0 && failed.length === 0 && chronicTests.length === 0) return null;
   const parts = [`The nightly run of ${date} failed: ${runUrl}`];
   if (failed.length > 0) parts.push(`### Failing tests (${failed.length})`, list(failed));

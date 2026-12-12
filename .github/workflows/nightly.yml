@@ -13,6 +13,8 @@ name: Nightly
 # happens on: the mock suite retries a failing test twice, and a test that needed a retry on three of the last fourteen nights fails the night. Jest has no retries here.
 
 on:
+  push:
+    branches: [lor-1184-nightly]
   schedule:
     - cron: '17 1 * * *'
   workflow_dispatch:
@@ -305,7 +307,8 @@ jobs:
   # A lane that is off is skipped, which counts as nothing.
   report:
     name: report
-    if: always()
+    # A night someone cancelled is not a failed night.
+    if: ${{ !cancelled() }}
     needs: [lanes, fork-lint, fork-jest, e2e, image, install]
     runs-on: ubuntu-latest
     timeout-minutes: 15
