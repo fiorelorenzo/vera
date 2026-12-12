@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The data layer of a conversation's coding agents (LOR-596, LOR-598, LOR-711, LOR-713 to LOR-715): the runs
  * asked for in THIS conversation, live, with what each waits on, the per conversation counts the sidebar marks

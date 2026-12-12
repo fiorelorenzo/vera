@@ -9,7 +9,7 @@ An administrator of an installation who is **not technical**: the owner of a one
 trusts to run theirs. They know what they want ("she should be shorter", "turn the browser panel off", "add our CRM") and do not
 know what a render, a sync or a YAML file is. They must never need to.
 
-**The job.** Change what the assistant is, can do and looks like, see exactly what they changed and by whom, undo it, and know
+**The job.** Change what Vera is, can do and looks like, see exactly what they changed and by whom, undo it, and know
 whether it took effect. Nothing else. The operator's matters (domain, sign-in, models, hosts) are not here.
 
 ## Where it lives
@@ -29,7 +29,7 @@ the `?area=` search parameter, so the browser's back button works). The page is 
 (`components/PageShell`, LOR-692): the title has no icon and sits where every other page's title sits; on a phone the header is
 the sidebar's button and "Impostazioni" on the list, and a back arrow and **the area's name** on an area (the area does not say
 its name a second time under the header, only its sentence). Seven areas, each opening on a title (a desktop) and one
-sentence of what it is for: **Generale / General** (the assistant's name and description, what people see, colour, language, the
+sentence of what it is for: **Generale / General** (Vera's name and description, what people see, colour, language, the
 privacy pages), **Voci / Voices** (a list of cards; one opens an editor: name and picture, instructions, the connectors it may use as
 a checklist, its tools, which other voices it may ask; under the list, **where agents are made**, `access.agents`: only the voices, or also personal agents), **Connessioni / Connections** (LOR-943, below), **Modelli / Models** (LOR-699, below), **Persone e ruoli / People and roles**,
 **Funzioni / Features** (switches grouped by what they do, named in plain words, a switch
@@ -95,7 +95,7 @@ dialogs to add a person and to add a role. **A person is added with a link (LOR-
 *Proposed 2026-10-26 (LOR-727): the area widens from the team's skills to every skill, with who uses it and where it comes from, drawn in `brief-skills-area.md`. Until the owner chooses its grouping and it ships, it stays as built.*
 
 **Browser (LOR-682).** The tenant's Chrome profiles as rows: name, owner, state (Idle, In use, Someone is signing in), the sites
-known to be signed in, whether the assistant uses it. **Add a browser** (a name and what it is for), **Sign in** (opens the browser
+known to be signed in, whether Vera uses it. **Add a browser** (a name and what it is for), **Sign in** (opens the browser
 panel in control mode on it, `?browser=<profile>&control=1`, so the person signs in to their sites inside Vera), **Import cookies**
 (a four-step dialog: how to export a file with a browser extension, choose the file, see which sites it carries and what importing
 means, import and read which sites now have cookies; the file is held in memory until the call returns, is never shown and the
@@ -110,7 +110,7 @@ submits itself); anyone else reads that an administrator has to create it. *The 
 **Installed on**, a gridded table (`models/Grid.tsx`, a card on a phone) with one row per account, its kind (user or organisation, each with its icon), all or
 selected repositories and **Manage** (a link to GitHub); under it **Install it on another account** with the line that an organisation's owner has to approve it
 there. *The app does not answer* says why in words (the app's key refused, GitHub unreachable, other) with **Check again**; **Remove the app** is a confirmation that
-says it only makes the assistant forget the app, which stays on GitHub and can be deleted there, and that every person has to connect again if a new one is made.
+says it only makes Vera forget the app, which stays on GitHub and can be deleted there, and that every person has to connect again if a new one is made.
 **Your GitHub**: the signed-in person's own connection, *Not connected* with **Connect GitHub**, *Connected as @login* with **Disconnect**, or *Connection expired*
 with **Connect again**; connecting leaves for GitHub and comes back with a one-line notice (`?github=app|connected|installed|error&reason=`, worded and then taken out of the
 address). **Repositories**: per repository its state, who it is offered to, whether the app is installed on it (*Installed / Not installed / Not known / No app yet*)
@@ -119,7 +119,7 @@ connection expired, a **Connect GitHub** button on the row). Adding a repository
 type. State is always icon plus words, never colour alone; every control is at least 44 px at 390; no drop-down.
 
 **The person's own GitHub, on their Connections page (LOR-942).** Settings is for administrators and `/settings` is the head's own not-found for a member, yet a member who asks the
-assistant for an assignment has to connect their own GitHub (their pull request is theirs). So the same **Your GitHub** row is the top of the **Repositories** tab of every
+Vera for an assignment has to connect their own GitHub (their pull request is theirs). So the same **Your GitHub** row is the top of the **Repositories** tab of every
 person's own Connections page (`Connections/repos/RepositoriesTab.tsx`), offered to whoever holds `dispatch.use`; where there is no GitHub app yet the row is a line saying an administrator has to create it.
 Under it: **Your repositories** (the ones the person added, each with Remove), **Shared with you** (the administrator's, with no Remove), and **Add repositories**, which opens the picker. The Account tab of the settings dialog has
 no GitHub section. A return from GitHub started on the person's page opens that tab (`/settings?area=my-connections&tab=repositories`; the old `/connections` address redirects there), one started in the administrator's Connections area opens its Repositories tab (LOR-943), and the notice shows once.
@@ -168,7 +168,7 @@ Built (LOR-636), reshaped by LOR-680 to LOR-682 (2026-10-20). The page is `clien
 
 | File | What |
 | --- | --- |
-| `api/server/routes/tenantSettings.js` (+ `api/server/services/tenantIdentity.js`, LOR-637's, which signs the identity) | The proxy. Mounted at `/api/tenant/settings`; behind `requireJwtAuth`; `404` unless `TENANT_SETTINGS_URL` is set (read per request). Forwards **only** the routes of `docs/servers/settings.md` (a table, not a pattern), with the method and a body of at most 4 MB, as JSON; sends the service's key (`TENANT_SETTINGS_API_KEY`) as a bearer and `x-assistant-identity` signed for the signed-in person (audience `settings`, `uid`, `email`, sixty-second life); **never forwards the person's own `Authorization` or cookies**; passes the status and body through, drops other response headers, and adds `no-store`. A network failure is a 502 with a fixed message. No capability logic of its own: the service decides, the route only says who is asking. |
+| `api/server/routes/tenantSettings.js` (+ `api/server/services/tenantIdentity.js`, LOR-637's, which signs the identity) | The proxy. Mounted at `/api/tenant/settings`; behind `requireJwtAuth`; `404` unless `TENANT_SETTINGS_URL` is set (read per request). Forwards **only** the routes of `docs/servers/settings.md` (a table, not a pattern), with the method and a body of at most 4 MB, as JSON; sends the service's key (`TENANT_SETTINGS_API_KEY`) as a bearer and `x-vera-identity` signed for the signed-in person (audience `settings`, `uid`, `email`, sixty-second life); **never forwards the person's own `Authorization` or cookies**; passes the status and body through, drops other response headers, and adds `no-store`. A network failure is a 502 with a fixed message. No capability logic of its own: the service decides, the route only says who is asking. |
 | `api/server/routes/index.js`, `api/server/index.js` | register the router, in the tenant-only block. |
 | `api/server/routes/config.js` | `/api/config` carries `settingsEnabled` (the variable is set); the menu entry additionally waits for `GET /api/tenant/settings/state` to answer 200. |
 | `client/src/components/TenantSettings/` | `SettingsView` and `areas/*`, `ui.tsx`, `labels.ts`, `TextRow` (a text, or one per language), `Fields` (the schema-drawn leaf, used under "Advanced"), `ChangeSummary` (each change named by the schema's label and the voice, connector or role it belongs to, with On/Off and lists in words), `CredentialRow`, `connectors/`, `people/`, `browsers/` (the cookie file's checks and the dialogs), hooks in `useTenantSettings.ts` and `useBrowsers.ts`. Pure op builders are unit tested without React. |

@@ -11,7 +11,7 @@
 //
 // It has to be a host service rather than library code inside the shim: the shim runs inside
 // the LibreChat container, where the harness's browser profile adapter has nothing to talk to
-// (measured 2026-09-15: the vendor CLI it wraps answers nothing in `assistant-librechat`) and
+// (measured 2026-09-15: the vendor CLI it wraps answers nothing in `vera-librechat`) and
 // the network is `host`. That is the same reason `escalation/browser-gate.mjs` is reached over
 // loopback, so this follows that shape instead of inventing a second one.
 //
@@ -375,7 +375,7 @@ const RAW_PATH = /^\/(json|devtools)(\/|$)/;
 const RAW_JSON_TIMEOUT_MS = 30_000;
 const REASONS = { 401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 502: "Bad Gateway", 503: "Service Unavailable", 500: "Internal Server Error" };
 const REWRITTEN_KEYS = new Set(["webSocketDebuggerUrl", "devtoolsFrontendUrl"]);
-const STRIPPED_REQUEST_HEADERS = new Set(["host", "authorization", BROWSER_GATE_KEY_HEADER, "x-assistant-identity", "x-assistant-machine", "connection", "upgrade", "content-length", "transfer-encoding"]);
+const STRIPPED_REQUEST_HEADERS = new Set(["host", "authorization", BROWSER_GATE_KEY_HEADER, "x-vera-identity", "x-vera-machine", "connection", "upgrade", "content-length", "transfer-encoding"]);
 
 /** Every address the front put under its own `/cdp-raw` becomes this hop's `/raw/<profile>`; only the two address fields of a target are touched, never a page's own url or title. */
 function rewriteAddresses(value, host, profile) {
@@ -410,7 +410,7 @@ function createRawDoor(broker, logLine, { readKey = null, identity = null, audit
     const expected = readKey();
     if (!expected) return { ok: false, status: 503, reason: "the browser broker has no key, so it answers nobody" };
     if (!browserGateKeyMatches(req.headers[BROWSER_GATE_KEY_HEADER], expected)) return { ok: false, status: 401, reason: "the browser broker refused: missing or wrong key" };
-    if (!identity || req.headers["x-assistant-identity"] === undefined) return { ok: false, status: 401, reason: "the browser broker refused: a signed identity is required" };
+    if (!identity || req.headers["x-vera-identity"] === undefined) return { ok: false, status: 401, reason: "the browser broker refused: a signed identity is required" };
     const checked = identity.authorize(req.headers);
     if (!checked.ok) return { ok: false, status: checked.status === 403 ? 403 : 401, reason: "the browser broker refused: the identity could not be checked" };
     let target;
@@ -421,7 +421,7 @@ function createRawDoor(broker, logLine, { readKey = null, identity = null, audit
     }
     if (!identity.mayUse(checked.caller, target.name)) return { ok: false, status: 403, reason: `the browser broker refused: this identity may not use profile ${profile}` };
     // Which of the person's machines asks, as the head's relay names it (never its key): the trail says which machine drove the browser.
-    const machine = typeof req.headers["x-assistant-machine"] === "string" ? req.headers["x-assistant-machine"].slice(0, 80) : null;
+    const machine = typeof req.headers["x-vera-machine"] === "string" ? req.headers["x-vera-machine"].slice(0, 80) : null;
     return { ok: true, profile: target.name, caller: checked.caller, machine, target, path: rest, search: url.search, pathname: url.pathname };
   }
 
@@ -619,7 +619,7 @@ export function createBrokerHandler(broker, logLine = log, { readKey = null, ide
       } catch (err) {
         return reply(404, { ok: false, reason: err.message });
       }
-      if (identity && req.headers["x-assistant-identity"] !== undefined) {
+      if (identity && req.headers["x-vera-identity"] !== undefined) {
         const checked = identity.authorize(req.headers);
         if (!checked.ok) return reply(checked.status === 403 ? 403 : 401, { ok: false, reason: "the identity could not be checked" });
         if (!identity.mayUse(checked.caller, target.name)) return reply(404, { ok: false, reason: `no profile ${target.name}` });
@@ -638,7 +638,7 @@ export function createBrokerHandler(broker, logLine = log, { readKey = null, ide
 // Guarded so a test can `import { createBroker } from "./profile-broker.mjs"` without also
 // binding this box's live port: `browser-broker` service already owns 8322.
 if (import.meta.url === `file://${process.argv[1]}`) {
-  // The compose service sets `ASSISTANT_TENANT_DIR`; a process with no tenant configured is refused, and so is a tenant with no `containerBrowser` block.
+  // The compose service sets `VERA_TENANT_DIR`; a process with no tenant configured is refused, and so is a tenant with no `containerBrowser` block.
   const tenant = loadTenant(tenantDir());
   const lifecycle = browserLifecycleFor(tenant);
   const broker = createBroker({

@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * What the assistant is doing in one conversation right now (LOR-982), as one value. The sources that know it are
  * scattered (the newest message's tool calls, `isSubmitting`, the pending approval, the person's open questions, the

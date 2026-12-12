@@ -4,15 +4,15 @@
 //     the one capability that lets root read a file another user made 0600;
 //   - a directory helper: one step of writing, listing or pruning the copies in the directory the owner chose, that directory the one read-write bind, as the services' user.
 //
-// Both are named `assistant-backup-<16 hex>` and labelled `com.assistant.backup=true`. The Settings service reaches the daemon only through a guard
+// Both are named `vera-backup-<16 hex>` and labelled `com.vera.backup=true`. The Settings service reaches the daemon only through a guard
 // (`src/install/docker-guard.mjs`, `DOCKER_GUARD_MODE=settings`), and that guard allows exactly these shapes: it imports this file, so the argument list a backup builds and the shape the
 // guard accepts are one definition, and a command added here is a command the guard knows about only by being written here.
 import { randomBytes } from "node:crypto";
 import { ARCHIVE_NAME } from "./manifest.mjs";
 
-export const HELPER_PREFIX = "assistant-backup-";
-export const HELPER_LABEL = "com.assistant.backup";
-export const HELPER_NAME = /^assistant-backup-[0-9a-f]{16}$/;
+export const HELPER_PREFIX = "vera-backup-";
+export const HELPER_LABEL = "com.vera.backup";
+export const HELPER_NAME = /^vera-backup-[0-9a-f]{16}$/;
 /** Where the volume is mounted in a volume read, and where the backup directory is in a directory helper. */
 export const VOLUME_AT = "/vol";
 export const TARGET_AT = "/d";
@@ -29,11 +29,11 @@ const oneArchive = (args) => args.length === 1 && ARCHIVE_NAME.test(args[0]);
  * container reads its standard input (the bytes of a copy).
  */
 export const TARGET_COMMANDS = {
-  probe: { script: "touch /d/.assistant-probe && rm -f /d/.assistant-probe", args: (a) => a.length === 0, stdin: false },
+  probe: { script: "touch /d/.vera-probe && rm -f /d/.vera-probe", args: (a) => a.length === 0, stdin: false },
   write: { script: 'umask 077 && cat > "/d/$1.part"', args: oneArchive, stdin: true },
   finish: { script: 'mv "/d/$1.part" "/d/$1"', args: oneArchive, stdin: false },
   discard: { script: 'rm -f "/d/$1.part"', args: oneArchive, stdin: false },
-  list: { script: "find /d -maxdepth 1 -type f -name 'assistant-*.asbk' -printf '%f\\t%s\\t%T@\\n'", args: (a) => a.length === 0, stdin: false },
+  list: { script: "find /d -maxdepth 1 -type f -name 'vera-*.asbk' -printf '%f\\t%s\\t%T@\\n'", args: (a) => a.length === 0, stdin: false },
   remove: { script: 'for n in "$@"; do rm -f "/d/$n"; done', args: (a) => a.length > 0 && a.every((n) => ARCHIVE_NAME.test(n)), stdin: false },
 };
 

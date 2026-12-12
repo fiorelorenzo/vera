@@ -62,7 +62,7 @@ describe('/api/tenant/approvals', () => {
     upstream = await startUpstream();
     process.env.TENANT_SETTINGS_URL = `${upstream.url}/`;
     process.env.TENANT_SETTINGS_API_KEY = KEY;
-    process.env.ASSISTANT_IDENTITY_KEY = IDENTITY_KEY;
+    process.env.VERA_IDENTITY_KEY = IDENTITY_KEY;
   });
   afterEach(() => {
     upstream.server.close();
@@ -98,7 +98,7 @@ describe('/api/tenant/approvals', () => {
     expect(`${call.method} ${call.url}`).toBe('GET /v1/approvals');
     expect(call.headers.authorization).toBe(`Bearer ${KEY}`);
     expect(call.headers.cookie).toBeUndefined();
-    const [version, claims] = call.headers['x-assistant-identity'].split('.');
+    const [version, claims] = call.headers['x-vera-identity'].split('.');
     expect(version).toBe('v1');
     expect(JSON.parse(Buffer.from(claims, 'base64url').toString())).toMatchObject({
       uid: 'user-1',
@@ -128,7 +128,7 @@ describe('/api/tenant/approvals', () => {
       allow: null,
       restrictedFolders: ['~/secrets'],
     });
-    const [, claims] = call.headers['x-assistant-identity'].split('.');
+    const [, claims] = call.headers['x-vera-identity'].split('.');
     expect(JSON.parse(Buffer.from(claims, 'base64url').toString()).uid).toBe('user-1');
   });
 

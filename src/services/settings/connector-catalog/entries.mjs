@@ -176,7 +176,7 @@ const entries = [
       keyHelp: {
         en: [
           "Open the link to create a fine-grained personal access token.",
-          "Pick the repositories it may reach, and give it only the permissions you want the assistant to have.",
+          "Pick the repositories it may reach, and give it only the permissions you want Vera to have.",
           "Create it, copy it (GitHub shows it once) and paste it below.",
         ],
         it: [
@@ -375,7 +375,7 @@ const entries = [
     voices: "chat",
     check: { tool: "clickup_get_user", arguments: {} },
     sources: [
-      "https://developer.clickup.com/docs/connect-an-ai-assistant-to-clickups-mcp-server",
+      "https://developer.clickup.com/docs/connect-an-ai-vera-to-clickups-mcp-server",
       "https://developer.clickup.com/docs/mcp-tools",
     ],
   },
@@ -476,7 +476,7 @@ const entries = [
       appHelp: {
         en: [
           "Open the Google Cloud console (the link below) and sign in. Any Google account can own the project; it does not have to be the one you add here.",
-          "Open the project picker at the top, choose New project, give it a name such as Assistant, and choose Create. Make sure that project is the one selected.",
+          "Open the project picker at the top, choose New project, give it a name such as Vera, and choose Create. Make sure that project is the one selected.",
           "Turn on seven Google APIs for it: Gmail, Drive, Calendar, Docs, Sheets, Slides and Forms. The links under these steps open each one; choose Enable on each.",
           "Open Google Auth Platform and choose Get started. Give the app a name, choose your email as the support address, choose External as the audience, add your email as the contact, agree to the policy and choose Create.",
           "Open Audience and choose Publish app, then Confirm. Without this Google ends the sign-in after seven days. If the account belongs to a Google Workspace organisation, you can choose Internal as the audience instead and skip this step.",
@@ -485,7 +485,7 @@ const entries = [
         ],
         it: [
           "Apri la console di Google Cloud (il link qui sotto) e accedi. Qualsiasi account Google può essere il proprietario del progetto; non deve essere quello che aggiungi qui.",
-          "Apri il selettore dei progetti in alto, scegli Nuovo progetto, dagli un nome come Assistant e scegli Crea. Controlla che quel progetto sia quello selezionato.",
+          "Apri il selettore dei progetti in alto, scegli Nuovo progetto, dagli un nome come Vera e scegli Crea. Controlla che quel progetto sia quello selezionato.",
           "Attiva per quel progetto sette API di Google: Gmail, Drive, Calendar, Docs, Sheets, Slides e Forms. I link sotto questi passaggi aprono ciascuna; scegli Abilita su ognuna.",
           "Apri Google Auth Platform e scegli Inizia. Dai un nome all'app, scegli la tua email come indirizzo di assistenza, scegli Esterno come pubblico, aggiungi la tua email come contatto, accetta le norme e scegli Crea.",
           "Apri Pubblico e scegli Pubblica app, poi Conferma. Senza questo passaggio Google interrompe l'accesso dopo sette giorni. Se l'account appartiene a un'organizzazione Google Workspace, puoi scegliere Interno come pubblico e saltare questo passaggio.",
@@ -571,7 +571,7 @@ const entries = [
       help: {
         en: [
           "You link your own phone: WhatsApp shows a QR code to scan with the phone, or an eight-character code to type under Linked devices. WhatsApp allows four linked devices on an account.",
-          "This is an unofficial client of WhatsApp. WhatsApp can restrict an account that automation uses, so link a number you can afford to lose, and keep the assistant from opening conversations with people you have never written to.",
+          "This is an unofficial client of WhatsApp. WhatsApp can restrict an account that automation uses, so link a number you can afford to lose, and keep Vera from opening conversations with people you have never written to.",
           "Nothing you link is visible to anyone else on this installation: your account has a session and a key of its own.",
         ],
         it: [
@@ -607,7 +607,7 @@ const entries = [
         en: [
           "You sign in with your own phone number: Telegram sends a code to its app on your phone, and asks for your two-step password if you set one. The code and the password are not kept anywhere.",
           "The installation needs one Telegram application (an API id and hash from my.telegram.org/apps) before the first person signs in. An administrator enters it once; it is the same for everyone.",
-          "The device shows up in Telegram under Settings, Devices. Ending it there signs the assistant out of your account.",
+          "The device shows up in Telegram under Settings, Devices. Ending it there signs Vera out of your account.",
         ],
         it: [
           "Accedi con il tuo numero di telefono: Telegram invia un codice alla sua app sul telefono e chiede la password a due passaggi se ne hai impostata una. Il codice e la password non vengono conservati.",
@@ -645,8 +645,8 @@ const entries = [
       readOnlyTools: ["execute_sql"],
       help: {
         en: [
-          "Use a user made for this: one that can read only the tables you want the assistant to see. A database user that can also change or drop data is the one thing read only cannot make safe.",
-          "The database has to be reachable from the machine the assistant runs on. If it is only reachable through a jump host, fill in the SSH tunnel as well.",
+          "Use a user made for this: one that can read only the tables you want Vera to see. A database user that can also change or drop data is the one thing read only cannot make safe.",
+          "The database has to be reachable from the machine Vera runs on. If it is only reachable through a jump host, fill in the SSH tunnel as well.",
           "The details are kept sealed with the installation's other keys and are never shown again; to change them, remove the connector and add it again.",
         ],
         it: [

@@ -1,6 +1,6 @@
-# Each person's browsers in the assistant (LOR-932, LOR-933)
+# Each person's browsers in Vera (LOR-932, LOR-933)
 
-The assistant already holds a person's skills, always-on rules and memory for every machine they connect. Browser profiles were the
+Vera already holds a person's skills, always-on rules and memory for every machine they connect. Browser profiles were the
 last piece that lived twice: a devbox kept its own headed Chrome profiles that the person's hand-run coding agents drove, and the
 installation kept browser containers its voices drove, with the same accounts signed in on both sides. A new installation had only
 the second half. This document is the design that moves the first half in. The owner's decisions are rows of `DECISIONS.md`
@@ -12,7 +12,7 @@ A browser profile belongs to one person. It has a name, an owner, a purpose line
 The profiles of the tenant file (`containerBrowser.voices`, each with the browser mount that drives it) and the profiles made in Settings
 (`<state>/settings/browser-profiles.json` plus the volume labels) are the same kind of thing and are managed the same way: Settings
 sets and changes the owner of either, and chooses the voices that use it (for an operator profile through the tenant's change flow, for a made
-profile by writing its browser mount). `assistant backup` already carries every profile volume.
+profile by writing its browser mount). `veractl backup` already carries every profile volume.
 
 ## Full control for a person's coding agents
 

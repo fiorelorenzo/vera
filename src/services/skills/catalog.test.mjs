@@ -175,7 +175,7 @@ test("an unreadable or absent head database leaves the sources with no owner, an
 
 const GRANTS = { "admin@example.com": ["settings.read", "settings.write"], "reader@example.com": ["settings.read"] };
 const authorize = (headers, capability) => {
-  const email = headers["x-assistant-identity"];
+  const email = headers["x-vera-identity"];
   if (!email) return { ok: false, status: 401, reason: "the request names nobody" };
   return (GRANTS[email] ?? []).includes(capability) ? { ok: true, caller: { email } } : { ok: false, status: 403, reason: `no ${capability}` };
 };
@@ -186,7 +186,7 @@ test("GET /v1/team/catalog needs settings.read and answers the same to a reader 
     const server = serveMcp({ port: 0, token: "t", serverName: "skills", tools: [], call: async () => ({ text: "" }), http: createTeamRoutes({ store, authorize, catalog }) });
     await new Promise((resolve) => server.once("listening", resolve));
     const get = async (who) => {
-      const res = await fetch(`http://127.0.0.1:${server.address().port}/v1/team/catalog`, { headers: { authorization: "Bearer t", ...(who ? { "x-assistant-identity": who } : {}) } });
+      const res = await fetch(`http://127.0.0.1:${server.address().port}/v1/team/catalog`, { headers: { authorization: "Bearer t", ...(who ? { "x-vera-identity": who } : {}) } });
       return { status: res.status, body: await res.json() };
     };
     try {

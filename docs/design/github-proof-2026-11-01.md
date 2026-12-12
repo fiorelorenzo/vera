@@ -44,15 +44,15 @@ The doubles, all in `tools/proofs/github-proof/` and `tools/proofs/github-proof.
   gives the container.
 - **The model** is nothing: the install names a gateway address nothing listens on. No run needs one.
 
-The stand-in is started after the install is up, on the compose project's `assistant-agents` network with the alias `git.stub.test` (an agent's container resolves it with Docker's own DNS).
-The services run with `network_mode: host`, which Docker's DNS does not serve, so the dind's hosts file names it and `assistant-dispatch` and `assistant-settings` were restarted to read it.
+The stand-in is started after the install is up, on the compose project's `vera-agents` network with the alias `git.stub.test` (an agent's container resolves it with Docker's own DNS).
+The services run with `network_mode: host`, which Docker's DNS does not serve, so the dind's hosts file names it and `vera-dispatch` and `vera-settings` were restarted to read it.
 The three reach it, each with its own trust store (the proof's own check, before any step):
 
 ```
 dispatch container -> /api/v3/user without a token: HTTP 401
 settings container (Node, NODE_EXTRA_CA_CERTS) -> /api/v3/user without a token: HTTP 401
-an agent's container on assistant-agents -> /api/v3/user without a token: HTTP 401
-the worker image's git credential helper: assistant-github -rwxr-xr-x 1 root root 883 ... /usr/local/bin/git-credential-assistant-github
+an agent's container on vera-agents -> /api/v3/user without a token: HTTP 401
+the worker image's git credential helper: vera-github -rwxr-xr-x 1 root root 883 ... /usr/local/bin/git-credential-vera-github
 ```
 
 The token is made by the run (`github_pat_` and 22 + 59 random characters, built at run time: no secret-shaped literal is in any file). It reaches the stand-in and the steps through stdin and a
@@ -78,7 +78,7 @@ PUT /v1/github {wrong token, host git.stub.test} -> 422 {"error":"GitHub refused
 after the refusal: GET /v1/github says not connected, no token file in the credentials directory, no dispatch.github in the tenant file
 PUT /v1/github {token, host git.stub.test} -> 200 {"connected":true,"state":"ok","login":"proof-bot","host":"git.stub.test","access":{"kind":"selected","count":2,"repos":["acme/widgets","acme/gadgets"],"more":false}}
 credentials directory: conn_github.secret; tenant dispatch.github: {"credential":"CONN_GITHUB","host":"git.stub.test"}
-the vault's file: 182 bytes, mode 600, begins "assistant-vault:v1:"; it holds the token: false
+the vault's file: 182 bytes, mode 600, begins "vera-vault:v1:"; it holds the token: false
 the dispatch service's copy (what it reads to clone and to start a run): 94 bytes, mode 600, uid 1000; it is the connection's token: true
 POST /v1/repos {url https://git.stub.test/acme/widgets, roles [team]} -> 201 {"repo":{"name":"widgets",...,"hasKey":false,"roles":["team"]}}
 GET /v1/repos -> widgets {"state":"ready","access":"connection","canPush":true,"hasKey":false,"roles":["team"],"setup":{"command":"pnpm install","source":"lockfile"}}
@@ -98,7 +98,7 @@ git fetch acme/widgets (POST /acme/widgets/git-upload-pack): credentials basic/o
 
 The clone of the private repository sent HTTP Basic with the token on its first request and was served; no request for it went without credentials. The dispatch service's own argv at that
 moment (sampled from `/proc`, below) was `git <config> clone --quiet --no-recurse-submodules -- https://git.stub.test/acme/widgets <projects>/.widgets.cloning-28`: the plain address, no token.
-The token is sealed in the credentials directory (`assistant-vault:v1:...`) and plain in the one copy the dispatch service reads, as the design says.
+The token is sealed in the credentials directory (`vera-vault:v1:...`) and plain in the one copy the dispatch service reads, as the design says.
 
 ## 3. A run on the covered repository (step 3)
 
@@ -108,7 +108,7 @@ task-2b79786a: state finished, exit 0
   agent | GH variables: GH_ENTERPRISE_TOKEN GH_HOST
   agent | origin: https://git.stub.test/acme/widgets
   agent | branch: dispatch/task-2b79786a
-  agent | credential helper: assistant-github
+  agent | credential helper: vera-github
   agent | d84d8b5 proof: the stub agent edits PROOF.md
   agent | git push origin HEAD:
   agent | To https://git.stub.test/acme/widgets
@@ -187,14 +187,14 @@ The stand-in's view of both runs: the two pushes (`acme/open`) arrived with `cre
     task-9fea1d6a-77ee67: GH_* in Env: []; the token is in Env of: []; ...: 0; logs (6349 bytes): 0
     task-fff824c7-30b260: GH_* in Env: []; the token is in Env of: []; ...: 0; logs (95 bytes): 0
    1  agent containers whose Env holds the token (by design: handed to the container of a run on a covered repository by name, and the engine keeps what a container was started with)
-   0  docker logs of 9 containers (assistant-dispatch=0, assistant-settings=0)
+   0  docker logs of 9 containers (vera-dispatch=0, vera-settings=0)
    0  docker logs of the 4 agent containers
    0  dispatch: 7689 passes over the process table, 49 distinct argv lines, 8 of git, 4 of `docker run`   (lines holding the token)
    0  settings: 9482 passes over the process table, 20 distinct argv lines, 4 of git, 0 of `docker run`   (lines holding the token)
       the environment variables `docker run` was given by name, GH_* among them: GH_ENTERPRISE_TOKEN, GH_HOST
    0  supervisor configuration files (4 copied the instant each appeared; container.passEnv of the covered run: [ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN, GH_ENTERPRISE_TOKEN, GH_HOST]: names, no value)
    1  positive control: a file holding the token, made for the purpose, is found by the same sweep
-   1  .../svc/dispatch/credentials/assistant/conn_github.secret (by design: the plain copy the dispatch service reads to clone and to hand a run; gone with the connection)
+   1  .../svc/dispatch/credentials/vera/conn_github.secret (by design: the plain copy the dispatch service reads to clone and to hand a run; gone with the connection)
    0  files of the install root holding it other than that copy (4 run records, 4 run event logs, the audit trail's 8 entries, the credentials directory's 18 files, the services' state, the tenant's files)
    0  git log -p --all of the tenant repository (7 commits, 23367 bytes)
    0  tenant.yaml
@@ -255,7 +255,7 @@ the run after the disconnect: pushes attempted 1, none with the token (acme/widg
 - **A real agent.** The script is fixed. Nothing here says what a model does with a token in its environment; the product does not narrow what the token allows (`docs/servers/dispatch.md`), and a fine-grained token is what limits it.
 - **The Settings area in a browser.** The proof calls the routes the area talks to (`apps/librechat` is not part of this proof).
 - **Memory, the browser, the other services.** Off, so not started. The head is up (it is part of `install.sh`) and its container's `Env` and its files under the install root were searched, but its database (a volume) was not, and no chat was made.
-- **The head's role sync.** The two roles were declared in the tenant file, which the dispatch service and Settings read; `assistant sync-roles` was not run, so the head's own role documents do not hold them.
+- **The head's role sync.** The two roles were declared in the tenant file, which the dispatch service and Settings read; `veractl sync-roles` was not run, so the head's own role documents do not hold them.
 - **Absence between samples.** `ps argv` was sampled about 190 times a second from before the clone to after the last run (7,689 passes in the dispatch container). A process that lives for less than one pass could be missed. The
   environment of a process (`/proc/<pid>/environ`) was not read: the token is in the environment of the one `git` call that clones, by design.
 - **Egress.** There is no network policy in this dind (`isolation-proof.sh` is that proof): the stand-in is reached because the proof put it there, and the proof makes no claim about what else could be reached.

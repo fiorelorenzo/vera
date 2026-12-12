@@ -1,4 +1,4 @@
-// LOR-779: `assistant version`, `assistant update` and `assistant rollback` (docs/install.md, "Updating"). Like `install`, `backup` and `restore` they parse their own
+// LOR-779: `veractl version`, `veractl update` and `veractl rollback` (docs/install.md, "Updating"). Like `install`, `backup` and `restore` they parse their own
 // arguments; `install.sh version|update|rollback` runs them in a container of the installation's own services image with its root and the engine's socket, which is also
 // how the Settings service runs them (through its Docker guard, `update/helper.mjs`).
 //
@@ -23,9 +23,9 @@ import { appendLog, previousRecord, readJson, updatePaths, writeJson } from "./u
 import { rollbackRefusal } from "./update/data.mjs";
 import { STEPS, stepsFor } from "./update/plan.mjs";
 
-export const UPDATE_USAGE = `usage: assistant version [--check] [--json] [--root <dir>] [--tenant <id>]
-       assistant update [--to <version>] [--dry-run] [--drain <seconds>] [--wait-agents <seconds>] [--root <dir>] [--tenant <id>]
-       assistant rollback [--allow-downtime] [--dry-run] [--root <dir>] [--tenant <id>]
+export const UPDATE_USAGE = `usage: veractl version [--check] [--json] [--root <dir>] [--tenant <id>]
+       veractl update [--to <version>] [--dry-run] [--drain <seconds>] [--wait-agents <seconds>] [--root <dir>] [--tenant <id>]
+       veractl rollback [--allow-downtime] [--dry-run] [--root <dir>] [--tenant <id>]
 
   version     what this installation runs; with --check, the newest release the registry offers
   update      put the newest release (or --to <version>) in place: the head keeps answering the whole time, and the installation goes back by itself when its own check fails
@@ -60,7 +60,7 @@ export function parseUpdateArgs(command, argv) {
 
 /** The root and the tenant an installation is, from the options, else the environment, else the one tenant under the root. */
 export function locate(opts, env) {
-  const root = resolve(opts.root ?? env.ASSISTANT_ROOT ?? "/srv/assistant");
+  const root = resolve(opts.root ?? env.VERA_ROOT ?? "/srv/vera");
   let id = opts.tenant;
   if (!id) {
     const ids = tenantsUnder(layoutFor(root, "x").tenantsRoot);
@@ -69,13 +69,13 @@ export function locate(opts, env) {
     [id] = ids;
   }
   const L = { ...layoutFor(root, id), tenantId: id };
-  if (!existsSync(join(L.state, "compose.env"))) throw new UsageError(`${root} is not an installation made by \`assistant install\` (no ${join(L.state, "compose.env")}): there is nothing here to update`);
+  if (!existsSync(join(L.state, "compose.env"))) throw new UsageError(`${root} is not an installation made by \`veractl install\` (no ${join(L.state, "compose.env")}): there is nothing here to update`);
   return L;
 }
 
 const sentence = (record) => (record.version ? `${record.version}` : "no version (installed before releases had one)");
 
-/** `assistant version`. */
+/** `veractl version`. */
 export async function runVersion(opts, { env, log }) {
   const L = locate(opts, env);
   const installEnv = installSettings(L.installEnv, env);
@@ -83,7 +83,7 @@ export async function runVersion(opts, { env, log }) {
   let newest = null;
   if (opts.check) {
     const registry = registryOf({ installEnv, credentialDir: L.credentialDir, env });
-    newest = registry ? await newestOf(registry) : { error: "this installation names no registry (ASSISTANT_REGISTRY in install.env)" };
+    newest = registry ? await newestOf(registry) : { error: "this installation names no registry (VERA_REGISTRY in install.env)" };
   }
   if (opts.json) {
     log(JSON.stringify({ running: info.running, previous: info.previous ? { version: info.previous.version } : null, newest: newest?.version ?? null, newer: newest?.version ? isNewer(info.running.version, newest.version) : null, error: newest?.error ?? null, status: info.status }, null, 2));
@@ -91,11 +91,11 @@ export async function runVersion(opts, { env, log }) {
   }
   log(`Running ${sentence(info.running)}${info.running.installedAt ? `, since ${info.running.installedAt}` : ""}`);
   for (const [kind, ref] of Object.entries(info.running.images ?? {})) log(`  ${kind.padEnd(9)} ${ref}`);
-  if (info.running.pending?.length) log(`  not replaced yet: ${info.running.pending.join(", ")} (run \`assistant update --to ${info.running.version}\` again when the coding agents have finished)`);
+  if (info.running.pending?.length) log(`  not replaced yet: ${info.running.pending.join(", ")} (run \`veractl update --to ${info.running.version}\` again when the coding agents have finished)`);
   if (info.previous) log(`A rollback returns to ${sentence(info.previous)}.`);
   if (info.status) log(`The last ${info.status.kind}${info.status.to ? ` to ${info.status.to}` : ""}: ${info.status.outcome}${info.status.message ? ` (${info.status.message})` : ""}.`);
   if (newest?.error) log(`Could not look for a newer release: ${newest.error}`);
-  else if (newest) log(newest.version ? (isNewer(info.running.version, newest.version) ? `${newest.version} is available: \`assistant update\`.` : `${newest.version} is the newest release published: this installation is up to date.`) : "No release is published yet.");
+  else if (newest) log(newest.version ? (isNewer(info.running.version, newest.version) ? `${newest.version} is available: \`veractl update\`.` : `${newest.version} is the newest release published: this installation is up to date.`) : "No release is published yet.");
   return 0;
 }
 
@@ -119,7 +119,7 @@ const dockerGidOf = (env) => env.DOCKER_GID || (existsSync("/var/run/docker.sock
 const EXIT = { done: 0, failed: 1, "rolled-back": 1, waiting: 3 };
 
 /**
- * `assistant update` and `assistant rollback`, the first process: which release, the pull, the plan, and then the second process in the release's own image.
+ * `veractl update` and `veractl rollback`, the first process: which release, the pull, the plan, and then the second process in the release's own image.
  * @param {"update" | "rollback"} kind
  * @param {{ env: NodeJS.ProcessEnv, log: (line: string) => void, io?: ReturnType<typeof realIo> }} deps
  */
@@ -143,7 +143,7 @@ export async function runStart(kind, opts, { env, log, io = realIo(log) }) {
 
   const last = readJson(p.status);
   // A status the Settings service wrote while it starts this process (`launching`) is this very run, not another.
-  if (last?.outcome === "running" && last.launching !== true && Date.now() - Date.parse(last.heartbeat ?? 0) < 120_000) throw new UpdateError("an update is already running (its progress is in the Settings area, or in `assistant version`)", { code: "busy" });
+  if (last?.outcome === "running" && last.launching !== true && Date.now() - Date.parse(last.heartbeat ?? 0) < 120_000) throw new UpdateError("an update is already running (its progress is in the Settings area, or in `veractl version`)", { code: "busy" });
 
   let resume = false;
   let target;
@@ -161,7 +161,7 @@ export async function runStart(kind, opts, { env, log, io = realIo(log) }) {
     resume = true;
     target = { version: info.running.version, images: info.running.images };
   } else {
-    if (!registry) refuse("this installation names no registry to read releases from (ASSISTANT_REGISTRY in install.env): `install.sh update` takes --registry");
+    if (!registry) refuse("this installation names no registry to read releases from (VERA_REGISTRY in install.env): `install.sh update` takes --registry");
     let found;
     try {
       found = opts.to ? await registry.release(opts.to) : await registry.newest();
@@ -188,11 +188,11 @@ export async function runStart(kind, opts, { env, log, io = realIo(log) }) {
   mkdirSync(p.dir, { recursive: true });
   status({ to: target.version, phase: "pulling", step: "pull" });
   // The login the person gave this run, else the one the installer kept. A login given here is kept for the next release and for the Settings area.
-  const given = env.ASSISTANT_REGISTRY_USER && env.ASSISTANT_REGISTRY_TOKEN ? { user: env.ASSISTANT_REGISTRY_USER, token: env.ASSISTANT_REGISTRY_TOKEN } : null;
+  const given = env.VERA_REGISTRY_USER && env.VERA_REGISTRY_TOKEN ? { user: env.VERA_REGISTRY_USER, token: env.VERA_REGISTRY_TOKEN } : null;
   const kept = readRegistryLogin(L.credentialDir);
   if (given && (kept?.user !== given.user || kept?.token !== given.token)) writeSecretFile(join(L.credentialDir, REGISTRY_LOGIN), `user: ${given.user}\ntoken: ${given.token}`);
   try {
-    await withDockerLogin({ registry: installEnv.ASSISTANT_REGISTRY, login: given ?? kept, exec: io.exec }, async (dockerEnv) => {
+    await withDockerLogin({ registry: installEnv.VERA_REGISTRY, login: given ?? kept, exec: io.exec }, async (dockerEnv) => {
       for (const [name, ref] of Object.entries(target.images)) {
         if ((await io.exec("docker", ["image", "inspect", ref])).code === 0) continue;
         say(`pulling ${name}: ${ref}`);
@@ -207,7 +207,7 @@ export async function runStart(kind, opts, { env, log, io = realIo(log) }) {
 
   writeJson(p.plan, { id, kind, resume, target, options });
   say(`${kind === "rollback" ? "going back to" : "updating to"} ${target.version ?? "the earlier release"}: the release's own image runs the rest`);
-  const args = containerArgs({ root: L.root, image: target.images.services, gid: dockerGidOf(env), env: installEnv.ASSISTANT_REGISTRY ? { ASSISTANT_REGISTRY: installEnv.ASSISTANT_REGISTRY } : {}, argv: ["node", "src/cli/bin/assistant.mjs", "update", "--apply", "--root", L.root, "--tenant", L.tenantId] });
+  const args = containerArgs({ root: L.root, image: target.images.services, gid: dockerGidOf(env), env: installEnv.VERA_REGISTRY ? { VERA_REGISTRY: installEnv.VERA_REGISTRY } : {}, argv: ["node", "src/cli/bin/veractl.mjs", "update", "--apply", "--root", L.root, "--tenant", L.tenantId] });
   const result = await io.exec("docker", args, { inherit: true });
   if (result.code === 0) return 0;
   // 3 is "the release is in place, the agent service waits"; any other code is the second process failing to run at all or an outcome that is not done.
@@ -220,7 +220,7 @@ export async function runApply(opts, { env, log, io = realIo(log), migrations })
   const p = updatePaths(L.state);
   const plan = readJson(p.plan);
   if (!plan) throw new UsageError(`there is no plan to apply (${p.plan})`);
-  const result = await runUpdate({ layout: L, plan, io, env: { ASSISTANT_REGISTRY: installSettings(L.installEnv, env).ASSISTANT_REGISTRY ?? "", DOCKER_GID: dockerGidOf(env) }, migrations });
+  const result = await runUpdate({ layout: L, plan, io, env: { VERA_REGISTRY: installSettings(L.installEnv, env).VERA_REGISTRY ?? "", DOCKER_GID: dockerGidOf(env) }, migrations });
   log(`${plan.kind}: ${result.outcome}${result.message ? ` (${result.message})` : ""}`);
   return EXIT[result.outcome] ?? 1;
 }

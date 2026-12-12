@@ -1,5 +1,5 @@
 /*
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The root voice's face (LOR-1012). Colours: the tenant's palette entry arrives as `--face-fg|bg|ring` (light) and
  * `--face-fg-dark|bg-dark|ring-dark` on the svg; with none (a spec, a tenant with the face off never gets here) the face takes the

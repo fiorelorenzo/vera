@@ -6,7 +6,7 @@
  * serves a request only from the account stamped with the prefix its model carries. Each account has a prefix of its own and
  * is given to people by the Settings service (docs/servers/subscription-proxy.md, "Whose account serves a turn"). The head asks
  * that service, at every request, which accounts the session's person may spend (a signed identity of the verified session user,
- * `x-assistant-identity`; nothing else names the person), and puts the first one's prefix in front of the model
+ * `x-vera-identity`; nothing else names the person), and puts the first one's prefix in front of the model
  * (`<prefix>/<model>`) in the body of the request it makes to the proxy, at the very last step (the client's `fetch`). When an
  * account answers with a limit (429) or a signed-out error, the same request is sent with the next account's prefix. LibreChat's
  * own model name (ledger rows, token limits, the UI, the provider map lookup) stays unprefixed, and nothing a client sends, no
@@ -212,7 +212,7 @@ function serviceOfEntry(entry: unknown): string | undefined {
   return service === 'claude' || service === 'codex' ? service : undefined;
 }
 
-/** The signed identity the Settings service reads (`x-assistant-identity`, audience `settings`): byte for byte `tenantIdentity.js`. */
+/** The signed identity the Settings service reads (`x-vera-identity`, audience `settings`): byte for byte `tenantIdentity.js`. */
 function signedIdentity(uid: string, email: string, key: string): string {
   const iat = Math.floor(Date.now() / 1000);
   const claims = {
@@ -241,7 +241,7 @@ export const accountPrefixes: SubscriptionRoutes = async ({
 }) => {
   const base = (process.env.TENANT_SETTINGS_URL ?? '').trim().replace(/\/+$/, '');
   const bearer = (process.env.TENANT_SETTINGS_API_KEY ?? '').trim();
-  const key = process.env.ASSISTANT_IDENTITY_KEY ?? '';
+  const key = process.env.VERA_IDENTITY_KEY ?? '';
   if (base === '' || bearer === '' || key.length < KEY_CHARS) {
     return null;
   }
@@ -252,7 +252,7 @@ export const accountPrefixes: SubscriptionRoutes = async ({
       headers: {
         accept: 'application/json',
         authorization: `Bearer ${bearer}`,
-        'x-assistant-identity': signedIdentity(uid, email, key),
+        'x-vera-identity': signedIdentity(uid, email, key),
       },
       redirect: 'error',
       signal: AbortSignal.timeout(ROUTE_TIMEOUT_MS),

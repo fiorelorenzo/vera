@@ -106,12 +106,12 @@ test("over HTTP the Access view, the lease approvals and a person's own approval
     settings: s.settings,
     approvals: { read: async (caller) => ({ own: "approval settings", of: caller.email }) },
     bearer: () => "k".repeat(40),
-    identify: (headers) => (people[headers["x-assistant-identity"]] ? { ok: true, caller: people[headers["x-assistant-identity"]] } : { ok: false, status: 401, reason: "nobody" }),
+    identify: (headers) => (people[headers["x-vera-identity"]] ? { ok: true, caller: people[headers["x-vera-identity"]] } : { ok: false, status: 401, reason: "nobody" }),
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => server.close());
   const call = async (path, { method = "GET", as = "admin" } = {}) => {
-    const res = await fetch(`http://127.0.0.1:${server.address().port}${path}`, { method, headers: { authorization: `Bearer ${"k".repeat(40)}`, "x-assistant-identity": as } });
+    const res = await fetch(`http://127.0.0.1:${server.address().port}${path}`, { method, headers: { authorization: `Bearer ${"k".repeat(40)}`, "x-vera-identity": as } });
     return { status: res.status, json: await res.json(), cache: res.headers.get("cache-control") };
   };
   const access = await call("/v1/access?secret=team-deploy");

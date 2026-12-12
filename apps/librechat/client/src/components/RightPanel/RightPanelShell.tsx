@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The frame of every right panel (LOR-678, docs/design/brief-right-panels.md): a header with the title and a close, a
  * body, and one way to open, close and resize that matches the left conversations column. Beside the chat it is a

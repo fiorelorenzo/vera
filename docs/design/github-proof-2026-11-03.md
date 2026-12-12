@@ -4,7 +4,7 @@ The proof ran in a throwaway `docker:dind` container (Docker 29.9.2, no bind mou
 `deploy/install/github-proof.sh --head-image <the head's base image built from this branch's tree>`. The product images were built from this branch (`docker build --target services` and
 `--target worker`) and streamed in; `install.sh` ran on the compose profile (`harness: container`, the standard preset trimmed to the dispatch service and the Settings service). Nothing of the box's
 own installation was started, stopped, changed or removed. The run below is the fifth complete one: the four before it found, in order, a race in the stand-in (it read its control file before the proof
-copied it in), **a real defect of the product** (the agents' docker guard refused `ASSISTANT_RUN_CHANNEL`, `ASSISTANT_RUN_KEY` and `ASSISTANT_GITHUB_HOST` as product names, so a run on a covered repository
+copied it in), **a real defect of the product** (the agents' docker guard refused `VERA_RUN_CHANNEL`, `VERA_RUN_KEY` and `VERA_GITHUB_HOST` as product names, so a run on a covered repository
 never started: fixed in `src/install/docker-guard.mjs` with a test), a wrong expectation of the proof (the pull request's head is `dispatch/<name>`) and a missing import in the evidence step.
 
 ## What was proven, and how
@@ -13,7 +13,7 @@ never started: fixed in `src/install/docker-guard.mjs` with a test), a wrong exp
 | --- | --- |
 | an administrator makes the app through GitHub's manifest flow; the manifest is public, asks for contents and pull requests write and metadata read, has no webhook, and names three addresses on the installation's domain | "1-3" |
 | the head's callback is the check of the flow: a browser with another binding, a spent state, no cookie at all and a replay complete nothing, GitHub is never asked to convert their codes, and exactly one app is made | "1-3" |
-| the app's secrets are sealed by the vault (`app.json` holds one `assistant-vault:v1:` blob), the stand-in judged the app's signed token | "1-3" |
+| the app's secrets are sealed by the vault (`app.json` holds one `vera-vault:v1:` blob), the stand-in judged the app's signed token | "1-3" |
 | two people connect their own GitHub; another person's state completes nothing and spends the state; a replay is refused; each token pair is sealed per person; access tokens are renewed by their single-use refresh token | "4-6" |
 | a person is allowed on the repository she can push to and the app is installed on, refused on one she can only read, refused on one the app is not installed on, each with words that say what to do; another person's connection is never used | "4-6", "8" |
 | the installation clones with a read-only installation token narrowed to the one repository | "4-6" |
@@ -70,7 +70,7 @@ agent (the worker image's Claude Code ACP entry replaced by `packages/acp-client
 [06:33]   the same link once more (a replay) -> 302 to /settings?area=repositories&github=error&reason=bad_state
 [06:33]   == 3. what the area shows, and where the secrets are
 [06:33]   GET /v1/github (the owner) -> {"state":"ok","name":"Proof coding agents","slug":"proof-coding-agents","htmlUrl":"https://git.stub.test/apps/proof-coding-agents","installUrl":"https://git.stub.test/apps/proof-coding-agents/installations/new","ownerLogin":"acme","installations":[{"id":102,"account":"acme","type":"Organiz
-[06:33]   <state>/settings/github/app.json: 2673 bytes, mode 600; the secrets are in one blob that begins "assistant-vault:v1:amj3bN…"; the keys of the file: version, host, id, slug, name, clientId, ownerLogin, createdAt, secrets
+[06:33]   <state>/settings/github/app.json: 2673 bytes, mode 600; the secrets are in one blob that begins "vera-vault:v1:amj3bN…"; the keys of the file: version, host, id, slug, name, clientId, ownerLogin, createdAt, secrets
 [06:33]   the stand-in made 1 app (proof-coding-agents, owner acme (Organization), callback ["https://proof.example.test/api/tenant/github/user/callback"])
 [06:33]   the app's setup address on the head (GitHub's redirect after an install) -> 302 to /settings?area=repositories&github=installed
 [06:33]   POST /v1/github/app/start while the app stands -> 409 app_exists
@@ -154,10 +154,10 @@ agent (the worker image's Claude Code ACP entry replaced by `packages/acp-client
 [06:54]   dispatch_repo_task {repo widgets, harness claude} as alice -> task-359b8667 on branch task-359b8667
 [07:26]   task-359b8667: state finished, exit 0
 [07:26]     agent | exit 0
-[07:26]     agent | env names: ASSISTANT_GITHUB_HOST ASSISTANT_REPO_ROOT ASSISTANT_RUN_CHANNEL ASSISTANT_RUN_KEY 
+[07:26]     agent | env names: VERA_GITHUB_HOST VERA_REPO_ROOT VERA_RUN_CHANNEL VERA_RUN_KEY 
 [07:26]     agent | origin: https://git.stub.test/acme/widgets
 [07:26]     agent | branch: dispatch/task-359b8667
-[07:26]     agent | credential helper: assistant-github
+[07:26]     agent | credential helper: vera-github
 [07:26]     agent | gh: /usr/local/bin/gh
 [07:26]     agent | exit 0
 [07:26]     agent | M pnpm-lock.yaml
@@ -182,7 +182,7 @@ agent (the worker image's Claude Code ACP entry replaced by `packages/acp-client
 [07:26]     agent | gh api repos/acme/widgets (after the first token ran out):
 [07:26]     agent | acme/widgets
 [07:26]     agent | {"number":1,"url":"https://git.stub.test/acme/widgets/pull/1"}
-[07:26]   the agent's environment, ASSISTANT_*/GH_*/GITHUB_* names only: ["ASSISTANT_GITHUB_HOST","ASSISTANT_REPO_ROOT","ASSISTANT_RUN_CHANNEL","ASSISTANT_RUN_KEY"]
+[07:26]   the agent's environment, VERA_*/GH_*/GITHUB_* names only: ["VERA_GITHUB_HOST","VERA_REPO_ROOT","VERA_RUN_CHANNEL","VERA_RUN_KEY"]
 [07:26]   the stand-in's pull request record: {"repo":"acme/widgets","number":1,"title":"Proof: the stub agent edits PROOF.md","head":"dispatch/task-359b8667","base":"main","draft":false,"author":"alice-gh","via":"user"}
 [07:26]   (12 answers read in this phase; 25 secrets the stand-in has issued so far; answers holding one: 0)
 [07:26] the stand-in's log, after alice's run: 16 requests
@@ -218,7 +218,7 @@ agent (the worker image's Claude Code ACP entry replaced by `packages/acp-client
 [07:29]   dispatch_repo_task {repo open} as alice -> refused: "The GitHub app is not installed on acme/open. Ask an owner of acme to install it (https://git.stub.test/apps/proof-coding-agents/installations/new), then ask again."
 [07:29]   dispatch_repo_task {repo widgets} as bob -> refused: "Your GitHub account cannot push to acme/widgets. Ask an owner of the repository for write access, then ask again."
 [07:29]   run records before and after the three refusals: 1 and 1 (nothing was reserved)
-[07:30]   dispatch_repo_task {repo gadgets} as bob (who can push to it) -> started: {"identifier":"task-728b060b","repo":"gadgets","branch":"task-728b060b","worktree":"/srv/assistant/home/.local/state/agent-pickup/worktrees/gadgets/task-728b060b","runId":"run_17934f148db7","harness":
+[07:30]   dispatch_repo_task {repo gadgets} as bob (who can push to it) -> started: {"identifier":"task-728b060b","repo":"gadgets","branch":"task-728b060b","worktree":"/srv/vera/home/.local/state/agent-pickup/worktrees/gadgets/task-728b060b","runId":"run_17934f148db7","harness":
 [08:02]   the stand-in's pull requests: acme/widgets#1 by alice-gh (user); acme/gadgets#1 by bob-gh (user)
 [08:02]   (18 answers read in this phase; 34 secrets the stand-in has issued so far; answers holding one: 0)
 [08:02] the stand-in's log, after the refused runs and bob's run: 19 requests
@@ -266,11 +266,11 @@ agent (the worker image's Claude Code ACP entry replaced by `packages/acp-client
 [08:09]        0  Path, Args, Cmd, Entrypoint, labels and binds of 10 containers
 [08:09]        0  Env of those 10 containers (none holds it)
 [08:09]   the agent containers of the runs (inspected and logged by a watcher while they ran; each is removed when its run ends):
-[08:09]     task-359b8667-f56cb8: ASSISTANT_*/GH_* in Env: [ASSISTANT_GITHUB_HOST, ASSISTANT_RUN_CHANNEL, ASSISTANT_RUN_KEY]; a secret or token is in Env of: []; Path/Args/Cmd/Entrypoint/labels/binds: 0; logs (9506 bytes): 0
-[08:09]     task-728b060b-bea6c1: ASSISTANT_*/GH_* in Env: [ASSISTANT_GITHUB_HOST, ASSISTANT_RUN_CHANNEL, ASSISTANT_RUN_KEY]; a secret or token is in Env of: []; Path/Args/Cmd/Entrypoint/labels/binds: 0; logs (9469 bytes): 0
+[08:09]     task-359b8667-f56cb8: VERA_*/GH_* in Env: [VERA_GITHUB_HOST, VERA_RUN_CHANNEL, VERA_RUN_KEY]; a secret or token is in Env of: []; Path/Args/Cmd/Entrypoint/labels/binds: 0; logs (9506 bytes): 0
+[08:09]     task-728b060b-bea6c1: VERA_*/GH_* in Env: [VERA_GITHUB_HOST, VERA_RUN_CHANNEL, VERA_RUN_KEY]; a secret or token is in Env of: []; Path/Args/Cmd/Entrypoint/labels/binds: 0; logs (9469 bytes): 0
 [08:09]        0  agent containers whose Env holds a secret or a token (2 inspected)
 [08:09]   docker logs:
-[08:09]        0  docker logs of 10 containers (assistant-dispatch=0, assistant-settings=0)
+[08:09]        0  docker logs of 10 containers (vera-dispatch=0, vera-settings=0)
 [08:09]        0  docker logs of the 2 agent containers
 [08:09]   ps argv inside the containers, read from /proc as fast as a shell loop goes, from before the first clone to the last run (each distinct line once):
 [08:09]        0  dispatch: 15415 passes over the process table, 43 distinct argv lines, 9 of git, 2 of `docker run`   (lines holding the token)
@@ -280,8 +280,8 @@ agent (the worker image's Claude Code ACP entry replaced by `packages/acp-client
 [08:09]           git argv: /usr/lib/git-core/git index-pack --stdin --fix-thin --keep=fetch-pack 27297 on 15cd7872e149 --check-self-contained-and-connected
 [08:09]           git argv: git … fetch origin --quiet --no-recurse-submodules
 [08:09]           git argv: git … fetch.recurseSubmodules=false -c core.fsmonitor=false -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand= -c core.gitProxy= -c core.pager=cat -c core.attributesFile=/dev/null -c core.untrackedCache=false -c core.editor=true -c core.as
-[08:09]           docker run argv: docker run --rm -i --init --name assistant-agent-assistant--task-359b8667-f56cb8 --label com.assistant.agent=true --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges:true --read-only --tmpfs /tmp:rw,nosuid,nodev,size=2g --pids-limit 2048 --memory 4g --memory-swap 4g --network assis
-[08:09]           docker run argv: docker run --rm -i --init --name assistant-agent-assistant--task-728b060b-bea6c1 --label com.assistant.agent=true --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges:true --read-only --tmpfs /tmp:rw,nosuid,nodev,size=2g --pids-limit 2048 --memory 4g --memory-swap 4g --network assis
+[08:09]           docker run argv: docker run --rm -i --init --name vera-agent-vera--task-359b8667-f56cb8 --label com.vera.agent=true --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges:true --read-only --tmpfs /tmp:rw,nosuid,nodev,size=2g --pids-limit 2048 --memory 4g --memory-swap 4g --network assis
+[08:09]           docker run argv: docker run --rm -i --init --name vera-agent-vera--task-728b060b-bea6c1 --label com.vera.agent=true --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges:true --read-only --tmpfs /tmp:rw,nosuid,nodev,size=2g --pids-limit 2048 --memory 4g --memory-swap 4g --network assis
 [08:09]           the environment variables `docker run` was given by name, GH_* among them: none
 [08:09]        0  settings: 21144 passes over the process table, 12 distinct argv lines, 3 of git, 0 of `docker run`   (lines holding the token)
 [08:09]   the supervisor configuration file of each run (written 0600 for a moment, copied the instant it appeared):
@@ -292,11 +292,11 @@ agent (the worker image's Claude Code ACP entry replaced by `packages/acp-client
 [08:09]   files of the install root (the services' state, the tenant and its credentials, the run records, the supervisors' files), swept about once a second while the runs went, and once more at the end:
 [08:09]        1  positive control: a file holding the token, made for the purpose, is found by the same sweep   (the sweep is not blind)
 [08:09]        0  files of the install root holding one (run records, event logs, supervisor configs, the audit trail, the Settings service's github directory, the vault's files, the tenant's files, the services' state)   (must be 0)
-[08:09]           the app's and the people's records, sealed by the vault ("assistant-vault:v1:..."): app.json, users/62bd48f1e39454551a4c4bf191170d0403a912c9.json
+[08:09]           the app's and the people's records, sealed by the vault ("vera-vault:v1:..."): app.json, users/62bd48f1e39454551a4c4bf191170d0403a912c9.json
 [08:09]   the tenant's git history and its working file:
 [08:09]        0  git log -p --all of the tenant repository (6 commits, 22445 bytes)
 [08:09]        0  tenant.yaml
-[08:09]           subjects: Change repositories | Change repositories | Change repositories | install: the first admin is the owner and the inbox delivers to them | proof: only dispatch and Settings, repository host git.stub.test, two roles | install: tenant assistant
+[08:09]           subjects: Change repositories | Change repositories | Change repositories | install: the first admin is the owner and the inbox delivers to them | proof: only dispatch and Settings, repository host git.stub.test, two roles | install: tenant vera
 [08:09]   none of the 34 secrets and tokens the stand-in issued is in any of these places
 [08:10]   GET /v1/github -> 200 (683 bytes)
 [08:10]   GET /v1/repos -> 200 (1275 bytes)
@@ -317,20 +317,20 @@ agent (the worker image's Claude Code ACP entry replaced by `packages/acp-client
 
 ```
 [00:00] github host proof: the stand-in on http://127.0.0.1:44659 plays git.stub.test; installation tokens live 6 s, a person's access token 45 s (an hour and eight hours on GitHub)
-[00:00] the Settings service listens on http://127.0.0.1:39731 (real http.mjs, real vault, real signed identities); the tenant's domain is assistant.homebase.example.com
+[00:00] the Settings service listens on http://127.0.0.1:39731 (real http.mjs, real vault, real signed identities); the tenant's domain is vera.homebase.example.com
 [00:00] == 1. an administrator makes the app through GitHub's manifest flow
 [00:00] POST /v1/github/app/start as a member (alice) -> 403 forbidden
 [00:00] POST /v1/github/app/start {host git.stub.test, org acme} -> 200: the form is posted to https://git.stub.test/organizations/acme/settings/apps/new
 [00:00]   manifest: name "Proof coding agents", public true, permissions {"contents":"write","pull_requests":"write","metadata":"read"}, events [], webhook none
-[00:00]   redirect_url https://assistant.homebase.example.com/api/tenant/github/app/callback; callback_urls ["https://assistant.homebase.example.com/api/tenant/github/user/callback"]; setup_url https://assistant.homebase.example.com/api/tenant/github/installed
-[00:00] GitHub redirected the browser to https://assistant.homebase.example.com/api/tenant/github/app/callback with a one-time code and the state (two forms were posted: a first, for a browser that will hold the wrong binding, and a second, for the real one)
+[00:00]   redirect_url https://vera.homebase.example.com/api/tenant/github/app/callback; callback_urls ["https://vera.homebase.example.com/api/tenant/github/user/callback"]; setup_url https://vera.homebase.example.com/api/tenant/github/installed
+[00:00] GitHub redirected the browser to https://vera.homebase.example.com/api/tenant/github/app/callback with a one-time code and the state (two forms were posted: a first, for a browser that will hold the wrong binding, and a second, for the real one)
 [00:00] callback of the first form with another browser's binding -> 400 bad_state
 [00:00] the same callback with its own binding afterwards -> 400 bad_state (the first attempt spent the state)
 [00:00] GET /v1/github: app null; the stand-in made no app (nothing was converted at GitHub)
 [00:00] the second form's callback with its own binding -> 200 {"ok":true,"slug":"proof-coding-agents","returnTo":"repositories"}
 [00:00] a replay of that callback -> 400 bad_state
 [00:00] GET /v1/github (the administrator) -> app {"state":"ok","name":"Proof coding agents","slug":"proof-coding-agents","installUrl":"https://git.stub.test/apps/proof-coding-agents/installations/new","ownerLogin":"acme","installations":[{"id":102,"account":"acme","type":"Organization","selection":"selected","manageUrl":"https://git.stub.test/organizations/acme/settings/installations/102"}]}
-[00:00] <state>/settings/github/app.json: 2673 bytes; the secrets are one sealed blob "assistant-vault:v1:kweyt7..."; keys of the file: version, host, id, slug, name, clientId, ownerLogin, createdAt, secrets
+[00:00] <state>/settings/github/app.json: 2673 bytes; the secrets are one sealed blob "vera-vault:v1:kweyt7..."; keys of the file: version, host, id, slug, name, clientId, ownerLogin, createdAt, secrets
 [00:00] the stand-in's log, after the app was made: 5 requests
 [00:00]   stub| POST /organizations/acme/settings/apps/new: browser as an-admin -> 302
 [00:00]   stub| POST /organizations/acme/settings/apps/new: browser as an-admin -> 302
@@ -338,7 +338,7 @@ agent (the worker image's Claude Code ACP entry replaced by `packages/acp-client
 [00:00]   stub| GET /app: app -> 200
 [00:00]   stub| GET /app/installations: app -> 200
 [00:00] == 2. two people connect their own GitHub; a state of another person's flow completes nothing
-[00:00] alice's address at GitHub: https://git.stub.test/login/oauth/authorize?client_id=<the app's>&redirect_uri=https://assistant.homebase.example.com/api/tenant/github/user/callback&state=<single use>
+[00:00] alice's address at GitHub: https://git.stub.test/login/oauth/authorize?client_id=<the app's>&redirect_uri=https://vera.homebase.example.com/api/tenant/github/user/callback&state=<single use>
 [00:00] alice's callback completed with bob's binding -> 400 bad_state
 [00:00] alice's own binding afterwards -> 400 bad_state (the attempt spent her state)
 [00:00] alice starts again and completes -> 200 {"ok":true,"login":"alice-gh","returnTo":"account"}
@@ -368,7 +368,7 @@ agent (the worker image's Claude Code ACP entry replaced by `packages/acp-client
 [00:01] == 5. alice's run on widgets: its token runs out while it works, and it still pushes; the pull request is opened as alice
 [00:01] the run's start: key 64 hex characters (an HMAC of the run, not the dispatch bearer), host git.stub.test, first token narrowed to ["acme/widgets"] with {"metadata":"read","contents":"write","pull_requests":"write"}
 [00:01] GET <channel>/github-token with a wrong key -> 401
-[00:01] the agent's environment: ASSISTANT_RUN_CHANNEL, ASSISTANT_RUN_KEY, ASSISTANT_GITHUB_HOST: no token, no secret; its git asks the image's helper (<repo>/deploy/install/git-credential-assistant-github) for a credential each time
+[00:01] the agent's environment: VERA_RUN_CHANNEL, VERA_RUN_KEY, VERA_GITHUB_HOST: no token, no secret; its git asks the image's helper (<repo>/deploy/install/git-credential-vera-github) for a credential each time
 [00:01] git push origin HEAD (the first token): ok
 [00:01] waiting 9 s while the first installation token runs out (it lives 6 s on the stand-in)
 [00:10] git push origin HEAD (after the first token ran out): ok

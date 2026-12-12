@@ -1,4 +1,4 @@
-// `assistant doctor --tenant <id> [--json] [--compose <path>] [--offline]` (LOR-373). Ten
+// `veractl doctor --tenant <id> [--json] [--compose <path>] [--offline]` (LOR-373). Ten
 // independent checks, none of which restarts or writes anything, plus one report:
 //   (a) the tenants submodule and this tenant id resolve at all (via resolveTenant, same as
 //       every other command);
@@ -64,11 +64,11 @@ import { checkInstallReach } from "../../tenant/install-reach.mjs";
 
 /**
  * The compose file a command asks about: the one passed with `--compose`, else the product's own `deploy/compose/compose.yml` (under
- * `ASSISTANT_REPO_ROOT`, which names the product tree the install's mounts come from, else the running CLI's own tree). The install's
+ * `VERA_REPO_ROOT`, which names the product tree the install's mounts come from, else the running CLI's own tree). The install's
  * own `--project-directory` and `--env-file` go with it at each call (`composeBase` here, `up.mjs` and `doctor-compose.mjs` for theirs).
  */
 export function composeFileFor({ repoRoot, compose, env = process.env } = {}) {
-  return compose ?? join(env.ASSISTANT_REPO_ROOT ?? repoRoot, "deploy", "compose", "compose.yml");
+  return compose ?? join(env.VERA_REPO_ROOT ?? repoRoot, "deploy", "compose", "compose.yml");
 }
 const TUNNEL_TIMEOUT_MS = 10000;
 
@@ -86,11 +86,11 @@ export function planFeatureChecks(tenant) {
 
 /**
  * `docker compose -f <compose>` and, when the tenant has a rendered `compose.env`, the project's own directory and interpolation file (LOR-641): a compose file kept apart
- * from its `.env`, as the install's is, is asked the way `up` asks it. Without them compose cannot interpolate the file (`ASSISTANT_DATA` is required) and fails
+ * from its `.env`, as the install's is, is asked the way `up` asks it. Without them compose cannot interpolate the file (`VERA_DATA` is required) and fails
  * for every service, which a caller reads as "the container is not running" (LOR-768: the `subscription-proxy` row failed on an install whose proxy was up).
  */
 function composeBase(compose, tenantId) {
-  const state = tenantId ? join(homedir(), ".local", "state", "assistant", tenantId) : null;
+  const state = tenantId ? join(homedir(), ".local", "state", "vera", tenantId) : null;
   const project = state && existsSync(join(state, "compose.env")) ? ["--project-directory", state, "--env-file", join(state, "compose.env")] : [];
   return ["compose", "-f", compose, ...project];
 }
@@ -357,12 +357,12 @@ export async function checkSkills(tenant, { clientsDir = installClientsDir(), fe
   if (body.repo?.lastPullError) return { name, status: "fail", reason: `the skills repo cannot pull: ${body.repo.lastPullError}${noCredential(body.repo.lastPullError)}` };
   if (body.repo?.dirty) return { name, status: "fail", reason: "the skills working copy has uncommitted changes" };
   const unscoped = tenant.voices.filter((v) => !(body.agents ?? []).includes(v.id)).map((v) => v.id);
-  if (unscoped.length) return { name, status: "fail", reason: `no agent id known for voice(s) ${unscoped.join(", ")}, so their skill scope is never written (run \`assistant sync\`)` };
+  if (unscoped.length) return { name, status: "fail", reason: `no agent id known for voice(s) ${unscoped.join(", ")}, so their skill scope is never written (run \`veractl sync\`)` };
   // The last scope write itself, not just the ids it was given: an id that names no agent document,
   // or a Mongo that was down, leaves that voice on the head's default of every skill.
   if (!body.scope) return { name, status: "fail", reason: "the service has not written any agent scope yet" };
   if (body.scope.error) return { name, status: "fail", reason: `the last scope write failed: ${body.scope.error}` };
-  if (body.scope.missing?.length) return { name, status: "fail", reason: `no agent document for voice(s) ${body.scope.missing.join(", ")}, so their skill scope is not written (stale agents.json? run \`assistant sync --write\`)` };
+  if (body.scope.missing?.length) return { name, status: "fail", reason: `no agent document for voice(s) ${body.scope.missing.join(", ")}, so their skill scope is not written (stale agents.json? run \`veractl sync --write\`)` };
   if (tenant.models.services.skills && !body.learner) return { name, status: "fail", reason: "the learner is not running" };
   // LOR-920: every person's library parses.
   const broken = body.libraries?.broken ?? [];
@@ -444,7 +444,7 @@ export async function checkSubscriptionProxy(tenant, { compose, clientsDir = ins
   if (state.state !== "running") return fail(`container state is "${state.state}"`);
   if (state.health !== "" && state.health !== "healthy") return fail(`container health is "${state.health}"`);
   const managementKey = readManagementKey(join(clientsDir, tenant.id));
-  if (managementKey === null) return fail("no management key file under the credential root (run `assistant render`)");
+  if (managementKey === null) return fail("no management key file under the credential root (run `veractl render`)");
   let accounts;
   try {
     accounts = await clientFn({ port, managementKey }).accounts();
@@ -506,7 +506,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
     ? { status: "skipped", reason: "offline" }
     : await checkIngress(tenant, { publicFn: checkTunnel });
   const services = offline
-    ? expectedServices(tenant, where).map((name) => skip(`assistant-${name}`))
+    ? expectedServices(tenant, where).map((name) => skip(`vera-${name}`))
     : checkComposeServices(tenant, where);
   const gates = offline ? skip("escalation-gates") : await checkEscalationGates(tenant);
   const handoffs = offline ? skip("open-handoffs") : await checkOpenHandoffs(tenant);

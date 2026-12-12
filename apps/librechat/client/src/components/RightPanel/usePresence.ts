@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * Keeps something mounted while it plays its exit, and lets it enter from its closed look: `mounted` is whether to
  * render it, `shown` what its motion should be heading for. With `ms` 0 (a reduced-motion preference) there is no exit

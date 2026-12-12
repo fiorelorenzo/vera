@@ -33,7 +33,7 @@ async function run(fake, { gateBroker, settings, observer, pollMs = 10, abortAft
     observer,
     ...(userId ? { userId } : {}),
     ...(mode ? { mode } : {}),
-    mcpServers: [{ name: "assistant", url: "http://127.0.0.1:9/worker/task-test", headers: { Authorization: "Bearer t" } }],
+    mcpServers: [{ name: "vera", url: "http://127.0.0.1:9/worker/task-test", headers: { Authorization: "Bearer t" } }],
     finish: { command: process.execPath, args: ["-e", `require("fs").writeFileSync(${JSON.stringify(finishFile)}, process.argv[1])`] },
     settings: { askTimeoutMinutes: 30, sessionDir: join(dir, "session"), ...settings },
     ...more,
@@ -567,7 +567,7 @@ test("a read outside the worktree is not the guards' business (the person's fold
     { gate: { id: "o1", tool: "read", input: { path: "/srv/another-repo/other.txt" } } },
     { gate: { id: "o2", tool: "read", input: { path: "/etc/hosts" } } },
     { gate: { id: "o3", tool: "read", input: { path: "~/.ssh/config" } } },
-    { gate: { id: "o4", tool: "bash", input: { command: "ls /srv/another-repo && cat ~/.config/assistant/identity/home.key" } } },
+    { gate: { id: "o4", tool: "bash", input: { command: "ls /srv/another-repo && cat ~/.config/vera/identity/home.key" } } },
   ]] }, { gateBroker: broker });
   try {
     assert.deepEqual(r.events.filter((e) => e.type === "permission").map((e) => [e.id, e.decision, e.category, e.outcome]), [["o3", "deny", "secrets", "rejected"], ["o4", "deny", "secrets", "rejected"]]);
@@ -617,19 +617,19 @@ test("a run with no worker image ends as an error without starting an agent: not
 test("a research run in a container of its own starts: the scratch directory and its gate are its only mounts of the host besides the sockets, and a worktree run with no record of its git directory still does not (LOR-817)", async () => {
   const dir = mkdtempSync(join(tmpdir(), "supervisor-ctr-"));
   try {
-    const container = { image: "assistant-worker:dev", network: "assistant-agents", tenantId: "t", sockets: "/srv/assistant/run/sockets/agents" };
+    const container = { image: "vera-worker:dev", network: "vera-agents", tenantId: "t", sockets: "/srv/vera/run/sockets/agents" };
     const launch = { command: "omp", args: [], env: {} };
-    const base = { identifier: "RES-1", cwd: dir, branch: "b", prompt: "p", settings: { sessionDir: join(dir, "session"), ompGate: "/stage/dispatch-res-1.omp-gate.mjs" }, container, mcpServers: [{ name: "assistant", url: "http://127.0.0.1:8319/worker/x", headers: { Authorization: "Bearer run-token" } }] };
+    const base = { identifier: "RES-1", cwd: dir, branch: "b", prompt: "p", settings: { sessionDir: join(dir, "session"), ompGate: "/stage/dispatch-res-1.omp-gate.mjs" }, container, mcpServers: [{ name: "vera", url: "http://127.0.0.1:8319/worker/x", headers: { Authorization: "Bearer run-token" } }] };
     const starts = [];
     const research = await runSupervisor({ ...base, eventsFile: join(dir, "research.jsonl"), mode: "research" }, { Client: recordingClient(starts), launch });
     assert.equal(research.ok, true, research.error);
     assert.equal(starts[0].command, "docker");
     const mounts = starts[0].args.flatMap((x, i) => (x === "-v" ? [starts[0].args[i + 1]] : []));
-    assert.deepEqual(mounts, [`${dir}:${dir}`, "/stage/dispatch-res-1.omp-gate.mjs:/stage/dispatch-res-1.omp-gate.mjs:ro", "/srv/assistant/run/sockets/agents:/run/assistant/agent-sockets:ro"]);
+    assert.deepEqual(mounts, [`${dir}:${dir}`, "/stage/dispatch-res-1.omp-gate.mjs:/stage/dispatch-res-1.omp-gate.mjs:ro", "/srv/vera/run/sockets/agents:/run/vera/agent-sockets:ro"]);
     assert.equal(parseRunEvents(readFileSync(join(dir, "research.jsonl"), "utf8")).find((e) => e.type === "supervisor.started").sandbox, "container");
     // The run's MCP header is in the docker CLI's environment and passed to the container by name: never an argument.
-    assert.equal(starts[0].env.RUN_MCP_ASSISTANT_AUTHORIZATION, "Bearer run-token");
-    assert.ok(starts[0].args.includes("RUN_MCP_ASSISTANT_AUTHORIZATION"));
+    assert.equal(starts[0].env.RUN_MCP_VERA_AUTHORIZATION, "Bearer run-token");
+    assert.ok(starts[0].args.includes("RUN_MCP_VERA_AUTHORIZATION"));
     assert.ok(!starts[0].args.join(" ").includes("run-token"));
 
     // The same directory as a worktree run is refused before an agent exists: nothing records a git directory for it.
@@ -644,12 +644,12 @@ test("a research run in a container of its own starts: the scratch directory and
 test("a run with a route-out network is started behind its own egress sidecar: made before any agent, its address given to every container of the run, stopped when the run ends (LOR-1170)", async () => {
   const dir = mkdtempSync(join(tmpdir(), "supervisor-egress-"));
   try {
-    const container = { image: "assistant-worker:dev", network: "assistant-agent-runs", tenantId: "t", sockets: "/srv/assistant/run/sockets/agents", egress: { network: "assistant-agents" } };
+    const container = { image: "vera-worker:dev", network: "vera-agent-runs", tenantId: "t", sockets: "/srv/vera/run/sockets/agents", egress: { network: "vera-agents" } };
     const order = [];
     const startEgress = async (args) => {
       order.push("sidecar up");
       assert.equal(args.identifier, "RES-1");
-      assert.equal(args.container.egress.network, "assistant-agents");
+      assert.equal(args.container.egress.network, "vera-agents");
       return { name: "t--res-1--egress", proxy: "http://run:tok@t--res-1--egress:3128", stop: async () => order.push("sidecar stopped") };
     };
     const starts = [];
@@ -657,8 +657,8 @@ test("a run with a route-out network is started behind its own egress sidecar: m
     const ended = await runSupervisor({ identifier: "RES-1", cwd: dir, branch: "b", prompt: "p", eventsFile: join(dir, "events.jsonl"), mode: "research", settings: { sessionDir: join(dir, "session"), ompGate: "/stage/dispatch-res-1.omp-gate.mjs" }, container }, { Client: class extends client { constructor(o) { order.push("agent starts"); super(o); } }, launch: { command: "omp", args: [], env: {} }, startEgress });
     assert.equal(ended.ok, true, ended.error);
     assert.deepEqual(order, ["sidecar up", "agent starts", "sidecar stopped"], "the way out exists before the agent does, and goes with the run");
-    assert.equal(starts[0].env.ASSISTANT_EGRESS_PROXY, "http://run:tok@t--res-1--egress:3128");
-    assert.equal(starts[0].args[starts[0].args.indexOf("--network") + 1], "assistant-agent-runs");
+    assert.equal(starts[0].env.VERA_EGRESS_PROXY, "http://run:tok@t--res-1--egress:3128");
+    assert.equal(starts[0].args[starts[0].args.indexOf("--network") + 1], "vera-agent-runs");
     assert.ok(!starts[0].args.join(" ").includes("tok@"), "the address, token included, is by name");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
@@ -666,7 +666,7 @@ test("a run with a route-out network is started behind its own egress sidecar: m
 test("a run whose egress sidecar does not start does not start: no agent, an error that says why, and nothing left running (LOR-1170)", async () => {
   const dir = mkdtempSync(join(tmpdir(), "supervisor-egress-"));
   try {
-    const container = { image: "assistant-worker:dev", network: "assistant-agent-runs", tenantId: "t", sockets: "/srv/assistant/run/sockets/agents", egress: { network: "assistant-agents" } };
+    const container = { image: "vera-worker:dev", network: "vera-agent-runs", tenantId: "t", sockets: "/srv/vera/run/sockets/agents", egress: { network: "vera-agents" } };
     const starts = [];
     const ended = await runSupervisor({ identifier: "RES-2", cwd: dir, branch: "b", prompt: "p", eventsFile: join(dir, "events.jsonl"), mode: "research", settings: { sessionDir: join(dir, "session"), ompGate: "/stage/g.mjs" }, container }, { Client: recordingClient(starts), launch: { command: "omp", args: [], env: {} }, startEgress: async () => { throw new Error("the run's egress proxy could not be started: the sidecar ended before it listened"); } });
     assert.equal(ended.ok, false);

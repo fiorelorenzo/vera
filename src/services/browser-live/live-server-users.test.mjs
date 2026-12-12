@@ -96,7 +96,7 @@ const withIdentityKey = async (fn) => {
   const { writeFileSync, rmSync } = await import("node:fs");
   const file = `${process.cwd()}/.live-users-idkey`;
   writeFileSync(file, IDKEY, { mode: 0o600 });
-  process.env.ASSISTANT_IDENTITY_KEY_FILE = file;
+  process.env.VERA_IDENTITY_KEY_FILE = file;
   try {
     return await fn();
   } finally {

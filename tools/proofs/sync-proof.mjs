@@ -7,7 +7,7 @@
 // (each has to exit 0, which includes `doctor`, never end in a server with no tools or a refused login, and start the head no more often than the product does on purpose: once after the sync, which
 // reads the modelSpecs the sync wrote, and once before it when the tenant file's servers changed, since the head reads `librechat.yaml` only when it starts); then the account's container stopped
 // while the head starts, the head's list for it empty twice, and `install.sh` once more (it waits for the container, the sync reinitializes the server's connection and finds its tools, and the head
-// is not restarted for the container); then five `assistant apply --class sync --roles` in a row, as Settings runs them (the agent sync and the role sync share one session, and the head's 7 sign-ins
+// is not restarted for the container); then five `veractl apply --class sync --roles` in a row, as Settings runs them (the agent sync and the role sync share one session, and the head's 7 sign-ins
 // in 5 minutes are not reached).
 //
 // What is the product and what is not: everything is the product (the services image built from this checkout, `install.sh`, the head's image, the real Google Workspace image). The doubles:
@@ -31,9 +31,9 @@ import { DIND_IMAGE, needsPull } from "./isolation-image.mjs";
 import { SERVER } from "./sync-proof/steps.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const ROOT = "/srv/assistant";
-const TENANT = "assistant";
-const HEAD = "assistant-librechat";
+const ROOT = "/srv/vera";
+const TENANT = "vera";
+const HEAD = "vera-librechat";
 /** The longest a proof may take before it is cut off and cleaned up. */
 const WATCHDOG_MIN = 50;
 
@@ -117,8 +117,8 @@ async function cleanup() {
   out(opts.keep ? "cleanup: kept on request" : left.stdout.trim() === "" ? "cleanup: no container, network or image of this run is left" : `cleanup: STILL THERE: ${left.stdout.trim()}`);
 }
 
-const servicesImage = `assistant-services:${tag}`;
-const workerImage = `assistant-worker:${tag}`;
+const servicesImage = `vera-services:${tag}`;
+const workerImage = `vera-worker:${tag}`;
 
 async function buildImages(headImage) {
   heading("1. the services image, built from this checkout");
@@ -133,14 +133,14 @@ async function startDind() {
   let subnet;
   for (let i = 0; i < 40 && !subnet; i += 1) {
     const third = 100 + Math.floor(Math.random() * 150);
-    const made = await docker(["network", "create", `${name}-net`, "--subnet", `192.168.${third}.0/24`, "--label", "assistant-sync-proof=1"]);
+    const made = await docker(["network", "create", `${name}-net`, "--subnet", `192.168.${third}.0/24`, "--label", "vera-sync-proof=1"]);
     if (made.code === 0) subnet = `192.168.${third}`;
   }
   must(subnet, "no free 192.168.x.0/24 for the dind's network");
   state.network = `${name}-net`;
   const held = await docker(["image", "inspect", "--format", "{{json .RepoDigests}}", DIND_IMAGE]);
   if (needsPull(held.code === 0 ? held.stdout.trim() : "")) await docker(["pull", "-q", DIND_IMAGE], { must: true });
-  await docker(["run", "-d", "--name", name, "--privileged", "--memory", "6g", "--network", state.network, "--ip", `${subnet}.2`, "--sysctl", "net.ipv6.conf.all.disable_ipv6=1", "--label", "assistant-sync-proof=1", "-e", "DOCKER_TLS_CERTDIR=", "-v", "/var/lib/docker", DIND_IMAGE], { must: true });
+  await docker(["run", "-d", "--name", name, "--privileged", "--memory", "6g", "--network", state.network, "--ip", `${subnet}.2`, "--sysctl", "net.ipv6.conf.all.disable_ipv6=1", "--label", "vera-sync-proof=1", "-e", "DOCKER_TLS_CERTDIR=", "-v", "/var/lib/docker", DIND_IMAGE], { must: true });
   state.dind = true;
   for (let i = 0; i < 60; i += 1) {
     if ((await dx(["docker", "info", "--format", "{{.ServerVersion}}"])).code === 0) break;
@@ -175,8 +175,8 @@ const installArgs = (headImage) => ["sh", "/root/install.sh", "--version", tag, 
 let dockerGid = "0";
 
 /** A command in a container of the services image with the installation's root mounted, as `install.sh` starts the installer. */
-const inInstall = (command, { echo = true, docker: withDocker = false } = {}) => dx(["docker", "run", "--rm", "--network", "host", "--user", "1000:1000", "--group-add", dockerGid, ...(withDocker ? ["-v", "/var/run/docker.sock:/var/run/docker.sock"] : []), "-v", `${ROOT}:${ROOT}`, "-v", "/root/proof/code:/opt/assistant/tools/proofs/sync-proof:ro",
-  "-e", `HOME=${ROOT}/admin`, "-e", `ASSISTANT_SVC_HOME=${ROOT}/home`, "-e", `ASSISTANT_ROOT=${ROOT}`, "-e", `ASSISTANT_REPO_ROOT=${ROOT}/product`, servicesImage, ...command], { echo });
+const inInstall = (command, { echo = true, docker: withDocker = false } = {}) => dx(["docker", "run", "--rm", "--network", "host", "--user", "1000:1000", "--group-add", dockerGid, ...(withDocker ? ["-v", "/var/run/docker.sock:/var/run/docker.sock"] : []), "-v", `${ROOT}:${ROOT}`, "-v", "/root/proof/code:/opt/vera/tools/proofs/sync-proof:ro",
+  "-e", `HOME=${ROOT}/admin`, "-e", `VERA_SVC_HOME=${ROOT}/home`, "-e", `VERA_ROOT=${ROOT}`, "-e", `VERA_REPO_ROOT=${ROOT}/product`, servicesImage, ...command], { echo });
 
 const step = (phase) => ["node", "tools/proofs/sync-proof/steps.mjs", phase, "--root", ROOT, "--tenant", TENANT];
 
@@ -243,7 +243,7 @@ async function applyRuns(headImage) {
  */
 async function lateServer(headImage) {
   heading(`5. ${SERVER}'s container stopped while the head starts, then install.sh`);
-  await dx(["docker", "stop", "assistant-gws-accounts"], { must: true });
+  await dx(["docker", "stop", "vera-gws-accounts"], { must: true });
   await dx(["docker", "restart", HEAD], { must: true });
   for (let i = 0; ; i += 1) {
     if ((await dx(["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3080/health"])).code === 0) break;
@@ -271,14 +271,14 @@ async function lateServer(headImage) {
   state.results.push({ label: `${SERVER}'s container late; install.sh`, ok: true });
 }
 
-/** `assistant apply --class sync --roles`, back to back: what Settings runs for a change to agents or roles. Each used to sign in twice (the agent sync and the role sync). */
+/** `veractl apply --class sync --roles`, back to back: what Settings runs for a change to agents or roles. Each used to sign in twice (the agent sync and the role sync). */
 async function applies() {
   const n = 5;
   heading(`6. ${n} applies from Settings in a row (the agent sync and the role sync each)`);
   const since = await dockerNow();
   for (let i = 1; i <= n; i += 1) {
     const ran = Date.now();
-    const r = await inInstall(["node", "src/cli/bin/assistant.mjs", "apply", "--tenant", TENANT, "--class", "sync", "--roles", "--skip-doctor", "--compose", `${ROOT}/product/deploy/compose/compose.yml`], { echo: false, docker: true });
+    const r = await inInstall(["node", "src/cli/bin/veractl.mjs", "apply", "--tenant", TENANT, "--class", "sync", "--roles", "--skip-doctor", "--compose", `${ROOT}/product/deploy/compose/compose.yml`], { echo: false, docker: true });
     const text = r.stdout + r.stderr;
     out(`apply ${i}: exit ${r.code} after ${Math.round((Date.now() - ran) / 1000)} s; sign-ins ${signIns(text)}, reused ${countOf(text, /the sync reused the head session/g)}`);
     must(r.code === 0, `apply ${i} exited ${r.code}: ${text.trim().split("\n").slice(-3).join(" | ")}`);
@@ -295,7 +295,7 @@ async function diagnostics() {
   if (!state.dind) return;
   const ps = await dx(["docker", "ps", "-a", "--format", "{{.Names}}\t{{.Status}}"]);
   out(`containers in the dind:\n${ps.stdout}`);
-  for (const c of [HEAD, "assistant-gws-accounts"]) {
+  for (const c of [HEAD, "vera-gws-accounts"]) {
     const logs = await dx(["docker", "logs", "--tail", "40", c]);
     out(`--- ${c}\n${(logs.stdout + logs.stderr).trim().split("\n").map((l) => l.slice(0, 300)).join("\n")}`);
   }

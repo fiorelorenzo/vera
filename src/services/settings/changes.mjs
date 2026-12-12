@@ -5,7 +5,7 @@
 // the head may not write (`fields.mjs`); it touches a connector the install runs, or one that is not plain HTTP, or one that
 // points at the box itself; it writes a credential name or file name that is not a plain one; it points a voice or the
 // brand at a file outside the directories the head may write; or the result is not a valid tenant (`parseTenantText`, the
-// same validation `assistant render` starts with, so what is accepted here renders).
+// same validation `veractl render` starts with, so what is accepted here renders).
 import { lookup } from "node:dns/promises";
 import { BlockedTargetError, parseTarget, resolvePublic } from "../websearch/url-guard.mjs";
 import { parse as parseYaml } from "yaml";

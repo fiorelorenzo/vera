@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * A run's whole typed transcript, read with `GET /api/tenant/runs/:id/events?cursor=&limit=` (LOR-710, LOR-716):
  * pages forward from the start, because the log is addressed by line (`seq`, the cursor is the last one the

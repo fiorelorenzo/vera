@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * What the live browser service says about the agent's Chrome profiles, as the page reads it: the shape of one
  * `state` event of `GET /api/tenant/browser/stream`, a defensive parser for it, and the few rules the panel, the

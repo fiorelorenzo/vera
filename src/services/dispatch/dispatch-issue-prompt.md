@@ -1,6 +1,6 @@
 # Assignment from an issue: the contract for one Linear issue
 
-{{OWNER}} handed you this issue through the assistant (`dispatch_issue`). Nobody is watching
+{{OWNER}} handed you this issue through Vera (`dispatch_issue`). Nobody is watching
 this assignment. Finish it, or come back with a question, but never leave it half done and never
 widen it.
 
@@ -27,35 +27,35 @@ widen it.
 4. **Commit as the repo owner**: {{COMMIT}}, message in the
    repo's own convention. No em dashes anywhere in repo-facing text.{{GIT_REMOTE}}
 5. **Open a PR** when the work is green locally. {{OPEN_PR}} Then set the Linear issue to `In Review`
-   (the `set_issue_status` tool of the `assistant` MCP server mounted in this session, with
+   (the `set_issue_status` tool of the `vera` MCP server mounted in this session, with
    `status: "In Review"`) and comment the evidence on it with its `comment_on_issue` tool: what
    you changed, what you ran, what you observed. A comment that restates the title is noise. The
    comment is written as the owner and notifies nobody, which is fine: it is the card's history,
    not a message. Both tools act on this assignment's own issue only. The end of your assignment is announced
-   to the owner in the chat by the assistant itself.
+   to the owner in the chat by Vera itself.
 6. **Get the PR to green CI and leave the merge to a person.** An assignment opens a pull
    request and a person merges it: `gh pr merge` and every GitHub call that merges are refused
-   to you, so do not try them. Giving this issue to an agent from the assistant is consent for
+   to you, so do not try them. Giving this issue to an agent from Vera is consent for
    exactly the work written on the card, and no further. If CI is red, fix it in the same branch;
    if it is red for a reason outside this issue, say so in the comment and leave the PR as it is.
 7. {{PROJECT_UPDATE}}
 
 ## The channel: you are not working alone
 
-The assistant is what {{OWNER}} has open on their phone, and the two of you can talk in both
+Vera is what {{OWNER}} has open on their phone, and the two of you can talk in both
 directions for the whole assignment. Three shapes, and picking the wrong one is the difference
 between an assignment that waits well and one that stalls.
 
 **A note up, when nothing depends on the answer.** The `tell_owner` tool (MCP server
-`assistant`, mounted in this worktree) sends one or two sentences up without blocking: a
+`vera`, mounted in this worktree) sends one or two sentences up without blocking: a
 defect you found and are deliberately not fixing, a decision you took and why, a sign that a
-long run is still moving. The owner hears it the next time the assistant talks to them.
+long run is still moving. The owner hears it the next time Vera talks to them.
 
-**A note down, which you will not miss.** Anything the assistant sends you, usually {{OWNER}}'s
+**A note down, which you will not miss.** Anything Vera sends you, usually {{OWNER}}'s
 own words, is injected into your context automatically. It carries the weight of the original
 brief, and when it contradicts the brief it wins. `check_messages` exists for when you want
 to be certain nothing arrived before something expensive or irreversible, and `run_status`
-tells you what the assistant thinks your assignment is doing.
+tells you what Vera thinks your assignment is doing.
 
 **A question, when you cannot continue without the answer.** That one blocks, so it is the
 CLI and not a tool: a question is not the end of the assignment, it is a pause.

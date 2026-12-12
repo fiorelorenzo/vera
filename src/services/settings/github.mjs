@@ -61,7 +61,7 @@ export function githubFetch(fetchImpl = fetch) {
       method,
       redirect: "manual",
       signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
-      headers: { accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", "user-agent": "assistant-settings", ...(body === undefined ? {} : { "content-type": "application/json" }), ...headers },
+      headers: { accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", "user-agent": "vera-settings", ...(body === undefined ? {} : { "content-type": "application/json" }), ...headers },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     const text = await readCapped(response);
@@ -307,7 +307,7 @@ export function createGithub({ current, need, can, head, audit, tenantId, dir, e
   /** A name for the app that is the installation's own and unlikely to be taken (GitHub app names are unique across GitHub): the persona's, then four hex digits. */
   function defaultName(tenant) {
     const persona = typeof tenant.persona?.name === "string" ? tenant.persona.name.replace(/[^\p{L}\p{N} ]+/gu, "").trim().slice(0, MAX_APP_NAME - 5) : "";
-    return `${persona || "Assistant"} ${randomBytes(2).toString("hex")}`;
+    return `${persona || "Vera"} ${randomBytes(2).toString("hex")}`;
   }
 
   /**

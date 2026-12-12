@@ -31,7 +31,7 @@ const summary = (
   overrides: Partial<TenantRunSummary> & { identifier: string },
 ): TenantRunSummary => ({
   kind: 'issue',
-  repo: 'assistant',
+  repo: 'vera',
   subject: 'Live subject',
   state: 'running',
   waitingOn: null,
@@ -48,7 +48,7 @@ const start = (overrides: Record<string, unknown> = {}) => ({
   identifier: 'LOR-1',
   kind: 'issue',
   title: 'Fix the login',
-  repo: 'assistant',
+  repo: 'vera',
   branch: 'agent/lor-1',
   state: 'starting',
   conversationId: CONV,
@@ -127,7 +127,7 @@ describe("the card from the start tool's own result", () => {
     expect(screen.getByTestId('agent-launch-title')).toHaveTextContent('Fix the login');
     expect(within(card()).getByTestId('agent-state-pill')).toHaveTextContent('Working');
     expect(line()).toHaveTextContent('Starting up');
-    expect(card()).toHaveTextContent('assistant');
+    expect(card()).toHaveTextContent('vera');
     expect(card()).toHaveTextContent('agent/lor-1');
     expect(card().className).toContain('border-border-light');
     // Nothing to open yet: the run is not in the list.

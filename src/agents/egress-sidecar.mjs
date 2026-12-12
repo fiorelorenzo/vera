@@ -2,9 +2,9 @@
 // internal one the agent's container is on, with `node agent-entry.mjs node egress-sidecar.mjs`: agent-entry forwards the run channel's socket to 127.0.0.1:8319 as it does for an agent, and this asks it,
 // with the run's EGRESS key (never the agent's), which keys the run holds that the proxy adds and for which hosts. Those hosts are the ones its authority is permitted for, and the ones it ends TLS for.
 //
-//   ASSISTANT_EGRESS_PROXY_TOKEN   the secret of the proxy address the run is given (`Proxy-Authorization`); required
-//   ASSISTANT_EGRESS_RUN           the run's identifier (its channel is /worker/<id>); required
-//   ASSISTANT_EGRESS_KEY           the run's egress key; absent for a run with no channel (a research run): the proxy then only tunnels
+//   VERA_EGRESS_PROXY_TOKEN   the secret of the proxy address the run is given (`Proxy-Authorization`); required
+//   VERA_EGRESS_RUN           the run's identifier (its channel is /worker/<id>); required
+//   VERA_EGRESS_KEY           the run's egress key; absent for a run with no channel (a research run): the proxy then only tunnels
 //
 // It ends by itself when the run does (the channel answers 401 or 410), so a supervisor that died leaves a container for seconds, not for ever.
 import { ownNetworks, publicOutsideOf } from "../../deploy/browser-container/egress-proxy.mjs";
@@ -68,13 +68,13 @@ export async function startEgressSidecar({ token, run, key, channel = `http://12
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const log = (line) => process.stdout.write(`${new Date().toISOString()} ${line}\n`);
-  const token = process.env.ASSISTANT_EGRESS_PROXY_TOKEN ?? "";
-  const run = process.env.ASSISTANT_EGRESS_RUN ?? "";
+  const token = process.env.VERA_EGRESS_PROXY_TOKEN ?? "";
+  const run = process.env.VERA_EGRESS_RUN ?? "";
   if (!token || !run) {
-    console.error("egress-sidecar: ASSISTANT_EGRESS_PROXY_TOKEN and ASSISTANT_EGRESS_RUN are required");
+    console.error("egress-sidecar: VERA_EGRESS_PROXY_TOKEN and VERA_EGRESS_RUN are required");
     process.exit(2);
   }
-  startEgressSidecar({ token, run, key: process.env.ASSISTANT_EGRESS_KEY || undefined, log, onEnded: () => { log("the run has ended"); process.exit(0); } }).catch((err) => {
+  startEgressSidecar({ token, run, key: process.env.VERA_EGRESS_KEY || undefined, log, onEnded: () => { log("the run has ended"); process.exit(0); } }).catch((err) => {
     console.error(`egress-sidecar: ${err.message}`);
     process.exit(/already ended/.test(err.message) ? 0 : 1);
   });

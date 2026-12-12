@@ -10,7 +10,7 @@ import { personalServer } from "./memory-bank.mjs";
 import { serviceGates } from "./service-servers.mjs";
 
 /** The placeholder a rendered header carries for the head to replace, per request, with the signed identity of the signed-in person, minted for the audience after the colon. */
-export const identityPlaceholder = (aud) => `{{ASSISTANT_IDENTITY:${aud}}}`;
+export const identityPlaceholder = (aud) => `{{VERA_IDENTITY:${aud}}}`;
 
 /**
  * The tenant servers the head must sign the signed-in person's identity into (host services of this installation that scope

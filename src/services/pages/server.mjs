@@ -5,10 +5,10 @@
 //
 // Same posture as watch and skills: loopback only, bearer from a 0600 file outside the repo
 // (`PAGES_TOKEN_FILE`, else the file the tenant's `PAGES_API_KEY` credential names; created on
-// first start, never printed). State: `pages.json` in `ASSISTANT_STATE_DIR` (default
-// `~/.local/state/assistant/pages`), 0600.
+// first start, never printed). State: `pages.json` in `VERA_STATE_DIR` (default
+// `~/.local/state/vera/pages`), 0600.
 //
-// The served tenant (ASSISTANT_TENANT_DIR, set by the unit) says whose each page is, and every call
+// The served tenant (VERA_TENANT_DIR, set by the unit) says whose each page is, and every call
 // must carry the head's signed identity (audience `pages`): `../../tenant/service-access.mjs`.
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
@@ -25,7 +25,7 @@ const argv = process.argv.slice(2);
 const portArg = argv.indexOf("--port");
 const PORT = Number(portArg === -1 ? process.env.PAGES_PORT ?? 8325 : argv[portArg + 1]);
 const tokenFile = serverTokenFile("PAGES_API_KEY", "PAGES_TOKEN_FILE");
-const stateDir = process.env.ASSISTANT_STATE_DIR ?? join(homedir(), ".local", "state", "assistant", "pages");
+const stateDir = process.env.VERA_STATE_DIR ?? join(homedir(), ".local", "state", "vera", "pages");
 
 if (!existsSync(tokenFile)) {
   mkdirSync(dirname(tokenFile), { recursive: true, mode: 0o700 });

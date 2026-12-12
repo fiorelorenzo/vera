@@ -1,7 +1,7 @@
 # Brief: every skill, who uses it and where it comes from (LOR-727)
 
 Drafted 2026-10-26 for LOR-727, before any markup. On 2026-10-26 the owner chose option A (the administrator's list grouped
-by origin; an option sheet of two, `assistant-skills-area` in the Artifacts page, the answer one letter) and it is built. The taste axes
+by origin; an option sheet of two, `vera-skills-area` in the Artifacts page, the answer one letter) and it is built. The taste axes
 in the owner's taste profile apply and are not repeated; `brief-settings-area.md` (the Skills area of LOR-707: write, edit,
 remove, history and undo of the team's skills) and `brief.md` apply as written. The learning loop (`src/services/skills`) is not
 touched. Lines marked *inferred* were filled from the repo and the profile; the rest were asked (the owner, 2026-10-23: he

@@ -67,7 +67,7 @@ describe('/api/tenant/settings', () => {
     upstream = await startUpstream();
     process.env.TENANT_SETTINGS_URL = `${upstream.url}/`;
     process.env.TENANT_SETTINGS_API_KEY = KEY;
-    process.env.ASSISTANT_IDENTITY_KEY = IDENTITY_KEY;
+    process.env.VERA_IDENTITY_KEY = IDENTITY_KEY;
   });
   afterEach(() => {
     upstream.server.close();
@@ -103,7 +103,7 @@ describe('/api/tenant/settings', () => {
     expect(call.url).toBe('/v1/state');
     expect(call.headers.authorization).toBe(`Bearer ${KEY}`);
     expect(call.headers.cookie).toBeUndefined();
-    const [version, claims] = call.headers['x-assistant-identity'].split('.');
+    const [version, claims] = call.headers['x-vera-identity'].split('.');
     expect(version).toBe('v1');
     expect(JSON.parse(Buffer.from(claims, 'base64url').toString())).toMatchObject({
       uid: 'user-1',
@@ -436,7 +436,7 @@ describe('/api/tenant/settings', () => {
       readTools: ['get_*'],
       expectedRevision: 'abc1234',
     });
-    expect(upstream.seen[3].headers['x-assistant-identity']).toBeTruthy();
+    expect(upstream.seen[3].headers['x-vera-identity']).toBeTruthy();
   });
 
   it('answers 404 for a connector name that is not one, and for any other connector route', async () => {
@@ -765,7 +765,7 @@ describe('/api/tenant/settings', () => {
       expect(upstream.seen).toHaveLength(1);
       expect(upstream.seen[0].url).toBe('/v1/logos/connector/linear-studio');
       expect(upstream.seen[0].headers.authorization).toBe(`Bearer ${KEY}`);
-      expect(upstream.seen[0].headers['x-assistant-identity']).toBeTruthy();
+      expect(upstream.seen[0].headers['x-vera-identity']).toBeTruthy();
     });
 
     it("passes a catalog connector's own logo on as a picture, served inert, and never asks for an id that is not one", async () => {
@@ -780,7 +780,7 @@ describe('/api/tenant/settings', () => {
       expect(res.headers['set-cookie']).toBeUndefined();
       expect(upstream.seen.map((s) => s.url)).toEqual(['/v1/connectors/catalog/linear/logo']);
       expect(upstream.seen[0].headers.authorization).toBe(`Bearer ${KEY}`);
-      expect(upstream.seen[0].headers['x-assistant-identity']).toBeTruthy();
+      expect(upstream.seen[0].headers['x-vera-identity']).toBeTruthy();
       for (const id of ['Linear', 'a', '1x', '..%2Fstate', 'x'.repeat(32), 'has_underscore']) {
         await request(app).get(`/api/tenant/settings/connectors/catalog/${id}/logo`).expect(404);
       }

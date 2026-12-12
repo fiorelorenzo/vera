@@ -9,9 +9,9 @@ marked *inferred* were filled from the repo and the profile.
 ```
 Subject      One Chrome profile's live screen, interactive, shown in the right panel (`ScreenView`, noVNC), over the signed-in
              session. Started by "Take control", by a worker's "open screen" in the tasks panel, or by the notification a handoff
-             the assistant asked for raises (`?browser=<profile>&control=1`).
-Audience     the owner, on a phone first, usually to type a password or a code into a page the assistant cannot get through.
-The job      See the page exactly as the assistant left it, tap and type on it, press Done, and have the assistant carry on.
+             Vera asked for raises (`?browser=<profile>&control=1`).
+Audience     the owner, on a phone first, usually to type a password or a code into a page Vera cannot get through.
+The job      See the page exactly as Vera left it, tap and type on it, press Done, and have Vera carry on.
 Palette      No new value. The head's tokens only: `surface-primary`/`surface-secondary`, `border-border-light`,
              `text-text-secondary`, the green `surface-submit` for Done, `status-error` for a refusal, `status-info` for
              connecting. A hairline frame around the screen, no glow, no shadow. (inferred)

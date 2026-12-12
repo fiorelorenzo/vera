@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * Where a public artifact link lands when it no longer opens (LOR-879): turned off, deleted, expired, or never right. The route
  * sends a person who followed such a link in a tab here (`api/server/routes/publishedArtifacts.js`, `refusePublic`). The page says

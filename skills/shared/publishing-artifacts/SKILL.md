@@ -61,7 +61,7 @@ whichever of these the session has, in this order:
    file the installation names: `POST /artifacts` with the same fields, `GET /artifacts`,
    `GET /artifacts/<slug>` (one artifact with its questions and answers, what `get_artifact` reads),
    `GET /artifacts/<slug>/thumb`, `POST /artifacts/<slug>/close`. `docs/servers/artifacts.md` in
-   the assistant repo has the full contract.
+   Vera repo has the full contract.
 3. **A command-line client** the installation may provide on top of that API. It is the same
    service, not a second store.
 

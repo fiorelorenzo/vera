@@ -31,10 +31,10 @@ beforeEach(() => {
 
 describe('the files a machine downloads to connect', () => {
   it("serves the installer with this installation's own address in it, with no session and no caching", async () => {
-    process.env.DOMAIN_CLIENT = 'https://assistant.example.test/';
+    process.env.DOMAIN_CLIENT = 'https://vera.example.test/';
     const res = await request(app).get('/connect.sh');
     expect(res.status).toBe(200);
-    expect(res.text).toBe('#!/bin/sh\nORIGIN="${VERA_ORIGIN:-https://assistant.example.test}"\n');
+    expect(res.text).toBe('#!/bin/sh\nORIGIN="${VERA_ORIGIN:-https://vera.example.test}"\n');
     expect(res.headers['cache-control']).toBe('no-store');
     expect(res.headers['content-type']).toMatch(/^text\/x-shellscript/);
     expect(res.headers['x-content-type-options']).toBe('nosniff');

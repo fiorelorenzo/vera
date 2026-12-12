@@ -77,6 +77,6 @@ export function useInboxTenant(dir, token = "test-token") {
   writeTenant(tenantDir);
   mkdirSync(join(dir, "clients", "homebase"), { recursive: true });
   writeFileSync(join(dir, "clients", "homebase", "librechat-inbox.token"), `${token}\n`);
-  process.env.ASSISTANT_TENANT_DIR = tenantDir;
-  process.env.ASSISTANT_CLIENTS_DIR = join(dir, "clients");
+  process.env.VERA_TENANT_DIR = tenantDir;
+  process.env.VERA_CLIENTS_DIR = join(dir, "clients");
 }

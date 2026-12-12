@@ -10,18 +10,18 @@ import { createUpdates } from "./updates.mjs";
 
 const ADMIN = { email: "admin@example.test" };
 const MEMBER = { email: "member@example.test" };
-const images = (c) => ({ head: `r/librechat@${digest(c)}`, services: `r/assistant-services@${digest(c)}`, worker: `r/assistant-worker@${digest(c)}` });
+const images = (c) => ({ head: `r/librechat@${digest(c)}`, services: `r/vera-services@${digest(c)}`, worker: `r/vera-worker@${digest(c)}` });
 
 async function installation({ running = "1.0.0", published = ["1.0.0", "1.1.0"], previous = null, pending = null, compose = true } = {}) {
   const root = mkdtempSync(join(tmpdir(), "settings-updates-"));
-  const state = join(root, "admin/.local/state/assistant/t");
-  const config = join(root, "admin/.config/assistant");
+  const state = join(root, "admin/.local/state/vera/t");
+  const config = join(root, "admin/.config/vera");
   const registry = await fakeRegistry({ releases: published.map((v, i) => releaseOf(v, String(i + 1))) });
   for (const dir of [state, config, join(config, "credentials/t")]) mkdirSync(dir, { recursive: true });
   if (compose) {
-    writeFileSync(join(state, "compose.env"), [`ASSISTANT_HOME=${root}/admin`, `ASSISTANT_ROOT=${root}`, `ASSISTANT_CONFIG_HOME=${config}`, "ASSISTANT_TENANT_ID=t", `ASSISTANT_CLIENTS_DIR=${config}/credentials`, "ASSISTANT_SERVICES_IMAGE=r/assistant-services@sha256:" + "1".repeat(64), "DOCKER_GID=998"].join("\n") + "\n");
+    writeFileSync(join(state, "compose.env"), [`VERA_HOME=${root}/admin`, `VERA_ROOT=${root}`, `VERA_CONFIG_HOME=${config}`, "VERA_TENANT_ID=t", `VERA_CLIENTS_DIR=${config}/credentials`, "VERA_SERVICES_IMAGE=r/vera-services@sha256:" + "1".repeat(64), "DOCKER_GID=998"].join("\n") + "\n");
   }
-  writeFileSync(join(config, "install.env"), `ASSISTANT_REGISTRY=127.0.0.1:${registry.port}/own\n`);
+  writeFileSync(join(config, "install.env"), `VERA_REGISTRY=127.0.0.1:${registry.port}/own\n`);
   const p = updatePaths(state);
   mkdirSync(p.dir, { recursive: true });
   if (running) writeFileSync(p.release, JSON.stringify({ version: running, images: images("1"), overlay: "o", installedAt: "2026-01-01T00:00:00Z", ...(pending ? { pending } : {}) }));
@@ -110,12 +110,12 @@ test("an update starts one updater container, the one shape the guard accepts, a
     assert.equal(started.ok, true);
     assert.equal(w.ran.length, 1);
     const args = w.ran[0];
-    assert.deepEqual(args.slice(args.indexOf("r/assistant-services@sha256:" + "1".repeat(64)) + 1), ["node", "src/cli/bin/assistant.mjs", "update", "--from-settings", "--root", w.root, "--tenant", "t", "--to", "1.1.0"]);
+    assert.deepEqual(args.slice(args.indexOf("r/vera-services@sha256:" + "1".repeat(64)) + 1), ["node", "src/cli/bin/veractl.mjs", "update", "--from-settings", "--root", w.root, "--tenant", "t", "--to", "1.1.0"]);
     // The body the docker CLI makes of those arguments is what the guard accepts (the guard's own test replays the real CLI's; this holds the two definitions together).
     const body = {
-      Image: "r/assistant-services@sha256:" + "1".repeat(64), User: "1000:1000", Labels: { "com.assistant.update": "true" },
-      Env: [`HOME=${w.root}/admin`, `ASSISTANT_SVC_HOME=${w.root}/home`, `ASSISTANT_ROOT=${w.root}`, `ASSISTANT_REPO_ROOT=${w.root}/product`, "DOCKER_GID=998"],
-      Cmd: args.slice(args.indexOf("r/assistant-services@sha256:" + "1".repeat(64)) + 1),
+      Image: "r/vera-services@sha256:" + "1".repeat(64), User: "1000:1000", Labels: { "com.vera.update": "true" },
+      Env: [`HOME=${w.root}/admin`, `VERA_SVC_HOME=${w.root}/home`, `VERA_ROOT=${w.root}`, `VERA_REPO_ROOT=${w.root}/product`, "DOCKER_GID=998"],
+      Cmd: args.slice(args.indexOf("r/vera-services@sha256:" + "1".repeat(64)) + 1),
       HostConfig: { Binds: [`${w.root}:${w.root}`, "/var/run/docker.sock:/var/run/docker.sock"], NetworkMode: "host", AutoRemove: true, GroupAdd: ["998"] },
     };
     assert.equal(updaterCreateProblem({ body, image: body.Image, root: w.root, tenant: "t" }), null);
@@ -189,7 +189,7 @@ test("a rollback needs an earlier release, and asks for exactly the rollback com
   try {
     await w.updates.rollback(ADMIN);
     const args = w.ran[0];
-    assert.deepEqual(args.slice(args.indexOf("node")), ["node", "src/cli/bin/assistant.mjs", "rollback", "--from-settings", "--root", w.root, "--tenant", "t"]);
+    assert.deepEqual(args.slice(args.indexOf("node")), ["node", "src/cli/bin/veractl.mjs", "rollback", "--from-settings", "--root", w.root, "--tenant", "t"]);
   } finally {
     await w.cleanup();
   }

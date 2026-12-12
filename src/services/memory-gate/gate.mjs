@@ -3,7 +3,7 @@
 // It holds the real Hindsight key and no caller ever does. A caller is bound to ONE bank:
 //   - the head presents `Authorization: Bearer <head key>` and the bank is the one in the URL (the head fills it per signed-in
 //     person); the tags its mount declares come in `X-Memory-Tags: a,b` (a group memory's author), and the voice that is calling comes with each tool call
-//     as the head's own `_meta` (`assistant/agentId`, set by the head from the agent whose tool runs, which no tool argument can reach), which the gate maps to a voice and
+//     as the head's own `_meta` (`vera/agentId`, set by the head from the agent whose tool runs, which no tool argument can reach), which the gate maps to a voice and
 //     to that voice's tags (`voices[].client` -> `client:<slug>`) from the tenant file and the agent sync's map (`voice-tags.mjs`);
 //   - a dispatched worker presents a per-run token (`run-tokens.mjs`) that is bound to its person's bank and to its tags; any
 //     other bank in the URL is refused, and an `X-Memory-Tags` header is ignored;
@@ -121,7 +121,7 @@ function principalOf(req, { headKey, keysDir, runsDir, now }) {
 const messagesOf = (json) => (Array.isArray(json) ? json : [json]);
 
 /** Where the head puts the agent a tool call is made for, in the call's own `_meta`. */
-const AGENT_META = "assistant/agentId";
+const AGENT_META = "vera/agentId";
 
 /** The agent the head named in `params._meta`, taken out so Hindsight never sees it; undefined when none. */
 function takeAgent(params) {

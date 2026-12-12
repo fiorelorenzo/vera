@@ -23,10 +23,10 @@ test("the setting is off by default, and a tenant that sets it gets the forwarde
   const profiles = profilesFor(on, serviceValues(on, WHERE));
   assert.ok(profiles.indexOf("hindsight-loopback") > profiles.indexOf("hindsight"), "published only where Hindsight runs");
   const { lines, services } = composeProfileLines(on, { home: "/h", tenantDir: "/t", clientsDir: "/c", env: {}, values: serviceValues(on, WHERE) });
-  assert.ok(lines.includes("ASSISTANT_HINDSIGHT_LOOPBACK_API=8888") && lines.includes("ASSISTANT_HINDSIGHT_LOOPBACK_UI=9999"));
+  assert.ok(lines.includes("VERA_HINDSIGHT_LOOPBACK_API=8888") && lines.includes("VERA_HINDSIGHT_LOOPBACK_UI=9999"));
   assert.ok(!services.includes("hindsight-loopback"), "it is given no credentials");
   const other = composeTenant({ features: "standard" }, (t) => { t.memory = { loopbackPorts: { api: 18888, ui: 19999 } }; });
-  assert.ok(composeProfileLines(other, { home: "/h", tenantDir: "/t", clientsDir: "/c", env: {}, values: serviceValues(other, WHERE) }).lines.includes("ASSISTANT_HINDSIGHT_LOOPBACK_API=18888"));
+  assert.ok(composeProfileLines(other, { home: "/h", tenantDir: "/t", clientsDir: "/c", env: {}, values: serviceValues(other, WHERE) }).lines.includes("VERA_HINDSIGHT_LOOPBACK_API=18888"));
 });
 
 test("the setting needs Hindsight: no memory is refused, and so are two equal ports and a port below 1024", () => {

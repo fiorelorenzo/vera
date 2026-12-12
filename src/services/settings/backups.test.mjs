@@ -7,14 +7,14 @@ import { createDocker } from "../../install/backup/docker.mjs";
 import { openArchive, parseKeyText, readEntry } from "../../install/backup/format.mjs";
 import { createBackups } from "./backups.mjs";
 
-/** An installation as `assistant install` leaves it: the state directory with its compose.env, the tenant, one credential and a push file. */
+/** An installation as `veractl install` leaves it: the state directory with its compose.env, the tenant, one credential and a push file. */
 function installation() {
   const root = mkdtempSync(join(tmpdir(), "backups-"));
   const home = join(root, "admin");
   const svc = join(root, "home");
   const id = "vera";
-  const state = join(home, ".local/state/assistant", id);
-  const config = join(home, ".config/assistant");
+  const state = join(home, ".local/state/vera", id);
+  const config = join(home, ".config/vera");
   const product = join(root, "product");
   mkdirSync(join(product, "deploy/compose"), { recursive: true });
   writeFileSync(join(product, "deploy/compose/compose.yml"), "name: librechat\nservices:\n  mongodb:\n    image: mongo:8.0.20\nvolumes:\n  librechat-data:\n");
@@ -23,11 +23,11 @@ function installation() {
   writeFileSync(join(config, "credentials", id, "JWT_SECRET"), "a-secret\n", { mode: 0o600 });
   writeFileSync(join(state, "push", "subscriptions.json"), "[]");
   writeFileSync(join(state, "compose.env"), [
-    `ASSISTANT_STATE=${state}`, `ASSISTANT_REPO=${product}`, `ASSISTANT_DATA=${join(state, "data")}`, `ASSISTANT_PUSH_STATE=${join(state, "push")}`,
-    `ASSISTANT_SKILLS=${join(state, "skills-none")}`, `ASSISTANT_ARTIFACTS=${join(state, "artifacts-none")}`,
-    `ASSISTANT_HOME=${home}`, `ASSISTANT_SVC_HOME=${svc}`, `ASSISTANT_CONFIG_HOME=${config}`, `ASSISTANT_TENANT_ID=${id}`,
-    `ASSISTANT_TENANT_DIR=${join(config, "tenants", id)}`, `ASSISTANT_CLIENTS_DIR=${join(config, "credentials")}`,
-    "ASSISTANT_DB_URI=mongodb://assistant:pw@127.0.0.1:27018/LibreChat?authSource=admin", "ASSISTANT_SERVICES_IMAGE=services:test",
+    `VERA_STATE=${state}`, `VERA_REPO=${product}`, `VERA_DATA=${join(state, "data")}`, `VERA_PUSH_STATE=${join(state, "push")}`,
+    `VERA_SKILLS=${join(state, "skills-none")}`, `VERA_ARTIFACTS=${join(state, "artifacts-none")}`,
+    `VERA_HOME=${home}`, `VERA_SVC_HOME=${svc}`, `VERA_CONFIG_HOME=${config}`, `VERA_TENANT_ID=${id}`,
+    `VERA_TENANT_DIR=${join(config, "tenants", id)}`, `VERA_CLIENTS_DIR=${join(config, "credentials")}`,
+    "VERA_DB_URI=mongodb://vera:pw@127.0.0.1:27018/LibreChat?authSource=admin", "VERA_SERVICES_IMAGE=services:test",
   ].join("\n") + "\n");
   return { root, home, state, config, id };
 }
@@ -175,8 +175,8 @@ test("only the newest copies up to keep stay, and only files this product made a
   await backups.run(OWNER);
   await backups.idle();
   const dir = (await backups.state(OWNER)).dir;
-  writeFileSync(join(dir, "assistant-vera-20200101T000000Z.asbk"), "old");
-  writeFileSync(join(dir, "assistant-vera-20200102T000000Z.asbk"), "old");
+  writeFileSync(join(dir, "vera-vera-20200101T000000Z.asbk"), "old");
+  writeFileSync(join(dir, "vera-vera-20200102T000000Z.asbk"), "old");
   writeFileSync(join(dir, "notes.txt"), "mine");
   await backups.settings(OWNER, { schedule: { every: "off", keep: 2 } });
   await backups.run(OWNER);
@@ -184,7 +184,7 @@ test("only the newest copies up to keep stay, and only files this product made a
   const left = readdirSync(dir).sort();
   assert.ok(left.includes("notes.txt"), "a file that is not a copy is left alone");
   assert.equal(left.filter((n) => n.endsWith(".asbk")).length, 2);
-  assert.ok(!existsSync(join(dir, "assistant-vera-20200101T000000Z.asbk")));
+  assert.ok(!existsSync(join(dir, "vera-vera-20200101T000000Z.asbk")));
 });
 
 test("a schedule makes a copy at its time with nobody there, using the key the product holds, and keeps the schedule for the next one", async (t) => {

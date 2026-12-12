@@ -10,9 +10,9 @@ import { JOB_CAPS, checkJobCreate, decide, jobsPolicyFromTenant } from "./docker
 const HERE = dirname(fileURLToPath(import.meta.url));
 const [FIXTURE] = JSON.parse(readFileSync(join(HERE, "docker-guard.jobs.fixture.json"), "utf8"));
 const clone = (x) => JSON.parse(JSON.stringify(x));
-const ROOT = "/srv/assistant/home/.local/state/assistant/assistant";
-const policy = jobsPolicyFromTenant({ id: "assistant" }, { image: "assistant-job:dev", workspacesRoot: `${ROOT}/workspaces`, jobsRoot: `${ROOT}/jobs` });
-const NAME = "assistant-job-assistant--0a1b2c3d4e5f";
+const ROOT = "/srv/vera/home/.local/state/vera/vera";
+const policy = jobsPolicyFromTenant({ id: "vera" }, { image: "vera-job:dev", workspacesRoot: `${ROOT}/workspaces`, jobsRoot: `${ROOT}/jobs` });
+const NAME = "vera-job-vera--0a1b2c3d4e5f";
 const PERSON = "65f0a1b2c3d4e5f6a7b8c9d0";
 const refused = (mutate, name = NAME) => {
   const body = clone(FIXTURE.body);
@@ -31,7 +31,7 @@ test("the job container exactly as the docker CLI sends it is allowed, through t
 
 test("a job never gets a network, a stdin, a capability, a device, a port, a host namespace or another security profile", () => {
   assert.match(refused((b) => { b.HostConfig.NetworkMode = "bridge"; }), /no network/);
-  assert.match(refused((b) => { b.HostConfig.NetworkMode = "assistant-agents"; }), /no network/);
+  assert.match(refused((b) => { b.HostConfig.NetworkMode = "vera-agents"; }), /no network/);
   assert.match(refused((b) => { b.HostConfig.NetworkMode = "host"; }), /no network/);
   assert.match(refused((b) => { b.NetworkingConfig = { EndpointsConfig: { bridge: {} } }; }), /no network/);
   assert.match(refused((b) => { b.HostConfig.Dns = ["10.0.0.1"]; }), /refused/);
@@ -53,7 +53,7 @@ test("a job never gets a network, a stdin, a capability, a device, a port, a hos
 
 test("a job runs the job image as 1000:1000, in a read-only root with one bounded tmpfs, and is removed when it ends", () => {
   assert.match(refused((b) => { b.Image = "alpine"; }), /job image/);
-  assert.match(refused((b) => { b.Image = "assistant-worker:dev"; }), /job image/);
+  assert.match(refused((b) => { b.Image = "vera-worker:dev"; }), /job image/);
   assert.match(refused((b) => { b.User = "0:0"; }), /1000:1000/);
   assert.match(refused((b) => { b.User = ""; }), /1000:1000/);
   assert.match(refused((b) => { b.Entrypoint = ["sh"]; }), /entrypoint/);
@@ -66,8 +66,8 @@ test("a job runs the job image as 1000:1000, in a read-only root with one bounde
   assert.match(refused((b) => { b.HostConfig.Init = false; }), /init/);
   assert.match(refused((b) => { b.HostConfig.RestartPolicy = { Name: "always", MaximumRetryCount: 0 }; }), /restart/);
   assert.match(refused((b) => { b.HostConfig.LogConfig = { Type: "syslog", Config: { "syslog-address": "tcp://x" } }; }), /log driver/);
-  assert.match(refused((b) => { b.Labels["com.assistant.agent"] = "true"; }), /one label/);
-  assert.match(refused((b) => { delete b.Labels["com.assistant.job"]; }), /one label/);
+  assert.match(refused((b) => { b.Labels["com.vera.agent"] = "true"; }), /one label/);
+  assert.match(refused((b) => { delete b.Labels["com.vera.job"]; }), /one label/);
   assert.match(refused((b) => { b.WorkingDir = "/"; }), /\/work/);
 });
 
@@ -86,25 +86,25 @@ test("the caps hold whatever the service asks: memory with no swap, CPU, process
 
 test("a job sees one person's files read-only and its own two directories, never another job's, another tenant's or the roots", () => {
   const binds = (b) => b.HostConfig.Binds;
-  assert.match(refused((b) => { binds(b)[0] = `${ROOT}/workspaces/assistant/${PERSON}:/work`; }), /read-only/);
-  assert.match(refused((b) => { binds(b)[0] = `${ROOT}/workspaces/assistant:/work:ro`; }), /one person's directory/);
+  assert.match(refused((b) => { binds(b)[0] = `${ROOT}/workspaces/vera/${PERSON}:/work`; }), /read-only/);
+  assert.match(refused((b) => { binds(b)[0] = `${ROOT}/workspaces/vera:/work:ro`; }), /one person's directory/);
   assert.match(refused((b) => { binds(b)[0] = `${ROOT}/workspaces/other/${PERSON}:/work:ro`; }), /one person's directory/);
-  assert.match(refused((b) => { binds(b)[0] = `${ROOT}/workspaces/assistant/${PERSON}/Dati:/work:ro`; }), /one person's directory/);
-  assert.match(refused((b) => { binds(b)[0] = `${ROOT}/workspaces/assistant/..:/work:ro`; }), /one person's directory/);
-  assert.match(refused((b) => { binds(b)[0] = `${ROOT}/workspaces/assistant/.hidden:/work:ro`; }), /one person's directory/);
-  assert.match(refused((b) => { binds(b)[0] = `${ROOT}/jobs/assistant/0a1b2c3d4e5f/out:/work:ro`; }), /one person's directory/);
-  assert.match(refused((b) => { binds(b)[1] = `${ROOT}/jobs/assistant/ffffffffffff/out:/out`; }), /this job's own directory/);
+  assert.match(refused((b) => { binds(b)[0] = `${ROOT}/workspaces/vera/${PERSON}/Dati:/work:ro`; }), /one person's directory/);
+  assert.match(refused((b) => { binds(b)[0] = `${ROOT}/workspaces/vera/..:/work:ro`; }), /one person's directory/);
+  assert.match(refused((b) => { binds(b)[0] = `${ROOT}/workspaces/vera/.hidden:/work:ro`; }), /one person's directory/);
+  assert.match(refused((b) => { binds(b)[0] = `${ROOT}/jobs/vera/0a1b2c3d4e5f/out:/work:ro`; }), /one person's directory/);
+  assert.match(refused((b) => { binds(b)[1] = `${ROOT}/jobs/vera/ffffffffffff/out:/out`; }), /this job's own directory/);
   assert.match(refused((b) => { binds(b)[1] = `${ROOT}/jobs/other/0a1b2c3d4e5f/out:/out`; }), /this job's own directory/);
-  assert.match(refused((b) => { binds(b)[1] = `${ROOT}/workspaces/assistant/${PERSON}:/out`; }), /this job's own directory/);
-  assert.match(refused((b) => { binds(b)[1] = `${ROOT}/jobs/assistant/0a1b2c3d4e5f/out:/out:ro`; }), /read-write/);
-  assert.match(refused((b) => { binds(b)[2] = `${ROOT}/jobs/assistant/0a1b2c3d4e5f/job:/job`; }), /read-only/);
-  assert.match(refused((b) => { binds(b)[2] = `${ROOT}/jobs/assistant/0a1b2c3d4e5f/job:/job:rw`; }), /read-only/);
+  assert.match(refused((b) => { binds(b)[1] = `${ROOT}/workspaces/vera/${PERSON}:/out`; }), /this job's own directory/);
+  assert.match(refused((b) => { binds(b)[1] = `${ROOT}/jobs/vera/0a1b2c3d4e5f/out:/out:ro`; }), /read-write/);
+  assert.match(refused((b) => { binds(b)[2] = `${ROOT}/jobs/vera/0a1b2c3d4e5f/job:/job`; }), /read-only/);
+  assert.match(refused((b) => { binds(b)[2] = `${ROOT}/jobs/vera/0a1b2c3d4e5f/job:/job:rw`; }), /read-only/);
   assert.match(refused((b) => { binds(b).push("/var/run/docker.sock:/var/run/docker.sock"); }), /exactly three/);
-  assert.match(refused((b) => { binds(b)[2] = `${ROOT}/jobs/assistant/0a1b2c3d4e5f/job:/etc:ro`; }), /once each/);
+  assert.match(refused((b) => { binds(b)[2] = `${ROOT}/jobs/vera/0a1b2c3d4e5f/job:/etc:ro`; }), /once each/);
   assert.match(refused((b) => { binds(b).pop(); }), /exactly three/);
   assert.match(refused((b) => { binds(b)[1] = binds(b)[0]; }), /once each/);
-  assert.match(refused((b) => { b.HostConfig.Mounts = [{ Type: "volume", Source: "assistant-agent-logins", Target: "/login" }]; }), /refused/);
-  assert.match(refused((b) => { b.HostConfig.VolumesFrom = ["assistant-api"]; }), /refused/);
+  assert.match(refused((b) => { b.HostConfig.Mounts = [{ Type: "volume", Source: "vera-agent-logins", Target: "/login" }]; }), /refused/);
+  assert.match(refused((b) => { b.HostConfig.VolumesFrom = ["vera-api"]; }), /refused/);
   assert.match(refused((b) => { b.Volumes = { "/data": {} }; }), /must be empty/);
 });
 
@@ -117,7 +117,7 @@ test("a job runs the script the service staged, with the environment names it is
   assert.match(refused((b) => { b.Cmd = ["python3", "/job/main.py", "x".repeat(4097)]; }), /one program/);
   assert.match(refused((b) => { b.Env.push("LD_PRELOAD=/x"); }), /LD_PRELOAD/);
   assert.match(refused((b) => { b.Env.push("PATH=/tmp"); }), /PATH/);
-  assert.match(refused((b) => { b.Env.push("ASSISTANT_TENANT_DIR=/x"); }), /ASSISTANT_TENANT_DIR/);
+  assert.match(refused((b) => { b.Env.push("VERA_TENANT_DIR=/x"); }), /VERA_TENANT_DIR/);
   assert.match(refused((b) => { b.Env.push("HTTPS_PROXY=http://10.0.0.1:3128"); }), /HTTPS_PROXY/);
   for (const ok of [["python3", "/job/main.py", "Dati/vendite-2026.csv"], ["bash", "/job/main.sh"]]) {
     const body = clone(FIXTURE.body);
@@ -135,29 +135,29 @@ test("a key the daemon reads as another, or one the CLI does not send, is refuse
 
 test("the verdict names only job containers: a name of another harness, a bad id, another image's inspect and the rest of the API are refused", () => {
   const create = (name, body = FIXTURE.body) => decide(policy, { method: "POST", path: "/v1.54/containers/create", query: new URLSearchParams(name === undefined ? {} : { name }), body });
-  for (const name of [undefined, "", "assistant-agent-assistant--lor-9-abc123", "assistant-job-other--0a1b2c3d4e5f", "assistant-job-assistant--0A1B2C3D4E5F", "assistant-job-assistant--0a1b2c3d4e5", "assistant-job-assistant--0a1b2c3d4e5f0", "assistant-job-assistant--../x"]) assert.equal(create(name).allow, false, String(name));
+  for (const name of [undefined, "", "vera-agent-vera--lor-9-abc123", "vera-job-other--0a1b2c3d4e5f", "vera-job-vera--0A1B2C3D4E5F", "vera-job-vera--0a1b2c3d4e5", "vera-job-vera--0a1b2c3d4e5f0", "vera-job-vera--../x"]) assert.equal(create(name).allow, false, String(name));
   // A body for another job id than the name's: its binds are that job's, not this container's.
   const other = clone(FIXTURE.body);
-  assert.equal(create("assistant-job-assistant--ffffffffffff", other).allow, false);
+  assert.equal(create("vera-job-vera--ffffffffffff", other).allow, false);
   const at = (method, path) => decide(policy, { method, path });
-  assert.equal(at("GET", "/v1.54/images/assistant-job:dev/json").allow, true);
+  assert.equal(at("GET", "/v1.54/images/vera-job:dev/json").allow, true);
   assert.equal(at("GET", "/v1.54/images/alpine/json").allow, false);
   assert.equal(at("GET", "/_ping").allow, true);
   for (const verb of ["json", "logs", "wait", "attach", "resize", "start", "stop", "kill"]) {
     const method = ["json", "logs"].includes(verb) ? "GET" : "POST";
     assert.equal(at(method, `/v1.54/containers/${NAME}/${verb}`).allow, true, verb);
-    assert.equal(at(method, `/v1.54/containers/assistant-agent-assistant--lor-9-abc123/${verb}`).allow, false, `${verb} on an agent's container`);
-    assert.equal(at(method, `/v1.54/containers/assistant-browser/${verb}`).allow, false, `${verb} on a browser's container`);
+    assert.equal(at(method, `/v1.54/containers/vera-agent-vera--lor-9-abc123/${verb}`).allow, false, `${verb} on an agent's container`);
+    assert.equal(at(method, `/v1.54/containers/vera-browser/${verb}`).allow, false, `${verb} on a browser's container`);
   }
   for (const [method, path] of [["GET", "/v1.54/containers/json"], ["POST", "/v1.54/containers/prune"], ["POST", `/v1.54/containers/${NAME}/exec`], ["GET", `/v1.54/containers/${NAME}/archive`], ["PUT", `/v1.54/containers/${NAME}/archive`], ["POST", `/v1.54/containers/${NAME}/update`], ["POST", "/v1.54/networks/create"], ["POST", "/v1.54/volumes/create"], ["POST", "/v1.54/images/create"], ["POST", "/v1.54/build"]]) assert.equal(at(method, path).allow, false, `${method} ${path}`);
 });
 
 test("the two roots cannot hold one another, so an output directory is never inside a person's files", () => {
-  const make = (workspacesRoot, jobsRoot) => () => jobsPolicyFromTenant({ id: "assistant" }, { image: "assistant-job:dev", workspacesRoot, jobsRoot });
+  const make = (workspacesRoot, jobsRoot) => () => jobsPolicyFromTenant({ id: "vera" }, { image: "vera-job:dev", workspacesRoot, jobsRoot });
   assert.throws(make("/srv/state/files", "/srv/state/files/jobs"), /must not hold one another/);
   assert.throws(make("/srv/state/jobs/files", "/srv/state/jobs"), /must not hold one another/);
   assert.throws(make("/srv/state/files", "/srv/state/files/"), /must not hold one another/);
   assert.throws(make("/", "/srv/state/jobs"), /absolute directory/);
   assert.throws(make("srv/state/files", "/srv/state/jobs"), /absolute directory/);
-  assert.throws(() => jobsPolicyFromTenant({ id: "assistant" }, { image: "assistant-job:dev" }), /needs ASSISTANT_JOB_IMAGE/);
+  assert.throws(() => jobsPolicyFromTenant({ id: "vera" }, { image: "vera-job:dev" }), /needs VERA_JOB_IMAGE/);
 });

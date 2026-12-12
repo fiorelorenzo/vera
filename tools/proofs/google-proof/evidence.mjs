@@ -20,7 +20,7 @@ const read = (file) => (existsSync(file) ? readFileSync(file, "utf8") : "");
 const occurrences = (text, needle) => (needle === "" ? 0 : text.split(needle).length - 1);
 const mode = (path) => (statSync(path).mode & 0o777).toString(8);
 
-const { values } = parseArgs({ options: { root: { type: "string" }, tenant: { type: "string", default: "assistant" } } });
+const { values } = parseArgs({ options: { root: { type: "string" }, tenant: { type: "string", default: "vera" } } });
 const L = layoutFor(values.root, values.tenant);
 const problems = [];
 const expect = (place, count, why = "must be 0") => {
@@ -73,10 +73,10 @@ for (const c of inspected) {
 }
 expect(`Path, Args, Cmd, Entrypoint, labels and binds of ${inspected.length} containers`, commandHits);
 expect(`Env of those containers other than the stand-in's (${envHits.join("; ") || "none holds one"})`, envHits.length);
-const gws = inspected.find((c) => c.Name.replace(/^\//, "") === "assistant-gws-accounts");
+const gws = inspected.find((c) => c.Name.replace(/^\//, "") === "vera-gws-accounts");
 need(Boolean(gws), "the Google accounts' container is among them");
 info("the Google accounts' container: its Env, as the engine keeps it", (gws?.Config?.Env ?? []).length, `${(gws?.Config?.Env ?? []).map((e) => e.split("=")[0]).join(", ")}: no client id or secret among them`);
-info("its label com.assistant.gws-accounts", 1, `${gws?.Config?.Labels?.["com.assistant.gws-accounts"]}: the digest of the accounts and their client files, a hash`);
+info("its label com.vera.gws-accounts", 1, `${gws?.Config?.Labels?.["com.vera.gws-accounts"]}: the digest of the accounts and their client files, a hash`);
 
 // ---- docker logs ---------------------------------------------------------------------------------------------------------------------
 log("\ndocker logs:");
@@ -89,10 +89,10 @@ for (const f of logFiles) {
   if (name === STUB_CONTAINER) continue;
   const hits = hitsIn(read(join(logsDir, f)));
   logHits += hits.size;
-  if (/^assistant-(settings|librechat|gws-accounts)$/.test(name)) perLog.push(`${name}: ${hitsLine(hits)}`);
+  if (/^vera-(settings|librechat|gws-accounts)$/.test(name)) perLog.push(`${name}: ${hitsLine(hits)}`);
 }
 expect(`docker logs of ${logFiles.length - 1} containers, the stand-in's excepted (${perLog.join("; ")})`, logHits);
-const gwsLog = read(`${logsDir}/assistant-gws-accounts.log`);
+const gwsLog = read(`${logsDir}/vera-gws-accounts.log`);
 info("the Google accounts' log: lines of the redirect hand-over (`GET /oauth2callback?...`)", occurrences(gwsLog, "/oauth2callback?"), "uvicorn's access log is off (FASTMCP_LOG_LEVEL=WARNING in compose.yml): the request line carries the code");
 need(occurrences(gwsLog, "/oauth2callback?") === 0, "no request line of the redirect hand-over is in the Google accounts' log");
 const prefixes = [...secrets].filter(([, c]) => c === "state").filter(([s]) => gwsLog.includes(s.slice(0, 8))).length;
@@ -119,7 +119,7 @@ log(`        subjects: ${history.split("\n").filter((l) => /^[0-9a-f]{40} /.test
 // ---- the files of the install ---------------------------------------------------------------------------------------------------------
 log("\nevery file of the install root (the tenant and its credentials, the rendered state, the services' state, the Google accounts' stores), read once:");
 const compose = read(`${L.state}/compose.env`);
-const dataDir = /^ASSISTANT_DATA=(.*)$/m.exec(compose)?.[1]?.trim() ?? "";
+const dataDir = /^VERA_DATA=(.*)$/m.exec(compose)?.[1]?.trim() ?? "";
 const PRUNE = new Set(["node_modules", ".git", "overlay", "build", ".cache", "mongo", "mongodb", "meili", "meilisearch", "db"]);
 const MAX_BYTES = 8 * 1024 * 1024;
 const files = [];
@@ -146,8 +146,8 @@ log(`  ${swept.length} files under ${[L.svcHome, L.home].map((d) => d.replace(L.
 const tenant = values.tenant;
 const rel = (path) => relative(L.root, path);
 const DESIGN = [
-  [new RegExp(`^admin/\\.config/assistant/credentials/${tenant}/${FIRST.clientFile}$`), ["client secret (main)"], "the client file of the account added by hand: a plain file a person put there, 0600, as before this change"],
-  [new RegExp(`^admin/\\.local/state/assistant/${tenant}/svc/gws-accounts/credentials/${tenant}/(${FIRST.clientFile}|${SECOND.clientFile})$`), ["client secret (main)", "client secret (work)"], "the copy only the Google accounts' container is given (read-only mount), opened from the vault by the render, 0600"],
+  [new RegExp(`^admin/\\.config/vera/credentials/${tenant}/${FIRST.clientFile}$`), ["client secret (main)"], "the client file of the account added by hand: a plain file a person put there, 0600, as before this change"],
+  [new RegExp(`^admin/\\.local/state/vera/${tenant}/svc/gws-accounts/credentials/${tenant}/(${FIRST.clientFile}|${SECOND.clientFile})$`), ["client secret (main)", "client secret (work)"], "the copy only the Google accounts' container is given (read-only mount), opened from the vault by the render, 0600"],
   [/gws-accounts\/gws-(main|work)\/credentials\/[^/]+@[^/]+\.json$/, ["client secret (main)", "client secret (work)", "access token", "refresh token"], "the account's own sign-in, which the Google Workspace server keeps (0600): its tokens, with the client they were issued to"],
   [/gws-accounts\/gws-(main|work)\/credentials\/oauth_states\.json$/, ["PKCE verifier", "state"], "a sign-in that was started and not finished (refused consent, a cancelled one): the server keeps its state and verifier until they expire (ten minutes)"],
 ];
@@ -178,7 +178,7 @@ for (const [path, { hits, design, outside, mode: m }] of [...byPlace].sort()) {
     const pinned = { "gws-main": FIRST.email, "gws-work": SECOND.email }[/gws-accounts\/(gws-(?:main|work))\//.exec(path)?.[1]];
     const address = /credentials\/([^/]+@[^/]+)\.json$/.exec(path)?.[1];
     const stray = address !== undefined && pinned !== undefined && address !== pinned;
-    info(path.replace(/^admin\/\.local\/state\/assistant\/[^/]+\//, "<state>/"), hits.size, `${stray ? `NOT the pinned address (${pinned}): the sign-in of another Google account that the wrong-account attempt left in the store; by design of the server, ` : "by design, "}mode ${m}: ${design[2]}; holds ${hitsLine(hits)}`);
+    info(path.replace(/^admin\/\.local\/state\/vera\/[^/]+\//, "<state>/"), hits.size, `${stray ? `NOT the pinned address (${pinned}): the sign-in of another Google account that the wrong-account attempt left in the store; by design of the server, ` : "by design, "}mode ${m}: ${design[2]}; holds ${hitsLine(hits)}`);
   }
   else expect(path, outside.length, `holds ${outside.join(", ")}: not a place the design gives it`);
 }
@@ -202,7 +202,7 @@ for (const [p, v] of byPlace) if (/svc\/gws-accounts\/credentials/.test(p)) need
 const sealedPath = join(L.credentialDir, SECOND.clientFile);
 const sealed = read(sealedPath);
 info(`the vault's file for the wizard's client (${existsSync(sealedPath) ? `${sealed.length} bytes, begins "${sealed.slice(0, 19)}", mode ${mode(sealedPath)}` : "missing"})`, hitsIn(sealed).size, "sealed: it must not hold either part of the client in the clear");
-need(existsSync(sealedPath) && sealed.startsWith("assistant-vault:v2:") && hitsIn(sealed).size === 0, "the file under the credentials root is a vault envelope");
+need(existsSync(sealedPath) && sealed.startsWith("vera-vault:v2:") && hitsIn(sealed).size === 0, "the file under the credentials root is a vault envelope");
 
 // ---- the Google processes' own environment --------------------------------------------------------------------------------------------
 log("\nthe environment of each process of the Google accounts' container (read inside it with its own user, the secret given on stdin):");

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs the assistant on a machine that has nothing but Docker (LOR-641, docs/install.md).
+# Installs Vera on a machine that has nothing but Docker (LOR-641, docs/install.md).
 #
 #   ./install.sh --registry ghcr.io/<owner> --head-image <ref> [installer options]
 #   ./install.sh --source <checkout of this repository> --head-image <ref> [installer options]
@@ -12,25 +12,25 @@
 #
 # This script does the three things that cannot be done from inside a container: it gets the two product
 # images (pulled from a registry, or built from a checkout), it gives the install root to the user the services
-# run as (uid 1000), and it starts the installer, `assistant install`, in a container of its own with the
+# run as (uid 1000), and it starts the installer, `veractl install`, in a container of its own with the
 # Docker socket and the root mounted at the paths they have on the host. The installer asks for the rest
 # (the domain, how the head is reached, the model, the first admin); everything it asks it also takes as an
 # option, and a secret only ever from the environment or a file, never from an argument:
 #
-#   ANTHROPIC_API_KEY  TUNNEL_TOKEN  ASSISTANT_ADMIN_PASSWORD   (names; values are not echoed here;
+#   ANTHROPIC_API_KEY  TUNNEL_TOKEN  VERA_ADMIN_PASSWORD   (names; values are not echoed here;
 #   none is required)
 #
-# Options of this script (the rest, up to the end, go to the installer: `assistant install --help`):
-#   --root <dir>        where the box keeps its files (default /srv/assistant)
-#   --registry <prefix> pull <prefix>/assistant-services and <prefix>/assistant-worker (default: $ASSISTANT_REGISTRY);
+# Options of this script (the rest, up to the end, go to the installer: `veractl install --help`):
+#   --root <dir>        where the box keeps its files (default /srv/vera)
+#   --registry <prefix> pull <prefix>/vera-services and <prefix>/vera-worker (default: $VERA_REGISTRY);
 #                       with neither a registry nor --source, the images must already be on the machine (docker load)
 #   --version <tag>     the image tag to pull or to build (default: latest)
-#   --release <version> install a release: `<registry>/assistant-release:<version>` names the head, services, worker and browser images by digest (published by
+#   --release <version> install a release: `<registry>/vera-release:<version>` names the head, services, worker and browser images by digest (published by
 #                       `node deploy/install/release.mjs publish`), and the installation records it as the version it runs. Needs a registry
 #   --source <dir>      build the images from this checkout instead of pulling them
-#   --head-image <ref>  the base image the head is built from (default: $ASSISTANT_HEAD_IMAGE)
+#   --head-image <ref>  the base image the head is built from (default: $VERA_HEAD_IMAGE)
 #
-# A private registry (a GHCR package is private until its owner publishes it): set ASSISTANT_REGISTRY_USER and ASSISTANT_REGISTRY_TOKEN
+# A private registry (a GHCR package is private until its owner publishes it): set VERA_REGISTRY_USER and VERA_REGISTRY_TOKEN
 # (a token that may read packages); the script logs in with the token on stdin before it pulls. The head's base image is pulled
 # by the installer itself with the same login, from `--head-image` (`<registry>/librechat:<base tag>`, which
 # `deploy/fork/base-image.mjs --push` publishes).
@@ -38,12 +38,12 @@
 # Needs: a running Docker engine reachable on its default socket, and the right to use it. Nothing else.
 set -eu
 
-ROOT="${ASSISTANT_ROOT:-/srv/assistant}"
-REGISTRY="${ASSISTANT_REGISTRY:-}"
+ROOT="${VERA_ROOT:-/srv/vera}"
+REGISTRY="${VERA_REGISTRY:-}"
 VERSION="latest"
 RELEASE=""
 SOURCE=""
-HEAD_IMAGE="${ASSISTANT_HEAD_IMAGE:-}"
+HEAD_IMAGE="${VERA_HEAD_IMAGE:-}"
 
 die() { echo "install: $*" >&2; exit 1; }
 
@@ -81,31 +81,31 @@ DOCKER_GID="$(stat -c %g /var/run/docker.sock)"
 # container is given, read-only, so that it can pull the head and browser images with the login too. Nothing is written to the
 # user's own ~/.docker.
 DOCKER_CONFIG_MOUNT=""
-if [ -n "$REGISTRY" ] && [ -n "${ASSISTANT_REGISTRY_USER:-}" ] && [ -n "${ASSISTANT_REGISTRY_TOKEN:-}" ]; then
+if [ -n "$REGISTRY" ] && [ -n "${VERA_REGISTRY_USER:-}" ] && [ -n "${VERA_REGISTRY_TOKEN:-}" ]; then
   # A private parent (0700, mktemp's own) holds the config directory: nobody else on this machine can walk to the file, and the installer container, which the
   # daemon starts and which sees only the inner directory, can read it as uid 1000 (0711 and 0644 inside).
   LOGIN_PARENT="$(mktemp -d)"
   trap 'rm -rf "$LOGIN_PARENT"' EXIT INT TERM
   LOGIN_DIR="$LOGIN_PARENT/docker"
   mkdir "$LOGIN_DIR"
-  printf '%s' "$ASSISTANT_REGISTRY_TOKEN" | DOCKER_CONFIG="$LOGIN_DIR" docker login "${REGISTRY%%/*}" -u "$ASSISTANT_REGISTRY_USER" --password-stdin >/dev/null
+  printf '%s' "$VERA_REGISTRY_TOKEN" | DOCKER_CONFIG="$LOGIN_DIR" docker login "${REGISTRY%%/*}" -u "$VERA_REGISTRY_USER" --password-stdin >/dev/null
   chmod 0711 "$LOGIN_DIR"
   chmod 0644 "$LOGIN_DIR"/config.json
   export DOCKER_CONFIG="$LOGIN_DIR"
   DOCKER_CONFIG_MOUNT="-v $LOGIN_DIR:/run/install-docker-config:ro -e DOCKER_CONFIG=/run/install-docker-config"
 fi
 
-SERVICES_IMAGE="assistant-services:$VERSION"
-WORKER_IMAGE="assistant-worker:$VERSION"
+SERVICES_IMAGE="vera-services:$VERSION"
+WORKER_IMAGE="vera-worker:$VERSION"
 BROWSER_REF=""
-INSTALL_ENV="$ROOT/admin/.config/assistant/install.env"
+INSTALL_ENV="$ROOT/admin/.config/vera/install.env"
 case "$SUB" in
   version|update|rollback)
-    # An installation that exists runs these in its own services image (`assistant update` pulls the release's images itself, with the login the installer kept).
+    # An installation that exists runs these in its own services image (`veractl update` pulls the release's images itself, with the login the installer kept).
     [ -f "$INSTALL_ENV" ] || die "$SUB: no installation under $ROOT (no $INSTALL_ENV)"
-    SERVICES_IMAGE="$(sed -n 's/^ASSISTANT_SERVICES_IMAGE=//p' "$INSTALL_ENV" | tail -n 1)"
-    WORKER_IMAGE="$(sed -n 's/^ASSISTANT_WORKER_IMAGE=//p' "$INSTALL_ENV" | tail -n 1)"
-    [ -n "$SERVICES_IMAGE" ] || die "$SUB: $INSTALL_ENV names no ASSISTANT_SERVICES_IMAGE"
+    SERVICES_IMAGE="$(sed -n 's/^VERA_SERVICES_IMAGE=//p' "$INSTALL_ENV" | tail -n 1)"
+    WORKER_IMAGE="$(sed -n 's/^VERA_WORKER_IMAGE=//p' "$INSTALL_ENV" | tail -n 1)"
+    [ -n "$SERVICES_IMAGE" ] || die "$SUB: $INSTALL_ENV names no VERA_SERVICES_IMAGE"
     docker image inspect "$SERVICES_IMAGE" >/dev/null 2>&1 || die "$SUB: the installation's services image $SERVICES_IMAGE is not on this machine"
     ;;
   *)
@@ -116,13 +116,13 @@ if [ -n "$SOURCE" ]; then
   docker build -f "$SOURCE/deploy/install/Dockerfile" --target worker -t "$WORKER_IMAGE" "$SOURCE"
 elif [ -n "$RELEASE" ]; then
   # A release (LOR-779): one small image of labels names the head, services, worker and browser images, each by digest. What runs is those digests, and the installation
-  # records the version, so `assistant update` knows what it is updating from.
-  [ -n "$REGISTRY" ] || die "--release needs --registry <prefix> (or ASSISTANT_REGISTRY)"
+  # records the version, so `veractl update` knows what it is updating from.
+  [ -n "$REGISTRY" ] || die "--release needs --registry <prefix> (or VERA_REGISTRY)"
   REGISTRY="${REGISTRY%/}"
   echo "reading release $RELEASE from $REGISTRY ..."
-  docker pull "$REGISTRY/assistant-release:$RELEASE" >/dev/null || die "there is no release $RELEASE in $REGISTRY, or the login may not read it"
+  docker pull "$REGISTRY/vera-release:$RELEASE" >/dev/null || die "there is no release $RELEASE in $REGISTRY, or the login may not read it"
   release_label() {
-    value="$(docker image inspect --format "{{ index .Config.Labels \"com.assistant.release.$1\" }}" "$REGISTRY/assistant-release:$RELEASE")"
+    value="$(docker image inspect --format "{{ index .Config.Labels \"com.vera.release.$1\" }}" "$REGISTRY/vera-release:$RELEASE")"
     [ "$value" != "<no value>" ] || value=""
     printf '%s' "$value"
   }
@@ -141,19 +141,19 @@ elif [ -n "$RELEASE" ]; then
 elif [ -z "$REGISTRY" ]; then
   # No registry: the images must already be here (an air-gapped machine: `docker load` them first).
   docker image inspect "$SERVICES_IMAGE" "$WORKER_IMAGE" >/dev/null 2>&1 \
-    || die "no registry and no $SERVICES_IMAGE / $WORKER_IMAGE here: pass --registry <prefix> (or set ASSISTANT_REGISTRY), --source <checkout> to build them, or docker load them first"
+    || die "no registry and no $SERVICES_IMAGE / $WORKER_IMAGE here: pass --registry <prefix> (or set VERA_REGISTRY), --source <checkout> to build them, or docker load them first"
   echo "using $SERVICES_IMAGE and $WORKER_IMAGE, already on this machine"
 else
   REGISTRY="${REGISTRY%/}"
-  for name in assistant-services assistant-worker; do
+  for name in vera-services vera-worker; do
     echo "pulling $REGISTRY/$name:$VERSION ..."
     docker pull "$REGISTRY/$name:$VERSION"
     docker tag "$REGISTRY/$name:$VERSION" "$name:$VERSION"
   done
   # What the project runs is the digest of what was pulled, not the tag: a tag can move under a running install. The digest is recorded in
   # install.env by the installer, so a later `up` and the Settings service run exactly these bytes.
-  SERVICES_IMAGE="$(docker image inspect --format '{{index .RepoDigests 0}}' "$REGISTRY/assistant-services:$VERSION")"
-  WORKER_IMAGE="$(docker image inspect --format '{{index .RepoDigests 0}}' "$REGISTRY/assistant-worker:$VERSION")"
+  SERVICES_IMAGE="$(docker image inspect --format '{{index .RepoDigests 0}}' "$REGISTRY/vera-services:$VERSION")"
+  WORKER_IMAGE="$(docker image inspect --format '{{index .RepoDigests 0}}' "$REGISTRY/vera-worker:$VERSION")"
 fi
     ;;
 esac
@@ -226,7 +226,7 @@ if [ -t 0 ] && [ -t 1 ]; then TTY="-it"; elif [ -t 0 ]; then TTY="-i"; fi
 
 # The names of the secrets are passed through by name: the value never appears on a command line.
 PASS=""
-for name in ANTHROPIC_API_KEY TUNNEL_TOKEN ASSISTANT_ADMIN_PASSWORD ASSISTANT_BACKUP_PASSPHRASE ASSISTANT_REGISTRY_USER ASSISTANT_REGISTRY_TOKEN; do
+for name in ANTHROPIC_API_KEY TUNNEL_TOKEN VERA_ADMIN_PASSWORD VERA_BACKUP_PASSPHRASE VERA_REGISTRY_USER VERA_REGISTRY_TOKEN; do
   eval "set_p=\${$name+x}"
   [ -z "$set_p" ] || PASS="$PASS -e $name"
 done
@@ -235,10 +235,10 @@ done
 # Not `exec`: this shell has to be here when the installer ends, for the trap that removes the registry login.
 docker run --rm $TTY --network host $DOCKER_CONFIG_MOUNT --user 1000:1000 --group-add "$DOCKER_GID" \
   -v "$ROOT:$ROOT" -v /var/run/docker.sock:/var/run/docker.sock $MOUNTS \
-  -e HOME="$ROOT/admin" -e ASSISTANT_SVC_HOME="$ROOT/home" -e ASSISTANT_ROOT="$ROOT" -e ASSISTANT_REPO_ROOT="$ROOT/product" \
-  -e ASSISTANT_SERVICES_IMAGE="$SERVICES_IMAGE" -e ASSISTANT_WORKER_IMAGE="$WORKER_IMAGE" \
-  -e DOCKER_GID="$DOCKER_GID" ${REGISTRY:+-e ASSISTANT_REGISTRY="$REGISTRY"} ${HEAD_IMAGE:+-e ASSISTANT_HEAD_IMAGE="$HEAD_IMAGE"} \
-  ${RELEASE:+-e ASSISTANT_RELEASE_VERSION="$RELEASE"} ${BROWSER_REF:+-e ASSISTANT_BROWSER_IMAGE_REF="$BROWSER_REF"} $PASS \
-  "$SERVICES_IMAGE" node src/cli/bin/assistant.mjs "$SUB" --root "$ROOT" "$@"
+  -e HOME="$ROOT/admin" -e VERA_SVC_HOME="$ROOT/home" -e VERA_ROOT="$ROOT" -e VERA_REPO_ROOT="$ROOT/product" \
+  -e VERA_SERVICES_IMAGE="$SERVICES_IMAGE" -e VERA_WORKER_IMAGE="$WORKER_IMAGE" \
+  -e DOCKER_GID="$DOCKER_GID" ${REGISTRY:+-e VERA_REGISTRY="$REGISTRY"} ${HEAD_IMAGE:+-e VERA_HEAD_IMAGE="$HEAD_IMAGE"} \
+  ${RELEASE:+-e VERA_RELEASE_VERSION="$RELEASE"} ${BROWSER_REF:+-e VERA_BROWSER_IMAGE_REF="$BROWSER_REF"} $PASS \
+  "$SERVICES_IMAGE" node src/cli/bin/veractl.mjs "$SUB" --root "$ROOT" "$@"
 status=$?
 exit "$status"

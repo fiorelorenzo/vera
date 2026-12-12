@@ -224,7 +224,7 @@ async function settings(L, tenantId, { call: what, to }) {
 const STEPS = { baseline, conversation, loop, stream, "task-start": taskStart, "task-wait": taskWait, settings };
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { root: { type: "string" }, tenant: { type: "string", default: "assistant" }, to: { type: "string" }, id: { type: "string" } } });
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { root: { type: "string" }, tenant: { type: "string", default: "vera" }, to: { type: "string" }, id: { type: "string" } } });
   const step = STEPS[positionals[0]];
   if (!step || !values.root) {
     process.stderr.write(`usage: update-steps.mjs <${Object.keys(STEPS).join("|")}> --root <dir> [--tenant <id>] [--to <version>] [--id <id>]\n`);

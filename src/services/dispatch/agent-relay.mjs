@@ -32,7 +32,7 @@ const MAX_BODY = 64 * 1024 * 1024;
 
 const HOP_BY_HOP = new Set(["connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade"]);
 /** What is the relay's to set, never the agent's to pass on: its own token (in any of the places a client puts a key), an identity header (the relay's to sign, for Settings alone), the address it was sent to, and the body's framing. */
-const NOT_FORWARDED = new Set(["host", "authorization", "x-api-key", "api-key", "x-assistant-identity", "content-length", "content-encoding", "cookie", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "forwarded", ...HOP_BY_HOP]);
+const NOT_FORWARDED = new Set(["host", "authorization", "x-api-key", "api-key", "x-vera-identity", "content-length", "content-encoding", "cookie", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "forwarded", ...HOP_BY_HOP]);
 
 /** The key an agent presented: Claude Code sends a bearer for an auth token and `x-api-key` for an API key, OpenAI's clients a bearer, omp both. */
 function presentedKey(headers) {

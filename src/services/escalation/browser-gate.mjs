@@ -2,7 +2,7 @@
 // LOR-240: the classifier behind the confirmation gate for an irreversible or money-moving action
 // taken through a logged-in browser profile.
 //
-// "That rule exists already and the assistant cannot ask it of itself" is the whole problem
+// "That rule exists already and Vera cannot ask it of itself" is the whole problem
 // this file solves: the model can be told to confirm before clicking a payout button, and it
 // can also be the thing that clicks the payout button, so a rule that only lives in a system
 // prompt is not a control (skill://moving-work-out-of-the-model: "a prompt-only gate is not a

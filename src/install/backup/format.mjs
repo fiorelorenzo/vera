@@ -51,7 +51,7 @@ export function parseKeyText(text) {
 }
 
 /** A short public name for a key, to tell two keys apart without showing either. */
-export const keyFingerprint = (key) => createHash("sha256").update("assistant-backup-key:").update(key).digest("hex").slice(0, 8);
+export const keyFingerprint = (key) => createHash("sha256").update("vera-backup-key:").update(key).digest("hex").slice(0, 8);
 
 const scryptAsync = (passphrase, salt, { N, r, p }) =>
   new Promise((resolve, reject) => scrypt(passphrase.normalize("NFKC"), salt, 32, { N, r, p, maxmem: 160 * N * r }, (err, key) => (err ? reject(err) : resolve(key))));

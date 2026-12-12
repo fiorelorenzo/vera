@@ -1,6 +1,6 @@
 // What the repos the tenant offers are, one line each (LOR-490). `dispatch_repo_task` takes a repo name the
 // model already has, so a job that an existing repo already automates (a Buffer post, a blog
-// article) stayed invisible to the assistant until the owner named the repo. This is the read half: the names
+// article) stayed invisible to Vera until the owner named the repo. This is the read half: the names
 // the harness lists, each with the sentence its own `AGENTS.md` gives for what the repo is, never a
 // description kept anywhere else that could drift from the repo.
 //

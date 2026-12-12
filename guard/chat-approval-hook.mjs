@@ -9,8 +9,8 @@
 //   options  { gateUrl, servers }  the escalation service's `/browser-gate` base and, per browser
 //                                  mount, the CDP port of its Chrome (from its `--browserUrl`)
 //   context  { userId, userEmail, conversationId, ... }  what the head knows about the run. `userEmail` is the
-//                                  signed-in user's address (LOR-637): with it and `ASSISTANT_IDENTITY_KEY` the
-//                                  hook signs who is asking (`x-assistant-identity`, aud `escalation`), which
+//                                  signed-in user's address (LOR-637): with it and `VERA_IDENTITY_KEY` the
+//                                  hook signs who is asking (`x-vera-identity`, aud `escalation`), which
 //                                  an installation with several users demands; without it no header is sent
 //   input    { toolName, toolInput, toolUseId, ... }  one call about to run
 //
@@ -82,7 +82,7 @@ export function buildHook(options = {}, { fetch: doFetch = globalThis.fetch, env
       const key = env.BROWSER_GATE_KEY;
       if (!key) return refuse("the head has no key for the escalation service");
       if (!Number.isInteger(cdpPort)) return refuse(`no debugging port is known for ${named.server}`);
-      const identity = identityHeaderFor({ uid: context?.userId, email: context?.userEmail, aud: "escalation" }, env.ASSISTANT_IDENTITY_KEY);
+      const identity = identityHeaderFor({ uid: context?.userId, email: context?.userEmail, aud: "escalation" }, env.VERA_IDENTITY_KEY);
 
       const res = await doFetch(`${gateUrl}/preflight`, {
         method: "POST",

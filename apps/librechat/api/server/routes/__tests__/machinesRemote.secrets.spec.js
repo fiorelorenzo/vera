@@ -65,7 +65,7 @@ beforeAll(async () => {
     req.on('data', (chunk) => chunks.push(chunk));
     req.on('end', () => {
       const text = Buffer.concat(chunks).toString('utf8');
-      const claims = claimsOf(req.headers['x-assistant-identity'] ?? 'v1.e30.x');
+      const claims = claimsOf(req.headers['x-vera-identity'] ?? 'v1.e30.x');
       seen.push({
         method: req.method,
         url: req.url,
@@ -85,7 +85,7 @@ beforeAll(async () => {
   const port = await listen(settings);
   process.env.TENANT_SETTINGS_URL = `http://127.0.0.1:${port}`;
   process.env.TENANT_SETTINGS_API_KEY = SETTINGS_KEY;
-  process.env.ASSISTANT_IDENTITY_KEY = IDENTITY_KEY;
+  process.env.VERA_IDENTITY_KEY = IDENTITY_KEY;
   const app = express();
   app.use('/api/machines/remote', machinesRemote);
   head = http.createServer(app);

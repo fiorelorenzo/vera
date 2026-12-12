@@ -1,4 +1,4 @@
-// LOR-766: the servers an install hosts. What the tenant file may say about them, what `assistant render` writes for them, and that `deploy/compose/compose.yml` and the
+// LOR-766: the servers an install hosts. What the tenant file may say about them, what `veractl render` writes for them, and that `deploy/compose/compose.yml` and the
 // service table (`HOSTED_CONTAINERS` in service-spec.mjs) say the same about each container.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -240,8 +240,8 @@ test("the accounts' container runs the image `gws` runs, mounts the product's gu
   assert.equal(service.image, compose.services.gws.image, "one pin for both: the tag and the digest move together");
   const volumes = service.volumes.map(String);
   assert.ok(volumes.some((v) => v.endsWith("/sidecars/gws:/opt/gws:ro")));
-  assert.ok(volumes.some((v) => v.endsWith("/svc/gws-accounts/credentials:/run/assistant/credentials:ro")));
-  assert.ok(!volumes.some((v) => /ASSISTANT_HOME|ASSISTANT_CLIENTS_DIR|ASSISTANT_CONFIG_HOME|docker\.sock/.test(v)), volumes.join(" "));
+  assert.ok(volumes.some((v) => v.endsWith("/svc/gws-accounts/credentials:/run/vera/credentials:ro")));
+  assert.ok(!volumes.some((v) => /VERA_HOME|VERA_CLIENTS_DIR|VERA_CONFIG_HOME|docker\.sock/.test(v)), volumes.join(" "));
   assert.ok(!(service.env_file ?? []).length, "no secrets.env: the OAuth client files are its own copy");
   assert.equal(service.user, "1000:1000");
 });
@@ -259,7 +259,7 @@ test("the Telegram server is on a network of its own and publishes nothing: the 
   assert.ok(mcp.volumes.map(String).some((v) => v.endsWith("/telegram/accounts.json:/etc/telegram/accounts.json:ro")));
   assert.ok(mcp.volumes.includes("telegram-data:/app/data"));
   assert.ok(!(mcp.environment ?? []).some((v) => /^TELEGRAM_SESSION_NAME=|^MCP_PORT=/.test(v)), "the session and the port are each account's, set by the supervisor");
-  assert.equal(compose.services["telegram-gate"].labels["com.assistant.telegram-gate"], "${ASSISTANT_TELEGRAM_GATE_DIGEST:-none}");
+  assert.equal(compose.services["telegram-gate"].labels["com.vera.telegram-gate"], "${VERA_TELEGRAM_GATE_DIGEST:-none}");
   // The sign-in container (LOR-782): the server's own network, image, volume and user, idle, naming the person's session on each command and holding no bearer of its own.
   const login = compose.services["telegram-login"];
   assert.deepEqual(login.networks, ["telegram"]);
@@ -309,8 +309,8 @@ test("a Telegram server that names a second bearer file lets that bearer through
 
 test("a client file made from Settings is sealed under its own name and opened for the container's copy alone, and the container's digest moves with the accounts and their files (LOR-800)", () => {
   const dir = mkdtempSync(join(tmpdir(), "render-hosted-vault-"));
-  const was = process.env.ASSISTANT_VAULT_KEY_FILE;
-  process.env.ASSISTANT_VAULT_KEY_FILE = join(dir, "vault.key");
+  const was = process.env.VERA_VAULT_KEY_FILE;
+  process.env.VERA_VAULT_KEY_FILE = join(dir, "vault.key");
   try {
     const file = "google-client-gws-work.secret";
     const tenant = hostedTenant((t) => { t.servers.find((s) => s.name === "gws-work").hosted.clientFile = file; });
@@ -341,12 +341,12 @@ test("a client file made from Settings is sealed under its own name and opened f
     const added = digest();
     assert.notEqual(added, replaced, "an account added moves the digest, though its file is not there yet");
     const lines = composeProfileLines(tenant, { home: join(dir, "home"), tenantDir: join(dir, "tenant"), clientsDir: clients, env: {}, values: serviceValues(tenant, { repo: dir, home: join(dir, "home"), tenantDir: join(dir, "tenant"), clientsDir: clients, installEnv: join(dir, "install.env") }) }).lines;
-    assert.ok(lines.includes(`ASSISTANT_GWS_ACCOUNTS_DIGEST=${added}`));
+    assert.ok(lines.includes(`VERA_GWS_ACCOUNTS_DIGEST=${added}`));
     const composeFile = readFileSync(new URL("../../deploy/compose/compose.yml", import.meta.url), "utf8");
-    assert.match(composeFile, /com\.assistant\.gws-accounts: \$\{ASSISTANT_GWS_ACCOUNTS_DIGEST:-none\}/, "compose.yml labels the container with it, so `up -d` recreates it");
+    assert.match(composeFile, /com\.vera\.gws-accounts: \$\{VERA_GWS_ACCOUNTS_DIGEST:-none\}/, "compose.yml labels the container with it, so `up -d` recreates it");
   } finally {
-    if (was === undefined) delete process.env.ASSISTANT_VAULT_KEY_FILE;
-    else process.env.ASSISTANT_VAULT_KEY_FILE = was;
+    if (was === undefined) delete process.env.VERA_VAULT_KEY_FILE;
+    else process.env.VERA_VAULT_KEY_FILE = was;
     rmSync(dir, { recursive: true, force: true });
   }
 });

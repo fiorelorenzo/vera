@@ -76,7 +76,7 @@ test("a refused bearer becomes a JSON-RPC error that names the fix, not a hang",
   const reply = await c.send({ jsonrpc: "2.0", id: 9, method: "tools/list" });
   c.close();
   s.close();
-  assert.match(reply.error.message, /refused the bearer.*assistant browser token/);
+  assert.match(reply.error.message, /refused the bearer.*veractl browser token/);
 });
 
 test("a refused connection asks the broker to start the instance, once, then retries", async () => {

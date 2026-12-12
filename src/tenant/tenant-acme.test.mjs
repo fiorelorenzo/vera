@@ -21,7 +21,7 @@ import { renderAvatars } from "../render/brand/render-avatars.mjs";
 import { renderBrand } from "../render/brand/render-brand.mjs";
 
 // The identity key is created under the config home (LOR-637): a scratch one, never the real one.
-process.env.ASSISTANT_CONFIG_HOME = (await import("node:fs")).mkdtempSync((await import("node:path")).join((await import("node:os")).tmpdir(), "render-config-home-"));
+process.env.VERA_CONFIG_HOME = (await import("node:fs")).mkdtempSync((await import("node:path")).join((await import("node:os")).tmpdir(), "render-config-home-"));
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURE_PATH = join(HERE, "tenant.acme.fixture.yaml");
@@ -280,9 +280,9 @@ test("renderPrompt: an acme render (no agents) carries its own persona and nothi
     assert.doesNotMatch(rendered, /Studio|Rivers/i);
     // Built from its own persona instead: name and description open the prompt, and the description is BLOCK 2's body.
     assert.match(rendered, /^You are Ivy: L'assistente interno di Acme/m);
-    assert.match(rendered, /=== BLOCK 2: WHO YOU ARE WORKING FOR ===\n\n<!-- assistant:profile -->\nL'assistente interno di Acme/);
+    assert.match(rendered, /=== BLOCK 2: WHO YOU ARE WORKING FOR ===\n\n<!-- vera:profile -->\nL'assistente interno di Acme/);
     // The tenant-neutral rules block is BLOCK 1's body, and the tenant's locale reaches the header ("italiano", the fixture's `it`).
-    assert.match(rendered, /=== BLOCK 1: THE RULES THAT HOLD REGARDLESS ===\n\n<!-- assistant:rules -->\nEach line is a prohibition/);
+    assert.match(rendered, /=== BLOCK 1: THE RULES THAT HOLD REGARDLESS ===\n\n<!-- vera:rules -->\nEach line is a prohibition/);
     assert.match(rendered, /Never print a credential: not a token/);
     assert.match(rendered, /Answer in italiano/);
   } finally {

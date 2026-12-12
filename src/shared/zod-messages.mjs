@@ -1,5 +1,5 @@
 // The words a failed field is reported in. A tenant file's author reads them (`tenant.yaml: <file> <path>: <message>`, in
-// `assistant doctor`, `render` and the Settings area), and every page of the docs that quotes one quotes these:
+// `veractl doctor`, `render` and the Settings area), and every page of the docs that quotes one quotes these:
 // `Required`, `Expected string, received number`, `Invalid enum value. Expected 'a' | 'b', received 'c'`. zod 4 words the same
 // failures differently (`Invalid input: expected string, received undefined`), so the loader passes `fieldMessage` as the
 // parse's `error`, which zod asks only for an issue no schema or check has a message of its own for.

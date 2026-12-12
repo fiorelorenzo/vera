@@ -47,7 +47,7 @@ function publish(root, slug, over = {}) {
     JSON.stringify({
       slug,
       title: `Title of ${slug}`,
-      project: 'assistant',
+      project: 'vera',
       question: 'Which one?',
       createdAt: '2026-10-19T08:00:00Z',
       by: 'omp',
@@ -64,7 +64,7 @@ describe('/api/artifacts', () => {
     dir: process.env.TENANT_ARTIFACTS_DIR,
     secret: process.env.JWT_SECRET,
     access: process.env.TENANT_ACCESS,
-    key: process.env.ASSISTANT_IDENTITY_KEY,
+    key: process.env.VERA_IDENTITY_KEY,
   };
 
   beforeEach(() => {
@@ -82,7 +82,7 @@ describe('/api/artifacts', () => {
       roles: [],
     });
     /** The service refuses an unidentified call, so the head signs the session. */
-    process.env.ASSISTANT_IDENTITY_KEY = 'k'.repeat(64);
+    process.env.VERA_IDENTITY_KEY = 'k'.repeat(64);
   });
 
   afterEach(() => {
@@ -91,7 +91,7 @@ describe('/api/artifacts', () => {
       ['TENANT_ARTIFACTS_DIR', previous.dir],
       ['JWT_SECRET', previous.secret],
       ['TENANT_ACCESS', previous.access],
-      ['ASSISTANT_IDENTITY_KEY', previous.key],
+      ['VERA_IDENTITY_KEY', previous.key],
     ]) {
       if (value === undefined) {
         delete process.env[name];
@@ -770,7 +770,7 @@ describe('/api/artifacts', () => {
     const B = { id: 'uB', email: 'b@example.com' };
     const saved = [
       'TENANT_ACCESS',
-      'ASSISTANT_IDENTITY_KEY',
+      'VERA_IDENTITY_KEY',
       'TENANT_ARTIFACTS_URL',
       'ARTIFACTS_API_KEY',
     ].map((name) => [name, process.env[name]]);
@@ -780,7 +780,7 @@ describe('/api/artifacts', () => {
       process.env.TENANT_ACCESS = JSON.stringify(ACCESS);
       process.env.TENANT_ARTIFACTS_URL = 'http://127.0.0.1:8327';
       process.env.ARTIFACTS_API_KEY = 'service-key';
-      process.env.ASSISTANT_IDENTITY_KEY = 'k'.repeat(64);
+      process.env.VERA_IDENTITY_KEY = 'k'.repeat(64);
       fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue({ ok: true, status: 200 });
     });
 
@@ -831,7 +831,7 @@ describe('/api/artifacts', () => {
       const [url, init] = fetchSpy.mock.calls[0];
       expect(url).toBe('http://127.0.0.1:8327/artifacts/a-sketch/seen');
       const claims = JSON.parse(
-        Buffer.from(init.headers['x-assistant-identity'].split('.')[1], 'base64url').toString(),
+        Buffer.from(init.headers['x-vera-identity'].split('.')[1], 'base64url').toString(),
       );
       expect(claims).toMatchObject({ uid: 'uA', aud: 'artifacts' });
     });

@@ -201,7 +201,7 @@ test("a long file path is not an opaque blob, an encoded run still is", () => {
   const paths = [
     "See /home/user/.config/orca-service/claude-config/skills/parallel-backlog-execution for it.",
     "Edit /home/user/projects/personal/pitchbox/shared/src/voice-metrics.ts next.",
-    "cd /home/user/projects/personal/assistant-lor-925/packages/skills/node_modules/.bin",
+    "cd /home/user/projects/personal/vera-lor-925/packages/skills/node_modules/.bin",
   ];
   for (const text of paths) for (const run of [found, plain, imported]) assert.equal(run(text), "", text);
   // Capitals and constants in a path are accepted only in the person's own import.
@@ -209,7 +209,7 @@ test("a long file path is not an opaque blob, an encoded run still is", () => {
     "from ~/.omp/agent/memories/--home-dev-Progetti-brainstorm--/skills/docuseal_contract_review/SKILL.md",
     "see android/src/main/java/com/tailscale/ipn/util/ShareFileHelper and /repos/OWNER/NAME/actions/permissions/fork-pr-contributor-approval",
   ];
-  assert.equal(imported("Why: imported from /home/user/.cache/tmp/runner-assistant/cli-library-corpus-aK9fQ2"), "");
+  assert.equal(imported("Why: imported from /home/user/.cache/tmp/runner-vera/cli-library-corpus-aK9fQ2"), "");
   for (const text of capitals) {
     assert.equal(imported(text), "", text);
     assert.match(plain(text), /opaque blob/, text);

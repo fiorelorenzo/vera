@@ -1,6 +1,6 @@
-# assistant
+# Vera
 
-One assistant platform, many tenants.
+One platform, many tenants.
 
 A tenant is a person or a team that talks to its own assistant: a persona with a name, one or
 more **voices** (agents bound to one identity each, with the tools of that identity and nothing
@@ -14,15 +14,15 @@ knows no person and no client.
 ## Quick start
 
 ```bash
-git clone <this repository> assistant && cd assistant
+git clone <this repository> vera && cd vera
 corepack pnpm install
-node src/cli/bin/assistant.mjs render librechat --tenant example --out /tmp/assistant-example   # with ASSISTANT_TENANTS_ROOT=examples/tenants
+node src/cli/bin/veractl.mjs render librechat --tenant example --out /tmp/vera-example   # with VERA_TENANTS_ROOT=examples/tenants
 ```
 
-On a machine with only Docker, `assistant install` makes a whole installation (`docs/install.md`).
+On a machine with only Docker, `veractl install` makes a whole installation (`docs/install.md`).
 
-A tenant lives outside this repository, in the tenants root (`ASSISTANT_TENANTS_ROOT`, default
-`~/.config/assistant/tenants`): `assistant install` writes one there, `examples/tenants/example/` is a
+A tenant lives outside this repository, in the tenants root (`VERA_TENANTS_ROOT`, default
+`~/.config/vera/tenants`): `veractl install` writes one there, `examples/tenants/example/` is a
 complete invented one to read or copy, and `docs/tenants.md` has the install-time settings
 (`<config home>/install.env`) and what happens when a tenant is missing.
 
@@ -35,7 +35,7 @@ own.
 ```
 packages/
   core/           tenant model, the agent sync (voices, mounts, eager sets, ceilings), tool costing
-  cli/            the `assistant` binary: render, sync, doctor, up
+  cli/            the `veractl` binary: render, sync, doctor, up
   harness-local/  the worker runner, the gate store and the budget guard
   dispatch-mcp/   MCP server that starts and reads coding-agent runs
   escalation/     turns a worker's question into a push notification that opens the head's tasks
@@ -56,7 +56,7 @@ docs/             architecture, the fork contract, decisions, design brief
 (`docs/fork.md`). Take an upstream release into it with `node deploy/fork/sync.mjs`.
 
 Orientation for agents and for the owner: `AGENTS.md`. The work lives in Linear, initiative
-`assistant`.
+`vera`.
 
 ## Licence
 

@@ -19,7 +19,7 @@ Going back to an older image is not just a pin change: from 0.24.0 OpenWA migrat
 `main.sqlite` at boot and refuses a file migrated by a newer release, and a rollback that
 crosses a Chrome major drops the whatsapp-web.js logins. Both are in the `openwa-data` volume.
 An update that moves the image copies that volume aside before the new image first starts and puts it back when the
-update is undone, so the same update can be run again (`docs/install.md`, "Updating"); a later `assistant rollback`
+update is undone, so the same update can be run again (`docs/install.md`, "Updating"); a later `veractl rollback`
 across that release is refused, and the way back is a backup taken before the update.
 
 Engine `whatsapp-web.js`: a real headless Chromium, which upstream rates as the lower ban-risk
@@ -36,8 +36,8 @@ the app is host-root-equivalent), and those three profiles. SQLite and local sto
 | --- | --- |
 | Compose file | `packages/openwa/docker-compose.yml`; `~/infra/openwa/docker-compose.yml` is a symlink to it |
 | Env | `~/infra/openwa/openwa.env` (0600, not in git); the shape is `sidecars/openwa/openwa.env.example` |
-| ADMIN key | `~/infra/openwa/admin.key` (0600). The first-boot seed was revoked on 2026-09-29, see below. Never given to the assistant |
-| The assistant's key | `<clients dir>/<tenant>/openwa-api-key.secret`, ref `OPENWA_API_KEY` in `tenant.yaml` |
+| ADMIN key | `~/infra/openwa/admin.key` (0600). The first-boot seed was revoked on 2026-09-29, see below. Never given to Vera |
+| Vera's key | `<clients dir>/<tenant>/openwa-api-key.secret`, ref `OPENWA_API_KEY` in `tenant.yaml` |
 | The WhatsApp login | docker volume `openwa_openwa-data` (Chromium profile plus SQLite). It is the account: not backed up, not copied off the box |
 
 The first boot prints the bootstrap ADMIN key in the container log banner (`docker logs
@@ -48,7 +48,7 @@ later log tail (`grep -v 'API Key'`) so a new banner is not printed again.
 
 ## Run by the install (LOR-766, LOR-937)
 
-On a box that is only Docker the install runs OpenWA itself: a server of the tenant file says `hosted: { kind: openwa }` and `assistant render` turns the `openwa` profile of `deploy/compose/compose.yml` on, with the same image, hardening and loopback
+On a box that is only Docker the install runs OpenWA itself: a server of the tenant file says `hosted: { kind: openwa }` and `veractl render` turns the `openwa` profile of `deploy/compose/compose.yml` on, with the same image, hardening and loopback
 publication as `packages/openwa/docker-compose.yml` (which stays the devbox's own, standalone form). **WhatsApp is each person's own (LOR-937):** one container, and in it a session and an operator key for each person who linked theirs, so there is one `hosted: { kind: openwa }` server per person, with that person as its `owner`. The url is fixed and the same for all of them, `http://127.0.0.1:2785/mcp`, and the door is a bearer, so `auth` is `header` with the credential that holds that person's operator key (the key limited to their session):
 
 ```yaml
@@ -74,27 +74,27 @@ The tenant refuses a second OpenWA server of the same owner, two with the same `
 - **The login is a named volume**, `librechat_openwa-data` (project `librechat`): each person's WhatsApp linked device, a session each. It is not in the install's data directory and is not backed up by it.
 - **Carrying an existing login over** (instead of linking again): stop the old container (two clients on one linked device unlink it), then follow `docs/install.md`, "Carrying a login over". The old project's volume is `openwa_openwa-data`; the session in it is the account of one person (below).
 - **Each person links their own phone from the Connections page** (LOR-782, LOR-937): Connectors, Add, WhatsApp makes the server above (the Settings service writes the entry, an empty credential file for the door and, when the installation has none, the admin key file), applies it, and then shows the QR code OpenWA draws (or, on a phone, asks for the phone number and shows the 8-character code to type into WhatsApp under Linked devices) and reads the session's state back on the row (`docs/servers/settings.md`, "Linked accounts"). It calls OpenWA on `127.0.0.1:2785` with the admin key, makes the session named after the account when OpenWA has none (never another person's: a session is found by its name), and, on the first link, mints the operator key (`mcp-<account>`, role `operator`, `allowedSessions` the session's id) and writes it to the person's own credential file, so that person's key cannot read another's chats, and renders the install. A person removes their account from the same row: the session is logged out and deleted, the key revoked, the server and its door taken out of the tenant file. "Linking the phone" below is the same by hand, for the devbox's own standalone project.
-- **An existing single OpenWA server becomes one person's** (what an operator changes when an installation that hosted one OpenWA for everyone moves to per-person accounts): give the server `owner: <the person's email>` and `hosted.account: <the name of the session it uses>` (the session that is already linked, whatever it is called: `assistant` for the installation of LOR-782). The session, the operator key limited to it (name `assistant-mcp`, which is only a label) and the credential in `auth.ref` need no change: the key is still valid for that session, so nothing is linked again. Other people then add their own from Connections and get sessions and keys of their own; the first of them finds `adminKeyFile` already named.
+- **An existing single OpenWA server becomes one person's** (what an operator changes when an installation that hosted one OpenWA for everyone moves to per-person accounts): give the server `owner: <the person's email>` and `hosted.account: <the name of the session it uses>` (the session that is already linked, whatever it is called: `vera` for the installation of LOR-782). The session, the operator key limited to it (name `vera-mcp`, which is only a label) and the credential in `auth.ref` need no change: the key is still valid for that session, so nothing is linked again. Other people then add their own from Connections and get sessions and keys of their own; the first of them finds `adminKeyFile` already named.
 - **`doctor`** asks the container (running, healthy: its own `/api/health/ready`). A person's WhatsApp server declares no `healthcheck`: an account its owner has not linked yet would fail a call every minute, and the row on the Connections page reads the real state from OpenWA.
 
 Resources: whatsapp-web.js drives a real headless Chromium, about 300 to 500 MB for each linked session, inside the container's 2g ceiling: two or three people fit, more need a larger `mem_limit` (`deploy/compose/compose.yml`).
 
 ## Credentials
 
-The assistant's key is an `operator` key with `allowedSessions` set to the one session id, minted with
+Vera's key is an `operator` key with `allowedSessions` set to the one session id, minted with
 the ADMIN key:
 
 ```bash
 K=$(cat ~/infra/openwa/admin.key)
 curl -s -X POST localhost:2785/api/auth/api-keys -H "X-API-Key: $K" -H 'Content-Type: application/json' \
-  -d '{"name":"assistant-mcp","role":"operator","allowedSessions":["<session id>"]}'
+  -d '{"name":"vera-mcp","role":"operator","allowedSessions":["<session id>"]}'
 ```
 
 The plaintext comes back once; write it to the `.secret` file (mode 0600), never print it. To
-rotate: mint a new key, replace the file, run `assistant up --tenant <id>`
+rotate: mint a new key, replace the file, run `veractl up --tenant <id>`
 (`docker compose restart` does not re-read `env_file`), then delete the old key with
 `DELETE /api/auth/api-keys/<id>`. The key must not carry `allowedIps`: there is no client IP
-over MCP and OpenWA rejects such a key. `allowedChats` is unset on purpose, the assistant manages the
+over MCP and OpenWA rejects such a key. `allowedChats` is unset on purpose, Vera manages the
 whole account; setting it later would narrow it to a list of chats.
 
 ## Linking the phone
@@ -111,7 +111,7 @@ curl -s -X POST localhost:2785/api/sessions/<id>/pairing-code -H "X-API-Key: $K"
 
 The 8-character code goes into WhatsApp on the phone: Linked devices, Link a device, Link with
 phone number instead. The session status moves `created` -> `initializing` -> `ready`. A
-session that later reads `disconnected` or `failed` needs the same again; the assistant is told to say
+session that later reads `disconnected` or `failed` needs the same again; Vera is told to say
 so once and stop.
 
 The QR route (`GET /api/sessions/<id>/qr`, a PNG data URL) works too, but a QR printed as
@@ -124,7 +124,7 @@ afterwards, and never bind such a page to anything but loopback.
 WhatsApp allows four linked devices. The old `personal` Chrome profile link is a separate
 device and can be unlinked from the phone once this one works; nothing here depends on it.
 
-## What the assistant can and cannot do
+## What Vera can and cannot do
 
 A keep-list on the `chat` voice (an allowlist, so a tool added by a later OpenWA release is
 absent until somebody decides it belongs), 18 of the 53 tools:
@@ -156,7 +156,7 @@ for anything that sends, a pattern in the server's `approval.ask`.
 
 OpenWA is an unofficial client of a protocol WhatsApp does not license, and upstream tells
 operators not to connect a primary number. This one is the owner's own, on the owner's call. What
-reduces the exposure without touching the assistant: whatsapp-web.js rather than baileys, a send that
+reduces the exposure without touching Vera: whatsapp-web.js rather than baileys, a send that
 pauses for a human click, and the prompt rule that it never opens a conversation with a
 number the owner has no history with (what WhatsApp's reach-out restriction punishes). OpenWA also
 has an opt-in send governor (`SEND_PACING_ENABLED`, a per-day allowance and a cold-conversation
@@ -168,5 +168,5 @@ replies on a long-lived one. Turn it on in `openwa.env` if a restriction ever sh
 Verified 2026-09-29, against the linked session (`ready`): `tools/list` under the scoped key
 returns 51 tools; `SessionFindAll`, `SessionFindOne`, `SessionGetChats` (chats come most recent
 first) and `MessageHistory` answer; `SessionGetChats` without `limit` returns 47 KB, which is
-why the prompt tells the assistant to always pass one. The healthcheck `doctor` runs is the
+why the prompt tells Vera to always pass one. The healthcheck `doctor` runs is the
 `SessionFindAll` call.

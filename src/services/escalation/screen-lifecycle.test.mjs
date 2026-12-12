@@ -1,6 +1,6 @@
 // LOR-674: the handoff's life as the head drives it, with the real `requestHandoff`/`endHandoff` and the real screen route against a
 // fake browser front (the container adapter's door and the screen's websocket, over real sockets): a person's take-control (started, screen opened, "Done", closed at once, the socket
-// cut, the browser guard told SNAPSHOT_REQUIRED afterwards), and the assistant's (its push path, "Done" answering its gate, the
+// cut, the browser guard told SNAPSHOT_REQUIRED afterwards), and Vera's (its push path, "Done" answering its gate, the
 // screen closed, the record resumed). Nothing touches a real profile: HOME and the gate store are throwaway.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -25,7 +25,7 @@ await new Promise((r) => health.listen(0, "127.0.0.1", r));
 const tenantDir = join(home, "tenant");
 writeTenant(tenantDir, { browserPorts: { personal: front.port, studio: 59394 } });
 writeBrowserSecret(join(home, "clients"));
-Object.assign(process.env, { HOME: home, ASSISTANT_TENANT_DIR: tenantDir, ASSISTANT_CLIENTS_DIR: join(home, "clients"), ESCALATION_PORT: String(health.address().port), ESCALATION_GATES_DIR: join(home, "gates") });
+Object.assign(process.env, { HOME: home, VERA_TENANT_DIR: tenantDir, VERA_CLIENTS_DIR: join(home, "clients"), ESCALATION_PORT: String(health.address().port), ESCALATION_GATES_DIR: join(home, "gates") });
 const handoff = await import("./handoff.mjs");
 const { createScreenRoute } = await import("./screen-route.mjs");
 const { createGateBroker } = await import("../../agents/gate-broker.mjs");
@@ -122,20 +122,20 @@ test("a person's take-control: opened from the head, closed at once by Done, the
   assert.equal(after.code, "SNAPSHOT_REQUIRED");
 });
 
-test("the assistant's handoff: its push opens the panel in control mode, Done answers its gate, and the screen closes with the record resumed", async () => {
+test("Vera's handoff: its push opens the panel in control mode, Done answers its gate, and the screen closes with the record resumed", async () => {
   const conversationId = "0b1c2d3e-0000-4000-8000-123456789abc";
-  const granted = await handoff.requestHandoff({ profile: "personal", reason: "log in", requestedBy: "assistant", conversationId, userId: OWNER.userId });
+  const granted = await handoff.requestHandoff({ profile: "personal", reason: "log in", requestedBy: "vera", conversationId, userId: OWNER.userId });
   assert.equal(granted.granted, true, granted.reason);
   assert.equal(granted.url, undefined);
   assert.equal(handoff.handoffPathFor({ id: granted.gateId }), `/c/${conversationId}?browser=personal&control=1`, "an in-app path, never an address");
   assert.equal(handoff.handoffPathFor({ id: "some-other-gate" }), null);
-  assert.equal((await route.status({ profile: "personal" }, OWNER)).body.heldBy, "assistant");
+  assert.equal((await route.status({ profile: "personal" }, OWNER)).body.heldBy, "vera");
 
   const screen = await openSocket();
   assert.equal(screen.status, 101);
   const closing = new Promise((r) => screen.socket.once("close", r));
   assert.deepEqual((await route.done({ profile: "personal" }, OWNER)).body, { ok: true, closed: true });
-  // The assistant's poller sees the answered gate within its 3 s tick, ends the handoff and resumes whoever waits.
+  // Vera's poller sees the answered gate within its 3 s tick, ends the handoff and resumes whoever waits.
   assert.equal(await waitFor(() => record().status === "resumed"), true, JSON.stringify(record()));
   await closing;
   assert.equal(record().screen, null);
@@ -143,22 +143,22 @@ test("the assistant's handoff: its push opens the panel in control mode, Done an
   await granted.outcome;
 });
 
-test("end_handoff by the assistant closes a screen that is open, and the socket with it", async () => {
-  const granted = await handoff.requestHandoff({ profile: "personal", reason: "log in", requestedBy: "assistant", userId: OWNER.userId });
+test("end_handoff by Vera closes a screen that is open, and the socket with it", async () => {
+  const granted = await handoff.requestHandoff({ profile: "personal", reason: "log in", requestedBy: "vera", userId: OWNER.userId });
   assert.equal(granted.granted, true, granted.reason);
   // No conversation to name (a service's handoff): the tap still opens an in-app route, the new chat, with the screen on it.
   assert.equal(handoff.handoffPathFor({ id: granted.gateId }), "/c/new?browser=personal&control=1");
   const screen = await openSocket();
   assert.equal(screen.status, 101);
   const closing = new Promise((r) => screen.socket.once("close", r));
-  assert.deepEqual(await handoff.endHandoff({ profile: "personal", requester: "assistant" }), { closed: true, profile: "personal" });
+  assert.deepEqual(await handoff.endHandoff({ profile: "personal", requester: "vera" }), { closed: true, profile: "personal" });
   await closing;
   assert.equal(handoff.openHandoffOn("personal"), null);
   await broker.resolve({ gateId: granted.gateId, resolution: "x" }).catch(() => {});
 });
 
 test("a handoff that reaches its deadline is reaped, and its screen is cut", async () => {
-  const granted = await handoff.requestHandoff({ profile: "personal", reason: "log in", requestedBy: "assistant", timeoutMs: 1500, userId: OWNER.userId });
+  const granted = await handoff.requestHandoff({ profile: "personal", reason: "log in", requestedBy: "vera", timeoutMs: 1500, userId: OWNER.userId });
   assert.equal(granted.granted, true, granted.reason);
   const screen = await openSocket();
   assert.equal(screen.status, 101);

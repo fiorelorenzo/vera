@@ -28,7 +28,7 @@ const CONVO = 'convo-1';
 const run = (over: Partial<TenantRunSummary> = {}): TenantRunSummary => ({
   identifier: 'task-4f2a1c',
   kind: 'task',
-  repo: 'assistant',
+  repo: 'vera',
   subject: 'fix the thing',
   state: 'running',
   waitingOn: null,

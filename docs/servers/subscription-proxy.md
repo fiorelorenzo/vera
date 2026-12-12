@@ -16,10 +16,10 @@ switch. A person's own Account settings offer only the plans a model of their ro
 | | |
 | --- | --- |
 | Gate | `features.subscriptionProxy` (a `subscription` provider requires it). Off, no container, no file, no key. |
-| Compose service | `subscription-proxy` (container `assistant-subscription-proxy`), profile `subscription-proxy`. `features.subscriptionProxy` puts the profile into `COMPOSE_PROFILES` (`src/cli/lib/render.mjs`, `COMPOSE_PROFILE_FEATURES`) on every deploy profile, so `assistant up` and the Settings apply start it like `meilisearch`. |
+| Compose service | `subscription-proxy` (container `vera-subscription-proxy`), profile `subscription-proxy`. `features.subscriptionProxy` puts the profile into `COMPOSE_PROFILES` (`src/cli/lib/render.mjs`, `COMPOSE_PROFILE_FEATURES`) on every deploy profile, so `veractl up` and the Settings apply start it like `meilisearch`. |
 | Not a `SERVICES` entry | It is not a row of `SERVICE_FEATURE` and not a `service-spec.mjs` entry (it is not a `run-service.mjs` service). |
 | Image | `eceasy/cli-proxy-api`, pinned by tag and by the digest of the manifest list (`SUBSCRIPTION_PROXY_IMAGE` in `src/providers/subscription-proxy.mjs` and `image:` in `compose.yml`; a test keeps them equal). `deploy/pins/bump.mjs`, run by hand when a release is prepared, proposes newer releases (`docs/install.md`, "Pins"). |
-| Network | `network_mode: host`, no `ports:`. The rendered config makes it bind `127.0.0.1:<port>` itself (`ASSISTANT_SUBSCRIPTION_PROXY_PORT`, default 8331). Nothing publishes it and no tunnel or ingress route reaches it: only the head and the host services (Settings, budget guard) call it. |
+| Network | `network_mode: host`, no `ports:`. The rendered config makes it bind `127.0.0.1:<port>` itself (`VERA_SUBSCRIPTION_PROXY_PORT`, default 8331). Nothing publishes it and no tunnel or ingress route reaches it: only the head and the host services (Settings, budget guard) call it. |
 | Hardening | uid 1000, read-only root, `cap_drop: [ALL]`, `no-new-privileges`, tmpfs `/tmp`, `init`, 512 MB, 256 pids. Measured on a real run: the only writes are the two mounts below (`docker diff` lists mount points only). |
 | Healthcheck | None: the image has no shell and no HTTP client. `doctor` is the probe. |
 
@@ -27,13 +27,13 @@ switch. A person's own Account settings offer only the plans a model of their ro
 
 | Path | What | Made by |
 | --- | --- | --- |
-| `<state>/subscription-proxy.yaml` (0600) | the proxy's config (`proxyConfig()`): loopback host and port, both keys, `force-model-prefix: true`, panel and usage statistics off. Mounted read-only at `/CLIProxyAPI/config.yaml`. | `assistant render` |
-| `<data>/subscription-proxy` (0700) | the persisted sign-ins (`/auths`, one file per account, holding the upstream tokens). The render user must be uid 1000, like the container: docker would make a missing source root-owned and the container could not write a sign-in. | `assistant render` |
+| `<state>/subscription-proxy.yaml` (0600) | the proxy's config (`proxyConfig()`): loopback host and port, both keys, `force-model-prefix: true`, panel and usage statistics off. Mounted read-only at `/CLIProxyAPI/config.yaml`. | `veractl render` |
+| `<data>/subscription-proxy` (0700) | the persisted sign-ins (`/auths`, one file per account, holding the upstream tokens). The render user must be uid 1000, like the container: docker would make a missing source root-owned and the container could not write a sign-in. | `veractl render` |
 | `<credential root>/subscription-proxy-api.key` (0600) | the client key the head presents, and each service whose model is on a plan. Reaches the head as `SUBSCRIPTION_PROXY_API_KEY` in `secrets.env`, only when a `subscription` provider exists. | `ensureProxyKeys` at render, never rotated |
 | `<credential root>/subscription-proxy-management.key` (0600) | the management key: Settings (which reads the real credentials directory), the budget guard and each service whose model is on a plan (its own copy under `<state>/svc/<service>/credentials`, through `SERVICE_CREDENTIALS`) present it to `/v8/management/*`, which also needs a loopback client. The head never has it. | `ensureProxyKeys` at render, never rotated |
 
 `<credential root>` is `<clients dir>/<tenant id>`. Rotating a key: delete the file and render; the
-config and every holder follow on the next `assistant apply`.
+config and every holder follow on the next `veractl apply`.
 
 The head gets `TENANT_SUBSCRIPTION_PROXY_URL=http://127.0.0.1:<port>` in `librechat.env`. Both plans are `endpoints.custom[]`
 entries named by the provider's id and keyed by the client key (`${SUBSCRIPTION_PROXY_API_KEY}`): a ChatGPT plan at `<url>/v1`, a Claude plan at `<url>`
@@ -79,8 +79,8 @@ request of a session and keeps it for the session (`claudeCodeCurrentDateReminde
 date is taken in Go's local zone, the container's `TZ`, unless the account's metadata or the config's `claude-header-defaults.timezone`
 names one, and the image sets `TZ=Asia/Shanghai`: from 17:00 in Italy the model was told tomorrow's date (2026-12-02, a chat at 17:38 in
 Rome: the model reasoned "today is the 3rd" and called the person's "ieri sera" a day off). The compose service sets `TZ` from
-`ASSISTANT_TIMEZONE`, which `assistant render` writes into `compose.env` from the tenant's `locale.timezone`, or `UTC` when it names none.
-To check live, read the time on the proxy's own log lines (`docker logs assistant-subscription-proxy --since 2m`), which Go writes in the
+`VERA_TIMEZONE`, which `veractl render` writes into `compose.env` from the tenant's `locale.timezone`, or `UTC` when it names none.
+To check live, read the time on the proxy's own log lines (`docker logs vera-subscription-proxy --since 2m`), which Go writes in the
 zone the reminder uses: not `docker exec ... date`. The image's `/usr/share/zoneinfo/Etc/UTC` holds Shanghai's rules (561 bytes, measured
 2026-12-02 on v8.0.40), so the system `date` still prints CST under `TZ=UTC`, while Go reads `TZ=UTC` as UTC without opening that file
 (the log lines read 20:40 at 20:40 UTC). A named zone such as `Europe/Rome` is read from its own file, which is intact.
@@ -161,7 +161,7 @@ agent --(the run's token, the model `claude-opus-5-5`)--> relay --(the proxy's c
 ```
 
 - **Where.** `src/services/dispatch/agent-relay.mjs`, in the dispatch service's process, on a Unix socket, `relay.sock` in the agents' directory of sockets (`<root>/run/sockets/agents/`); the agent's container mounts that directory read-only and a forwarder it starts reaches the socket at `http://127.0.0.1:8335` inside the container (`docs/servers/dispatch.md`, "How a container reaches the run's services"). It starts with the
-  dispatch service when the install serves its agents from the pool (`servesAgentsFromPool`: `features.dispatch`, `features.subscriptionProxy`, `features.settings`; `relay` is then one of `ASSISTANT_AGENT_PATHS`) and stops with a sentence naming the path when it cannot make its socket.
+  dispatch service when the install serves its agents from the pool (`servesAgentsFromPool`: `features.dispatch`, `features.subscriptionProxy`, `features.settings`; `relay` is then one of `VERA_AGENT_PATHS`) and stops with a sentence naming the path when it cannot make its socket.
   The dispatch service is given copies of the proxy's client key and the Settings key for it, and never the management key (`SERVICE_CREDENTIALS`).
 - **Paths.** The plans' own: `POST /v1/messages` and `/v1/messages/count_tokens` for Claude, `/v1/responses` and `/v1/chat/completions` for ChatGPT; the path decides the plan. Nothing of the proxy's management
   API, no model list, no other verb: a 404.
@@ -182,8 +182,8 @@ agent --(the run's token, the model `claude-opus-5-5`)--> relay --(the proxy's c
 
 ## Moving an installation onto the pool
 
-Deploy order matters because the head now asks the Settings service for every turn: (1) the Settings service (`assistant apply` restarts it) and (2) the head image with this change (`node deploy/overlay/build.mjs`,
-`assistant up`). A new head in front of an old service is refused with the account text, because the old service has no `route` read. The head reads
+Deploy order matters because the head now asks the Settings service for every turn: (1) the Settings service (`veractl apply` restarts it) and (2) the head image with this change (`node deploy/overlay/build.mjs`,
+`veractl up`). A new head in front of an old service is refused with the account text, because the old service has no `route` read. The head reads
 `TENANT_SETTINGS_URL` and `TENANT_SETTINGS_API_KEY`, which `features.settings` already renders. No tenant file change, no credential change
 and no sign-in is needed. An administrator opens Settings, Models and accounts, "Manage" on an account (its "who uses it" list: each person or role with all models or a chosen subset, LOR-835); the list of holders is the whole truth.
 
@@ -196,7 +196,7 @@ and no sign-in is needed. An administrator opens Settings, Models and accounts, 
 4. Prove it from a render into a throwaway state and data directory on a spare port (not the live ones): the container starts read-only,
    `GET /v8/management/credentials` with the management key answers `{"files":[]}`, `GET /v8/management/oauth/auth-url?provider=claude`
    returns a `https://claude.ai/oauth/authorize?` URL, and nothing answers on any non-loopback address.
-5. `assistant apply`. Sign-ins persist in `<data>/subscription-proxy`; an account the new version cannot read shows `expired` in Settings and is signed in again.
+5. `veractl apply`. Sign-ins persist in `<data>/subscription-proxy`; an account the new version cannot read shows `expired` in Settings and is signed in again.
 
 ## `doctor`
 

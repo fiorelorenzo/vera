@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * What the launch card (LOR-713) shows, decided without drawing anything: the seed the start tool's `structuredContent`
  * gives (or, for a message saved before the head carried it, the identifier its text names), and how the run's own live

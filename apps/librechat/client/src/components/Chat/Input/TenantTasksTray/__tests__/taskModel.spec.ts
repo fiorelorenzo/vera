@@ -3,7 +3,7 @@ import { formatElapsed, formatUsage, optionTone, hasLongSubject, taskDuration } 
 
 const run = (overrides: Partial<TenantRun> & { identifier: string }): TenantRun => ({
   kind: 'task',
-  repo: 'assistant',
+  repo: 'vera',
   subject: null,
   status: 'running',
   waitingOn: null,

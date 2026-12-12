@@ -63,16 +63,16 @@ Object.assign(process.env, {
   HOME: home,
   TMPDIR: join(home, ".cache/tmp"),
   PATH: `${join(home, "bin")}:${process.env.PATH}`,
-  ASSISTANT_AGENT_IMAGE: "assistant-worker:test",
-  ASSISTANT_AGENT_NETWORK: "assistant-agents",
+  VERA_AGENT_IMAGE: "vera-worker:test",
+  VERA_AGENT_NETWORK: "vera-agents",
   ANTHROPIC_API_KEY: "test",
-  ASSISTANT_TENANT_DIR: tenantDir,
-  ASSISTANT_IDENTITY_KEY_FILE: keyFile,
-  ASSISTANT_CLIENTS_DIR: join(home, "clients"),
+  VERA_TENANT_DIR: tenantDir,
+  VERA_IDENTITY_KEY_FILE: keyFile,
+  VERA_CLIENTS_DIR: join(home, "clients"),
   // The chat and the push list are the test's own: the run announces itself to a closed port and a file that is not the live one.
   LIBRECHAT_INBOX_URL: "http://127.0.0.1:9",
   LIBRECHAT_PUSH_FILE: join(home, "push.json"),
-  ASSISTANT_PUSH_STATE: join(home, "push-state"),
+  VERA_PUSH_STATE: join(home, "push-state"),
 });
 delete process.env.DISPATCH_DRY_RUN;
 // The detached materializer and supervisor are children of this process: they must not inherit the runner's test context.

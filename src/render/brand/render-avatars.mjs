@@ -67,7 +67,7 @@ async function writeSvgAndPng(svg, svgPath, pngPath, size) {
 /**
  * Renders every avatar, the tenant mark, and the PWA/favicon set for `tenant` (from
  * `loadTenant`) into `outDir` (default `<tenant dir>/build/`), resolving `logo` paths against
- * `tenantDir` (default `tenantDirFor(tenant.id)`: `ASSISTANT_TENANT_DIR`, else `<tenants root>/<id>`).
+ * `tenantDir` (default `tenantDirFor(tenant.id)`: `VERA_TENANT_DIR`, else `<tenants root>/<id>`).
  *
  * @param {import("../../tenant/tenant.mjs").Tenant} tenant
  * @param {{outDir?: string, tenantDir?: string}} [options]

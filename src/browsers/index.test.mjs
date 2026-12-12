@@ -611,9 +611,9 @@ test("a volume still labelled with the retired Google sign-in egress is listed, 
   const profiles = createBrowserProfiles(madeOpts(docker));
   await profiles.create({ name: "shop" });
   const allow = (name) => flags(runOf(docker, `t-acme--${name}--egress`)[0].args, "-e").filter((e) => e.startsWith("EGRESS_"));
-  assert.equal(docker.state.volumes.get("t-acme--shop--profile")["com.assistant.browser.egress"], undefined, "create writes no egress label");
+  assert.equal(docker.state.volumes.get("t-acme--shop--profile")["com.vera.browser.egress"], undefined, "create writes no egress label");
   for (const [name, port, kind] of [["old-google", "19612", "google-sign-in"], ["odd", "19613", "public"]]) {
-    docker.state.volumes.set(`t-acme--${name}--profile`, { ...docker.state.volumes.get("t-acme--shop--profile"), "com.assistant.browser.profile": name, "com.assistant.browser.port": port, "com.assistant.browser.egress": kind });
+    docker.state.volumes.set(`t-acme--${name}--profile`, { ...docker.state.volumes.get("t-acme--shop--profile"), "com.vera.browser.profile": name, "com.vera.browser.port": port, "com.vera.browser.egress": kind });
     await profiles.up({ name });
     assert.deepEqual(allow(name), ["EGRESS_ALLOW=app.example.com"], `${kind}: the tenant's list`);
   }

@@ -8,7 +8,7 @@ one tenant's brand on top of it as a second `docker build`, so the fork never ca
 for a favicon, a manifest string, or an HTML `<title>`.
 
 ```
-fork          code: the LibreChat clone, `docs/fork.md`, built once as assistant-librechat:<base tag>
+fork          code: the LibreChat clone, `docs/fork.md`, built once as vera-librechat:<base tag>
   ↓ FROM
 overlay       brand + config on top of that image: icons, PWA manifest, HTML title/description/
               theme-color, CSS accent colour (deploy/overlay/{Dockerfile,build.mjs,
@@ -28,7 +28,7 @@ that already exists.
 ## What the overlay actually touches
 
 Read out of the built image, not guessed from source (`docker run --rm --entrypoint sh
-assistant-librechat:<base-tag> -c 'ls client/dist/assets; cat client/dist/manifest.webmanifest'`,
+vera-librechat:<base-tag> -c 'ls client/dist/assets; cat client/dist/manifest.webmanifest'`,
 2026-09-17):
 
 | File in `client/dist/` | What the overlay does to it |
@@ -49,7 +49,7 @@ path move, never the markup that references them.
 Upstream bakes its theme's colours into the built CSS. The plan before this
 issue was a fork patch turning them into CSS custom properties read from a mounted file: the
 overlay's whole point is that a tenant's own values never require that. The spike (2026-09-18):
-extracted `client/dist/assets/index.*.css` from a built `assistant-librechat:<base tag>-<tenant>.1` image
+extracted `client/dist/assets/index.*.css` from a built `vera-librechat:<base tag>-<tenant>.1` image
 (`docker create` + `docker cp`, no client build from source). LibreChat's theme compiles to
 four selector blocks, `html{}` (light), `.dark{}`, `.gizmo{}` (a light variant used by the
 "Gizmo" custom-GPT surface), `.gizmo.dark{}`, on top of one shared `:root{}` block of named
@@ -108,7 +108,7 @@ node deploy/overlay/build.mjs --tenant homebase
 
 This renders `deploy/overlay/build/` (gitignored, rebuilt every run: avatars, brand icons,
 `manifest.webmanifest`, `patch-index.json`, `legal/`) from `<tenants root>/homebase/tenant.yaml`,
-then runs `docker build -f deploy/overlay/Dockerfile --build-arg BASE=assistant-librechat:<base tag>
+then runs `docker build -f deploy/overlay/Dockerfile --build-arg BASE=vera-librechat:<base tag>
 -t <tag> deploy/overlay`. `--dry-run` still renders for real — that is the part this issue's own
 tests and acceptance check cover — it only prints the `docker build` command instead of running
 it. `--base <image>` points at a different fork build (e.g. after a rebase); `--repo <path>`
@@ -117,9 +117,9 @@ default entirely. `--platform` and `--push` are LOR-415's, below.
 
 ## The tag convention
 
-Default base: `assistant-librechat:<base tag>`, where `<base tag>` is
+Default base: `vera-librechat:<base tag>`, where `<base tag>` is
 `<upstream-tag>-product.<yyyymmddHHMM>.<tree7>`, e.g.
-`assistant-librechat:v0.8.8-product.202610191432.a1b2c3d`. `deploy/fork/base-tag.mjs` derives it
+`vera-librechat:v0.8.8-product.202610191432.a1b2c3d`. `deploy/fork/base-tag.mjs` derives it
 from `apps/librechat` at this checkout's `HEAD` (`docs/fork.md`, "Building the image", has the format and why):
 `<upstream-tag>` is the release `deploy/fork/upstream.json` records, `<yyyymmddHHMM>` the committer time in UTC of the last commit that changed `apps/librechat` and `<tree7>` the first seven characters of that directory's git tree hash.
 There is no patch count in it. The base tags built before 2026-10-19
@@ -127,9 +127,9 @@ There is no patch count in it. The base tags built before 2026-10-19
 and only reads the tag back out of it, and `build.test.mjs` stamps an overlay on one of those and on a
 dated one.
 
-Default overlay: `assistant-librechat:<base tag>-<tenant>.<m>`, e.g.
-`assistant-librechat:v0.8.8-product.202610191432.a1b2c3d-homebase.1` (or, for the old base,
-`assistant-librechat:v0.8.8-rc3-product.57-homebase.1`). `<m>` is one past the highest tag
+Default overlay: `vera-librechat:<base tag>-<tenant>.<m>`, e.g.
+`vera-librechat:v0.8.8-product.202610191432.a1b2c3d-homebase.1` (or, for the old base,
+`vera-librechat:v0.8.8-rc3-product.57-homebase.1`). `<m>` is one past the highest tag
 already built for that exact base+tenant pair - locally (`docker images`) and, when the build
 pushes, on the registry too (`gh api`, see below) - so rebuilding after a brand-only tweak (no
 fork change) never collides with, or silently reuses, a tag `docker compose` might already be
@@ -155,10 +155,10 @@ node deploy/overlay/build.mjs --tenant acme --platform both --push
   exports `--push` only: buildx publishes the merged manifest list as part of the build, and a
   multi-arch index has no single local image to load into a stock daemon. The pushed tag is
   what `docker manifest inspect` then reads with two `platform` entries.
-- `--push` publishes under `<registry>/assistant-<tenant>` (same tag; `<registry>` is the install
-  setting `ASSISTANT_REGISTRY`, a prefix such as `ghcr.io/<owner>`, or `--registry`, and there is no
+- `--push` publishes under `<registry>/vera-<tenant>` (same tag; `<registry>` is the install
+  setting `VERA_REGISTRY`, a prefix such as `ghcr.io/<owner>`, or `--registry`, and there is no
   default: publishing without one is refused; `--push-repo` names the whole repository instead, which
-  is how the unit tests push to a `localhost:` registry) and records the registry ref in `<state>/image`, so the next `assistant render`
+  is how the unit tests push to a `localhost:` registry) and records the registry ref in `<state>/image`, so the next `veractl render`
   puts the pulled name into `LIBRECHAT_IMAGE`. Without `--push` the state file keeps the local
   tag and the local flow is exactly what it was before this issue.
 
@@ -169,7 +169,7 @@ The base image's own publishing is not this build's job: the base is built nativ
 (`docs/fork.md`, "Building the image"), a 7-minute build, and a workflow in this repo's images flow
 only stamps the thin brand layer. The consequence, stated exactly: a `--push` build defaults its base to
 `<registry>/librechat:<base tag>`, and until somebody publishes that name the `FROM` pull fails and the
-honest fix is `--base <image>` - a local `assistant-librechat:<tag>` for a single-arch build, or any
+honest fix is `--base <image>` - a local `vera-librechat:<tag>` for a single-arch build, or any
 registry ref once the base is pushed. A non-`--push` build defaults to the local tag, exactly
 as it did before this issue, and nothing about the local hand-flow changes.
 

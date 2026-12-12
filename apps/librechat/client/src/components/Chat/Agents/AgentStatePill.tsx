@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * One state of one agent as a pill: the state's icon, its word, its colour pair. Colour is never the only carrier: the
  * icon and the word say the same, and a working agent's icon is the agent loader (`AgentLoader`, still under

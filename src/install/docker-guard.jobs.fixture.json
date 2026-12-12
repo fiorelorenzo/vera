@@ -1,7 +1,7 @@
 [
   {
     "method": "POST",
-    "url": "/v1.54/containers/create?name=assistant-job-assistant--0a1b2c3d4e5f",
+    "url": "/v1.54/containers/create?name=vera-job-vera--0a1b2c3d4e5f",
     "body": {
       "Hostname": "",
       "Domainname": "",
@@ -25,18 +25,18 @@
         "/job/main.py",
         "Dati/vendite-2026.csv"
       ],
-      "Image": "assistant-job:dev",
+      "Image": "vera-job:dev",
       "Volumes": {},
       "WorkingDir": "/work",
       "Entrypoint": null,
       "Labels": {
-        "com.assistant.job": "true"
+        "com.vera.job": "true"
       },
       "HostConfig": {
         "Binds": [
-          "/srv/assistant/home/.local/state/assistant/assistant/workspaces/assistant/65f0a1b2c3d4e5f6a7b8c9d0:/work:ro",
-          "/srv/assistant/home/.local/state/assistant/assistant/jobs/assistant/0a1b2c3d4e5f/out:/out",
-          "/srv/assistant/home/.local/state/assistant/assistant/jobs/assistant/0a1b2c3d4e5f/job:/job:ro"
+          "/srv/vera/home/.local/state/vera/vera/workspaces/vera/65f0a1b2c3d4e5f6a7b8c9d0:/work:ro",
+          "/srv/vera/home/.local/state/vera/vera/jobs/vera/0a1b2c3d4e5f/out:/out",
+          "/srv/vera/home/.local/state/vera/vera/jobs/vera/0a1b2c3d4e5f/job:/job:ro"
         ],
         "ContainerIDFile": "",
         "LogConfig": {

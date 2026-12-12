@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The public page of a public artifact link that no longer opens (LOR-879). Signed in or not, like a shared conversation: the
  * session is read when there is one, and nobody is sent to the login page.

@@ -22,7 +22,7 @@ test("a base is published as <registry>/librechat:<base tag>, the name a release
 });
 
 test("the label layer names the repository and refuses a value a Dockerfile would read as syntax", () => {
-  assert.equal(relabelDockerfile("assistant-librechat:src-abc", "https://github.com/owner/repo"), 'FROM assistant-librechat:src-abc\nLABEL org.opencontainers.image.source="https://github.com/owner/repo"\n');
+  assert.equal(relabelDockerfile("vera-librechat:src-abc", "https://github.com/owner/repo"), 'FROM vera-librechat:src-abc\nLABEL org.opencontainers.image.source="https://github.com/owner/repo"\n');
   assert.throws(() => relabelDockerfile("x", 'https://x"\nRUN id'), /Dockerfile would read as syntax/);
 });
 

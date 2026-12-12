@@ -1,9 +1,9 @@
-// LOR-778: `assistant backup` and `assistant restore`. Like `assistant install`, these have a parser of their own: their flags are answers about where a
-// copy goes and what opens it, and a secret (a passphrase) is never an argument: it comes from a file, from `ASSISTANT_BACKUP_PASSPHRASE` or from a prompt
+// LOR-778: `veractl backup` and `veractl restore`. Like `veractl install`, these have a parser of their own: their flags are answers about where a
+// copy goes and what opens it, and a secret (a passphrase) is never an argument: it comes from a file, from `VERA_BACKUP_PASSPHRASE` or from a prompt
 // that does not echo it.
 //
-//   assistant backup  [--tenant <id>] [--root <dir>] [--out <dir>] [--passphrase-file <f> | --key-file <f> | --new-key-file <f>] [--dry-run]
-//   assistant restore <archive> [--tenant <id>] [--root <dir>] [<secret flags>] [--force] [--dry-run] [--skip-up]
+//   veractl backup  [--tenant <id>] [--root <dir>] [--out <dir>] [--passphrase-file <f> | --key-file <f> | --new-key-file <f>] [--dry-run]
+//   veractl restore <archive> [--tenant <id>] [--root <dir>] [<secret flags>] [--force] [--dry-run] [--skip-up]
 import { randomBytes } from "node:crypto";
 import { createReadStream, existsSync, mkdirSync, openSync, readSync, closeSync, readFileSync, statSync, writeFileSync, chmodSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -27,11 +27,11 @@ import { realExec } from "./cli.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CODE_ROOT = join(HERE, "..", "..");
-const DEFAULT_ROOT = "/srv/assistant";
-export const PASSPHRASE_ENV = "ASSISTANT_BACKUP_PASSPHRASE";
+const DEFAULT_ROOT = "/srv/vera";
+export const PASSPHRASE_ENV = "VERA_BACKUP_PASSPHRASE";
 
-export const BACKUP_USAGE = `usage: assistant backup [--tenant <id>] [--root <dir>] [--out <dir>] [--passphrase-file <file> | --key-file <file> | --new-key-file <file>] [--dry-run]
-       assistant restore <archive> [--tenant <id>] [--root <dir>] [--passphrase-file <file> | --key-file <file>] [--force] [--dry-run] [--skip-up]
+export const BACKUP_USAGE = `usage: veractl backup [--tenant <id>] [--root <dir>] [--out <dir>] [--passphrase-file <file> | --key-file <file> | --new-key-file <file>] [--dry-run]
+       veractl restore <archive> [--tenant <id>] [--root <dir>] [--passphrase-file <file> | --key-file <file>] [--force] [--dry-run] [--skip-up]
 
 A copy is encrypted with a passphrase (from --passphrase-file, ${PASSPHRASE_ENV}, or asked for) or with a key file you hold
 (--new-key-file makes one; --key-file uses one). The secret is never written next to the copy.`;
@@ -141,7 +141,7 @@ export async function resolveSecret(opts, { mode, kind, outDir, env, ask, log })
 }
 
 function resolveRootAndTenant(opts, env) {
-  const root = resolve(opts.root ?? env.ASSISTANT_ROOT ?? DEFAULT_ROOT);
+  const root = resolve(opts.root ?? env.VERA_ROOT ?? DEFAULT_ROOT);
   let id = opts.tenant;
   if (!id) {
     const ids = tenantsUnder(join(layoutFor(root, "x").tenantsRoot));
@@ -288,12 +288,12 @@ export function completeRestoredCredentials(ctx, { log = () => {} } = {}) {
 /** The brand of the restored tenant stamped on the head's base image, as the installer does it. */
 async function buildHeadImage(ctx, { env, log }) {
   const baseFile = join(ctx.stateDir, "image.base");
-  const base = existsSync(baseFile) ? readFileSync(baseFile, "utf8").trim() : env.ASSISTANT_HEAD_IMAGE;
+  const base = existsSync(baseFile) ? readFileSync(baseFile, "utf8").trim() : env.VERA_HEAD_IMAGE;
   if (!base) {
-    log("no base image is recorded for the head: its image is not built again (the brand of the restored tenant shows after `assistant install --head-image <ref>`)");
+    log("no base image is recorded for the head: its image is not built again (the brand of the restored tenant shows after `veractl install --head-image <ref>`)");
     return;
   }
-  const r = await realExec(process.execPath, [join(CODE_ROOT, "deploy/overlay/build.mjs"), "--tenant", ctx.tenantId, "--base", base, "--state-dir", ctx.stateDir], { env: { ASSISTANT_OVERLAY_WORKDIR: join(ctx.stateDir, "overlay") }, inherit: true });
+  const r = await realExec(process.execPath, [join(CODE_ROOT, "deploy/overlay/build.mjs"), "--tenant", ctx.tenantId, "--base", base, "--state-dir", ctx.stateDir], { env: { VERA_OVERLAY_WORKDIR: join(ctx.stateDir, "overlay") }, inherit: true });
   if (r.code !== 0) throw new RestoreError(`stamping the restored brand on the head image failed (exit ${r.code})`);
 }
 

@@ -26,7 +26,7 @@ test("a run's person is the one its record carries, or the owner for a run with 
 });
 
 test("an installation serves its agents from the pool when delegation, the proxy and Settings are on, and the agents' socket directory is known", () => {
-  const env = { ASSISTANT_AGENT_SOCKETS: "/srv/assistant/run/sockets/agents" };
+  const env = { VERA_AGENT_SOCKETS: "/srv/vera/run/sockets/agents" };
   assert.equal(poolServed(tenant, env), true);
   assert.equal(poolServed(tenant, {}), false, "no socket directory, no relay to point an agent at");
   assert.equal(poolServed({ ...tenant, features: { ...tenant.features, dispatch: false } }, env), false);
@@ -42,8 +42,8 @@ test("the reservation's question is the Settings route's own answer, asked as th
     const table = { "u-ann": { claude: ["a1"] }, "u-bob": { codex: ["b1"] } };
     const server = createServer((req, res) => {
       const url = new URL(req.url, "http://x");
-      process.stdout.write(JSON.stringify({ identity: req.headers["x-assistant-identity"], service: url.searchParams.get("service"), auth: req.headers.authorization }) + "\\n");
-      let who; try { who = JSON.parse(Buffer.from(String(req.headers["x-assistant-identity"]).split(".")[1], "base64url")).uid; } catch {}
+      process.stdout.write(JSON.stringify({ identity: req.headers["x-vera-identity"], service: url.searchParams.get("service"), auth: req.headers.authorization }) + "\\n");
+      let who; try { who = JSON.parse(Buffer.from(String(req.headers["x-vera-identity"]).split(".")[1], "base64url")).uid; } catch {}
       const accounts = ((table[who] || {})[url.searchParams.get("service")] || []).map((prefix) => ({ id: prefix, prefix }));
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ service: url.searchParams.get("service"), accounts, autoSwitch: true }));
     });
@@ -88,11 +88,11 @@ test("a Settings service that does not answer holds no account for the reservati
 
 test("a run is given a token bound to its person and the plans they hold, and none when they hold none; the end of the run takes it away", () => {
   const record = { userId: "u-ann", userEmail: "ann@example.com" };
-  const relay = issueRunRelay({ tenant, record, identifier: "LOR-9", services: ["claude"], dir, env: { ASSISTANT_AGENT_SOCKETS: "/srv/assistant/run/sockets/agents" } });
+  const relay = issueRunRelay({ tenant, record, identifier: "LOR-9", services: ["claude"], dir, env: { VERA_AGENT_SOCKETS: "/srv/vera/run/sockets/agents" } });
   assert.deepEqual([relay.origin, relay.services], ["http://127.0.0.1:8335", ["claude"]]);
   assert.deepEqual(lookupRelayToken({ dir, token: relay.token }), { runId: "LOR-9", userId: "u-ann", email: "ann@example.com" });
-  assert.equal(issueRunRelay({ tenant, record, identifier: "LOR-10", services: [], dir, env: { ASSISTANT_AGENT_SOCKETS: "/srv/assistant/run/sockets/agents" } }), null, "no account, no token");
-  assert.equal(issueRunRelay({ tenant, record: { userId: "u-ann" }, identifier: "LOR-11", services: ["claude"], dir, env: { ASSISTANT_AGENT_SOCKETS: "/srv/assistant/run/sockets/agents" } }), null, "no email to sign for, no token");
+  assert.equal(issueRunRelay({ tenant, record, identifier: "LOR-10", services: [], dir, env: { VERA_AGENT_SOCKETS: "/srv/vera/run/sockets/agents" } }), null, "no account, no token");
+  assert.equal(issueRunRelay({ tenant, record: { userId: "u-ann" }, identifier: "LOR-11", services: ["claude"], dir, env: { VERA_AGENT_SOCKETS: "/srv/vera/run/sockets/agents" } }), null, "no email to sign for, no token");
   assert.equal(revokeRunRelay({ tenantId: "t", identifier: "LOR-9", dir }), 1);
   assert.equal(lookupRelayToken({ dir, token: relay.token }), null);
   assert.deepEqual(readdirSync(dir).filter((name) => name.endsWith(".json")), []);

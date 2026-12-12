@@ -4,11 +4,11 @@
 // what an admin changes (`settings.mjs`). Usage: node service.mjs [--port 8328]
 //
 // Environment (install.env is read first, as for every entry point):
-//   ASSISTANT_TENANT_DIR / ASSISTANT_TENANT   which tenant it serves (required)
-//   ASSISTANT_CLIENTS_DIR                      where the credentials live (the `SETTINGS_API_KEY` file, the vault's files)
-//   ASSISTANT_STATE_DIR                        audit trail and jobs go to `<it>/settings` (default `<state>/<tenant>`)
-//   ASSISTANT_VAULT_KEY_FILE                   the vault's key (default `<config home>/vault.key`)
-//   ASSISTANT_IDENTITY_KEY_FILE                the key identities are verified with (default `<config home>/identity/<tenant>.key`)
+//   VERA_TENANT_DIR / VERA_TENANT   which tenant it serves (required)
+//   VERA_CLIENTS_DIR                      where the credentials live (the `SETTINGS_API_KEY` file, the vault's files)
+//   VERA_STATE_DIR                        audit trail and jobs go to `<it>/settings` (default `<state>/<tenant>`)
+//   VERA_VAULT_KEY_FILE                   the vault's key (default `<config home>/vault.key`)
+//   VERA_IDENTITY_KEY_FILE                the key identities are verified with (default `<config home>/identity/<tenant>.key`)
 //   SETTINGS_HOST, SETTINGS_PORT               where to listen (default 127.0.0.1 and `settings.port`). Any host that is not
 //                                              loopback also needs SETTINGS_ALLOW_NON_LOOPBACK=1: a deployment whose head
 //                                              reaches it over a private container network says so on purpose.
@@ -46,7 +46,7 @@ if (!["127.0.0.1", "::1", "localhost"].includes(host) && process.env.SETTINGS_AL
 
 ensureSettingsKey(tenant, clientsDir());
 const keyFile = settingsKeyPath(tenant, clientsDir());
-const stateRoot = process.env.ASSISTANT_STATE_DIR ?? defaultStateDir(id);
+const stateRoot = process.env.VERA_STATE_DIR ?? defaultStateDir(id);
 
 // LOR-1148: the index of every secret the installation holds is made, and kept right, at each start. It writes the index and nothing else: no value, no envelope, no key
 // is touched, so it is safe to run on every start and a start without it still works (a failure is a warning, not a stop).
@@ -57,7 +57,7 @@ try {
 }
 
 const { readIdentityKey, identityKeyFile } = await import("../../secrets/identity-key.mjs");
-const identityFile = process.env.ASSISTANT_IDENTITY_KEY_FILE ?? identityKeyFile(id);
+const identityFile = process.env.VERA_IDENTITY_KEY_FILE ?? identityKeyFile(id);
 const access = await loadAccess({ tenantFile: join(tenantDir, "tenant.yaml"), identityKey: () => readIdentityKey(identityFile) });
 
 const { settings, accounts, approvals, linkedAccounts, googleAccounts, backups, updates, health, where } = await wireSettings({ tenant, tenantDir, can: access.can });

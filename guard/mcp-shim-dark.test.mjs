@@ -57,7 +57,7 @@ const answerLikeAService = (url, body, reply) => {
  * Returns what came out of every seam.
  */
 async function run({ shimPath, shimArgs = [], env = {}, cdpPort, steps, fakeEnv = {} }) {
-  const dir = mkdtempSync(join(tmpdir(), "assistant-dark-"));
+  const dir = mkdtempSync(join(tmpdir(), "vera-dark-"));
   const linesFile = join(dir, "child-lines.txt");
   writeFileSync(linesFile, "");
   const service = await withService(answerLikeAService);
@@ -157,7 +157,7 @@ test("with the switch off the shim is the shim that was on main: same bytes to t
   assert.equal(JSON.parse(before.stdout.split("\n")[1]).result.tools.some((x) => /_secret$/.test(x.name)), false, "and not in the list");
   // What the browser server is asked: every line, in order, and nothing the shim asks for itself.
   assert.equal(after.childLines, before.childLines);
-  assert.equal(/assistant-secret-/.test(after.childLines), false);
+  assert.equal(/vera-secret-/.test(after.childLines), false);
   assert.equal(after.childLines.split("\n").filter((l) => /"evaluate_script"/.test(l)).length, 1, "one script: the model's");
   // What the service is asked. (The launcher renders the gate's public host into the environment, so the shim reads nothing live for it.)
   assert.deepEqual(after.service, before.service);
@@ -169,9 +169,9 @@ test("with the switch off the shim is the shim that was on main: same bytes to t
 
 test("with the switch off a browser server whose own listing hangs costs nothing: no internal call is made at all", async () => {
   const cdpPort = await freePort();
-  // The fake never answers a list_pages whose id starts with assistant-secret-; the shim with the tools off never sends one.
+  // The fake never answers a list_pages whose id starts with vera-secret-; the shim with the tools off never sends one.
   const ran = await run({ shimPath: SHIM, cdpPort, steps: ordinary, fakeEnv: { FAKE_HANG_INTERNAL_LIST: "1" } });
-  assert.equal(/assistant-secret-/.test(ran.childLines), false);
+  assert.equal(/vera-secret-/.test(ran.childLines), false);
   assert.ok(Math.max(...ran.latencies) < 1500, `the slowest call took ${Math.max(...ran.latencies)} ms`);
   const base = await run({ shimPath: BASELINE, cdpPort, steps: ordinary, fakeEnv: { FAKE_HANG_INTERNAL_LIST: "1" } });
   assert.equal(ran.stdout, base.stdout);

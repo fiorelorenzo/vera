@@ -70,7 +70,7 @@ function mountCard(
     {
       identifier: 'LOR-1',
       kind: 'issue',
-      repo: 'assistant',
+      repo: 'vera',
       subject: 'Live subject',
       state: 'running',
       waitingOn: null,

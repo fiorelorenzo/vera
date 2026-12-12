@@ -31,7 +31,7 @@ function plant(overrides = {}) {
       id: "22222222-2222-2222-2222-222222222222",
       profile: "outpost",
       reason: "Login",
-      requestedBy: "assistant",
+      requestedBy: "vera",
       pid: deadPid(),
       status: "open",
       screen: { port: 6091 },
@@ -58,7 +58,7 @@ function fakeScreen(failTeardown = false) {
 function acquire(profile) {
   const r = spawnSync(
     process.execPath,
-    [HANDOFF, "--internal-acquire", JSON.stringify({ profile, reason: "again", requestedBy: "assistant", timeoutMs: 60_000, pid: process.pid })],
+    [HANDOFF, "--internal-acquire", JSON.stringify({ profile, reason: "again", requestedBy: "vera", timeoutMs: 60_000, pid: process.pid })],
     { encoding: "utf8", env: { ...process.env, HOME: home } },
   );
   return JSON.parse(r.stdout.trim().split("\n").pop());

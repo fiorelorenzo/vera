@@ -22,7 +22,7 @@ function list(words) {
 }
 
 /**
- * The paragraph the prompt carries for the voice that is the assistant itself: its tone, its traits and how its status lines
+ * The paragraph the prompt carries for the voice that is Vera itself: its tone, its traits and how its status lines
  * speak. A client voice has none: it speaks as the client's own voice, not as the installation's persona.
  *
  * @param {{ tone: string, traits: string[], status: string }} personality

@@ -1,4 +1,4 @@
-// LOR-816: what `assistant doctor` proves of the paths a host firewall used to cut (UFW's default drops a container's packets to the host, and the paths that were addresses of the host
+// LOR-816: what `veractl doctor` proves of the paths a host firewall used to cut (UFW's default drops a container's packets to the host, and the paths that were addresses of the host
 // were dead on such a server while every container stayed "healthy"). Each path is asked from inside a container, the way the thing that uses it reaches it, and the one that fails is named:
 //
 //   agents -> run channel / memory gate / model relay   `agent-paths.mjs` run in `agents-probe`, a container shaped like an agent's (the agents' network, the sockets read-only, the
@@ -13,8 +13,8 @@ import { servesAgentsFromPool } from "../tenant/agent-pool.mjs";
 import { HINDSIGHT_RELAY_SERVICE, memoryPlan } from "../services/memory-gate/hindsight-compose.mjs";
 import { expectedServices } from "./doctor-compose.mjs";
 
-export const AGENTS_PROBE = "assistant-agents-probe";
-export const HINDSIGHT_CONTAINER = "assistant-hindsight";
+export const AGENTS_PROBE = "vera-agents-probe";
+export const HINDSIGHT_CONTAINER = "vera-hindsight";
 
 /** The channels this installation serves its agents: dispatch's run channel, the memory gate's listener for run tokens, and the model relay when the pool serves them. */
 export function agentChannelsOf(tenant, expected) {
@@ -72,7 +72,7 @@ export async function checkAgentPaths(tenant, expected, { execFn = dockerExec } 
   const channels = agentChannelsOf(tenant, expected);
   if (channels.length === 0) return [];
   const label = (name) => `path agents -> ${AGENT_CHANNELS[name].what}`;
-  const r = await execFn(AGENTS_PROBE, ["env", `ASSISTANT_AGENT_PATHS=${channels.join(",")}`, "node", "src/install/agent-paths.mjs"]);
+  const r = await execFn(AGENTS_PROBE, ["env", `VERA_AGENT_PATHS=${channels.join(",")}`, "node", "src/install/agent-paths.mjs"]);
   if (notRunning(r)) return channels.map((name) => ({ name: label(name), status: "fail", reason: `${AGENTS_PROBE} is not running, so nothing proves the way a coding agent's container reaches it` }));
   const rows = new Map();
   for (const line of r.stdout.split("\n")) {

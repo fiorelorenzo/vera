@@ -48,7 +48,7 @@ does not today.
 ## What the container is
 
 `src/browsers/docker.mjs` builds one `docker run` per instance, named
-`<prefix><tenant>--<voice>` (default prefix `assistant-browser-`; `--` never occurs inside a tenant
+`<prefix><tenant>--<voice>` (default prefix `vera-browser-`; `--` never occurs inside a tenant
 or voice name, so two different pairs cannot name one container), with:
 
 | Flag | What it closes |
@@ -73,7 +73,7 @@ kernel; `runsc` is the step up for that.
 the sidecar's name length (a docker DNS name, at most 63 characters) are checked when the tenant
 loads, not at the first `up`.
 
-Every container, network and volume carries the label `com.assistant.browser=true`. Stop, remove and
+Every container, network and volume carries the label `com.vera.browser=true`. Stop, remove and
 reset refuse anything without it, and `up` refuses to adopt a container with the right name
 that this product did not make.
 
@@ -164,7 +164,7 @@ What it does not do, plainly:
 - The browser's own background requests (Chrome's update and account services) hit the proxy and
   are refused, and show in the sidecar's log as `deny host=...`.
 
-`assistant browser reset` removes the sidecar and the network along with the container; the next
+`veractl browser reset` removes the sidecar and the network along with the container; the next
 `up` rebuilds all three from the tenant file. Changing a voice's `egress` list replaces the
 sidecar on the next `up` and recreates the browser behind it (Chrome keeps the proxy address it
 resolved), volumes untouched.
@@ -173,22 +173,22 @@ resolved), volumes untouched.
 
 One master secret per tenant, a file under the tenant's credential root named by
 `containerBrowser.secretFile` (root `<clients dir>/<tenant>/`). Each instance's bearer is
-`HMAC-SHA256(master, "assistant-browser:<tenant>:<voice>")`, hex. The pattern is OpenDots'
+`HMAC-SHA256(master, "vera-browser:<tenant>:<voice>")`, hex. The pattern is OpenDots'
 per-computer credential: OpenBot's supervisor hands the same token to every computer, so any
 one of them (or anything that can read its environment) opens all the others, and OpenDots
 patches that with exactly this derivation. Here a voice's bearer opens that voice's browser and
 no other.
 
-- `secretFile` is deliberately **not** a `credentials:` entry. `assistant render` copies every
+- `secretFile` is deliberately **not** a `credentials:` entry. `veractl render` copies every
   `credentials:` entry into the head container's `secrets.env`; a master that derives every
   voice's bearer must stay on the host. Minimum 24 characters, refused below that.
 - The bearer reaches the container as an environment variable passed **by name** to
   `docker run` (never in argv, so never in `ps`) and reaches the voice's mount through a
-  derived file: `assistant browser token --tenant <id>` writes
+  derived file: `veractl browser token --tenant <id>` writes
   `browser-<voice>.token` (0600) in the credential root and prints the path, never the value.
   Name it in `credentials:` and in the mount's `transport.env`.
 - Rotating the master changes every derived bearer; the next `up` sees the credential digest
-  differ and replaces the container (volumes kept), then re-run `assistant browser token`. The services that are given the master
+  differ and replaces the container (volumes kept), then re-run `veractl browser token`. The services that are given the master
   (dispatch, escalation, the broker and the live reader) are replaced by the same `up`.
 
 ## tenant.yaml
@@ -196,8 +196,8 @@ no other.
 ```yaml
 containerBrowser:
   secretFile: browser-master        # file under the credential root; NOT in credentials:
-  image: assistant-browser:158.0.8127.36-mcp1.10.1   # default; build below
-  prefix: assistant-browser-        # default; container/volume name prefix
+  image: vera-browser:158.0.8127.36-mcp1.10.1   # default; build below
+  prefix: vera-browser-        # default; container/volume name prefix
   runtime: runsc                    # optional (gVisor); omit for the daemon default
   memory: 2g                        # default
   pidsLimit: 512                    # default
@@ -209,7 +209,7 @@ containerBrowser:
         - app.example.com
 
 credentials:
-  BROWSER_ACME_TOKEN: browser-acme.token   # written by `assistant browser token`
+  BROWSER_ACME_TOKEN: browser-acme.token   # written by `veractl browser token`
 
 servers:
   - name: browser-acme
@@ -242,16 +242,16 @@ this check existed.
 
 Renaming a browser of an existing installation is a new browser: its volumes, containers and bearer are named after it, so the cookies stay in
 the old name's volumes until they are copied. Stop the old browser, make the new profile volume and workspace volume with the harness's labels
-(`com.assistant.browser=true`, `com.assistant.browser.tenant=<tenant>`, `com.assistant.browser.profile=<new name>`), copy both volumes across,
-write the new bearer (`assistant browser token --tenant <id> --voice <new name>`) and its `credentials:` line, then `assistant up`. The old
+(`com.vera.browser=true`, `com.vera.browser.tenant=<tenant>`, `com.vera.browser.profile=<new name>`), copy both volumes across,
+write the new bearer (`veractl browser token --tenant <id> --voice <new name>`) and its `credentials:` line, then `veractl up`. The old
 volumes are left for the operator to delete. `up` starts again every service that reads the `containerBrowser` block when it started (the browser broker and
 its guard, the live browser reader, escalation, dispatch, the Settings service and its guard) and no other: each carries a digest of that block and of its credential
-copies as the label `com.assistant.inputs`, so a changed block makes compose recreate exactly those, and no `docker restart` by hand is needed (LOR-917).
+copies as the label `com.vera.inputs`, so a changed block makes compose recreate exactly those, and no `docker restart` by hand is needed (LOR-917).
 
 `features.browser` gives a tenant its browsers and nothing else: it does not delegate unless `features.dispatch` is on too. The
 neutral prompt applies, never the corpus. A login wall on a container voice is solved by a person taking the screen ("The screen a person takes over", below).
 
-The `browser-broker` service carries `ASSISTANT_TENANT` and resolves its profiles through `browserLifecycleFor(tenant)`, which drives the containers.
+The `browser-broker` service carries `VERA_TENANT` and resolves its profiles through `browserLifecycleFor(tenant)`, which drives the containers.
 
 ## The screen a person takes over (LOR-764)
 
@@ -312,8 +312,8 @@ containerBrowser:
     portTo: 9699
 ```
 
-- **Where it is recorded.** In its profile volume, `<prefix><tenant>--<name>--profile`, and nowhere else. The volume carries `com.assistant.browser.created=true`,
-  `com.assistant.browser.port=<port>` and `com.assistant.browser.purpose=<one line>` beside the labels every object has. The broker, the Settings service and the
+- **Where it is recorded.** In its profile volume, `<prefix><tenant>--<name>--profile`, and nowhere else. The volume carries `com.vera.browser.created=true`,
+  `com.vera.browser.port=<port>` and `com.vera.browser.purpose=<one line>` beside the labels every object has. The broker, the Settings service and the
   operator's CLI are three processes that reach the same daemon, so they see the same profiles with no file between them to disagree. The broker's profile list
   trusts what the daemon said for three seconds, because it asks on every browser call; a profile another process made a moment ago is found when it is asked
   for by name. A volume counts only when it is exactly what `create` writes (this tenant's, named for the profile its label says, a port that is a port, never a
@@ -325,7 +325,7 @@ containerBrowser:
   502, never an empty list). A handoff, its end, the full-screen fit and the profile list then find a made profile as they find a voice's; a name nobody made is
   still refused by name, and when neither the daemon nor the broker can be asked the refusal says so. A process that reaches the daemon (a devbox, Settings, the
   broker itself) never asks the broker. Who may use a made profile is in Settings' record of it (`<state>/settings/browser-profiles.json`), which on the compose profile the dispatch, escalation and
-  browser-live services read from the Settings directory mounted read-only at `/run/assistant/settings` (`BROWSER_PROFILE_RECORDS_FILE`): the services' home is not the administrator's, so without
+  browser-live services read from the Settings directory mounted read-only at `/run/vera/settings` (`BROWSER_PROFILE_RECORDS_FILE`): the services' home is not the administrator's, so without
   the mount a made profile would be nobody's to use, and a handoff on it would read as not open.
 - **`create`** makes the volume and starts nothing: an empty profile costs a volume until it is used. The name is Settings' (lowercase letters, digits and dashes,
   2 to 32, starting with a letter) and also one the product's docker names can be built from: no double dash (it is their separator), and short enough that the
@@ -350,15 +350,15 @@ containerBrowser:
   again. A rebuilt image replaces a running instance on the next `up` (the spec carries the image id), volumes kept.
 - **Starting and using it.** The broker starts a made profile like a voice's, by name, and the idle sweep stops it after 15 idle minutes. For a voice to use it,
   the tenant needs a mount whose `--browserUrl` names its port (the `cdpUrl` Settings shows, `http://127.0.0.1:<port>`) and whose `BROWSER_TOKEN` names a credential file
-  holding its bearer: `assistant browser token --tenant <id> --voice <profile>` writes `browser-<profile>.token`, then the `servers:` entry and the `credentials:` line
-  are the ones in "tenant.yaml" above with the profile's port and token. Settings writes it too: giving a made profile its first voice (`PATCH /v1/browsers/:name` `voices`, `docs/servers/settings.md`, "Who has a browser profile and which voices use it") generates this `servers:` entry and its `credentials:` line (`CONN_BROWSER_<PROFILE>_TOKEN`, the bearer derived as `assistant browser token` does), and the last voice letting go takes them away. The tenant file's own mounts are the operator's.
-- **Reset.** `assistant browser reset --tenant <id> --voice <profile>` removes the instance and empties the profile: the profile volume is deleted and made again with
+  holding its bearer: `veractl browser token --tenant <id> --voice <profile>` writes `browser-<profile>.token`, then the `servers:` entry and the `credentials:` line
+  are the ones in "tenant.yaml" above with the profile's port and token. Settings writes it too: giving a made profile its first voice (`PATCH /v1/browsers/:name` `voices`, `docs/servers/settings.md`, "Who has a browser profile and which voices use it") generates this `servers:` entry and its `credentials:` line (`CONN_BROWSER_<PROFILE>_TOKEN`, the bearer derived as `veractl browser token` does), and the last voice letting go takes them away. The tenant file's own mounts are the operator's.
+- **Reset.** `veractl browser reset --tenant <id> --voice <profile>` removes the instance and empties the profile: the profile volume is deleted and made again with
   the same labels, so the profile is still there, signed out. Without `--voice`, reset and token cover the tenant file's voices only.
 - **What reaches Docker.** The Settings service makes the volume and, for an import, starts the instance with the same code the broker runs, through `docker-guard-settings`
   (`docs/install.md`, "What holds the Docker socket"), which judges those calls by the same browser policy as the broker's guard and refuses a container, volume or network of another tenant.
   The broker reaches Docker only through `docker-guard`, and for these profiles the guard allows two more things and nothing
-  else: a volume list filtered by this harness's labels and this tenant (`GET /volumes?filters=` with `com.assistant.browser=true` and
-  `com.assistant.browser.tenant=<id>`, and nothing else in the filter; a bare list of every volume on the machine is refused), and a profile volume carrying the
+  else: a volume list filtered by this harness's labels and this tenant (`GET /volumes?filters=` with `com.vera.browser=true` and
+  `com.vera.browser.tenant=<id>`, and nothing else in the filter; a bare list of every volume on the machine is refused), and a profile volume carrying the
   made-profile labels, each checked where it is written (this tenant, the profile its name carries, a port inside the range and not a voice's, a purpose of one line,
   no label outside the harness's own). A sidecar may publish the front's port on any port of that range as well as on a voice's.
 - **Egress.** One list for every made profile, the operator's (`created.egress`). A made profile that must reach a site needs the site there; empty, it reaches nothing,
@@ -386,7 +386,7 @@ Chrome starts with `--password-store=basic` (`deploy/browser-container/entrypoin
 One person's browser must not be reachable from another person's agents at the browser itself, not only through the app (`src/services/browser-broker/profile-access.mjs` decides what the head
 shows; it cannot decide who opens a TCP connection to a port). What the container harness gives, and what was checked:
 
-- **A bearer per profile, derived, never shared.** `HMAC-SHA256(master, "assistant-browser:<tenant>:<profile>")`. A profile's front takes only its own: the other profile's bearer, another
+- **A bearer per profile, derived, never shared.** `HMAC-SHA256(master, "vera-browser:<tenant>:<profile>")`. A profile's front takes only its own: the other profile's bearer, another
   tenant's bearer for the same name and the master itself are all a 401 on `/mcp`, `/cdp`, `/screen` and the screen's `/websockify` upgrade (`front.test.mjs`, "a bearer derived for one
   profile opens none of another profile's doors"). The master is a file in the credential root: the four services that derive bearers (dispatch, escalation, the browser broker and the
   live reader) each get their own read-only copy, the Settings service reads the whole root (it is the administrator's side), and no agent container gets any of it. A coding agent's container gets only the worktree, its repository's git directory, what the run staged and its own login directory, over a network of its
@@ -396,7 +396,7 @@ shows; it cannot decide who opens a TCP connection to a port). What the containe
   whole browser: while a handoff held it open, anything that reached the port could type into it). Chrome's own debugging port is never published, and `/json/new`, `/json/close` and
   the CDP socket are not served at all. Only `/health` takes no bearer: a process that can open a TCP connection to the port learns that the browser is up and nothing else (the open pages and the version
   were open until the second part of LOR-777).
-- **A worker cannot open the connection.** The front is published on `127.0.0.1:<port>` of the host by the egress sidecar, and a worker runs on the agents' internal network (`assistant-agent-runs`, whose only way out is its run's egress proxy; the route-out bridge is `assistant-agents`,
+- **A worker cannot open the connection.** The front is published on `127.0.0.1:<port>` of the host by the egress sidecar, and a worker runs on the agents' internal network (`vera-agent-runs`, whose only way out is its run's egress proxy; the route-out bridge is `vera-agents`,
   172.30.5.0/24), a bridge of its own: not the host's loopback, and not the default bridge the sidecars sit on (Docker keeps bridge networks apart).
 - **Proved, 2026-11-01** (`deploy/install/browser-isolation-proof.sh`, `docs/design/browser-isolation-proof-2026-11-01.md`): two people's browsers started by this harness in a throwaway
   Docker-in-Docker, memory off, the second person's screen held open by a handoff, and three workers of the first person, made with a worker's confinement, on the agents' network, on
@@ -412,9 +412,9 @@ agents, not against the host: whoever holds the Docker socket or the master secr
 ## Build and run
 
 ```
-docker build -t assistant-browser:158.0.8127.36-mcp1.10.1 deploy/browser-container
-assistant browser token --tenant <id>
-assistant render all --tenant <id> && assistant up --tenant <id>
+docker build -t vera-browser:158.0.8127.36-mcp1.10.1 deploy/browser-container
+veractl browser token --tenant <id>
+veractl render all --tenant <id> && veractl up --tenant <id>
 ```
 
 Pinned: the base image by digest, Chrome by exact version plus the sha256 of the Chrome for
@@ -433,7 +433,7 @@ it when the connection is refused, because the handshake and the tool listing ar
 ## Reset
 
 ```
-assistant browser reset --tenant <id> [--voice <name>]
+veractl browser reset --tenant <id> [--voice <name>]
 ```
 
 Removes the voice's container, its egress sidecar and its network, and deletes its profile volume, so the next call starts a browser
@@ -450,7 +450,7 @@ reports "was absent" instead of failing.
   `ReadonlyRootfs=true`, `PidsLimit=512`, `Memory=2147483648`, port binding
   `127.0.0.1:<port>`, user `browser`; `ss` shows the listener on `127.0.0.1` only.
 - A cookie written with `document.cookie` survives a `stop` and `up` (the profile volume), and
-  is gone after `assistant browser reset` and the next `up`.
+  is gone after `veractl browser reset` and the next `up`.
 - Egress, from inside a running instance whose list was `[example.com]`: `node net.connect` to
   `1.1.1.1:443` fails `ENETUNREACH`; `bash /dev/tcp` to example.com's own address and to `1.1.1.1`
   both fail "Network is unreachable"; a DNS lookup of example.com fails `EAI_AGAIN` while the

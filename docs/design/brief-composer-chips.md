@@ -5,7 +5,7 @@ plan usage drawn as concentric rings. The taste axes in the owner's profile appl
 semantic hue on a state only; a status carries colour, icon or shape, and words). `brief-models-accounts-usage.md` (its rule that a
 measurement has one home) and the 2026-10-26 row for LOR-724 in `DECISIONS.md` (the chip is the state of the tightest window, and
 "icon, colour and words, never colour alone") apply as written. Lines marked *inferred* were filled from the repo and the profile;
-the rest come from the card or the owner's answers. The owner chose from an option sheet (artifact `assistant-composer-chips`).
+the rest come from the card or the owner's answers. The owner chose from an option sheet (artifact `vera-composer-chips`).
 
 ```
 Subject      The chips in the composer's action row: the model in use, the plan account's limits together with the
@@ -97,5 +97,5 @@ The cost is the amount alone, `formatUsd(total, lang)` as today ("$0.42" in Engl
 
 ## Decision
 
-Approved by the owner on 2026-10-30 (artifact `assistant-composer-chips`, three answers: A, A, A); the row is in
+Approved by the owner on 2026-10-30 (artifact `vera-composer-chips`, three answers: A, A, A); the row is in
 `docs/design/DECISIONS.md`, "Composer chips and plan usage rings (LOR-755)". The artifact stays open until the change ships.

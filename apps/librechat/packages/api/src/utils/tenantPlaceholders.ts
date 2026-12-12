@@ -4,9 +4,9 @@
  * The two placeholders a rendered `librechat.yaml` carries for an installation with several people (LOR-637, LOR-638),
  * which the head fills per person and per request:
  *
- *   `{{ASSISTANT_IDENTITY:<aud>}}`  the signed identity of the signed-in person for the service named `aud`
- *   `{{ASSISTANT_USER_BANK}}`        the person's own memory bank
- *   `{{ASSISTANT_USER_KEY}}`         the person's key (lowercase head id), the author tag of a group memory
+ *   `{{VERA_IDENTITY:<aud>}}`  the signed identity of the signed-in person for the service named `aud`
+ *   `{{VERA_USER_BANK}}`        the person's own memory bank
+ *   `{{VERA_USER_KEY}}`         the person's key (lowercase head id), the author tag of a group memory
  *
  * This package cannot reach `api/server/services/tenantIdentity.js` (the HMAC and the key live there, once), so the
  * api registers one resolver at startup (`setTenantPlaceholderResolver`, `api/server/index.js`) and `processMCPEnv`
@@ -23,7 +23,7 @@ export type TenantPlaceholderResolver = (value: string, user?: Partial<IUser>) =
 
 /** One tenant placeholder, whichever kind. Non-global so `test` stays stateless. */
 export const TENANT_PLACEHOLDER_PATTERN: RegExp =
-  /\{\{ASSISTANT_(?:IDENTITY:[a-z][a-z-]{0,31}|USER_BANK|USER_KEY)\}\}/;
+  /\{\{VERA_(?:IDENTITY:[a-z][a-z-]{0,31}|USER_BANK|USER_KEY)\}\}/;
 
 let resolver: TenantPlaceholderResolver | undefined;
 

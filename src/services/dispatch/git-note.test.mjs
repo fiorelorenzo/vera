@@ -4,7 +4,7 @@ import { gitRemoteNote, openPullRequestStep } from "./git-note.mjs";
 
 test("in an agent's own container the prompt says to push without -u; elsewhere it says nothing", () => {
   assert.equal(gitRemoteNote({}, "lor/x"), "");
-  const note = gitRemoteNote({ ASSISTANT_AGENT_IMAGE: "i", ASSISTANT_AGENT_NETWORK: "n" }, "lor/x");
+  const note = gitRemoteNote({ VERA_AGENT_IMAGE: "i", VERA_AGENT_NETWORK: "n" }, "lor/x");
   assert.match(note, /git push origin HEAD/);
   assert.doesNotMatch(note, /gh pr create/, "the pull request is opened by the run's tool, which the note on the checkout does not repeat");
   assert.match(note, /never `-u`/);

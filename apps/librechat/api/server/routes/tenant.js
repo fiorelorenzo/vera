@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * An out-of-band message channel for this deployment. The dispatch layer on the host
  * (the owner's `librechat-say` script, and the `dispatch-mcp` server that headless omp
@@ -567,7 +567,7 @@ router.post('/push/subscribe', requireJwtAuth, express.json({ limit: '8kb' }), (
 const PRESENCE_FILE = path.join(PUSH_DIR, 'presence.json');
 const PRESENCE_KEEP_MS = 24 * 60 * 60 * 1000;
 /** deviceId -> { kind, active, at, userId }. Written through to `presence.json`, which the host
- * sender reads to decide who is notified (`push-routing.mjs` in the assistant repo). */
+ * sender reads to decide who is notified (`push-routing.mjs` in the Vera repo). */
 const presence = new Map();
 
 function isDeviceId(value) {
@@ -613,7 +613,7 @@ router.post('/presence', requireJwtAuth, express.json({ limit: '1kb' }), (req, r
  * above), so reporting "handled" means leaving a request file in `close-requests/` beside the
  * subscriptions. The host's escalation service drains that directory every couple of seconds and
  * sends one close push to every subscribed device (`closeNotifications` in
- * `packages/dispatch-mcp/librechat-say.mjs` in the assistant repo). The file is the whole protocol:
+ * `packages/dispatch-mcp/librechat-say.mjs` in the Vera repo). The file is the whole protocol:
  * a request is `{ tags?, conversationId?, exceptEndpoint?, userId?, at }`, and the host trusts none of it
  * beyond its shape, because the api process runs third-party MCP servers that can write here too.
  *

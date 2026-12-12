@@ -194,16 +194,16 @@ test("a key typed in the head, which the vault keeps sealed, reaches the server 
   const url = await startMcp(t, { bearer: "right-token" });
   const { tenant, clientsDir } = tenantWith(t, [headerServer("sealed", url)]);
   const keyDir = mkdtempSync(join(tmpdir(), "doctor-servers-vault-"));
-  const previous = process.env.ASSISTANT_VAULT_KEY_FILE;
-  process.env.ASSISTANT_VAULT_KEY_FILE = join(keyDir, "vault.key");
+  const previous = process.env.VERA_VAULT_KEY_FILE;
+  process.env.VERA_VAULT_KEY_FILE = join(keyDir, "vault.key");
   t.after(() => {
-    if (previous === undefined) delete process.env.ASSISTANT_VAULT_KEY_FILE;
-    else process.env.ASSISTANT_VAULT_KEY_FILE = previous;
+    if (previous === undefined) delete process.env.VERA_VAULT_KEY_FILE;
+    else process.env.VERA_VAULT_KEY_FILE = previous;
     rmSync(keyDir, { recursive: true, force: true });
   });
   loadVaultKey({ create: true });
   writeVaultCredential(join(clientsDir, TENANT_ID, "svc.token"), "right-token", { aad: credentialAad(TENANT_ID, "SVC_TOKEN") });
-  assert.match(readFileSync(join(clientsDir, TENANT_ID, "svc.token"), "utf8"), /^assistant-vault:v2:/);
+  assert.match(readFileSync(join(clientsDir, TENANT_ID, "svc.token"), "utf8"), /^vera-vault:v2:/);
   const rows = await checkServers({ tenant, clientsDir, compose: "/nonexistent", probeTimeoutMs: 1000 });
   assert.deepEqual(rows.map((r) => `${r.name}: ${r.status}`), ["sealed: pass"], JSON.stringify(rows));
 });

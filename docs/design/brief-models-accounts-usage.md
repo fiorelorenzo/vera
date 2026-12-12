@@ -1,7 +1,7 @@
 # Brief: one Settings area for providers, accounts, models, coding agents, limits and spend (LOR-725, folding LOR-699)
 
 Drafted 2026-10-26 for LOR-725, before any markup. The owner chose option A, one page of four tables, on 2026-10-26 (an option sheet of
-two, `assistant-models-area` in the Artifacts page); it is built, and `DECISIONS.md` has what was built and where it differs from this brief. The taste axes in the
+two, `vera-models-area` in the Artifacts page); it is built, and `DECISIONS.md` has what was built and where it differs from this brief. The taste axes in the
 owner's taste profile apply and are not repeated; `brief-settings-area.md` (no drop-downs, dense forms, step dialogs, staged
 edits) and `brief.md` apply as written. Lines marked *inferred* were filled from the repo and the profile; the rest were asked
 (the owner, 2026-10-23: "too complicated", Models, Account and Usage into one).

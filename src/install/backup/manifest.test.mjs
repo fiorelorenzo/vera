@@ -8,7 +8,7 @@ const base = { tenantId: "vera", entries: [entry, { kind: "mongo", key: "head", 
 test("a manifest names the tenant, where it came from and the entries in order", () => {
   const m = buildManifest({ ...base, createdAt: "2026-11-01T10:00:00.000Z" });
   assert.equal(m.format, 1);
-  assert.equal(m.product, "assistant");
+  assert.equal(m.product, "vera");
   assert.deepEqual(m.entries.map((e) => `${e.kind}:${e.key}`), ["tree:config", "mongo:head"]);
 });
 
@@ -43,8 +43,8 @@ test("the archive's entries are checked against the manifest in order: an extra,
 
 test("a copy's name is sortable by time and is the only shape the product lists or prunes", () => {
   const a = archiveName("vera", new Date("2026-11-01T09:08:07.123Z"));
-  assert.equal(a, "assistant-vera-20261101T090807Z.asbk");
+  assert.equal(a, "vera-vera-20261101T090807Z.asbk");
   assert.ok(ARCHIVE_NAME.test(a));
   assert.ok(archiveName("vera", new Date("2026-11-02T00:00:00Z")) > a);
-  for (const bad of ["assistant-vera-20261101T090807Z.asbk.part", "../assistant-vera-20261101T090807Z.asbk", "notes.asbk", "assistant-Vera-20261101T090807Z.asbk"]) assert.equal(ARCHIVE_NAME.test(bad), false, bad);
+  for (const bad of ["vera-vera-20261101T090807Z.asbk.part", "../vera-vera-20261101T090807Z.asbk", "notes.asbk", "vera-Vera-20261101T090807Z.asbk"]) assert.equal(ARCHIVE_NAME.test(bad), false, bad);
 });

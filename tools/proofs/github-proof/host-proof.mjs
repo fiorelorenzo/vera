@@ -10,7 +10,7 @@
 //   the dispatch side       `src/tenant/github-settings.mjs` (the client of those routes), `src/services/dispatch/run-github.mjs` (the reservation check, a run's first token, the route a run's
 //                           credential helper asks, `open_pull_request`) and `run-key.mjs`, `repo-sync.mjs`'s `runGit` for the clone
 //   the run's git channel   `src/services/dispatch/git-bridge.mjs`: the agent's `git` reaches the stand-in for GitHub through it, with the run's write token, which the agent never holds (LOR-1162)
-//   the worker image's      `deploy/install/git-credential-assistant-github`, run by the real `git`: it answers for the run's channel with the run's key, and for GitHub with nothing
+//   the worker image's      `deploy/install/git-credential-vera-github`, run by the real `git`: it answers for the run's channel with the run's key, and for GitHub with nothing
 //   helper
 // What is not: the stand-in for GitHub (a model of the parts the app touches, with installation tokens that run out after seconds and a person's token that runs out after 45), the browser (this
 // script follows the redirects the stand-in answers), the head (its callback routes are `apps/librechat/api/server/routes/tenantGithub.js`, proven by its own specs), the container the agent runs in and
@@ -38,7 +38,7 @@ import { createGithubModel } from "./github-model.mjs";
 import { createHandler, seed } from "./stub-github.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
-const HELPER = join(REPO, "deploy", "install", "git-credential-assistant-github");
+const HELPER = join(REPO, "deploy", "install", "git-credential-vera-github");
 const HOST = "git.stub.test";
 const TOKEN_TTL_SEC = 6;
 const USER_TTL_SEC = 45;
@@ -107,7 +107,7 @@ async function main() {
     settings: s.settings,
     bearer: () => settingsKey,
     identify: (headers) => {
-      const checked = verifyIdentity(headers["x-assistant-identity"], identityKey, { aud: "settings" });
+      const checked = verifyIdentity(headers["x-vera-identity"], identityKey, { aud: "settings" });
       return checked.ok ? { ok: true, caller: { email: checked.identity.email, userId: checked.identity.userId } } : { ok: false, status: 401, reason: "no identity" };
     },
     log: () => {},
@@ -115,7 +115,7 @@ async function main() {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   cleanups.push(() => server.close());
   const settingsBase = `http://127.0.0.1:${server.address().port}`;
-  const asPerson = (person) => ({ authorization: `Bearer ${settingsKey}`, "x-assistant-identity": signIdentity({ uid: person.userId, email: person.email, aud: "settings" }, identityKey), "content-type": "application/json" });
+  const asPerson = (person) => ({ authorization: `Bearer ${settingsKey}`, "x-vera-identity": signIdentity({ uid: person.userId, email: person.email, aud: "settings" }, identityKey), "content-type": "application/json" });
   const seen = [];
   const settings = async (person, method, path, body) => {
     const res = await fetch(`${settingsBase}${path}`, { method, headers: asPerson(person), body: body === undefined ? undefined : JSON.stringify(body) });
@@ -175,8 +175,8 @@ async function main() {
   out(`GET /v1/github (the administrator) -> app ${JSON.stringify({ state: view.app.state, name: view.app.name, slug: view.app.slug, installUrl: view.app.installUrl, ownerLogin: view.app.ownerLogin, installations: view.app.installations })}`);
   must(view.app.state === "ok" && view.app.installations?.some((i) => i.account === "acme" && i.type === "Organization"), "the app is not ok or not installed on acme");
   const appFile = readFileSync(join(s.state, "github", "app.json"), "utf8");
-  out(`<state>/settings/github/app.json: ${appFile.length} bytes; the secrets are one sealed blob "${/assistant-vault:v[12]:[A-Za-z0-9_-]{6}/.exec(appFile)?.[0]}..."; keys of the file: ${Object.keys(JSON.parse(appFile)).join(", ")}`);
-  must(/assistant-vault:v[12]:/.test(appFile) && !/BEGIN RSA PRIVATE KEY|clientSecret|client_secret/.test(appFile), "the app's file is not sealed");
+  out(`<state>/settings/github/app.json: ${appFile.length} bytes; the secrets are one sealed blob "${/vera-vault:v[12]:[A-Za-z0-9_-]{6}/.exec(appFile)?.[0]}..."; keys of the file: ${Object.keys(JSON.parse(appFile)).join(", ")}`);
+  must(/vera-vault:v[12]:/.test(appFile) && !/BEGIN RSA PRIVATE KEY|clientSecret|client_secret/.test(appFile), "the app's file is not sealed");
   showLog("after the app was made", (e) => e.kind === "manifest" || e.kind === "manifest-form" || e.auth === "app");
 
   // ---- 2. the people ------------------------------------------------------------------------------------------------------------
@@ -208,7 +208,7 @@ async function main() {
   must(bobs.status === 200, "bob did not connect");
   for (const [name, person] of [["alice", ALICE], ["bob", BOB]]) out(`GET /v1/github (${name}) -> me ${JSON.stringify((await settings(person, "GET", "/v1/github")).json.me)}`);
   const files = readdirSync(join(s.state, "github", "users"));
-  out(`<state>/settings/github/users: ${files.length} files, one per person, each sealed: ${files.every((f) => readFileSync(join(s.state, "github", "users", f), "utf8").includes("assistant-vault:v[12]:"))}`);
+  out(`<state>/settings/github/users: ${files.length} files, one per person, each sealed: ${files.every((f) => readFileSync(join(s.state, "github", "users", f), "utf8").includes("vera-vault:v[12]:"))}`);
 
   heading("3. who may use which repository (the app is installed on widgets and gadgets; GitHub says what each person can push to), and the words of a refusal");
   const dispatchTenant = parseTenantText(readFileSync(join(s.dir, "tenant.yaml"), "utf8"), "tenant.yaml");
@@ -290,7 +290,7 @@ async function main() {
   const worktree = join(work, "worktree");
   await git(["clone", "-q", `https://${HOST}/acme/widgets.git`, worktree]);
   await git(["checkout", "-q", "-b", record.branch], worktree);
-  out(`the agent's environment: ASSISTANT_RUN_CHANNEL, ASSISTANT_RUN_KEY, ASSISTANT_GITHUB_HOST and GIT_CONFIG_* pointing https://${HOST}/acme/widgets at the channel: no token of either kind; its clone and its pushes go through the channel (the image's helper answers for the channel with the key)`);
+  out(`the agent's environment: VERA_RUN_CHANNEL, VERA_RUN_KEY, VERA_GITHUB_HOST and GIT_CONFIG_* pointing https://${HOST}/acme/widgets at the channel: no token of either kind; its clone and its pushes go through the channel (the image's helper answers for the channel with the key)`);
   writeFileSync(join(worktree, "PROOF.md"), "proof run one\n");
   await git(["add", "PROOF.md"], worktree);
   await git(["commit", "-q", "-m", "proof: the stub agent edits PROOF.md"], worktree);

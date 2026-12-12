@@ -4,11 +4,11 @@ Written 2026-11-01 for LOR-762, before any markup. The taste axes in the owner's
 drawn, no shadows; semantic hue on a state only; Inter; subtle feedback). Two rows of `DECISIONS.md` are already settled and are
 not reopened here: the new chat screen carries no voice description, and a tap on a quick prompt fills the composer and never
 sends. Lines marked *inferred* were filled from the repo and the profile; the rest come from the card or the owner. The owner
-chooses from an option sheet (artifact `assistant-quick-prompts`, mockups at 1440px and 390px, six questions).
+chooses from an option sheet (artifact `vera-quick-prompts`, mockups at 1440px and 390px, six questions).
 
 ```
 Subject      A short set of suggested first messages under the greeting of an empty conversation, written for one
-             person from what that person already does with the assistant, replacing the voice's description line
+             person from what that person already does with Vera, replacing the voice's description line
              and the fixed conversation starters. (inferred)
 Audience     the owner, on a phone most of the time; later people on a team who open the app, do not know what to
              ask, and would never write a prompt from scratch. Each sees only their own. (inferred)
@@ -46,7 +46,7 @@ Non-goals    Sending anything on tap; a prompt library the person edits; suggest
 | Piece | File | Today |
 | --- | --- | --- |
 | New chat screen | `apps/librechat/client/src/components/Chat/Landing.tsx` | icon, the voice's name or the tenant greeting (`useGreeting`), then `Description` (`entity.description`, a model spec description or `conversation.greeting`), then `AgentContact`. The description is what this card removes. |
-| Starters | `Chat/Input/ConversationStarters.tsx` (mounted at `ChatView.tsx:201`, only on the landing page) | reads `conversation_starters` from the agent, the model spec or the assistant docs; each button calls `submitMessage({ text })`, so **a tap sends**. Agents often have none (`isAgent` returns `[]` when the agent has none). |
+| Starters | `Chat/Input/ConversationStarters.tsx` (mounted at `ChatView.tsx:201`, only on the landing page) | reads `conversation_starters` from the agent, the model spec or Vera docs; each button calls `submitMessage({ text })`, so **a tap sends**. Agents often have none (`isAgent` returns `[]` when the agent has none). |
 
 Both are static and per voice. Nothing today is drawn from what the person did. The starters component is the place that
 changes: its tap becomes "fill the composer" and its source becomes the person's computed set, with a few fixed prompts from the
@@ -181,7 +181,7 @@ Constraints  The restatement check is code, not an instruction to the model. A t
 Non-goals    Suggestions inside a conversation; sending on tap; the voice picker; the temporary chat screen.
 ```
 
-Asked of the owner on an option sheet (artifact `assistant-next-step-prompts`): the shape (A pills with an icon per kind, B cards
+Asked of the owner on an option sheet (artifact `vera-next-step-prompts`): the shape (A pills with an icon per kind, B cards
 with their origin, C a ruled list under the composer), what the job may read (A the first request and the end of the last reply
 of the latest conversations, which reverses LOR-762's "no message body is ever read"; B titles only), and where a tap on a
 follow-up lands (A in its own conversation with the composer filled; B the new chat, as today). Recommended: B, A, A.

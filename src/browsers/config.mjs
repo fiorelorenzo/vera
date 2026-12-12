@@ -7,7 +7,7 @@
 // Names only, never a value, like every credential reference in a tenant file: `secretFile` is
 // a file name under the tenant's credential root (`<clients dir>/<id>/`, see install.mjs, unless
 // `deploy.credentialRoot` says otherwise). It is deliberately NOT a `credentials:` entry,
-// because `assistant render env` copies every `credentials:` entry into the head container's
+// because `veractl render env` copies every `credentials:` entry into the head container's
 // `secrets.env`, and a master that derives every voice's bearer must never be there: a voice
 // that could read it could open every sibling's browser, which is the exact gap OpenBot's
 // supervisor has and OpenDots patches (docs/servers/browser-container.md).
@@ -15,8 +15,8 @@ import { z } from "zod";
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
 import { profileOfMount } from "../services/browser-broker/profile-mount.mjs";
 
-export const DEFAULT_IMAGE = "assistant-browser:158.0.8127.36-mcp1.10.1";
-export const DEFAULT_PREFIX = "assistant-browser-";
+export const DEFAULT_IMAGE = "vera-browser:158.0.8127.36-mcp1.10.1";
+export const DEFAULT_PREFIX = "vera-browser-";
 // LOR-765: the loopback ports a profile made from Settings is published on, when the tenant names none. A tenant's own voices keep the ports
 // the tenant file gives them; a made profile takes the first free one in this range.
 export const DEFAULT_CREATED_PORTS = { from: 9600, to: 9699 };
@@ -180,7 +180,7 @@ export function checkContainerBrowser(tenant, ctx) {
   }
   if (!tenant.containerBrowser) return;
   // Caught here, at load, not at the first docker call: a tenant id the names cannot be built
-  // from would otherwise load, render and list fine and fail on `up`, while `assistant browser
+  // from would otherwise load, render and list fine and fail on `up`, while `veractl browser
   // token` (which builds no name) would happily derive a bearer for it.
   if (!isIdent(tenant.id)) {
     issue(["id"], `the browser containers' docker names are built from the tenant id, so "${tenant.id}" must match ${IDENT} (lowercase, digits, _ and -, no "--")`);

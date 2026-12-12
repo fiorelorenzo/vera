@@ -107,23 +107,23 @@ describe('words and times', () => {
 
 describe('the command and the manual blocks', () => {
   it('carries the ticket and the origin of this installation, never a key', () => {
-    expect(connectCommand('https://assistant.example.com', 'vt_abc')).toBe(
-      'sh -c "$(curl -fsSL https://assistant.example.com/connect.sh)" -- vt_abc',
+    expect(connectCommand('https://vera.example.com', 'vt_abc')).toBe(
+      'sh -c "$(curl -fsSL https://vera.example.com/connect.sh)" -- vt_abc',
     );
   });
 
   it('writes only what the person chose, through the relay, with the key left as a placeholder', () => {
-    const all = manualBlocks('https://assistant.example.com', '/api/machines/remote', ALL);
+    const all = manualBlocks('https://vera.example.com', '/api/machines/remote', ALL);
     expect(all.map((block) => block.id)).toEqual(['omp']);
     const text = all.map((block) => block.text).join('\n');
-    expect(text).toContain('apiUrl: https://assistant.example.com/api/machines/remote/memory');
+    expect(text).toContain('apiUrl: https://vera.example.com/api/machines/remote/memory');
     expect(text).toContain('<key>');
     expect(text).not.toMatch(/vm_[a-f0-9]{8}/);
     /** The paths the client (`packages/connect/vera.mjs`) uses: the tree through its `current` link, and the key file it writes. */
     expect(text).toContain('- ~/.local/share/vera/current/skills');
     expect(text).toContain('@~/.local/share/vera/current/rules.md');
 
-    const rulesOnly = manualBlocks('https://assistant.example.com', '/api/machines/remote', {
+    const rulesOnly = manualBlocks('https://vera.example.com', '/api/machines/remote', {
       memory: false,
       skills: false,
       rules: true,

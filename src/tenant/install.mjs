@@ -3,16 +3,16 @@
 // one environment variable that overrides it; a box that keeps these elsewhere sets them once in
 // `install.env` (below) or in the environment, and nothing in this repo names where.
 //
-//   ASSISTANT_CONFIG_HOME   where the box's assistant config lives (default `$XDG_CONFIG_HOME/assistant`,
-//                           `~/.config/assistant`)
-//   ASSISTANT_TENANTS_ROOT  the directory holding one `<tenant id>/tenant.yaml` per tenant. Its own
+//   VERA_CONFIG_HOME   where the box's Vera config lives (default `$XDG_CONFIG_HOME/vera`,
+//                           `~/.config/vera`)
+//   VERA_TENANTS_ROOT  the directory holding one `<tenant id>/tenant.yaml` per tenant. Its own
 //                           repository (the tenants are private to their owner), never a part of this
 //                           one (default `<config home>/tenants`)
-//   ASSISTANT_CLIENTS_DIR   the directory a tenant's credential files live under, one subdirectory
+//   VERA_CLIENTS_DIR   the directory a tenant's credential files live under, one subdirectory
 //                           per tenant (default `<config home>/credentials`)
-//   ASSISTANT_SUBSCRIPTION_PROXY_PORT  the loopback port of the subscription proxy (the Claude and ChatGPT plans the head's `subscription`
+//   VERA_SUBSCRIPTION_PROXY_PORT  the loopback port of the subscription proxy (the Claude and ChatGPT plans the head's `subscription`
 //                           providers spend, docs/servers/subscription-proxy.md; default `DEFAULT_SUBSCRIPTION_PROXY_PORT`)
-//   ASSISTANT_TENANT_DIR    one tenant's own directory, when a process serves exactly that one: it
+//   VERA_TENANT_DIR    one tenant's own directory, when a process serves exactly that one: it
 //                           wins over the tenants root (the compose project's services set it)
 //
 // `install.env` (`<config home>/install.env`, `KEY=value` lines, `#` comments, an optional leading
@@ -25,33 +25,33 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_SUBSCRIPTION_PROXY_PORT } from "../providers/subscription-proxy.mjs";
 
-/** `$ASSISTANT_CONFIG_HOME`, else `$XDG_CONFIG_HOME/assistant`, else `~/.config/assistant`. */
+/** `$VERA_CONFIG_HOME`, else `$XDG_CONFIG_HOME/vera`, else `~/.config/vera`. */
 export function configHome(env = process.env, home = homedir()) {
-  if (env.ASSISTANT_CONFIG_HOME) return env.ASSISTANT_CONFIG_HOME;
-  return join(env.XDG_CONFIG_HOME || join(home, ".config"), "assistant");
+  if (env.VERA_CONFIG_HOME) return env.VERA_CONFIG_HOME;
+  return join(env.XDG_CONFIG_HOME || join(home, ".config"), "vera");
 }
 
 /** The directory that holds one subdirectory per tenant. */
 export function tenantsRoot(env = process.env, home = homedir()) {
-  return env.ASSISTANT_TENANTS_ROOT || join(configHome(env, home), "tenants");
+  return env.VERA_TENANTS_ROOT || join(configHome(env, home), "tenants");
 }
 
-/** One tenant's directory: `ASSISTANT_TENANT_DIR` when set, else `<tenants root>/<id>`. */
+/** One tenant's directory: `VERA_TENANT_DIR` when set, else `<tenants root>/<id>`. */
 export function tenantDirFor(tenantId, env = process.env, home = homedir()) {
-  return env.ASSISTANT_TENANT_DIR || join(tenantsRoot(env, home), tenantId);
+  return env.VERA_TENANT_DIR || join(tenantsRoot(env, home), tenantId);
 }
 
 /** The directory the tenants' credential files live under (one subdirectory per tenant). */
 export function clientsDir(env = process.env, home = homedir()) {
-  return env.ASSISTANT_CLIENTS_DIR || join(configHome(env, home), "credentials");
+  return env.VERA_CLIENTS_DIR || join(configHome(env, home), "credentials");
 }
 
-/** The loopback port of the subscription proxy: `ASSISTANT_SUBSCRIPTION_PROXY_PORT`, else `DEFAULT_SUBSCRIPTION_PROXY_PORT`. */
+/** The loopback port of the subscription proxy: `VERA_SUBSCRIPTION_PROXY_PORT`, else `DEFAULT_SUBSCRIPTION_PROXY_PORT`. */
 export function subscriptionProxyPort(env = process.env) {
-  const value = env.ASSISTANT_SUBSCRIPTION_PROXY_PORT;
+  const value = env.VERA_SUBSCRIPTION_PROXY_PORT;
   if (value === undefined || value === "") return DEFAULT_SUBSCRIPTION_PROXY_PORT;
   const port = Number(value);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`ASSISTANT_SUBSCRIPTION_PROXY_PORT "${value}" is not a port number`);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`VERA_SUBSCRIPTION_PROXY_PORT "${value}" is not a port number`);
   return port;
 }
 

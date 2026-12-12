@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * A thin MCP client for the dispatch server (`dispatch-mcp/server.mjs`, LOR-168), reused by
  * every tenant route that needs a run's state or output rather than each one repeating the
@@ -30,7 +30,7 @@ const TOKEN = process.env.DISPATCH_API_KEY ?? '';
 /** One session for the whole process, not one per request: the server keeps it in memory
  * (a `Map`, no expiry) until a DELETE it never receives, so nothing is gained by throwing it
  * away between polls. The session is not bound to a person on the server (LOR-637): what makes a
- * call someone's is the `x-assistant-identity` header, signed fresh for EVERY request from the
+ * call someone's is the `x-vera-identity` header, signed fresh for EVERY request from the
  * `user` the caller passes, so one session serves every user and no call is ever unidentified. */
 let sessionId = null;
 let initializing = null;
@@ -195,7 +195,7 @@ async function requestHandoff(user, { profile, conversationId, page }) {
 /**
  * A connected machine's coding agent asks for a screen handoff (LOR-946), or closes the one its machine opened: the same two tools a
  * client voice's `/handoff/<profile>` surface serves (`request_handoff`, `end_handoff`), called as the machine's person and naming the
- * machine (`x-assistant-machine`, which dispatch takes only on that surface, from this head's bearer). The profile is the URL's.
+ * machine (`x-vera-machine`, which dispatch takes only on that surface, from this head's bearer). The profile is the URL's.
  * `args` is `{ reason, page?, timeoutMin? }` for a request and `{}` for an end. Resolves to `{ granted, deadline }` or
  * `{ granted: false, reason }` for a request, `{ closed, reason? }` for an end; a refusal in words is an answer. A tool error
  * (a malformed request) rejects with an error marked `toolError`; any other rejection is a dispatch that could not be reached.
@@ -203,7 +203,7 @@ async function requestHandoff(user, { profile, conversationId, page }) {
 async function machineHandoff(user, { profile, machine, name, args }) {
   return callTool(user, name, args, {
     url: new URL(`/handoff/${encodeURIComponent(profile)}`, BASE_URL).href,
-    extraHeaders: { 'x-assistant-machine': machine },
+    extraHeaders: { 'x-vera-machine': machine },
   });
 }
 

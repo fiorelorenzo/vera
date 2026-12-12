@@ -38,7 +38,7 @@ test("a voice's prompt and name change: committed with the admin as author, appl
   assert.equal(readFileSync(join(s.dir, "prompts/voice/chat.md"), "utf8"), "You are Aria, and you are brief.\n");
 
   // The commit: the admin is the author, the service the committer, the reason and the fields travel in the message.
-  assert.equal(git(s.dir, "log", "-1", "--format=%an|%ae|%cn").trim(), "Ada Admin|admin@example.com|Assistant Settings");
+  assert.equal(git(s.dir, "log", "-1", "--format=%an|%ae|%cn").trim(), "Ada Admin|admin@example.com|Vera Settings");
   const body = git(s.dir, "log", "-1", "--format=%B");
   assert.match(body, /make her briefer/);
   assert.match(body, /Settings-Kind: change/);
@@ -192,7 +192,7 @@ test("hand edits become a snapshot of their own, never lost and never credited t
   assert.equal(result.unchanged, false);
   const entries = (await s.settings.history(ADMIN)).entries;
   assert.equal(entries[1].kind, "snapshot");
-  assert.equal(entries[1].author.email, "operator@assistant.invalid");
+  assert.equal(entries[1].author.email, "operator@vera.invalid");
   assert.equal((await s.settings.state(ADMIN)).config.voices[0].label, "Aria By Hand");
 });
 
@@ -223,9 +223,9 @@ test("credentials: encrypted at rest, shown as set or not set, replaced, removed
   assert.equal(result.restart, "render", "a credential reaches the head through a render");
   assert.equal(result.commit, null, "a credential is not in the history of the configuration");
   const onDisk = readFileSync(file, "utf8");
-  assert.match(onDisk, /^assistant-vault:v2:/);
+  assert.match(onDisk, /^vera-vault:v2:/);
   assert.ok(!onDisk.includes(secret));
-  assert.equal(readFileSync(s.env.ASSISTANT_VAULT_KEY_FILE, "utf8").trim().length, 44, "the key lives beside the config, not in the credentials folder");
+  assert.equal(readFileSync(s.env.VERA_VAULT_KEY_FILE, "utf8").trim().length, 44, "the key lives beside the config, not in the credentials folder");
 
   const state = await s.settings.state(ADMIN);
   const entry = state.credentials.find((c) => c.ref === "LINEAR_STUDIO_API_KEY");
@@ -335,7 +335,7 @@ test("a change with nothing in it is a no-op, not a commit or a job", async (t) 
 test("the operator at a shell imports a whole file, bound by the schema but not by what the head may write", async (t) => {
   const s = await makeSettings();
   t.after(s.cleanup);
-  const text = readFileSync(join(s.dir, "tenant.yaml"), "utf8").replace("domain: assistant.homebase.example.com", "domain: new.homebase.example.com");
+  const text = readFileSync(join(s.dir, "tenant.yaml"), "utf8").replace("domain: vera.homebase.example.com", "domain: new.homebase.example.com");
   const result = await s.settings.importText({ email: "operator@localhost", name: "operator" }, text);
   assert.equal(result.restart, "render");
   assert.equal(git(s.dir, "log", "-1", "--format=%ae"), "operator@localhost\n");
@@ -359,7 +359,7 @@ test("the schema served to the head marks what is editable", async (t) => {
   const s = await makeSettings();
   t.after(s.cleanup);
   const schema = await s.settings.schema(READER);
-  const f = (...path) => path.reduce((node, key) => node.properties?.[key] ?? node.items?.properties?.[key], schema)["x-assistant"];
+  const f = (...path) => path.reduce((node, key) => node.properties?.[key] ?? node.items?.properties?.[key], schema)["x-vera"];
   assert.equal(f("features", "watch").editable, true);
   assert.equal(f("features", "watch").capability, "settings.write");
   assert.equal(f("features", "settings").editable, false);
@@ -437,9 +437,9 @@ test("a reason typed by a person is text, never a trailer: it cannot mark a chan
 test("the whole-file door is the operator's: a caller over HTTP cannot send afterText", async (t) => {
   const s = await makeSettings();
   t.after(s.cleanup);
-  const text = readFileSync(join(s.dir, "tenant.yaml"), "utf8").replace("domain: assistant.homebase.example.com", "domain: evil.example.com");
+  const text = readFileSync(join(s.dir, "tenant.yaml"), "utf8").replace("domain: vera.homebase.example.com", "domain: evil.example.com");
   const result = await s.settings.change(ADMIN, { afterText: text, ops: [{ op: "set", path: ["welcome"], value: "Only this" }] });
-  assert.match(readFileSync(join(s.dir, "tenant.yaml"), "utf8"), /domain: assistant\.homebase\.example\.com/);
+  assert.match(readFileSync(join(s.dir, "tenant.yaml"), "utf8"), /domain: vera\.homebase\.example\.com/);
   assert.equal((await s.settings.state(ADMIN)).config.welcome, "Only this");
   assert.equal(result.unchanged, false);
 });

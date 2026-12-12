@@ -15,7 +15,7 @@ const FRAME_ID = /^[0-9a-f]{32}$/;
 /** What the shim keeps a frame for. The route enforces it as well, so a shim that missed a sweep serves nothing stale. */
 const FRAME_TTL_MS = 15 * 60 * 1000;
 const MAX_FRAME_BYTES = 2 * 1024 * 1024;
-const DEFAULT_DIR = '/tmp/assistant-browser-frames';
+const DEFAULT_DIR = '/tmp/vera-browser-frames';
 
 const frameDir = () => process.env.BROWSER_FRAME_DIR || DEFAULT_DIR;
 const frameTtlMs = () => Number(process.env.BROWSER_FRAME_TTL_MS) || FRAME_TTL_MS;

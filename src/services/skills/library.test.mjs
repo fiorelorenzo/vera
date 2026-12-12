@@ -255,7 +255,7 @@ test("a person's own skill may name an address and a number, a learned one or an
 test("the note of an import is read with the import tier: a temporary directory's mixed-case name is kept, and another writer's note is still held to the strict one", async () => {
   await withStore({}, async (store, dir) => {
     const lib = store.library(A);
-    const why = "imported from /home/user/.cache/tmp/runner-assistant/cli-library-corpus-aK9fQ2";
+    const why = "imported from /home/user/.cache/tmp/runner-vera/cli-library-corpus-aK9fQ2";
     const audience = { voices: [], agents: true, machines: null };
     await lib.write({ ...skill({ name: "importing-a-corpus" }), audience }, personActor(A), { why, imported: true });
     assert.match(git(dir, "log", "-1", "--format=%b"), new RegExp(`Why: ${why}`));

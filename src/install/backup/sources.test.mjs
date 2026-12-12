@@ -17,7 +17,7 @@ test("with a list of what the service has mounted, a tree under it is read here 
   const step = await treeStep({ key: "state", base: join(root, "state"), paths: ["agents.json", "missing.json"] }, deps);
   assert.deepEqual(step.meta, { kind: "tree", key: "state", paths: ["agents.json"], whole: false });
   assert.equal(await treeStep({ key: "skills", base: join(root, "skills-not-made"), whole: true }, deps), null, "a directory of a feature that is off is not there, and no container is asked");
-  await assert.rejects(treeStep({ key: "artifacts", base: elsewhere, whole: true }, deps), /artifacts is in .* outside the directories this service reads .*assistant backup/);
+  await assert.rejects(treeStep({ key: "artifacts", base: elsewhere, whole: true }, deps), /artifacts is in .* outside the directories this service reads .*veractl backup/);
   await assert.rejects(treeStep({ key: "data", base: `${root}-sibling`, whole: true }, deps), /outside the directories/, "a sibling that shares a prefix");
 });
 
@@ -30,7 +30,7 @@ test("a backup of an installation carries the hosted Google accounts' sign-ins w
   const ctx = {
     tenantId: "vera", tenant: { credentials: {} }, helperImage: "none:test", tenantsRoot: join(root, "tenants"), configHome: join(root, "config"), credentialRoot: join(root, "cred"), clientsDir: join(root, "clients"),
     skillsDir: null, svcSkillsDir: null, artifactsDir: null, pushDir: join(root, "push"), stateDir: join(root, "state"), svcState: join(root, "svc"), dataDir: data,
-    mongo: { container: "assistant-mongo", db: "LibreChat" }, composeVolumes: [], project: "librechat",
+    mongo: { container: "vera-mongo", db: "LibreChat" }, composeVolumes: [], project: "librechat",
   };
   const docker = { listVolumes: async () => [], volumeLabels: async () => null, pathsPresent: async () => [] };
   for (const visible of [undefined, [root]]) {

@@ -391,7 +391,7 @@ test("a tenant that lists two languages hands the head every translated text, ke
 
 test("only a translated field is handed over, and an apostrophe or a dollar sign survives the env line", () => {
   const raw = bilingualRaw();
-  raw.welcome = { it: "Ciao, sono l'assistente di $nome", en: "Hi, I'm the assistant of $name" };
+  raw.welcome = { it: "Ciao, sono l'assistente di $nome", en: "Hi, I'm Vera of $name" };
   raw.footer = FOOTER.it;
   raw.voices[0].label = "Aria";
   raw.voices[0].description = { it: "L'agenda e la memoria.", en: "Calendar and memory." };

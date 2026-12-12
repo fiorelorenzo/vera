@@ -261,12 +261,12 @@ test("a call that names a person is held to the profiles that person may use: an
   const broker = createBroker({ browserProfiles: harness.browserProfiles, stop: harness.stop, isPinned: harness.isPinned });
   const KEY = `service-${"k".repeat(40)}`;
   const identity = {
-    authorize: (headers) => (headers["x-assistant-identity"] === "alice" ? { ok: true, caller: { name: "alice" } } : { ok: false, status: 401 }),
+    authorize: (headers) => (headers["x-vera-identity"] === "alice" ? { ok: true, caller: { name: "alice" } } : { ok: false, status: 401 }),
     mayUse: (caller) => caller.name === "bob",
   };
   const server = createServer(createBrokerHandler(broker, () => {}, { readKey: () => KEY, identity }));
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const ensure = (who) => fetch(`http://127.0.0.1:${server.address().port}/ensure`, { method: "POST", headers: { "content-type": "application/json", "x-browser-gate-key": KEY, "x-assistant-identity": who }, body: JSON.stringify({ profile: "scratch" }) });
+  const ensure = (who) => fetch(`http://127.0.0.1:${server.address().port}/ensure`, { method: "POST", headers: { "content-type": "application/json", "x-browser-gate-key": KEY, "x-vera-identity": who }, body: JSON.stringify({ profile: "scratch" }) });
   try {
     assert.equal((await ensure("alice")).status, 404, "a person who may not use it");
     assert.equal((await ensure("forged")).status, 401, "an identity that does not verify");

@@ -22,16 +22,16 @@ function withKey(t) {
 }
 
 test("a service with no tenant refuses every request: no tenant, no identity, no operator", () => {
-  const saved = [process.env.ASSISTANT_TENANT_DIR, process.env.ASSISTANT_TENANT];
-  delete process.env.ASSISTANT_TENANT_DIR;
-  delete process.env.ASSISTANT_TENANT;
+  const saved = [process.env.VERA_TENANT_DIR, process.env.VERA_TENANT];
+  delete process.env.VERA_TENANT_DIR;
+  delete process.env.VERA_TENANT;
   try {
     const access = serviceAccess({ aud: "pages" });
     assert.equal(access.authorize({}).status, 401);
     assert.equal(access.operator().ok, false);
   } finally {
-    if (saved[0] !== undefined) process.env.ASSISTANT_TENANT_DIR = saved[0];
-    if (saved[1] !== undefined) process.env.ASSISTANT_TENANT = saved[1];
+    if (saved[0] !== undefined) process.env.VERA_TENANT_DIR = saved[0];
+    if (saved[1] !== undefined) process.env.VERA_TENANT = saved[1];
   }
 });
 

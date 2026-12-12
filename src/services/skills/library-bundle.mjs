@@ -1,5 +1,5 @@
 // The one JSON a machine reads to stay in step (LOR-923): its view of the library and nothing else. For the machine the head's relay
-// names (`x-assistant-machine`, set only after the machine's key was checked) it holds the person's skills that reach coding agents (on
+// names (`x-vera-machine`, set only after the machine's key was checked) it holds the person's skills that reach coding agents (on
 // every machine or on this one), the product's `shared` and `worker` skills, the person's three rules files and this machine's own notes.
 // Another machine's notes, a skill that is not for coding agents and anything the machine was not given (`receives`) are never in it.
 //

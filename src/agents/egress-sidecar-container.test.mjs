@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { EGRESS_ENV, egressCreateArgs, startEgress } from "./egress-sidecar-container.mjs";
 
-const container = { image: "assistant-worker:dev", network: "assistant-agent-runs", tenantId: "assistant", sockets: "/srv/assistant/run/sockets/agents", egress: { network: "assistant-agents" } };
+const container = { image: "vera-worker:dev", network: "vera-agent-runs", tenantId: "vera", sockets: "/srv/vera/run/sockets/agents", egress: { network: "vera-agents" } };
 const KEY = "k".repeat(64);
 
 /** A docker that answers each verb, records every call with the environment it was given, and has the sidecar listen after `listensAfter` reads of its log. */
@@ -24,18 +24,18 @@ test("the sidecar is created on the route-out network, joined to the internal on
   const { docker, calls } = fakeDocker({ listensAfter: 2 });
   const env = { PATH: "/bin", DOCKER_HOST: "unix:///run/docker-guard/docker.sock", [EGRESS_ENV.key]: KEY, UNRELATED: "x", ANTHROPIC_API_KEY: "sk-not-for-the-cli" };
   const made = await startEgress({ container, identifier: "LOR-9", env, docker, rand: () => "abc123", token: "t".repeat(48), pollMs: 1 });
-  assert.equal(made.name, "assistant-agent-assistant--lor-9-abc123--egress");
-  assert.equal(made.proxy, `http://run:${"t".repeat(48)}@assistant-agent-assistant--lor-9-abc123--egress:3128`);
+  assert.equal(made.name, "vera-agent-vera--lor-9-abc123--egress");
+  assert.equal(made.proxy, `http://run:${"t".repeat(48)}@vera-agent-vera--lor-9-abc123--egress:3128`);
   const verbs = calls.map((c) => c.args.slice(0, 2).join(" "));
-  assert.deepEqual(verbs.slice(0, 3), ["create --rm", "network connect", "start assistant-agent-assistant--lor-9-abc123--egress"], "made, joined, then started: it never runs without both networks");
+  assert.deepEqual(verbs.slice(0, 3), ["create --rm", "network connect", "start vera-agent-vera--lor-9-abc123--egress"], "made, joined, then started: it never runs without both networks");
   const create = calls[0].args;
-  assert.equal(create[create.indexOf("--network") + 1], "assistant-agents");
-  assert.deepEqual(calls[1].args, ["network", "connect", "assistant-agent-runs", made.name]);
-  assert.ok(create.includes("-e") && create.includes("ASSISTANT_EGRESS_PROXY_TOKEN") && create.includes("ASSISTANT_EGRESS_KEY"));
+  assert.equal(create[create.indexOf("--network") + 1], "vera-agents");
+  assert.deepEqual(calls[1].args, ["network", "connect", "vera-agent-runs", made.name]);
+  assert.ok(create.includes("-e") && create.includes("VERA_EGRESS_PROXY_TOKEN") && create.includes("VERA_EGRESS_KEY"));
   assert.ok(!calls.some((c) => c.args.join(" ").includes("tttt") || c.args.join(" ").includes(KEY)), "no secret is an argument");
-  assert.equal(calls[0].env.ASSISTANT_EGRESS_PROXY_TOKEN, "t".repeat(48));
-  assert.equal(calls[0].env.ASSISTANT_EGRESS_KEY, KEY);
-  assert.deepEqual(Object.keys(calls[0].env).sort(), ["ASSISTANT_EGRESS_KEY", "ASSISTANT_EGRESS_PROXY_TOKEN", "DOCKER_HOST", "PATH"], "the docker CLI is given the daemon, a PATH and the two secrets, not the service's environment");
+  assert.equal(calls[0].env.VERA_EGRESS_PROXY_TOKEN, "t".repeat(48));
+  assert.equal(calls[0].env.VERA_EGRESS_KEY, KEY);
+  assert.deepEqual(Object.keys(calls[0].env).sort(), ["VERA_EGRESS_KEY", "VERA_EGRESS_PROXY_TOKEN", "DOCKER_HOST", "PATH"], "the docker CLI is given the daemon, a PATH and the two secrets, not the service's environment");
   await made.stop();
   assert.deepEqual(calls.at(-1).args, ["rm", "-f", made.name]);
 });
@@ -43,9 +43,9 @@ test("the sidecar is created on the route-out network, joined to the internal on
 test("a run with no egress key (a research run) is given a sidecar that holds no key", async () => {
   const { docker, calls } = fakeDocker();
   await startEgress({ container, identifier: "RES-1", env: { PATH: "/bin" }, docker, rand: () => "abc123", pollMs: 1 });
-  assert.ok(!calls[0].args.includes("ASSISTANT_EGRESS_KEY"));
-  assert.equal(calls[0].env.ASSISTANT_EGRESS_KEY, undefined);
-  assert.match(calls[0].args.join(" "), /ASSISTANT_EGRESS_RUN=RES-1/);
+  assert.ok(!calls[0].args.includes("VERA_EGRESS_KEY"));
+  assert.equal(calls[0].env.VERA_EGRESS_KEY, undefined);
+  assert.match(calls[0].args.join(" "), /VERA_EGRESS_RUN=RES-1/);
 });
 
 test("a sidecar that does not come up stops the run from starting, says why, and is stopped", async () => {
@@ -57,12 +57,12 @@ test("a sidecar that does not come up stops the run from starting, says why, and
   const refused = fakeDocker({ failOn: "network" });
   await assert.rejects(startEgress({ container, identifier: "LOR-9", env: {}, docker: refused.docker }), /docker network refused/);
   assert.ok(!refused.calls.some((c) => c.args[0] === "start"), "a sidecar that could not join the internal network is not started");
-  await assert.rejects(startEgress({ container: { ...container, egress: undefined }, identifier: "LOR-9", env: {}, docker: late.docker }), /needs ASSISTANT_AGENT_EGRESS_NETWORK/);
+  await assert.rejects(startEgress({ container: { ...container, egress: undefined }, identifier: "LOR-9", env: {}, docker: late.docker }), /needs VERA_AGENT_EGRESS_NETWORK/);
 });
 
 test("the create arguments are the shape the guard checks: no port, no volume, no capability, read-only, one bind", () => {
   const args = egressCreateArgs({ container, identifier: "LOR-9", name: "n--egress", withKey: true });
   for (const flag of ["-p", "--publish", "--privileged", "--cap-add", "--volume-driver", "--device"]) assert.ok(!args.includes(flag), flag);
-  assert.deepEqual(args.flatMap((x, i) => (x === "-v" ? [args[i + 1]] : [])), ["/srv/assistant/run/sockets/agents:/run/assistant/agent-sockets:ro"]);
+  assert.deepEqual(args.flatMap((x, i) => (x === "-v" ? [args[i + 1]] : [])), ["/srv/vera/run/sockets/agents:/run/vera/agent-sockets:ro"]);
   assert.ok(args.includes("--read-only") && args.includes("--init") && args.includes("--rm"));
 });

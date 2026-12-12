@@ -27,7 +27,7 @@ export async function startFakeSettings({ identityKey, expiresInMs = 60 * 60_000
         res.end(JSON.stringify(body));
       };
       if (req.headers.authorization !== `Bearer ${SETTINGS_KEY}`) return send(401, { ok: false, code: "unauthorized", message: "no" });
-      const checked = verifyIdentity(req.headers["x-assistant-identity"], identityKey, { aud: "settings" });
+      const checked = verifyIdentity(req.headers["x-vera-identity"], identityKey, { aud: "settings" });
       if (!checked.ok) return send(401, { ok: false, code: "unauthorized", message: "identity refused" });
       const request = { path: req.url, body: JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"), uid: checked.identity.userId, email: checked.identity.email };
       requests.push(request);

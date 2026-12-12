@@ -56,7 +56,7 @@ createInterface({ input: process.stdin }).on("line", (l) => {
 
 async function withStack(t, { gateDelayMs }, fn) {
   const cdpPort = await freePort();
-  const dir = mkdtempSync(join(tmpdir(), "assistant-admission-"));
+  const dir = mkdtempSync(join(tmpdir(), "vera-admission-"));
   const child = join(dir, "fake-browser.mjs");
   const counter = join(dir, "scripts.txt");
   writeFileSync(child, FAKE_BROWSER);

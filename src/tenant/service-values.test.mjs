@@ -16,13 +16,13 @@ function tenantWithFeatures(overrides = {}) {
 }
 
 function withClientsDir(dir, fn) {
-  const before = process.env.ASSISTANT_CLIENTS_DIR;
-  process.env.ASSISTANT_CLIENTS_DIR = dir;
+  const before = process.env.VERA_CLIENTS_DIR;
+  process.env.VERA_CLIENTS_DIR = dir;
   try {
     return fn();
   } finally {
-    if (before === undefined) delete process.env.ASSISTANT_CLIENTS_DIR;
-    else process.env.ASSISTANT_CLIENTS_DIR = before;
+    if (before === undefined) delete process.env.VERA_CLIENTS_DIR;
+    else process.env.VERA_CLIENTS_DIR = before;
   }
 }
 
@@ -64,7 +64,7 @@ function tenantPosting({ senders, watchPort = 8324, ...features } = {}) {
 }
 
 test("the notifier and the watch server run only when their flags are on; they pin no single inbox user or token file, and the watch server's port and bearer are the tenant's", () => {
-  assert.ok(!enabled(mergeValues({}, tenantWithFeatures({})).features).some((name) => /routine-notify|assistant-watch/.test(name)));
+  assert.ok(!enabled(mergeValues({}, tenantWithFeatures({})).features).some((name) => /routine-notify|vera-watch/.test(name)));
   const v = withClientsDir("/srv/clients", () => mergeValues({}, tenantPosting({ watchPort: 8377 })));
   assert.ok(enabled(v.features).includes("routine-notify") && enabled(v.features).includes("watch"));
   assert.equal(v.ports.watch, 8377);
@@ -89,12 +89,12 @@ function tenantServingPages({ pagesPort = 8325 } = {}) {
 }
 
 test("the pages service runs with features.pages, on the port of the tenant's pages server and its own bearer file, and drags no inbox service in; without the server or the key it is refused", () => {
-  assert.ok(!enabled(mergeValues({}, tenantWithFeatures({})).features).some((name) => /assistant-pages/.test(name)));
+  assert.ok(!enabled(mergeValues({}, tenantWithFeatures({})).features).some((name) => /vera-pages/.test(name)));
   const v = withClientsDir("/srv/clients", () => mergeValues({}, tenantServingPages({ pagesPort: 8391 })));
   assert.ok(enabled(v.features).includes("pages"));
   assert.equal(v.ports.pages, 8391);
   assert.equal(v.pagesTokenFile, "/srv/clients/homebase/pages.token");
-  assert.ok(!enabled(v.features).some((name) => /routine-notify|assistant-watch/.test(name)));
+  assert.ok(!enabled(v.features).some((name) => /routine-notify|vera-watch/.test(name)));
   assert.throws(() => mergeValues({}, { ...tenantServingPages(), servers: [] }), /features\.pages needs a `pages` server/);
   assert.throws(() => mergeValues({}, { ...tenantServingPages(), credentials: {} }), /PAGES_API_KEY/);
 });
@@ -110,7 +110,7 @@ function tenantServingArtifacts({ port = 8327, artifacts } = {}) {
 }
 
 test("the artifacts service runs with features.artifacts, on its server's port, the directory the head mounts and its own key file; without the server or the key it is refused", () => {
-  assert.ok(!enabled(mergeValues({}, tenantWithFeatures({})).features).some((name) => /assistant-artifacts/.test(name)));
+  assert.ok(!enabled(mergeValues({}, tenantWithFeatures({})).features).some((name) => /vera-artifacts/.test(name)));
   const v = withClientsDir("/srv/clients", () => mergeValues({}, tenantServingArtifacts({ port: 8391, artifacts: { dir: "/srv/artifacts", retentionDays: 30, noticeDays: 21, maxBytes: 1048576 } })));
   assert.equal(v.ports.artifacts, 8391);
   assert.equal(v.artifactsDir, "/srv/artifacts");
@@ -119,7 +119,7 @@ test("the artifacts service runs with features.artifacts, on its server's port, 
   assert.deepEqual([v.artifactsRetentionDays, v.artifactsMaxBytes], [30, 1048576]);
   const plain = mergeValues({}, tenantServingArtifacts());
   assert.deepEqual([plain.artifactsRetentionDays, plain.artifactsMaxBytes], [14, 33554432]);
-  assert.match(plain.artifactsDir, /\/assistant\/homebase\/artifacts$/);
+  assert.match(plain.artifactsDir, /\/vera\/homebase\/artifacts$/);
   assert.throws(() => mergeValues({}, { ...tenantServingArtifacts(), servers: [] }), /features\.artifacts needs an `artifacts` server/);
   assert.throws(() => mergeValues({}, { ...tenantServingArtifacts(), credentials: {} }), /ARTIFACTS_API_KEY/);
 });

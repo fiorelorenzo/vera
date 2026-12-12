@@ -1,10 +1,10 @@
 // LOR-946: a connected machine's coding agent asks for a screen handoff.
 //
 // The head's machine relay (`apps/librechat/.../machinesRemote.js`) calls dispatch's `/handoff/<profile>` surface as the machine's person and
-// names the machine in `x-assistant-machine`, which it sets only after the machine's key was checked. The handoff is then the same one
+// names the machine in `x-vera-machine`, which it sets only after the machine's key was checked. The handoff is then the same one
 // `request_handoff` opens (the gate is the person's, with their user id, and is pushed to their phone like any other), with two differences:
 //
-//   - it is recorded as requested by `machine:<id>`, not by the assistant. The chat's `end_handoff` cannot close it, and the machine's own
+//   - it is recorded as requested by `machine:<id>`, not by Vera. The chat's `end_handoff` cannot close it, and the machine's own
 //     `end_handoff` closes only the handoffs that machine opened;
 //   - it has no conversation (the push opens a new chat) and takes its window from the caller, `timeoutMin`, because the agent on the other end waits for it.
 //
@@ -26,7 +26,7 @@ export const machineRequester = (machine) => (isMachineId(machine) ? `machine:${
  */
 export async function machineHandoff(name, args, { profile, machine, caller, refusal, requestHandoff, endHandoff, log = () => {} }) {
   const requester = machineRequester(machine);
-  if (!requester) return { isError: true, text: "x-assistant-machine is not a machine id" };
+  if (!requester) return { isError: true, text: "x-vera-machine is not a machine id" };
   const refused = refusal(caller, profile);
   if (name === "end_handoff") {
     if (refused) return { isError: false, text: JSON.stringify({ closed: false, reason: refused }) };

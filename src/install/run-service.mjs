@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // `run-service.mjs <name>`: the command of every compose service of the product (LOR-641). It
-// loads the tenant the container was given (`ASSISTANT_TENANT_DIR`, and the box's `install.env`
+// loads the tenant the container was given (`VERA_TENANT_DIR`, and the box's `install.env`
 // like every entry point does), asks `service-spec.mjs` what service `<name>` is for that tenant,
 // and runs it: a long-running service as one child process whose exit ends the container (compose's
 // restart policy decides what happens next), a scheduled job as a loop that runs the command at
@@ -21,7 +21,7 @@ import { delayUntilNext } from "./schedule.mjs";
 import { serviceSpec, serviceValues } from "./service-spec.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-// The code this container runs, read-only, never `ASSISTANT_REPO_ROOT`: that names the product tree the head's mounts come from
+// The code this container runs, read-only, never `VERA_REPO_ROOT`: that names the product tree the head's mounts come from
 // (the host's copy), which the settings service renders with and which holds no service code.
 const REPO = join(HERE, "..", "..");
 
@@ -32,8 +32,8 @@ const REPO = join(HERE, "..", "..");
  * @param {NodeJS.ProcessEnv} env - the container's environment.
  */
 export function resolveRun(name, env = process.env) {
-  const tenantDir = env.ASSISTANT_TENANT_DIR;
-  if (!tenantDir) throw new Error("run-service: ASSISTANT_TENANT_DIR is not set: the container was not given a tenant");
+  const tenantDir = env.VERA_TENANT_DIR;
+  if (!tenantDir) throw new Error("run-service: VERA_TENANT_DIR is not set: the container was not given a tenant");
   const home = env.HOME ?? homedir();
   const tenant = loadTenant(tenantDir);
   const values = serviceValues(tenant, { clientsDir: clientsDir(env, home) });

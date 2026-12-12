@@ -17,7 +17,7 @@
 //   ARTIFACTS_RETENTION_DAYS  default 14: the age the hourly sweep deletes at
 //   ARTIFACTS_MAX_BYTES       the most one request or one artifact may carry, default 33554432
 //
-// The served tenant (ASSISTANT_TENANT_DIR, set by the unit) says whose each artifact is, and every
+// The served tenant (VERA_TENANT_DIR, set by the unit) says whose each artifact is, and every
 // call must carry the head's signed identity (audience `artifacts`): `../../tenant/service-access.mjs`.
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";

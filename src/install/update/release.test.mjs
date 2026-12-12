@@ -5,9 +5,9 @@ import { compareVersions, isDigestRef, newestVersion, releaseDockerfile, release
 const digest = (c) => `sha256:${c.repeat(64)}`;
 const images = (c) => ({
   head: `ghcr.io/owner/librechat@${digest(c)}`,
-  services: `ghcr.io/owner/assistant-services@${digest(c)}`,
-  worker: `ghcr.io/owner/assistant-worker@${digest(c)}`,
-  browser: `ghcr.io/owner/assistant-browser@${digest(c)}`,
+  services: `ghcr.io/owner/vera-services@${digest(c)}`,
+  worker: `ghcr.io/owner/vera-worker@${digest(c)}`,
+  browser: `ghcr.io/owner/vera-browser@${digest(c)}`,
 });
 const release = (version, c = "a", extra = {}) => ({ version, images: images(c), ...extra });
 
@@ -24,10 +24,10 @@ test("versions order as semver does, a pre-release before its release, and tags 
 test("a release names its images by digest: a tag where a digest belongs is refused", () => {
   assert.doesNotThrow(() => validateRelease(release("1.0.0")));
   const tagged = release("1.0.0");
-  tagged.images.worker = "ghcr.io/owner/assistant-worker:latest";
+  tagged.images.worker = "ghcr.io/owner/vera-worker:latest";
   assert.throws(() => validateRelease(tagged), /worker image .* not pinned by digest/);
-  assert.equal(isDigestRef(`127.0.0.1:5000/assistant/assistant-services@${digest("b")}`), true, "a registry with a port");
-  assert.equal(isDigestRef(`assistant-services:1.0.0@${digest("b")}`), true, "a tag kept for the reader beside the digest");
+  assert.equal(isDigestRef(`127.0.0.1:5000/vera/vera-services@${digest("b")}`), true, "a registry with a port");
+  assert.equal(isDigestRef(`vera-services:1.0.0@${digest("b")}`), true, "a tag kept for the reader beside the digest");
   assert.equal(isDigestRef(`x@sha256:${"b".repeat(63)}`), false);
 });
 
@@ -45,14 +45,14 @@ test("an install may have no browser, and nothing else may be missing or unknown
 test("the labels a release is published as read back as the same release", () => {
   const original = release("1.2.3", "c", { from: "1.2.0", created: "2026-11-01T10:00:00Z" });
   assert.deepEqual(releaseFromLabels(releaseLabels(original)), original);
-  assert.throws(() => releaseFromLabels({ "com.assistant.release.version": "1.0.0" }), /no head image/);
+  assert.throws(() => releaseFromLabels({ "com.vera.release.version": "1.0.0" }), /no head image/);
 });
 
 test("the Dockerfile of the manifest image is labels on nothing, and refuses a value a Dockerfile would read as syntax", () => {
   const text = releaseDockerfile(release("1.0.0"));
   assert.match(text, /^FROM scratch\n/);
-  assert.match(text, /LABEL com\.assistant\.release\.services="ghcr\.io\/owner\/assistant-services@sha256:a{64}"/);
-  assert.match(text, /LABEL com\.assistant\.release\.browser="/);
+  assert.match(text, /LABEL com\.vera\.release\.services="ghcr\.io\/owner\/vera-services@sha256:a{64}"/);
+  assert.match(text, /LABEL com\.vera\.release\.browser="/);
   assert.throws(() => releaseDockerfile(release("1.0.0", "a", { created: 'x"\nRUN id' })), /Dockerfile would read as syntax/);
 });
 

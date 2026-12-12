@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The turn the head starts by itself when the person hands a browser back (LOR-1154) arrives as a user message whose text the
  * model reads: one fixed English line, then one JSON line. The chat draws it as a system line, never as words the person

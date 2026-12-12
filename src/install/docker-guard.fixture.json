@@ -1,7 +1,7 @@
 [
   {
     "method": "POST",
-    "url": "/v1.47/containers/create?name=assistant-browser-assistant--chat",
+    "url": "/v1.47/containers/create?name=vera-browser-vera--chat",
     "body": {
       "Hostname": "",
       "Domainname": "",
@@ -14,29 +14,29 @@
       "StdinOnce": false,
       "Env": [
         "BROWSER_TOKEN=tok",
-        "BROWSER_PROXY_SERVER=http://assistant-browser-assistant--chat--egress:3128"
+        "BROWSER_PROXY_SERVER=http://vera-browser-vera--chat--egress:3128"
       ],
       "Cmd": null,
-      "Image": "assistant-browser:158.0.8127.36-mcp1.10.1",
+      "Image": "vera-browser:158.0.8127.36-mcp1.10.1",
       "Volumes": {},
       "WorkingDir": "",
       "Entrypoint": null,
       "Labels": {
-        "com.assistant.browser": "true",
-        "com.assistant.browser.profile": "chat",
-        "com.assistant.browser.tenant": "assistant"
+        "com.vera.browser": "true",
+        "com.vera.browser.profile": "chat",
+        "com.vera.browser.tenant": "vera"
       },
       "HostConfig": {
         "Binds": [
-          "assistant-browser-assistant--chat--profile:/data/profile",
-          "assistant-browser-assistant--chat--workspace:/data/workspace"
+          "vera-browser-vera--chat--profile:/data/profile",
+          "vera-browser-vera--chat--workspace:/data/workspace"
         ],
         "ContainerIDFile": "",
         "LogConfig": {
           "Type": "",
           "Config": {}
         },
-        "NetworkMode": "assistant-browser-assistant--chat--net",
+        "NetworkMode": "vera-browser-vera--chat--net",
         "PortBindings": {},
         "RestartPolicy": {
           "Name": "no",
@@ -119,7 +119,7 @@
   },
   {
     "method": "POST",
-    "url": "/v1.47/containers/create?name=assistant-browser-assistant--chat--egress",
+    "url": "/v1.47/containers/create?name=vera-browser-vera--chat--egress",
     "body": {
       "Hostname": "",
       "Domainname": "",
@@ -135,21 +135,21 @@
       "StdinOnce": false,
       "Env": [
         "EGRESS_ALLOW=example.com",
-        "FRONT_UPSTREAM=assistant-browser-assistant--chat:8931"
+        "FRONT_UPSTREAM=vera-browser-vera--chat:8931"
       ],
       "Cmd": [
         "/opt/browser/egress-proxy.mjs"
       ],
-      "Image": "assistant-browser:158.0.8127.36-mcp1.10.1",
+      "Image": "vera-browser:158.0.8127.36-mcp1.10.1",
       "Volumes": {},
       "WorkingDir": "",
       "Entrypoint": [
         "node"
       ],
       "Labels": {
-        "com.assistant.browser": "true",
-        "com.assistant.browser.profile": "chat",
-        "com.assistant.browser.tenant": "assistant"
+        "com.vera.browser": "true",
+        "com.vera.browser.profile": "chat",
+        "com.vera.browser.tenant": "vera"
       },
       "HostConfig": {
         "Binds": null,
@@ -250,18 +250,18 @@
     "body": {
       "Driver": "local",
       "Labels": {
-        "com.assistant.browser": "true",
-        "com.assistant.browser.created": "true",
-        "com.assistant.browser.port": "9600",
-        "com.assistant.browser.profile": "shop",
-        "com.assistant.browser.purpose": "Orders for the shop",
-        "com.assistant.browser.tenant": "assistant"
+        "com.vera.browser": "true",
+        "com.vera.browser.created": "true",
+        "com.vera.browser.port": "9600",
+        "com.vera.browser.profile": "shop",
+        "com.vera.browser.purpose": "Orders for the shop",
+        "com.vera.browser.tenant": "vera"
       },
-      "Name": "assistant-browser-assistant--shop--profile"
+      "Name": "vera-browser-vera--shop--profile"
     }
   },
   {
     "method": "GET",
-    "url": "/v1.47/volumes?filters=%7B%22label%22%3A%7B%22com.assistant.browser.created%3Dtrue%22%3Atrue%2C%22com.assistant.browser.tenant%3Dassistant%22%3Atrue%2C%22com.assistant.browser%3Dtrue%22%3Atrue%7D%7D"
+    "url": "/v1.47/volumes?filters=%7B%22label%22%3A%7B%22com.vera.browser.created%3Dtrue%22%3Atrue%2C%22com.vera.browser.tenant%3Dvera%22%3Atrue%2C%22com.vera.browser%3Dtrue%22%3Atrue%7D%7D"
   }
 ]

@@ -13,7 +13,7 @@ const tenant = { id: "homebase", settings: { url: "http://settings.test:9100" },
 function fakeFetch(answer) {
   const seen = [];
   const fetchFn = async (url, init) => {
-    const identity = verifyIdentity(init.headers["x-assistant-identity"], IDENTITY_KEY, { aud: "settings" });
+    const identity = verifyIdentity(init.headers["x-vera-identity"], IDENTITY_KEY, { aud: "settings" });
     seen.push({ url, bearer: init.headers.authorization, who: identity.ok ? identity.identity : null, body: JSON.parse(init.body) });
     const { status = 200, body } = answer(seen.at(-1), seen.length);
     return { status, text: async () => JSON.stringify(body) };
@@ -96,7 +96,7 @@ test("the skills token is asked for with the skills service's own bearer and no 
   assert.equal(await auth(), "ghs_skills_1");
   assert.equal(seen[0].url, "http://settings.test:9100/v1/github/skills-token");
   assert.equal(seen[0].init.headers.authorization, "Bearer skills-bearer");
-  assert.equal(seen[0].init.headers["x-assistant-identity"], undefined, "it signs no one's identity");
+  assert.equal(seen[0].init.headers["x-vera-identity"], undefined, "it signs no one's identity");
   assert.equal(seen[0].init.body, undefined, "the tenant's own skills repository is Settings' to name, never this side's");
   clock += 49 * MINUTE;
   assert.equal(await auth(), "ghs_skills_1");

@@ -38,12 +38,12 @@ export async function startLeaseStack() {
   writeTenant(tenantDir, {});
   const file = join(tenantDir, "tenant.yaml");
   writeFileSync(file, readFileSync(file, "utf8").replace(/^credentials:\n/m, "credentials:\n  SETTINGS_API_KEY: settings.token\n"));
-  const env = { HOME: home, TMPDIR: join(home, ".cache/tmp"), ASSISTANT_TENANT_DIR: tenantDir, ASSISTANT_CLIENTS_DIR: clients, ASSISTANT_IDENTITY_KEY_FILE: identityKeyFile, ANTHROPIC_API_KEY: "test", ASSISTANT_AGENT_IMAGE: "assistant-worker:test", ASSISTANT_AGENT_NETWORK: "assistant-agents", BROKER_URL: brokerUrl, BROKER_KEY_FILE: brokerKeyFile };
+  const env = { HOME: home, TMPDIR: join(home, ".cache/tmp"), VERA_TENANT_DIR: tenantDir, VERA_CLIENTS_DIR: clients, VERA_IDENTITY_KEY_FILE: identityKeyFile, ANTHROPIC_API_KEY: "test", VERA_AGENT_IMAGE: "vera-worker:test", VERA_AGENT_NETWORK: "vera-agents", BROKER_URL: brokerUrl, BROKER_KEY_FILE: brokerKeyFile };
   Object.assign(process.env, env);
   delete process.env.NODE_TEST_CONTEXT;
   const sockets = join(home, "run-sockets");
   mkdirSync(sockets, { recursive: true });
-  const { child, port } = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "DISPATCH_PORT", env: { ...process.env, ASSISTANT_AGENT_SOCKETS: sockets } });
+  const { child, port } = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "DISPATCH_PORT", env: { ...process.env, VERA_AGENT_SOCKETS: sockets } });
   const bearer = readFileSync(join(clients, "homebase", "dispatch.token"), "utf8").trim();
   const readRun = (identifier) => JSON.parse(readFileSync(join(RUNS, `${identifier.toLowerCase()}.json`), "utf8"));
   return {

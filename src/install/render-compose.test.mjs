@@ -97,12 +97,12 @@ test("hindsight is a profile of its own, with the gate and only on the compose p
 
 test("compose.env gets the box's paths, the images (from install.env or the defaults) and the Docker group only when known", () => {
   const tenant = composeTenant({ features: "minimal" });
-  const { lines } = composeProfileLines(tenant, { home: "/srv/assistant/home", tenantDir: "/t", clientsDir: "/c", env: { ASSISTANT_SERVICES_IMAGE: "svc:2", DOCKER_GID: "998" }, values: valuesOf(tenant) });
-  assert.ok(lines.includes("ASSISTANT_HOME=/srv/assistant/home"));
-  assert.ok(lines.includes("ASSISTANT_TENANT_DIR=/t"));
-  assert.ok(lines.includes("ASSISTANT_CLIENTS_DIR=/c"));
-  assert.ok(lines.includes("ASSISTANT_SERVICES_IMAGE=svc:2"));
-  assert.ok(lines.includes(`ASSISTANT_WORKER_IMAGE=${DEFAULT_IMAGES.ASSISTANT_WORKER_IMAGE}`));
+  const { lines } = composeProfileLines(tenant, { home: "/srv/vera/home", tenantDir: "/t", clientsDir: "/c", env: { VERA_SERVICES_IMAGE: "svc:2", DOCKER_GID: "998" }, values: valuesOf(tenant) });
+  assert.ok(lines.includes("VERA_HOME=/srv/vera/home"));
+  assert.ok(lines.includes("VERA_TENANT_DIR=/t"));
+  assert.ok(lines.includes("VERA_CLIENTS_DIR=/c"));
+  assert.ok(lines.includes("VERA_SERVICES_IMAGE=svc:2"));
+  assert.ok(lines.includes(`VERA_WORKER_IMAGE=${DEFAULT_IMAGES.VERA_WORKER_IMAGE}`));
   assert.ok(lines.includes("DOCKER_GID=998"));
   const bare = composeProfileLines(tenant, { home: "/h", tenantDir: "/t", clientsDir: "/c", env: {}, values: valuesOf(tenant) });
   assert.ok(!bare.lines.some((l) => l.startsWith("DOCKER_GID")));
@@ -115,12 +115,12 @@ test("rendering writes the Caddyfile for acme and internal, the token file 0600 
     const out = join(dir, "state");
     const wrote = renderComposeProfile(acme, { outDir: out, home: join(dir, "home"), data: join(dir, "data"), pushState: join(dir, "push"), clientsDir: dir });
     assert.deepEqual(wrote, [join(out, "caddy/Caddyfile")]);
-    assert.match(readFileSync(wrote[0], "utf8"), /assistant\.example\.test \{/);
+    assert.match(readFileSync(wrote[0], "utf8"), /vera\.example\.test \{/);
     for (const sub of ["images", "uploads", "logs", "mongo"]) assert.ok(existsSync(join(dir, "data", sub)), sub);
     assert.ok(existsSync(join(dir, "push")) && existsSync(join(dir, "home/.cache/tmp")));
 
     const tunnel = composeTenant({ features: "minimal", ingress: { kind: "tunnel" } });
-    const credDir = join(dir, "creds", "assistant");
+    const credDir = join(dir, "creds", "vera");
     mkdirSync(credDir, { recursive: true });
     writeFileSync(join(credDir, "tunnel-token.secret"), "tok-123\n");
     const out2 = join(dir, "state2");
@@ -210,17 +210,17 @@ test("LOR-845: a `{ path }` credential is copied where the service resolves it, 
 
 test("compose.env names the services' home beside the administrator's, and the config home the push key is read from", () => {
   const tenant = composeTenant({ features: "minimal" });
-  const { lines, svcHome } = composeProfileLines(tenant, { home: "/srv/assistant/admin", tenantDir: "/t", clientsDir: "/c", env: {}, values: valuesOf(tenant) });
-  assert.ok(lines.includes("ASSISTANT_HOME=/srv/assistant/admin"));
-  assert.ok(lines.includes("ASSISTANT_SVC_HOME=/srv/assistant/home"));
-  assert.equal(svcHome, "/srv/assistant/home");
-  assert.ok(lines.includes(`ASSISTANT_TENANT_ID=${tenant.id}`));
-  assert.ok(lines.includes("ASSISTANT_CONFIG_HOME=/srv/assistant/admin/.config/assistant"));
-  assert.ok(composeProfileLines(tenant, { home: "/h/admin", tenantDir: "/t", clientsDir: "/c", env: { ASSISTANT_SVC_HOME: "/elsewhere" }, values: valuesOf(tenant) }).lines.includes("ASSISTANT_SVC_HOME=/elsewhere"));
+  const { lines, svcHome } = composeProfileLines(tenant, { home: "/srv/vera/admin", tenantDir: "/t", clientsDir: "/c", env: {}, values: valuesOf(tenant) });
+  assert.ok(lines.includes("VERA_HOME=/srv/vera/admin"));
+  assert.ok(lines.includes("VERA_SVC_HOME=/srv/vera/home"));
+  assert.equal(svcHome, "/srv/vera/home");
+  assert.ok(lines.includes(`VERA_TENANT_ID=${tenant.id}`));
+  assert.ok(lines.includes("VERA_CONFIG_HOME=/srv/vera/admin/.config/vera"));
+  assert.ok(composeProfileLines(tenant, { home: "/h/admin", tenantDir: "/t", clientsDir: "/c", env: { VERA_SVC_HOME: "/elsewhere" }, values: valuesOf(tenant) }).lines.includes("VERA_SVC_HOME=/elsewhere"));
 });
 
 test("the proxy and tunnel images are pinned by digest", () => {
-  for (const key of ["ASSISTANT_PROXY_IMAGE", "ASSISTANT_TUNNEL_IMAGE"]) assert.match(DEFAULT_IMAGES[key], /@sha256:[0-9a-f]{64}$/, key);
+  for (const key of ["VERA_PROXY_IMAGE", "VERA_TUNNEL_IMAGE"]) assert.match(DEFAULT_IMAGES[key], /@sha256:[0-9a-f]{64}$/, key);
 });
 
 test("a credential an admin typed in the head (a vault envelope) is opened on the administrator's side: the service's copy is the plain value, and the vault key is not given", async () => {
@@ -230,14 +230,14 @@ test("a credential an admin typed in the head (a vault envelope) is opened on th
     const tenant = composeTenant({ features: "standard" });
     const clients = join(dir, "creds");
     mkdirSync(join(clients, tenant.id), { recursive: true });
-    const env = { ASSISTANT_VAULT_KEY_FILE: join(dir, "vault.key"), ASSISTANT_CONFIG_HOME: dir };
+    const env = { VERA_VAULT_KEY_FILE: join(dir, "vault.key"), VERA_CONFIG_HOME: dir };
     writeVaultCredential(join(clients, tenant.id, "pages.token"), "typed-in-the-head", { aad: credentialAad(tenant.id, "PAGES_API_KEY"), env });
-    const saved = process.env.ASSISTANT_VAULT_KEY_FILE;
-    process.env.ASSISTANT_VAULT_KEY_FILE = env.ASSISTANT_VAULT_KEY_FILE;
+    const saved = process.env.VERA_VAULT_KEY_FILE;
+    process.env.VERA_VAULT_KEY_FILE = env.VERA_VAULT_KEY_FILE;
     try {
       renderServiceCredentials(tenant, { outDir: join(dir, "state"), clientsDir: clients, services: ["pages"] });
     } finally {
-      if (saved === undefined) delete process.env.ASSISTANT_VAULT_KEY_FILE; else process.env.ASSISTANT_VAULT_KEY_FILE = saved;
+      if (saved === undefined) delete process.env.VERA_VAULT_KEY_FILE; else process.env.VERA_VAULT_KEY_FILE = saved;
     }
     assert.equal(readFileSync(join(dir, "state/svc/pages/credentials", tenant.id, "pages.token"), "utf8"), "typed-in-the-head\n");
     assert.deepEqual(readdirSync(join(dir, "state/svc/pages/credentials", tenant.id)), ["pages.token"]);
@@ -260,8 +260,8 @@ test("Mongo authenticates on a new database, remembers it, and leaves an existin
     const data = join(dir, "data");
     // A new database (no data directory, or an empty one): authentication on, the marker written, the URI percent-encoded.
     const lines = mongoAuthLines(tenant, { clientsDir: clients, outDir: out, data });
-    assert.deepEqual(lines.slice(0, 3), ["ASSISTANT_DB_AUTH_MODE=--auth", "ASSISTANT_DB_USER=assistant", "ASSISTANT_DB_PASSWORD=p@ss/w:rd"]);
-    assert.equal(lines[3], "ASSISTANT_DB_URI=mongodb://assistant:p%40ss%2Fw%3Ard@127.0.0.1:27018/LibreChat?authSource=admin");
+    assert.deepEqual(lines.slice(0, 3), ["VERA_DB_AUTH_MODE=--auth", "VERA_DB_USER=vera", "VERA_DB_PASSWORD=p@ss/w:rd"]);
+    assert.equal(lines[3], "VERA_DB_URI=mongodb://vera:p%40ss%2Fw%3Ard@127.0.0.1:27018/LibreChat?authSource=admin");
     assert.ok(existsSync(join(out, "mongo-auth")));
     // Once the database has data the decision stays: the marker says it was made with authentication.
     mkdirSync(join(data, "mongo"), { recursive: true });
@@ -269,9 +269,9 @@ test("Mongo authenticates on a new database, remembers it, and leaves an existin
     assert.equal(mongoAuthLines(tenant, { clientsDir: clients, outDir: out, data }).length, 4);
     // An existing database made without it (no marker, data present) keeps --noauth: --auth over it would lock the head out.
     rmSync(join(out, "mongo-auth"));
-    assert.deepEqual(mongoAuthLines(tenant, { clientsDir: clients, outDir: out, data }), ["ASSISTANT_DB_AUTH_MODE=--noauth", "ASSISTANT_DB_URI=mongodb://127.0.0.1:27018/LibreChat"], "said explicitly, not left to a default");
+    assert.deepEqual(mongoAuthLines(tenant, { clientsDir: clients, outDir: out, data }), ["VERA_DB_AUTH_MODE=--noauth", "VERA_DB_URI=mongodb://127.0.0.1:27018/LibreChat"], "said explicitly, not left to a default");
     // A tenant with no database password credential gets nothing.
-    assert.deepEqual(mongoAuthLines({ id: "t", credentials: {} }, { clientsDir: clients, outDir: out, data }), ["ASSISTANT_DB_AUTH_MODE=--noauth", "ASSISTANT_DB_URI=mongodb://127.0.0.1:27018/LibreChat"]);
+    assert.deepEqual(mongoAuthLines({ id: "t", credentials: {} }, { clientsDir: clients, outDir: out, data }), ["VERA_DB_AUTH_MODE=--noauth", "VERA_DB_URI=mongodb://127.0.0.1:27018/LibreChat"]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -283,7 +283,7 @@ test("a service builds the database address from its password file when it reads
     const file = join(dir, "pw");
     writeFileSync(file, "s3cret value\n");
     assert.equal(mongoUri({}), "mongodb://127.0.0.1:27018/LibreChat", "no password file: unauthenticated loopback");
-    assert.equal(mongoUri({ MONGO_PASSWORD_FILE: file }), "mongodb://assistant:s3cret%20value@127.0.0.1:27018/LibreChat?authSource=admin");
+    assert.equal(mongoUri({ MONGO_PASSWORD_FILE: file }), "mongodb://vera:s3cret%20value@127.0.0.1:27018/LibreChat?authSource=admin");
     assert.equal(mongoUri({ MONGO_PASSWORD_FILE: file, SKILLS_MONGO_URI: "mongodb://elsewhere/x" }), "mongodb://elsewhere/x");
     writeFileSync(file, "\n");
     assert.throws(() => mongoUri({ MONGO_PASSWORD_FILE: file }), /empty/);
@@ -308,13 +308,13 @@ test("a credential that does not open stops the render with its name; a file tha
     const clients = join(dir, "creds");
     mkdirSync(join(clients, tenant.id), { recursive: true });
     // A vault envelope that cannot be opened (no key, or the wrong one): loud, naming the credential and the service.
-    writeFileSync(join(clients, tenant.id, "pages.token"), "assistant-vault:v2:0123456789abcdef:AAAA\n");
-    const saved = process.env.ASSISTANT_VAULT_KEY_FILE;
-    process.env.ASSISTANT_VAULT_KEY_FILE = join(dir, "no-such-key");
+    writeFileSync(join(clients, tenant.id, "pages.token"), "vera-vault:v2:0123456789abcdef:AAAA\n");
+    const saved = process.env.VERA_VAULT_KEY_FILE;
+    process.env.VERA_VAULT_KEY_FILE = join(dir, "no-such-key");
     try {
       assert.throws(() => renderServiceCredentials(tenant, { outDir: join(dir, "state"), clientsDir: clients, services: ["pages"] }), /credential PAGES_API_KEY for the pages service cannot be read/);
     } finally {
-      if (saved === undefined) delete process.env.ASSISTANT_VAULT_KEY_FILE; else process.env.ASSISTANT_VAULT_KEY_FILE = saved;
+      if (saved === undefined) delete process.env.VERA_VAULT_KEY_FILE; else process.env.VERA_VAULT_KEY_FILE = saved;
     }
     // Absent is a report, not a failure.
     rmSync(join(clients, tenant.id, "pages.token"));
@@ -332,13 +332,13 @@ test("the database's settings are names of this product's own, rendered explicit
   const yml = readFileSync(new URL("../../deploy/compose/compose.yml", import.meta.url), "utf8");
   assert.ok(!/\$\{MONGO_/.test(yml), "no MONGO_* interpolation: a shell's MONGO_URI would outrank compose.env");
   for (const name of COMPOSE_OWNED) assert.ok(yml.includes("${" + name), name);
-  const env = withoutOwned({ PATH: "/bin", ASSISTANT_DB_URI: "mongodb://elsewhere", ASSISTANT_DB_AUTH_MODE: "--noauth", ASSISTANT_DB_PASSWORD: "x", ASSISTANT_DB_USER: "u", MONGO_URI: "kept: not ours" });
+  const env = withoutOwned({ PATH: "/bin", VERA_DB_URI: "mongodb://elsewhere", VERA_DB_AUTH_MODE: "--noauth", VERA_DB_PASSWORD: "x", VERA_DB_USER: "u", MONGO_URI: "kept: not ours" });
   assert.deepEqual(env, { PATH: "/bin", MONGO_URI: "kept: not ours" });
 });
 
 test("a process that read the old release's image names at its start cannot hold compose on them: they are dropped like the database's settings (LOR-779)", () => {
-  const env = withoutOwned({ PATH: "/bin", ASSISTANT_SERVICES_IMAGE: "services@old", ASSISTANT_WORKER_IMAGE: "worker@old", ASSISTANT_PROXY_IMAGE: "proxy@old", ASSISTANT_TUNNEL_IMAGE: "tunnel@old", ASSISTANT_HEAD_IMAGE: "kept: compose does not read it" });
-  assert.deepEqual(env, { PATH: "/bin", ASSISTANT_HEAD_IMAGE: "kept: compose does not read it" });
+  const env = withoutOwned({ PATH: "/bin", VERA_SERVICES_IMAGE: "services@old", VERA_WORKER_IMAGE: "worker@old", VERA_PROXY_IMAGE: "proxy@old", VERA_TUNNEL_IMAGE: "tunnel@old", VERA_HEAD_IMAGE: "kept: compose does not read it" });
+  assert.deepEqual(env, { PATH: "/bin", VERA_HEAD_IMAGE: "kept: compose does not read it" });
   assert.deepEqual(Object.keys(DEFAULT_IMAGES).filter((name) => name in env), []);
 });
 
@@ -346,9 +346,9 @@ test("the skills service reads the map the sync writes: one file, made before th
   const { parse } = await import("yaml");
   const compose = parse(readFileSync(new URL("../../deploy/compose/compose.yml", import.meta.url), "utf8"), { merge: true });
   const skills = compose.services.skills;
-  const mount = skills.volumes.find((v) => v.endsWith(":/run/assistant/agents.json:ro"));
-  assert.ok(mount?.startsWith("${ASSISTANT_STATE:-/nonexistent}/agents.json:"), "the file the sync writes in the state directory is the one mounted");
-  assert.equal(skills.environment.ASSISTANT_AGENTS_FILE, "/run/assistant/agents.json");
+  const mount = skills.volumes.find((v) => v.endsWith(":/run/vera/agents.json:ro"));
+  assert.ok(mount?.startsWith("${VERA_STATE:-/nonexistent}/agents.json:"), "the file the sync writes in the state directory is the one mounted");
+  assert.equal(skills.environment.VERA_AGENTS_FILE, "/run/vera/agents.json");
   assert.equal(skills.environment.HOME, compose.services.watch.environment.HOME, "the rest of the service environment is still the shared one");
 
   const dir = mkdtempSync(join(tmpdir(), "render-agents-"));
@@ -464,14 +464,14 @@ test("compose.env puts the head behind its door: the two head ports, the root, t
     const where = { home: join(dir, "admin"), tenantDir: "/t", clientsDir: "/c", env: {}, values: valuesOf(tenant), outDir: join(dir, "state") };
     mkdirSync(where.outDir, { recursive: true });
     const first = composeProfileLines(tenant, where);
-    assert.ok(first.lines.includes("ASSISTANT_HEAD_PORT=3081") && first.lines.includes("ASSISTANT_HEAD_NEXT_PORT=3082"));
-    assert.ok(first.lines.includes(`ASSISTANT_ROOT=${dir}`), "the root is where the administrator's home sits");
+    assert.ok(first.lines.includes("VERA_HEAD_PORT=3081") && first.lines.includes("VERA_HEAD_NEXT_PORT=3082"));
+    assert.ok(first.lines.includes(`VERA_ROOT=${dir}`), "the root is where the administrator's home sits");
     assert.ok(first.profiles.includes("head-switch"));
     assert.ok(!first.services.includes("head-switch"), "it is no run-service container: no credentials directory of its own");
     assert.ok(!first.lines.some((l) => l.startsWith("LIBRECHAT_IMAGE_NEXT")), "no update in the middle: no next head");
-    writeFileSync(join(where.outDir, "image.next"), "assistant-librechat:1.2.0-t.1\n");
-    assert.ok(composeProfileLines(tenant, where).lines.includes("LIBRECHAT_IMAGE_NEXT=assistant-librechat:1.2.0-t.1"));
-    assert.ok(composeProfileLines(tenant, { ...where, env: { ASSISTANT_ROOT: "/srv/box" } }).lines.includes("ASSISTANT_ROOT=/srv/box"), "the installer's own setting wins");
+    writeFileSync(join(where.outDir, "image.next"), "vera-librechat:1.2.0-t.1\n");
+    assert.ok(composeProfileLines(tenant, where).lines.includes("LIBRECHAT_IMAGE_NEXT=vera-librechat:1.2.0-t.1"));
+    assert.ok(composeProfileLines(tenant, { ...where, env: { VERA_ROOT: "/srv/box" } }).lines.includes("VERA_ROOT=/srv/box"), "the installer's own setting wins");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -498,8 +498,8 @@ test("the memory gate reads the sync's voice -> agent map to tag a client voice'
   const { parse } = await import("yaml");
   const compose = parse(readFileSync(new URL("../../deploy/compose/compose.yml", import.meta.url), "utf8"), { merge: true });
   const gate = compose.services["memory-gate"];
-  assert.ok(gate.volumes.includes("${ASSISTANT_STATE:-/nonexistent}/agents.json:/run/assistant/agents.json:ro"), "the file the sync writes in the state directory is the one mounted");
-  assert.equal(gate.environment.ASSISTANT_AGENTS_FILE, "/run/assistant/agents.json");
+  assert.ok(gate.volumes.includes("${VERA_STATE:-/nonexistent}/agents.json:/run/vera/agents.json:ro"), "the file the sync writes in the state directory is the one mounted");
+  assert.equal(gate.environment.VERA_AGENTS_FILE, "/run/vera/agents.json");
 
   const dir = mkdtempSync(join(tmpdir(), "render-gate-agents-"));
   try {
@@ -529,14 +529,14 @@ test("a real render makes what the secrets broker is mounted with, once and neve
   try {
     const tenant = composeTenant({ features: "standard", ingress: { kind: "none" } }, withoutMemory);
     const home = join(dir, "home");
-    const where = { outDir: join(dir, "state"), home, svcHome: join(dir, "services-home"), data: join(dir, "data"), pushState: join(dir, "push"), clientsDir: join(dir, "creds"), env: { ASSISTANT_CONFIG_HOME: join(home, ".config", "assistant") } };
+    const where = { outDir: join(dir, "state"), home, svcHome: join(dir, "services-home"), data: join(dir, "data"), pushState: join(dir, "push"), clientsDir: join(dir, "creds"), env: { VERA_CONFIG_HOME: join(home, ".config", "vera") } };
     renderComposeProfile(tenant, { ...where, preflight: true });
     assert.ok(!existsSync(join(where.outDir, "broker.key")), "a preflight makes no key");
     renderComposeProfile(tenant, where);
     const key = readFileSync(join(where.outDir, "broker.key"), "utf8");
     assert.match(key, /^[0-9a-f]{64}\n$/);
     assert.equal(statSync(join(where.outDir, "broker.key")).mode & 0o777, 0o600);
-    const vault = join(home, ".config", "assistant");
+    const vault = join(home, ".config", "vera");
     assert.equal(statSync(join(vault, "vault.key")).mode & 0o777, 0o600);
     assert.ok(statSync(join(vault, "vault-keys")).isDirectory());
     const vaultKey = readFileSync(join(vault, "vault.key"), "utf8");
@@ -546,7 +546,7 @@ test("a real render makes what the secrets broker is mounted with, once and neve
     // No Settings service, no broker, no keys.
     const off = composeTenant({ features: "minimal", ingress: { kind: "none" } });
     const other = join(dir, "other");
-    renderComposeProfile(off, { ...where, outDir: join(other, "state"), home: join(other, "home"), env: { ASSISTANT_CONFIG_HOME: join(other, "cfg") } });
+    renderComposeProfile(off, { ...where, outDir: join(other, "state"), home: join(other, "home"), env: { VERA_CONFIG_HOME: join(other, "cfg") } });
     assert.ok(!existsSync(join(other, "state", "broker.key")) && !existsSync(join(other, "cfg")));
   } finally {
     rmSync(dir, { recursive: true, force: true });

@@ -21,7 +21,7 @@ read-only `--dry-run` at the end.
 
 - an artifact (`POST /artifacts`, the artifacts service): `{"slug":"proof-sheet", ...}`;
 - a made browser profile and a cookie export imported into it (`POST /v1/browsers`, `POST /v1/browsers/shop/cookies` on the Settings service): `{"total":1,"landed":1,...}`, which started a real
-  Chrome container, wrote the cookie store and stopped it; the volume `assistant-browser-vera--shop--profile` carries the labels `created=true`, `port=9600`, `purpose`, `profile=shop`, `tenant=vera`;
+  Chrome container, wrote the cookie store and stopped it; the volume `vera-browser-vera--shop--profile` carries the labels `created=true`, `port=9600`, `purpose`, `profile=shop`, `tenant=vera`;
 - one conversation with two messages in the head's database (inserted with `mongosh`, as a real chat needs a model key);
 - a stand-in for Hindsight's volume: `librechat_hindsight-data` with a marker file and a 200 KB random file. **Hindsight itself was not run** (a 6 GB image the proof does not need): the volume
   path of the backup and the restore is the same code for any volume, and this is that path's evidence, not Hindsight's.
@@ -35,31 +35,31 @@ $ sh install.sh --version r3br backup --out /out/a --new-key-file /out/keys/a.ke
 made the backup key /out/keys/a.key (fingerprint cefd5491). Keep a copy of it somewhere that is not this machine: ...
 history:tenant: 0.1 MiB
 tree:tenant ... tree:config ... tree:credentials ... tree:artifacts ... tree:push ... tree:state ... tree:svc-state
-stopping assistant-librechat for the copy
+stopping vera-librechat for the copy
 tree:data: 0.0 MiB
 mongo:head: 0.0 MiB
 volume:compose:librechat-data: 0.0 MiB
-starting assistant-librechat again
+starting vera-librechat again
 volume:compose:hindsight-data: 0.2 MiB
-stopping assistant-browser-vera--chat, assistant-browser-vera--chat--egress for the copy
-volume:browser:assistant-browser-vera--chat--profile: 7.0 MiB
-starting assistant-browser-vera--chat, assistant-browser-vera--chat--egress again
+stopping vera-browser-vera--chat, vera-browser-vera--chat--egress for the copy
+volume:browser:vera-browser-vera--chat--profile: 7.0 MiB
+starting vera-browser-vera--chat, vera-browser-vera--chat--egress again
 ...
-volume:browser:assistant-browser-vera--shop--profile: 6.8 MiB
+volume:browser:vera-browser-vera--shop--profile: 6.8 MiB
 
-Backup written: /out/a/assistant-vera-20261101T055215Z.asbk (14.4 MiB, 16 entries).
+Backup written: /out/a/vera-vera-20261101T055215Z.asbk (14.4 MiB, 16 entries).
 ```
 
 The head was stopped for the database, the head's files and its own volume only; it was running again before Hindsight's volume was read. The key file is in `/out/keys`, not next to the copy
 (a key file in the copy's directory is refused by the command; that refusal is a unit test, not part of this run).
 
 ```
-GET  /v1/backups                   -> supported, dir /srv/assistant/admin/backups, key.present false, no copies
+GET  /v1/backups                   -> supported, dir /srv/vera/admin/backups, key.present false, no copies
 PUT  /v1/backups/settings {"dir":"/out/settings-copies"}   -> 200 (a directory outside the home: written through a container)
 PUT  /v1/backups/settings {"dir":"/out/not-made-yet"}      -> 400 "... does not exist on this machine: make it first (install -d -o 1000 -g 1000 ...)"
 GET  /v1/backups as someone who is not the owner           -> 403 forbidden "only the installation's owner may back it up"
 POST /v1/backups/run               -> 202 {"ok":true,"id":"85d95d754ea24d5a","newKey":"<64 hex>"}
-GET  /v1/backups  (nine seconds later) -> last: { ok: true, name: "assistant-vera-20261101T055301Z.asbk", bytes: 10920607 }, key.present true
+GET  /v1/backups  (nine seconds later) -> last: { ok: true, name: "vera-vera-20261101T055301Z.asbk", bytes: 10920607 }, key.present true
 ```
 
 That copy is a file `0600` owned by uid 1000 in `/out/settings-copies`; `restore --dry-run --force --key-file <the key shown once>` reads it to its end: "the backup is whole: 16 entries", the
@@ -86,7 +86,7 @@ The first installation's containers, volumes and root were removed; a second one
 every credential freshly generated), the seeded conversation deleted, and:
 
 ```
-$ sh install.sh --version r3br restore /out/a/assistant-vera-20261101T055215Z.asbk --key-file /out/keys/a.key
+$ sh install.sh --version r3br restore /out/a/vera-vera-20261101T055215Z.asbk --key-file /out/keys/a.key
 ... (the head's image is built again from the restored brand, `up`, agent sync, restart, `doctor`: every check pass) ...
 Restored 16 parts of tenant vera.
 ```
@@ -97,8 +97,8 @@ What the owner finds on the second installation (`curl` against `127.0.0.1:3080`
 - `GET /api/convos` lists `Restore proof conversation` (`conversationId 11111111-...`, the first installation's user id), and `GET /api/messages/<id>` returns both messages, "Remember that the proof word is pelican.";
 - `GET /artifacts` on the artifacts service lists `proof-sheet` (`"project":"proof"`, created 05:51:10, the first installation's time);
 - `librechat_hindsight-data` carries `memory-item-the-proof-word-is-pelican` and the same file digest `970016392905e4d7`;
-- `assistant-browser-vera--shop--profile` exists with the same five labels (`created=true`, `port=9600`, `purpose`, `profile`, `tenant`), `Default/Cookies` has the digest `50bf0938f7f9cde6` and owner uid 10001;
+- `vera-browser-vera--shop--profile` exists with the same five labels (`created=true`, `port=9600`, `purpose`, `profile`, `tenant`), `Default/Cookies` has the digest `50bf0938f7f9cde6` and owner uid 10001;
 - the tenant's git history is the first installation's five commits (the installer's two and the three of the proof), the identity key and the credentials are the first installation's; the agent sync
-  said `updated Assistant agent_...`, not `created`: no duplicate agent.
+  said `updated Vera agent_...`, not `created`: no duplicate agent.
 
 Not run: the real Hindsight (above), a restore of an `acme`/`tunnel` ingress (the proof used `--ingress none`), and the Backup area in a browser (the client has its own tests; this proof called the routes it talks to).

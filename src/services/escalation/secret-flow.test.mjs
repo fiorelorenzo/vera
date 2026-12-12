@@ -36,7 +36,7 @@ async function boot(t, { routing = false, pageUrl, env = {}, shimEnv } = {}) {
   // The fake Chrome sits on a debugging port of its own, so the files that run side by side never meet on one.
   const cdpPort = await freePort();
 
-  const home = mkdtempSync(join(tmpdir(), "assistant-secret-flow-"));
+  const home = mkdtempSync(join(tmpdir(), "vera-secret-flow-"));
   // The password is asked of the person whose profile it is: the profile `acme` is driven by a mount the installation's owner holds.
   writeTenant(join(home, "tenant"));
   const tenantFile = join(home, "tenant", "tenant.yaml");
@@ -69,7 +69,7 @@ async function boot(t, { routing = false, pageUrl, env = {}, shimEnv } = {}) {
     script: join(HERE, "server.mjs"),
     portEnv: "ESCALATION_PORT",
     env: {
-      BROWSER_GATE_KEY_FILE: keyFile, ASSISTANT_IDENTITY_KEY_FILE: idKeyFile, HOME: home, ASSISTANT_TENANT_DIR: join(home, "tenant"), ASSISTANT_CLIENTS_DIR: clientsDir,
+      BROWSER_GATE_KEY_FILE: keyFile, VERA_IDENTITY_KEY_FILE: idKeyFile, HOME: home, VERA_TENANT_DIR: join(home, "tenant"), VERA_CLIENTS_DIR: clientsDir,
       BROWSER_DECISION_LOG: join(home, "decisions.jsonl"), SECRET_VALUE_TTL_MS: "2500", SECRET_MAX_ASKS: "50", ...env,
     },
   });
@@ -857,11 +857,11 @@ test("the shim's own words are not withheld for containing the password, and a l
   const first = await s.gotoLogin();
   assert.ok(!first.isError, s.textOf(first));
   await sleep(1500);
-  assert.equal(s.out.shimOut.includes("assistant-secret-"), false, "no reply to a call the client never made");
+  assert.equal(s.out.shimOut.includes("vera-secret-"), false, "no reply to a call the client never made");
   // A client may not use the shim's own id space.
   const reply = await s.rpc("tools/call", { name: "list_pages", arguments: {} });
   assert.ok(reply);
-  const raw = await rawRpc(s, "assistant-secret-1");
+  const raw = await rawRpc(s, "vera-secret-1");
   assert.match(JSON.stringify(raw), /reserved/);
 });
 const rawRpc = (s, id) => new Promise((resolve) => {
@@ -910,7 +910,7 @@ test("a tool the guard does not know is refused while a value is held, and a res
 });
 
 test("a shim that is asked to stop clears the field it filled before the browser goes", async (t) => {
-  const exitFile = join(tmpdir(), `assistant-fake-exit-${process.pid}-${Date.now()}.json`);
+  const exitFile = join(tmpdir(), `vera-fake-exit-${process.pid}-${Date.now()}.json`);
   const s = await boot(t, { shimEnv: { FAKE_EXIT_FILE: exitFile } });
   await s.gotoLogin();
   await fillOnce(s);

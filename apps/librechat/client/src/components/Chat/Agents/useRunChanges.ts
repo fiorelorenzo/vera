@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * What a finished assignment changed, whole (LOR-1051): `GET /api/tenant/runs/:id/changes` answers the branch against where it started,
  * by file with each file's patch, and the state of the pull request the run opened. The head asks once when a finished run is opened and

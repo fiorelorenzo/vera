@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * What makes the head bring the browser panel forward by itself (LOR-985 to LOR-987), as a pure function of the activity
  * state. The decision row of 2026-12-01 (`docs/design/DECISIONS.md`, "How the browser panel opens and closes"):

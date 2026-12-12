@@ -27,7 +27,7 @@ async function boot(t) {
   chmodSync(join(bin, "docker"), 0o755);
   writeTenant(join(home, "tenant"), { browserPorts: { personal: PERSONAL, studio: STUDIO } });
   writeBrowserSecret(join(home, "clients"));
-  const { child, base, output } = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "ESCALATION_PORT", env: { HOME: home, PATH: `${bin}:${process.env.PATH}`, ASSISTANT_TENANT_DIR: join(home, "tenant"), ASSISTANT_CLIENTS_DIR: join(home, "clients"), BROWSER_DECISION_LOG: join(home, "decisions.jsonl") } });
+  const { child, base, output } = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "ESCALATION_PORT", env: { HOME: home, PATH: `${bin}:${process.env.PATH}`, VERA_TENANT_DIR: join(home, "tenant"), VERA_CLIENTS_DIR: join(home, "clients"), BROWSER_DECISION_LOG: join(home, "decisions.jsonl") } });
   t.after(() => {
     child.kill("SIGTERM");
     rmSync(home, { recursive: true, force: true });
@@ -80,7 +80,7 @@ test("/health lists open handoffs without any url or token", async (t) => {
   writeFileSync(
     join(dir, "current.json"),
     JSON.stringify({
-      id: "22222222-2222-2222-2222-222222222222", profile: "personal", reason: "Login", requestedBy: "assistant", status: "open",
+      id: "22222222-2222-2222-2222-222222222222", profile: "personal", reason: "Login", requestedBy: "vera", status: "open",
       pid: process.pid, requestedAt: new Date().toISOString(), deadline: new Date(Date.now() + 60_000).toISOString(),
       url: `http://box:6190/h/22222222-2222-2222-2222-222222222222/${TOKEN}`, owner: { bootId: "b", start: "1" },
     }),

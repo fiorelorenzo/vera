@@ -54,12 +54,12 @@ import { NOTES, OAUTH_HOST, PRIVATE_ADDRESS, PRIVATE_HOST, PUBLIC_ADDRESS, keyEn
 import { PEOPLE } from "./connector-proof/tenant-edit.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const ROOT = "/srv/assistant";
-const TENANT = "assistant";
+const ROOT = "/srv/vera";
+const TENANT = "vera";
 const ALL_PHASES = ["capability", "discover", "oauth", "tools", "catalog", "refusals", "evidence"];
 /** The longest a proof may take before it is cut off and cleaned up (four applies, each a render and a head restart). */
 const WATCHDOG_MIN = 75;
-const HEAD = "assistant-librechat";
+const HEAD = "vera-librechat";
 const STUB = "mcp-stub";
 
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
@@ -194,10 +194,10 @@ async function makePki() {
 
 // ---- images ---------------------------------------------------------------------------------------------------------------------------
 
-const servicesImage = `assistant-services:${tag}`;
-const servicesBase = `assistant-services-base:${tag}`;
-const workerImage = `assistant-worker:${tag}`;
-const headProofImage = `assistant-librechat:${tag}`;
+const servicesImage = `vera-services:${tag}`;
+const servicesBase = `vera-services-base:${tag}`;
+const workerImage = `vera-worker:${tag}`;
+const headProofImage = `vera-librechat:${tag}`;
 
 /** The one line that makes a throwaway CA trusted by Node: the services' and the head's own trust store. A real server needs none of it. */
 const CA_PATH = "/usr/local/share/ca-certificates/connector-proof-ca.crt";
@@ -233,7 +233,7 @@ async function startDind() {
   let subnet;
   for (let i = 0; i < 40 && !subnet; i += 1) {
     const third = 100 + Math.floor(Math.random() * 150);
-    const made = await docker(["network", "create", `${name}-net`, "--subnet", `192.168.${third}.0/24`, "--label", "assistant-connector-proof=1"]);
+    const made = await docker(["network", "create", `${name}-net`, "--subnet", `192.168.${third}.0/24`, "--label", "vera-connector-proof=1"]);
     if (made.code === 0) subnet = `192.168.${third}`;
   }
   if (!subnet) throw new ProofFailure("no free 192.168.x.0/24 for the dind's network");
@@ -243,7 +243,7 @@ async function startDind() {
   if (needsPull(held.code === 0 ? held.stdout.trim() : "")) await docker(["pull", "-q", DIND_IMAGE], { must: true });
   else out(`${DIND_IMAGE} is already here: no pull`);
   // Memory off in the installation; the dind itself gets a ceiling so a runaway cannot take the box with it.
-  await docker(["run", "-d", "--name", name, "--privileged", "--memory", "6g", "--network", state.network, "--ip", state.dindIp, "--sysctl", "net.ipv6.conf.all.disable_ipv6=1", "--label", "assistant-connector-proof=1", "-e", "DOCKER_TLS_CERTDIR=", "-v", "/var/lib/docker", DIND_IMAGE], { must: true });
+  await docker(["run", "-d", "--name", name, "--privileged", "--memory", "6g", "--network", state.network, "--ip", state.dindIp, "--sysctl", "net.ipv6.conf.all.disable_ipv6=1", "--label", "vera-connector-proof=1", "-e", "DOCKER_TLS_CERTDIR=", "-v", "/var/lib/docker", DIND_IMAGE], { must: true });
   state.dind = true;
   for (let i = 0; i < 60; i += 1) {
     if ((await dx(["docker", "info", "--format", "{{.ServerVersion}}"])).code === 0) break;
@@ -287,8 +287,8 @@ let dockerGid = "0";
 /** A command in a container of the services image with the installation's root and the proof's directory, on the dind's own network, as `install.sh` starts the installer. */
 async function inInstall(command, { echo = true, user = "1000:1000", docker: withDocker = false, extra = [] } = {}) {
   const args = ["docker", "run", "--rm", "--network", "host", "--user", user, ...(withDocker ? ["--group-add", dockerGid, "-v", "/var/run/docker.sock:/var/run/docker.sock"] : []),
-    "-v", `${ROOT}:${ROOT}`, "-v", "/root/proof:/proof", "-v", "/root/proof/code:/opt/assistant/tools/proofs/connector-proof:ro",
-    "-e", `HOME=${ROOT}/admin`, "-e", `ASSISTANT_SVC_HOME=${ROOT}/home`, "-e", `ASSISTANT_ROOT=${ROOT}`, "-e", `ASSISTANT_REPO_ROOT=${ROOT}/product`, ...extra,
+    "-v", `${ROOT}:${ROOT}`, "-v", "/root/proof:/proof", "-v", "/root/proof/code:/opt/vera/tools/proofs/connector-proof:ro",
+    "-e", `HOME=${ROOT}/admin`, "-e", `VERA_SVC_HOME=${ROOT}/home`, "-e", `VERA_ROOT=${ROOT}`, "-e", `VERA_REPO_ROOT=${ROOT}/product`, ...extra,
     servicesImage, ...command];
   return dx(args, { echo });
 }
@@ -364,7 +364,7 @@ async function startStub(pki) {
     if (i === 29) throw new ProofFailure(`the stand-in did not start: ${logs.stdout}${logs.stderr}`);
   }
   out(`the stand-in listens on ${config.listen.map((l) => `${l.address}:${l.port}`).join(" and ")}; OAuth site ${OAUTH_HOST}, the OAuth entry's host ${OAUTH_ENTRY_HOST}${OAUTH_ENTRY_PATH}, key site ${KEY_HOST}${KEY_PATH} (${KEY.auth.header}: ${KEY.auth.scheme} <key>); the key was written from stdin to its file and to the proof's`);
-  await dx(["docker", "restart", "assistant-settings", HEAD], { must: true });
+  await dx(["docker", "restart", "vera-settings", HEAD], { must: true });
   await until("the head answers after its restart", async () => (await dx(["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3080/health"])).code === 0, 240_000, 3000);
   await new Promise((r) => setTimeout(r, 6000));
   const probe = async (label, argv) => {
@@ -373,12 +373,12 @@ async function startStub(pki) {
     return r;
   };
   const js = (name2) => `fetch("https://${name2}/mcp",{method:"POST",headers:{"content-type":"application/json",accept:"application/json, text/event-stream"},body:"{}"}).then((r)=>console.log("HTTP "+r.status+" "+(r.headers.get("www-authenticate")||"")),(e)=>console.log("ERROR "+(e.cause?.code??e.message)))`;
-  await probe("the Settings container (Node, NODE_EXTRA_CA_CERTS) -> the OAuth site without a credential", ["docker", "exec", "assistant-settings", "node", "-e", js(OAUTH_HOST)]);
+  await probe("the Settings container (Node, NODE_EXTRA_CA_CERTS) -> the OAuth site without a credential", ["docker", "exec", "vera-settings", "node", "-e", js(OAUTH_HOST)]);
   await probe("the head container (Node, NODE_EXTRA_CA_CERTS) -> the OAuth site without a credential", ["docker", "exec", HEAD, "node", "-e", js(OAUTH_HOST)]);
   const keyProbe = await probe(`the head container -> the key site (${KEY_HOST}${KEY_PATH}) without a key`, ["docker", "exec", HEAD, "node", "-e", js(KEY_HOST).replace(`/mcp"`, `${KEY_PATH}"`)]);
   if (!/HTTP 401/.test(keyProbe.stdout)) throw new ProofFailure("the head does not reach the key site: the throwaway CA or the hosts file did not take");
   state.stubOffset = (await stubLog()).length;
-  const doctor = await inInstall(["node", "src/cli/bin/assistant.mjs", "doctor", "--tenant", TENANT, "--compose", `${ROOT}/product/deploy/compose/compose.yml`], { docker: true });
+  const doctor = await inInstall(["node", "src/cli/bin/veractl.mjs", "doctor", "--tenant", TENANT, "--compose", `${ROOT}/product/deploy/compose/compose.yml`], { docker: true });
   if (doctor.code !== 0) throw new ProofFailure(`doctor --compose exited ${doctor.code}`);
 }
 
@@ -599,7 +599,7 @@ async function phaseEvidence() {
   await needSessions();
   heading("6. where the key is");
   const sweepHome = `find ${ROOT}/home -type f -print0 | xargs -0 -r grep -lF -f /root/proof/key 2>/dev/null`;
-  const sweepAdmin = `find ${ROOT}/admin \\( -path '*/overlay' -o -path '*/assistant/data' -o -path '*/tenants/*/build' \\) -prune -o -type f -print0 | xargs -0 -r grep -lF -f /root/proof/key 2>/dev/null`;
+  const sweepAdmin = `find ${ROOT}/admin \\( -path '*/overlay' -o -path '*/vera/data' -o -path '*/tenants/*/build' \\) -prune -o -type f -print0 | xargs -0 -r grep -lF -f /root/proof/key 2>/dev/null`;
   const sweep = `{ ${sweepHome}; ${sweepAdmin}; }`;
   await dx(["sh", "-c", `rm -f /root/proof/sweep.log /root/proof/canary.log; ${sweep} > /root/proof/sweep.log; true`]);
   // A positive control: a file made now that holds the key must be found by the same command (a sweep that finds nothing proves nothing until it is shown to find something).
@@ -632,13 +632,13 @@ async function diagnostics() {
     const logs = await dx(["docker", "logs", "--tail", "25", container]);
     out(`--- ${container}\n${(logs.stdout + logs.stderr).trim()}`);
   }
-  for (const c of [STUB, "assistant-settings", HEAD]) {
+  for (const c of [STUB, "vera-settings", HEAD]) {
     const logs = await dx(["docker", "logs", "--tail", "25", c]);
     out(`--- ${c}\n${(logs.stdout + logs.stderr).trim()}`);
   }
-  const failed = await dx(["sh", "-c", `ls -t ${ROOT}/admin/.local/state/assistant/${TENANT}/settings/jobs 2>/dev/null | head -2`]);
+  const failed = await dx(["sh", "-c", `ls -t ${ROOT}/admin/.local/state/vera/${TENANT}/settings/jobs 2>/dev/null | head -2`]);
   for (const f of failed.stdout.split("\n").filter(Boolean)) {
-    const job = await dx(["cat", `${ROOT}/admin/.local/state/assistant/${TENANT}/settings/jobs/${f}`]);
+    const job = await dx(["cat", `${ROOT}/admin/.local/state/vera/${TENANT}/settings/jobs/${f}`]);
     out(`--- job ${f}\n${job.stdout.slice(0, 2500)}`);
   }
 }

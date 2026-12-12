@@ -5,11 +5,11 @@
 import { readFileSync } from "node:fs";
 
 export const DEFAULT_MONGO_URI = "mongodb://127.0.0.1:27018/LibreChat";
-export const MONGO_USER = "assistant";
+export const MONGO_USER = "vera";
 
 /** @param {NodeJS.ProcessEnv} [env] @returns {string} */
 export function mongoUri(env = process.env) {
-  const explicit = env.SKILLS_MONGO_URI ?? env.ASSISTANT_MONGO_URI;
+  const explicit = env.SKILLS_MONGO_URI ?? env.VERA_MONGO_URI;
   if (explicit) return explicit;
   const file = env.MONGO_PASSWORD_FILE;
   if (!file) return DEFAULT_MONGO_URI;

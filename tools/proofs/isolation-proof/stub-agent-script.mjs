@@ -5,7 +5,7 @@
 /** The `FAKE_AGENT` the worker image's stub reads (`/opt/proof-stub-agent.json`). */
 export const STUB_AGENT = {
   scripts: [[
-    { mcp: { server: "assistant", name: "run_status", arguments: {} } },
+    { mcp: { server: "vera", name: "run_status", arguments: {} } },
     { recall: "the isolated install proof" },
     { exec: 'echo "agent address: run channel and memory gate are at the loopback of this container"; echo "relay: $(curl -sS -m 10 -o /dev/null -w "%{http_code}" -X POST -H "content-type: application/json" -d "{}" http://127.0.0.1:8335/v1/messages 2>&1 || echo unreachable)"; echo "base=${ANTHROPIC_BASE_URL:-unset} token=$([ -n "$ANTHROPIC_API_KEY" ] && echo set || echo unset)"' },
     { msg: "the stub agent reached its channels" },
@@ -26,7 +26,7 @@ export function missingOf(events, { identifier, pooled }) {
   const tools = events.filter((e) => e.type === "tool" && e.status === "completed");
   const completed = (title) => tools.find((e) => String(e.title).split(":")[0] === title);
   const missing = [];
-  const status = completed("mcp__assistant_run_status");
+  const status = completed("mcp__vera_run_status");
   if (!status || !textOf(status).toLowerCase().includes(identifier.toLowerCase())) missing.push("the run's channel did not answer the agent's own run_status call");
   if (!completed("recall") || !/^200 /.test(textOf(completed("recall")))) missing.push("the memory gate did not answer the agent's recall as omp's memory backend asks it, with the run's token");
   const exec = tools.find((e) => String(e.title).startsWith('$ echo "agent address'));

@@ -1,6 +1,6 @@
 // A person's library over HTTP (LOR-919): the skills, the always-on rules, each machine's notes and the proposals of the
 // person the head signs for. It rides on the skills service's loopback port beside the team's routes, behind the same bearer,
-// and the person is the one of the signed identity (`x-assistant-identity`, audience `skills`), never a key or a name in the
+// and the person is the one of the signed identity (`x-vera-identity`, audience `skills`), never a key or a name in the
 // path or the body: a person reaches their own library and nobody else's. Reading needs only the identity; writing needs the
 // `skills.create` capability of the person's role.
 //
@@ -58,16 +58,16 @@ function audienceOf(value) {
 const AGENT_NAME = /^[a-z0-9-]{1,32}$/;
 
 /** The header a dispatched run's calls carry (set by the dispatch server from the run's own record, as the artifacts service has it) and the ids a run has. */
-const RUN_HEADER = "x-assistant-run";
+const RUN_HEADER = "x-vera-run";
 const RUN_ID = /^[A-Za-z0-9._-]{1,64}$/;
 
 /**
- * Who writes: a dispatched run (`x-assistant-run`: the same person's library, the actor `run`, one daily budget for all that person's runs), the person, or, when the head names a machine (`x-assistant-machine`, which only the head's machine relay sets, after it
+ * Who writes: a dispatched run (`x-vera-run`: the same person's library, the actor `run`, one daily budget for all that person's runs), the person, or, when the head names a machine (`x-vera-machine`, which only the head's machine relay sets, after it
  * checked the machine's key, and which the head never forwards from a caller), the coding agent of that machine
- * (`x-assistant-agent`, `unknown` when it is absent or not a name).
+ * (`x-vera-agent`, `unknown` when it is absent or not a name).
  */
 function actorOf(headers, key) {
-  const machine = headers["x-assistant-machine"];
+  const machine = headers["x-vera-machine"];
   const run = headers[RUN_HEADER];
   if (run !== undefined) {
     if (typeof run !== "string" || !RUN_ID.test(run)) throw new HttpError(400, "the run id is malformed");
@@ -75,8 +75,8 @@ function actorOf(headers, key) {
     return runActor(key, run);
   }
   if (machine === undefined) return personActor(key);
-  if (typeof machine !== "string" || !isMachineId(machine)) throw new HttpError(400, "x-assistant-machine is not a machine id");
-  const agent = headers["x-assistant-agent"];
+  if (typeof machine !== "string" || !isMachineId(machine)) throw new HttpError(400, "x-vera-machine is not a machine id");
+  const agent = headers["x-vera-agent"];
   return agentActor(key, { machine, agent: typeof agent === "string" && AGENT_NAME.test(agent) ? agent : "unknown" });
 }
 
@@ -127,10 +127,10 @@ export function createLibraryRoutes({ store, authorize, usage = null, log = () =
         return true;
       }
       if (seg[0] === "bundle" && seg.length === 1 && req.method === "GET") {
-        const machine = req.headers["x-assistant-machine"];
-        if (typeof machine !== "string" || !isMachineId(machine)) throw new HttpError(400, "a machine bundle is read by a machine: x-assistant-machine is required");
-        const received = req.headers["x-assistant-receives"];
-        if (typeof received !== "string") throw new HttpError(400, "x-assistant-receives is required");
+        const machine = req.headers["x-vera-machine"];
+        if (typeof machine !== "string" || !isMachineId(machine)) throw new HttpError(400, "a machine bundle is read by a machine: x-vera-machine is required");
+        const received = req.headers["x-vera-receives"];
+        if (typeof received !== "string") throw new HttpError(400, "x-vera-receives is required");
         const have = new Set(received.split(",").map((part) => part.trim()));
         const { lib } = person();
         const { etag, body } = await buildBundle({ lib, team: await store.teamAgentSkills(), machine, receives: { memory: have.has("memory"), skills: have.has("skills"), rules: have.has("rules") }, repoRoot });

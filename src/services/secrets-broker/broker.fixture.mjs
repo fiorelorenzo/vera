@@ -82,7 +82,7 @@ export function makeBroker({ owner = OWNER } = {}) {
   const t = makeTenantDir();
   const file = join(t.dir, "tenant.yaml");
   writeFileSync(file, `${readFileSync(file, "utf8").replace("owner: sam@example.com", `owner: ${owner}`)}${secretsYaml(owner)}`);
-  const env = { ...process.env, ASSISTANT_CLIENTS_DIR: t.clients, ASSISTANT_VAULT_KEY_FILE: join(t.scratch, "vault.key") };
+  const env = { ...process.env, VERA_CLIENTS_DIR: t.clients, VERA_VAULT_KEY_FILE: join(t.scratch, "vault.key") };
   const seal = (name, value) => writeVaultCredential(join(t.clients, "homebase", "secrets", `${name}.secret`), value, { aad: `homebase/secrets/${name}`, env });
   seal("deploy-token", DEPLOY);
   seal("run-only", `${VALUE}-run-only`);

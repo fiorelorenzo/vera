@@ -68,18 +68,18 @@ test("the head's key reaches secrets.env under the name its route reads, created
   assert.equal(ensureSettingsKey(parseTenantText(FIXTURE), clients), false, "nothing to create with the feature off");
 
   // A credential typed in the head is a vault file; the renderer decrypts it, a hand-made one is read as before.
-  process.env.ASSISTANT_VAULT_KEY_FILE = vault;
+  process.env.VERA_VAULT_KEY_FILE = vault;
   try {
     writeVaultCredential(join(clients, "homebase", "linear-studio.pat"), "typed-in-the-head", { aad: credentialAad("homebase", "LINEAR_STUDIO_API_KEY") });
     renderSecrets(tenant, { clientsDir: clients, outDir: out });
   } finally {
-    delete process.env.ASSISTANT_VAULT_KEY_FILE;
+    delete process.env.VERA_VAULT_KEY_FILE;
   }
   const secrets = readFileSync(join(out, "secrets.env"), "utf8");
   assert.match(secrets, new RegExp(`^TENANT_SETTINGS_API_KEY=${key}$`, "m"));
   assert.match(secrets, /^LINEAR_STUDIO_API_KEY=typed-in-the-head$/m);
   assert.match(secrets, /^LINEAR_ACME_API_KEY=value-of-LINEAR_ACME_API_KEY$/m);
-  assert.doesNotMatch(secrets, /assistant-vault/);
+  assert.doesNotMatch(secrets, /vera-vault/);
   rmSync(clients, { recursive: true, force: true });
   rmSync(out, { recursive: true, force: true });
 });
@@ -90,13 +90,13 @@ test("a vault credential whose key is gone names the problem and the ref, not a 
   const tenant = parseTenantText(withSettings());
   mkdirSync(join(clients, "homebase"), { recursive: true });
   for (const file of Object.values(tenant.credentials)) writeFileSync(join(clients, "homebase", file), "v\n");
-  process.env.ASSISTANT_VAULT_KEY_FILE = join(clients, "vault.key");
+  process.env.VERA_VAULT_KEY_FILE = join(clients, "vault.key");
   try {
     writeVaultCredential(join(clients, "homebase", "linear-studio.pat"), "x-secret", { aad: credentialAad("homebase", "LINEAR_STUDIO_API_KEY") });
     rmSync(join(clients, "vault.key"));
     assert.throws(() => renderSecrets(tenant, { clientsDir: clients, outDir: out }), (err) => /LINEAR_STUDIO_API_KEY/.test(err.message) && /no key file/.test(err.message) && !err.message.includes("x-secret"));
   } finally {
-    delete process.env.ASSISTANT_VAULT_KEY_FILE;
+    delete process.env.VERA_VAULT_KEY_FILE;
   }
 });
 

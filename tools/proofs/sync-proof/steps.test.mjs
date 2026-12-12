@@ -8,7 +8,7 @@ import { buildTenant } from "../../../src/install/scaffold.mjs";
 import { trimTenant } from "../github-proof/tenant-edit.mjs";
 import { CLIENT_FILE, SERVER, addServer } from "./steps.mjs";
 
-const scaffold = () => parseDocument(JSON.stringify(buildTenant({ id: "assistant", domain: "proof.example.test", ingress: { kind: "none" }, features: "minimal", model: { kind: "gateway", url: "http://192.0.2.1:4410" }, adminEmail: "admin@example.test" })));
+const scaffold = () => parseDocument(JSON.stringify(buildTenant({ id: "vera", domain: "proof.example.test", ingress: { kind: "none" }, features: "minimal", model: { kind: "gateway", url: "http://192.0.2.1:4410" }, adminEmail: "admin@example.test" })));
 
 test("the added account is a valid hosted server, mounted by every voice, and adding it twice changes nothing", () => {
   const doc = addServer(trimTenant(scaffold()));

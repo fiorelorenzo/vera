@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The geometry of the root voice's face (LOR-1012), on the 64-unit grid of the mark family: two eyes and the open check as the mouth
  * (option A2 of `docs/design/DECISIONS.md`, 2026-12-01), and what each of the nine expressions shows. A plain module so the head draws the

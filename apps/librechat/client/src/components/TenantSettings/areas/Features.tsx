@@ -97,7 +97,7 @@ function MemoryCleanup(p: AreaProps) {
       },
     },
   };
-  const scheduleMeta = schedule?.['x-assistant'];
+  const scheduleMeta = schedule?.['x-vera'];
   const dirty = JSON.stringify(['memory', 'cleanup', 'schedule']) in p.staged.edits;
   const shown = read('schedule', schedule);
   return (
@@ -160,7 +160,7 @@ export default function Features(p: AreaProps) {
   const name = (id: string) => localize(`com_tenant_settings_feat_${id}` as TranslationKeys);
   const others = Object.entries(nodes).filter(
     ([id, node]) =>
-      !KNOWN.has(id) && node['x-assistant']?.editable !== false && node.type === 'boolean',
+      !KNOWN.has(id) && node['x-vera']?.editable !== false && node.type === 'boolean',
   );
 
   return (

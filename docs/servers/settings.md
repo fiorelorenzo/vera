@@ -7,8 +7,8 @@ Settings area, drawn from the schema). `settings` service, `src/services/setting
 An administrator changes features, voices (name, prompt, avatar, tools), connectors, credentials, roles and the look from the
 head. The head never writes a host file: it sends each change to this service, on loopback, with a key and the signed identity
 of the person. The service checks who they are and what they may change, validates the result with the same schema
-`assistant render` starts from, renders it once in a scratch copy, commits it to the tenant's own history with the person as
-author, and applies what needs applying, the same steps as `assistant up`. Everything it does is in an audit trail.
+`veractl render` starts from, renders it once in a scratch copy, commits it to the tenant's own history with the person as
+author, and applies what needs applying, the same steps as `veractl up`. Everything it does is in an audit trail.
 
 ## What is stored where
 
@@ -16,7 +16,7 @@ author, and applies what needs applying, the same steps as `assistant up`. Every
 | --- | --- | --- |
 | The configuration: `tenant.yaml`, `prompts/`, `legal/`, `brand/` | the tenant directory, in git | yes, one commit per change |
 | A credential typed in the head | `<credentials dir>/<tenant>/<file the tenant names>`, encrypted | no, never |
-| The key those are encrypted with | `ASSISTANT_VAULT_KEY_FILE`, default `<config home>/vault.key` | no |
+| The key those are encrypted with | `VERA_VAULT_KEY_FILE`, default `<config home>/vault.key` | no |
 | The audit trail | `<state>/settings/audit.jsonl`, append only, hash chained | no |
 | The jobs (applying a change) | `<state>/settings/jobs/<id>.json`, the last 60 | no |
 | The last test call of each model provider | `<state>/settings/model-tests.json`, 0600: per provider id `{ at, ok, code?, latencyMs?, models? }`, never anything a provider said | no |
@@ -33,12 +33,12 @@ A tenant directory that is already in a repository of its own, or directly under
 used. The operator pushes the commits as they push anything else; the service never pushes.
 
 - The **author** of a commit is the person who made the change (name and email from the signed identity), the **committer** is
-  `Assistant Settings <settings@assistant.invalid>`. Hooks and signing are switched off for the service's own commits.
+  `Vera Settings <settings@vera.invalid>`. Hooks and signing are switched off for the service's own commits.
 - The message carries the reason the person gave and trailers the service reads back: `Settings-Kind` (`change`, `undo`,
   `import`, `snapshot`), `Settings-Fields` (the changed paths), `Settings-Restart` (the class), `Settings-Undoes` (the commit an
   undo undid).
 - **A hand edit is never lost and never credited to an administrator.** Before anything else, files changed outside the
-  service are committed as `Changes made outside Settings` by `Edited by hand <operator@assistant.invalid>`; the next change
+  service are committed as `Changes made outside Settings` by `Edited by hand <operator@vera.invalid>`; the next change
   starts from a clean tree. `git log -- tenant.yaml` shows who did what whichever way it was done.
 - An **undo** is a three-way merge of the reverse of one commit with everything made since, per file (`git merge-file`), then a
   new commit. If later changes overlap the same lines the undo is refused and says which file. Undoing a change is itself
@@ -53,9 +53,9 @@ used. The operator pushes the commits as they push anything else; the service ne
 
 A request needs two things, and neither comes from its body:
 
-1. the **bearer**, `SETTINGS_API_KEY`'s value (a credential file `assistant render` creates, 0600, and gives the head as
+1. the **bearer**, `SETTINGS_API_KEY`'s value (a credential file `veractl render` creates, 0600, and gives the head as
    `TENANT_SETTINGS_API_KEY`): the caller is the head;
-2. the **signed identity** (`x-assistant-identity`, `src/secrets/identity.mjs`, audience `settings`): on whose behalf. A
+2. the **signed identity** (`x-vera-identity`, `src/secrets/identity.mjs`, audience `settings`): on whose behalf. A
    request with none is refused even on an installation with one user, because every change has an author.
 
 What the person may do is what their role grants (`src/tenant/capabilities.mjs`, `docs/multi-user.md`): the installation's
@@ -135,7 +135,7 @@ allowlist, each a refusal with the reason:
 - **Roles.** Whoever holds `users.manage` can give only what they hold: no new grant they lack, no membership of a role that holds
   more, no promotion to the `admin` role, no new owner. The administrators can give anything.
 - **Values.** A changed text with a line break or a NUL is a 422 naming the field (`welcome`, `persona.description` and a voice's
-  description may have lines); `assistant render` refuses it as well, for a hand edit.
+  description may have lines); `veractl render` refuses it as well, for a hand edit.
 - **Models (LOR-699, `src/services/settings/models.mjs`).** `models` and `roles[].models`/`access.member.models` are changed from the head under these rules, each a
   refusal with the reason in words:
   - *A running installation is not broken.* A voice, `routing.chat`, `routing.memoryAgent`, any `services.<id>.model`, a role's or the member
@@ -154,7 +154,7 @@ allowlist, each a refusal with the reason:
     lists, written under `users.manage`; empty means the voice's own model only; the admin role carries none (it may pick every
     model, and a list there is a 422). `/api/config` carries `allowedModels` for the signed-in person (`["*"]` for an administrator) and `modelChoices` (the providers and models the person may pick, by name); a project's and a conversation's
     model is checked against it at execution (LOR-703, `docs/multi-user.md`).
-  - *Applying it.* `models` is the `render` class (`assistant up`: render, `docker compose up -d`, sync, restart the api, then the doctor): the
+  - *Applying it.* `models` is the `render` class (`veractl up`: render, `docker compose up -d`, sync, restart the api, then the doctor): the
     plan is `apply:render`, `services`, `doctor`. `roles[].models` and `access.member.models` are `render` too (the head reads them from `TENANT_ACCESS`).
 - **Credentials.**
   - A credential's name becomes an environment variable of the head (`secrets.env`), so a new one is named `CONN_` followed by
@@ -179,8 +179,8 @@ allowlist, each a refusal with the reason:
   SVG is accepted because a client's logo is usually one and it stays sharp at every size: it is only ever shown through an `<img>`
   (which cannot run script) and drawn by the avatar pipeline, never put into the page.
 - **The palette.** Ink on its surface measures at least 4.5:1, light and dark (`src/render/brand/contrast.mjs`); a change that breaks it is refused with the entry named.
-- **The result is a valid tenant**: the schema and every cross-check `assistant render` runs, with the field named.
-- **It renders.** A scratch copy of the tenant is rendered (`assistant render all --preflight`, which writes no credential)
+- **The result is a valid tenant**: the schema and every cross-check `veractl render` runs, with the field named.
+- **It renders.** A scratch copy of the tenant is rendered (`veractl render all --preflight`, which writes no credential)
   before anything is saved; a change that would not render is refused and the tenant is untouched.
 
 ## Credentials (LOR-635)
@@ -188,7 +188,7 @@ allowlist, each a refusal with the reason:
 A value typed in the head is encrypted with AES-256-GCM, a fresh 96-bit IV each time and the additional authenticated data
 `<tenant id>/<ref>`, so the ciphertext of one credential cannot be copied under another name or tenant and still open. It is
 written (mode 0600, by temp file and rename) to the file the renderer already reads credentials from, as one line, an envelope,
-`assistant-vault:v2:<key id>:<base64url>` (LOR-1148: it names the key it was sealed with, "The vault, the index and rekey" below). The key is 32 random bytes in `ASSISTANT_VAULT_KEY_FILE` (default `<config home>/vault.key`,
+`vera-vault:v2:<key id>:<base64url>` (LOR-1148: it names the key it was sealed with, "The vault, the index and rekey" below). The key is 32 random bytes in `VERA_VAULT_KEY_FILE` (default `<config home>/vault.key`,
 mode 0600, a group- or world-readable key is refused), created the first time a value is sealed, whole, by a temp file linked into place (a racing process gets the same key; an empty or partial file an older version left is replaced once, under a lock), in neither the head's database
 nor any git history.
 
@@ -217,15 +217,15 @@ file under `secrets/` that no key names (`orphan/<name>`, so a rekey still moves
 client file, the key files its container is started with, and its sign-in or session (`hosted/<server>/...`; these last are the containers' own, listed and never touched).
 
 The index holds **no value and no envelope**, so nothing is stored twice: a value is in the store its record names, once. It holds nothing a write changes either (the version of an envelope, the key it
-names): those are read from the store when asked (`assistant vault status`), so it is never stale because someone set a credential. It is itself one sealed file (a v2 envelope bound to
+names): those are read from the store when asked (`veractl vault status`), so it is never stale because someone set a credential. It is itself one sealed file (a v2 envelope bound to
 `<tenant>/secret-index`), in the Settings state that a backup already carries. **The migration is the index**: the service writes it at every start and after a key is made from Settings (and
-`assistant vault` before it uses it), and an index that already says what the installation holds is left alone. It changes no value, no envelope and no key.
+`veractl vault` before it uses it), and an index that already says what the installation holds is left alone. It changes no value, no envelope and no key.
 
 **The envelope and the ring.** An envelope names its key by a hash of it (`keyId`), so more than one key can be held and each value opens with its own: `openSealed` takes the active key (`vault.key`)
-when that is the one named, else the retired key of that id from the ring, `vault-keys/<key id>.key` beside it (0600 in a 0700 directory). New values are sealed with the active key. Text that starts with `assistant-vault:` but is not a v2 envelope is refused (shown as damaged by `vault status`), never read as a bare value.
+when that is the one named, else the retired key of that id from the ring, `vault-keys/<key id>.key` beside it (0600 in a 0700 directory). New values are sealed with the active key. Text that starts with `vera-vault:` but is not a v2 envelope is refused (shown as damaged by `vault status`), never read as a bare value.
 
-**Rekey.** `assistant vault rekey --tenant <id>` makes a new key and moves every sealed value, and the index, to it;
-`assistant vault status --tenant <id>` lists every secret and how it is sealed; `assistant vault drop-old-keys --tenant <id>` removes the retired keys once no value and not the index names one (it
+**Rekey.** `veractl vault rekey --tenant <id>` makes a new key and moves every sealed value, and the index, to it;
+`veractl vault status --tenant <id>` lists every secret and how it is sealed; `veractl vault drop-old-keys --tenant <id>` removes the retired keys once no value and not the index names one (it
 refuses, naming what does), and `rekey --drop-old` does the same at the end of a rekey that moved everything. The order is what makes it safe to stop (`src/secrets/secret-rekey.mjs`): the new key and the
 old are written to the ring, a marker says a rekey is under way, the new key becomes the active one (so what is left to move only shrinks), and each value is opened with its own key, sealed again, opened again and replaced
 atomically (a file a service wrote meanwhile is left for the next run). Stopped at any point, every value still opens, and running it again **finishes the same rekey** instead of starting another. A bare value, an alias
@@ -330,9 +330,9 @@ change wins. A credential change is at least `render`.
 | Class | Steps |
 | --- | --- |
 | `live` | none: read the next time it is used |
-| `sync` | `assistant apply --class sync`: `sync --write`, restart the head's api container, wait for it |
+| `sync` | `veractl apply --class sync`: `sync --write`, restart the head's api container, wait for it |
 | `service` | restart the named services |
-| `render` | `assistant apply --class render --skip-doctor --skip-sync` (= `assistant up` up to the head running what was rendered: render, recreate), start the services a feature switch added and stop and remove the ones it took away, restart the named services, `assistant apply --class sync` (after the restarts: a sync inside `up` asked the head for a new browser's tools while the broker still ran the old tenant), and **last** `assistant apply --class doctor` (a doctor run inside `up` would report a new service not running before it is started, LOR-659) |
+| `render` | `veractl apply --class render --skip-doctor --skip-sync` (= `veractl up` up to the head running what was rendered: render, recreate), start the services a feature switch added and stop and remove the ones it took away, restart the named services, `veractl apply --class sync` (after the restarts: a sync inside `up` asked the head for a new browser's tools while the broker still ran the old tenant), and **last** `veractl apply --class doctor` (a doctor run inside `up` would report a new service not running before it is started, LOR-659) |
 | `rebuild` | baked into the head's image (the brand, the legal pages). `settings.rebuild: queue` (default): does the `render` steps and says the image must be rebuilt, which an operator does (`deploy/overlay/build.mjs`, several minutes). `run`: builds first |
 
 `roles` and `access` changes add `sync-roles --write`. A job is one at a time, in order; each step's result and the last of its
@@ -348,7 +348,7 @@ or `rebuild`, chosen from a fixed list, never a command: a request can only pick
 
 ## The audit trail
 
-The chain is keyed: each entry's MAC is `HMAC-SHA256(key, entry)` with a key in a file of its own (`ASSISTANT_AUDIT_KEY_FILE`, default `<config home>/audit/<tenant>.key`, 0600), so someone who can write the audit file but not read the key cannot forge or re-chain it. The service and `assistant config` both append, under a lock on the file that re-reads the last line, so two writers make one chain. An entry records the user id of the actor.
+The chain is keyed: each entry's MAC is `HMAC-SHA256(key, entry)` with a key in a file of its own (`VERA_AUDIT_KEY_FILE`, default `<config home>/audit/<tenant>.key`, 0600), so someone who can write the audit file but not read the key cannot forge or re-chain it. The service and `veractl config` both append, under a lock on the file that re-reads the last line, so two writers make one chain. An entry records the user id of the actor.
 
 One JSON line per event (`<state>/settings/audit.jsonl`, 0600, appended and fsynced): sequence, time, who (email, user id), what
 (`change`, `undo`, `credential.set`, `credential.remove`, `secret.read`, `secret.set`, `secret.create`, `apply`, `read`/`change` denied), the target (a commit, a credential
@@ -359,7 +359,7 @@ recorded: not a credential's, not a setting's (the commit holds those).
 ## API
 
 Loopback (`127.0.0.1:<settings.port>`, default 8328; any other `SETTINGS_HOST` also needs `SETTINGS_ALLOW_NON_LOOPBACK=1`),
-JSON, bodies at most 4 MB and never logged, responses never cached. `Authorization: Bearer <key>` and `x-assistant-identity` on
+JSON, bodies at most 4 MB and never logged, responses never cached. `Authorization: Bearer <key>` and `x-vera-identity` on
 every `/v1` call.
 
 | | |
@@ -369,7 +369,7 @@ every `/v1` call.
 | `GET /v1/file?path=` | `{ path, exists, content }` of a `prompts/` or `legal/` markdown file, for the editor |
 | `GET /v1/image?path=` | `{ path, exists, type?, base64? }` of a `brand/` image, for a voice's picture; answered with `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox` and `Content-Disposition: inline; filename="<basename>"` (the head's proxy passes those three on for this route only) |
 | `GET /v1/tools` | per server, its tools and each one's cost in the eager budget (from the tenant's `tool-costs.json`), plus LibreChat's own two; read only |
-| `GET /v1/schema` | the tenant JSON Schema (`tenantJsonSchema()`) with `x-assistant.{label,help,group,restart,services,editable,capability}` on every property |
+| `GET /v1/schema` | the tenant JSON Schema (`tenantJsonSchema()`) with `x-vera.{label,help,group,restart,services,editable,capability}` on every property |
 | `POST /v1/changes` | `{ ops, files, credentials, expectedRevision, note }`: ops are `{op: set\|unset\|append, path, value}`; a stale `expectedRevision` is a 409 |
 | `PUT /v1/credentials/:ref` | `{ value }` |
 | `DELETE /v1/credentials/:ref` | removes the value and the entry |
@@ -602,7 +602,7 @@ Each person's own WhatsApp and Telegram (LOR-937, replacing the one account per 
 
 **WhatsApp** calls OpenWA's REST API on `127.0.0.1:2785` with the installation's key (`hosted.adminKeyFile`, made by the service when the first account is added; without it the row says the account cannot be linked, `blocked: "no-admin-key"`). It finds the person's session by the account's name (or makes it, after checking that no session of that name belongs to somebody the tenant file does not know), starts it and, on every read of the flow, looks at the session: `qr_ready` gives the QR PNG OpenWA draws (it rotates about every 20 seconds, so the page reads the flow every two seconds and the service fetches the current one each time; only a `data:image/png;base64,` value is passed on), or, for linking with a phone number, a pairing code asked of OpenWA once the session can pair (`POST /sessions/:id/pairing-code`, retried while it answers 409); `ready` is linked. On a first link (or when the session is a new one) an operator key named `mcp-<account>` and limited to that session is minted, written to the credential the server's `auth.ref` names (sealed by the vault) and the install rendered (a job without the closing doctor). A linked account is linked again only with `replace: true`, which unlinks it first.
 
-**Telegram** signs in with `sidecars/telegram/pair.py`, run with `docker exec -i assistant-telegram-login python -u -c <script>` (the install's idle container on `telegram-mcp`'s image, user, volume and API id and hash; the settings guard already allows an exec into a container of the project and nothing else). The script's stdin and stdout are the whole interface (one JSON object per line), and what is typed, the number, the code and the two-step password, goes to that stdin and is dropped: it is in no view, log, audit entry, job, argument list or query. The steps are number, code, password (only when the account has two-step verification) and check (a real count of the account's conversations, capped at 500). The login is made under a session name of its own and moved over the real one only after Telegram accepted it (and the account is the one `hosted.expectedUsername` names, when it names one), so a login that is refused, abandoned or for the wrong account never touches the session a process runs on, on the person's own session (`docker exec -e TELEGRAM_SESSION_NAME=/app/data/<account>/telegram`); the account's own process then starts on it by itself and the flow ends only when `get_me` answers. A refused number, code or password keeps the step open (`errorCode` on the flow); a wait Telegram imposes ends the flow with `errorCode: "wait"` and its seconds.
+**Telegram** signs in with `sidecars/telegram/pair.py`, run with `docker exec -i vera-telegram-login python -u -c <script>` (the install's idle container on `telegram-mcp`'s image, user, volume and API id and hash; the settings guard already allows an exec into a container of the project and nothing else). The script's stdin and stdout are the whole interface (one JSON object per line), and what is typed, the number, the code and the two-step password, goes to that stdin and is dropped: it is in no view, log, audit entry, job, argument list or query. The steps are number, code, password (only when the account has two-step verification) and check (a real count of the account's conversations, capped at 500). The login is made under a session name of its own and moved over the real one only after Telegram accepted it (and the account is the one `hosted.expectedUsername` names, when it names one), so a login that is refused, abandoned or for the wrong account never touches the session a process runs on, on the person's own session (`docker exec -e TELEGRAM_SESSION_NAME=/app/data/<account>/telegram`); the account's own process then starts on it by itself and the flow ends only when `get_me` answers. A refused number, code or password keeps the step open (`errorCode` on the flow); a wait Telegram imposes ends the flow with `errorCode: "wait"` and its seconds.
 
 **The API id and hash.** With none held (the two files `hosted.apiIdFile` and `hosted.apiHashFile` name, under the credential root), the wizard begins with a step of four lines on my.telegram.org and two fields, the person's own values (the product ships none; decided 2026-10-30). They are written there by `PUT /v1/linked-accounts/telegram/key` (0600, never returned, logged or audited) and the install is rendered and started with them, without the closing doctor, which would fail on the one thing that is not there yet.
 
@@ -627,7 +627,7 @@ error). `titles` shows "the person whose chat it is": a title is made inside tha
 
 ## Backup (LOR-778)
 
-The owner's Backup area (`access.owner`, never an administrator: a copy holds every credential and the vault key) runs the same code as `assistant backup` (`src/install/backup`,
+The owner's Backup area (`access.owner`, never an administrator: a copy holds every credential and the vault key) runs the same code as `veractl backup` (`src/install/backup`,
 `docs/install.md`, "Backup and restore"), in this service, which already holds the daemon's socket and the administrator's home. `src/services/settings/backups.mjs` adds what a button needs:
 
 - **Where copies go**: `dir` (default `<administrator's home>/backups`), any absolute directory of the machine except the system's and the one that holds the installation's keys. A directory under the
@@ -636,7 +636,7 @@ The owner's Backup area (`access.owner`, never an administrator: a copy holds ev
 - **The key**: made on the first run (`<config home>/backup/<id>.key`, 0600, 32 random bytes as 64 hex characters), shown once in the answer to that run (`newKey`), readable again by the owner from
   `GET /v1/backups/key` (audited), and in no copy. A schedule cannot be turned on before it exists.
 - **A schedule**: `every` `off`, `day` or `week` at `at` (HH:MM, the service's local time, UTC in the container), `weekday` (0 is Sunday), and `keep` (1 to 60): after each copy the newest `keep` are kept and
-  only files named like a copy (`assistant-<id>-<UTC stamp>.asbk`) are ever removed. One timer, re-armed after every change and run; a run that cannot start is the next one's to retry and is on the audit trail.
+  only files named like a copy (`vera-<id>-<UTC stamp>.asbk`) are ever removed. One timer, re-armed after every change and run; a run that cannot start is the next one's to retry and is on the audit trail.
 - **One at a time**: `POST /v1/backups/run` answers `202` with a job id (`409 busy` while one runs); the page follows `running.phase` (an id: `starting`, `database`, `files`, `closing` or `pruning`, which the page words in its own language) and `last` in `GET /v1/backups`. A failed copy leaves nothing that looks like one.
 - A box that is not a compose installation (no `compose.env`) answers `supported: false` with the reason.
 
@@ -751,7 +751,7 @@ the wizard was only opened on (from a row's Sign in) is never offered for remova
 - `purpose` is one line (control characters become spaces, at most 300 characters; `""` takes it back), kept in the profile's record and shown as `purpose` in the lists. It is the person's own line: the registry's notes never take its place.
 - `owner` is a person of the installation (its owner, a member of one of its roles, or the owner of one of its servers; else 422 `unknown_person`). Only `settings.write` gives a profile away: anyone else is a 403 `forbidden` with `browser.update` audited as denied; naming the current owner is no change. A profile of the tenant file changes its mount's `owner`; a profile made here changes its record's, and its generated mount's too when it has one.
 - `voices` is the whole list of voices that use the profile. `settings.write` chooses among all the installation's voices; a person who owns the profile chooses among the voices they may use (another is a 403) and a voice they may not use keeps what it has. The change is made to the tenant file through the Settings service's own path (`change`: the schema, the render in a scratch copy, the commit with the caller as author, the apply job, the history with an undo), as one commit: the mount's `owner` (when it moved) and the `servers` list of each voice that gained or lost the mount, with that voice's `eager`, `deny` and `keep` entries for it taken out when it loses it. A change that would leave the file unchanged makes no commit.
-- A profile **made here** has a mount while a voice uses it. The first voice given makes the mount `browser-<profile>`: the shape of the tenant's first browser mount (its command, `--browserUrl` replaced by the profile's address, its `--handoff-tools` and timeout kept; the container harness's documented shape when there is none; else 422/409 `no_template` and the operator adds the first mount), `owner` and `identity` the profile's. Where the mount needs a bearer (its `BROWSER_TOKEN`), the harness derives it (`token`, as `assistant browser token` does) and it is written as the credential `CONN_BROWSER_<PROFILE>_TOKEN` (file `conn-browser-<profile>.token`) in the same change; a harness that cannot derive it is a 409 `token_unavailable` and nothing changes. The last voice letting go removes the mount and its credential. A profile of the tenant file keeps its mount whatever happens (a browser mount no voice uses does not load): its last voice cannot be taken away from here (422 `no_voice`).
+- A profile **made here** has a mount while a voice uses it. The first voice given makes the mount `browser-<profile>`: the shape of the tenant's first browser mount (its command, `--browserUrl` replaced by the profile's address, its `--handoff-tools` and timeout kept; the container harness's documented shape when there is none; else 422/409 `no_template` and the operator adds the first mount), `owner` and `identity` the profile's. Where the mount needs a bearer (its `BROWSER_TOKEN`), the harness derives it (`token`, as `veractl browser token` does) and it is written as the credential `CONN_BROWSER_<PROFILE>_TOKEN` (file `conn-browser-<profile>.token`) in the same change; a harness that cannot derive it is a 409 `token_unavailable` and nothing changes. The last voice letting go removes the mount and its credential. A profile of the tenant file keeps its mount whatever happens (a browser mount no voice uses does not load): its last voice cannot be taken away from here (422 `no_voice`).
 - Two audit entries: `browser.update` (`fields`, the owner `from`/`to` and the voices `added`/`removed`, the commit and the job, the lengths of a purpose and a name, never the text) and, when the tenant file changed, the commit's own `browser.mount` entry with the changed fields. A refusal of the tenant change is audited as `browser.update` refused, with its code, and the record is left as it was.
 - Refusals: the usual 404 for a profile that is not theirs, 403 without `settings.write` or `browser.use`, 422 `invalid` for a body that is not shaped right (nothing to change, a `voices` that is not a list of ids, a voice that is not the installation's, an owner that is not an email), 409 `conflict` when the file changed while the change was worked out.
 
@@ -807,7 +807,7 @@ service uses: the entry's own address, header and scheme are used, and a `url`, 
 (`POST /api/tenant/connectors/:server/check`, over its own MCP connection as the person), which records its result here.
 
 **The catalog** (`src/services/settings/connector-catalog/`). `entries.mjs` lists the products (id, name, a one-line summary and what signing in lets the
-assistant do, in English and Italian; the address; how it signs in: `oauth` (the person only signs in), `key` (a key the vendor documents), `app`
+Vera do, in English and Italian; the address; how it signs in: `oauth` (the person only signs in), `key` (a key the vendor documents), `app`
 (an app the person registers with the vendor first), `hosted` (no vendor server, no address: a container of the installation, Google Workspace, see "A Google account from the catalog" below) or `database` (no address either: a process of the head's image, the PostgreSQL entry of LOR-834, whose form, launcher and credential are in `docs/servers/database.md`; `catalog.match` recognises it by `connector-catalog/database.mjs`, and a change that adds one needs `credentials.write` as well, like a key); which tools only read; which voices mount it by default; the one read call of the check step;
 the vendor pages each fact was read from); `marks.mjs` lists the official marks (`logos/<id>.svg`, one per service, with the sources of its artwork) and recognises which service a connector is (see "Logos"). `catalog.match(server)` answers the entry's id only when
 the server is exactly what the entry produces (`serverFor(entry, { name, refs })`): same address, same sign-in shape (the names of the credentials are free
@@ -1012,15 +1012,15 @@ put in `brand/` by hand does not get as far as being embedded.
 
 Setting one is a change like any other: the chosen image goes in `files` (base64, under `brand/avatars/<voice>.<ext>`) and the voice's
 `avatar` is set to `{ kind: logo, logo: <that path>, hue }`, in one commit, so one undo takes both. Its restart class is **`sync`**
-(`voices` carries it): `assistant apply --class sync` draws every voice's picture into `<tenant>/build/avatars`, uploads it to the voice's
+(`voices` carries it): `veractl apply --class sync` draws every voice's picture into `<tenant>/build/avatars`, uploads it to the voice's
 agent and restarts the head, which takes about half a minute. A change to the palette is `rebuild`, so it is applied as a render
-(`assistant up`), which draws and uploads the pictures as well. The sync keeps the picture an agent already has (each upload stores a new
+(`veractl up`), which draws and uploads the pictures as well. The sync keeps the picture an agent already has (each upload stores a new
 timestamped file), so the apply compares the drawn PNGs with those the previous apply left and passes `--avatars` only when one
 changed (`src/cli/lib/avatars.mjs`); before LOR-688 a picture changed from the head never reached an agent that already had one.
 
-## The operator's side: `assistant config`
+## The operator's side: `veractl config`
 
-`tenant.yaml` is import and export as well as the store: `assistant config export|import|history|undo --tenant <id>`
+`tenant.yaml` is import and export as well as the store: `veractl config export|import|history|undo --tenant <id>`
 (`docs/cli.md`) run the same code with no service needed. An import is validated by the schema, applied like any change and
 credited to `--as`; a shell is the operator, so an import is bound by the schema but not by what the head may write.
 
@@ -1029,11 +1029,11 @@ credited to `--as`; a shell is the operator, so an import is bound by the schema
 1. `features.settings: true` and `credentials: { SETTINGS_API_KEY: settings-api-key.secret }` (the file is created by `render`).
 2. Someone must hold the capabilities: on an installation with one user, `access: { owner: <their email> }` (the owner holds
    all); with several, the `admin` role or a role with `grants`.
-3. `assistant up --tenant <id>`: it starts the `settings` service and gives the head
+3. `veractl up --tenant <id>`: it starts the `settings` service and gives the head
    `TENANT_SETTINGS_URL` and its key.
 4. `git` must be on the service's `PATH`, and the tenant directory writable by it.
 
-`assistant doctor` reports the service like any other the features enable.
+`veractl doctor` reports the service like any other the features enable.
 
 ## The coding agent (LOR-1125)
 
@@ -1191,7 +1191,7 @@ the operator's. Using a profile is `browser.use`, as before (`browsers.add` alon
   environment.
 - A connector's address is resolved when it is saved, not on every call.
 - A hand edit that makes `tenant.yaml` fail to load locks every administrator out until the operator fixes it or runs
-  `assistant config undo` (nobody can be checked against a configuration that does not load).
+  `veractl config undo` (nobody can be checked against a configuration that does not load).
 
 ## People and roles: agents and sections (LOR-695, LOR-696)
 

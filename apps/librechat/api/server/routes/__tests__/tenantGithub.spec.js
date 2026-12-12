@@ -29,8 +29,8 @@ const originalEnv = { ...process.env };
 const STATE = `st-${'s'.repeat(30)}`;
 const BINDING = `bd-${'b'.repeat(30)}`;
 const OTHER_BINDING = `bd-${'o'.repeat(30)}`;
-const APP_COOKIE = 'assistant_gh_app';
-const USER_COOKIE = 'assistant_gh_user';
+const APP_COOKIE = 'vera_gh_app';
+const USER_COOKIE = 'vera_gh_user';
 
 /** The host's Settings service, stood in for: records what it was asked and answers as the test says, per path. */
 function startUpstream() {
@@ -60,7 +60,7 @@ function startUpstream() {
 
 const appStartAnswer = {
   action: `https://github.com/settings/apps/new?state=${STATE}`,
-  manifest: { name: 'Assistant', url: 'https://assistant.example.test' },
+  manifest: { name: 'Vera', url: 'https://vera.example.test' },
   state: STATE,
   binding: BINDING,
   expiresInSec: 600,
@@ -87,7 +87,7 @@ beforeEach(async () => {
     ...originalEnv,
     TENANT_SETTINGS_URL: upstream.url,
     TENANT_SETTINGS_API_KEY: KEY,
-    ASSISTANT_IDENTITY_KEY: IDENTITY_KEY,
+    VERA_IDENTITY_KEY: IDENTITY_KEY,
   };
 });
 afterEach(async () => {
@@ -126,7 +126,7 @@ describe('/api/tenant/github', () => {
       const [call] = upstream.seen;
       expect(call.method).toBe('POST');
       expect(call.headers.authorization).toBe(`Bearer ${KEY}`);
-      expect(call.headers['x-assistant-identity']).toMatch(/^v1\./);
+      expect(call.headers['x-vera-identity']).toMatch(/^v1\./);
       expect(JSON.parse(call.body)).toEqual({ org: 'acme', name: 'Acme Assistant' });
     });
 
@@ -194,7 +194,7 @@ describe('/api/tenant/github', () => {
       expect(cookieNamed(res, USER_COOKIE)).toContain(`${USER_COOKIE}=${BINDING}`);
       expect(cookieNamed(res, USER_COOKIE)).toContain('HttpOnly');
       expect(JSON.parse(upstream.seen[0].body)).toEqual({ returnTo: 'connections' });
-      expect(upstream.seen[0].headers['x-assistant-identity']).toMatch(/^v1\./);
+      expect(upstream.seen[0].headers['x-vera-identity']).toMatch(/^v1\./);
 
       await request(app)
         .post('/api/tenant/github/user/start')
@@ -243,7 +243,7 @@ describe('/api/tenant/github', () => {
         status: 200,
         body: {
           ok: true,
-          slug: 'acme-assistant',
+          slug: 'acme-vera',
           name: 'Acme Assistant',
           returnTo: 'settings',
         },
@@ -254,7 +254,7 @@ describe('/api/tenant/github', () => {
       expect(res.headers.location).toBe('/settings?area=connections&tab=repositories&github=app');
       const [call] = upstream.seen;
       expect(call.headers.authorization).toBe(`Bearer ${KEY}`);
-      expect(call.headers['x-assistant-identity']).toBeUndefined();
+      expect(call.headers['x-vera-identity']).toBeUndefined();
       expect(JSON.parse(call.body)).toEqual({ code: 'abc123', state: STATE, binding: BINDING });
       expect(cookieNamed(res, APP_COOKIE)).toMatch(/Max-Age=0|Expires=Thu, 01 Jan 1970/);
       expect(res.text).not.toContain(BINDING);
@@ -299,7 +299,7 @@ describe('/api/tenant/github', () => {
         body: { ok: true, login: 'ada', returnTo: 'connections' },
       });
       const ok = await callback('/user/callback', {
-        cookie: `${USER_COOKIE}=${BINDING}; assistant_gh_user_to=settings`,
+        cookie: `${USER_COOKIE}=${BINDING}; vera_gh_user_to=settings`,
       }).expect(302);
       expect(ok.headers.location).toBe('/connections?tab=repositories&github=connected');
 
@@ -308,7 +308,7 @@ describe('/api/tenant/github', () => {
         body: { ok: true, login: 'ada', returnTo: 'settings' },
       });
       const admin = await callback('/user/callback', {
-        cookie: `${USER_COOKIE}=${BINDING}; assistant_gh_user_to=connections`,
+        cookie: `${USER_COOKIE}=${BINDING}; vera_gh_user_to=connections`,
       }).expect(302);
       expect(admin.headers.location).toBe(
         '/settings?area=connections&tab=repositories&github=connected',
@@ -316,7 +316,7 @@ describe('/api/tenant/github', () => {
 
       upstream.answers.set('/v1/github/callbacks/user', bad);
       const failed = await callback('/user/callback', {
-        cookie: `${USER_COOKIE}=${BINDING}; assistant_gh_user_to=connections`,
+        cookie: `${USER_COOKIE}=${BINDING}; vera_gh_user_to=connections`,
       }).expect(302);
       expect(failed.headers.location).toBe(
         '/connections?tab=repositories&github=error&reason=bad_state',
@@ -329,7 +329,7 @@ describe('/api/tenant/github', () => {
         body: { ok: true, login: 'ada', returnTo: 'account' },
       });
       const person = await callback('/user/callback', {
-        cookie: `${USER_COOKIE}=${BINDING}; assistant_gh_user_to=repositories`,
+        cookie: `${USER_COOKIE}=${BINDING}; vera_gh_user_to=repositories`,
       }).expect(302);
       expect(person.headers.location).toBe('/connections?tab=repositories&github=connected');
 
@@ -346,7 +346,7 @@ describe('/api/tenant/github', () => {
 
       upstream.answers.set('/v1/github/callbacks/user', bad);
       const failed = await callback('/user/callback', {
-        cookie: `${USER_COOKIE}=${BINDING}; assistant_gh_user_to=account`,
+        cookie: `${USER_COOKIE}=${BINDING}; vera_gh_user_to=account`,
       }).expect(302);
       expect(failed.headers.location).toBe(
         '/connections?tab=repositories&github=error&reason=bad_state',

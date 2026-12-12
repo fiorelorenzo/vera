@@ -8,9 +8,9 @@
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { promisify } from "node:util";
-// The harness is the services image's own tree (`/opt/assistant`), with this checkout's source files laid over it by the driver; a package's own dependencies resolve from the package.
-import { ContainerBrowserSchema } from "/opt/assistant/src/browsers/config.mjs";
-import { createBrowserProfiles } from "/opt/assistant/src/browsers/index.mjs";
+// The harness is the services image's own tree (`/opt/vera`), with this checkout's source files laid over it by the driver; a package's own dependencies resolve from the package.
+import { ContainerBrowserSchema } from "/opt/vera/src/browsers/config.mjs";
+import { createBrowserProfiles } from "/opt/vera/src/browsers/index.mjs";
 
 const run = promisify(execFile);
 const BROWSER_IMAGE = process.env.PROOF_BROWSER_IMAGE;

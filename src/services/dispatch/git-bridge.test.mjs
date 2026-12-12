@@ -19,7 +19,7 @@ import { runKeyFor } from "./run-key.mjs";
 import { SETTINGS_KEY, startFakeSettings } from "./github-settings.fixture.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const HELPER = join(HERE, "..", "..", "..", "deploy", "install", "git-credential-assistant-github");
+const HELPER = join(HERE, "..", "..", "..", "deploy", "install", "git-credential-vera-github");
 const BEARER = "the-dispatch-bearer";
 const IDENTITY_KEY = "i".repeat(64);
 const HOST = "git.stub.test";

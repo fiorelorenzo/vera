@@ -92,7 +92,7 @@ export function createGoogleAccounts({ audit, can, tenantNow, browserProfilesFor
     const tenant = await tenantNow();
     if (tenant === null) {
       audit.record({ actor: caller, action, outcome: "denied", detail: { reason: "the configuration does not load" } });
-      throw fail("the current configuration does not load, so nobody can be checked against it; the operator can undo the last change with `assistant config undo`", "broken", 409);
+      throw fail("the current configuration does not load, so nobody can be checked against it; the operator can undo the last change with `veractl config undo`", "broken", 409);
     }
     return tenant;
   }
@@ -229,7 +229,7 @@ export function createGoogleAccounts({ audit, can, tenantNow, browserProfilesFor
       const data = /^\s*[{[]/.test(text) ? text : (text.split("\n").filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trim()).at(-1) ?? "");
       return data === "" ? null : JSON.parse(data);
     };
-    await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "assistant-settings", version: "1" } } });
+    await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "vera-settings", version: "1" } } });
     await post({ jsonrpc: "2.0", method: "notifications/initialized" });
     const answer = await post({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: args } });
     const text = answer?.result?.content?.find((block) => block?.type === "text")?.text;

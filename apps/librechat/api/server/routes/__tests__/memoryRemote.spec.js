@@ -132,7 +132,7 @@ describe('/api/memory/remote', () => {
       .get('/api/memory/remote/mcp/lorenzo/')
       .set('Authorization', AUTH)
       .set('Cookie', 'refreshToken=secret')
-      .set('X-Assistant-Identity', 'someone')
+      .set('X-Vera-Identity', 'someone')
       .set('X-Memory-Tags', 'a,b')
       .set('X-Forwarded-For', '1.2.3.4')
       .set('X-Forwarded-Host', 'evil')
@@ -143,7 +143,7 @@ describe('/api/memory/remote', () => {
     const headers = seen[0].headers;
     for (const name of [
       'cookie',
-      'x-assistant-identity',
+      'x-vera-identity',
       'x-memory-tags',
       'x-forwarded-for',
       'x-forwarded-host',

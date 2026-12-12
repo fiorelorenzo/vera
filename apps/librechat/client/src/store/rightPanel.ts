@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The right panel slot (LOR-678): one place at the right of the chat holds at most one panel, so which one is a single
  * atom, and opening one closes the other by construction. The browser panel stays remembered open on a desktop, as the

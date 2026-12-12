@@ -119,7 +119,7 @@ const anthropic = {
       usage: { inputTokens: data?.usage?.input_tokens ?? 0, outputTokens: data?.usage?.output_tokens ?? 0 },
       sources,
       searches,
-      // A paused server-tool turn is continued by sending the assistant's own blocks back.
+      // A paused server-tool turn is continued by sending Vera's own blocks back.
       resume: data?.stop_reason === "pause_turn" ? raw : null,
     };
   },

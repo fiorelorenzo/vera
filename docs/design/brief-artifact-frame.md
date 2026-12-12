@@ -5,7 +5,7 @@ one consistent look for the questions. The taste axes in the owner's profile app
 no shadows; the same element looks the same on every page). The decisions this builds on are in `DECISIONS.md`: 2026-10-19 (the
 Artifacts page, top bar and "Open in a new tab"), 2026-10-21 (`PageShell`: one frame, `max-w-7xl`, header and body sharing an inset)
 and 2026-10-26 (questions inside an artifact, LOR-728). Lines marked *inferred* were filled from the repo and the profile; the rest
-come from the card or the owner's answers. The owner chose from an option sheet (artifact `assistant-artifact-frame`). LOR-753
+come from the card or the owner's answers. The owner chose from an option sheet (artifact `vera-artifact-frame`). LOR-753
 (images blocked in the same viewer) is in flight beside this card: it edits `publishedArtifacts.js`, `headers.ts` and
 `ArtifactViewer.tsx`, so this lands after it, not over it.
 
@@ -129,5 +129,5 @@ part of this card.
 
 ## Decision
 
-Approved by the owner on 2026-10-30 (artifact `assistant-artifact-frame`, three answers: B, A, A); the row is in
+Approved by the owner on 2026-10-30 (artifact `vera-artifact-frame`, three answers: B, A, A); the row is in
 `docs/design/DECISIONS.md`, "One standard frame for every artifact (LOR-758)". The artifact stays open until the change ships.

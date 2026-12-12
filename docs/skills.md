@@ -1,7 +1,7 @@
 # The self-learning skills loop (LOR-497)
 
-The assistant keeps what it learns. After a conversation that did real work, a background pass reads it
-and decides whether anything is worth keeping as a **skill**: a short procedure the assistant loads
+Vera keeps what it learns. After a conversation that did real work, a background pass reads it
+and decides whether anything is worth keeping as a **skill**: a short procedure Vera loads
 on demand in later conversations. It writes, fixes and deletes skills with nobody approving each
 change, and the owner can list, inspect, re-scope, delete and undo all of it from chat.
 
@@ -18,7 +18,7 @@ skills service ──reads──▶ Mongo (conversations, messages, agents)
    │  learner: reflect, write / edit / delete, for one person and one voice
    │  store:   lint gate, audience rules, one commit per change
    ▼
-<dir>/people/<key>/skills/<name>/SKILL.md   ~/.local/share/assistant/<tenant>/skills   (a git working copy)
+<dir>/people/<key>/skills/<name>/SKILL.md   ~/.local/share/vera/<tenant>/skills   (a git working copy)
    │                         │
    │ push (background)       │ bind-mounted read-only at /skills, hot-reloaded every 5s
    ▼                         ▼
@@ -142,7 +142,7 @@ it; they do not remove it.
 `list_skills` is eager; the rest sit behind `tool_search`: `skill_usage`, `get_skill`,
 `write_skill`, `edit_skill`, `delete_skill`, `skill_history`, `reflect_now` (reflect on this
 conversation now, past the "non-trivial" bar but not the daily limit of six), and
-`manage_voice_skill`. **Every call acts as the person the head signed into it** (`x-assistant-identity`, audience `skills`: the render
+`manage_voice_skill`. **Every call acts as the person the head signed into it** (`x-vera-identity`, audience `skills`: the render
 signs it into every call to a server named `skills`, `identityServers` in `src/tenant/access-export.mjs`), on that person's own library: the
 service reads the person from the signed header, no tool argument can name another, and a call that names nobody is refused. Writing
 needs `skills.create`, as the library's HTTP routes do; reading needs the identity only. `list_skills` shows the person's skills and then the
@@ -204,7 +204,7 @@ A person's skill is resolved and readable by its author alone, everywhere the he
 
 ### Every skill in one place (LOR-727)
 
-The Settings area's **Skills** lists every skill the assistant has, in four sections in the order of who writes them: **Product**
+The Settings area's **Skills** lists every skill Vera has, in four sections in the order of who writes them: **Product**
 (the three trees under `skills/`, each row saying "for voices and agents", "for voices" or "for agents"), **Team** (the only section
 with Write a skill, Edit and Remove), **People's libraries** (one closed line: how many people have a library and how many skills they hold, never a name) and **Personal**, one closed line: how many
 personal skills there are and how many people wrote them, never a list, a title or a name (nobody but the author reads one).
@@ -269,7 +269,7 @@ a machine id becomes a path. A skill says who gets it: `voices` (the head's voic
 | --- | --- | --- |
 | the person (`personActor`) | everything, including which voices get a skill, and the undo | write them directly |
 | a coding agent on a machine (`agentActor`) | write, edit, delete; never which voices get a skill; no cap on how many changes (removed 2026-12-02, LOR-1109) | propose a change |
-| a run the assistant dispatched (`runActor`) | as an agent | propose a change |
+| a run Vera dispatched (`runActor`) | as an agent | propose a change |
 | the learner (`learnerActor`, for one voice) | skills only: a new one for that voice alone (`agents: false`, `origin: learned`), edit and delete of what it learned itself for that voice; never the audience of a skill | nothing |
 
 Only the person decides a proposal: an approval checks that the text it replaces is still in the file exactly once and
@@ -285,8 +285,8 @@ names (`src/services/skills/library-http.mjs`): `GET /v1/library/skills`, `GET|P
 `PUT /v1/library/rules/:file`, `GET|PUT /v1/library/machines/:id/notes`, `GET|POST /v1/library/proposals`,
 `POST /v1/library/proposals/:id`. Reading needs only the identity; writing needs `skills.create`.
 
-**A machine writes as an agent.** A request that carries `x-assistant-machine: <machine id>` (`isMachineId`, else 400) acts as
-`agentActor(key, { machine, agent })`, with `agent` from `x-assistant-agent` when it is `^[a-z0-9-]{1,32}$` and `unknown` otherwise: its
+**A machine writes as an agent.** A request that carries `x-vera-machine: <machine id>` (`isMachineId`, else 400) acts as
+`agentActor(key, { machine, agent })`, with `agent` from `x-vera-agent` when it is `^[a-z0-9-]{1,32}$` and `unknown` otherwise: its
 commits say `Actor: agent:<key>/<machine>/<agent>` and `Machine: <machine>`, it counts against that machine's daily budget, and it can
 propose a change to the always-on text but never decide one. The person is still the signed identity's. Only the head sets these
 headers, and only from the machine relay (`/api/machines/remote/skills/v1/library/...`, after the machine's key named that machine,
@@ -297,7 +297,7 @@ headers, and only from the machine relay (`/api/machines/remote/skills/v1/librar
 **A machine reads its view in one answer, and writes through MCP (LOR-923).** `GET /v1/library/bundle` answers the machine the relay names with its skills
 (`agents: true`, on every machine or this one, every file), the product's `shared` and `worker` skills, the rules and its own notes, with an ETag that is the
 hash of that content; `POST /v1/library/mcp` is the `skills` MCP server (`library-mcp.mjs`) a machine's coding agent writes back through. The bundle reads a skill's folder with the library's own reader (`readSkillFolder`, `src/services/skills/library-files.mjs`, the one `GET /v1/library/view` hands a dispatched run too), so a machine receives exactly the files the library stores, each `{ path, content }` or `{ path, contentBase64 }`, with `SKILL.md` first. Both need the
-relay's `x-assistant-machine` and `x-assistant-receives`; `docs/fork.md`, "Machines: the client".
+relay's `x-vera-machine` and `x-vera-receives`; `docs/fork.md`, "Machines: the client".
 
 ### A skill carries its whole folder (LOR-925)
 
@@ -412,17 +412,17 @@ dirty and a restart keeps it.
   with `contents` write (`POST /v1/github/skills-token`, `docs/servers/settings.md`), with its own `SKILLS_API_KEY` as the bearer: the one route that key opens, and no Settings key or signed identity is involved, renewed ten minutes before it expires. The token
   goes to that one git process through its environment and a credential helper on its command line: never into a file, an argument,
   a log or git's config. It needs `features.settings` and the
-  app installed on the skills repository; without Settings, or with `ASSISTANT_SKILLS_REMOTE` set, the box's own git credentials
+  app installed on the skills repository; without Settings, or with `VERA_SKILLS_REMOTE` set, the box's own git credentials
   are used as before. When the token cannot be made, the call is tried without it and the `skills` row of `doctor` shows Settings'
   sentence (for instance, an administrator has to install the app on that repository). A compose install has no other credential, so a service that has no token and no credentials of the box logs git's `could not read Username` on every push and pull, and the `skills` row says what to do: turn on `features.settings` and create the app, or, with Settings on, have an administrator install the app on the skills repository.
-- **State**: repo at `~/.local/share/assistant/<tenant>/skills`; learner bookkeeping and its log at
-  `~/.local/state/assistant/<tenant>/skills/{learner.json,learner.log.jsonl}`.
-- **`assistant doctor`** proves a real `list_skills` call (signed as the owner of the host, as the other per-person services are probed), the service running, and (`skills` row) that
+- **State**: repo at `~/.local/share/vera/<tenant>/skills`; learner bookkeeping and its log at
+  `~/.local/state/vera/<tenant>/skills/{learner.json,learner.log.jsonl}`.
+- **`veractl doctor`** proves a real `list_skills` call (signed as the owner of the host, as the other per-person services are probed), the service running, and (`skills` row) that
   the repo pushes and pulls, the working copy is clean, every voice's agent document exists and the
   last scope write reached it, and the learner runs; and that every library parses. A push that failed is retried by the
   ten-minute remote sync, not only by the next write.
-- **First deploy**: create the token file, `assistant sync --write` (writes each agent's
-  `skills_enabled`/`skills_scope`/`skills`), then `assistant up`. The head image must carry the
+- **First deploy**: create the token file, `veractl sync --write` (writes each agent's
+  `skills_enabled`/`skills_scope`/`skills`), then `veractl up`. The head image must carry the
   hot reload (`docs/fork.md`).
 
 ## The product's own skills (LOR-630, LOR-631, LOR-644)
@@ -479,17 +479,17 @@ loader's directories in order: `DEPLOYMENT_SKILLS_DIR=/skills-product/shared:/sk
 (the team's directory last, only with `features.skills`; each person's library is read from `DEPLOYMENT_SKILLS_PEOPLE_DIR=/skills/people`, and the working copy's top level is not
 listed: nothing is written there any more). The fork's loader and its 5-second hot reload read
 the whole list (`docs/fork.md`, "The deployment-skills hot reload"), so a commit to a product skill in the
-checkout `assistant up` ran from reaches the next message with no restart. A name an earlier directory has
+checkout `veractl up` ran from reaches the next message with no restart. A name an earlier directory has
 wins over a later one.
 
-**Who gets which skills (LOR-696, LOR-920).** The product skills (`shared`, `head`) name no person and are how the assistant behaves, and the
+**Who gets which skills (LOR-696, LOR-920).** The product skills (`shared`, `head`) name no person and are how Vera behaves, and the
 team's skills are written for everyone, so every person's voice gets them; the `skills` section only opens the skills page. A person's own
 skills (their library) are resolved for that person alone, whatever their role: another person's are absent from the skills a voice lists,
 `read_skill` by name finds nothing, and `/api/skills` hides them. The check is made where the head resolves a run's skills, from the signed-in
 person (`docs/multi-user.md`).
 
 Which voice sees a product skill is the same structural scope as a library skill's, computed from the same helper
-(`src/tenant/skill-trees.mjs`, `headSkillScopes`) and written by `assistant sync --write` and by the skills
+(`src/tenant/skill-trees.mjs`, `headSkillScopes`) and written by `veractl sync --write` and by the skills
 service every five minutes into each agent's `skills` allowlist, and within a second of a sync rewriting `agents.json`, so a voice the
 sync just created is scoped before the `doctor` that follows it. The tenant's `skillTrees` block sets it:
 
@@ -548,7 +548,7 @@ memory; the other writes skills and touches no memory.
 | Corpus skill | Decision |
 | --- | --- |
 | `chrome-profiles` | split: the generic browser-handoff procedure is `shared/handing-browser-to-owner` (with `references/gated-calls.md`, `secrets.md`); the box's profiles, wrapper and broker stay in the corpus under the same name, with a one-line pointer |
-| `assistant-escalation` | split into `shared/deciding-when-to-ask-owner`, `worker/choosing-a-question-channel` and `head/proposing-transcript-actions`; original removed |
+| `vera-escalation` | split into `shared/deciding-when-to-ask-owner`, `worker/choosing-a-question-channel` and `head/proposing-transcript-actions`; original removed |
 | `linear-pm` | split: the generic model (issues, projects, labels, plan caps, project updates) is `shared/filing-linear-issues`; this box's workspaces, keys and scripts stay as `linear-pm` |
 | `opening-a-pull-request` | moved to `worker/opening-a-pull-request`; the owner's own flow stays as `opening-prs-on-the-owners-repos` |
 | `publishing-artifacts` | moved to `shared/publishing-artifacts`, rewritten against the artifacts service (MCP tools, then HTTP API) |
@@ -563,7 +563,7 @@ memory; the other writes skills and touches no memory.
 - **A bad skill file does not break the head, it freezes it.** A duplicate name or an invalid
   frontmatter makes the loader throw, and the hot reload then keeps the previous catalog and logs a
   warning until the directory changes again. The service only writes files the lint passed, so this
-  is a hand-edit hazard; `docker logs assistant-librechat | grep deploymentSkills` shows it.
+  is a hand-edit hazard; `docker logs vera-librechat | grep deploymentSkills` shows it.
 - **Layout is exactly `<dir>/<name>/SKILL.md`.** `<dir>/<group>/<name>/SKILL.md` is silently
   ignored by the loader, and `SKILL.md` is case-sensitive.
 - **Scope lives in `metadata.voices`, not beside `name`.** An unrecognised top-level key loads with

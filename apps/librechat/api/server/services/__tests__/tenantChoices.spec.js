@@ -9,7 +9,7 @@ describe('fetchChoices', () => {
   beforeEach(() => {
     process.env.TENANT_SETTINGS_URL = 'http://127.0.0.1:8340/';
     process.env.TENANT_SETTINGS_API_KEY = 'settings-key';
-    process.env.ASSISTANT_IDENTITY_KEY = KEY;
+    process.env.VERA_IDENTITY_KEY = KEY;
     spy = jest
       .spyOn(globalThis, 'fetch')
       .mockResolvedValue(new Response(JSON.stringify({ groups: GROUPS })));
@@ -18,7 +18,7 @@ describe('fetchChoices', () => {
     jest.restoreAllMocks();
     delete process.env.TENANT_SETTINGS_URL;
     delete process.env.TENANT_SETTINGS_API_KEY;
-    delete process.env.ASSISTANT_IDENTITY_KEY;
+    delete process.env.VERA_IDENTITY_KEY;
   });
 
   it("asks for the signed-in person's own choices, signed, and returns the groups", async () => {
@@ -27,7 +27,7 @@ describe('fetchChoices', () => {
     expect(url).toBe('http://127.0.0.1:8340/v1/accounts/choices');
     expect(init.headers.authorization).toBe('Bearer settings-key');
     const claims = JSON.parse(
-      Buffer.from(init.headers['x-assistant-identity'].split('.')[1], 'base64url').toString(),
+      Buffer.from(init.headers['x-vera-identity'].split('.')[1], 'base64url').toString(),
     );
     expect(claims).toMatchObject({ uid: 'u1', email: 'sam@example.com', aud: 'settings' });
   });
@@ -49,7 +49,7 @@ describe('fetchChoices', () => {
     for (const name of [
       'TENANT_SETTINGS_URL',
       'TENANT_SETTINGS_API_KEY',
-      'ASSISTANT_IDENTITY_KEY',
+      'VERA_IDENTITY_KEY',
     ]) {
       const before = process.env[name];
       process.env[name] = '';

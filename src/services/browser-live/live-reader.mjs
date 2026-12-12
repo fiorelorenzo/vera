@@ -460,7 +460,7 @@ export function createLiveReader({
           label: p.label,
           running: rt.running,
           handoff: rt.running && rt.handoff,
-          // Who holds it: "person" = this panel's own tap (it may end it); "other" = the assistant or a worker (it may not).
+          // Who holds it: "person" = this panel's own tap (it may end it); "other" = Vera or a worker (it may not).
           handoffBy: rt.running && rt.handoff ? rt.handoffBy ?? "other" : null,
           // Kept while a person holds it: the panel ends a handoff it started by this name (and does not offer a second one).
           // A profile that is off carries it too (the registry's own name for it): taking control of it starts it.

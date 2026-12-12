@@ -34,7 +34,7 @@ function withInstall(fn) {
 
 test("every service that carries the label has a digest variable, and compose.yml labels it with that variable", () => {
   for (const name of INPUT_SERVICES) {
-    assert.equal(compose.services[name]?.labels?.["com.assistant.inputs"], `\${${inputsVarOf(name)}:-none}`, name);
+    assert.equal(compose.services[name]?.labels?.["com.vera.inputs"], `\${${inputsVarOf(name)}:-none}`, name);
   }
   assert.ok(Object.keys(SERVICES).every((name) => INPUT_SERVICES.includes(name)));
 });

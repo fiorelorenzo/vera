@@ -255,7 +255,7 @@ export function describePath(
   path: Path,
   lang: string,
 ): string {
-  const meta = nodeAt(schema, path)?.['x-assistant'];
+  const meta = nodeAt(schema, path)?.['x-vera'];
   const own = meta?.label ? textOf(meta.label, lang) : String(path[path.length - 1]);
   const [list, index] = path;
   // A provider's own fields are named by the provider ("Anthropic: Name"), never by their place in the list.

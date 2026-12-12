@@ -51,7 +51,7 @@ test("the served schema marks every property that has metadata", () => {
   let unmarked = 0;
   const walk = (node) => {
     if (!node || typeof node !== "object") return;
-    const meta = node["x-assistant"];
+    const meta = node["x-vera"];
     if (meta && node !== schema) (typeof meta.editable === "boolean" ? marked++ : unmarked++);
     for (const child of [...Object.values(node.properties ?? {}), node.items, node.additionalProperties, ...(node.anyOf ?? [])]) walk(child);
   };

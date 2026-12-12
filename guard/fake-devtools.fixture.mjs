@@ -60,7 +60,7 @@ class FakeInput {
 // multi-tab chains (a popup, an opener, close_page) run against real Chrome in secret-real-chrome.test.mjs.
 let currentId = 1;
 let slowListOnce = Number(process.env.FAKE_SLOW_LIST_MS ?? 0);
-// FAKE_HANG_INTERNAL_LIST=1: the shim's OWN list_pages (its ids start with assistant-secret-) is never answered, while the client's
+// FAKE_HANG_INTERNAL_LIST=1: the shim's OWN list_pages (its ids start with vera-secret-) is never answered, while the client's
 // calls are; FAKE_EXTRA_TOOL names one more tool the server lists (a newer version's), which the guard does not know.
 const HANG_INTERNAL_LIST = process.env.FAKE_HANG_INTERNAL_LIST === "1";
 const EXTRA_TOOL = process.env.FAKE_EXTRA_TOOL ?? "";
@@ -257,7 +257,7 @@ onLines(process.stdin, async (line) => {
   if (m.method === "initialize") return reply({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "fake-devtools", version: "0" } });
   if (m.method === "tools/list") return reply({ tools: TOOLS });
   if (m.method === "tools/call") {
-    if (HANG_INTERNAL_LIST && typeof m.id === "string" && m.id.startsWith("assistant-secret-") && m.params.name === "list_pages") return;
+    if (HANG_INTERNAL_LIST && typeof m.id === "string" && m.id.startsWith("vera-secret-") && m.params.name === "list_pages") return;
     try {
       return reply(await call(m.params.name, m.params.arguments));
     } catch (err) {

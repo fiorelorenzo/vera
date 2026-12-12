@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The rules of a coding agent's transcript that have nothing to do with React (LOR-716, section
  * "Coding agents in their conversation" of docs/design/analysis-providers-usage-runs.md): how the typed

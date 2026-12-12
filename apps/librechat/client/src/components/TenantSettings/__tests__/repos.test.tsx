@@ -107,9 +107,9 @@ const github = (over: Record<string, unknown> = {}) => ({
   app: {
     state: 'ok',
     name: 'Acme Assistant',
-    slug: 'acme-assistant',
-    htmlUrl: 'https://github.com/apps/acme-assistant',
-    installUrl: 'https://github.com/apps/acme-assistant/installations/new',
+    slug: 'acme-vera',
+    htmlUrl: 'https://github.com/apps/acme-vera',
+    installUrl: 'https://github.com/apps/acme-vera/installations/new',
     ownerLogin: 'acme',
     createdAt: '2026-10-30T09:00:00.000Z',
     installations: [],
@@ -257,7 +257,7 @@ describe('what the app and the signed-in person can do on each repository', () =
     // Worded from the code, the repository and the app's install link, never the service's English message.
     expect(
       await b.findByText(
-        'The GitHub app is not installed on acme/b-not-installed. Ask an owner of acme to install it (https://github.com/apps/acme-assistant/installations/new), then ask again.',
+        'The GitHub app is not installed on acme/b-not-installed. Ask an owner of acme to install it (https://github.com/apps/acme-vera/installations/new), then ask again.',
       ),
     ).toBeTruthy();
     expect(screen.queryByText('Service English that is never drawn.')).toBeNull();

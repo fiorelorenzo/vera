@@ -14,7 +14,7 @@ function install(workerEnv, files) {
   const tenant = { id: "t", credentials: Object.fromEntries(Object.keys(files).concat(Object.values(workerEnv)).map((name) => [name, `${name.toLowerCase()}.secret`])), containerHarness: { workerEnv } };
   mkdirSync(join(root, "t"), { recursive: true });
   for (const [name, content] of Object.entries(files)) writeFileSync(join(root, "t", `${name.toLowerCase()}.secret`), content);
-  return { tenant, env: { ASSISTANT_CLIENTS_DIR: root }, done: () => rmSync(root, { recursive: true, force: true }) };
+  return { tenant, env: { VERA_CLIENTS_DIR: root }, done: () => rmSync(root, { recursive: true, force: true }) };
 }
 
 test("the agents are given exactly what the tenant file names: the key and the endpoint in front of it, by value and by name", () => {

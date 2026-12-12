@@ -14,7 +14,7 @@ function registry(manifest) {
     calls.push({ url: u, authorization: init.headers?.Authorization });
     if (u.startsWith("https://auth.example.test/token")) return init.headers.Authorization.startsWith("Basic ") ? answer(200, { body: JSON.stringify({ token: "pull-token" }) }) : answer(401);
     if (init.headers?.Authorization === "Bearer pull-token") return answer(manifest);
-    return answer(401, { headers: { "www-authenticate": 'Bearer realm="https://auth.example.test/token",service="reg.example.test",scope="repository:owner/assistant-release:pull"' } });
+    return answer(401, { headers: { "www-authenticate": 'Bearer realm="https://auth.example.test/token",service="reg.example.test",scope="repository:owner/vera-release:pull"' } });
   };
   return { fetchImpl, calls };
 }
@@ -22,7 +22,7 @@ function registry(manifest) {
 test("a version whose manifest the registry has is reported as existing", async () => {
   const { fetchImpl, calls } = registry(200);
   assert.equal(await releaseExists({ registry: "reg.example.test/owner", version: "1.4.0-rc.1", ...login, fetchImpl }), true);
-  assert.ok(calls.some((c) => c.url === "https://reg.example.test/v2/owner/assistant-release/manifests/1.4.0-rc.1"));
+  assert.ok(calls.some((c) => c.url === "https://reg.example.test/v2/owner/vera-release/manifests/1.4.0-rc.1"));
 });
 
 test("a version the registry has no manifest for is free", async () => {

@@ -9,15 +9,15 @@ function setup(profiles = "dispatch,watch,proxy") {
   const dir = mkdtempSync(join(tmpdir(), "settings-executor-"));
   const stateDir = join(dir, "state");
   mkdirSync(stateDir);
-  writeFileSync(join(stateDir, "compose.env"), `ASSISTANT_HOME=/h\nCOMPOSE_PROFILES=${profiles}\n`);
+  writeFileSync(join(stateDir, "compose.env"), `VERA_HOME=/h\nCOMPOSE_PROFILES=${profiles}\n`);
   const calls = [];
   const run = async (file, args, opts) => { calls.push({ file, args, env: opts.env, cwd: opts.cwd }); return { ok: true, code: 0, output: "ok" }; };
   const services = new Set(["dispatch", "watch", "budget-guard", "settings", "tunnel"]);
-  const env = { ASSISTANT_REPO_ROOT: "/srv/assistant/product", ASSISTANT_IDENTITY_KEY: "secret", SETTINGS_PORT: "8328", ASSISTANT_HEAD_IMAGE: "head:1", PATH: "/usr/bin" };
-  const exec = composeExecutor({ tenantId: "assistant", repoRoot: "/opt/assistant", env, run, services, stateDir });
+  const env = { VERA_REPO_ROOT: "/srv/vera/product", VERA_IDENTITY_KEY: "secret", SETTINGS_PORT: "8328", VERA_HEAD_IMAGE: "head:1", PATH: "/usr/bin" };
+  const exec = composeExecutor({ tenantId: "vera", repoRoot: "/opt/vera", env, run, services, stateDir });
   return { dir, stateDir, calls, exec };
 }
-const composeArgs = (stateDir) => ["compose", "-f", "/srv/assistant/product/deploy/compose/compose.yml", "--project-directory", stateDir, "--env-file", `${stateDir}/compose.env`];
+const composeArgs = (stateDir) => ["compose", "-f", "/srv/vera/product/deploy/compose/compose.yml", "--project-directory", stateDir, "--env-file", `${stateDir}/compose.env`];
 
 test("restarting a service is a `docker compose restart`, through docker and an argument list, and the signing key stays out of the child", async () => {
   const t = setup();
@@ -25,7 +25,7 @@ test("restarting a service is a `docker compose restart`, through docker and an 
     assert.deepEqual(await t.exec.run({ kind: "restartService", service: "dispatch" }), { ok: true, code: 0, output: "ok" });
     assert.deepEqual(t.calls[0].args, [...composeArgs(t.stateDir), "restart", "dispatch"]);
     assert.equal(t.calls[0].file, "docker");
-    assert.equal(t.calls[0].env.ASSISTANT_IDENTITY_KEY, undefined);
+    assert.equal(t.calls[0].env.VERA_IDENTITY_KEY, undefined);
     assert.equal(t.calls[0].env.SETTINGS_PORT, undefined);
     await t.exec.run({ kind: "restartService", service: "budget-guard" });
     assert.equal(t.calls[1].args.at(-1), "budget-guard");
@@ -58,7 +58,7 @@ test("a feature switch starts the services the render enabled and stops and remo
 test("a failing docker call ends the step and says which call failed", async () => {
   const t = setup();
   try {
-    const failing = composeExecutor({ tenantId: "assistant", repoRoot: "/opt/assistant", env: { ASSISTANT_REPO_ROOT: "/p" }, run: async () => ({ ok: false, code: 1, output: "boom" }), stateDir: t.stateDir }, { run: async () => ({ ok: true }) });
+    const failing = composeExecutor({ tenantId: "vera", repoRoot: "/opt/vera", env: { VERA_REPO_ROOT: "/p" }, run: async () => ({ ok: false, code: 1, output: "boom" }), stateDir: t.stateDir }, { run: async () => ({ ok: true }) });
     const r = await failing.run({ kind: "services", enable: ["watch"], disable: [] });
     assert.deepEqual([r.ok, r.code], [false, 1]);
     assert.match(r.output, /up -d watch: failed \(1\)[\s\S]*boom/);
@@ -71,10 +71,10 @@ test("a rebuild stamps the brand on the base the install recorded, in a work dir
     await t.exec.run({ kind: "rebuild" });
     const c = t.calls[0];
     assert.equal(c.file, process.execPath);
-    assert.deepEqual(c.args, ["/opt/assistant/deploy/overlay/build.mjs", "--tenant", "assistant", "--base", "head:1", "--state-dir", t.stateDir]);
-    assert.equal(c.env.ASSISTANT_OVERLAY_WORKDIR, `${t.stateDir}/overlay`);
-    const bare = composeExecutor({ tenantId: "assistant", repoRoot: "/opt/assistant", env: {}, run: async () => assert.fail("nothing to run"), stateDir: t.stateDir }, { run: async () => ({}) });
-    assert.match((await bare.run({ kind: "rebuild" })).output, /ASSISTANT_HEAD_IMAGE/);
+    assert.deepEqual(c.args, ["/opt/vera/deploy/overlay/build.mjs", "--tenant", "vera", "--base", "head:1", "--state-dir", t.stateDir]);
+    assert.equal(c.env.VERA_OVERLAY_WORKDIR, `${t.stateDir}/overlay`);
+    const bare = composeExecutor({ tenantId: "vera", repoRoot: "/opt/vera", env: {}, run: async () => assert.fail("nothing to run"), stateDir: t.stateDir }, { run: async () => ({}) });
+    assert.match((await bare.run({ kind: "rebuild" })).output, /VERA_HEAD_IMAGE/);
   } finally { rmSync(t.dir, { recursive: true, force: true }); }
 });
 
@@ -84,7 +84,7 @@ test("preflight and apply run the CLI, with the signing key kept out of the chil
     await t.exec.run({ kind: "preflight", tenantsRoot: "/tmp/root", out: "/tmp/out" });
     await t.exec.run({ kind: "apply", class: "sync" });
     assert.deepEqual(t.calls.map((c) => c.args.slice(1, 3)), [["render", "all"], ["apply", "--tenant"]]);
-    for (const c of t.calls) assert.equal(c.env.ASSISTANT_IDENTITY_KEY, undefined);
+    for (const c of t.calls) assert.equal(c.env.VERA_IDENTITY_KEY, undefined);
     const refused = await t.exec.run({ kind: "future" });
     assert.equal(refused.ok, false);
     assert.match(refused.output, /refused: unknown step future/);

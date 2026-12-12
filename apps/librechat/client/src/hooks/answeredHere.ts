@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The gates this browser answered in a run's task panel (LOR-731). The escalation service lists a gate that closed in the last minute so
  * that another device sees a question end (`head-ask-route.mjs`), and it cannot tell the run panel's answer from a card's: once the run no

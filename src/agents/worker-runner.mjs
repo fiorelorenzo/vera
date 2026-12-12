@@ -322,9 +322,9 @@ export function createWorkerRunner(given = {}, deps = {}) {
     },
 
     async startWorker({ identifier, worktreePath, branch, prompt, mcpServers = [], eventsFile, controlFile, plan, finish, observer, gateLabels, locale, userId, mode, approval = null, memory = null, relay = null, github = null, library = null, agent = OMP_DEFAULT_SETTINGS }) {
-      // Every assignment runs in its own container of the worker image (`agent-container.mjs`); an installation that has none (`ASSISTANT_AGENT_IMAGE`, `ASSISTANT_AGENT_NETWORK`) starts nothing,
+      // Every assignment runs in its own container of the worker image (`agent-container.mjs`); an installation that has none (`VERA_AGENT_IMAGE`, `VERA_AGENT_NETWORK`) starts nothing,
       // before anything is staged. The run is given a directory that holds only its gate address and its token, mounted read-only into that run's container alone (LOR-795).
-      if (!deps.agentContainer) throw new Error("the agent was not started: every assignment runs in a container of the worker image, and this installation has none (ASSISTANT_AGENT_IMAGE and ASSISTANT_AGENT_NETWORK are not set for the dispatch service)");
+      if (!deps.agentContainer) throw new Error("the agent was not started: every assignment runs in a container of the worker image, and this installation has none (VERA_AGENT_IMAGE and VERA_AGENT_NETWORK are not set for the dispatch service)");
       mkdirSync(tmpDir, { recursive: true });
       const slug = identifier.toLowerCase();
       // LOR-630: the product's shared and worker skills, as omp reads them natively.
@@ -408,7 +408,7 @@ export function createWorkerRunner(given = {}, deps = {}) {
         // start, never copied anywhere) is passed to the container by name. A run on the pool carries none of the agent's key variables.
         env: (() => {
           // The run's egress key (LOR-1170) is the supervisor's and its sidecar's alone: it is not one of `push.names`, so the agent's container is never given it.
-          const env = { ...process.env, ...(deps.workerEnv?.() ?? {}), ...(push?.env ?? {}), ...(github?.egressKey ? { ASSISTANT_EGRESS_KEY: github.egressKey } : {}) };
+          const env = { ...process.env, ...(deps.workerEnv?.() ?? {}), ...(push?.env ?? {}), ...(github?.egressKey ? { VERA_EGRESS_KEY: github.egressKey } : {}) };
           // The service's own PATH is the supervisor's (it finds `docker`): no credential file moves it.
           if (process.env.PATH === undefined) delete env.PATH;
           else env.PATH = process.env.PATH;

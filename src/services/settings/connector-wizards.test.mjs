@@ -116,7 +116,7 @@ async function start(t, { handler = world, resolveHost } = {}) {
   const connectorCatalog = createConnectorCatalog({ entries: [ACME, KEYED], logoDir: join(dir, "logos") });
   const fake = fakeTransport(handler);
   const s = await makeSettings({ can: (tenant, email, capability) => tenant !== null && realCan(tenant, email, capability), connectorCatalog, connectorTransport: fake.transport, tenantText: (text) => `${text}\n${ROLES}`, ...(resolveHost ? { resolveHost } : {}) });
-  const http = createServer({ settings: s.settings, bearer: () => "k".repeat(40), identify: (headers) => (PEOPLE[headers["x-assistant-identity"]] ? { ok: true, caller: PEOPLE[headers["x-assistant-identity"]] } : { ok: false, status: 401, reason: "nobody" }) });
+  const http = createServer({ settings: s.settings, bearer: () => "k".repeat(40), identify: (headers) => (PEOPLE[headers["x-vera-identity"]] ? { ok: true, caller: PEOPLE[headers["x-vera-identity"]] } : { ok: false, status: 401, reason: "nobody" }) });
   await new Promise((resolve) => http.listen(0, "127.0.0.1", resolve));
   t.after(() => {
     http.close();
@@ -125,7 +125,7 @@ async function start(t, { handler = world, resolveHost } = {}) {
   });
   const base = `http://127.0.0.1:${http.address().port}`;
   const call = async (path, { method = "GET", body, as = "owner" } = {}) => {
-    const res = await fetch(base + path, { method, headers: { authorization: `Bearer ${"k".repeat(40)}`, "x-assistant-identity": as, ...(body === undefined ? {} : { "content-type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await fetch(base + path, { method, headers: { authorization: `Bearer ${"k".repeat(40)}`, "x-vera-identity": as, ...(body === undefined ? {} : { "content-type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body) });
     const bytes = Buffer.from(await res.arrayBuffer());
     const type = res.headers.get("content-type") ?? "";
     return { status: res.status, headers: res.headers, bytes, json: type.includes("json") ? JSON.parse(bytes.toString("utf8")) : null };

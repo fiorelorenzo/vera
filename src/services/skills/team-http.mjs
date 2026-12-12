@@ -3,7 +3,7 @@
 // `<working copy>/team`.
 //
 // It rides on the skills service's own loopback port, behind the same bearer (`SKILLS_API_KEY`) as `/status` and the MCP
-// endpoint, and on every call the signed identity of the person (`x-assistant-identity`, audience `skills`): the bearer says the
+// endpoint, and on every call the signed identity of the person (`x-vera-identity`, audience `skills`): the bearer says the
 // caller is the head, the identity says on whose behalf, and the tenant file says what that person may do (`settings.read` to
 // look, `settings.write` to change). Neither the person nor the capability ever comes from the body.
 //

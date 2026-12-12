@@ -1,8 +1,8 @@
 // LOR-1149: the key the callers of the secrets broker (`src/services/secrets-broker`) present to it: the Settings service (for a machine's reads), dispatch (for a run's) and the
 // operator's own tools. It is the broker's one service credential; a person, a run or a sandbox job never holds it (a run holds its own run key, a job its own token).
 //
-// `assistant render` creates `<state>/broker.key` (0600, 32 random bytes as hex) when it is absent and never replaces one that exists, like the browser gate's key
-// (`browser-gate-key.mjs`). The broker and dispatch are given a read-only copy of that one file (compose.yml mounts it at `/run/assistant/broker.key`, named by
+// `veractl render` creates `<state>/broker.key` (0600, 32 random bytes as hex) when it is absent and never replaces one that exists, like the browser gate's key
+// (`browser-gate-key.mjs`). The broker and dispatch are given a read-only copy of that one file (compose.yml mounts it at `/run/vera/broker.key`, named by
 // `BROKER_KEY_FILE`); the Settings service reads it from the state directory it already owns.
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
@@ -57,8 +57,8 @@ export function brokerKeyMatches(presented, expected) {
 /** Where the broker is, for a service on the host's network: `BROKER_URL`, else the loopback port. */
 export const brokerUrlFor = (env = process.env) => (env[BROKER_URL_ENV] || `http://127.0.0.1:${Number(env.BROKER_PORT) || DEFAULT_BROKER_PORT}`).replace(/\/+$/, "");
 
-/** Where a service reads the key: `BROKER_KEY_FILE`, else `<ASSISTANT_STATE_DIR>/broker.key`. Null when neither is set. */
+/** Where a service reads the key: `BROKER_KEY_FILE`, else `<VERA_STATE_DIR>/broker.key`. Null when neither is set. */
 export function brokerKeyPathFor(env = process.env) {
   if (env[BROKER_KEY_FILE_ENV]) return env[BROKER_KEY_FILE_ENV];
-  return env.ASSISTANT_STATE_DIR ? brokerKeyFile(env.ASSISTANT_STATE_DIR) : null;
+  return env.VERA_STATE_DIR ? brokerKeyFile(env.VERA_STATE_DIR) : null;
 }

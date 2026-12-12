@@ -29,7 +29,7 @@ const summary = (
   overrides: Partial<TenantRunSummary> & { identifier: string },
 ): TenantRunSummary => ({
   kind: 'task',
-  repo: 'assistant',
+  repo: 'vera',
   subject: null,
   state: 'running',
   waitingOn: null,

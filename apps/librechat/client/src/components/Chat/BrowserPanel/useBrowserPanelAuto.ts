@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The head opens and closes the browser panel by itself (LOR-985, LOR-986, LOR-987), reading the activity state
  * (`hooks/Activity`) and applying the decision row of 2026-12-01 (`autoModel.ts`). Mounted once, in `Presentation`, inside the

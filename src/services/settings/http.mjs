@@ -1,5 +1,5 @@
 // LOR-634: the Settings service's HTTP surface. Loopback, one bearer (the key the head holds, `SETTINGS_API_KEY`), and on every
-// request the signed identity of the person (`x-assistant-identity`, src/secrets/identity.mjs): the bearer says the caller
+// request the signed identity of the person (`x-vera-identity`, src/secrets/identity.mjs): the bearer says the caller
 // is the head, the identity says on whose behalf, and the capability check in `settings.mjs` says whether that person may.
 // Neither is enough alone, and neither comes from the body.
 //

@@ -40,7 +40,7 @@ unset on this box). So the link was never meant for a model to open; it is meant
 - **The boundary is a URL or a mount, not a prompt** (`AGENTS.md`, "The memory bank rule" and "Who reaches what"): a voice reaches a
   server only by naming it; `deny`/`keep` narrow its tools; the fork refuses a call to a tool the voice does not hold (LOR-559,
   `docs/fork.md`). Isolation is the mount.
-- **`chat` also reads the web and mail** (`AGENTS.md`, "The assistant learns from its own conversations"): prompt injection is assumed
+- **`chat` also reads the web and mail** (`AGENTS.md`, "Vera learns from its own conversations"): prompt injection is assumed
   for everything it reads, which is why `manage_voice_skill` and every send ask for a click.
 - **A worker is a model running as the same user, and its permission policy is "asks", not a sandbox** (`docs/multi-user.md`, "Rules
   added after the security review"). Workers get free access inside their worktree and approval for anything outside it.

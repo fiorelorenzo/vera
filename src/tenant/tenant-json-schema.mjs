@@ -13,7 +13,7 @@
 // A property that appears under several arms of a union (`auth.kind`) has one entry for all of
 // them: the arms agree on what it means.
 //
-// Every property node of the output carries `x-assistant: { label, help, group, restart,
+// Every property node of the output carries `x-vera: { label, help, group, restart,
 // services? }`, plus `title` and `description` in English for a consumer that knows only the
 // standard keywords. `tenant-json-schema.test.mjs` fails for a field with no entry (and for an
 // entry with no field), so a field added to `tenant.mjs` cannot ship without them.
@@ -193,15 +193,15 @@ function withMetadata(node, path, description) {
   if (!meta) return node;
   const out = { ...node, title: meta.label.en };
   if (meta.help?.en) out.description = meta.help.en;
-  out["x-assistant"] = meta;
+  out["x-vera"] = meta;
   return out;
 }
 
 /**
  * The tenant schema as a JSON Schema (draft 2020-12). Every property, at any depth, carries
- * `x-assistant`: `label` and `help` as `{ it, en }`, a `group` (one of `groups`) and a `restart`
+ * `x-vera`: `label` and `help` as `{ it, en }`, a `group` (one of `groups`) and a `restart`
  * class (one of `restartClasses`), plus the host `services` to restart when the class needs them.
- * The root's own `x-assistant` lists the groups and restart classes, labelled, in display order.
+ * The root's own `x-vera` lists the groups and restart classes, labelled, in display order.
  */
 export function tenantJsonSchema() {
   const root = convert(TenantSchema, "");
@@ -209,6 +209,6 @@ export function tenantJsonSchema() {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     title: "Tenant",
     ...root,
-    "x-assistant": { groups: GROUPS, restartClasses: RESTART_CLASSES },
+    "x-vera": { groups: GROUPS, restartClasses: RESTART_CLASSES },
   };
 }

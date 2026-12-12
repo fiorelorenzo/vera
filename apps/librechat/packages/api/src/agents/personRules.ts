@@ -16,7 +16,7 @@ export const PEOPLE_DIR_ENV = 'DEPLOYMENT_SKILLS_PEOPLE_DIR';
 
 const MARKER = /^<!-- \/?assistant:(?:rules|profile) -->\n/gm;
 const block = (name: 'rules' | 'profile') =>
-  new RegExp(`^<!-- assistant:${name} -->\\n[\\s\\S]*?^<!-- /assistant:${name} -->\\n`, 'm');
+  new RegExp(`^<!-- vera:${name} -->\\n[\\s\\S]*?^<!-- /assistant:${name} -->\\n`, 'm');
 
 type Cached = { mtimeMs: number; size: number; text: string };
 const cache = new Map<string, Cached>();
@@ -62,7 +62,7 @@ export async function fillPersonRules(
   user: { id?: unknown; _id?: unknown } | null | undefined,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<string> {
-  if (!instructions.includes('<!-- assistant:')) {
+  if (!instructions.includes('<!-- vera:')) {
     return instructions;
   }
   let filled = instructions;
@@ -79,7 +79,7 @@ export async function fillPersonRules(
       if (text !== '') {
         filled = filled.replace(
           block(name),
-          () => `<!-- assistant:${name} -->\n${text}\n<!-- /assistant:${name} -->\n`,
+          () => `<!-- vera:${name} -->\n${text}\n<!-- /assistant:${name} -->\n`,
         );
       }
     };

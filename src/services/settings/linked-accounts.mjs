@@ -15,7 +15,7 @@
 // Telegram. telegram-mcp refuses to prompt over its transport, so the sign-in runs `sidecars/telegram/pair.py` in the install's idle `telegram-login` container (`docker exec -i`, through the settings guard), whose
 // whole interface is one JSON object per line on stdin and stdout, on the person's own session (`/app/data/<account>/telegram`). The phone number, the code and the two-step password go to that stdin and are
 // dropped: they are in no view, no log, no audit entry, no job. The API id and hash of the Telegram application (the installation's one, entered once by an administrator) are written to the two files
-// `hosted.apiIdFile` and `hosted.apiHashFile` name, which is what `assistant render` reads them from. The account's process (`sidecars/telegram/accounts.py`) starts on the session by itself.
+// `hosted.apiIdFile` and `hosted.apiHashFile` name, which is what `veractl render` reads them from. The account's process (`sidecars/telegram/accounts.py`) starts on the session by itself.
 //
 // Who may: a person links, links again and removes their own account and no one else's, whatever role anyone holds; adding one needs `connectors.add_supported`; saving the Telegram application is
 // `settings.write` and `credentials.write`. Seeing everyone's accounts, read only and with their owner, is `settings.read` (the Settings area's overview). One open flow per account: a person's own flow is theirs
@@ -41,7 +41,7 @@ const KEYS = "credentials.write";
 /** A flow is open for this long. */
 export const FLOW_TTL_MS = 10 * 60_000;
 const KEEP_MS = 15 * 60_000;
-const TELEGRAM_CONTAINERS = { server: "assistant-telegram-mcp", gate: "assistant-telegram-gate", login: "assistant-telegram-login" };
+const TELEGRAM_CONTAINERS = { server: "vera-telegram-mcp", gate: "vera-telegram-gate", login: "vera-telegram-login" };
 const QR_PNG = /^data:image\/png;base64,[A-Za-z0-9+/=]{16,200000}$/;
 const PAIR_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "sidecars", "telegram", "pair.py");
 const UNLINK_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "sidecars", "telegram", "unlink.py");
@@ -91,7 +91,7 @@ export function createLinkedAccounts({ audit, can, tenantNow, change, catalog = 
     const tenant = await tenantNow();
     if (tenant === null) {
       audit.record({ actor: caller, action, outcome: "denied", detail: { reason: "the configuration does not load" } });
-      throw fail("the current configuration does not load, so nobody can be checked against it; the operator can undo the last change with `assistant config undo`", "broken", 409);
+      throw fail("the current configuration does not load, so nobody can be checked against it; the operator can undo the last change with `veractl config undo`", "broken", 409);
     }
     return tenant;
   }
@@ -276,7 +276,7 @@ export function createLinkedAccounts({ audit, can, tenantNow, change, catalog = 
       return null;
     };
     try {
-      const init = await call({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "assistant-settings", version: "1" } } });
+      const init = await call({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "vera-settings", version: "1" } } });
       if (!init.response.ok) return null;
       const session = init.response.headers.get("mcp-session-id");
       const extra = session ? { "mcp-session-id": session, "mcp-protocol-version": "2025-06-18" } : {};

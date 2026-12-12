@@ -99,7 +99,7 @@ export function createBrowserGateRoute({
   listPages = defaultListPages,
   push = async () => ({ sent: 0 }),
   close = async () => ({ sent: 0 }),
-  from = () => "Assistant",
+  from = () => "Vera",
   log = () => {},
   now = Date.now,
   askMs = Number(process.env.BROWSER_ASK_MS ?? 6 * 60 * 60 * 1000),

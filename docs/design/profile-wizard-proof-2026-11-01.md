@@ -7,7 +7,7 @@ the head's own handoff and screen routes. The dind and everything in it was remo
 behaviour is in the component spec) and a real site's sign-in.
 
 ```
-[00:00] isolation proof 49669098: head assistant-librechat:src-1a4cb405c407, product iso-49669098, preset full, steps doctor,profile-wizard
+[00:00] isolation proof 49669098: head vera-librechat:src-1a4cb405c407, product iso-49669098, preset full, steps doctor,profile-wizard
 [06:24] == 4. install.sh from zero (preset full, memory off)
 [18:58] PASS doctor --compose
 [19:00]   made the profile wizard (a name alone: no sign-in yet, accounts [])

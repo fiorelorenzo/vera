@@ -2,7 +2,7 @@
 // the layout the head's deployment-skill loader and every coding agent already read,
 // `<tree>/<name>/SKILL.md` plus optional `references/*.md`.
 //
-//   shared/   procedures both the head (the assistant's voices) and a dispatched worker follow
+//   shared/   procedures both the head (Vera's voices) and a dispatched worker follow
 //   head/     procedures only the head's voices follow
 //   worker/   procedures only a dispatched coding-agent worker follows
 //

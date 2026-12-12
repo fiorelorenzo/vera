@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The head's calls to the escalation service for a dispatched run's Orca gate (LOR-598): resolve
  * one with an option the person tapped in the task panel, or fetch the single-use address of the

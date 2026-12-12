@@ -304,7 +304,7 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     skillsUrl: `http://127.0.0.1:${tenant.skills?.port ?? 8323}`,
     // Only read inside the `settings` block (`features.settings`, LOR-634): where the head reaches the Settings service.
     settingsUrl: settingsUrlFor(tenant),
-    // Only read inside the `subscriptionProxy` block: the subscription proxy's loopback address (`ASSISTANT_SUBSCRIPTION_PROXY_PORT`).
+    // Only read inside the `subscriptionProxy` block: the subscription proxy's loopback address (`VERA_SUBSCRIPTION_PROXY_PORT`).
     subscriptionProxyUrl: subscriptionProxyUrl(subscriptionProxyPort()),
     // Only read inside the `headAccess` block: `access-export.mjs`'s object, in single quotes like `TENANT_TEXTS` (an apostrophe is its `\u0027`).
     accessJson: `'${JSON.stringify(accessForHead(tenant) ?? {}).replaceAll("'", "\\u0027")}'`,

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// LOR-248/LOR-249: hand the screen from the assistant (or a worker) to the owner, inside the head, through
+// LOR-248/LOR-249: hand the screen from Vera (or a worker) to the owner, inside the head, through
 // a logged-in browser profile, rationed to one open handoff on the box at a time.
 //
 // The transport is the one this service uses for a worker's question: create a gate of
@@ -21,7 +21,7 @@
 // ration is enforced by one file, `current.json` under `~/.local/state/agent-handoff/`,
 // guarded by the same `flock` pattern `src/services/dispatch/dispatch.mjs` uses for its own
 // reservation: the check-and-write has to be atomic across every process on the box that can
-// ask (the dispatch-mcp server for the assistant, `worker-handoff.mjs` for a worker), not just
+// ask (the dispatch-mcp server for Vera, `worker-handoff.mjs` for a worker), not just
 // within one of them.
 //
 // A held lock is reclaimed two ways, both cheap to tell apart and both logged with which one
@@ -32,7 +32,7 @@
 //   - **owner gone**: `process.kill(record.pid, 0)` throws `ESRCH`. The process that asked for
 //     it died before it could close its own handoff: a worker's blocking CLI killed with its
 //     run, or `dispatch` service restarted mid-handoff (its own PID is what gets
-//     recorded for an assistant-originated request, so a restart changes it exactly the way a
+//     recorded for an vera-originated request, so a restart changes it exactly the way a
 //     killed worker process disappears).
 // Either way the record is marked, never deleted (`status` moves to `interrupted`/`expired`, the
 // `note` says why; `handoff-state.mjs` has the whole machine), the same reason `dispatch.mjs`
@@ -106,7 +106,7 @@ export function tenantLocale() {
   }
 }
 
-/** The title of a push this service sends (LOR-585): the tenant's persona name, `Assistant` in the
+/** The title of a push this service sends (LOR-585): the tenant's persona name, `Vera` in the
  * tenant's language when it has none, and the English word when the tenant cannot be loaded. */
 export function tenantPushTitle() {
   try {
@@ -353,7 +353,7 @@ export async function resumeAfterHandoff(
   { id, profile, requestedBy, conversationId, userId = null, answer = null, fallback = null },
   { listProfiles = () => browserProfiles.list(), getTenant = tenant, resume = null } = {},
 ) {
-  if (!conversationId || (requestedBy !== "assistant" && requestedBy !== "person")) return false;
+  if (!conversationId || (requestedBy !== "vera" && requestedBy !== "person")) return false;
   const { mount, label } = await profileMount(profile, { listProfiles, getTenant });
   if (requestedBy === "person" && !mount) return false;
   const ask = resume ?? (await import(pathToFileURL(LIBRECHAT_SAY).href)).resumeQuietly;
@@ -367,7 +367,7 @@ export async function resumeAfterHandoff(
  * The chat line for a handoff whose window ended with no answer (LOR-652). One the person started
  * from the browser panel (`requestedBy: "person"`) is worded for the panel: the profile's display
  * name, and nothing said about a requester staying blocked, because the person was the requester.
- * A handoff the assistant or a worker asked for keeps the wording that says whatever asked is blocked.
+ * A handoff Vera or a worker asked for keeps the wording that says whatever asked is blocked.
  * `deps` are test seams.
  */
 export async function expiredLine(
@@ -382,7 +382,7 @@ export async function expiredLine(
 // Polls the gate to resolution or expiry, then revokes the exposure and releases the lock
 // either way: "closed by the run rather than by him remembering" (LOR-248). Returned as a
 // promise a blocking caller (`worker-handoff.mjs`) awaits directly, and a non-blocking one (the
-// assistant's tool call) leaves running: the shape `escalation/server.mjs`'s `/browser-gate` route
+// Vera's tool call) leaves running: the shape `escalation/server.mjs`'s `/browser-gate` route
 // keeps for the same measured reason (an MCP client gives up on a held-open call long before six hours pass).
 async function pollAndClose({ id, profile, gateId, deadline, conversationId, requestedBy, userId = null }) {
   /** The record moved on without this poller: the person's own "I'm done" (`endHandoff`) resumes the conversation. */
@@ -422,10 +422,10 @@ async function pollAndClose({ id, profile, gateId, deadline, conversationId, req
       }
       updateCurrent(id, { status: "resumed", resolvedAt: new Date().toISOString(), note: mine.resolution ?? null });
       log(`handoff ${id} (${profile}) resumed: ${mine.resolution ?? "(no reply text)"}`);
-      // The assistant does not exist between turns: when it asked, or the person took control from a conversation that was
+      // Vera does not exist between turns: when it asked, or the person took control from a conversation that was
       // using this browser, that conversation's next turn is started (LOR-1154). A worker blocked on this handoff resumes by
       // itself. Only when the turn could not be started does the line tell the person to write.
-      const line = chatStrings(tenant().locale.default).handoffClosed(profile, mine.resolution, requestedBy === "assistant" || requestedBy === "person");
+      const line = chatStrings(tenant().locale.default).handoffClosed(profile, mine.resolution, requestedBy === "vera" || requestedBy === "person");
       if (await resumeAfterHandoff({ id, profile, requestedBy, conversationId, userId, answer: mine.resolution ?? null, fallback: line })) {
         return { resumed: true, reply: mine.resolution ?? null };
       }
@@ -449,7 +449,7 @@ async function pollAndClose({ id, profile, gateId, deadline, conversationId, req
 }
 
 /**
- * The callable entrance, for both the assistant and a worker. `profile` MUST be a name the
+ * The callable entrance, for both Vera and a worker. `profile` MUST be a name the
  * browser profiles adapter's own `list()` already reported; `reason` MUST say in one line
  * what it is for and what he is expected to do, or the request is refused before anything is
  * opened (LOR-249: "not worth sending" otherwise). `page`, when given, is the http(s) URL the
@@ -459,7 +459,7 @@ async function pollAndClose({ id, profile, gateId, deadline, conversationId, req
  * is posted (typically a couple of
  * seconds: one browser handoff plus three gate-broker round trips); `outcome` is the promise
  * for what happens once he answers or the window runs out, which the caller may `await` (a
- * worker, which has nothing better to do while blocked) or leave running (the assistant, whose
+ * worker, which has nothing better to do while blocked) or leave running (Vera, whose
  * tool call would otherwise sit on the same multi-minute hold `browser-gate.mjs` already
  * measured an MCP client refusing to wait for).
  */
@@ -525,7 +525,7 @@ export async function requestHandoff({
   const text = tenantText();
   try {
     const created = await gateBroker.create({
-      // A worker's handoff belongs to its run (the push opens it, the head answers it); the assistant's has no run.
+      // A worker's handoff belongs to its run (the push opens it, the head answers it); Vera's has no run.
       runId: String(requestedBy).startsWith("worker:") ? String(requestedBy).slice("worker:".length) : null,
       kind: "handoff",
       // A screen the person took from the panel themselves is already in front of them: no push to their devices (LOR-683 follow-up).
@@ -603,7 +603,7 @@ export function handoffPathFor(gate) {
 }
 
 /**
- * Closes the open handoff on the assistant's own say-so: he has told it in chat that he is done,
+ * Closes the open handoff on Vera's own say-so: he has told it in chat that he is done,
  * and the phone notification that would normally close it either has not been tapped or never
  * arrived. The browser panel's "I am done" closes through here too, with `requester: "person"`, and then only a handoff his own
  * tap opened. Only a handoff the `requester` asked for can be closed this way (a worker blocked on
@@ -619,12 +619,12 @@ export function handoffPathFor(gate) {
  * resolution nobody typed. Resolving the gate keeps it from sitting pending in the store forever; it
  * leaves the push in his notification centre, but the card behind it then says the question is answered.
  */
-export async function endHandoff({ profile = null, requester = "assistant", caller } = {}) {
+export async function endHandoff({ profile = null, requester = "vera", caller } = {}) {
   const cur = readCurrent();
   if (!cur || cur.status !== "open") return { closed: false, reason: tenantText().s.noneOpen };
   // Another person's handoff is answered as no handoff at all (LOR-637); no `caller` is the host itself.
   if (caller && !ownsRecord(tenant(), caller, cur.userId)) return { closed: false, reason: tenantText().s.noneOpen };
-  const by = requester === "person" ? "the person" : "the assistant";
+  const by = requester === "person" ? "the person" : "Vera";
   if (cur.requestedBy !== requester) {
     // The panel's person is told a fixed sentence: the raw requester (a worker's run id) and the deadline are not his to read.
     if (requester === "person") return { closed: false, reason: "this handoff was not started from the panel" };
@@ -684,7 +684,7 @@ export async function reapHandoff({ profiles = browserProfiles } = {}) {
   return { id: cur.id, profile: cur.profile, why, revoked: true };
 }
 
-/** For `assistant doctor`: the handoffs still holding the box's one slot, with how long. */
+/** For `veractl doctor`: the handoffs still holding the box's one slot, with how long. */
 export function listOpenHandoffs() {
   // An explicit list of fields: this is served unauthenticated on /health.
   return openHandoffs(readCurrent()).map(({ id, profile, reason, requestedBy, requestedAt, deadline, status }) => ({ id, profile, reason, requestedBy, requestedAt, deadline, status }));
