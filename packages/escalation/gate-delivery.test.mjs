@@ -60,9 +60,9 @@ test("a delivery pushes the plain question, a path of the app, the tag, and the 
   assert.deepEqual(d.recorded, [["LOR-1", "gate_1"]], "the run keeps the gate");
 });
 
-test("a run with no conversation opens /c/new with the task", async () => {
+test("a run with no conversation opens /c/new with the task, for what only its panel can show (a plan)", async () => {
   const d = delivery({ route: async () => ({ kind: "dispatch", run: "task-ab12", conversationId: null, headAnswerable: true }) });
-  await d.deliver({ id: "gate_2", runId: null, kind: "gate", question: "Ship it?" });
+  await d.deliver({ id: "gate_2", runId: null, kind: "plan", question: "A coding agent has a plan ready: split-the-parser." });
   assert.equal(d.sent[0].path, "/c/new?task=task-ab12");
   assert.equal(d.sent[0].tag, "run-task-ab12");
   assert.equal("conversationId" in d.sent[0], false);
@@ -191,8 +191,29 @@ test("routing: a plain gate with options on a dispatch run is head-answerable; a
   assert.equal((await row({ kind: "ask", question: "A coding agent asks: which store?", options: [] })).headAnswerable, true);
 });
 
+test("routing: a choice or a question in words of a run with no conversation is the question card's, not the panel's (LOR-1196)", async () => {
+  const runs = [{ identifier: "task-cli", waitingOn: { kind: "question" } }, { identifier: "LOR-9", waitingOn: { kind: "question" } }];
+  const route = routing({ runs, chat: { "LOR-9": "conv-1" } });
+  for (const g of [{ question: "Ship?", options: ["ship", "hold"] }, { question: "Which key?", options: [] }]) {
+    assert.equal((await route(gate("t8", { runId: "task-cli", ...g }))).headAnswerable, false, JSON.stringify(g));
+    assert.equal((await route(gate("t8", { runId: "LOR-9", ...g }))).headAnswerable, true, JSON.stringify(g));
+  }
+  // What only the panel can draw stays the panel's, wherever the run reports.
+  assert.equal((await route(gate("t9", { runId: "task-cli", kind: "plan", options: [] }))).headAnswerable, true);
+  assert.equal((await route(gate("t9", { runId: "task-cli", kind: "handoff", options: ["done"] }))).headAnswerable, true);
+});
+
+test("a gate of a run with no conversation is pushed to the question card, which is where the head lists it (LOR-1196)", async () => {
+  const route = routing({ runs: [{ identifier: "task-cli", waitingOn: { kind: "question" } }] });
+  const d = delivery({ route });
+  const out = await d.deliver(gate("k1", { runId: "task-cli", question: "Which key should I use?", options: [] }));
+  assert.equal(d.sent[0].path, "/c/new?ask=gate_k1");
+  assert.equal(d.sent[0].tag, "gate-gate_k1");
+  assert.equal(out.tag, "gate-gate_k1");
+});
+
 test("routing: an option-less gate is head-answerable when the run holds a question the head answers in words", async () => {
-  const route = routing({ runs: [{ identifier: "LOR-9", waitingOn: { kind: "question" } }] });
+  const route = routing({ runs: [{ identifier: "LOR-9", waitingOn: { kind: "question" } }], chat: { "LOR-9": "conv-1" } });
   assert.equal((await route(gate("t7", { runId: "LOR-9", question: "Free text?" }))).headAnswerable, true);
 });
 

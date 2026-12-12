@@ -11,6 +11,9 @@
 //     whether the head's task panel can answer it (`headAnswerable`, LOR-598);
 //   - the service's own: a gate with no run, or whose run this box no longer knows. It carries no
 //     conversation and is answered in the head's question card (`gate-delivery.mjs`, `head-ask-route.mjs`).
+//
+// A dispatch run's choice or question in words is answered in its task panel only when the run has a conversation (`headAnswerable`);
+// the question of a run with none is the question card's, like the service's own (LOR-1196).
 /**
  * @param {object} deps
  * @param {() => Array<{ identifier: string, waitingOn?: object }>} deps.dispatchRuns - dispatch.mjs's `listRuns`
@@ -29,7 +32,10 @@ export function createGateRouting({ dispatchRuns, chatTargetOf, userOf = () => n
   return async function route(gate) {
     const runs = dispatchRuns();
     // A plan and an agent's own question carry what the panel shows in the gate itself (LOR-1117): they are the panel's whenever the run holds them.
-    const headAnswerable = (run) => gate.kind === "plan" || gate.kind === "ask" || (["gate", "handoff"].includes(gate.kind) && (gate.options.length > 0 || run.waitingOn?.kind === "question"));
+    // A choice or a question in words is the panel's only when the run has a conversation to open it in: a run with none (started from the dispatch service,
+    // LOR-1196) has the question card, which is where its question is asked and answered.
+    const wordsOrOptions = (run) => gate.options.length > 0 || run.waitingOn?.kind === "question";
+    const headAnswerable = (run) => gate.kind === "plan" || gate.kind === "ask" || (gate.kind === "handoff" && wordsOrOptions(run)) || (gate.kind === "gate" && chatTargetOf(run.identifier) != null && wordsOrOptions(run));
     // The run's person, else (a gate with no run) the person the gate itself was made for.
     const owner = (run, held) => forUser({ kind: "dispatch", run: run.identifier, conversationId: chatTargetOf(run.identifier) ?? null, headAnswerable: headAnswerable(run), held }, userOf(run.identifier) ?? gate.userId);
 

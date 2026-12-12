@@ -849,7 +849,10 @@ page, not against another process of the same uid. What bounds a worker's text o
 is stored with every address stripped, a gate's kind is never read from its text (only the service's own handoff
 is a `handoff`), and "open" names only the profile of the open handoff that gate belongs to (`/head/gate/link`
 answers `{ profile }`, never an address, LOR-674). A gate that cannot go through the run's panel (a second open
-gate on a run, a record that failed, a password) is answered in the head's question card instead. A worker that stops
+gate on a run, a record that failed, a password, a run with no conversation) is answered in the head's question card instead. A run with no
+conversation has no chat to carry a question that sits only on its record, so its `worker-ask` opens the gate by itself: the question
+reaches the owner as a push, is answered in the card (the same claim set as the panel) and the answer is folded into the record like
+any gate's (a run started from the dispatch service asked for a key on 2026-12-09 and nothing could show it). A worker that stops
 waiting closes its gate and settles it (`by: "expired"`), and a run that is not live waits on nothing.
 
 **Where a tap lands, and no switch (LOR-673).** The head's own question and answer path is the only one, for every
@@ -859,7 +862,8 @@ tenant with `escalation`. A gate the run's task panel can answer (a plain choice
 question answers in words, or a worker's handoff) on a run is pushed as
 `{ conversationId, task: <identifier>, tag: run-<identifier> }` with no link: the tap opens
 `/c/<conversationId>?task=<identifier>` (`/c/new?task=<identifier>` for a run with no conversation) and the panel answers it.
-Any other gate (no run, a run whose record does not hold it, one the run's panel cannot answer) is answered in the head's
+Any other gate (no run, a run whose record does not hold it, one the run's panel cannot answer, and a choice or a
+question in words of a run with no conversation, LOR-1196) is answered in the head's
 question card, opened by `/c/new?ask=<gateId>`, and a password request in one step in the card opened by
 `/c/new?browser=<profile>&ask=<gateId>` (`/api/tenant/asks`, `head-ask-route.mjs`, the same key and signed identity). There is
 no decision page and no one-time link; the model's `list_runs` shows the gate a live run waits on. The escalation service
