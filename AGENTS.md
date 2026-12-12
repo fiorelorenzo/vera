@@ -671,7 +671,7 @@ execution by the fork (a call naming a tool the agent does not hold gets `Tool X
 
 **The isolated install proof is run by hand, not by CI** (LOR-769, LOR-1105). `deploy/install/isolation-proof.sh` starts `docker:dind` with no
 bind mount and an egress policy that allows the public internet only, runs `install.sh` in it from zero, then `doctor --compose`, a chat turn, a memory
-round trip through the gate, a browser handoff and a repo task, and fails on any refused connection (`docs/install.md`, "Proof"). The nightly's install lane
+round trip through the gate, a browser handoff and a repo task, and fails on any refused connection (`CONTRIBUTING.md`, "Proofs of the install path"). The nightly's install lane
 covers the install from the registry, so run this one before a change to the install path, to egress or to what an installation reaches. It takes the
 Docker-in-Docker lock the workflows use; any other proof of yours takes it too.
 

@@ -259,7 +259,7 @@ jobs:
       - name: Run the deterministic scenarios
         run: pnpm run eval:det
 
-  # The install proof from a registry (`docs/install.md`, "Proof of the install from a registry"): in a Docker-in-Docker host that starts empty, `install.sh --registry <prefix> --release
+  # The install proof from a registry (`CONTRIBUTING.md`, "Proofs of the install path"): in a Docker-in-Docker host that starts empty, `install.sh --registry <prefix> --release
   # <version>`, then doctor, a sign-in as the first administrator and a chat turn answered by a model double. It installs images that are already published, so it needs a release
   # in the registry (`release.yml` publishes one) and its version in the repository variable NIGHTLY_INSTALL_RELEASE; until the first release is published, the lane stays `off`.
   install:
