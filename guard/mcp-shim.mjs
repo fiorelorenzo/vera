@@ -294,7 +294,10 @@ const LIST_TIMEOUT_MS = Number(process.env.BROWSER_INTERNAL_LIST_TIMEOUT_MS ?? 5
 // service's origin; the service refuses a request that states an origin or the wrong Host, and the
 // claim key holds regardless, so this only closes the front door the model would try first.
 const SERVICE_PORTS = new Set([Number(new URL(GATE_URL).port)].filter((p) => Number.isInteger(p) && p > 0));
-const secretRequests = new Map(); // requestId -> { claimKey, pid, pageId }
+const secretRequests = new Map(); // requestId -> { claimKey, pid, pageId, origin, nonce, busy }
+const requesting = new Set(); // nonces of the requests being made right now
+// The nonces of this shim's own requests (being made, open) and holds: the records of its own that a sweep must leave in a page.
+const ownNonces = () => [...requesting, ...[...secretRequests.values()].map((r) => r.nonce), ...secretGuard.allHolds().map((h) => h.nonce)];
 
 // The shim's own words are written directly: they never carry the value, and a typed word that also
 // appears in them (a short common one) must not withhold them.
@@ -426,7 +429,7 @@ function sweepOrphans() {
     let skipped = 0;
     await Promise.all(targets.map(async (pid) => {
       try {
-        const swept = await inPage(sweepFn, undefined, pid, bound);
+        const swept = await inPage(sweepFn(ownNonces()), undefined, pid, bound);
         if (swept?.found) console.error(`[browser-guard] cleared ${swept.cleared} field(s) an earlier session left a typed password in (page ${pid ?? "selected"})`);
       } catch {
         skipped += 1; // a page that does not answer is skipped
@@ -450,14 +453,17 @@ async function syncPages() {
 
 async function secretRequest(id, args) {
   const provisional = `provisional-${randomBytes(16).toString("hex")}`;
+  const nonce = randomBytes(16).toString("hex");
+  requesting.add(nonce); // from this tick: a sweep that runs while the request is made leaves its record alone
   try {
-    return await secretRequestOpen(id, args, provisional);
+    return await secretRequestOpen(id, args, provisional, nonce);
   } finally {
+    requesting.delete(nonce);
     secretGuard.unpend(provisional); // whatever way out, including a throw: the marker never outlives the call
   }
 }
 
-async function secretRequestOpen(id, args, provisional) {
+async function secretRequestOpen(id, args, provisional, nonce) {
   const uid = typeof args?.uid === "string" ? args.uid.trim() : "";
   const label = typeof args?.label === "string" ? args.label.trim() : "";
   if (!uid || !label) return toolText(id, "request_secret needs a uid (the password input, from take_snapshot) and a label.", true);
@@ -468,7 +474,7 @@ async function secretRequestOpen(id, args, provisional) {
   // refused at the moment it is forwarded, one forwarded before it has already tainted the session,
   // and both are seen by the checks below. (Checking first and opening later left a window as long
   // as an await, and for a call waiting on the person's approval, as long as that.)
-  const nonce = randomBytes(16).toString("hex");
+  // (`nonce`, made by the caller, names the record this request leaves in the page.)
   secretGuard.pend(provisional);
   const fail = (text) => {
     secretGuard.unpend(provisional);
@@ -523,7 +529,7 @@ async function secretRequestOpen(id, args, provisional) {
   if (!answer?.ok) return fail(`Not asked: ${answer?.reason ?? "refused"}. Do not ask for the password in the chat.`);
   secretGuard.unpend(provisional);
   secretGuard.pend(answer.requestId);
-  secretRequests.set(answer.requestId, { claimKey, pid, pageId, origin, busy: false });
+  secretRequests.set(answer.requestId, { claimKey, pid, pageId, origin, nonce, busy: false });
   if (secretRequests.size > 50) {
     const oldest = [...secretRequests].find(([, r]) => !r.busy)?.[0];
     if (oldest !== undefined) {

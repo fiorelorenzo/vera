@@ -345,14 +345,30 @@ test("the sweep finds every record an earlier shim left, clears what it points a
   p.run(fillFn(other, ORIGIN, "another-secret"));
   // A page forging a record with a throwing getter and one with nothing in it.
   vm.runInContext(`Object.defineProperty(window, Symbol.for("vera.secret.forged"), { get() { throw new Error("no") }, configurable: true }); window[Symbol.for("vera.secret.empty")] = {}; window[Symbol.for("something.else")] = 1;`, p.ctx);
-  const r = p.run(sweepFn);
+  const r = p.run(sweepFn());
   assert.equal(r.found, 4, "ours, the second, the forged and the empty one; not the unrelated symbol");
   assert.equal(r.cleared, 2);
   assert.equal(p.pw.value, "");
   assert.equal(second.value, "");
   assert.equal(p.run(probeFn(NONCE)).code, "ELEMENT_GONE", "the records are deleted");
-  assert.deepEqual(p.run(sweepFn), { found: 0, cleared: 0 }, "everything of ours is gone, forged records included");
+  assert.deepEqual(p.run(sweepFn()), { found: 0, cleared: 0 }, "everything of ours is gone, forged records included");
   assert.equal(vm.runInContext("window[Symbol.for('something.else')]", p.ctx), 1, "a symbol that is not ours is not touched");
+});
+
+test("the sweep leaves the records the shim names as its own: an open request's field, and the value typed for it, are not taken", () => {
+  const p = page();
+  p.run(registerFn(NONCE), p.pw);
+  p.run(fillFn(NONCE, ORIGIN, "s3cret-value"));
+  const earlier = "b".repeat(32);
+  const second = p.other({ type: "password", _v: "" });
+  p.run(registerFn(earlier), second);
+  p.run(fillFn(earlier, ORIGIN, "another-secret"));
+  assert.deepEqual(p.run(sweepFn([NONCE])), { found: 1, cleared: 1 }, "only the record an earlier shim left");
+  assert.equal(p.pw.value, "s3cret-value");
+  assert.equal(second.value, "");
+  assert.equal(p.run(probeFn(NONCE)).code, "OK", "the shim's own record is still there");
+  assert.equal(p.run(probeFn(earlier)).code, "ELEMENT_GONE", "the other one is gone");
+  assert.deepEqual(p.run(sweepFn()), { found: 1, cleared: 1 }, "named no longer, it is an earlier shim's like any other");
 });
 
 test("script the model ran anywhere taints the session for good: closing the tab, or a navigation, clears nothing", () => {
