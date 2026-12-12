@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { createBroker, createBrokerHandler } from "./profile-broker.mjs";
 
-// A fake `BrowserProfiles` plus the two broker-only helpers `@assistant/harness-local/
-// browser-profiles.mjs` exports beside it: enough to prove the two behaviours LOR-395's own
+// A fake `BrowserProfiles` plus the two broker-only helpers `src/browsers/
+// profiles.mjs` exports beside it: enough to prove the two behaviours LOR-395's own
 // acceptance criteria name (started by us, stopped after the idle window) without a real
 // Chrome or a real 15-minute wait. `up`/`stop` mutate `up` on the fake registry entry, so
 // `list()` reflects whatever the broker itself last did, the same as the real CDP-backed

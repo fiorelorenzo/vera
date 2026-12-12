@@ -82,7 +82,7 @@ const log = (line) => process.stdout.write(`${new Date().toISOString()} ${line}\
  * Builds the broker's core logic against an injected `BrowserProfiles` (its `list`/`up`
  * methods only) plus the two broker-only helpers the harness adapter exports beside it
  * (`stop`, `isPinned`). Production wiring at the bottom of this file passes the real
- * `@assistant/harness-local` implementation; a test passes a fake to prove the idle-stop and
+ * `src/browsers` implementation; a test passes a fake to prove the idle-stop and
  * `startedByUs` behaviour without a real Chrome, and a fake `now` to skip the real 15-minute
  * wait.
  *

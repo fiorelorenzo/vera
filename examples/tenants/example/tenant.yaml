@@ -47,7 +47,7 @@ brand:
   # Named hues, resolved by `hue:` fields below, never a raw hex anywhere else in this file
   # or in the generator (`src/render/brand/avatar.mjs`). Every entry needs a light pair
   # (`fg`/`bg`/`ring`) and a dark pair (`dark.fg`/`dark.bg`/`dark.ring`); `fg` on `bg` must
-  # measure at least 4.5:1 (`packages/core/brand/contrast.test.mjs`).
+  # measure at least 4.5:1 (`src/render/brand-contrast.test.mjs`).
   palette:
     graphite:
       fg: "#1f2328"
