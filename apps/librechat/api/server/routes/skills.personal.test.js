@@ -470,9 +470,7 @@ describe('personal skills over the skills service’s library (LOR-920)', () => 
 
   const writes = () => fetchMock.mock.calls.filter(([, init]) => init.method === 'PUT');
   const claimsOf = (init) =>
-    JSON.parse(
-      Buffer.from(init.headers['x-vera-identity'].split('.')[1], 'base64url').toString(),
-    );
+    JSON.parse(Buffer.from(init.headers['x-vera-identity'].split('.')[1], 'base64url').toString());
 
   it('creates a skill in the library as the signed-in person, for every voice, and writes nothing to the database', async () => {
     as('wren');

@@ -46,11 +46,7 @@ describe('fetchChoices', () => {
     spy.mockRejectedValueOnce(new Error('timeout'));
     expect(await fetchChoices(SAM)).toBeNull();
     expect(await fetchChoices(null)).toBeNull();
-    for (const name of [
-      'TENANT_SETTINGS_URL',
-      'TENANT_SETTINGS_API_KEY',
-      'VERA_IDENTITY_KEY',
-    ]) {
+    for (const name of ['TENANT_SETTINGS_URL', 'TENANT_SETTINGS_API_KEY', 'VERA_IDENTITY_KEY']) {
       const before = process.env[name];
       process.env[name] = '';
       spy.mockClear();

@@ -117,9 +117,7 @@ describe('per-person MCP placeholders (the api half)', () => {
   it('sends the call unidentified, never as someone else, with no key or an unusable session', () => {
     expect(resolveTenantPlaceholders('{{VERA_IDENTITY:dispatch}}', undefined)).toBe('');
     expect(resolveTenantPlaceholders('{{VERA_IDENTITY:dispatch}}', { id: ADA.id })).toBe('');
-    expect(resolveTenantPlaceholders('{{VERA_IDENTITY:dispatch}}', { email: ADA.email })).toBe(
-      '',
-    );
+    expect(resolveTenantPlaceholders('{{VERA_IDENTITY:dispatch}}', { email: ADA.email })).toBe('');
     env({ VERA_IDENTITY_KEY: undefined });
     expect(resolveTenantPlaceholders('{{VERA_IDENTITY:dispatch}}', ADA)).toBe('');
     env({ VERA_IDENTITY_KEY: 'short' });

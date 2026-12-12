@@ -159,8 +159,7 @@ export default function Features(p: AreaProps) {
   const isOn = (id: string) => currentValue(p.state.config, p.staged, ['features', id]) === true;
   const name = (id: string) => localize(`com_tenant_settings_feat_${id}` as TranslationKeys);
   const others = Object.entries(nodes).filter(
-    ([id, node]) =>
-      !KNOWN.has(id) && node['x-vera']?.editable !== false && node.type === 'boolean',
+    ([id, node]) => !KNOWN.has(id) && node['x-vera']?.editable !== false && node.type === 'boolean',
   );
 
   return (

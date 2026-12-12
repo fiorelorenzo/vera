@@ -251,9 +251,7 @@ describe('the GitHub app: created', () => {
   it('links to install it on another account and says an organisation owner has to approve it there', async () => {
     area(github());
     const link = await screen.findByRole('link', { name: /Install it on another account/ });
-    expect(link.getAttribute('href')).toBe(
-      'https://github.com/apps/acme-vera/installations/new',
-    );
+    expect(link.getAttribute('href')).toBe('https://github.com/apps/acme-vera/installations/new');
     expect(
       screen.getByText(/an owner of it has to approve the installation on GitHub/),
     ).toBeTruthy();
