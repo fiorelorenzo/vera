@@ -452,7 +452,7 @@ test("defaultOutDir is keyed by the requested tenant id, under ~/.local/state/ve
 
 /** Answers `initialize` unconditionally, and `tools/call` with `isError: true` unless the
  * Authorization header is exactly `expectedAuth`: a healthy banner and a real
- * call that only a right credential passes). */
+ * call that only a right credential passes. */
 function startFakeMcpServer(expectedAuth) {
   return new Promise((resolve) => {
     const server = createServer((req, res) => {
