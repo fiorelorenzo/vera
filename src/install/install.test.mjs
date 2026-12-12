@@ -23,7 +23,7 @@ test("everything of a box is under its root, home included, so a mount of the ad
 test("install.env keeps what the box has, takes what this run gave, and never writes an empty value", () => {
   const text = installEnvText({ VERA_REGISTRY: "r.example/team", DOCKER_GID: "999" }, { VERA_SERVICES_IMAGE: "s:1", DOCKER_GID: "998", VERA_WORKER_IMAGE: undefined, VERA_PROXY_IMAGE: "" });
   assert.match(text, /^# Written by/);
-  assert.deepEqual(text.split("\n").filter((l) => l && !l.startsWith("#")), ["VERA_REGISTRY=r.example/team", "VERA_SERVICES_IMAGE=s:1", "DOCKER_GID=998"]);
+  assert.deepEqual(text.split("\n").filter((l) => l && !l.startsWith("#")), ["DOCKER_GID=998", "VERA_REGISTRY=r.example/team", "VERA_SERVICES_IMAGE=s:1"]);
   assert.ok(!/~|\$HOME/.test(text), "no home shorthand: systemd and docker env files do not expand it");
 });
 

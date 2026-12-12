@@ -352,7 +352,7 @@ test("a lowercase or otherwise differently spelt twin of a checked key is refuse
   assert.match(refused((b) => { b.HostConfig[`${LONG_S}ecurityOpt`] = []; }), /which the daemon reads as one|not spelt/, "the long s folds to s");
   assert.match(refused((b) => { b.HostConfig[`Binds`] = b.HostConfig.Binds; b.HostConfig[`BINDS`] = ["/:/h"]; }), /which the daemon reads as one/);
   assert.match(refused((b) => { b.image = "alpine"; }), /which the daemon reads as one/, "a top-level twin");
-  assert.match(refused((b) => { b.Labels["com.vera.browser"] = "false"; }), /which the daemon reads as one/, "a map's keys fold too");
+  assert.match(refused((b) => { b.Labels["COM.vera.browser"] = "false"; }), /which the daemon reads as one/, "a map's keys fold too");
   assert.match(refused((b) => { b.hostconfig = { Privileged: true }; }), /which the daemon reads as one/);
   // A key that is not spelt as the allowlist spells it is refused even with no twin.
   assert.match(refused((b) => { delete b.HostConfig.CapDrop; b.HostConfig.capdrop = ["ALL"]; }), /not spelt/);

@@ -48,7 +48,7 @@ test("only names this product gives a copy are written, listed or removed", asyn
   mkdirSync(join(dir, "vera-vera-20261103T030000Z.asbk.d"));
   assert.deepEqual((await d.list()).map((c) => c.name), ["vera-vera-20261102T030000Z.asbk", NAME], "newest first");
   await d.remove(["keep-me.txt", "../keep-me.txt", NAME]);
-  assert.deepEqual(readdirSync(dir).sort(), ["vera-vera-20261102T030000Z.asbk", "vera-vera-20261103T030000Z.asbk.d", "keep-me.txt"]);
+  assert.deepEqual(readdirSync(dir).sort(), ["keep-me.txt", "vera-vera-20261102T030000Z.asbk", "vera-vera-20261103T030000Z.asbk.d"]);
 });
 
 test("a service that sees only its own home writes a directory outside it through a container, never into its own filesystem", async () => {

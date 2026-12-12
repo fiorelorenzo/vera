@@ -43,7 +43,7 @@ test("loadInstallEnv reads KEY=value lines, expands a leading ~, never overwrite
   withInstallEnv('# comment\nexport VERA_CLIENTS_DIR=~/creds\nVERA_DATA="/srv/data"\nOMP_AUTH_GATEWAY_URL=http://192.0.2.1:4000\nALREADY=file\nnot a line\n', (home) => {
     const env = { ALREADY: "env" };
     const set = loadInstallEnv(env, home);
-    assert.deepEqual(set.sort(), ["VERA_CLIENTS_DIR", "VERA_DATA", "OMP_AUTH_GATEWAY_URL"]);
+    assert.deepEqual(set.sort(), ["OMP_AUTH_GATEWAY_URL", "VERA_CLIENTS_DIR", "VERA_DATA"]);
     assert.equal(env.VERA_CLIENTS_DIR, `${home}/creds`);
     assert.equal(env.VERA_DATA, "/srv/data");
     assert.equal(env.ALREADY, "env");

@@ -35,7 +35,7 @@ test("the sidecar is created on the route-out network, joined to the internal on
   assert.ok(!calls.some((c) => c.args.join(" ").includes("tttt") || c.args.join(" ").includes(KEY)), "no secret is an argument");
   assert.equal(calls[0].env.VERA_EGRESS_PROXY_TOKEN, "t".repeat(48));
   assert.equal(calls[0].env.VERA_EGRESS_KEY, KEY);
-  assert.deepEqual(Object.keys(calls[0].env).sort(), ["VERA_EGRESS_KEY", "VERA_EGRESS_PROXY_TOKEN", "DOCKER_HOST", "PATH"], "the docker CLI is given the daemon, a PATH and the two secrets, not the service's environment");
+  assert.deepEqual(Object.keys(calls[0].env).sort(), ["DOCKER_HOST", "PATH", "VERA_EGRESS_KEY", "VERA_EGRESS_PROXY_TOKEN"], "the docker CLI is given the daemon, a PATH and the two secrets, not the service's environment");
   await made.stop();
   assert.deepEqual(calls.at(-1).args, ["rm", "-f", made.name]);
 });
