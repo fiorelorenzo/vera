@@ -6,7 +6,7 @@ OpenWA gives a person's own WhatsApp account to their voices as an MCP server: o
 
 | | |
 | --- | --- |
-| Compose service | `openwa` (container `vera-openwa`, profile `openwa`), the pinned image `ghcr.io/rmyndharis/openwa` (MIT) |
+| Compose service | `openwa` (container `vera-openwa`, profile `openwa`), the pinned image of [OpenWA](https://github.com/rmyndharis/OpenWA) 0.34.0 (MIT), `ghcr.io/rmyndharis/openwa` |
 | Port | `127.0.0.1:2785`, and its own `POST /mcp` is the MCP endpoint (`MCP_ENABLED=true`); the head reaches it on loopback |
 | Sidecar files | `sidecars/openwa/openwa.env.example` is the shape of `<state>/openwa.env` |
 | State | the named volume `librechat_openwa-data` (Chromium profile and SQLite): each person's linked device. It is the account: not in the install's data directory and not covered by its backup |
