@@ -1,12 +1,12 @@
-# browser-container
+# The browser container
 
-A client voice's Chrome, in a hardened container of its own (LOR-529). It is `src/browsers`, turned on by `features.browser` in
+A voice's Chrome, in a hardened container of its own. It is `src/browsers`, turned on by `features.browser` in
 `tenant.yaml` with the `containerBrowser` block below; `for-tenant.mjs` builds one tenant's profiles, and a tenant with the feature off has none (every call answers `NotEnabled`).
 
 Why it exists. A browser on the machine underneath would be signed in as a real identity on a
 loopback CDP port that has no authentication and is shared with whatever else runs there. The
 container gives a voice a browser that is its own: its own profile volume, its own
-bearer, its own resource limits, and a reset that actually empties it. It is the only browser the product has (LOR-1126).
+bearer, its own resource limits, and a reset that actually empties it. It is the only browser the product has.
 
 ## Shape
 
@@ -26,17 +26,17 @@ LibreChat (host network)
 HTTP face the container publishes. It exposes `POST /mcp`, `POST /cdp` and `POST /screen` and the screen's `GET /websockify` upgrade (bearer required for all four; `/cdp` carries the cookie import's two
 commands, the window fit's three and the two that close a Google sign-in's tabs, "Profiles made from Settings"; "The screen a person takes over") and three
 one unauthenticated path, `GET /health` (200 once Chrome answers, nothing else in the body). `GET /json/version` and `GET /json/list` (the open pages' urls and titles, no websocket urls)
-need the bearer too since LOR-777, and their callers send it: the shim from its mount's `BROWSER_TOKEN`, and the escalation service, the browser broker and the live reader from the bearer
+need the bearer too, and their callers send it: the shim from its mount's `BROWSER_TOKEN`, and the escalation service, the browser broker and the live reader from the bearer
 they derive for the port (`authorizationForPort`). Raw CDP, `/json/new` and `/json/close` are not reachable from outside the container: a CDP socket is full control of the browser and has
 no authentication of its own.
 
 The guard shim, the broker and the escalation gate are the ones already documented in
 `docs/servers/browser.md`; this adds a transport under them and changes none of their logic.
-Whether a mutating call's confirmation can reach the owner's phone is the escalation service's
+Whether a mutating call's confirmation can reach the person's phone is the escalation service's
 own substrate, per box, not this harness's (see `writeTools` in `docs/tenants.md` for a tenant
 that needs a gate of its own).
 The broker's idle sweep stops an instance after 15 idle minutes like any other profile, and its
-`up` is a `docker run`/`docker start` (about 1.2 to 2.3 s measured on this box).
+`up` is a `docker run`/`docker start` (a second or two).
 
 One broker policy does not apply: the page cap (`BROWSER_BROKER_PAGE_CAP`) and the idle sweep's
 page reaping close tabs through CDP's `GET /json/close/<id>`, which the front deliberately does not
@@ -44,6 +44,10 @@ serve, so for a container profile those calls 404 and the broker swallows them. 
 by the container's `--memory` limit instead, and the idle stop removes every tab by stopping the
 whole container. A bearer-authenticated close path would need the broker to hold a token, which it
 does not today.
+
+## Where it runs
+
+One container per profile, named `<prefix><tenant>--<voice>` (prefix `vera-browser-`), started and listed by the `browser-broker` service through `docker-guard` (`src/services/browser-broker/`), with the profile's loopback port from `containerBrowser.voices.<profile>.port`. The image (`deploy/browser-container/`) holds Chrome for Testing, `chrome-devtools-mcp`, an X display for the screen handoff and `front.mjs`. Code: `src/browsers/`. State: two named volumes per profile (profile and workspace), and the tenant's master secret from which each profile's bearer is derived. It is given only its own profile volume, a bearer, and an egress sidecar that decides where it can connect; it never sees another profile, a credential of the installation or the Docker socket.
 
 ## What the container is
 
@@ -62,8 +66,7 @@ or voice name, so two different pairs cannot name one container), with:
 | `--runtime runsc` (when `containerBrowser.runtime` names it) | optional gVisor between Chrome and the host kernel; a daemon-level install, so unset by default |
 
 Chrome's own sandbox is off (`--no-sandbox`, `deploy/browser-container/entrypoint.mjs`): it needs
-user namespaces, which a container with every capability dropped is refused. Measured on this
-box with the same flags: `FATAL: No usable sandbox!` and an abort. The container is the
+user namespaces, which a container with every capability dropped is refused. With the same flags Chrome aborts with `FATAL: No usable sandbox!`. The container is the
 sandbox, which is why the table above is not optional. This is isolation against a compromised
 renderer reaching the host or a sibling instance, not against a hostile tenant on a shared
 kernel; `runsc` is the step up for that.
@@ -77,7 +80,7 @@ Every container, network and volume carries the label `com.vera.browser=true`. S
 reset refuse anything without it, and `up` refuses to adopt a container with the right name
 that this product did not make.
 
-## Egress: default deny, at the network (LOR-544)
+## Egress: default deny, at the network
 
 `containerBrowser.voices.<name>.egress` lists the hosts that voice's browser may reach, and
 nothing else is reachable (unless it says `public`, below). It is enforced by the network, not by a setting the browser could
@@ -86,7 +89,7 @@ process that ignores the proxy variables and opens a raw socket is not stopped b
 
 ```yaml
 voices:
-  acme:
+  client:
     port: 9412
     egress:
       - app.example.com        # exact host, ports 80 and 443
@@ -111,12 +114,12 @@ which pipes it to the browser's front, so the browser container publishes nothin
 
 Why this and not iptables/nftables rules in `DOCKER-USER`: those need root on the host, and a rule
 set the product installs is state outside the repo that nobody audits. An internal network and a
-container are created by the same unprivileged `docker` call (this box's user is in the `docker`
+container are created by the same unprivileged `docker` call (the installing user is in the `docker`
 group, no sudo), and the daemon enforces the network for every container on it.
 
-### `egress: public`: any public site (LOR-768)
+### `egress: public`: any public site
 
-A browser that has to go anywhere (a person's own signed-in profiles on a devbox reach any site, and a voice that replaces one must not be narrower than what it replaces)
+A browser that has to go anywhere (a person's own signed-in profile, which reaches any site)
 says so in the tenant file, by the word instead of a list:
 
 ```yaml
@@ -145,7 +148,7 @@ Nothing else changes: the browser is still on the internal network, and the side
 - Any port. The allowlist's 80-and-443 rule is for a list; a browser that goes anywhere meets sites on other ports, and Chrome refuses its own set of unsafe ones.
 
 What `public` costs, plainly: the browser can send whatever it holds (a page it is signed in to, a file it was given) to any public host, so a page that talks the model into it is an
-exfiltration path that a list would have narrowed. Use it where the browser is the person's own and was never narrower (a profile that replaces a devbox's signed-in Chrome), and
+exfiltration path that a list would have narrowed. Use it where the browser is the person's own and was never narrower (a person's own signed-in profile), and
 keep a list for a client voice. The value is `public` or a list, never both; any other word fails the tenant file when it loads, and a sidecar given another mode refuses to start.
 
 What it does not do, plainly:
@@ -159,8 +162,8 @@ What it does not do, plainly:
 - The sidecar is on the default bridge, so it can reach whatever a bridge container can; the
   private-range refusal above is what keeps a listed name from being turned toward the host's
   own services.
-- It is a rootful-daemon arrangement on this box. A rootless daemon's internal networks work the
-  same way (they are a daemon feature), but that was not measured.
+- The rootful-daemon arrangement is the tested one. A rootless daemon's internal networks should work the
+  same way (they are a daemon feature).
 - The browser's own background requests (Chrome's update and account services) hit the proxy and
   are refused, and show in the sidecar's log as `deny host=...`.
 
@@ -203,16 +206,16 @@ containerBrowser:
   pidsLimit: 512                    # default
   cpus: 2                           # optional
   voices:
-    acme:                           # a voice of the tenant, or the profile a browser mount drives
+    client:                         # a voice of the tenant, or the profile a browser mount drives
       port: 9412                    # host loopback port, fixed: the mount names it
       egress:                       # default deny: only these hosts are reachable
         - app.example.com
 
 credentials:
-  BROWSER_ACME_TOKEN: browser-acme.token   # written by `veractl browser token`
+  BROWSER_CLIENT_TOKEN: browser-client.token   # written by `veractl browser token`
 
 servers:
-  - name: browser-acme
+  - name: browser-client
     transport:
       kind: stdio
       command: node
@@ -224,21 +227,20 @@ servers:
         - --browserUrl
         - http://127.0.0.1:9412
       env:
-        BROWSER_TOKEN: BROWSER_ACME_TOKEN
+        BROWSER_TOKEN: BROWSER_CLIENT_TOKEN
     auth:
       kind: none
     chatMenu: false
     timeout: 120000
-    identity: acme
+    identity: client
 ```
 
 A key of `containerBrowser.voices` is the browser's profile name: the profile volume, the bearer, the screen handoff, the browser panel and
 `list_browser_profiles` all use it. It is a voice's id, or the profile a browser mount of the tenant drives (its `identity`, or the `<profile>`
-of a mount named `browser-<profile>`), so the owner's own browser can be called `personal` while the voice that drives it is `chat` (LOR-914).
+of a mount named `browser-<profile>`), so a person's own browser can be called `personal` while the voice that drives it is `chat`.
 A name that is neither does not load. And a browser mount whose `--browserUrl` is one of these ports must drive that same profile, or the
-tenant does not load, naming the mount, the port and both profiles: a mount whose `identity` says `vortexlabs` on the `vortex` browser's port
-browses fine and then finds no profile when it hands the screen to a person, which is how the owner's installation lost a handoff before
-this check existed.
+tenant does not load, naming the mount, the port and both profiles: a mount whose `identity` names a different profile from the browser on its port
+browses fine and then finds no profile when it hands the screen to a person.
 
 Renaming a browser of an existing installation is a new browser: its volumes, containers and bearer are named after it, so the cookies stay in
 the old name's volumes until they are copied. Stop the old browser, make the new profile volume and workspace volume with the harness's labels
@@ -246,14 +248,14 @@ the old name's volumes until they are copied. Stop the old browser, make the new
 write the new bearer (`veractl browser token --tenant <id> --voice <new name>`) and its `credentials:` line, then `veractl up`. The old
 volumes are left for the operator to delete. `up` starts again every service that reads the `containerBrowser` block when it started (the browser broker and
 its guard, the live browser reader, escalation, dispatch, the Settings service and its guard) and no other: each carries a digest of that block and of its credential
-copies as the label `com.vera.inputs`, so a changed block makes compose recreate exactly those, and no `docker restart` by hand is needed (LOR-917).
+copies as the label `com.vera.inputs`, so a changed block makes compose recreate exactly those, and no `docker restart` by hand is needed.
 
 `features.browser` gives a tenant its browsers and nothing else: it does not delegate unless `features.dispatch` is on too. The
 neutral prompt applies, never the corpus. A login wall on a container voice is solved by a person taking the screen ("The screen a person takes over", below).
 
 The `browser-broker` service carries `VERA_TENANT` and resolves its profiles through `browserLifecycleFor(tenant)`, which drives the containers.
 
-## The screen a person takes over (LOR-764)
+## The screen a person takes over
 
 The container's Chrome is headed. `entrypoint.mjs` starts an Xtigervnc (the X display and a VNC server in one, 1280x800, no password, listening on the container's own
 loopback), an openbox on it (so a window can be maximised to the display), and Chrome on that display with its debugging port on the container's loopback as before.
@@ -265,14 +267,14 @@ What leaves the container is the front's one published port, as before. Two thin
 - `POST /screen` (bearer): `{"action":"open","url":"https://..."}` opens the screen (and, for an http(s) page, a new tab on it), `close` shuts it and cuts every socket at once,
   `status` says whether it is open and how many are watching, and `xrandr` runs one of the six calls the full-screen fit makes (a listing, `--newmode`, `--addmode`,
   `--output --mode`, `--delmode`, `--rmmode`; anything else is a 403). A screen nobody closes shuts itself after an hour, always after the handoff's own deadline.
-- `GET /websockify` (a WebSocket upgrade, the profile's bearer required since LOR-777: the screen is the whole browser, so until then anything that reached the port while a handoff held the screen could type into it): the display's RFB stream as binary WebSocket messages, the framing noVNC expects. Refused unless a handoff opened the
+- `GET /websockify` (a WebSocket upgrade, the profile's bearer required: the screen is the whole browser, so anything that reached the port while a handoff held the screen could otherwise type into it): the display's RFB stream as binary WebSocket messages, the framing noVNC expects. Refused unless a handoff opened the
   screen, refused from the container's own loopback (that is where Chrome and anything a page makes it do live; the only legitimate peer is the egress sidecar, which
   connects from the internal network), and at most three at once.
 
 On the host, `harness-container` implements the two interface methods and one lever beside them:
 
 - `handoff({ profile, url })` opens the screen of a running profile and answers `http://127.0.0.1:<the profile's published port>/websockify`. The escalation service keeps
-  only that port, as it does the websockify port of a devbox handoff, and bridges the head to it exactly as it does there (`screen-route.mjs`: the shared key, the person's
+  only that port, and bridges the head to it (`screen-route.mjs`: the shared key, the person's
   signed identity, the record that must still be open, every socket cut within two seconds of the record closing), sending the profile's own bearer on the upstream request
   (`screenHeaders`, derived from the master secret it holds). No link is minted and no port is published beyond the
   one every container profile already has. A profile that is not running has no screen to hand over: starting it is the broker's (it alone is behind the Docker guard),
@@ -280,9 +282,8 @@ On the host, `harness-container` implements the two interface methods and one le
 - `handoffEnd({ profile })` shuts the screen. A browser that is not running has none open and is not an error; a refusal leaves the handoff open for the reaper.
 - `isPinned({ name })` asks `status`: a profile whose screen is open or watched is pinned, so the idle sweep does not stop the browser under a person, and a cookie import
   keeps off it.
-- `screenDriver(name)` is what the full-screen fit uses (`src/services/escalation/screen-fit.mjs`, LOR-756): `xrandr` and a CDP session whose `send` carries the three window
-  commands, both through the front with the profile's bearer. The fit's record on disk says `remote`, so a restart of the escalation service restores a container's display
-  as it does a devbox one; a browser that has stopped answers like a display that is gone, and the record is dropped.
+- `screenDriver(name)` is what the full-screen fit uses (`src/services/escalation/screen-fit.mjs`): `xrandr` and a CDP session whose `send` carries the three window
+  commands, both through the front with the profile's bearer. The fit's record on disk says `remote`, so a restart of the escalation service restores a container's display; a browser that has stopped answers like a display that is gone, and the record is dropped.
 
 Neither the escalation service nor the dispatch service holds the Docker socket for this: they hold the tenant's master secret (`containerBrowser.secretFile`, mounted
 into both by the compose render) and derive the profile's bearer from it, like the broker and Settings do. No Docker request is new, so `docker-guard` is unchanged: the
@@ -296,7 +297,7 @@ person's close, never by a reaper that looked up a PID in the wrong namespace.
 The cost is that the browser is headed: an Xtigervnc, openbox and a headed Chrome take more memory than a headless one (the default `memory: 2g` still holds), and a
 browser image built before this change has no screen: `handoff` then says to rebuild it.
 
-## Profiles made from Settings (LOR-765)
+## Profiles made from Settings
 
 The Browsers area of Settings works on these containers: a person makes a profile and imports a cookie export into it
 (`docs/servers/settings.md`, "Browser profiles and cookie import"). The profiles of the tenant file (`containerBrowser.voices`) are the operator's; one made
@@ -323,7 +324,7 @@ containerBrowser:
   server do not, so they cannot read the volume labels themselves. Where the daemon cannot be asked they ask the broker, which answers `GET /made` on the address
   `BROWSER_BROKER_URL` already names for `POST /ensure` (`{ "profiles": [{ "name", "port", "purpose" }] }`, read fresh from the labels; a daemon the broker cannot read is a
   502, never an empty list). A handoff, its end, the full-screen fit and the profile list then find a made profile as they find a voice's; a name nobody made is
-  still refused by name, and when neither the daemon nor the broker can be asked the refusal says so. A process that reaches the daemon (a devbox, Settings, the
+  still refused by name, and when neither the daemon nor the broker can be asked the refusal says so. A process that reaches the daemon (Settings, the
   broker itself) never asks the broker. Who may use a made profile is in Settings' record of it (`<state>/settings/browser-profiles.json`), which on the compose profile the dispatch, escalation and
   browser-live services read from the Settings directory mounted read-only at `/run/vera/settings` (`BROWSER_PROFILE_RECORDS_FILE`): the services' home is not the administrator's, so without
   the mount a made profile would be nobody's to use, and a handoff on it would read as not open.
@@ -342,8 +343,8 @@ containerBrowser:
   with `ProfileBusyError`.
 - **`POST /cdp`** on the front (`deploy/browser-container/front.mjs`) needs the same bearer as `/mcp` and carries `Storage.setCookies` and `Storage.getCookies`, and
   the three window commands the full-screen fit makes (`Target.getTargets`, `Browser.getWindowForTarget`, `Browser.setWindowBounds`), and the two that close the tabs a
-  Google sign-in left (`Target.closeTarget`, and `Target.createTarget` for the blank tab that keeps the browser's last window open, LOR-1134), and nothing else (`readSession` asks
-  `Storage.getCookies` and `Target.getTargets` every minute while a profile runs, to work out what it is signed in to: names, domains and expiry, never a value, LOR-775; `closePages` asks
+  Google sign-in left (`Target.closeTarget`, and `Target.createTarget` for the blank tab that keeps the browser's last window open), and nothing else (`readSession` asks
+  `Storage.getCookies` and `Target.getTargets` every minute while a profile runs, to work out what it is signed in to: names, domains and expiry, never a value; `closePages` asks
   `Target.getTargets` and closes only the tabs whose address carries the ended sign-in's `state`, `src/agents/page-close.mjs`, and starts nothing in a browser that is not running): any other
   method is a 403, so this is not a way to the rest of the protocol. Its body may be 4 MiB (a cookie export is larger than an MCP call).
   A browser image built before this change has no such path and answers 404: `importCookies` then says to rebuild the image (`docker build`, below) and import
@@ -355,7 +356,7 @@ containerBrowser:
 - **Reset.** `veractl browser reset --tenant <id> --voice <profile>` removes the instance and empties the profile: the profile volume is deleted and made again with
   the same labels, so the profile is still there, signed out. Without `--voice`, reset and token cover the tenant file's voices only.
 - **What reaches Docker.** The Settings service makes the volume and, for an import, starts the instance with the same code the broker runs, through `docker-guard-settings`
-  (`docs/install.md`, "What holds the Docker socket"), which judges those calls by the same browser policy as the broker's guard and refuses a container, volume or network of another tenant.
+  (`docs/architecture.md`, "What holds the Docker socket"), which judges those calls by the same browser policy as the broker's guard and refuses a container, volume or network of another tenant.
   The broker reaches Docker only through `docker-guard`, and for these profiles the guard allows two more things and nothing
   else: a volume list filtered by this harness's labels and this tenant (`GET /volumes?filters=` with `com.vera.browser=true` and
   `com.vera.browser.tenant=<id>`, and nothing else in the filter; a bare list of every volume on the machine is refused), and a profile volume carrying the
@@ -366,7 +367,7 @@ containerBrowser:
 
 What this does not do. It does not prove a site considers the profile signed in (the import claims the cookies are in the store, nothing more). It writes a mount only when a person gives the profile voices (above). Removing a profile is Settings' `remove` (`DELETE /v1/browsers/:name`, above); `reset` empties one and keeps it.
 
-## The raw debugging door (LOR-932)
+## The raw debugging door
 
 `/cdp-raw` on the front's published port is Chrome's own DevTools surface for a person's coding agents (the head's machine relay and the broker's `/raw/<profile>` reach it; nothing else is meant to):
 
@@ -379,9 +380,9 @@ It is full control of the browser, which is why it is held to the bearer and why
 
 ## Chrome's store of secrets
 
-Chrome starts with `--password-store=basic` (`deploy/browser-container/entrypoint.mjs`): cookies and passwords copied from a devbox profile were encrypted with the basic store (a fixed key, no keyring), and a Chrome that looks for a desktop keyring in a container finds none and cannot read them. The image's Chrome is Chrome for Testing 158.0.8127.36, the devbox's version: a profile written by a newer Chrome cannot be opened by an older one.
+Chrome starts with `--password-store=basic` (`deploy/browser-container/entrypoint.mjs`): cookies and passwords imported from another profile were encrypted with the basic store (a fixed key, no keyring), and a Chrome that looks for a desktop keyring in a container finds none and cannot read them. The image's Chrome is Chrome for Testing 158.0.8127.36: a profile written by a newer Chrome cannot be opened by an older one.
 
-## Isolation between people (LOR-777)
+## Isolation between people
 
 One person's browser must not be reachable from another person's agents at the browser itself, not only through the app (`src/services/browser-broker/profile-access.mjs` decides what the head
 shows; it cannot decide who opens a TCP connection to a port). What the container harness gives, and what was checked:
@@ -392,16 +393,15 @@ shows; it cannot decide who opens a TCP connection to a port). What the containe
   live reader) each get their own read-only copy, the Settings service reads the whole root (it is the administrator's side), and no agent container gets any of it. A coding agent's container gets only the worktree, its repository's git directory, what the run staged and its own login directory, over a network of its
   own, with the environment the run names (`agent-container.mjs`); the agents' Docker guard refuses a bind outside the dispatch roots; and a tenant file that names a browser's bearer
   or the master in `containerHarness.workerEnv` does not load (`compose-profile.mjs`).
-- **The front's doors.** Everything that can change the browser needs the bearer: `/mcp`, `/cdp`, `/screen`, and the screen's WebSocket, which until LOR-777 took none (the screen is the
-  whole browser: while a handoff held it open, anything that reached the port could type into it). Chrome's own debugging port is never published, and `/json/new`, `/json/close` and
-  the CDP socket are not served at all. Only `/health` takes no bearer: a process that can open a TCP connection to the port learns that the browser is up and nothing else (the open pages and the version
-  were open until the second part of LOR-777).
+- **The front's doors.** Everything that can change the browser needs the bearer: `/mcp`, `/cdp`, `/screen`, and the screen's WebSocket, which are all bearer-checked (the screen is the
+  whole browser: while a handoff held it open, anything that reached the port could otherwise type into it). Chrome's own debugging port is never published, and `/json/new`, `/json/close` and
+  the CDP socket are not served at all. Only `/health` takes no bearer: a process that can open a TCP connection to the port learns that the browser is up and nothing else.
 - **A worker cannot open the connection.** The front is published on `127.0.0.1:<port>` of the host by the egress sidecar, and a worker runs on the agents' internal network (`vera-agent-runs`, whose only way out is its run's egress proxy; the route-out bridge is `vera-agents`,
   172.30.5.0/24), a bridge of its own: not the host's loopback, and not the default bridge the sidecars sit on (Docker keeps bridge networks apart).
-- **Proved, 2026-11-01** (`deploy/install/browser-isolation-proof.sh`): two people's browsers started by this harness in a throwaway
+- **The isolation proof** (`deploy/install/browser-isolation-proof.sh`) starts two people's browsers in a throwaway
   Docker-in-Docker, memory off, the second person's screen held open by a handoff, and three workers of the first person, made with a worker's confinement, on the agents' network, on
-  the default bridge and on the host's network, given the second person's port, the first person's own bearer and the master secret. The first could not connect to anything; the other two
-  got a 404 for `/json/new`, `/json/close` and the CDP socket and a 401 for every call to `/mcp`, `/cdp`, `/screen` and `/websockify`; no page was opened in the second person's browser
+  the default bridge and on the host's network, given the second person's port, the first person's own bearer and the master secret. The first cannot connect to anything; the other two
+  get a 404 for `/json/new`, `/json/close` and the CDP socket and a 401 for every call to `/mcp`, `/cdp`, `/screen` and `/websockify`; no page is opened in the second person's browser
   and no cookie planted.
 
 What this does not do. A process that holds a person's own bearer is that person's, wherever it runs: the bearer is the whole credential, so a worker must never be given one (a run is given
@@ -442,28 +442,19 @@ with no cookies, no logins, no history. Without `--voice` it covers every browse
 The workspace volume is kept (the line OpenBot's `reset` draws). An instance that never started
 reports "was absent" instead of failing.
 
-## What was measured (2026-10-05, this box, Docker 29.5.3, rootful)
+## What to check on a new build
 
-- Build: Chrome 154.0.8037.92, `chrome-devtools-mcp` 1.10.1, 30 tools listed through `/mcp` (the image carries Chrome 158.0.8127.36 since LOR-932).
-- `up` from nothing 2.3 s, from a stopped container 1.1 to 1.4 s.
-- `docker inspect` of a started instance: `CapDrop=[ALL]`, `SecurityOpt=[no-new-privileges:true]`,
-  `ReadonlyRootfs=true`, `PidsLimit=512`, `Memory=2147483648`, port binding
-  `127.0.0.1:<port>`, user `browser`; `ss` shows the listener on `127.0.0.1` only.
-- A cookie written with `document.cookie` survives a `stop` and `up` (the profile volume), and
-  is gone after `veractl browser reset` and the next `up`.
-- Egress, from inside a running instance whose list was `[example.com]`: `node net.connect` to
-  `1.1.1.1:443` fails `ENETUNREACH`; `bash /dev/tcp` to example.com's own address and to `1.1.1.1`
-  both fail "Network is unreachable"; a DNS lookup of example.com fails `EAI_AGAIN` while the
-  sidecar's name resolves; a raw `CONNECT` to the sidecar returns `200 Connection Established` for
-  example.com:443 and `403` for example.org:443, example.com:22 and an address literal; through
-  MCP, `navigate_page` to `https://example.com` returns the "Example Domain" snapshot and to
-  `https://example.org` fails `net::ERR_TUNNEL_CONNECTION_FAILED`, and a `fetch` from the page to
-  it fails. After adding example.org to the list and one `up`, that navigation succeeds.
-- A bug the measurement found: SIGTERM exits Chrome without flushing its cookie store, so a
-  login made seconds before a stop was lost. The entrypoint now stops through CDP
-  `Browser.close` and waits for Chrome.
+- The image carries Chrome for Testing 158.0.8127.36 and `chrome-devtools-mcp` 1.10.1, with 30 tools listed through `/mcp`.
+- `docker inspect` of a started instance shows `CapDrop=[ALL]`, `SecurityOpt=[no-new-privileges:true]`, `ReadonlyRootfs=true`, `PidsLimit=512`, `Memory=2147483648`, the port bound to `127.0.0.1:<port>` and user `browser`; `ss` shows the listener on `127.0.0.1` only.
+- A cookie written with `document.cookie` survives a `stop` and `up` (the profile volume) and is gone after `veractl browser reset` and the next `up`.
+- Egress, from inside a running instance whose list is `[example.com]`: `node net.connect` to `1.1.1.1:443` fails `ENETUNREACH`; a DNS lookup of example.com fails `EAI_AGAIN` while the sidecar's name resolves; a raw `CONNECT` to the sidecar returns `200 Connection Established` for example.com:443 and `403` for example.org:443, example.com:22 and an address literal; through MCP, `navigate_page` to `https://example.com` returns the page and to `https://example.org` fails `net::ERR_TUNNEL_CONNECTION_FAILED`.
+- The entrypoint stops Chrome through CDP `Browser.close` and waits, because SIGTERM exits Chrome without flushing its cookie store and a login made seconds before a stop would be lost.
 
 ## Not here
 
-Replacing the owner's real signed-in profiles; removing a profile from Settings; a
+Replacing a person's real signed-in profiles; removing a profile from Settings; a
 seccomp profile that would let Chrome's own sandbox run; anything the allowlist cannot see inside a tunnel.
+
+## Checking it
+
+`veractl doctor` shows `service vera-browser-broker` and `service vera-docker-guard`. A profile's own state is `GET /health` on its published port (200 once Chrome answers) and the broker's `/state`. `veractl browser reset` empties a profile, and `veractl browser token` writes a mount's bearer.

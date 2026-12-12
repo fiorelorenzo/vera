@@ -1,30 +1,30 @@
-# watch
+# Watch
 
-Watch a web page or a price and get one phone notification per change (LOR-551). A standalone
-streamable-HTTP MCP server on `127.0.0.1:8324` (`WATCH_PORT` or `--port`) with its own loop that
-runs the checks; it is not part of the head's scheduler, so a watch keeps running while the api
-container is down and costs no model call.
+Watch reads a web page on a schedule and sends one phone notification when it changes, contains a phrase or shows a price under a threshold. It is a standalone streamable-HTTP MCP server with its own loop that runs the checks. It is not part of the head's scheduler, so a watch keeps running while the head is down, and a check costs no model call.
 
-**Wiring (LOR-560).** `features.watch` (default off) renders `watch` service
-(the `watch` compose service): the server on the loopback port of the tenant's
-`watch` server entry, its bearer in the file `WATCH_API_KEY` names, alerts posted as the tenant's
-one inbox user, state under `~/.local/state/vera/<tenant>/watch`. The tenant file refuses to
-load when the flag is on without the `WATCH_API_KEY` credential, without a `watch` server entry
-(`http://127.0.0.1:<port>/mcp`, header auth on `WATCH_API_KEY`, healthcheck `watch_list`), or with
-several inbox users (the alert token reaches one phone). A voice can mount `watch` only while the
-flag is on. `veractl doctor` shows the service's container and the `watch` server row, a real
-`tools/call` of `watch_list` with the bearer from that file. The port 8324 collides with nothing
-in `docs/` or the other services (dispatch 8319, websearch 8320, escalation 8321, broker 8322,
-skills 8323); a tenant picks another by changing the URL, and the service follows it.
+## Where it runs
 
-The entries (the same lines for a real tenant are the last section of this page):
+| | |
+| --- | --- |
+| Compose service | `watch` (container `vera-watch`, profile `watch`), on `features.watch` (default off) |
+| Code | `src/services/watch/` (`server.mjs`, `engine.mjs`, `store.mjs`, `tools.mjs`, `fetch-page.mjs`, `failure.mjs`) |
+| Port | 8324 on `127.0.0.1` (`WATCH_PORT` or `--port`; changing the URL of the `watch` server entry moves the service) |
+| State | `watch.json` in `VERA_STATE_DIR`, 0600, replaced atomically |
+| Auth | bearer from `WATCH_TOKEN_FILE`, else the file the `WATCH_API_KEY` credential names; created 0600 at first start, never printed |
+| Loop | wakes every 30 s (`WATCH_TICK_MS`) |
+
+## What it is given, and what it never sees
+
+It gets the tenant (to resolve each person's inbox sender and the tenant's `locale`), the identity key, and the push keys, and posts each alert as the person who owns the watch. It reads only the pages a person's watches name, through the web reader's address policy (below). It never sees a conversation, a credential of the person or any other service's state, and an alert never quotes the page.
+
+## Configuration in `tenant.yaml`
 
 ```yaml
+features:
+  routineNotify: true
+  watch: true
 credentials:
   WATCH_API_KEY: watch.token
-```
-
-```yaml
 servers:
   - name: watch
     transport:
@@ -44,18 +44,26 @@ servers:
     writeTools:
       - create
       - delete
+voices:
+  - id: chat
+    servers:
+      - watch
 ```
 
-`writeTools` is `create` and `delete`: the head drops a leading `<server>_` from a tool's name
-before it builds the key the approval card is matched against (`create_mcp_watch`,
-`stripServerNamePrefix` in the fork's `librechat-data-provider`), the same way dispatch's own
-entries are `issue` and `repo_task`. The unprefixed names are the canonical spelling, and
-`features.watch` refuses a `watch` entry whose `writeTools` lacks either one;
-`render-librechat.test.mjs` derives the keys from the tool names the real server advertises.
-Both tools make the box fetch, or stop fetching, URLs on the owner's
-behalf, so both ask; the other four do not. The six tools cost about 1,570 budget tokens as
-deferred tools (estimated with `tool-cost.mjs`'s own estimator against the running server), none
-of them eager, so they add nothing to `chat`'s ceiling until a call loads them.
+The tenant file refuses to load when `features.watch` is on without the `WATCH_API_KEY` credential, without a `watch` server entry (`http://127.0.0.1:<port>/mcp`, header auth on that credential, `watch_list` healthcheck) or without any `inbox.senders` (the alert needs a sender to post as). A voice can mount `watch` only while the flag is on. `features.routineNotify` is the notifier of `docs/scheduling.md`.
+
+`writeTools` is `create` and `delete`: the head drops a leading `<server>_` from a tool name before it builds the key the approval card is matched against (`create_mcp_watch`), and `features.watch` refuses a `watch` entry whose `writeTools` lacks either one. Both tools make the box fetch, or stop fetching, URLs on a person's behalf, so both ask; the other four do not. The six tools cost about 1,570 budget tokens as deferred tools, none of them eager.
+
+Put the token in place first, because `veractl render` reads every credential file and the server only creates its own after it starts:
+
+```
+umask 077; openssl rand -hex 32 > <clients dir>/<tenant id>/watch.token
+veractl up --tenant <tenant id>
+```
+
+## Checking it
+
+`veractl doctor` shows `service vera-watch` (running) and `server watch`, a real `watch_list` call with the bearer from that file.
 
 ## Tools
 
@@ -66,18 +74,15 @@ of them eager, so they add nothing to `chat`'s ceiling until a call loads them.
 | `watch_check_now` | one check immediately, once a minute per watch at most |
 | `watch_pause`, `watch_resume`, `watch_delete` | control; resuming clears a failure pause |
 
-At most 20 watches can be active at once (the cap OpenBot gives routines) and 100 can exist. A
+At most 20 watches can be active at once and 100 can exist, per person. A
 watch is a persistent outbound GET to a host a model chose, so it is rate limited: the interval
-floor is 15 minutes (OpenBot's routine floor; OpenMuse allows 1, deliberately not copied), two
+floor is 15 minutes, two
 scheduled checks of one host are at least 5 minutes apart whatever the watches (a due watch waits
 for the next 30 s pass), `watch_check_now` is once a minute per watch, and a second active watch
 with the same URL and rule is refused. A voice that mounts
-these tools can create standing outbound traffic, so mount them on the owner's voice only.
+these tools can create standing outbound traffic, so mount them only on voices whose people may do that.
 
 ## Semantics
-
-Modelled on OpenMuse's monitors (`apps/server/src/engine/service.ts`, `observe` and the failure
-branch), re-implemented here.
 
 - `change`: the first look is only a baseline. Every later different text alerts, once; the text
   is whitespace-normalised first, so reflowing is not a change. A page that goes A, B, A alerts
@@ -93,17 +98,17 @@ branch), re-implemented here.
   by another number (`Sleeps 4 € 1299`) is read as belonging to the second, unless it is written
   with decimals, so `20 € 15 €` loses the 20. Alerts on the false to true edge, like `contains`.
 - Failure: the check backs off 2, 4, 8, 16, 32 minutes (capped at 60) and the watch pauses at the
-  fifth failure in a row. Unlike OpenMuse, which alerts at each retry, a failing watch alerts at
+  fifth failure in a row. A failing watch alerts at
   the start of a streak and when it pauses (the same "say it once" rule as
   `docs/scheduling.md`).
 - An alert states the rule that matched (the page changed, the phrase, the parsed price) and
-  names the URL the owner gave, never the post-redirect one, and never quotes the page: it is posted
+  names the URL the person gave, never the post-redirect one, and never quotes the page: it is posted
   as an assistant message, and page text, headers and redirect targets are untrusted. A failure is
   reduced to a fixed sentence (HTTP status, blocked address, timeout, not a text page, too many
   redirects, network error) in the alert and in `watch_list`, so no server-supplied substring
-  travels with it. The alert text is the tenant's `locale` (`chatStrings(locale).watch`, LOR-567;
+  travels with it. The alert text is the tenant's `locale` (`chatStrings(locale).watch`;
   the service passes `--tenant`, English without one); `watch_list` keeps the English sentence.
-- Delivery: an alert is stored on the watch until `librechat-say.mjs` accepts it, so a refused
+- Delivery: an alert is stored on the watch until `src/services/dispatch/librechat-say.mjs` accepts it, so a refused
   send is retried on the next pass and never re-reads the page. Alerts land in the latest
   conversation and push to the phone.
 - Overdue after downtime: one check runs, not one per missed interval.
@@ -111,8 +116,8 @@ branch), re-implemented here.
 ## Reading pages
 
 `fetch-page.mjs` exports `fetchPage(url) -> { url, text }`, the only place the engine touches the
-web, and it delegates to the web reader's own fetch (`src/services/websearch/web-fetch.mjs`,
-LOR-523). A watch is therefore held to the same policy as `web_fetch`: http(s) only, public
+web, and it delegates to the web reader's own fetch (`src/services/websearch/web-fetch.mjs`).
+A watch is therefore held to the same policy as `web_fetch`: http(s) only, public
 addresses only (judged on the address the socket connects to, including hex-mapped IPv6, NAT64
 and 6to4 forms), every redirect hop judged again, no cookies or credentials, 15 s timeout, 2 MiB
 cap, text-like content types only. There is no second guard in this package.
@@ -125,13 +130,9 @@ as their static HTML only. `fetchPage(url, opts)` passes the reader's test hooks
 
 ## Operating
 
-State: `watch.json` in `VERA_STATE_DIR` (default `~/.local/state/vera/watch`), 0600,
-replaced atomically. Bearer: `WATCH_TOKEN_FILE`, else the file the tenant's `WATCH_API_KEY` credential names (under
-`<clients dir>/<tenant>/`), created 0600 on first start, never printed.
-The loop wakes every 30 s (`WATCH_TICK_MS`). In any proof run set `LIBRECHAT_INBOX_URL` and
-`LIBRECHAT_PUSH_FILE` to throwaway values, both, or the alert reaches the live inbox and phone.
+In any test run, set `LIBRECHAT_INBOX_URL` and `LIBRECHAT_PUSH_FILE` to throwaway values, both, or an alert reaches the live inbox and phone.
 
-## Several users (LOR-637)
+## Several users
 
 A watch belongs to the user who created it: `/mcp` reads the signed identity (`x-vera-identity`,
 audience `watch`; the bearer is unchanged and still required) and every `watch_*` tool shows and touches only the caller's
@@ -141,34 +142,3 @@ users, and the limits (20 active, 100 stored) count per user. An alert is posted
 users carries no user and is the owner's. A call with no identity, or a forged one, is refused. With one user nothing is
 stamped, nothing is filtered and the service keeps pinning the one sender's token file (`LIBRECHAT_INBOX_TOKEN_FILE`); with
 several users it leaves that variable empty and `say` resolves each recipient's sender from the tenant.
-
-## Enabling it on a tenant
-
-Nothing here is enabled until the tenant's own `tenant.yaml` (a separate repository) says so. The
-owner adds these lines to it (`features.routineNotify` is the
-notifier of `docs/scheduling.md`, same two-step):
-
-```yaml
-features:
-  routineNotify: true
-  watch: true
-credentials:
-  WATCH_API_KEY: watch.token
-servers:
-  # the `watch` entry above, with writeTools create and delete
-voices:
-  - id: chat
-    servers:
-      - watch          # appended to chat's list
-    deny:
-      watch: []
-```
-
-then, on the box (the token first, because `render` reads every credential file and the server
-only creates its own after it starts):
-
-```
-umask 077; openssl rand -hex 32 > <clients dir>/homebase/watch.token
-node src/cli/bin/veractl.mjs up --tenant homebase
-node src/cli/bin/veractl.mjs up --tenant homebase
-```
