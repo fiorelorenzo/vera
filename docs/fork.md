@@ -236,7 +236,7 @@ veractl up --tenant <id>      # node src/cli/bin/veractl.mjs up --tenant <id>
 
 **The nightly `image` lane builds the same image, and `boot` and `det` refuse a base built from another tree** (`tools/ci-boot.mjs`, `assertBaseMatchesSource`): they read `git rev-parse HEAD:apps/librechat`, look up `vera-librechat:src-<tree12>` and compare its revision label with the full hash. A base built for another tree, or by a plain `docker build` with no label, fails with both trees named. Pass `--base <image>` to `ci-boot.mjs`, `run-det.mjs` or `build.mjs` to use a different one; the label check still holds.
 
-**A shallow checkout cannot date the source.** The tag's time is the last commit that changed `apps/librechat`, which a checkout of depth one does not have: the `image` job tags only `src-<tree12>` (`--no-release-tag`), and `release.yml` checks out the full history before it derives a release tag.
+**A shallow checkout cannot date the source.** The tag's time is the last commit that changed `apps/librechat`, which a checkout of depth one does not have: the nightly `image` lane tags only `src-<tree12>` (`--no-release-tag`), and `release.yml` checks out the full history before it derives a release tag.
 
 `npm ci` plus `npm run frontend` inside the image take a few minutes and produce an image of about 4.4 GB; the frontend build alone outside the container takes about half a minute. Upstream's `NODE_MAX_OLD_SPACE_SIZE=6144` fits.
 
