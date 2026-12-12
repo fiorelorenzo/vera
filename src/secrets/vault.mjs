@@ -145,11 +145,14 @@ export function loadVaultKey({ env = process.env, create = false } = {}) {
   });
 }
 
-/** Encrypts `value` for one credential under `key`. Returns the one-line v2 envelope, which names the key. */
-export function seal(value, { key, aad }) {
+/**
+ * Encrypts `value` under `key`. Returns the one-line v2 envelope, which names the key. `maxBytes` is the most a value may be: a credential a person types is capped at
+ * `MAX_CREDENTIAL_BYTES` (the default); a document the product writes itself, whose size follows what the installation holds (the secret index), passes its own bound.
+ */
+export function seal(value, { key, aad, maxBytes = MAX_CREDENTIAL_BYTES }) {
   const bytes = Buffer.from(String(value), "utf8");
   if (bytes.length === 0) throw new Error("vault: an empty credential cannot be sealed");
-  if (bytes.length > MAX_CREDENTIAL_BYTES) throw new Error(`vault: a credential is at most ${MAX_CREDENTIAL_BYTES} bytes`);
+  if (bytes.length > maxBytes) throw new Error(`vault: a ${maxBytes === MAX_CREDENTIAL_BYTES ? "credential" : "sealed document"} is at most ${maxBytes} bytes`);
   const iv = randomBytes(IV_BYTES);
   const cipher = createCipheriv("aes-256-gcm", key, iv);
   cipher.setAAD(Buffer.from(aad, "utf8"));
