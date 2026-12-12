@@ -14,9 +14,12 @@ updates:
       actions:
         patterns: ['*']
 
-  # The root lockfile (`pnpm-lock.yaml`, read through the `npm` ecosystem).
+  # The root lockfile (`pnpm-lock.yaml`, read through the `npm` ecosystem). A package the pins manifest owns (`deploy/pins/manifest.json`) is bumped by
+  # `deploy/pins/bump.mjs` after its notes are read, never here: `@copilotkit/aimock` is pinned exactly because its outbound code was read.
   - package-ecosystem: npm
     directory: /
+    ignore:
+      - dependency-name: '@copilotkit/aimock'
     schedule:
       interval: weekly
       day: monday
