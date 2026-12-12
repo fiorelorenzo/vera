@@ -109,8 +109,7 @@ export function parseArgs(argv) {
 // Registry conventions LOR-415: the fork's base image publishes as `<registry>/librechat:<base tag>`
 // and a tenant's overlay as `<registry>/vera-<tenant>`, both private (a package created by a
 // workflow on a private repo starts private). `<registry>` is an install setting, never a constant
-// of this repo: `--registry`, else `VERA_REGISTRY` (which is what `.github/workflows/images.yml`
-// sets), else nothing, and a push with nothing is refused. `--base`/`--push-repo` redirect either
+// of this repo: `--registry`, else `VERA_REGISTRY`, else nothing, and a push with nothing is refused. `--base`/`--push-repo` redirect either
 // side, and a `localhost:` registry is exactly how a push gets exercised without an account.
 
 /** The registry prefix a push publishes under: `--registry`, else `VERA_REGISTRY`, no trailing
