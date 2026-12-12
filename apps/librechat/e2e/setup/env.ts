@@ -49,19 +49,9 @@ export function getE2EServerAddress(baseURL = getE2EBaseURL()) {
   return { host, port };
 }
 
-/**
- * A shard of the mock suite (`deploy/fork/e2e-shards.mjs`) is one whole stack of its own, started beside the others on
- * one box, so every file it writes carries its number: `E2E_SHARD=2` gives `specs/.test-results.s2`, `storageState.s2.json`.
- * Shard 0, or none, is the plain run and keeps the plain names.
- */
-export function getShardSuffix(): string {
-  const shard = Number(process.env.E2E_SHARD || 0);
-  return shard > 0 ? `.s${shard}` : '';
-}
-
 /** Where a run's artifacts, its runtime env and its model-replay ledger go. */
 export function getResultsDir(): string {
-  return path.resolve(__dirname, `../specs/.test-results${getShardSuffix()}`);
+  return path.resolve(__dirname, '../specs/.test-results');
 }
 
 export function getRuntimeEnvPath() {

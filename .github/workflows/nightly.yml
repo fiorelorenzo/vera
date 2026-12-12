@@ -1,0 +1,343 @@
+name: Nightly
+
+# Everything a pull request does not wait for (`ci.yml`) runs here, once a night on the default branch and on a manual run. Each lane is switched on or off in the list below, and
+# nowhere else: a lane that is `off` is skipped, and the report below does not count it.
+#
+#   fork-lint     ESLint over the whole fork (a pull request lints the files it changed)
+#   fork-jest     every jest spec of the fork's seven workspaces, upstream's included, in shards
+#   e2e           every spec of the fork's mock Playwright suite, upstream's included, in eight shards
+#   image         the fork's base image built from this commit, then `boot` (the overlay that ships, booted with every surface requested) and `det` (the deterministic scenarios)
+#   install       the install proof from the registry (`deploy/install/registry-proof.sh`)
+#
+# A night that fails opens an issue naming the test (`deploy/ci/nightly-report.mjs`), or adds to the one that is open. A test that passed only on a retry does not fail the night it
+# happens on: the mock suite retries a failing test twice, and a test that needed a retry on three of the last fourteen nights fails the night. Jest has no retries here.
+
+on:
+  schedule:
+    - cron: '17 1 * * *'
+  workflow_dispatch:
+
+env:
+  # One lane per line: `<lane> on|off`. Everything after a `#` is ignored.
+  LANES: |
+    fork-lint   on
+    fork-jest   on
+    e2e         on
+    image       on
+    install     off   # needs a release already published to the registry (`install-images.yml`): set the repository variable NIGHTLY_INSTALL_RELEASE to its version, then switch on
+
+concurrency:
+  # A night never cancels another run and never waits for one.
+  group: nightly-${{ github.run_id }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  lanes:
+    name: lanes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      on: ${{ steps.list.outputs.on }}
+    steps:
+      - id: list
+        run: |
+          set -euo pipefail
+          rows=$(printf '%s\n' "$LANES" | sed 's/#.*//' | awk 'NF')
+          bad=$(awk 'NF != 2 || ($2 != "on" && $2 != "off")' <<<"$rows")
+          [ -z "$bad" ] || { echo "LANES lines must read '<lane> on|off':"; echo "$bad"; exit 1; }
+          on=$(awk '$2 == "on" { print $1 }' <<<"$rows" | jq -R . | jq -sc .)
+          echo "lanes on: $on"
+          echo "on=$on" >> "$GITHUB_OUTPUT"
+
+  fork-lint:
+    name: fork lint
+    needs: lanes
+    if: contains(fromJSON(needs.lanes.outputs.on), 'fork-lint')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apps/librechat
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: apps/librechat/.nvmrc
+          cache: npm
+          cache-dependency-path: apps/librechat/package-lock.json
+
+      - run: npm ci --no-audit --no-fund
+
+      # The lint needs what the build produces.
+      - run: npm run build:packages
+
+      - run: npx eslint --pass-on-unpruned-suppressions .
+
+  # Every spec of every workspace. Three workspaces take 10 to 15 minutes (`packages/api`, `api`, `client`), so those are split with jest's own `--shard`; the small workspaces
+  # share one job. A worker holds about 1 GB and the VM has 16 GB: four workers, one workspace after the other.
+  fork-jest:
+    name: fork jest ${{ matrix.name }}
+    needs: lanes
+    if: contains(fromJSON(needs.lanes.outputs.on), 'fork-jest')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      # A shard's failure must not hide another's.
+      fail-fast: false
+      matrix:
+        include:
+          - { name: api 1/2, workspaces: api, shard: 1/2 }
+          - { name: api 2/2, workspaces: api, shard: 2/2 }
+          - { name: client 1/2, workspaces: client, shard: 1/2 }
+          - { name: client 2/2, workspaces: client, shard: 2/2 }
+          - { name: packages/api 1/2, workspaces: packages/api, shard: 1/2 }
+          - { name: packages/api 2/2, workspaces: packages/api, shard: 2/2 }
+          - { name: the small packages, workspaces: packages/chat packages/client packages/data-provider packages/data-schemas, shard: '' }
+    defaults:
+      run:
+        working-directory: apps/librechat
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: apps/librechat/.nvmrc
+          cache: npm
+          cache-dependency-path: apps/librechat/package-lock.json
+
+      - run: npm ci --no-audit --no-fund
+
+      # The specs load the built packages.
+      - run: npm run build:packages
+
+      # `--json --outputFile` is what `nightly-report.mjs` reads to name a failing test. The api workspace's setup file calls `jest.setTimeout`, which wins over `--testTimeout`, so it reads
+      # `JEST_TEST_TIMEOUT_MS`. Never `--runInBand`: a suite that leaves a timer open would keep jest's own process alive after every spec passed.
+      - name: Jest
+        env:
+          JEST_TEST_TIMEOUT_MS: '120000'
+          WORKSPACES: ${{ matrix.workspaces }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/jest"
+          failed=""
+          for ws in $WORKSPACES; do
+            echo "=== jest in $ws"
+            args=(--passWithNoTests --coverage=false --maxWorkers=4 --testTimeout=120000 --workerIdleMemoryLimit=1GB --json "--outputFile=$RUNNER_TEMP/jest/${ws//\//-}.json")
+            [ -z "$SHARD" ] || args+=("--shard=$SHARD")
+            (cd "$ws" && npm run test:ci -- "${args[@]}") || failed="$failed $ws"
+          done
+          [ -z "$failed" ] || { echo "jest failed in:$failed"; exit 1; }
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jest-results-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/jest
+          retention-days: 30
+          if-no-files-found: ignore
+
+  # The fork's mock e2e suite (LOR-796): `apps/librechat/e2e/specs/mock`, the head booted in-process with a fake model, a throwaway in-memory Mongo and the suite's own fixture
+  # servers, driven by a real Chromium. The suite sets its agents up the way the head does (a voice, not the Agent Builder) and decides an approval in the composer's review
+  # (`docs/fork.md`, LOR-581). One stack runs one spec at a time, so the suite is split with Playwright's own `--shard`, each on a VM of its own with its own stack: the ports below are
+  # the same in every shard because no two shards share a machine. `CI` is set by the runner, which gives the suite its two retries and `forbidOnly`; `E2E_ALLOW_RETRIED_PASS`
+  # lets a retried pass stay green for the night (the report counts them).
+  e2e:
+    name: fork mock e2e suite, shard ${{ matrix.shard }} of ${{ strategy.job-total }}
+    needs: lanes
+    if: contains(fromJSON(needs.lanes.outputs.on), 'e2e')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    defaults:
+      run:
+        working-directory: apps/librechat
+    env:
+      E2E_ALLOW_RETRIED_PASS: '1'
+      E2E_BASE_URL: http://localhost:3394
+      E2E_MCP_HTTP_PORT: 18965
+      E2E_MCP_DYNAMIC_PORT: 18966
+      E2E_MCP_OAUTH_PORT: 18967
+      E2E_CODE_API_PORT: 18990
+      E2E_RAG_API_PORT: 18991
+      E2E_MANAGEMENT_OIDC_PORT: 18992
+      E2E_LABEL_PORT: 19089
+      E2E_ASSISTANTS_PORT: 19090
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: apps/librechat/.nvmrc
+          cache: npm
+          cache-dependency-path: apps/librechat/package-lock.json
+
+      - run: npm ci --no-audit --no-fund
+
+      - run: npx playwright install --with-deps chromium
+
+      # `e2e:prepare` builds the four packages and the client the head serves (`npm run frontend`).
+      - name: Build what the head serves
+        run: npm run e2e:prepare
+
+      - name: Run the suite
+        run: npx playwright test --config=e2e/playwright.config.mock.ts --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results-${{ matrix.shard }}
+          path: apps/librechat/e2e/playwright-report/results.json
+          retention-days: 30
+          if-no-files-found: ignore
+
+      - name: Keep the report of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-mock-report-${{ matrix.shard }}
+          path: |
+            apps/librechat/e2e/playwright-report*
+            apps/librechat/e2e/specs/.test-results*
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # The image lane. The fork's base image (LOR-629) is built from `apps/librechat` at this commit and labelled with that directory's git tree hash; `boot` and `det` look it up by the
+  # tag the source decides (`assistant-librechat:src-<tree12>`) and refuse one whose label names another tree (`assertBaseMatchesSource`), so they can never run on a stale
+  # fork. The build (`npm ci` plus `npm run frontend`) is also what proves the fork's Dockerfile still builds. The three steps share a job because the image is 4.4 GB and handing it
+  # over (`docker save`, an artifact, `docker load`) costs more than the minute each of them takes.
+  #
+  # `boot` (LOR-416) renders each tenant fixture the way the compose installation does (the head's files, `compose.env` with every Compose profile the tenant's services turn on,
+  # the services' credential copies, the proxy's Caddyfile), stamps the overlay brand layer onto the base image, resolves the whole compose project with `docker compose config`,
+  # boots the head with an ephemeral Mongo and Meilisearch in a throwaway project, and requests `/health`, `/`, `/login`, `/manifest.webmanifest`, the two legal pages and
+  # `/api/config` for real, including a served-version check against the tag it just built: a green health check has served a stale build before. `homebase` is the full installation
+  # (14 Compose profiles) and `acme` the smallest (a head with a search service and a proxy). The substitutions a CI job needs live inside `ci-boot.mjs` and are documented there.
+  #
+  # `det` (LOR-553) is the deterministic eval tier: the head booted with its model and its MCP servers replaced by `@copilotkit/aimock`, and the scenarios that need no judgement
+  # (the approval card, a decline, a subagent resumed after approval, a tool the policy refuses) run against it, on a throwaway compose project on loopback 3093
+  # (`packages/cli/lib/det-stack.mjs`). A scenario can carry a `knownGap` marker: it stays green while it fails, and one that starts passing turns this job red until the marker is
+  # removed.
+  image:
+    name: fork base image, boot and deterministic scenarios
+    needs: lanes
+    if: contains(fromJSON(needs.lanes.outputs.on), 'image')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      # `render-avatars.mjs` imports sharp: the brand render is not dependency-free, only the in-image patch steps are.
+      - run: pnpm install --frozen-lockfile
+
+      # A depth-one checkout cannot date the source, so no release tag: the `src-` tag is the name the steps below use, and the release-named one is for a deployment (`docs/fork.md`).
+      - name: Build the fork's base image
+        run: node deploy/fork/base-image.mjs --no-release-tag
+
+      - name: Boot homebase and request every surface
+        run: node packages/cli/lib/ci-boot.mjs --tenant homebase
+
+      - name: Boot acme and request every surface
+        run: node packages/cli/lib/ci-boot.mjs --tenant acme
+
+      - name: Run the deterministic scenarios
+        run: pnpm run eval:det
+
+  # The install proof from a registry (`docs/install.md`, "Proof of the install from a registry"): in a Docker-in-Docker host that starts empty, `install.sh --registry <prefix> --release
+  # <version>`, then doctor, a sign-in as the first administrator and a chat turn answered by a model double. It installs images that are already published, so it needs a release
+  # in the registry (`install-images.yml` publishes one) and its version in the repository variable NIGHTLY_INSTALL_RELEASE; until the first release is published, the lane stays `off`.
+  install:
+    name: install proof from the registry
+    needs: lanes
+    if: contains(fromJSON(needs.lanes.outputs.on), 'install')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+    env:
+      ASSISTANT_REGISTRY: ${{ vars.ASSISTANT_REGISTRY || format('ghcr.io/{0}', github.repository_owner) }}
+      ASSISTANT_REGISTRY_USER: ${{ github.actor }}
+      ASSISTANT_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      RELEASE: ${{ vars.NIGHTLY_INSTALL_RELEASE }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      # The model double is `@copilotkit/aimock`, a development dependency, built into an image inside the host.
+      - run: pnpm install --frozen-lockfile
+
+      - name: Install the release from the registry in a host that starts empty and use it
+        run: |
+          [ -n "$RELEASE" ] || { echo "set the repository variable NIGHTLY_INSTALL_RELEASE to a published release's version"; exit 1; }
+          deploy/install/registry-proof.sh --registry "$ASSISTANT_REGISTRY" --release "$RELEASE" --log "$RUNNER_TEMP/registry-proof.log"
+
+      - name: Keep the proof's log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: registry-proof-log
+          path: ${{ runner.temp }}/registry-proof.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # What the night found, in one place: the failing tests are read from the lanes' result files, and a night that failed opens an issue (or adds to the open one) and fails this job.
+  # A lane that is off is skipped, which counts as nothing.
+  report:
+    name: report
+    if: always()
+    needs: [lanes, fork-lint, fork-jest, e2e, image, install]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-results-*'
+          path: results
+
+      - name: Open an issue naming what failed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          mkdir -p results
+          node deploy/ci/nightly-report.mjs --results results --out retried
+
+      - name: Keep tonight's retried passes for the next nights
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-retried
+          path: retried/retried.json
+          retention-days: 30
+          if-no-files-found: ignore
