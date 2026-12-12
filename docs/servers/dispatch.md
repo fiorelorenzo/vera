@@ -858,7 +858,8 @@ reads the tenant once at start, so a change takes effect after `assistant up` re
 panel (`POST /api/tenant/browser/handoff`, `docs/servers/browser.md`, "The browser panel"). It is refused unless `features.browserPanel`
 is on, takes only a plain profile name, and records the handoff as requested by the person (`requestedBy: "person"`): the gate's answer or
 the deadline closes it, and `end_handoff` refuses it, so a page cannot talk the model into ending a screen the person is typing on. Its reason is the
-tenant's own wording (`panelHandoffReason`).
+tenant's own wording (`panelHandoffReason`). On a profile where a handoff is already open **for that person** (their agent's, a voice's, a run's or a connected machine's, LOR-1210) it opens no
+second one: `requestHandoff` attaches the person to the open handoff (`{ granted: true, attached: true }`, its own id, gate and deadline), whose answer still resolves its gate.
 
 ## A conversation's agents, and a run's whole transcript (LOR-710, LOR-711)
 

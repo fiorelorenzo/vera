@@ -3939,7 +3939,7 @@
   "com_ui_browser_live_step_current": "passo attuale",
   "com_ui_browser_live_step_forward": "avanti",
   "com_ui_browser_live_take_control": "Prendi il controllo",
-  "com_ui_browser_live_control_held": "Qualcuno ha già il controllo di questo profilo.",
+  "com_ui_browser_live_control_handed": "Su questo profilo c'è un handoff aperto. Prendendo il controllo si apre il suo schermo.",
   "com_ui_browser_live_control_ended": "Controllo restituito.",
   "com_ui_browser_live_done": "Ho finito",
   "com_ui_browser_live_control_unavailable": "Il controllo di questo profilo non si può offrire.",
