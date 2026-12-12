@@ -16,6 +16,7 @@ name: Release
 on:
   push:
     tags: ["v*"]
+    branches: [lor-1194-tag-release]
   workflow_dispatch:
     inputs:
       dry_run:
@@ -54,16 +55,17 @@ jobs:
       - id: v
         env:
           EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
           DRY_INPUT: ${{ inputs.dry_run }}
           REF_NAME: ${{ github.ref_name }}
           RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
-          if [ "$EVENT" = push ]; then
+          if [ "$REF_TYPE" = tag ] && { [ "$EVENT" = push ] || [ "$DRY_INPUT" != true ]; }; then
             dry=false
             version="${REF_NAME#v}"
           else
-            dry="$DRY_INPUT"
+            dry=true
             version="0.0.0-dry.$RUN_ID"
           fi
           node -e 'import("./packages/install/update/release.mjs").then((m) => { if (!m.isVersion(process.argv[1])) { console.error(`"${process.argv[1]}" is not a release version (1.4.0, or 1.4.0-rc.1)`); process.exit(1); } })' "$version"
