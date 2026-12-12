@@ -95,7 +95,7 @@ It is idempotent. A second run keeps the tenant, every credential and the admin,
   run/sockets/          the directories of Unix sockets between services and coding agents
 ```
 
-Everything stateful is in the root and in the engine's volumes. `veractl backup` writes all of it as one encrypted file; copying two directories is not a backup (it leaves out the volumes, the database's consistency and the meaning of the vault key). The volumes `openwa-data` and `telegram-data` hold WhatsApp and Telegram logins, and `data/gws-accounts/` holds Google sign-ins: keep any copy of them as private as a credential.
+Everything stateful is in the root and in the engine's volumes. `veractl backup` writes all of it as one encrypted file; copying two directories is not a backup (it leaves out the volumes, the database's consistency and the meaning of the vault key). The volumes `openwa-data` and `telegram-data` hold WhatsApp and Telegram logins (a backup carries them, taken while their containers are stopped, when the tenant hosts those servers), and `data/gws-accounts/` holds Google sign-ins: keep any copy of them as private as a credential.
 
 ## Installing a published release
 
