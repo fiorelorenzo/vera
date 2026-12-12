@@ -24,10 +24,10 @@ image or temporary directory of this run is left"). The full log is `~/.cache/re
 ## 0. What is the product and what is a double
 
 The product: the services image built from this checkout, `install.sh`, the Settings service and its Google routes (`GET /v1/google-accounts`, the client file, the changes, the jobs, the sign-ins),
-the catalog entry, the vault, the render and `gwsAccountsDigest`, the `gws-accounts` container (the pinned image, `packages/gws`: the supervisor and the guard), the head's check route and the roles of
+the catalog entry, the vault, the render and `gwsAccountsDigest`, the `gws-accounts` container (the pinned image, `sidecars/gws`: the supervisor and the guard), the head's check route and the roles of
 the tenant file. Every step goes through a door a person uses: the Settings HTTP API with the bearer the head holds and a signed identity, and the head's routes with a session of that person.
 
-The doubles, all in `packages/install/google-proof/` and `packages/install/google-proof.mjs`:
+The doubles, all in `tools/proofs/google-proof/` and `tools/proofs/google-proof.mjs`:
 
 - **A stand-in for Google** (`stub-google.mjs`, plain Node, HTTPS on 443, tested in `stub-google.test.mjs` with a real HTTPS client). It answers for `accounts.google.com` (`/o/oauth2/auth`: the consent
   with nobody to click, signing in the account `login_hint` names, `access_denied` for an account that refuses, 400 and no redirect for an unknown client or a redirect that is not
@@ -156,7 +156,7 @@ Where a secret IS, by design:
 
 - **The screen path.** A sign-in on a browser harness's screen (the service reads the address from the browser tab and hands it over) is NOT in this proof: a real Chrome in the browser container cannot
   reach the stand-in through the browser container's egress rules, and the proof has no browser harness. The tab-reading relay (`watch`, `redirectOf`) is proved by unit tests
-  (`packages/settings/google-accounts.test.mjs`). The paste path, which has the same checks on the address, is what ran.
+  (`src/services/settings/google-accounts.test.mjs`). The paste path, which has the same checks on the address, is what ran.
 - **A real Google.** No real account signed in. The stand-in is written from the calls the real 1.28.0 image makes (read in the image's source and by running it: the authorization request, the
   Basic-authenticated code exchange with PKCE, userinfo, and the calendar list); Google's own error pages, consent screens, token lifetimes and the "unverified app" warning were not seen. The client
   file is a Desktop app's by shape only.

@@ -6,7 +6,7 @@
 **Goal:** every person has one private memory archive that all their agents read, the installation has one group
 archive written only through an approval card, and the 31,000 existing memories move into the owner's archive.
 
-**Architecture:** a small loopback service, the memory gate (`packages/memory/gate.mjs`), stands between every
+**Architecture:** a small loopback service, the memory gate (`src/services/memory-gate/gate.mjs`), stands between every
 agent and Hindsight. It holds the real Hindsight key, binds each caller to one bank (the head by its key and the
 URL's bank, a dispatched worker by a per-run token), adds the tags the caller's mount declares to every write, and
 refuses the destructive tools. The tenant file says which servers are memory (`memory: personal | group`) and which
@@ -26,7 +26,7 @@ LibreChat fork (React, TypeScript), Postgres SQL for the migration.
   `examples/tenants/example`).
 - The real Hindsight key never reaches the head's model, a worker sandbox, a log or a tool result.
 - Nothing writes the group bank without the head's approval card; a worker never mounts the group bank.
-- `packages/browser-guard` is untouched (it imports only relative paths).
+- `guard` is untouched (it imports only relative paths).
 - Hindsight is pinned to the running image: `ghcr.io/vectorize-io/hindsight:0.9.2` by digest.
 - Old banks are never deleted by any task; deleting them is the owner's call after the live migration.
 
@@ -46,11 +46,11 @@ LibreChat fork (React, TypeScript), Postgres SQL for the migration.
 ### Task 1: Tenant schema knows memory servers by field, not by name
 
 **Files:**
-- Modify: `packages/core/tenant.mjs` (`ServerSchema` ~L467-587, `SERVER_FEATURE` L736-743, `SHARED_SERVICES`
+- Modify: `src/tenant/tenant.mjs` (`ServerSchema` ~L467-587, `SERVER_FEATURE` L736-743, `SHARED_SERVICES`
   L1200, `checkAccess` L1201-1226, dispatch `memoryBank` option L1450-1452)
-- Modify: `packages/core/memory-bank.mjs`, `packages/core/service-servers.mjs`
-- Modify: fixtures `packages/core/tenant.homebase.fixture.yaml` (hindsight L146-149, chat keep L474-484)
-- Test: `packages/core/tenant.test.mjs`, `packages/core/memory-bank.test.mjs`, `packages/core/service-servers.test.mjs`
+- Modify: `src/tenant/memory-bank.mjs`, `src/tenant/service-servers.mjs`
+- Modify: fixtures `src/tenant/tenant.homebase.fixture.yaml` (hindsight L146-149, chat keep L474-484)
+- Test: `src/tenant/tenant.test.mjs`, `src/tenant/memory-bank.test.mjs`, `src/tenant/service-servers.test.mjs`
 
 **Interfaces (produces):**
 - `ServerSchema` gains `memory: z.enum(["personal","group"]).optional()` and `tags: z.array(TagSchema).default([])`
@@ -75,10 +75,10 @@ LibreChat fork (React, TypeScript), Postgres SQL for the migration.
   - `a memory server is gated by features.memory` (replaces `SERVER_FEATURE.hindsight`).
   - In `service-servers.test.mjs`, replace the assertion "memory stays a connector a role may leave out" with
     `every memory server is part of the installation`: `serviceGate({ memory: "personal" })` deep-equals `{}`.
-- [ ] **Step 2:** run `node --test packages/core/tenant.test.mjs packages/core/service-servers.test.mjs`; the new
+- [ ] **Step 2:** run `node --test src/tenant/tenant.test.mjs src/tenant/service-servers.test.mjs`; the new
   cases fail.
 - [ ] **Step 3:** implement. Remove the dispatch `memoryBank` option (a worker's bank is its person's now) and every
-  `name === "hindsight"` check in `packages/core`. Update the homebase fixture: `hindsight` becomes
+  `name === "hindsight"` check in `src/tenant`. Update the homebase fixture: `hindsight` becomes
   `memory: personal`, `scope: user`, URL `http://127.0.0.1:8333/mcp/homebase/` (the gate, Task 2), plus a
   `team-memory` group server (`/mcp/team-homebase/`) with `gateUnclassified` and `readTools`, mounted by `chat`. Its keep lists drop
   `list_banks`. Grep the whole repo (`packages`, `deploy`, `docs`) for `"hindsight"` used as an identifier and
@@ -89,9 +89,9 @@ LibreChat fork (React, TypeScript), Postgres SQL for the migration.
 ### Task 2: The memory gate
 
 **Files:**
-- Create: `packages/memory/gate.mjs`, `packages/memory/gate.test.mjs`, `packages/memory/run-tokens.mjs`
+- Create: `src/services/memory-gate/gate.mjs`, `src/services/memory-gate/gate.test.mjs`, `src/services/memory-gate/run-tokens.mjs`
 - Create: `deploy/systemd/assistant-memory-gate.service.tmpl`
-- Modify: `packages/install/service-spec.mjs` (+ its test's table), `packages/cli/lib/render.mjs` (unit and
+- Modify: `src/install/service-spec.mjs` (+ its test's table), `src/cli/lib/render.mjs` (unit and
   credential), `packages/memory/docker-compose.yml` (pin), `packages/memory/package.json`
 
 **Interfaces (produces):**
@@ -114,7 +114,7 @@ LibreChat fork (React, TypeScript), Postgres SQL for the migration.
   - `REST retain (POST .../memories) gets the run's tags on every item`;
   - `an expired or revoked run token is 401`; `no key at all is 401`;
   - `an SSE response streams through unchanged` (the fake answers `text/event-stream`).
-- [ ] **Step 2:** run `node --test packages/memory/gate.test.mjs`; fails.
+- [ ] **Step 2:** run `node --test src/services/memory-gate/gate.test.mjs`; fails.
 - [ ] **Step 3:** implement with `node:http` only (no new dependency). Forward headers except `authorization`,
   `x-memory-tags`, `host`; pipe the response body. Parse only request bodies of `POST`.
 - [ ] **Step 4:** unit and compose service: the unit template and `service-spec.mjs` entry agree (the existing
@@ -128,9 +128,9 @@ LibreChat fork (React, TypeScript), Postgres SQL for the migration.
 ### Task 3: Render the memory mounts through the gate
 
 **Files:**
-- Modify: `packages/core/render-librechat.mjs` (`buildServerEntry` L151-241, `perUserBankUrl` L137-148),
-  `packages/core/render-env.mjs` (`memoryBank` ~L54-77, `renderSecrets` ~L470-485)
-- Test: `packages/core/render-librechat.test.mjs`, `packages/core/render-env.test.mjs`
+- Modify: `src/render/render-librechat.mjs` (`buildServerEntry` L151-241, `perUserBankUrl` L137-148),
+  `src/render/render-env.mjs` (`memoryBank` ~L54-77, `renderSecrets` ~L470-485)
+- Test: `src/render/render-librechat.test.mjs`, `src/render/render-env.test.mjs`
 
 **Interfaces:**
 - Consumes Task 1's `personalServers`, `groupServer`, `groupBank`; Task 2's `MEMORY_GATE_KEY`.
@@ -167,10 +167,10 @@ LibreChat fork (React, TypeScript), Postgres SQL for the migration.
 ### Task 5: A dispatched worker reaches its person's archive through the gate
 
 **Files:**
-- Modify: `packages/dispatch-mcp/dispatch.mjs` (MCP composition L1214-1233, `memorySection` L1054, reap path),
-  `packages/dispatch-mcp/memory-section.mjs`, `packages/harness-local/agent-sandbox.mjs` (`stageOmpHome` L100,
-  call at L359), `packages/dispatch-mcp/reap.mjs`
-- Test: `packages/dispatch-mcp/dispatch.test.mjs` (or the closest existing file), `packages/harness-local/agent-sandbox.test.mjs`
+- Modify: `src/services/dispatch/dispatch.mjs` (MCP composition L1214-1233, `memorySection` L1054, reap path),
+  `src/services/dispatch/memory-section.mjs`, `packages/harness-local/agent-sandbox.mjs` (`stageOmpHome` L100,
+  call at L359), `src/services/reap/reap.mjs`
+- Test: `src/services/dispatch/dispatch.test.mjs` (or the closest existing file), `packages/harness-local/agent-sandbox.test.mjs`
 
 **Interfaces:**
 - Consumes Task 2's `issueRunToken`, `revokeRunTokens`; Task 1's `bankFor(tenant, { userId, isOwner })`.
@@ -194,7 +194,7 @@ LibreChat fork (React, TypeScript), Postgres SQL for the migration.
   `examples/tenants/example/prompts/memory.md`, `docs/servers/hindsight.md`, `docs/servers/dispatch.md`
   (memory key paragraph L264-267), `docs/architecture.md` (couplings), `AGENTS.md` ("The memory bank rule"),
   `docs/design/DECISIONS.md` (one row, with the accepted risk)
-- Test: `pnpm run check` (runs `packages/skills/lint-trees.mjs`)
+- Test: `pnpm run check` (runs `src/services/skills/lint-trees.mjs`)
 
 - [ ] **Step 1:** the skill says: your archive is one bank and needs no `bank_id`; the group archive is the
   `team-memory` tools; propose a group memory only for shared work, never for a fact about the person, and the

@@ -2,7 +2,7 @@
 
 `deploy/install/isolation-proof.sh --no-memory --only doctor,profile-wizard`: the isolated install proof (`docs/install.md`, "Proof") on a throwaway `docker:dind`, under the box's one Docker-in-Docker lock, with
 the services image, the browser image and the head built from this branch, `install.sh` from zero on the compose profile (`harness: container`, preset `full`, memory off), and the model a double. The new step,
-`profile-wizard` in `packages/install/isolation-steps.mjs`, makes the calls the wizard makes, as the head's page makes them: the Settings API with the head's key and the administrator's signed identity, and
+`profile-wizard` in `tools/proofs/isolation-steps.mjs`, makes the calls the wizard makes, as the head's page makes them: the Settings API with the head's key and the administrator's signed identity, and
 the head's own handoff and screen routes. The dind and everything in it was removed afterwards. What it does not cover: the page itself (the wizard's rendering is in `~/.cache/renders/lor-774/`, not committed, and its
 behaviour is in the component spec) and a real site's sign-in.
 

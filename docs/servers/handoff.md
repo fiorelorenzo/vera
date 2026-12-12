@@ -39,7 +39,7 @@ and is a switch of no other kind: no `tenant.yaml` key beyond the args. The same
 
 The shim does not reimplement the handoff. The dispatch service serves `/handoff/<profile>` next to
 `/mcp`, `/head` and `/worker/<identifier>`, with the profile fixed by the URL, and the shim is its
-client (`packages/browser-guard/handoff-tools.mjs`). `render-librechat.mjs` gives the mount, in its
+client (`guard/handoff-tools.mjs`). `render-librechat.mjs` gives the mount, in its
 environment and never in its argv:
 
 | Variable | Value | Why |

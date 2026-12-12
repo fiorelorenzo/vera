@@ -1,7 +1,7 @@
 # settings
 
 LOR-634 (the versioned configuration and the service that applies it), LOR-635 (credentials typed in the head), LOR-636 (the
-Settings area, drawn from the schema). `settings` service, `packages/settings`, `features.settings` (default
+Settings area, drawn from the schema). `settings` service, `src/services/settings`, `features.settings` (default
 `false`). The head side, the Settings area an administrator uses, is in `docs/design/settings-area.md`.
 
 An administrator changes features, voices (name, prompt, avatar, tools), connectors, credentials, roles and the look from the
@@ -45,7 +45,7 @@ used. The operator pushes the commits as they push anything else; the service ne
   undoable.
 - The comments and layout of everything a change does not touch survive: the file is edited as a YAML document, and every line
   that the library's serialiser would only re-lay-out (flow-map padding such as `{ id: x }`, a list's indent under its key, the
-  indent of a comment after a blank line) is put back as it was written (`keepLayout` in `packages/settings/ops.mjs`), so a
+  indent of a comment after a blank line) is put back as it was written (`keepLayout` in `src/services/settings/ops.mjs`), so a
   commit's diff holds the changed lines and nothing else. What a change adds is written in the library's style, with padded flow
   collections. A result whose meaning would differ from the serialised document falls back to the serialiser's text whole.
 
@@ -55,10 +55,10 @@ A request needs two things, and neither comes from its body:
 
 1. the **bearer**, `SETTINGS_API_KEY`'s value (a credential file `assistant render` creates, 0600, and gives the head as
    `TENANT_SETTINGS_API_KEY`): the caller is the head;
-2. the **signed identity** (`x-assistant-identity`, `packages/core/identity.mjs`, audience `settings`): on whose behalf. A
+2. the **signed identity** (`x-assistant-identity`, `src/secrets/identity.mjs`, audience `settings`): on whose behalf. A
    request with none is refused even on an installation with one user, because every change has an author.
 
-What the person may do is what their role grants (`packages/core/capabilities.mjs`, `docs/multi-user.md`): the installation's
+What the person may do is what their role grants (`src/tenant/capabilities.mjs`, `docs/multi-user.md`): the installation's
 owner (`access.owner`) and the members of the `admin` role hold everything, a role holds what its `grants` lists, everyone else
 nothing.
 
@@ -75,12 +75,12 @@ nothing.
 | `browsers.add` | make a new, empty browser profile (LOR-770): `POST /v1/browsers`, and `canCreate` in the list |
 | `repositories.add` | add a repository of one's own (LOR-940): `POST /v1/repos` without `roles`; held by `dispatch.use`; leaving one is the owner's, whatever they hold |
 
-`settings.write` holds the three additions, `browser.use` holds `browsers.add` and `dispatch.use` holds `repositories.add` (`IMPLIED`, `packages/core/capabilities.mjs`), so what a role could do
+`settings.write` holds the three additions, `browser.use` holds `browsers.add` and `dispatch.use` holds `repositories.add` (`IMPLIED`, `src/tenant/capabilities.mjs`), so what a role could do
 before it can still do. The capabilities a person holds among `settings.*`, `credentials.write`, the three additions and `repositories.add` are in `GET /v1/state`'s
 `capabilities`, which is what the head draws its doors from.
 
 `settings.write` also lets a person see and manage every browser profile of the tenant and test a connector's address (every door of the connector wizards, "The connector wizards" below). The whole
-rule for a profile is one helper (`mayManage` in `packages/settings/browsers.mjs`): `settings.write`, or
+rule for a profile is one helper (`mayManage` in `src/services/settings/browsers.mjs`): `settings.write`, or
 `browser.use` and being the profile's owner.
 
 A change is checked against the capability of **every path it changes** (a change that touches a voice and a role needs both).
@@ -89,7 +89,7 @@ have been refused. The capabilities of a change are asked before anything else i
 
 ## What the head may change
 
-A short allowlist (`packages/settings/fields.mjs`). Anything else is the operator's, shown read-only and refused whatever the
+A short allowlist (`src/services/settings/fields.mjs`). Anything else is the operator's, shown read-only and refused whatever the
 capability:
 
 | The head may change | Needs |
@@ -104,7 +104,7 @@ and as whom the deployment runs, who may sign in, what is spent, or name paths a
 allowlist, each a refusal with the reason:
 
 - **Connectors.** A connector added or changed from the head is plain HTTPS to a public address, judged by the page reader's own
-  policy (`packages/websearch-mcp/url-guard.mjs`, one policy for both): not `http`, not a name of this machine or its network
+  policy (`src/services/websearch/url-guard.mjs`, one policy for both): not `http`, not a name of this machine or its network
   (`localhost`, `.local`, `.internal`), not an IP literal outside global unicast (an allowlist: every IPv4-mapped, NAT64, 6to4,
   link-local, unique-local and loopback IPv6 form is out, and the IPv4 special ranges), and a name must resolve, at the time of the
   change, to public addresses only. No user name or password in the URL. **Re-pointing** an existing connector to another host would
@@ -113,7 +113,7 @@ allowlist, each a refusal with the reason:
   `artifacts`, `websearch`, a browser mount) and a local address are the operator's. The address is resolved when the change
   is made, not on every call. The same goes for a sign-in address (`authorizationUrl`, `tokenUrl`, `redirectUri`): the token
   endpoint is where a client secret is sent.
-- **Who may add one (LOR-770, `packages/settings/connector-adds.mjs`).** An addition is read from the change, never from what the request says it
+- **Who may add one (LOR-770, `src/services/settings/connector-adds.mjs`).** An addition is read from the change, never from what the request says it
   is: a server entry whose name the configuration did not have, appended after the ones it had, and that name's mount on a voice that already
   existed (`voices[].servers`, `eager`, `deny.<name>`, `keep.<name>`). Those paths need the capability of the kind of the connector, not
   `settings.write`: `connectors.add_supported` when the catalog recognises the server, `connectors.add_custom` otherwise. A change that adds
@@ -136,7 +136,7 @@ allowlist, each a refusal with the reason:
   more, no promotion to the `admin` role, no new owner. The administrators can give anything.
 - **Values.** A changed text with a line break or a NUL is a 422 naming the field (`welcome`, `persona.description` and a voice's
   description may have lines); `assistant render` refuses it as well, for a hand edit.
-- **Models (LOR-699, `packages/settings/models.mjs`).** `models` and `roles[].models`/`access.member.models` are changed from the head under these rules, each a
+- **Models (LOR-699, `src/services/settings/models.mjs`).** `models` and `roles[].models`/`access.member.models` are changed from the head under these rules, each a
   refusal with the reason in words:
   - *A running installation is not broken.* A voice, `routing.chat`, `routing.memoryAgent`, any `services.<id>.model`, a role's or the member
     role's `models` that still names a provider or a model the change removes is a 422 naming who ("the voice "Aria" still uses
@@ -178,7 +178,7 @@ allowlist, each a refusal with the reason:
   and must carry a `viewBox`, which the avatar drawing fits the logo by (without one it stops after the change is saved, LOR-688).
   SVG is accepted because a client's logo is usually one and it stays sharp at every size: it is only ever shown through an `<img>`
   (which cannot run script) and drawn by the avatar pipeline, never put into the page.
-- **The palette.** Ink on its surface measures at least 4.5:1, light and dark (`packages/core/brand/contrast.mjs`); a change that breaks it is refused with the entry named.
+- **The palette.** Ink on its surface measures at least 4.5:1, light and dark (`src/render/brand/contrast.mjs`); a change that breaks it is refused with the entry named.
 - **The result is a valid tenant**: the schema and every cross-check `assistant render` runs, with the field named.
 - **It renders.** A scratch copy of the tenant is rendered (`assistant render all --preflight`, which writes no credential)
   before anything is saved; a change that would not render is refused and the tenant is untouched.
@@ -192,7 +192,7 @@ written (mode 0600, by temp file and rename) to the file the renderer already re
 mode 0600, a group- or world-readable key is refused), created the first time a value is sealed, whole, by a temp file linked into place (a racing process gets the same key; an empty or partial file an older version left is replaced once, under a lock), in neither the head's database
 nor any git history.
 
-- `readCredential(path, { aad })` (`packages/core/vault.mjs`) reads both a hand-made file (the bare value, as every deployment
+- `readCredential(path, { aad })` (`src/secrets/vault.mjs`) reads both a hand-made file (the bare value, as every deployment
   has) and a vault file, so the renderer needs no flag day and nothing existing breaks. `renderSecrets` reads through it.
 - The head learns, per credential, **set or not set**, when it changed, whether it is the vault's or a file's, what uses it and
   whether it is the head's to change. No request or response path carries a value back, except the one read of a `secrets:` key
@@ -209,7 +209,7 @@ are typed again** (nothing else breaks); back it up beside `install.env`.
 ### The vault, the index and rekey (LOR-1148)
 
 **One index of every secret.** Five stores held secrets and nothing listed them: the credential files, the machine keys' sealed files, the GitHub App's records, the hosted accounts' files and
-sign-ins, and the containers' own volumes. `<state>/settings/secret-index.sealed` is the one list (`packages/core/secret-index.mjs`, found by `packages/settings/secret-census.mjs`): a record per
+sign-ins, and the containers' own volumes. `<state>/settings/secret-index.sealed` is the one list (`src/secrets/secret-index.mjs`, found by `src/services/settings/secret-census.mjs`): a record per
 secret with its **type** and **class** (the words of the typed schema above, `github-app`, `github-token` and `hosted-account` being the types the installation holds for itself), its owner or
 roles, what found it, and **where its value is and how to open it** (a `sealed-file`, a `sealed-field` of a JSON record, an `alias`, or a `container`'s own file). The records are: every credential of the
 tenant (`credential/<ref>`, a person's own connector key being that person's), every machine key (`machine-key/<name>`; one that is a credential is an alias and has no value of its own), a sealed
@@ -226,14 +226,14 @@ when that is the one named, else the retired key of that id from the ring, `vaul
 
 **Rekey.** `assistant vault rekey --tenant <id>` makes a new key and moves every sealed value, and the index, to it;
 `assistant vault status --tenant <id>` lists every secret and how it is sealed; `assistant vault drop-old-keys --tenant <id>` removes the retired keys once no value and not the index names one (it
-refuses, naming what does), and `rekey --drop-old` does the same at the end of a rekey that moved everything. The order is what makes it safe to stop (`packages/core/secret-rekey.mjs`): the new key and the
+refuses, naming what does), and `rekey --drop-old` does the same at the end of a rekey that moved everything. The order is what makes it safe to stop (`src/secrets/secret-rekey.mjs`): the new key and the
 old are written to the ring, a marker says a rekey is under way, the new key becomes the active one (so what is left to move only shrinks), and each value is opened with its own key, sealed again, opened again and replaced
 atomically (a file a service wrote meanwhile is left for the next run). Stopped at any point, every value still opens, and running it again **finishes the same rekey** instead of starting another. A bare value, an alias
 and what a container keeps are not the vault's and are not touched. The retired key is kept by default: a backup made before the rekey needs it.
 
 ## Machine keys: `secrets:` (LOR-975, LOR-1147)
 
-A key a paired machine may read is declared by name in the tenant file's `secrets:` section, never by value (`SecretSchema` in `packages/core/secret-schema.mjs`):
+A key a paired machine may read is declared by name in the tenant file's `secrets:` section, never by value (`SecretSchema` in `src/secrets/secret-schema.mjs`):
 
 ```yaml
 secrets:
@@ -256,7 +256,7 @@ A name is lowercase letters, digits and hyphens. Exactly one of `credential` and
 two secrets share one. `owner` is the person the key belongs to (lowercase email) and each grant of a machine names its id (`surface: machine:<id>`); an entry with no grant is read by nobody.
 Both are decided at read time from the file, so a change takes effect on the next call.
 
-**Every secret is a typed entry (LOR-1147, `packages/core/secret-schema.mjs`).** One schema describes all of them: a **type** (what the value is), an owner **class** and
+**Every secret is a typed entry (LOR-1147, `src/secrets/secret-schema.mjs`).** One schema describes all of them: a **type** (what the value is), an owner **class** and
 **grants**. The type is `token` and the class `personal` when they are not said; a grant names where, and for whom, a read is allowed:
 
 ```yaml
@@ -291,8 +291,8 @@ secrets:
   approval, once or standing for one key and one host or repository for 30 days (LOR-1151, `docs/servers/secrets-broker.md`).
 
 A stored value leaves the installation only as a **lease** from the secrets broker (LOR-1149, `docs/servers/secrets-broker.md`), which reverses, for `secrets:` alone, the rule that no route carries a value back
-(`docs/design/DECISIONS.md`, 2026-12-01). This service never opens a sealed value to give it on: it checks the request, asks the broker (`packages/core/broker-client.mjs`) for a lease on the key as the machine and the person, and
-returns what the broker hands back with the lease's id and end. The rules, in `packages/settings/secrets.mjs` and the broker:
+(`docs/design/DECISIONS.md`, 2026-12-01). This service never opens a sealed value to give it on: it checks the request, asks the broker (`src/secrets/broker-client.mjs`) for a lease on the key as the machine and the person, and
+returns what the broker hands back with the lease's id and end. The rules, in `src/services/settings/secrets.mjs` and the broker:
 
 - **A lease** (`POST /v1/machine/secrets/:name/lease`, `{ machineId, owner, ttlSec? }`; `POST /v1/secrets/:name/read` is the same call under the route an older client uses, with a 60 s lease) answers only when the key lists
   `machineId` and `owner`, and `owner` is the person the request's signed identity names; the broker decides the grant and writes its own entry. Any other pair is a 404 that looks like a name that does not exist. Every attempt is an
@@ -324,7 +324,7 @@ A leaked machine key now yields every key granted to that machine; see the threa
 
 ## Applying a change
 
-The class of each changed field (`restart` in `packages/core/tenant-fields.mjs`) decides the plan; the broadest class of the
+The class of each changed field (`restart` in `src/tenant/tenant-fields.mjs`) decides the plan; the broadest class of the
 change wins. A credential change is at least `render`.
 
 | Class | Steps |
@@ -340,11 +340,11 @@ output (credential-shaped text removed) is on the job, which the head polls. **A
 saved, and the job says what failed**; the Settings area offers a retry or an undo. A service that stopped mid-job shows it as
 failed on restart rather than running forever.
 
-The history is written in the tenant's language (`locale.default`, Italian or English): the subject of a change names the field with its `tenant-fields.mjs` label, lower-cased as part of the sentence unless its first word is an acronym (`Modifica pannello del browser`, `Modifica URL`; a change of several fields reads `Modifica 2 impostazioni`; `Annulla: ...` for an undo), and a hand edit is credited to `Modificato a mano` (`packages/settings/text.mjs`).
+The history is written in the tenant's language (`locale.default`, Italian or English): the subject of a change names the field with its `tenant-fields.mjs` label, lower-cased as part of the sentence unless its first word is an acronym (`Modifica pannello del browser`, `Modifica URL`; a change of several fields reads `Modifica 2 impostazioni`; `Annulla: ...` for an undo), and a hand edit is credited to `Modificato a mano` (`src/services/settings/text.mjs`).
 
-The executor is a small interface (`packages/settings/executors.mjs`): a step is `preflight`, `apply`, `services`, `restartService`
+The executor is a small interface (`src/services/settings/executors.mjs`): a step is `preflight`, `apply`, `services`, `restartService`
 or `rebuild`, chosen from a fixed list, never a command: a request can only pick a step, never what runs. `restartService` and
-`services` touch only the services the product runs (not this service's own). The compose executor is the only one (`packages/install/settings-executor.mjs`).
+`services` touch only the services the product runs (not this service's own). The compose executor is the only one (`src/install/settings-executor.mjs`).
 
 ## The audit trail
 
@@ -430,7 +430,7 @@ every `/v1` call.
 | `GET /v1/accounts/choices[?person=]` | `{ person, role, proxy, groups }`: the model picker of the caller, one group per account or key they may use (LOR-836); an administrator may name a `person` (email) to read theirs exactly as they get it (LOR-837), anyone else is 403 |
 | `GET /v1/accounts/next?service=` | `{ service, accountId, accountLabel, reason, windows }`: the account the caller's next turn on the service tries first |
 | `GET /v1/accounts/route?service=&model=&account=` | the head's read before each request of a turn: `{ service, autoSwitch, accounts: [{ id, prefix }] }` in the order to try, only the accounts that grant `model` (no `model`: any grant), the one named by `account` first and alone when the person turned the switch off. With no usable account it also carries `unavailable: [{ id, label, state, resetsAt }]`, the accounts the person holds for that model that the proxy does not report as working (`expired`, `disabled`, `error`) and the reset of a used-up window when one is cached (else `null`), so a refusal names the account instead of saying none is given (LOR-823); `[]` when none is held |
-| `GET /v1/approvals` | for a person who holds `dispatch.use` (LOR-1120): `{ settings, set, defaults, cap, limited, effective, modes }`: the caller's own approval settings for their assignments (`mode`, `ask`, `allow`, `restrictedFolders`, omp's own, `packages/core/approval.mjs`) over the installation's default, which of the four they set themself, what their role leaves of it (`cap: { maxMode, allowPatterns }`), whether the cap cuts their choice (`limited`) and what a run of theirs is started with (`effective`). The dispatch service asks the same route as the person a run is for |
+| `GET /v1/approvals` | for a person who holds `dispatch.use` (LOR-1120): `{ settings, set, defaults, cap, limited, effective, modes }`: the caller's own approval settings for their assignments (`mode`, `ask`, `allow`, `restrictedFolders`, omp's own, `src/tenant/approval.mjs`) over the installation's default, which of the four they set themself, what their role leaves of it (`cap: { maxMode, allowPatterns }`), whether the cap cuts their choice (`limited`) and what a run of theirs is started with (`effective`). The dispatch service asks the same route as the person a run is for |
 | `PUT /v1/approvals` | `{ mode?, ask?, allow?, restrictedFolders? }`, each a value or `null` (back to the default): changes the caller's own and answers the same shape; 422 `capped` with the reason for a mode looser than the role allows or a list of commands that never ask where the role takes it away; nobody sets another person's, an administrator included |
 | `GET /v1/accounts/preferences` | `{ preferences: { claude, codex } }`, each `{ autoSwitch, account }`: the caller's own switch between their accounts (LOR-812); nobody reads another person's |
 | `PUT /v1/accounts/preferences` | `{ service, autoSwitch?: boolean, account?: string \| null }` sets the caller's own: `{ service, autoSwitch, account }`. An account the caller does not hold of that service is 404 (nobody learns it exists) |
@@ -476,7 +476,7 @@ How a person's coding-agent assignments ask them for approval is theirs to set, 
 The installation's Claude and ChatGPT (Codex) subscription accounts are a pool (LOR-722): an administrator connects any number and gives each
 to one or more people, a person may still sign in to their own, and a turn on a `subscription` provider is routed only across the accounts
 given to the person whose turn it is (`docs/servers/subscription-proxy.md`). The accounts live in the
-subscription proxy (CLIProxyAPI, a container of the compose project); `packages/settings/accounts.mjs` is the one place that decides
+subscription proxy (CLIProxyAPI, a container of the compose project); `src/services/settings/accounts.mjs` is the one place that decides
 whose an account is, who may sign one in, give or remove one, which accounts a turn may try and what a person is shown. It holds no token: the proxy keeps them, and an
 account's windows are asked of the provider by the proxy itself with the account's own token. Every `/v1/accounts` call needs the
 bearer and the signed identity like the rest of `/v1` (audience `settings`, always signed: no identity is a 401), and none of them needs `settings.write` or `users.manage` for a person's own account.
@@ -507,7 +507,7 @@ never in an answer a browser can read, a log or the audit trail (`route` is the 
 `service:titles`, and no other name; `memory` is the memory role Hindsight extracts with on the compose install, `docs/servers/hindsight.md`), next to people's emails and `role:<name>`: `PUT /v1/accounts/:id/access` takes them in `grants[]` (every model only: a service spends an account on the model it is set to), and the administrator's `GET` answers
 `serviceHolders[]`, the holders that are services, so the panel can offer them next to the people. Nobody's email matches a service holder, so it routes
 no person; the service itself reads the proxy's credential list with the management key and spends the accounts that name it with each account's own prefix
-(`packages/core/service-subscription.mjs`, `docs/servers/subscription-proxy.md`, "A service holds an account").
+(`src/providers/service-subscription.mjs`, `docs/servers/subscription-proxy.md`, "A service holds an account").
 
 **Signing in.** The provider's authorize page redirects the person's browser to a loopback address that does not load on their phone, so
 the person pastes the whole address back.
@@ -552,7 +552,7 @@ every role's members) and `roles[]` to pick from; a person's list has `name` and
 **Models per account (LOR-835, LOR-836, LOR-837).** `route` is asked for the model of the turn (`model`, the unprefixed id the head or a coding agent's run is about to send): it returns only accounts whose
 grants for the caller (their email, or the role they hold) include that model, so two people on one account use different models and a model nobody grants the caller is refused with the
 usual no-account answer; an administrator spends a plan account only if it is given to them. `account` is the plan account the person picked with the model (the stored reference `<provider>/<model>#<account>`):
-it goes first, and alone when the switch is off; one that does not grant the model is ignored. `choices` is the same rule drawn as the picker: `modelChoicesFor` (`packages/core/model-access.mjs`) lists, in provider order, one group per
+it goes first, and alone when the switch is off; one that does not grant the model is ignored. `choices` is the same rule drawn as the picker: `modelChoicesFor` (`src/providers/model-access.mjs`) lists, in provider order, one group per
 working plan account the person holds a grant on (its models are the ones granted, each `ref` ending in `#<account id>`, `alsoOn` naming their other accounts that hold the same model while their switch is on) and one per API
 key (`models.providers[].grants`, plus what `roles[].models` and `access.member.models` always said, as grants to those roles; an administrator has every model of every key). The head's `modelChoices`
 and its refusal of a model the person was not granted both read it.
@@ -594,7 +594,7 @@ pastes carries a one-time code and is never recorded. `route` and `next` are rea
 
 ## Linked accounts (LOR-782)
 
-Each person's own WhatsApp and Telegram (LOR-937, replacing the one account per installation of LOR-782) are added, linked and removed from the Connections page, Connectors tab: Add, WhatsApp or Telegram (catalog entries of `auth.kind: messaging`), then the pairing steps; a linked one is a row of the person's connectors with its state and Link again and Remove. Settings, Connectors keeps a read-only overview of everyone's accounts with an Owner column (and the Telegram application form for an administrator). An account is a server with `hosted: { kind: openwa | telegram, account }` and an `owner` on a compose install (`docs/install.md`, "What the install runs"; `docs/servers/openwa.md`, `docs/servers/telegram.md`); a server that is not hosted keeps the old by-hand steps. `packages/settings/linked-accounts.mjs` is the whole of it; adding and removing are the service's own `change` (`internal`, with a `plan` that stamps the owner and mounts the server as `planOps` does for any connector of a person), so schema, commit as the person, apply job and audit are the usual ones.
+Each person's own WhatsApp and Telegram (LOR-937, replacing the one account per installation of LOR-782) are added, linked and removed from the Connections page, Connectors tab: Add, WhatsApp or Telegram (catalog entries of `auth.kind: messaging`), then the pairing steps; a linked one is a row of the person's connectors with its state and Link again and Remove. Settings, Connectors keeps a read-only overview of everyone's accounts with an Owner column (and the Telegram application form for an administrator). An account is a server with `hosted: { kind: openwa | telegram, account }` and an `owner` on a compose install (`docs/install.md`, "What the install runs"; `docs/servers/openwa.md`, `docs/servers/telegram.md`); a server that is not hosted keeps the old by-hand steps. `src/services/settings/linked-accounts.mjs` is the whole of it; adding and removing are the service's own `change` (`internal`, with a `plan` that stamps the owner and mounts the server as `planOps` does for any connector of a person), so schema, commit as the person, apply job and audit are the usual ones.
 
 **The state is read, not remembered.** Every read of the list asks the server: OpenWA's own session of the account (found by its name, never another person's; `ready` is linked, with the phone it is linked to; `disconnected`, `failed` or `action_required` on a session that had a phone is expired; no answer is "service not running"), and for Telegram `get_me` through the gate with the person's own bearer (linked as the username); when it does not answer, a session file in the person's directory of the volume means expired, none means not linked, and a container that is not running is "service not running". A page that was reloaded finds its own open flow on the row and takes it up.
 
@@ -602,7 +602,7 @@ Each person's own WhatsApp and Telegram (LOR-937, replacing the one account per 
 
 **WhatsApp** calls OpenWA's REST API on `127.0.0.1:2785` with the installation's key (`hosted.adminKeyFile`, made by the service when the first account is added; without it the row says the account cannot be linked, `blocked: "no-admin-key"`). It finds the person's session by the account's name (or makes it, after checking that no session of that name belongs to somebody the tenant file does not know), starts it and, on every read of the flow, looks at the session: `qr_ready` gives the QR PNG OpenWA draws (it rotates about every 20 seconds, so the page reads the flow every two seconds and the service fetches the current one each time; only a `data:image/png;base64,` value is passed on), or, for linking with a phone number, a pairing code asked of OpenWA once the session can pair (`POST /sessions/:id/pairing-code`, retried while it answers 409); `ready` is linked. On a first link (or when the session is a new one) an operator key named `mcp-<account>` and limited to that session is minted, written to the credential the server's `auth.ref` names (sealed by the vault) and the install rendered (a job without the closing doctor). A linked account is linked again only with `replace: true`, which unlinks it first.
 
-**Telegram** signs in with `packages/telegram/pair.py`, run with `docker exec -i assistant-telegram-login python -u -c <script>` (the install's idle container on `telegram-mcp`'s image, user, volume and API id and hash; the settings guard already allows an exec into a container of the project and nothing else). The script's stdin and stdout are the whole interface (one JSON object per line), and what is typed, the number, the code and the two-step password, goes to that stdin and is dropped: it is in no view, log, audit entry, job, argument list or query. The steps are number, code, password (only when the account has two-step verification) and check (a real count of the account's conversations, capped at 500). The login is made under a session name of its own and moved over the real one only after Telegram accepted it (and the account is the one `hosted.expectedUsername` names, when it names one), so a login that is refused, abandoned or for the wrong account never touches the session a process runs on, on the person's own session (`docker exec -e TELEGRAM_SESSION_NAME=/app/data/<account>/telegram`); the account's own process then starts on it by itself and the flow ends only when `get_me` answers. A refused number, code or password keeps the step open (`errorCode` on the flow); a wait Telegram imposes ends the flow with `errorCode: "wait"` and its seconds.
+**Telegram** signs in with `sidecars/telegram/pair.py`, run with `docker exec -i assistant-telegram-login python -u -c <script>` (the install's idle container on `telegram-mcp`'s image, user, volume and API id and hash; the settings guard already allows an exec into a container of the project and nothing else). The script's stdin and stdout are the whole interface (one JSON object per line), and what is typed, the number, the code and the two-step password, goes to that stdin and is dropped: it is in no view, log, audit entry, job, argument list or query. The steps are number, code, password (only when the account has two-step verification) and check (a real count of the account's conversations, capped at 500). The login is made under a session name of its own and moved over the real one only after Telegram accepted it (and the account is the one `hosted.expectedUsername` names, when it names one), so a login that is refused, abandoned or for the wrong account never touches the session a process runs on, on the person's own session (`docker exec -e TELEGRAM_SESSION_NAME=/app/data/<account>/telegram`); the account's own process then starts on it by itself and the flow ends only when `get_me` answers. A refused number, code or password keeps the step open (`errorCode` on the flow); a wait Telegram imposes ends the flow with `errorCode: "wait"` and its seconds.
 
 **The API id and hash.** With none held (the two files `hosted.apiIdFile` and `hosted.apiHashFile` name, under the credential root), the wizard begins with a step of four lines on my.telegram.org and two fields, the person's own values (the product ships none; decided 2026-10-30). They are written there by `PUT /v1/linked-accounts/telegram/key` (0600, never returned, logged or audited) and the install is rendered and started with them, without the closing doctor, which would fail on the one thing that is not there yet.
 
@@ -627,8 +627,8 @@ error). `titles` shows "the person whose chat it is": a title is made inside tha
 
 ## Backup (LOR-778)
 
-The owner's Backup area (`access.owner`, never an administrator: a copy holds every credential and the vault key) runs the same code as `assistant backup` (`packages/install/backup`,
-`docs/install.md`, "Backup and restore"), in this service, which already holds the daemon's socket and the administrator's home. `packages/settings/backups.mjs` adds what a button needs:
+The owner's Backup area (`access.owner`, never an administrator: a copy holds every credential and the vault key) runs the same code as `assistant backup` (`src/install/backup`,
+`docs/install.md`, "Backup and restore"), in this service, which already holds the daemon's socket and the administrator's home. `src/services/settings/backups.mjs` adds what a button needs:
 
 - **Where copies go**: `dir` (default `<administrator's home>/backups`), any absolute directory of the machine except the system's and the one that holds the installation's keys. A directory under the
   administrator's home is written directly; any other is written through a throwaway container that mounts it (a bind mount, so a directory that does not exist is refused and never made as root) as
@@ -642,8 +642,8 @@ The owner's Backup area (`access.owner`, never an administrator: a copy holds ev
 
 ## Updates (LOR-779)
 
-`packages/settings/updates.mjs` is what the Updates area talks to. It shows what the installation runs and, from a look at the registry every six hours (and "Check again"), whether a newer release exists; it starts an update or a
-rollback and shows how it goes. It starts nothing itself: an update replaces this service, so the service asks its Docker guard for one updater container (`packages/install/update/helper.mjs`; `docs/install.md`, "From Settings") and
+`src/services/settings/updates.mjs` is what the Updates area talks to. It shows what the installation runs and, from a look at the registry every six hours (and "Check again"), whether a newer release exists; it starts an update or a
+rollback and shows how it goes. It starts nothing itself: an update replaces this service, so the service asks its Docker guard for one updater container (`src/install/update/helper.mjs`; `docs/install.md`, "From Settings") and
 reads the file that container writes, `<state>/update/status.json` (`phase`: `starting`, `pulling`, `preparing`, `services`, `head`, `checking`, `switching`, `draining`, `agents`, `done`; `outcome`: `running`, `done`, `rolled-back`,
 `failed`, `waiting`). A status with no heartbeat for three minutes is reported as failed. The refusals a person can fix are answered to the request (an update to a release that is not newer, one that does not exist, a version that is not
 a version), not as a failed status a moment later. Whoever holds `settings.write` may; the Settings service is on a box that is not a compose installation answers `supported: false` with the reason. The registry login is the
@@ -653,7 +653,7 @@ credential the installer kept (`registry-login`), never one typed in the page.
 
 The guided browser flow in the Settings area lists the profiles the tenant owns, makes a new empty one, and puts a cookie export
 (from a browser the person is already signed in to) into one. The service does the checking and the bookkeeping; the harness does
-the browser part through `browserProfilesFor(tenant)` (`list`, `create`, `importCookies`, `remove`: `packages/harness-container/profiles.mjs`).
+the browser part through `browserProfilesFor(tenant)` (`list`, `create`, `importCookies`, `remove`: `src/browsers/profiles.mjs`).
 
 **Which profiles are the tenant's.** The ones a connector of the tenant mounts (a server named `browser` or `browser-<x>` whose
 `--browserUrl` names the profile's debugging port; its owner is that server's `owner`, else `access.owner`, else nobody) and the
@@ -666,7 +666,7 @@ createdHere, accounts, sites, accountsCheckedAt, imported, canManage }] }`. `sta
 a handoff holds it). `accounts` is what the profile is signed in to, in words, LOR-747 and LOR-775: first what was detected from the
 browser (`source: "detected"`; a site the product cannot name has `unknown: true` and its host as `label`; "What a profile is signed in to", below), then what the
 profile's own list names that detection did not find (`["Google (name@example.com)", "AWS"]`), made by
-`packages/settings/browser-accounts.mjs` from the profile listing's structured `services` field (`<service>` or `<service>:<account>`, a
+`src/services/settings/browser-accounts.mjs` from the profile listing's structured `services` field (`<service>` or `<service>:<account>`, a
 list the box's registry keeps: a note somebody keeps, not a check this service makes). A service shows by its name, and its account only when it is an email
 address: a handle, workspace id, host name or URL after the colon is dropped, and an entry that is not shaped like a service name is skipped.
 `kind` is `operator` (the tenant file's) or `made` (made here); `voices` are the ids of the voices that use it; `sites` are the host names of `accounts` that have one; `purpose` is the line the person who has the profile wrote (`PATCH`), or null. The registry's own `purpose`, the operator's free-text notes (credential paths, account numbers, endpoints, cookie names), is in no answer of this
@@ -682,7 +682,7 @@ profile registry is a 409 `taken`, one that is not lowercase letters, digits and
 **`DELETE /v1/browsers/:name`** removes a profile that was made here and everything of it. It needs the same right as managing the profile (`settings.write`, or `browser.use` on one's own); a profile that is not the caller's, or does not exist, is the same 404 as for an import. It is refused with a 409, and nothing touched, when:
 `mounted` (a connector's `--browserUrl` names the profile: its voice would be left pointing at nothing, so the connector is removed or changed first; the answer names the connector in `problems`), `operators` (a profile only the tenant file's mounts name was never made here: it is the operator's), or `profile_busy` (a person is signed in to it right now). Each profile in `GET /v1/browsers` carries `removable` (made here and mounted by nothing), which is what the Remove button reads. The record in `browser-profiles.json` goes with the profile, and the audit trail has `browser.remove` with the profile's name and the number of sites it held, never what it held. The profile is the browser and its egress sidecar, its network and both its volumes (`docs/servers/browser-container.md`, "Profiles made from Settings"). The browser area's confirmation names the sites the profile is signed in to (`accounts` of the list) so a person sees what they are about to lose; the profile wizard calls the same route when it is cancelled after creating one.
 
-**Cookie import.** `text` is the file as a person got it, in either format a browser extension writes (`packages/settings/cookies.mjs`):
+**Cookie import.** `text` is the file as a person got it, in either format a browser extension writes (`src/services/settings/cookies.mjs`):
 Netscape/curl `cookies.txt` (with `#HttpOnly_` rows) or JSON (an array as EditThisCookie, Cookie-Editor and "Get cookies.txt LOCALLY"
 write it, or `{ cookies }` as a Playwright storage state). Cookies that have already expired are dropped and counted; a row that is
 not a cookie is skipped and counted, with at most five plain-language problems that never carry a name or a value. The file is
@@ -695,7 +695,7 @@ and then stopped and started again so Chrome's own ~30 second write timer cannot
 that was already up is not restarted. On the container harness the profile is started for the import and stopped after it, which writes the store the same way
 (the container's stop closes Chrome through CDP) and leaves nothing running that the broker would never stop; the cookies reach the browser over its bearer-gated
 `POST /cdp` door, not a published debugging port. The cookies go in over the DevTools Protocol (`Storage.setCookies`, the rules in
-`packages/harness/cookie-inject.mjs`: an unspecified or non-secure `SameSite=None` is sent with no `sameSite`, a `__Host-` cookie goes with a
+`src/agents/cookie-inject.mjs`: an unspecified or non-secure `SameSite=None` is sent with no `sameSite`, a `__Host-` cookie goes with a
 `url`, a refused batch is retried cookie by cookie) and the browser's store is read back, so `landed` is what the browser holds, not
 what was sent; `rejectedDomains` names the domains of the ones it dropped.
 
@@ -709,16 +709,16 @@ What the import claims, and what it does not:
 
 **What a profile is signed in to (LOR-775).** The service works it out from what the profile's browser shows of itself and keeps it in the profile's record
 (`accounts`), so the Browsers area shows it with each site's logo and it is no longer whatever somebody typed. The harness's `readSession` (both harnesses;
-`packages/harness/session-read.mjs`) asks the running browser for `Storage.getCookies` and `Target.getTargets` (on the container harness through the front's
+`src/agents/session-read.mjs`) asks the running browser for `Storage.getCookies` and `Target.getTargets` (on the container harness through the front's
 `POST /cdp`) and hands back each cookie as `{ domain, name, path, secure, httpOnly, expires }` (an
 explicit copy of those fields: the value is never read out of the browser's answer) and each open web tab as its address and title. Nothing runs in a page, no
 request is made to a site, and nothing is read of a page but the tab list.
 
-`packages/settings/known-services.mjs` is the table of services the product knows by name: Google, GitHub, GitLab, Slack, Linear, Notion, Microsoft, Atlassian,
+`src/services/settings/known-services.mjs` is the table of services the product knows by name: Google, GitHub, GitLab, Slack, Linear, Notion, Microsoft, Atlassian,
 Stripe, Meta, LinkedIn, Cloudflare, X and ChatGPT, each with the hosts it lives on, the cookie **names** that mean signed in (a service whose session cookie name was not
 confirmed counts any live HttpOnly cookie on its hosts whose name looks like a session) and, where an open tab shows the account, how to read it: an email in a Google tab's title,
 the workspace slug in a Linear or Notion address, the workspace in a Slack title, the site in an Atlassian host. An account is a short string cut from a tab's
-address or title, 80 characters at most; the tab itself is never kept. `packages/settings/browser-signins.mjs` turns the cookies and tabs into the sign-ins:
+address or title, 80 characters at most; the tab itself is never kept. `src/services/settings/browser-signins.mjs` turns the cookies and tabs into the sign-ins:
 
 - a known service is signed in when one **live** cookie of its session names is on one of its hosts; a cookie whose expiry has passed counts for nothing, a session
   cookie (no expiry) does; a service's tracking and preference cookies are no sign-in;
@@ -755,7 +755,7 @@ the wizard was only opened on (from a row's Sign in) is never offered for remova
 - Two audit entries: `browser.update` (`fields`, the owner `from`/`to` and the voices `added`/`removed`, the commit and the job, the lengths of a purpose and a name, never the text) and, when the tenant file changed, the commit's own `browser.mount` entry with the changed fields. A refusal of the tenant change is audited as `browser.update` refused, with its code, and the record is left as it was.
 - Refusals: the usual 404 for a profile that is not theirs, 403 without `settings.write` or `browser.use`, 422 `invalid` for a body that is not shaped right (nothing to change, a `voices` that is not a list of ids, a voice that is not the installation's, an owner that is not an email), 409 `conflict` when the file changed while the change was worked out.
 
-**A display name (LOR-844).** A person who may manage a profile gives it a name with `PATCH /v1/browsers/:name` `{ label }` (the Rename action; at most 60 characters, control characters removed, an empty string takes it back). It is kept in the profile's record (`label`), changes nothing but what people read (the id used by containers, volumes, ports, voices and connectors stays, and nothing restarts) and does not make a mounted profile look made here. Each profile in the lists carries `label` (the stored name or `null`) and `mountLabel` (`{ it, en }`, the browser panel's name for it: its connector's title without "Chrome" and the words that only joined it, so "Chrome di Alice" and "Alice's Chrome" both read "Alice", else the connector's name; `docs/servers/browser.md`, "The browser panel"); what a person sees is the stored name, else `mountLabel` in their language, else the id, with the id shown under a name that differs from it. The browser panel reads the same record (`allProfiles` in `packages/browser-guard/profile-access.mjs`, on every refresh), so a rename shows there without a restart. The audit trail has `browser.rename` with the length of the name, never the name.
+**A display name (LOR-844).** A person who may manage a profile gives it a name with `PATCH /v1/browsers/:name` `{ label }` (the Rename action; at most 60 characters, control characters removed, an empty string takes it back). It is kept in the profile's record (`label`), changes nothing but what people read (the id used by containers, volumes, ports, voices and connectors stays, and nothing restarts) and does not make a mounted profile look made here. Each profile in the lists carries `label` (the stored name or `null`) and `mountLabel` (`{ it, en }`, the browser panel's name for it: its connector's title without "Chrome" and the words that only joined it, so "Chrome di Alice" and "Alice's Chrome" both read "Alice", else the connector's name; `docs/servers/browser.md`, "The browser panel"); what a person sees is the stored name, else `mountLabel` in their language, else the id, with the id shown under a name that differs from it. The browser panel reads the same record (`allProfiles` in `src/services/browser-broker/profile-access.mjs`, on every refresh), so a rename shows there without a restart. The audit trail has `browser.rename` with the length of the name, never the name.
 
 The cookie text passes through the service once, on its way to the browser container: it is not written to the record, the audit trail, the
 request log or any answer. The audit trail has `browser.create` and `browser.import` entries (target the profile name; an import's detail is the
@@ -806,7 +806,7 @@ service uses: the entry's own address, header and scheme are used, and a `url`, 
 `POST /v1/connectors/test` with `{ server }` still refuses a connector each person signs in to (422); the check of such a connector is the head's
 (`POST /api/tenant/connectors/:server/check`, over its own MCP connection as the person), which records its result here.
 
-**The catalog** (`packages/settings/connector-catalog/`). `entries.mjs` lists the products (id, name, a one-line summary and what signing in lets the
+**The catalog** (`src/services/settings/connector-catalog/`). `entries.mjs` lists the products (id, name, a one-line summary and what signing in lets the
 assistant do, in English and Italian; the address; how it signs in: `oauth` (the person only signs in), `key` (a key the vendor documents), `app`
 (an app the person registers with the vendor first), `hosted` (no vendor server, no address: a container of the installation, Google Workspace, see "A Google account from the catalog" below) or `database` (no address either: a process of the head's image, the PostgreSQL entry of LOR-834, whose form, launcher and credential are in `docs/servers/database.md`; `catalog.match` recognises it by `connector-catalog/database.mjs`, and a change that adds one needs `credentials.write` as well, like a key); which tools only read; which voices mount it by default; the one read call of the check step;
 the vendor pages each fact was read from); `marks.mjs` lists the official marks (`logos/<id>.svg`, one per service, with the sources of its artwork) and recognises which service a connector is (see "Logos"). `catalog.match(server)` answers the entry's id only when
@@ -864,7 +864,7 @@ with a port from 8771 to 8779 (`GWS_ACCOUNT_PORTS`, so a person who may add supp
 shares or changes asks first. A change that adds it needs `connectors.add_supported` and, because the account carries a client file, `credentials.write` (`changes.mjs`, `connectorProblems`); the public-address policy of other connectors
 does not apply to its loopback address, and one that is not exactly the entry's falls back to that policy and is refused. Such a server is a connector a person manages (`isInstallServer` is false for it), so its check is recorded like any other.
 
-`packages/settings/google-accounts.mjs` is what a change cannot do:
+`src/services/settings/google-accounts.mjs` is what a change cannot do:
 
 | Route | What it does |
 | --- | --- |
@@ -888,18 +888,18 @@ and the service hands it to the account's own port from inside the installation 
 (host, port, path, `state`) and one that is not this flow's is `bad_address` and is never handed over. The authorization code is in the address: it is single-use, read by this service, handed to the account and not kept, logged or audited.
 
 **The tabs are closed when the flow ends (LOR-1134).** Google's link opens in a new tab of the sign-in browser, and the tab that reached the end keeps the `localhost` address with the one-time code. When a flow with a `profile` ends (signed in, failed, expired or cancelled; `end()` in
-`packages/settings/google-accounts.mjs` is the one place), the service asks the harness's `browserProfiles.closePages({ name, state })` to close, in that browser, the tabs of that flow only: the redirect tab and the Google sign-in pages whose address carries the flow's `state`
-(raw, percent-encoded, or nested and encoded again in a `continue=` parameter, `packages/harness/page-close.mjs`). Every other tab stays, other Google tabs included; if they would be all the browser has, a blank tab is opened first so the browser keeps a window. It is best effort: a browser that is not
+`src/services/settings/google-accounts.mjs` is the one place), the service asks the harness's `browserProfiles.closePages({ name, state })` to close, in that browser, the tabs of that flow only: the redirect tab and the Google sign-in pages whose address carries the flow's `state`
+(raw, percent-encoded, or nested and encoded again in a `continue=` parameter, `src/agents/page-close.mjs`). Every other tab stays, other Google tabs included; if they would be all the browser has, a blank tab is opened first so the browser keeps a window. It is best effort: a browser that is not
 running is not started, and a failure is logged without the address (it carries a code) and never changes the flow's outcome. A harness with no browsers answers `NotEnabled` and nothing is closed.
 
 **What the account does with it.** `up` recreates the `gws-accounts` container when an account is added or a client file is replaced (the digest of both is a label of the container, `compose.yml`), the supervisor starts one process per account
 with that account's client in its environment alone, and the sign-in stays in the account's own store (`data/gws-accounts/<server>/credentials`). Removing the account from the Connectors area removes the server and then, best effort, takes back its client file
-(`DELETE /v1/google-accounts/client/<server>`, which the page calls once the change is accepted); its stored sign-in stays where it is until the operator removes it. A sign-in as another Google account than the pinned one is refused (`wrong_account`) and is not stored: the account's guard (`packages/gws/guard.py`) refuses the credential store's write for any address but the pinned one (LOR-801).
+(`DELETE /v1/google-accounts/client/<server>`, which the page calls once the change is accepted); its stored sign-in stays where it is until the operator removes it. A sign-in as another Google account than the pinned one is refused (`wrong_account`) and is not stored: the account's guard (`sidecars/gws/guard.py`) refuses the credential store's write for any address but the pinned one (LOR-801).
 
 ## Logos (LOR-785)
 
 A connector and a site are drawn with their logo wherever they are listed (the Connectors and Browsers areas, a voice's connectors, the
-browser panel); the page draws a letter mark when there is none. `packages/core/logos.mjs` is the one place the install goes out to fetch one,
+browser panel); the page draws a letter mark when there is none. `src/render/logos.mjs` is the one place the install goes out to fetch one,
 for this service and for the live browser service (`docs/servers/browser.md`, "Logos in the panel").
 
 - **Source order.** A connector: the official mark of the service it is (LOR-825, `connector-catalog/marks.mjs`), the first of: the catalog entry it exactly is
@@ -923,7 +923,7 @@ for this service and for the live browser service (`docs/servers/browser.md`, "L
   someone who may manage the profile and only for a `host` its list shows (`accounts[].host`, from a fixed table of services that are one site: a
   bank, a workspace and anything unlisted are `null`, drawn as a letter mark), so it is never a way to have the installation fetch an address of
   the caller's choosing. Everything else is the same 404.
-- **Shipped site logos (LOR-774).** The product ships simplified SVG marks for Google, GitHub, Linear, LinkedIn, X and Microsoft (`packages/core/shipped-logos/`, `shippedSiteLogo`). `GET /v1/logos/site/:profile/:host` answers them first, for any profile name and for whoever holds `settings.read`, before the profile is looked up and with no request leaving the installation, so the browser wizard's chips show them before the browser exists. Any other host follows the rules above.
+- **Shipped site logos (LOR-774).** The product ships simplified SVG marks for Google, GitHub, Linear, LinkedIn, X and Microsoft (`src/render/shipped-logos/`, `shippedSiteLogo`). `GET /v1/logos/site/:profile/:host` answers them first, for any profile name and for whoever holds `settings.read`, before the profile is looked up and with no request leaving the installation, so the browser wizard's chips show them before the browser exists. Any other host follows the rules above.
 - **Served inert.** The answer is bytes with `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; style-src
   'unsafe-inline'; sandbox` and an inline file name, `Cache-Control: private, max-age=300`. The head passes it on (`routes/tenantSettings.js`,
   `services/tenantLogo.js`: six image types, 128 KB, else 404) from its own origin; the page fetches it with the session, keeps it as a data URL
@@ -1002,7 +1002,7 @@ reads a stored logo through `GET /v1/image?path=brand/...`: `{ path, exists, typ
 svg), `settings.read`, any other path a 403. The head shows it as a data URL in an `<img>`; the markup of a logo is never put into the page.
 
 An uploaded SVG is embedded into the voices' pictures and rasterised on the box, so it must be a plain drawing
-(`packages/core/brand/svg-safety.mjs`, the one judge for the upload and for `render-avatars.mjs`). It is refused, with the reason in words,
+(`src/render/brand/svg-safety.mjs`, the one judge for the upload and for `render-avatars.mjs`). It is refused, with the reason in words,
 when it has a `<script>`, an `on*=` attribute, `<foreignObject>`, `<iframe>`, `<object>` or `<embed>`, an `href`, `xlink:href` or `src`
 that is not a same-document `#fragment` (no `http:`, `data:`, `file:` or relative path), a CSS `url()` that is not `url(#fragment)`, a
 DOCTYPE or entity declaration, an `xml-stylesheet`, an animation of `href`, or a `<style>` with `@import`. Character references are decoded
@@ -1016,7 +1016,7 @@ Setting one is a change like any other: the chosen image goes in `files` (base64
 agent and restarts the head, which takes about half a minute. A change to the palette is `rebuild`, so it is applied as a render
 (`assistant up`), which draws and uploads the pictures as well. The sync keeps the picture an agent already has (each upload stores a new
 timestamped file), so the apply compares the drawn PNGs with those the previous apply left and passes `--avatars` only when one
-changed (`packages/cli/lib/avatars.mjs`); before LOR-688 a picture changed from the head never reached an agent that already had one.
+changed (`src/cli/lib/avatars.mjs`); before LOR-688 a picture changed from the head never reached an agent that already had one.
 
 ## The operator's side: `assistant config`
 
@@ -1054,7 +1054,7 @@ added from Settings"). A person's own CLI login is never used.
 
 - **The address.** `https://<host>/<owner>/<repository>`, `.git` optional, and nothing else: `<host>` is `github.com` or the one host the operator set
   in `dispatch.repoHost` (a GitHub Enterprise server). Another scheme, a user name or password in the address, a port, a query, a fragment, a page inside
-  the repository or another host is a 422 with the reason. The one parser, `packages/core/repo-url.mjs`, is also the tenant schema's rule, so a hand
+  the repository or another host is a 422 with the reason. The one parser, `src/tenant/repo-url.mjs`, is also the tenant schema's rule, so a hand
   edit of the file is held to it.
 - **No key of its own (LOR-813).** A repository has no credential of its own any more: the installation's GitHub App is what reads it and what a run pushes with. A tenant file that
   still names `dispatch.repos[].credential` does not load, and says so (docs/tenants.md). Adding or removing a repository restarts nothing (`live`).
@@ -1062,7 +1062,7 @@ added from Settings"). A person's own CLI login is never used.
   `{ allowed, code, message }` with `code` `ok`, `no_app`, `not_connected`, `expired`, `not_installed`, `no_push` or `unreachable`, and `message` the words that say what to do, in English, for the agents and the logs: the area does not draw it, it words each refusal from the `code`, the
   repository and the app's install address in the person's language (`com_tenant_settings_repos_use_*`). One read of GitHub per repository, four at a time; where the app is installed is reused five minutes and
   what a person may do a minute, until `POST /v1/github/recheck` forgets both (the area calls it on coming back from GitHub's install page and on "Check again"); when GitHub cannot be asked it says so and never refuses.
-- **Personal repositories (LOR-940).** `dispatch.repos[].owners` (emails; never together with `roles`, the schema refuses the file) makes an entry personal: only its owners are offered it (`canUseRepo`: `list_repos`, `dispatch_repo_task`, the reservation), an administrator included, and a folder the dispatch service is removing (its `repo-sync.json` record says `removing`) is offered to nobody. `POST /v1/repos` without `roles` (`repositories.add`) adds the caller's own in ONE change: a new name is appended with `owners: [caller]`; an entry someone else made personal gets the caller appended to its `owners` (never told who else owns it); a shared entry is refused (409 `shared`, "An administrator shares this repository with some roles; ask them for access", or `already` when the caller is offered it). The change is a person's own (`personalVerdict`, `repoVerdict` in `packages/settings/personal.mjs`): it may add an entry owned by the caller, add the caller to the owners of an entry that has none of `roles`, or take the caller out of them (the entry goes with its last owner), and nothing else; `foreignProblems` refuses every other touch of a personal entry from Settings, an administrator's included, and the administrator reads one by its name and owners only (`withoutPersonal`, `GET /v1/repos`).
+- **Personal repositories (LOR-940).** `dispatch.repos[].owners` (emails; never together with `roles`, the schema refuses the file) makes an entry personal: only its owners are offered it (`canUseRepo`: `list_repos`, `dispatch_repo_task`, the reservation), an administrator included, and a folder the dispatch service is removing (its `repo-sync.json` record says `removing`) is offered to nobody. `POST /v1/repos` without `roles` (`repositories.add`) adds the caller's own in ONE change: a new name is appended with `owners: [caller]`; an entry someone else made personal gets the caller appended to its `owners` (never told who else owns it); a shared entry is refused (409 `shared`, "An administrator shares this repository with some roles; ask them for access", or `already` when the caller is offered it). The change is a person's own (`personalVerdict`, `repoVerdict` in `src/services/settings/personal.mjs`): it may add an entry owned by the caller, add the caller to the owners of an entry that has none of `roles`, or take the caller out of them (the entry goes with its last owner), and nothing else; `foreignProblems` refuses every other touch of a personal entry from Settings, an administrator's included, and the administrator reads one by its name and owners only (`withoutPersonal`, `GET /v1/repos`).
 - **Who is offered it.** `roles` on `POST /v1/repos` (and `PUT /v1/repos/:name` later) names the roles whose members `list_repos` shows it to; none, or every role, is everyone; an
   administrator always sees all. The roles to choose from come with the list: the built-in `member` and each declared role that is not the administrators'. Roles keep working on top of
   the GitHub check: a person must be offered a repository AND be able to push to it.
@@ -1077,7 +1077,7 @@ added from Settings"). A person's own CLI login is never used.
 
 One GitHub App per installation, public so that an organisation can install it, made from the Repositories area, and each person's own GitHub account connected to it. What a run is given, who
 opens the pull request and why, and how a run longer than the token's hour keeps working are in `docs/servers/dispatch.md`, "The GitHub App"; this is the service's half
-(`packages/settings/github.mjs`, the pure parts in `packages/core/github-app.mjs`).
+(`src/services/settings/github.mjs`, the pure parts in `src/tenant/github-app.mjs`).
 
 - **Making the app.** `POST /v1/github/app/start` (`settings.write` and `credentials.write`) answers the manifest (name, `public: true`, `default_permissions` contents write, pull
   requests write, metadata read, no webhook, and three addresses on the installation's own domain: `redirect_url` `https://<domain>/api/tenant/github/app/callback`, `callback_urls` the user
@@ -1124,7 +1124,7 @@ and removes the ones that are theirs, through the same wizards Settings uses. No
 what each does is decided here (`connections.mjs`, `personal.mjs`).
 
 **What "theirs" means.** A server of the tenant file whose `owner` is the person's email (and that the installation does not run: a browser mount has an owner too and is the operator's).
-`packages/core/scope.mjs` (`canReachServer`) already says who reaches it: that person only, whatever role anyone else holds; the head's `canReachConnector` is the same rule over the
+`src/tenant/scope.mjs` (`canReachServer`) already says who reaches it: that person only, whatever role anyone else holds; the head's `canReachConnector` is the same rule over the
 `serverOwners` it is given, and a spec cross-checks the two. The service never takes who the person is from a body: the owner is the signed identity's email, written by the service.
 
 **The change.** `POST /v1/connections/changes` takes what the wizards already build (`append` to `servers`, `set` and `unset` of `credentials`, an edit of one of the caller's servers
@@ -1157,7 +1157,7 @@ that is the operator's, in the tenant file. The administrator's own personal con
 are theirs and links to the Connections page instead of listing them as somebody else's (LOR-839).
 
 **The agent sync.** The sync lists each server's tools through its own account, and the head answers each person only for the servers they reach, so the sync account cannot list another person's
-connector. `packages/core/sync-agents.mjs` does not ask: a server with an owner that is not a browser mount and is not the sync account's own (`isOthersConnector`) is mounted by the pin
+connector. `src/render/sync-agents.mjs` does not ask: a server with an owner that is not a browser mount and is not the sync account's own (`isOthersConnector`) is mounted by the pin
 (`sys__all__sys_mcp_<name>`) on every voice that mounts it, which the head expands at run time into the tools of the connection of whoever is asking (its owner, since nobody else reaches it).
 That is safe on the terms of the connectors each person signs in to: the server asks first for every tool nobody classified (`gateUnclassified`, which the wizards always write) and no voice
 narrows it by name; a personal connector that is not so written stops the sync with a sentence instead of mounting it with its tools unknown. The sync account's own connectors (on an

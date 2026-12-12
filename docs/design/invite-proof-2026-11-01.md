@@ -17,7 +17,7 @@ Screens from this run are `proof-*.png` in `~/.cache/renders/lor-780/`; the othe
 
 ## Found by the run
 
-- **A change applied from Settings fails on a fresh compose install.** `assistant apply` (what the Settings service runs) defaults to `~/infra/librechat/compose.yml`, which only a devbox-shaped home has (`packages/cli/lib/doctor.mjs`, `DEFAULT_COMPOSE_PATH`); the installer's own `assistant up` passes the compose file. The job failed with "compose file ... no such file or directory". The proof made the symlink by hand (`/srv/assistant/admin/infra/librechat/compose.yml` to the product's `compose.yml`) and retried. This is not part of LOR-780 and is reported as a finding.
+- **A change applied from Settings fails on a fresh compose install.** `assistant apply` (what the Settings service runs) defaults to `~/infra/librechat/compose.yml`, which only a devbox-shaped home has (`src/cli/lib/doctor.mjs`, `DEFAULT_COMPOSE_PATH`); the installer's own `assistant up` passes the compose file. The job failed with "compose file ... no such file or directory". The proof made the symlink by hand (`/srv/assistant/admin/infra/librechat/compose.yml` to the product's `compose.yml`) and retried. This is not part of LOR-780 and is reported as a finding.
 - **A retried change is a new job**, and the Add person link step kept watching the failed one, so the link never came. Fixed (`JobStatus` hands the retry to the dialog; a spec holds it). The proof's head image predates that fix, so the link was made from the person's row after the retry; the fixed path is covered by the spec only.
 
 ## Not shown

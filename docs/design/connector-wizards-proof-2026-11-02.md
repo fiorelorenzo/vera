@@ -27,7 +27,7 @@ The product: the services image and the head's image built from this checkout, `
 recording), the head's own sign-in for an MCP server and its new check route (`POST /api/tenant/connectors/:server/check`), the render and the agent sync, the tenant's git history and the audit trail. Every
 step goes through a door a person uses: the Settings HTTP API with the bearer the head holds and a signed identity, and the head's routes with a session of that person.
 
-The doubles, all in `packages/install/connector-proof/` and `packages/install/connector-proof.mjs`:
+The doubles, all in `tools/proofs/connector-proof/` and `tools/proofs/connector-proof.mjs`:
 
 - **A stand-in MCP server** (`stub-mcp.mjs`, plain Node, HTTPS on 443, tested in `stub-mcp.test.mjs` against a real client). One site is an OAuth-protected MCP server per the MCP authorization specification
   (`initialize`, `tools/list`, `tools/call`, `/.well-known/oauth-protected-resource`, authorization server metadata with a registration endpoint, dynamic client registration, authorize with PKCE S256, token and refresh), strict
@@ -154,4 +154,4 @@ The first runs of this proof found four defects, each fixed before the run above
 - the proof's own: the dind has no `curl` (the head's health poll uses `wget`), the head's CA layer lost the x bit of its directory (so Node ignored the CA), and the session script did not register the models (`~/db`, not `~/db/connect`);
 - **the product's**: `assistant sync` stopped with "notes exposes no tools after three attempts" the moment an OAuth connector nobody had signed in to was added, so the apply of the change that adds it failed: the sign-in comes after the
   add (adding one restarts the head), so the sync account can never have signed in yet. A per-user OAuth server whose unclassified tools ask and that no voice narrows by name is now mounted by the head's all-tools pin
-  (`packages/core/open-ended-server.mjs`, `docs/tenants.md`); every other server with an empty list still stops the sync.
+  (`src/shared/open-ended-server.mjs`, `docs/tenants.md`); every other server with an empty list still stops the sync.

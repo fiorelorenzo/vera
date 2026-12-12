@@ -99,7 +99,7 @@ test("parseArgs rejects --platform both without --push, --push-repo without --pu
  * implements - so no real tenant directory is ever read. */
 function fixtureTenantDir(label) {
   const dir = mkdtempSync(join(tmpdir(), `overlay-build-${label}-`));
-  cpSync(join(HERE, "..", "..", "packages", "core", "tenant.example.yaml"), join(dir, "tenant.yaml"));
+  cpSync(join(HERE, "..", "..", "src", "tenant", "tenant.example.yaml"), join(dir, "tenant.yaml"));
   mkdirSync(join(dir, "brand"), { recursive: true });
   writeFileSync(join(dir, "brand", "logo.svg"), '<svg viewBox="0 0 45 32"><rect width="45" height="32" fill="#2C1D71"/></svg>');
   mkdirSync(join(dir, "legal"), { recursive: true });
@@ -188,7 +188,7 @@ test("a pushed overlay ref flows through `assistant render compose` into LIBRECH
   writeFileSync(join(stateDir, "image"), `${pushed}\n`);
   const r = spawnSync(
     process.execPath,
-    [join(HERE, "..", "..", "packages", "cli", "bin", "assistant.mjs"), "render", "compose", "--tenant", "example", "--out", stateDir],
+    [join(HERE, "..", "..", "src", "cli", "bin", "assistant.mjs"), "render", "compose", "--tenant", "example", "--out", stateDir],
     { encoding: "utf8", env: { ...process.env, ASSISTANT_TENANT_DIR: tenantDir } },
   );
   assert.equal(r.status, 0, r.stderr);

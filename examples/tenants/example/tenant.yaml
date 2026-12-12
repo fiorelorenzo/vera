@@ -45,7 +45,7 @@ persona:
 
 brand:
   # Named hues, resolved by `hue:` fields below, never a raw hex anywhere else in this file
-  # or in the generator (`packages/core/brand/avatar.mjs`). Every entry needs a light pair
+  # or in the generator (`src/render/brand/avatar.mjs`). Every entry needs a light pair
   # (`fg`/`bg`/`ring`) and a dark pair (`dark.fg`/`dark.bg`/`dark.ring`); `fg` on `bg` must
   # measure at least 4.5:1 (`packages/core/brand/contrast.test.mjs`).
   palette:
@@ -549,7 +549,7 @@ credentials:
 # sync writes every other capability false. An email may appear in at most one roster:
 # user.role is a single string. `admin: true` puts its members in LibreChat's ADMIN system
 # role (grants on it are refused; at most one role per tenant). Roles are applied by
-# `assistant`'s sync / `node packages/core/sync-roles.mjs --write`, never by librechat.yaml:
+# `assistant`'s sync / `node src/render/sync-roles.mjs --write`, never by librechat.yaml:
 # LibreChat has no yaml for custom roles.
 # roles:
 #   - name: sales

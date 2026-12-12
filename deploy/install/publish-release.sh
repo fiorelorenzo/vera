@@ -38,7 +38,7 @@ done
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 cd "$repo"
-node -e 'import("./packages/install/update/release.mjs").then((m) => { if (!m.isVersion(process.argv[1])) { console.error(`"${process.argv[1]}" is not a release version (1.4.0, or 1.4.0-rc.1)`); process.exit(1); } })' "$VERSION"
+node -e 'import("./src/install/update/release.mjs").then((m) => { if (!m.isVersion(process.argv[1])) { console.error(`"${process.argv[1]}" is not a release version (1.4.0, or 1.4.0-rc.1)`); process.exit(1); } })' "$VERSION"
 
 label=()
 if [ -n "$SOURCE" ]; then label=(--label "org.opencontainers.image.source=$SOURCE"); fi
@@ -81,7 +81,7 @@ config="$(mktemp -d)"
 # The throwaway engine is a container of the machine's own engine: DOCKER_HOST points at the former by then, so the removal must not use it.
 cleanup() { env -u DOCKER_HOST docker rm -fv "$dind" >/dev/null 2>&1 || true; rm -rf "$config"; }
 trap cleanup EXIT INT TERM
-dind_image="$(node --input-type=module -e 'import { DIND_IMAGE } from "./packages/install/isolation-image.mjs"; console.log(DIND_IMAGE);')"
+dind_image="$(node --input-type=module -e 'import { DIND_IMAGE } from "./tools/proofs/isolation-image.mjs"; console.log(DIND_IMAGE);')"
 docker image inspect "$dind_image" >/dev/null 2>&1 || docker pull -q "$dind_image" >/dev/null
 docker run -d --name "$dind" --privileged --label assistant-publish=1 -e DOCKER_TLS_CERTDIR= -p 127.0.0.1::2375 -v /var/lib/docker "$dind_image" >/dev/null
 port="$(docker port "$dind" 2375/tcp | head -n 1 | sed 's/.*://')"

@@ -47,7 +47,7 @@ RUN cd /tmp \
     && rm -rf /tmp/* /root/.npm
 
 # ---------------------------------------------------------------------------------------------
-# The install tree: production dependencies of every workspace package, frozen to the lockfile.
+# The install tree: production dependencies, frozen to the lockfile.
 # No build scripts run (nothing here needs
 # a compiler: sharp ships prebuilt binaries as platform packages), and the pnpm store lives in /tmp
 # of this stage and is deleted before anything is copied out.
@@ -55,12 +55,15 @@ FROM base AS install
 COPY --from=pnpm /usr/local/lib/node_modules/pnpm /usr/local/lib/node_modules/pnpm
 RUN ln -s ../lib/node_modules/pnpm/bin/pnpm.cjs /usr/local/bin/pnpm
 WORKDIR /opt/assistant
-COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
-COPY packages ./packages
+COPY package.json pnpm-lock.yaml ./
 # Readable by everyone, writable by nobody but root.
 RUN pnpm install --frozen-lockfile --prod --ignore-scripts --store-dir /tmp/pnpm-store \
     && rm -rf /tmp/pnpm-store /root/.cache /root/.local \
     && chmod -R go-w,a+rX /opt/assistant
+COPY src ./src
+COPY guard ./guard
+COPY connect ./connect
+COPY sidecars ./sidecars
 COPY skills ./skills
 COPY deploy ./deploy
 COPY examples ./examples
@@ -84,7 +87,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl git util-linux \
     && rm -rf /var/lib/apt/lists/*
 # git 2.40 or newer is a requirement of the product, not a convenience (bookworm ships 2.39): dispatch reads attributes for its own git calls from an empty tree
-# (`GIT_ATTR_SOURCE`, 2.40), and refuses to start in a container harness without it (packages/harness-local/safe-git.mjs, `assertGitVersion`). The base is trixie for that reason.
+# (`GIT_ATTR_SOURCE`, 2.40), and refuses to start in a container harness without it (src/agents/safe-git.mjs, `assertGitVersion`). The base is trixie for that reason.
 RUN v="$(git --version | sed 's/[^0-9.]//g')" && dpkg --compare-versions "$v" ge 2.40 || { echo "git $v is older than 2.40"; exit 1; }
 
 # The docker CLI (the browser broker starts browser containers through the mounted socket), the
@@ -110,7 +113,7 @@ RUN set -eu; \
     chmod 755 /usr/local/lib/docker/cli-plugins/docker-buildx; \
     rm /tmp/docker.tgz
 
-# Where docker-guard's socket lives (packages/install/docker-guard.mjs). A named volume mounted here starts as a copy of this directory,
+# Where docker-guard's socket lives (src/install/docker-guard.mjs). A named volume mounted here starts as a copy of this directory,
 # ownership included, which is what lets the guard (uid 1000) create the socket the browser broker connects to.
 RUN mkdir -p /run/docker-guard && chown 1000:1000 /run/docker-guard
 
@@ -118,7 +121,7 @@ COPY --from=install /opt/assistant /opt/assistant
 WORKDIR /opt/assistant
 ENV ASSISTANT_REPO_ROOT=/opt/assistant
 USER 1000:1000
-CMD ["node", "packages/cli/bin/assistant.mjs", "--help"]
+CMD ["node", "src/cli/bin/assistant.mjs", "--help"]
 
 # ---------------------------------------------------------------------------------------------
 FROM services AS worker

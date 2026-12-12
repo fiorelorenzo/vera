@@ -133,6 +133,6 @@ test("an opt-in tier is off with its reason until named, in CI too", () => {
 });
 
 test("the test script of the repo runs through the preload", () => {
-  const pkg = JSON.parse(readFileSync(join(HERE, "../../package.json"), "utf8"));
+  const pkg = JSON.parse(readFileSync(join(HERE, "..", "..", "package.json"), "utf8"));
   assert.match(pkg.scripts.test, /--import \.\/deploy\/test-sandbox\/setup\.mjs/);
 });

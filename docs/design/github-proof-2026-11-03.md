@@ -5,7 +5,7 @@ The proof ran in a throwaway `docker:dind` container (Docker 29.9.2, no bind mou
 `--target worker`) and streamed in; `install.sh` ran on the compose profile (`harness: container`, the standard preset trimmed to the dispatch service and the Settings service). Nothing of the box's
 own installation was started, stopped, changed or removed. The run below is the fifth complete one: the four before it found, in order, a race in the stand-in (it read its control file before the proof
 copied it in), **a real defect of the product** (the agents' docker guard refused `ASSISTANT_RUN_CHANNEL`, `ASSISTANT_RUN_KEY` and `ASSISTANT_GITHUB_HOST` as product names, so a run on a covered repository
-never started: fixed in `packages/install/docker-guard.mjs` with a test), a wrong expectation of the proof (the pull request's head is `dispatch/<name>`) and a missing import in the evidence step.
+never started: fixed in `src/install/docker-guard.mjs` with a test), a wrong expectation of the proof (the pull request's head is `dispatch/<name>`) and a missing import in the evidence step.
 
 ## What was proven, and how
 
@@ -26,7 +26,7 @@ never started: fixed in `packages/install/docker-guard.mjs` with a test), a wron
 
 The product: the two images, `install.sh`, the head (its three callback routes, driven over loopback with the cookie the head set), the Settings service and its GitHub routes, the dispatch service (reservation
 check, clone, run channel and its `github-token` route, `open_pull_request`, supervisor, the agent container made through the agents' docker guard), the worker image's git credential helper and `gh` wrapper,
-the tenant's history and the audit trail. The doubles, all in `packages/install/github-proof/` and `packages/install/github-proof.mjs`: a stand-in for a GitHub Enterprise server on `git.stub.test` over HTTPS
+the tenant's history and the audit trail. The doubles, all in `tools/proofs/github-proof/` and `tools/proofs/github-proof.mjs`: a stand-in for a GitHub Enterprise server on `git.stub.test` over HTTPS
 (`github-model.mjs`, the parts of GitHub the app touches, behind `stub-github.mjs` with git smart HTTP; installation tokens live **20 s** and a person's access token **45 s**, so what an hour and eight hours are on
 GitHub shows within a minute), a throwaway CA trusted by an extra layer of both images, the browser (`steps.mjs` follows the redirects the stand-in answers, as a signed-in person named by a header), and the coding
 agent (the worker image's Claude Code ACP entry replaced by `packages/acp-client/fake-agent.fixture.mjs`, which runs the commands its script names and calls the run channel's `open_pull_request` as a model's client would).
@@ -312,7 +312,7 @@ agent (the worker image's Claude Code ACP entry replaced by `packages/acp-client
 
 ## The same flow without Docker
 
-`node packages/install/github-proof/host-proof.mjs` runs the real Settings service and dispatch side and the image's credential helper against the same stand-in over loopback HTTP, with installation tokens that live
+`node tools/proofs/github-proof/host-proof.mjs` runs the real Settings service and dispatch side and the image's credential helper against the same stand-in over loopback HTTP, with installation tokens that live
 6 seconds. It does not cover the head, the container, `gh` or the guard (the Docker proof above does). Its output:
 
 ```
