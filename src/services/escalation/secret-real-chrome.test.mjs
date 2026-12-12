@@ -199,7 +199,11 @@ async function boot(t, { shimEnv = {} } = {}) {
     shim = spawn(process.execPath, [SHIM, "--", process.execPath, DEVTOOLS, "--browserUrl", `http://127.0.0.1:${cdpPort}`, "--no-usage-statistics"], {
       env: {
         ...process.env, BROWSER_GATE_KEY: GATE_KEY, HOME: home, BROWSER_GATE_URL: `${base}/browser-gate`, BROWSER_BROKER_URL: "http://127.0.0.1:1/ensure", BROWSER_BROKER_TIMEOUT_MS: "300",
-        BROWSER_INITIATOR: "person", BROWSER_SECRET: "1", BROWSER_SECRET_WAIT_MS: "800", CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: "1", ...shimEnv,
+        BROWSER_INITIATOR: "person", BROWSER_SECRET: "1", BROWSER_SECRET_WAIT_MS: "800", CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: "1",
+        // This file is about the rules against a real Chrome, not about the shim's deadlines (the fake browser's tests have those). The defaults are
+        // sized for an idle machine: a first `list_pages` that takes over 2.5 s (the browser server connecting to a starved Chrome) fails the first
+        // sweep and refuses script for a minute, and a `/json/list` over 1 s fails a read that could do without it. Neither is what a test here is after.
+        BROWSER_INTERNAL_SWEEP_TAB_MS: "30000", BROWSER_INTERNAL_LIST_TIMEOUT_MS: "30000", BROWSER_INTERNAL_CDP_TIMEOUT_MS: "10000", ...shimEnv,
       },
       stdio: ["pipe", "pipe", "pipe"],
     });
@@ -227,7 +231,9 @@ async function boot(t, { shimEnv = {} } = {}) {
     for (const p of procs) p.kill("SIGTERM");
     portal.close();
     await sleep(500);
-    rmSync(root, { recursive: true, force: true });
+    // Chrome is still writing its profile while it shuts down: a starved machine needs longer than the pause above, and a directory
+    // that gained a file mid-removal fails the test that passed (`ENOTEMPTY`).
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   });
   const rpc = async (method, params, notify = false) => {
     const id = notify ? undefined : ++seq;
@@ -261,10 +267,15 @@ async function boot(t, { shimEnv = {} } = {}) {
     return r;
   };
   const pagesNow = async () => looseListing(textOf(await tool("list_pages")));
-  // The model opens a tab on `path` the way a model would, and learns its page id from the list.
+  // The model opens a tab on `path` the way a model would, and learns its page id from the list. The browser server gives a navigation
+  // 10 s and then answers `Navigation timeout`, but the tab it opened stays: a starved machine (a hosted runner running the suite's other
+  // files) can need longer for a first paint, and the guard rightly will not vouch for a tab whose opening call failed (it cannot tell it
+  // from a popup that appeared meanwhile), so the request on it is refused for that and never reaches the rule the test is after. The call
+  // gets a minute, and has to answer ok, so a slow load fails here, named, instead of as a refusal further on.
   const openTab = async (path) => {
     const before = new Set((await pagesNow()).keys());
-    await tool("new_page", { url: `${portalUrl}${path}` });
+    const opened = await tool("new_page", { url: `${portalUrl}${path}`, timeout: 60_000 });
+    assert.ok(!opened.isError, `new_page ${path} failed: ${textOf(opened)}`);
     const after = await pagesNow();
     return [...after.keys()].find((id) => !before.has(id));
   };
