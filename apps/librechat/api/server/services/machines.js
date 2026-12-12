@@ -10,7 +10,7 @@ const { canSee } = require('~/server/services/tenantAccess');
 const { ownersOf } = require('~/server/services/tenantAvatars');
 
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md ("Machines: pairing and the relay", LOR-922).
+ * TENANT-ONLY. Never goes upstream: see docs/head/machines.md ("Machines: pairing and the relay", LOR-922).
  *
  * The machines of a person: the records, the pairing that makes one (a ticket the person makes in the head, a request the machine
  * makes with it, the person's approval of the code both show, the key handed over once) and the lookup of a key for the relay. The
@@ -827,7 +827,7 @@ function parseSkills(value) {
 }
 
 /**
- * What a client reports about itself after a sync (`docs/fork.md`, "Machines"); only these fields are taken, and a time in the future is now.
+ * What a client reports about itself after a sync (`docs/head/machines.md`, "Machines"); only these fields are taken, and a time in the future is now.
  * `{ disconnected: true }` is the client saying it has removed what it set up (after the person disconnected it, or on its own `disconnect`):
  * the row is deleted and nothing else in the body is read. False for a body this does not accept.
  */

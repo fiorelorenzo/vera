@@ -1,0 +1,279 @@
+# Approvals in the head
+
+How the head draws and decides what needs a person's yes: the approval cards a model writes and a voice presents, the frame every question shares, the message preview, the receipt that stops a retried write from going twice, and the wording a refusal gives the model. The rules and what each card may do are in `docs/write-approval-gate.md`; this page is the head's side and the lines an upstream merge must keep.
+## Approval cards a model composes
+
+All `TENANT-ONLY`; the contract, the rules and what is built are in `docs/write-approval-gate.md` ("Cards a model composes"), the decisions behind them are in `docs/decisions.md`.
+
+- **Head, server side.** `packages/api/src/agents/hitl/card.ts` is the pure half (the composer's request, the schema its answer must fit, the facts band, the call's hash, `resolveCardClick`); `api/server/services/cardComposer/index.js` is the call (`TENANT_CARD_COMPOSER`, `{ model }`, written by `render-env.mjs` when `models.services.cards` or the title model is set) and reuses `services/quickPrompts/model.js` `completeForPerson`, which takes a `context` (the ledger row, `approval-card`) and a `signal`. `AgentClient`'s interrupt handler (`api/server/controllers/agents/client.js`) publishes the pause at once with the card code draws from the call (`waitingCardFor`: `pendingAction.card`, `status: composing`, and the server-only `cardBinding`), and `exposePendingApproval` then starts `finishCard`, which asks the model and writes its words into the stored pause through `ApprovalLifecycle.amendPending` (a guarded write that loses to a decision) and sends the pause again, filled, or without a card when the composer failed; `toClientPendingAction` strips the binding. `api/server/controllers/agents/resume.js` replaces the posted `decisions` with `resolveCardClick`'s when the body names a `card`. The `Agents.ApprovalCard*` types are in `packages/data-provider/src/types/agents.ts`.
+- **Client.** `client/src/components/Chat/ActionCard/` (`ActionCard`, `ComposedApprovalCard`, `CardNote`, `ApprovalPointer`, `useComposedCard`, `model.ts`); `ThreadToolApproval` (`Messages/Content/ToolApproval.tsx`) and `QuestionBand` (`ToolResultCards/BrowserSessionCard.tsx`, which the browser panel draws too) draw the card for a call that has one; `Chat/approval/Review.tsx` (the app's wrapper of the composer's review) draws the pointer and no toggle for an action whose pending action has a card.
+- **Edits to `packages/chat`** a merge must keep: `useResumeSubmit`'s `submitToolApproval(actionId, card?)` and the host's `submitToolApproval` body carry `card` (`components/approval/context.tsx`, `react/approval.ts`), and the app's `submitToolApproval` mutation posts it (`client/src/data-provider/SSE/mutations.ts`).
+- **Specs.** `packages/api/src/agents/hitl/card.spec.ts`, `client/src/components/Chat/ActionCard/__tests__/`, the Settings services rules (`TenantSettings/__tests__/services.rules.test.ts`), `src/tenant/tenant.test.mjs` and `render-env.test.mjs`, and the deterministic scenarios `write-composed-card` and `write-composed-decline` (the driver waits for the composer's words before it presses a button when a scenario pins them).
+
+## Cards a voice presents
+
+All `TENANT-ONLY`; what the tool does and every rule it keeps is in `docs/write-approval-gate.md` ("Cards a voice presents").
+
+- **Head, server side.** `packages/api/src/agents/hitl/presentCard.ts` (the tool, its strict schema, `normalizeCard`, `cardAsQuestions`, `cardOutcome`); `run.ts` equips it as a second `graphTools` entry wherever `ask_user_question` is equipped, with the names the agent holds (`agent.tools`, `toolDefinitions`, `toolRegistry`, read before the ask tool is taken off them), exempts it from the approval policy the way the ask tool is, and keeps it off eager execution. `isAskToolName` (`askUserQuestionTool.ts`) is how the stamping, the answer provenance and the abort filter (`resume.ts`, `protection.ts`, `GenerationJobManager.ts`) treat the two tools alike; `intent.ts`, `background.ts` and `schedules/authorization/run.ts` list the new name beside the old.
+- **Shared rules.** `packages/data-provider/src/cards.ts` (`PRESENT_CARD_*`, the effects, `resolveOpenTarget`, `isActionableCardButton`): the server and the client read the same link rule.
+- **Client.** `Chat/ActionCard/PresentedCard.tsx` (the card on the live pause and for a card that does not wait), `PresentedToolCall.tsx` (the stored call a reload reads), `presented.ts` (reading the card back from the pause's questions or the call's arguments); `Part.tsx` draws the live pause as a card in its `claim` renderer and the stored call in its `tools` map under `present_card`; `ActionCard` takes any button of the seven effects and draws no footer for a card with no composer model.
+- **Tenant.** `voices[].asks` (`src/tenant/tenant.mjs`, `sync-agents.mjs` puts `ask_user_question` in the agent's tools when it is true).
+- **Specs.** `presentCard.spec.ts`, `presentCard.integration.spec.ts`, `resume.spec.ts`, `data-provider/src/cards.spec.ts`, `ActionCard/__tests__/PresentedCard.spec.tsx`, and the det scenarios `present-card-call-tool` and `present-card-unmounted-tool`.
+
+## Every ask on the action card's frame
+
+All `TENANT-ONLY`. One frame, six states and one loader draw every question the head puts to a person; each ask keeps what is its own.
+
+- **The frame (`packages/chat/src/components/card/`, exported from `@librechat/chat/components`).** `CardFrame` (the hairline whose colour is the state's, the padding and radius, an arrival of its own only when no `Reveal` brings the card in, a `bare` mode for a card placed by its own classes, a `tone` for a card that asks nothing of the person who reads it), `CardHeader`, `CardChip`, `CardFacts`, `CardActions`, `CardButton` (`intent`: approve, decline, primary, secondary, destructive; `loading` draws the V inside the pressed button and ignores a second press, the other buttons of the card go `disabled`), `CardFailure`, `CardStatus`, `CardFolded`. The states are `waiting`, `working`, `done`, `declined`, `expired`, `failed` (`state.ts`; `cardStateOfAsk` maps the model's own question's submit status). The package holds no wording: every label arrives said, and the chip's words are keys of the app's locales (`com_ui_action_card_state_*`).
+- **Drawn on it.** `ActionCard` (approvals and a voice's own cards), `Chat/Asks/GateAsk.tsx`, `SecretAsk.tsx`, `Chat/Input/TenantTasksTray/TaskQuestion.tsx` and the plan and ask forms under it (`Chat/Agents/GateForms.tsx`), `PublishedArtifacts/ArtifactQuestions.tsx` (a `bare` frame floating over the page), and the model's own question in the thread, single and batch (`packages/chat/src/components/parts/ask/Question.tsx`, `Questions.tsx`). `Asks/AskCard.tsx` and its `AskFrame` are gone.
+- **What stays each ask's own.** A password lives in the input's DOM node and never in state, a prop, a log or the page; a gate is answered by an option's position and once (a pressed button is busy and the others are off, an answered card has no button left); an artifact answer is recorded as it is given; a task's answer is an option's index, never its text; the browser's approval resumes the action and call its card names with the pressed button. The composer's popover (`AskUserQuestionPopover`) is composer chrome that the same question moves into and out of, and keeps its own surface and its buttons' size.
+- **Edits to `packages/chat`** a merge must keep: the `card/` directory and its exports in `components.ts`; `Question.tsx` and `Questions.tsx` draw the thread card with `CardFrame` and take `promptId` (the id the active question's text carries, which names the frame).
+- **Specs.** `packages/chat/src/components/card/__tests__/Frame.spec.tsx`, `parts/ask/__tests__/Question.spec.tsx` ("on the action card"), `Chat/Asks/__tests__/Asks.spec.tsx` (the password in no log, storage or page, a gate answered once), `ActionCard/__tests__/ComposedApprovalCard.spec.tsx` ("the browser band").
+
+## Approvals inside a subagent
+
+Approving a gated tool called by a subagent resumes the child where it stopped. Without the fix, each Approve restarted the child from its task message and asked again, so the gated call never ran.
+
+Cause: `LazyMongoSaver` (`packages/api/src/agents/checkpointer.ts`) keeps a checkpoint only when a resumable write for it arrives first, which holds for the parent run (it asks LangGraph for `durability: 'exit'`) but not for the child graph the SDK starts itself. The child's checkpoints were dropped, so the SDK found nothing to resume and forked a fresh child. The patch persists every checkpoint and write whose `thread_id` starts with `subagent:` (the SDK's private prefix, mirrored as a constant) and prunes those threads with the generation. `api/server/controllers/agents/__tests__/subagentApprovalResume.e2e.spec.js` drives the real run, SDK executor, saver and resume controller with a fake model and a fake gated tool, and fails if the prefix drifts after an SDK bump.
+
+## Refusing at execution a tool the agent does not hold
+
+The gap: a voice's mount list and `deny` list only decided which tools the model was shown. `loadToolsForExecution` resolved any `<tool>_mcp_<server>` name the model returned against every configured server, so a chat agent that did not list `drop_note_mcp_double` still ran it, and a call to a server the voice does not mount (`read_secret_mcp_vault`) ran too. Only `approval.deny` and the approval card refused at call time.
+
+- **The hold check** keeps only the MCP names the executing agent holds: a key in its own tool
+  list, a whole-server entry (`sys__all__sys_mcp_<server>`) for the server the key resolves to,
+  or a name in the registry of definitions it loaded (which includes deferred tools
+  `tool_search` can surface). Names are resolved with the loader's own helper
+  (`api/server/services/mcpKeyServers.js`, shared with `handleTools.js` on purpose), so a server
+  named `<prefix>_mcp_<held server>` or a user-owned server needing normalizing resolves exactly
+  as at load. Each agent is judged by its own context, so a subagent keeps its own set.
+- **A per-batch `updatedAt` re-check** re-reads the agent, so a tool its voice lost mid-turn is
+  refused on the next batch too.
+- **What the model sees**: the existing `Tool X not found` error. The running turn is not
+  aborted; the model is told and carries on.
+- **No approval card for a name nobody holds.** The approval policy asks about any name it
+  does not match, so a call to a name no agent holds (a model naming `mcp__<word>_<word>__web_search`, the alias the
+  subscription proxy gives a tool it could not map back) used to pause the run for the person and then fail. In
+  `buildHITLRunWiring` (`packages/api/src/agents/hitl/unknownTool.ts`) a `PreToolUse` hook now answers `deny` at once
+  for a name that looks like an MCP tool (the `_mcp_` key delimiter or an `mcp__` prefix) and that no agent of the run
+  holds: its tools, its definitions and registry (deferred tools included), the other spelling of an aliased tool, the
+  eager subagents and each lazy subagent once it resolves (`addResolvedAgent`). The model reads, as the tool result, that
+  no such tool exists and, when a held name equals, starts with or ends with the name minus the proxy prefix (case, `_`
+  and `-` ignored) or is a few edits away, which one it probably meant. A held tool keeps the decision the policy
+  gives it. The hook abstains, so the call goes to the policy as before, for a name that does not look like an MCP tool
+  (built-ins are never refused, so no list of them is kept), for a call from an agent the run has not seen (a lazy
+  subagent still unresolved), and when an agent mounts a whole server by marker. Spec: `hitl/unknownTool.spec.ts`.
+- **Failure behaviour**: if the re-check read fails, only that batch's MCP names are refused.
+  Non-MCP and action tools are untouched.
+- **Not covered**: the Assistants `processRequiredActions` path. It is unreachable while only
+  the anthropic endpoint is configured.
+- **Each upstream merge must keep `mcpKeyServers.js` in step with `handleTools.js`**: the hold check
+  and the loader must split names identically, or the check refuses what the loader would run
+  (or the reverse).
+
+## The message preview in the approval panel
+
+A gated send is shown as a message preview, not as a JSON block with an escaped `to` string. It is a head React component keyed by the mounted tool name (`send_gmail_message_mcp_<any server>`, `MessageSendText_mcp_<server>`, `MessageReply_mcp_<server>`) and built only from the approval arguments: not an MCP Apps view, no iframe, no `ui://` resource behind it, nothing fetched (the head does draw a third-party server's `ui://` resources, "What the head renders of an MCP server's `ui://` resource"). The reasons are in `docs/decisions.md`.
+
+- **It draws the object that will run.** The interrupt's arguments, or the parsed Edit text while
+  Edit is the active decision (the resume route sends it as `updatedInput`). Invalid edit JSON
+  hides the preview. The same rule now applies to the JSON block of every other tool: it used to
+  keep showing the original arguments after an edit.
+- **Recipients are a ledger.** From, To, Cc, Bcc, Subject, Attachments, a count. Header strings
+  are split into addr-specs; the address is the value, the display name is secondary and flagged
+  when it holds an `@` or names another domain, and an invalid address, an unterminated quote or
+  angle bracket, and any non-ASCII or invisible character in an address are flagged too. What it
+  draws by default is bounded (below), so the ledger no longer grows with the argument.
+- **What the server adds is listed, not guessed**, in amber, read against workspace-mcp 1.24.1
+  (`gmail_tools.py`): `reply_all` (it needs a `thread_id`), the Gmail signature
+  (`include_signature` defaults to true), `quote_original` (also needs a `thread_id`), the `Re: `
+  subject prefix (when `in_reply_to` is set, and `in_reply_to` is derived from `thread_id`), the
+  HTML part the server generates, and the quoted WhatsApp message. **A forward is a separate path
+  in the server**: it keeps only `to`, `cc`, `bcc`, `subject`, `body` and the sender, so the
+  preview lists the forwarded content as added and the reply options and `attachments` the
+  server drops as "ignored", never as sent.
+- **An attachment is drawn the way the server resolves it**: a `url` key wins and drops `path` and
+  `content`, `path` wins over `content`, and inline `content` with no filename is skipped. A path
+  on the server disk and a URL the server downloads are flagged.
+- **An HTML body is never rendered as HTML**: a `DOMParser` document is read to build a text
+  rendition with link targets, image sources and other fetch or submit targets written out, and a
+  toggle shows the source as text.
+- **Invisible characters are revealed** (zero-width and format characters, on top of the existing
+  bidi and control reveal); only the emoji joiner is left alone in free text.
+- **Any argument it does not draw is listed under "Other parameters"** (a long value is cut, with
+  the count left out), and arguments of an unexpected shape fall back to the JSON block.
+- **A merge of upstream must keep the seams exhaustive.** The `KIND_LABELS` record in `packages/chat/src/components/approval/Review.tsx` is typed
+  over `ApprovalPreview['kind']`, so a kind added upstream is a type error, not a silent gap.
+
+### Bounded by default, so Approve stays reachable
+
+- **Recipient rows (To, Cc, Bcc) draw their first 3 addresses**, "Showing 3 of 4000" and "Show all
+  4000"; the count line under the ledger is unchanged. Opened, the list scrolls inside a 14rem box
+  of its own, so 4000 addresses never push the buttons away and the last one is reachable.
+- **Attachments clamp to 3 and "Other parameters" to 5** the same way. The fixed list of keys a
+  forward drops is not clamped, it cannot grow.
+- **Long text is cut and keeps its length on the control**: a subject at 200 characters, an
+  address, display name, attachment label, WhatsApp chat id and quoted id at 120, every other
+  value at 300 ("Show all 15000 characters"). The cut never ends inside a surrogate pair. Opened,
+  the text scrolls in the same 14rem box.
+- **A warning on an address that is not drawn is counted** beside the control ("2 of the entries
+  not shown are flagged"), so the clamp cannot hide an invalid address or an impersonating name.
+- **The body keeps its six-line well**, the raw arguments stay one tap away.
+**A send above 65,536 bytes of arguments never reaches the card, and that is upstream's behaviour, not this fork's.** `@librechat/agents` (3.8.6, `llm/streamLimits`) counts the streamed arguments of every tool call and aborts the generation past `maxToolCallArgBytes` (default 65,536; `create_file` is raised to 131,072 in `packages/api/src/agents/config.ts`). The head shows its generic "The model provider could not complete this request." box; the real sentence ("Streamed tool call arguments exceeded the 65536-byte safety limit (tool call: ...)") is one tap away under "Provider response". It is a circuit breaker for a runaway tool call, configurable per tenant in `librechat.yaml` (`endpoints.agents.maxToolCallArgBytes`, `maxToolCallArgBytesByTool`), and this deployment sets neither. Not changed here: the limit protects the stream, and the card never having been shown is the safe direction.
+
+### The thread card cannot decide for a call the panel is not showing
+
+The panel's Collapse reveals the card in the thread, which carried the reason text and Approve,
+Reject, Edit, Respond and Submit, and no arguments. A collapsed panel, Approve and Submit sent a
+write the person had not seen after the collapse. The invariant is that nobody can approve a card
+that is not showing what will run; the panel is the one place that draws it. The commit
+(`fix(client): hold the thread card's decisions...`) changes `ToolApproval.tsx`, `Review.tsx` and
+`approval/state.ts`.
+
+- **A card outside the panel is held** (decision buttons, Edit text and Submit disabled) unless the
+  panel is expanded and draws this action id and this tool call. A line says why and a button
+  expands the panel. A decision made in the panel stays visible on the held card; after Edit and a
+  collapse the Edit text is held too, so what will run cannot change while it is off screen.
+- **Only the panel's own cards pass `surface="composer"`**. A card from any other caller (the thread, a
+  subagent card) is held by default, and one for another action, another call, or a conversation
+  with no pending action stays held.
+- **Upstream's record-only card.** While the composer's panel presents the same action, the thread card draws the
+  record only and defers to the composer (`useComposerPresentsApproval` in `approval/state.ts`, pane 0 only); our hold still applies
+  after a collapse.
+- **Not a second preview.** Drawing the preview inline would put two views of one Edit draft in
+  step and a second copy of a 100,000 character body in the thread.
+- **Side by side chats.** The panel is mounted for the first chat pane only (`index === 0`), so a
+  card in a second pane stays held and "Open the review" has nothing to open.
+- **Upstream's record-only card, checked by `ToolApproval.test.tsx` and the mock e2e.** While the panel
+  presents the same action the thread card is upstream's record-only card: it draws the record and offers no decision, the
+  composer decides. Collapsed, the thread card is held as above (buttons disabled, the line, "Open the review") until the
+  panel shows the call again. `tool-approvals.spec.ts` decides in the composer's review (Approve, Reject, Edit, Respond and
+  Continue, which is drawn only once every call has a decision), asserts the thread's card is the record while the panel is open,
+  and in the batch case collapses the panel, checks the held card and opens the review again from the chip with every decision
+  kept; `composer-tool-approval.spec.ts` covers the hand-over between the two.
+
+## Third-party writes: a receipt per approved call
+
+The gap: the approval card sits in front of every gated call, so it cannot tell a retry from a new request. A turn whose tool response was lost, a model that re-issues a call it never saw answered, or a resume delivered twice ends with a second card for a send that already left, and approving it sends twice. The dispatch service's own receipts cover only `src/services/dispatch`, which this repository owns; `gws`, `openwa` and `slack` are third-party servers that keep no record.
+
+- **Where.** `_call` is the one place every MCP tool call passes after its approval and before the
+  server (the only `mcpManager.callTool` call site), so no server changes. The call goes through
+  `callUpstream`, which replays or tracks; the existing `callTool` argument object is untouched.
+- **Which tools.** Only a tool `endpoints.agents.toolApproval` would ask about: deny, ask, allow,
+  then the mode's fallthrough (`default` asks, `bypass` and `dontAsk` do not), the SDK's order,
+  so a tenant rendered with `writeTools`, `approval.ask` or `gateUnclassified` is covered by the
+  same list that draws the card. The policy is read per call through `getAppConfig`; if that
+  read fails the call runs as before this patch and a warning is logged, since there is no way to
+  say it was gated. A gated call with no resolved user id is not receipted (logged at error
+  level), since its identity would be shared by every such caller. `draft_gmail_message` and
+  every other ungated write are not receipted. The matcher mirrors `globToRegex` in
+  `packages/api/src/agents/hitl/policy.ts`: **a merge of upstream must keep the two in step**.
+- **Identity.** Hash of user (the id `_call` resolved for the connection), conversation (the
+  request body's `conversationId`, else the graph `thread_id`), server, upstream tool name and
+  canonical arguments (keys sorted). The arguments are only hashed, never stored, and an Edit in
+  the approval card changes them, so an edited send is a new call.
+- **Record.** One directory per identity and one file per generation in it,
+  `<identity>/<generation>.json` (six digits), mode 0600, fully written to a temp name and linked into place, under `MCP_WRITE_RECEIPTS_DIR` (default
+  `/app/data/mcp-write-receipts`). `/app/data` is the api container's named volume
+  `librechat-data`, so a record survives `restart`, `up -d` and an image rebuild, and is lost only
+  with the volume. It holds server, tool, tool call id, state, time, the writer's pid, process start time
+  (`procStart`, field 22 of `/proc/<pid>/stat`) and boot id, and an outcome cut to 2000 characters. A second small file per user, conversation and server
+  (`scopes/<hash>.json`, the scope pointer, below) names the latest write that settled. An hourly lazy prune on a later
+  call deletes, after 24 hours, only the files this module wrote (an identity directory of 64 hex characters holding six-digit
+  generations, then `.json`, `.tmp-*` or `.bad-*`; the scope pointers; and the flat files of the first
+  layout, which are no longer read, only pruned), one entry at a time, so a failing entry does
+  not stop the sweep.
+- **States and what a later identical call gets.**
+  - `done`: the recorded outcome, prefixed `[replay, not executed]`, and the server is not called.
+    It counts for 5 minutes whatever the tool call id, and for 24 hours when the call id is the
+    same one (the SDK re-running a resumed node), unless it was **superseded**: a different gated
+    write of the same user, conversation and server settled `done` or `unknown` after it, so set X,
+    set Y, set X runs the third call. A record's own call id, and any call id among the last 8 the
+    scope settled, is a re-run and never a deliberate revert, so a node that is re-run replays
+    every write it made while a model retry of the batch with new ids runs them again. An
+    identical retry with nothing in between replays. Past the window the same words are a
+    deliberate second send and run.
+  - `failed` (a tool result with `isError`, a JSON-RPC `McpError` answer other than timeout or
+    closed connection, a login refusal): the retry runs, because the server said nothing was done
+    and a retry is the only way a failed send can ever go out. A failed write does not move the
+    scope pointer, so it does not supersede an earlier `done`.
+  - `unknown` (a timeout, a closed connection, an abort, an error of unrecognized shape, or a
+    `pending` whose process is gone): the retry is refused once with "may or may not have gone
+    through", whatever the call id and for 24 hours, the record is acknowledged (never removed), and
+    the person's next approval runs. It does move the scope pointer.
+  - `pending`: refused as already running while its call is alive, in this process or another worker of the container (the record carries a pid, the writer's process start time and a boot id. A record without a start time, or a pid whose start time `/proc` cannot give now, keeps the bare pid check). Two identical calls arriving together reserve the identity in process before the first await. A pending write does not move the scope pointer.
+  - a corrupt record is refused once and quarantined as `.bad-<time>`.
+- **The scope pointer.** `scopes/<hash of user, conversation, server>.json` holds the identity of the
+  latest write that settled `done` or `unknown` and the last 8 tool call ids that did. It is
+  replaced whole and is never a claim, so a plain read is enough.
+- **Claiming, with no lock.** A call claims by creating the next generation of its identity
+  exclusively: the record is written to a temp file and `link`ed to `<identity>.<n+1>.json`, so the
+  name appears with its full content or not at all, and EEXIST means another call won that
+  generation. The loser reads the winner's record (a live `pending` is refused as running, a
+  `done` is replayed) and decides again. Taking over a record that no longer applies (expired,
+  failed, superseded) is the same claim of the next generation, and nothing is renamed or removed
+  before it succeeds, so two api processes sharing `/app/data` (`api/server/experimental.js`
+  clusters) cannot both run a call, and there is no lock state that could refuse a first send.
+  Older generations are removed after a win and by the prune; **the newest generation is never
+  deleted**, so a generation number, once claimed, stays taken and a contender that listed the
+  identity earlier cannot claim a freed name and run over a newer record.
+- **Settling is in place.** The outcome of a call replaces the call's own generation file, with one rename, unless a newer generation exists: a call that was acknowledged as `unknown` and re-approved, or a later call, owns the newest record and the late result is not written over it (logged, no outcome). A record that is listed and gone when it is read (a newer generation won) is read again from a fresh list, not taken for "no record", and a call lists only its own identity's directory, never the whole store.
+- **A disk that cannot serve.** A record that cannot be read (EACCES, EPERM, ENOTDIR, EIO) or
+  written (read-only, full) is not an error to the person and never refuses a call for good:
+  records fall back to a bounded in-memory map (500 records, 24 hours) with the same states,
+  consulted by every call and **winning a tie with the disk copy** (it exists only because a disk
+  write failed, so a `pending` that reached the disk and a `done` that did not still replays),
+  **lost when the api process restarts**, and each failure is logged at error level. A call with
+  no record at all is a first one and runs: a missing record never skips a send, and an
+  unavailable store never makes one run twice within the process.
+- **Why `isError` needed a seam.** `formatToolContent` drops it, so at `_call` a failed send and a
+  sent one looked alike. `MCPManager.callTool` now takes an optional `resultObserver`, called with
+  the raw result before it is formatted; unset, nothing changes.
+- **What the model sees.** A refusal is thrown as `WriteReceiptRefusal`, which `_call` rethrows
+  before its error mapping, so the text arrives as written even when a timestamp or a server name
+  contains `401`, `OAuth` or `authentication` (the mapping would otherwise replace it with a login
+  error). A replay is an ordinary tool result.
+- **Tests** (fork, all new, all pass): `__tests__/mcpWriteReceipts.spec.js` (a counting fake tool, including the supersede and re-run rules, the memory fallback and its tie, two stores with `Promise.all`, three real node processes on one directory, and four takeover races of 100 trials each over a failed, an expired, a superseded and a stale pending record, with exactly one execution per trial), `MCP.writeReceipts.spec.js` (`createMCPTool` with a fake manager, gated and ungated, the `401` text, no user id), `MCP.writeReceipts.wire.spec.js` (`createMCPTool` through the real `MCPManager` and `MCPConnection` to a loopback stub MCP server that counts real executions, including a send whose response times out after the server acted), and a `resultObserver` case in `MCPManager.test.ts`. The start-time check adds to the first spec a live pid with another start time (unknown, the next approval runs), the stamp on a written record, the legacy record without one, and `processStart` of a live, a gone and a later-started process.
+- **Not covered.** Any write the policy does not ask about; a tool call that never reaches `_call`; the Assistants `processRequiredActions` path (unreachable here); a send whose first attempt was made before this patch; processes that do not share a pid namespace and the directory (the liveness check of a `pending` assumes one container, and `procStart` assumes Linux `/proc`); a filesystem without hard links on the store directory (the claim then fails like any disk error and falls back to memory, logged).
+
+## Answering once: a repeated approval is not "already handled"
+
+The resume route consumes a paused action with a one-way CAS, so a second submit of the same decision found the action spent and was
+answered 409, which the client draws as `com_ui_approval_expired` ("This request expired or was already handled.") although the
+person's own answer had just been applied. The route adds `api/server/services/resumeReplay.js`: per paused action (user, stream, generation, action id) a digest of the decision applied
+(the decisions, or the answer of a question), in memory, ten minutes, 500 entries. `resume.js` records it when the claim is won and
+acknowledges a repeat of exactly that decision with 200 `{ status: "resuming", repeated: true }` on the three paths that used to
+409 it (the job no longer requires action, the action id is no longer pending, the claim lost the race); it forgets the entry when a
+stale schedule aborts the run after the claim. A different decision, another action and an action nobody answered still get the
+409. A restart forgets the record, which only brings the 409 back for a repeat that crosses it. The client is unchanged: it draws a retry as answered only when the server says so with a 200, and every 409 still says expired (a heuristic that
+drew a 409 after its own unanswered attempt as answered was dropped, since the 409 can also mean the action expired or the opposite answer was applied elsewhere). Tests: `resumeReplay.spec.js`, the `answering once` block of `resume.spec.js`
+and two cases of `ApprovalContext.test.tsx`. The escalation service's side (an answered ask is not asked again, two tool-use ids
+for one action share one question) is in `docs/servers/browser.md`.
+
+## A no tells the model it did not run
+
+When a person declines a gated write (a mail, `retain` on the group memory), nothing runs, and the model must know that. Without a reason of its own, the model read the card's own question text and went on saying the action was waiting on the card. The SDK stores a declined call as the tool result "Blocked: <reason>" and, when the decision carries no reason, uses the policy's `reason`: for a tenant's `writeTools` that is `WRITE_TOOLS_REASON` (`src/render/render-librechat.mjs`: "... It has not happened yet: approve to let it through, edit the arguments first ... or reject to stop it."). The thread card sent `reason: undefined` for a no with nothing typed, so the model was handed a sentence that says the call can still be approved.
+
+- **The fix is where the decision is adapted for the run, not in each card.** `mapToolApprovalResolutions`
+  (`packages/api/src/agents/hitl/resume.ts`, the one adapter the resume route uses) gives every `reject` a reason of its own,
+  `approvalDeclinedReason(resolution.reason)` from `packages/data-provider/src/approvalDecline.ts`: "The person answered no to this
+  action in the chat. It did not run. Do not retry it or reach the same result another way; tell them you left it and ask what they
+  want instead." A note the person typed in the card is kept, after the outcome and quoted, and the text then lets the model act
+  on it instead of retrying the same call. A reason that already starts with the outcome (a tab opened before this) is not wrapped
+  twice. So the thread card, the browser band, the panel's card and any other client get the same words, and a policy's `reason`
+  can never be what the model reads after a no. An approval needs nothing: the model reads the real result, with a one-line
+  "[Approved in chat]" note on an MCP call.
+- **The words are shared with the client** (`librechat-data-provider`, like `hasConfiguredFooter`): the browser card reads a stored
+  result back, after a reload, as "the person said no" when it begins with `Blocked: ` plus `APPROVAL_DECLINED_PREFIX`, and the
+  two disagreeing would turn a no into a failed step. The band no longer sends a reason of its own (its `DECLINED_FOR_MODEL` is
+  gone), so a plain no from it no longer writes that English sentence into the approval ledger as the person's reason; a note
+  typed in a thread card still does.
+- **Not changed:** what is gated, who may decide, the allowed decisions, the ledger, the receipts, `respond` (the person's text is
+  the result the model reads) and the fail-closed rejection of an unrecognized decision.
+- **Tests (fork, new).** `api/server/controllers/agents/__tests__/hitlDecisionOutcome.e2e.spec.js` drives a real run with the
+  tenant's policy (`ask` plus the `reason` above) over the real resume route and checks, with a model that records what it is
+  sent: a gated write pauses with one model call and no answer to give; a reject resumes with nothing sent and the model's tool
+  result says the person said no and it did not run, never "has not happened yet" (before the fix the result was the card text
+  verbatim); a reject with a typed note keeps the note; an approve resumes, sends once and the model reads the real result.
+  `hitl/resume.spec.ts`, `approvalDecline.spec.ts`, the reload case of `browserSessions.test.ts` and the band's no in
+  `BrowserSessionCard.test.tsx`.

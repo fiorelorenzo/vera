@@ -6,7 +6,7 @@ const { requireJwtAuth } = require('~/server/middleware');
 const { requireSection } = require('~/server/services/tenantAccess');
 
 /**
- * Product patch: the approval ledger page's data (docs/fork.md, "The approval ledger page").
+ * Product patch: the approval ledger page's data (docs/head/approval-ledger.md, "The approval ledger page").
  * Read-only: nothing is approved, rejected or retried from here.
  */
 const router = express.Router();

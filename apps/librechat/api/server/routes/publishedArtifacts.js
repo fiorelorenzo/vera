@@ -20,7 +20,7 @@ const { requireSection } = require('~/server/services/tenantAccess');
 const { renderShell, injectReset, themeOf } = require('~/server/services/artifactFrame');
 
 /**
- * Product patch: the artifacts page's data and the artifacts themselves (docs/fork.md, "The artifacts page").
+ * Product patch: the artifacts page's data and the artifacts themselves (docs/head/artifacts.md, "The artifacts page").
  *
  * Only `GET` is registered, so a write verb falls through to the app's 404.
  *

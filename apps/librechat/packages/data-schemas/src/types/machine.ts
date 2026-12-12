@@ -1,6 +1,6 @@
 import type { Document, Types } from 'mongoose';
 
-/** TENANT-ONLY (LOR-922, docs/fork.md, "Machines"). What a machine of a person receives, and what its client configured for one agent. */
+/** TENANT-ONLY (LOR-922, docs/head/machines.md, "Machines"). What a machine of a person receives, and what its client configured for one agent. */
 export interface IMachineReceives {
   memory: boolean;
   skills: boolean;

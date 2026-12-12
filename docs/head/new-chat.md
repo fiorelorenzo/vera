@@ -1,0 +1,61 @@
+# The start of a chat
+
+## The root voice's face
+
+All `TENANT-ONLY`. The tenant file renders one variable, `TENANT_FACE` (`{ default, palette, words? }`, `features.face`, on by default; `docs/tenants.md`, "`id`, `owner`, `persona`"). `api/server/services/tenantFace.js` parses it once per value and refuses a palette colour that is not a 6-digit hex (it ends up in a style attribute);
+`/api/config` carries it as `face` to a signed-in person only, and without it the head has no face. The client draws it from `client/src/components/Face`: `Face` is
+the drawing (nine expressions, the palette as custom properties, a transition on the motion tokens between expressions, loops only inside
+`prefers-reduced-motion: no-preference`), `RootFace` is the face where a surface's mark would be, with the mark as its `fallback` when the tenant or the person has
+the face off (`useRootFace`, the person's switch being `store.showFace`, per device). `faceSpec.js` is a copy of `src/render/brand/face.mjs`'s geometry, which the fork
+cannot import; `src/tenant/face.test.mjs` fails when the two differ. The expression follows the activity store (`hooks/Activity`): `Face/faceModel.ts` is the pure rule (thinking and writing think, a tool works, a browser browses, waiting for the person waits, a failed turn is sorry until the next turn starts, `done` shows for a moment when work ends, `listening` while the open chat's composer holds a draft; an expression stays at least `FACE_MIN_HOLD_MS`), `useFaceExpression(conversationId?)` (loaded on demand through `Face/LiveFace`, so avatars do not import the activity store) owns its one timer, and `faceModel.spec.ts` replays the activity suite's recorded turns (`hooks/Activity/__fixtures__/recordedTurns.ts`) through it. The face stands where the root voice's mark was: `RootAvatar` swaps it in for an avatar drawn from an image address when that address is the root voice's own (`useRootVoice`: the picker's `softDefault` spec, or a tenant's only one; a client voice never matches), which covers `URLIcon` (the picker, the header's selector, `ConvoIconURL`), `ConvoIcon`, `MessageEndpointIcon` (the bubbles); the sidebar rows and the header follow their conversation's activity (`liveFace`), a menu row or a bubble rests; `Landing` draws it at 96 px above the greeting; and `Parts/EmptyText` draws it with its line (after `LOADING_LATE_MS`) for the root voice's leading working answer, in place of the dot. A pending button keeps `InlineMark`, a client voice keeps its avatar, and the tenant's or the person's switch off gives every surface its old mark. The composer draws no root-voice mark of its own, so nothing is added there; the face listens from the header and the new chat. The PWA icon, the maskable icon and the favicon are not changed here.
+
+## Quick prompts: suggested first messages under the greeting
+
+The tenant file renders one variable, `TENANT_QUICK_PROMPTS` (`{ max, model, fallback }`); without it the route answers 404, `/api/config` says `quickPromptsEnabled: false`, no job is armed and the screen draws nothing.
+
+**The screen.** `client/src/components/Chat/Landing.tsx` no longer draws the voice's description (`entity.description`, a model spec's description, the
+conversation's `greeting`) or the voice's contact line (`AgentContact`) on the new chat screen; only the temporary chat keeps its own line. `Chat/Input/ConversationStarters.tsx` is now the
+quick prompts, mounted by `Landing` under the greeting (it used to sit above the composer in `ChatView` and read the agent's, the model spec's or the
+Vera's fixed `conversation_starters`: those are no longer read). It draws a grid of cards, two columns from the `sm` width and one below it (one
+card alone is a single narrow column, an odd last card spans both), each with up to two lines of text and a meta line: an icon and the kind (`Follow-up`, `Related`,
+`Waiting`) and the conversation, run or schedule it comes from (`origin`); a tenant's fixed prompt has no meta line. **A tap never sends**: `useSubmitMessage` is not
+imported. A follow-up with a `conversationId` writes its words into that conversation's draft (`setDraft`, after any draft already there) and navigates to `/c/<id>`,
+whose composer restores the draft; any other card sets the form's `text` and focuses `#prompt-textarea`. The set is read with `useQuickPromptsQuery`
+(`data-provider/QuickPrompts`), one request that never waits the screen: no answer yet draws nothing, a failed read draws nothing.
+
+**What is stored.** One document per person in the native collection `quickprompts` (`api/server/services/quickPrompts/store.js`): `user`, `prompts[]`
+(`text`, `source`, `kind`, `ref`, `origin`), `computedAt`, `attemptedAt`, `coveredUntil`, `inputsHash`, `model`, `cleared`. No mongoose model of `data-schemas` is
+added, so nothing shared is rebuilt. It is deleted with the person (`UserController.deleteUserController`) and never backed up: it is rebuilt.
+
+**Reading** (`GET /api/tenant/quick-prompts`, `services/quickPrompts/read.js`). One document read. A set is shown unmarked up to 7 days after `computedAt` and dropped
+after; a prompt about a run that is no longer open (dispatch's own list for the person, 1.5 s bound, kept when dispatch does not answer) or a schedule that is gone is
+left out, and so is a follow-up whose conversation is gone or was updated after `computedAt` (the person already took it further); a prompt of a source this version does
+not draw (`recent` and `again`, written before LOR-973) is left out until the job writes the next set; never more than `max`. A follow-up carries `origin` (the conversation's
+title) and `conversationId`. A person with no conversation at all gets the tenant's `fallback`; a person with history and no set gets none.
+`DELETE /api/tenant/quick-prompts` is "Clear suggestions" (Account settings, `SettingsTabs/Account/ClearSuggestions.tsx`): the set is deleted, `cleared: true`
+stays so the job skips the person. There is no way back in this version (a later off switch needs no migration).
+
+**The job** (`services/quickPrompts/job.js`, armed by `index.js` after the schedule engine, a 5 minute tick, at most 5 people per tick). A person is looked at only with a
+conversation in the last 7 days. Their last conversation must have been quiet for 30 minutes, there must be activity the last attempt had not seen
+(`coveredUntil`), and the last attempt (a failed one too) must be an hour old: `attemptedAt` is written first, as the claim, so two processes cannot both compute
+a person inside the hour and a failure is retried at the next slot. With no model (`models.services.quickPrompts`, by default the title model) the job does not arm
+and logs it.
+
+**The digest** (`digest.js`), bounded and built before any model call: the titles of the last 30 days of conversations with the person's **root voice**
+(`startVoice`, so a client voice's conversations and schedules are never read), grouped, newest first, at most 15, each with the newest conversation of its title and
+when it last moved (`ref` and `at`, which the model is not shown). The newest 8 of the last 14 days also carry where they stand : the
+person's first request in that conversation (`asked`, 240 characters) and the end of Vera's last reply that is not an error (`ended`, its last 400
+characters, the text parts of an agent's `content` only, never its thinking or tool calls), two indexed reads of `messages` per conversation, each with the person's
+id; no other message is read, and a text carrying `[REDACTED:...]` is left out whole. At most 5 open runs (dispatch, the person's signed identity);
+at most 5 schedules that failed, stopped or are due within a day; at most 20 items of the person's own memory bank (`memoryBrowser.listMemoryForDigest`: the same
+read-only bank reader as the memory page; an item tagged `client:<x>`, an invalidated one and one carrying `[REDACTED:...]` are skipped). Every query carries the
+person's id. The digest is never logged (the log keeps the id, the model, the token counts and the outcome). Its hash includes `max`, the model and each topic's
+last activity and where it stands, so a changed setting or new activity in a conversation recomputes and an unchanged digest stops before the model (`inputsHash`).
+
+**The model** (`model.js`): one short completion, `{"prompts":[{"item","text"}]}`, through the LibreChat endpoint the model reference names (`TENANT_MODEL_PROVIDERS`, `tenantModel.resolveRef`) with `getProviderConfig(...).getOptions` and a request that carries the person and the app configuration, the way a conversation's title is made. A model on a `subscription` provider is called as the person's own turn is: `model.js` first asks the Settings service for the accounts given to that person (`accountPrefixes`, their signed identity) and skips the person (`no_account`, logged, nothing shown) when there is none; the endpoint's own fetch then routes through the proxy with the person's prefix. Each prompt must name an item of the digest, fit in 120 characters on one line, carry no redaction mark and not repeat another; at most `max` are kept, and none is padded. The source word comes from the item (a run or a schedule is `Waiting`, a conversation `Follow-up`, a memory `Related`), never from the model. The call is metered under `context: 'quick-prompts'` with no conversation.
+
+**Specs.** `api/server/services/quickPrompts/__tests__/quickPrompts.spec.js` (a real Mongo in memory: the digest's bounds, the second person's rows never entering it, the
+unchanged-hash stop, the idle-person skip, the hourly bound, the count never over `max` and never padded, the messages read and their bounds, the restatement check
+on realistic pairs, the follow-up that moved on, the tenant fallback, the stale rule) and `memoryDigest.spec.js`; client
+`Chat/Input/__tests__/ConversationStarters.spec.tsx` (a tap never submits; a follow-up opens its conversation with its words in that draft) and
+`Chat/__tests__/Landing.spec.tsx` (no description and no contact line).

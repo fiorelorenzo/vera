@@ -15,7 +15,7 @@ default) and, when the database is only reachable through a jump host, an **SSH 
 (Staging, Production) is the connector's title.
 
 The wizard's Connect step is left only on a connection that works: **Check the connection** posts the connection to the head (`POST /api/tenant/connectors/postgres/test`,
-`docs/fork.md`), which starts the same launcher the saved connector will start, asks dbhub for its tools and for one `search_objects` call, and stops it. The answer is a verdict
+`docs/head/settings.md`), which starts the same launcher the saved connector will start, asks dbhub for its tools and for one `search_objects` call, and stops it. The answer is a verdict
 (`ok`, the tool count, the schema count) or a code (`auth`, `host_not_found`, `unreachable`, `tls`, `ssh`, `database_missing`, `timeout`, ...) the page words; what the database or dbhub said is never
 repeated. Typing again takes the verdict away. The Check step after the Add makes the same call as the person through the head's own connection, like any connector.
 

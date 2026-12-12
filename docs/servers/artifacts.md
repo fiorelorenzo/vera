@@ -200,7 +200,7 @@ head under a signed ticket inside `sandbox allow-scripts allow-popups allow-form
 with the same padding, width and ground for every artifact, light and dark, whose one child is the page in a nested frame with the same
 sandbox, and the page's own `html` and `body` margin is zeroed on the way out. What is inside the page stays the agent's. So a page
 paints a background and a text colour together or neither, adds no outer padding of its own, and never draws option buttons, an answer
-field or a form: every decision goes in `questions`, which the head draws in one card that floats over the corner of the page (`docs/fork.md`, "The artifacts
+field or a form: every decision goes in `questions`, which the head draws in one card that floats over the corner of the page (`docs/head/artifacts.md`, "The artifacts
 page"; the `publishing-artifacts` skill tells the agent).
 
 **Who may frame it.** An artifact is shown only in the head's own frame or in a tab of its own, never in a page of another site, even

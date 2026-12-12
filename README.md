@@ -77,8 +77,8 @@ docs/                this documentation
 - [docs/skills.md](docs/skills.md): the skills Vera uses and the loop that learns new ones.
 - [docs/write-approval-gate.md](docs/write-approval-gate.md), [docs/servers/browser.md](docs/servers/browser.md), [docs/servers/hindsight.md](docs/servers/hindsight.md) and [docs/servers/settings.md](docs/servers/settings.md): the approval gate, the browser guard, the memory gate and the Settings service.
 - [docs/servers/dispatch.md](docs/servers/dispatch.md): how an assignment runs and how a coding agent asks back.
-- [docs/fork.md](docs/fork.md): the LibreChat fork and how upstream comes in.
-- [docs/design/DECISIONS.md](docs/design/DECISIONS.md): design decisions, with their reasons.
+- [docs/fork.md](docs/fork.md): the LibreChat fork and how upstream comes in, and [docs/head/](docs/head/) for the head's features.
+- [docs/decisions.md](docs/decisions.md): the design decisions, grouped by surface, each with its reason.
 - [AGENTS.md](AGENTS.md): orientation for coding agents and for anyone who works in this repository.
 
 ## Contributing and security

@@ -1,7 +1,7 @@
 const { logger } = require('@librechat/data-schemas');
 
 /**
- * Product patch: where an inbox post lands relative to the turn it interrupted (docs/fork.md,
+ * Product patch: where an inbox post lands relative to the turn it interrupted (docs/head/notifications.md,
  * "The inbox: an announcement is never a sibling of an answer", LOR-655).
  *
  * `POST /api/tenant/inbox` chooses the thread's leaf as the new message's parent. While a turn is

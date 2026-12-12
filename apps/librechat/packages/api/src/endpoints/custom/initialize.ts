@@ -364,7 +364,7 @@ export async function initializeCustom(
     });
     options.endpointTokenConfig = endpointTokenConfig;
     /** TENANT-ONLY: a Claude plan is a custom endpoint speaking Anthropic Messages; its calls carry the person's prefix in
-     *  `model`, set by the client's `fetch` as the last step before the wire (docs/fork.md). */
+     *  `model`, set by the client's `fetch` as the last step before the wire (docs/head/settings.md, "The subscription prefix"). */
     const anthropicLlmConfig = options.llmConfig as { clientOptions?: { fetch?: unknown } };
     const prefixedFetch = subscriptionFetch({
       endpoint,
@@ -390,7 +390,7 @@ export async function initializeCustom(
     if (options != null) {
       options.useLegacyContent = true;
       options.endpointTokenConfig = endpointTokenConfig;
-      /** TENANT-ONLY: a subscription model's calls carry the person's prefix in `model` (docs/fork.md). */
+      /** TENANT-ONLY: a subscription model's calls carry the person's prefix in `model` (docs/head/settings.md, "The subscription prefix"). */
       const prefixedFetch = subscriptionFetch({
         endpoint,
         user,

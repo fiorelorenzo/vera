@@ -1,7 +1,7 @@
 /**
  * The state machine of the browser profile wizard (LOR-774), pure: what the address says, what each step needs before Next, how a site's
  * sign-in is judged from the profile's accounts, and what Cancel does. The wizard keeps nothing the address does not hold, so a reload, the
- * head's restart or a later tab resumes on the same step (`docs/design/DECISIONS.md`, 2026-10-30). Nothing in the address is a secret: the
+ * head's restart or a later tab resumes on the same step (`docs/decisions.md`, 2026-10-30). Nothing in the address is a secret: the
  * friendly name, the purpose, the sites, which of them were signed in, and the profile once it exists.
  *
  * `?area=browsers&add=profile&step=sign-in&name=Work%20Google&site=google.com&site=github.com&profile=work-google&fresh=1&done=google.com`

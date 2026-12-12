@@ -303,7 +303,7 @@ secrets:
   approval, once or standing for one key and one host or repository for 30 days (`docs/servers/secrets-broker.md`).
 
 A stored value leaves the installation only as a **lease** from the secrets broker (`docs/servers/secrets-broker.md`), which reverses, for `secrets:` alone, the rule that no route carries a value back
-(`docs/design/DECISIONS.md`). This service never opens a sealed value to give it on: it checks the request, asks the broker (`src/secrets/broker-client.mjs`) for a lease on the key as the machine and the person, and
+(`docs/decisions.md`). This service never opens a sealed value to give it on: it checks the request, asks the broker (`src/secrets/broker-client.mjs`) for a lease on the key as the machine and the person, and
 returns what the broker hands back with the lease's id and end. The rules, in `src/services/settings/secrets.mjs` and the broker:
 
 - **A lease** (`POST /v1/machine/secrets/:name/lease`, `{ machineId, owner, ttlSec? }`; `POST /v1/secrets/:name/read` is the same call under the route an older client uses, with a 60 s lease) answers only when the key lists
@@ -395,7 +395,7 @@ every `/v1` call.
 | `POST /v1/connections/checks/:name` | the last check of a connector as the head's check route posts it: recorded for whoever manages it, accepted and not recorded (`{ ok: true, recorded: false }`) for a person who only signs in to a shared connector with their own account |
 | `GET /v1/connections/jobs/:id` | the apply job of the caller's own change, without the output of its steps; 404 for anyone else's |
 | `GET /v1/connections/browsers` | the caller's own browser profiles (an administrator's too), without `settings.read` |
-| `GET /v1/machine/connectors` | for any signed-in person (no capability): `{ connectors: [{ name, voices: [{ id, label, client, deny, keep }] }] }`, the servers of the tenant file that are not an installation service or a browser mount, that the caller reaches, and that a voice they may use mounts (`machine-connectors.mjs`); `client` is the client a voice works for or null, `deny` and `keep` are that voice's tool lists for the connector. The head's machine relay asks it on every call, as the person a machine's key names (`docs/fork.md`, "Machines: the connectors") |
+| `GET /v1/machine/connectors` | for any signed-in person (no capability): `{ connectors: [{ name, voices: [{ id, label, client, deny, keep }] }] }`, the servers of the tenant file that are not an installation service or a browser mount, that the caller reaches, and that a voice they may use mounts (`machine-connectors.mjs`); `client` is the client a voice works for or null, `deny` and `keep` are that voice's tool lists for the connector. The head's machine relay asks it on every call, as the person a machine's key names (`docs/head/machines.md`, "Machines: the connectors") |
 | `GET /v1/machine/secrets?machineId=` | for any signed-in person (no capability): `{ secrets: [{ name, type, note, path }] }`, the keys that grant the caller on that machine (a personal key to its owner, a shared one to the people of its roles); never a value (`secrets.mjs`). The head's machine relay asks it, as the person a machine's key names |
 | `GET /v1/secrets` | needs `settings.read`: `{ secrets: [{ name, note, type, class, path, owner, roles[], source, credential, machines[], grants[], set, updatedAt, lastRead }] }` (`machines` is the ids the grants name) for the keys the caller may see (never another person's personal key); never a value |
 | `PUT /v1/secrets/:name` | needs `secrets.write`: `{ value, machineId?, note?, type?, roles?, path? }`, 201 for a new name and 200 for a replaced value: `{ name, created, set, job? }`; 409 when `note`, `type`, `roles` or `path` come with a name that exists |
@@ -481,7 +481,7 @@ a fixed message; the detail goes to the service log.
 
 ## Approval of assignments
 
-How a person's coding-agent assignments ask them for approval is theirs to set, inside what their role allows. It is omp's own choices: the approval mode (`always-ask-cached`, `always-ask`, `write`, `yolo`), the shell commands that always ask or never ask (`bash.patterns`) and the folders that always ask (`tools.restrictedFolders`). The service keeps only what a person set, per person (the signed identity's user id, never a field of a request), in `<state>/settings/approval-preferences.json` (0600, written by temp file and rename); a field they did not set reads the installation's default (`dispatch.approval` in the tenant file). Each entry is tidied the way omp reads it (trimmed, spaces collapsed, no duplicates; at most 40 commands and 20 folders of 300 characters). The role bounds it with `roles[].approval` and `access.member.approval` (`maxMode`, `allowPatterns`; refused on the admin role, `docs/multi-user.md`): a change above the cap is refused at saving (422 `capped`), and a choice saved before the cap was lowered is cut when an assignment starts (`effective`), so a lowered cap applies to the next assignment with nobody saving anything. Whoever manages users cannot free a role more than their own role is free (a 403, as for a capability). The head's `/api/tenant/approvals` proxies the two routes for the signed-in person (Settings, "Approval of assignments"). What no choice changes is `docs/servers/dispatch.md`, "How an assignment asks for approval".
+How a person's coding-agent assignments ask them for approval is theirs to set, inside what their role allows. It is omp's own choices: the approval mode (`always-ask-cached`, `always-ask`, `write`, `yolo`), the shell commands that always ask or never ask (`bash.patterns`) and the folders that always ask (`tools.restrictedFolders`). The service keeps only what a person set, per person (the signed identity's user id, never a field of a request), in `<state>/settings/approval-preferences.json` (0600, written by temp file and rename); a field they did not set reads the installation's default (`dispatch.approval` in the tenant file). Each entry is tidied the way omp reads it (trimmed, spaces collapsed, no duplicates; at most 40 commands and 20 folders of 300 characters). The role bounds it with `roles[].approval` and `access.member.approval` (`maxMode`, `allowPatterns`; refused on the admin role, `docs/multi-user.md`): a change above the cap is refused at saving (422 `capped`), and a choice saved before the cap was lowered is cut when an assignment starts (`effective`), so a lowered cap applies to the next assignment with nobody saving anything. Whoever manages users cannot free a role more than their own role is free (a 403, as for a capability). The head's `/api/tenant/approvals` proxies the two routes for the signed-in person (Settings, "Approval of assignments"). What no choice changes is `docs/servers/dispatch.md`, "A worker's tools are its run's, and its pushes are checked".
 
 ## Accounts (the subscription proxy)
 
@@ -1054,15 +1054,14 @@ What the coding agent does in an assignment is `dispatch.agent` of the tenant fi
 (`POST /v1/changes`, `settings.write`, the review, the history, the undo, the audit trail), `live` (`restart: live`: nothing to restart; the dispatch service reads the file as each run starts, so the next assignment is configured from what was just saved and one already running keeps what it started with).
 The area offers only the models of the providers a worker can reach (an Anthropic, OpenAI or Google key, a Claude or a ChatGPT plan: `ompProviderOf`); the service refuses the rest, whoever asks: a model the providers do not list, a provider omp has no way into (Bedrock, Vertex,
 an OpenAI-compatible endpoint), a role omp has no setting for, a thinking level omp does not know. A change that takes a model away from a provider's list while a role of the agent uses it is refused with the role named, as for a voice (`modelProblems`). How the file becomes a run's `config.yml`, what is left out for a person without the plan, and the proof against the real omp are in
-`docs/servers/dispatch.md`, "What omp does is set in Vera". The approval settings of a person (`tools.approvalMode`, the permission rules) are not part of it.
+`docs/servers/dispatch.md`, "What it is given, and what it never sees". The approval settings of a person (`tools.approvalMode`, the permission rules) are not part of it.
 
 ## Repositories
 
 Repositories are each person's own, like connectors, and an administrator can still share one with everyone or with roles. A person adds the repositories they work on from Connections, and an administrator adds shared ones from the Repositories area; either adds by the repository's address, and removes one in one action.
 Nothing in this service clones: adding or removing is a change to `dispatch.repos` in the tenant file, made by `POST /v1/repos` through the same
 path as every other change (the schema and the policy rules, the capabilities, the history with an undo, the audit trail and the apply plan), and the
-dispatch service, which owns the installation's repository folder, reads the list and does the difference (`docs/servers/dispatch.md`, "Repositories
-added from Settings"). A person's own CLI login is never used.
+dispatch service, which owns the installation's repository folder, reads the list and does the difference (`docs/servers/settings.md`, "Repositories"). A person's own CLI login is never used.
 
 - **The address.** `https://<host>/<owner>/<repository>`, `.git` optional, and nothing else: `<host>` is `github.com` or the one host the operator set
   in `dispatch.repoHost` (a GitHub Enterprise server). Another scheme, a user name or password in the address, a port, a query, a fragment, a page inside
@@ -1088,7 +1087,7 @@ added from Settings"). A person's own CLI login is never used.
 ## The GitHub App
 
 One GitHub App per installation, public so that an organisation can install it, made from the Repositories area, and each person's own GitHub account connected to it. What a run is given, who
-opens the pull request and why, and how a run longer than the token's hour keeps working are in `docs/servers/dispatch.md`, "The GitHub App"; this is the service's half
+opens the pull request and why, and how a run longer than the token's hour keeps working are in `docs/servers/settings.md`, "The GitHub App"; this is the service's half
 (`src/services/settings/github.mjs`, the pure parts in `src/tenant/github-app.mjs`).
 
 - **Making the app.** `POST /v1/github/app/start` (`settings.write` and `credentials.write`) answers the manifest (name, `public: true`, `default_permissions` contents write, pull

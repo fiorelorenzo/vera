@@ -166,7 +166,7 @@ function orderVoices(voices) {
 // The agent record and the picker spec carry one language each (the tenant's default), and the
 // record is what the model's own prompt is built from, so it never changes per reader. The other
 // languages reach a person through `TENANT_TEXTS`, which the head's client lays over the record's
-// name and description by the voice's id (`docs/fork.md`).
+// name and description by the voice's id (`docs/head/language.md`).
 const ORDERED_VOICES = orderVoices(
   tenant.voices.map((voice) => ({ ...voice, label: textIn(tenant, voice.label), description: textIn(tenant, voice.description) })),
 );

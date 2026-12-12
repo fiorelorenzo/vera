@@ -962,7 +962,7 @@ describe('MCPManager', () => {
     });
   });
 
-  /** TENANT-ONLY (docs/fork.md, "Which voice is calling a memory server"): the agent a tool belongs to rides in the call's `_meta`, to a loopback server only. */
+  /** TENANT-ONLY (docs/head/mcp-calls.md, "Which voice is calling a memory server"): the agent a tool belongs to rides in the call's `_meta`, to a loopback server only. */
   describe('callTool - the agent in _meta', () => {
     const mockUser = { id: 'meta-user' } as IUser;
     const mockFlowManager = {} as Parameters<MCPManager['callTool']>[0]['flowManager'];

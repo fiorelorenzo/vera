@@ -1,6 +1,6 @@
 // LOR-785: where a connector's or a site's logo comes from, and the one place the install goes out to fetch one.
 //
-// Source order (`docs/design/DECISIONS.md`, 2026-10-30, "Logos of connectors and sites"):
+// Source order (`docs/decisions.md`, 2026-10-30, "Logos of connectors and sites"):
 //   a connector:  the product's own logo of a catalog connector (`catalog`, the slot LOR-772's list fills; nothing fills it yet),
 //                 else the icon the server declares in its MCP `serverInfo.icons` (`probe` reads it), else its host's favicon, else that of its registrable
 //                 domain and that domain's `www.` (public suffix list, `tldts`; `mcp.linear.app` has none of its own, `linear.app` has);

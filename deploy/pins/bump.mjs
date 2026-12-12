@@ -111,7 +111,7 @@ export function isNewer(current, latest) {
   return compareVersions(latest.version, current.values.version) > 0;
 }
 
-const LEFTOVER_EXCLUDES = [":(exclude)docs/design", ":(exclude)*lock*", ":(exclude)*.fixture.json"];
+const LEFTOVER_EXCLUDES = [":(exclude)docs/decisions.md", ":(exclude)*lock*", ":(exclude)*.fixture.json"];
 
 /** GitHub stores a body with the line ends it was given or its own; a comparison does not care. */
 const normal = (text) => String(text ?? "").replace(/\r\n/g, "\n").trimEnd();

@@ -7,7 +7,7 @@ import { RULES_PATH } from './model';
 
 /**
  * The first entry of the Skills list: the always-on rules, with a badge counting the proposals that wait for the person's yes. The rules
- * have no page of their own (docs/design/DECISIONS.md, 2026-11-20): this opens them in the page's main pane.
+ * have no page of their own (docs/decisions.md, 2026-11-20): this opens them in the page's main pane.
  */
 export function PinnedRules({
   active,

@@ -59,7 +59,7 @@ The head gets `TENANT_SUBSCRIPTION_PROXY_URL=http://127.0.0.1:<port>` in `librec
 entries named by the provider's id and keyed by the client key (`${SUBSCRIPTION_PROXY_API_KEY}`): a ChatGPT plan at `<url>/v1`, a Claude plan at `<url>`
 with `provider: anthropic`, so the head speaks Anthropic Messages to it (the Anthropic client appends `/v1/messages` itself, and the proxy takes the
 key as `x-api-key` there). A Claude plan therefore sets no `ANTHROPIC_*` variable, and an Anthropic key or Vertex, which render
-LibreChat's built-in `anthropic` endpoint, can sit beside it (`docs/design/DECISIONS.md`).
+LibreChat's built-in `anthropic` endpoint, can sit beside it (`docs/decisions.md`).
 
 ## Web search through the proxy
 
@@ -79,7 +79,7 @@ A bad title is then bounded: `sanitizeTitle` (in `apps/librechat/packages/api/sr
 
 An administrator connects any number of Claude and ChatGPT accounts and gives each to one or more people; a person may hold several
 accounts per service and may still connect their own. A turn is routed only across the accounts given to the person whose turn it is,
-and taking one away stops its use on the next request. How, and why this way (`docs/design/DECISIONS.md`):
+and taking one away stops its use on the next request. How, and why this way (`docs/decisions.md`):
 
 - **What CLIProxyAPI offers** (v8.0.40, source read): a credential file has one optional `prefix`; with `force-model-prefix` a request for
   `<prefix>/<model>` is served only by credentials carrying that prefix, and an unprefixed model only by unprefixed ones; credentials
@@ -144,13 +144,13 @@ and the accounts that name it are the only ones that pay for a retain's extracti
 
 On the compose install a coding agent (Claude Code, Codex, omp) runs in a container on the agents' bridge, where the host's loopback is not, and it spends the accounts of the person whose run it is: the
 same pool, the same route and the same order as the chat, so an account given to a person, taken from them, or put first by their own choice applies to their agents' next request. Gemini keeps its Settings
-sign-in. How a run is wired is `docs/servers/dispatch.md` ("omp on a compose install spends the pool"); the relay in the middle is this section.
+sign-in. How a run is wired is `docs/servers/dispatch.md` ("What a worker sees: a container of its own"); the relay in the middle is this section.
 
 ```
 agent --(the run's token, the model `claude-opus-5-5`)--> relay --(the proxy's client key, `<prefix>/claude-opus-5-5`)--> proxy
 ```
 
-- **Where.** `src/services/dispatch/agent-relay.mjs`, in the dispatch service's process, on a Unix socket, `relay.sock` in the agents' directory of sockets (`<root>/run/sockets/agents/`); the agent's container mounts that directory read-only and a forwarder it starts reaches the socket at `http://127.0.0.1:8335` inside the container (`docs/servers/dispatch.md`, "How a container reaches the run's services"). It starts with the
+- **Where.** `src/services/dispatch/agent-relay.mjs`, in the dispatch service's process, on a Unix socket, `relay.sock` in the agents' directory of sockets (`<root>/run/sockets/agents/`); the agent's container mounts that directory read-only and a forwarder it starts reaches the socket at `http://127.0.0.1:8335` inside the container (`docs/servers/dispatch.md`, "What a worker sees: a container of its own"). It starts with the
   dispatch service when the install serves its agents from the pool (`servesAgentsFromPool`: `features.dispatch`, `features.subscriptionProxy`, `features.settings`; `relay` is then one of `VERA_AGENT_PATHS`) and stops with a sentence naming the path when it cannot make its socket.
   The dispatch service is given copies of the proxy's client key and the Settings key for it, and never the management key (`SERVICE_CREDENTIALS`).
 - **Paths.** The plans' own: `POST /v1/messages` and `/v1/messages/count_tokens` for Claude, `/v1/responses` and `/v1/chat/completions` for ChatGPT; the path decides the plan. Nothing of the proxy's management

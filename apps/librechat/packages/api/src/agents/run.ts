@@ -1335,7 +1335,7 @@ function resolveSummarizationProvider(
       if (typeof resolvedApiKey === 'string') {
         clientOverrides.apiKey = resolvedApiKey;
       }
-      /** TENANT-ONLY: a Claude plan is a custom endpoint speaking Anthropic; its calls carry the person's prefix in `model` (docs/fork.md). */
+      /** TENANT-ONLY: a Claude plan is a custom endpoint speaking Anthropic; its calls carry the person's prefix in `model` (docs/head/settings.md, "The subscription prefix"). */
       const anthropicClientOptions = (llmConfigOverrides as { clientOptions?: { fetch?: unknown } })
         .clientOptions;
       const prefixedFetch = subscriptionFetch({
@@ -1389,7 +1389,7 @@ function resolveSummarizationProvider(
       clientOverrides.apiKey = resolvedApiKey;
     }
     if (configOptions) {
-      /** TENANT-ONLY: a subscription model's calls carry the person's prefix in `model` (docs/fork.md). */
+      /** TENANT-ONLY: a subscription model's calls carry the person's prefix in `model` (docs/head/settings.md, "The subscription prefix"). */
       const prefixedFetch = subscriptionFetch({
         endpoint: rawProvider,
         user: headerContext.user,

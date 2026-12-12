@@ -1,7 +1,7 @@
 const { HOP_BY_HOP, pipeToUpstream } = require('~/server/services/relayPipe');
 
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md ("Memory keys and the remote memory path", LOR-900).
+ * TENANT-ONLY. Never goes upstream: see docs/head/memory.md ("Memory keys and the remote memory path", LOR-900).
  *
  * The path a person's coding agents (omp, Claude Code, Codex) reach their own memory on, from this machine or another, through the
  * head's own origin. A key (`mk_` and 64 hex, made on the memory page) is the only credential: the memory gate checks it, this file

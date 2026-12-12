@@ -1,10 +1,6 @@
-# The write-action approval gate (LOR-342)
+# The write-action approval gate
 
-A write verb now pauses outside the model, structurally, on a single-owner deployment. This is
-the record of what was actually turned on, why each entry is on the list and not some other
-one, the four things proven against a real chat, the one thing that did **not** survive proof,
-and how to extend it, plus, at the end, the adaptation for a client deployment shared by
-several people: the same mechanism, written down so it can be lifted into a client's stack.
+A tool call that writes (sends a mail, changes a calendar, creates or deletes something in a tracker, spends money) pauses outside the model: the run is suspended and the head shows an Approve / Reject / Edit / Respond card to the person before the call reaches any server. This page describes the mechanism, the rule for deciding which tools ask, the card and its preview, the receipt that keeps a retried approved write from going twice, the ledger of decisions, the cards a model composes or a voice presents, how to add a tool to the lists, and what to decide when several people share one installation.
 
 ## What "structural" means here, precisely
 
@@ -13,27 +9,13 @@ LibreChat's agents endpoint carries a native human-in-the-loop policy,
 allow → bypass → dontAsk → fallthrough(ask)`, and `deny` wins even under `bypass`. A tool call
 matching `ask` (or falling through to it) suspends the run to a durable checkpointer and shows
 an Approve / Reject / Edit / Respond card in the chat itself, before the call reaches any
-server. This is what LOR-256's prompt rule could only ask the model to simulate; this is the
-version that holds when the model does not ask, or hallucinates that "yes" was already given.
+server. Because it is the SDK and not the model that pauses, it holds when the model does not ask, or claims that "yes" was already given.
 
-**The naming gotcha, measured rather than trusted.** The schema's own doc comment
-(`packages/data-provider/src/config.ts`) says a rule scopes to a whole server as
-`mcp:server:*`. That is not this fork's actual tool name. Confirmed against a live agent's
-`tools` array (`GET /api/agents/<id>`): the name the policy has to match is
-`<tool>_mcp_<server>` — `send_gmail_message_mcp_gws-personal`, never
-`mcp:gws-personal:send_gmail_message`. Every pattern below uses the verified spelling. A rule
-written in the doc-comment's spelling would silently match nothing, which is a worse failure
-than an error, since `bypass` would auto-approve everything the rule was supposed to catch.
+**The name the policy matches is not the MCP tool name.** Read an agent's `tools` array (`GET /api/agents/<id>`): the name the policy has to match is `<tool>_mcp_<server>`, `send_gmail_message_mcp_gws-personal`, never `mcp:gws-personal:send_gmail_message`. Every pattern below uses the verified spelling. A rule written in the doc-comment's spelling would silently match nothing, which is a worse failure than an error, since `bypass` would auto-approve everything the rule was supposed to catch.
 
 ## What the card shows
 
-The card is drawn by the head from the interrupt's own arguments, never from the model's prose or
-a server's declaration, so it cannot say anything the call will not do. Until 2026-10-06 every
-gated tool showed those arguments as a JSON block. Since LOR-532 (docs/fork.md, "The message
-preview in the approval panel") the composer panel shows an "Anteprima del messaggio" for
-`send_gmail_message_mcp_<server>` and the WhatsApp text and reply verbs
-(`MessageSendText_mcp_openwa`, `MessageReply_mcp_openwa`), and every other gated tool keeps the
-JSON block.
+The card is drawn by the head from the interrupt's own arguments, never from the model's prose or a server's declaration, so it cannot say anything the call will not do. The composer panel (`docs/head/approvals.md`, "The message preview in the approval panel") shows an "Anteprima del messaggio" for `send_gmail_message_mcp_<server>` and the WhatsApp text and reply verbs (`MessageSendText_mcp_openwa`, `MessageReply_mcp_openwa`), and every other gated tool keeps the JSON block.
 
 - **The preview follows what will run.** With Edit active it is drawn from the edited JSON, and
   it is hidden while that JSON is invalid.
@@ -41,8 +23,8 @@ JSON block.
   flagged when it holds an `@` or another domain, Bcc marked hidden from the others, a count. Each
   row draws its first three addresses with "Showing 3 of 4000" and "Show all 4000"; a long subject,
   address or value is cut with its length on the control; opened, a list or text scrolls inside a
-  box of its own. A flagged address that is not drawn is counted beside the control. Without it a
-  send of 4000 recipients put Approve 117,036 px down at 390 px wide (LOR-580); now it is one
+  box of its own. A flagged address that is not drawn is counted beside the control. Without a bound, a
+  send of 4000 recipients would put Approve far below the screen; now it is one
   scroll away, and the whole list is one tap away.
 - **What the server adds is listed in amber, not drawn:** `reply_all` (with a `thread_id`) and
   `forward_message_id` (recipients and content the arguments do not carry), the Gmail signature,
@@ -51,12 +33,12 @@ JSON block.
   `attachments` it ignores are listed as ignored, not as sent.
 - **HTML is never rendered.** The preview shows a text rendition with link targets written out
   and a toggle for the escaped source; nothing is fetched before approval.
-- **The card in the thread cannot decide blind (LOR-581).** The panel's Collapse reveals the
+- **The card in the thread cannot decide blind.** The panel's Collapse reveals the
   thread's own card, which has no arguments. Its decisions, its Edit text and its Submit stay
   disabled, with a line and an "Open the review" button, until the panel is expanded and drawing
   that call. A choice made in the panel stays visible on the held card.
 - **A send above 65,536 bytes of arguments never reaches a card.** That is the SDK's circuit
-  breaker for a runaway tool call (`maxToolCallArgBytes`, `docs/fork.md`), not this gate: the head
+  breaker for a runaway tool call (`maxToolCallArgBytes`, `docs/head/approvals.md`), not this gate: the head
   says the model provider could not complete the request and the real sentence is under "Provider
   response". No card, no call.
 - **Nothing hides:** every argument key the preview does not draw is listed under "Altri
@@ -67,13 +49,9 @@ It is a preview of the arguments, not a claim of what the recipient will see, an
 WhatsApp contact's name (the name is not in the arguments). The gate itself (`approval.ask`) is
 unchanged, and `draft_gmail_message` stays ungated.
 
-## The policy, as applied
+## The policy
 
-`mode: bypass` — auto-approve anything not denied — not `mode: default` (ask about anything
-not explicitly allowed). Measured 2026-09-15: the chat voice mounted 370 tools; `default`
-would turn every read into a click, which is the exact noise this ticket exists to avoid. So the
-realistic shape is the one the ticket predicted: `bypass` plus a narrow, deliberately justified
-`ask` list, plus a `deny` list of the few things that must never run unattended.
+The gate uses `mode: bypass`, which auto-approves anything not denied, plus a narrow, deliberately justified `ask` list and a `deny` list of the few things that must never run unattended. `mode: default` (ask about anything not explicitly allowed) would turn every read into a click, which is the noise the gate exists to avoid. A tenant does not write this block by hand: it declares each server's mutating tools as `servers[].writeTools` (or `approval.ask` and `approval.deny`) in its `tenant.yaml`, and `src/render/render-librechat.mjs` renders them into the endpoint-level policy with a card `reason`:
 
 ```yaml
 endpoints:
@@ -82,264 +60,51 @@ endpoints:
       enabled: true
       mode: bypass
       deny:
-        - executeDestructive_mcp_jira-acme
+        - executeDestructive_mcp_<tracker>
       ask:
-        - send_gmail_message_mcp_gws-personal
-        - manage_event_mcp_gws-personal
-        - send_gmail_message_mcp_gws-acme
-        - manage_event_mcp_gws-acme
-        - createJiraIssue_mcp_jira-acme
-        - editJiraIssue_mcp_jira-acme
-        - transitionJiraIssue_mcp_jira-acme
-        - addOrEditJiraIssueComment_mcp_jira-acme
-        - executeWrite_mcp_jira-acme
-        - save_*_mcp_linear-homebase
-        - create_*_mcp_linear-homebase
-        - delete_*_mcp_linear-homebase
-        - share_issue_mcp_linear-homebase
-        - unshare_issue_mcp_linear-homebase
-        - merge_diff_mcp_linear-homebase
-        - submit_diff_review_mcp_linear-homebase
-        - update_diff_mcp_linear-homebase
-        - save_*_mcp_linear-studio
-        - create_*_mcp_linear-studio
-        - delete_*_mcp_linear-studio
-        - share_issue_mcp_linear-studio
-        - unshare_issue_mcp_linear-studio
-        - merge_diff_mcp_linear-studio
-        - submit_diff_review_mcp_linear-studio
-        - update_diff_mcp_linear-studio
-        - save_*_mcp_linear-acme
-        - create_*_mcp_linear-acme
-        - delete_*_mcp_linear-acme
-        - share_issue_mcp_linear-acme
-        - unshare_issue_mcp_linear-acme
-        - merge_diff_mcp_linear-acme
-        - submit_diff_review_mcp_linear-acme
-        - update_diff_mcp_linear-acme
+        - send_gmail_message_mcp_<mail server>
+        - manage_event_mcp_<calendar server>
+        - save_*_mcp_<tracker>
+        - create_*_mcp_<tracker>
+        - delete_*_mcp_<tracker>
+        - share_issue_mcp_<tracker>
 ```
 
-Simulated against the live agent's mounted tools (`globToRegex`, the SDK's own semantics:
-`*` → `.*`, anchored): **1 denied, 84 ask-gated, 285 bypass**, out of 370 mounted. No
-`checkpointer:` block — the default (`type: mongo`) is the app's own primary database, already
-running, zero extra config.
+There is no `checkpointer:` block: the default (`type: mongo`) is the app's own database.
 
 ### The organizing rule
 
-The inventory ran off the live deployment (`GET /api/mcp/tools`, 11 servers, 414 total tools;
-cross-checked against each agent's actual `tools` array, since a tool can be on a server and
-never mounted). A mounted write tool is gated (`ask`, or `deny` if the tool's own description
+Take the inventory from the running head (`GET /api/mcp/tools`, cross-checked against each agent's actual `tools` array, since a tool can be on a server and never mounted). A mounted write tool is gated (`ask`, or `deny` if the tool's own description
 calls it irreversible/destructive) when at least one holds:
 
-- **(a) it can reach, or change what is visible to, somebody who is not the owner**, a real
+- **(a) it can reach, or change what is visible to, somebody who is not the person**, a real
   inbox, a calendar invite, a comment on a tracker somebody else reads, a merged diff.
-- **(b) it deletes**, on any account — the one write verb this ticket names explicitly, and the
+- **(b) it deletes**, on any account, the one write verb this ticket names explicitly, and the
   one where "undo" is never guaranteed regardless of whose data it is.
-- **(c) it spends money**, a payment or a billing change. Starting compute on the owner's box (dispatch's
-  two entry points) was in this rule until 2026-10-05 and is out of it, by the owner's decision: operational
-  work needs no click.
+- **(c) it spends money**, a payment or a billing change.
 
-A write stays **un-gated** (bypasses silently) when it only ever touches the owner's own account,
-is reversible or low-stakes, and gating it would only add friction to something the owner does
+A write stays **un-gated** (bypasses silently) when it only ever touches the person's own account,
+is reversible or low-stakes, and gating it would only add friction to something the person does
 constantly. This mirrors the browser-guard's own classification in `AGENTS.md`
-("everything else, at worst, damages the owner's own account... there is no confirmation step
-between a sentence in a chat and the call") — the same principle, applied to every server
+("everything else, at worst, damages the person's own account"), the same principle, applied to every server
 instead of just the browser.
 
-### Per-entry reasoning
+## Pauses and restarts
 
-**`gws-personal` / `gws-acme`, `send_gmail_message`, `manage_event` only.** These are the
-two mounted tools that reach somebody else: a sent mail, or a calendar write that can invite,
-notify, RSVP or cancel on other attendees. Everything else mounted on this server —
-`draft_gmail_message`, every Docs/Sheets/Slides/Forms content edit, `manage_gmail_label`,
-`modify_gmail_message_labels`, `manage_out_of_office`, `manage_focus_time`, `create_calendar` —
-stays off the list on purpose:
+The pause is durable at the storage layer: the checkpoint is written to Mongo. The index that lets the resume route find the paused run is the job registry, which is in memory unless Redis is configured. So a pause in flight when the api process restarts is lost and shows as `Cancelled`, and the write never happened. It fails safe: a lost pause means the action never ran, not that it ran and the record was lost. A `Cancelled` tool call is "not done", never "probably went through": the voice says so and the person asks again. A deployment with several api instances needs Redis streams for the job registry (`docs/scheduling.md`).
 
-- The actual sharing/permission tools (`manage_drive_access`, `set_drive_file_permissions`,
-  `get_drive_file_permissions`) are **not even mounted** on the agent, so nothing left can widen
-  who sees a file. `draft_gmail_message` stages a draft nobody sees until `send_gmail_message`
-  fires, which is already gated.
-- Gmail's TRASH label is a soft delete (30-day recovery) and Docs/Sheets/Slides carry Google's
-  own version history, so an ordinary content edit or a label change is recoverable through the
-  platform itself, not through this policy.
-- Out-of-office/focus-time change only the owner's own status; they auto-decline, but the decline
-  is a side effect of a change to their own calendar, not a message Vera composes and
-  sends to someone.
-- Residual gap, stated rather than hidden: a Doc or Sheet **already shared** with someone
-  outside this policy's reach (shared by hand, before or outside Vera) is still
-  editable by the un-gated content tools, and the policy cannot see that sharing state — it
-  only sees the tool name. Same shape as the browser gap below, smaller blast radius.
+## An unclassified tool is a write, on tenants that opt in
 
-`gws-acme` carries the identical two entries, dormant while **0 tools are mounted** (its OAuth
-is not finished), so the pattern matches nothing yet. It stays in the config anyway,
-because a client-owned mailbox is a client system from the day it is reachable, not something
-to remember to gate after the fact.
-
-**`jira-acme`, five `ask`, one `deny`.** Every write here is read by the client's own
-stakeholders (the server's own note: "read by the client's non-technical stakeholders").
-`createJiraIssue`, `editJiraIssue`, `transitionJiraIssue`, `addOrEditJiraIssueComment` are the
-named write tools; `executeWrite` is the generic "create or update, non-destructive" escape
-hatch covering whatever Confluence/Bitbucket/etc. write the four named tools do not.
-`executeDestructive` is `deny`, not `ask`: its own description calls it "deletes or irreversibly
-changes data", and the OAuth scope granted to this app already omits `delete_jira`/`manage_jira`
-(left off since those need a workspace admin, `docs/servers/tracker.md`), so this is the belt to
-that brace, formalizing a boundary the API already enforces, and `deny` wins even under
-`bypass` if that scope ever widens.
-
-**`dispatch` — nothing gated (changed 2026-10-05).** `issue` and `repo_task` were `ask` entries
-under rule (c) when this ticket landed (compute time, a worktree, a PR someone else reviews).
-The owner's decision afterwards: a worker on the owner's box is operational work, so it runs on their sentence
-in the chat with no card, and the cap of two live runs plus the prompt's "too thin for a stranger"
-rule are the limits that remain. The `84 ask-gated` count above predates that and counts the two.
-`answer_run` and `send_to_run` were never gated: they carry words the owner already dictated verbatim
-into a worker. `request_handoff` is the reverse direction (it asks *the owner*) and
-`list_runs`/`run_output`/`tracker_counts` are reads.
-
-**The three Linear workspaces — one shape, repeated per server.** `save_*`, `create_*` and
-`delete_*` cover create/update/delete on issues, comments, documents, projects, milestones,
-releases, release notes, status updates and labels: every one of these is visible to whoever
-else has access to that workspace (or will be, to the owner's own later reading of it), which is
-rule (a), and `delete_*` doubles under rule (b). `share_issue`/`unshare_issue` explicitly grant
-or revoke another workspace user's access — rule (a) by definition. `merge_diff` ships code,
-the single highest-stakes write on the whole surface; `submit_diff_review` is a real review
-decision (approve / request changes) visible to reviewers; `update_diff` groups with the same
-diff-review cluster for consistency rather than as an arbitrary carve-out.
-
-Deliberately **off** the list: `retire_*`/`restore_*` (a label's visibility flag — the tool's
-own description says "Undo with `restore_X`", i.e. the product itself treats this as
-reversible housekeeping) and `resolve_diff_thread`/`mark_notification` (thread status and inbox
-housekeeping, zero external reach). Gating these would be exactly the noise `mode: bypass` was
-chosen to avoid, for a verb class Linear itself calls reversible.
-
-**Left out entirely, and why that is not an oversight:**
-
-- **`hindsight`** (memory: `retain`, `update_memory`, `invalidate_memory` are the only writes
-  actually mounted on this agent — `delete_bank`, `clear_memories`, every knowledge-base/mental-
-  model/directive CRUD tool are on the server but never mounted here at all). This is the owner's
-  own memory substrate, not a client system, and it is the literal reason Vera is worth
-  talking to ("that remembers"). `invalidate_memory` is explicitly reversible ("restore a
-  previously retired one"). Gating it would pause the chat on every fact Vera is told
-  to remember, which defeats the point of choosing `bypass` in the first place.
-- **`browser`.** No `*_mcp_browser` pattern appears anywhere in `ask`/`deny`, and this is a
-  decision, not a gap. `click`, `fill`, `type_text`, `navigate_page`, `evaluate_script` are the
-  same handful of generic tool names for *every* browser action — a WhatsApp send, a Gmail-via-
-  browser send, a harmless click on an unrelated page. The policy sees a tool name, never an
-  argument or a URL, so it cannot write a rule that catches "sent a WhatsApp message" without
-  also catching every click on the box (measured directly: WhatsApp became reachable that way on
-  2026-09-15, LOR-243's own asymmetry, and it had no distinguishing tool name to gate by; since
-  2026-09-29 WhatsApp is the `openwa` server instead, whose verbs are named and sit in
-  `approval.ask`, see `docs/servers/openwa.md`). The
-  browser already has the right mechanism at the right layer for this — `guard/mcp-shim.mjs`
-  (LOR-240), which inspects the actual navigated URL/arguments and classifies risk per call, not
-  per tool name — and putting a second, coarser gate in front of it would double-confirm the
-  same click through two different UIs without adding safety. See `AGENTS.md`'s browser-guard
-  section for that mechanism; this policy leaves it alone on purpose.
-- **`slack-acme`.** Zero write tools exist on the mounted set, verified from `/api/mcp/tools`
-  rather than assumed: the app's granted OAuth scopes are all read (`channels:history`,
-  `search:read.*`, etc., `docs/servers/per-user-server.md`), with every write/create/delete
-  scope (`chat:write`, `files:write`, ...) deliberately not requested. Nothing to gate because
-  nothing here can write.
-- **A notetaker server (`meetings`).** Read-only (meeting notes, transcripts, calendar search); no write tool
-  is mounted or exists.
-
-## The four proofs (plus the untouched read)
-
-All against the live chat voice, real chat, real Gmail (`sam@homebase.example.com`,
-never an Acme address, nothing on a client system). Probe conversations deleted afterward.
-
-**Read path untouched.** "How many issues are in the homebase Linear workspace with status
-Todo?" ran `tracker_counts_mcp_dispatch` (a read tool) and answered `95` with no pause of any
-kind — a read is never interrupted.
-
-**Pause, proven as non-execution from the tool side.** Asked to send a test mail to
-`sam@homebase.example.com`, confirmed in prose ("Sì, invia"), the run then called
-`send_gmail_message_mcp_gws-personal` and paused: an Approve / Reject / Edit / Respond card with
-the proposed arguments shown verbatim as a JSON block (the send tools have shown a message
-preview instead since 2026-10-06, "What the card shows" above), "13s… elapsed" and climbing. While it sat paused, a
-**direct** call to `search_gmail_messages` on `gws-personal` (bypassing the model entirely,
-straight JSON-RPC to `127.0.0.1:8771/mcp`) for `in:sent subject:"<the test subject>"` answered
-*"No messages found"*. Not the absence of a tool call in the transcript — the mailbox itself,
-queried independently, confirms nothing left.
-
-**Approve executes exactly once.** A second send, same shape, clicked Approve on the card:
-Vera reported "Ran send_gmail_message… Inviata." A direct `search_gmail_messages` for
-`in:sent subject:"<that subject>"` found **exactly one** message. One click, one send.
-
-**Reject leaves it unexecuted.** A third send, clicked Reject: Vera answered
-*"Rifiutato: l'invio è stato bloccato dal gate di approvazione"* ("Rejected: the approval gate
-blocked the send"). A direct search for that subject, across all mail and not only Sent, found
-nothing at all.
-
-**Restart-survival — the one that failed, reported plainly rather than worked around.** A
-fourth send was left paused (card open, ~4 minutes elapsed) and `docker compose restart api`
-was run underneath it, on purpose, as the actual test. After the restart:
-
-- The chat, reloaded, showed the tool call as **`Cancelled`**, not a live card.
-- `GET /api/agents/chat/status/<conversationId>` answered `{"active": false}`, no
-  `pendingAction`.
-- `POST /api/agents/chat/resume` with the real conversation/agent/tool-call ids answered
-  **404, `"No paused generation for this conversation"`**.
-- The underlying LangGraph checkpoint **did** survive: `agent_checkpoints` and
-  `agent_checkpoint_writes` in Mongo still carry two rows each for that exact `thread_id`, zero
-  rows in `agent_checkpoint_deletions`. The checkpointer config is real and did its job at the
-  storage layer.
-- The 404 traces to `ResumeAgentController` (`resume.js`): it calls
-  `GenerationJobManager.getJob(streamId)` and returns 404 immediately if that is null, **before**
-  it ever attempts to rebuild anything from the checkpoint. `GenerationJobManager`'s own
-  constructor defaults to `new InMemoryJobStore(...)` unless a Redis-backed `jobStore` is wired
-  in (`_isRedis` defaults `false`). This compose stack has no Redis service anywhere — not in
-  `compose.yml`, not in either env file.
-
-**So the honest description is:** the pause is real and reliable — proven three times over —
-but it does not survive the api process itself. Not this restart specifically: any restart,
-crash, or redeploy of the single `vera-librechat` container loses the in-memory job
-registry that gatekeeps `resume`, while the durable checkpoint it should have rebuilt from sits
-in Mongo, unread. The condition is precise: **no durable job registry sits in front of the
-checkpointer in this deployment**, and fixing that for real means adding a service (Redis) to
-the stack.
-
-**Decided 2026-09-16, the owner's call: no Redis** (LOR-343, closed as Canceled rather than fixed). A
-third container on a 16 GB box, for a single-user surface whose api restarts a handful of times
-a day and only when someone here restarts it deliberately, is not worth what it buys back. So
-this is a known and accepted limit rather than an open defect, and the cost is bounded to the
-paragraph below: a pause in flight at restart is lost and shows as `Cancelled`, the write never
-happened, and the owner has to ask again. Cheap to revisit if that ever costs something in practice,
-since the store is a swap at one construction site (`GenerationJobManager`, `_isRedis`) and the
-durable half already works: Redis would only restore the index to a checkpoint already on disk.
-
-**It fails safe, which is the one mercy worth stating plainly.** The lost first test's subject
-was searched across the *entire* mailbox after the restart, not only Sent — not a trace. A lost
-pause means the action never happened, not "happened and we lost track of it."
-
-**What this means for Vera's own behaviour, today:** a `Cancelled` tool call is "not
-done", never "probably went through." Since the prompt corpus now trusts the structural card as
-the *only* confirmation for a named write (surfaces.md's softened rule, this same day), a
-restart mid-pause means the write silently did not happen — safe, but not obvious from the
-chat alone. Vera must say exactly that ("that was cancelled, not sent — ask again") and
-must not claim success from the absence of an error, and a human re-reading this thread should
-expect to just ask again rather than dig for the message.
-
-## An unclassified tool is a write, on tenants that opt in (LOR-510)
-
-Everything above fails open on purpose for the personal deployment: `mode: bypass` plus a
-narrow `ask` list, so a tool added to a mounted server runs un-gated until it is classified.
+Everything above fails open on purpose: `mode: bypass` plus a narrow `ask` list, so a tool added to a mounted server runs un-gated until it is classified.
 A tenant file can invert that per server with `gateUnclassified: true` and a `readTools`
 list (`docs/tenants.md`). The SDK order is `deny -> ask -> allow -> bypass`, so `ask` cannot be
 carved open by `allow`; the rendered block therefore switches to `mode: default` with an
 `allow` list covering the other servers whole, the opted-in server's reads and LibreChat's own
-tools, and the unmatched fallthrough is the card. The personal tenant is not opted in and its
-block is unchanged.
+tools, and the unmatched fallthrough is the card.
 
-## A retried approved write is not sent twice (LOR-562)
+## A retried approved write is not sent twice
 
-The card cannot tell a retry from a new request: after a lost response, a model that re-issues
-the call, or a resume delivered twice, a second card for the same send is a normal-looking
-question, and approving it sent twice. LOR-516 receipted only the dispatch writes, which this
-repo owns; the mail, WhatsApp and Slack servers are third-party. Since patch 31 the fork keeps
-the record itself, at the one place every MCP call passes after its approval (`docs/fork.md`,
-"Third-party writes: a receipt per approved call"), for exactly the tools the lists above ask
-about, so a name added to `ask` (or a `writeTools` entry, or an unclassified tool on a
-`gateUnclassified` server) is receipted without any other step.
+The card cannot tell a retry from a new request: after a lost response, a model that re-issues the call, or a resume delivered twice, a second card for the same send is a normal-looking question, and approving it sent twice. The dispatch service keeps its own receipts for the writes it owns; the mail, WhatsApp and Slack servers are third-party and keep none.
 
 What the person and the model see:
 
@@ -384,16 +149,9 @@ accepted "ask again" limit, and it fails safe). It covers only tools the policy 
 outside the chat, or one made before the patch. It assumes one container's pid namespace and
 directory (the liveness check of a running call, which is the pid plus the writer's process start
 time, so a pid a restarted container handed to another process reads as a dead call at the first
-retry and not after five minutes). The proof is on a real MCP wire against a counting stub server, not against Gmail,
-WhatsApp or Slack: no real message was sent.
+retry and not after five minutes).
 
-## Who decided, and when (LOR-573)
-
-Until patch 32 the answer to "who approved this send, and when" was not kept anywhere: the
-decision on the card reaches the resume route and is gone, the stored message carries no trace of
-it, and the checkpoints that hold the pause expire after 24 hours. Since patch 32 the head writes
-one row per decision into its own Mongo (`docs/fork.md`, "The approval ledger"), for every tool
-call a card was drawn for, in every tenant that runs the fork, whether or not it has a harness.
+## Who decided, and when
 
 - **What a row holds:** the person (the head's user id), the conversation, the tool and server,
   the decision as a code (`approve`, `reject`, `edit`, `respond`), a reject's reason (500
@@ -407,19 +165,13 @@ call a card was drawn for, in every tenant that runs the fork, whether or not it
   checkpoint they answer the question next month. There is no backfill: a decision made before
   the day the patch shipped has no row.
 - **What it is not:** not tamper-evident (a person with write access to the database can change
-  a row), and not the browser gate's log (`src/services/escalation/decision-log.mjs`, LOR-514), which
+  a row), and not the browser gate's log (`src/services/escalation/decision-log.mjs`), which
   covers only calls through the browser shim and is a host file the head cannot read. The page
-  that shows the rows is the approval ledger page (LOR-574, `docs/fork.md`).
+  that shows the rows is the approval ledger page (`docs/head/approval-ledger.md`).
 
-## Cards a model composes: the closed set of effects (LOR-991)
+## Cards a model composes: the closed set of effects
 
-> Confirmed by the owner on 2026-12-03 (LOR-1092), all nine defaults unchanged. The first milestone is built (LOR-992 to LOR-994): see "What is built" below for what a card carries today.
-
-The owner decided on 2026-12-01 (`docs/design/DECISIONS.md`, the rows on the action card) that an approval or a choice is one card whose
-title, note and buttons a model writes, and that code keeps what an action does out of that model's reach. This section is the contract
-between the two: which effects a button may carry, and the rules that hold whatever the model writes. It extends the preview section above
-(the facts band is that preview, drawn by code from the arguments) and changes none of the gate: what asks, what is denied and what the
-receipts replay are still decided by `toolApproval`, the hooks and the receipts, never by a card.
+This section is the contract between the two: which effects a button may carry, and the rules that hold whatever the model writes. It extends the preview section above (the facts band is that preview, drawn by code from the arguments) and changes none of the gate: what asks, what is denied and what the receipts replay are still decided by `toolApproval`, the hooks and the receipts, never by a card.
 
 ### Who writes which part
 
@@ -494,14 +246,7 @@ a voice shows on purpose (no paused call) can carry `reply`, `call_tool`, `open`
    in the order. Colours and icons follow the effect (green for `approve`, red outline for `decline`, neutral for the rest), and the
    effect is written under every button, so a button labelled "Send" that declines still reads "decline", red, and the facts above it
    say what would have been sent.
-5. **A card is on screen at once and never moves under a finger.** The pause is published with the card code can draw from the call
-   alone: the facts band, and the plain yes and no in the person's language, working buttons bound to their effects (`b1` approve, `b2`
-   decline). The small V mark sits where the title will be (no skeleton). When the composer answers, its title, note and labels are
-   written into that same card (within the budget of 4 seconds); the yes and the no keep their id, effect and place and only their labels
-   change, and the reply buttons it asked for come after them. A click before the answer resolves exactly as one after it, because the
-   record held the yes and the no from the start. A late answer is discarded and its request aborted; an answer that lands after a button
-   was pressed is not written (the same compare-and-set that resolves the pause refuses it). The owner's 2026-12-05 instruction for LOR-994
-   replaced the earlier wording of this rule, a card drawn once when the composer had answered.
+5. **A card is on screen at once and never moves under a finger.** The pause is published with the card code can draw from the call alone: the facts band, and the plain yes and no in the person's language, working buttons bound to their effects (`b1` approve, `b2` decline). The small V mark sits where the title will be (no skeleton). When the composer answers, its title, note and labels are written into that same card (within the budget of 4 seconds); the yes and the no keep their id, effect and place and only their labels change, and the reply buttons it asked for come after them. A click before the answer resolves exactly as one after it, because the record held the yes and the no from the start. A late answer is discarded and its request aborted; an answer that lands after a button was pressed is not written (the same compare-and-set that resolves the pause refuses it).
 6. **Free text is data, and it is bounded.** The note is markdown limited to emphasis, a short list and links; a link is an `open`
    effect in disguise and follows its rules (`https`, host shown, new tab). No image, no HTML, no autolinked address is fetched or
    drawn. A label is plain text. Nothing the composer wrote is stored in the approval ledger: the ledger row keeps the decision code, the
@@ -513,7 +258,7 @@ a voice shows on purpose (no paused call) can carry `reply`, `call_tool`, `open`
    `done`, `declined`, `expired`, `failed`. `expired` means the pause no longer exists: the head restarted or the checkpoint's 24 hours
    passed (a pause does not survive an api restart, above: it shows as cancelled, the action did not happen); it offers one `reply`
    button that asks the voice again, and it is not a timer on the person's answer, which has none. `failed` carries the real reason
-   from the tool's result. `declined` and `failed` never share an icon (`DECISIONS.md`, the status icons row).
+   from the tool's result. `declined` and `failed` never share an icon (`docs/decisions.md`).
 
 ### Where a `ui://` button stays what it is
 
@@ -538,9 +283,9 @@ Each of these is a bug a person or a page could otherwise cause, so each is a sp
 - an answer after the budget, an invalid answer and a composer error each draw the fixed card within the budget and leave the call waiting, and a late answer never replaces a card already drawn;
 - the label and the effect the person sees are the stored ones, in both locales.
 
-### What is built (LOR-992 to LOR-994)
+### What is built
 
-The first milestone composes the card of a paused call and draws it. The effects that act through a model-written call belong to the card a voice presents on purpose (next section); an approval card still carries `approve`, `decline` and `reply` only.
+The head composes the card of a paused call and draws it. The effects that act through a model-written call belong to the card a voice presents on purpose (next section); an approval card still carries `approve`, `decline` and `reply` only.
 
 - **The model.** `models.services.cards` of the tenant file, by default `models.services.titles` (`cardsModelRef`); Settings, Models, the services table. With neither set no card is composed and every approval is drawn as before. The head reads it from `TENANT_CARD_COMPOSER`.
 - **When a card is composed.** Only for a pause that holds exactly one call, offers both `approve` and `reject`, and offers neither "allow always" nor a remembered scope (`isCardEligible`). A pause with several calls, or one that keeps those choices, keeps the review panel. A browser call qualifies: its hook offers `approve` and `reject`, so its card has no other effect.
@@ -552,7 +297,7 @@ The first milestone composes the card of a paused call and draws it. The effects
 - **Where it is drawn.** `Chat/ActionCard`: one component (`ActionCard`), wired by `ComposedApprovalCard`. In the thread under the call that paused (`ThreadToolApproval`), in the browser band of the profile's card and of the browser panel (`QuestionBand`), and as a one-line pointer in the composer ("Vera aspetta la tua risposta", scrolls to the card) in place of the review panel and its toggle. A decided card stays in the thread folded to one line (outcome, icon, time) until the call's own result replaces it.
 - **Scenarios.** `tools/evals/scenarios-det/write-composed-card.json` and `write-composed-decline.json` (`viaCard`: the scripted decision presses the composed card's button, and `expect.composed` pins the card's title and the effects of its buttons), with the composer answered by `double/fixtures/write-composed.json` on the `cards` service of `double/tenant.det.yaml`.
 
-### Cards a voice presents (LOR-995, LOR-996)
+### Cards a voice presents
 
 A voice with `voices[].asks: true` (`docs/tenants.md`) may put a card in the chat on purpose with the `present_card` tool. It is not an approval and cannot become one: a voice's card is model output, and a page or a mail that steered the model may have written it, so the head treats it as untrusted at every step.
 
@@ -578,118 +323,37 @@ it) are untouched. A card is a way to answer the question the gate asks, never a
 
 1. Find the tool's **real** name: `GET /api/agents/<agent_id>` (authenticated) and read its
    `tools` array, or `GET /api/mcp/tools` for the full per-server catalog. The name the policy
-   has to match is `<tool>_mcp_<server>` — never the doc-comment's `mcp:server:tool` shape (see
+   has to match is `<tool>_mcp_<server>`, never the doc-comment's `mcp:server:tool` shape (see
    the naming gotcha above).
 2. Decide `ask` vs `deny` against the organizing rule above: reaches somebody else, deletes, or
    spends/starts something real → `ask`; the tool's own description calls it irreversible or
    destructive → `deny`. Prefer a prefix glob (`save_*_mcp_<server>`) over a long list of exact
    names when a whole verb-class on one server qualifies.
-3. Edit the tenant's `tenant.yaml` (the server's `approval.ask`/`approval.deny`, or its `writeTools`) and write down *why*, in the same voice as
-   every other entry — a bare tool name with no reasoning is the thing this file exists to
-   prevent.
+3. Edit the tenant's `tenant.yaml` (the server's `approval.ask`/`approval.deny`, or its `writeTools`) and write down *why* next to the entry: a bare tool name with no reasoning is what this page exists to prevent.
 4. Apply: `veractl render all --tenant <id>`, recreate the api container (`veractl up --tenant <id>`),
    then `veractl sync --write --tenant <id>`.
-   **Since LOR-344 (2026-09-15) a bare `veractl sync`, with no `--write` at all, is a
-   true dry run: it prints what would change and PATCHes nothing.** Before that fix it silently
-   PATCHed the live agents' tool lists and instructions regardless
-   of the flag. Still announce any `--write` invocation: it is the one that
-   actually PATCHes, and a baseline someone else is measuring is invalidated by it same as
-   before.
+   A bare `veractl sync`, with no `--write`, is a dry run: it prints what would change and PATCHes nothing. Only `--write` changes the live agents' tool lists and instructions.
 5. `sync-agents.mjs` refuses to run at all (`enforceToolApprovalEnabled`, before it renders or
    pushes any prompt) if `endpoints.agents.toolApproval.enabled` is not `true` in the config it
-   is about to apply. This exists because the prompt corpus (`surfaces.md`) now assumes the
+   is about to apply. This exists because the prompts assume the
    structural card is the confirmation for a named tool; turning the policy off under that live
    prompt would mean a send goes out with no confirmation of any kind, prose or structural. Fix
-   the config, or soften the corpus back to asking in prose first, before this passes again.
-6. Verify with a real message: a gated tool should pause with a card; send a harmless,
-   never-to-a-client probe, confirm the pause from the tool side (a direct MCP call, not the
+   the config, or soften the prompt back to asking in prose first, before this passes again.
+6. Verify with a real message: a gated tool should pause with a card; send a harmless
+   probe to yourself, confirm the pause from the tool side (a direct MCP call, not the
    chat transcript), then delete the probe conversation.
 
 ## Left to the operator: the `bypass` question
 
-Whether anyone may ever set `mode: bypass` **with no `ask` entries at all**, i.e. turn prompting
-off entirely, for a client's production surfaces, is the operator's decision and is deliberately not
-answered here. The mechanism supports it (`bypass` auto-approves anything not `deny`d); this
-ticket does not recommend it, for either deployment. The four proofs above show the gate is
-real for a single owner's account; whether a client's pilot for ten people should ever run with fewer
-gates than one person's assistant is exactly the question the next section leaves open too.
+Whether anyone may set `mode: bypass` with no `ask` entries at all, which turns prompting off entirely, is the operator's decision and is deliberately not answered here. The mechanism supports it (`bypass` auto-approves anything not denied); this page does not recommend it.
 
-## For a client's own stack
+## Several people on one installation
 
-**This is a recipe, not a live configuration.** It is the same mechanism, adapted for
-ten people sharing one deployment instead of one person using it, written down so it can be
-lifted into a client's stack the day it exists, and so the two sides stay one mechanism rather than
-two independently-invented ones.
+The same mechanism serves an installation shared by several people; what changes is how the lists are chosen.
 
-**Status update (LOR-422, 2026-09-22):** the mechanism above is a schema field now. A tenant
-declares its server's mutating tools as `servers[].writeTools` in its own `tenant.yaml`, and
-`render-librechat.mjs` merges them into this same endpoint-level `ask` list with a card
-`reason`; the block is confirmed to pause a real chat by the proofs above, which were run
-against a single-owner deployment's `approval.ask` lists (identical rendered output). What stays
-open for each client is their half of the job, unchanged: re-run the organizing rule against the
-client's actual surfaces when the connectors land, and ask the durability question about their own
-restart before launch, not after.
+- **`toolApproval` is endpoint-level, not per person.** One policy applies to every agent on the `agents` endpoint, and every person shares it: there is no per-seat override. A rule tightened for one person tightens it for everyone. Decide the list against the most exposed user's blast radius, not the average one. A tenant that needs a looser policy for someone needs a second endpoint with its own policy, not a per-user flag.
+- **"Reaches somebody else" means a colleague or a customer.** A write that is borderline for one person's own account (a Docs or Sheets edit confined to their account) stops being borderline when the account is shared team infrastructure. Re-run the organizing rule against the installation's actual surfaces, and check that the sharing tools of a server really are unmounted before relying on an exclusion.
+- **Subagents inherit the parent's mode and cannot override it** (the schema's own doc comment, `config.ts`). Nobody can quietly run with a looser policy than the tenant sets.
+- **A restart loses pauses in flight** (see "Pauses and restarts"). Check it for the installation's real topology with an actual paused-then-restarted action before launch.
 
-**The block, adapted.** Same shape, same `mode: bypass`, same organizing rule (reaches someone
-else, deletes, or spends/starts something real → `ask`). What actually changes for a
-multi-user pilot:
-
-```yaml
-endpoints:
-  agents:
-    toolApproval:
-      enabled: true
-      mode: bypass
-      deny:
-        - executeDestructive_mcp_jira-acme   # if Jira is mounted too
-      ask:
-        - send_*_mcp_<their-mail-server>
-        - manage_event_mcp_<their-mail-server>
-        - save_*_mcp_<their-tracker>
-        - create_*_mcp_<their-tracker>
-        - delete_*_mcp_<their-tracker>
-        - share_*_mcp_<their-tracker>
-        # every write that reaches a colleague, a customer, or the shared tracker,
-        # by the same rule as the single-owner deployment above
-```
-
-**What changes when ten people share one deployment, not one person:**
-
-- **`toolApproval` is endpoint-level, not per-user.** It is one policy for every agent on the
-  `agents` endpoint, and every one of the ten people shares it — there is no per-seat override
-  in this schema. A rule tightened for one person's safety tightens (or loosens) for all ten at
-  once. Decide the list against the *most* exposed user's blast radius, not the average one.
-- **"Reaches somebody else" now means a colleague or a customer, not just the owner's own
-  contacts.** Every write that was borderline on the single-owner deployment (a Docs/Sheets edit
-  confined to the owner's own account) stops being borderline the moment the account in question is
-  shared team infrastructure that ten people and their customers already read. Re-run the
-  organizing rule against the client's actual surfaces before copying the single-owner `ask` list
-  verbatim, do not assume the single-owner exclusions (memory, self-only calendar changes,
-  content edits with no mounted sharing tool) hold for a shared tenant without checking that the
-  sharing tools really are unmounted there too.
-- **Subagents inherit the parent's mode and cannot override it** (the schema's own doc comment,
-  `config.ts`). On a shared deployment this means nobody among the ten can quietly run with a
-  looser policy than the tenant sets; that is a feature here, not a limitation.
-- **Should per-user `bypass` be permitted at all?** Given the schema has no per-user override,
-  the honest answer today is that the question does not arise the way it might for a hand-rolled
-  gate: `bypass` is set once, for the whole tenant, by whoever administers the fork. What *should*
-  be decided, explicitly, before launch: whether any of the ten people is trusted with a
-  looser **effective** policy than the rest (there is no schema knob for that — it would have to
-  be a second agent/endpoint with its own tighter policy, not a per-user flag), and whether the
-  `ask` list needs to be strictly wider than the single-owner one given ten people's aggregate
-  mistake-surface is larger than one person's. Both are the operator's and the client's calls, not
-  pre-answered here, same as the `bypass` question above.
-- **The checkpointer needs the same durability question asked from day one, not discovered
-  after a restart.** The single-owner deployment's restart-survival proof failed for a specific,
-  diagnosed reason: no Redis-backed job registry in front of the Mongo checkpointer. Before
-  a client's pilot goes live, check whether their deployment (however many replicas, however
-  it is orchestrated) has the same gap, and get the answer from a real paused-then-restarted
-  action, not from reading this file — the tool side, not the transcript.
-
-**Verification steps to run once the client's stack exists**, in the same order as this document's own
-proofs: (1) a read, to confirm it is never interrupted; (2) a gated write, paused, checked from
-the tool side, never from the model's own account; (3) approve, confirmed executed exactly once
-from the receiving system, not from the chat; (4) reject, confirmed never executed; (5) a
-paused action, survived (or not) across whatever their deployment's equivalent of a restart is —
-and if it fails the same way, describe it exactly as this document describes the single-owner
-deployment's failure, rather than assuming their infrastructure differs until it is checked.
+To verify a new installation, run in this order: (1) a read, which is never interrupted; (2) a gated write, paused, checked from the tool side and not from the model's account; (3) approve, confirmed executed exactly once from the receiving system; (4) reject, confirmed never executed; (5) a paused action across a restart, described exactly as it behaves.

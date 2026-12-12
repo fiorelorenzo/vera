@@ -2,7 +2,7 @@ import type { TranslationKeys } from '~/hooks';
 import { toolLabel } from '~/components/TenantSettings/connectors/ops';
 
 /**
- * The steps of the most used connectors read in Italian when the page is in Italian (LOR-1145, docs/design/DECISIONS.md, 2026-12-03):
+ * The steps of the most used connectors read in Italian when the page is in Italian (LOR-1145, docs/decisions.md, 2026-12-03):
  * Linear, GitHub, Google Workspace, memory, dispatch, the browser and web search. A small table, not a translation of every tool: a
  * name is turned only when it is whole in the table (`step`) or is a known verb and a known object (`list_issues`). Anything else, and
  * every other language, keeps the connector's own words ({@link toolLabel}), so an unknown tool is never half translated.

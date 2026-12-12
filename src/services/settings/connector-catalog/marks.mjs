@@ -1,6 +1,6 @@
 // LOR-825: the official marks the product ships, and how a connector is recognised as the service that wears one.
 //
-// A connector wears its service's official mark (`docs/design/DECISIONS.md`, 2026-11-09, "A connector wears its service's official mark"). Which
+// A connector wears its service's official mark (`docs/decisions.md`, 2026-11-09, "A connector wears its service's official mark"). Which
 // service it is comes from what the connector IS, in this order, the first that answers:
 //   1. the catalog entry it is exactly (`connector-catalog/index.mjs` `match`): the entry's own id is the mark's id, and a hosted entry
 //      (Google accounts) wears the mark of its hosted kind;

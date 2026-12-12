@@ -1,5 +1,5 @@
 // LOR-813: the dispatch side's way into the Settings service's GitHub App routes (`/v1/github/access`, `run-token`, `clone-token`, `pull-request`; docs/servers/settings.md,
-// "The GitHub connection", docs/servers/dispatch.md, "The GitHub App account"). Settings holds the app's secrets and every person's own token; this is the only code of the dispatch
+// "The GitHub connection", docs/servers/settings.md, "The GitHub App"). Settings holds the app's secrets and every person's own token; this is the only code of the dispatch
 // side that speaks to it, and what comes back is never more than what a run is given: an installation token narrowed to one repository, a pull request's number and address, an answer
 // to "may this person use this repository".
 //

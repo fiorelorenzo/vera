@@ -1,5 +1,5 @@
 /**
- * Product patch (LOR-911, docs/fork.md, "A file of the conversation sent by a tool"): the other half
+ * Product patch (LOR-911, docs/head/tool-files.md, "A file of the conversation sent by a tool"): the other half
  * of `mcpFileLinks.js`. A server that declares `fileLinks` hands files back by a link only it can
  * open, and the head turns each into a file of the conversation, so the model never holds a link it
  * could pass back. This is how it passes the file back instead: an entry of the call's `attachments`

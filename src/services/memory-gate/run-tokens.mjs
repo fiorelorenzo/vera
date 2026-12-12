@@ -1,4 +1,4 @@
-// Per-run bearer tokens for a dispatched worker's memory (docs/design/design-memory-per-person.md, "Coding agents").
+// Per-run bearer tokens for a dispatched worker's memory (docs/decisions.md, "Coding agents").
 //
 // The dispatch service issues one token per run, bound to the bank of the person who dispatched it and to the tags the run's writes
 // carry (`project:<repo>`), and revokes it when the run is reaped. The gate looks it up by the SHA-256 of the token, so the file

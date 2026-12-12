@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md ("Invite and reset links").
+ * TENANT-ONLY. Never goes upstream: see docs/head/settings.md ("Invite and reset links").
  *
  * Adding a person with a link, and resetting a lost password the same way (LOR-780, `docs/multi-user.md`). Mounted at
  * `/api/tenant/invites`; every call answers 404 unless the tenant layer is on (`TENANT_ACCESS`).

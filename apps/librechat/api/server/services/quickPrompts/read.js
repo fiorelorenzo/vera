@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md ("Quick prompts").
+ * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Quick prompts").
  *
  * What the new chat screen is shown (LOR-762), from the person's one document and the tenant's fixed prompts:
  *

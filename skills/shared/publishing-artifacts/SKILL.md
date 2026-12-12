@@ -112,7 +112,7 @@ answer, not the client's data.
 ## The decisions file
 
 One per repo, in the repo, terse: one row per decision, newest last, and the only column binding on an implementer is the last
-(the rule a component can violate). Its default path is `docs/design/DECISIONS.md`; the repo's `AGENTS.md` says where it is if it
+(the rule a component can violate). Its default path is `docs/decisions.md`; the repo's `AGENTS.md` says where it is if it
 differs. Name it as "the repo's decisions file" everywhere else. The row format, how a decision moves, and the five facts a repo
 owes this pipeline in its own `AGENTS.md`: `skill://publishing-artifacts/references/decisions-file.md`.
 

@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 
 /**
- * Product patch: the picture of the page a browser tool call left (docs/fork.md, "The browser card").
+ * Product patch: the picture of the page a browser tool call left (docs/head/browser.md, "The browser card").
  *
  * The browser shim (`browser-guard/mcp-shim.mjs` in the deployment repo, switched on for one mount) runs inside
  * this container, takes a screenshot after a page-changing call and writes it to a short-lived file in one

@@ -25,7 +25,7 @@ it with a render (`skill://ui-visual-review`).
 **A rule, not a picture** = a decision with nothing to draw: a naming convention, a data rule,
 something a component can violate. Skip the brief and the artifact. Write one row in the repo's
 decisions file (ID, round, question, answer, the rule it creates). Its default path is
-`docs/design/DECISIONS.md`; the repo's `AGENTS.md` says where it is if it differs.
+`docs/decisions.md`; the repo's `AGENTS.md` says where it is if it differs.
 
 Unsure which? It is a new surface.
 

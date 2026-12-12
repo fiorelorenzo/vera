@@ -1,38 +1,34 @@
-# Structured result cards in the chat (LOR-534)
-
+# Structured result cards in the chat
 A finished Linear list, calendar window or Stripe list used to show as the JSON or text the tool
 returned, one tap behind a disclosure, and a settled group of tool calls collapsed even that.
-The head (the fork's result cards, `docs/fork.md`) now draws the result as a card under the call row, above
+The head (the fork's result cards, `docs/head/result-cards.md`) now draws the result as a card under the call row, above
 the model's own answer, which stays unchanged and should stay short. The raw output is still one
 tap away.
 
-This is the same route as the approval panel's message preview (`docs/design/DECISIONS.md`,
-2026-10-05): a fork React component keyed by the **mounted tool name** of a call that happened.
-These cards are not built from a `ui://` resource: no MCP Apps iframe, nothing fetched, no server change. (The head does draw the `ui://` resources a third-party MCP server returns, in the message where the model places them; `docs/fork.md`, "What the head renders of an MCP server's `ui://` resource", says from which servers, in what kind of frame and what its buttons can do next to the card a voice presents.) A voice that does not
-mount the tool never has a call to key on, so it never has a card.
+These cards are not built from a `ui://` resource: no MCP Apps iframe, nothing fetched, no server change. (The head does draw the `ui://` resources a third-party MCP server returns, in the message where the model places them; `docs/head/mcp-calls.md`, "What the head renders of an MCP server's `ui://` resource", says from which servers, in what kind of frame and what its buttons can do next to the card a voice presents.) A voice that does not mount the tool never has a call to key on, so it never has a card.
 
 ## Which tools get a card
 
 | Mounted tool name | Servers it exists on today | Card |
 | --- | --- | --- |
-| `list_issues_mcp_<server>`, `list_my_issues_mcp_<server>` | `linear-homebase`, `linear-studio`, `linear-acme` | A table: issue id, title (a link to the issue), status chip, priority, assignee, labels, updated date. The chip colour comes from Linear's `statusType` (started, backlog, unstarted, completed, canceled, triage), never from the status name. |
-| `get_events_mcp_<server>` | `gws-personal`, `gws-acme` | A day-grouped agenda: all-day events first, times written in each event's own UTC offset (the offset is named only on a row whose offset differs from the first timed event), a link to the calendar event. |
-| `stripe_api_read_mcp_<server>`, `stripe_api_search_mcp_<server>` | `stripe-acme` | A table per object type of a list or search result: subscription, invoice, customer, charge, payment intent. Amounts are read from minor units and written with the currency in the reader's locale (Stripe's zero-decimal and three-decimal currencies follow Stripe's own table), the status is a chip, a row links to the Stripe dashboard. |
-| Every tool of a browser mount, `<tool>_mcp_browser` and `<tool>_mcp_browser-<profile>` | `browser`, `browser-acme`, `browser-studio` | Not a card per call: **one live card per profile per assistant message**, anchored where the profile is first used and fed by every later call of it, reads included. It shows the steps with their outcome, the open tabs from the newest page list a result carried, the newest page picture the shim kept (`frame: <id>`, a short-lived file served by the head's own route, `docs/servers/browser.md`, "A picture of each page the agent changed"), and, while a held action of that profile waits, the question with its yes and no. |
+| `list_issues_mcp_<server>`, `list_my_issues_mcp_<server>` | any Linear server | A table: issue id, title (a link to the issue), status chip, priority, assignee, labels, updated date. The chip colour comes from Linear's `statusType` (started, backlog, unstarted, completed, canceled, triage), never from the status name. |
+| `get_events_mcp_<server>` | any Google Workspace server | A day-grouped agenda: all-day events first, times written in each event's own UTC offset (the offset is named only on a row whose offset differs from the first timed event), a link to the calendar event. |
+| `stripe_api_read_mcp_<server>`, `stripe_api_search_mcp_<server>` | any Stripe server | A table per object type of a list or search result: subscription, invoice, customer, charge, payment intent. Amounts are read from minor units and written with the currency in the reader's locale (Stripe's zero-decimal and three-decimal currencies follow Stripe's own table), the status is a chip, a row links to the Stripe dashboard. |
+| Every tool of a browser mount, `<tool>_mcp_browser` and `<tool>_mcp_browser-<profile>` | `browser`, `browser-<profile>` | Not a card per call: **one live card per profile per assistant message**, anchored where the profile is first used and fed by every later call of it, reads included. It shows the steps with their outcome, the open tabs from the newest page list a result carried, the newest page picture the shim kept (`frame: <id>`, a short-lived file served by the head's own route, `docs/servers/browser.md`, "A picture of each page the agent changed"), and, while a held action of that profile waits, the question with its yes and no. |
 
 Anything else keeps showing as it did: `get_issue`, `save_issue`, `stripe_api_details`,
 `stripe_analytics`, every other tool, and any result of these tools whose shape a parser does not
 recognise.
 
-The browser card (LOR-533, rebuilt by LOR-592 and LOR-593) is the exception to "nothing fetched" and to "one card per
-call": its account is `docs/fork.md`, "The browser card", and what it
+The browser card is the exception to "nothing fetched" and to "one card per
+call": its account is `docs/head/browser.md`, "The browser card", and what it
 never shows, a typed value or a URL path or query, is in its model's tests (`ToolResultCards/__tests__/browserSessions.test.ts`
 in the fork).
 
 ## The Stripe caveat
 
 **The Stripe card is built on Stripe's documented API shape and has not been checked against a
-live call.** The Stripe server is a client production account that cannot be sampled, so
+live call.** The Stripe card could not be checked against a live production account, so
 the parser reads only the documented list object (`object: "list"` or `"search_result"`, `data`,
 `has_more`) whose items are all one supported `object` type. The card says so in a footnote. The
 first real `stripe_api_read` may wrap the object differently; the parser then draws nothing and the
@@ -49,8 +45,8 @@ here, so nothing is guessed: its tools show as before.
 ## Money and time, stated carefully
 
 - **Keyed on the server too.** The card matches the tool name and a server name that starts with
-  `linear`, `gws` or `stripe` (`list_issues_mcp_linear-acme`, `get_events_mcp_gws-personal`,
-  `stripe_api_read_mcp_stripe-acme`); a tool of the same name on any other server gets no card.
+  `linear`, `gws` or `stripe` (`list_issues_mcp_linear-<name>`, `get_events_mcp_gws-personal`,
+  `stripe_api_read_mcp_stripe-<name>`); a tool of the same name on any other server gets no card.
   A Linear row links only when the URL's issue segment is the row's own identifier (case-insensitive).
 - **A subscription amount only when it is certain.** One flat per-unit price per item, one currency,
   one cadence (interval and interval count), no metered usage, no package pricing, no discount, at most
@@ -84,10 +80,7 @@ A tool result is untrusted text. Each of these is a test in the fork
 
 ## Layout
 
-Below 760px a table turns into stacked rows (title first, a meta line under it); from 760px it is a
-gridded table with a stronger rule under the header, as the approval ledger decided
-(`docs/design/DECISIONS.md`, 2026-10-06). Light and dark come from LibreChat's own status, border
-and surface tokens, and every string is a locale key with `en` and `it` entries.
+Light and dark come from LibreChat's own status, border and surface tokens, and every string is a locale key with `en` and `it` entries.
 
 A card sits under the call row, except inside a group of tool calls or an activity phase: those
 collapse when they settle, so the group (or phase) draws its calls' cards itself, below its fold,
@@ -107,9 +100,7 @@ do not repeat the rows."
 `pnpm run eval:det` has seven scenarios on a `cards` voice (`packages/evals/scenarios-det/cards-*.json`):
 this week's Linear issues, a 30-issue result (the 25-row cap), a hostile result (a script tag, a
 `javascript:` link, a 10,000-character title, a right-to-left override), the calendar, a Stripe
-subscription list and a Stripe invoice search. They prove the head executes the calls; the rendering was
-driven in a real browser against a held stack, 390x844 and 1280x800, light and dark (screenshots in
-`docs/design/DECISIONS.md`'s evidence column). The group path (two calls in one turn, so a collapsed
+subscription list and a Stripe invoice search. They prove the head executes the calls; the rendering is covered by the fork's specs . The group path (two calls in one turn, so a collapsed
 group) has the `cards-grouped` det scenario, which declares the two calls as a parallel group so either
 run order passes; it proves the head executes both calls and answers. The group's card layout is covered by the
 fork's `ToolCallGroup` specs and was driven in the browser.

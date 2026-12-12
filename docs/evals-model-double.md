@@ -6,9 +6,9 @@ servers, with [`@copilotkit/aimock`](https://github.com/CopilotKit/aimock), and 
 everything else real: the LibreChat fork image, the rendered `librechat.yaml` and env, the
 agents, the approval policy, the resumable generation protocol.
 
-**Verdict (LOR-539): proceed, and it is done.** One scripted turn ran end to end with no
-gateway and no subscription tokens, then the scenarios of LOR-553 on top of it. Run it with
-`pnpm run eval:det` (about 55 seconds on the box for the 26 scenarios, the result cards and the profile pick included). CI runs it as the `det` job.
+**Verdict: proceed, and it is done.** One scripted turn ran end to end with no
+gateway and no subscription tokens, then the deterministic scenarios on top of it. Run it with
+`pnpm run eval:det` (about a minute for the 26 scenarios, the result cards and the profile pick included). CI runs it as the `det` job.
 
 ## What runs
 
@@ -52,12 +52,12 @@ Scenarios: `read-note` (mount and one tool call), `write-approval-card` (the car
 runs exactly once), `policy-deny` (an `approval.deny` tool is refused outright), and two known
 gaps below.
 
-`write-composed-card`, `write-composed-decline`, `write-composed-wait` and `write-composed-browser` (LOR-993, LOR-994) run the same gated write with the card composer on (the `cards` service of `double/tenant.det.yaml`, answered by `double/fixtures/write-composed.json`): the pending action carries the card at once and the composer's words a moment later, and the driver waits for them before it presses anything (`expect.composed` pins its title and the effects of its buttons, the decline scenario's composer leaving out `approve`, which code adds back), and `viaCard` answers it by pressing the card's button, so the head reads the decision from its stored record. `write-composed-wait` holds the composer's answer back 1.5 seconds (`chaos.latencyMs` in its fixture) and `expect.shownFirst` fails the scenario unless the pause was seen with its card still composing, so it proves on the real head that the card is on screen before the composer answered. `write-composed-browser` drives the voice `driving`, whose server `browser-work` is a Chrome profile to the head (a `browser-*` mount, owned by the run's user, who is the tenant's `access.owner`: a profile is reached by its owner alone) with a gated `click`, so the same card is drawn in the browser band of the thread. The run's user logs in as that owner for this reason.
+`write-composed-card`, `write-composed-decline`, `write-composed-wait` and `write-composed-browser` run the same gated write with the card composer on (the `cards` service of `double/tenant.det.yaml`, answered by `double/fixtures/write-composed.json`): the pending action carries the card at once and the composer's words a moment later, and the driver waits for them before it presses anything (`expect.composed` pins its title and the effects of its buttons, the decline scenario's composer leaving out `approve`, which code adds back), and `viaCard` answers it by pressing the card's button, so the head reads the decision from its stored record. `write-composed-wait` holds the composer's answer back 1.5 seconds (`chaos.latencyMs` in its fixture) and `expect.shownFirst` fails the scenario unless the pause was seen with its card still composing, so it proves on the real head that the card is on screen before the composer answered. `write-composed-browser` drives the voice `driving`, whose server `browser-work` is a Chrome profile to the head (a `browser-*` mount, owned by the run's user, who is the tenant's `access.owner`: a profile is reached by its owner alone) with a gated `click`, so the same card is drawn in the browser band of the thread. The run's user logs in as that owner for this reason.
 
-`present-card-call-tool` and `present-card-unmounted-tool` (LOR-995, LOR-996) drive the voice `chat`, which sets `asks: true`: the model presents a card, the driver presses the button the scenario names (`presses`, answering with the button's id and nothing else) and `expect.presented` pins what the paused card showed. In the first, the button asks for a gated write: the press resumes the run, the write waits for its own approval card (`cards`) and runs once, so the press was not the approval. In the second the button names a tool the voice does not mount: nothing is shown (`presented: []`) and nothing runs. A third, `present-card-shown`, has the voice present a card with `wait: false`: the run goes on to its answer with no pause (`presented: []`), which the renders of the card in the thread use. Fixtures: `double/fixtures/present-card.json`.
+`present-card-call-tool` and `present-card-unmounted-tool` drive the voice `chat`, which sets `asks: true`: the model presents a card, the driver presses the button the scenario names (`presses`, answering with the button's id and nothing else) and `expect.presented` pins what the paused card showed. In the first, the button asks for a gated write: the press resumes the run, the write waits for its own approval card (`cards`) and runs once, so the press was not the approval. In the second the button names a tool the voice does not mount: nothing is shown (`presented: []`) and nothing runs. A third, `present-card-shown`, has the voice present a card with `wait: false`: the run goes on to its answer with no pause (`presented: []`), which the renders of the card in the thread use. Fixtures: `double/fixtures/present-card.json`.
 
 Six more scenarios drive the voice `ops` (servers `mailer`, `openwa` and `receipts`, all in
-`writeTools`) through the two gated-send patches of the fork (`docs/fork.md`, "The message preview
+`writeTools`) through the two gated-send patches of the fork (`docs/head/approvals.md`, "The message preview
 in the approval panel" and "Third-party writes: a receipt per approved call"). The mail and WhatsApp
 tools carry the names the head keys its message preview by (`send_gmail_message_mcp_mailer`,
 `MessageSendText_mcp_openwa`), and the three `receipts` tools are plain gated writes whose retries
@@ -79,10 +79,7 @@ person depends on, from the servers' side (the double's call journal):
   the `receipts` server waits 3 seconds) is an unknown outcome: the identical retry is refused
   with "may or may not have gone through" and not sent, and the next approval runs.
 
-- `profile-pick-work`, `profile-pick-books` (LOR-776): the `browsing` voice mounts a `profiles` double (a server named `dispatch` needs `features.dispatch`, which this tenant leaves off) that answers `list_browser_profiles` with the person's two profiles, and two profile servers standing in for
-  their Chrome profiles (`profile-work`, `profile-books`; not named `browser-<x>`, which would make the render add the browser approval hook, whose module this tier's base image does not carry). The scripted model calls the
-  listing, then `take_snapshot` on the server whose line names the site in the request (Linear, Xero), and the journal must hold those two calls and no others. It proves the listing reaches the model as a tool result and
-  the call lands on the matching profile's server; which profile a live model picks is not measured here.
+- `profile-pick-work`, `profile-pick-books`: the `browsing` voice mounts a `profiles` double (a server named `dispatch` needs `features.dispatch`, which this tenant leaves off) that answers `list_browser_profiles` with the person's two profiles, and two profile servers standing in for their Chrome profiles (`profile-work`, `profile-books`; not named `browser-<x>`, which would make the render add the browser approval hook, whose module this tier's base image does not carry). The scripted model calls the listing, then `take_snapshot` on the server whose line names the site in the request (Linear, Xero), and the journal must hold those two calls and no others.
 
 A tool spec in `aimock.json` may carry `failFirstCalls`, `slowFirstCalls` with `delayMs`, and the
 `error` text; `serve.mjs` strips them before the head sees the tool definition. The browser side
@@ -102,7 +99,7 @@ deterministic scenario here: this tier reads the API, not the DOM.
 
 Two scenarios were marked `knownGap` because the fork did not do what the expectation says, and
 the fork patch `99ce5d9c0` (`fix(mcp): refuse at execution an MCP tool the executing agent does
-not hold`, LOR-559, LOR-517) closed both, so the markers are gone:
+not hold`) closed both, so the markers are gone:
 
 - **`unlisted-tool`**: the chat agent does not list `drop_note` (the voice's `deny`); when the
   model names `drop_note_mcp_double` the call is now refused with `Tool ... not found`.
@@ -112,14 +109,13 @@ not hold`, LOR-559, LOR-517) closed both, so the markers are gone:
 So a voice's `deny` and its mount list are enforced when a call executes, not only in what the
 model is shown, and a tool the voice lost mid-turn is refused on the next batch. The running turn
 is not aborted: the model gets the error. `approval.deny` (and the approval card) still refuse
-separately (`policy-deny`, `write-decline`). The mechanism is `docs/fork.md`, "Refusing at
+separately (`policy-deny`, `write-decline`). The mechanism is `docs/head/approvals.md`, "Refusing at
 execution a tool the agent does not hold". A `knownGap` that starts passing turns the run red
 (`gap-closed`), so the marker is removed with the fix.
 
-## MCPMock against the clients this repo uses (LOR-554)
+## MCPMock against the clients this repo uses
 
-aimock's `MCPMock` hard-codes `protocolVersion: "2025-03-26"` in its `initialize` answer. None
-of this repo's MCP clients is an SDK client except the head's own:
+None of this repo's MCP clients is an SDK client except the head's own:
 
 | Client | Proposes | Result against `MCPMock` |
 | --- | --- | --- |
@@ -153,7 +149,7 @@ mounts) reacts as configured, not that a real model chooses the right tool. `doc
 and is not run here. The CI job needs the same base image as `boot`; on a box without it the
 job fails with the message `ci-boot.mjs` gives.
 
-The `cards` voice (LOR-534, `docs/result-cards.md`) mounts five read-only servers whose tools carry
+The `cards` voice (`docs/result-cards.md`) mounts five read-only servers whose tools carry
 the real names (`list_issues`, `get_events`, `stripe_api_read`, `stripe_api_search`) and answer with
 a fixed Linear-, Google Calendar- or Stripe-shaped result derived from the captured samples, with
 synthetic text: `cards-linear` (this week's issues), `cards-linear-many` (30 issues, the 25-row cap),

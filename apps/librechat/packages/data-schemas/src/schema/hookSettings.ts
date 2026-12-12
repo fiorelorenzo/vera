@@ -2,7 +2,7 @@ import { Schema } from 'mongoose';
 import type { IHookSettingsDocument } from '~/types';
 
 /**
- * TENANT-ONLY (LOR-945, docs/fork.md, "Machines"). What the product's hooks are configured with, kept in Vera once for all of a person's machines (the `vera` client writes it
+ * TENANT-ONLY (LOR-945, docs/head/machines.md, "Machines"). What the product's hooks are configured with, kept in Vera once for all of a person's machines (the `vera` client writes it
  * into `~/.config/vera/hooks.json` at every sync). One row per person.
  */
 export const hookSettingsSchema: Schema<IHookSettingsDocument> = new Schema<IHookSettingsDocument>(

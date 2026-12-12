@@ -124,7 +124,7 @@ On a compose install an administrator adds a Google account from the Connectors 
    needed because Google accepts any port of `http://localhost` for it: a Web client would need each account's redirect address registered one by one, and the wizard refuses it (`not_desktop`).
 2. **The client file** is chosen in the wizard together with the account's Google address (which becomes `hosted.email`, so the account is pinned from its first start) and a short name. It is sent once, sealed by the vault, and never shown again.
 3. **The account is added** (a change: the server and its mount on the chosen voices) and applied: `up` recreates the `gws-accounts` container (the digest of the accounts and their client files is a label of it, `compose.yml`), which starts the new process beside the others.
-4. **Sign in with Google**, on a browser's screen inside the installation (`docs/servers/settings.md`, "Why the screen"): the account's own tool hands Google's link, the person signs in and agrees, and Google's redirect to `localhost` lands on a tab that cannot load it; the service
+4. **Sign in with Google**, on a browser's screen inside the installation (`docs/servers/settings.md`, "A Google account from the catalog"): the account's own tool hands Google's link, the person signs in and agrees, and Google's redirect to `localhost` lands on a tab that cannot load it; the service
    reads the address from the tab and hands it to the account's own port. Without a browser harness, or when the person chooses their own browser, they open the link (or copy it into another browser or Chrome profile, the one already
    signed in to that Google account) and paste the address it ended on. Signing in as another Google account than the pinned one is refused (`wrong_account`).
 5. **A check** calls `list_calendars` as the person over the head's own connection; the tools of this connector that only read run freely, the others (send, create, share, change) ask first.
@@ -139,7 +139,7 @@ person can open that. The server has no inline mode a single-account install can
 whole file as base64 text (a 1 MB PDF becomes about 1.3 million characters of context, and a model cannot decode it), Drive has no such
 argument, and stateless mode needs OAuth 2.1 and refuses single-user mode.
 
-So the head fetches the link itself (`fileLinks`, `docs/tenants.md`; the mechanism is `docs/fork.md`, "A file a tool hands back by
+So the head fetches the link itself (`fileLinks`, `docs/tenants.md`; the mechanism is `docs/head/tool-files.md`, "A file a tool hands back by
 link"). A hosted account declares it once per server:
 
 ```yaml
@@ -161,7 +161,7 @@ What changes for a voice: the result of those three tools no longer carries a UR
 gives its `file_id` and carries its text (a PDF, Word or spreadsheet file read by the head's document parser, cut at
 `fileConfig.fileTokenLimit`) or its picture. The chat shows the file as one chip under the name the person gave it. To attach it to a
 mail, `send_gmail_message` and `draft_gmail_message` take `{"file_id": "<id>"}` in `attachments`, and the head sends the file itself
-(`docs/fork.md`, "A file of the conversation sent by a tool"); a file the person attached to a message carries an id the same
+(`docs/head/tool-files.md`, "A file of the conversation sent by a tool"); a file the person attached to a message carries an id the same
 way. A message is still forwarded whole with `forward_message_id` and `include_forwarded_attachments`.
 
 ## Checking it

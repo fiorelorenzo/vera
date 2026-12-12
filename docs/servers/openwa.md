@@ -87,7 +87,7 @@ with `includeMedia: true`, which the model cannot read. The rendered server entr
 only), so the head turns each such file into a file of the conversation: the person can open it in the message, a PDF or text file is
 read back to the model as extracted text, a photo is shown to it, and the base64 is replaced in the result by a note with the file's
 id. At most 5 files per result, under the usual file size limit; one that cannot be taken in leaves a note saying why
-(`docs/fork.md`, "A file a tool carries inline").
+(`docs/head/tool-files.md`, "A file a tool carries inline").
 
 Not mounted, and why: block/unblock, group create/add/rename, the group invite code (a
 transferable join capability), mark

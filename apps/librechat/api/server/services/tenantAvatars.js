@@ -1,7 +1,7 @@
 const { User } = require('~/db/models');
 
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md ("The People view reads", LOR-932).
+ * TENANT-ONLY. Never goes upstream: see docs/head/machines.md ("The People view reads", LOR-932).
  *
  * How a person is shown next to a record of theirs (a machine, a row of the People list): their address, their name and a picture,
  * from the head's `User` model. The picture is passed on only when it is one the page can draw without reaching a third party's
