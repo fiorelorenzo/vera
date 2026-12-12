@@ -20,9 +20,9 @@ The head, the part you see, is a fork of [LibreChat](https://github.com/danny-av
 
 ## Install
 
-You need a Linux machine with Docker, a domain that points at it (ports 80 and 443 open for the default certificate setup), 4 GB of memory for the minimal preset and 8 GB with memory and the other services, and a model: an Anthropic API key, or a gateway that speaks the Anthropic Messages API.
+You need a Linux machine with Docker, a domain that points at it (ports 80 and 443 open for the default certificate setup), 4 GB of memory for the `minimal` preset and 8 GB with memory and the other services, and a model: an Anthropic API key, or a gateway that speaks the Anthropic Messages API.
 
-The installer pulls or builds the images, asks for the domain and the first admin, sets up TLS, and starts every service as a container. From a clone of this repository (a published release can also be installed from a registry, see [docs/install.md](docs/install.md)):
+`deploy/install/install.sh` is the only part that runs on the host. It gets the product images, then starts the installer, `veractl install`, in a container. The installer asks for the domain and the first admin, sets up TLS, creates the credentials and starts every service as a container. From a clone of this repository:
 
 ```sh
 git clone https://github.com/fiorelorenzo/vera vera && cd vera
@@ -31,7 +31,7 @@ git clone https://github.com/fiorelorenzo/vera vera && cd vera
 node deploy/fork/base-image.mjs
 
 # the installer builds the other images from this checkout and starts everything;
-# use the tag that the previous command prints, vera-librechat:<tag>
+# use the tag the previous command printed, vera-librechat:<tag>
 ANTHROPIC_API_KEY=sk-ant-... ./deploy/install/install.sh --source . \
     --head-image vera-librechat:<tag> \
     --domain vera.example.com --admin-email you@example.com
@@ -39,21 +39,46 @@ ANTHROPIC_API_KEY=sk-ant-... ./deploy/install/install.sh --source . \
 
 When it ends the head answers on your domain. If you did not give the first admin's password, the installer generates one and prints it once. Sign in, and finish the setup from Settings. A secret is never an option on the command line: the key comes from the environment, a file or a prompt.
 
-Presets (`--features minimal|standard|full`), TLS choices, backups, updates, rollbacks and installing a published release from a registry are in [docs/install.md](docs/install.md).
+A published release installs from a registry without a checkout: `install.sh --registry ghcr.io/<owner> --release <version> --domain ... --admin-email ...`. Presets (`--features minimal|standard|full`), TLS choices, backups, updates, rollbacks and pins are in [docs/install.md](docs/install.md).
 
-Some names in the code and the commands still say `vera`, the project's earlier name. They are being renamed to Vera, and the commands in these documents are the ones that work today.
+## Repository layout
+
+```
+src/                 the product's own code: plain Node ES modules, no build step
+  tenant/            the tenant.yaml schema, its loader and the access rules
+  render/            tenant.yaml to librechat.yaml, env files, prompts, legal pages, avatars
+  secrets/           the vault, the signed identity, credential reading
+  providers/         model providers, the subscription proxy client, usage windows
+  install/           the installer, backup and restore, update and rollback, the Docker guards
+  cli/               veractl, the admin command line
+  agents/            what runs coding agents: worker runner, supervisor, gates, egress proxy
+  browsers/          browser profiles in containers
+  services/<name>/   one directory per service of the installation (dispatch, escalation, settings, ...)
+  shared/            small helpers several areas use
+guard/               the browser guard that sits in front of a browser's tools
+connect/             `vera`, the client that keeps a person's own machine in step with Vera
+sidecars/            the small programs that run beside third-party images (Google, WhatsApp, Telegram)
+skills/              the product's own skills: shared, head, worker
+apps/librechat/      the head: a fork of LibreChat
+deploy/              compose file, installer, overlay build, fork sync, pins, browser image
+examples/tenants/    a complete invented tenant to copy
+tools/               evals, proofs and the CI boot check
+docs/                this documentation
+```
 
 ## Documentation
 
-- [docs/install.md](docs/install.md): installing, presets, backup and restore, updates.
+- [docs/install.md](docs/install.md): installing, presets, public access, backup and restore, updates, pins, operating it.
 - [docs/architecture.md](docs/architecture.md): the layers, what talks to what, and where state lives.
-- [docs/tenants.md](docs/tenants.md): a tenant is one deployment; its file, its credentials and the install-time settings. [examples/tenants/example/](examples/tenants/example/) is a complete invented one to copy.
-- [docs/cli.md](docs/cli.md): the command-line tool that renders, syncs, checks and starts a deployment.
+- [docs/tenants.md](docs/tenants.md): the reference for `tenant.yaml`, the file that describes one deployment. [examples/tenants/example/](examples/tenants/example/) is a complete invented one to copy.
+- [docs/cli.md](docs/cli.md): `veractl`, the command line that installs, renders, syncs, checks, backs up and updates a deployment.
+- [docs/multi-user.md](docs/multi-user.md): people, roles, what each may do, and who owns what.
+- [docs/usage.md](docs/usage.md) and [docs/scheduling.md](docs/scheduling.md): the spend ledger and the limit windows, and scheduled chats.
 - [docs/skills.md](docs/skills.md): the skills Vera uses and the loop that learns new ones.
-- [docs/write-approval-gate.md](docs/write-approval-gate.md), [docs/servers/browser.md](docs/servers/browser.md), [docs/servers/hindsight.md](docs/servers/hindsight.md) and [docs/servers/settings.md](docs/servers/settings.md): the approval gate, the browser guard, the memory gate and the secrets broker.
+- [docs/write-approval-gate.md](docs/write-approval-gate.md), [docs/servers/browser.md](docs/servers/browser.md), [docs/servers/hindsight.md](docs/servers/hindsight.md) and [docs/servers/settings.md](docs/servers/settings.md): the approval gate, the browser guard, the memory gate and the Settings service.
 - [docs/servers/dispatch.md](docs/servers/dispatch.md): how an assignment runs and how a coding agent asks back.
 - [docs/fork.md](docs/fork.md): the LibreChat fork and how upstream comes in.
-- [docs/design/DECISIONS.md](docs/design/DECISIONS.md): every design decision, with its reason, newest last.
+- [docs/design/DECISIONS.md](docs/design/DECISIONS.md): design decisions, with their reasons.
 - [AGENTS.md](AGENTS.md): orientation for coding agents and for anyone who works in this repository.
 
 ## Contributing and security

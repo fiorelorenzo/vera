@@ -93,7 +93,7 @@ legal:
   # `legal/<language>/privacy.md` (and `terms.md`), every language in `locale.supported`, the
   # default one required. The same map form (language tag to text) is valid for `welcome`,
   # `footer`, `brand.pwa.name`/`shortName`/`description` and each voice's `label` and
-  # `description` (docs/tenants.md, "Text in more than one language").
+  # `description` (docs/tenants.md, "`domain`, `locale`, texts, `legal`").
   privacy: legal/privacy.md
   terms: legal/terms.md
 

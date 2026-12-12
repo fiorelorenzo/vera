@@ -365,7 +365,7 @@ test.describe('Agent Builder skills', () => {
       await closeSkillPicker(page, pickerSearch);
 
       /** A skill the person wrote is theirs on every agent: the head adds it to the catalog of an agent whose
-       *  allowlist does not name it (`withPersonalSkills`, `docs/multi-user.md` "Team skills and personal skills").
+       *  allowlist does not name it (`withPersonalSkills`, `docs/multi-user.md`, "Skills belong to people").
        *  What the allowlist keeps out is the skill that is not the person's own. */
       const runtimeResponse = await sendMessage(
         page,

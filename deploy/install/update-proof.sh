@@ -1,5 +1,5 @@
 #!/bin/sh
-# LOR-779: the update proof (docs/install.md, "Proof of the update"). Runs tools/proofs/update-proof.mjs under the box's one Docker-in-Docker lock, so two proofs (this one, the
+# LOR-779: the update proof (CONTRIBUTING.md, "Proofs of the install path"). Runs tools/proofs/update-proof.mjs under the box's one Docker-in-Docker lock, so two proofs (this one, the
 # isolation proof, a backup proof, a CI run) never share the machine's 16 GB. The lock is held for the whole run and released by the shell that took it, also when the proof fails
 # or is interrupted.
 #
