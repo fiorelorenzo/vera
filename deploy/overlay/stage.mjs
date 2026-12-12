@@ -28,7 +28,7 @@ export function stageConnect(buildRoot, productRoot = PRODUCT_ROOT) {
   const to = join(buildRoot, "connect");
   rmSync(to, { recursive: true, force: true });
   mkdirSync(to, { recursive: true });
-  for (const file of ["vera.mjs", "connect.sh"]) copyFileSync(join(productRoot, "packages", "connect", file), join(to, file));
+  for (const file of ["vera.mjs", "connect.sh"]) copyFileSync(join(productRoot, "connect", file), join(to, file));
   return to;
 }
 

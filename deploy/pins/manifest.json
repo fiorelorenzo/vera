@@ -39,7 +39,7 @@
         "arm64": { "url": "https://download.docker.com/linux/static/stable/aarch64/docker-{version}.tgz" }
       },
       "changelog": "https://docs.docker.com/engine/release-notes/",
-      "notes": "The browser broker reaches the daemon through docker-guard, whose policy and fixtures replay the calls the real CLI sent (`packages/install/docker-guard*.test.mjs`): a CLI that words a call differently fails them here.",
+      "notes": "The browser broker reaches the daemon through docker-guard, whose policy and fixtures replay the calls the real CLI sent (`src/install/docker-guard*.test.mjs`): a CLI that words a call differently fails them here.",
       "sites": [
         { "file": "deploy/install/Dockerfile", "pattern": "^ARG DOCKER_VERSION=(?<version>\\S+)$" },
         { "file": "deploy/install/Dockerfile", "pattern": "^ARG DOCKER_SHA256_AMD64=(?<amd64>[0-9a-f]{64})$" },

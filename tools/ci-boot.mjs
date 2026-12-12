@@ -709,7 +709,7 @@ async function runBootCheckInner({ tenant: tenantId, base, break: breakWhat }, b
   const mongoUri = "mongodb://mongodb:27017/LibreChat";
   const meiliUrl = "http://meilisearch:7700";
   // 1. The render. A failure here is the broken-render case itself.
-  const fixturePath = join(REPO_ROOT, "packages", "core", `tenant.${tenantId}.fixture.yaml`);
+  const fixturePath = join(REPO_ROOT, "src", "tenant", `tenant.${tenantId}.fixture.yaml`);
   const shape = materializeTenantDir({ fixturePath, tenantDir });
   const tenant = loadTenant(tenantDir);
   if (tenant.id !== shape.id) throw new BootFailure(`fixture id "${shape.id}" and loaded tenant id "${tenant.id}" disagree`);
@@ -861,7 +861,7 @@ async function runBootCheckInner({ tenant: tenantId, base, break: breakWhat }, b
 export async function runBootCheck({ tenant: tenantId, base = defaultBaseImage(), apiPort, break: breakWhat, keep = false }) {
   const port = apiPort ?? (await findFreePort());
   assertPortIsFree(port);
-  const fixturePath = join(REPO_ROOT, "packages", "core", `tenant.${tenantId}.fixture.yaml`);
+  const fixturePath = join(REPO_ROOT, "src", "tenant", `tenant.${tenantId}.fixture.yaml`);
   if (!existsSync(fixturePath)) {
     throw new BootFailure(`no fixture ${fixturePath.replace(`${REPO_ROOT}/`, "")} to boot`);
   }

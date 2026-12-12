@@ -333,7 +333,7 @@ test("materializeTenantDir turns each fixture into a compose tenant that loads, 
     const dir = mkdtempSync(join(tmpdir(), `ci-boot-tenant-${id}-`));
     const tenantDir = join(dir, "tenant");
     try {
-      const shape = materializeTenantDir({ fixturePath: join(REPO_ROOT, "packages", "core", `tenant.${id}.fixture.yaml`), tenantDir });
+      const shape = materializeTenantDir({ fixturePath: join(REPO_ROOT, "src", "tenant", `tenant.${id}.fixture.yaml`), tenantDir });
       // The features are the fixture's own: a leg boots the shape the installation runs.
       assert.equal(shape.features.dispatch, dispatch);
       assert.equal(shape.features.meilisearch, true);
@@ -403,7 +403,7 @@ test("the boot's own render turns on every profile the fixture's services need, 
     const dir = mkdtempSync(join(tmpdir(), `ci-boot-compose-${id}-`));
     try {
       const tenantDir = join(dir, "tenant");
-      materializeTenantDir({ fixturePath: join(REPO_ROOT, "packages", "core", `tenant.${id}.fixture.yaml`), tenantDir });
+      materializeTenantDir({ fixturePath: join(REPO_ROOT, "src", "tenant", `tenant.${id}.fixture.yaml`), tenantDir });
       const tenant = loadTenant(tenantDir);
       const { env, ...where } = composeWhere({ runDir: dir, tenantDir });
       writeStandInCredentialFiles(where.clientsDir, tenant);

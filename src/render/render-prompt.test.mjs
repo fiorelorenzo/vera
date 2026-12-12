@@ -110,7 +110,7 @@ const MEMORY_RULES = `${readFileSync(join(HERE, "..", "..", "skills", "shared", 
  */
 function fixtureTenantDirFrom(fixtureName, edit = () => {}) {
   const dir = mkdtempSync(join(tmpdir(), "render-prompt-tenant-"));
-  const tenant = parseYaml(readFileSync(join(HERE, fixtureName), "utf8"));
+  const tenant = parseYaml(readFileSync(join(HERE, "..", "tenant", fixtureName), "utf8"));
   edit(tenant);
   writeFileSync(join(dir, "tenant.yaml"), stringifyYaml(tenant), "utf8");
   mkdirSync(join(dir, "prompts", "voice"), { recursive: true });

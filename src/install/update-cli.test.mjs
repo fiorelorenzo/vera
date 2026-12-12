@@ -59,7 +59,7 @@ test("an update reads the release from the registry, pulls its images by digest 
     assert.equal(pulls.length, 3);
     for (const pull of pulls) assert.match(pull.line, /@sha256:2{64}$/, "by the digest the release names, never a tag");
     const apply = w.calls.at(-1).line;
-    assert.match(apply, /^docker run --rm --network host .* r\/assistant-services@sha256:2{64} node packages\/cli\/bin\/assistant\.mjs update --apply --root /, "the release's own image applies it");
+    assert.match(apply, /^docker run --rm --network host .* r\/assistant-services@sha256:2{64} node src\/cli\/bin\/assistant\.mjs update --apply --root /, "the release's own image applies it");
     const plan = readJson(w.p.plan);
     assert.equal(plan.kind, "update");
     assert.equal(plan.target.version, "1.1.0");
@@ -107,7 +107,7 @@ test("a rollback goes to the release the last update replaced, and with none to 
     const plan = readJson(w.p.plan);
     assert.equal(plan.kind, "rollback");
     assert.equal(plan.target.version, "1.0.0");
-    assert.match(w.calls.at(-1).line, /r\/assistant-services@sha256:1{64} node packages\/cli\/bin\/assistant\.mjs update --apply/, "the release it returns to does the work");
+    assert.match(w.calls.at(-1).line, /r\/assistant-services@sha256:1{64} node src\/cli\/bin\/assistant\.mjs update --apply/, "the release it returns to does the work");
   } finally {
     await w.cleanup();
   }

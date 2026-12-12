@@ -10,7 +10,7 @@ import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
 import { startListeningServer } from "../../shared/listening-server.fixture.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const { parse: parseYaml, stringify: stringifyYaml } = createRequire(join(HERE, "..", "core", "package.json"))("yaml");
+const { parse: parseYaml, stringify: stringifyYaml } = createRequire(join(HERE, "..", "..", "..", "package.json"))("yaml");
 const KEY = "c".repeat(64);
 const ID_KEY = "i".repeat(64);
 

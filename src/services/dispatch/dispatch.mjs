@@ -118,7 +118,7 @@ const THIS_FILE = fileURLToPath(import.meta.url);
 const OBSERVER_FILE = join(dirname(THIS_FILE), "dispatch-observer.mjs");
 // The periodic reap is the `reap` compose service (`reap.sh`); this is the on-demand entry the finish handler
 // below spawns the instant a run's own shell exits.
-const REAP_FILE = join(dirname(THIS_FILE), "reap.mjs");
+const REAP_FILE = join(dirname(THIS_FILE), "..", "reap", "reap.mjs");
 // LOR-405: beside this file now, same reason as RENDER_FILE above (it speaks this route's
 // own protocol, not a corpus-shared concern) rather than the corpus's shared chat helper it
 // used to be (`src/services/escalation/handoff.mjs` still imports the corpus copy independently).

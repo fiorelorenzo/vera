@@ -1,5 +1,5 @@
 // The head's container mounts only this directory (`/app/browser-guard`), never `src/tenant` or a node_modules
-// that has `@assistant/*`. #183 imported a workspace package into the shim and every browser mount died at start with
+// that has the rest of the product. #183 imported a workspace package into the shim and every browser mount died at start with
 // ERR_MODULE_NOT_FOUND. This copies the directory alone into a temp dir and runs what the container runs from it.
 import { test } from "node:test";
 import assert from "node:assert/strict";

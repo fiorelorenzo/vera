@@ -148,7 +148,7 @@ test("a create is refused, with a reason that says what an updater is, for every
     "a group by name": [(b) => { b.HostConfig.GroupAdd = ["root"]; setEnv(b, "DOCKER_GID", "root"); }, /exactly one numeric group/],
     "an extra word in the command": [(b) => { b.Cmd.push("--force"); }, /runs exactly/],
     "a word before the command": [(b) => { b.Cmd.unshift("sh", "-c"); }, /not a command an updater runs/],
-    "the other entry point": [(b) => { b.Cmd[1] = "packages/cli/bin/other.mjs"; }, /runs exactly/],
+    "the other entry point": [(b) => { b.Cmd[1] = "src/cli/bin/other.mjs"; }, /runs exactly/],
     "another subcommand": [(b) => { b.Cmd[2] = "doctor"; }, /not a command an updater runs/],
     "a missing --from-settings": [(b) => { b.Cmd.splice(3, 1); }, /runs exactly/],
     "an entrypoint": [(b) => { b.Entrypoint = ["sh"]; }, /field Entrypoint must be empty/],

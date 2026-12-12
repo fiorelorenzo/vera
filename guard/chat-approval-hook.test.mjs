@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HOOK_FILE = join(HERE, "chat-approval-hook.mjs");
 // `yaml` is a dependency of `core`, which renders the file the matcher comes from; this package declares none.
-const parseYaml = createRequire(join(HERE, "../core/package.json"))("yaml").parse;
+const parseYaml = createRequire(join(HERE, "../package.json"))("yaml").parse;
 
 /** What `hookLoader.ts` does with a module: the default export, one extra level for transpiled CJS, then `(options)`, then `(context)`. */
 async function load(options, context) {

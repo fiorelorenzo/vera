@@ -145,4 +145,4 @@ How it holds:
   read; anything else is refused. HTML is reduced to text (scripts and styles dropped).
 - Refusals and failures come back as an MCP tool error (`refused: ...` for the policy).
 
-Other workspace packages reuse the guarded reader with `import { fetchPage, htmlToText } from "@assistant/websearch-mcp/web-fetch.mjs"` (add `"@assistant/websearch-mcp": "workspace:*"` to the consumer's dependencies); `fetchPage(url, { maxBytes?, maxRedirects?, timeoutMs? })` resolves to `{ status, url, type, body, truncated }` or rejects with `BlockedTargetError` (`url-guard.mjs`).
+Other services reuse the guarded reader with `import { fetchPage, htmlToText } from "../websearch/web-fetch.mjs"`; `fetchPage(url, { maxBytes?, maxRedirects?, timeoutMs? })` resolves to `{ status, url, type, body, truncated }` or rejects with `BlockedTargetError` (`url-guard.mjs`).

@@ -27,7 +27,7 @@ export const HEAD_TREES = Object.freeze(["shared", "head"]);
 /** The trees a dispatched worker gets. */
 export const WORKER_TREES = Object.freeze(["shared", "worker"]);
 
-/** This checkout's repo root (`packages/core/..`): where `skills/` lives. */
+/** This checkout's repo root (`src/tenant/../..`): where `skills/` lives. */
 export const PRODUCT_REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 export function skillTreesRoot(repoRoot = PRODUCT_REPO_ROOT) {

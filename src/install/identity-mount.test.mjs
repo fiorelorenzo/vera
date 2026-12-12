@@ -17,7 +17,7 @@ const NOT_AT_RUN_TIME = new Set(["src/render/render-env.mjs", "src/cli/lib/rende
 // A service that runs the CLI runs one of its commands, and the CLI's entry imports every command: its closure says nothing about that one.
 const CLI = "src/cli/bin/assistant.mjs";
 
-/** The product files a script imports, transitively (relative and `@assistant/<package>/...` specifiers). */
+/** The product files a script imports, transitively (relative specifiers). */
 function closure(entry) {
   const seen = new Set();
   const queue = [entry];
@@ -30,7 +30,6 @@ function closure(entry) {
       const spec = match[1] ?? match[2];
       if (!spec) continue;
       if (spec.startsWith(".")) queue.push(join(dirname(file), spec));
-      else if (spec.startsWith("@assistant/")) queue.push(`packages/${spec.slice("@assistant/".length)}`);
     }
   }
   return seen;

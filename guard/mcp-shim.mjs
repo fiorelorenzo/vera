@@ -302,7 +302,7 @@ const toolText = (id, text, isError = false) => process.stdout.write(`${JSON.str
 
 // LOR-658: the key the service demands on `/secret/*` and `/challenge`, from the env the head hands the shim
 // (`BROWSER_GATE_KEY`, `render-librechat.mjs`). The head's container mounts only this directory, so nothing from
-// `@assistant/core` can be imported here; the header name is the one `core/browser-gate-key.mjs` exports
+// nothing of `src/` can be imported here; the header name is the one `src/secrets/browser-gate-key.mjs` exports
 // (`browser-guard-standalone.test.mjs` runs the shim from a copy of this directory alone). Read per call; absent
 // means the service refuses.
 const gateKeyHeaders = () => (process.env.BROWSER_GATE_KEY ? { "x-browser-gate-key": process.env.BROWSER_GATE_KEY } : {});

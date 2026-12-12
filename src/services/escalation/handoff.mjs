@@ -75,7 +75,7 @@ const CURRENT_FILE = join(STATE_DIR, "current.json");
 const LOG_FILE = join(STATE_DIR, "handoff.log");
 // LOR-405: the tenant-push route's own client, beside dispatch.mjs in the product, not a
 // corpus file reached by absolute path any more.
-const LIBRECHAT_SAY = join(dirname(THIS_FILE), "..", "dispatch-mcp", "librechat-say.mjs");
+const LIBRECHAT_SAY = join(dirname(THIS_FILE), "..", "dispatch", "librechat-say.mjs");
 
 // Lazy, not module-scope, same reason dispatch.mjs's own `tenant()` is: this file loads
 // with no tenant configured (a test, CI) and only the two chat announcements below ever need the

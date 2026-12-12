@@ -2084,7 +2084,7 @@ The skills service's `GET /v1/team/catalog` (proxied at `/api/tenant/team-skills
 
 ## Machines: the client (2026-11-20, LOR-923)
 
-What runs on the person's machine: `connect` (`@assistant/connect`), plain Node ESM with nothing but Node 20's standard library, since it
+What runs on the person's machine: `connect` (`connect/`), plain Node ESM with nothing but Node 20's standard library, since it
 runs on machines with nothing else installed. `vera.mjs` is the whole client in one file and `connect.sh` the POSIX installer. The head serves
 both from its own image, which carries them at `/app/connect` (`deploy/overlay/stage.mjs` copies them from `connect`, `Dockerfile`), so a machine gets
 the client of the version the installation runs, from no checkout.

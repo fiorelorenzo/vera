@@ -132,7 +132,7 @@ const PwaSchema = z
 // see `docs/design/DECISIONS.md`, row of 2026-09-17. `fg`/`ring` are the identity's own ink
 // (a client's real logo colour is fixed and identical in both themes; only the drawn glyphs
 // change per theme), `bg` is the pale surface the square is filled with, chosen so `fg` on
-// `bg` measures at least 4.5:1 (`packages/core/brand/contrast.test.mjs`) — ours to pick, even
+// `bg` measures at least 4.5:1 (`src/render/brand-contrast.test.mjs`) — ours to pick, even
 // when the ink is a client's own trademark colour and no surface of theirs already fits.
 const ColorTripleSchema = z
   .object({

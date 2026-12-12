@@ -24,7 +24,7 @@ test("a service's run is its spec over the container's environment, with the ten
   const { home, env } = installed();
   try {
     const watch = resolveRun("watch", env);
-    assert.equal(watch.spec.command.slice(1).join(" ").replace(/^\S*\/packages/, "<repo>/packages"), "<repo>/src/services/watch/server.mjs --port 8324 --tenant assistant");
+    assert.equal(watch.spec.command.slice(1).join(" ").replace(/^\S*\/src\//, "<repo>/src/"), "<repo>/src/services/watch/server.mjs --port 8324 --tenant assistant");
     assert.equal(watch.env.WATCH_TOKEN_FILE, join(home, ".config/assistant/credentials/assistant/watch.token"));
     assert.equal(watch.env.ASSISTANT_STATE_DIR, join(home, ".local/state/assistant/assistant/watch"));
     assert.equal(watch.env.HOME, home, "what the container had stays");
