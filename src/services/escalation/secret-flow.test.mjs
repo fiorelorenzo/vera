@@ -801,6 +801,38 @@ test("a tab that was open before this session, or only navigated by it, is not f
   assert.ok((await requestFor(s)).requestId, "a tab opened by new_page is");
 });
 
+// A navigation that outlasts the browser server's ten seconds fails new_page after its tab exists (a starved machine does it to a plain login
+// page). The guard vouches for the one new tab of a call that ANSWERED, and cannot tell this one from a popup that opened while the call ran,
+// so it is not a tab a request may be made on; the way on is the one the refusal gives.
+test("a tab whose new_page failed after opening it is not vouched for: the request is refused until the page is opened again with new_page", async (t) => {
+  const s = await boot(t);
+  await cdpPost(s, "/__failnext", { tool: "new_page", text: "Error: Navigation timeout of 10000 ms exceeded", times: 1, after: true });
+  const failed = await s.gotoLogin();
+  assert.equal(failed.isError, true);
+  assert.match((await s.page()).url, /\/login$/, "the tab is open all the same");
+  const refused = await requestFor(s);
+  assert.equal(refused.requestId, undefined);
+  assert.match(refused.text, /not opened by new_page in this browser session/);
+  assert.equal(s.ask(), null, "nobody was asked");
+  await s.gotoLogin();
+  assert.ok((await requestFor(s)).requestId, "a tab a new_page that answered opened is");
+});
+
+// A listing the browser server answers late (the shim looks at the pages after a `close_page` while a request is open) leaves a back-off for the
+// calls that can do without the answer. A fill cannot: the person has already typed the value, and the page it is for is one look away.
+test("a fill is decided on a look at the pages that waits for the answer, not on the back-off a slow listing left", async (t) => {
+  const s = await boot(t, { shimEnv: { BROWSER_INTERNAL_LIST_TIMEOUT_MS: "300" } });
+  await s.gotoLogin();
+  const { requestId } = await requestFor(s);
+  assert.ok(requestId);
+  await cdpPost(s, "/__slowlist", { ms: 1500 });
+  assert.ok(!(await s.tool("close_page", { pageId: 999 })).isError, "the call is answered; the guard's look at the pages after it is what ran late");
+  assert.equal((await s.person(await s.asked())).status, 200);
+  const filled = await s.tool("fill_secret", { requestId });
+  assert.ok(!filled.isError, s.textOf(filled));
+  assert.equal((await s.page()).inputs[1].value, CANARY, "and the field holds it");
+});
+
 // The first review's claim, restated for a clock: a hold must not end while the value is still in the page.
 test("a hold that comes due clears the field the shim filled and only then lets go; the clock alone releases nothing", async (t) => {
   const s = await boot(t, { shimEnv: { BROWSER_SECRET_HOLD_MS: "2500" } });
