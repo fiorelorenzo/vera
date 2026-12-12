@@ -46,16 +46,16 @@ test("serversFromConfig signs the owner into an identity placeholder, and drops 
     tenant.access = { owner: "Owner@Example.com", ownerUserId: "u-owner" };
     writeFileSync(join(dir, "tenant.yaml"), stringifyYaml(tenant), "utf8");
     const key = "k".repeat(64);
-    writeFileSync(join(dir, "librechat.yaml"), `mcpServers:\n  dispatch:\n    type: streamable-http\n    url: http://127.0.0.1:8319/mcp\n    headers:\n      Authorization: Bearer \${DISPATCH_API_KEY}\n      x-assistant-identity: "{{ASSISTANT_IDENTITY:dispatch}}"\nendpoints: {}\n`);
-    writeFileSync(join(dir, "secrets.env"), `DISPATCH_API_KEY=abc\nASSISTANT_IDENTITY_KEY=${key}\n`);
-    Object.assign(process.env, { ASSISTANT_TENANT_DIR: dir, LIBRECHAT_CONFIG: join(dir, "librechat.yaml"), LIBRECHAT_ENV: join(dir, "secrets.env"), ASSISTANT_IDENTITY_KEY_FILE: join(dir, "no-such.key") });
+    writeFileSync(join(dir, "librechat.yaml"), `mcpServers:\n  dispatch:\n    type: streamable-http\n    url: http://127.0.0.1:8319/mcp\n    headers:\n      Authorization: Bearer \${DISPATCH_API_KEY}\n      x-vera-identity: "{{VERA_IDENTITY:dispatch}}"\nendpoints: {}\n`);
+    writeFileSync(join(dir, "secrets.env"), `DISPATCH_API_KEY=abc\nVERA_IDENTITY_KEY=${key}\n`);
+    Object.assign(process.env, { VERA_TENANT_DIR: dir, LIBRECHAT_CONFIG: join(dir, "librechat.yaml"), LIBRECHAT_ENV: join(dir, "secrets.env"), VERA_IDENTITY_KEY_FILE: join(dir, "no-such.key") });
     const [dispatch] = serversFromConfig();
     assert.equal(dispatch.headers.Authorization, "Bearer abc");
-    const seen = verifyIdentity(dispatch.headers["x-assistant-identity"], key, { aud: "dispatch" });
+    const seen = verifyIdentity(dispatch.headers["x-vera-identity"], key, { aud: "dispatch" });
     assert.equal(seen.ok, true);
     assert.deepEqual([seen.identity.userId, seen.identity.email], ["u-owner", "owner@example.com"]);
     writeFileSync(join(dir, "secrets.env"), "DISPATCH_API_KEY=abc\n");
-    assert.ok(!("x-assistant-identity" in serversFromConfig()[0].headers), "no key: the placeholder is never sent as it is");
+    assert.ok(!("x-vera-identity" in serversFromConfig()[0].headers), "no key: the placeholder is never sent as it is");
   } finally {
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
     Object.assign(process.env, saved);
@@ -74,9 +74,9 @@ test("serversFromConfig fills the per-user memory placeholders with the owner's 
     assert.ok(personal, "the example tenant has a personal memory server");
     tenant.access = { owner: "Owner@Example.com", ownerUserId: "u-owner" };
     writeFileSync(join(dir, "tenant.yaml"), stringifyYaml(tenant), "utf8");
-    writeFileSync(join(dir, "librechat.yaml"), `mcpServers:\n  team-memory:\n    type: streamable-http\n    url: http://127.0.0.1:8333/mcp/team/\n    headers:\n      Authorization: Bearer \${GATE_KEY}\n      X-Memory-Tags: "team:ops,by:{{ASSISTANT_USER_KEY}}"\n  mine:\n    type: streamable-http\n    url: http://127.0.0.1:8333/mcp/{{ASSISTANT_USER_BANK}}/\n    headers:\n      Authorization: Bearer \${GATE_KEY}\nendpoints: {}\n`);
+    writeFileSync(join(dir, "librechat.yaml"), `mcpServers:\n  team-memory:\n    type: streamable-http\n    url: http://127.0.0.1:8333/mcp/team/\n    headers:\n      Authorization: Bearer \${GATE_KEY}\n      X-Memory-Tags: "team:ops,by:{{VERA_USER_KEY}}"\n  mine:\n    type: streamable-http\n    url: http://127.0.0.1:8333/mcp/{{VERA_USER_BANK}}/\n    headers:\n      Authorization: Bearer \${GATE_KEY}\nendpoints: {}\n`);
     writeFileSync(join(dir, "secrets.env"), "GATE_KEY=abc\n");
-    Object.assign(process.env, { ASSISTANT_TENANT_DIR: dir, LIBRECHAT_CONFIG: join(dir, "librechat.yaml"), LIBRECHAT_ENV: join(dir, "secrets.env") });
+    Object.assign(process.env, { VERA_TENANT_DIR: dir, LIBRECHAT_CONFIG: join(dir, "librechat.yaml"), LIBRECHAT_ENV: join(dir, "secrets.env") });
     const [team, mine] = serversFromConfig();
     assert.equal(team.headers["X-Memory-Tags"], "team:ops,by:u-owner");
     assert.equal(mine.url, `http://127.0.0.1:8333/mcp/${personal.identity}/`);
@@ -93,17 +93,17 @@ test("a memory mount whose per-user placeholder the owner cannot fill is reporte
   const realFetch = globalThis.fetch;
   try {
     // no tenant.yaml in the directory: the owner's bank and key cannot be read
-    writeFileSync(join(dir, "librechat.yaml"), `mcpServers:\n  team-memory:\n    type: streamable-http\n    url: http://127.0.0.1:8333/mcp/team/\n    headers:\n      X-Memory-Tags: "by:{{ASSISTANT_USER_KEY}}"\n  mine:\n    type: streamable-http\n    url: http://127.0.0.1:8333/mcp/{{ASSISTANT_USER_BANK}}/\nendpoints: {}\n`);
+    writeFileSync(join(dir, "librechat.yaml"), `mcpServers:\n  team-memory:\n    type: streamable-http\n    url: http://127.0.0.1:8333/mcp/team/\n    headers:\n      X-Memory-Tags: "by:{{VERA_USER_KEY}}"\n  mine:\n    type: streamable-http\n    url: http://127.0.0.1:8333/mcp/{{VERA_USER_BANK}}/\nendpoints: {}\n`);
     writeFileSync(join(dir, "secrets.env"), "");
-    Object.assign(process.env, { ASSISTANT_TENANT_DIR: dir, LIBRECHAT_CONFIG: join(dir, "librechat.yaml"), LIBRECHAT_ENV: join(dir, "secrets.env") });
+    Object.assign(process.env, { VERA_TENANT_DIR: dir, LIBRECHAT_CONFIG: join(dir, "librechat.yaml"), LIBRECHAT_ENV: join(dir, "secrets.env") });
     const sent = [];
     globalThis.fetch = async (url) => { sent.push(String(url)); throw new Error("must not be probed"); };
     const { tools, unreachable } = await collectSchemas();
     assert.deepEqual(sent, []);
     assert.deepEqual(tools, {});
     assert.deepEqual(unreachable.map((u) => u.server), ["team-memory", "mine"]);
-    assert.match(unreachable[0].reason, /ASSISTANT_USER_KEY.*not probed/);
-    assert.match(unreachable[1].reason, /ASSISTANT_USER_BANK/);
+    assert.match(unreachable[0].reason, /VERA_USER_KEY.*not probed/);
+    assert.match(unreachable[1].reason, /VERA_USER_BANK/);
   } finally {
     globalThis.fetch = realFetch;
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
@@ -129,7 +129,7 @@ console.log(JSON.stringify({ jsonrpc: "2.0", id: 2, result: { tools: [{ name: "n
 `, { mode: 0o755 });
     writeFileSync(join(dir, "librechat.yaml"), `mcpServers:\n  browser:\n    type: stdio\n    command: node\n    args:\n      - /app/browser-guard/mcp-http-client.mjs\n    env:\n      BROWSER_TOKEN: \${BROWSER_TOKEN_CHAT}\n      BROWSER_GATE_KEY: \${NOT_THERE}\nendpoints: {}\n`);
     writeFileSync(join(dir, "secrets.env"), "BROWSER_TOKEN_CHAT=tok\n");
-    Object.assign(process.env, { ASSISTANT_TENANT_DIR: dir, LIBRECHAT_CONFIG: join(dir, "librechat.yaml"), LIBRECHAT_ENV: join(dir, "secrets.env"), PATH: `${join(dir, "bin")}:${process.env.PATH}` });
+    Object.assign(process.env, { VERA_TENANT_DIR: dir, LIBRECHAT_CONFIG: join(dir, "librechat.yaml"), LIBRECHAT_ENV: join(dir, "secrets.env"), PATH: `${join(dir, "bin")}:${process.env.PATH}` });
     assert.deepEqual(serversFromConfig()[0].env, { BROWSER_TOKEN: "tok" });
     const { tools, unreachable } = await collectSchemas();
     assert.deepEqual(unreachable, []);

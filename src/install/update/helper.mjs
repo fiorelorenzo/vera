@@ -1,22 +1,22 @@
 // LOR-779: the one container an in-place update starts, and the exact shape of it. "Update now" in Settings cannot run an update itself: it replaces the very
 // services it runs in. So the Settings service asks its Docker guard (`src/install/docker-guard.mjs`, `DOCKER_GUARD_MODE=settings`) for one throwaway container of the
-// install's services image, which runs `assistant update` (or `assistant rollback`) against the install's root and outlives the services it restarts.
+// install's services image, which runs `veractl update` (or `veractl rollback`) against the install's root and outlives the services it restarts.
 //
 // That container mounts the daemon's own socket and the install's whole root: it is the one place the guard hands a container the daemon's socket, so the shape is pinned
 // to the letter. The guard imports this file and judges a create body with `updaterCreateProblem`; the Settings service builds its `docker run` with `updaterArgs`. The
 // argument list a caller builds and the shape the guard accepts are one definition: a flag added here is a flag the guard knows only by being written here.
 import { randomBytes } from "node:crypto";
 
-export const UPDATER_PREFIX = "assistant-update-";
-export const UPDATER_LABEL = "com.assistant.update";
-export const UPDATER_NAME = /^assistant-update-[0-9a-f]{16}$/;
+export const UPDATER_PREFIX = "vera-update-";
+export const UPDATER_LABEL = "com.vera.update";
+export const UPDATER_NAME = /^vera-update-[0-9a-f]{16}$/;
 /** The release version a rollback or an update names: `1.2.3`, or `1.2.3-rc.1`. */
 export const UPDATER_VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/;
 export const UPDATER_USER = "1000:1000";
 export const DOCKER_SOCKET = "/var/run/docker.sock";
 
 /** What an updater container is, said in every refusal of a create. */
-const WHAT = "an updater container is one throwaway container of the install's services image that runs `assistant update` or `assistant rollback` for this install and nothing else";
+const WHAT = "an updater container is one throwaway container of the install's services image that runs `veractl update` or `veractl rollback` for this install and nothing else";
 
 /** `reason`, and what an updater container is. */
 export const updaterWhy = (reason) => `${reason}: ${WHAT}`;
@@ -46,14 +46,14 @@ export function updaterCommand({ kind, root, tenant, to }) {
     if (kind !== "update") throw new Error("update: a rollback takes no target version");
     if (typeof to !== "string" || !UPDATER_VERSION.test(to)) throw new Error(`update: ${JSON.stringify(to)} is not a release version`);
   }
-  return ["node", "src/cli/bin/assistant.mjs", kind, "--from-settings", "--root", root, "--tenant", tenant, ...(to ? ["--to", to] : [])];
+  return ["node", "src/cli/bin/veractl.mjs", kind, "--from-settings", "--root", root, "--tenant", tenant, ...(to ? ["--to", to] : [])];
 }
 
 /** The environment, as `KEY=VALUE` in the one order the updater is given. */
 export function updaterEnv({ root, gid }) {
   const bad = rootProblem(root) ?? gidProblem(String(gid));
   if (bad) throw new Error(`update: ${bad}`);
-  return [`HOME=${root}/admin`, `ASSISTANT_SVC_HOME=${root}/home`, `ASSISTANT_ROOT=${root}`, `ASSISTANT_REPO_ROOT=${root}/product`, `DOCKER_GID=${gid}`];
+  return [`HOME=${root}/admin`, `VERA_SVC_HOME=${root}/home`, `VERA_ROOT=${root}`, `VERA_REPO_ROOT=${root}/product`, `DOCKER_GID=${gid}`];
 }
 
 /** The two binds, in order: the install's root at its own path, and the daemon's socket. */
@@ -115,7 +115,7 @@ export function updaterCreateProblem({ body, image, root, tenant }) {
   const gid = host.GroupAdd[0];
   if (!Array.isArray(host.Binds) || !same([...host.Binds].sort(), updaterBinds(root).sort())) return why(`its binds are exactly ${updaterBinds(root).join(" and ")}`);
   // The docker CLI builds the environment and the binds from maps: the order it sends is not the order of the flags, so the set is what is pinned.
-  if (!Array.isArray(body.Env) || !same([...body.Env].sort(), updaterEnv({ root, gid }).sort())) return why("its environment is exactly the five variables of the updater (HOME, ASSISTANT_SVC_HOME, ASSISTANT_ROOT, ASSISTANT_REPO_ROOT, DOCKER_GID), with this install's values");
+  if (!Array.isArray(body.Env) || !same([...body.Env].sort(), updaterEnv({ root, gid }).sort())) return why("its environment is exactly the five variables of the updater (HOME, VERA_SVC_HOME, VERA_ROOT, VERA_REPO_ROOT, DOCKER_GID), with this install's values");
   const cmd = body.Cmd;
   if (!Array.isArray(cmd) || cmd.some((c) => typeof c !== "string")) return why("it runs one command of the updater");
   const to = cmd.length === 10 && cmd[8] === "--to" ? cmd[9] : undefined;
@@ -125,6 +125,6 @@ export function updaterCreateProblem({ body, image, root, tenant }) {
   } catch (error) {
     return why(error.message.replace(/^update: /, ""));
   }
-  if (!same(cmd, expected)) return why("it runs exactly `node src/cli/bin/assistant.mjs <update|rollback> --from-settings --root <root> --tenant <tenant> [--to <version>]` for this install");
+  if (!same(cmd, expected)) return why("it runs exactly `node src/cli/bin/veractl.mjs <update|rollback> --from-settings --root <root> --tenant <tenant> [--to <version>]` for this install");
   return null;
 }

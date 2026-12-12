@@ -1,4 +1,4 @@
-// LOR-641: the tenant an install starts from. `assistant install` asks a handful of questions
+// LOR-641: the tenant an install starts from. `veractl install` asks a handful of questions
 // (domain, how the head is reached, the model, the first admin) and this turns the answers into
 // the tenant directory (`tenant.yaml`, prompts, legal stubs, a mark) and the list of credentials
 // the tenant names, which `secrets.mjs` then generates. Everything else about the deployment is a
@@ -27,7 +27,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  *
  * @typedef {Object} Answers
  * @property {string} [id] - the tenant id; names directories, containers and the image.
- * @property {string} [persona] - the assistant's name.
+ * @property {string} [persona] - Vera's name.
  * @property {string} domain - the hostname the head is served on.
  * @property {string} [locale] - BCP 47, one of the languages the head ships.
  * @property {{ kind: "acme"|"internal"|"tunnel"|"none", email?: string }} [ingress]
@@ -45,7 +45,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export function checkAnswers(a) {
   const problems = [];
   if (a.id !== undefined && !ID.test(a.id)) problems.push(`the tenant id "${a.id}" must be lowercase letters, digits and hyphens, starting with a letter (31 characters at most)`);
-  if (typeof a.domain !== "string" || !HOSTNAME.test(a.domain)) problems.push(`the domain "${a.domain ?? ""}" is not a hostname (for example assistant.example.com)`);
+  if (typeof a.domain !== "string" || !HOSTNAME.test(a.domain)) problems.push(`the domain "${a.domain ?? ""}" is not a hostname (for example vera.example.com)`);
   const ingress = a.ingress ?? { kind: "acme" };
   if (!INGRESS_KINDS.includes(ingress.kind)) problems.push(`the access kind "${ingress.kind}" is not one of ${INGRESS_KINDS.join(", ")}`);
   if (ingress.email !== undefined && !EMAIL.test(ingress.email)) problems.push(`the certificate contact "${ingress.email}" is not an email address`);
@@ -114,8 +114,8 @@ export function buildTenant(answers) {
   // `requireComplete` reports a missing admin email with the other answers; this is the guard for a caller that skips it.
   if (typeof answers.adminEmail !== "string" || !EMAIL.test(answers.adminEmail)) problems.push(`the admin email "${answers.adminEmail ?? ""}" is not an email address: the first admin is the installation's owner`);
   if (problems.length) throw new Error(`install: ${problems.join("; ")}`);
-  const id = answers.id ?? "assistant";
-  const persona = answers.persona ?? "Assistant";
+  const id = answers.id ?? "vera";
+  const persona = answers.persona ?? "Vera";
   const features = { ...presetFeatures(answers.features ?? "standard"), ...(answers.memory === false ? { memory: false } : {}) };
   const ingress = answers.ingress ?? { kind: "acme" };
   const baseUrl = answers.anthropicBaseUrl?.replace(/\/+$/, "");
@@ -216,7 +216,7 @@ export function buildTenant(answers) {
         ceiling: 20000,
       },
     ],
-    // The first admin owns the installation. `ownerUserId` is theirs in the head: known once they exist, so `assistant install` adds it then.
+    // The first admin owns the installation. `ownerUserId` is theirs in the head: known once they exist, so `veractl install` adds it then.
     access: { owner: answers.adminEmail.trim().toLowerCase(), ...(answers.adminUserId ? { ownerUserId: answers.adminUserId } : {}) },
     features,
     credentials,

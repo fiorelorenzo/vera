@@ -80,9 +80,9 @@ export default function Agent(p: AreaProps) {
   };
   const thinking = currentValue(config, p.staged, [...AGENT, 'thinking']);
   const rules = currentValue(config, p.staged, [...AGENT, 'rules']);
-  const rulesMeta = node?.properties?.rules?.['x-assistant'];
+  const rulesMeta = node?.properties?.rules?.['x-vera'];
   const rulesId = `${base}-rules`;
-  const budgetMeta = node?.properties?.memory?.properties?.recallBudget?.['x-assistant'];
+  const budgetMeta = node?.properties?.memory?.properties?.recallBudget?.['x-vera'];
   const budget = currentValue(config, p.staged, [...AGENT, 'memory', 'recallBudget']);
 
   return (

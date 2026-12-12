@@ -1,23 +1,23 @@
 // LOR-779: what a release is. A release is a set of image references, each pinned by digest, under a version:
 //
 //   head      the head's base image (`<registry>/librechat@sha256:...`), which the install stamps its tenant's brand onto
-//   services  the image every service of the install runs from (`<registry>/assistant-services@sha256:...`)
-//   worker    the image of the coding agents and of the services that run them (`<registry>/assistant-worker@sha256:...`)
-//   browser   the browser's image (`<registry>/assistant-browser@sha256:...`), when the install has a browser
+//   services  the image every service of the install runs from (`<registry>/vera-services@sha256:...`)
+//   worker    the image of the coding agents and of the services that run them (`<registry>/vera-worker@sha256:...`)
+//   browser   the browser's image (`<registry>/vera-browser@sha256:...`), when the install has a browser
 //
-// It is published as one more image, `<registry>/assistant-release:<version>`, built from nothing (`FROM scratch`) and carrying the set as labels. A label
+// It is published as one more image, `<registry>/vera-release:<version>`, built from nothing (`FROM scratch`) and carrying the set as labels. A label
 // set is what a shell script can read with `docker image inspect` and what a registry client reads from the image's config, so the same manifest is read
-// by `install.sh`, by `assistant update` and by the Settings service without any of them parsing anything but a string. Nothing here touches Docker or the
+// by `install.sh`, by `veractl update` and by the Settings service without any of them parsing anything but a string. Nothing here touches Docker or the
 // network: the pure parts of the update, tested on their own.
 
 /** The repository of the manifest image, under the registry prefix. */
-export const RELEASE_REPO = "assistant-release";
+export const RELEASE_REPO = "vera-release";
 
 /** The label namespace of the manifest image. */
-export const LABEL = "com.assistant.release";
+export const LABEL = "com.vera.release";
 
 /** What each image is called in the registry, under the prefix. The head's base keeps the name the fork's own publisher gives it (`deploy/fork/base-image.mjs`). */
-export const IMAGE_REPOS = Object.freeze({ head: "librechat", services: "assistant-services", worker: "assistant-worker", browser: "assistant-browser" });
+export const IMAGE_REPOS = Object.freeze({ head: "librechat", services: "vera-services", worker: "vera-worker", browser: "vera-browser" });
 
 /** The kinds a release names. `browser` is the only one an install may not have. */
 export const KINDS = Object.freeze(["head", "services", "worker", "browser"]);
@@ -143,7 +143,7 @@ export function updateRefusal(current, target, { allowSame = false } = {}) {
   if (current === null) return null;
   const order = compareVersions(target.version, current);
   if (order === 0 && !allowSame) return `this installation already runs ${current}`;
-  if (order < 0) return `${target.version} is older than ${current}: going back is \`assistant rollback\`, which returns to the release this one replaced`;
+  if (order < 0) return `${target.version} is older than ${current}: going back is \`veractl rollback\`, which returns to the release this one replaced`;
   if (target.from && compareVersions(current, target.from) < 0) return `${target.version} can only be reached from ${target.from} or newer: update to ${target.from} first`;
   return null;
 }

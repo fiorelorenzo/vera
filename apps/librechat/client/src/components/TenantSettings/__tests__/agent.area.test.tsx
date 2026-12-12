@@ -18,7 +18,7 @@ jest.mock('~/hooks', () => {
 });
 
 const meta = (label: string) => ({
-  'x-assistant': {
+  'x-vera': {
     label: { en: label, it: label },
     help: { en: `${label} help` },
     group: 'dispatch',

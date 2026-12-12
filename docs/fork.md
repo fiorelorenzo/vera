@@ -373,15 +373,15 @@ is fine, but `docker compose` and the services read the repo path they were star
 ```bash
 node deploy/fork/base-image.mjs --ensure   # 7 minutes; instant when this source tree was already built
 node deploy/overlay/build.mjs --tenant <id>
-assistant up --tenant <id>      # node src/cli/bin/assistant.mjs up --tenant <id>
+veractl up --tenant <id>      # node src/cli/bin/veractl.mjs up --tenant <id>
 ```
 
 `base-image.mjs` runs `docker build` with `apps/librechat` as the context and tags the image twice:
 
-- `assistant-librechat:src-<tree12>`, the first twelve characters of `git rev-parse
+- `vera-librechat:src-<tree12>`, the first twelve characters of `git rev-parse
   HEAD:apps/librechat`: a name that is a function of the source, which the `boot` and `det` jobs
   look the base up by;
-- `assistant-librechat:<base tag>`, when an upstream `v*` tag is reachable from HEAD, which is the
+- `vera-librechat:<base tag>`, when an upstream `v*` tag is reachable from HEAD, which is the
   name the overlay build and `LIBRECHAT_IMAGE` use.
 
 **The image carries the source it was built from**: `org.opencontainers.image.revision` is the git
@@ -410,8 +410,8 @@ overlay agree on the release and the source.
 **The CI `image` job builds the same image, and `boot` and `det` refuse a base built from another
 tree** (`tools/ci-boot.mjs`, `assertBaseMatchesSource`, which replaced the check against
 the submodule's gitlink): they read `git rev-parse HEAD:apps/librechat`, look up
-`assistant-librechat:src-<tree12>` and compare its revision label with the full hash. There is no
-`assistant-librechat:tenant` tag to move by hand before a PR any more; a base built for another
+`vera-librechat:src-<tree12>` and compare its revision label with the full hash. There is no
+`vera-librechat:tenant` tag to move by hand before a PR any more; a base built for another
 tree, or by an old `docker build` with no label, fails with both trees named. Pass `--base <image>`
 to `ci-boot.mjs`, `run-det.mjs` or `build.mjs` to use a different one, the label check still holds.
 
@@ -438,7 +438,7 @@ does, a `--push` overlay build points `--base` at the local name (`docs/overlay.
 **This is the base, not what a tenant actually runs.** `docker compose`'s `LIBRECHAT_IMAGE`
 points at a second image built on top of the base above by
 `node deploy/overlay/build.mjs --tenant <id>` (`docs/overlay.md`), tagged
-`assistant-librechat:<base tag>-<tenant>.<m>`: the same base tag
+`vera-librechat:<base tag>-<tenant>.<m>`: the same base tag
 that names the base plus the tenant it was stamped for plus a sequence number, so two overlay
 builds from the same base are visibly the same before either one loads. Rebuild this base only
 when `apps/librechat` itself changed; rebuild the overlay for a brand-only
@@ -520,7 +520,7 @@ which voice an agent is. It drops the person's library skills that name another 
 the ones that name this voice after the allowlist, the way `markPersonalSkillIds` adds personal skills; a subagent is resolved with its
 own agent id. An agent that is no voice gets none.
 
-The renderer wraps BLOCK 1's body and BLOCK 2's body in `<!-- assistant:rules -->` and `<!-- assistant:profile -->` marker lines
+The renderer wraps BLOCK 1's body and BLOCK 2's body in `<!-- vera:rules -->` and `<!-- vera:profile -->` marker lines
 (`src/render/render-prompt.mjs`, kept apart by `prompt-dewrap.mjs`). `fillPersonRules` (`packages/api/src/agents/personRules.ts`), run in
 `initializeAgent` before `replaceSpecialVars`, swaps in the signed-in person's `rules/rules.md` then `rules/writing.md`, and
 `rules/profile.md`, from the people directory when they are not empty (cached by mtime and size), and strips the markers and the blank
@@ -629,7 +629,7 @@ The first tenant change, and the reason the clone exists. Four files, plus one l
 five upstream ones:
 
 - `api/server/routes/tenant.js` — `POST /api/tenant/inbox` writes a message into a conversation
-  as the assistant. The bearer token is checked in constant time against a `tokens -> userId`
+  as Vera. The bearer token is checked in constant time against a `tokens -> userId`
   map (`TENANT_INBOX_TOKENS`, rendered from `tenant.inbox.senders`, LOR-405: the fork's own
   `docs/tenants.md` names the mechanism), one row per sender rather than the single fixed
   token/user pair this route used to carry, so a deployment with several senders (a client tenant)
@@ -699,10 +699,10 @@ subscription after a few silent pushes. The push payload and the toast carry `pl
 **The VAPID private key never enters the container.** The api process runs third-party MCP
 servers and a browser, so it only records subscriptions into `/app/tenant-push`
 (bind-mounted from `~/.local/state/librechat-push`); the host's `librechat-say.mjs`
-(`src/services/dispatch/librechat-say.mjs` in the assistant repo since LOR-405; it speaks
+(`src/services/dispatch/librechat-say.mjs` in the Vera repo since LOR-405; it speaks
 this route's own protocol, not a corpus-shared concern) reads that file and signs and sends
 through `src/services/dispatch/web-push.mjs`, with the key pair in
-`librechat-vapid.json` in the assistant's config home (`~/.config/assistant`, 0600). A `410`/`404` from the push service drops
+`librechat-vapid.json` in Vera's config home (`~/.config/vera`, 0600). A `410`/`404` from the push service drops
 the subscription from the file, which is what keeps it from becoming a list of failures.
 
 `web-push.mjs` implements RFC 8291 and RFC 8292 on `node:crypto` rather than pulling the
@@ -853,7 +853,7 @@ body, a query or a tool argument.
   `runOutput(user, id, ...)`, `answerRun`, `requestHandoff`, `endHandoff`) and sends `identityHeaders(user, {aud:'dispatch'})` on
   every request. The one process-wide MCP session stays: the server keeps sessions in a plain `Map` bound to no identity
   (`src/services/dispatch/server.mjs`), so what makes a call somebody's is the header on each request, `initialize` included.
-  The retry-once on a 400 is unchanged and re-signs. With several users an unsignable user (no `ASSISTANT_IDENTITY_KEY`, no
+  The retry-once on a 400 is unchanged and re-signs. With several users an unsignable user (no `VERA_IDENTITY_KEY`, no
   email) throws an error marked `unidentified`; nothing is sent.
 - **Escalation client** (`services/TenantEscalationClient.js`): `resolveGate(user, ...)` and `gateLink(user, ...)` send
   `aud: 'escalation'` next to `x-browser-gate-key`, with the same fail-closed rule.
@@ -880,7 +880,7 @@ body, a query or a tool argument.
   entry with none writes none). `isKnownEndpoint` became `knownSubscription`, returning the entry.
 - **Memory page** (`services/tenantBank.js`, `services/memoryBrowser.js`, `routes/memoryBrowser.js`): `bankFor(access, user)`
   as `src/tenant/memory-bank.mjs` (owner by email or `ownerUserId` keeps the bare identity, anyone else `<identity>-<id>`,
-  an id outside `[a-z0-9-]{1,64}` is refused), applied to `{{ASSISTANT_USER_BANK}}` in `TENANT_MEMORY_URL` from
+  an id outside `[a-z0-9-]{1,64}` is refused), applied to `{{VERA_USER_BANK}}` in `TENANT_MEMORY_URL` from
   `TENANT_ACCESS`. The source cache is keyed by bank too.
 - **Tests.** `services/__tests__/tenantClients.spec.js` (two users, session reuse, retry, fail closed),
   `routes/__tests__/tenantMultiUserRoutes.spec.js` (runs, gates, stream 404, live headers, handoffs, 401),
@@ -892,19 +892,19 @@ body, a query or a tool argument.
 
 The host half is `docs/multi-user.md`; this is what the head does, and which upstream files it touches.
 
-- **The person is `req.user`, never an argument.** `api/server/services/tenantIdentity.js` signs (`x-assistant-identity`, 60 s,
-  `ASSISTANT_IDENTITY_KEY`), `api/server/services/tenantAccess.js` reads `TENANT_ACCESS` (once per value) and resolves a
+- **The person is `req.user`, never an argument.** `api/server/services/tenantIdentity.js` signs (`x-vera-identity`, 60 s,
+  `VERA_IDENTITY_KEY`), `api/server/services/tenantAccess.js` reads `TENANT_ACCESS` (once per value) and resolves a
   role by the rule of `src/tenant/capabilities.mjs` (`accessOf`: the owner and the admin role are everything, a member of a
   declared role holds its `grants`/`voices`/`connectors`, everyone else holds `member`; an empty list is every voice or
   connector). Its spec spawns node and compares every person, capability, voice and connector with `capabilities.mjs` and
   `scope.mjs` over the export `access-export.mjs` renders. With no readable `TENANT_ACCESS` nobody holds
   anything (fail closed). `canReachConnector` is `scope.mjs`'s `canReachServer`: a server in `serverOwners` is that email's
   alone, an administrator included.
-- **Why the transport patch is where it is.** The rendered mounts carry `x-assistant-identity: "{{ASSISTANT_IDENTITY:<aud>}}"`
-  and the memory mount's URL carries `{{ASSISTANT_USER_BANK}}`. Upstream already resolves per-user placeholders in a server's
+- **Why the transport patch is where it is.** The rendered mounts carry `x-vera-identity: "{{VERA_IDENTITY:<aud>}}"`
+  and the memory mount's URL carries `{{VERA_USER_BANK}}`. Upstream already resolves per-user placeholders in a server's
   headers and URL on a *user* connection and refreshes the headers before each tool call (`setRequestHeaders`), so the two
   placeholders ride that mechanism instead of a second one: `utils/tenantPlaceholders.ts` (new) holds the pattern and one
-  process-wide resolver that `api/server/services/tenantMcp.js` registers at startup, which also fills `{{ASSISTANT_USER_KEY}}` with the verified user's key (`userKeyOf`, lowercase 24-hex, the author tag of a group memory) (the HMAC and the bank name stay in
+  process-wide resolver that `api/server/services/tenantMcp.js` registers at startup, which also fills `{{VERA_USER_KEY}}` with the verified user's key (`userKeyOf`, lowercase 24-hex, the author tag of a group memory) (the HMAC and the bank name stay in
   `api/`, `packages/api` cannot import them); `processMCPEnv` calls it on the admin-authored template, before custom
   variables and profile fields, so neither can name or smuggle one, and never for a database-sourced or plugin server;
   `hasRuntimeContextPlaceholder` counts the pattern, so a server that carries it is user-scoped (never one shared
@@ -916,7 +916,7 @@ The host half is `docs/multi-user.md`; this is what the head does, and which ups
   rejected: it costs a full initialize per tool call and loses the host session. Without a key or a usable session the identity
   placeholder is empty (the host refuses an unidentified call on a multi-user installation); a bank that cannot be named
   (no id, an id outside `[a-z0-9-]{1,64}` after lowercasing) leaves the placeholder in the URL, which the existing "Runtime
-  URL still contains unresolved MCP placeholders" check refuses, so nothing lands in a bank called `{{ASSISTANT_USER_BANK}}`.
+  URL still contains unresolved MCP placeholders" check refuses, so nothing lands in a bank called `{{VERA_USER_BANK}}`.
   `bankOf` follows `memory-bank.mjs` `bankFor` (spec cross-check): the owner, by email or `ownerUserId`, keeps the bare identity.
 - **Voices.** The picker is `modelSpecs` (a voice is a spec whose `name` is the voice id and `preset.agent_id` its agent).
   `api/server/services/tenantVoices.js`: `/api/config` lists only the voices the role allows, and `tenantVoiceGate`, in the agents
@@ -1026,11 +1026,11 @@ agent of the chat, not the agent a subagent's tool belongs to. So the patch is t
 
 - `api/app/clients/tools/util/handleTools.js` passes the loaded tool's own `agent.id` into the MCP load context (`agentId`); it is the id of the agent the tool was **loaded for**, which for a
   subagent or a handoff is that agent's, not the chat's. `api/server/services/MCP.js` (`createMCPTools`, `createMCPTool`, `createToolInstance`) carries it to `mcpManager.callTool({ agentId })`.
-- `packages/api/src/mcp/MCPManager.ts` puts it in the `tools/call` `params._meta` as `assistant/agentId`, next to `librechat/conversationId`, **for loopback servers only** (the gate is loopback; a remote
+- `packages/api/src/mcp/MCPManager.ts` puts it in the `tools/call` `params._meta` as `vera/agentId`, next to `librechat/conversationId`, **for loopback servers only** (the gate is loopback; a remote
   server is never told which agent runs). It is set from the tool's own context and never from `toolArguments`, so nothing the model writes can reach it (the model's arguments are `params.arguments`; `_meta` is the head's).
   Marked `TENANT-ONLY`.
 - The gate (`src/services/memory-gate/gate.mjs`, `voice-tags.mjs`) reads it only from a call made with the head's key, removes it before forwarding, maps the agent to a voice with the voice -> agent
-  map the agent sync writes (`<state>/agents.json`; the compose install mounts that file into the gate's container, `ASSISTANT_AGENTS_FILE`) and the voice to its tags with the tenant file
+  map the agent sync writes (`<state>/agents.json`; the compose install mounts that file into the gate's container, `VERA_AGENTS_FILE`) and the voice to its tags with the tenant file
   (`voices[].client`). Both files are read again when they change. An agent the map does not know, in a tenant that has a client voice, may read but not write: a refusal, never a guess.
 
 The mapping lives with the gate on purpose: the head's `TENANT_VOICE_AGENTS` env (LOR-920) is written at render time and goes stale for a voice the sync creates after it, which for a skill is
@@ -1335,7 +1335,7 @@ Builder: a person cannot give their own server a `fileLinks`.
   attaches the record to the assistant message like a code-execution output, so the existing file chip (download through
   `/api/files/download/:userId/:file_id`, whose `fileAccess` middleware checks ownership) shows it on desktop and phone with no client
   change. The record carries no text (LOR-912): a record with `text` is drawn as a text block with its whole content, which put a
-  deed's text in the middle of an answer on 2026-11-19 and read as the assistant showing the document for no reason. One user's file is
+  deed's text in the middle of an answer on 2026-11-19 and read as Vera showing the document for no reason. One user's file is
   not found by another.
 - **Fails closed.** A fetch that fails, a file over the cap, a type the file config refuses, an empty body, a storage or database
   failure (the stored bytes are deleted again) or any unexpected error leaves one plain line in place of the link saying the file could
@@ -1740,7 +1740,7 @@ review fixes in `85259eca5`) adds a collection and two writers.
 
 - **The store: a dedicated collection, not the hash-chained `AuditLog`.** `ApprovalDecision`
   (`packages/data-schemas`: `types/`, `schema/`, `models/`, `methods/approvalDecision.ts`) in the
-  head's own Mongo, which lives in the installation's data directory (`ASSISTANT_DATA`) and so survives
+  head's own Mongo, which lives in the installation's data directory (`VERA_DATA`) and so survives
   `restart`, `up -d` and an image rebuild. No TTL index. `AuditLog` was priced first and left: it
   is append-only, so the outcome of the call could not be added to its row, its outcome words
   (`success`, `failure`, `denied`, `pending`) are not the receipts' (`done`, `failed`, `unknown`),
@@ -1800,7 +1800,7 @@ review fixes in `85259eca5`) adds a collection and two writers.
   (all four decisions, the reason cut, no argument or edit text in any serialized row, a store
   that fails), and the `onOutcome` cases of `mcpWriteReceipts.spec.js`.
 - **Proved on a throwaway stack** (the deterministic eval stack, base image
-  `assistant-librechat:v0.8.8-rc3-product.34`, own Mongo): an approve, an edit (the server ran
+  `vera-librechat:v0.8.8-rc3-product.34`, own Mongo): an approve, an edit (the server ran
   the edited arguments), a reject with a reason and a respond each left one row with the right
   decider and `decision`; the approve and the edit settled `done`, the other two ran nothing and
   have no outcome; no row held a title or a reply text; the four rows were still there after
@@ -1879,9 +1879,9 @@ The change (commit `69e14d4ec`) adds a page, one route and one listing method. L
   `client/src/routes/index.tsx` and the menu item in `AccountSettings.tsx`: a dropped one shows as a page that
   does not open or a menu without the entry.
 
-## The memory page: what the assistant remembers (2026-10-07, LOR-575; a person can remove a memory since LOR-1077)
+## The memory page: what Vera remembers (2026-10-07, LOR-575; a person can remove a memory since LOR-1077)
 
-What the assistant remembers could only be read through the Hindsight UI on loopback or by asking it, and LibreChat's own
+What Vera remembers could only be read through the Hindsight UI on loopback or by asking it, and LibreChat's own
 memory feature is off on purpose ("One memory, in Hindsight"). The change (commit `b21eae244`) adds a page, a route and one service.
 Layout and wording are the decision rows of 2026-10-06 and 2026-10-07 (`docs/design/DECISIONS.md`); the brief is
 `docs/design/brief-memory-browser.md`.
@@ -1892,7 +1892,7 @@ Layout and wording are the decision rows of 2026-10-06 and 2026-10-07 (`docs/des
   `memoryBrowserEnabled`, which is true only when both variables below are set, so a client tenant never sees a menu
   item that dead-ends. A person who types `/memory` anyway gets a page that says the deployment has no memory.
 - **Bound to two banks by the deployment, never by the browser.** `TENANT_MEMORY_URL` is the person's own bank URL
-  (`<origin>/v1/default/banks/{{ASSISTANT_USER_BANK}}`), `TENANT_GROUP_MEMORY_URL` the group's fixed one (LOR-638), and `TENANT_MEMORY_API_KEY` the key, both rendered by `render-env` from the
+  (`<origin>/v1/default/banks/{{VERA_USER_BANK}}`), `TENANT_GROUP_MEMORY_URL` the group's fixed one (LOR-638), and `TENANT_MEMORY_API_KEY` the key, both rendered by `render-env` from the
   tenant's memory server (`src/render/render-env.mjs`: the personal memory server's origin and its
   `identity`, the group server's fixed bank, the key being that server's own header credential under a fixed name). Nothing is rendered when
   `features.memory` is off. `GET /api/memory-browser/items` takes `type`, `q`, `offset`, `limit`, `archive`, `tags` and, since LOR-1069,
@@ -2005,7 +2005,7 @@ A person's coding agents (omp, Claude Code, Codex), on this machine or another, 
   entities and themes by the days they were first and last named (Hindsight keeps no count per day). The client draws one canvas on demand
   (`components/MemoryMap`): wheel, pinch, keys and buttons zoom, arrows walk node to node, and every level is also a list (`MapList`), which is the phone's page.
 - **Management** (`routes/memoryBrowser.js`, `services/memoryKeys.js`, behind `requireSection('memory')`, `Cache-Control: no-store`): `GET /api/memory-browser/keys` answers `{ keys, bank, remotePath: "/api/memory/remote" }`, `POST` takes `{ name }` and answers 201 `{ key, token, bank, remotePath }` (the only time the token is seen), `DELETE /keys/:id` (id `^[a-f0-9]{8,32}$`, else 400) answers 204. They call the gate's `/keys/<bank>` with `MEMORY_GATE_KEY` at `TENANT_MEMORY_GATE_URL`; the bank is the session's (`bankFor`), never a parameter. Unset variables are 404 `MEMORY_KEYS_NOT_CONFIGURED`, a failing gate 502 `MEMORY_UNAVAILABLE`, the gate's 400, 404 and 409 (20 keys per bank) pass through. Since LOR-922 nothing in the head's client calls them: the panel "Connect coding agents" (`MemoryBrowser/KeysPanel.tsx`, next to the cleanup panel, `com_memory_keys_*`) is a link to Connections, Machines, and the keys are listed there as memory-only machines (see "Machines: pairing and the relay").
-- **The proxy** (`routes/memoryRemote.js`, mounted at `/api/memory/remote` in `index.js`): relays only `/mcp/<seg>[/]` (normalised to the slash) and `/v1/default/banks/<seg>[/...]`; any other path is 404 and anything but `Authorization: Bearer mk_<64 hex>` is 401, both without contacting the gate, so neither a session nor the head's own gate key can be relayed. No JWT and no session: the key is the credential and the gate checks it, including that the bank is the key's own. Method, query and body pass unchanged; request headers lose hop-by-hop ones, `host`, `cookie`, `x-assistant-identity`, `x-memory-tags` and `x-forwarded-*`; the answer's status, headers (minus hop-by-hop) and body are piped, with 300 s to wait for the gate and 502 `MEMORY_UNAVAILABLE` when it does not answer. It uses `node:http`/`node:https`, not `fetch`, so a stream is real.
+- **The proxy** (`routes/memoryRemote.js`, mounted at `/api/memory/remote` in `index.js`): relays only `/mcp/<seg>[/]` (normalised to the slash) and `/v1/default/banks/<seg>[/...]`; any other path is 404 and anything but `Authorization: Bearer mk_<64 hex>` is 401, both without contacting the gate, so neither a session nor the head's own gate key can be relayed. No JWT and no session: the key is the credential and the gate checks it, including that the bank is the key's own. Method, query and body pass unchanged; request headers lose hop-by-hop ones, `host`, `cookie`, `x-vera-identity`, `x-memory-tags` and `x-forwarded-*`; the answer's status, headers (minus hop-by-hop) and body are piped, with 300 s to wait for the gate and 502 `MEMORY_UNAVAILABLE` when it does not answer. It uses `node:http`/`node:https`, not `fetch`, so a stream is real.
 - **Why before the body parsers**: `express.json` would consume or reject the raw bodies the proxy must pipe, and the compression middleware would buffer an event stream (the MCP transport's SSE) that has to flow event by event. It is mounted ahead of both.
 - **Tests**: `routes/__tests__/memoryKeys.spec.js`, `memoryRemote.spec.js` (a real gate on a loopback port, including an SSE answer), 
 
@@ -2017,9 +2017,9 @@ A **machine** is a computer where a person's coding agents run, connected to the
 - **Session routes** (`/api/machines`, `routes/machines.js`, behind `requireJwtAuth` and `requireSection('connections')`, `Cache-Control: no-store`): `GET /` lists the person's machines then their memory keys as memory-only machines (`memory-<gate key id>`, `memoryOnly: true`, `receives: { memory: true, skills: false, rules: false }`, `lastSeenAt` the key's last use; `memoryKeysAvailable: false` when the gate did not answer); `PATCH /:id` `{ name }` renames; `DELETE /:id` removes (a memory-only one is revoked at the gate, `keysRequest`); `POST /tickets` `{ name, receives?, replaces? }` makes a pairing ticket; `GET /requests` lists the requests waiting for the person with their code; `POST /requests/:id/approve|refuse`. The person is always the session's: another person's machine, ticket or request is a 404 with the same answer as one that does not exist.
 - **Pairing** (`MachinePairing`, one row per ticket for its whole story, with only hashes of the ticket and of the poll token): a ticket (`vt_` and 64 hex, answered once) lasts ten minutes, is single use and at most three per person are open at a time (open tickets and requests still waiting; a fourth is 409 `TOO_MANY_TICKETS`; the count is taken after the insert, so two racing calls cannot both pass). `POST /api/machines/remote/pair` `{ ticket, hostname, os, agents }` spends the ticket with one atomic update (`open` to `requested`) and answers `{ code, pollToken }`: the code is 8 characters of an alphabet without I, L, O, 0 and 1, shown `XXXX-XXXX`, unique among the person's waiting requests; an unknown, spent, burned or expired ticket is one answer (404 `TICKET_INVALID`). A request waits ten minutes. The person approves or refuses it by its id in the list (`requested` to `approved` or `refused`, atomic and bound to the session's person, so another person's session finds nothing). `POST /api/machines/remote/pair/poll` `{ pollToken }` answers `{ status: 'pending' | 'refused' | 'expired' }`, or, to the one poll that moves the row from `approved` to `collected` within ten minutes of the approval, `{ status: 'approved', key, machineId, receives, base }` (`receives` is what the person ticked, which the client reads to know what to set up) (`base` is `DOMAIN_CLIENT`, else the request's own origin, plus `/api/machines/remote`). The key is made in that poll and is nowhere afterwards; a poll with an unknown, collected or too late token is `expired`. A refused or expired request burns the ticket (state `refused` or `burned`; a ticket makes one request, ever). With `replaces: 'memory-<id>'` (a memory-only machine, checked at the gate) the new key revokes that memory key once handed over. Rows are removed two hours after the ticket was made (TTL index).
 - **Rate limits** (`machinePairLimiters.js`): the two machine calls with no session are limited by address and by the secret they carry (ticket: 5 in ten minutes; pair: 20 per address; poll token: 400, poll address: 600), through the same limiter cache as the login's.
-- **The relay** (`routes/machinesRemote.js`, mounted at `/api/machines/remote` in `index.js` before the body parsers, as `/api/memory/remote` is, because bodies are piped and answers may be event streams): accepts only `Authorization: Bearer vm_<64 hex>`, looks the hash up (the same write stamps `lastSeenAt`), loads the person, and relays an explicit list: `memory/mcp[/<anything>]/` and `memory/v1/default/banks/<anything>[/...]` to the memory gate as the head (`TENANT_MEMORY_GATE_URL`, `Bearer MEMORY_GATE_KEY`, the **person's bank filled by the head** whatever bank segment the client wrote, `X-Memory-Tags: machine:<id>`); `skills/v1/library/...` to the skills service (`TENANT_SKILLS_URL`, `Bearer SKILLS_API_KEY`) for the library's own routes only (`skills`, `skills/<name>[/edit]`, `history`, `undo`, `rules[/<file>]`, the machine's own `machines/<its id>/notes`, `proposals[/<id>]`; the query keeps `name`, `limit` and `state`), with the person's signed identity (audience `skills`), `x-assistant-machine: <id>` and `x-assistant-agent: <name>` from the client's header of that name when it is `^[a-z0-9-]{1,32}$`, else `unknown`; and `skills/bundle` and `skills/mcp` (LOR-923, "Machines: the client"), and `POST status` `{ clientVersion, lastSyncAt, agents }`, which the client sends after a sync (a time in the future is now). Any other path or method is 404, before the key is looked at; no key, a malformed key, an unknown or removed one is 401 (`MACHINE_KEY_REQUIRED`, `MACHINE_KEY_INVALID`), and a path the machine was not given (`receives`: memory for memory, rules for rules and proposals, skills for the rest) is 403 `NOT_RECEIVED`. The upstream request is built from scratch: only `content-type`, `content-length`, `accept`, `mcp-session-id`, `mcp-protocol-version` and `last-event-id` of the caller's travel, so a cookie, an `authorization`, an `x-assistant-*` or `x-memory-tags` header of the caller never reaches an upstream, and neither does `x-forwarded-*`. This is also what keeps a caller from naming a machine to the skills service: only this relay sets `x-assistant-machine`, after the key named that machine.
+- **The relay** (`routes/machinesRemote.js`, mounted at `/api/machines/remote` in `index.js` before the body parsers, as `/api/memory/remote` is, because bodies are piped and answers may be event streams): accepts only `Authorization: Bearer vm_<64 hex>`, looks the hash up (the same write stamps `lastSeenAt`), loads the person, and relays an explicit list: `memory/mcp[/<anything>]/` and `memory/v1/default/banks/<anything>[/...]` to the memory gate as the head (`TENANT_MEMORY_GATE_URL`, `Bearer MEMORY_GATE_KEY`, the **person's bank filled by the head** whatever bank segment the client wrote, `X-Memory-Tags: machine:<id>`); `skills/v1/library/...` to the skills service (`TENANT_SKILLS_URL`, `Bearer SKILLS_API_KEY`) for the library's own routes only (`skills`, `skills/<name>[/edit]`, `history`, `undo`, `rules[/<file>]`, the machine's own `machines/<its id>/notes`, `proposals[/<id>]`; the query keeps `name`, `limit` and `state`), with the person's signed identity (audience `skills`), `x-vera-machine: <id>` and `x-vera-agent: <name>` from the client's header of that name when it is `^[a-z0-9-]{1,32}$`, else `unknown`; and `skills/bundle` and `skills/mcp` (LOR-923, "Machines: the client"), and `POST status` `{ clientVersion, lastSyncAt, agents }`, which the client sends after a sync (a time in the future is now). Any other path or method is 404, before the key is looked at; no key, a malformed key, an unknown or removed one is 401 (`MACHINE_KEY_REQUIRED`, `MACHINE_KEY_INVALID`), and a path the machine was not given (`receives`: memory for memory, rules for rules and proposals, skills for the rest) is 403 `NOT_RECEIVED`. The upstream request is built from scratch: only `content-type`, `content-length`, `accept`, `mcp-session-id`, `mcp-protocol-version` and `last-event-id` of the caller's travel, so a cookie, an `authorization`, an `x-vera-*` or `x-memory-tags` header of the caller never reaches an upstream, and neither does `x-forwarded-*`. This is also what keeps a caller from naming a machine to the skills service: only this relay sets `x-vera-machine`, after the key named that machine.
 - **What the relay also checks** (review of the first version): the person's **sections**, on every request, with `canSee` of `services/tenantAccess.js` (403 `SECTION_NOT_GRANTED` with the section name: `memory` for the memory paths, `skills` for every library path, the rules and the notes included, and for `skills/bundle` and `skills/mcp`, which serve skills and rules and so need either), so taking a section away stops keys that already work, and a ticket cannot ask for what the person cannot see (403 the same way; a ticket that does not say what it receives gets what they see, and is refused only when that is nothing). **Open streams** are asked again every 30 s (`options.recheckMs`): when the machine's row is gone or the person lost the section, both sides of the relay are closed (a revoked key counts as gone). **Bodies** are capped before anything is forwarded: 1,000,000 bytes for the skills service (the bundle and the MCP path too) and 10 MiB for the gate (their own limits), by `content-length` and by counting what arrives (413 `BODY_TOO_LARGE`, the upstream request aborted). **The library history** of a machine that does not receive the rules is read by the relay and returned without the commits of the always-on text (`rules(...)` subjects, the ops `rules`, `notes`, `propose`, `approve`, `refuse`). **Reserved ids**: `remote` is never a machine id (`/api/machines/remote` is the relay, mounted first, so a machine of that id could not be renamed or removed); a name that makes it gets `remote-m`. A ticket with `replaces` is 502 `MEMORY_UNAVAILABLE` when the gate does not answer.
-- **The person's browsers from a machine (LOR-932, tenant-only)**: the relay also serves `GET /api/machines/remote/browser` (the machine's person's profiles, `{ profiles: [{ name, purpose, state }] }`, `state` `running`, `off` or `handoff`) and, for one of them, Chrome's DevTools endpoints under `/api/machines/remote/browser/<profile>/`: `json/version`, `json`, `json/list`, `json/new?<url>`, `json/close/<id>`, `json/activate/<id>` (GET, PUT or POST) and the WebSocket doors `devtools/browser/<id>` and `devtools/page/<id>`; any other path is a 404 before the key is looked at. Only a machine key (`Bearer vm_...`) is accepted: no session, no cookie. Each call checks, in this order, the key (401 `MACHINE_KEY_REQUIRED` or `MACHINE_KEY_INVALID`, a revoked key included), `browser.use` of the person (403 `BROWSER_NOT_GRANTED`, `can` of `tenantAccess.js`), and that the profile is one of the person's: the list is what the live service (`TENANT_BROWSER_LIVE_URL`) sends the person's own signed identity, the same one the head's browser panel draws, so a profile of another person answers 404 like one that does not exist. The call then goes to the broker (`TENANT_BROWSER_BROKER_URL`, loopback) as `/raw/<profile>/...` with `x-browser-gate-key` (`BROWSER_GATE_KEY`), the person's signed identity (audience `escalation`) and `x-assistant-machine: <machine id>` for the broker's audit line; the machine key never travels. JSON answers are buffered (30 s, 8 MB) and their `webSocketDebuggerUrl` and `devtoolsFrontendUrl` are rewritten to the head's public address (`DOMAIN_CLIENT` else the request's own) plus `/api/machines/remote/browser/<profile>`, with `ws`/`wss` to match; a tab's own `url` is left alone. A WebSocket upgrade (`attachBrowserUpgrade(server)` in `index.js`, beside the screen's) is joined to the broker's byte for byte once accepted, so no frame is read or capped, and it ends when the machine is removed or the person loses `browser.use` (rechecked every 30 s). Unset `TENANT_BROWSER_LIVE_URL`, `TENANT_BROWSER_BROKER_URL` or `BROWSER_GATE_KEY` is a 404 `BROWSER_NOT_CONFIGURED`; an unreachable service a 502 `BROWSER_UNAVAILABLE`. **A handoff (LOR-946)**: `/api/machines/remote/browser/<profile>/handoff` lets the machine's coding agent ask the person to take that profile's screen, with the same key, `browser.use` and own-profile checks in the same order (a profile of another person is a 404 like one that does not exist; a name the host's registry has but dispatch's `/handoff/<profile>` does not take, uppercase or `_`, is a 400 `INVALID_HANDOFF`). `POST { reason, page?, timeoutMin? }` (`reason` one line of up to 500 characters, `page` an http(s) URL, `timeoutMin` 1 to 60) calls `request_handoff` on dispatch's `/handoff/<profile>` through `TenantDispatchClient.machineHandoff`: the same `DISPATCH_HEAD_URL` origin and `DISPATCH_API_KEY` bearer the task panel uses, the person's identity signed for audience `dispatch` and `x-assistant-machine: <machine id>`, which dispatch reads on that surface alone. It answers 200 `{ granted: true, deadline }` or 200 `{ granted: false, reason }` in the service's own words (one handoff at a time on the box, the panel off, the profile not theirs); a malformed body is a 400 `INVALID_HANDOFF` with the reason, an unreachable dispatch a 502 and an unsignable person a 503 `HANDOFF_UNAVAILABLE`. `GET` says whether the person's handoff on the profile is still open: `{ open, heldBy, deadline, now }`, from the escalation service's `/head/screen/status` (`TenantEscalationClient.screenStatus`, which reads the handoff record itself, not the profile's laggy `state`), `heldBy` `machine` for one a machine's agent asked for, and `now` the head's own clock so the client tells an expiry from an answer without trusting its own. `DELETE` calls `end_handoff` as the same machine: `{ closed: true }` or `{ closed: false, reason }`. The gate is created with the person's user id and is not silent: it is pushed to their devices like any handoff. Any other method on that path is a 404.
+- **The person's browsers from a machine (LOR-932, tenant-only)**: the relay also serves `GET /api/machines/remote/browser` (the machine's person's profiles, `{ profiles: [{ name, purpose, state }] }`, `state` `running`, `off` or `handoff`) and, for one of them, Chrome's DevTools endpoints under `/api/machines/remote/browser/<profile>/`: `json/version`, `json`, `json/list`, `json/new?<url>`, `json/close/<id>`, `json/activate/<id>` (GET, PUT or POST) and the WebSocket doors `devtools/browser/<id>` and `devtools/page/<id>`; any other path is a 404 before the key is looked at. Only a machine key (`Bearer vm_...`) is accepted: no session, no cookie. Each call checks, in this order, the key (401 `MACHINE_KEY_REQUIRED` or `MACHINE_KEY_INVALID`, a revoked key included), `browser.use` of the person (403 `BROWSER_NOT_GRANTED`, `can` of `tenantAccess.js`), and that the profile is one of the person's: the list is what the live service (`TENANT_BROWSER_LIVE_URL`) sends the person's own signed identity, the same one the head's browser panel draws, so a profile of another person answers 404 like one that does not exist. The call then goes to the broker (`TENANT_BROWSER_BROKER_URL`, loopback) as `/raw/<profile>/...` with `x-browser-gate-key` (`BROWSER_GATE_KEY`), the person's signed identity (audience `escalation`) and `x-vera-machine: <machine id>` for the broker's audit line; the machine key never travels. JSON answers are buffered (30 s, 8 MB) and their `webSocketDebuggerUrl` and `devtoolsFrontendUrl` are rewritten to the head's public address (`DOMAIN_CLIENT` else the request's own) plus `/api/machines/remote/browser/<profile>`, with `ws`/`wss` to match; a tab's own `url` is left alone. A WebSocket upgrade (`attachBrowserUpgrade(server)` in `index.js`, beside the screen's) is joined to the broker's byte for byte once accepted, so no frame is read or capped, and it ends when the machine is removed or the person loses `browser.use` (rechecked every 30 s). Unset `TENANT_BROWSER_LIVE_URL`, `TENANT_BROWSER_BROKER_URL` or `BROWSER_GATE_KEY` is a 404 `BROWSER_NOT_CONFIGURED`; an unreachable service a 502 `BROWSER_UNAVAILABLE`. **A handoff (LOR-946)**: `/api/machines/remote/browser/<profile>/handoff` lets the machine's coding agent ask the person to take that profile's screen, with the same key, `browser.use` and own-profile checks in the same order (a profile of another person is a 404 like one that does not exist; a name the host's registry has but dispatch's `/handoff/<profile>` does not take, uppercase or `_`, is a 400 `INVALID_HANDOFF`). `POST { reason, page?, timeoutMin? }` (`reason` one line of up to 500 characters, `page` an http(s) URL, `timeoutMin` 1 to 60) calls `request_handoff` on dispatch's `/handoff/<profile>` through `TenantDispatchClient.machineHandoff`: the same `DISPATCH_HEAD_URL` origin and `DISPATCH_API_KEY` bearer the task panel uses, the person's identity signed for audience `dispatch` and `x-vera-machine: <machine id>`, which dispatch reads on that surface alone. It answers 200 `{ granted: true, deadline }` or 200 `{ granted: false, reason }` in the service's own words (one handoff at a time on the box, the panel off, the profile not theirs); a malformed body is a 400 `INVALID_HANDOFF` with the reason, an unreachable dispatch a 502 and an unsignable person a 503 `HANDOFF_UNAVAILABLE`. `GET` says whether the person's handoff on the profile is still open: `{ open, heldBy, deadline, now }`, from the escalation service's `/head/screen/status` (`TenantEscalationClient.screenStatus`, which reads the handoff record itself, not the profile's laggy `state`), `heldBy` `machine` for one a machine's agent asked for, and `now` the head's own clock so the client tells an expiry from an answer without trusting its own. `DELETE` calls `end_handoff` as the same machine: `{ closed: true }` or `{ closed: false, reason }`. The gate is created with the person's user id and is not silent: it is pushed to their devices like any handoff. Any other method on that path is a 404.
 - **Memory keys**: the memory page and `/api/memory/remote` are unchanged on the head's side; the gate's keys keep working there and are listed as memory-only machines. Removing the gate's key store, `/api/memory-browser/keys` and `/api/memory/remote` comes when every key has been completed or removed (clean cutover, a later card). `routes/memoryRemote.js` and the relay share `services/relayPipe.js`.
 - **The Machines tab and the wizard (LOR-922)**: `client/src/components/Connections/machines/` and the tab bar `Connections/ConnectionsTabs.tsx`, from `GET /api/machines` (`api.ts`; the list is read once for the tab's count and every 30 s while the tab is open). The table (`MachinesTab`, `MachineRow`, the shared `Grid` with a `machines` column template) has Machine (the system and the day it was connected), Status (colour, icon and words, from `model.ts`'s `machineState`: **in sync** when it synced within the day and every agent it found has what the machine should receive; **needs attention** when one lacks something; **stopped** after a day without a sync; **not synced yet** for a machine that has not reported; **memory only** for a gate key), Agents as two-letter chips beside the agent's name, Receives, and Details, which opens a row with what is configured per agent, what it receives, the last sync and last seen, the client version, Rename (inline, the id never changes) and Disconnect (after a confirm; the key is revoked at once, a memory-only one at the gate). A memory-only row offers "Complete the connection", which opens the wizard with the key's name and a ticket carrying `replaces`. With no machine the tab is one sentence and the button. The wizard (`ConnectMachineWizard`, in the shared `TenantSettings/Wizard` frame, in the page and not a dialog, opened by `?tab=machines&connect=new|<memory-only id>`) has four steps: **name** and what it receives (three boxes, all on, one line of help each; a box the role cannot see, `memory` for `sees('memory')` and `skills` and `rules` for `sees('skills')`, is not offered and is sent as false); **command**, `sh -c "$(curl -fsSL <origin>/connect.sh)" -- <ticket>` from `POST /api/machines/tickets` (which answers the ticket and its `ticketId`, the id of its pairing row; each row of `GET /api/machines/requests` carries the `ticketId` of the ticket that spent it), with Copy, "Read the script" (a link to `<origin>/connect.sh`), the time the ticket expires (a timer set for that instant; once past, the step says so and offers a new command, which makes a new ticket), and a closed section of manual blocks per agent (`manual.ts`: the memory through `<origin>/api/machines/remote/memory`, the skills tree and the rules import, only for what was ticked; the key is a `<key>` placeholder, never a value); **approve**, which polls `GET /api/machines/requests` every two seconds (the brand mark while it waits, never a skeleton), picks the request whose `ticketId` is the ticket's (a name, which two tickets may share, is never how it knows), and shows its code large with Approve and "It is not mine" (`/approve`, `/refuse`; a request that vanishes after it was seen, or an approval that finds it gone, says it expired and offers a new command); **result**, which polls `GET /api/machines` every two seconds for the machine that is new since the wizard opened (its ids are frozen by `MachineWizardHost`) and has reported (`lastSyncAt`), shows what it set up per agent, and after 60 seconds without a report says the machine will show its agents after its first sync. The ticket lives in the wizard's state, not in the address: a reload starts over. The key never reaches the page at any step. Specs: `Connections/__tests__/machines.tab.test.tsx` (the tabs and the address, the row states, details, rename, disconnect, the empty and refused states), `machines.wizard.test.tsx` (the four steps against mocked routes, including an expired ticket, a refused request, a vanished request, two requests of one name and the 60-second wait), `machines.model.test.ts`, and 
 - **The standing approvals and the lease card (LOR-1151)**: `Connections/access/ApprovalsBlock.tsx` lists the standing approvals at the top of the Access tab (`GET /api/tenant/settings/lease-approvals`, withdrawn with `POST .../:id/withdraw` after one confirm), and `Chat/Asks/LeaseFacts.tsx` is what `GateAsk` draws for a question that carries `lease` (key, host or repository, who asks, "Consenti una volta / per 30 giorni / Nega"), from `GET /api/tenant/asks`.
@@ -2110,15 +2110,15 @@ the client of the version the installation runs, from no checkout.
   `worker` skills (`origin: product`), the three rules files and this machine's own notes, each only when the machine receives skills or rules. `revision` is
   the first 12 characters of the SHA-256 of that content (the name of the tree the client writes), `library` is the head commit of the person's library (the newest entry
   of `GET /v1/library/history`), which the client reports in its status as `revision`, and the ETag covers both: a change anywhere in the library is a new answer with the
-  new head (the tree is not rewritten when its content did not change), and nothing changed is a 304. The machine comes from `x-assistant-machine` and what it receives from
-  `x-assistant-receives`, both set by the relay after the key was checked, so a request cannot ask for another machine's or person's view. The relay forwards
+  new head (the tree is not rewritten when its content did not change), and nothing changed is a 304. The machine comes from `x-vera-machine` and what it receives from
+  `x-vera-receives`, both set by the relay after the key was checked, so a request cannot ask for another machine's or person's view. The relay forwards
   the caller's `if-none-match` for this path only. A vendored library skill (`origin: vendored:<source>`, LOR-921) is in it like any
   `agents: true` skill, and so is a team skill marked "Also for coding agents" (`metadata.agents: true` in its file, `agents` in the team routes' PUT body, off by default; origin `team`, counted
   as `team` in the status). A name is in a bundle once, in the head's own order: the product's skill, then the team's, then the person's; the one dropped is listed in the bundle's `skipped`
   (`{ name, origin, reason }`) and the client says so.
 - **The MCP server** (`POST /api/machines/remote/skills/mcp`, `/v1/library/mcp`, `src/services/skills/library-mcp.mjs`): `skills` (it was `vera-skills`) with `list_skills`,
   `get_skill`, `write_skill` (with `files`, the skill's whole folder besides SKILL.md, as the run tools take it; the relay and the service take a body of up to 6,000,000 bytes on the skills paths for it), `edit_skill`, `delete_skill`, `skill_history` and `propose_rule_change` (a machine may target its own `machines/<its id>/notes.md` and the rules files, never another machine's notes; the library refuses it for the HTTP route too), each the library's own function as the machine's agent
-  (`x-assistant-agent`), so the lint, the daily budget and the rule that an agent proposes changes to the always-on text are the library's. A refusal answers
+  (`x-vera-agent`), so the lint, the daily budget and the rule that an agent proposes changes to the always-on text are the library's. A refusal answers
   with the lint's reasons. Stateless. A write says it reaches the machine at the next sync: the server cannot start a sync on the machine.
 - **`vera install`** (run by connect, safe to run again) configures each agent found and writes every change into `~/.local/share/vera/manifest.json` with the exact
   text it added: omp (`skills.customDirectories`, the `@~/.local/share/vera/current/rules.md` import in `AGENTS.md` inside `<!-- vera:begin -->` ... `<!-- vera:end -->`,
@@ -2199,7 +2199,7 @@ route is unchanged. Tests: `browserSessions.test.ts` (per-tab frames and steps, 
 
 - **The route.** `GET /api/browser-frames/:id` (`routes/browserFrames.js`, `services/browserFrames.js`), behind
   `requireJwtAuth`, mounted in `api/server/index.js` and `routes/index.js`. The id is checked against `^[0-9a-f]{32}$` before a
-  path is built from it. The one file read is `<BROWSER_FRAME_DIR or /tmp/assistant-browser-frames>/<id>.jpg|png`, opened with
+  path is built from it. The one file read is `<BROWSER_FRAME_DIR or /tmp/vera-browser-frames>/<id>.jpg|png`, opened with
   `O_NOFOLLOW` and refused unless: the directory is a real directory this process owns and no one else can open (0700), the
   file is a regular file this process owns with no group or other bits, between 1 byte and 2 MiB, no older than 15 minutes
   (an older one is unlinked on the way out), a JPEG or a PNG **by its first bytes**, and named with the extension its bytes
@@ -2307,10 +2307,10 @@ route is unchanged. Tests: `browserSessions.test.ts` (per-tab frames and steps, 
   escalation service. The first render of the card is the integrator's check.
 - **Proved on a throwaway stack, for the 2026-10-07 card** (the route and the shim line are what this proved; the live card of 2026-10-14 has unit tests only, see below) (own Mongo, compose project `lor533proof`, the base image built from the patch commit, the
   model played by aimock, `api` on host networking at loopback port 3095 so it reaches a real headless Chrome 154 on the box,
-  the real browser shim from the assistant branch in front of the real `chrome-devtools-mcp` 1.9.0, a stand-in for the
+  the real browser shim from Vera branch in front of the real `chrome-devtools-mcp` 1.9.0, a stand-in for the
   escalation service and the broker on loopback, a local page of a restaurant, one login through the real form): a turn with
   `navigate_page` and `press_key` stored `frame: <id>` as the last line of both tool outputs; the files were 0600 in a 0700
-  `/tmp/assistant-browser-frames` owned by `node`; the route answered 200 `image/jpeg` with `no-store` and the expiry header,
+  `/tmp/vera-browser-frames` owned by `node`; the route answered 200 `image/jpeg` with `no-store` and the expiry header,
   401 without a session, and 404 for a traversal, an upper-case and a short id. A page that said "Just a moment... Verify you
   are human" (a result the result-text detector does not flag) and a turn with the control service saying a handoff was open
   each produced no frame line, no file and no card; a frame file deleted under a stored message gave a 404 and no card, with the
@@ -2618,7 +2618,7 @@ the routes answer 404 without it.
   `client/src/components/PublishedArtifacts` (not `Artifacts`, which is upstream's own code-artifact panel). The entry
   shows only where `/api/config` says `artifactsEnabled`, true when `TENANT_ARTIFACTS_DIR` is set.
 - **What reaches the head.** `render` bind-mounts the artifacts directory read-only at `/artifacts`
-  (`ASSISTANT_ARTIFACTS` in `compose.env`) and writes `TENANT_ARTIFACTS_DIR=/artifacts` plus
+  (`VERA_ARTIFACTS` in `compose.env`) and writes `TENANT_ARTIFACTS_DIR=/artifacts` plus
   `TENANT_ARTIFACTS_RETENTION_DAYS` and `TENANT_ARTIFACTS_NOTICE_DAYS` into `librechat.env`. Nothing in the head
   writes there. Since LOR-649 it also writes `TENANT_ARTIFACTS_URL` (the artifacts service's loopback address, the
   api container runs on the host network) and `ARTIFACTS_API_KEY` (`secrets.env`: the service's one bearer, in the head's
@@ -2743,7 +2743,7 @@ the routes answer 404 without it.
   `POST /api/artifacts/items/:slug/answers` (`{ answers, locale }`) and `POST /api/artifacts/items/:slug/postback`. Each goes to the
   artifacts service as the signed-in person (`services/publishedArtifactAnswers.js`: the head's key and, with several users, their
   signed identity, so an artifact that is not theirs is the same 404 as one that does not exist) and, once every question is answered (or, when only optional ones are left, the person presses "Send answers", which is the `postback` route),
-  the head posts the answers into the artifact's conversation **in process**, as the assistant: `postNote` of `routes/tenant.js` (the inbox
+  the head posts the answers into the artifact's conversation **in process**, as Vera: `postNote` of `routes/tenant.js` (the inbox
   route's own writer, factored out of it, with `once`), under the session's user id, so only into one of their own conversations. The
   message id is derived from the artifact, which makes a retry write nothing twice; the service then records the post
   (`POST /artifacts/<slug>/posted`). A post that cannot be made (`gone`, `failed`, no conversation named) never undoes the answers: the
@@ -2796,7 +2796,7 @@ screen draws nothing.
 **The screen.** `client/src/components/Chat/Landing.tsx` no longer draws the voice's description (`entity.description`, a model spec's description, the
 conversation's `greeting`) or, since LOR-973, the voice's contact line (`AgentContact`) on the new chat screen; only the temporary chat keeps its own line. `Chat/Input/ConversationStarters.tsx` is now the
 quick prompts, mounted by `Landing` under the greeting (it used to sit above the composer in `ChatView` and read the agent's, the model spec's or the
-assistant's fixed `conversation_starters`: those are no longer read). Since LOR-973 it draws a grid of cards, two columns from the `sm` width and one below it (one
+Vera's fixed `conversation_starters`: those are no longer read). Since LOR-973 it draws a grid of cards, two columns from the `sm` width and one below it (one
 card alone is a single narrow column, an odd last card spans both), each with up to two lines of text and a meta line: an icon and the kind (`Follow-up`, `Related`,
 `Waiting`) and the conversation, run or schedule it comes from (`origin`); a tenant's fixed prompt has no meta line. **A tap never sends**: `useSubmitMessage` is not
 imported. A follow-up with a `conversationId` writes its words into that conversation's draft (`setDraft`, after any draft already there) and navigates to `/c/<id>`,
@@ -2824,7 +2824,7 @@ and logs it.
 **The digest** (`digest.js`), bounded and built before any model call: the titles of the last 30 days of conversations with the person's **root voice**
 (`startVoice`, so a client voice's conversations and schedules are never read), grouped, newest first, at most 15, each with the newest conversation of its title and
 when it last moved (`ref` and `at`, which the model is not shown). The newest 8 of the last 14 days also carry where they stand (LOR-973, the owner's choice): the
-person's first request in that conversation (`asked`, 240 characters) and the end of the assistant's last reply that is not an error (`ended`, its last 400
+person's first request in that conversation (`asked`, 240 characters) and the end of Vera's last reply that is not an error (`ended`, its last 400
 characters, the text parts of an agent's `content` only, never its thinking or tool calls), two indexed reads of `messages` per conversation, each with the person's
 id; no other message is read, and a text carrying `[REDACTED:...]` is left out whole. At most 5 open runs (dispatch, the person's signed identity);
 at most 5 schedules that failed, stopped or are due within a day; at most 20 items of the person's own memory bank (`memoryBrowser.listMemoryForDigest`: the same
@@ -2866,7 +2866,7 @@ on the owner's real pairs, the follow-up that moved on, the tenant fallback, the
   entries (Settings, Insights) only on the server's answers, so a member's list is the common one.
 - `client/src/components/TenantSettings/`: the guided areas (LOR-681, LOR-682): a list of areas, one file per area in
   `areas/`, forms that pick from known sets instead of typing codes, step-by-step dialogs for adding a connector, a person, a
-  role or a browser and for importing a cookie export, an "Advanced" fold per area drawn from the served schema (`x-assistant`
+  role or a browser and for importing a cookie export, an "Advanced" fold per area drawn from the served schema (`x-vera`
   label, help, `editable`); edits are staged and saved as one change with the revision the page loaded; a credential's value
   is typed in a password field, sent once and cleared before the request settles; a cookie file is read in the page, sent
   once to the service and dropped when the call settles; a job's status is polled and tolerates the restart a render causes.
@@ -2928,8 +2928,8 @@ on the owner's real pairs, the follow-up that moved on, the tenant fallback, the
   (`docs/servers/settings.md`, "The GitHub app"). Both are round trips through github.com, so `api/server/routes/tenantGithub.js` owns what the
   browser does, at `/api/tenant/github`, and the Settings service decides everything else. `POST /app/start` and `POST /user/start` (behind
   `requireJwtAuth`, as the signed-in person) ask the service for the manifest or the sign-in address plus a single-use state and binding, keep the
-  binding in an `HttpOnly`, `SameSite=Lax` cookie of that path (ten minutes, `Secure` behind https; `assistant_gh_app`, `assistant_gh_user`, and
-  `assistant_gh_user_to`, which only says where the person started) and answer `{ action, manifest }` or `{ url }`: never the binding or the state.
+  binding in an `HttpOnly`, `SameSite=Lax` cookie of that path (ten minutes, `Secure` behind https; `vera_gh_app`, `vera_gh_user`, and
+  `vera_gh_user_to`, which only says where the person started) and answer `{ action, manifest }` or `{ url }`: never the binding or the state.
   The three GETs GitHub sends the browser to (`/app/callback`, `/user/callback`, `/installed`) take no session, because the person is the one the
   service recorded with the state: `/app/callback` and `/user/callback` send `{ code, state, binding: <cookie> }` to the service with the bearer
   and no identity header, clear the cookies and answer a 302 into the head, `/settings?area=connections&tab=repositories&github=app|connected|installed` or, for
@@ -3067,7 +3067,7 @@ says so in its header comment, nothing goes upstream) and is one module, `packag
   subscription provider (validation refuses it), so none is wired.
 - **The error text.** One text, `SUBSCRIPTION_ACCOUNT_MESSAGE`: "This model runs on a Claude or ChatGPT subscription, and no usable
   account is given to you for it. Open Settings, Models and accounts, to connect or reconnect your own account, or ask an administrator to give
-  you one, then send the message again." It replaces: a missing session user (or an id the head does not sign identities for), no `ASSISTANT_IDENTITY_KEY` (shorter
+  you one, then send the message again." It replaces: a missing session user (or an id the head does not sign identities for), no `VERA_IDENTITY_KEY` (shorter
   than 32 characters), a body of a subscription-only endpoint whose model cannot be read (all three **before** anything is sent), and the proxy's
   `unknown provider for model` (the person has no account for the service) and `auth_unavailable` (their account is expired, revoked or
   cooling down). It is returned as a `400` in both providers' error shapes (`{ type: 'error', message, error: { type, code:
@@ -3087,8 +3087,8 @@ says so in its header comment, nothing goes upstream) and is one module, `packag
   endpoint of a subscription provider must not set `models.fetch`.
 - **The pool (LOR-722).** Since 2026-10-26 the prefix is an account's, not a person's. The head does not compute one: `subscriptionFetch`
   asks the Settings service at every call, `accountPrefixes({ service, uid, email, model, account })` (`GET <TENANT_SETTINGS_URL>/v1/accounts/route?service=&model=&account=`, `model` the request's unprefixed model, `account` the one the person picked, read from `user.subscriptionAccount` only when it matches the credential-name charset,
-  bearer `TENANT_SETTINGS_API_KEY`, the signed identity `x-assistant-identity` of audience `settings` built from the session's id and
-  email with `ASSISTANT_IDENTITY_KEY`, byte for byte `tenantIdentity.js`), and gets `{ accounts: [{ id, prefix }] }` in the order to try
+  bearer `TENANT_SETTINGS_API_KEY`, the signed identity `x-vera-identity` of audience `settings` built from the session's id and
+  email with `VERA_IDENTITY_KEY`, byte for byte `tenantIdentity.js`), and gets `{ accounts: [{ id, prefix }] }` in the order to try
   (the account with the most room first). `service` is `claude` or `codex`, from the provider map entry of the model (`service`), never
   from the request. The request goes with the first prefix; a `429`, `401`, `403` or the proxy's "no account" answer sends the same request
   again with the next account's prefix (at most eight), and the last answer, scrubbed of its prefix, is the person's. No answer from the

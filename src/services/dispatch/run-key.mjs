@@ -9,7 +9,7 @@
 // The route compares it in constant time; the route also refuses a run that is no longer live, which is what makes the key useless after the run ends.
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-const DERIVATION = "assistant/dispatch/run-key/v1";
+const DERIVATION = "vera/dispatch/run-key/v1";
 
 /** @param {string} bearer the dispatch bearer @param {{ identifier: string, runId: string }} run */
 export function runKeyFor(bearer, { identifier, runId }) {
@@ -27,7 +27,7 @@ export function runKeyMatches(bearer, run, presented) {
 
 // LOR-1170: the key a run's EGRESS PROXY (the sidecar the supervisor starts beside the agent's container) asks the run's channel with. It names the same run, under a derivation of its own, so the agent's own key
 // does not open what the proxy's does: the broker lends an injected key only to the proxy, and the proxy's key is in the sidecar's environment and in the supervisor's, never the agent's.
-const EGRESS_DERIVATION = "assistant/dispatch/run-key/egress/v1";
+const EGRESS_DERIVATION = "vera/dispatch/run-key/egress/v1";
 
 /** @param {string} bearer the dispatch bearer @param {{ identifier: string, runId: string }} run */
 export function egressKeyFor(bearer, { identifier, runId }) {

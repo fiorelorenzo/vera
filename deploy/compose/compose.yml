@@ -14,7 +14,7 @@
 #   failed-connection log line, matching `SEARCH=false` in its own env (render-env.mjs,
 #   LOR-397).
 # - rag_api + vectordb: LibreChat's own file RAG, a second Postgres and a second embedder next
-#   to Hindsight's. The memory layer of this assistant is Hindsight (LOR-164), reached over MCP,
+#   to Hindsight's. The memory layer of Vera is Hindsight (LOR-164), reached over MCP,
 #   so a parallel one is not a feature, it is a fork of the truth.
 #
 # The image is built from the fork directory of this repo (apps/librechat), not pulled: the live message channel (/api/tenant, LOR-334) needs both a
@@ -47,45 +47,45 @@ name: librechat
 # Every default below is what an inactive profile parses with; a tenant on the compose profile gets the real values
 # from compose.env (`src/cli/lib/render.mjs`).
 #
-# Two homes. `ASSISTANT_HOME` is the administrator's: the installer's, the Settings service's, the one that holds the tenant, the
-# credentials, the vault, the rendered state (`secrets.env`, `image`) and the push key. `ASSISTANT_SVC_HOME` is the services': working
+# Two homes. `VERA_HOME` is the administrator's: the installer's, the Settings service's, the one that holds the tenant, the
+# credentials, the vault, the rendered state (`secrets.env`, `image`) and the push key. `VERA_SVC_HOME` is the services': working
 # state only (run records, worktrees, repositories, caches). A service is given the first only through the few mounts it needs, never as a
 # directory: its own copy of the credential files it uses (`<state>/svc/<service>/credentials`), the tenant read-only, and, for the services
 # that push to a phone or serve artifacts, the push directory, the push key and the artifacts directory.
 x-service-env: &service-env
-  HOME: ${ASSISTANT_SVC_HOME:-/nonexistent}
-  TMPDIR: ${ASSISTANT_SVC_HOME:-/nonexistent}/.cache/tmp
-  ASSISTANT_TENANT_DIR: /run/assistant/tenant
-  ASSISTANT_CLIENTS_DIR: /run/assistant/credentials
-  ASSISTANT_PUSH_STATE: /run/assistant/push
-  ASSISTANT_ARTIFACTS_DIR: /run/assistant/artifacts
-  LIBRECHAT_VAPID_FILE: /run/assistant/vapid.json
-  BROWSER_GATE_KEY_FILE: /run/assistant/browser-gate.key
+  HOME: ${VERA_SVC_HOME:-/nonexistent}
+  TMPDIR: ${VERA_SVC_HOME:-/nonexistent}/.cache/tmp
+  VERA_TENANT_DIR: /run/vera/tenant
+  VERA_CLIENTS_DIR: /run/vera/credentials
+  VERA_PUSH_STATE: /run/vera/push
+  VERA_ARTIFACTS_DIR: /run/vera/artifacts
+  LIBRECHAT_VAPID_FILE: /run/vera/vapid.json
+  BROWSER_GATE_KEY_FILE: /run/vera/browser-gate.key
   # LOR-1149: where a service that asks the secrets broker (dispatch) reads the broker's service key, and where the broker listens (`BROKER_PORT`, the loopback; the same address for all).
-  BROKER_KEY_FILE: /run/assistant/broker.key
+  BROKER_KEY_FILE: /run/vera/broker.key
   # Where a service that verifies a signed identity reads the head's identity key (mounted only into those that do: dispatch, escalation, watch, browser-live, browser-broker, pages, artifacts, memory-gate,
   # skills; and web search, which needs it to name the plan account given to it).
-  ASSISTANT_IDENTITY_KEY_FILE: /run/assistant/identity.key
+  VERA_IDENTITY_KEY_FILE: /run/vera/identity.key
   # The code the image carries (read-only); the services read it from here, never from a home.
-  ASSISTANT_REPO_ROOT: /opt/assistant
-  # Where a service that reads the profiles Settings made finds its records (LOR-764): the Settings directory is mounted read-only at /run/assistant/settings into those that read it (dispatch, escalation, browser-live, browser-broker).
-  BROWSER_PROFILE_RECORDS_FILE: /run/assistant/settings/browser-profiles.json
+  VERA_REPO_ROOT: /opt/vera
+  # Where a service that reads the profiles Settings made finds its records (LOR-764): the Settings directory is mounted read-only at /run/vera/settings into those that read it (dispatch, escalation, browser-live, browser-broker).
+  BROWSER_PROFILE_RECORDS_FILE: /run/vera/settings/browser-profiles.json
 
-x-svc-home: &svc-home ${ASSISTANT_SVC_HOME:-/nonexistent}:${ASSISTANT_SVC_HOME:-/nonexistent}
-x-tenant-mount: &tenant-mount ${ASSISTANT_TENANT_DIR:-/nonexistent}:/run/assistant/tenant:ro
-x-push-mount: &push-mount ${ASSISTANT_PUSH_STATE:-/nonexistent}:/run/assistant/push
-x-vapid-mount: &vapid-mount ${ASSISTANT_CONFIG_HOME:-/nonexistent}/librechat-vapid.json:/run/assistant/vapid.json:ro
-x-identity-mount: &identity-mount ${ASSISTANT_CONFIG_HOME:-/nonexistent}/identity/${ASSISTANT_TENANT_ID:-assistant}.key:/run/assistant/identity.key:ro
-x-gate-key-mount: &gate-key-mount ${ASSISTANT_STATE:-/nonexistent}/browser-gate.key:/run/assistant/browser-gate.key:ro
-x-broker-key-mount: &broker-key-mount ${ASSISTANT_STATE:-/nonexistent}/broker.key:/run/assistant/broker.key:ro
-x-settings-records-mount: &settings-records-mount ${ASSISTANT_STATE:-/nonexistent}/settings:/run/assistant/settings:ro
-# LOR-816: the two directories of Unix sockets (`src/shared/agent-sockets.mjs`, `<root>/run/sockets/{agents,memory}` in compose.env), made by the installer and `assistant up` and mounted at their own paths,
+x-svc-home: &svc-home ${VERA_SVC_HOME:-/nonexistent}:${VERA_SVC_HOME:-/nonexistent}
+x-tenant-mount: &tenant-mount ${VERA_TENANT_DIR:-/nonexistent}:/run/vera/tenant:ro
+x-push-mount: &push-mount ${VERA_PUSH_STATE:-/nonexistent}:/run/vera/push
+x-vapid-mount: &vapid-mount ${VERA_CONFIG_HOME:-/nonexistent}/librechat-vapid.json:/run/vera/vapid.json:ro
+x-identity-mount: &identity-mount ${VERA_CONFIG_HOME:-/nonexistent}/identity/${VERA_TENANT_ID:-vera}.key:/run/vera/identity.key:ro
+x-gate-key-mount: &gate-key-mount ${VERA_STATE:-/nonexistent}/browser-gate.key:/run/vera/browser-gate.key:ro
+x-broker-key-mount: &broker-key-mount ${VERA_STATE:-/nonexistent}/broker.key:/run/vera/broker.key:ro
+x-settings-records-mount: &settings-records-mount ${VERA_STATE:-/nonexistent}/settings:/run/vera/settings:ro
+# LOR-816: the two directories of Unix sockets (`src/shared/agent-sockets.mjs`, `<root>/run/sockets/{agents,memory}` in compose.env), made by the installer and `veractl up` and mounted at their own paths,
 # since the daemon resolves a bind's source on the host and the agents guard names the same path. `agents`: dispatch's run channel and model relay and the memory gate's run-token
 # listener, which a coding agent's container is given read-only. `memory`: Hindsight's model relay, which `hindsight-relay` puts on a port of Hindsight's bridge.
-x-agent-sockets-mount: &agent-sockets-mount ${ASSISTANT_AGENT_SOCKETS:-/nonexistent}:${ASSISTANT_AGENT_SOCKETS:-/nonexistent}
-x-memory-sockets-mount: &memory-sockets-mount ${ASSISTANT_MEMORY_SOCKETS:-/nonexistent}:${ASSISTANT_MEMORY_SOCKETS:-/nonexistent}
+x-agent-sockets-mount: &agent-sockets-mount ${VERA_AGENT_SOCKETS:-/nonexistent}:${VERA_AGENT_SOCKETS:-/nonexistent}
+x-memory-sockets-mount: &memory-sockets-mount ${VERA_MEMORY_SOCKETS:-/nonexistent}:${VERA_MEMORY_SOCKETS:-/nonexistent}
 x-service: &service
-  image: ${ASSISTANT_SERVICES_IMAGE:-assistant-services:latest}
+  image: ${VERA_SERVICES_IMAGE:-vera-services:latest}
   restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
   network_mode: host
   init: true
@@ -94,7 +94,7 @@ x-service: &service
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
   tmpfs: ["/tmp"]
-  working_dir: /opt/assistant
+  working_dir: /opt/vera
   environment: *service-env
   pids_limit: 512
   mem_limit: 512m
@@ -102,15 +102,15 @@ x-service: &service
 # The same, from the image that ships the coding agents (omp only when built in) (`deploy/install/Dockerfile`, target `worker`).
 x-service-worker: &service-worker
   <<: *service
-  image: ${ASSISTANT_WORKER_IMAGE:-assistant-worker:latest}
+  image: ${VERA_WORKER_IMAGE:-vera-worker:latest}
   pids_limit: 2048
   mem_limit: 4g
 
 services:
   api: &head
     # The overlay image for this tenant (deploy/overlay), tagged <fork-sha>-<tenant>.<n>.
-    image: ${LIBRECHAT_IMAGE:-assistant-librechat:tenant}
-    container_name: assistant-librechat
+    image: ${LIBRECHAT_IMAGE:-vera-librechat:tenant}
+    container_name: vera-librechat
     # Docker's own restart policy brings a crashed container back: `unless-stopped`, unless the interpolation file says otherwise with
     # `COMPOSE_RESTART_POLICY` (the CI boot sets `no` for nothing: its project is torn down, never restarted).
     restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
@@ -123,20 +123,20 @@ services:
     # not less. `init: true` puts docker's own init at PID 1 to reap them.
     init: true
     # Configuration and secrets are two rendered files in the tenant's state dir
-    # (~/.local/state/assistant/<tenant>/): `assistant render env` writes both, compose reads
-    # both. ASSISTANT_STATE and the other variables come from compose.env next to them.
+    # (~/.local/state/vera/<tenant>/): `veractl render env` writes both, compose reads
+    # both. VERA_STATE and the other variables come from compose.env next to them.
     env_file:
-      - ${ASSISTANT_STATE:?set by compose.env in the state dir}/librechat.env
-      - ${ASSISTANT_STATE}/secrets.env
+      - ${VERA_STATE:?set by compose.env in the state dir}/librechat.env
+      - ${VERA_STATE}/secrets.env
     environment:
       # Mongo is published on loopback, so with host networking this is a host address.
-      # `ASSISTANT_DB_URI` from compose.env on the compose profile (LOR-641), which turns Mongo's authentication on: a coding agent or a service on the
+      # `VERA_DB_URI` from compose.env on the compose profile (LOR-641), which turns Mongo's authentication on: a coding agent or a service on the
       # host's network namespace cannot read the conversations with no password. The devbox keeps the unauthenticated loopback default.
-      - MONGO_URI=${ASSISTANT_DB_URI:-mongodb://127.0.0.1:27018/LibreChat}
+      - MONGO_URI=${VERA_DB_URI:-mongodb://127.0.0.1:27018/LibreChat}
       - NODE_ENV=production
       # Where the head listens (LOR-779). The devbox's head answers on 3080 itself; on the compose profile the render sets 3081 and the `head-switch` below owns 3080,
       # so a second head can run beside this one while an update is checked, and everything that reaches the head at 127.0.0.1:3080 keeps doing so.
-      - PORT=${ASSISTANT_HEAD_PORT:-3080}
+      - PORT=${VERA_HEAD_PORT:-3080}
       # Meilisearch (below) publishes no host port on purpose: `network_mode: host` means `api`
       # never joins the `search-internal` network by name, but the host's own routing table
       # still reaches every container on it directly at its fixed IP, which is a different path
@@ -145,28 +145,28 @@ services:
       # unless that flag is on.
       - MEILI_HOST=http://172.30.4.10:7700
     volumes:
-      - ${ASSISTANT_STATE}/librechat.yaml:/app/librechat.yaml:ro
-      - ${ASSISTANT_DATA:?set by assistant render}/images:/app/client/public/images
-      - ${ASSISTANT_DATA:?set by assistant render}/uploads:/app/uploads
-      - ${ASSISTANT_DATA:?set by assistant render}/logs:/app/api/logs
+      - ${VERA_STATE}/librechat.yaml:/app/librechat.yaml:ro
+      - ${VERA_DATA:?set by veractl render}/images:/app/client/public/images
+      - ${VERA_DATA:?set by veractl render}/uploads:/app/uploads
+      - ${VERA_DATA:?set by veractl render}/logs:/app/api/logs
       # Push subscriptions: written by the api when a browser subscribes, read by the host's
       # dispatch layer, which signs and sends. The VAPID private key never enters this
       # container, which runs third-party MCP servers and a browser (LOR-334).
-      - ${ASSISTANT_PUSH_STATE:?set by assistant render}:/app/tenant-push
+      - ${VERA_PUSH_STATE:?set by veractl render}:/app/tenant-push
       # The tenant's learned skills (LOR-497), read-only: `skills` service writes the
       # working copy on the host and the head only ever reads it (hot-reloaded, see
       # `DEPLOYMENT_SKILLS_DIR` in librechat.env). A tenant without `features.skills` gets an
       # empty directory the head loads nothing from (`compose.env` names it, `render` creates it).
-      - ${ASSISTANT_SKILLS:-${ASSISTANT_STATE}/skills-none}:/skills:ro
+      - ${VERA_SKILLS:-${VERA_STATE}/skills-none}:/skills:ro
       # The product's own skills (LOR-630): the repo's `skills/` directory, read-only. The head loads
       # `shared` and `head` from it (`DEPLOYMENT_SKILLS_DIR` in librechat.env lists them before `/skills`),
       # so a commit to a product skill reaches the next message like a learned one does. A tenant with
       # `skillTrees.head: false` gets an empty directory (`compose.env` names it, `render` creates it).
-      - ${ASSISTANT_SKILLS_PRODUCT:-${ASSISTANT_STATE}/skills-none}:/skills-product:ro
+      - ${VERA_SKILLS_PRODUCT:-${VERA_STATE}/skills-none}:/skills-product:ro
       # The box's artifacts (LOR-617), read-only: the artifacts service writes them on the host and the head
       # only serves them, inside a sandboxed frame (`TENANT_ARTIFACTS_DIR` in librechat.env). A tenant
       # without `features.artifacts` gets an empty directory (`compose.env` names it, `render` creates it).
-      - ${ASSISTANT_ARTIFACTS:-${ASSISTANT_STATE}/artifacts-none}:/artifacts:ro
+      - ${VERA_ARTIFACTS:-${VERA_STATE}/artifacts-none}:/artifacts:ro
       - librechat-data:/app/data
     depends_on:
       mongodb:
@@ -175,21 +175,21 @@ services:
     # without letting a leak reach the swap that the whole box shares.
     mem_limit: 1g
 
-  # LOR-779: the head an update starts beside the running one (`assistant update`, docs/install.md, "Updating"). The same container as `api` (this anchor), on the next
+  # LOR-779: the head an update starts beside the running one (`veractl update`, docs/install.md, "Updating"). The same container as `api` (this anchor), on the next
   # port and from the next release's image, behind a profile no render turns on: only the update starts it, checks it, moves the switch to it and, once the running head's
   # own container has been replaced, stops it again. Its scheduler is off: two heads must never fire the same scheduled chat, and the one that answers while the other
   # is replaced would lose a run it had started when it stops.
   api-next:
     <<: *head
-    image: ${LIBRECHAT_IMAGE_NEXT:-assistant-librechat:tenant}
-    container_name: assistant-librechat-next
+    image: ${LIBRECHAT_IMAGE_NEXT:-vera-librechat:tenant}
+    container_name: vera-librechat-next
     profiles:
       - head-next
     environment:
-      - MONGO_URI=${ASSISTANT_DB_URI:-mongodb://127.0.0.1:27018/LibreChat}
+      - MONGO_URI=${VERA_DB_URI:-mongodb://127.0.0.1:27018/LibreChat}
       - NODE_ENV=production
       - MEILI_HOST=http://172.30.4.10:7700
-      - PORT=${ASSISTANT_HEAD_NEXT_PORT:-3082}
+      - PORT=${VERA_HEAD_NEXT_PORT:-3082}
       - SCHEDULES_DISABLED=true
 
   # LOR-779: the one address everything reaches the head at (127.0.0.1:3080) on the compose profile: the services, the ingress, a proxy of your own. It forwards to whichever head
@@ -197,8 +197,8 @@ services:
   # (a request in flight finishes where it started). It is Caddy, pinned by digest like the ingress: a release changes what is behind it and never replaces it, so the switch
   # itself is never what an update restarts. Its admin API is a socket inside the container, reached only by `docker exec`. Loopback only: it is the head's own door, not the public one.
   head-switch:
-    image: ${ASSISTANT_PROXY_IMAGE:-caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d}
-    container_name: assistant-head-switch
+    image: ${VERA_PROXY_IMAGE:-caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d}
+    container_name: vera-head-switch
     restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
     profiles: [head-switch]
     network_mode: host
@@ -216,24 +216,24 @@ services:
     mem_limit: 128m
     command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
     volumes:
-      - ${ASSISTANT_STATE:-/dev/null}/head-switch:/etc/caddy:ro
+      - ${VERA_STATE:-/dev/null}/head-switch:/etc/caddy:ro
 
   mongodb:
     image: mongo:8.0.20
-    container_name: assistant-mongo
+    container_name: vera-mongo
     restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
     user: "1000:1000"
     # Loopback only, and on 27018 so it can never be mistaken for a project's own dev Mongo.
     ports:
       - "127.0.0.1:27018:27017"
-    # `ASSISTANT_DB_AUTH_MODE=--auth` with `ASSISTANT_DB_USER`/`ASSISTANT_DB_PASSWORD` (compose.env, the compose profile): the image's entrypoint makes that user on
+    # `VERA_DB_AUTH_MODE=--auth` with `VERA_DB_USER`/`VERA_DB_PASSWORD` (compose.env, the compose profile): the image's entrypoint makes that user on
     # the first start of an empty data directory. Unset, the devbox's `--noauth` on loopback.
-    command: mongod ${ASSISTANT_DB_AUTH_MODE:---noauth} --wiredTigerCacheSizeGB 0.25
+    command: mongod ${VERA_DB_AUTH_MODE:---noauth} --wiredTigerCacheSizeGB 0.25
     environment:
-      - MONGO_INITDB_ROOT_USERNAME=${ASSISTANT_DB_USER:-}
-      - MONGO_INITDB_ROOT_PASSWORD=${ASSISTANT_DB_PASSWORD:-}
+      - MONGO_INITDB_ROOT_USERNAME=${VERA_DB_USER:-}
+      - MONGO_INITDB_ROOT_PASSWORD=${VERA_DB_PASSWORD:-}
     volumes:
-      - ${ASSISTANT_DATA:?set by assistant render}/mongo:/data/db
+      - ${VERA_DATA:?set by veractl render}/mongo:/data/db
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
       interval: 10s
@@ -244,7 +244,7 @@ services:
 
   meilisearch:
     image: getmeili/meilisearch:v1.35.1
-    container_name: assistant-meilisearch
+    container_name: vera-meilisearch
     restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
     user: "1000:1000"
     # Off by default (LOR-401): only active when `features.meilisearch` puts `meilisearch` into
@@ -263,11 +263,11 @@ services:
     # that file, the same blast radius `api` already carries on this single-tenant box, rather
     # than inventing a second, narrower secret-delivery path for one more service.
     env_file:
-      - ${ASSISTANT_STATE:?set by compose.env in the state dir}/secrets.env
+      - ${VERA_STATE:?set by compose.env in the state dir}/secrets.env
     environment:
       - MEILI_NO_ANALYTICS=true
     volumes:
-      - ${ASSISTANT_DATA:?set by assistant render}/meilisearch:/meili_data
+      - ${VERA_DATA:?set by veractl render}/meilisearch:/meili_data
     # No `ports:` here, deliberately: publishing 7700 (even to loopback, the way mongodb's 27018
     # is above) is exactly what LOR-401 refuses. `MEILI_HOST` on `api` reaches this container by
     # its fixed `search-internal` address instead.
@@ -294,7 +294,7 @@ services:
     # (`auth/oauth21_session_store.py`) this file's whole isolation story rests on; the tag and
     # the digest must move together, docs/servers/gws.md owns the upgrade procedure.
     image: ghcr.io/taylorwilsdon/google_workspace_mcp:1.28.0@sha256:56f120ec6d04bcf70176ebd2515572cffd00f3359955d2b0a5ef7437fc0c8856
-    container_name: assistant-gws
+    container_name: vera-gws
     restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
     user: "1000:1000"
     profiles:
@@ -317,7 +317,7 @@ services:
     # carries on a single-tenant box - stated plainly rather than invented a second, narrower
     # delivery path for one more service, exactly as the meilisearch note does.
     env_file:
-      - ${ASSISTANT_STATE:?set by compose.env in the state dir}/secrets.env
+      - ${VERA_STATE:?set by compose.env in the state dir}/secrets.env
     environment:
       - MCP_ENABLE_OAUTH21=true
       - WORKSPACE_MCP_HOST=127.0.0.1
@@ -345,10 +345,10 @@ services:
       # The tenant's data volume, mirroring the meilisearch/mongo subdirectory shape. Docker
       # creates a missing bind source as root:root 755, and this container runs as uid 1000, so
       # the ec2 provisioning step (docs/servers/gws.md) creates it first:
-      # `install -d -o 1000 -g 1000 ${ASSISTANT_DATA}/gws`. Measured the failure the other way:
+      # `install -d -o 1000 -g 1000 ${VERA_DATA}/gws`. Measured the failure the other way:
       # a root-owned dir makes the container exit on `Permission denied` writing its
       # credentials dir.
-      - ${ASSISTANT_DATA:?set by assistant render}/gws:/app/store_creds
+      - ${VERA_DATA:?set by veractl render}/gws:/app/store_creds
     # No compose healthcheck: the upstream image ships its own (measured: `docker compose ps`
     # reports `healthy` with no compose-side definition), and `doctor`'s composeServiceHealth
     # reads exactly that image-provided status.
@@ -361,11 +361,11 @@ services:
     # Behind the `subscription-proxy` profile, which `features.subscriptionProxy` puts into `compose.env` at render time
     # (`src/cli/lib/render.mjs`): it is not one of the product's `run-service.mjs` services.
     image: eceasy/cli-proxy-api:v8.0.40@sha256:0a0ed62b20fa48ad9a5321cef1fbe98a6c02237827b04ee30ecceb8fb39b36e0
-    container_name: assistant-subscription-proxy
+    container_name: vera-subscription-proxy
     profiles: [subscription-proxy]
     restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
     # Host networking like `gws`: the head and the host services reach it at 127.0.0.1. Loopback-only is a socket fact: the rendered config
-    # (`server.host: 127.0.0.1`, port `ASSISTANT_SUBSCRIPTION_PROXY_PORT`) makes the app bind it itself, and `doctor` probes every other
+    # (`server.host: 127.0.0.1`, port `VERA_SUBSCRIPTION_PROXY_PORT`) makes the app bind it itself, and `doctor` probes every other
     # address of the box. No `ports:` block (nothing to publish with host networking; a stray one would only widen the bind). No person's
     # browser talks to it: the head and the host services do.
     network_mode: host
@@ -379,15 +379,15 @@ services:
     mem_limit: 512m
     environment:
       # LOR-1131: the image sets TZ=Asia/Shanghai, and the proxy writes "Today's date is <date>" into every Claude request it cloaks in the
-      # container's own zone, so from 17:00 in Italy the model was told tomorrow's date. `assistant render` writes the tenant's
+      # container's own zone, so from 17:00 in Italy the model was told tomorrow's date. `veractl render` writes the tenant's
       # `locale.timezone` (UTC when it names none) into `compose.env`.
-      TZ: ${ASSISTANT_TIMEZONE:-UTC}
+      TZ: ${VERA_TIMEZONE:-UTC}
     volumes:
       # The rendered config (both keys, 0600), read-only. Its auth dir is `/auths`, below.
-      - ${ASSISTANT_STATE:?set by compose.env in the state dir}/subscription-proxy.yaml:/CLIProxyAPI/config.yaml:ro
-      # The persisted sign-ins. `assistant render` creates it (0700) as the render user, who must be uid 1000: docker would make a missing
+      - ${VERA_STATE:?set by compose.env in the state dir}/subscription-proxy.yaml:/CLIProxyAPI/config.yaml:ro
+      # The persisted sign-ins. `veractl render` creates it (0700) as the render user, who must be uid 1000: docker would make a missing
       # bind source root:root and the container, running as 1000, could not write a sign-in.
-      - ${ASSISTANT_DATA:?set by assistant render}/subscription-proxy:/auths
+      - ${VERA_DATA:?set by veractl render}/subscription-proxy:/auths
 
   # ---------------------------------------------------------------------------------------------
   # LOR-766: the servers an installation hosts (`hosted` on a server of the tenant file, `src/tenant/hosted-servers.mjs`). Each is behind a profile that a hosted
@@ -399,7 +399,7 @@ services:
     # (a test keeps both pins equal); what differs is how it runs: `gws` is a per-user OAuth 2.1 authorization server, this is the single-account mode behind a guard that refuses a
     # call for any other address. The supervisor and the guard are `sidecars/gws/`, mounted from the product's copy; the accounts are the rendered `gws-accounts.json`.
     image: ghcr.io/taylorwilsdon/google_workspace_mcp:1.28.0@sha256:56f120ec6d04bcf70176ebd2515572cffd00f3359955d2b0a5ef7437fc0c8856
-    container_name: assistant-gws-accounts
+    container_name: vera-gws-accounts
     restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
     profiles:
       - gws-accounts
@@ -409,7 +409,7 @@ services:
     # What the container was started on: the digest of the rendered accounts and their client files (`render-compose.mjs`, `gwsAccountsDigest`). Those are bind-mounted files, which compose does not
     # look at, so an account added or a client file replaced from the Settings area would otherwise leave this container running the old ones after `up -d` (LOR-800).
     labels:
-      com.assistant.gws-accounts: ${ASSISTANT_GWS_ACCOUNTS_DIGEST:-none}
+      com.vera.gws-accounts: ${VERA_GWS_ACCOUNTS_DIGEST:-none}
     user: "1000:1000"
     read_only: true
     cap_drop: [ALL]
@@ -427,13 +427,13 @@ services:
       # request lines out of `docker logs` (FastMCP hands this level to uvicorn; the workspace server's own lines follow WORKSPACE_MCP_LOG_LEVEL and are unchanged) (LOR-800).
       - FASTMCP_LOG_LEVEL=WARNING
     volumes:
-      - ${ASSISTANT_REPO:?set by assistant render}/sidecars/gws:/opt/gws:ro
-      - ${ASSISTANT_STATE:?set by compose.env in the state dir}/gws-accounts.json:/etc/gws/accounts.json:ro
+      - ${VERA_REPO:?set by veractl render}/sidecars/gws:/opt/gws:ro
+      - ${VERA_STATE:?set by compose.env in the state dir}/gws-accounts.json:/etc/gws/accounts.json:ro
       # The OAuth client file of each account, a copy this container alone is given (never in the head's secrets.env).
-      - ${ASSISTANT_STATE}/svc/gws-accounts/credentials:/run/assistant/credentials:ro
-      # One directory per account, each with its own `credentials/` (the stored sign-in) and `logs/`. `assistant render` creates the root as the render user (uid 1000): docker would
+      - ${VERA_STATE}/svc/gws-accounts/credentials:/run/vera/credentials:ro
+      # One directory per account, each with its own `credentials/` (the stored sign-in) and `logs/`. `veractl render` creates the root as the render user (uid 1000): docker would
       # make a missing bind source root:root and the container could not write a refreshed token.
-      - ${ASSISTANT_DATA:?set by assistant render}/gws-accounts:/app/store_creds
+      - ${VERA_DATA:?set by veractl render}/gws-accounts:/app/store_creds
     healthcheck:
       test: ["CMD", "/app/.venv/bin/python", "/opt/gws/healthcheck.py", "/etc/gws/accounts.json"]
       interval: 30s
@@ -449,12 +449,12 @@ services:
     # Left out of upstream's own compose on purpose: the `docker-proxy` sidecar and the `docker.sock` mount (a socket handed to the app is host-root-equivalent), and the
     # postgres, redis and minio profiles. SQLite and local storage.
     image: ghcr.io/rmyndharis/openwa:0.34.0@sha256:8b236650c35cbd5bbfc373914c07a13f63388e18cf6b7fd4a76ede36a48c1fa3
-    container_name: assistant-openwa
+    container_name: vera-openwa
     restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
     profiles:
       - openwa
     env_file:
-      - ${ASSISTANT_STATE:?set by compose.env in the state dir}/openwa.env
+      - ${VERA_STATE:?set by compose.env in the state dir}/openwa.env
     # Upstream's hardening, kept: Chromium runs with --no-sandbox, so the container is the confinement. Five of the six capabilities are what the root entrypoint needs to chown the
     # volume and drop to the `openwa` user with gosu; the node process keeps none. `KILL` lets that root entrypoint pass a stop on to the app: without it (upstream's 0.26.0 notes) every
     # stop runs out the grace period and ends in SIGKILL. 90 s is upstream's figure for its forced teardown (82 s).
@@ -493,20 +493,20 @@ services:
 
   telegram-mcp:
     # telegram-mcp (Apache-2.0) v3.3.1, Telethon over MTProto: each person's own Telegram account, a user session and not a bot (docs/servers/telegram.md). Upstream publishes no image, so
-    # compose builds it from the exact commit of that tag the first time it is needed (never a branch: this container holds Telegram logins) and tags it; `ASSISTANT_TELEGRAM_IMAGE`
+    # compose builds it from the exact commit of that tag the first time it is needed (never a branch: this container holds Telegram logins) and tags it; `VERA_TELEGRAM_IMAGE`
     # names one built elsewhere. `TELEGRAM_EXPOSED_TOOLS` in the rendered env keeps every tool upstream marks destructive unregistered. One process per person (LOR-937): the supervisor
     # (`sidecars/telegram/accounts.py`, mounted from the product's copy) starts upstream's `main.py` for each account of the rendered `telegram/accounts.json` that is signed in, on a port of its own
     # and with its own directory of the volume (`/app/data/<account>/`); the gate routes each person's bearer to their own process.
     build:
       context: https://github.com/chigwell/telegram-mcp.git#43e4eb3fee73f53ec491c71aef4fb878c0c57b35
       target: production
-    image: ${ASSISTANT_TELEGRAM_IMAGE:-telegram-mcp:3.3.1-43e4eb3}
-    container_name: assistant-telegram-mcp
+    image: ${VERA_TELEGRAM_IMAGE:-telegram-mcp:3.3.1-43e4eb3}
+    container_name: vera-telegram-mcp
     restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
     profiles:
       - telegram
     env_file:
-      - ${ASSISTANT_STATE:?set by compose.env in the state dir}/telegram.env
+      - ${VERA_STATE:?set by compose.env in the state dir}/telegram.env
     entrypoint: ["python", "/opt/telegram/accounts.py"]
     command: ["--config", "/etc/telegram/accounts.json"]
     environment:
@@ -523,8 +523,8 @@ services:
     mem_limit: 512m
     volumes:
       - telegram-data:/app/data
-      - ${ASSISTANT_REPO:?set by assistant render}/sidecars/telegram:/opt/telegram:ro
-      - ${ASSISTANT_STATE}/telegram/accounts.json:/etc/telegram/accounts.json:ro
+      - ${VERA_REPO:?set by veractl render}/sidecars/telegram:/opt/telegram:ro
+      - ${VERA_STATE}/telegram/accounts.json:/etc/telegram/accounts.json:ro
     networks:
       - telegram
     healthcheck:
@@ -536,17 +536,17 @@ services:
 
   telegram-gate:
     # The one door to telegram-mcp: a request carrying a person's bearer is proxied to that person's own process, anything else gets 401 (the rendered Caddyfile). Plain HTTP on loopback: no certificates, no admin API.
-    image: ${ASSISTANT_PROXY_IMAGE:-caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d}
-    container_name: assistant-telegram-gate
+    image: ${VERA_PROXY_IMAGE:-caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d}
+    container_name: vera-telegram-gate
     restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
     profiles:
       - telegram
     env_file:
-      - ${ASSISTANT_STATE}/telegram.env
+      - ${VERA_STATE}/telegram.env
     # What the gate was started on: the digest of the rendered Caddyfile (`render-compose.mjs`, `telegramGateDigest`). It is a bind-mounted file, which compose does not look at, so a person added or
     # removed from Settings would otherwise leave the gate running on the old routes after `up -d` (the same reason as `gws-accounts`).
     labels:
-      com.assistant.telegram-gate: ${ASSISTANT_TELEGRAM_GATE_DIGEST:-none}
+      com.vera.telegram-gate: ${VERA_TELEGRAM_GATE_DIGEST:-none}
     # Started, not healthy: telegram-mcp has no process for an account that is not signed in yet (a fresh install, before a person signs in from Connections), and a gate that waited for it
     # would make every `docker compose up -d` of the install fail until then (LOR-782).
     depends_on:
@@ -571,7 +571,7 @@ services:
     ports:
       - "127.0.0.1:2786:2786"
     volumes:
-      - ${ASSISTANT_STATE}/telegram/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${VERA_STATE}/telegram/Caddyfile:/etc/caddy/Caddyfile:ro
     networks:
       - telegram
     healthcheck:
@@ -586,13 +586,13 @@ services:
     # settings guard, which lets it exec into this project's containers and nothing else, naming the person's session (`TELEGRAM_SESSION_NAME=/app/data/<account>/telegram`) on the command. The same image, user,
     # volume and API id and hash as telegram-mcp, so the session it makes is the one that account's process reads; no published port. The login is made under a session name of its own and
     # moved over the real one only once Telegram accepted it (pair.py), so a login that goes wrong never touches the session a process runs on.
-    image: ${ASSISTANT_TELEGRAM_IMAGE:-telegram-mcp:3.3.1-43e4eb3}
-    container_name: assistant-telegram-login
+    image: ${VERA_TELEGRAM_IMAGE:-telegram-mcp:3.3.1-43e4eb3}
+    container_name: vera-telegram-login
     restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
     profiles:
       - telegram
     env_file:
-      - ${ASSISTANT_STATE:?set by compose.env in the state dir}/telegram.env
+      - ${VERA_STATE:?set by compose.env in the state dir}/telegram.env
     environment:
       - HOME=/tmp
     init: true
@@ -621,7 +621,7 @@ services:
   # The product's services (LOR-641, docs/install.md).
   #
   # Every service below is one service of the product, each behind a compose profile named after
-  # it: `COMPOSE_PROFILES` in compose.env (written by `assistant render`, `src/cli/lib/render.mjs`) lists
+  # it: `COMPOSE_PROFILES` in compose.env (written by `veractl render`, `src/cli/lib/render.mjs`) lists
   # the ones the tenant's features enable, and a tenant on any other profile starts none of them. What each
   # runs is `src/install/run-service.mjs <name>`: it asks `src/install/service-spec.mjs`, which a test
   # keeps equal to the unit template, what the command and the environment are for this tenant.
@@ -630,7 +630,7 @@ services:
   # has (the tenant's server URLs are all `http://127.0.0.1:<port>/mcp`, so a loopback listener is the
   # only address a sibling is guaranteed to see; every service binds 127.0.0.1 itself), a read-only root
   # filesystem with a tmpfs `/tmp`, no Linux capability, no privilege gain, uid 1000, and the box's home
-  # (`ASSISTANT_HOME`, mounted at the SAME path it has on the host, so a path in a rendered file means
+  # (`VERA_HOME`, mounted at the SAME path it has on the host, so a path in a rendered file means
   # one thing everywhere) with the credentials directory laid over it read-only. A service that must
   # write a secret does not exist: the installer makes every credential before the first start.
   #
@@ -642,9 +642,9 @@ services:
   # ---------------------------------------------------------------------------------------------
   dispatch:
     <<: *service-worker
-    container_name: assistant-dispatch
+    container_name: vera-dispatch
     labels:
-      com.assistant.inputs: ${ASSISTANT_INPUTS_DISPATCH:-none}
+      com.vera.inputs: ${VERA_INPUTS_DISPATCH:-none}
     profiles: [dispatch]
     command: ["node", "src/install/run-service.mjs", "dispatch"]
     environment:
@@ -654,19 +654,19 @@ services:
       # LOR-816): the run's channel, and with the subscription proxy and Settings on the agents' model relay (LOR-811, for the run's own token), are Unix sockets in this directory, which each
       # agent's container is given read-only; the memory gate's run-token listener is a socket in it too (below).
       DOCKER_HOST: unix:///run/docker-guard/docker.sock
-      ASSISTANT_AGENT_IMAGE: ${ASSISTANT_WORKER_IMAGE:-assistant-worker:latest}
-      # LOR-1170: an agent is on the INTERNAL network `assistant-agent-runs`, which has no route out; the only thing with one is that run's egress sidecar, which the supervisor makes on `assistant-agents`
+      VERA_AGENT_IMAGE: ${VERA_WORKER_IMAGE:-vera-worker:latest}
+      # LOR-1170: an agent is on the INTERNAL network `vera-agent-runs`, which has no route out; the only thing with one is that run's egress sidecar, which the supervisor makes on `vera-agents`
       # (the route-out bridge) and joins to the internal one (`src/agents/egress-sidecar-container.mjs`).
-      ASSISTANT_AGENT_NETWORK: assistant-agent-runs
-      ASSISTANT_AGENT_EGRESS_NETWORK: assistant-agents
-      ASSISTANT_AGENT_SOCKETS: ${ASSISTANT_AGENT_SOCKETS:-/nonexistent}
+      VERA_AGENT_NETWORK: vera-agent-runs
+      VERA_AGENT_EGRESS_NETWORK: vera-agents
+      VERA_AGENT_SOCKETS: ${VERA_AGENT_SOCKETS:-/nonexistent}
     depends_on:
       docker-guard-agents:
         condition: service_started
     volumes:
       - *svc-home
       - *tenant-mount
-      - ${ASSISTANT_STATE:-/nonexistent}/svc/dispatch/credentials:/run/assistant/credentials:ro
+      - ${VERA_STATE:-/nonexistent}/svc/dispatch/credentials:/run/vera/credentials:ro
       - *identity-mount
       - *push-mount
       - *vapid-mount
@@ -678,7 +678,7 @@ services:
       - *broker-key-mount
     # The run's channel is how every agent reaches its run: a service that is up and has no listener there is not a service that works (docs/servers/dispatch.md).
     healthcheck:
-      test: ["CMD", "node", "src/install/socket-health.mjs", "${ASSISTANT_AGENT_SOCKETS:-/nonexistent}/run.sock"]
+      test: ["CMD", "node", "src/install/socket-health.mjs", "${VERA_AGENT_SOCKETS:-/nonexistent}/run.sock"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -686,27 +686,27 @@ services:
 
   escalation:
     <<: *service
-    container_name: assistant-escalation
+    container_name: vera-escalation
     labels:
-      com.assistant.inputs: ${ASSISTANT_INPUTS_ESCALATION:-none}
+      com.vera.inputs: ${VERA_INPUTS_ESCALATION:-none}
     profiles: [escalation]
     command: ["node", "src/install/run-service.mjs", "escalation"]
     volumes:
       - *svc-home
       - *tenant-mount
-      - ${ASSISTANT_STATE:-/nonexistent}/svc/escalation/credentials:/run/assistant/credentials:ro
+      - ${VERA_STATE:-/nonexistent}/svc/escalation/credentials:/run/vera/credentials:ro
       - *identity-mount
       - *push-mount
       - *vapid-mount
       - *gate-key-mount
-      - ${ASSISTANT_ARTIFACTS:-/nonexistent}:/run/assistant/artifacts:ro
+      - ${VERA_ARTIFACTS:-/nonexistent}:/run/vera/artifacts:ro
       - *settings-records-mount
 
   browser-broker:
     <<: *service
-    container_name: assistant-browser-broker
+    container_name: vera-browser-broker
     labels:
-      com.assistant.inputs: ${ASSISTANT_INPUTS_BROWSER_BROKER:-none}
+      com.vera.inputs: ${VERA_INPUTS_BROWSER_BROKER:-none}
     profiles: [browser-broker]
     command: ["node", "src/install/run-service.mjs", "browser-broker"]
     environment:
@@ -719,7 +719,7 @@ services:
     volumes:
       - *svc-home
       - *tenant-mount
-      - ${ASSISTANT_STATE:-/nonexistent}/svc/browser-broker/credentials:/run/assistant/credentials:ro
+      - ${VERA_STATE:-/nonexistent}/svc/browser-broker/credentials:/run/vera/credentials:ro
       # The key the broker wants of every caller (LOR-777): the head's, the services' own.
       - *gate-key-mount
       # The head's identity key and the Settings records (LOR-932): the raw door checks the signed identity of the person a machine asks for, and whether
@@ -731,9 +731,9 @@ services:
   # The only Docker the browser broker may call: it forwards the calls and the container shapes the browser harness makes, and nothing else.
   docker-guard:
     <<: *service
-    container_name: assistant-docker-guard
+    container_name: vera-docker-guard
     labels:
-      com.assistant.inputs: ${ASSISTANT_INPUTS_DOCKER_GUARD:-none}
+      com.vera.inputs: ${VERA_INPUTS_DOCKER_GUARD:-none}
     profiles: [browser-broker]
     command: ["node", "src/install/docker-guard.mjs"]
     environment:
@@ -751,10 +751,10 @@ services:
   # under the directories the tenant's dispatch settings name (docker-guard.mjs, `DOCKER_GUARD_MODE=agents`). Not on the host's network: it is the
   # service that creates the agents' bridge. It is given the agents' socket directory's path (never the directory): the one bind of it an agent's container may have.
   docker-guard-agents:
-    image: ${ASSISTANT_SERVICES_IMAGE:-assistant-services:latest}
-    container_name: assistant-docker-guard-agents
+    image: ${VERA_SERVICES_IMAGE:-vera-services:latest}
+    container_name: vera-docker-guard-agents
     labels:
-      com.assistant.inputs: ${ASSISTANT_INPUTS_DOCKER_GUARD_AGENTS:-none}
+      com.vera.inputs: ${VERA_INPUTS_DOCKER_GUARD_AGENTS:-none}
     restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
     profiles: [dispatch]
     init: true
@@ -763,7 +763,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     tmpfs: ["/tmp"]
-    working_dir: /opt/assistant
+    working_dir: /opt/vera
     pids_limit: 128
     mem_limit: 256m
     networks:
@@ -771,17 +771,17 @@ services:
       agent-runs: {}
     command: ["node", "src/install/docker-guard.mjs"]
     environment:
-      HOME: ${ASSISTANT_SVC_HOME:-/nonexistent}
-      ASSISTANT_TENANT_DIR: /run/assistant/tenant
+      HOME: ${VERA_SVC_HOME:-/nonexistent}
+      VERA_TENANT_DIR: /run/vera/tenant
       DOCKER_GUARD_MODE: agents
       DOCKER_GUARD_SOCKET: /run/docker-guard/docker.sock
       DOCKER_GUARD_UPSTREAM: /var/run/docker.sock
-      ASSISTANT_AGENT_IMAGE: ${ASSISTANT_WORKER_IMAGE:-assistant-worker:latest}
-      # LOR-1170: an agent is on the INTERNAL network `assistant-agent-runs`, which has no route out; the only thing with one is that run's egress sidecar, which the supervisor makes on `assistant-agents`
+      VERA_AGENT_IMAGE: ${VERA_WORKER_IMAGE:-vera-worker:latest}
+      # LOR-1170: an agent is on the INTERNAL network `vera-agent-runs`, which has no route out; the only thing with one is that run's egress sidecar, which the supervisor makes on `vera-agents`
       # (the route-out bridge) and joins to the internal one (`src/agents/egress-sidecar-container.mjs`).
-      ASSISTANT_AGENT_NETWORK: assistant-agent-runs
-      ASSISTANT_AGENT_EGRESS_NETWORK: assistant-agents
-      ASSISTANT_AGENT_SOCKETS: ${ASSISTANT_AGENT_SOCKETS:-/nonexistent}
+      VERA_AGENT_NETWORK: vera-agent-runs
+      VERA_AGENT_EGRESS_NETWORK: vera-agents
+      VERA_AGENT_SOCKETS: ${VERA_AGENT_SOCKETS:-/nonexistent}
     group_add:
       - "${DOCKER_GID:-0}"
     volumes:
@@ -791,11 +791,11 @@ services:
 
   # LOR-816: a container shaped like a coding agent's, which does nothing but prove the way one reaches the installation. It is on the agents' network with the agents' socket directory
   # read-only at the fixed path and the forwarders an agent's container starts (`agent-entry.mjs`), and its healthcheck asks each channel the installation serves at the loopback address an
-  # agent is given (`src/install/agent-paths.mjs`, `ASSISTANT_AGENT_PATHS`). The installation's own check reads its health, and `assistant doctor` runs the same program in it and names the path.
+  # agent is given (`src/install/agent-paths.mjs`, `VERA_AGENT_PATHS`). The installation's own check reads its health, and `veractl doctor` runs the same program in it and names the path.
   # It is the worker image so that it is the same container an agent's is, and has no credential, no worktree and no other mount.
   agents-probe:
-    image: ${ASSISTANT_WORKER_IMAGE:-assistant-worker:latest}
-    container_name: assistant-agents-probe
+    image: ${VERA_WORKER_IMAGE:-vera-worker:latest}
+    container_name: vera-agents-probe
     restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
     profiles: [dispatch]
     init: true
@@ -804,14 +804,14 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     tmpfs: ["/tmp"]
-    working_dir: /opt/assistant
+    working_dir: /opt/vera
     command: ["node", "src/agents/agent-entry.mjs", "sleep", "infinity"]
     environment:
-      ASSISTANT_AGENT_PATHS: ${ASSISTANT_AGENT_PATHS:-run}
+      VERA_AGENT_PATHS: ${VERA_AGENT_PATHS:-run}
     networks:
       agents: {}
     volumes:
-      - ${ASSISTANT_AGENT_SOCKETS:-/nonexistent}:/run/assistant/agent-sockets:ro
+      - ${VERA_AGENT_SOCKETS:-/nonexistent}:/run/vera/agent-sockets:ro
     healthcheck:
       test: ["CMD", "node", "src/install/agent-paths.mjs"]
       interval: 30s
@@ -825,7 +825,7 @@ services:
   # state and health, read only. It starts with the check it serves.
   docker-guard-monitor:
     <<: *service
-    container_name: assistant-docker-guard-monitor
+    container_name: vera-docker-guard-monitor
     profiles: [self-monitor]
     command: ["node", "src/install/docker-guard.mjs"]
     environment:
@@ -845,15 +845,15 @@ services:
 
   browser-live:
     <<: *service
-    container_name: assistant-browser-live
+    container_name: vera-browser-live
     labels:
-      com.assistant.inputs: ${ASSISTANT_INPUTS_BROWSER_LIVE:-none}
+      com.vera.inputs: ${VERA_INPUTS_BROWSER_LIVE:-none}
     profiles: [browser-live]
     command: ["node", "src/install/run-service.mjs", "browser-live"]
     volumes:
       - *svc-home
       - *tenant-mount
-      - ${ASSISTANT_STATE:-/nonexistent}/svc/browser-live/credentials:/run/assistant/credentials:ro
+      - ${VERA_STATE:-/nonexistent}/svc/browser-live/credentials:/run/vera/credentials:ro
       - *identity-mount
       - *settings-records-mount
       # The key the head presents on every panel request (`live-server.mjs` answers 503 to everyone without it).
@@ -861,15 +861,15 @@ services:
 
   websearch:
     <<: *service
-    container_name: assistant-websearch
+    container_name: vera-websearch
     labels:
-      com.assistant.inputs: ${ASSISTANT_INPUTS_WEBSEARCH:-none}
+      com.vera.inputs: ${VERA_INPUTS_WEBSEARCH:-none}
     profiles: [websearch]
     command: ["node", "src/install/run-service.mjs", "websearch"]
     volumes:
       - *svc-home
       - *tenant-mount
-      - ${ASSISTANT_STATE:-/nonexistent}/svc/websearch/credentials:/run/assistant/credentials:ro
+      - ${VERA_STATE:-/nonexistent}/svc/websearch/credentials:/run/vera/credentials:ro
       # On a plan, the research model's account is named by its prefix, an HMAC under the identity key (src/providers/service-subscription.mjs).
       - *identity-mount
 
@@ -877,30 +877,30 @@ services:
   # its credentials copy; run tokens live in the services' shared home, where the dispatch service writes them.
   memory-gate:
     <<: *service
-    container_name: assistant-memory-gate
+    container_name: vera-memory-gate
     labels:
-      com.assistant.inputs: ${ASSISTANT_INPUTS_MEMORY_GATE:-none}
+      com.vera.inputs: ${VERA_INPUTS_MEMORY_GATE:-none}
     profiles: [memory-gate]
     command: ["node", "src/install/run-service.mjs", "memory-gate"]
     environment:
       <<: *service-env
       # Besides the loopback, the gate listens on a Unix socket in the agents' directory, for run tokens only (LOR-816: no address of the host, which a firewall drops), and, with the memory
       # model on a plan, serves Hindsight's model relay (src/services/memory-gate/model-relay.mjs) on a socket of the memory directory, which `hindsight-relay` below puts on a port of Hindsight's bridge.
-      ASSISTANT_AGENT_SOCKETS: ${ASSISTANT_AGENT_SOCKETS:-/nonexistent}
-      ASSISTANT_MEMORY_SOCKETS: ${ASSISTANT_MEMORY_SOCKETS:-/nonexistent}
-      # The voice -> agent map `assistant sync` writes (LOR-934): the gate tags a write with the client of the voice whose agent the head names, one file mounted read-only like the skills service's.
-      ASSISTANT_AGENTS_FILE: /run/assistant/agents.json
+      VERA_AGENT_SOCKETS: ${VERA_AGENT_SOCKETS:-/nonexistent}
+      VERA_MEMORY_SOCKETS: ${VERA_MEMORY_SOCKETS:-/nonexistent}
+      # The voice -> agent map `veractl sync` writes (LOR-934): the gate tags a write with the client of the voice whose agent the head names, one file mounted read-only like the skills service's.
+      VERA_AGENTS_FILE: /run/vera/agents.json
     volumes:
       - *svc-home
       - *tenant-mount
-      - ${ASSISTANT_STATE:-/nonexistent}/svc/memory-gate/credentials:/run/assistant/credentials:ro
+      - ${VERA_STATE:-/nonexistent}/svc/memory-gate/credentials:/run/vera/credentials:ro
       # The identity key, to compute the prefix of the account given to the memory role (a memory model on a plan: the relay, src/services/memory-gate/model-relay.mjs).
       - *identity-mount
       - *agent-sockets-mount
       - *memory-sockets-mount
-      - ${ASSISTANT_STATE:-/nonexistent}/agents.json:/run/assistant/agents.json:ro
+      - ${VERA_STATE:-/nonexistent}/agents.json:/run/vera/agents.json:ro
     healthcheck:
-      test: ["CMD", "node", "src/install/socket-health.mjs", "${ASSISTANT_AGENT_SOCKETS:-/nonexistent}/memory.sock"]
+      test: ["CMD", "node", "src/install/socket-health.mjs", "${VERA_AGENT_SOCKETS:-/nonexistent}/memory.sock"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -909,14 +909,14 @@ services:
   # LOR-763: Hindsight, the memory the gate above forwards to, a service of the install itself (docs/servers/hindsight.md). The full image, which carries its
   # own Postgres and local embedders, so the only call it makes outside is the tenant's memory model; pinned by tag and digest, and a test keeps the string
   # equal to `HINDSIGHT_IMAGE` in src/services/memory-gate/hindsight-compose.mjs (the paths the gate and the head's memory page call are checked against 1.2.1: docs/servers/hindsight.md, "Upgrading").
-  # Behind the `hindsight` profile, which `assistant render` turns on with `features.memory` on this profile, next to `memory-gate`.
+  # Behind the `hindsight` profile, which `veractl render` turns on with `features.memory` on this profile, next to `memory-gate`.
   # Not on the host's network like the services above, and publishing nothing: it sits on the `memory` bridge at 172.30.6.10, the address the gate and the head's
   # memory page (both on the host's namespace, which routes to a bridge) name; no other machine reaches it. It reaches nothing of the host: its model, where that is a plan, is the
   # `hindsight-relay` below, a neighbour on the bridge. Its configuration is `hindsight.env`, rendered
   # under the state directory (0600, `src/services/memory-gate/hindsight-compose.mjs`); its data, Postgres and all, is the named volume `hindsight-data`.
   hindsight:
     image: ghcr.io/vectorize-io/hindsight:1.2.1@sha256:d2bc230a714e933affd63753e181a0579328fdcbbc021800a76e0bc7b6e76b31
-    container_name: assistant-hindsight
+    container_name: vera-hindsight
     restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
     profiles: [hindsight]
     init: true
@@ -924,7 +924,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     env_file:
-      - ${ASSISTANT_STATE:?set by compose.env in the state dir}/hindsight.env
+      - ${VERA_STATE:?set by compose.env in the state dir}/hindsight.env
     networks:
       memory:
         ipv4_address: 172.30.6.10
@@ -951,8 +951,8 @@ services:
   # host's own address is what a host firewall drops, and this is a packet to a neighbour. Hindsight's container is never touched, so recreating it leaves the path as it was. Only
   # with a memory model on a plan (`render-compose.mjs`, `profilesFor`).
   hindsight-relay:
-    image: ${ASSISTANT_SERVICES_IMAGE:-assistant-services:latest}
-    container_name: assistant-hindsight-relay
+    image: ${VERA_SERVICES_IMAGE:-vera-services:latest}
+    container_name: vera-hindsight-relay
     restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
     profiles: [hindsight-relay]
     init: true
@@ -961,17 +961,17 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     tmpfs: ["/tmp"]
-    working_dir: /opt/assistant
+    working_dir: /opt/vera
     command: ["node", "src/install/socket-forward.mjs"]
     environment:
-      FORWARD: 8334=${ASSISTANT_MEMORY_SOCKETS:-/nonexistent}/model-relay.sock
+      FORWARD: 8334=${VERA_MEMORY_SOCKETS:-/nonexistent}/model-relay.sock
     networks:
       memory:
         ipv4_address: 172.30.6.12
     volumes:
-      - ${ASSISTANT_MEMORY_SOCKETS:-/nonexistent}:${ASSISTANT_MEMORY_SOCKETS:-/nonexistent}:ro
+      - ${VERA_MEMORY_SOCKETS:-/nonexistent}:${VERA_MEMORY_SOCKETS:-/nonexistent}:ro
     healthcheck:
-      test: ["CMD", "node", "src/install/socket-health.mjs", "${ASSISTANT_MEMORY_SOCKETS:-/nonexistent}/model-relay.sock"]
+      test: ["CMD", "node", "src/install/socket-health.mjs", "${VERA_MEMORY_SOCKETS:-/nonexistent}/model-relay.sock"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -983,8 +983,8 @@ services:
   # to Hindsight directly. A forwarder on the memory bridge (the services image, `src/install/tcp-forward.mjs`): docker publishes its two ports on 127.0.0.1 and nothing else, never
   # 0.0.0.0, and the service pipes them to Hindsight's address. The default ports are a devbox's (8888 and 9999); the render writes the tenant's into compose.env.
   hindsight-loopback:
-    image: ${ASSISTANT_SERVICES_IMAGE:-assistant-services:latest}
-    container_name: assistant-hindsight-loopback
+    image: ${VERA_SERVICES_IMAGE:-vera-services:latest}
+    container_name: vera-hindsight-loopback
     restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
     profiles: [hindsight-loopback]
     init: true
@@ -993,7 +993,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     tmpfs: ["/tmp"]
-    working_dir: /opt/assistant
+    working_dir: /opt/vera
     command: ["node", "src/install/tcp-forward.mjs"]
     environment:
       FORWARD: 8888=172.30.6.10:8888,9999=172.30.6.10:9999
@@ -1001,8 +1001,8 @@ services:
       memory:
         ipv4_address: 172.30.6.11
     ports:
-      - 127.0.0.1:${ASSISTANT_HINDSIGHT_LOOPBACK_API:-8888}:8888
-      - 127.0.0.1:${ASSISTANT_HINDSIGHT_LOOPBACK_UI:-9999}:9999
+      - 127.0.0.1:${VERA_HINDSIGHT_LOOPBACK_API:-8888}:8888
+      - 127.0.0.1:${VERA_HINDSIGHT_LOOPBACK_UI:-9999}:9999
     healthcheck:
       test: ["CMD", "node", "-e", "require('net').connect(8888,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"]
       interval: 30s
@@ -1013,97 +1013,97 @@ services:
 
   skills:
     <<: *service
-    container_name: assistant-skills
+    container_name: vera-skills
     labels:
-      com.assistant.inputs: ${ASSISTANT_INPUTS_SKILLS:-none}
+      com.vera.inputs: ${VERA_INPUTS_SKILLS:-none}
     profiles: [skills]
     command: ["node", "src/install/run-service.mjs", "skills"]
-    # The voice -> agent map `assistant sync` writes is in the administrator's state directory, which no service mounts as a directory: this one file is
-    # mounted read-only and named by `ASSISTANT_AGENTS_FILE`. The sync rewrites it in place (same inode), and `render` makes it (`{}`) before the first `up`, so
+    # The voice -> agent map `veractl sync` writes is in the administrator's state directory, which no service mounts as a directory: this one file is
+    # mounted read-only and named by `VERA_AGENTS_FILE`. The sync rewrites it in place (same inode), and `render` makes it (`{}`) before the first `up`, so
     # the bind source is never a directory the daemon made.
     environment:
       <<: *service-env
-      ASSISTANT_AGENTS_FILE: /run/assistant/agents.json
+      VERA_AGENTS_FILE: /run/vera/agents.json
     volumes:
       - *svc-home
       - *tenant-mount
-      - ${ASSISTANT_STATE:-/nonexistent}/svc/skills/credentials:/run/assistant/credentials:ro
+      - ${VERA_STATE:-/nonexistent}/svc/skills/credentials:/run/vera/credentials:ro
       # The team skills' API (LOR-707) verifies the signed identity of the person on every call.
       - *identity-mount
-      - ${ASSISTANT_STATE:-/nonexistent}/agents.json:/run/assistant/agents.json:ro
+      - ${VERA_STATE:-/nonexistent}/agents.json:/run/vera/agents.json:ro
 
   watch:
     <<: *service
-    container_name: assistant-watch
+    container_name: vera-watch
     labels:
-      com.assistant.inputs: ${ASSISTANT_INPUTS_WATCH:-none}
+      com.vera.inputs: ${VERA_INPUTS_WATCH:-none}
     profiles: [watch]
     command: ["node", "src/install/run-service.mjs", "watch"]
     volumes:
       - *svc-home
       - *tenant-mount
-      - ${ASSISTANT_STATE:-/nonexistent}/svc/watch/credentials:/run/assistant/credentials:ro
+      - ${VERA_STATE:-/nonexistent}/svc/watch/credentials:/run/vera/credentials:ro
       - *identity-mount
       - *push-mount
       - *vapid-mount
 
   pages:
     <<: *service
-    container_name: assistant-pages
+    container_name: vera-pages
     labels:
-      com.assistant.inputs: ${ASSISTANT_INPUTS_PAGES:-none}
+      com.vera.inputs: ${VERA_INPUTS_PAGES:-none}
     profiles: [pages]
     command: ["node", "src/install/run-service.mjs", "pages"]
     volumes:
       - *svc-home
       - *tenant-mount
-      - ${ASSISTANT_STATE:-/nonexistent}/svc/pages/credentials:/run/assistant/credentials:ro
+      - ${VERA_STATE:-/nonexistent}/svc/pages/credentials:/run/vera/credentials:ro
       - *identity-mount
 
   routine-notify:
     <<: *service
-    container_name: assistant-routine-notify
+    container_name: vera-routine-notify
     labels:
-      com.assistant.inputs: ${ASSISTANT_INPUTS_ROUTINE_NOTIFY:-none}
+      com.vera.inputs: ${VERA_INPUTS_ROUTINE_NOTIFY:-none}
     profiles: [routine-notify]
     command: ["node", "src/install/run-service.mjs", "routine-notify"]
     volumes:
       - *svc-home
       - *tenant-mount
-      - ${ASSISTANT_STATE:-/nonexistent}/svc/routine-notify/credentials:/run/assistant/credentials:ro
+      - ${VERA_STATE:-/nonexistent}/svc/routine-notify/credentials:/run/vera/credentials:ro
       - *push-mount
       - *vapid-mount
 
   artifacts:
     <<: *service
-    container_name: assistant-artifacts
+    container_name: vera-artifacts
     labels:
-      com.assistant.inputs: ${ASSISTANT_INPUTS_ARTIFACTS:-none}
+      com.vera.inputs: ${VERA_INPUTS_ARTIFACTS:-none}
     profiles: [artifacts]
     command: ["node", "src/install/run-service.mjs", "artifacts"]
     volumes:
       - *svc-home
       - *tenant-mount
-      - ${ASSISTANT_STATE:-/nonexistent}/svc/artifacts/credentials:/run/assistant/credentials:ro
+      - ${VERA_STATE:-/nonexistent}/svc/artifacts/credentials:/run/vera/credentials:ro
       - *identity-mount
-      - ${ASSISTANT_ARTIFACTS:-/nonexistent}:/run/assistant/artifacts
+      - ${VERA_ARTIFACTS:-/nonexistent}:/run/vera/artifacts
 
   # The timer units. A `run-service.mjs` whose service has a schedule loops: it runs the job at each tick and
   # survives a failed run (src/install/schedule.mjs, which a test keeps equal to the timer units).
   budget-guard:
     <<: *service-worker
-    container_name: assistant-budget-guard
+    container_name: vera-budget-guard
     labels:
-      com.assistant.inputs: ${ASSISTANT_INPUTS_BUDGET_GUARD:-none}
+      com.vera.inputs: ${VERA_INPUTS_BUDGET_GUARD:-none}
     profiles: [budget-guard]
     command: ["node", "src/install/run-service.mjs", "budget-guard"]
     environment:
       <<: *service-env
-      ASSISTANT_SUBSCRIPTION_PROXY_PORT: ${ASSISTANT_SUBSCRIPTION_PROXY_PORT:-8331}
+      VERA_SUBSCRIPTION_PROXY_PORT: ${VERA_SUBSCRIPTION_PROXY_PORT:-8331}
     volumes:
       - *svc-home
       - *tenant-mount
-      - ${ASSISTANT_STATE:-/nonexistent}/svc/budget-guard/credentials:/run/assistant/credentials:ro
+      - ${VERA_STATE:-/nonexistent}/svc/budget-guard/credentials:/run/vera/credentials:ro
       # LOR-783: its usage alerts are Web Push (`pushToEveryDevice`): the push directory and the signing key, which the head's container and the other pushers have.
       - *push-mount
       - *vapid-mount
@@ -1114,9 +1114,9 @@ services:
   # (the services' home) and the tenant, and nothing more: no socket, no push key, no credential.
   reap:
     <<: *service-worker
-    container_name: assistant-reap
+    container_name: vera-reap
     labels:
-      com.assistant.inputs: ${ASSISTANT_INPUTS_REAP:-none}
+      com.vera.inputs: ${VERA_INPUTS_REAP:-none}
     profiles: [reap]
     pid: "service:dispatch"
     command: ["node", "src/install/run-service.mjs", "reap"]
@@ -1126,33 +1126,33 @@ services:
     volumes:
       - *svc-home
       - *tenant-mount
-      - ${ASSISTANT_STATE:-/nonexistent}/svc/reap/credentials:/run/assistant/credentials:ro
+      - ${VERA_STATE:-/nonexistent}/svc/reap/credentials:/run/vera/credentials:ro
 
-  # LOR-783: the installation's own check (`assistant self-monitor`, once a minute, src/services/self-monitor/self-monitor.mjs). It asks the daemon which containers run through the monitor guard's
+  # LOR-783: the installation's own check (`veractl self-monitor`, once a minute, src/services/self-monitor/self-monitor.mjs). It asks the daemon which containers run through the monitor guard's
   # read-only socket, calls the connectors that declare a healthcheck with the keys of its own credential copy, and pushes the owner through the push directory and key the other
   # pushers hold. What it has seen is `state.json` in its own directory, which the Settings service reads. The Docker address and the project name are what only a container needs.
   self-monitor:
     <<: *service
-    container_name: assistant-self-monitor
+    container_name: vera-self-monitor
     labels:
-      com.assistant.inputs: ${ASSISTANT_INPUTS_SELF_MONITOR:-none}
+      com.vera.inputs: ${VERA_INPUTS_SELF_MONITOR:-none}
     profiles: [self-monitor]
     command: ["node", "src/install/run-service.mjs", "self-monitor"]
     environment:
       <<: *service-env
-      ASSISTANT_DOCKER_SOCKET: /run/docker-guard/docker.sock
-      ASSISTANT_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME:-librechat}
-      ASSISTANT_SELF_MONITOR_DIR: /run/assistant/self-monitor
+      VERA_DOCKER_SOCKET: /run/docker-guard/docker.sock
+      VERA_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME:-librechat}
+      VERA_SELF_MONITOR_DIR: /run/vera/self-monitor
     depends_on:
       docker-guard-monitor:
         condition: service_started
     volumes:
       - *svc-home
       - *tenant-mount
-      - ${ASSISTANT_STATE:-/nonexistent}/svc/self-monitor/credentials:/run/assistant/credentials:ro
+      - ${VERA_STATE:-/nonexistent}/svc/self-monitor/credentials:/run/vera/credentials:ro
       - *push-mount
       - *vapid-mount
-      - ${ASSISTANT_STATE:-/nonexistent}/self-monitor:/run/assistant/self-monitor
+      - ${VERA_STATE:-/nonexistent}/self-monitor:/run/vera/self-monitor
       - docker-guard-monitor-socket:/run/docker-guard:ro
 
   # The Settings area's apply path (LOR-634): it renders, syncs and recreates the project when an admin
@@ -1163,20 +1163,20 @@ services:
   # allowlisted steps `src/services/settings` defines (src/install/settings-executor.mjs maps them to compose).
   settings:
     <<: *service
-    container_name: assistant-settings
+    container_name: vera-settings
     labels:
-      com.assistant.inputs: ${ASSISTANT_INPUTS_SETTINGS:-none}
+      com.vera.inputs: ${VERA_INPUTS_SETTINGS:-none}
     profiles: [settings]
     command: ["node", "src/install/run-service.mjs", "settings"]
     environment:
       # The administrator's side: its own home, the tenant and the credentials at their real paths. Its renders and `up` mount the product's host copy
       # into the head: that is the tree it names, at its host path.
-      HOME: ${ASSISTANT_HOME:-/nonexistent}
-      TMPDIR: ${ASSISTANT_HOME:-/nonexistent}/.cache/tmp
-      ASSISTANT_TENANT_DIR: ${ASSISTANT_TENANT_DIR:-/nonexistent}
-      ASSISTANT_CLIENTS_DIR: ${ASSISTANT_CLIENTS_DIR:-/nonexistent}
-      ASSISTANT_REPO_ROOT: ${ASSISTANT_REPO:-/nonexistent}
-      ASSISTANT_SUBSCRIPTION_PROXY_PORT: ${ASSISTANT_SUBSCRIPTION_PROXY_PORT:-8331}
+      HOME: ${VERA_HOME:-/nonexistent}
+      TMPDIR: ${VERA_HOME:-/nonexistent}/.cache/tmp
+      VERA_TENANT_DIR: ${VERA_TENANT_DIR:-/nonexistent}
+      VERA_CLIENTS_DIR: ${VERA_CLIENTS_DIR:-/nonexistent}
+      VERA_REPO_ROOT: ${VERA_REPO:-/nonexistent}
+      VERA_SUBSCRIPTION_PROXY_PORT: ${VERA_SUBSCRIPTION_PROXY_PORT:-8331}
       # The docker CLI (the compose plugin and the browser harness) talks to the settings guard, never to the daemon.
       DOCKER_HOST: unix:///run/docker-guard/docker.sock
     depends_on:
@@ -1184,16 +1184,16 @@ services:
         condition: service_started
     # The administrator's home, writable: the settings service writes the tenant directory and the credentials an admin saves.
     volumes:
-      - ${ASSISTANT_HOME:-/nonexistent}:${ASSISTANT_HOME:-/nonexistent}
-      - ${ASSISTANT_REPO:-/dev/null}:${ASSISTANT_REPO:-/dev/null}:ro
+      - ${VERA_HOME:-/nonexistent}:${VERA_HOME:-/nonexistent}
+      - ${VERA_REPO:-/dev/null}:${VERA_REPO:-/dev/null}:ro
       # LOR-778: read-only, the services' home, so "Back up now" copies their state (the agents' pickup state, the skills' working copy) itself, and never through a container that mounts a host path.
-      - ${ASSISTANT_SVC_HOME:-/nonexistent}:${ASSISTANT_SVC_HOME:-/nonexistent}:ro
+      - ${VERA_SVC_HOME:-/nonexistent}:${VERA_SVC_HOME:-/nonexistent}:ro
       - docker-guard-settings-socket:/run/docker-guard:ro
-      # The two socket directories (LOR-816), at their own paths and read-only: the apply this service runs is `assistant up`, which makes sure they exist
+      # The two socket directories (LOR-816), at their own paths and read-only: the apply this service runs is `veractl up`, which makes sure they exist
       # before compose bind-mounts them (a recursive mkdir of a directory that exists writes nothing), and without them here every apply of the render class
       # failed at that step (LOR-932). Read-only, so this service can never listen in the agents' channel.
-      - ${ASSISTANT_AGENT_SOCKETS:-/nonexistent}:${ASSISTANT_AGENT_SOCKETS:-/nonexistent}:ro
-      - ${ASSISTANT_MEMORY_SOCKETS:-/nonexistent}:${ASSISTANT_MEMORY_SOCKETS:-/nonexistent}:ro
+      - ${VERA_AGENT_SOCKETS:-/nonexistent}:${VERA_AGENT_SOCKETS:-/nonexistent}:ro
+      - ${VERA_MEMORY_SOCKETS:-/nonexistent}:${VERA_MEMORY_SOCKETS:-/nonexistent}:ro
 
   # LOR-1149: the secrets broker (`src/services/secrets-broker`): the one process that opens the value of a machine key and hands it out as a short-lived lease to a run, a paired machine or a
   # sandbox job that holds a grant. It holds the vault key and the credentials READ-ONLY (never the state directory, never a socket of the agents), the tenant read-only to read the grants
@@ -1201,21 +1201,21 @@ services:
   # loopback only. It is not given the identity key: it trusts the services that hold its key to say who asks, as the memory gate trusts dispatch for a run's token.
   secrets-broker:
     <<: *service
-    container_name: assistant-secrets-broker
+    container_name: vera-secrets-broker
     labels:
-      com.assistant.inputs: ${ASSISTANT_INPUTS_SECRETS_BROKER:-none}
+      com.vera.inputs: ${VERA_INPUTS_SECRETS_BROKER:-none}
     profiles: [secrets-broker]
     command: ["node", "src/install/run-service.mjs", "secrets-broker"]
     environment:
       <<: *service-env
-      ASSISTANT_VAULT_KEY_FILE: /run/assistant/vault/vault.key
+      VERA_VAULT_KEY_FILE: /run/vera/vault/vault.key
     volumes:
       - *svc-home
       - *tenant-mount
       - *broker-key-mount
-      - ${ASSISTANT_CLIENTS_DIR:-/nonexistent}:/run/assistant/credentials:ro
-      - ${ASSISTANT_CONFIG_HOME:-/nonexistent}/vault.key:/run/assistant/vault/vault.key:ro
-      - ${ASSISTANT_CONFIG_HOME:-/nonexistent}/vault-keys:/run/assistant/vault/vault-keys:ro
+      - ${VERA_CLIENTS_DIR:-/nonexistent}:/run/vera/credentials:ro
+      - ${VERA_CONFIG_HOME:-/nonexistent}/vault.key:/run/vera/vault/vault.key:ro
+      - ${VERA_CONFIG_HOME:-/nonexistent}/vault-keys:/run/vera/vault/vault-keys:ro
 
   # The only Docker the Settings service may call (docker-guard.mjs, `DOCKER_GUARD_MODE=settings`): the browser harness's own calls, and
   # the administration of this project, on this project's own containers, networks and volumes, from the images and the directories the
@@ -1223,9 +1223,9 @@ services:
   # `compose.env`, not this container, which the installer recreates (the service may not stop or remove it).
   docker-guard-settings:
     <<: *service
-    container_name: assistant-docker-guard-settings
+    container_name: vera-docker-guard-settings
     labels:
-      com.assistant.inputs: ${ASSISTANT_INPUTS_DOCKER_GUARD_SETTINGS:-none}
+      com.vera.inputs: ${VERA_INPUTS_DOCKER_GUARD_SETTINGS:-none}
     profiles: [settings]
     command: ["node", "src/install/docker-guard.mjs"]
     environment:
@@ -1235,27 +1235,27 @@ services:
       DOCKER_GUARD_UPSTREAM: /var/run/docker.sock
       DOCKER_GUARD_PROJECT: ${COMPOSE_PROJECT_NAME:-librechat}
       # What the project runs (each service's `image:` above, as it is interpolated), and the repository of the head's image, whose tag a rebuild moves.
-      DOCKER_GUARD_IMAGES: ${ASSISTANT_SERVICES_IMAGE:-assistant-services:latest},${ASSISTANT_WORKER_IMAGE:-assistant-worker:latest},mongo:8.0.20,getmeili/meilisearch:v1.35.1,ghcr.io/taylorwilsdon/google_workspace_mcp:1.28.0@sha256:56f120ec6d04bcf70176ebd2515572cffd00f3359955d2b0a5ef7437fc0c8856,eceasy/cli-proxy-api:v8.0.40@sha256:0a0ed62b20fa48ad9a5321cef1fbe98a6c02237827b04ee30ecceb8fb39b36e0,ghcr.io/vectorize-io/hindsight:1.2.1@sha256:d2bc230a714e933affd63753e181a0579328fdcbbc021800a76e0bc7b6e76b31,ghcr.io/rmyndharis/openwa:0.34.0@sha256:8b236650c35cbd5bbfc373914c07a13f63388e18cf6b7fd4a76ede36a48c1fa3,${ASSISTANT_TELEGRAM_IMAGE:-telegram-mcp:3.3.1-43e4eb3},${ASSISTANT_PROXY_IMAGE:-caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d},${ASSISTANT_TUNNEL_IMAGE:-cloudflare/cloudflared:2025.9.1@sha256:4604b477520dc8322af5427da68b44f0bf814938e9d2e4814f2249ee4b03ffdf}
-      DOCKER_GUARD_HEAD_IMAGE: ${LIBRECHAT_IMAGE:-assistant-librechat:tenant}
+      DOCKER_GUARD_IMAGES: ${VERA_SERVICES_IMAGE:-vera-services:latest},${VERA_WORKER_IMAGE:-vera-worker:latest},mongo:8.0.20,getmeili/meilisearch:v1.35.1,ghcr.io/taylorwilsdon/google_workspace_mcp:1.28.0@sha256:56f120ec6d04bcf70176ebd2515572cffd00f3359955d2b0a5ef7437fc0c8856,eceasy/cli-proxy-api:v8.0.40@sha256:0a0ed62b20fa48ad9a5321cef1fbe98a6c02237827b04ee30ecceb8fb39b36e0,ghcr.io/vectorize-io/hindsight:1.2.1@sha256:d2bc230a714e933affd63753e181a0579328fdcbbc021800a76e0bc7b6e76b31,ghcr.io/rmyndharis/openwa:0.34.0@sha256:8b236650c35cbd5bbfc373914c07a13f63388e18cf6b7fd4a76ede36a48c1fa3,${VERA_TELEGRAM_IMAGE:-telegram-mcp:3.3.1-43e4eb3},${VERA_PROXY_IMAGE:-caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d},${VERA_TUNNEL_IMAGE:-cloudflare/cloudflared:2025.9.1@sha256:4604b477520dc8322af5427da68b44f0bf814938e9d2e4814f2249ee4b03ffdf}
+      DOCKER_GUARD_HEAD_IMAGE: ${LIBRECHAT_IMAGE:-vera-librechat:tenant}
       # The host directories a container of the project mounts: the same variables the services above mount them from.
-      DOCKER_GUARD_BIND_ROOTS: ${ASSISTANT_HOME:-/nonexistent}:${ASSISTANT_SVC_HOME:-/nonexistent}:${ASSISTANT_STATE:-/nonexistent}:${ASSISTANT_DATA:-/nonexistent}:${ASSISTANT_REPO:-/nonexistent}:${ASSISTANT_CONFIG_HOME:-/nonexistent}:${ASSISTANT_TENANT_DIR:-/nonexistent}:${ASSISTANT_CLIENTS_DIR:-/nonexistent}:${ASSISTANT_PUSH_STATE:-/nonexistent}:${ASSISTANT_SKILLS:-/nonexistent}:${ASSISTANT_SKILLS_PRODUCT:-/nonexistent}:${ASSISTANT_ARTIFACTS:-/nonexistent}:${ASSISTANT_AGENT_SOCKETS:-/nonexistent}:${ASSISTANT_MEMORY_SOCKETS:-/nonexistent}
+      DOCKER_GUARD_BIND_ROOTS: ${VERA_HOME:-/nonexistent}:${VERA_SVC_HOME:-/nonexistent}:${VERA_STATE:-/nonexistent}:${VERA_DATA:-/nonexistent}:${VERA_REPO:-/nonexistent}:${VERA_CONFIG_HOME:-/nonexistent}:${VERA_TENANT_DIR:-/nonexistent}:${VERA_CLIENTS_DIR:-/nonexistent}:${VERA_PUSH_STATE:-/nonexistent}:${VERA_SKILLS:-/nonexistent}:${VERA_SKILLS_PRODUCT:-/nonexistent}:${VERA_ARTIFACTS:-/nonexistent}:${VERA_AGENT_SOCKETS:-/nonexistent}:${VERA_MEMORY_SOCKETS:-/nonexistent}
       # LOR-778: what the settings guard allows "Back up now" to start: throwaway containers of the services image (a volume read, read-only; one command on the owner's backup directory,
       # read-write, the only host bind), the owner's directory as Settings records it (mounted below, read-only), the directory used before the owner names one, and the directories
       # that hold the install's keys, where a copy is never written.
-      DOCKER_GUARD_BACKUP_IMAGE: ${ASSISTANT_SERVICES_IMAGE:-assistant-services:latest}
-      DOCKER_GUARD_BACKUP_RECORD: /run/assistant/settings/backups.json
-      DOCKER_GUARD_BACKUP_DEFAULT_DIR: ${ASSISTANT_HOME:-/nonexistent}/backups
-      DOCKER_GUARD_BACKUP_KEEP_OUT: ${ASSISTANT_CONFIG_HOME:-/nonexistent}:${ASSISTANT_CLIENTS_DIR:-/nonexistent}
+      DOCKER_GUARD_BACKUP_IMAGE: ${VERA_SERVICES_IMAGE:-vera-services:latest}
+      DOCKER_GUARD_BACKUP_RECORD: /run/vera/settings/backups.json
+      DOCKER_GUARD_BACKUP_DEFAULT_DIR: ${VERA_HOME:-/nonexistent}/backups
+      DOCKER_GUARD_BACKUP_KEEP_OUT: ${VERA_CONFIG_HOME:-/nonexistent}:${VERA_CLIENTS_DIR:-/nonexistent}
       # LOR-779: what the settings guard allows "Update now" to start: one throwaway container of the services image that runs the update, given the install's root and the daemon's
-      # socket, and nothing else. The root is the install's own (the render writes ASSISTANT_ROOT into compose.env).
-      DOCKER_GUARD_UPDATE_IMAGE: ${ASSISTANT_SERVICES_IMAGE:-assistant-services:latest}
-      DOCKER_GUARD_UPDATE_ROOT: ${ASSISTANT_ROOT:-/nonexistent}
+      # socket, and nothing else. The root is the install's own (the render writes VERA_ROOT into compose.env).
+      DOCKER_GUARD_UPDATE_IMAGE: ${VERA_SERVICES_IMAGE:-vera-services:latest}
+      DOCKER_GUARD_UPDATE_ROOT: ${VERA_ROOT:-/nonexistent}
     group_add:
       - "${DOCKER_GID:-0}"
     volumes:
       - *tenant-mount
       # The Settings service's own records (`<state>/settings`), read-only: the guard reads the owner's backup directory from `backups.json`.
-      - ${ASSISTANT_STATE:-/nonexistent}/settings:/run/assistant/settings:ro
+      - ${VERA_STATE:-/nonexistent}/settings:/run/vera/settings:ro
       - /var/run/docker.sock:/var/run/docker.sock
       - docker-guard-settings-socket:/run/docker-guard
 
@@ -1264,8 +1264,8 @@ services:
   # Root inside the container with every capability dropped but the one that opens a port below 1024; its
   # certificates and ACME account live in the `proxy-data` volume, its config is the rendered Caddyfile.
   proxy:
-    image: ${ASSISTANT_PROXY_IMAGE:-caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d}
-    container_name: assistant-proxy
+    image: ${VERA_PROXY_IMAGE:-caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d}
+    container_name: vera-proxy
     restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
     profiles: [proxy]
     network_mode: host
@@ -1278,7 +1278,7 @@ services:
     pids_limit: 256
     command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
     volumes:
-      - ${ASSISTANT_STATE:-/dev/null}/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${VERA_STATE:-/dev/null}/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - proxy-data:/data
       - proxy-config:/config
     mem_limit: 256m
@@ -1286,8 +1286,8 @@ services:
   # The public door of `deploy.ingress.kind` `tunnel`: cloudflared dials out, so no port is opened. The token
   # is a credential file the render copies into `tunnel.env` (0600) next to the other rendered secrets; a locally managed tunnel's credentials go there too.
   tunnel:
-    image: ${ASSISTANT_TUNNEL_IMAGE:-cloudflare/cloudflared:2025.9.1@sha256:4604b477520dc8322af5427da68b44f0bf814938e9d2e4814f2249ee4b03ffdf}
-    container_name: assistant-tunnel
+    image: ${VERA_TUNNEL_IMAGE:-cloudflare/cloudflared:2025.9.1@sha256:4604b477520dc8322af5427da68b44f0bf814938e9d2e4814f2249ee4b03ffdf}
+    container_name: vera-tunnel
     restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
     profiles: [tunnel]
     network_mode: host
@@ -1297,11 +1297,11 @@ services:
     security_opt: ["no-new-privileges:true"]
     user: "65532:65532"
     env_file:
-      - ${ASSISTANT_STATE:-/dev/null}/tunnel.env
+      - ${VERA_STATE:-/dev/null}/tunnel.env
     # A locally managed tunnel (LOR-768): the render writes its routes to `tunnel/config.yml` and its credentials to `tunnel.env` (TUNNEL_CRED_CONTENTS), and cloudflared
     # finds the routes at /etc/cloudflared/config.yml, where it looks by default. A remotely managed tunnel (TUNNEL_TOKEN) has no file there, and its routes are Cloudflare's.
     volumes:
-      - ${ASSISTANT_STATE:-/dev/null}/tunnel:/etc/cloudflared:ro
+      - ${VERA_STATE:-/dev/null}/tunnel:/etc/cloudflared:ro
     pids_limit: 256
     command: ["tunnel", "--no-autoupdate", "run"]
     mem_limit: 256m
@@ -1329,7 +1329,7 @@ networks:
   # the host): what an agent reaches of the installation is a directory of Unix sockets. The fixed name is what the agents guard names; the fixed subnet is as it always was, so an existing
   # installation's network is not made again.
   agents:
-    name: assistant-agents
+    name: vera-agents
     driver: bridge
     ipam:
       config:
@@ -1337,9 +1337,9 @@ networks:
           gateway: 172.30.5.1
   # LOR-1170: the network a run's agent is on: internal, so the daemon gives it no route to anything but the containers on it. The one other container on it is that run's egress sidecar (a proxy that is also on
   # `agents`, above, and is the run's only way out); a raw socket, a DNS lookup that is not a container's name and a proxy variable the agent ignores all fail at the kernel. The guard that creates it is the agents guard,
-  # which is attached to it only so that Compose makes it; the agents guard names it (`ASSISTANT_AGENT_NETWORK`) and lets exactly the agents' containers and the sidecars join.
+  # which is attached to it only so that Compose makes it; the agents guard names it (`VERA_AGENT_NETWORK`) and lets exactly the agents' containers and the sidecars join.
   agent-runs:
-    name: assistant-agent-runs
+    name: vera-agent-runs
     driver: bridge
     internal: true
   # A private bridge for `api` -> `meilisearch` reachability only. `internal: true` gives it no
@@ -1357,7 +1357,7 @@ networks:
   # LOR-763: Hindsight's bridge. Not internal (the memory model is a call out), a fixed name and subnet so the address the gate and the head name stays true across a
   # `compose down` (without the pin docker hands out the next free range).
   memory:
-    name: assistant-memory
+    name: vera-memory
     driver: bridge
     ipam:
       config:

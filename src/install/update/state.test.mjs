@@ -15,9 +15,9 @@ test("an installation made before releases had versions is described by its own 
   try {
     const state = join(dir, "state");
     mkdirSync(state, { recursive: true });
-    writeFileSync(join(state, "image"), "assistant-librechat:old\n");
-    const legacy = currentRecord({ state, installEnv: { ASSISTANT_SERVICES_IMAGE: "s:1", ASSISTANT_WORKER_IMAGE: "w:1", ASSISTANT_HEAD_IMAGE: "h:1" } });
-    assert.deepEqual(legacy, { version: null, images: { head: "h:1", services: "s:1", worker: "w:1" }, overlay: "assistant-librechat:old", installedAt: "" });
+    writeFileSync(join(state, "image"), "vera-librechat:old\n");
+    const legacy = currentRecord({ state, installEnv: { VERA_SERVICES_IMAGE: "s:1", VERA_WORKER_IMAGE: "w:1", VERA_HEAD_IMAGE: "h:1" } });
+    assert.deepEqual(legacy, { version: null, images: { head: "h:1", services: "s:1", worker: "w:1" }, overlay: "vera-librechat:old", installedAt: "" });
     mkdirSync(updatePaths(state).dir, { recursive: true });
     writeFileSync(updatePaths(state).release, JSON.stringify({ version: "1.2.0", images: { services: "s:2" }, overlay: "o", installedAt: "x" }));
     assert.equal(currentRecord({ state, installEnv: {} }).version, "1.2.0");
@@ -36,14 +36,14 @@ test("a snapshot puts back exactly what an update changed, including a file the 
     mkdirSync(join(product, "skills"), { recursive: true });
     writeFileSync(join(product, "deploy/compose/compose.yml"), "old compose");
     writeFileSync(join(product, "skills/a.md"), "old skill");
-    writeFileSync(installEnv, "ASSISTANT_SERVICES_IMAGE=old\n");
+    writeFileSync(installEnv, "VERA_SERVICES_IMAGE=old\n");
     mkdirSync(state, { recursive: true });
     writeFileSync(join(state, "image"), "head:old\n");
     snapshot({ state, installEnvFile: installEnv, product, record: { version: "1.0.0", images: {}, overlay: "head:old", installedAt: "x" } });
     // What an update does: new files, a new skill, a head image and a next one, and no `image.base` before (so none is to come back).
     writeFileSync(join(product, "deploy/compose/compose.yml"), "new compose");
     writeFileSync(join(product, "skills/b.md"), "new skill");
-    writeFileSync(installEnv, "ASSISTANT_SERVICES_IMAGE=new\n");
+    writeFileSync(installEnv, "VERA_SERVICES_IMAGE=new\n");
     writeFileSync(join(state, "image"), "head:new\n");
     writeFileSync(join(state, "image.base"), "base:new\n");
     writeFileSync(join(state, "image.next"), "head:next\n");
@@ -51,7 +51,7 @@ test("a snapshot puts back exactly what an update changed, including a file the 
     assert.equal(readFileSync(join(product, "deploy/compose/compose.yml"), "utf8"), "old compose");
     assert.equal(readFileSync(join(product, "skills/a.md"), "utf8"), "old skill");
     assert.equal(existsSync(join(product, "skills/b.md")), false, "a file the release added is gone");
-    assert.equal(readFileSync(installEnv, "utf8"), "ASSISTANT_SERVICES_IMAGE=old\n");
+    assert.equal(readFileSync(installEnv, "utf8"), "VERA_SERVICES_IMAGE=old\n");
     assert.equal(readFileSync(join(state, "image"), "utf8"), "head:old\n");
     assert.equal(existsSync(join(state, "image.base")), false, "a head image file the snapshot did not have is not left behind");
     assert.equal(existsSync(join(state, "image.next")), false);
@@ -70,7 +70,7 @@ test("the door's file names one of the two heads, a render keeps where it points
     assert.equal(writeSwitch(dir), NEXT_PORT, "a render keeps the head the update moved it to");
     const text = readFileSync(switchPaths(dir).caddyfile, "utf8");
     assert.match(text, /reverse_proxy 127\.0\.0\.1:3082 \{/);
-    assert.match(text, /header @probe X-Assistant-Head 3082/);
+    assert.match(text, /header @probe X-Vera-Head 3082/);
     assert.match(text, /trusted_proxies static 127\.0\.0\.1\/32/, "the ingress's forwarded headers are kept, not replaced by the loopback address");
     assert.match(text, /bind 127\.0\.0\.1/);
     writeFileSync(switchPaths(dir).active, "9999\n");

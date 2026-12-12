@@ -11,7 +11,7 @@
 // container). That is exactly a stale build being served behind a green health check, and no
 // unit test can see it. So the cheap gate (`.github/workflows/ci.yml`'s `check` job) stays
 // what it is, and this boots the artifact that ships and requests every real surface: the
-// same renderers `assistant render all` runs against the tenant fixture (the head's files and
+// same renderers `veractl render all` runs against the tenant fixture (the head's files and
 // the compose installation's own: its `compose.env`, the services' credential copies, the
 // Caddyfile), the overlay brand stamp onto a real base image, a throwaway compose project with
 // an ephemeral Mongo and Meilisearch, `/health`, then `/`, `/login`, `/manifest.webmanifest`,
@@ -29,16 +29,16 @@
 // unit test can reach.
 //
 // Isolation from the live stack, which is the whole risk of running this on a self-hosted runner that also serves a live stack:
-// the run directory is a fresh `~/.cache/tmp/assistant-ci-<tenant>-<runid>` (never `/tmp`,
+// the run directory is a fresh `~/.cache/tmp/vera-ci-<tenant>-<runid>` (never `/tmp`,
 // which is a RAM-backed tmpfs on this box and was measured at 94% full from unrelated
 // sessions' own scratch, 2026-09-22: `mongod`'s own disk-space guard failed inside the
 // throwaway container with "available disk space ... is less than required minimum of
 // 524288000" while the host's real filesystem had 67G free, because the bind-mounted
-// `/data/db` sat on tmpfs, not disk; never `~/.local/state/assistant/`, never
+// `/data/db` sat on tmpfs, not disk; never `~/.local/state/vera/`, never
 // an installation's own root), the compose project is named for the run so the
 // named volume and networks take the project's identity rather than the live `librechat` one,
 // every `container_name` of a service that starts is overridden (the live ones are
-// `assistant-librechat` and `assistant-mongo`, and docker names are global), and the only
+// `vera-librechat` and `vera-mongo`, and docker names are global), and the only
 // published ports are per-run loopback ones far from 3080/27018/8771/8772. Teardown (`down -v --remove-orphans`, an `rmi`
 // of the tag built here, an `rm -rf` of the run directory) is in a `finally`, so a red
 // assertion leaves no stack behind.
@@ -62,27 +62,27 @@
 //      box, not something a throwaway bridge network can prove, and the bridge is reachable from
 //      nothing else.
 //   2. Mongo and Meilisearch. The base publishes Mongo on `127.0.0.1:27018`, which the LIVE
-//      `assistant-mongo` container holds, so the overlay `!override`s that list to empty and
+//      `vera-mongo` container holds, so the overlay `!override`s that list to empty and
 //      api reaches Mongo as `mongodb://mongodb:27017/LibreChat` by service name on the project
 //      bridge. Meilisearch keeps its profile and container and loses the fixed
 //      `search-internal` attachment: two projects cannot create the same `172.30.4.0/24`, and
 //      that network's `internal: true` would leave the default-network api unable to resolve
 //      `meilisearch` by name. With nothing left referencing it, compose stops creating
 //      `search-internal` at all (measured).
-//   3. The data directories. The bind mounts under `${ASSISTANT_DATA}` (`images`, `uploads`,
+//   3. The data directories. The bind mounts under `${VERA_DATA}` (`images`, `uploads`,
 //      `logs`, `mongo`, `meilisearch`) are created inside the run directory, and the run
-//      directory is created fresh per boot rather than reused: `${ASSISTANT_DATA}/images` is
+//      directory is created fresh per boot rather than reused: `${VERA_DATA}/images` is
 //      mounted OVER `/app/client/public/images`, so a stale directory from an earlier run would
 //      shadow the freshly stamped brand exactly as well as a stale image would, which is the
 //      failure this job exists to catch.
 //
 // What is booted and what is only resolved, stated plainly because it is a real difference from
-// a live installation. The tenant is rendered the way `assistant render compose` renders it
+// a live installation. The tenant is rendered the way `veractl render compose` renders it
 // (`composeProfileLines` and `renderComposeProfile` from `src/install`, against stand-in
 // credential files), so `compose.env` names every Compose profile the tenant's services turn
 // on, and `docker compose config` resolves the WHOLE project with them: a service that lost
 // its profile, or a variable its block needs that the render no longer writes, fails here and
-// not on the first `assistant up` of a box. Only `api`, `mongodb` and `meilisearch` are then
+// not on the first `veractl up` of a box. Only `api`, `mongodb` and `meilisearch` are then
 // started: the other services run from the services and worker images a release publishes, and
 // the release's own install proof (`install-images.yml`) boots those. The proxy is not booted
 // either: the issue's surface list is the application's, and TLS termination is the
@@ -90,7 +90,7 @@
 // rendered and printed.
 //
 // The base image (`--base`, the overlay build's `FROM`) defaults to the local image built from
-// `apps/librechat` at HEAD, `assistant-librechat:src-<tree12>` (`deploy/fork/base-image.mjs`,
+// `apps/librechat` at HEAD, `vera-librechat:src-<tree12>` (`deploy/fork/base-image.mjs`,
 // `docs/fork.md`, "Building the image"). It is not built here (the fork's `npm ci` plus `npm run
 // frontend` measured 7m12s, the note above `deploy/compose/compose.yml`'s `image:`): the `base`
 // job of `.github/workflows/ci.yml` builds it once per source tree before this one starts, and
@@ -122,7 +122,7 @@ import { stageBrowserGuard, stageConnect, stageMcpPackages, stageStdioPackages }
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 // `packages/cli/lib` -> the repo root, three levels up, the same derivation
-// `src/cli/bin/assistant.mjs` uses.
+// `src/cli/bin/veractl.mjs` uses.
 export const REPO_ROOT = resolve(HERE, "..");
 const OVERLAY_DIR = join(REPO_ROOT, "deploy", "overlay");
 // The overlay Dockerfile's own inputs besides the rendered `build/` directory, staged beside it
@@ -403,7 +403,7 @@ export function patchEnv(text, { origin, mongoUri, meiliUrl }) {
  * fresh named volume never has; the loopback `auth: none` URLs are services of the host in
  * the old single-box layout; the TLS ones need credentials CI does not hold), and "the boot is
  * green" would then be measured against an app tolerating its own client's failures. This
- * job checks surfaces; proving servers answer is `assistant doctor`'s fourth check, which
+ * job checks surfaces; proving servers answer is `veractl doctor`'s fourth check, which
  * needs a live tenant. The deterministic eval tier (`tools/det-stack.mjs`) passes
  * `keepServers` because its one MCP server is a scripted double that runs beside the head, and `withoutMemory`, because the head's own memory agent would ask the model double
  * a question no scenario scripts. */
@@ -432,7 +432,7 @@ export function patchLibrechatYaml(text, { origin, keepServers = false, withoutM
  * (`packages/api/src/app/build.ts:44-48` at `product`), and the base image has neither: its
  * Dockerfile declares all three as empty `ARG`s (`Dockerfile:68-73`) that `docs/fork.md`'s
  * documented build command never passes, and `/app/.git` and `git` are both absent inside it
- * (measured in `assistant-librechat:tenant`, 2026-09-22). So the version the container answers
+ * (measured in `vera-librechat:tenant`, 2026-09-22). So the version the container answers
  * with is the one this run gives it; `assertServedArtifact` supplies the half an env var
  * cannot: that the running container is the image just built, started after the build. */
 export function composeOverlayYaml({ project, apiPort, stamp }) {
@@ -540,14 +540,14 @@ export function writeStandInCredentialFiles(clientsDir, tenant) {
 /** The compose installation's directories and settings for one throwaway run: the administrator's
  * home and the installation root it lives in (`<root>/admin`), the clients directory, and the
  * variables `composeProfileLines` reads from the environment, which are only the ones that name a
- * path. Nothing is taken from the process's own environment: a developer's `ASSISTANT_ROOT` or
- * `ASSISTANT_SVC_HOME` must never decide where a CI boot writes. */
+ * path. Nothing is taken from the process's own environment: a developer's `VERA_ROOT` or
+ * `VERA_SVC_HOME` must never decide where a CI boot writes. */
 export function composeWhere({ runDir, tenantDir }) {
   const root = join(runDir, "root");
   const home = join(root, "admin");
   const clientsDir = join(runDir, "clients");
   mkdirSync(home, { recursive: true });
-  return { home, tenantDir, clientsDir, installEnv: join(runDir, "install.env"), env: { ASSISTANT_ROOT: root } };
+  return { home, tenantDir, clientsDir, installEnv: join(runDir, "install.env"), env: { VERA_ROOT: root } };
 }
 
 /** Refuse to publish onto a port something already answers on: on this box that is the whole
@@ -561,13 +561,13 @@ export function assertPortIsFree(port) {
 }
 
 /** Stamp one tenant's brand onto the base, through the repo's own overlay Dockerfile: its COPY
- * list and two `RUN node` patch steps are the artifact `assistant up` runs and the Images
+ * list and two `RUN node` patch steps are the artifact `veractl up` runs and the Images
  * workflow publishes, so what boots here is what ships.
  *
  * Why not call `deploy/overlay/build.mjs` itself: that file renders into
  * `deploy/overlay/build/`, a single shared directory inside the checkout that two matrix legs
  * would overwrite concurrently, and its `--state-dir` default writes the tag into the tenant's
- * REAL `~/.local/state/assistant/<tenant>/image` (the live state this job must never touch),
+ * REAL `~/.local/state/vera/<tenant>/image` (the live state this job must never touch),
  * while its `nextTag` counts the tags belonging to the box. So the build context is staged
  * inside the run directory instead: the repo's Dockerfile and its three patch scripts copied
  * verbatim, the rendered `build/` tree beside them. Same instructions, same content, isolated
@@ -592,7 +592,7 @@ async function buildOverlay({ tenant, tenantDir, stageDir, base, runId }) {
   stageMcpPackages(stageDir, OVERLAY_DIR);
   stageStdioPackages(buildRoot, tenant);
 
-  const localTag = `assistant-librechat:ci-boot-${tenant.id}-${runId}`;
+  const localTag = `vera-librechat:ci-boot-${tenant.id}-${runId}`;
   const builtAt = Date.now();
   sh("docker", ["build", "-t", localTag, "-f", join(stageDir, "Dockerfile"), "--build-arg", `BASE=${base}`, stageDir]);
   const inspect = sh("docker", ["image", "inspect", "-f", "{{.Id}}", localTag], { capture: true });
@@ -696,7 +696,7 @@ export function assertOverlayApplied(resolved, { apiPort, project, mongoUri, mei
   if (env.MONGO_URI !== mongoUri) fail(`api MONGO_URI is ${JSON.stringify(env.MONGO_URI)}, expected ${mongoUri}`);
   if (env.MEILI_HOST !== meiliUrl) fail(`api MEILI_HOST is ${JSON.stringify(env.MEILI_HOST)}, expected ${meiliUrl}`);
   if (!env.BUILD_COMMIT) fail("BUILD_COMMIT did not survive the merge: the served-version check would have nothing to compare against");
-  if (String(env.PORT) !== String(HEAD_PORT)) fail(`api listens on PORT ${JSON.stringify(env.PORT)}, not the head's port ${HEAD_PORT}: the installation's ASSISTANT_HEAD_PORT did not reach compose.yml`);
+  if (String(env.PORT) !== String(HEAD_PORT)) fail(`api listens on PORT ${JSON.stringify(env.PORT)}, not the head's port ${HEAD_PORT}: the installation's VERA_HEAD_PORT did not reach compose.yml`);
   const mongo = resolved.services?.mongodb ?? {};
   if ((mongo.ports ?? []).length) fail(`mongodb still publishes ${mongo.ports.map((p) => p.published ?? p).join(", ")}: the live stack owns 27018`);
   const meiliNetworks = Object.keys(resolved.services?.meilisearch?.networks ?? {});
@@ -730,7 +730,7 @@ async function runBootCheckInner({ tenant: tenantId, base, break: breakWhat }, b
   writeFileSync(join(stateDir, "librechat.yaml"), patchLibrechatYaml(renderLibrechat(tenant), { origin }));
   writeStandInSecrets(stateDir, tenant);
 
-  // The compose installation's own render, the half `assistant render compose` adds to the head's
+  // The compose installation's own render, the half `veractl render compose` adds to the head's
   // files: the variables compose.yml interpolates and the Compose profiles the tenant's services
   // turn on (`composeProfileLines`), each service's copy of its credentials, Hindsight's keys and
   // the proxy's Caddyfile (`renderComposeProfile`). The credentials it reads are stand-in files
@@ -738,7 +738,7 @@ async function runBootCheckInner({ tenant: tenantId, base, break: breakWhat }, b
   const { env: installEnv, ...where } = composeWhere({ runDir, tenantDir });
   writeStandInCredentialFiles(where.clientsDir, tenant);
   const stack = composeProfileLines(tenant, { ...where, env: installEnv, values: serviceValues(tenant, where), outDir: stateDir, data: dataDir });
-  const rendered = renderComposeProfile(tenant, { outDir: stateDir, home: where.home, root: installEnv.ASSISTANT_ROOT, svcHome: stack.svcHome, data: dataDir, pushState: join(dataDir, "push"), clientsDir: where.clientsDir, services: stack.services });
+  const rendered = renderComposeProfile(tenant, { outDir: stateDir, home: where.home, root: installEnv.VERA_ROOT, svcHome: stack.svcHome, data: dataDir, pushState: join(dataDir, "push"), clientsDir: where.clientsDir, services: stack.services });
   const caddyfile = rendered.find((path) => path.endsWith("Caddyfile")) ?? null;
 
   // 2. The overlay image: the artifact that ships, built now.
@@ -875,7 +875,7 @@ export async function runBootCheck({ tenant: tenantId, base = defaultBaseImage()
 
   const runId = randomUUID().slice(0, 8);
   const project = `ci416-${tenantId}-${runId}`;
-  const runDir = join(homedir(), ".cache", "tmp", `assistant-ci-${tenantId}-${runId}`);
+  const runDir = join(homedir(), ".cache", "tmp", `vera-ci-${tenantId}-${runId}`);
   const stateDir = join(runDir, "state");
   const dataDir = join(runDir, "data");
   const state = {

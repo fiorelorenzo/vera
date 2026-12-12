@@ -1,4 +1,4 @@
-// `assistant render [librechat|env|compose|avatars|all] --tenant <id> [--out <dir>]` (LOR-373). Every
+// `veractl render [librechat|env|compose|avatars|all] --tenant <id> [--out <dir>]` (LOR-373). Every
 // actual rendering decision lives in src/tenant's own renderers
 // (render-librechat.mjs/render-env.mjs, LOR-372) and in src/install (the compose project): this only resolves
 // the tenant, decides where the result lands, and writes it. It never shells out to docker.
@@ -20,11 +20,11 @@ import { renderHosted } from "../../install/render-hosted.mjs";
 
 /**
  * The voice id -> agent id map `sync-agents.mjs --write` keeps beside `librechat.yaml` (the same path it reads:
- * `ASSISTANT_AGENTS_STATE`, else `<out dir>/agents.json`), so the rendered `modelSpecs` keep the agents the head
+ * `VERA_AGENTS_STATE`, else `<out dir>/agents.json`), so the rendered `modelSpecs` keep the agents the head
  * already has when the sync after this render fails. `{}` when there is none or it does not parse: a first render.
  */
 function rememberedAgentIds(outDir, env = process.env) {
-  const path = env.ASSISTANT_AGENTS_STATE ?? join(outDir, "agents.json");
+  const path = env.VERA_AGENTS_STATE ?? join(outDir, "agents.json");
   try {
     const map = JSON.parse(readFileSync(path, "utf8"));
     return map !== null && typeof map === "object" && !Array.isArray(map) ? map : {};
@@ -43,22 +43,22 @@ export const RENDER_TARGETS = ["librechat", "env", "compose", "avatars", "all"];
 // already means.
 const COMPOSE_PROFILE_FEATURES = { meilisearch: "meilisearch", subscriptionProxy: "subscription-proxy" };
 
-/** `ASSISTANT_DATA`'s own default: the tenant's data in its own state directory (`~/.local/state/assistant/<id>/data`).
- * A box that keeps its data elsewhere sets `ASSISTANT_DATA` (install.env, `src/tenant/install.mjs`). */
+/** `VERA_DATA`'s own default: the tenant's data in its own state directory (`~/.local/state/vera/<id>/data`).
+ * A box that keeps its data elsewhere sets `VERA_DATA` (install.env, `src/tenant/install.mjs`). */
 export function defaultDataDir(tenant) {
   return join(defaultOutDir(tenant.id), "data");
 }
 
-/** Same reasoning as `defaultDataDir`, for the Web Push subscription volume (`ASSISTANT_PUSH_STATE`);
+/** Same reasoning as `defaultDataDir`, for the Web Push subscription volume (`VERA_PUSH_STATE`);
  * `dispatch-mcp/librechat-say.mjs` resolves the same directory. */
 export function defaultPushStateDir(tenant) {
   return join(defaultOutDir(tenant.id), "push");
 }
 
-/** `~/.local/state/assistant/<id>/`: outside any git checkout, so `renderSecrets`'s own refusal
+/** `~/.local/state/vera/<id>/`: outside any git checkout, so `renderSecrets`'s own refusal
  * to write a credential into one never fires against the default location. */
 export function defaultOutDir(tenantId) {
-  return join(homedir(), ".local", "state", "assistant", tenantId);
+  return join(homedir(), ".local", "state", "vera", tenantId);
 }
 
 /**
@@ -87,24 +87,24 @@ export function composeEnvContent(tenant, { outDir, repoRoot, image, data, pushS
   // LOR-766: the same shape for the servers the install hosts: a server that says `hosted` turns its own container on, on every install.
   profiles.push(...hostedProfiles(tenant));
   const lines = [
-    `ASSISTANT_STATE=${outDir}`,
-    `ASSISTANT_REPO=${repoRoot}`,
-    `ASSISTANT_DATA=${data}`,
-    `ASSISTANT_PUSH_STATE=${pushState}`,
+    `VERA_STATE=${outDir}`,
+    `VERA_REPO=${repoRoot}`,
+    `VERA_DATA=${data}`,
+    `VERA_PUSH_STATE=${pushState}`,
     // LOR-497: what compose bind-mounts at /skills. A tenant without the feature gets an empty
     // directory in its own state dir (`runRender` creates it), so the mount always resolves.
-    `ASSISTANT_SKILLS=${tenant.features?.skills ? skillsDirFor(tenant, stack?.svcHome ?? skillsHomeFor()) : join(outDir, "skills-none")}`,
+    `VERA_SKILLS=${tenant.features?.skills ? skillsDirFor(tenant, stack?.svcHome ?? skillsHomeFor()) : join(outDir, "skills-none")}`,
     // LOR-630: what compose bind-mounts read-only at /skills-product: the repo's own `skills/` (the head loads `shared`
     // and `head` from it), or the same empty directory when the tenant turns the head's product skills off.
-    `ASSISTANT_SKILLS_PRODUCT=${tenant.skillTrees?.head === false ? join(outDir, "skills-none") : skillTreesRoot(repoRoot)}`,
+    `VERA_SKILLS_PRODUCT=${tenant.skillTrees?.head === false ? join(outDir, "skills-none") : skillTreesRoot(repoRoot)}`,
     // LOR-617: what compose bind-mounts read-only at /artifacts, the same way: the box's artifacts
     // directory with `features.artifacts`, an empty folder in the state dir without.
-    `ASSISTANT_ARTIFACTS=${tenant.features?.artifacts ? artifacts : join(outDir, "artifacts-none")}`,
+    `VERA_ARTIFACTS=${tenant.features?.artifacts ? artifacts : join(outDir, "artifacts-none")}`,
     `LIBRECHAT_IMAGE=${image}`,
     `TENANT_DOMAIN=${tenant.domain}`,
     // LOR-1131: the zone the containers that tell a model the date run in (the subscription proxy's "Today's date is"): the tenant's
     // `locale.timezone`, else UTC, never an image's own default.
-    `ASSISTANT_TIMEZONE=${tenant.locale?.timezone ?? "UTC"}`,
+    `VERA_TIMEZONE=${tenant.locale?.timezone ?? "UTC"}`,
   ];
   // LOR-641: every service of the product is a compose service, and the box's own paths and
   // images are what the service block of compose.yml interpolates (`src/install/render-compose.mjs`).
@@ -174,9 +174,9 @@ export async function runRender({ repoRoot, tenant: tenantId, target = "all", ou
     // two files above reach the CONTAINER through the service's `env_file:` instead, which is
     // the distinction that decides whether a variable is seen by compose or by LibreChat.
     const imagePath = join(outDir, "image");
-    const image = existsSync(imagePath) ? readFileSync(imagePath, "utf8").trim() : "assistant-librechat:tenant";
-    const data = process.env.ASSISTANT_DATA ?? defaultDataDir(tenant);
-    const pushState = process.env.ASSISTANT_PUSH_STATE ?? defaultPushStateDir(tenant);
+    const image = existsSync(imagePath) ? readFileSync(imagePath, "utf8").trim() : "vera-librechat:tenant";
+    const data = process.env.VERA_DATA ?? defaultDataDir(tenant);
+    const pushState = process.env.VERA_PUSH_STATE ?? defaultPushStateDir(tenant);
     // Before the service credential copies below: the budget guard is given the management key this makes.
     // The subscription proxy's config and persisted sign-ins.
     // `preflight` writes no credential, and the keys and the config hold two.

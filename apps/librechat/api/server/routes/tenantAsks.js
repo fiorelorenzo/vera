@@ -21,7 +21,7 @@
  *
  * Every endpoint is behind the deployment's own session auth (`requireJwtAuth`: a bearer token a page on another site
  * cannot send, so a POST here is not forgeable cross-site) and every call to the escalation service carries the signed
- * identity of the signed-in session (`x-assistant-identity`, LOR-637): a question belongs to the
+ * identity of the signed-in session (`x-vera-identity`, LOR-637): a question belongs to the
  * person it was made for and a session that cannot be signed is a 401. The chat voice's model has no route here: it
  * holds neither the session nor the key.
  */

@@ -44,7 +44,7 @@ export const DEFAULT_ASK = Object.freeze([
   "wrangler publish*",
   "vercel deploy*",
   "vercel --prod*",
-  "assistant up*",
+  "veractl up*",
   "sudo *",
   "systemctl *",
   "ssh *",

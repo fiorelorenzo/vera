@@ -1,4 +1,4 @@
-// LOR-641: `assistant install`'s command line, and the questions it asks for what the command line left out.
+// LOR-641: `veractl install`'s command line, and the questions it asks for what the command line left out.
 //
 // A secret is never an argument (an argv is readable by every process of the machine): the model key, the
 // tunnel token and the admin's password each come from a file (`--…-file`), from an
@@ -32,9 +32,9 @@ const SWITCHES = { "--yes": "yes", "-y": "yes", "--dry-run": "dryRun", "--skip-u
 
 export class UsageError extends Error {}
 
-export const INSTALL_USAGE = `usage: assistant install [options]
+export const INSTALL_USAGE = `usage: veractl install [options]
 
-  Sets a machine with nothing but Docker up as an assistant: the head, every service of the product, a
+  Sets a machine with nothing but Docker up as Vera: the head, every service of the product, a
   reverse proxy with TLS (or a tunnel), and the first admin. Asks for what you do not pass.
 
   --domain <host>            the hostname the head is served on
@@ -47,13 +47,13 @@ export const INSTALL_USAGE = `usage: assistant install [options]
   --browser-host <host>      a host the chat voice's browser may reach (repeatable; full preset)
   --admin-email <address>    the first admin's sign-in
   --admin-name <name>        the first admin's display name
-  --admin-password-file <f>  file holding the admin's password; or ASSISTANT_ADMIN_PASSWORD; else generated and printed once
+  --admin-password-file <f>  file holding the admin's password; or VERA_ADMIN_PASSWORD; else generated and printed once
   --chat-model <id>          the chat voice's model id (default claude-opus-5); --titles-model for titles (default claude-sonnet-5)
-  --id <id>                  tenant id (default assistant)
-  --persona <name>           the assistant's name (default Assistant)
+  --id <id>                  tenant id (default vera)
+  --persona <name>           Vera's name (default Vera)
   --locale <tag>             the head's default language (default en-US)
   --head-image <ref>         the head's base image to pull (default: the one in install.env)
-  --root <dir>               where the box keeps its files (default /srv/assistant)
+  --root <dir>               where the box keeps its files (default /srv/vera)
   --yes                      never ask: fail on a missing answer
   --no-memory                the preset with memory off: no Hindsight and no memory gate
   --skip-up                  write the tenant and the credentials, start nothing
@@ -66,7 +66,7 @@ export const INSTALL_USAGE = `usage: assistant install [options]
  * @returns {{ opts: Record<string, any>, browserHosts: string[] }}
  */
 export function parseInstallArgs(argv, env = process.env) {
-  const opts = { root: env.ASSISTANT_ROOT ?? "/srv/assistant" };
+  const opts = { root: env.VERA_ROOT ?? "/srv/vera" };
   const browserHosts = [];
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -97,7 +97,7 @@ export function answersFromOptions({ opts, browserHosts }, env, readFile) {
     const token = opts.tunnelTokenFile ? read(opts.tunnelTokenFile) : env.TUNNEL_TOKEN;
     if (token) secrets.tunnelToken = token;
   }
-  const password = opts.adminPasswordFile ? read(opts.adminPasswordFile) : env.ASSISTANT_ADMIN_PASSWORD;
+  const password = opts.adminPasswordFile ? read(opts.adminPasswordFile) : env.VERA_ADMIN_PASSWORD;
   if (password) secrets.adminPassword = password;
 
   const answers = {
@@ -135,7 +135,7 @@ export async function askMissing(parsed, ask) {
     throw new UsageError(`no usable answer to "${question}"`);
   };
   if (parsed.missing.includes("domain")) {
-    answers.domain = await again("The hostname the head is served on (for example assistant.example.com):", (v) => (checkAnswers({ domain: v }).find((p) => p.includes("domain")) ?? ""));
+    answers.domain = await again("The hostname the head is served on (for example vera.example.com):", (v) => (checkAnswers({ domain: v }).find((p) => p.includes("domain")) ?? ""));
   }
   if (parsed.missing.includes("adminEmail")) {
     admin.email = await again("The first admin's email address (it is their sign-in):", (v) => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? "" : "that is not an email address"));

@@ -38,6 +38,6 @@ test("run hands the bearer to docker through the environment, and only when ther
 
 test("the internal network is created with --internal and our labels", async () => {
   const calls = [];
-  await createDocker({ exec: async (args) => (calls.push(args), { stdout: "" }) }).createInternalNetwork("n--net", { "com.assistant.browser": "true" });
-  assert.deepEqual(calls[0], ["network", "create", "--internal", "--label", "com.assistant.browser=true", "--", "n--net"]);
+  await createDocker({ exec: async (args) => (calls.push(args), { stdout: "" }) }).createInternalNetwork("n--net", { "com.vera.browser": "true" });
+  assert.deepEqual(calls[0], ["network", "create", "--internal", "--label", "com.vera.browser=true", "--", "n--net"]);
 });

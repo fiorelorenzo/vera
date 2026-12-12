@@ -6,7 +6,7 @@ import { createBroker, createBrokerHandler, createBrokerUpgrade } from "./profil
 // LOR-932: the broker's raw door, against a fake front that speaks the contract (`/cdp-raw/...`, bearer auth, WebSocket upgrade whose bytes come back upper-cased).
 const KEY = `service-${"k".repeat(40)}`;
 const BEARER = "Bearer front-bearer";
-const ID = { "x-browser-gate-key": KEY, "x-assistant-identity": "alice" };
+const ID = { "x-browser-gate-key": KEY, "x-vera-identity": "alice" };
 
 async function fakeFront() {
   const seen = [];
@@ -65,7 +65,7 @@ function setup({ frontPort, profiles = { shop: true }, audit, clock, idleMs } = 
   const deps = {
     readKey: () => KEY,
     identity: {
-      authorize: (h) => (h["x-assistant-identity"] === "alice" ? { ok: true, caller: { email: "alice@example.test" } } : { ok: false, status: 401 }),
+      authorize: (h) => (h["x-vera-identity"] === "alice" ? { ok: true, caller: { email: "alice@example.test" } } : { ok: false, status: 401 }),
       mayUse: (_c, name) => name === "shop",
     },
     audit: audit ?? { append: (row) => (rows.push(row), "id") },
@@ -105,16 +105,16 @@ test("every refusal is named: 401 no or wrong key or no identity, 403 not allowe
   const dead = await setup({ frontPort: 1 });
   const get = (base, path, headers) => fetch(`${base}${path}`, { headers }).then((r) => r.status);
   try {
-    assert.equal(await get(s.base, "/raw/shop/json/list", { "x-assistant-identity": "alice" }), 401, "no key");
+    assert.equal(await get(s.base, "/raw/shop/json/list", { "x-vera-identity": "alice" }), 401, "no key");
     assert.equal(await get(s.base, "/raw/shop/json/list", { ...ID, "x-browser-gate-key": "wrong" }), 401, "wrong key");
     assert.equal(await get(s.base, "/raw/shop/json/list", { "x-browser-gate-key": KEY }), 401, "no identity");
-    assert.equal(await get(s.base, "/raw/shop/json/list", { ...ID, "x-assistant-identity": "forged" }), 401, "identity that does not verify");
+    assert.equal(await get(s.base, "/raw/shop/json/list", { ...ID, "x-vera-identity": "forged" }), 401, "identity that does not verify");
     assert.equal(await get(s.base, "/raw/other/json/list", ID), 403, "identity may not use it");
     assert.equal(await get(s.base, "/raw/nobody/json/list", ID), 404, "unknown profile");
     assert.equal(await get(s.base, "/raw/shop/etc/passwd", ID), 404, "path outside the DevTools endpoints");
     assert.equal(s.calls.up, 0);
     assert.equal(front.seen.length, 0);
-    assert.equal((await upgrade(s.port, "/raw/shop/devtools/page/P1", { "x-assistant-identity": "alice" })).status, 401);
+    assert.equal((await upgrade(s.port, "/raw/shop/devtools/page/P1", { "x-vera-identity": "alice" })).status, 401);
     assert.equal((await upgrade(s.port, "/raw/other/devtools/page/P1", ID)).status, 403);
     assert.equal((await upgrade(s.port, "/raw/nobody/devtools/page/P1", ID)).status, 404);
     assert.equal(await get(dead.base, "/raw/shop/json/list", ID), 502, "front unreachable");
@@ -143,7 +143,7 @@ test("a JSON call starts the profile on demand, carries the profile bearer, neve
     assert.equal(got.url, "/cdp-raw/json/list?x=1");
     assert.equal(got.headers.authorization, BEARER);
     assert.equal(got.headers["x-browser-gate-key"], undefined);
-    assert.equal(got.headers["x-assistant-identity"], undefined);
+    assert.equal(got.headers["x-vera-identity"], undefined);
     const closed = await fetch(`${s.base}/raw/shop/json/close/P1`, { headers: ID });
     assert.equal(await closed.text(), "Target is closing", "non-JSON passes through");
   } finally {
@@ -163,7 +163,7 @@ test("a WebSocket is piped byte for byte both ways, with the profile bearer", as
     const up = front.seen.find((x) => x.upgrade);
     assert.equal(up.url, "/cdp-raw/devtools/page/P1");
     assert.equal(up.headers.authorization, BEARER);
-    assert.equal(up.headers["x-assistant-identity"], undefined);
+    assert.equal(up.headers["x-vera-identity"], undefined);
     assert.equal(up.headers["sec-websocket-key"], Buffer.from("the sample nonce").toString("base64"));
     socket.destroy();
   } finally {
@@ -199,7 +199,7 @@ test("an open socket keeps the profile from the idle sweep, and the idle clock r
 test("each WebSocket, /json/new and /json/close is a decision-log row with the person, the machine and the profile, never a query or url; a log that cannot be written refuses the call", async () => {
   const front = await fakeFront();
   const s = await setup({ frontPort: front.port });
-  const asMachine = { ...ID, "x-assistant-machine": "laptop" };
+  const asMachine = { ...ID, "x-vera-machine": "laptop" };
   try {
     await fetch(`${s.base}/raw/shop/json/list`, { headers: asMachine });
     await fetch(`${s.base}/raw/shop/json/new?https://secret.example/reset?token=abc`, { method: "PUT", headers: asMachine });

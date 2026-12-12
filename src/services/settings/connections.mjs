@@ -128,7 +128,7 @@ export function planOps(cur, request, email) {
  * }} options
  */
 export function createConnections({ current, can, change, undo, head, credentials, connectorChecks, jobs, browsers, record, audit, history }) {
-  const notLoading = () => refuse("the current configuration does not load, so nobody can be checked against it; the operator can undo the last change with `assistant config undo`", "broken", 409);
+  const notLoading = () => refuse("the current configuration does not load, so nobody can be checked against it; the operator can undo the last change with `veractl config undo`", "broken", 409);
 
   /**
    * What the Connections page needs, for the caller: `SettingsState` as the wizards read it, plus who is whose.

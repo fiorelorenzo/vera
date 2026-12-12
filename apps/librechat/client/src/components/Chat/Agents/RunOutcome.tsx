@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The outcome card at the top of an assignment that ended (LOR-1051, docs/design/DECISIONS.md, 2026-12-01): how it went as colour, icon
  * and words, how long and what it cost, then what the person does next, before any of the log:

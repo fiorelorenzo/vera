@@ -32,9 +32,9 @@ import { defaultBaseImage } from "../../deploy/fork/base-image.mjs";
 import { DIND_IMAGE, needsPull } from "./isolation-image.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const ROOT = "/srv/assistant";
-const TENANT = "assistant";
-const REGISTRY = "127.0.0.1:5000/assistant";
+const ROOT = "/srv/vera";
+const TENANT = "vera";
+const REGISTRY = "127.0.0.1:5000/vera";
 const DOUBLE_PORT = 4410;
 const VERSIONS = { first: "0.1.0", second: "0.1.1", broken: "0.1.2" };
 const ALL_STEPS = ["version", "update", "broken", "rollback"];
@@ -120,8 +120,8 @@ async function cleanup() {
 
 // ---- images: three releases of the product, from this checkout --------------------------------------------------------------------------
 
-const base = { services: `assistant-services:${name}-base`, worker: `assistant-worker:${name}-base`, tools: `assistant-services:${name}-tools` };
-const local = (kind, version) => `assistant-${kind}-proof:${name}-${version}`;
+const base = { services: `vera-services:${name}-base`, worker: `vera-worker:${name}-base`, tools: `vera-services:${name}-tools` };
+const local = (kind, version) => `vera-${kind}-proof:${name}-${version}`;
 
 const STUB_DOCKERFILE = (from, agentScript) => `FROM ${from}
 USER root
@@ -152,14 +152,14 @@ async function buildImages(headBase) {
   const broken = stageDir("broken");
   writeFileSync(join(broken, "routine-notify.mjs"), 'console.error("the routine-notify service of this release is broken on purpose (the update proof)");\nprocess.exit(1);\n');
   for (const [key, version] of Object.entries(VERSIONS)) {
-    const label = `LABEL com.assistant.proof.release="${version}"`;
+    const label = `LABEL com.vera.proof.release="${version}"`;
     for (const [kind, from] of [["services", base.services], ["worker", base.worker], ["head", headBase]]) {
       const ref = local(kind, version);
       state.built.push(ref);
       let dockerfile = `FROM ${from}\n${label}\n`;
       let context = "-";
       if (key === "broken" && kind === "services") {
-        dockerfile = `FROM ${from}\nUSER root\nCOPY routine-notify.mjs /opt/assistant/src/services/routine-notify/server.mjs\nUSER 1000:1000\n${label}\n`;
+        dockerfile = `FROM ${from}\nUSER root\nCOPY routine-notify.mjs /opt/vera/src/services/routine-notify/server.mjs\nUSER 1000:1000\n${label}\n`;
         writeFileSync(join(broken, "Dockerfile"), dockerfile);
         context = broken;
         await docker(["build", "-t", ref, context], { must: true });
@@ -175,7 +175,7 @@ async function startDind() {
   heading("2. the host: docker:dind, with a registry inside it");
   const held = await docker(["image", "inspect", "--format", "{{json .RepoDigests}}", DIND_IMAGE]);
   if (needsPull(held.code === 0 ? held.stdout.trim() : "")) await docker(["pull", "-q", DIND_IMAGE], { must: true });
-  await docker(["run", "-d", "--name", name, "--privileged", "--label", "assistant-update-proof=1", "-e", "DOCKER_TLS_CERTDIR=", "-v", "/var/lib/docker", DIND_IMAGE], { must: true });
+  await docker(["run", "-d", "--name", name, "--privileged", "--label", "vera-update-proof=1", "-e", "DOCKER_TLS_CERTDIR=", "-v", "/var/lib/docker", DIND_IMAGE], { must: true });
   state.dind = true;
   for (let i = 0; i < 60; i++) {
     if ((await dx(["docker", "info", "--format", "{{.ServerVersion}}"])).code === 0) break;
@@ -252,7 +252,7 @@ async function publish(version) {
     "--head", local("head", version), "--services", local("services", version), "--worker", local("worker", version)], { echo: true });
   assert(r.code === 0, `publishing ${version} exited ${r.code}`);
   for (const kind of ["services", "worker", "head"]) {
-    await dx(["docker", "rmi", local(kind, version), `${REGISTRY}/${{ services: "assistant-services", worker: "assistant-worker", head: "librechat" }[kind]}:${version}`]);
+    await dx(["docker", "rmi", local(kind, version), `${REGISTRY}/${{ services: "vera-services", worker: "vera-worker", head: "librechat" }[kind]}:${version}`]);
   }
   out(`published release ${version}; no image of it is left in the dind: what runs will be pulled from the registry by digest`);
 }
@@ -260,7 +260,7 @@ async function publish(version) {
 // ---- the installation ------------------------------------------------------------------------------------------------------------
 
 const asInstaller = (extra = []) => ["docker", "run", "--rm", ...extra, "--network", "host", "--user", "1000:1000", "--group-add", state.dockerGid, "-v", `${ROOT}:${ROOT}`, "-v", "/var/run/docker.sock:/var/run/docker.sock",
-  "-e", `HOME=${ROOT}/admin`, "-e", `ASSISTANT_SVC_HOME=${ROOT}/home`, "-e", `ASSISTANT_ROOT=${ROOT}`, "-e", `ASSISTANT_REPO_ROOT=${ROOT}/product`];
+  "-e", `HOME=${ROOT}/admin`, "-e", `VERA_SVC_HOME=${ROOT}/home`, "-e", `VERA_ROOT=${ROOT}`, "-e", `VERA_REPO_ROOT=${ROOT}/product`];
 const steps_ = (step, extra = [], o = {}) => dx([...asInstaller(), base.tools, "node", "tools/proofs/update-steps.mjs", step, "--root", ROOT, "--tenant", TENANT, ...extra], { echo: true, ...o });
 const resultOf = (r) => {
   const line = r.stdout.split("\n").reverse().find((l) => l.startsWith("RESULT "));
@@ -283,16 +283,16 @@ async function installFirst(headBase) {
 }
 
 const installSh = (args, o = {}) => dx(["sh", "/root/install.sh", "--root", ROOT, ...args], { echo: true, ...o });
-const containerLabel = async (container) => (await dxMust(["docker", "inspect", "--format", '{{index .Config.Labels "com.assistant.proof.release"}}', container])).stdout.trim();
-const releaseFile = async () => JSON.parse((await dxMust(["cat", `${ROOT}/admin/.local/state/assistant/${TENANT}/update/release.json`])).stdout);
+const containerLabel = async (container) => (await dxMust(["docker", "inspect", "--format", '{{index .Config.Labels "com.vera.proof.release"}}', container])).stdout.trim();
+const releaseFile = async () => JSON.parse((await dxMust(["cat", `${ROOT}/admin/.local/state/vera/${TENANT}/update/release.json`])).stdout);
 
 /** Every container that runs from one of the release's images carries that release's label; the head's container too. */
 async function assertRuns(version) {
-  const names = (await dxMust(["docker", "ps", "--format", "{{.Names}}"])).stdout.split("\n").filter((n) => n.startsWith("assistant-") && !["assistant-head-switch", "assistant-mongo", "assistant-meilisearch"].includes(n));
+  const names = (await dxMust(["docker", "ps", "--format", "{{.Names}}"])).stdout.split("\n").filter((n) => n.startsWith("vera-") && !["vera-head-switch", "vera-mongo", "vera-meilisearch"].includes(n));
   const seen = {};
   for (const n of names) seen[n] = await containerLabel(n);
   const wrong = Object.entries(seen).filter(([, v]) => v !== version);
-  out(`containers: ${Object.entries(seen).map(([n, v]) => `${n.replace("assistant-", "")}=${v || "-"}`).join(" ")}`);
+  out(`containers: ${Object.entries(seen).map(([n, v]) => `${n.replace("vera-", "")}=${v || "-"}`).join(" ")}`);
   assert(wrong.length === 0, `these containers do not run release ${version}: ${wrong.map(([n, v]) => `${n} (${v || "none"})`).join(", ")}`);
   const record = await releaseFile();
   assert(record.version === version, `release.json says ${record.version}, not ${version}`);
@@ -366,8 +366,8 @@ async function stepVersion() {
 /** The installation as one made before the door was: the head listens on 3080 itself and nothing is in front of it. */
 async function legacyLayout() {
   heading("the installation made to look like one from before the door");
-  const state = `${ROOT}/admin/.local/state/assistant/${TENANT}`;
-  const script = `set -e; cd ${state}; sed -i -e '/^ASSISTANT_HEAD_PORT=/d' -e '/^ASSISTANT_HEAD_NEXT_PORT=/d' -e 's/head-switch,//' -e 's/,head-switch$//' compose.env; docker rm -f assistant-head-switch; docker compose -f ${ROOT}/product/deploy/compose/compose.yml --project-directory . --env-file compose.env up -d --no-deps api`;
+  const state = `${ROOT}/admin/.local/state/vera/${TENANT}`;
+  const script = `set -e; cd ${state}; sed -i -e '/^VERA_HEAD_PORT=/d' -e '/^VERA_HEAD_NEXT_PORT=/d' -e 's/head-switch,//' -e 's/,head-switch$//' compose.env; docker rm -f vera-head-switch; docker compose -f ${ROOT}/product/deploy/compose/compose.yml --project-directory . --env-file compose.env up -d --no-deps api`;
   const r = await dx([...asInstaller(), base.tools, "sh", "-c", script], { echo: true });
   assert(r.code === 0, `the legacy layout was not made: ${(r.stderr || r.stdout).trim().split("\n").slice(-3).join(" | ")}`);
   for (let i = 0; i < 90; i++) {
@@ -375,7 +375,7 @@ async function legacyLayout() {
     await sleep(2000);
     assert(i < 89, "the head does not answer on 3080 itself");
   }
-  const door = await dx(["docker", "ps", "--filter", "name=assistant-head-switch", "--format", "{{.Names}}"]);
+  const door = await dx(["docker", "ps", "--filter", "name=vera-head-switch", "--format", "{{.Names}}"]);
   assert(door.stdout.trim() === "", "the door is still there");
   out("the head answers on 3080 by itself, as it did before the door");
 }
@@ -399,7 +399,7 @@ async function stepUpdate() {
   await detached("task", ["task-start"]);
   const task = (await finished("task", 600_000)).result;
   out(`the stub agent's assignment ${task.identifier} is running`);
-  const runs = await dx(["sh", "-c", `cat ${ROOT}/home/.local/state/agent-pickup/runs/*.json | head -c 1500; echo; docker ps --format '{{.Names}} {{.Image}}' | grep -v "assistant-" `]);
+  const runs = await dx(["sh", "-c", `cat ${ROOT}/home/.local/state/agent-pickup/runs/*.json | head -c 1500; echo; docker ps --format '{{.Names}} {{.Image}}' | grep -v "vera-" `]);
   out(`its record and the containers that are not the installation's:\n${runs.stdout}`);
   await detached("driver", ["settings", "update", "--to", VERSIONS.second]);
   // The slow chat answer starts once the services are being replaced: it is in flight when the door moves. Not on an installation with no door: there the head that
@@ -408,7 +408,7 @@ async function stepUpdate() {
   const deadline = Date.now() + 40 * 60_000;
   for (;;) {
     const logs = await logsOf("driver");
-    const updateLog = (await dx(["cat", `${ROOT}/admin/.local/state/assistant/${TENANT}/update/update.log`])).stdout;
+    const updateLog = (await dx(["cat", `${ROOT}/admin/.local/state/vera/${TENANT}/update/update.log`])).stdout;
     if (!streamStarted && !opts.legacy && /replacing the services/.test(updateLog)) {
       await detached("stream", ["stream"]);
       streamStarted = true;
@@ -427,7 +427,7 @@ async function stepUpdate() {
   assert(final.running.version === VERSIONS.second, "Settings does not say the second release runs");
   const stream = opts.legacy ? null : (await finished("stream", 600_000)).result;
   // When the door moved to the next head is in the updater's own log (the status is polled every two seconds and can step over a brief phase).
-  const log = (await dxMust(["cat", `${ROOT}/admin/.local/state/assistant/${TENANT}/update/update.log`])).stdout;
+  const log = (await dxMust(["cat", `${ROOT}/admin/.local/state/vera/${TENANT}/update/update.log`])).stdout;
   const doorLine = log.split("\n").find((l) => /the door (moves to the head on 3082|is put up in front of the head on 3082)/.test(l));
   assert(doorLine, "the updater's log does not say when the door moved to the next head");
   const switching = Date.parse(doorLine.split(" ")[0]);
@@ -439,7 +439,7 @@ async function stepUpdate() {
   const agent = resultOf(await steps_("task-wait", ["--id", task.identifier], { echo: false }));
   out(`the stub agent's assignment ended ${agent.state}`);
   assert(agent.state === "finished" || agent.state === "done" || agent.state === "completed", `the agent's assignment ended ${agent.state}, not finished`);
-  const finalLog = (await dxMust(["cat", `${ROOT}/admin/.local/state/assistant/${TENANT}/update/update.log`])).stdout;
+  const finalLog = (await dxMust(["cat", `${ROOT}/admin/.local/state/vera/${TENANT}/update/update.log`])).stdout;
   assert(/coding agent run\(s\) are working/.test(finalLog), "the update did not wait for the running agent: the proof did not test what it says");
   const loop = await stopLoop("a");
   judgeLoop(loop, { gapAllowed: opts.legacy });
@@ -461,10 +461,10 @@ async function stepBroken() {
   assert(loop.errors === 0, `the loop saw ${loop.errors} failed requests while a release failed its check and was taken out: ${loop.firstErrors.join("; ")}`);
   assert(loop.requests > 500, `the loop made only ${loop.requests} requests`);
   await assertRuns(VERSIONS.second);
-  const status = JSON.parse((await dxMust(["cat", `${ROOT}/admin/.local/state/assistant/${TENANT}/update/status.json`])).stdout);
+  const status = JSON.parse((await dxMust(["cat", `${ROOT}/admin/.local/state/vera/${TENANT}/update/status.json`])).stdout);
   assert(status.outcome === "rolled-back" && /doctor/.test(status.message), `status.json says ${status.outcome}: ${status.message}`);
   const names = (await dxMust(["docker", "ps", "-a", "--format", "{{.Names}}"])).stdout;
-  assert(!/assistant-librechat-next/.test(names), "the next head's container is still there");
+  assert(!/vera-librechat-next/.test(names), "the next head's container is still there");
   const convo = resultOf(await steps_("conversation", ["--id", state.conversationId]));
   assert(convo.messages >= state.messages, "the conversation is not as it was after the failed update");
   out(`the broken release was refused by its own check; the installation runs ${VERSIONS.second} again, with its data (${convo.messages} messages)`);
@@ -509,7 +509,7 @@ async function diagnostics() {
   out(`containers in the dind:\n${ps.stdout}`);
   const runs = await dx(["sh", "-c", `cd ${ROOT}/home/.local/state/agent-pickup/runs 2>/dev/null && for f in *.json; do echo "--- $f"; head -c 1500 "$f"; done; for f in *.events.jsonl; do echo "--- $f"; tail -n 25 "$f" | cut -c1-300; done`]);
   out(`the coding agent's run records:\n${runs.stdout}`);
-  for (const f of ["update.log", "status.json"]) out(`--- ${f}\n${(await dx(["cat", `${ROOT}/admin/.local/state/assistant/${TENANT}/update/${f}`])).stdout.split("\n").slice(-60).join("\n")}`);
+  for (const f of ["update.log", "status.json"]) out(`--- ${f}\n${(await dx(["cat", `${ROOT}/admin/.local/state/vera/${TENANT}/update/${f}`])).stdout.split("\n").slice(-60).join("\n")}`);
 }
 async function finish(error) {
   if (cleaning) return;

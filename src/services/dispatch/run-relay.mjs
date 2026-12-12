@@ -2,7 +2,7 @@
 // reads them without a run or a Settings service. The relay that serves it is `agent-relay.mjs`; the tokens it checks are `relay-tokens.mjs`.
 //
 // On a compose install (`features.dispatch`, `features.subscriptionProxy`) omp spends the accounts of the subscription pool its person holds, through the relay on
-// the socket this service listens on in the agents' socket directory (`ASSISTANT_AGENT_SOCKETS`, `src/shared/agent-sockets.mjs`), which the agent's container reaches at its own loopback. The run is given the relay's origin and its own token, and nothing of the proxy: where the
+// the socket this service listens on in the agents' socket directory (`VERA_AGENT_SOCKETS`, `src/shared/agent-sockets.mjs`), which the agent's container reaches at its own loopback. The run is given the relay's origin and its own token, and nothing of the proxy: where the
 // person holds no usable account of either plan, the run is not served by the pool at all (the installation's API key, where there is one, or a refusal at reservation).
 import { servesAgentsFromPool } from "../../tenant/agent-pool.mjs";
 import { AGENT_SOCKETS_ENV, agentChannelOrigin } from "../../shared/agent-sockets.mjs";

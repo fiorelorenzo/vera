@@ -42,7 +42,7 @@ workspace:               # all optional
   jobs: { enabled: true, timeoutSeconds: 120, memoryMb: 1024, cpus: 1 }
 ```
 
-- **Who reaches it.** `identityServers` in `src/tenant/access-export.mjs` gains `workspace: "workspace"`: the head signs the person into every call of the mount (`x-assistant-identity`,
+- **Who reaches it.** `identityServers` in `src/tenant/access-export.mjs` gains `workspace: "workspace"`: the head signs the person into every call of the mount (`x-vera-identity`,
   audience `workspace`) and into the Files page's own calls, and the service verifies it with `serviceAccess({ aud: "workspace" })` (`createAuthorizer`). `SERVICE_GATES` in
   `src/tenant/service-servers.mjs` gains `workspace: { section: "files" }`, so the `files` section (already one of `SECTIONS`) decides who sees the page and who is given the
   tools; the tenant file's `deny` and `keep` narrow them per voice as for any server. A voice mounts it with `servers: [..., workspace]`; keep the tools deferred behind `tool_search`
@@ -53,12 +53,12 @@ workspace:               # all optional
 - **Where it runs.** A `workspace` service of the services image like `artifacts`: uid 1000, a read-only root, a tmpfs `/tmp`, no capability, no privilege gain, the
   tenant and its own credential copy read-only. Its state is two host directories mounted at their own paths, `<state>/workspaces` and `<state>/jobs` (the same path inside and outside, so the
   directories a job container is given, which the daemon resolves on the host, are ones the service sees too). It reaches Docker only through `docker-guard`'s jobs mode, on a socket of its own
-  (`DOCKER_GUARD_MODE=jobs`, one more guard container with `ASSISTANT_JOB_IMAGE`, `ASSISTANT_WORKSPACES_ROOT`, `ASSISTANT_JOBS_ROOT`): it cannot start a coding agent's container and
+  (`DOCKER_GUARD_MODE=jobs`, one more guard container with `VERA_JOB_IMAGE`, `VERA_WORKSPACES_ROOT`, `VERA_JOBS_ROOT`): it cannot start a coding agent's container and
   `dispatch` cannot start a job. A person's directory is mounted into no other service.
 - **The head never mounts the root.** Unlike artifacts, which the head reads from a read-only mount, every read and write of the Files page goes through this service's API as the person: the
   confinement below lives in one place, and a mount in the head would be a second implementation of it. The service is the only writer.
 
-`assistant doctor` shows the container, a real `list_files` call as the owner, the mode and ownership of the root (below), and whether jobs are available (the job image is present) and says which piece is missing.
+`veractl doctor` shows the container, a real `list_files` call as the owner, the mode and ownership of the root (below), and whether jobs are available (the job image is present) and says which piece is missing.
 
 ## Layout and what is kept about a file
 
@@ -177,7 +177,7 @@ The owner's answers: a job runs inside the sandbox with no approval, deleting or
 - **A container per job, not per person.** Started for one `run_job`, removed when it ends (`AutoRemove`), holding no state: a job cannot read what an earlier one left in memory or in `/tmp`, nothing
   accumulates, and there is no lifecycle to supervise or garbage-collect for a person who is away. A container per person would keep a process the person did not ask for, make `/tmp` and the
   environment shared between jobs, and need an idle sweep. The price is a start of about a second, which a job of seconds to minutes does not feel.
-- **The image.** `assistant-job`, built and published with each release like the services and worker images (`docs/install.md`, "Updating"), Debian trixie, no compiler and no package manager reachable
+- **The image.** `vera-job`, built and published with each release like the services and worker images (`docs/install.md`, "Updating"), Debian trixie, no compiler and no package manager reachable
   (the root is read-only and there is no network to install from): Python 3 with numpy, pandas, scipy, matplotlib, openpyxl, XlsxWriter, python-docx, python-pptx, pypdf, pdfplumber, Pillow, lxml,
   Beautiful Soup, PyYAML and tabulate, pinned by hash in one lock file; `pandoc`, `ffmpeg`, poppler's `pdftotext` and `pdftoppm`, `jq`, `sqlite3` and DejaVu fonts for charts. No office suite
   (LibreOffice is about 700 MB), no browser, no `curl` or `git`. A library that is not in it cannot be added by the model; the image is what the owner updates.
@@ -205,7 +205,7 @@ The owner's answers: a job runs inside the sandbox with no approval, deleting or
   files, the installation, a credential, a service or the network, and it cannot change a file the person has.
 
 **The guard** (`DOCKER_GUARD_MODE=jobs`, `src/install/docker-guard.mjs`, `checkJobCreate`, its fixture `docker-guard.jobs.fixture.json` is the body the real docker CLI sends and
-`docker-guard-jobs.test.mjs` replays it and every widening): the job image and no other, `User 1000:1000`, exactly the label `com.assistant.job=true`, a name `assistant-job-<tenant>--<12 hex>`, `NetworkMode
+`docker-guard-jobs.test.mjs` replays it and every widening): the job image and no other, `User 1000:1000`, exactly the label `com.vera.job=true`, a name `vera-job-<tenant>--<12 hex>`, `NetworkMode
 none` and no endpoint, every capability dropped, `no-new-privileges` as the only security option (Docker's own seccomp profile: not the agents' profile, which allows user namespaces), a read-only
 root, one tmpfs `/tmp` with a size, `Init`, `AutoRemove`, no stdin or terminal, no device, port, DNS, host namespace, volume or mount, bounded memory with no swap, CPU and processes, the working
 directory `/work`, a fixed set of environment names, a command that is `python3 /job/main.py` or `bash /job/main.sh` with at most 15 arguments, and exactly three binds: `<workspaces root>/<tenant>/<person>:/work:ro`,

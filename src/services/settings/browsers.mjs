@@ -166,7 +166,7 @@ export function createBrowsers({ file, audit, tenantNow, can, adapterFor, curren
     const tenant = await tenantNow();
     if (tenant === null) {
       audit.record({ actor: caller, action, outcome: "denied", detail: { reason: "the configuration does not load" } });
-      throw fail("the current configuration does not load, so nobody can be checked against it; the operator can undo the last change with `assistant config undo`", "broken", 409);
+      throw fail("the current configuration does not load, so nobody can be checked against it; the operator can undo the last change with `veractl config undo`", "broken", 409);
     }
     return tenant;
   }

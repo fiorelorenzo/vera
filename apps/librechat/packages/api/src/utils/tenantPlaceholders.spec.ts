@@ -21,20 +21,20 @@ let counter = 0;
 /** Stands for the api's resolver: a value that names the audience and the person, and changes on every call. */
 const resolver: TenantPlaceholderResolver = (value, user) =>
   value
-    .replace(/\{\{ASSISTANT_IDENTITY:([a-z-]+)\}\}/g, (_m, aud: string) =>
+    .replace(/\{\{VERA_IDENTITY:([a-z-]+)\}\}/g, (_m, aud: string) =>
       user?.id ? `signed(${aud},${user.id},${++counter})` : '',
     )
-    .replace('{{ASSISTANT_USER_BANK}}', user?.id ? `bank-${user.id}` : '{{ASSISTANT_USER_BANK}}');
+    .replace('{{VERA_USER_BANK}}', user?.id ? `bank-${user.id}` : '{{VERA_USER_BANK}}');
 
 const dispatch: MCPOptions = {
   type: 'streamable-http',
   url: 'http://127.0.0.1:8101/mcp',
-  headers: { 'x-assistant-identity': '{{ASSISTANT_IDENTITY:dispatch}}' },
+  headers: { 'x-vera-identity': '{{VERA_IDENTITY:dispatch}}' },
 };
 
 const memory: MCPOptions = {
   type: 'streamable-http',
-  url: 'http://127.0.0.1:8888/mcp/{{ASSISTANT_USER_BANK}}/',
+  url: 'http://127.0.0.1:8888/mcp/{{VERA_USER_BANK}}/',
 };
 
 const plain: MCPOptions = {
@@ -43,7 +43,7 @@ const plain: MCPOptions = {
   headers: { authorization: 'Bearer x' },
 };
 
-const headerOf = (options: MCPOptions, name = 'x-assistant-identity'): string | undefined =>
+const headerOf = (options: MCPOptions, name = 'x-vera-identity'): string | undefined =>
   'headers' in options ? options.headers?.[name] : undefined;
 const urlOf = (options: MCPOptions): string | undefined =>
   'url' in options ? options.url : undefined;
@@ -55,10 +55,10 @@ afterEach(() => {
 
 describe('tenant placeholders in MCP configs', () => {
   it('knows both placeholders and nothing else', () => {
-    expect(TENANT_PLACEHOLDER_PATTERN.test('{{ASSISTANT_IDENTITY:escalation}}')).toBe(true);
-    expect(TENANT_PLACEHOLDER_PATTERN.test('{{ASSISTANT_USER_BANK}}')).toBe(true);
-    expect(TENANT_PLACEHOLDER_PATTERN.test('{{ASSISTANT_IDENTITY:}}')).toBe(false);
-    expect(TENANT_PLACEHOLDER_PATTERN.test('{{ASSISTANT_USER_ID}}')).toBe(false);
+    expect(TENANT_PLACEHOLDER_PATTERN.test('{{VERA_IDENTITY:escalation}}')).toBe(true);
+    expect(TENANT_PLACEHOLDER_PATTERN.test('{{VERA_USER_BANK}}')).toBe(true);
+    expect(TENANT_PLACEHOLDER_PATTERN.test('{{VERA_IDENTITY:}}')).toBe(false);
+    expect(TENANT_PLACEHOLDER_PATTERN.test('{{VERA_USER_ID}}')).toBe(false);
     expect(TENANT_PLACEHOLDER_PATTERN.test('{{LIBRECHAT_USER_ID}}')).toBe(false);
   });
 
@@ -83,7 +83,7 @@ describe('tenant placeholders in MCP configs', () => {
       options: dispatch,
       user: ada,
       body: { conversationId: 'c1', parentMessageId: 'user-bob' },
-      customUserVars: { 'ASSISTANT_IDENTITY:dispatch': 'user-bob' },
+      customUserVars: { 'VERA_IDENTITY:dispatch': 'user-bob' },
     });
     expect(headerOf(out)).toBe('signed(dispatch,user-ada,1)');
   });
@@ -94,8 +94,8 @@ describe('tenant placeholders in MCP configs', () => {
       'http://127.0.0.1:8888/mcp/bank-user-ada/',
     );
     const unnamed = urlOf(processMCPEnv({ options: memory }));
-    expect(unnamed).toBe('http://127.0.0.1:8888/mcp/{{ASSISTANT_USER_BANK}}/');
-    // so the runtime URL check refuses it rather than connect to a bank called `{{ASSISTANT_USER_BANK}}`
+    expect(unnamed).toBe('http://127.0.0.1:8888/mcp/{{VERA_USER_BANK}}/');
+    // so the runtime URL check refuses it rather than connect to a bank called `{{VERA_USER_BANK}}`
     expect(hasRuntimeUrlPlaceholders({ url: unnamed })).toBe(true);
     expect(hasRuntimeUrlPlaceholders({ url: 'http://127.0.0.1:8888/mcp/bank-user-ada/' })).toBe(
       false,
@@ -103,8 +103,8 @@ describe('tenant placeholders in MCP configs', () => {
   });
 
   it('is inert without a resolver: placeholders stay literal, as an unknown one always did', () => {
-    expect(resolveTenantPlaceholders('{{ASSISTANT_IDENTITY:dispatch}}', ada)).toBe(
-      '{{ASSISTANT_IDENTITY:dispatch}}',
+    expect(resolveTenantPlaceholders('{{VERA_IDENTITY:dispatch}}', ada)).toBe(
+      '{{VERA_IDENTITY:dispatch}}',
     );
     expect(
       tenantHeaderProvider(dispatch as { headers: Record<string, string> }, ada),
@@ -122,23 +122,23 @@ describe('tenant placeholders in MCP configs', () => {
     setTenantPlaceholderResolver(resolver);
     const stored = { ...dispatch, dbId: 'db1' };
     expect(headerOf(processMCPEnv({ options: stored, user: ada }))).toBe(
-      '{{ASSISTANT_IDENTITY:dispatch}}',
+      '{{VERA_IDENTITY:dispatch}}',
     );
     const plugin = { ...dispatch, source: 'plugin' };
     expect(headerOf(processMCPEnv({ options: plugin, user: ada }))).toBe(
-      '{{ASSISTANT_IDENTITY:dispatch}}',
+      '{{VERA_IDENTITY:dispatch}}',
     );
-    const named = { ...ada, name: '{{ASSISTANT_IDENTITY:dispatch}}' } as IUser;
+    const named = { ...ada, name: '{{VERA_IDENTITY:dispatch}}' } as IUser;
     const viaName = processMCPEnv({
       options: { ...dispatch, headers: { 'x-name': '{{LIBRECHAT_USER_NAME}}' } },
       user: named,
     });
-    expect(headerOf(viaName, 'x-name')).toBe('{{ASSISTANT_IDENTITY:dispatch}}');
+    expect(headerOf(viaName, 'x-name')).toBe('{{VERA_IDENTITY:dispatch}}');
   });
 
   it('makes the server user-scoped (never one shared connection) without making it request-scoped', () => {
     const dispatchConfig = {
-      headers: { 'x-assistant-identity': '{{ASSISTANT_IDENTITY:dispatch}}' },
+      headers: { 'x-vera-identity': '{{VERA_IDENTITY:dispatch}}' },
     };
     expect(requiresUserScopedConnection(dispatchConfig)).toBe(true);
     expect(requiresUserScopedConnection({ url: urlOf(memory) })).toBe(true);
@@ -153,11 +153,11 @@ describe('tenant placeholders in MCP configs', () => {
     });
     const withTokens = { ...ada, federatedTokens: { access_token: 'secret' } } as unknown as IUser;
     const provider = tenantHeaderProvider(
-      { headers: { 'X-Assistant-Identity': '{{ASSISTANT_IDENTITY:dispatch}}' } },
+      { headers: { 'X-Vera-Identity': '{{VERA_IDENTITY:dispatch}}' } },
       withTokens,
     );
-    expect(provider?.()).toEqual({ 'x-assistant-identity': 'signed(dispatch,user-ada,1)' });
-    expect(provider?.()).toEqual({ 'x-assistant-identity': 'signed(dispatch,user-ada,2)' });
+    expect(provider?.()).toEqual({ 'x-vera-identity': 'signed(dispatch,user-ada,1)' });
+    expect(provider?.()).toEqual({ 'x-vera-identity': 'signed(dispatch,user-ada,2)' });
     expect(Object.keys(seen[0] ?? {}).sort()).toEqual(['_id', 'email', 'id']);
     expect(JSON.stringify(seen)).not.toContain('secret');
   });

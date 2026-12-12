@@ -127,7 +127,7 @@ function slim(value, key = "") {
  * @property {1} v
  * @property {string} toolCallId
  * @property {string} [parentToolCallId] - set for a call a mounted command (an MCP tool run through bash) made.
- * @property {string} tool - omp's name for the tool (`bash`, `edit`, `mcp__assistant_tell_owner`).
+ * @property {string} tool - omp's name for the tool (`bash`, `edit`, `mcp__vera_tell_owner`).
  * @property {unknown} input
  * @property {{ title: string, text: string } | null} [plan] - for a `propose` call: the plan file the call names, as it is now (`readPlan`).
  * @property {string} cwd

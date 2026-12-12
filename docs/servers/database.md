@@ -69,4 +69,4 @@ list can see it (the `--read-only` argument and `readTools`), never in a credent
   (`has_database_privilege(..., 'CREATE')` and a DML grant): a master role can create, insert, update and delete. The better protection is a dedicated Postgres role with only the grants the voice needs.
 
 `doctor` skips these servers' tool call (no healthcheck, `auth: none`); on a compose install it does check what they name: a command with a path outside the image is a failure naming the server (the launcher and dbhub are inside it).
-The proof is the tool count `assistant sync` prints for the voice and the child processes in the container (`ps | grep dbhub`).
+The proof is the tool count `veractl sync` prints for the voice and the child processes in the container (`ps | grep dbhub`).

@@ -8,11 +8,11 @@ container is down and costs no model call.
 **Wiring (LOR-560).** `features.watch` (default off) renders `watch` service
 (the `watch` compose service): the server on the loopback port of the tenant's
 `watch` server entry, its bearer in the file `WATCH_API_KEY` names, alerts posted as the tenant's
-one inbox user, state under `~/.local/state/assistant/<tenant>/watch`. The tenant file refuses to
+one inbox user, state under `~/.local/state/vera/<tenant>/watch`. The tenant file refuses to
 load when the flag is on without the `WATCH_API_KEY` credential, without a `watch` server entry
 (`http://127.0.0.1:<port>/mcp`, header auth on `WATCH_API_KEY`, healthcheck `watch_list`), or with
 several inbox users (the alert token reaches one phone). A voice can mount `watch` only while the
-flag is on. `assistant doctor` shows the service's container and the `watch` server row, a real
+flag is on. `veractl doctor` shows the service's container and the `watch` server row, a real
 `tools/call` of `watch_list` with the bearer from that file. The port 8324 collides with nothing
 in `docs/` or the other services (dispatch 8319, websearch 8320, escalation 8321, broker 8322,
 skills 8323); a tenant picks another by changing the URL, and the service follows it.
@@ -125,7 +125,7 @@ as their static HTML only. `fetchPage(url, opts)` passes the reader's test hooks
 
 ## Operating
 
-State: `watch.json` in `ASSISTANT_STATE_DIR` (default `~/.local/state/assistant/watch`), 0600,
+State: `watch.json` in `VERA_STATE_DIR` (default `~/.local/state/vera/watch`), 0600,
 replaced atomically. Bearer: `WATCH_TOKEN_FILE`, else the file the tenant's `WATCH_API_KEY` credential names (under
 `<clients dir>/<tenant>/`), created 0600 on first start, never printed.
 The loop wakes every 30 s (`WATCH_TICK_MS`). In any proof run set `LIBRECHAT_INBOX_URL` and
@@ -133,7 +133,7 @@ The loop wakes every 30 s (`WATCH_TICK_MS`). In any proof run set `LIBRECHAT_INB
 
 ## Several users (LOR-637)
 
-A watch belongs to the user who created it: `/mcp` reads the signed identity (`x-assistant-identity`,
+A watch belongs to the user who created it: `/mcp` reads the signed identity (`x-vera-identity`,
 audience `watch`; the bearer is unchanged and still required) and every `watch_*` tool shows and touches only the caller's
 watches. Another user's id answers "no such watch", as an unknown id does; the same page and rule can be watched by two
 users, and the limits (20 active, 100 stored) count per user. An alert is posted to the watch's owner through
@@ -169,6 +169,6 @@ only creates its own after it starts):
 
 ```
 umask 077; openssl rand -hex 32 > <clients dir>/homebase/watch.token
-node src/cli/bin/assistant.mjs up --tenant homebase
-node src/cli/bin/assistant.mjs up --tenant homebase
+node src/cli/bin/veractl.mjs up --tenant homebase
+node src/cli/bin/veractl.mjs up --tenant homebase
 ```

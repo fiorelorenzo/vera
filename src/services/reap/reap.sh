@@ -8,13 +8,13 @@ set -euo pipefail
 
 export TMPDIR="${TMPDIR:-${HOME}/.cache/tmp}"
 
-# The tenant comes from the service's environment (compose.yml sets ASSISTANT_TENANT_DIR). No tenant is an error, never a guess.
-if [ -z "${ASSISTANT_TENANT_DIR:-}" ]; then
+# The tenant comes from the service's environment (compose.yml sets VERA_TENANT_DIR). No tenant is an error, never a guess.
+if [ -z "${VERA_TENANT_DIR:-}" ]; then
   mkdir -p "${HOME}/.local/state"
-  echo "$(date -u +%FT%TZ) reap.sh: no tenant: set ASSISTANT_TENANT_DIR" >> "${HOME}/.local/state/dispatch-reap.log"
+  echo "$(date -u +%FT%TZ) reap.sh: no tenant: set VERA_TENANT_DIR" >> "${HOME}/.local/state/dispatch-reap.log"
   exit 1
 fi
-export ASSISTANT_TENANT_DIR
+export VERA_TENANT_DIR
 
 LOCK="${HOME}/.local/state/dispatch-reap.lock"
 mkdir -p "$(dirname "$LOCK")" "$TMPDIR"

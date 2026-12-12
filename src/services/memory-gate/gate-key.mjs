@@ -1,6 +1,6 @@
 // The shared secret between the head and the memory gate (`gate.mjs`): the bearer the head's memory mounts send.
 //
-// `assistant render` creates `memory-gate.key` (0600, 32 random bytes as hex) under the tenant's credential root when it is
+// `veractl render` creates `memory-gate.key` (0600, 32 random bytes as hex) under the tenant's credential root when it is
 // absent and never replaces one that exists, and writes its value into the rendered `secrets.env` as `MEMORY_GATE_KEY`, which the
 // rendered `librechat.yaml` references as `Authorization: Bearer ${MEMORY_GATE_KEY}`. The gate reads the same file. It is a
 // different key from Hindsight's own: the head's key opens the gate only, and the real Hindsight key stays with the gate.

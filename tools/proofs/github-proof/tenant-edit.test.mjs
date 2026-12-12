@@ -7,7 +7,7 @@ import { parseTenantText } from "../../../src/tenant/tenant.mjs";
 import { buildTenant } from "../../../src/install/scaffold.mjs";
 import { declareRoles, setRepoHost, trimTenant } from "./tenant-edit.mjs";
 
-const scaffold = () => parseDocument(JSON.stringify(buildTenant({ id: "assistant", domain: "proof.example.test", ingress: { kind: "none" }, features: "standard", model: { kind: "gateway", url: "http://192.0.2.1:4410" }, adminEmail: "admin@example.test" })));
+const scaffold = () => parseDocument(JSON.stringify(buildTenant({ id: "vera", domain: "proof.example.test", ingress: { kind: "none" }, features: "standard", model: { kind: "gateway", url: "http://192.0.2.1:4410" }, adminEmail: "admin@example.test" })));
 
 test("a trimmed standard tenant is still a valid tenant, keeps dispatch and Settings, and no voice mounts what was taken out", () => {
   const doc = trimTenant(scaffold());

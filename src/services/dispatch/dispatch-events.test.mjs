@@ -17,7 +17,7 @@ const tenantDir = join(home, "tenant");
 mkdirSync(tenantDir, { recursive: true });
 const fixture = readFileSync(join(HERE, "..", "..", "tenant", "tenant.homebase.fixture.yaml"), "utf8");
 writeFileSync(join(tenantDir, "tenant.yaml"), fixture);
-process.env.ASSISTANT_TENANT_DIR = tenantDir;
+process.env.VERA_TENANT_DIR = tenantDir;
 process.env.LIBRECHAT_INBOX_URL = "http://127.0.0.1:9/api/tenant/inbox";
 process.env.LIBRECHAT_PUSH_FILE = join(home, "push.json");
 const dispatch = await import("./dispatch.mjs");

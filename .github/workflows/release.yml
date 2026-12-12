@@ -6,7 +6,7 @@ name: Release
 # No install proof runs here: the nightly proves installs.
 #
 # Images: the head (`vera-librechat`, built from `apps/librechat`), `vera-services`, `vera-worker`, `vera-browser`. The manifest image
-# (`<registry>/assistant-release:<version>`, `deploy/install/release.mjs`) pins each of them by digest; it keeps the name the installer reads until the rename card lands.
+# (`<registry>/vera-release:<version>`, `deploy/install/release.mjs`) pins each of them by digest; it keeps the name the installer reads until the rename card lands.
 #
 # A manual run with `dry_run: true` builds every image for both architectures without pushing anything and without approval (a branch is not a `v*` tag, so the
 # `release` environment is not used).
@@ -79,8 +79,8 @@ jobs:
       - name: Refuse a version that is already published
         if: ${{ steps.v.outputs.dry != 'true' }}
         env:
-          ASSISTANT_REGISTRY_USER: ${{ github.actor }}
-          ASSISTANT_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERA_REGISTRY_USER: ${{ github.actor }}
+          VERA_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node deploy/install/release-exists.mjs --registry "$REGISTRY" --version "${{ steps.v.outputs.version }}"
 
   build:
@@ -159,8 +159,8 @@ jobs:
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
       BASE_TAG: ${{ needs.prepare.outputs.base_tag }}
-      ASSISTANT_REGISTRY_USER: ${{ github.actor }}
-      ASSISTANT_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      VERA_REGISTRY_USER: ${{ github.actor }}
+      VERA_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5

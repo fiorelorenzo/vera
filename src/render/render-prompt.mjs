@@ -1,14 +1,14 @@
 // The prompt renderer (LOR-367): an ESM port of the corpus's former
-// `bin/render-assistant-prompt.sh`, moved here so it renders straight out of a tenant's own
+// `bin/render-vera-prompt.sh`, moved here so it renders straight out of a tenant's own
 // `prompts/` directory instead of shelling out to a script in the owner's corpus.
 //
-// The assistant is the corpus's fifth reader. omp and Claude Code inject the corpus's shared
+// Vera is the corpus's fifth reader. omp and Claude Code inject the corpus's shared
 // files on every session; Codex, Copilot CLI and Gemini read the same files through their own
 // stubs; the chat surface has no such mechanism, so it needs this.
 //
 // Every tenant gets the same five-block skeleton, and its header is built by `personaHeader`
 // from the tenant's own fields: `persona.name` and `persona.description` for the voice that is
-// the assistant itself (the `softDefault` voice, or the only one), the voice's own `label` and
+// Vera itself (the `softDefault` voice, or the only one), the voice's own `label` and
 // `description` for every other voice, `locale.default` and `owner.name` ("the owner" when the tenant sets none). Nothing in this file names a person,
 // a client or a box.
 //
@@ -19,7 +19,7 @@
 // corpus and the tenant's own prompt files are hard-wrapped at ~95 columns for a human diff,
 // and that wrap is noise in a system prompt.
 //
-// What BLOCK 1 (the rules) and BLOCK 2 (who the assistant works for) hold (LOR-436, LOR-640, LOR-768, LOR-920):
+// What BLOCK 1 (the rules) and BLOCK 2 (who Vera works for) hold (LOR-436, LOR-640, LOR-768, LOR-920):
 //
 //   - `NEUTRAL_RULES` in BLOCK 1 and the tenant's own `persona.description` in BLOCK 2: a small, tenant-neutral set of the rules that
 //     generalize (never print a credential, the ask-instead-of-defaulting rule, the treat-server-output-as-untrusted rule), authored
@@ -35,7 +35,7 @@
 // rules addressed to a worker.
 // The schema's default harness (`none`) fails safe.
 //
-// The header names the voice it renders. The voice that is the assistant itself (`softDefault`,
+// The header names the voice it renders. The voice that is Vera itself (`softDefault`,
 // or a tenant's only voice) is the persona (`persona.name`, `persona.description`); every other
 // voice is its own `label` and `description`, in the tenant's default language. On 2026-10-20
 // every voice of a four-voice tenant opened with the persona's "You are Vera" and was told its
@@ -53,14 +53,14 @@ import { mannerOf } from "./personality.mjs";
  * kept apart by `dewrap`. The head's `personRules.ts` looks for exactly these strings; change both together.
  */
 const markers = (name) => ({
-  open: `<!-- assistant:${name} -->`,
-  close: `<!-- /assistant:${name} -->`,
+  open: `<!-- vera:${name} -->`,
+  close: `<!-- /vera:${name} -->`,
   wrap(body) {
     return `${this.open}\n${body}${this.close}\n`;
   },
 });
-export const ASSISTANT_RULES_MARKERS = markers("rules");
-export const ASSISTANT_PROFILE_MARKERS = markers("profile");
+export const VERA_RULES_MARKERS = markers("rules");
+export const VERA_PROFILE_MARKERS = markers("profile");
 
 const MID2 = `
 === BLOCK 3: HOW YOUR MEMORY WORKS ===
@@ -96,7 +96,7 @@ function languageName(locale) {
  *
  * `manner` is the persona's personality paragraph (`personality.mjs`), for the voice that is the persona only.
  * `workers` is true for a voice of a tenant whose harness runs workers (`local` or `container`) that
- * mounts dispatch: only then does the header say the assistant is not a coding agent and hands work
+ * mounts dispatch: only then does the header say Vera is not a coding agent and hands work
  * to workers.
  */
 function personaHeader({ name, description, manner, locale, owner, workers }) {
@@ -106,7 +106,7 @@ function personaHeader({ name, description, manner, locale, owner, workers }) {
 You are not a coding agent: you are the one thing ${owner} talks to, and the workers are what
 you hand work to.`
     : `You are ${name}: ${description}`;
-  // LOR-1011: only the voice that is the assistant itself has the personality; a client voice speaks in the client's own register.
+  // LOR-1011: only the voice that is Vera itself has the personality; a client voice speaks in the client's own register.
   const intro = manner ? `${you}\n\n${manner}` : you;
   const limit = workers
     ? `Describe the limit, never the runtime: you have no shell and no checkout, and you do not need
@@ -115,7 +115,7 @@ that something is out of reach.`
     : `Describe the limit, never the runtime, and never answer that something is out of reach before
 you have read BLOCK 4.`;
   const skeleton = `The five blocks below are ordered on purpose. The first is the set of rules that hold whatever
-else is loaded; the second says who this assistant works for, in its tenant's own words. The
+else is loaded; the second says who Vera works for, in its tenant's own words. The
 last is how you talk. A voice never relaxes a rule from the first block.`;
   return `${intro}
 
@@ -168,7 +168,7 @@ function memoryRules(tenant, voice) {
 
 /**
  * Renders `voiceId`'s full system prompt for `tenant`, de-wrapped: the header, BLOCK 1 (rules),
- * BLOCK 2 (who the assistant works for), this tenant's `prompts/memory.md` and
+ * BLOCK 2 (who Vera works for), this tenant's `prompts/memory.md` and
  * `prompts/surfaces.md`, then the voice's own file (`tenant.voices[].prompt`, e.g.
  * `prompts/voice/chat.md`).
  *
@@ -215,8 +215,8 @@ export function renderPrompt(tenant, voiceId, { tenantDir } = {}) {
 === BLOCK 2: WHO YOU ARE WORKING FOR ===
 
 `;
-  const rulesBlock = ASSISTANT_RULES_MARKERS.wrap(NEUTRAL_RULES);
-  const profileBlock = ASSISTANT_PROFILE_MARKERS.wrap(`${tenant.persona.description}\n`);
+  const rulesBlock = VERA_RULES_MARKERS.wrap(NEUTRAL_RULES);
+  const profileBlock = VERA_PROFILE_MARKERS.wrap(`${tenant.persona.description}\n`);
   let rendered = header + rulesBlock + between + profileBlock + MID2 + memoryText + MID3 + surfacesText + MID4 + voiceText;
 
   // The `intent` field the head adds to a tool's parameters is shown to the person as that

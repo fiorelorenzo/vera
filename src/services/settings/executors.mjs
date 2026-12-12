@@ -2,7 +2,7 @@
 // executor is a small object, `{ run(step) }`, returning `{ ok, code, output }`. A step is one of
 //
 //   { kind: "preflight", tenantsRoot, out }          render a copy of the changed tenant to see that it renders
-//   { kind: "apply", class: "sync"|"render"|"doctor", roles, doctor } `assistant apply`: sync or `assistant up`, and optionally the roles
+//   { kind: "apply", class: "sync"|"render"|"doctor", roles, doctor } `veractl apply`: sync or `veractl up`, and optionally the roles
 //   { kind: "services", enable, disable }           start the compose services a feature switch added, stop and remove the ones it took away
 //   { kind: "restartService", service }              restart one service named in the allowlist below
 //   { kind: "rebuild" }                              build the head's image (`deploy/overlay/build.mjs`)

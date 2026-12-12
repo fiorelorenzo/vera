@@ -28,7 +28,7 @@ const idHeader = (uid, email, aud = "artifacts", key = KEY) => ({ [IDENTITY_HEAD
 const OWNER = idHeader("uOwner", "owner@example.com");
 const A = idHeader("uA", "a@example.com");
 const B = idHeader("uB", "b@example.com");
-const body = (slug, extra = {}) => ({ slug, title: `Title ${slug}`, project: "assistant", question: "A or B?", html: HTML, ...extra });
+const body = (slug, extra = {}) => ({ slug, title: `Title ${slug}`, project: "vera", question: "A or B?", html: HTML, ...extra });
 
 async function start(t, { t: tn = tenant, now } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "artifacts-multi-"));
@@ -275,7 +275,7 @@ test("the real service creates its operator key beside the bearer key, 0600, dif
   const dir = mkdtempSync(join(tmpdir(), "artifacts-operator-"));
   writeTenant(join(dir, "tenant"));
   const child = spawn(process.execPath, [new URL("./server.mjs", import.meta.url).pathname, "--port", "0"], {
-    env: { PATH: process.env.PATH, HOME: dir, ARTIFACTS_DIR: join(dir, "store"), ARTIFACTS_TOKEN_FILE: join(dir, "creds", "artifacts.token"), ASSISTANT_TENANT_DIR: join(dir, "tenant") },
+    env: { PATH: process.env.PATH, HOME: dir, ARTIFACTS_DIR: join(dir, "store"), ARTIFACTS_TOKEN_FILE: join(dir, "creds", "artifacts.token"), VERA_TENANT_DIR: join(dir, "tenant") },
     stdio: ["ignore", "pipe", "inherit"],
   });
   t.after(() => { child.kill(); rmSync(dir, { recursive: true, force: true }); });

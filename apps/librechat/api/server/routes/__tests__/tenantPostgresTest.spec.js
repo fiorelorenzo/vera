@@ -56,7 +56,7 @@ describe('POST /api/tenant/connectors/postgres/test', () => {
     upstream = await startUpstream();
     process.env.TENANT_SETTINGS_URL = `${upstream.url}/`;
     process.env.TENANT_SETTINGS_API_KEY = KEY;
-    process.env.ASSISTANT_IDENTITY_KEY = IDENTITY_KEY;
+    process.env.VERA_IDENTITY_KEY = IDENTITY_KEY;
   });
   afterEach(() => {
     upstream.server.close();
@@ -78,7 +78,7 @@ describe('POST /api/tenant/connectors/postgres/test', () => {
     expect(upstream.seen).toHaveLength(1);
     expect(upstream.seen[0].url).toBe('/v1/connectors/catalog');
     expect(upstream.seen[0].headers.authorization).toBe(`Bearer ${KEY}`);
-    expect(upstream.seen[0].headers['x-assistant-identity']).toMatch(/^v1\./);
+    expect(upstream.seen[0].headers['x-vera-identity']).toMatch(/^v1\./);
     expect(probe).toHaveBeenCalledWith({ connection: CONNECTION, readOnly: true });
     expect(res.headers['cache-control']).toBe('no-store');
   });

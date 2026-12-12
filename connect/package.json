@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.9.0",
   "type": "module",
-  "description": "The client that keeps a person's machine in step with their skills, rules and memory in the assistant (vera.mjs, connect.sh). No dependencies: it runs on machines with nothing but Node 20.",
+  "description": "The client that keeps a person's machine in step with their skills, rules and memory in Vera (vera.mjs, connect.sh). No dependencies: it runs on machines with nothing but Node 20.",
   "engines": {
     "node": ">=20"
   },

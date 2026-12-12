@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The chips over the composer (LOR-714): one `rounded-full` chip per agent of THIS conversation that is going, waits for
  * the person, or ended and was not opened yet; what waits comes first. A chip is the agent's logo and name, then its

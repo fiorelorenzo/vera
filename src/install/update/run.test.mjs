@@ -9,7 +9,7 @@ import { readActive } from "./head-switch.mjs";
 import { readJson, updatePaths } from "./state.mjs";
 
 const digest = (c) => `sha256:${c.repeat(64)}`;
-const images = (c) => ({ head: `r/librechat@${digest(c)}`, services: `r/assistant-services@${digest(c)}`, worker: `r/assistant-worker@${digest(c)}` });
+const images = (c) => ({ head: `r/librechat@${digest(c)}`, services: `r/vera-services@${digest(c)}`, worker: `r/vera-worker@${digest(c)}` });
 const COMPOSE = "name: librechat\nservices:\n  api:\n    image: x\n  api-next:\n    image: x\n";
 const SERVICES = ["api", "api-next", "head-switch", "mongodb", "escalation", "settings", "docker-guard-settings", "dispatch", "reap", "docker-guard-agents"];
 
@@ -23,12 +23,12 @@ function world({ current = "1.0.0", doctor = [0], layoutDoor = true, health = {}
   for (const dir of [L.state, L.configHome, join(L.tenantDir), join(L.product, "deploy/compose"), L.svcHome]) mkdirSync(dir, { recursive: true });
   writeFileSync(join(L.tenantDir, "tenant.yaml"), "id: t\n");
   writeFileSync(join(L.product, "deploy/compose/compose.yml"), composeText);
-  writeFileSync(L.installEnv, `ASSISTANT_SERVICES_IMAGE=${images("a").services}\nASSISTANT_WORKER_IMAGE=${images("a").worker}\nASSISTANT_HEAD_IMAGE=${images("a").head}\n`);
-  writeFileSync(join(L.state, "image"), "assistant-librechat:old\n");
+  writeFileSync(L.installEnv, `VERA_SERVICES_IMAGE=${images("a").services}\nVERA_WORKER_IMAGE=${images("a").worker}\nVERA_HEAD_IMAGE=${images("a").head}\n`);
+  writeFileSync(join(L.state, "image"), "vera-librechat:old\n");
   writeFileSync(join(L.state, "image.base"), `${images("a").head}\n`);
   const p = updatePaths(L.state);
   mkdirSync(p.dir, { recursive: true });
-  writeFileSync(p.release, JSON.stringify({ version: current, images: images("a"), overlay: "assistant-librechat:old", installedAt: "2026-01-01T00:00:00Z" }));
+  writeFileSync(p.release, JSON.stringify({ version: current, images: images("a"), overlay: "vera-librechat:old", installedAt: "2026-01-01T00:00:00Z" }));
   if (previous) {
     mkdirSync(p.previousDir, { recursive: true });
     writeFileSync(p.previousRelease, JSON.stringify(previous.record));
@@ -63,7 +63,7 @@ function world({ current = "1.0.0", doctor = [0], layoutDoor = true, health = {}
       if (u.port === "3080") {
         const port = doorPort();
         calls.push(`door ${port}`);
-        return new Response("ok", { status: up.has(port) ? 200 : 502, headers: init?.headers?.["x-assistant-probe"] ? { "x-assistant-head": String(port) } : {} });
+        return new Response("ok", { status: up.has(port) ? 200 : 502, headers: init?.headers?.["x-vera-probe"] ? { "x-vera-head": String(port) } : {} });
       }
       const ok = up.has(Number(u.port)) && (health[u.port] ?? 200) === 200;
       return new Response("ok", { status: ok ? 200 : 503 });
@@ -76,7 +76,7 @@ function world({ current = "1.0.0", doctor = [0], layoutDoor = true, health = {}
         if (signal === "throw") throw new Error("docker is gone");
         return signal === "fail" ? { code: 1, stdout: "", stderr: "cat: can't open '/tmp/librechat-head.pid': No such file or directory" } : out();
       }
-      if (args[0] === "ps") return out(layoutDoor ? "assistant-head-switch\n" : "");
+      if (args[0] === "ps") return out(layoutDoor ? "vera-head-switch\n" : "");
       if (args[0] === "image" && args[1] === "inspect") return out();
       if (args[0] === "images") return out("");
       if (args[0] === "compose" && args.includes("config")) return out(SERVICES.join("\n"));
@@ -121,9 +121,9 @@ test("an update moves the door to the next head before the running head's contai
     assert.ok(toNext < doctor, "doctor runs with the next head answering");
     assert.ok(doctor < replace, "the running head's container is made again only after doctor passed");
     assert.ok(replace < toHead && toHead < removeNext, "the door goes back to the replaced head before the next head is removed");
-    assert.equal(c.filter((l) => /stop api|rm -f assistant-librechat/.test(l)).length, 0, "the head that answered is never stopped on its own");
+    assert.equal(c.filter((l) => /stop api|rm -f vera-librechat/.test(l)).length, 0, "the head that answered is never stopped on its own");
     const sync = c.find((l) => /^docker run .* sync --tenant /.test(l));
-    assert.ok(sync && sync.includes("-e LIBRECHAT_URL=http://127.0.0.1:3082") && sync.includes("-e LIBRECHAT_CONTAINER=assistant-librechat-next"), "the agents are synced, and their stdio tools read, through the next head");
+    assert.ok(sync && sync.includes("-e LIBRECHAT_URL=http://127.0.0.1:3082") && sync.includes("-e LIBRECHAT_CONTAINER=vera-librechat-next"), "the agents are synced, and their stdio tools read, through the next head");
     assert.equal(w.doorPort(), 3081);
     const record = readJson(w.p.release);
     assert.equal(record.version, "1.1.0");
@@ -151,7 +151,7 @@ test("a release that fails doctor puts the door back on the head that kept runni
     assert.equal(c.filter((l) => /compose .* up -d --no-deps api$/.test(l)).length, 0, "the head's container was not made again");
     assert.equal(readJson(w.p.release).version, "1.0.0", "the record still says the release it came from");
     assert.equal(readFileSync(w.L.installEnv, "utf8").includes(images("b").services), false, "install.env is back to the previous images");
-    assert.equal(readFileSync(join(w.L.state, "image"), "utf8").trim(), "assistant-librechat:old");
+    assert.equal(readFileSync(join(w.L.state, "image"), "utf8").trim(), "vera-librechat:old");
     assert.equal(readJson(w.p.status).outcome, "rolled-back");
   } finally {
     w.cleanup();
@@ -159,7 +159,7 @@ test("a release that fails doctor puts the door back on the head that kept runni
 });
 
 test("an update that is undone leaves the rollback where it was: the release the last update that stayed had replaced, or nothing when none had", async () => {
-  const older = { version: "0.9.0", images: images("a"), overlay: "assistant-librechat:older", installedAt: "2026-01-01T00:00:00Z" };
+  const older = { version: "0.9.0", images: images("a"), overlay: "vera-librechat:older", installedAt: "2026-01-01T00:00:00Z" };
   const kept = world({ doctor: [1, 1, 1], previous: { record: older } });
   try {
     const result = await runUpdate({ layout: kept.L, plan: { id: "u3", kind: "update", target: target("1.1.0"), options: FAST }, io: kept.io });
@@ -308,8 +308,8 @@ test("the subscription streams of a head are ended right after the door left it 
     const result = await runUpdate({ layout: w.L, plan: { id: "u20", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
     assert.equal(result.outcome, "done");
     const c = w.calls;
-    const old = indexOfCall(c, /^docker exec assistant-librechat sh -c pid="\$\(cat \/tmp\/librechat-head\.pid\)" && .* && kill -USR2 "\$pid"$/);
-    const next = indexOfCall(c, /^docker exec assistant-librechat-next sh -c pid=.* kill -USR2 /);
+    const old = indexOfCall(c, /^docker exec vera-librechat sh -c pid="\$\(cat \/tmp\/librechat-head\.pid\)" && .* && kill -USR2 "\$pid"$/);
+    const next = indexOfCall(c, /^docker exec vera-librechat-next sh -c pid=.* kill -USR2 /);
     const toNext = indexOfCall(c, /^door 3082$/);
     const replace = indexOfCall(c, /compose .* up -d --no-deps api$/);
     const toHead = indexOfCall(c, /^door 3081$/, replace);
@@ -343,7 +343,7 @@ test("a head that cannot be signalled (no pid file, no handler, the engine refus
 });
 
 test("a rollback is an update to the release it replaced: the same dance, no migrations, and the release it left becomes the one to go back to", async () => {
-  const w = world({ current: "1.1.0", previous: { record: { version: "1.0.0", images: images("a"), overlay: "assistant-librechat:older", installedAt: "2026-01-01T00:00:00Z" } } });
+  const w = world({ current: "1.1.0", previous: { record: { version: "1.0.0", images: images("a"), overlay: "vera-librechat:older", installedAt: "2026-01-01T00:00:00Z" } } });
   try {
     const result = await runUpdate({ layout: w.L, plan: { id: "r1", kind: "rollback", target: { version: "1.0.0", images: images("a") }, options: FAST }, io: w.io });
     assert.equal(result.outcome, "done");
@@ -357,7 +357,7 @@ test("a rollback is an update to the release it replaced: the same dance, no mig
 
 test("a rollback to a release from before the door stops the head for a few seconds, and says so before it does anything unless it is told to", async () => {
   const old = "name: librechat\nservices:\n  api:\n    image: x\n";
-  const previous = { record: { version: "0.9.0", images: images("a"), overlay: "assistant-librechat:older", installedAt: "2026-01-01T00:00:00Z" }, compose: old };
+  const previous = { record: { version: "0.9.0", images: images("a"), overlay: "vera-librechat:older", installedAt: "2026-01-01T00:00:00Z" }, compose: old };
   const refused = world({ current: "1.0.0", previous });
   try {
     const r = await runUpdate({ layout: refused.L, plan: { id: "r2", kind: "rollback", target: { version: "0.9.0", images: images("a") }, options: FAST }, io: refused.io });
@@ -371,7 +371,7 @@ test("a rollback to a release from before the door stops the head for a few seco
   try {
     const r = await runUpdate({ layout: allowed.L, plan: { id: "r3", kind: "rollback", target: { version: "0.9.0", images: images("a") }, options: { ...FAST, allowDowntime: true } }, io: allowed.io });
     assert.equal(r.outcome, "done");
-    assert.ok(allowed.calls.some((l) => /rm -f assistant-head-switch assistant-librechat-next/.test(l)), "the door and the next head go");
+    assert.ok(allowed.calls.some((l) => /rm -f vera-head-switch vera-librechat-next/.test(l)), "the door and the next head go");
     assert.ok(!allowed.calls.some((l) => /--profile head-next/.test(l)), "no candidate: the release has no such service");
     assert.ok(allowed.calls.some((l) => /compose .* up -d --no-deps --remove-orphans api$/.test(l)));
     assert.ok(!allowed.calls.some((l) => /kill -USR2/.test(l)), "no door, no drain, nothing to end");
@@ -402,14 +402,14 @@ test("the defaults wait long enough for a streamed answer and for an agent, and 
 
 test("a command that died on an uncaught error is reported by its error, not by its stack", () => {
   const stderr = [
-    "file:///opt/assistant/src/render/sync-agents.mjs:286",
+    "file:///opt/vera/src/render/sync-agents.mjs:286",
     "    throw new Error(",
     "          ^",
     "",
     "Error: chat: the eager set costs 21,104 budget tokens, over the ceiling of 21,000.",
     "Nothing was written. Defer something, or raise the ceiling deliberately in the tenant file.",
-    "    at enforceCeiling (file:///opt/assistant/src/render/sync-agents.mjs:286:11)",
-    "    at file:///opt/assistant/src/render/sync-agents.mjs:410:3",
+    "    at enforceCeiling (file:///opt/vera/src/render/sync-agents.mjs:286:11)",
+    "    at file:///opt/vera/src/render/sync-agents.mjs:410:3",
     "",
     "Node.js v24.22.0",
   ].join("\n");
@@ -468,7 +468,7 @@ test("with no coding agent working the agent service is replaced with the others
 /** The world with a container browser: its tag names image `new`, and the engine lists the tenant's browser containers as `boxes` ({ profile, image, running, screen }). */
 function browserWorld(boxes, { ensure = () => 200, load } = {}) {
   const w = world();
-  writeFileSync(join(w.L.tenantDir, "tenant.yaml"), "id: t\ncontainerBrowser:\n  image: assistant-browser:t\n");
+  writeFileSync(join(w.L.tenantDir, "tenant.yaml"), "id: t\ncontainerBrowser:\n  image: vera-browser:t\n");
   writeFileSync(join(w.L.state, "browser-gate.key"), "k".repeat(40));
   // `sidecarOnly`: a profile whose browser container is gone and only its egress sidecar is left (what a start that did not finish leaves).
   const names = boxes.flatMap((b) => [`/b-${b.profile}`, `/b-${b.profile}--egress`].map((name, i) => ({ ...b, name, id: `${name}#${i}` })).filter((n) => !b.sidecarOnly || n.name.endsWith("--egress")));
@@ -572,7 +572,7 @@ test("the next head starts again after the sync only when a voice now opens anot
       writeFileSync(join(w.L.state, "librechat.yaml"), rendered);
       const result = await runUpdate({ layout: w.L, plan: { id: `u-sync-${agent}`, kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
       assert.equal(result.outcome, "done");
-      assert.equal(w.calls.some((l) => l === "docker restart assistant-librechat-next"), restarts, restarts ? "a voice that opens another agent is read by a new start" : "the same agents in another shape are not");
+      assert.equal(w.calls.some((l) => l === "docker restart vera-librechat-next"), restarts, restarts ? "a voice that opens another agent is read by a new start" : "the same agents in another shape are not");
     } finally {
       w.cleanup();
     }
@@ -589,7 +589,7 @@ test("a profile reduced to its egress sidecar, on the release's image, gets its 
     assert.equal(c.filter((l) => /^ensure whole/.test(l)).length, 0, "a profile with both containers on the image is left alone");
     assert.equal(c.filter((l) => /^docker stop /.test(l)).length, 0, "the sidecar is on the image already: stopping it would only cost a start");
     assert.equal(c.filter((l) => /^docker exec b-/.test(l)).length, 0, "no browser is up, so there is no screen to ask about");
-    assert.ok(w.lines.some((l) => /the info browser is started on assistant-browser:t \(only its egress sidecar was left\)/.test(l)));
+    assert.ok(w.lines.some((l) => /the info browser is started on vera-browser:t \(only its egress sidecar was left\)/.test(l)));
     assert.ok(indexOfCall(c, /^ensure info/) < indexOfCall(c, /--profile head-next .*up -d --no-deps api-next/), "before the sync reads its tools");
   } finally {
     w.cleanup();
@@ -671,7 +671,7 @@ test("one ask to the broker never outlasts what the engine's fetch tolerates: a 
 
 // ---- the data of a service whose image migrates it (LOR-1088, LOR-905) --------------------------------------------------------
 const WITH_DATA = (openwa, hindsight) => `${COMPOSE}  openwa:\n    image: ghcr.io/x/openwa:${openwa}\n  hindsight:\n    image: ghcr.io/x/hindsight:${hindsight}\n`;
-const VOLUMES = { "assistant-openwa": "librechat_openwa-data", "assistant-hindsight": "librechat_hindsight-data" };
+const VOLUMES = { "vera-openwa": "librechat_openwa-data", "vera-hindsight": "librechat_hindsight-data" };
 
 /** The world with OpenWA and Hindsight in the project, on `from` images, and a release whose compose file names `to` (the product's files are put in place by a container: the fake writes it there). */
 function dataWorld({ from = ["0.23.7", "0.9.2"], to = ["0.34.0", "1.2.1"], copyFails = null, doctor } = {}) {
@@ -702,11 +702,11 @@ test("an update that replaces OpenWA's and Hindsight's image copies their volume
       { from: "librechat_hindsight-data", to: "librechat_hindsight-data.pre-update" },
     ], "each volume into a copy of its own, and nothing is copied back");
     const services = indexOfCall(c, /compose .* up -d --no-deps .*escalation/);
-    for (const [name, at] of [["assistant-openwa", made[0].i], ["assistant-hindsight", made[1].i]]) {
+    for (const [name, at] of [["vera-openwa", made[0].i], ["vera-hindsight", made[1].i]]) {
       const stop = indexOfCall(c, new RegExp(`^docker stop -t 60 ${name}$`));
       assert.ok(stop >= 0 && stop < at && at < services, `${name} is stopped, then its volume copied, before the services are replaced`);
     }
-    assert.match(made[0].l, /--network none .*--user 0 .*--entrypoint sh r\/assistant-services@sha256:b{64} /, "by the release's own services image, as root with no network");
+    assert.match(made[0].l, /--network none .*--user 0 .*--entrypoint sh r\/vera-services@sha256:b{64} /, "by the release's own services image, as root with no network");
     assert.ok(indexOfCall(c, /^docker volume rm -f librechat_openwa-data\.pre-update$/, services) > 0, "the copy is removed once the update stays");
     assert.ok(indexOfCall(c, /^docker volume rm -f librechat_hindsight-data\.pre-update$/, services) > 0);
     assert.equal(existsSync(w.p.data), false);
@@ -729,7 +729,7 @@ test("an update that rolls back for another reason puts OpenWA's and Hindsight's
     ]);
     const servicesUp = indexOfCall(c, /compose .* up -d --no-deps .*escalation/);
     const back = all[2].i;
-    const stopBack = c.findLastIndex((l, i) => i < back && /^docker stop -t 60 assistant-openwa$/.test(l));
+    const stopBack = c.findLastIndex((l, i) => i < back && /^docker stop -t 60 vera-openwa$/.test(l));
     const rendered = c.findLastIndex((l) => /^docker run .* render /.test(l));
     const previousServices = c.findLastIndex((l) => /compose .* up -d --no-deps/.test(l));
     assert.ok(stopBack > servicesUp, "the container the new image runs is stopped while its volume is replaced");
@@ -754,7 +754,7 @@ test("a copy that cannot be made stops the update before any new image starts, a
     assert.equal(copies(w.calls).filter(({ l }) => /\/from:ro/.test(l) && copyOf(l).to === "librechat_hindsight-data").length, 0);
     assert.equal(copies(w.calls).filter(({ l }) => copyOf(l).to === "librechat_openwa-data").length, 0, "the copy of OpenWA that was finished is not put back: no new image ever started on it");
     assert.ok(w.calls.some((l) => /^docker volume rm -f librechat_hindsight-data\.pre-update$/.test(l)), "the half copy is removed");
-    assert.ok(indexOfCall(w.calls, /compose .* up -d --no-deps/, indexOfCall(w.calls, /^docker stop -t 60 assistant-hindsight$/)) > 0, "the services are started again from the previous files, Hindsight included");
+    assert.ok(indexOfCall(w.calls, /compose .* up -d --no-deps/, indexOfCall(w.calls, /^docker stop -t 60 vera-hindsight$/)) > 0, "the services are started again from the previous files, Hindsight included");
   } finally {
     w.cleanup();
   }

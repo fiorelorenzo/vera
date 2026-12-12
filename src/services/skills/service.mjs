@@ -32,7 +32,7 @@ export const AGENTS_WATCH_MS = 1000;
  * @param {Function|null} args.complete  gateway `complete`, or null when the harness has no gateway
  * @param {(headers: Record<string, unknown>, capability?: string) => object} args.authorize  the signed identity of a call (`named` in `server.mjs`): every chat tool acts as that person
  * @param {(event: object) => void} [args.log]
- * @param {string} [args.repoRoot]    the assistant checkout whose `skills/` trees the head also loads (default: this one)
+ * @param {string} [args.repoRoot]    the vera checkout whose `skills/` trees the head also loads (default: this one)
  */
 export function createService({ tenant, dir, remote, auth, agentsFile, learnerStatePath, learnerLogPath, sourcesStatePath = null, sourcesTmpDir, fetchSource, mongo, complete, authorize, log = () => {}, repoRoot = PRODUCT_REPO_ROOT }) {
   const cfg = tenant.skills;
@@ -76,7 +76,7 @@ export function createService({ tenant, dir, remote, auth, agentsFile, learnerSt
     knownVoices: voiceIds,
     ownerName: tenant.owner?.name,
     limits: cfg.limits,
-    ...(cfg.gitEmail ? { identity: { name: "assistant-skills", email: cfg.gitEmail } } : {}),
+    ...(cfg.gitEmail ? { identity: { name: "vera-skills", email: cfg.gitEmail } } : {}),
     log,
     fetchSource,
     sourcesStatePath,

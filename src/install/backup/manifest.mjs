@@ -10,7 +10,7 @@
 import { createHash } from "node:crypto";
 
 export const FORMAT = 1;
-export const PRODUCT = "assistant";
+export const PRODUCT = "vera";
 
 /** The places of an installation a tree can belong to. A restore maps each to a directory of the machine it restores onto. */
 export const TREE_KEYS = ["tenant", "config", "credentials", "credentials-shared", "state", "svc-state", "skills", "artifacts", "push", "data", "gws-accounts"];
@@ -87,12 +87,12 @@ export function firstMismatch(manifest, metas) {
   return null;
 }
 
-/** `assistant-<id>-<UTC stamp>.asbk`: sortable, and the only shape the product lists or prunes. */
+/** `vera-<id>-<UTC stamp>.asbk`: sortable, and the only shape the product lists or prunes. */
 export function archiveName(tenantId, at = new Date()) {
   const stamp = at.toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
-  return `assistant-${tenantId}-${stamp}.asbk`;
+  return `vera-${tenantId}-${stamp}.asbk`;
 }
-export const ARCHIVE_NAME = /^assistant-[a-z][a-z0-9-]{0,62}-\d{8}T\d{6}Z\.asbk$/;
+export const ARCHIVE_NAME = /^vera-[a-z][a-z0-9-]{0,62}-\d{8}T\d{6}Z\.asbk$/;
 
 /** A short stable digest of a manifest's entry list, for a log line. */
 export const manifestDigest = (manifest) => createHash("sha256").update(JSON.stringify(manifest.entries.map((e) => `${e.kind}:${e.key}`))).digest("hex").slice(0, 12);

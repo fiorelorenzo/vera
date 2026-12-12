@@ -12,7 +12,7 @@
 # two bare COPY instructions below (Docker's own default when `--chown` is omitted, regardless
 # of the image's current USER) and is removed once the patch step is done: nothing under it is
 # needed at runtime.
-ARG BASE=assistant-librechat:tenant
+ARG BASE=vera-librechat:tenant
 FROM ${BASE}
 
 COPY --chown=node:node build/assets/ /app/client/dist/assets/

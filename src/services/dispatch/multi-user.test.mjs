@@ -24,7 +24,7 @@ const tenantDir = join(home, "tenant");
 writeTenant(tenantDir);
 const keyFile = join(home, "identity.key");
 writeFileSync(keyFile, `${KEY}\n`);
-Object.assign(process.env, { HOME: home, TMPDIR: join(home, ".cache/tmp"), ASSISTANT_TENANT_DIR: tenantDir, DISPATCH_DRY_RUN: "1", ASSISTANT_IDENTITY_KEY_FILE: keyFile });
+Object.assign(process.env, { HOME: home, TMPDIR: join(home, ".cache/tmp"), VERA_TENANT_DIR: tenantDir, DISPATCH_DRY_RUN: "1", VERA_IDENTITY_KEY_FILE: keyFile });
 // The detached materializer a dry run starts is a child of this test process: it must not inherit the runner's test context.
 delete process.env.NODE_TEST_CONTEXT;
 const dispatch = await import("./dispatch.mjs");
@@ -200,7 +200,7 @@ const children = [];
 async function startServer({ env }) {
   const { child, base } = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "DISPATCH_PORT", env });
   children.push(child);
-  const tokenFile = join(env.ASSISTANT_CLIENTS_DIR, "homebase", "dispatch.token");
+  const tokenFile = join(env.VERA_CLIENTS_DIR, "homebase", "dispatch.token");
   const token = readFileSync(tokenFile, "utf8").trim();
   const rpc = async (path, method, params, { session, headers = {} } = {}) => {
     const res = await fetch(`${base}${path}`, {
@@ -222,7 +222,7 @@ async function startServer({ env }) {
 
 let multi;
 before(async () => {
-  multi = await startServer({ env: { HOME: home, ASSISTANT_CLIENTS_DIR: join(home, "clients") } });
+  multi = await startServer({ env: { HOME: home, VERA_CLIENTS_DIR: join(home, "clients") } });
 });
 after(() => {
   for (const c of children) c.kill("SIGTERM");
@@ -256,7 +256,7 @@ test("multi-user: a forged, expired, wrong-audience or unsigned identity is a 40
   const forged = identityHeader(USERS.alice, "dispatch", { key: "z".repeat(64) });
   assert.equal((await multi.rpc("/mcp", "initialize", {}, { headers: forged })).status, 401);
   assert.equal((await multi.rpc("/mcp", "initialize", {}, { headers: as(USERS.alice, "escalation") })).status, 401, "a value signed for another service");
-  assert.equal((await multi.rpc("/mcp", "initialize", {}, { headers: { "x-assistant-identity": "v1.garbage.garbage" } })).status, 401);
+  assert.equal((await multi.rpc("/mcp", "initialize", {}, { headers: { "x-vera-identity": "v1.garbage.garbage" } })).status, 401);
   assert.equal((await multi.rpc("/mcp", "initialize", {}, { headers: as(USERS.alice) })).status, 200);
 });
 
@@ -332,7 +332,7 @@ test("multi-user: a browser profile is its owner's alone: another account, and a
 });
 
 test("multi-user: a machine named on the handoff surface is checked like the person it acts for, and a name that is no machine is a 400 (LOR-946)", async () => {
-  const fromMachine = (who, id = "ada-laptop") => ({ ...as(who), "x-assistant-machine": id });
+  const fromMachine = (who, id = "ada-laptop") => ({ ...as(who), "x-vera-machine": id });
   const unavailable = /not available to this account/;
   const mine = JSON.parse((await multi.call("/handoff/personal", "end_handoff", {}, fromMachine(USERS.alice))).data);
   assert.equal(mine.closed, false);
@@ -347,8 +347,8 @@ test("multi-user: a machine named on the handoff surface is checked like the per
 });
 
 test("multi-user: a profile Settings made is its owner's through request_handoff, as the panel lists it (LOR-749)", async () => {
-  mkdirSync(join(home, ".local/state/assistant/homebase/settings"), { recursive: true });
-  writeFileSync(join(home, ".local/state/assistant/homebase/settings/browser-profiles.json"), JSON.stringify({ scratch: { createdBy: USERS.alice.email, owner: USERS.alice.email } }));
+  mkdirSync(join(home, ".local/state/vera/homebase/settings"), { recursive: true });
+  writeFileSync(join(home, ".local/state/vera/homebase/settings/browser-profiles.json"), JSON.stringify({ scratch: { createdBy: USERS.alice.email, owner: USERS.alice.email } }));
   const closing = async (path, who, profile) => JSON.parse((await multi.call(path, "end_handoff", { profile }, as(who))).data);
   const unavailable = /not available to this account/;
   assert.doesNotMatch((await closing("/mcp", USERS.alice, "scratch")).reason, unavailable, "the owner's made profile is let through to the handoff itself");
@@ -360,8 +360,8 @@ test("multi-user: a profile Settings made is its owner's through request_handoff
 });
 
 test("multi-user: a voice is told its own person's browser profiles and accounts, and the list follows what the browser detects (LOR-776)", async () => {
-  const records = join(home, ".local/state/assistant/homebase/settings/browser-profiles.json");
-  mkdirSync(join(home, ".local/state/assistant/homebase/settings"), { recursive: true });
+  const records = join(home, ".local/state/vera/homebase/settings/browser-profiles.json");
+  mkdirSync(join(home, ".local/state/vera/homebase/settings"), { recursive: true });
   const signIn = (key, name, account) => ({ key, name, site: `${key}.example`, account, known: true, expiresAt: null, since: "2026-10-30T10:00:00Z" });
   const write = (personal, studio) => writeFileSync(records, JSON.stringify({ personal: { accounts: { items: personal } }, studio: { accounts: { items: studio } } }));
   const told = async (who) => (await multi.call("/mcp", "list_browser_profiles", {}, as(who))).data;
@@ -381,7 +381,7 @@ test("multi-user: a voice is told its own person's browser profiles and accounts
 });
 
 test("multi-user: a browser mount added to the tenant file after start is accepted without a restart (LOR-776)", async () => {
-  const live = await startServer({ env: { HOME: home, ASSISTANT_CLIENTS_DIR: join(home, "clients"), DISPATCH_TENANT_CACHE_MS: "0" } });
+  const live = await startServer({ env: { HOME: home, VERA_CLIENTS_DIR: join(home, "clients"), DISPATCH_TENANT_CACHE_MS: "0" } });
   const file = join(tenantDir, "tenant.yaml");
   const before = readFileSync(file, "utf8");
   const unavailable = /not available to this account/;

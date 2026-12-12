@@ -433,7 +433,7 @@ function ownsRecord(user, stampedUserId) {
 }
 
 /** What the rendered files carry where the head puts the signed-in person's memory bank (`packages/core/memory-bank.mjs`). */
-const BANK_PLACEHOLDER = '{{ASSISTANT_USER_BANK}}';
+const BANK_PLACEHOLDER = '{{VERA_USER_BANK}}';
 /** A head user id restricted to what is safe in a bank name and in a URL path. */
 const USER_KEY = /^[a-z0-9-]{1,64}$/;
 

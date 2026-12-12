@@ -2,7 +2,7 @@
 # The default rule set is on; the allowlist below is the only exception, and it covers invented
 # test values only (RFC 2606 / 6761 reserved names and obviously fake ids), plus the one path
 # below, never a rule.
-title = "assistant"
+title = "vera"
 
 [extend]
 useDefault = true

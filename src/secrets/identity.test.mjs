@@ -13,7 +13,7 @@ const NOW = Date.UTC(2026, 9, 19, 12, 0, 0);
 const WHO = { uid: "65f0c0ffee0123456789abcd", email: "Ada@Example.com" };
 
 test("a signed identity verifies to the user id and the lowercased email, and the header name is fixed", () => {
-  assert.equal(IDENTITY_HEADER, "x-assistant-identity");
+  assert.equal(IDENTITY_HEADER, "x-vera-identity");
   const value = signIdentity(WHO, KEY, { now: NOW });
   const checked = verifyIdentity(value, KEY, { now: NOW + 1000 });
   assert.equal(checked.ok, true);

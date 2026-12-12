@@ -1,8 +1,8 @@
 [
   {
-    "label": "create assistant-reap",
+    "label": "create vera-reap",
     "method": "POST",
-    "url": "/v1.56/containers/create?name=assistant-reap",
+    "url": "/v1.56/containers/create?name=vera-reap",
     "body": {
       "Hostname": "",
       "Domainname": "",
@@ -15,24 +15,24 @@
       "StdinOnce": false,
       "Env": [
         "BROWSER_GATE_KEY_FILE=<value>",
-        "ASSISTANT_PUSH_STATE=<value>",
-        "ASSISTANT_TENANT_DIR=<value>",
+        "VERA_PUSH_STATE=<value>",
+        "VERA_TENANT_DIR=<value>",
         "HOME=<value>",
-        "ASSISTANT_REPO_ROOT=<value>",
-        "ASSISTANT_IDENTITY_KEY_FILE=<value>",
+        "VERA_REPO_ROOT=<value>",
+        "VERA_IDENTITY_KEY_FILE=<value>",
         "LIBRECHAT_VAPID_FILE=<value>",
-        "ASSISTANT_ARTIFACTS_DIR=<value>",
+        "VERA_ARTIFACTS_DIR=<value>",
         "TMPDIR=<value>",
-        "ASSISTANT_CLIENTS_DIR=<value>"
+        "VERA_CLIENTS_DIR=<value>"
       ],
       "Cmd": [
         "node",
         "src/install/run-service.mjs",
         "reap"
       ],
-      "Image": "assistant-worker:latest",
+      "Image": "vera-worker:latest",
       "Volumes": null,
-      "WorkingDir": "/opt/assistant",
+      "WorkingDir": "/opt/vera",
       "Entrypoint": null,
       "Labels": {
         "com.docker.compose.config-hash": "c396f73dde3f376a7119d7abbd3497cd4d906d4934ed7207ef641b907cd64676",
@@ -41,17 +41,17 @@
         "com.docker.compose.image": "sha256:feeb6f72cb409e961faf776a49d1d86586c302027ca06496f548304d52cc2707",
         "com.docker.compose.oneoff": "False",
         "com.docker.compose.project": "librechat",
-        "com.docker.compose.project.config_files": "/srv/assistant/product/deploy/compose/compose.yml",
-        "com.docker.compose.project.environment_file": "/srv/assistant/admin/.local/state/assistant/assistant/compose.env",
-        "com.docker.compose.project.working_dir": "/srv/assistant/admin/.local/state/assistant/assistant",
+        "com.docker.compose.project.config_files": "/srv/vera/product/deploy/compose/compose.yml",
+        "com.docker.compose.project.environment_file": "/srv/vera/admin/.local/state/vera/vera/compose.env",
+        "com.docker.compose.project.working_dir": "/srv/vera/admin/.local/state/vera/vera",
         "com.docker.compose.service": "reap",
         "com.docker.compose.version": "5.6.0"
       },
       "HostConfig": {
         "Binds": [
-          "/srv/assistant/home:/srv/assistant/home:rw",
-          "/srv/assistant/admin/.config/assistant/tenants/assistant:/run/assistant/tenant:ro",
-          "/srv/assistant/admin/.local/state/assistant/assistant/svc/reap/credentials:/run/assistant/credentials:ro"
+          "/srv/vera/home:/srv/vera/home:rw",
+          "/srv/vera/admin/.config/vera/tenants/vera:/run/vera/tenant:ro",
+          "/srv/vera/admin/.local/state/vera/vera/svc/reap/credentials:/run/vera/credentials:ro"
         ],
         "ContainerIDFile": "",
         "LogConfig": {
@@ -135,9 +135,9 @@
     }
   },
   {
-    "label": "create assistant-pages",
+    "label": "create vera-pages",
     "method": "POST",
-    "url": "/v1.56/containers/create?name=assistant-pages",
+    "url": "/v1.56/containers/create?name=vera-pages",
     "body": {
       "Hostname": "",
       "Domainname": "",
@@ -149,25 +149,25 @@
       "OpenStdin": false,
       "StdinOnce": false,
       "Env": [
-        "ASSISTANT_REPO_ROOT=<value>",
-        "ASSISTANT_CLIENTS_DIR=<value>",
+        "VERA_REPO_ROOT=<value>",
+        "VERA_CLIENTS_DIR=<value>",
         "LIBRECHAT_VAPID_FILE=<value>",
         "BROWSER_GATE_KEY_FILE=<value>",
-        "ASSISTANT_TENANT_DIR=<value>",
-        "ASSISTANT_IDENTITY_KEY_FILE=<value>",
+        "VERA_TENANT_DIR=<value>",
+        "VERA_IDENTITY_KEY_FILE=<value>",
         "TMPDIR=<value>",
         "HOME=<value>",
-        "ASSISTANT_PUSH_STATE=<value>",
-        "ASSISTANT_ARTIFACTS_DIR=<value>"
+        "VERA_PUSH_STATE=<value>",
+        "VERA_ARTIFACTS_DIR=<value>"
       ],
       "Cmd": [
         "node",
         "src/install/run-service.mjs",
         "pages"
       ],
-      "Image": "assistant-services:latest",
+      "Image": "vera-services:latest",
       "Volumes": null,
-      "WorkingDir": "/opt/assistant",
+      "WorkingDir": "/opt/vera",
       "Entrypoint": null,
       "Labels": {
         "com.docker.compose.config-hash": "827186edc6fb9e1ba2d9a81bedd66997b2338a1cf89145dd1310a8da721fa909",
@@ -176,18 +176,18 @@
         "com.docker.compose.image": "sha256:feeb6f72cb409e961faf776a49d1d86586c302027ca06496f548304d52cc2707",
         "com.docker.compose.oneoff": "False",
         "com.docker.compose.project": "librechat",
-        "com.docker.compose.project.config_files": "/srv/assistant/product/deploy/compose/compose.yml",
-        "com.docker.compose.project.environment_file": "/srv/assistant/admin/.local/state/assistant/assistant/compose.env",
-        "com.docker.compose.project.working_dir": "/srv/assistant/admin/.local/state/assistant/assistant",
+        "com.docker.compose.project.config_files": "/srv/vera/product/deploy/compose/compose.yml",
+        "com.docker.compose.project.environment_file": "/srv/vera/admin/.local/state/vera/vera/compose.env",
+        "com.docker.compose.project.working_dir": "/srv/vera/admin/.local/state/vera/vera",
         "com.docker.compose.service": "pages",
         "com.docker.compose.version": "5.6.0"
       },
       "HostConfig": {
         "Binds": [
-          "/srv/assistant/home:/srv/assistant/home:rw",
-          "/srv/assistant/admin/.config/assistant/tenants/assistant:/run/assistant/tenant:ro",
-          "/srv/assistant/admin/.local/state/assistant/assistant/svc/pages/credentials:/run/assistant/credentials:ro",
-          "/srv/assistant/admin/.config/assistant/identity/assistant.key:/run/assistant/identity.key:ro"
+          "/srv/vera/home:/srv/vera/home:rw",
+          "/srv/vera/admin/.config/vera/tenants/vera:/run/vera/tenant:ro",
+          "/srv/vera/admin/.local/state/vera/vera/svc/pages/credentials:/run/vera/credentials:ro",
+          "/srv/vera/admin/.config/vera/identity/vera.key:/run/vera/identity.key:ro"
         ],
         "ContainerIDFile": "",
         "LogConfig": {
@@ -271,9 +271,9 @@
     }
   },
   {
-    "label": "create assistant-browser-live",
+    "label": "create vera-browser-live",
     "method": "POST",
-    "url": "/v1.56/containers/create?name=assistant-browser-live",
+    "url": "/v1.56/containers/create?name=vera-browser-live",
     "body": {
       "Hostname": "",
       "Domainname": "",
@@ -286,24 +286,24 @@
       "StdinOnce": false,
       "Env": [
         "BROWSER_GATE_KEY_FILE=<value>",
-        "ASSISTANT_TENANT_DIR=<value>",
-        "ASSISTANT_IDENTITY_KEY_FILE=<value>",
+        "VERA_TENANT_DIR=<value>",
+        "VERA_IDENTITY_KEY_FILE=<value>",
         "HOME=<value>",
-        "ASSISTANT_ARTIFACTS_DIR=<value>",
-        "ASSISTANT_REPO_ROOT=<value>",
+        "VERA_ARTIFACTS_DIR=<value>",
+        "VERA_REPO_ROOT=<value>",
         "LIBRECHAT_VAPID_FILE=<value>",
         "TMPDIR=<value>",
-        "ASSISTANT_CLIENTS_DIR=<value>",
-        "ASSISTANT_PUSH_STATE=<value>"
+        "VERA_CLIENTS_DIR=<value>",
+        "VERA_PUSH_STATE=<value>"
       ],
       "Cmd": [
         "node",
         "src/install/run-service.mjs",
         "browser-live"
       ],
-      "Image": "assistant-services:latest",
+      "Image": "vera-services:latest",
       "Volumes": null,
-      "WorkingDir": "/opt/assistant",
+      "WorkingDir": "/opt/vera",
       "Entrypoint": null,
       "Labels": {
         "com.docker.compose.config-hash": "8dac137c3e1a04be9d315d1b9014f3eaa07e150c9fe1e61b9538c2962b53b976",
@@ -312,18 +312,18 @@
         "com.docker.compose.image": "sha256:feeb6f72cb409e961faf776a49d1d86586c302027ca06496f548304d52cc2707",
         "com.docker.compose.oneoff": "False",
         "com.docker.compose.project": "librechat",
-        "com.docker.compose.project.config_files": "/srv/assistant/product/deploy/compose/compose.yml",
-        "com.docker.compose.project.environment_file": "/srv/assistant/admin/.local/state/assistant/assistant/compose.env",
-        "com.docker.compose.project.working_dir": "/srv/assistant/admin/.local/state/assistant/assistant",
+        "com.docker.compose.project.config_files": "/srv/vera/product/deploy/compose/compose.yml",
+        "com.docker.compose.project.environment_file": "/srv/vera/admin/.local/state/vera/vera/compose.env",
+        "com.docker.compose.project.working_dir": "/srv/vera/admin/.local/state/vera/vera",
         "com.docker.compose.service": "browser-live",
         "com.docker.compose.version": "5.6.0"
       },
       "HostConfig": {
         "Binds": [
-          "/srv/assistant/admin/.config/assistant/tenants/assistant:/run/assistant/tenant:ro",
-          "/srv/assistant/admin/.local/state/assistant/assistant/svc/browser-live/credentials:/run/assistant/credentials:ro",
-          "/srv/assistant/admin/.config/assistant/identity/assistant.key:/run/assistant/identity.key:ro",
-          "/srv/assistant/home:/srv/assistant/home:rw"
+          "/srv/vera/admin/.config/vera/tenants/vera:/run/vera/tenant:ro",
+          "/srv/vera/admin/.local/state/vera/vera/svc/browser-live/credentials:/run/vera/credentials:ro",
+          "/srv/vera/admin/.config/vera/identity/vera.key:/run/vera/identity.key:ro",
+          "/srv/vera/home:/srv/vera/home:rw"
         ],
         "ContainerIDFile": "",
         "LogConfig": {
@@ -407,9 +407,9 @@
     }
   },
   {
-    "label": "create assistant-docker-guard",
+    "label": "create vera-docker-guard",
     "method": "POST",
-    "url": "/v1.56/containers/create?name=assistant-docker-guard",
+    "url": "/v1.56/containers/create?name=vera-docker-guard",
     "body": {
       "Hostname": "",
       "Domainname": "",
@@ -421,26 +421,26 @@
       "OpenStdin": false,
       "StdinOnce": false,
       "Env": [
-        "ASSISTANT_TENANT_DIR=<value>",
+        "VERA_TENANT_DIR=<value>",
         "HOME=<value>",
-        "ASSISTANT_REPO_ROOT=<value>",
-        "ASSISTANT_CLIENTS_DIR=<value>",
+        "VERA_REPO_ROOT=<value>",
+        "VERA_CLIENTS_DIR=<value>",
         "DOCKER_GUARD_UPSTREAM=<value>",
-        "ASSISTANT_PUSH_STATE=<value>",
+        "VERA_PUSH_STATE=<value>",
         "LIBRECHAT_VAPID_FILE=<value>",
         "TMPDIR=<value>",
-        "ASSISTANT_IDENTITY_KEY_FILE=<value>",
+        "VERA_IDENTITY_KEY_FILE=<value>",
         "BROWSER_GATE_KEY_FILE=<value>",
-        "ASSISTANT_ARTIFACTS_DIR=<value>",
+        "VERA_ARTIFACTS_DIR=<value>",
         "DOCKER_GUARD_SOCKET=<value>"
       ],
       "Cmd": [
         "node",
         "src/install/docker-guard.mjs"
       ],
-      "Image": "assistant-services:latest",
+      "Image": "vera-services:latest",
       "Volumes": null,
-      "WorkingDir": "/opt/assistant",
+      "WorkingDir": "/opt/vera",
       "Entrypoint": null,
       "Labels": {
         "com.docker.compose.config-hash": "070619f1968455ab6fbf663f25bde0b32cb1c99a26f84ea236e5c3575d813a6f",
@@ -449,15 +449,15 @@
         "com.docker.compose.image": "sha256:feeb6f72cb409e961faf776a49d1d86586c302027ca06496f548304d52cc2707",
         "com.docker.compose.oneoff": "False",
         "com.docker.compose.project": "librechat",
-        "com.docker.compose.project.config_files": "/srv/assistant/product/deploy/compose/compose.yml",
-        "com.docker.compose.project.environment_file": "/srv/assistant/admin/.local/state/assistant/assistant/compose.env",
-        "com.docker.compose.project.working_dir": "/srv/assistant/admin/.local/state/assistant/assistant",
+        "com.docker.compose.project.config_files": "/srv/vera/product/deploy/compose/compose.yml",
+        "com.docker.compose.project.environment_file": "/srv/vera/admin/.local/state/vera/vera/compose.env",
+        "com.docker.compose.project.working_dir": "/srv/vera/admin/.local/state/vera/vera",
         "com.docker.compose.service": "docker-guard",
         "com.docker.compose.version": "5.6.0"
       },
       "HostConfig": {
         "Binds": [
-          "/srv/assistant/admin/.config/assistant/tenants/assistant:/run/assistant/tenant:ro",
+          "/srv/vera/admin/.config/vera/tenants/vera:/run/vera/tenant:ro",
           "/var/run/docker.sock:/var/run/docker.sock:rw",
           "librechat_docker-guard-socket:/run/docker-guard:rw"
         ],
@@ -545,9 +545,9 @@
     }
   },
   {
-    "label": "create assistant-mongo",
+    "label": "create vera-mongo",
     "method": "POST",
-    "url": "/v1.56/containers/create?name=assistant-mongo",
+    "url": "/v1.56/containers/create?name=vera-mongo",
     "body": {
       "Hostname": "",
       "Domainname": "",
@@ -595,15 +595,15 @@
         "com.docker.compose.image": "sha256:feeb6f72cb409e961faf776a49d1d86586c302027ca06496f548304d52cc2707",
         "com.docker.compose.oneoff": "False",
         "com.docker.compose.project": "librechat",
-        "com.docker.compose.project.config_files": "/srv/assistant/product/deploy/compose/compose.yml",
-        "com.docker.compose.project.environment_file": "/srv/assistant/admin/.local/state/assistant/assistant/compose.env",
-        "com.docker.compose.project.working_dir": "/srv/assistant/admin/.local/state/assistant/assistant",
+        "com.docker.compose.project.config_files": "/srv/vera/product/deploy/compose/compose.yml",
+        "com.docker.compose.project.environment_file": "/srv/vera/admin/.local/state/vera/vera/compose.env",
+        "com.docker.compose.project.working_dir": "/srv/vera/admin/.local/state/vera/vera",
         "com.docker.compose.service": "mongodb",
         "com.docker.compose.version": "5.6.0"
       },
       "HostConfig": {
         "Binds": [
-          "/srv/assistant/admin/.local/state/assistant/assistant/data/mongo:/data/db:rw"
+          "/srv/vera/admin/.local/state/vera/vera/data/mongo:/data/db:rw"
         ],
         "ContainerIDFile": "",
         "LogConfig": {
@@ -689,7 +689,7 @@
             "IPAMConfig": null,
             "Links": null,
             "Aliases": [
-              "assistant-mongo",
+              "vera-mongo",
               "mongodb"
             ],
             "DriverOpts": null,
@@ -710,9 +710,9 @@
     }
   },
   {
-    "label": "create assistant-browser-broker",
+    "label": "create vera-browser-broker",
     "method": "POST",
-    "url": "/v1.56/containers/create?name=assistant-browser-broker",
+    "url": "/v1.56/containers/create?name=vera-browser-broker",
     "body": {
       "Hostname": "",
       "Domainname": "",
@@ -725,25 +725,25 @@
       "StdinOnce": false,
       "Env": [
         "DOCKER_HOST=<value>",
-        "ASSISTANT_CLIENTS_DIR=<value>",
+        "VERA_CLIENTS_DIR=<value>",
         "BROWSER_GATE_KEY_FILE=<value>",
-        "ASSISTANT_PUSH_STATE=<value>",
+        "VERA_PUSH_STATE=<value>",
         "LIBRECHAT_VAPID_FILE=<value>",
-        "ASSISTANT_TENANT_DIR=<value>",
+        "VERA_TENANT_DIR=<value>",
         "TMPDIR=<value>",
-        "ASSISTANT_REPO_ROOT=<value>",
+        "VERA_REPO_ROOT=<value>",
         "HOME=<value>",
-        "ASSISTANT_ARTIFACTS_DIR=<value>",
-        "ASSISTANT_IDENTITY_KEY_FILE=<value>"
+        "VERA_ARTIFACTS_DIR=<value>",
+        "VERA_IDENTITY_KEY_FILE=<value>"
       ],
       "Cmd": [
         "node",
         "src/install/run-service.mjs",
         "browser-broker"
       ],
-      "Image": "assistant-services:latest",
+      "Image": "vera-services:latest",
       "Volumes": null,
-      "WorkingDir": "/opt/assistant",
+      "WorkingDir": "/opt/vera",
       "Entrypoint": null,
       "Labels": {
         "com.docker.compose.config-hash": "ecf9c16ddc2bf6d0f6c80f85682f21a1b7a7ce67f389eac3aab21f156f6515d2",
@@ -752,18 +752,18 @@
         "com.docker.compose.image": "sha256:feeb6f72cb409e961faf776a49d1d86586c302027ca06496f548304d52cc2707",
         "com.docker.compose.oneoff": "False",
         "com.docker.compose.project": "librechat",
-        "com.docker.compose.project.config_files": "/srv/assistant/product/deploy/compose/compose.yml",
-        "com.docker.compose.project.environment_file": "/srv/assistant/admin/.local/state/assistant/assistant/compose.env",
-        "com.docker.compose.project.working_dir": "/srv/assistant/admin/.local/state/assistant/assistant",
+        "com.docker.compose.project.config_files": "/srv/vera/product/deploy/compose/compose.yml",
+        "com.docker.compose.project.environment_file": "/srv/vera/admin/.local/state/vera/vera/compose.env",
+        "com.docker.compose.project.working_dir": "/srv/vera/admin/.local/state/vera/vera",
         "com.docker.compose.service": "browser-broker",
         "com.docker.compose.version": "5.6.0"
       },
       "HostConfig": {
         "Binds": [
           "librechat_docker-guard-socket:/run/docker-guard:ro",
-          "/srv/assistant/home:/srv/assistant/home:rw",
-          "/srv/assistant/admin/.config/assistant/tenants/assistant:/run/assistant/tenant:ro",
-          "/srv/assistant/admin/.local/state/assistant/assistant/svc/browser-broker/credentials:/run/assistant/credentials:ro"
+          "/srv/vera/home:/srv/vera/home:rw",
+          "/srv/vera/admin/.config/vera/tenants/vera:/run/vera/tenant:ro",
+          "/srv/vera/admin/.local/state/vera/vera/svc/browser-broker/credentials:/run/vera/credentials:ro"
         ],
         "ContainerIDFile": "",
         "LogConfig": {
@@ -847,9 +847,9 @@
     }
   },
   {
-    "label": "create assistant-librechat",
+    "label": "create vera-librechat",
     "method": "POST",
-    "url": "/v1.56/containers/create?name=assistant-librechat",
+    "url": "/v1.56/containers/create?name=vera-librechat",
     "body": {
       "Hostname": "",
       "Domainname": "",
@@ -906,7 +906,7 @@
         "JWT_SECRET=<value>",
         "WEBSEARCH_API_KEY=<value>",
         "TENANT_PUSH_PUBLIC_KEY=<value>",
-        "ASSISTANT_IDENTITY_KEY=<value>",
+        "VERA_IDENTITY_KEY=<value>",
         "ALLOW_SOCIAL_LOGIN=<value>",
         "WATCH_API_KEY=<value>",
         "SCHEDULES_SINGLE_PROCESS=<value>",
@@ -923,7 +923,7 @@
         "TENANT_GROUP_MEMORY_URL=<value>"
       ],
       "Cmd": null,
-      "Image": "assistant-librechat:proof",
+      "Image": "vera-librechat:proof",
       "Volumes": null,
       "WorkingDir": "",
       "Entrypoint": null,
@@ -934,23 +934,23 @@
         "com.docker.compose.image": "sha256:feeb6f72cb409e961faf776a49d1d86586c302027ca06496f548304d52cc2707",
         "com.docker.compose.oneoff": "False",
         "com.docker.compose.project": "librechat",
-        "com.docker.compose.project.config_files": "/srv/assistant/product/deploy/compose/compose.yml",
-        "com.docker.compose.project.environment_file": "/srv/assistant/admin/.local/state/assistant/assistant/compose.env",
-        "com.docker.compose.project.working_dir": "/srv/assistant/admin/.local/state/assistant/assistant",
+        "com.docker.compose.project.config_files": "/srv/vera/product/deploy/compose/compose.yml",
+        "com.docker.compose.project.environment_file": "/srv/vera/admin/.local/state/vera/vera/compose.env",
+        "com.docker.compose.project.working_dir": "/srv/vera/admin/.local/state/vera/vera",
         "com.docker.compose.service": "api",
         "com.docker.compose.version": "5.6.0"
       },
       "HostConfig": {
         "Binds": [
-          "/srv/assistant/admin/.local/state/assistant/assistant/data/images:/app/client/public/images:rw",
-          "/srv/assistant/admin/.local/state/assistant/assistant/data/uploads:/app/uploads:rw",
-          "/srv/assistant/admin/.local/state/assistant/assistant/push:/app/tenant-push:rw",
-          "/srv/assistant/admin/.local/state/assistant/assistant/librechat.yaml:/app/librechat.yaml:ro",
-          "/srv/assistant/admin/.local/state/assistant/assistant/data/logs:/app/api/logs:rw",
-          "/srv/assistant/product/guard:/app/browser-guard:ro",
-          "/srv/assistant/admin/.local/state/assistant/assistant/skills-none:/skills:ro",
-          "/srv/assistant/product/skills:/skills-product:ro",
-          "/srv/assistant/admin/.local/state/assistant/assistant/artifacts:/artifacts:ro",
+          "/srv/vera/admin/.local/state/vera/vera/data/images:/app/client/public/images:rw",
+          "/srv/vera/admin/.local/state/vera/vera/data/uploads:/app/uploads:rw",
+          "/srv/vera/admin/.local/state/vera/vera/push:/app/tenant-push:rw",
+          "/srv/vera/admin/.local/state/vera/vera/librechat.yaml:/app/librechat.yaml:ro",
+          "/srv/vera/admin/.local/state/vera/vera/data/logs:/app/api/logs:rw",
+          "/srv/vera/product/guard:/app/browser-guard:ro",
+          "/srv/vera/admin/.local/state/vera/vera/skills-none:/skills:ro",
+          "/srv/vera/product/skills:/skills-product:ro",
+          "/srv/vera/admin/.local/state/vera/vera/artifacts:/artifacts:ro",
           "librechat_librechat-data:/app/data:rw"
         ],
         "ContainerIDFile": "",
@@ -1030,7 +1030,7 @@
   {
     "label": "recreate: the temporary name",
     "method": "POST",
-    "url": "/v1.56/containers/create?name=e597d02787d3_assistant-pages",
+    "url": "/v1.56/containers/create?name=e597d02787d3_vera-pages",
     "body": {
       "Hostname": "",
       "Domainname": "",
@@ -1042,15 +1042,15 @@
       "OpenStdin": false,
       "StdinOnce": false,
       "Env": [
-        "ASSISTANT_TENANT_DIR=<value>",
-        "ASSISTANT_IDENTITY_KEY_FILE=<value>",
-        "ASSISTANT_REPO_ROOT=<value>",
-        "ASSISTANT_PUSH_STATE=<value>",
-        "ASSISTANT_CLIENTS_DIR=<value>",
+        "VERA_TENANT_DIR=<value>",
+        "VERA_IDENTITY_KEY_FILE=<value>",
+        "VERA_REPO_ROOT=<value>",
+        "VERA_PUSH_STATE=<value>",
+        "VERA_CLIENTS_DIR=<value>",
         "HOME=<value>",
         "LIBRECHAT_VAPID_FILE=<value>",
         "BROWSER_GATE_KEY_FILE=<value>",
-        "ASSISTANT_ARTIFACTS_DIR=<value>",
+        "VERA_ARTIFACTS_DIR=<value>",
         "TMPDIR=<value>"
       ],
       "Cmd": [
@@ -1058,9 +1058,9 @@
         "src/install/run-service.mjs",
         "pages"
       ],
-      "Image": "assistant-services:latest",
+      "Image": "vera-services:latest",
       "Volumes": null,
-      "WorkingDir": "/opt/assistant",
+      "WorkingDir": "/opt/vera",
       "Entrypoint": null,
       "Labels": {
         "com.docker.compose.config-hash": "827186edc6fb9e1ba2d9a81bedd66997b2338a1cf89145dd1310a8da721fa909",
@@ -1069,19 +1069,19 @@
         "com.docker.compose.image": "sha256:feeb6f72cb409e961faf776a49d1d86586c302027ca06496f548304d52cc2707",
         "com.docker.compose.oneoff": "False",
         "com.docker.compose.project": "librechat",
-        "com.docker.compose.project.config_files": "/srv/assistant/product/deploy/compose/compose.yml",
-        "com.docker.compose.project.environment_file": "/srv/assistant/admin/.local/state/assistant/assistant/compose.env",
-        "com.docker.compose.project.working_dir": "/srv/assistant/admin/.local/state/assistant/assistant",
-        "com.docker.compose.replace": "assistant-pages",
+        "com.docker.compose.project.config_files": "/srv/vera/product/deploy/compose/compose.yml",
+        "com.docker.compose.project.environment_file": "/srv/vera/admin/.local/state/vera/vera/compose.env",
+        "com.docker.compose.project.working_dir": "/srv/vera/admin/.local/state/vera/vera",
+        "com.docker.compose.replace": "vera-pages",
         "com.docker.compose.service": "pages",
         "com.docker.compose.version": "5.6.0"
       },
       "HostConfig": {
         "Binds": [
-          "/srv/assistant/home:/srv/assistant/home:rw",
-          "/srv/assistant/admin/.config/assistant/tenants/assistant:/run/assistant/tenant:ro",
-          "/srv/assistant/admin/.local/state/assistant/assistant/svc/pages/credentials:/run/assistant/credentials:ro",
-          "/srv/assistant/admin/.config/assistant/identity/assistant.key:/run/assistant/identity.key:ro"
+          "/srv/vera/home:/srv/vera/home:rw",
+          "/srv/vera/admin/.config/vera/tenants/vera:/run/vera/tenant:ro",
+          "/srv/vera/admin/.local/state/vera/vera/svc/pages/credentials:/run/vera/credentials:ro",
+          "/srv/vera/admin/.config/vera/identity/vera.key:/run/vera/identity.key:ro"
         ],
         "ContainerIDFile": "",
         "LogConfig": {
@@ -1204,7 +1204,7 @@
   {
     "label": "rename",
     "method": "POST",
-    "url": "/v1.56/containers/1b7c1cf93ae8c019eda356533a5e0524e4f191bb54bace1d33762b2cf21e3294/rename?name=assistant-pages"
+    "url": "/v1.56/containers/1b7c1cf93ae8c019eda356533a5e0524e4f191bb54bace1d33762b2cf21e3294/rename?name=vera-pages"
   },
   {
     "label": "start",
@@ -1274,61 +1274,61 @@
   {
     "label": "inspect image",
     "method": "GET",
-    "url": "/v1.56/images/assistant-services:latest/json?manifests=1"
+    "url": "/v1.56/images/vera-services:latest/json?manifests=1"
   },
   {
     "label": "remove a made profile (docker CLI 29.5.3 against a recording daemon): GET /volumes/<profile>--profile",
     "method": "GET",
-    "url": "/v1.54/volumes/assistant-browser-assistant--shop--profile"
+    "url": "/v1.54/volumes/vera-browser-vera--shop--profile"
   },
   {
     "label": "remove a made profile (docker CLI 29.5.3 against a recording daemon): GET /volumes",
     "method": "GET",
-    "url": "/v1.54/volumes?filters=%7B%22label%22%3A%7B%22com.assistant.browser.created%3Dtrue%22%3Atrue%2C%22com.assistant.browser.tenant%3Dassistant%22%3Atrue%2C%22com.assistant.browser%3Dtrue%22%3Atrue%7D%7D"
+    "url": "/v1.54/volumes?filters=%7B%22label%22%3A%7B%22com.vera.browser.created%3Dtrue%22%3Atrue%2C%22com.vera.browser.tenant%3Dvera%22%3Atrue%2C%22com.vera.browser%3Dtrue%22%3Atrue%7D%7D"
   },
   {
     "label": "remove a made profile (docker CLI 29.5.3 against a recording daemon): GET /containers/<profile>/json",
     "method": "GET",
-    "url": "/v1.54/containers/assistant-browser-assistant--shop/json"
+    "url": "/v1.54/containers/vera-browser-vera--shop/json"
   },
   {
     "label": "remove a made profile (docker CLI 29.5.3 against a recording daemon): GET /containers/<profile>--egress/json",
     "method": "GET",
-    "url": "/v1.54/containers/assistant-browser-assistant--shop--egress/json"
+    "url": "/v1.54/containers/vera-browser-vera--shop--egress/json"
   },
   {
     "label": "remove a made profile (docker CLI 29.5.3 against a recording daemon): DELETE /containers/<profile>",
     "method": "DELETE",
-    "url": "/v1.54/containers/assistant-browser-assistant--shop?force=1"
+    "url": "/v1.54/containers/vera-browser-vera--shop?force=1"
   },
   {
     "label": "remove a made profile (docker CLI 29.5.3 against a recording daemon): DELETE /containers/<profile>--egress",
     "method": "DELETE",
-    "url": "/v1.54/containers/assistant-browser-assistant--shop--egress?force=1"
+    "url": "/v1.54/containers/vera-browser-vera--shop--egress?force=1"
   },
   {
     "label": "remove a made profile (docker CLI 29.5.3 against a recording daemon): GET /networks/<profile>--net",
     "method": "GET",
-    "url": "/v1.54/networks/assistant-browser-assistant--shop--net"
+    "url": "/v1.54/networks/vera-browser-vera--shop--net"
   },
   {
     "label": "remove a made profile (docker CLI 29.5.3 against a recording daemon): DELETE /networks/<profile>--net",
     "method": "DELETE",
-    "url": "/v1.54/networks/assistant-browser-assistant--shop--net"
+    "url": "/v1.54/networks/vera-browser-vera--shop--net"
   },
   {
     "label": "remove a made profile (docker CLI 29.5.3 against a recording daemon): GET /volumes/<profile>--workspace",
     "method": "GET",
-    "url": "/v1.54/volumes/assistant-browser-assistant--shop--workspace"
+    "url": "/v1.54/volumes/vera-browser-vera--shop--workspace"
   },
   {
     "label": "remove a made profile (docker CLI 29.5.3 against a recording daemon): DELETE /volumes/<profile>--workspace",
     "method": "DELETE",
-    "url": "/v1.54/volumes/assistant-browser-assistant--shop--workspace"
+    "url": "/v1.54/volumes/vera-browser-vera--shop--workspace"
   },
   {
     "label": "remove a made profile (docker CLI 29.5.3 against a recording daemon): DELETE /volumes/<profile>--profile",
     "method": "DELETE",
-    "url": "/v1.54/volumes/assistant-browser-assistant--shop--profile"
+    "url": "/v1.54/volumes/vera-browser-vera--shop--profile"
   }
 ]

@@ -13,7 +13,7 @@ const A = "65f0c1a2b3c4d5e6f7a8b9c0";
 const B = "65f0c1a2b3c4d5e6f7a8b9c1";
 const ME = `${A}:a@example.com`;
 const authorize = (headers, capability) => {
-  const raw = headers["x-assistant-identity"];
+  const raw = headers["x-vera-identity"];
   if (!raw) return { ok: false, status: 401, reason: "the request names nobody" };
   const [userId, email] = String(raw).split(":");
   if (capability && userId !== A) return { ok: false, status: 403, reason: `this account does not hold ${capability}` };
@@ -41,11 +41,11 @@ async function withApi(fn) {
   await new Promise((resolve) => server.once("listening", resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   const get = (path, { who = ME, machine = "desk", receives = ALL, headers = {} } = {}) =>
-    fetch(`${base}${path}`, { headers: { authorization: "Bearer bearer", ...(who ? { "x-assistant-identity": who } : {}), ...(machine ? { "x-assistant-machine": machine } : {}), ...(receives ? { "x-assistant-receives": receives } : {}), ...headers } });
+    fetch(`${base}${path}`, { headers: { authorization: "Bearer bearer", ...(who ? { "x-vera-identity": who } : {}), ...(machine ? { "x-vera-machine": machine } : {}), ...(receives ? { "x-vera-receives": receives } : {}), ...headers } });
   const rpc = async (method, params, { who = ME, machine = "desk", receives = ALL } = {}) => {
     const res = await fetch(`${base}/v1/library/mcp`, {
       method: "POST",
-      headers: { authorization: "Bearer bearer", "content-type": "application/json", ...(who ? { "x-assistant-identity": who } : {}), ...(machine ? { "x-assistant-machine": machine } : {}), "x-assistant-receives": receives, "x-assistant-agent": "claude" },
+      headers: { authorization: "Bearer bearer", "content-type": "application/json", ...(who ? { "x-vera-identity": who } : {}), ...(machine ? { "x-vera-machine": machine } : {}), "x-vera-receives": receives, "x-vera-agent": "claude" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
     });
     return { status: res.status, body: res.status === 202 ? null : await res.json() };
@@ -312,7 +312,7 @@ test("a machine proposes changes to its own notes and the rules, never another m
     // The HTTP route the relay also allows holds the same line.
     const direct = await fetch(`${base}/v1/library/proposals`, {
       method: "POST",
-      headers: { authorization: "Bearer bearer", "content-type": "application/json", "x-assistant-identity": ME, "x-assistant-machine": "desk", "x-assistant-receives": ALL },
+      headers: { authorization: "Bearer bearer", "content-type": "application/json", "x-vera-identity": ME, "x-vera-machine": "desk", "x-vera-receives": ALL },
       body: JSON.stringify({ target: "machines/laptop/notes.md", before: "Laptop notes.", after: "X.", why: "w" }),
     });
     assert.equal(direct.status, 400);

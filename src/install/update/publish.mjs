@@ -1,5 +1,5 @@
 // LOR-779: publishing a release (`node deploy/install/release.mjs publish`): every image of it is pushed under `<registry>/<name>:<version>`, its digest is read from what
-// the registry answered to the push (not from a local tag, which is only a name), and the manifest image `<registry>/assistant-release:<version>` that carries the set is built
+// the registry answered to the push (not from a local tag, which is only a name), and the manifest image `<registry>/vera-release:<version>` that carries the set is built
 // from nothing and pushed last. A release exists only once that last image does, so a release is never half published.
 import { IMAGE_REPOS, KINDS, RELEASE_REPO, isVersion, releaseDockerfile, validateRelease } from "./release.mjs";
 

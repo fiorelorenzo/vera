@@ -30,7 +30,7 @@ disagrees with this file is the one to fix, and a decision that changes this fil
   (`packages/api/src/agents/usage.ts`). Vera simply never renders anything but Anthropic.
 - **The fork already keeps a ledger.** Every agent turn calls `recordCollectedUsage` (`spendTokens`,
   `spendStructuredTokens`), which writes `transactions` with user, conversation, model and token counts, priced by the
-  fork's own table. Vera turns it on only with `tenant.spend` (balance), and `assistant report usage` (LOR-420) reads it
+  fork's own table. Vera turns it on only with `tenant.spend` (balance), and `veractl report usage` (LOR-420) reads it
   per user per week. Nothing groups it by voice, project or provider, and nothing shows it in the head.
 - **Subscription windows are read from omp only.** `harness-local/model-gateway.mjs` `usage()` runs
   `omp auth-gateway check --json`; `budget-guard` logs the verdict and never stops anything (LOR-440).

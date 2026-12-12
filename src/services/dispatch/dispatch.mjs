@@ -127,7 +127,7 @@ const LIBRECHAT_SAY = join(dirname(THIS_FILE), "librechat-say.mjs");
 // conversation an issue was discussed in ON the issue, so a later run still knows.
 
 // The tenant this dispatch module runs for, resolved the same way `sync-agents.mjs` and every
-// CLI command already do (`ASSISTANT_TENANT_DIR`, `ASSISTANT_TENANT` names one under `tenants/`; neither set is an error, see tenant-dir.mjs):
+// CLI command already do (`VERA_TENANT_DIR`, `VERA_TENANT` names one under `tenants/`; neither set is an error, see tenant-dir.mjs):
 // this file has no per-request notion of tenant, since it is a single systemd unit and a
 // single cron loop, both serving the one deployment.
 //
@@ -576,12 +576,12 @@ export function listRuns({ consume = false, forHead = false, caller, conversatio
     branch: r.branch,
     state: r.state,
     // A run blocked on a question is not idle and not finished, and the difference is the
-    // whole point of the channel: something is waiting for the owner, and the assistant is the
+    // whole point of the channel: something is waiting for the owner, and Vera is the
     // one that can carry the answer back.
     waitingOn: waitingOf(r),
     // Notes the worker sent up that nobody has repeated to the owner yet. Separate from
     // `waitingOn` because these do not block anything: they are what the run wants him to
-    // know, and they are worth mentioning the next time the assistant talks to him.
+    // know, and they are worth mentioning the next time Vera talks to him.
     notes: (r.messages ?? [])
       .filter((m) => m.from === "worker" && !m.relayedAt)
       .map((m) => ({ id: m.id, text: m.text, at: m.at })),
@@ -745,7 +745,7 @@ export function runOutput(identifier, { tail = 120, rows = false, caller } = {})
 // --- public: the question channel --------------------------------------------
 // A worker that needs the owner has two ways to reach him and they are not interchangeable. A
 // gate is a decision with options, answered from the head's task panel, and it blocks the run there. A
-// question asked HERE is answered by whoever is with him: the assistant carries it into the
+// question asked HERE is answered by whoever is with him: Vera carries it into the
 // chat he already has open on his phone and carries the answer back, which is the channel he
 // asked for on 2026-09-12.
 //
@@ -778,7 +778,7 @@ export function askRun(identifier, { text, options, caller } = {}) {
   return question;
 }
 
-export function answerRun(identifier, { answer, by = "assistant", key = null, caller } = {}) {
+export function answerRun(identifier, { answer, by = "vera", key = null, caller } = {}) {
   if (!answer || !String(answer).trim()) throw new Error("answerRun: an answer needs text");
   const record = readRun(identifier, caller);
   if (!record) throw new Error(`no assignment recorded for ${identifier}`);
@@ -1185,13 +1185,13 @@ export function readAnswer(identifier, questionId) {
 // travels while both sides keep working, in either direction, and it is what makes the pair
 // actually able to talk instead of taking turns at a single gate.
 //
-//   worker -> assistant   "the migration needs a second approval, I am going around it"
-//   assistant -> worker   "he says leave the staging data alone", "stop, wrong repo"
+//   worker -> Vera   "the migration needs a second approval, I am going around it"
+//   Vera -> worker   "he says leave the staging data alone", "stop, wrong repo"
 //
 // Same record as everything else, so there is still one truth per run. Unread messages are
 // injected into the worker's next LLM call by the worker-inbox hook rather than waiting for
 // the worker to remember to check, because a channel that depends on the model remembering
-// is not a channel (measured 2026-09-12 on the assistant side, where exactly that failed).
+// is not a channel (measured 2026-09-12 on Vera side, where exactly that failed).
 // A message stops being delivered only when BOTH budgets are spent: three injections AND two
 // minutes since it was sent. Measured 2026-09-14 on the first real run of this channel, where
 // a count alone was not enough: a note sent at 08:38:08 was injected three times by 08:38:31,
@@ -1200,9 +1200,9 @@ export function readAnswer(identifier, questionId) {
 const MAX_DELIVERIES = 3;
 const MIN_LIFETIME_MS = 120_000;
 
-export function postToRun(identifier, { text, from = "assistant", caller } = {}) {
+export function postToRun(identifier, { text, from = "vera", caller } = {}) {
   if (!text || !String(text).trim()) throw new Error("postToRun: a message needs text");
-  if (from !== "assistant" && from !== "worker" && from !== "user") throw new Error(`postToRun: unknown sender ${from}`);
+  if (from !== "vera" && from !== "worker" && from !== "user") throw new Error(`postToRun: unknown sender ${from}`);
   const record = readRun(identifier, caller);
   if (!record) throw new Error(`no assignment recorded for ${identifier}`);
   if (["done", "failed", "removed"].includes(record.state)) {
@@ -1229,7 +1229,7 @@ export function postToRun(identifier, { text, from = "assistant", caller } = {})
 export function takeMessages(identifier, { to = "worker", peek = false, caller } = {}) {
   const record = readRun(identifier, caller);
   if (!record) return [];
-  // What goes down to the worker is the assistant's and the person's own notes; what comes up is the worker's.
+  // What goes down to the worker is Vera's and the person's own notes; what comes up is the worker's.
   const all = record.messages ?? [];
   const due = all.filter((m) => (to === "worker" ? m.from !== "worker" : m.from === "worker") && !m.readAt);
   if (!due.length || peek) return due;
@@ -1488,10 +1488,10 @@ export async function approvalFor(record) {
 }
 
 /** Step 7 of the issue prompt. The closing project update is written by a command this installation provides
- * (`ASSISTANT_PROJECT_UPDATE_COMMAND`, an install setting naming an executable); with none, the worker is told so
+ * (`VERA_PROJECT_UPDATE_COMMAND`, an install setting naming an executable); with none, the worker is told so
  * and asked to say in its comment whether its merge left the project with no open card. */
 export function projectUpdateStep() {
-  const command = process.env.ASSISTANT_PROJECT_UPDATE_COMMAND;
+  const command = process.env.VERA_PROJECT_UPDATE_COMMAND;
   if (!command) {
     return "**If your merge left the project with no open card, say so in your comment.** This installation has no project-update command, so do not write a project update yourself; the owner decides what the board says.";
   }
@@ -1574,7 +1574,7 @@ async function syncIssueThread(identifier, conversationId) {
     const url = `${prefix}${conversationId}`;
     if (!threads.some((n) => n.url === url)) {
       await linearGraphql(
-        `mutation($id:String!,$url:String!,$meta:JSONObject){ attachmentCreate(input:{ issueId:$id, url:$url, title:"Assistant thread", subtitle:"The chat this issue was given to an agent from", metadata:$meta }){ success } }`,
+        `mutation($id:String!,$url:String!,$meta:JSONObject){ attachmentCreate(input:{ issueId:$id, url:$url, title:"Vera thread", subtitle:"The chat this issue was given to an agent from", metadata:$meta }){ success } }`,
         { id: issue.id, url, meta: { conversationId } },
       );
     }
@@ -1660,7 +1660,7 @@ async function internalMaterialize(identifier) {
     const mcpServers = [];
     try {
       const token = readFileSync(dispatchTokenFile(tenant()), "utf8").trim();
-      mcpServers.push({ name: "assistant", url: workerChannel(identifier), headers: { Authorization: `Bearer ${token}` } });
+      mcpServers.push({ name: "vera", url: workerChannel(identifier), headers: { Authorization: `Bearer ${token}` } });
     } catch (e) {
       log(`CHANNEL SETUP FAILED ${identifier}: ${String(e.message || e).slice(0, 200)}`);
     }
@@ -1726,7 +1726,7 @@ async function internalMaterialize(identifier) {
 
     // Only now does the issue move, so a failure above leaves it untouched.
     await setStatus("In Progress");
-    await addComment(`Dispatched from the assistant.\n\nWorktree: \`${worktree.path}\`\nBranch: \`${branch}\`\n\nI will comment again with the evidence when the PR is up.`);
+    await addComment(`Dispatched from Vera.\n\nWorktree: \`${worktree.path}\`\nBranch: \`${branch}\`\n\nI will comment again with the evidence when the PR is up.`);
     log(`MATERIALIZED ${identifier} (${record.kind ?? "issue"}) -> ${isResearch ? `scratch ${worktree.path}` : record.repoName} supervisor=${started.handle}${isResearch ? "" : ` branch=${branch}`}`);
 
     // The start, in the chat, for the same reason the end is there (LOR-334): without it the first thing he hears
@@ -1897,14 +1897,14 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 // matching what filing an issue by hand in Linear's own UI defaults to.
 const PRIORITY = { none: 0, urgent: 1, high: 2, medium: 3, low: 4 };
 
-// Every issue this tool files belongs to the assistant's OWN backlog (LOR-454: it exists to
-// grow the assistant's own product tracker from chat, not an arbitrary repo's), so the project/
+// Every issue this tool files belongs to Vera's OWN backlog (LOR-454: it exists to
+// grow Vera's own product tracker from chat, not an arbitrary repo's), so the project/
 // milestone default and the repo label below come from the tenant's `dispatch.linearInitiative`
 // and `dispatch.linearRepoLabel`, regardless of which repo the resulting work actually touches.
-const assistantInitiative = () => settings().linearInitiative;
-const assistantRepoLabel = () => settings().linearRepoLabel;
+const veraInitiative = () => settings().linearInitiative;
+const veraRepoLabel = () => settings().linearRepoLabel;
 
-/** Resolves `type`, each entry of `areas` and the fixed `assistant` repo label to their ids in
+/** Resolves `type`, each entry of `areas` and the fixed `vera` repo label to their ids in
  * one read, throwing with the live option list on any miss rather than filing an issue with a
  * label that silently failed to attach. */
 async function resolveIssueLabels(type, areas) {
@@ -1922,10 +1922,10 @@ async function resolveIssueLabels(type, areas) {
     if (!label || !a.startsWith("area:")) throw new Error(`createIssue: area "${a}" is not an existing "area:*" label`);
     return label.id;
   });
-  if (!childOf(assistantRepoLabel(), "repo")) {
-    throw new Error(`createIssue: the "${assistantRepoLabel()}" repo label is missing from Linear's "repo" label group`);
+  if (!childOf(veraRepoLabel(), "repo")) {
+    throw new Error(`createIssue: the "${veraRepoLabel()}" repo label is missing from Linear's "repo" label group`);
   }
-  return { typeId: byName.get(type).id, areaIds, repoId: byName.get(assistantRepoLabel()).id };
+  return { typeId: byName.get(type).id, areaIds, repoId: byName.get(veraRepoLabel()).id };
 }
 
 // An explicit `project`/`milestone` argument is trusted as given, id or exact name, the same
@@ -1949,27 +1949,27 @@ async function resolveMilestoneRef(projectId, ref) {
   return match.id;
 }
 
-/** The "currently open release" for the `assistant` initiative: skill://filing-linear-issues's
+/** The "currently open release" for the `vera` initiative: skill://filing-linear-issues's
  * project-is-a-release rule expects exactly one open at a time, `backlog`, `planned` or
  * `started` (never `completed`/`canceled`/`paused`). When that is not true -- none open, or
  * more than one -- this throws rather than guess: an unresolved project is exactly the defect
  * this tool exists to make impossible, not one to leave for `agent-linear-audit.mjs` to find. */
 async function resolveOpenProjectId(project) {
   if (project) return resolveProjectRef(project);
-  if (!assistantInitiative()) throw new Error("createIssue: pass project explicitly: this tenant names no Linear initiative to default it from (dispatch.linearInitiative)");
+  if (!veraInitiative()) throw new Error("createIssue: pass project explicitly: this tenant names no Linear initiative to default it from (dispatch.linearInitiative)");
   const OPEN = new Set(["backlog", "planned", "started"]);
   const data = await linearGraphql(
     `query($name:String!){ initiatives(filter:{ name:{ eq:$name } }, first:5){ nodes{
       projects(first:50){ nodes{ id name state } } } } }`,
-    { name: assistantInitiative() },
+    { name: veraInitiative() },
   );
   const initiative = data.initiatives.nodes[0];
-  if (!initiative) throw new Error(`createIssue: no "${assistantInitiative()}" initiative found; pass project explicitly`);
+  if (!initiative) throw new Error(`createIssue: no "${veraInitiative()}" initiative found; pass project explicitly`);
   const open = initiative.projects.nodes.filter((p) => OPEN.has(p.state));
   if (open.length !== 1) {
     const names = open.map((p) => p.name).join(", ") || "none";
     throw new Error(
-      `createIssue: cannot resolve the currently open release project under "${assistantInitiative()}" ` +
+      `createIssue: cannot resolve the currently open release project under "${veraInitiative()}" ` +
       `(${open.length} open: ${names}); pass project explicitly`,
     );
   }
@@ -1998,7 +1998,7 @@ async function resolveOpenMilestoneId(projectId, milestone) {
 
 // --- public: createIssue ------------------------------------------------------
 // LOR-454: the gap `dispatch_issue` left is creation, not dispatch -- it can only start a
-// worker on an issue that already exists. This is the tool that lets the assistant file that
+// worker on an issue that already exists. This is the tool that lets Vera file that
 // issue itself instead of falling back to the raw Linear MCP server's `save_issue`, which
 // accepts an issue missing a project, a milestone or a priority; this one refuses to.
 //
@@ -2016,7 +2016,7 @@ export async function createIssue({
   if (!areas.length) throw new Error("createIssue: area is required (one or more area:* labels)");
   await resolveRepo(repo, caller); // proves `repo` is one this tenant offers, same rule dispatch_repo_task enforces.
   if (!settings().linearTeamId) throw new Error("createIssue: this tenant has no Linear team configured (dispatch.linearTeamId)");
-  if (!assistantRepoLabel()) throw new Error("createIssue: this tenant has no Linear repo label configured (dispatch.linearRepoLabel)");
+  if (!veraRepoLabel()) throw new Error("createIssue: this tenant has no Linear repo label configured (dispatch.linearRepoLabel)");
   let priorityValue = PRIORITY.medium;
   if (priority != null) {
     const key = String(priority).toLowerCase();
@@ -2100,7 +2100,7 @@ if (process.argv[1] === THIS_FILE) {
       revokeRunTokens(identifier);
 
       // Then tell him, in the chat, where he already is. Without this the end of a run is
-      // silent until he asks (measured 2026-09-12: the assistant does not exist between
+      // silent until he asks (measured 2026-09-12: Vera does not exist between
       // turns, so "I will tell you when it is done" was a lie), and a note nobody reads is
       // the same as no note. Quiet on failure: the run is over either way, and a chat that
       // is down must not turn a finished run into a failed one.

@@ -37,7 +37,7 @@ export function createApprovalRoute({ settingsUrl, bearer, identityKey, fetch: f
         // A key that cannot be read is the same answer as no key.
       }
       if (!key || !token) return null;
-      const headers = { accept: "application/json", authorization: `Bearer ${token}`, "x-assistant-identity": signIdentity({ uid: userId, email, aud: "settings" }, key, { now: now(), ttlSec: 30 }) };
+      const headers = { accept: "application/json", authorization: `Bearer ${token}`, "x-vera-identity": signIdentity({ uid: userId, email, aud: "settings" }, key, { now: now(), ttlSec: 30 }) };
       let answer;
       try {
         const response = await fetchImpl(`${settingsUrl()}/v1/approvals`, { headers, redirect: "error", signal: AbortSignal.timeout(timeoutMs) });

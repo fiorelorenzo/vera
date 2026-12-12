@@ -5,8 +5,8 @@ An invented tenant that ships with the product. It is what `docs/tenants.md` sta
 Try it without installing anything:
 
 ```bash
-ASSISTANT_TENANTS_ROOT=examples/tenants ASSISTANT_CLIENTS_DIR=/tmp/assistant-credentials \
-  node src/cli/bin/assistant.mjs render librechat --tenant example --out /tmp/assistant-example
+VERA_TENANTS_ROOT=examples/tenants VERA_CLIENTS_DIR=/tmp/vera-credentials \
+  node src/cli/bin/veractl.mjs render librechat --tenant example --out /tmp/vera-example
 ```
 
-A real tenant lives in its own repository (the operator's), at `<ASSISTANT_TENANTS_ROOT>/<id>/`.
+A real tenant lives in its own repository (the operator's), at `<VERA_TENANTS_ROOT>/<id>/`.

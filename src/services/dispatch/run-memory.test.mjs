@@ -20,10 +20,10 @@ after(() => rmSync(home, { recursive: true, force: true }));
 const issue = (record, identifier = "LOR-1") => issueRunMemory({ tenant, record, identifier, runsDir });
 
 test("the owner's run reads and writes the owner's bank, and an issue or repo run tags its writes with the repository", () => {
-  const forIssue = issue({ kind: "issue", repoName: "Assistant" });
+  const forIssue = issue({ kind: "issue", repoName: "Vera" });
   assert.equal(forIssue.bank, "homebase");
   assert.equal(forIssue.url, `http://127.0.0.1:8333/mcp/homebase/`);
-  assert.deepEqual(lookupRunToken({ runsDir, token: forIssue.token }), { bank: "homebase", tags: ["project:assistant"] });
+  assert.deepEqual(lookupRunToken({ runsDir, token: forIssue.token }), { bank: "homebase", tags: ["project:vera"] });
   const forTask = issue({ kind: "task", repoName: "Initech_Automation", userId: "u-owner", ownerRun: true }, "TASK-1");
   assert.deepEqual(lookupRunToken({ runsDir, token: forTask.token }), { bank: "homebase", tags: ["project:initech_automation"] });
 });

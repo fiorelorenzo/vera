@@ -1,7 +1,7 @@
 # LOR-529: the image a client voice's browser runs in (src/browsers).
 #
 # Build from the repo root, with this directory as the build context:
-#   docker build -t assistant-browser:158.0.8127.36-mcp1.10.1 deploy/browser-container
+#   docker build -t vera-browser:158.0.8127.36-mcp1.10.1 deploy/browser-container
 #
 # What is pinned, and why each pin is the kind it is:
 #   - the base image by digest, so a moved `node:24-bookworm-slim` tag changes nothing here;

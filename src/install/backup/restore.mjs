@@ -1,4 +1,4 @@
-// LOR-778: restoring a backup onto an installation. The target is a fresh one (`assistant install` with the archive's tenant id, nothing yet said in
+// LOR-778: restoring a backup onto an installation. The target is a fresh one (`veractl install` with the archive's tenant id, nothing yet said in
 // the head): a restore replaces what an installation holds, so it refuses one that holds anything unless it is told to go on.
 //
 // In order, and nothing before the third step changes the machine:
@@ -29,7 +29,7 @@ export class RestoreError extends Error {
 
 const PHASE_A = new Set(["history:tenant", "tree:tenant", "tree:config", "tree:credentials", "tree:credentials-shared"]);
 const INSTALLER_ACCOUNTS = 2;
-const GIT_IDENTITY = { GIT_AUTHOR_NAME: "Assistant Restore", GIT_AUTHOR_EMAIL: "restore@assistant.invalid", GIT_COMMITTER_NAME: "Assistant Restore", GIT_COMMITTER_EMAIL: "restore@assistant.invalid" };
+const GIT_IDENTITY = { GIT_AUTHOR_NAME: "Vera Restore", GIT_AUTHOR_EMAIL: "restore@vera.invalid", GIT_COMMITTER_NAME: "Vera Restore", GIT_COMMITTER_EMAIL: "restore@vera.invalid" };
 
 /** Reads the archive end to end and returns its manifest; throws an `ArchiveError` (wrong secret, damaged, incomplete) or a `ManifestError`. */
 export async function verifyArchive({ open, secret }) {
@@ -101,7 +101,7 @@ export function treeTarget(key, ctx) {
     case "credentials-shared": return { base: ctx.clientsDir, secret: true };
     case "state": return { base: ctx.stateDir, secret: false };
     case "svc-state": return { base: ctx.svcState, secret: false };
-    case "skills": return { base: ctx.skillsDir ?? join(ctx.home, ".local", "share", "assistant", ctx.tenantId, "skills"), secret: false };
+    case "skills": return { base: ctx.skillsDir ?? join(ctx.home, ".local", "share", "vera", ctx.tenantId, "skills"), secret: false };
     case "artifacts": return { base: ctx.artifactsDir ?? join(ctx.stateDir, "artifacts"), secret: false };
     case "push": return { base: ctx.pushDir, secret: false };
     case "data": return { base: ctx.dataDir, secret: false };
@@ -205,7 +205,7 @@ export async function freshnessOf(ctx, docker, { sleep, log = () => {} }) {
     await docker.must([...ctx.composeArgs, "up", "-d", "mongodb"], "starting the database");
   }
   const counts = await waitFor(() => mongoCounts(ctx, docker), "the head's database", 120_000, sleep);
-  const made = (await docker.listVolumes({ [BROWSER_OWNER_LABEL]: "true", [BROWSER_TENANT_LABEL]: ctx.tenantId, "com.assistant.browser.created": "true" })).map((v) => v.replace(/^.*--(.+)--profile$/, "$1"));
+  const made = (await docker.listVolumes({ [BROWSER_OWNER_LABEL]: "true", [BROWSER_TENANT_LABEL]: ctx.tenantId, "com.vera.browser.created": "true" })).map((v) => v.replace(/^.*--(.+)--profile$/, "$1"));
   return freshReasons({ counts, artifactEntries: entriesOf(ctx.artifactsDir), madeProfiles: made });
 }
 

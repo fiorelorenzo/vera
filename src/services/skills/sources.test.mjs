@@ -431,7 +431,7 @@ test("the status survives a restart of the service", async () => {
 
 const WRITERS = new Set([A]);
 const authorize = (headers, capability) => {
-  const raw = headers["x-assistant-identity"];
+  const raw = headers["x-vera-identity"];
   if (!raw) return { ok: false, status: 401, reason: "the request names nobody" };
   const [userId, email] = String(raw).split(":");
   if (capability && !WRITERS.has(userId)) return { ok: false, status: 403, reason: `this account does not hold ${capability}` };
@@ -444,7 +444,7 @@ test("the library routes add, list, pin, refresh and remove a source, and refuse
     await new Promise((resolve) => server.once("listening", resolve));
     const base = `http://127.0.0.1:${server.address().port}`;
     const call = async (method, path, { who = `${A}:a@example.com`, body } = {}) => {
-      const res = await fetch(`${base}${path}`, { method, headers: { authorization: "Bearer t", "x-assistant-identity": who, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
+      const res = await fetch(`${base}${path}`, { method, headers: { authorization: "Bearer t", "x-vera-identity": who, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
       return { status: res.status, body: await res.json() };
     };
     try {
@@ -496,7 +496,7 @@ test("a fetch that fails over HTTP answers 502 and names the reason", async () =
     const server = serveMcp({ port: 0, token: "t", serverName: "skills", tools: [], call: async () => ({ text: "" }), http: createLibraryRoutes({ store, authorize }) });
     await new Promise((resolve) => server.once("listening", resolve));
     try {
-      const res = await fetch(`http://127.0.0.1:${server.address().port}/v1/library/sources`, { method: "POST", headers: { authorization: "Bearer t", "x-assistant-identity": `${A}:a@example.com`, "content-type": "application/json" }, body: JSON.stringify({ id: ID, url: URL_OF }) });
+      const res = await fetch(`http://127.0.0.1:${server.address().port}/v1/library/sources`, { method: "POST", headers: { authorization: "Bearer t", "x-vera-identity": `${A}:a@example.com`, "content-type": "application/json" }, body: JSON.stringify({ id: ID, url: URL_OF }) });
       const body = await res.json();
       assert.equal(res.status, 502);
       assert.equal(body.code, "fetch_failed");
@@ -559,7 +559,7 @@ async function withApi(store, fn) {
   await new Promise((resolve) => server.once("listening", resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   const call = async (method, path, { who = `${A}:a@example.com`, body } = {}) => {
-    const res = await fetch(`${base}${path}`, { method, headers: { authorization: "Bearer t", "x-assistant-identity": who, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const res = await fetch(`${base}${path}`, { method, headers: { authorization: "Bearer t", "x-vera-identity": who, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
     return { status: res.status, body: await res.json() };
   };
   try {

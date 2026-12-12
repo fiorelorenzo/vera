@@ -18,7 +18,7 @@ const MCP_PATH = new RegExp(`^/mcp/${SEGMENT}/?$`);
 const BANK_PATH = new RegExp(`^/v1/default/banks/${SEGMENT}(/.*)?$`);
 
 /** Request headers that are not the agent's to send on: the head's own, and whoever stands in front of it. */
-const NOT_FORWARDED = new Set(['host', 'cookie', 'x-assistant-identity', 'x-memory-tags']);
+const NOT_FORWARDED = new Set(['host', 'cookie', 'x-vera-identity', 'x-memory-tags']);
 
 function requestHeaders(incoming) {
   const headers = {};

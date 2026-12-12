@@ -10,7 +10,7 @@ owner's profile apply and are not repeated.
 Subject      The two panels that sit at the right of the chat: the browser (the agent's Chrome profiles, near live) and the
              tasks (what runs, what waits, what ended). One slot, one panel at a time, one frame.
 Audience     the owner, on the phone first and on a laptop beside the chat. Knows what a profile and a task are.
-The job      Look at what the assistant is doing in a glance, answer what it asks, take over the screen, clear what is done,
+The job      Look at what Vera is doing in a glance, answer what it asks, take over the screen, clear what is done,
              without leaving the app and without a panel feeling like a different product from the one next to it.
 Frame        Header with the title and a close. Beside the chat: a column that opens by width on the left sidebar's own easing
              and duration (300ms, cubic-bezier(0.32,0.72,0,1)), a 4px drag handle on its left edge (the sidebar's, mirrored:

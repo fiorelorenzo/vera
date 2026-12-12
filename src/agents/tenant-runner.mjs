@@ -34,7 +34,7 @@ export function containerKeyEnv(tenant, env = process.env) {
 }
 
 /**
- * Where every assignment's agent runs: a container of the worker image on the agents' network, as the compose service says (`ASSISTANT_AGENT_IMAGE`, `ASSISTANT_AGENT_NETWORK`), with the names of the
+ * Where every assignment's agent runs: a container of the worker image on the agents' network, as the compose service says (`VERA_AGENT_IMAGE`, `VERA_AGENT_NETWORK`), with the names of the
  * credentials the agents are given (`containerHarness.workerEnv`: names only, the values are read at each start) as the only environment they see besides what the runner itself sets. `undefined`
  * when the service has no worker image: a run then refuses to start (`worker-runner.mjs`).
  */

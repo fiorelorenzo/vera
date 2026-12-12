@@ -1,6 +1,6 @@
 // A screenshot the model asks for has to arrive as a picture it can read.
 //
-// Measured 2026-10-14 on the live head: every `take_screenshot` the assistant took (seven, 9 October) was a PNG of
+// Measured 2026-10-14 on the live head: every `take_screenshot` Vera took (seven, 9 October) was a PNG of
 // 503 KB to 1.19 MB, so 670,000 to 1,590,000 base64 characters. The head's agent runtime folds a tool's image
 // into the model's tool result inside the same character budget as its text (400,000 at most,
 // `calculateMaxToolResultChars` in `@librechat/agents`), and an image block over the budget is replaced by

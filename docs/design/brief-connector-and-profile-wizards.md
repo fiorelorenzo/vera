@@ -1,6 +1,6 @@
 # Brief: the connector and browser profile wizards (LOR-771)
 
-**Approved by the owner on 2026-10-30** (the six questions of artifact `assistant-connector-profile-wizards` and the request for
+**Approved by the owner on 2026-10-30** (the six questions of artifact `vera-connector-profile-wizards` and the request for
 logos, LOR-785). Drafted the same day for LOR-771, before any markup. It covers three wizards (a supported connector from a catalog, LOR-772; a
 custom MCP connector by URL, LOR-773; a signed-in browser profile, LOR-774), the review of the two areas they live in
 (Connectors, Browsers), and where the pairing of WhatsApp and Telegram sits (LOR-782, whose look follows this brief). LOR-770 (a
@@ -13,7 +13,7 @@ one Add) and `brief.md` apply as written. Lines marked *inferred* were filled fr
 lists what the owner decided.
 
 ```
-Subject      Three guided flows that take a person from "I want the assistant to use X" to "X works, and these voices and
+Subject      Three guided flows that take a person from "I want Vera to use X" to "X works, and these voices and
              roles have it", in the Settings area: add a connector from the product's list, add one by its address, add a
              signed-in browser profile; plus the same flow's shape for linking a WhatsApp or Telegram account. Settings,
              areas Connectors and Browsers. (inferred)
@@ -85,7 +85,7 @@ Non-goals    Which vendors the catalog lists and how each is classified (LOR-772
 
 ### Browsers (`areas/Browsers.tsx`, `browsers/`)
 
-- A list of profiles (name, owner, state Idle / In use / Someone is signing in, "used by the assistant", the sites known to be
+- A list of profiles (name, owner, state Idle / In use / Someone is signing in, "used by Vera", the sites known to be
   signed in, the last cookie import) with **Sign in** and **Import cookies**, and **Add a browser** in the header only.
 - Adding is two steps (a name and a purpose, then a summary) that makes an empty, never-started profile, then offers "Sign in
   now". Signing in is a second dialog of two steps that explains the live screen and then **navigates away** to
@@ -147,7 +147,7 @@ resumes), so staged edits elsewhere never block it.
 **Browsers**: the sentence and **Add a browser** (also in the empty state, one sentence and the one action); the strip ("Work Google:
 the sign-in to Google is gone, sign in again"); a gridded list with **Name** (and owner on a team), **State** (Idle, In use, Someone is signing in, Off),
 **Signed in to** (one chip per account, each with the site's logo: green with a tick when the wizard or **Check accounts** verified it, neutral when it is a
-note somebody keeps, amber when the last check could not read it; each with its date), **Used by the assistant** and the actions
+note somebody keeps, amber when the last check could not read it; each with its date), **Used by Vera** and the actions
 **Sign in** (opens step 2 of the wizard on this profile), **Check accounts**, and **More** (Import cookies). A person who may not
 create sees Add disabled with the sentence that says why.
 
@@ -192,7 +192,7 @@ Steps: **Choose, Connect, Who uses it, Add, Check.**
 
 | Step | What the person sees | What it does on its own |
 | --- | --- | --- |
-| 1 Choose | Search, then cards: the service's logo, name, one line of what it lets the assistant do, and how it signs in in words ("You sign in with your account", "Needs a key", "Needs an app you register"); an added one reads "Added" and is not pickable; the last card is "Another service, by address" (custom capability only). | Nothing: the catalog ships with the product, each entry with its logo. A catalog that cannot load is an error with a retry, never an empty page. |
+| 1 Choose | Search, then cards: the service's logo, name, one line of what it lets Vera do, and how it signs in in words ("You sign in with your account", "Needs a key", "Needs an app you register"); an added one reads "Added" and is not pickable; the last card is "Another service, by address" (custom capability only). | Nothing: the catalog ships with the product, each entry with its logo. A catalog that cannot load is an error with a retry, never an empty page. |
 | 2 Connect | By auth kind. **Sign-in:** what the person will be asked, scopes read out as "it can read your issues, it can create and edit them", nothing to type. **Key:** a link to where the key lives and three lines of how, one field, the check. **App to register** (decided 2026-10-30): numbered mini-guide, the redirect address with a copy button, two fields. | Key: the check runs as the key is pasted (after the paste, or a second after typing stops): it reaches the address and asks for the tool list: "The address answers and accepts this key. 23 tools." A refused key says so; a blocked address says why. Sign-in: nothing yet (see the note below). |
 | 3 Who uses it | Voices as a tick list, the catalog's default pre-ticked (the chat voice; a client voice is never pre-ticked, it holds a different client's tools). Roles as the table described below. A closed line "14 tools run freely, 9 ask first" that opens the two lists. | Reads the roles' reach from the configuration and says in words which already have it and which are given it by a tick. Refuses a step with no voice (the service refuses such a connector). |
 | 4 Add | The sentences of what will change (the connector, the voices, the roles, that the head restarts for about a minute) and **Add it**. Then the job's status, which survives the restart: "Applying, about a minute. This page comes back by itself." | Sends one change (the server, the voices' `servers`, the roles' `connectors`, the catalog's classification as `gateUnclassified` plus `readTools`, a key as a `CONN_` credential) and polls the job. A failed step says which and offers Retry or Undo; the change stays saved. |
@@ -285,7 +285,7 @@ One sentence of what happened and the remedy, no apology. The wording is the Eng
 | Where | Says |
 | --- | --- |
 | catalog unavailable | "The list of services could not be loaded. Try again, or add one by its address." (the second half only with the capability) |
-| address not public | "That address is not public, so the assistant cannot reach it from here. Private addresses are added by whoever runs the installation." |
+| address not public | "That address is not public, so Vera cannot reach it from here. Private addresses are added by whoever runs the installation." |
 | not an MCP server | "That address answers, but not as a connector. Check that it is the connector's address, not its website." |
 | key refused | "The service did not accept that key. Paste it again, or make a new one in the service." |
 | sign-in cancelled or expired | "The sign-in did not finish. Sign in again." |
@@ -301,8 +301,8 @@ One sentence of what happened and the remedy, no apology. The wording is the Eng
 | denied | "You can add connectors from the list, not by address." / "You cannot add browsers. Ask an administrator." |
 | logo cannot load | nothing is said: the letter mark stays, the row never shows a broken image |
 
-Empty: Connectors "No connectors yet. Add one so the assistant can use another service." with the Add button; Browsers
-"No browsers yet. Add one, then sign in to the sites the assistant should use." with the Add button.
+Empty: Connectors "No connectors yet. Add one so Vera can use another service." with the Add button; Browsers
+"No browsers yet. Add one, then sign in to the sites Vera should use." with the Add button.
 
 ## Desktop and 390px
 
@@ -338,7 +338,7 @@ The six questions of the artifact, as answered. The options not taken are in the
 
 ## Evidence
 
-The owner's answers to the six questions (artifact `assistant-connector-profile-wizards`, 2026-10-30) and the logos request
+The owner's answers to the six questions (artifact `vera-connector-profile-wizards`, 2026-10-30) and the logos request
 (LOR-785) are rows in `docs/design/DECISIONS.md`, dated 2026-10-30. The artifact (mockups of the key steps on the head's own
 tokens, at 390px and 1440px) is closed by the orchestrator once this is merged. It drew letter tiles where the logos of LOR-785
 now go; the brief, not the picture, is the source.

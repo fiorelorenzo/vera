@@ -100,7 +100,7 @@ function settingsClient(L, tenant, tenantId) {
   const bearer = readFileSync(join(L.credentialDir, tenant.credentials.SETTINGS_API_KEY), "utf8").trim();
   const key = readFileSync(identityKeyFile(tenantId), "utf8").trim();
   return async (person, method, path, body) => {
-    const headers = { authorization: `Bearer ${bearer}`, "x-assistant-identity": signIdentity({ ...who(tenant, person), aud: "settings" }, key), "content-type": "application/json" };
+    const headers = { authorization: `Bearer ${bearer}`, "x-vera-identity": signIdentity({ ...who(tenant, person), aud: "settings" }, key), "content-type": "application/json" };
     const res = await fetch(`http://127.0.0.1:${tenant.settings?.port ?? SETTINGS_PORT}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(60_000) });
     const text = record(await res.text());
     let json = null;
@@ -657,7 +657,7 @@ async function phaseAnswers(L, tenantId) {
 const PHASES = { "tenant-trim": phaseTenantTrim, capability: phaseCapability, discover: phaseDiscover, oauth: phaseOauth, tools: phaseTools, catalog: phaseCatalog, refusals: phaseRefusals, answers: phaseAnswers };
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { root: { type: "string" }, tenant: { type: "string", default: "assistant" } } });
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { root: { type: "string" }, tenant: { type: "string", default: "vera" } } });
   const phase = PHASES[positionals[0]];
   if (!phase || !values.root) {
     process.stderr.write(`usage: steps.mjs <${Object.keys(PHASES).join("|")}> --root <dir> [--tenant <id>]\n`);

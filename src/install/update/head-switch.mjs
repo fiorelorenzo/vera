@@ -9,11 +9,11 @@ import { join } from "node:path";
 export const HEAD_PORT = 3081;
 export const NEXT_PORT = 3082;
 export const DOOR_PORT = 3080;
-export const SWITCH_CONTAINER = "assistant-head-switch";
+export const SWITCH_CONTAINER = "vera-head-switch";
 /** The candidate head's container (`api-next` in compose.yml). */
-export const NEXT_CONTAINER = "assistant-librechat-next";
+export const NEXT_CONTAINER = "vera-librechat-next";
 /** The head container that runs behind port 3081 (`api` in compose.yml). */
-export const HEAD_CONTAINER = "assistant-librechat";
+export const HEAD_CONTAINER = "vera-librechat";
 /**
  * Where the head's node process writes its own pid when it starts listening (`apps/librechat/api/server/services/tenantStreams.js`, LOR-963). The container's PID 1 is
  * docker-init, then npm, then node, so a signal sent to the container never reaches node: the updater runs `kill -USR2` on this pid with `docker exec`.
@@ -25,13 +25,13 @@ export const SWITCH_ADMIN = "unix//tmp/head-switch-admin.sock";
 export const switchPaths = (stateDir) => ({ dir: join(stateDir, "head-switch"), caddyfile: join(stateDir, "head-switch", "Caddyfile"), active: join(stateDir, "head-switch", "active") });
 
 /**
- * The Caddyfile that forwards the door to `port`. A request that carries `X-Assistant-Probe` gets the head's port back in `X-Assistant-Head`, which is how an
+ * The Caddyfile that forwards the door to `port`. A request that carries `X-Vera-Probe` gets the head's port back in `X-Vera-Head`, which is how an
  * update proves the switch moved (a caller that does not ask never sees it). The X-Forwarded-* headers of a proxy in front (the ingress, loopback) are kept, not rewritten.
  */
 export function renderSwitchCaddyfile({ port }) {
   if (![HEAD_PORT, NEXT_PORT].includes(port)) throw new Error(`head-switch: ${port} is not one of the two head ports (${HEAD_PORT}, ${NEXT_PORT})`);
   return [
-    "# Rendered by `assistant render`; moved by `assistant update` (docs/install.md, \"Updating\"). Do not edit: the next render writes `active`'s port back.",
+    "# Rendered by `veractl render`; moved by `veractl update` (docs/install.md, \"Updating\"). Do not edit: the next render writes `active`'s port back.",
     "{",
     `\tadmin ${SWITCH_ADMIN}`,
     "\tauto_https off",
@@ -49,8 +49,8 @@ export function renderSwitchCaddyfile({ port }) {
     // every public request got Caddy's empty 200 (measured on the owner's install on 2026-11-02). `bind` keeps it on the loopback.
     `http://:${DOOR_PORT} {`,
     "\tbind 127.0.0.1",
-    "\t@probe header X-Assistant-Probe 1",
-    `\theader @probe X-Assistant-Head ${port}`,
+    "\t@probe header X-Vera-Probe 1",
+    `\theader @probe X-Vera-Head ${port}`,
     `\treverse_proxy 127.0.0.1:${port} {`,
     // Server-sent events and the realtime socket: flush every write, hold the connection open.
     "\t\tflush_interval -1",

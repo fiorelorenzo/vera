@@ -45,7 +45,7 @@ function listen(handler) {
 async function world({ pools, unavailable = {}, limited = new Set(), statuses = {}, settingsStatus = 200 }) {
   const settings = await listen((req, res) => {
     const url = new URL(req.url, "http://settings.invalid");
-    const identity = verifyIdentity(req.headers["x-assistant-identity"], KEY, { aud: "settings" });
+    const identity = verifyIdentity(req.headers["x-vera-identity"], KEY, { aud: "settings" });
     if (req.headers.authorization !== `Bearer ${SETTINGS_KEY}` || !identity.ok || url.pathname !== "/v1/accounts/route") {
       res.writeHead(401).end("{}");
       return;
@@ -166,13 +166,13 @@ test("a token is its run's person's: a person is never asked for as another, wha
     const spoofed = await call(w, annToken, {
       path: `/v1/messages?uid=${BOB.userId}&email=${BOB.email}&prefix=bob-only`,
       body: messages({ metadata: { user_id: BOB.userId, email: BOB.email }, model: "bob-only/claude-opus-5-5" }),
-      headers: { "x-assistant-identity": "v1.forged.forged", "x-user-id": BOB.userId, "x-forwarded-for": "10.0.0.9" },
+      headers: { "x-vera-identity": "v1.forged.forged", "x-user-id": BOB.userId, "x-forwarded-for": "10.0.0.9" },
     });
     await spoofed.text();
     assert.deepEqual(w.proxy.seen.map((entry) => entry.prefix), ["ann-only"], "Ann's account answered, never Bob's");
     assert.equal(w.proxy.seen[0].json.model, "ann-only/bob-only/claude-opus-5-5", "a model that names a prefix of its own is under Ann's, which the proxy does not serve");
-    assert.equal(w.proxy.seen[0].headers["x-assistant-identity"], undefined, "the identity header is the relay's to send to Settings, not the agent's to pass on");
-    for (const entry of w.settings.seen) asks.push(entry.headers["x-assistant-identity"]);
+    assert.equal(w.proxy.seen[0].headers["x-vera-identity"], undefined, "the identity header is the relay's to send to Settings, not the agent's to pass on");
+    for (const entry of w.settings.seen) asks.push(entry.headers["x-vera-identity"]);
     assert.equal(asks.length, 1);
     const verified = verifyIdentity(asks[0], KEY, { aud: "settings" });
     assert.deepEqual([verified.identity.userId, verified.identity.email], [ANN.userId, ANN.email], "Settings was asked as Ann: the identity comes from the token's record");
@@ -296,7 +296,7 @@ test("the route client signs for the person it is asked about, 30 seconds at mos
   });
   assert.deepEqual(await route.route({ ...ANN, service: "claude" }), { accounts: ["good_1"], autoSwitch: false, unavailable: [] }, "a prefix that is not one is dropped, a repeat is once");
   assert.equal(seen[0].url, "http://settings.invalid/v1/accounts/route?service=claude");
-  const verified = verifyIdentity(seen[0].headers["x-assistant-identity"], KEY, { aud: "settings", now: 1_700_000_000_000 });
+  const verified = verifyIdentity(seen[0].headers["x-vera-identity"], KEY, { aud: "settings", now: 1_700_000_000_000 });
   assert.deepEqual([verified.ok, verified.identity.userId, verified.identity.exp - 1_700_000_000], [true, ANN.userId, 30]);
   await assert.rejects(() => route.route({ ...ANN, service: "gemini" }), /no "gemini" plan/);
   const broken = (response) => createPoolRoute({ settingsUrl: () => "http://x", bearer: () => SETTINGS_KEY, identityKey: () => KEY, fetch: async () => response });

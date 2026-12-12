@@ -118,7 +118,7 @@ export function createModelTest({ resolveHost = (host) => dnsLookup(host, { all:
     const protocol = PROTOCOLS[kind];
     const base = baseOf(kind, baseURL);
     const signal = AbortSignal.timeout(timeoutMs);
-    const call = (url, { payload, method, limit }) => post(parseTarget(url), { transport, resolver: resolveHost, signal, method, payload, limit, headers: { accept: "application/json", "user-agent": "assistant-settings/1.0", ...(payload === undefined ? {} : { "content-type": "application/json" }), ...protocol.headers(key) } });
+    const call = (url, { payload, method, limit }) => post(parseTarget(url), { transport, resolver: resolveHost, signal, method, payload, limit, headers: { accept: "application/json", "user-agent": "vera-settings/1.0", ...(payload === undefined ? {} : { "content-type": "application/json" }), ...protocol.headers(key) } });
 
     try {
       const completion = protocol.completion(base, model);
@@ -186,7 +186,7 @@ export function createModelLister({ resolveHost = (host) => dnsLookup(host, { al
     try {
       let url = protocol.list(base);
       for (let page = 0; url !== null && page < MAX_PAGES; page += 1) {
-        const answer = await post(parseTarget(url), { transport, resolver: resolveHost, signal, method: "GET", limit: MAX_LIST_BYTES, headers: { accept: "application/json", "user-agent": "assistant-settings/1.0", ...protocol.headers(key) } });
+        const answer = await post(parseTarget(url), { transport, resolver: resolveHost, signal, method: "GET", limit: MAX_LIST_BYTES, headers: { accept: "application/json", "user-agent": "vera-settings/1.0", ...protocol.headers(key) } });
         if (answer.status < 200 || answer.status >= 300) {
           const bad = answer.status >= 300 && answer.status < 400 ? { code: "refused", reason: "The address sends you to another address; use the service's own address for its API" } : failure(answer.status);
           return { ok: false, ...bad };

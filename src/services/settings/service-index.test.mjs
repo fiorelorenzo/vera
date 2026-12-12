@@ -41,7 +41,7 @@ test("the service's start writes the index and changes no value; the next start 
   doc.features = { ...(doc.features ?? {}), settings: true };
   doc.credentials.SETTINGS_API_KEY = "settings-api.token";
   writeFileSync(tenantFile, stringify(doc, { lineWidth: 0 }));
-  const env = { ASSISTANT_TENANT_DIR: fx.dir, ASSISTANT_CLIENTS_DIR: fx.clients, ASSISTANT_VAULT_KEY_FILE: join(fx.scratch, "config", "vault.key"), ASSISTANT_CONFIG_HOME: join(fx.scratch, "config"), ASSISTANT_STATE_DIR: join(fx.scratch, "state") };
+  const env = { VERA_TENANT_DIR: fx.dir, VERA_CLIENTS_DIR: fx.clients, VERA_VAULT_KEY_FILE: join(fx.scratch, "config", "vault.key"), VERA_CONFIG_HOME: join(fx.scratch, "config"), VERA_STATE_DIR: join(fx.scratch, "state") };
   // An installation before its index exists: a sealed credential and a bare one.
   const key = loadVaultKey({ env, create: true });
   const value = `fx-${Math.random().toString(36).slice(2)}`;

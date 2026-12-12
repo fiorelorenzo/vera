@@ -1,6 +1,6 @@
 {
   "sidecar": {
-    "url": "/v1.54/containers/create?name=assistant-agent-assistant--lor-9-abc123--egress",
+    "url": "/v1.54/containers/create?name=vera-agent-vera--lor-9-abc123--egress",
     "body": {
       "Hostname": "",
       "Domainname": "",
@@ -13,33 +13,33 @@
       "StdinOnce": false,
       "Env": [
         "HOME=/tmp",
-        "ASSISTANT_EGRESS_PROXY_TOKEN=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "ASSISTANT_EGRESS_RUN=LOR-9",
-        "ASSISTANT_EGRESS_KEY=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        "VERA_EGRESS_PROXY_TOKEN=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "VERA_EGRESS_RUN=LOR-9",
+        "VERA_EGRESS_KEY=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
       ],
       "Cmd": [
         "node",
-        "/opt/assistant/src/agents/agent-entry.mjs",
+        "/opt/vera/src/agents/agent-entry.mjs",
         "node",
-        "/opt/assistant/src/agents/egress-sidecar.mjs"
+        "/opt/vera/src/agents/egress-sidecar.mjs"
       ],
-      "Image": "assistant-worker:dev",
+      "Image": "vera-worker:dev",
       "Volumes": {},
       "WorkingDir": "",
       "Entrypoint": null,
       "Labels": {
-        "com.assistant.agent-egress": "true"
+        "com.vera.agent-egress": "true"
       },
       "HostConfig": {
         "Binds": [
-          "/srv/assistant/run/sockets/agents:/run/assistant/agent-sockets:ro"
+          "/srv/vera/run/sockets/agents:/run/vera/agent-sockets:ro"
         ],
         "ContainerIDFile": "",
         "LogConfig": {
           "Type": "",
           "Config": {}
         },
-        "NetworkMode": "assistant-agents",
+        "NetworkMode": "vera-agents",
         "PortBindings": {},
         "RestartPolicy": {
           "Name": "no",
@@ -119,9 +119,9 @@
     }
   },
   "connect": {
-    "url": "/v1.54/networks/assistant-agent-runs/connect",
+    "url": "/v1.54/networks/vera-agent-runs/connect",
     "body": {
-      "Container": "assistant-agent-assistant--lor-9-abc123--egress",
+      "Container": "vera-agent-vera--lor-9-abc123--egress",
       "EndpointConfig": {
         "IPAMConfig": {},
         "Links": null,
@@ -142,7 +142,7 @@
     }
   },
   "agent": {
-    "url": "/v1.54/containers/create?name=assistant-agent-assistant--lor-9-abc123",
+    "url": "/v1.54/containers/create?name=vera-agent-vera--lor-9-abc123",
     "body": {
       "Hostname": "",
       "Domainname": "",
@@ -155,32 +155,32 @@
       "StdinOnce": true,
       "Env": [
         "HOME=/tmp",
-        "ASSISTANT_EGRESS_PROXY=http://run:cccccccccccccccccccccccccccccccccccccccccccccccc@assistant-agent-assistant--lor-9-abc123--egress:3128"
+        "VERA_EGRESS_PROXY=http://run:cccccccccccccccccccccccccccccccccccccccccccccccc@vera-agent-vera--lor-9-abc123--egress:3128"
       ],
       "Cmd": [
         "node",
-        "/opt/assistant/src/agents/agent-entry.mjs",
+        "/opt/vera/src/agents/agent-entry.mjs",
         "/usr/local/bin/node",
-        "/opt/assistant/x.mjs"
+        "/opt/vera/x.mjs"
       ],
-      "Image": "assistant-worker:dev",
+      "Image": "vera-worker:dev",
       "Volumes": {},
-      "WorkingDir": "/srv/assistant/home/.local/state/agent-pickup/research/lor-9",
+      "WorkingDir": "/srv/vera/home/.local/state/agent-pickup/research/lor-9",
       "Entrypoint": null,
       "Labels": {
-        "com.assistant.agent": "true"
+        "com.vera.agent": "true"
       },
       "HostConfig": {
         "Binds": [
-          "/srv/assistant/home/.local/state/agent-pickup/research/lor-9:/srv/assistant/home/.local/state/agent-pickup/research/lor-9",
-          "/srv/assistant/run/sockets/agents:/run/assistant/agent-sockets:ro"
+          "/srv/vera/home/.local/state/agent-pickup/research/lor-9:/srv/vera/home/.local/state/agent-pickup/research/lor-9",
+          "/srv/vera/run/sockets/agents:/run/vera/agent-sockets:ro"
         ],
         "ContainerIDFile": "",
         "LogConfig": {
           "Type": "",
           "Config": {}
         },
-        "NetworkMode": "assistant-agent-runs",
+        "NetworkMode": "vera-agent-runs",
         "PortBindings": {},
         "RestartPolicy": {
           "Name": "no",

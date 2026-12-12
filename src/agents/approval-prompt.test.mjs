@@ -24,8 +24,8 @@ test("a bash.patterns rule, a restricted folder and a critical command say what 
 });
 
 test("an MCP tool's origin row is not its detail, and its arguments are", () => {
-  const mcp = prompt("Allow tool: mcp__assistant_tell_owner\nOrigin: MCP server tool\nArguments:\n{\n  \"text\": \"hi\"\n}", ["Approve", "Approve mcp__assistant_tell_owner for this session", "Deny"]);
-  assert.equal(mcp.tool, "mcp__assistant_tell_owner");
+  const mcp = prompt("Allow tool: mcp__vera_tell_owner\nOrigin: MCP server tool\nArguments:\n{\n  \"text\": \"hi\"\n}", ["Approve", "Approve mcp__vera_tell_owner for this session", "Deny"]);
+  assert.equal(mcp.tool, "mcp__vera_tell_owner");
   assert.equal(mcp.detail, 'Arguments:\n{\n  "text": "hi"\n}');
 });
 

@@ -8,26 +8,26 @@ built from this branch (`docker build --target services` from a `git archive` of
 
 1. `install.sh --version selfmon --head-image <base> --domain proof.example.test --ingress none --features minimal --yes`: exit 0, `doctor` passed. The installer made the first administrator and recorded
    `access.ownerUserId` in the tenant.
-2. `features.selfMonitor: true` in the tenant file and the installer again (it keeps the tenant): `assistant-self-monitor` and `assistant-docker-guard-monitor` started and `doctor` listed both
-   (`unit assistant-self-monitor: pass`, `unit assistant-docker-guard-monitor: pass`).
+2. `features.selfMonitor: true` in the tenant file and the installer again (it keeps the tenant): `vera-self-monitor` and `vera-docker-guard-monitor` started and `doctor` listed both
+   (`unit vera-self-monitor: pass`, `unit vera-docker-guard-monitor: pass`).
 3. The owner's one device: a subscription in the push directory (`<state>/push/subscriptions.json`) whose endpoint is a stand-in push service on `127.0.0.1:9911`. The stand-in decrypts what it receives (RFC 8291,
    with the subscription's own keys) and records the request, so what is shown below is what a phone would be handed, after the product's own signing and encryption (`pushToEveryDevice`, the VAPID key the installer made).
 4. Two minutes of a healthy installation: `state.json` held every part (`docker`, the containers, the way in, the `websearch` server) as `ok`, and the stand-in had received nothing.
-5. `docker stop assistant-websearch` at 09:05:00. The monitor's log: `assistant-websearch: failed once (container is exited)`, then at the second pass
-   `[self-monitor] told the owner: assistant-websearch is not working: container is exited.` The stand-in received, 110 seconds after the stop (09:06:50):
+5. `docker stop vera-websearch` at 09:05:00. The monitor's log: `vera-websearch: failed once (container is exited)`, then at the second pass
+   `[self-monitor] told the owner: vera-websearch is not working: container is exited.` The stand-in received, 110 seconds after the stop (09:06:50):
 
 ```
 POST /push/owner-phone   Urgency: high  TTL: 600  Authorization: vapid t=...
-{"from":"Assistant · installation check","text":"assistant-websearch is not working: container is exited.",
- "path":"/settings?area=features","tag":"health-assistant-websearch"}
+{"from":"Vera · installation check","text":"vera-websearch is not working: container is exited.",
+ "path":"/settings?area=features","tag":"health-vera-websearch"}
 ```
 
-   Two more minutes while it stayed stopped: the log said `assistant-websearch: broken (container is exited)` each pass and the stand-in's count stayed at 1.
-6. `docker start assistant-websearch` at 09:09:06. One passing pass is not a recovery; the second one, 106 seconds after the start (09:10:52), pushed:
+   Two more minutes while it stayed stopped: the log said `vera-websearch: broken (container is exited)` each pass and the stand-in's count stayed at 1.
+6. `docker start vera-websearch` at 09:09:06. One passing pass is not a recovery; the second one, 106 seconds after the start (09:10:52), pushed:
 
 ```
-{"from":"Assistant · installation check","text":"assistant-websearch is working again.",
- "path":"/settings?area=features","tag":"health-assistant-websearch"}
+{"from":"Vera · installation check","text":"vera-websearch is working again.",
+ "path":"/settings?area=features","tag":"health-vera-websearch"}
 ```
 
    (the same tag, so on a phone the recovery replaces the break). The stand-in's count was 2 two minutes later, and `state.json` had the check `ok`, `owes: null`.

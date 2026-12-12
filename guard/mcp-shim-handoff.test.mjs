@@ -62,7 +62,7 @@ async function withShim(t, { flags = [], env = {} }, fn) {
       BROWSER_INITIATOR: "person",
       BROWSER_HANDOFF_URL: `http://127.0.0.1:${dispatch.port}/handoff/studio`,
       BROWSER_HANDOFF_KEY: BEARER,
-      ASSISTANT_IDENTITY_KEY: KEY,
+      VERA_IDENTITY_KEY: KEY,
       BROWSER_USER_ID: "u-1",
       BROWSER_USER_EMAIL: "sam@example.com",
       ...env,
@@ -133,7 +133,7 @@ test("request_handoff and end_handoff ask the dispatch service for the mount's o
     assert.equal(calls[0].msg.params._meta["librechat/toolCallId"], undefined);
     for (const { headers } of dispatch.requests) {
       assert.equal(headers.authorization, `Bearer ${BEARER}`);
-      const who = verifyIdentity(headers["x-assistant-identity"], KEY, { aud: "dispatch" });
+      const who = verifyIdentity(headers["x-vera-identity"], KEY, { aud: "dispatch" });
       assert.deepEqual([who.ok, who.identity?.userId, who.identity?.email], [true, "u-1", "sam@example.com"], "the person the head started this process for, signed for the dispatch service");
     }
     assert.deepEqual(dispatch.requests.map((r) => r.msg.method), ["initialize", "notifications/initialized", "tools/call", "tools/call"], "one session, reused");
@@ -159,7 +159,7 @@ test("a mount that cannot tell whose chat it is, or where to ask, asks nobody", 
       assert.match(textOf(result), /Tell the person and stop/);
       assert.equal(dispatch.requests.length, 0);
     });
-  await refused({ ASSISTANT_IDENTITY_KEY: "" });
+  await refused({ VERA_IDENTITY_KEY: "" });
   await refused({ BROWSER_USER_ID: "{{LIBRECHAT_USER_ID}}" });
   await refused({ BROWSER_HANDOFF_URL: "" });
 });
@@ -169,7 +169,7 @@ test("the browser server the shim spawns never receives the handoff address, bea
   for (const flags of [["--handoff-tools"], []]) {
     await withShim(t, { flags, env: { BROWSER_TOKEN: "browser-bearer", BROWSER_GATE_KEY: "gate-key" } }, async ({ ask }) => {
       const seen = JSON.parse(textOf(await ask(2, "tools/call", { name: "dump_env", arguments: {} })));
-      for (const name of ["BROWSER_HANDOFF_URL", "BROWSER_HANDOFF_KEY", "ASSISTANT_IDENTITY_KEY", "BROWSER_USER_ID", "BROWSER_USER_EMAIL"]) assert.equal(name in seen, false, `${name} reached the child (flags: ${flags.join(" ") || "none"})`);
+      for (const name of ["BROWSER_HANDOFF_URL", "BROWSER_HANDOFF_KEY", "VERA_IDENTITY_KEY", "BROWSER_USER_ID", "BROWSER_USER_EMAIL"]) assert.equal(name in seen, false, `${name} reached the child (flags: ${flags.join(" ") || "none"})`);
       assert.equal(JSON.stringify(seen).includes(KEY) || JSON.stringify(seen).includes(BEARER), false, "no value either, under any name");
       assert.deepEqual([seen.BROWSER_TOKEN, seen.BROWSER_GATE_KEY, seen.BROWSER_INITIATOR], ["browser-bearer", "gate-key", "person"], "what the child does need is still there");
     });

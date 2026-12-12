@@ -81,7 +81,7 @@ const loginForm = (extra = "", method = "post", action = "/submit") => `<form me
 async function boot(t, { shimEnv = {} } = {}) {
   const procs = [];
   const out = { shim: "", shimOut: "", chrome: "" };
-  const root = mkdtempSync(join(tmpdir(), "assistant-secret-real-"));
+  const root = mkdtempSync(join(tmpdir(), "vera-secret-real-"));
   const home = join(root, "home");
   let portalGot = null;
   let escPort = 0;
@@ -181,7 +181,7 @@ async function boot(t, { shimEnv = {} } = {}) {
     script: join(HERE, "server.mjs"),
     portEnv: "ESCALATION_PORT",
     env: {
-      BROWSER_GATE_KEY_FILE: keyFile, ASSISTANT_IDENTITY_KEY_FILE: idKeyFile, HOME: home, ASSISTANT_TENANT_DIR: join(home, "tenant"), ASSISTANT_CLIENTS_DIR: join(home, "clients"),
+      BROWSER_GATE_KEY_FILE: keyFile, VERA_IDENTITY_KEY_FILE: idKeyFile, HOME: home, VERA_TENANT_DIR: join(home, "tenant"), VERA_CLIENTS_DIR: join(home, "clients"),
       BROWSER_DECISION_LOG: join(home, "decisions.jsonl"), SECRET_ALLOW_LOOPBACK: "1", SECRET_MAX_ASKS: "50",
     },
   });
@@ -572,7 +572,7 @@ test("a session where the model ran script: it cannot ask, however it arranges i
 test("a hold that comes due clears the password it filled, and a shim that dies leaves nothing for the next one to read", { skip: SKIP, timeout: 280_000 }, async (t) => {
   const s = await boot(t, { shimEnv: { BROWSER_SECRET_HOLD_MS: "4000" } });
   const valueOn = (path) => s.rawEval(`${s.portalUrl}${path}`, "(document.getElementById('pw') || {}).value");
-  const records = (path) => s.rawEval(`${s.portalUrl}${path}`, "Object.getOwnPropertySymbols(window).filter((x) => (Symbol.keyFor(x) || '').startsWith('assistant.secret.')).length");
+  const records = (path) => s.rawEval(`${s.portalUrl}${path}`, "Object.getOwnPropertySymbols(window).filter((x) => (Symbol.keyFor(x) || '').startsWith('vera.secret.')).length");
 
   // (a) A login that was never submitted: the value sits in the field while the hold lasts, and when it is due the shim
   // clears the field before it lets go. No clock alone releases anything.

@@ -1,7 +1,7 @@
 # Google wizard proof: a Docker-in-Docker server, 2026-11-02 (LOR-800)
 
 The proof ran in a throwaway `docker:dind` container (no bind mount, memory off: no Hindsight, no browser harness), under the box's Docker-in-Docker lock:
-`deploy/install/google-proof.sh --head-image assistant-librechat:v0.8.8-product.202611020411.776f396 --log ~/.cache/renders/lor-800/google-proof.log`.
+`deploy/install/google-proof.sh --head-image vera-librechat:v0.8.8-product.202611020411.776f396 --log ~/.cache/renders/lor-800/google-proof.log`.
 The services image was built from this branch (`docker build --target services`); the head is a base image of main (the proof does not exercise the fork's new wizard); the Google Workspace
 image is the one `compose.yml` pins (`ghcr.io/taylorwilsdon/google_workspace_mcp:1.28.0@sha256:56f120ec...`), streamed in from this machine's store, not pulled: the dind held that exact
 reference after the stream. `install.sh` ran on the compose profile (`harness: container`), trimmed to the dispatch and Settings services, with one Google account added the old way. The excerpts
@@ -13,9 +13,9 @@ image or temporary directory of this run is left"). The full log is `~/.cache/re
 | Claim | Where |
 | --- | --- |
 | a person who holds `connectors.add_supported` only is refused the client upload, the sign-in and the addition (403 naming `credentials.write`); one who holds `connectors.add_custom` and `credentials.write` is refused the same three (403 naming `connectors.add_supported`); the audit trail records six refusals, no revision moved, no file was made, and the stand-in for Google saw nothing | 2 |
-| the wizard's run, as a person who holds `connectors.add_supported`, `credentials.write` and `browsers.add`, with no hand edit of the tenant file: the state (`nextPort` 8772, the first account ready), the catalog entry (no `url`, no `host`, `hosted`, `added: []` until it is added), the refusals of the client file (`not_json`, `not_desktop`, `no_client`, `bad_server`, `exists`), the client file sealed by the vault, the change exactly as the contract builds it, the job to `done`, the container recreated (its id and its `com.assistant.gws-accounts` label moved), both accounts healthy and pinned from their first start, `added: ["gws-work"]` | 3 |
+| the wizard's run, as a person who holds `connectors.add_supported`, `credentials.write` and `browsers.add`, with no hand edit of the tenant file: the state (`nextPort` 8772, the first account ready), the catalog entry (no `url`, no `host`, `hosted`, `added: []` until it is added), the refusals of the client file (`not_json`, `not_desktop`, `no_client`, `bad_server`, `exists`), the client file sealed by the vault, the change exactly as the contract builds it, the job to `done`, the container recreated (its id and its `com.vera.gws-accounts` label moved), both accounts healthy and pinned from their first start, `added: ["gws-work"]` | 3 |
 | the sign-in: the link is at `accounts.google.com` and names the client id of the uploaded file (so the vault's file reached the container opened), PKCE S256, the pinned address as `login_hint`; the proof's driver acts as the person's browser (opens the link at the stand-in, reads the 302 to `http://localhost:8772/oauth2callback?...`, pastes it) and the flow ends `signed-in` as the pinned address; the stand-in saw the code exchange with the id and secret of the uploaded file and a valid S256 verifier | 3 |
-| `list_calendars` through the head's check route as the person (`connected`, 87 tools, the call ok, a tool that sends refused with 400), the same straight at the account's port (the stand-in's calendars come back, and the stand-in saw the call with the account's own token), `tools/list` on both accounts, `assistant doctor` exit 0 with a passing `tools/list` row for each hosted server | 4 |
+| `list_calendars` through the head's check route as the person (`connected`, 87 tools, the call ok, a tool that sends refused with 400), the same straight at the account's port (the stand-in's calendars come back, and the stand-in saw the call with the account's own token), `tools/list` on both accounts, `veractl doctor` exit 0 with a passing `tools/list` row for each hosted server | 4 |
 | the first account still has its own pin: a call on its port for the new address is refused by the guard, naming the new account's server ("call gws-work instead, which already holds that account") | 4 |
 | a second sign-in for the same account while another is open is refused for another person (409 `flow_busy`, and 404 on the other person's flow for reading, cancelling and pasting); the wrong account fails `wrong_account`; a refused consent is `denied`; seven addresses that are not the flow's are `bad_address` (soft: the flow keeps waiting) and neither the stand-in nor the container saw anything | 5 |
 | the first account signs in as itself, both are checked through the head, and each guard refuses the other's address naming the other's server | 5 |
@@ -69,8 +69,8 @@ GET /v1/google-accounts -> 200 {"enabled":true,"nextPort":8772,"taken":["websear
 GET /v1/connectors/catalog -> google-workspace: url null, host null, auth.kind hosted, ports 8771 to 8779, 7 APIs, 7 steps of words, check list_calendars, added []
 PUT /v1/google-accounts/client: not JSON -> 422 not_json; a Web client -> 422 not_desktop; no secret -> 422 no_client; "Not A Name" -> 422 bad_server; gws-main -> 409 exists
 PUT /v1/google-accounts/client {server: gws-work, file: <the JSON>} -> 200 {"saved":true,"clientFile":"google-client-gws-work.secret"}
-  the file under the credentials root: 266 bytes, begins "assistant-vault:v1:", mode 600, holds the secret: false, holds the client id: false
-the gws-accounts container before: e3a30892731f, healthy, label com.assistant.gws-accounts=242264b43152b1d6
+  the file under the credentials root: 266 bytes, begins "vera-vault:v1:", mode 600, holds the secret: false, holds the client id: false
+the gws-accounts container before: e3a30892731f, healthy, label com.vera.gws-accounts=242264b43152b1d6
 POST /v1/changes -> 200, restart class render, job ...: done; steps: apply:render (no doctor) ok, units (+0 -0) ok, apply:doctor ok
 the gws-accounts container after: 7fd8ea8c61ea, healthy, label 1890a17aafdf8e6f
 gws-accounts: gws-work listening on 127.0.0.1:8772 / gws-guard: pinned gws-work to work@example.test / gws-guard: pinned gws-main to main@example.test
@@ -102,7 +102,7 @@ gws-work list_calendars {} -> Successfully listed 2 calendars for work@example.t
 gws-main list_calendars {user_google_email: work@example.test} -> isError true: gws-main is pinned to the Google account main@example.test and cannot act as work@example.test; call gws-work instead, which already holds that account.
 doctor| server gws-main: pass (answers tools/list, 87 tools (a call needs the account's own sign-in, which doctor does not make))
 doctor| server gws-work: pass (answers tools/list, 87 tools (...))
-doctor| unit assistant-gws-accounts: pass
+doctor| unit vera-gws-accounts: pass
 ```
 
 ## 4. The cases that must fail (5)
@@ -131,12 +131,12 @@ three refresh tokens). The sweep read 69 files and has a positive control (a fil
 
 ```
 docker inspect of 11 containers: Path, Args, Cmd, Entrypoint, labels and binds: 0; Env of the containers other than the stand-in's: 0
-  the Google accounts' container: its Env holds no client id or secret; its label com.assistant.gws-accounts is a hash
-docker logs of 10 containers, the stand-in's excepted (assistant-gws-accounts: none; assistant-librechat: none; assistant-settings: none): 0
+  the Google accounts' container: its Env holds no client id or secret; its label com.vera.gws-accounts is a hash
+docker logs of 10 containers, the stand-in's excepted (vera-gws-accounts: none; vera-librechat: none; vera-settings: none): 0
   lines of the redirect hand-over (`GET /oauth2callback?...`) in the Google accounts' log: 0 (uvicorn's access log is off: FASTMCP_LOG_LEVEL=WARNING in compose.yml)
   3 states of which the first 8 characters are logged by the server itself ("Auth flow started ... State: <8 characters>"): not the state
 the audit trail (27 entries, google-account.client/list/sign-in.start/sign-in.end): 0; the 1 job record: 0; git log -p --all of the tenant repository (4 commits): 0; tenant.yaml: 0
-the vault's file for the wizard's client (266 bytes, begins "assistant-vault:v1:", mode 600): 0 (sealed)
+the vault's file for the wizard's client (266 bytes, begins "vera-vault:v1:", mode 600): 0 (sealed)
 answers of the routes, per phase (the link of a flow, which carries Google's own state, taken out): 0 in each of the four phases that call routes
 ```
 
@@ -167,12 +167,12 @@ Where a secret IS, by design:
 ## What the runs found
 
 - **The Google accounts' container logged the authorization code and the state** (found by running the real flow against the stand-in before the evidence phase existed): uvicorn's access log prints the
-  redirect hand-over, `INFO: 127.0.0.1:... - "GET /oauth2callback?state=<state>&code=4%2F0A<code>&scope=... HTTP/1.1" 200 OK`, in `docker logs assistant-gws-accounts`. Setting
+  redirect hand-over, `INFO: 127.0.0.1:... - "GET /oauth2callback?state=<state>&code=4%2F0A<code>&scope=... HTTP/1.1" 200 OK`, in `docker logs vera-gws-accounts`. Setting
   `FASTMCP_LOG_LEVEL=WARNING` (FastMCP hands it to uvicorn; the workspace server's own lines follow `WORKSPACE_MCP_LOG_LEVEL` and are unchanged) removes those lines. It is now in `compose.yml`, and the
   evidence phase counts the request lines of the hand-over in that log (0).
 - **The docker guard refuses a bind source outside the install's own directories.** The proof's CA bundle was first mounted from the dind's `/root`; the job's `up` failed with `docker-guard: mount source
   /root/proof/ca is outside the install's own directories`, and the change stayed saved with a failed job. The proof's own; the guard is right.
-- **The first start of the Google server takes one to two minutes on a loaded box.** `assistant up` ran `doctor` while the recreated container was still `unhealthy` (its healthcheck refused
+- **The first start of the Google server takes one to two minutes on a loaded box.** `veractl up` ran `doctor` while the recreated container was still `unhealthy` (its healthcheck refused
   connections until both processes finished importing) and exited 1. The proof now recreates the one container with `docker compose up -d gws-accounts` and waits for it to be healthy, and the wizard
   phase waits up to eight minutes for the recreated container. A wizard that polls `GET /v1/google-accounts` sees `ready: false` for that time, which is what `ready` is for.
 - **A person who holds `connectors.add_supported` and `credentials.write` cannot record the check of the account added by hand.** `POST /api/tenant/connectors/gws-main/check` as that person is
@@ -186,7 +186,7 @@ Where a secret IS, by design:
   one for `gws-work`, and the guard of `gws-main` is pid 49 or 51 where the first start would be pid 8 (also in the earlier run that ended in the evidence phase); both accounts were healthy and answering
   by the time the proof asked. The supervisor restarts a child that exits, and the proof's log filter showed only the `listening` and `pinned` lines, not the exit lines. Two accounts idle in the same
   image, run standalone with `--memory 1g`, took 231 MiB, started once and were not restarted, so a memory limit does not explain it at two accounts [INFERENCE: a port still held by the process of the
-  container the job replaced is the other candidate]. The next run should print `docker logs assistant-gws-accounts` lines that match `exited with|Startup aborted|starting it again` after the recreate.
+  container the job replaced is the other candidate]. The next run should print `docker logs vera-gws-accounts` lines that match `exited with|Startup aborted|starting it again` after the recreate.
 - **The container's memory limit is 1 GiB and the catalog allows nine accounts.** An idle account process is about 124 MiB (measured: two idle processes, 231 MiB for the container); nine would be about
   1.1 GiB before any tool runs [INFERENCE from the two-account measurement].
 - **The machine's disk filled during one attempt** (`ENOSPC` creating the proof's own stage directory: the box was at 99% with other agents' builds on it). The proof re-ran after the box's docker

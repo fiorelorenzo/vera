@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Measures every provider's limit windows on a timer, logs the verdict and tells the administrators once per window when one gets
-// close. Never touches `assistant-librechat` (or any other container): it used to pause/resume it when the shared
+// close. Never touches `vera-librechat` (or any other container): it used to pause/resume it when the shared
 // window got close to the wall, but the owner's call on 2026-09-22 (LOR-440) is that the
-// assistant must never go offline for real users as a side effect of coding-agent usage on the
-// same subscription. If you are reading this because the assistant "should" pause again: it is
+// Vera must never go offline for real users as a side effect of coding-agent usage on the
+// same subscription. If you are reading this because Vera "should" pause again: it is
 // a deliberate removal, not an oversight, ask before wiring it back. An alert is a notification, never a limit.
 //
 // This file is the policy over what the readers return (compare against a ceiling, log), plus writing this box's own log of every run. A reading that
@@ -34,7 +34,7 @@ import { alertsOf, budgetReadings, budgetWindow, peopleOf, planAlerts, recipient
 // The state dir is read fresh on every call, not cached at import, so a test can
 // override it (`XDG_STATE_HOME`) without having to reimport this module.
 function stateDir() {
-  return process.env.XDG_STATE_HOME ? join(process.env.XDG_STATE_HOME, "assistant-budget") : join(homedir(), ".local", "state", "assistant-budget");
+  return process.env.XDG_STATE_HOME ? join(process.env.XDG_STATE_HOME, "vera-budget") : join(homedir(), ".local", "state", "vera-budget");
 }
 
 function log(line) {
@@ -68,8 +68,8 @@ function loadServedTenant() {
   }
 }
 
-/** The directory the head mounts to read what the host leaves it (`ASSISTANT_PUSH_STATE`, as the push sender resolves it). */
-const headDir = (tenant) => process.env.ASSISTANT_PUSH_STATE ?? join(defaultStateDir(tenant.id ?? servedTenantId()), "push");
+/** The directory the head mounts to read what the host leaves it (`VERA_PUSH_STATE`, as the push sender resolves it). */
+const headDir = (tenant) => process.env.VERA_PUSH_STATE ?? join(defaultStateDir(tenant.id ?? servedTenantId()), "push");
 
 /**
  * Every account of the subscription proxy (the people's own Claude and ChatGPT plans) as one reading each, owner and all. The proxy asks the

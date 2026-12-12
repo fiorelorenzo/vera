@@ -1,7 +1,7 @@
 [
   {
     "method": "POST",
-    "url": "/v1.54/containers/create?name=assistant-agent-assistant--lor-9-abc123",
+    "url": "/v1.54/containers/create?name=vera-agent-vera--lor-9-abc123",
     "body": {
       "Hostname": "",
       "Domainname": "",
@@ -19,36 +19,36 @@
       ],
       "Cmd": [
         "node",
-        "/opt/assistant/src/agents/agent-entry.mjs",
+        "/opt/vera/src/agents/agent-entry.mjs",
         "/usr/local/bin/node",
-        "/opt/assistant/x.mjs"
+        "/opt/vera/x.mjs"
       ],
-      "Image": "assistant-worker:dev",
+      "Image": "vera-worker:dev",
       "Volumes": {},
-      "WorkingDir": "/srv/assistant/home/.local/state/agent-pickup/worktrees/repo/lor-9",
+      "WorkingDir": "/srv/vera/home/.local/state/agent-pickup/worktrees/repo/lor-9",
       "Entrypoint": null,
       "Labels": {
-        "com.assistant.agent": "true"
+        "com.vera.agent": "true"
       },
       "HostConfig": {
         "Binds": [
-          "/srv/assistant/home/projects/repo/.git/info:/srv/assistant/home/projects/repo/.git/info:ro",
-          "/srv/assistant/home/projects/repo/.git/worktrees/lor-9/commondir:/srv/assistant/home/projects/repo/.git/worktrees/lor-9/commondir:ro",
-          "/srv/assistant/home/.local/state/agent-pickup/worktrees/repo/lor-9/.git:/srv/assistant/home/.local/state/agent-pickup/worktrees/repo/lor-9/.git:ro",
-          "/srv/assistant/run/sockets/agents:/run/assistant/agent-sockets:ro",
-          "/srv/assistant/home/projects/repo/.git:/srv/assistant/home/projects/repo/.git",
-          "/srv/assistant/home/projects/repo/.git/worktrees/lor-9:/srv/assistant/home/projects/repo/.git/worktrees/lor-9",
-          "/srv/assistant/home/projects/repo/.git/hooks:/srv/assistant/home/projects/repo/.git/hooks:ro",
-          "/srv/assistant/home/projects/repo/.git/worktrees/lor-9/gitdir:/srv/assistant/home/projects/repo/.git/worktrees/lor-9/gitdir:ro",
-          "/srv/assistant/home/.local/state/agent-pickup/worktrees/repo/lor-9:/srv/assistant/home/.local/state/agent-pickup/worktrees/repo/lor-9",
-          "/srv/assistant/home/projects/repo/.git/config:/srv/assistant/home/projects/repo/.git/config:ro"
+          "/srv/vera/home/projects/repo/.git/info:/srv/vera/home/projects/repo/.git/info:ro",
+          "/srv/vera/home/projects/repo/.git/worktrees/lor-9/commondir:/srv/vera/home/projects/repo/.git/worktrees/lor-9/commondir:ro",
+          "/srv/vera/home/.local/state/agent-pickup/worktrees/repo/lor-9/.git:/srv/vera/home/.local/state/agent-pickup/worktrees/repo/lor-9/.git:ro",
+          "/srv/vera/run/sockets/agents:/run/vera/agent-sockets:ro",
+          "/srv/vera/home/projects/repo/.git:/srv/vera/home/projects/repo/.git",
+          "/srv/vera/home/projects/repo/.git/worktrees/lor-9:/srv/vera/home/projects/repo/.git/worktrees/lor-9",
+          "/srv/vera/home/projects/repo/.git/hooks:/srv/vera/home/projects/repo/.git/hooks:ro",
+          "/srv/vera/home/projects/repo/.git/worktrees/lor-9/gitdir:/srv/vera/home/projects/repo/.git/worktrees/lor-9/gitdir:ro",
+          "/srv/vera/home/.local/state/agent-pickup/worktrees/repo/lor-9:/srv/vera/home/.local/state/agent-pickup/worktrees/repo/lor-9",
+          "/srv/vera/home/projects/repo/.git/config:/srv/vera/home/projects/repo/.git/config:ro"
         ],
         "ContainerIDFile": "",
         "LogConfig": {
           "Type": "",
           "Config": {}
         },
-        "NetworkMode": "assistant-agents",
+        "NetworkMode": "vera-agents",
         "PortBindings": {},
         "RestartPolicy": {
           "Name": "no",
@@ -131,7 +131,7 @@
   },
   {
     "method": "POST",
-    "url": "/v1.54/containers/create?name=assistant-agent-assistant--lor-9-abc123",
+    "url": "/v1.54/containers/create?name=vera-agent-vera--lor-9-abc123",
     "body": {
       "Hostname": "",
       "Domainname": "",
@@ -149,12 +149,12 @@
       ],
       "Cmd": [
         "node",
-        "/opt/assistant/src/agents/agent-entry.mjs",
+        "/opt/vera/src/agents/agent-entry.mjs",
         "sh",
         "-c",
         "mkdir -p \"$HOME/.omp/agent\" && while [ \"$1\" != -- ]; do ln -sf \"$1\" \"$HOME/.omp/agent/$(basename \"$1\")\"; shift; done && shift && exec omp \"$@\"",
         "omp-link",
-        "/srv/assistant/home/.cache/tmp/dispatch-lor-9.omp-agent/mcp.json",
+        "/srv/vera/home/.cache/tmp/dispatch-lor-9.omp-agent/mcp.json",
         "--",
         "--mode",
         "rpc",
@@ -164,41 +164,41 @@
         "--approval-mode",
         "yolo",
         "--trusted-extension",
-        "/srv/assistant/home/.cache/tmp/dispatch-lor-9.omp-gate.mjs",
+        "/srv/vera/home/.cache/tmp/dispatch-lor-9.omp-gate.mjs",
         "--config",
-        "/srv/assistant/home/.cache/tmp/dispatch-lor-9.omp-settings.yml",
+        "/srv/vera/home/.cache/tmp/dispatch-lor-9.omp-settings.yml",
         "--config",
-        "/srv/assistant/home/.cache/tmp/dispatch-lor-9.omp-agent/config.yml"
+        "/srv/vera/home/.cache/tmp/dispatch-lor-9.omp-agent/config.yml"
       ],
-      "Image": "assistant-worker:dev",
+      "Image": "vera-worker:dev",
       "Volumes": {},
-      "WorkingDir": "/srv/assistant/home/.local/state/agent-pickup/worktrees/repo/lor-9",
+      "WorkingDir": "/srv/vera/home/.local/state/agent-pickup/worktrees/repo/lor-9",
       "Entrypoint": null,
       "Labels": {
-        "com.assistant.agent": "true"
+        "com.vera.agent": "true"
       },
       "HostConfig": {
         "Binds": [
-          "/srv/assistant/run/sockets/agents:/run/assistant/agent-sockets:ro",
-          "/srv/assistant/home/projects/repo/.git:/srv/assistant/home/projects/repo/.git",
-          "/srv/assistant/home/projects/repo/.git/worktrees/lor-9:/srv/assistant/home/projects/repo/.git/worktrees/lor-9",
-          "/srv/assistant/home/projects/repo/.git/hooks:/srv/assistant/home/projects/repo/.git/hooks:ro",
-          "/srv/assistant/home/projects/repo/.git/info:/srv/assistant/home/projects/repo/.git/info:ro",
-          "/srv/assistant/home/.local/state/agent-pickup/worktrees/repo/lor-9:/srv/assistant/home/.local/state/agent-pickup/worktrees/repo/lor-9",
-          "/srv/assistant/home/projects/repo/.git/config:/srv/assistant/home/projects/repo/.git/config:ro",
-          "/srv/assistant/home/projects/repo/.git/worktrees/lor-9/gitdir:/srv/assistant/home/projects/repo/.git/worktrees/lor-9/gitdir:ro",
-          "/srv/assistant/home/projects/repo/.git/worktrees/lor-9/commondir:/srv/assistant/home/projects/repo/.git/worktrees/lor-9/commondir:ro",
-          "/srv/assistant/home/.local/state/agent-pickup/worktrees/repo/lor-9/.git:/srv/assistant/home/.local/state/agent-pickup/worktrees/repo/lor-9/.git:ro",
-          "/srv/assistant/home/.cache/tmp/dispatch-lor-9.omp-settings.yml:/srv/assistant/home/.cache/tmp/dispatch-lor-9.omp-settings.yml:ro",
-          "/srv/assistant/home/.cache/tmp/dispatch-lor-9.omp-agent:/srv/assistant/home/.cache/tmp/dispatch-lor-9.omp-agent:ro",
-          "/srv/assistant/home/.cache/tmp/dispatch-lor-9.omp-gate.mjs:/srv/assistant/home/.cache/tmp/dispatch-lor-9.omp-gate.mjs:ro"
+          "/srv/vera/run/sockets/agents:/run/vera/agent-sockets:ro",
+          "/srv/vera/home/projects/repo/.git:/srv/vera/home/projects/repo/.git",
+          "/srv/vera/home/projects/repo/.git/worktrees/lor-9:/srv/vera/home/projects/repo/.git/worktrees/lor-9",
+          "/srv/vera/home/projects/repo/.git/hooks:/srv/vera/home/projects/repo/.git/hooks:ro",
+          "/srv/vera/home/projects/repo/.git/info:/srv/vera/home/projects/repo/.git/info:ro",
+          "/srv/vera/home/.local/state/agent-pickup/worktrees/repo/lor-9:/srv/vera/home/.local/state/agent-pickup/worktrees/repo/lor-9",
+          "/srv/vera/home/projects/repo/.git/config:/srv/vera/home/projects/repo/.git/config:ro",
+          "/srv/vera/home/projects/repo/.git/worktrees/lor-9/gitdir:/srv/vera/home/projects/repo/.git/worktrees/lor-9/gitdir:ro",
+          "/srv/vera/home/projects/repo/.git/worktrees/lor-9/commondir:/srv/vera/home/projects/repo/.git/worktrees/lor-9/commondir:ro",
+          "/srv/vera/home/.local/state/agent-pickup/worktrees/repo/lor-9/.git:/srv/vera/home/.local/state/agent-pickup/worktrees/repo/lor-9/.git:ro",
+          "/srv/vera/home/.cache/tmp/dispatch-lor-9.omp-settings.yml:/srv/vera/home/.cache/tmp/dispatch-lor-9.omp-settings.yml:ro",
+          "/srv/vera/home/.cache/tmp/dispatch-lor-9.omp-agent:/srv/vera/home/.cache/tmp/dispatch-lor-9.omp-agent:ro",
+          "/srv/vera/home/.cache/tmp/dispatch-lor-9.omp-gate.mjs:/srv/vera/home/.cache/tmp/dispatch-lor-9.omp-gate.mjs:ro"
         ],
         "ContainerIDFile": "",
         "LogConfig": {
           "Type": "",
           "Config": {}
         },
-        "NetworkMode": "assistant-agents",
+        "NetworkMode": "vera-agents",
         "PortBindings": {},
         "RestartPolicy": {
           "Name": "no",
@@ -281,7 +281,7 @@
   },
   {
     "method": "POST",
-    "url": "/v1.54/containers/create?name=assistant-agent-assistant--lor-9-abc123",
+    "url": "/v1.54/containers/create?name=vera-agent-vera--lor-9-abc123",
     "body": {
       "Hostname": "",
       "Domainname": "",
@@ -299,12 +299,12 @@
       ],
       "Cmd": [
         "node",
-        "/opt/assistant/src/agents/agent-entry.mjs",
+        "/opt/vera/src/agents/agent-entry.mjs",
         "sh",
         "-c",
         "mkdir -p \"$HOME/.omp/agent\" && while [ \"$1\" != -- ]; do ln -sf \"$1\" \"$HOME/.omp/agent/$(basename \"$1\")\"; shift; done && shift && exec omp \"$@\"",
         "omp-link",
-        "/srv/assistant/home/.cache/tmp/dispatch-lor-9.omp-agent/mcp.json",
+        "/srv/vera/home/.cache/tmp/dispatch-lor-9.omp-agent/mcp.json",
         "--",
         "--mode",
         "rpc",
@@ -314,39 +314,39 @@
         "--approval-mode",
         "yolo",
         "--trusted-extension",
-        "/srv/assistant/home/.cache/tmp/dispatch-lor-9.omp-gate.mjs",
+        "/srv/vera/home/.cache/tmp/dispatch-lor-9.omp-gate.mjs",
         "--config",
-        "/srv/assistant/home/.cache/tmp/dispatch-lor-9.omp-settings.yml"
+        "/srv/vera/home/.cache/tmp/dispatch-lor-9.omp-settings.yml"
       ],
-      "Image": "assistant-worker:dev",
+      "Image": "vera-worker:dev",
       "Volumes": {},
-      "WorkingDir": "/srv/assistant/home/.local/state/agent-pickup/worktrees/repo/lor-9",
+      "WorkingDir": "/srv/vera/home/.local/state/agent-pickup/worktrees/repo/lor-9",
       "Entrypoint": null,
       "Labels": {
-        "com.assistant.agent": "true"
+        "com.vera.agent": "true"
       },
       "HostConfig": {
         "Binds": [
-          "/srv/assistant/home/.local/state/agent-pickup/worktrees/repo/lor-9:/srv/assistant/home/.local/state/agent-pickup/worktrees/repo/lor-9",
-          "/srv/assistant/home/projects/repo/.git:/srv/assistant/home/projects/repo/.git",
-          "/srv/assistant/home/projects/repo/.git/config:/srv/assistant/home/projects/repo/.git/config:ro",
-          "/srv/assistant/home/projects/repo/.git/worktrees/lor-9/commondir:/srv/assistant/home/projects/repo/.git/worktrees/lor-9/commondir:ro",
-          "/srv/assistant/home/.cache/tmp/dispatch-lor-9.omp-settings.yml:/srv/assistant/home/.cache/tmp/dispatch-lor-9.omp-settings.yml:ro",
-          "/srv/assistant/run/sockets/agents:/run/assistant/agent-sockets:ro",
-          "/srv/assistant/home/projects/repo/.git/worktrees/lor-9:/srv/assistant/home/projects/repo/.git/worktrees/lor-9",
-          "/srv/assistant/home/projects/repo/.git/hooks:/srv/assistant/home/projects/repo/.git/hooks:ro",
-          "/srv/assistant/home/projects/repo/.git/info:/srv/assistant/home/projects/repo/.git/info:ro",
-          "/srv/assistant/home/projects/repo/.git/worktrees/lor-9/gitdir:/srv/assistant/home/projects/repo/.git/worktrees/lor-9/gitdir:ro",
-          "/srv/assistant/home/.local/state/agent-pickup/worktrees/repo/lor-9/.git:/srv/assistant/home/.local/state/agent-pickup/worktrees/repo/lor-9/.git:ro",
-          "/srv/assistant/home/.cache/tmp/dispatch-lor-9.omp-gate.mjs:/srv/assistant/home/.cache/tmp/dispatch-lor-9.omp-gate.mjs:ro",
-          "/srv/assistant/home/.cache/tmp/dispatch-lor-9.omp-agent:/srv/assistant/home/.cache/tmp/dispatch-lor-9.omp-agent:ro"
+          "/srv/vera/home/.local/state/agent-pickup/worktrees/repo/lor-9:/srv/vera/home/.local/state/agent-pickup/worktrees/repo/lor-9",
+          "/srv/vera/home/projects/repo/.git:/srv/vera/home/projects/repo/.git",
+          "/srv/vera/home/projects/repo/.git/config:/srv/vera/home/projects/repo/.git/config:ro",
+          "/srv/vera/home/projects/repo/.git/worktrees/lor-9/commondir:/srv/vera/home/projects/repo/.git/worktrees/lor-9/commondir:ro",
+          "/srv/vera/home/.cache/tmp/dispatch-lor-9.omp-settings.yml:/srv/vera/home/.cache/tmp/dispatch-lor-9.omp-settings.yml:ro",
+          "/srv/vera/run/sockets/agents:/run/vera/agent-sockets:ro",
+          "/srv/vera/home/projects/repo/.git/worktrees/lor-9:/srv/vera/home/projects/repo/.git/worktrees/lor-9",
+          "/srv/vera/home/projects/repo/.git/hooks:/srv/vera/home/projects/repo/.git/hooks:ro",
+          "/srv/vera/home/projects/repo/.git/info:/srv/vera/home/projects/repo/.git/info:ro",
+          "/srv/vera/home/projects/repo/.git/worktrees/lor-9/gitdir:/srv/vera/home/projects/repo/.git/worktrees/lor-9/gitdir:ro",
+          "/srv/vera/home/.local/state/agent-pickup/worktrees/repo/lor-9/.git:/srv/vera/home/.local/state/agent-pickup/worktrees/repo/lor-9/.git:ro",
+          "/srv/vera/home/.cache/tmp/dispatch-lor-9.omp-gate.mjs:/srv/vera/home/.cache/tmp/dispatch-lor-9.omp-gate.mjs:ro",
+          "/srv/vera/home/.cache/tmp/dispatch-lor-9.omp-agent:/srv/vera/home/.cache/tmp/dispatch-lor-9.omp-agent:ro"
         ],
         "ContainerIDFile": "",
         "LogConfig": {
           "Type": "",
           "Config": {}
         },
-        "NetworkMode": "assistant-agents",
+        "NetworkMode": "vera-agents",
         "PortBindings": {},
         "RestartPolicy": {
           "Name": "no",
@@ -429,7 +429,7 @@
   },
   {
     "method": "POST",
-    "url": "/v1.54/containers/create?name=assistant-agent-assistant--res-1-abc123",
+    "url": "/v1.54/containers/create?name=vera-agent-vera--res-1-abc123",
     "body": {
       "Hostname": "",
       "Domainname": "",
@@ -447,12 +447,12 @@
       ],
       "Cmd": [
         "node",
-        "/opt/assistant/src/agents/agent-entry.mjs",
+        "/opt/vera/src/agents/agent-entry.mjs",
         "sh",
         "-c",
         "mkdir -p \"$HOME/.omp/agent\" && while [ \"$1\" != -- ]; do ln -sf \"$1\" \"$HOME/.omp/agent/$(basename \"$1\")\"; shift; done && shift && exec omp \"$@\"",
         "omp-link",
-        "/srv/assistant/home/.cache/tmp/dispatch-res-1.omp-agent/mcp.json",
+        "/srv/vera/home/.cache/tmp/dispatch-res-1.omp-agent/mcp.json",
         "--",
         "--mode",
         "rpc",
@@ -462,31 +462,31 @@
         "--approval-mode",
         "yolo",
         "--trusted-extension",
-        "/srv/assistant/home/.cache/tmp/dispatch-res-1.omp-gate.mjs",
+        "/srv/vera/home/.cache/tmp/dispatch-res-1.omp-gate.mjs",
         "--config",
-        "/srv/assistant/home/.cache/tmp/dispatch-res-1.omp-settings.yml"
+        "/srv/vera/home/.cache/tmp/dispatch-res-1.omp-settings.yml"
       ],
-      "Image": "assistant-worker:dev",
+      "Image": "vera-worker:dev",
       "Volumes": {},
-      "WorkingDir": "/srv/assistant/home/.local/state/agent-pickup/research/res-1",
+      "WorkingDir": "/srv/vera/home/.local/state/agent-pickup/research/res-1",
       "Entrypoint": null,
       "Labels": {
-        "com.assistant.agent": "true"
+        "com.vera.agent": "true"
       },
       "HostConfig": {
         "Binds": [
-          "/srv/assistant/home/.local/state/agent-pickup/research/res-1:/srv/assistant/home/.local/state/agent-pickup/research/res-1",
-          "/srv/assistant/home/.cache/tmp/dispatch-res-1.omp-settings.yml:/srv/assistant/home/.cache/tmp/dispatch-res-1.omp-settings.yml:ro",
-          "/srv/assistant/run/sockets/agents:/run/assistant/agent-sockets:ro",
-          "/srv/assistant/home/.cache/tmp/dispatch-res-1.omp-gate.mjs:/srv/assistant/home/.cache/tmp/dispatch-res-1.omp-gate.mjs:ro",
-          "/srv/assistant/home/.cache/tmp/dispatch-res-1.omp-agent:/srv/assistant/home/.cache/tmp/dispatch-res-1.omp-agent:ro"
+          "/srv/vera/home/.local/state/agent-pickup/research/res-1:/srv/vera/home/.local/state/agent-pickup/research/res-1",
+          "/srv/vera/home/.cache/tmp/dispatch-res-1.omp-settings.yml:/srv/vera/home/.cache/tmp/dispatch-res-1.omp-settings.yml:ro",
+          "/srv/vera/run/sockets/agents:/run/vera/agent-sockets:ro",
+          "/srv/vera/home/.cache/tmp/dispatch-res-1.omp-gate.mjs:/srv/vera/home/.cache/tmp/dispatch-res-1.omp-gate.mjs:ro",
+          "/srv/vera/home/.cache/tmp/dispatch-res-1.omp-agent:/srv/vera/home/.cache/tmp/dispatch-res-1.omp-agent:ro"
         ],
         "ContainerIDFile": "",
         "LogConfig": {
           "Type": "",
           "Config": {}
         },
-        "NetworkMode": "assistant-agents",
+        "NetworkMode": "vera-agents",
         "PortBindings": {},
         "RestartPolicy": {
           "Name": "no",

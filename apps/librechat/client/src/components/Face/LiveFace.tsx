@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The faces that follow the activity store (LOR-1013, LOR-1014). They are their own module, loaded on demand by `RootAvatar` and
  * `EmptyText`: the activity store reaches the run-panel hooks and the auth context, and a surface as basic as an avatar must not

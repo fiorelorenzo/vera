@@ -65,7 +65,7 @@ agent that searches and reads the pages, not a loop of search calls inside a too
 own search tool needs a `webSearch:` block that is never rendered and no agent carries it), and `sync-roles` writes the bit for each role
 and for the built-in member role from the websearch connector: a role that lists connectors without `websearch` has no native search either,
 as it had no web before. The head re-seeds the bit at every start, so a role that dropped the
-connector holds it again from a start to the next `assistant apply --roles` (`docs/multi-user.md`).
+connector holds it again from a start to the next `veractl apply --roles` (`docs/multi-user.md`).
 
 ## The server
 

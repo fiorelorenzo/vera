@@ -23,7 +23,7 @@ LibreChat ships "scheduled chats" (upstream, experimental, default off). Paths a
 | Failure | A failed run is a `scheduleruns` row like any other (`error` with the conversation id; the card's `lastRun` is a projection of that row, never the only record), so the notifier below reads it. The conversation shows a sentence in the person's language (`com_error_scheduled_run_cannot_pause` for a run that could not wait for an approval), never the operator's English text, which stays in the row's `error`, the logs and the push. Only a run that ends `error` counts. `autoDisableAfterFailures` consecutive errors (3 here) disable the schedule with `disabledReason: too_many_failures`; a success clears the streak. `interrupted` and `skipped_*` do not count; five consecutive balance skips disable too. MCP credential problems disable on the first. |
 | Restart | Stale-run reconciliation settles crashed runs as `interrupted`. An occurrence overdue by more than 15 min is skipped forward, never replayed (`MISFIRE_GRACE_MS`); within 15 min it fires once. Stopping the process does not count toward failures. |
 | Limits here | `interface.schedules` in `src/render/render-librechat.mjs` (`STATIC_INTERFACE`): `maxPerUser: 10`, `minIntervalMinutes: 30`, `autoDisableAfterFailures: 3`, `fireConcurrency: 1`. Overlap of the same schedule is skipped (`skipped_overlap`). |
-| Enabled | Yes: the rendered `librechat.yaml` carries the block. A read-only check of `assistant-mongo` on 2026-10-05 found collections `schedules` and `scheduleruns` present and both holding 0 documents. It had never been used. |
+| Enabled | Yes: the rendered `librechat.yaml` carries the block. A read-only check of `vera-mongo` on 2026-10-05 found collections `schedules` and `scheduleruns` present and both holding 0 documents. It had never been used. |
 
 Interval floor and `maxPerUser` are enforced on create, on edit, and again at fire time, so
 raising the policy stops existing schedules.
@@ -102,7 +102,7 @@ Run it by hand: `node src/services/routine-notify/server.mjs --tenant <id>`. As 
 `ROUTINE_NOTIFY_USER_ID` to the tenant's one inbox user, so the sender, the token and the user whose
 schedules are read cannot disagree. A tenant with several inbox users is refused with the reason,
 at load time and again at render time, because the package would refuse to start there; a tenant with
-no `inbox.senders` is refused too. `assistant doctor` shows the service's container; there is no
+no `inbox.senders` is refused too. `veractl doctor` shows the service's container; there is no
 other probe because the process has no port. The real lines to add and the commands that apply them
 are the last section of `docs/servers/watch.md`, which enables both services in one go.
 

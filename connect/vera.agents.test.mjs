@@ -68,7 +68,7 @@ test("a full connection configures omp only, and disconnecting leaves every file
     const omp = JSON.parse(text(home, ".omp/agent/mcp.json"));
     assert.equal(omp.mcpServers["own-tool"].url, "http://127.0.0.1:1/mcp");
     assert.equal(omp.mcpServers.skills.url, `${relay.origin}/api/machines/remote/skills/mcp`);
-    assert.equal(omp.mcpServers.skills.headers["x-assistant-agent"], "omp");
+    assert.equal(omp.mcpServers.skills.headers["x-vera-agent"], "omp");
     assert.deepEqual(Object.keys(omp.mcpServers), ["own-tool", "skills"], "omp keeps its own memory backend: no `memory` server is written");
     assert.ok(!JSON.stringify(omp).includes(KEY), "the key is read from the key file, never written into mcp.json");
     assert.match(text(home, ".omp/agent/hooks/post/vera-sync.js"), /session_start/);

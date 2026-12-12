@@ -1,6 +1,6 @@
-# The `assistant` CLI
+# The `veractl` CLI
 
-`assistant` (`src/cli`, LOR-373) is the one binary that operates a tenant's deployment:
+`veractl` (`src/cli`, LOR-373) is the one binary that operates a tenant's deployment:
 render its config, sync its agents, check that it actually works, or do
 all three in sequence on a fresh box.
 It has no framework dependency; its commands and a handful of flags are parsed by hand in
@@ -12,19 +12,19 @@ restarts anything: `render` and `sync` only ever print the next command an opera
 (`docker compose up -d`), and `doctor` only ever reads.
 
 ```bash
-corepack pnpm assistant -- render all --tenant homebase
-corepack pnpm assistant -- sync --write --tenant homebase
-corepack pnpm assistant -- doctor --tenant homebase
-corepack pnpm assistant -- up --tenant homebase
+corepack pnpm veractl -- render all --tenant homebase
+corepack pnpm veractl -- sync --write --tenant homebase
+corepack pnpm veractl -- doctor --tenant homebase
+corepack pnpm veractl -- up --tenant homebase
 ```
 
-(or `node src/cli/bin/assistant.mjs <command> ...` directly, which every example below
+(or `node src/cli/bin/veractl.mjs <command> ...` directly, which every example below
 uses for brevity).
 
 ## `render [librechat|env|compose|avatars|all] --tenant <id> [--out <dir>]`
 
-Loads `<tenants root>/<id>/tenant.yaml` (or `ASSISTANT_TENANT_DIR`, see below) and writes the requested
-target into `--out` (default `~/.local/state/assistant/<id>/`, always outside a git checkout so
+Loads `<tenants root>/<id>/tenant.yaml` (or `VERA_TENANT_DIR`, see below) and writes the requested
+target into `--out` (default `~/.local/state/vera/<id>/`, always outside a git checkout so
 `renderSecrets`'s own refusal to write a credential into one never fires against the default):
 
 | target | writes |
@@ -37,9 +37,9 @@ target into `--out` (default `~/.local/state/assistant/<id>/`, always outside a 
 Nothing here ever runs `docker` itself.
 
 `render` resolves a ref under `<clients dir>/<tenant>/` (or an object ref's own `{ path }` under the
-clients root), where the clients dir is `ASSISTANT_CLIENTS_DIR` (default
-`~/.config/assistant/credentials`; set it in `install.env` for a box that keeps credentials
-elsewhere). `ASSISTANT_TENANT_DIR` does the same job for the tenant directory.
+clients root), where the clients dir is `VERA_CLIENTS_DIR` (default
+`~/.config/vera/credentials`; set it in `install.env` for a box that keeps credentials
+elsewhere). `VERA_TENANT_DIR` does the same job for the tenant directory.
 
 Two more targets: `avatars` draws every voice's avatar PNG (and the PWA icon
 set) into `<tenantDir>/build/`, which is what `sync --write` uploads; `compose` writes
@@ -68,7 +68,7 @@ bound by the schema, not by what the head may write. Commits and the rules are i
 ## `sync [--write] [--record] --tenant <id>`
 
 Wraps `node src/render/sync-agents.mjs`, pointing it at this tenant's directory via its own
-`ASSISTANT_TENANT_DIR` env var and forwarding `--write`/`--record`. No agent-sync logic is
+`VERA_TENANT_DIR` env var and forwarding `--write`/`--record`. No agent-sync logic is
 duplicated here.
 
 ## `doctor --tenant <id> [--json] [--compose <path>] [--offline]`
@@ -139,12 +139,12 @@ get a session (see `lib/mcp-probe.mjs`'s own header comment).
 
 The one command a fresh box runs (LOR-386):
 
-1. `render all` into the state dir (`~/.local/state/assistant/<id>/`).
+1. `render all` into the state dir (`~/.local/state/vera/<id>/`).
 2. `docker compose -f <compose> --project-directory <state> --env-file <state>/compose.env up -d`.
-   The `--env-file` here feeds compose's own interpolation (`ASSISTANT_STATE`, `ASSISTANT_DATA`,
-   `ASSISTANT_REPO`, `ASSISTANT_PUSH_STATE`, `LIBRECHAT_IMAGE`); the CONTAINER reads
+   The `--env-file` here feeds compose's own interpolation (`VERA_STATE`, `VERA_DATA`,
+   `VERA_REPO`, `VERA_PUSH_STATE`, `LIBRECHAT_IMAGE`); the CONTAINER reads
    `librechat.env` and `secrets.env` through the service's `env_file:` entries in
-   `deploy/compose/compose.yml`, which point into `${ASSISTANT_STATE}`. Two different things,
+   `deploy/compose/compose.yml`, which point into `${VERA_STATE}`. Two different things,
    and the distinction decides whether a variable is seen by compose or by LibreChat.
    `up -d`, never `restart`, for the env: `docker compose restart` does not re-read `env_file`
    (measured 2026-09-11 and 2026-09-17).
@@ -159,12 +159,12 @@ The one command a fresh box runs (LOR-386):
    LibreChat; polling up to 60s).
 4. `sync --write`, which rewrites the `modelSpecs` block of the RENDERED `librechat.yaml` and
    remembers the voice -> agent map in `<state>/agents.json`. On a compose install the skills service reads that same file (compose mounts it read-only
-   and names it with `ASSISTANT_AGENTS_FILE`; `render` makes it `{}` before the first start).
+   and names it with `VERA_AGENTS_FILE`; `render` makes it `{}` before the first start).
 5. `docker compose ... restart api` so LibreChat reads that block (the env did not change, so a
    restart is right here), wait for `/health` again.
 6. `doctor`.
 
-The project name is fixed to `librechat` in `compose.yml`, so the containers and the named volume keep their identity across updates. Data stays under the installation's root (`ASSISTANT_DATA`).
+The project name is fixed to `librechat` in `compose.yml`, so the containers and the named volume keep their identity across updates. Data stays under the installation's root (`VERA_DATA`).
 
 The overlay image is not built by `up`: `node deploy/overlay/build.mjs --tenant <id>` builds it
 from the fork image and writes the tag into `<state>/image`, which `render` reads into
@@ -175,7 +175,7 @@ LOR-415); `.github/workflows/images.yml` is the CI shape of the same call.
 `--dry-run` prints the exact sequence and runs none of it.
 
 Every command that takes `--compose` (`up`, `apply`, `doctor`, `self-monitor`) resolves it the same way when it is not given: the product's own
-`deploy/compose/compose.yml` (under `ASSISTANT_REPO_ROOT`, else the CLI's own tree).
+`deploy/compose/compose.yml` (under `VERA_REPO_ROOT`, else the CLI's own tree).
 
 ## `browser <reset|token> --tenant <id> [--voice <name>]`
 
@@ -193,9 +193,9 @@ tenant exits 2.
 ## `vault` (LOR-1148)
 
 ```
-assistant vault status --tenant <id> [--json]
-assistant vault rekey --tenant <id> [--drop-old] [--json]
-assistant vault drop-old-keys --tenant <id>
+veractl vault status --tenant <id> [--json]
+veractl vault rekey --tenant <id> [--drop-old] [--json]
+veractl vault drop-old-keys --tenant <id>
 ```
 
 Own parser. `status` lists every secret the installation holds (the index of `docs/servers/settings.md`, "The vault, the index and rekey") with its type, class and how it is sealed: the key the envelope names, `plain` for a bare value, `container` for what a hosted container keeps; it changes nothing. `rekey` makes a new vault key and moves every sealed value and the index to it, keeping the old key in
@@ -205,38 +205,38 @@ moved (named in the output) or is sealed under a key the installation does not h
 ## `backup` and `restore` (LOR-778)
 
 ```
-assistant backup  [--tenant <id>] [--root <dir>] [--out <dir>] [--passphrase-file <f> | --key-file <f> | --new-key-file <f>] [--dry-run]
-assistant restore <archive> [--tenant <id>] [--root <dir>] [--passphrase-file <f> | --key-file <f>] [--force] [--dry-run] [--skip-up]
+veractl backup  [--tenant <id>] [--root <dir>] [--out <dir>] [--passphrase-file <f> | --key-file <f> | --new-key-file <f>] [--dry-run]
+veractl restore <archive> [--tenant <id>] [--root <dir>] [--passphrase-file <f> | --key-file <f>] [--force] [--dry-run] [--skip-up]
 ```
 
-Own parser, like `install`: a passphrase is never an argument, and the commands name an installation by its root (`--root`, `$ASSISTANT_ROOT`, default `/srv/assistant`), not through the tenants root.
+Own parser, like `install`: a passphrase is never an argument, and the commands name an installation by its root (`--root`, `$VERA_ROOT`, default `/srv/vera`), not through the tenants root.
 On a machine with nothing but Docker they are run as `install.sh backup ...` and `install.sh restore ...`. `docs/install.md`, "Backup and restore", has what a copy holds and what restore refuses.
 
 ## `version`, `update` and `rollback` (LOR-779)
 
 ```
-assistant version  [--check] [--json] [--root <dir>] [--tenant <id>]
-assistant update   [--to <version>] [--dry-run] [--drain <seconds>] [--wait-agents <seconds>] [--root <dir>] [--tenant <id>]
-assistant rollback [--allow-downtime] [--dry-run] [--root <dir>] [--tenant <id>]
+veractl version  [--check] [--json] [--root <dir>] [--tenant <id>]
+veractl update   [--to <version>] [--dry-run] [--drain <seconds>] [--wait-agents <seconds>] [--root <dir>] [--tenant <id>]
+veractl rollback [--allow-downtime] [--dry-run] [--root <dir>] [--tenant <id>]
 ```
 
 Own parser, like `install`, naming an installation by its root. On a machine with nothing but Docker: `install.sh version|update|rollback ...`, which runs them in the installation's own services image. `update` reads the
-release from `ASSISTANT_REGISTRY` (`install.env`), pulls its images by digest with the login the installer kept (`ASSISTANT_REGISTRY_USER` and `ASSISTANT_REGISTRY_TOKEN` in the environment replace and update it), and runs the rest in
-a container of the release's own services image (`assistant update --apply`, internal). Exit 0: done; 1: the update failed or was rolled back by its own check; 3: the release is in place and the agent service waits for a coding agent
+release from `VERA_REGISTRY` (`install.env`), pulls its images by digest with the login the installer kept (`VERA_REGISTRY_USER` and `VERA_REGISTRY_TOKEN` in the environment replace and update it), and runs the rest in
+a container of the release's own services image (`veractl update --apply`, internal). Exit 0: done; 1: the update failed or was rolled back by its own check; 3: the release is in place and the agent service waits for a coding agent
 to end (run `update` again); 2: a refusal before anything started (a `rollback` across a release that moved OpenWA's or Hindsight's image is one: it names the release it cannot go back past). `docs/install.md`, "Updating, rolling back and the version", has the order, what survives and what cannot be doubled.
 
-## Resolving a tenant: `ASSISTANT_TENANT_DIR`
+## Resolving a tenant: `VERA_TENANT_DIR`
 
 Every command resolves `--tenant <id>` to `<tenants root>/<id>/tenant.yaml`, where the tenants
-root is an install-time setting (`ASSISTANT_TENANTS_ROOT`, default `~/.config/assistant/tenants`; see
+root is an install-time setting (`VERA_TENANTS_ROOT`, default `~/.config/vera/tenants`; see
 `docs/tenants.md`, "Install-time settings"), never a directory of this repository.
-`ASSISTANT_TENANT_DIR`, if set, overrides the directory entirely: it names exactly one tenant's
+`VERA_TENANT_DIR`, if set, overrides the directory entirely: it names exactly one tenant's
 directory and skips the tenants-root checks (used by this package's own tests, by the compose project's services, and handy to point a command at `examples/tenants/example`).
-There is no default tenant id: a command with neither `--tenant` nor `ASSISTANT_TENANT_DIR` exits 2
+There is no default tenant id: a command with neither `--tenant` nor `VERA_TENANT_DIR` exits 2
 saying so.
 
-The CLI's entry point reads `<config home>/install.env` first (`ASSISTANT_CONFIG_HOME`, default
-`~/.config/assistant`): `KEY=value` lines that set the install-time variables
-(`ASSISTANT_TENANTS_ROOT`, `ASSISTANT_CLIENTS_DIR`, ...) for a box that keeps them somewhere
-else, without overwriting anything already in the environment. `ASSISTANT_REPO_ROOT` is not a setting: the repo root is
-auto-detected from `bin/assistant.mjs`'s own location.
+The CLI's entry point reads `<config home>/install.env` first (`VERA_CONFIG_HOME`, default
+`~/.config/vera`): `KEY=value` lines that set the install-time variables
+(`VERA_TENANTS_ROOT`, `VERA_CLIENTS_DIR`, ...) for a box that keeps them somewhere
+else, without overwriting anything already in the environment. `VERA_REPO_ROOT` is not a setting: the repo root is
+auto-detected from `bin/veractl.mjs`'s own location.

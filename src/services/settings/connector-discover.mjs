@@ -249,7 +249,7 @@ export function createDiscover({ resolveHost = (host) => dnsLookup(host, { all: 
 
     const target = parseTarget(url);
     const signal = AbortSignal.timeout(timeoutMs);
-    const base = { accept: "application/json, text/event-stream", "content-type": "application/json", "user-agent": "assistant-settings/1.0", ...(withKey ? { [header.toLowerCase()]: scheme === "" ? key : `${scheme} ${key}` } : {}) };
+    const base = { accept: "application/json, text/event-stream", "content-type": "application/json", "user-agent": "vera-settings/1.0", ...(withKey ? { [header.toLowerCase()]: scheme === "" ? key : `${scheme} ${key}` } : {}) };
     const call = (extra, message, limit) => post(target, { transport, resolver: resolveHost, signal, headers: { ...base, ...extra }, payload: JSON.stringify(message), limit });
 
     /** One GET of an address a server named (never the key): the JSON object it answers, `{ blocked }` when the guard refuses it, `{}` otherwise. */
@@ -260,7 +260,7 @@ export function createDiscover({ resolveHost = (host) => dnsLookup(host, { all: 
       const why = await checkConnectorUrl(address, resolveHost);
       if (why) return { blocked: upFirst(why) };
       try {
-        const got = await post(parseTarget(address), { transport, resolver: resolveHost, signal, headers: { accept: "application/json", "user-agent": "assistant-settings/1.0" }, method: "GET", limit: MAX_BODY_BYTES });
+        const got = await post(parseTarget(address), { transport, resolver: resolveHost, signal, headers: { accept: "application/json", "user-agent": "vera-settings/1.0" }, method: "GET", limit: MAX_BODY_BYTES });
         if (got.status !== 200 || got.truncated) return {};
         const data = JSON.parse(got.body);
         return isObject(data) ? { data } : {};
@@ -325,7 +325,7 @@ export function createDiscover({ resolveHost = (host) => dnsLookup(host, { all: 
     };
 
     try {
-      const init = await call({}, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "assistant-settings", version: "1.0" } } });
+      const init = await call({}, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "vera-settings", version: "1.0" } } });
 
       if (init.status === 401 || init.status === 403) {
         line.mcp = { ok: true };

@@ -1,5 +1,5 @@
 // A screen the person took from the browser panel is already in front of them: its gate is created silent, so no push goes to
-// their devices. A handoff the assistant (or a worker) asks for is not silent. Drives the real `requestHandoff` in a child
+// their devices. A handoff Vera (or a worker) asks for is not silent. Drives the real `requestHandoff` in a child
 // process against a fake browser front (the container adapter's own door, over a real socket), a fake health endpoint and a real gate store.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -36,7 +36,7 @@ async function handoffBy(t, requestedBy) {
   `;
   const out = await new Promise((resolve, reject) => {
     const p = spawn(process.execPath, ["--input-type=module", "-e", child], {
-      env: { ...process.env, HOME: home, ASSISTANT_TENANT_DIR: tenantDir, ASSISTANT_CLIENTS_DIR: join(home, "clients"), ESCALATION_PORT: String(health.address().port), ESCALATION_GATES_DIR: gates },
+      env: { ...process.env, HOME: home, VERA_TENANT_DIR: tenantDir, VERA_CLIENTS_DIR: join(home, "clients"), ESCALATION_PORT: String(health.address().port), ESCALATION_GATES_DIR: gates },
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stdout = "";
@@ -57,8 +57,8 @@ test("a handoff the person started from the panel makes a silent gate", async (t
   assert.equal(gate.silent, true);
 });
 
-test("a handoff the assistant asked for is pushed as ever", async (t) => {
-  const gate = await handoffBy(t, "assistant");
+test("a handoff Vera asked for is pushed as ever", async (t) => {
+  const gate = await handoffBy(t, "vera");
   assert.equal(gate.kind, "handoff");
   assert.equal("silent" in gate, false);
 });

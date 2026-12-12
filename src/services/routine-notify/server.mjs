@@ -19,14 +19,14 @@ import { tick } from "./tick.mjs";
 const POLL_MS = Number(process.env.ROUTINE_NOTIFY_POLL_MS ?? 60_000);
 
 const argv = process.argv.slice(2);
-const tenantId = argv[argv.indexOf("--tenant") + 1] ?? process.env.ASSISTANT_TENANT;
+const tenantId = argv[argv.indexOf("--tenant") + 1] ?? process.env.VERA_TENANT;
 if (!tenantId || tenantId.startsWith("--")) {
   console.error("usage: server.mjs --tenant <id>");
   process.exit(2);
 }
 
 const tenant = loadTenant(tenantDirFor(tenantId));
-const stateDir = process.env.ASSISTANT_STATE_DIR ?? join(homedir(), ".local", "state", "assistant", tenantId);
+const stateDir = process.env.VERA_STATE_DIR ?? join(homedir(), ".local", "state", "vera", tenantId);
 let resolved;
 try {
   resolved = resolvePasses({ tenant, stateDir, userId: process.env.ROUTINE_NOTIFY_USER_ID || null });

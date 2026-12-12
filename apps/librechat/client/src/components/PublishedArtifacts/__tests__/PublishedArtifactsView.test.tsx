@@ -164,7 +164,7 @@ const iso = (daysAgo: number) => new Date(NOW - daysAgo * DAY).toISOString();
 const artifact = (over: Partial<PublishedArtifact>): PublishedArtifact => ({
   slug: 'vera-browser-panel',
   title: 'Pannello browser: elenco prima o pagina prima',
-  project: 'assistant',
+  project: 'vera',
   question: 'Which one?',
   by: 'omp',
   createdAt: iso(0),
@@ -253,7 +253,7 @@ describe('the artifacts list', () => {
     const first = within(rows[0]);
     expect(first.getByText('Pannello browser: elenco prima o pagina prima')).toBeTruthy();
     expect(first.getByRole('link').getAttribute('href')).toBe('/artifacts/vera-browser-panel');
-    expect(rows[0].textContent).toContain('assistant');
+    expect(rows[0].textContent).toContain('vera');
     expect(rows[0].textContent).toContain('by omp');
     expect(rows[1].textContent).not.toContain('by ');
   });
@@ -412,7 +412,7 @@ describe('one artifact, full screen', () => {
     expect(open.getAttribute('target')).toBe('_blank');
     expect(open.getAttribute('rel')).toBe('noopener noreferrer');
     expect(open.getAttribute('aria-label')).toBe('Open in a new tab');
-    expect(screen.getByTestId('artifact-meta').textContent).toContain('assistant');
+    expect(screen.getByTestId('artifact-meta').textContent).toContain('vera');
     expect(mockTicket).toHaveBeenCalledWith('vera-browser-panel');
   });
 

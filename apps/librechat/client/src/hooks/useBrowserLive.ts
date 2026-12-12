@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The live browser panel's data: whether this deployment has the panel at all (`browserPanelEnabled` in
  * `/api/config`), the one authenticated stream of what every Chrome profile has open, and the pictures of the tabs

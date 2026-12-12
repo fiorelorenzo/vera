@@ -76,7 +76,7 @@ test("the learned-skill gate applies: trigger form, em dash, address, injection"
 });
 
 test("the product names no installation: a path and a retired orchestrator always, names only from the installation", () => {
-  const terms = installationTerms({ ASSISTANT_TENANTS_ROOT: "/nonexistent", ASSISTANT_NEUTRALITY_TERMS: "Rivers, acmecorp, boxone" });
+  const terms = installationTerms({ VERA_TENANTS_ROOT: "/nonexistent", VERA_NEUTRALITY_TERMS: "Rivers, acmecorp, boxone" });
   withTrees({
     "shared/names-person/SKILL.md": GOOD("names-person", "shared").replace("Do the thing.", "Ask Rivers first."),
     "shared/names-client/SKILL.md": GOOD("names-client", "shared").replace("Do the thing.", "Use the Acmecorp account."),
@@ -101,7 +101,7 @@ test("installationTerms reads the tenants under the tenants root: id, persona, o
   try {
     mkdirSync(join(root, "northwind"), { recursive: true });
     writeFileSync(join(root, "northwind", "tenant.yaml"), "id: northwind\npersona: { name: Juniper }\nowner: { name: Quill Hart }\ndomain: chat.harborline.io\nbrand: { pwa: { name: { en: Harborline Chat } } }\n");
-    const text = installationTerms({ ASSISTANT_TENANTS_ROOT: root }).map(([re]) => re.source).join(" ");
+    const text = installationTerms({ VERA_TENANTS_ROOT: root }).map(([re]) => re.source).join(" ");
     for (const term of ["northwind", "Juniper", "Quill Hart", "harborline", "Harborline Chat"]) assert.match(text, new RegExp(term));
     assert.doesNotMatch(text, /\\bchat\\b|\\bio\\b/);
   } finally { rmSync(root, { recursive: true, force: true }); }

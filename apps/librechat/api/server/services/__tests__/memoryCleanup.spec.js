@@ -21,7 +21,7 @@ afterAll(() => new Promise((resolve) => server.close(resolve)));
 beforeEach(() => {
   seen = undefined;
   answer = { status: 200, body: { running: false } };
-  process.env.TENANT_MEMORY_CLEANUP_URL = `${base()}/cleanup/{{ASSISTANT_USER_BANK}}`;
+  process.env.TENANT_MEMORY_CLEANUP_URL = `${base()}/cleanup/{{VERA_USER_BANK}}`;
   process.env.MEMORY_GATE_KEY = 'gate-key-not-a-secret';
   process.env.TENANT_ACCESS = JSON.stringify({
     owner: 'owner@example.com',

@@ -1,6 +1,6 @@
 # The secrets broker (LOR-1149)
 
-`src/services/secrets-broker`, the compose service `secrets-broker` (`assistant-secrets-broker`, on `features.settings`): the one process that opens the value of a machine key (`secrets:`, "Machine keys" in `docs/servers/settings.md`) and hands it out. It hands it out only as a **lease**: a handle bound to the caller that asked, which lets that caller read the value for a bounded time and which can be ended. No surface reads a machine key's value from a file any more: not a paired machine's read, not a run's, not a sandbox job's.
+`src/services/secrets-broker`, the compose service `secrets-broker` (`vera-secrets-broker`, on `features.settings`): the one process that opens the value of a machine key (`secrets:`, "Machine keys" in `docs/servers/settings.md`) and hands it out. It hands it out only as a **lease**: a handle bound to the caller that asked, which lets that caller read the value for a bounded time and which can be ended. No surface reads a machine key's value from a file any more: not a paired machine's read, not a run's, not a sandbox job's.
 
 ## Who asks, and how each proves it
 
@@ -10,7 +10,7 @@
 | `run` | a coding agent's assignment, for its person | the agent asks its own run channel (`/worker/<id>/secrets`, `/leases...`, on the agents' socket) with the run's own key (`run-key.mjs`) → dispatch checks the key and that the run is live → the broker | `{ kind: "run", run, runId, person }` (the person is the run record's stamp, else the owner); never anything the agent sends |
 | `job` | a sandbox job | the job holds its own token (`jt_<64 hex>`, `POST /v1/job-tokens`), which names the keys it may ask for; it calls the broker directly | nothing: the token says who the job is, and the broker ignores any `caller` in the body |
 
-The services (Settings, dispatch) present the broker's **service key** (`<state>/broker.key`, made once by `assistant render`, mounted read-only into dispatch and the broker; Settings reads it from the state directory it owns). A person, a run and a job never hold it. The broker listens on the host's loopback only (`BROKER_PORT`, default 8336).
+The services (Settings, dispatch) present the broker's **service key** (`<state>/broker.key`, made once by `veractl render`, mounted read-only into dispatch and the broker; Settings reads it from the state directory it owns). A person, a run and a job never hold it. The broker listens on the host's loopback only (`BROKER_PORT`, default 8336).
 
 ## The lease API
 
@@ -73,16 +73,16 @@ The broker keeps an audit chain of its own (`<services' state>/broker/audit.json
 
 The ledger (`<services' state>/broker/leases.json`, 0600, rewritten whole after every change) holds no value and no token: a lease is an id, its holder, its key's name and its times; a job token is kept as a SHA-256. It is read when the broker starts, so a restart of the broker (an `up` that recreates its container in the middle of a run) loses no lease and forgets no revocation. It is in the services' state, so a backup carries it (`svc-state`), and a restore brings leases that end by their clocks.
 
-The broker holds the vault key, the credentials folder and the tenant read-only (`compose.yml`; `src/cli/compose.test.mjs` pins it: it is the one service besides Settings that may open the vault). Settings still seals a value into a key's file when a person sets it (it reads none to give it on). A broker that does not answer is a 502 for a run, a 502 `SECRETS_UNAVAILABLE` for a machine and nothing else: no caller falls back to a value read elsewhere. `assistant doctor` reports a broker that is not running like any other service of the install.
+The broker holds the vault key, the credentials folder and the tenant read-only (`compose.yml`; `src/cli/compose.test.mjs` pins it: it is the one service besides Settings that may open the vault). Settings still seals a value into a key's file when a person sets it (it reads none to give it on). A broker that does not answer is a 502 for a run, a 502 `SECRETS_UNAVAILABLE` for a machine and nothing else: no caller falls back to a value read elsewhere. `veractl doctor` reports a broker that is not running like any other service of the install.
 
 ## Using a leased key from a run: `vera-lease` (LOR-1152)
 
-A run is given no key and no token in its environment. What it is given, at its start and by name (`docker run -e NAME`, the values in the supervisor's environment and in no file), is the address of its own channel (`ASSISTANT_RUN_CHANNEL`, which `agent-entry.mjs` forwards to the channel's socket) and its own key for it (`ASSISTANT_RUN_KEY`), on every run that is not a research run; a run on a repository the GitHub App covers has `ASSISTANT_GITHUB_HOST` besides. `vera-lease` (`deploy/install/vera-lease`, in the worker image at `/usr/local/bin`, with `docker-credential-vera-lease`) turns a lease through that channel into what a tool expects:
+A run is given no key and no token in its environment. What it is given, at its start and by name (`docker run -e NAME`, the values in the supervisor's environment and in no file), is the address of its own channel (`VERA_RUN_CHANNEL`, which `agent-entry.mjs` forwards to the channel's socket) and its own key for it (`VERA_RUN_KEY`), on every run that is not a research run; a run on a repository the GitHub App covers has `VERA_GITHUB_HOST` besides. `vera-lease` (`deploy/install/vera-lease`, in the worker image at `/usr/local/bin`, with `docker-credential-vera-lease`) turns a lease through that channel into what a tool expects:
 
 | Command | For |
 | -- | -- |
 | `vera-lease list` | the keys the run may lease |
-| `vera-lease env [--as NAME] <key>... -- <command>` | a variable, for that command only (a key that is a whole `.env` sets its lines; `PATH`, `HOME`, loader and `ASSISTANT_*` variables are refused) |
+| `vera-lease env [--as NAME] <key>... -- <command>` | a variable, for that command only (a key that is a whole `.env` sets its lines; `PATH`, `HOME`, loader and `VERA_*` variables are refused) |
 | `vera-lease file <key> <path> -- <command>` | a file, 0600 from its first byte, removed when the command ends however it ends |
 | `git config credential.helper '!vera-lease git-credential --host <host> <key>'` | git over https: answers for that host only, `x-access-token` or `--username` |
 | `credential_process = vera-lease aws-credential-process <key>` | an AWS profile: a `cloud` key as JSON or `aws_access_key_id=` lines |

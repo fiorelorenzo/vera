@@ -95,7 +95,7 @@ const PHASES = {
 };
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { root: { type: "string" }, tenant: { type: "string", default: "assistant" }, times: { type: "string" }, "every-ms": { type: "string" }, "started-at": { type: "string" } } });
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { root: { type: "string" }, tenant: { type: "string", default: "vera" }, times: { type: "string" }, "every-ms": { type: "string" }, "started-at": { type: "string" } } });
   const phase = PHASES[positionals[0]];
   if (!phase || !values.root) {
     process.stderr.write(`usage: steps.mjs <${Object.keys(PHASES).join("|")}> --root <dir> [--tenant <id>]\n`);

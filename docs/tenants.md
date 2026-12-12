@@ -1,6 +1,6 @@
 # Tenants: where they live, how to get them, and what happens when they are missing
 
-A tenant is one deployment of the assistant: persona, brand, domain, mounted servers, voices,
+A tenant is one deployment of Vera: persona, brand, domain, mounted servers, voices,
 and which credential names each server needs. Its files live in **a directory of their own,
 outside this repository**: the tenants are private to whoever operates them, so this product
 never carries one. This repository holds the loader and the schema (`src/tenant/tenant.mjs`),
@@ -16,26 +16,26 @@ neutral default and one environment variable that overrides it (`src/tenant/inst
 
 | Variable | Meaning | Default |
 | --- | --- | --- |
-| `ASSISTANT_CONFIG_HOME` | where the box's assistant config lives | `$XDG_CONFIG_HOME/assistant`, `~/.config/assistant` |
-| `ASSISTANT_TENANTS_ROOT` | the directory holding one `<tenant id>/tenant.yaml` per tenant | `<config home>/tenants` |
-| `ASSISTANT_CLIENTS_DIR` | the directory a tenant's credential files live under, one subdirectory per tenant | `<config home>/credentials` |
-| `ASSISTANT_TENANT_DIR` | one tenant's own directory, when a process serves exactly that one: it wins over the tenants root (the compose project's services set it) | unset |
+| `VERA_CONFIG_HOME` | where the box's Vera config lives | `$XDG_CONFIG_HOME/vera`, `~/.config/vera` |
+| `VERA_TENANTS_ROOT` | the directory holding one `<tenant id>/tenant.yaml` per tenant | `<config home>/tenants` |
+| `VERA_CLIENTS_DIR` | the directory a tenant's credential files live under, one subdirectory per tenant | `<config home>/credentials` |
+| `VERA_TENANT_DIR` | one tenant's own directory, when a process serves exactly that one: it wins over the tenants root (the compose project's services set it) | unset |
 
 A box that keeps these elsewhere sets them once in **`<config home>/install.env`** (`KEY=value`
 lines, `#` comments, one pair of surrounding quotes stripped) or in the environment. The CLI's
 entry point reads the file before anything else; a variable already in the environment is never
 overwritten by it. A missing file is the normal case. The compose render hands the same file to every service that reads the tenant or credentials, so a
-service sees the same `ASSISTANT_PUSH_STATE`, `ASSISTANT_CLIENTS_DIR` and the rest as
-the CLI that rendered it (never set `ASSISTANT_TENANT_DIR` in it). Write absolute paths: a container does not expand `~` or `$HOME`. Other settings that go in it:
+service sees the same `VERA_PUSH_STATE`, `VERA_CLIENTS_DIR` and the rest as
+the CLI that rendered it (never set `VERA_TENANT_DIR` in it). Write absolute paths: a container does not expand `~` or `$HOME`. Other settings that go in it:
 
 | Variable | What it is |
 | --- | --- |
-| `ASSISTANT_DATA`, `ASSISTANT_PUSH_STATE` | the head's data and Web Push directories (default `<state dir>/data`, `<state dir>/push`); a service that pushes and the head's container must agree on the latter, and a push with the directory missing says so |
-| `ASSISTANT_REGISTRY` | the registry prefix an overlay image is pushed under |
-| `ASSISTANT_PROJECT_UPDATE_COMMAND` | an executable a dispatched worker runs for a project's closing update; unset, the worker is told this installation has none |
-| `ASSISTANT_NEUTRALITY_TERMS` | extra comma-separated names the product skills must not carry (`node src/services/skills/lint-trees.mjs` also reads every tenant under the tenants root) |
+| `VERA_DATA`, `VERA_PUSH_STATE` | the head's data and Web Push directories (default `<state dir>/data`, `<state dir>/push`); a service that pushes and the head's container must agree on the latter, and a push with the directory missing says so |
+| `VERA_REGISTRY` | the registry prefix an overlay image is pushed under |
+| `VERA_PROJECT_UPDATE_COMMAND` | an executable a dispatched worker runs for a project's closing update; unset, the worker is told this installation has none |
+| `VERA_NEUTRALITY_TERMS` | extra comma-separated names the product skills must not carry (`node src/services/skills/lint-trees.mjs` also reads every tenant under the tenants root) |
 
-There is **no default tenant id** anywhere. A process with neither `ASSISTANT_TENANT_DIR` nor a
+There is **no default tenant id** anywhere. A process with neither `VERA_TENANT_DIR` nor a
 tenant id (`--tenant <id>`) fails with a message saying so.
 
 ## Getting the tenants onto a box
@@ -45,12 +45,12 @@ tenant, `<id>/tenant.yaml` and its siblings). On a new box, clone it where the t
 points:
 
 ```bash
-git clone <your tenants repository> ~/.config/assistant/tenants
+git clone <your tenants repository> ~/.config/vera/tenants
 ```
 
-or clone it anywhere and set `ASSISTANT_TENANTS_ROOT` (in `install.env`) to that directory. Changing a
+or clone it anywhere and set `VERA_TENANTS_ROOT` (in `install.env`) to that directory. Changing a
 tenant is a normal commit in that repository; this repository carries no pointer to it, so
-there is nothing to bump here. To start a tenant from nothing, run `assistant install` (`docs/install.md`), or copy `examples/tenants/example/`. A client's own deployment can live in a
+there is nothing to bump here. To start a tenant from nothing, run `veractl install` (`docs/install.md`), or copy `examples/tenants/example/`. A client's own deployment can live in a
 tenants repository of its own, on its own box.
 
 ## What "the tenant is absent" means, concretely
@@ -58,7 +58,7 @@ tenants repository of its own, on its own box.
 Three distinct states, all reachable from an ordinary day, and all different from "a tenant is
 misconfigured":
 
-1. **No tenants root at all, or an empty one.** The directory `ASSISTANT_TENANTS_ROOT` (or the
+1. **No tenants root at all, or an empty one.** The directory `VERA_TENANTS_ROOT` (or the
    default) names does not exist or holds no tenant directory.
 2. **The root is populated, but the requested tenant id has no directory under it.** A typo, or a
    tenant that has not been cloned or created on this box yet.
@@ -71,8 +71,8 @@ through) distinguishes the three states and prints a message naming which happen
 command that fixes it:
 
 - No tenants root, or no tenant directories in it → names the root it looked at, tells the
-  operator to point `ASSISTANT_TENANTS_ROOT` (or `install.env`) at the directory holding their
-  tenants, or to run `assistant install`. It does not
+  operator to point `VERA_TENANTS_ROOT` (or `install.env`) at the directory holding their
+  tenants, or to run `veractl install`. It does not
   read anything under the root first and fail on a generic ENOENT.
 - The id has no directory under a populated root → lists the tenant ids that *do* exist there
   (reading the directory costs nothing and turns a typo into a one-line fix) and names the
@@ -81,14 +81,14 @@ command that fixes it:
   not a generic parse failure.
 
 None of these is a crash (uncaught exception, stack trace, non-zero exit with no message a human
-can act on). `ASSISTANT_TENANT_DIR` skips the first two checks on purpose: it points at one
+can act on). `VERA_TENANT_DIR` skips the first two checks on purpose: it points at one
 tenant directory, so "is the tenants root populated" no longer applies.
 
 ## Why credentials are refs, never values
 
 A `tenant.yaml` never contains a credential value. It contains the credential's NAME, and the
 runtime resolves that name to an actual secret under `<clients dir>/<tenant>/<name>`
-(`ASSISTANT_CLIENTS_DIR`, default `~/.config/assistant/credentials`) on the box that runs it,
+(`VERA_CLIENTS_DIR`, default `~/.config/vera/credentials`) on the box that runs it,
 the same convention this product uses for the dispatch bearer token, the tunnel secret, and
 every MCP server's API key. This is what lets a tenants repository be cloned, diffed and read
 without ever exposing a secret: there is structurally nothing secret in it to expose. It is also
@@ -99,8 +99,8 @@ shapes checked lives in the loader itself, not here, so this document does not r
 that would otherwise trip the same check.
 
 A value typed in the head's Settings area (`features.settings`, LOR-635) is stored in that same file, but encrypted: one line,
-`assistant-vault:v2:<key id>:<...>`, AES-256-GCM bound to the tenant and the credential's name, under a key in
-`ASSISTANT_VAULT_KEY_FILE` (default `<config home>/vault.key`, 0600, never in the head's database or a git history).
+`vera-vault:v2:<key id>:<...>`, AES-256-GCM bound to the tenant and the credential's name, under a key in
+`VERA_VAULT_KEY_FILE` (default `<config home>/vault.key`, 0600, never in the head's database or a git history).
 `readCredential` (`src/secrets/vault.mjs`) reads both that and a bare hand-made file, which is what the renderer
 uses, so nothing existing changes. Back the key up beside `install.env`: without it those credentials are typed again.
 `docs/servers/settings.md` has the rules and what this does not cover.
@@ -139,7 +139,7 @@ for why every call to `docker`, `git worktree` and `omp` lives in `src/agents` a
 
 ## The prompt's first two blocks: where the rules and the profile live now (LOR-768, LOR-920)
 
-A rendered prompt opens with BLOCK 1 (the rules that hold regardless) and BLOCK 2 (who the assistant works
+A rendered prompt opens with BLOCK 1 (the rules that hold regardless) and BLOCK 2 (who Vera works
 for). Every tenant renders the same two bodies, between markers: a small built-in rules block and its own
 `persona.description`. The head replaces each, per run, with **the signed-in person's own** always-on files, `rules/rules.md` plus
 `rules/writing.md` for BLOCK 1 and `rules/profile.md` for BLOCK 2, from their library (`docs/skills.md`, "Each person's
@@ -205,20 +205,20 @@ working unchanged, and a tenant with no opted-in server renders the same bypass 
 before.
 
 MCP's `readOnlyHint: true` annotation is not consulted by the renderer, which never talks to
-the server. The check that does is `assistant doctor` (LOR-511): it lists the server's tools
+the server. The check that does is `veractl doctor` (LOR-511): it lists the server's tools
 and fails on any that neither `readTools` nor `writeTools`/`approval` classifies, including
 one that advertises the hint, so promoting it to `readTools` is a deliberate edit.
 
 A server that signs each person in themselves (`auth.kind: oauth` or `oauth-user`), sets `gateUnclassified: true` and is narrowed by no voice (`deny`, `keep`) may
 be mounted before anyone has signed in to it (LOR-772, LOR-773: the wizards add a connector first and sign in after, because adding one restarts the head).
-`assistant sync` lists its tools through the sync account's own connection; where that account has not signed in and the list stays empty it no longer stops:
+`veractl sync` lists its tools through the sync account's own connection; where that account has not signed in and the list stays empty it no longer stops:
 it warns and gives each voice the server's pin (`sys__all__sys_mcp_<name>`, `src/shared/open-ended-server.mjs`), which the head expands at run time into
 the tools of the connection of whoever is asking. Any other server with an empty list still stops the sync, because writing it would strip the voices' tools.
 
 ## The `servers[].memory` and `voices[].client` fields (LOR-638, LOR-934): two archives, one server each
 
 A memory server says what it is by `memory`, whatever its name. `memory: personal` mounts the signed-in person's own archive: scope `user`,
-one bank in the URL (the gate's, `http://127.0.0.1:8333/mcp/<identity>/`, rendered with `{{ASSISTANT_USER_BANK}}`). `memory: group` mounts
+one bank in the URL (the gate's, `http://127.0.0.1:8333/mcp/<identity>/`, rendered with `{{VERA_USER_BANK}}`). `memory: group` mounts
 the installation's shared archive: scope `install`, a fixed bank, and every tool that is not a read asks for the approval card. A tenant has
 **exactly one server per memory role**: one `memory: personal` server (the examples and fixtures call it `memory`) and at most one group server
 (`team-memory`), each mounted by every voice that needs it; `loadTenant` refuses a second personal server and names both. There is no per-server
@@ -227,7 +227,7 @@ every memory that voice writes, in code and never by the model, whatever server 
 mounts, so what the client voice writes is in the person's one archive, tagged. The gate learns which voice is calling from the agent the head names in
 each tool call (`docs/fork.md`, "Which voice is calling a memory server") and maps it to the voice through `agents.json` and to the tags through
 `tenant.yaml`, so a voice added, renamed or given a client takes effect without restarting the gate. A voice with `client` is also a client voice for
-a person's own connectors (a new one is not put on it unless its owner picks it, LOR-839). The group server's mount sends `by:{{ASSISTANT_USER_KEY}}`, the
+a person's own connectors (a new one is not put on it unless its owner picks it, LOR-839). The group server's mount sends `by:{{VERA_USER_KEY}}`, the
 verified user. Both servers send `Authorization: Bearer ${MEMORY_GATE_KEY}`; the real Hindsight key stays behind the gate (`docs/servers/hindsight.md`).
 A dispatched worker's memory is its person's archive; whether a run is given it, and how it recalls and retains, are `dispatch.agent.memory` (below).
 
@@ -258,7 +258,7 @@ rendered `librechat.yaml` of every other server is unchanged.
 ## The `servers[].hosted` field (LOR-766): a server the install runs itself
 
 An entry of `servers:` names where the head reaches a server (`transport`). On a box that is only Docker that place must be something the install provides, not a path or a package of the box underneath. For three kinds of server the
-install provides the container: set `hosted` on the entry, and `assistant render` turns the container's compose profile on and writes what it reads (`docs/install.md`, "Servers the install hosts"):
+install provides the container: set `hosted` on the entry, and `veractl render` turns the container's compose profile on and writes what it reads (`docs/install.md`, "Servers the install hosts"):
 
 | `hosted.kind` | Entry | Other keys | Container | Doc |
 | --- | --- | --- | --- | --- |
@@ -268,7 +268,7 @@ install provides the container: set `hosted` on the entry, and `assistant render
 
 Each file key is a name under `<clients dir>/<tenant>/`: letters, digits, dot, dash and underscore, never a directory, `..` or a path of the box, and never a value. A tenant carries at most one OpenWA and one Telegram server for each person (LOR-937), each with its own `account`, and no two Google accounts share a port.
 No `hosted` key means the entry names an address the install does not run (a vendor's, or a process of the box), as before; a stdio server (a database connector, a browser mount) is hosted by the head's own image, not by this key, and names `/app/mcp/...` and
-`/app/browser-guard/...`. `assistant doctor` fails a compose tenant whose server names a port or a path outside the install, by server name (`docs/install.md`).
+`/app/browser-guard/...`. `veractl doctor` fails a compose tenant whose server names a port or a path outside the install, by server name (`docs/install.md`).
 
 ## A stdio server that runs a package: name its version (LOR-1161)
 
@@ -320,7 +320,7 @@ The `homebase` fixture's `browser` server is the only mount that carries it (an 
 mounts (`browser-studio`, `browser-acme`) must not, and a client tenant's own browser mount stays
 off unless its owner decides it the same way: the frame is a copy of a page the voice browsed, kept in the head's container
 for 15 minutes. What it stores, when it is withheld and who can fetch it is `docs/servers/browser.md`, "A picture of each
-page the agent changed". A new value is picked up by recreating the `api` container (`assistant up`), like any mount
+page the agent changed". A new value is picked up by recreating the `api` container (`veractl up`), like any mount
 change; the head's route and card need a base image built from a fork commit with the read-only browser card, `3012ca944` or later (`docs/fork.md`), and a head without it
 simply never draws the card (the extra line in the result is inert text). A tenant with `features.browser` off or no `browser` server has
 nothing to switch.
@@ -352,7 +352,7 @@ for the person: `ask_user_question` (a question, with options if the answers can
 to four buttons that reply, ask the voice to call one of its own tools, open a page or close the card; `docs/write-approval-gate.md`, "Cards a voice
 presents"). A button never approves anything and never runs a tool by itself: a tool the voice calls afterwards asks the person again when it
 is in `approval.ask` or `writeTools`. It is opted into per voice because a voice that works unattended (a scheduled chat, a client voice) must not stop
-to ask. Applies with the next agent sync (`assistant sync --write`, or `up`).
+to ask. Applies with the next agent sync (`veractl sync --write`, or `up`).
 
 ## The `voices[].describeIntent` field: the tool card speaks the tenant's language
 
@@ -410,14 +410,14 @@ Vera has one way to run: the compose installation (`docs/install.md`). Every ser
 
 - `ingress`, optional: how the head is reached from outside (`acme`, `internal`, `tunnel`, `none`; `docs/install.md`, "Reaching the head"). `ingress.kind: tunnel`
   is a `cloudflared` container of the project. Each credential file is kept under `<clients dir>/<tenant>/`
-  (`ASSISTANT_CLIENTS_DIR`) and every service is given its own copy of the files it uses.
+  (`VERA_CLIENTS_DIR`) and every service is given its own copy of the files it uses.
 
 A `credentials:` ref containing a `..` path segment, either shape, fails to load, naming the ref.
 
 ### What a fresh box must carry by hand
 
 Extends `architecture.md`'s "State that lives outside the repo" table: the credentials directory (`<clients dir>/<id>/`, plain files or vault-sealed ones, the vault key beside the
-config home) is irrecoverable from this repo, because nothing in git can regenerate a real credential, so it is what a migration carries across (`assistant backup`, `docs/install.md`).
+config home) is irrecoverable from this repo, because nothing in git can regenerate a real credential, so it is what a migration carries across (`veractl backup`, `docs/install.md`).
 
 ## The `features` flags: one owner per renderer (LOR-397)
 
@@ -438,17 +438,17 @@ depends on that flag today.
 | `inboxPush` | none | none | `TENANT_INBOX_TOKENS` (LOR-405; token -> userId, one row per `tenant.inbox.senders` entry) rendered by `renderSecrets` into `secrets.env`; a tenant with `inbox` unset (or the flag off) configures no senders and the route answers 503 | none yet |
 | `budgetGuard` | the `budget-guard` service (every 10 minutes), rendered when there is a window to read: a `subscription` provider (or the proxy alone, `subscriptionProxy`), or `spend.perUser` (LOR-706). It reads every provider's windows (each person's own subscription accounts through the proxy) and tells the administrators (an account's owner, for a subscription) once per window at `spend.alerts` (`docs/usage.md`, "Limit windows"). Measure, log and notify only: it never pauses or limits the chat (LOR-440), and the one-generation-at-a-time cap it used to pair with was removed 2026-09-30 | none | none | the service's container running and healthy |
 | `meilisearch` | none (a compose service, gated by a Compose profile instead: `src/cli/lib/render.mjs` writes `COMPOSE_PROFILES=meilisearch` when the flag is on) | none (search is over chat history already in Mongo, never an MCP server) | `SEARCH` (`render-env.mjs`); `MEILI_HOST`/`MEILI_NO_ANALYTICS`/the master key live in `compose.yml`/`secrets.env` directly, never the rendered template | the compose service's own healthcheck, read via `docker compose ps` (`checkMeilisearch`, LOR-401) |
-| `skills` | the `skills` service (LOR-497: the tenant's skills repo working copy, the reflection loop, the owner's skills tools; MCP and, for the team's skills (LOR-707, `docs/skills.md`), an HTTP API on `skills.port`, default 8323). Default `false`: every tenant that predates it renders nothing new. Needs the `skills` block, the `SKILLS_API_KEY` credential and a model gateway (the loop needs one) | the `skills` server (`SERVER_FEATURE`), mountable on a voice only with the flag on; its bearer is `SKILLS_API_KEY`. `render.mjs` also bind-mounts the working copy read-only at `/skills` (`ASSISTANT_SKILLS` in `compose.env`) | `DEPLOYMENT_SKILLS_DIR=/skills` and `DEPLOYMENT_SKILLS_WATCH_INTERVAL_MS=5000` (a `{{#if skills}}` block), which make the head load and hot-reload it | the `skills` row: `/status` on the service (repo pushes, working copy clean, every voice's agent scoped, learner running), plus the server's real `list_skills` call and the service's container running and healthy. `planFeatureChecks` fails the flag under `harness: none` |
+| `skills` | the `skills` service (LOR-497: the tenant's skills repo working copy, the reflection loop, the owner's skills tools; MCP and, for the team's skills (LOR-707, `docs/skills.md`), an HTTP API on `skills.port`, default 8323). Default `false`: every tenant that predates it renders nothing new. Needs the `skills` block, the `SKILLS_API_KEY` credential and a model gateway (the loop needs one) | the `skills` server (`SERVER_FEATURE`), mountable on a voice only with the flag on; its bearer is `SKILLS_API_KEY`. `render.mjs` also bind-mounts the working copy read-only at `/skills` (`VERA_SKILLS` in `compose.env`) | `DEPLOYMENT_SKILLS_DIR=/skills` and `DEPLOYMENT_SKILLS_WATCH_INTERVAL_MS=5000` (a `{{#if skills}}` block), which make the head load and hot-reload it | the `skills` row: `/status` on the service (repo pushes, working copy clean, every voice's agent scoped, learner running), plus the server's real `list_skills` call and the service's container running and healthy. `planFeatureChecks` fails the flag under `harness: none` |
 | `routineNotify` | the `routine-notify` service (LOR-560: tells the owner on their phone what their scheduled chats did, `src/services/routine-notify`; no port). Default `false`. Needs `inbox.senders` with exactly one distinct user (several are refused at load and at render, the token reaches one phone); the unit pins `ROUTINE_NOTIFY_USER_ID` to that user | none | none | the service's container running and healthy |
-| `selfMonitor` | the `self-monitor` service (LOR-783: `assistant self-monitor` once a minute, `src/services/self-monitor/self-monitor.mjs`; a compose service with a read-only Docker guard of its own, `docs/install.md`, "The installation tells you when a part stops working"). Default `false`; `standard` and `full` turn it on. The check asks the compose project what runs; refused at load otherwise) and, to tell anyone anything, `access.ownerUserId` | none | none | the `self-monitor` and `docker-guard-monitor` containers |
+| `selfMonitor` | the `self-monitor` service (LOR-783: `veractl self-monitor` once a minute, `src/services/self-monitor/self-monitor.mjs`; a compose service with a read-only Docker guard of its own, `docs/install.md`, "The installation tells you when a part stops working"). Default `false`; `standard` and `full` turn it on. The check asks the compose project what runs; refused at load otherwise) and, to tell anyone anything, `access.ownerUserId` | none | none | the `self-monitor` and `docker-guard-monitor` containers |
 | `watch` | the `watch` service (LOR-560: `src/services/watch`, the URL and price watcher, MCP on the port of the `watch` server entry, default 8324). Default `false`. Needs the `WATCH_API_KEY` credential, a `watch` server entry on `http://127.0.0.1:<port>/mcp` with header auth on that ref and healthcheck `watch_list`, and one inbox user | the `watch` server (`SERVER_FEATURE`), mountable on a voice only with the flag on; list `create` and `delete` in its `writeTools` | none | the service's container running and healthy; the `watch` server row, a real `watch_list` call |
 | `pages` | the `pages` service (LOR-545: `src/services/pages`, saved drafts and documents with version-checked writes, MCP on the port of the `pages` server entry, default 8325). Default `false`. Needs the `PAGES_API_KEY` credential and a `pages` server entry on `http://127.0.0.1:<port>/mcp` with header auth on that ref and healthcheck `page_list`; no inbox user. Each page is its creator's (the head signs the person into the mount, audience `pages`; `docs/multi-user.md`) | the `pages` server (`SERVER_FEATURE`), mountable on a voice only with the flag on; list `page_create`, `page_edit`, `page_delete` and `page_restore` in its `writeTools` (the tool names do not start with `pages_`, so the head keeps them whole in the approval key) | none | the service's container running and healthy; the `pages` server row, a real `page_list` call |
-| `artifacts` | the `artifacts` service (LOR-649: `src/services/artifacts`, the one writer of the artifacts directory with an HTTP API and an MCP endpoint over it, on the port of the `artifacts` server entry, default 8327; `docs/servers/artifacts.md`). Needs the `ARTIFACTS_API_KEY` credential and an `artifacts` server entry on `http://127.0.0.1:<port>/mcp` with header auth on that ref, healthcheck `list_artifacts` and `close_artifact` in `writeTools`. The unit also reads the escalation service's directory, so a publish is pushed like any other. Each artifact is the person's it was published for (audience `artifacts`), and its push goes to that person's devices only (`docs/multi-user.md`) | the `artifacts` server (`SERVER_FEATURE`), mountable on a voice only with the flag on; deferred unless a measured reason makes a tool eager | `TENANT_ARTIFACTS_DIR=/artifacts`, `TENANT_ARTIFACTS_RETENTION_DAYS`, `TENANT_ARTIFACTS_NOTICE_DAYS` and `TENANT_ARTIFACTS_URL` in `librechat.env` (LOR-617, LOR-649), `ARTIFACTS_API_KEY` in `secrets.env` (the service's one bearer, written like every declared credential) and `ASSISTANT_ARTIFACTS` in `compose.env`, which compose bind-mounts read-only at `/artifacts` (an empty folder in the state dir without the flag). Default `false`; on in the `homebase` fixture. The directory is `artifacts.dir` (default `~/.local/state/agent-artifacts`), the days come from `artifacts.retentionDays` (14) and `artifacts.noticeDays` (10, must be less), and `artifacts.maxBytes` (32 MiB) caps one request and one artifact decoded. On: the head's Artifacts page (`/artifacts`, `/artifacts/<slug>`) and its nav entry, one push per new artifact (the push needs `escalation`, the page does not), and the service every publisher goes through. Off: the routes answer 404 and nothing is mounted | the service's container running and healthy; the `artifacts` server row, a real `list_artifacts` call |
+| `artifacts` | the `artifacts` service (LOR-649: `src/services/artifacts`, the one writer of the artifacts directory with an HTTP API and an MCP endpoint over it, on the port of the `artifacts` server entry, default 8327; `docs/servers/artifacts.md`). Needs the `ARTIFACTS_API_KEY` credential and an `artifacts` server entry on `http://127.0.0.1:<port>/mcp` with header auth on that ref, healthcheck `list_artifacts` and `close_artifact` in `writeTools`. The unit also reads the escalation service's directory, so a publish is pushed like any other. Each artifact is the person's it was published for (audience `artifacts`), and its push goes to that person's devices only (`docs/multi-user.md`) | the `artifacts` server (`SERVER_FEATURE`), mountable on a voice only with the flag on; deferred unless a measured reason makes a tool eager | `TENANT_ARTIFACTS_DIR=/artifacts`, `TENANT_ARTIFACTS_RETENTION_DAYS`, `TENANT_ARTIFACTS_NOTICE_DAYS` and `TENANT_ARTIFACTS_URL` in `librechat.env` (LOR-617, LOR-649), `ARTIFACTS_API_KEY` in `secrets.env` (the service's one bearer, written like every declared credential) and `VERA_ARTIFACTS` in `compose.env`, which compose bind-mounts read-only at `/artifacts` (an empty folder in the state dir without the flag). Default `false`; on in the `homebase` fixture. The directory is `artifacts.dir` (default `~/.local/state/agent-artifacts`), the days come from `artifacts.retentionDays` (14) and `artifacts.noticeDays` (10, must be less), and `artifacts.maxBytes` (32 MiB) caps one request and one artifact decoded. On: the head's Artifacts page (`/artifacts`, `/artifacts/<slug>`) and its nav entry, one push per new artifact (the push needs `escalation`, the page does not), and the service every publisher goes through. Off: the routes answer 404 and nothing is mounted | the service's container running and healthy; the `artifacts` server row, a real `list_artifacts` call |
 | `browserPanel` | the `browser-live` service (LOR-601: `src/services/browser-live/live-server.mjs`, the live reader behind the head's browser panel, loopback `127.0.0.1:8326`, `BROWSER_LIVE_PORT` to override). Default `false`: the chat draws the per-profile browser card as before. Needs `browser`, `escalation` and `dispatch` (take control goes through dispatch's head surface), and **`auth.kind: email-only`**: the panel shows every profile to every signed-in user and there is no per-user scoping yet (LOR-637, LOR-638), so a `google-sso` tenant is refused at load. Its settings are the `browserPanel:` block (`neverPicture` host patterns added to the built-in list of password managers, banks, account pages and QR pairing pages; `neverPictureWords`; `pictures: {<mount>: on|off}`; `machineProfiles`, every profile of the box's registry and not only the mounted and Settings-made ones), all defaulted | none | `TENANT_BROWSER_PANEL=true` and `TENANT_BROWSER_LIVE_URL=http://127.0.0.1:8326` in `librechat.env` (a `{{#if browserPanel}}` block); the head's existing key `BROWSER_GATE_KEY` authenticates its requests, and `/api/config` carries `browserPanelEnabled`. `docs/servers/browser.md`, "The browser panel" | the service's container running and healthy |
 | `settings` | the `settings` service (LOR-634: `src/services/settings`, the host side of the head's Settings area, loopback `127.0.0.1:<settings.port>`, default 8328; `docs/servers/settings.md`). Default `false`. Needs the `SETTINGS_API_KEY` credential (the head's bearer; `render` creates the file) and someone holding the `settings.*` capabilities (`access.owner`, an `admin` role, or a role's `grants`) | none (not an MCP server) | `TENANT_SETTINGS_URL` in `librechat.env` (`settings.url`, else the loopback port) and `TENANT_SETTINGS_API_KEY` in `secrets.env` | the service's container running and healthy |
 | `quickPrompts` | none (the job runs in the head's process, beside the scheduler; no service of its own). LOR-762, `docs/design/brief-quick-prompts.md`. Default `false`. Needs no credential and no server entry: it reads the person's own conversations, schedules, runs and memory through what the head already reaches, and writes the model call through the endpoint of `models.services.quickPrompts` (by default the title model). The `quickPrompts:` block and `models.services.quickPrompts` are below | none | `TENANT_QUICK_PROMPTS` in `librechat.env`: `{ max, model, fallback }` (`/api/config` says `quickPromptsEnabled`; with the flag off the variable is absent, `/api/tenant/quick-prompts` answers 404 and no job runs) | none |
 | `face` | none (the face is drawn in the head). LOR-1012, LOR-1015. Default `true`: every installation's root voice has one. Needs no credential and no server entry; it is drawn from `brand.palette` (the hue of the root voice's avatar) and `persona.personality.statusWords` is what it says | none | `TENANT_FACE` in `librechat.env`: `{ default, palette, words? }` (`/api/config` carries it as `face`; with the flag off the variable is absent and the head draws the mark) | none |
-| `subscriptionProxy` | none (a compose service, gated by a Compose profile like `meilisearch`: `src/cli/lib/render.mjs` writes `COMPOSE_PROFILES=subscription-proxy` when the flag is on; LOR-701, LOR-720; `docs/servers/subscription-proxy.md`). Default `false`. A `subscription` provider needs it (the loader refuses the provider otherwise); the flag alone runs the proxy so a person can sign in to their account before any provider exists. Needs no credential in `tenant.yaml`: `render` makes the proxy's two keys under the tenant's credential root | the `subscription` providers' endpoints (`providers`, above) | `TENANT_SUBSCRIPTION_PROXY_URL` in `librechat.env`; `SUBSCRIPTION_PROXY_API_KEY` in `secrets.env` (only with a subscription provider) | the compose service's health and a real management call (`assistant doctor`) |
+| `subscriptionProxy` | none (a compose service, gated by a Compose profile like `meilisearch`: `src/cli/lib/render.mjs` writes `COMPOSE_PROFILES=subscription-proxy` when the flag is on; LOR-701, LOR-720; `docs/servers/subscription-proxy.md`). Default `false`. A `subscription` provider needs it (the loader refuses the provider otherwise); the flag alone runs the proxy so a person can sign in to their account before any provider exists. Needs no credential in `tenant.yaml`: `render` makes the proxy's two keys under the tenant's credential root | the `subscription` providers' endpoints (`providers`, above) | `TENANT_SUBSCRIPTION_PROXY_URL` in `librechat.env`; `SUBSCRIPTION_PROXY_API_KEY` in `secrets.env` (only with a subscription provider) | the compose service's health and a real management call (`veractl doctor`) |
 
 `meilisearch` is the one flag this table's four columns do not fully
 cover: it gates a `docker compose` profile through `src/cli/lib/render.mjs`, not a service of the table (LOR-401).
@@ -503,7 +503,7 @@ provider (`docs/servers/subscription-proxy.md`). A person with no account for th
 still reaches one fails with a message that says to connect one. Titles, the memory agent and summaries run inside the person's own
 request and use their account; a service that has no person (`models.services.translation`, `skills`, `research`) pays with the accounts given to it, never a person's (`models.services`, below).
 The proxy's port
-is an install setting, `ASSISTANT_SUBSCRIPTION_PROXY_PORT` (default 8331, loopback only). The `budget-guard` service runs when there is a window to read (a subscription proxy or a per-user allowance, LOR-706): an API key
+is an install setting, `VERA_SUBSCRIPTION_PROXY_PORT` (default 8331, loopback only). The `budget-guard` service runs when there is a window to read (a subscription proxy or a per-user allowance, LOR-706): an API key
 without an allowance has none.
 
 Every agent is written with the LibreChat provider of its voice's model (`sync-agents.mjs`: `anthropic`, `openAI`,
@@ -653,7 +653,7 @@ sources is a `dispatch_research` run (`docs/servers/dispatch.md`).
 ## `features.quickPrompts` and the `quickPrompts` block (LOR-762): suggested first messages
 
 With `features.quickPrompts` on, the new chat screen shows a few prompts under the greeting, written for each person from what that person
-already does with the assistant (`docs/design/brief-quick-prompts.md`, `docs/fork.md` "Quick prompts"). A tap fills the composer and never sends.
+already does with Vera (`docs/design/brief-quick-prompts.md`, `docs/fork.md` "Quick prompts"). A tap fills the composer and never sends.
 The voice's description no longer shows on that screen, with the feature on or off.
 
 ```yaml
@@ -797,7 +797,7 @@ such a tenant file says:
   isolation is impossible on it (see the table below and
   `docs/servers/shared-key-readonly.md`); Google Workspace is `auth.kind: oauth-user`, a server
   this deployment runs itself (`docs/servers/per-user-server.md` is the map of the three).
-  `assistant doctor --tenant acme --offline` still passes on this shape, and `render all` stops
+  `veractl doctor --tenant acme --offline` still passes on this shape, and `render all` stops
   at `secrets.env` with a named ENOENT until the credential files exist, the honest state of a
   tenant nobody has provisioned yet.
 - `features.meilisearch: true`, the one feature such a tenant turns on (search over chat history
@@ -809,12 +809,12 @@ such a tenant file says:
 - `brand.mark: { kind: logo, logo: brand/logos/acme.svg }` and the same logo on the one voice's
   avatar (LOR-409): the client's own mark on the tinted square, generated into the PWA set, the
   favicons, the login-page logo and the picker avatar with no designer step:
-  `assistant render avatars --tenant acme` and the overlay build both run from the tenant file
+  `veractl render avatars --tenant acme` and the overlay build both run from the tenant file
   alone.
 - `helpUrl: "/"`: no help page exists yet, and `/` is the one value the fork's client hides
   the account menu's Help/FAQ entry for; leaving the field unset keeps the fork's own
   `https://librechat.ai` standing in that menu (see the whitelabel section below).
-- `domain: assistant.acme.example.com` is a decision that stays with the client (their own DNS), not
+- `domain: vera.acme.example.com` is a decision that stays with the client (their own DNS), not
   something the file commits to sight unseen. Confirm it before such a tenant ever goes live.
 
 ## `locale`: the head's default language (LOR-565)
@@ -829,7 +829,7 @@ locale:
 The old string form (`locale: it-IT`) still loads and means `{ default: it-IT, supported: [it-IT] }`.
 Every tag, in `default` and in `supported`, is resolved the way the head resolves one
 (`src/render/client-locales.mjs`, a copy of `client/src/locales/i18n.ts`: `it-IT` is `it`, `pt` is
-`pt-PT`), and a tag the head ships no language for fails `assistant render` and `loadTenant`
+`pt-PT`), and a tag the head ships no language for fails `veractl render` and `loadTenant`
 with the list it ships. The default must be one of the supported languages. `timezone` is an IANA name; `render-env` writes
 `TENANT_TIMEZONE`, `/api/config` carries it as `defaultTimezone`, and the schedule form starts in it (a zone the person's browser does not
 know falls back to the browser's own).
@@ -962,27 +962,27 @@ which is what a tenant with no help page of its own yet wants.
 ### The connector apps a client's admin registers (LOR-412)
 
 Two of the three connectors are per-user OAuth and exist only once the vendor-side app is
-registered; the third needs one shared key. The redirect URLs are the ones `assistant render
+registered; the third needs one shared key. The redirect URLs are the ones `veractl render
 librechat --tenant acme` prints (they match the fork's own derivation from `DOMAIN_SERVER`
 plus the server name, `packages/api/src/mcp/oauth/handler.ts:1558-1563`):
 
 | Server | The vendor-side thing the client's admin creates | Credential refs (in the tenant's credentials directory) | Redirect URL |
 | --- | --- | --- | --- |
-| `crm-acme` | an MCP connector in the CRM vendor's developer console | `CRM_ACME_CLIENT_ID` / `CRM_ACME_CLIENT_SECRET` | `https://assistant.acme.example.com/api/mcp/crm-acme/oauth/callback` |
-| `slack-acme` | an internal Slack app in the client's workspace, with the 20 read-only user scopes in the tenant file and nothing else | `SLACK_ACME_CLIENT_ID` / `SLACK_ACME_CLIENT_SECRET` | `https://assistant.acme.example.com/api/mcp/slack-acme/oauth/callback` |
+| `crm-acme` | an MCP connector in the CRM vendor's developer console | `CRM_ACME_CLIENT_ID` / `CRM_ACME_CLIENT_SECRET` | `https://vera.acme.example.com/api/mcp/crm-acme/oauth/callback` |
+| `slack-acme` | an internal Slack app in the client's workspace, with the 20 read-only user scopes in the tenant file and nothing else | `SLACK_ACME_CLIENT_ID` / `SLACK_ACME_CLIENT_SECRET` | `https://vera.acme.example.com/api/mcp/slack-acme/oauth/callback` |
 | `campaigns-acme` | no app: one MCP API key at account level | `CAMPAIGNS_ACME_MCP_TOKEN` | none (there is no per-user sign-in; this is the shared-key server, `docs/servers/shared-key-readonly.md`) |
 
 Registering the two OAuth apps is the client's own work. Until each exists and a user has
 signed in, its connector answers `tools/call` with an auth error, and the voice's mount
 still renders: the tenant is correct, the credential is simply not there yet. After the
-first registration, `assistant sync --record --tenant acme` (against a signed-in user)
+first registration, `veractl sync --record --tenant acme` (against a signed-in user)
 is what prices the three servers and fills `measurements.json`; the voice's `ceiling: 5000`
 is provisional until then.
 
 Verification per connector, each a real `tools/call` naming the server's own healthcheck
 tool, never the `Initialized` banner (`initialize` succeeding proves nothing, `docs/cli.md`):
 
-- `campaigns-acme`: `assistant doctor --tenant acme` runs it from the host (header auth,
+- `campaigns-acme`: `veractl doctor --tenant acme` runs it from the host (header auth,
   `brevo_get_account`), so doctor's own line is the proof.
 - `crm-acme` (`get_user_details`) and `slack-acme` (`slack_search_emojis`): the
   token is in Mongo under the user's id, so doctor reports them `skipped` with that reason.
@@ -1020,7 +1020,7 @@ deployment, none of them a credential this repo could ever hold a value for:
 
 | Field | Default | Effect |
 | --- | --- | --- |
-| `head` | `true` | the head mounts `shared` and `head` (compose `/skills-product`, `DEPLOYMENT_SKILLS_DIR`, each eligible voice's `skills` allowlist). `false` removes all three. Needs `assistant up`, then `assistant sync --write` |
+| `head` | `true` | the head mounts `shared` and `head` (compose `/skills-product`, `DEPLOYMENT_SKILLS_DIR`, each eligible voice's `skills` allowlist). `false` removes all three. Needs `veractl up`, then `veractl sync --write` |
 | `workers` | `true` | a dispatched worker gets `shared` and `worker` in the form omp reads. Read when a run starts: restart the `dispatch` service |
 | `voices` | omitted: every voice | the voices that see the head's product skills at all (an empty list means none); a skill's own `metadata.voices` narrows it further. Must name voices the tenant has |
 
@@ -1151,7 +1151,7 @@ is where the twenty-person maintenance problem actually lives.
 
 `tenantJsonSchema()` (`src/tenant/tenant-json-schema.mjs`) returns the tenant schema as a JSON Schema (draft
 2020-12) from which a settings screen can be generated. Every property of every object, at any depth, carries
-`x-assistant`:
+`x-vera`:
 
 | key | meaning |
 | --- | --- |
@@ -1161,15 +1161,15 @@ is where the twenty-person maintenance problem actually lives.
 | `services` | the compose services to restart once the class has run; present for `service`, and for `render` where a service reads the field |
 
 `title` and `description` repeat the English label and help for a consumer that knows only standard keywords. The root's
-own `x-assistant` lists the groups and restart classes, labelled in both languages, in display order.
+own `x-vera` lists the groups and restart classes, labelled in both languages, in display order.
 
 | `restart` | what to do | reads it |
 | --- | --- | --- |
-| `live` | nothing: read each time it is used | `assistant doctor` (`servers[].healthcheck`), a validation-only input (`domainAliases`) |
-| `sync` | `assistant sync --write` (and `sync-roles --write`), then restart the head's api container | the agent sync: a voice, its mounts, its prompt, its avatar, `roles` (but not a role's name, admin mark, sections or members: `TENANT_ACCESS` carries them, so they are `render`, LOR-780), `corpus` |
+| `live` | nothing: read each time it is used | `veractl doctor` (`servers[].healthcheck`), a validation-only input (`domainAliases`) |
+| `sync` | `veractl sync --write` (and `sync-roles --write`), then restart the head's api container | the agent sync: a voice, its mounts, its prompt, its avatar, `roles` (but not a role's name, admin mark, sections or members: `TENANT_ACCESS` carries them, so they are `render`, LOR-780), `corpus` |
 | `service` | restart the named services | a long-running service that loads `tenant.yaml` once at start: every `dispatch.*`, `gates.*` TTLs, `browserPanel.*`, `skills.limits`/`learner`, `owner` |
-| `render` | `assistant up` (re-render env, the services' configuration and head config, recreate the container, sync), then restart the named services | what a renderer writes into `librechat.yaml`, `librechat.env`, `secrets.env` or the compose environment |
-| `rebuild` | build the image, then `assistant up` | what is baked into the image: the brand, the legal pages, the locale, the persona's name |
+| `render` | `veractl up` (re-render env, the services' configuration and head config, recreate the container, sync), then restart the named services | what a renderer writes into `librechat.yaml`, `librechat.env`, `secrets.env` or the compose environment |
+| `rebuild` | build the image, then `veractl up` | what is baked into the image: the brand, the legal pages, the locale, the persona's name |
 
 When a field needs several steps it takes the broadest class (`render` includes `sync`, `rebuild` includes `render`).
 No long-running service re-reads `tenant.yaml` while it runs, so `live` is only what a fresh process reads.

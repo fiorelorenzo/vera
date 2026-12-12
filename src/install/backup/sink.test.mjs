@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { backupDirectory, badBackupDir } from "./sink.mjs";
 
-const NAME = "assistant-vera-20261101T030000Z.asbk";
+const NAME = "vera-vera-20261101T030000Z.asbk";
 const never = new Proxy({}, { get: () => () => { throw new Error("the engine was asked for a directory this process can write itself"); } });
 
 test("a directory is refused when it is a system one, relative, holds a comma or a colon (a mount option), or is where the installation's keys are", () => {
@@ -16,8 +16,8 @@ test("a directory is refused when it is a system one, relative, holds a comma or
   assert.match(badBackupDir("/mnt/a/../b"), /\.\./);
   assert.match(badBackupDir("/mnt/a,readonly"), /spaces, commas, colons/);
   assert.match(badBackupDir("/mnt/a:/etc"), /spaces, commas, colons/);
-  assert.match(badBackupDir("/srv/x/.config/assistant/backup", { keepOut: ["/srv/x/.config/assistant"] }), /keeps its keys/);
-  assert.equal(badBackupDir("/mnt/offsite/assistant", { keepOut: ["/srv/x/.config/assistant"] }), null);
+  assert.match(badBackupDir("/srv/x/.config/vera/backup", { keepOut: ["/srv/x/.config/vera"] }), /keeps its keys/);
+  assert.equal(badBackupDir("/mnt/offsite/vera", { keepOut: ["/srv/x/.config/vera"] }), null);
 });
 
 test("a copy is a `.part` until it is whole, and a copy that fails leaves nothing of that name behind", async () => {
@@ -30,7 +30,7 @@ test("a copy is a `.part` until it is whole, and a copy that fails leaves nothin
   assert.equal(readFileSync(join(dir, NAME), "utf8"), "the bytes");
   assert.ok(!existsSync(join(dir, `${NAME}.part`)));
 
-  const failed = d.open("assistant-vera-20261101T040000Z.asbk");
+  const failed = d.open("vera-vera-20261101T040000Z.asbk");
   failed.stream.write("half of it");
   failed.abort();
   await new Promise((resolve) => setTimeout(resolve, 50));
@@ -43,12 +43,12 @@ test("only names this product gives a copy are written, listed or removed", asyn
   assert.throws(() => d.open("../escape.asbk"), /not a name this product gives/);
   assert.throws(() => d.open("notes.txt"), /not a name this product gives/);
   writeFileSync(join(dir, NAME), "a");
-  writeFileSync(join(dir, "assistant-vera-20261102T030000Z.asbk"), "b");
+  writeFileSync(join(dir, "vera-vera-20261102T030000Z.asbk"), "b");
   writeFileSync(join(dir, "keep-me.txt"), "mine");
-  mkdirSync(join(dir, "assistant-vera-20261103T030000Z.asbk.d"));
-  assert.deepEqual((await d.list()).map((c) => c.name), ["assistant-vera-20261102T030000Z.asbk", NAME], "newest first");
+  mkdirSync(join(dir, "vera-vera-20261103T030000Z.asbk.d"));
+  assert.deepEqual((await d.list()).map((c) => c.name), ["vera-vera-20261102T030000Z.asbk", NAME], "newest first");
   await d.remove(["keep-me.txt", "../keep-me.txt", NAME]);
-  assert.deepEqual(readdirSync(dir).sort(), ["assistant-vera-20261102T030000Z.asbk", "assistant-vera-20261103T030000Z.asbk.d", "keep-me.txt"]);
+  assert.deepEqual(readdirSync(dir).sort(), ["keep-me.txt", "vera-vera-20261102T030000Z.asbk", "vera-vera-20261103T030000Z.asbk.d"]);
 });
 
 test("a service that sees only its own home writes a directory outside it through a container, never into its own filesystem", async () => {

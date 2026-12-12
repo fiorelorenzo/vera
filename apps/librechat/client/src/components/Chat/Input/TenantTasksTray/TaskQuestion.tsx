@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The band a task that waits on him draws (LOR-597, docs/design/brief-tasks-tray.md): the
  * question, and buttons that name the answer. Which buttons depends on what the run is blocked on:

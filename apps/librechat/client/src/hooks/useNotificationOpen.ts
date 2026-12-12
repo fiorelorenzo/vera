@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The page's half of a tap on a push notification when the app is already open (LOR-749). The service worker
  * (`sw/tenant-push.js`) cannot be sure that navigating the window from outside works on every device (it is refused for a

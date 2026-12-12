@@ -2,7 +2,7 @@
 
 `deploy/install/sync-proof.sh` (`docs/install.md`, "Proof") in a throwaway `docker:dind` with no bind mount, under the box's Docker-in-Docker lock, memory off (`--features minimal --no-memory`), ingress `none`,
 removed afterwards (container, network, the services image). The services image is built from this branch, the head's base image is the one `deploy/fork/base-image.mjs` names for this source tree
-(`assistant-librechat:src-3d5ff46888a2`, with the reinitialize change), and the Google Workspace image is the real one `compose.yml` pins.
+(`vera-librechat:src-3d5ff46888a2`, with the reinitialize change), and the Google Workspace image is the real one `compose.yml` pins.
 
 ## What was wrong
 
@@ -42,7 +42,7 @@ gws-proof added to the tenant file (hosted: google-workspace, an invented OAuth 
 gws-proof's container stopped, the head restarted, the head's list for it twice: tools: 0, tools: 0; then install.sh:
   exit 0; "waiting for gws-accounts to be ready" (it waited for the container); "gws-proof: no tools yet, reinitializing its connection (attempt 1)"; the sync found 87 tools;
   the head started 1 time (after the sync), never before it for the container
-5 x assistant apply --class sync --roles: exit 0 each (9 to 10 s); the sync reused the session in both processes of each; sign-ins the head accepted over the five: 0
+5 x veractl apply --class sync --roles: exit 0 each (9 to 10 s); the sync reused the session in both processes of each; sign-ins the head accepted over the five: 0
 ```
 
 The first run of the first group did not sign in at all because the install that came before it (the trim) had, and its session was still good (this install's `SESSION_EXPIRY` is 24 h; the default is shorter, and the code reads the

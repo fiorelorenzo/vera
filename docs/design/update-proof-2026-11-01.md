@@ -13,7 +13,7 @@ Full proof, 30 minutes, every step `PASS`:
   (`00:58:36` to `01:02:25`, the door at `00:58:44`) and reached its end. The stub agent's assignment ran through the update and ended `finished`; the update log says
   `1 coding agent run(s) are working: the agent service is replaced when they end` and replaced `reap`, `dispatch` and `docker-guard-agents` after it ended. All 13 containers (the head included) carry the `0.1.1` label.
   The conversation made before the update is intact (2 messages).
-- `0.1.2`, whose `routine-notify` exits at start: `doctor` failed three times (`unit assistant-routine-notify: fail (container is restarting)`), the installation went back to `0.1.1` by itself
+- `0.1.2`, whose `routine-notify` exits at start: `doctor` failed three times (`unit vera-routine-notify: fail (container is restarting)`), the installation went back to `0.1.1` by itself
   (`status.json` says `rolled-back`), the loop made 1659 requests in 172 s with 0 failed, the next head's container is gone, all containers are on `0.1.1`, the conversation is intact.
 - `rollback`: back to `0.1.0` (39 s), the loop made 338 requests in 35 s with 0 failed, all 13 containers carry `0.1.0`.
 
@@ -25,7 +25,7 @@ the stub agent finished, every container is on `0.1.1`, the conversation is inta
 1. The stub agent exited with code 1 one second after it started. Cause: the proof copied `fake-agent.fixture.mjs` with mode `0700` (as in the repository) into the worker image as root, and the worker runs as user 1000,
    so the module could not be read. The `COPY` now sets `--chmod=0644` (the stub, not the product).
 2. After an update that ended `done`, no service had been replaced (13 containers on `0.1.0`). Cause: the CLI reads `install.env` into its own environment once at start; the updater process therefore held the old
-   release's `ASSISTANT_SERVICES_IMAGE`/`ASSISTANT_WORKER_IMAGE`, and an environment variable outranks `compose.env`, so every `docker compose up` it ran left the services on the old images. These variables are now dropped from the
+   release's `VERA_SERVICES_IMAGE`/`VERA_WORKER_IMAGE`, and an environment variable outranks `compose.env`, so every `docker compose up` it ran left the services on the old images. These variables are now dropped from the
    environment of the processes that run compose (`COMPOSE_OWNED`, with the database settings).
 3. The broken release first broke `websearch`, which made the agent sync fail (it asks each server for its tools) before `doctor` ran: it was taken out by itself, but not by its check. The proof now breaks `routine-notify`, which the sync does not ask.
 4. `rollback` after the failed `0.1.2` went from `0.1.1` to `0.1.1`: the failed update's snapshot had replaced `previous/`. An update that is undone now puts `previous/` back as it was (or removes it when no earlier update had stayed). Unit test in `update/run.test.mjs`.

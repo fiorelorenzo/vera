@@ -1,4 +1,4 @@
-// TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+// TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
 //
 // Imported into the generated service worker (`workbox.importScripts` in vite.config.ts) so a
 // message from the dispatch layer reaches Lorenzo with the chat closed or in the background.

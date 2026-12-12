@@ -114,7 +114,7 @@ describe('initializeAnthropic – subscription prefix', () => {
   const env = {
     ANTHROPIC_API_KEY: 'unused-see-subscription-proxy',
     ANTHROPIC_REVERSE_PROXY: 'http://127.0.0.1:8331',
-    ASSISTANT_IDENTITY_KEY: KEY,
+    VERA_IDENTITY_KEY: KEY,
     TENANT_SETTINGS_URL: 'http://127.0.0.1:8340',
     TENANT_SETTINGS_API_KEY: 'settings-key',
     TENANT_MODEL_PROVIDERS: JSON.stringify({

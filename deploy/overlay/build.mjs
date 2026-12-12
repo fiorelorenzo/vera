@@ -11,8 +11,8 @@
 // `--platform` (LOR-415) routes the build through `docker buildx build`: one arch builds and
 // `--load`s the result, so an EC2 (arm64, Graviton) overlay can be stamped from an amd64 build
 // host under qemu; `both` builds both arches in one invocation and can only export a push. `--push`
-// publishes the same tag under `<registry>/assistant-<tenant>`, where `<registry>` is the install
-// setting `ASSISTANT_REGISTRY` (a registry prefix such as `ghcr.io/<owner>`; `--registry` overrides
+// publishes the same tag under `<registry>/vera-<tenant>`, where `<registry>` is the install
+// setting `VERA_REGISTRY` (a registry prefix such as `ghcr.io/<owner>`; `--registry` overrides
 // it, and there is no default: publishing without one is refused). `--push-repo` names the whole
 // repository instead (a `localhost:` registry is how this file's own tests exercise the push
 // path). The state `image` file then records the registry ref, the name a fresh host can pull.
@@ -107,21 +107,21 @@ export function parseArgs(argv) {
 }
 
 // Registry conventions LOR-415: the fork's base image publishes as `<registry>/librechat:<base tag>`
-// and a tenant's overlay as `<registry>/assistant-<tenant>`, both private (a package created by a
+// and a tenant's overlay as `<registry>/vera-<tenant>`, both private (a package created by a
 // workflow on a private repo starts private). `<registry>` is an install setting, never a constant
-// of this repo: `--registry`, else `ASSISTANT_REGISTRY` (which is what `.github/workflows/images.yml`
+// of this repo: `--registry`, else `VERA_REGISTRY` (which is what `.github/workflows/images.yml`
 // sets), else nothing, and a push with nothing is refused. `--base`/`--push-repo` redirect either
 // side, and a `localhost:` registry is exactly how a push gets exercised without an account.
 
-/** The registry prefix a push publishes under: `--registry`, else `ASSISTANT_REGISTRY`, no trailing
+/** The registry prefix a push publishes under: `--registry`, else `VERA_REGISTRY`, no trailing
  * slash, or `null` when neither is set. */
 export function registryPrefix(flags, env = process.env) {
-  const prefix = flags.registry ?? env.ASSISTANT_REGISTRY;
+  const prefix = flags.registry ?? env.VERA_REGISTRY;
   return prefix ? prefix.replace(/\/+$/, "") : null;
 }
 
 /** The registry form of a local tag: swap the repository, keep the tag. Overlay tags always
- * carry exactly one colon after the repo (`assistant-librechat:<base>-<tenant>.<m>`,
+ * carry exactly one colon after the repo (`vera-librechat:<base>-<tenant>.<m>`,
  * `docs/overlay.md`), so the pushed name keeps the same base+tenant+sequence convention. */
 export function registryRef(pushedRepo, localTag) {
   return `${pushedRepo}:${localTag.slice(localTag.lastIndexOf(":") + 1)}`;
@@ -138,18 +138,18 @@ export function tagOfRef(ref) {
   return ref.slice(ref.lastIndexOf(":") + 1);
 }
 
-/** `assistant-librechat:<forkBaseTag>-<tenant>.<m>`, `m` one past the highest tag already built
+/** `vera-librechat:<forkBaseTag>-<tenant>.<m>`, `m` one past the highest tag already built
  * for this exact base+tenant pair - so rebuilding after a brand-only tweak (no fork change)
  * never collides with, or silently reuses, a tag `docker compose` might already be pinned to.
  * With `pushRepo` (LOR-415) `m` also counts that registry's own tags for the same base+tenant
- * suffix, through `gh api` (the package of `<owner>/assistant-<t>` is named
- * `assistant-<t>`, the repo's last path segment): once CI has published `.2` for a base, a box
+ * suffix, through `gh api` (the package of `<owner>/vera-<t>` is named
+ * `vera-<t>`, the repo's last path segment): once CI has published `.2` for a base, a box
  * holding no local copy of it must not build its own `.2`. Any failure in the probe - no `gh`,
  * no credential, a package that does not exist yet, a push target outside GitHub - degrades to
  * counting local tags only, which is exactly the pre-LOR-415 rule. */
 function nextTag(baseTag, tenantId, pushRepo) {
   const suffix = `${baseTag}-${tenantId}.`;
-  const prefix = `assistant-librechat:${suffix}`;
+  const prefix = `vera-librechat:${suffix}`;
   const result = spawnSync("docker", ["images", "--format", "{{.Repository}}:{{.Tag}}"], { encoding: "utf8" });
   const lines = result.status === 0 ? result.stdout.split("\n") : [];
   let max = 0;
@@ -221,31 +221,31 @@ export function buildCommand({ platform, base, localTag, pushedRef, dockerfile, 
 }
 
 async function main(argv) {
-  // The box's install settings (`<config home>/install.env`): ASSISTANT_REGISTRY, the tenants root.
+  // The box's install settings (`<config home>/install.env`): VERA_REGISTRY, the tenants root.
   loadInstallEnv();
   const args = parseArgs(argv);
-  // docs/cli.md's "Resolving a tenant": ASSISTANT_TENANT_DIR overrides the directory entirely,
-  // else the tenant is `<ASSISTANT_TENANTS_ROOT>/<id>`, the same convention tenant-resolve.mjs and
+  // docs/cli.md's "Resolving a tenant": VERA_TENANT_DIR overrides the directory entirely,
+  // else the tenant is `<VERA_TENANTS_ROOT>/<id>`, the same convention tenant-resolve.mjs and
   // sync-agents.mjs use (and what build.mjs's own tests point at a fixture directory with).
   const tenantDir = tenantDirFor(args.tenant);
   if (!existsSync(join(tenantDir, "tenant.yaml"))) {
-    throw new Error(`no tenant "${args.tenant}" at ${tenantDir} (set ASSISTANT_TENANTS_ROOT or ASSISTANT_TENANT_DIR)`);
+    throw new Error(`no tenant "${args.tenant}" at ${tenantDir} (set VERA_TENANTS_ROOT or VERA_TENANT_DIR)`);
   }
 
   const baseTag = args.base ? tagOfRef(args.base) : forkBaseTag(resolve(args.repo));
   const registry = registryPrefix(args);
   if (args.push && !registry && !(args.pushRepo && args.base)) {
-    throw new Error("publishing needs a registry: set ASSISTANT_REGISTRY (a prefix such as ghcr.io/<owner>) or pass --registry <prefix> (or both --push-repo and --base)");
+    throw new Error("publishing needs a registry: set VERA_REGISTRY (a prefix such as ghcr.io/<owner>) or pass --registry <prefix> (or both --push-repo and --base)");
   }
-  const pushedRepo = args.push ? args.pushRepo ?? `${registry}/assistant-${args.tenant}` : null;
-  const base = args.base ?? `${args.push ? `${registry}/librechat` : "assistant-librechat"}:${baseTag}`;
+  const pushedRepo = args.push ? args.pushRepo ?? `${registry}/vera-${args.tenant}` : null;
+  const base = args.base ?? `${args.push ? `${registry}/librechat` : "vera-librechat"}:${baseTag}`;
   const localTag = args.tag ?? nextTag(baseTag, args.tenant, pushedRepo);
   const pushedRef = pushedRepo ? registryRef(pushedRepo, localTag) : null;
 
   const tenant = loadTenant(tenantDir);
-  // `ASSISTANT_OVERLAY_WORKDIR` (LOR-641): where the build context is assembled when this checkout is read-only, as the
+  // `VERA_OVERLAY_WORKDIR` (LOR-641): where the build context is assembled when this checkout is read-only, as the
   // installer's image is. Unset, the context is this directory, as it has always been.
-  const work = process.env.ASSISTANT_OVERLAY_WORKDIR ? resolve(process.env.ASSISTANT_OVERLAY_WORKDIR) : HERE;
+  const work = process.env.VERA_OVERLAY_WORKDIR ? resolve(process.env.VERA_OVERLAY_WORKDIR) : HERE;
   if (work !== HERE) {
     mkdirSync(work, { recursive: true });
     for (const file of ["Dockerfile", "compressed-siblings.mjs", "patch-index.mjs", "patch-css.mjs"]) copyFileSync(join(HERE, file), join(work, file));
@@ -291,12 +291,12 @@ async function main(argv) {
     const pushed = spawnSync("docker", ["push", pushedRef], { stdio: "inherit" });
     if (pushed.status !== 0) throw new Error(`docker push ${pushedRef} failed (exit ${pushed.status})`);
   }
-  // The tag the deployment should run: `assistant render` reads it into LIBRECHAT_IMAGE from
-  // the tenant's state dir, so a build is followed by `assistant up` and nothing else has to be
+  // The tag the deployment should run: `veractl render` reads it into LIBRECHAT_IMAGE from
+  // the tenant's state dir, so a build is followed by `veractl up` and nothing else has to be
   // typed. With `--push` (LOR-415) that is the registry ref - the name an EC2 host can pull,
   // and under `--platform both` the only name that exists anywhere as one image. Without, the
   // local tag, unchanged from the plain local flow.
-  const stateDir = args.stateDir ?? join(homedir(), ".local", "state", "assistant", args.tenant);
+  const stateDir = args.stateDir ?? join(homedir(), ".local", "state", "vera", args.tenant);
   mkdirSync(stateDir, { recursive: true });
   const imageRef = pushedRef ?? localTag;
   writeFileSync(join(stateDir, "image"), `${imageRef}\n`);

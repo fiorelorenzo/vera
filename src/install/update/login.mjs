@@ -1,6 +1,6 @@
 // LOR-779: the login an installation pulls its releases with. A private registry (a GHCR package is private until its owner publishes it) wants a user and a token that may
-// read packages. The person gives them to `install.sh` once (ASSISTANT_REGISTRY_USER and ASSISTANT_REGISTRY_TOKEN); the installer keeps them as one credential file of the
-// installation (0600, in the directory only the installer and the Settings service mount), so that `assistant update` and the Settings area can look for and pull the next
+// read packages. The person gives them to `install.sh` once (VERA_REGISTRY_USER and VERA_REGISTRY_TOKEN); the installer keeps them as one credential file of the
+// installation (0600, in the directory only the installer and the Settings service mount), so that `veractl update` and the Settings area can look for and pull the next
 // release without being given them again. A Docker login of the engine is made from it in a temporary directory for the length of a pull and removed after (the logout):
 // nothing is written to anyone's own `~/.docker`.
 import { existsSync, mkdtempSync, readFileSync, rmSync, chmodSync } from "node:fs";
@@ -26,7 +26,7 @@ export function readRegistryLogin(credentialDir) {
  */
 export async function withDockerLogin({ registry, login, exec }, fn) {
   if (!registry || !login) return fn({});
-  const dir = mkdtempSync(join(tmpdir(), "assistant-registry-login-"));
+  const dir = mkdtempSync(join(tmpdir(), "vera-registry-login-"));
   try {
     chmodSync(dir, 0o700);
     const env = { DOCKER_CONFIG: dir };

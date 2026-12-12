@@ -1,7 +1,7 @@
 # Connector wizards proof: a Docker-in-Docker server, 2026-11-02 (LOR-772, LOR-773, LOR-785)
 
 The proof ran in a throwaway `docker:dind` container (no bind mount, memory off: no Hindsight, no browser harness), under the box's Docker-in-Docker lock:
-`deploy/install/connector-proof.sh --head-image assistant-librechat:src-eb982b0996d5`. The product images were built from this branch (`docker build --target services`, and the head's base image from
+`deploy/install/connector-proof.sh --head-image vera-librechat:src-eb982b0996d5`. The product images were built from this branch (`docker build --target services`, and the head's base image from
 `apps/librechat` with `deploy/fork/base-image.mjs`) and streamed in. `install.sh` was run on the compose profile (`harness: container`), trimmed to the dispatch and Settings services, with four people who
 each hold one way to add a connector. The excerpts are from the last complete run, all seven sections PASS, and the dind with its images and networks was removed at the end. Nothing of the box's own installation
 was started, stopped or read. Earlier runs of the same proof found the defects listed at the end.
@@ -95,7 +95,7 @@ POST .../check {tool: list_notes}  -> 200 {"ok":true,"state":"connected","tools"
 POST .../check {tool: create_note} -> 400 {"ok":false,"code":"tool_not_free"}
 POST .../check {tool: delete_note} -> 400 {"ok":false,"code":"tool_not_free"}
 GET /v1/state connectorChecks.notes: {"ok":true,"tools":4,"asks":2,"call":{"ok":true,"count":3}}
-the head's own policy function (createToolPolicyHook of @librechat/agents, run inside assistant-librechat) on that block:
+the head's own policy function (createToolPolicyHook of @librechat/agents, run inside vera-librechat) on that block:
   get_note_mcp_notes -> allow
   list_notes_mcp_notes -> allow
   create_note_mcp_notes -> ask
@@ -129,7 +129,7 @@ the key site saw credential none 1, wrong 1, ok 60 requests
 docker inspect of 9 containers: Path, Args, Cmd, Entrypoint, labels and binds: 0; Env of the 8 other than the head's: 0; Env of the head: 1 (by design: compose hands it secrets.env)
 docker logs of 9 containers: 0
 the audit trail (53 entries): 0; git log -p --all of the tenant repository (7 commits): 0; tenant.yaml: 0
-the vault's file for the key (111 bytes, begins "assistant-vault:v1:"): 0 (sealed)
+the vault's file for the key (111 bytes, begins "vera-vault:v1:"): 0 (sealed)
 secrets.env: 1 (by design); a positive control, a file holding the key made for the purpose, is found by the same sweep
 answers of the routes the proof read (7): holding the key 0, the refused one 0; the stand-in's own log: 0
 ```
@@ -152,6 +152,6 @@ answers of the routes the proof read (7): holding the key 0, the refused one 0; 
 The first runs of this proof found four defects, each fixed before the run above:
 
 - the proof's own: the dind has no `curl` (the head's health poll uses `wget`), the head's CA layer lost the x bit of its directory (so Node ignored the CA), and the session script did not register the models (`~/db`, not `~/db/connect`);
-- **the product's**: `assistant sync` stopped with "notes exposes no tools after three attempts" the moment an OAuth connector nobody had signed in to was added, so the apply of the change that adds it failed: the sign-in comes after the
+- **the product's**: `veractl sync` stopped with "notes exposes no tools after three attempts" the moment an OAuth connector nobody had signed in to was added, so the apply of the change that adds it failed: the sign-in comes after the
   add (adding one restarts the head), so the sync account can never have signed in yet. A per-user OAuth server whose unclassified tools ask and that no voice narrows by name is now mounted by the head's all-tools pin
   (`src/shared/open-ended-server.mjs`, `docs/tenants.md`); every other server with an empty list still stops the sync.

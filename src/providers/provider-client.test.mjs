@@ -60,7 +60,7 @@ test("anthropic native web search: the server tool is added, citations and resul
   assert.deepEqual(out.content, [{ type: "text", text: "Answer" }]);
 });
 
-test("anthropic pause_turn: the assistant's own blocks are sent back to continue, a bounded number of times", async () => {
+test("anthropic pause_turn: Vera's own blocks are sent back to continue, a bounded number of times", async () => {
   const paused = { content: [{ type: "server_tool_use", id: "s1", name: "web_search", input: { query: "q" } }], stop_reason: "pause_turn", usage: { input_tokens: 1, output_tokens: 1 } };
   const done = { content: [{ type: "text", text: "Done" }], stop_reason: "end_turn", usage: { input_tokens: 2, output_tokens: 3 } };
   const f = fakeFetch({ body: paused }, { body: done });

@@ -24,7 +24,7 @@ const tenantDir = join(home, "tenant");
 writeTenant(tenantDir);
 const keyFile = join(home, "identity.key");
 writeFileSync(keyFile, `${KEY}\n`);
-process.env.ASSISTANT_TENANT_DIR = tenantDir;
+process.env.VERA_TENANT_DIR = tenantDir;
 const dispatch = await import("./dispatch.mjs");
 
 const writeRun = (identifier, extra = {}) => {
@@ -252,7 +252,7 @@ const call = async (path, name, args) => {
 };
 
 before(async () => {
-  const started = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "DISPATCH_PORT", env: { HOME: home, ASSISTANT_IDENTITY_KEY_FILE: keyFile, ASSISTANT_CLIENTS_DIR: join(home, "clients") } });
+  const started = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "DISPATCH_PORT", env: { HOME: home, VERA_IDENTITY_KEY_FILE: keyFile, VERA_CLIENTS_DIR: join(home, "clients") } });
   child = started.child;
   base = started.base;
   token = readFileSync(join(home, "clients", "homebase", "dispatch.token"), "utf8").trim();

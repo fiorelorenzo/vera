@@ -69,7 +69,7 @@ describe('tenant routes', () => {
     jest.clearAllMocks();
     process.env = {
       ...originalEnv,
-      ASSISTANT_IDENTITY_KEY: KEY,
+      VERA_IDENTITY_KEY: KEY,
       TENANT_BROWSER_PANEL: 'true',
     };
   });
@@ -174,7 +174,7 @@ describe('tenant routes', () => {
         const res = await request(app)[method](url).set('x-test-user', as(noEmail)).send({});
         expect(res.status).toBe(401);
       }
-      delete process.env.ASSISTANT_IDENTITY_KEY;
+      delete process.env.VERA_IDENTITY_KEY;
       expect((await request(app).get('/api/tenant/runs').set('x-test-user', as(ada))).status).toBe(
         401,
       );
@@ -270,7 +270,7 @@ describe('tenant routes', () => {
         .get(`/api/tenant/browser/picture/browser/${TAB}`)
         .set('x-test-user', as(bob));
       expect(seen).toHaveLength(3);
-      const uids = seen.map((s) => claimsOf(s.headers['x-assistant-identity']));
+      const uids = seen.map((s) => claimsOf(s.headers['x-vera-identity']));
       expect(uids.map((c) => c.uid)).toEqual(['user-ada', 'user-bob', 'user-bob']);
       expect(uids.every((c) => c.aud === 'browser-live')).toBe(true);
       expect(seen.every((s) => s.headers['x-browser-gate-key'] === 'gate-key-0001')).toBe(true);

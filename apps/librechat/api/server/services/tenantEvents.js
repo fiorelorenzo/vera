@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The in-process fan-out behind `GET /api/tenant/inbox/stream`, shared by the two routes that publish
  * on it: the inbox (`routes/tenant.js`, a message the host posted: event `message`) and the runs

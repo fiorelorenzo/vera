@@ -2,8 +2,8 @@
 // runs the host tests). A test is about this repo's code, so it must not read or write the machine it runs on and must not reach
 // the network. This file gives every test process:
 //
-//   - a home of its own: HOME, TMPDIR, XDG_*, and the roots the product reads from the environment (ASSISTANT_CONFIG_HOME,
-//     ASSISTANT_TENANTS_ROOT, ASSISTANT_CLIENTS_DIR) point into one fresh temporary directory, removed when the process ends;
+//   - a home of its own: HOME, TMPDIR, XDG_*, and the roots the product reads from the environment (VERA_CONFIG_HOME,
+//     VERA_TENANTS_ROOT, VERA_CLIENTS_DIR) point into one fresh temporary directory, removed when the process ends;
 //   - an environment that holds only what a process needs to run (a fixed list, below): no tenant, vault, broker, browser or
 //     credential variable of the person running the tests gets through, and no token of a CI job;
 //   - a git identity and no system git configuration, so a test that commits does the same on every machine;
@@ -33,7 +33,7 @@ const KEEP = new Set([
   // the reach tracer (`deploy/ci/host-trace.mjs`) names its output directory and unit here.
   "TRACE_DIR", "TRACE_UNIT",
   // the real binaries the opt-in tests drive, named by the person who opted in (`prerequisites.mjs`).
-  "CHROME_BIN", "CHROME_DEVTOOLS_MCP", "ASSISTANT_REAL_OMP",
+  "CHROME_BIN", "CHROME_DEVTOOLS_MCP", "VERA_REAL_OMP",
 ]);
 const keepsVariable = (name) => KEEP.has(name) || name.startsWith("LC_") || name.startsWith("VERA_TEST_");
 
@@ -59,7 +59,7 @@ function createSandbox() {
   for (const d of [home, tmp, path.join(home, ".cache", "tmp"), path.join(home, ".config"), path.join(home, ".local", "share"), path.join(home, ".local", "state")]) fs.mkdirSync(d, { recursive: true });
   fs.mkdirSync(runtime, { recursive: true, mode: 0o700 });
   fs.writeFileSync(path.join(home, ".gitconfig"), "[user]\n\tname = Test\n\temail = test@example.test\n[init]\n\tdefaultBranch = main\n[commit]\n\tgpgsign = false\n[tag]\n\tgpgsign = false\n");
-  const configHome = path.join(home, ".config", "assistant");
+  const configHome = path.join(home, ".config", "vera");
 
   for (const name of Object.keys(process.env)) if (!keepsVariable(name)) delete process.env[name];
   Object.assign(process.env, {
@@ -70,9 +70,9 @@ function createSandbox() {
     XDG_DATA_HOME: path.join(home, ".local", "share"),
     XDG_STATE_HOME: path.join(home, ".local", "state"),
     XDG_RUNTIME_DIR: runtime,
-    ASSISTANT_CONFIG_HOME: configHome,
-    ASSISTANT_TENANTS_ROOT: path.join(configHome, "tenants"),
-    ASSISTANT_CLIENTS_DIR: path.join(configHome, "credentials"),
+    VERA_CONFIG_HOME: configHome,
+    VERA_TENANTS_ROOT: path.join(configHome, "tenants"),
+    VERA_CLIENTS_DIR: path.join(configHome, "credentials"),
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_TERMINAL_PROMPT: "0",
     [DIR_VAR]: dir,

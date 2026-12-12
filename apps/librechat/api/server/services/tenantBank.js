@@ -4,14 +4,14 @@
  * Whose memory bank the signed-in person reads (LOR-638). Same rule as `packages/core/memory-bank.mjs` `bankFor`
  * (a spec cross-checks the two): on a memory server declared `scope: user` the owner keeps the bare `<identity>`
  * and anyone else gets `<identity>-<user id>`; the id must be `[a-z0-9-]{1,64}` once lowercased, else it is refused
- * (a throw), never put into a URL. The rendered URL carries `{{ASSISTANT_USER_BANK}}` where the bank goes; the
+ * (a throw), never put into a URL. The rendered URL carries `{{VERA_USER_BANK}}` where the bank goes; the
  * user comes from the verified session (`req.user`), never from a query or a body.
  *
  * `access` is the head's `TENANT_ACCESS` (`access-export.mjs`): `{ owner, ownerUserId, memoryServer }`.
  */
 const { personOf } = require('~/server/services/tenantIdentity');
 
-const BANK_PLACEHOLDER = '{{ASSISTANT_USER_BANK}}';
+const BANK_PLACEHOLDER = '{{VERA_USER_BANK}}';
 const USER_KEY = /^[a-z0-9-]{1,64}$/;
 
 /** The parsed `TENANT_ACCESS` of this head, or null. */

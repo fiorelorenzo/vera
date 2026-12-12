@@ -7,7 +7,7 @@ import { loadTenant } from "../tenant/tenant.mjs";
 import { FEATURE_PRESETS, INGRESS_KINDS, buildTenant, checkAnswers, credentialPlan, presetFeatures, tenantFiles } from "./scaffold.mjs";
 import { mountOfProfile } from "../services/browser-broker/profile-mount.mjs";
 
-const base = { domain: "assistant.example.test", adminEmail: "admin@assistant.example.test" };
+const base = { domain: "vera.example.test", adminEmail: "admin@vera.example.test" };
 
 /** Writes the scaffold into a temp directory and loads it with the real schema. */
 function load(answers) {
@@ -41,8 +41,8 @@ test("every preset and ingress kind builds a tenant the schema loads", () => {
 
 test("the defaults are neutral: a generic id and persona, the standard preset, the public certificate", () => {
   const tenant = load(base);
-  assert.equal(tenant.id, "assistant");
-  assert.equal(tenant.persona.name, "Assistant");
+  assert.equal(tenant.id, "vera");
+  assert.equal(tenant.persona.name, "Vera");
   assert.equal(tenant.features.dispatch, true);
   assert.equal(tenant.features.browser, false);
   assert.equal(tenant.features.skills, false, "skills needs a repository of its own: left to Settings");
@@ -56,11 +56,11 @@ test("memory is in the standard and full presets: the owner's archive, the group
     const [mine, group] = ["memory", "team-memory"].map((name) => tenant.servers.find((s) => s.name === name));
     assert.equal(mine.memory, "personal");
     assert.equal(mine.scope, "user", "every person has a bank of their own");
-    assert.equal(mine.identity, "assistant-owner");
-    assert.equal(mine.transport.url, "http://127.0.0.1:8333/mcp/assistant-owner/", "through the gate, one bank");
+    assert.equal(mine.identity, "vera-owner");
+    assert.equal(mine.transport.url, "http://127.0.0.1:8333/mcp/vera-owner/", "through the gate, one bank");
     assert.equal(group.memory, "group");
     assert.equal(group.scope, "install");
-    assert.equal(group.identity, "assistant-team");
+    assert.equal(group.identity, "vera-team");
     assert.equal(group.gateUnclassified, true, "a write to the group's archive asks");
     for (const server of [mine, group]) assert.deepEqual(server.auth, { kind: "header", header: "Authorization", ref: "HINDSIGHT_API_KEY", scheme: "Bearer" });
     assert.deepEqual(tenant.credentials.HINDSIGHT_API_KEY, "hindsight.token");
@@ -112,9 +112,9 @@ test("the inbox user is the placeholder until the admin exists, then theirs", ()
 });
 
 test("the first admin is the owner from the first write, and their head id follows when known", () => {
-  assert.deepEqual(buildTenant(base).access, { owner: "admin@assistant.example.test" });
+  assert.deepEqual(buildTenant(base).access, { owner: "admin@vera.example.test" });
   assert.deepEqual(buildTenant({ ...base, adminEmail: "Ada@Example.Test", adminUserId: "65f0c0ffee0000000000abcd" }).access, { owner: "ada@example.test", ownerUserId: "65f0c0ffee0000000000abcd" });
-  assert.equal(load({ ...base, features: "full" }).servers.find((s) => s.name === "browser").owner, "admin@assistant.example.test", "a browser mount names its owner");
+  assert.equal(load({ ...base, features: "full" }).servers.find((s) => s.name === "browser").owner, "admin@vera.example.test", "a browser mount names its owner");
   assert.throws(() => buildTenant({ ...base, adminEmail: undefined }), /admin email/);
 });
 

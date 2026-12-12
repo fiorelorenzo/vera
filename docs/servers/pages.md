@@ -1,8 +1,8 @@
 # pages
 
-Saved drafts and documents for the assistant, with writes that cannot silently overwrite each
+Saved drafts and documents for Vera, with writes that cannot silently overwrite each
 other (LOR-545). A standalone streamable-HTTP MCP server on `127.0.0.1:8325` (`PAGES_PORT` or
-`--port`). It replaces Google Docs as the place the assistant keeps what it writes: the measured problem
+`--port`). It replaces Google Docs as the place Vera keeps what it writes: the measured problem
 with the gws Docs tools was that a write built from indices read before another edit corrupted the
 text, and the tools expose no revision to check. Here every change names the revision it was made
 from, and a change made from any other revision is refused without writing.
@@ -13,26 +13,26 @@ returned as text, and a URL, markup or instruction inside a page is just charact
 **Wiring.** `features.pages` (default off) renders `pages` service
 (the `pages` compose service): the server on the loopback port of the tenant's
 `pages` server entry, its bearer in the file `PAGES_API_KEY` names, state under
-`~/.local/state/assistant/<tenant>/pages`. The tenant file refuses to load when the flag is on
+`~/.local/state/vera/<tenant>/pages`. The tenant file refuses to load when the flag is on
 without the `PAGES_API_KEY` credential, without a `pages` server entry (`http://127.0.0.1:<port>/mcp`,
 header auth on `PAGES_API_KEY`, healthcheck `page_list`), or with a `pages` entry whose
 `writeTools` lacks any of `page_create`, `page_edit`, `page_delete`, `page_restore`. Unlike
 watch it posts nothing, so it needs no inbox user. A voice can mount `pages` only while the flag is
-on. `assistant doctor` shows the service's container and the `pages` server row, a real `tools/call`
+on. `veractl doctor` shows the service's container and the `pages` server row, a real `tools/call`
 of `page_list` with the bearer from that file. Port 8325 collides with nothing in the repo or the
 other services (dispatch 8319, websearch 8320, escalation 8321, broker 8322, skills 8323, watch
 8324); a tenant picks another by changing the URL, and the service follows it.
 
 **Several users.** Each page (`docs/multi-user.md`) belongs to the person whose conversation created it
 (`userId` on the page in `pages.json`; a page with none, every page written before, is the owner's). The head signs the person
-into every call of the `pages` mount (`x-assistant-identity`, audience `pages`) and the server reads the person from that header only:
+into every call of the `pages` mount (`x-vera-identity`, audience `pages`) and the server reads the person from that header only:
 a `userId` argument is refused as unknown, and a call with no identity, a forged one or one minted for another service is refused.
 `page_read`, `page_list` (and its `query`), `page_edit`, `page_delete`, `page_history` and `page_restore` see only the caller's
 pages, and another person's id answers "no page with id", as one that never existed does; a `parentId` has to be the caller's
 own page. The 500-page and 64 MiB caps count the caller's own pages, so one person filling theirs never refuses another. The
 version check is unchanged and is made on the caller's page. The
-service reads the tenant (`ASSISTANT_TENANT_DIR`) and the identity key per call; restart the service after
-an access change. `assistant doctor` makes its `page_list` call as the owner.
+service reads the tenant (`VERA_TENANT_DIR`) and the identity key per call; restart the service after
+an access change. `veractl doctor` makes its `page_list` call as the owner.
 
 ## Tools
 
@@ -103,7 +103,7 @@ characters-to-tokens factor over the advertised schemas), none of them eager.
 
 ## Operating
 
-State: `pages.json` in `ASSISTANT_STATE_DIR` (default `~/.local/state/assistant/pages`), 0600, in a
+State: `pages.json` in `VERA_STATE_DIR` (default `~/.local/state/vera/pages`), 0600, in a
 0700 directory. Every write goes to a temp file in the same directory, is `fsync`ed, and is
 renamed over `pages.json`; a crash between the temp write and the rename leaves the previous file
 whole, and the next start deletes the stray `pages.json.*.tmp`. An unreadable `pages.json` stops the
@@ -111,7 +111,7 @@ server at start (it would otherwise start empty and overwrite the file at the fi
 that fails (disk full) leaves the in-memory state as the file is and the call reports an error.
 
 Bearer: `PAGES_TOKEN_FILE`, else the file the tenant's `PAGES_API_KEY` credential names (under
-`<clients dir>/<tenant>/`, `ASSISTANT_CLIENTS_DIR`), created
+`<clients dir>/<tenant>/`, `VERA_CLIENTS_DIR`), created
 0600 on first start, never printed. Binds `127.0.0.1` only.
 
 ## Enabling it on a tenant
@@ -164,6 +164,6 @@ only creates its own after it starts):
 
 ```
 umask 077; openssl rand -hex 32 > <clients dir>/homebase/pages.token
-node src/cli/bin/assistant.mjs up --tenant homebase
-node src/cli/bin/assistant.mjs up --tenant homebase
+node src/cli/bin/veractl.mjs up --tenant homebase
+node src/cli/bin/veractl.mjs up --tenant homebase
 ```

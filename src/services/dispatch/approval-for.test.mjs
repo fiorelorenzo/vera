@@ -8,13 +8,13 @@ import { dirname, join } from "node:path";
 import { DEFAULT_ASK } from "../../tenant/approval.mjs";
 import { buildTenant, tenantFiles } from "../../install/scaffold.mjs";
 
-const OWNER = { userId: "u-owner", email: "owner@assistant.example.test" };
+const OWNER = { userId: "u-owner", email: "owner@vera.example.test" };
 const home = mkdtempSync(join(tmpdir(), "dispatch-approval-"));
 const tenantDir = join(home, "tenant");
 mkdirSync(join(home, ".cache/tmp"), { recursive: true });
 mkdirSync(join(home, ".local/state/agent-pickup/runs"), { recursive: true });
 
-const tenant = buildTenant({ domain: "assistant.example.test", adminEmail: OWNER.email, adminUserId: OWNER.userId, features: "minimal" });
+const tenant = buildTenant({ domain: "vera.example.test", adminEmail: OWNER.email, adminUserId: OWNER.userId, features: "minimal" });
 tenant.features.settings = true;
 tenant.credentials.SETTINGS_API_KEY ??= "settings.token";
 // Ann is held to `always-ask` and may name no command that never asks; Bob is in no role and holds nothing back.
@@ -23,7 +23,7 @@ for (const [rel, text] of Object.entries(tenantFiles(tenant))) {
   mkdirSync(dirname(join(tenantDir, rel)), { recursive: true });
   writeFileSync(join(tenantDir, rel), text);
 }
-Object.assign(process.env, { HOME: home, TMPDIR: join(home, ".cache/tmp"), ASSISTANT_TENANT_DIR: tenantDir, ASSISTANT_CLIENTS_DIR: join(home, "clients") });
+Object.assign(process.env, { HOME: home, TMPDIR: join(home, ".cache/tmp"), VERA_TENANT_DIR: tenantDir, VERA_CLIENTS_DIR: join(home, "clients") });
 delete process.env.DISPATCH_DRY_RUN;
 delete process.env.NODE_TEST_CONTEXT;
 const dispatch = await import("./dispatch.mjs");

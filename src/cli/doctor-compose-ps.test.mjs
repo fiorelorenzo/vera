@@ -1,5 +1,5 @@
 // LOR-768: `doctor` asks `docker compose ps` about a container (the subscription proxy, the search index). The compose file cannot be read without the
-// install's own directory and interpolation file (`ASSISTANT_DATA` is required), so a question put without them fails for every service and reads as "container not running", whatever is
+// install's own directory and interpolation file (`VERA_DATA` is required), so a question put without them fails for every service and reads as "container not running", whatever is
 // running. The test is a `docker` that behaves like that: it refuses the file unless it is given the project, and answers a running container when it is.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -20,7 +20,7 @@ async function withFakeDocker(run) {
 echo "$@" >> ${log}
 case " $* " in
   *" --env-file "*) ;;
-  *) echo 'error while interpolating services.api.volumes.[]: required variable ASSISTANT_DATA is missing a value' >&2; exit 1 ;;
+  *) echo 'error while interpolating services.api.volumes.[]: required variable VERA_DATA is missing a value' >&2; exit 1 ;;
 esac
 echo '{"Service":"'"$(echo "$@" | sed 's/.* ps \\([a-z-]*\\) .*/\\1/')"'","State":"running","Health":""}'
 `);
@@ -38,9 +38,9 @@ echo '{"Service":"'"$(echo "$@" | sed 's/.* ps \\([a-z-]*\\) .*/\\1/')"'","State
 }
 
 const rendered = (home, tenant) => {
-  const state = join(home, ".local/state/assistant", tenant.id);
+  const state = join(home, ".local/state/vera", tenant.id);
   mkdirSync(state, { recursive: true });
-  writeFileSync(join(state, "compose.env"), `ASSISTANT_STATE=${state}\n`);
+  writeFileSync(join(state, "compose.env"), `VERA_STATE=${state}\n`);
   return state;
 };
 

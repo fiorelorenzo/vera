@@ -16,11 +16,11 @@ async function installation({ running = "1.0.0", published = ["1.0.0", "1.1.0"],
   const registry = await fakeRegistry({ releases: published.map((v, i) => releaseOf(v, String(i + 1))) });
   for (const dir of [L.state, L.configHome, L.tenantDir, L.credentialDir]) mkdirSync(dir, { recursive: true });
   writeFileSync(join(L.tenantDir, "tenant.yaml"), "id: t\n");
-  writeFileSync(join(L.state, "compose.env"), "ASSISTANT_STATE=x\n");
-  writeFileSync(L.installEnv, `ASSISTANT_REGISTRY=127.0.0.1:${registry.port}/own\nASSISTANT_SERVICES_IMAGE=r/assistant-services@${digest("1")}\n`);
+  writeFileSync(join(L.state, "compose.env"), "VERA_STATE=x\n");
+  writeFileSync(L.installEnv, `VERA_REGISTRY=127.0.0.1:${registry.port}/own\nVERA_SERVICES_IMAGE=r/vera-services@${digest("1")}\n`);
   const p = updatePaths(L.state);
   mkdirSync(p.dir, { recursive: true });
-  if (running) writeFileSync(p.release, JSON.stringify({ version: running, images: { head: `r/librechat@${digest("1")}`, services: `r/assistant-services@${digest("1")}`, worker: `r/assistant-worker@${digest("1")}` }, overlay: "o", installedAt: "2026-01-01T00:00:00Z", ...(pending ? { pending } : {}) }));
+  if (running) writeFileSync(p.release, JSON.stringify({ version: running, images: { head: `r/librechat@${digest("1")}`, services: `r/vera-services@${digest("1")}`, worker: `r/vera-worker@${digest("1")}` }, overlay: "o", installedAt: "2026-01-01T00:00:00Z", ...(pending ? { pending } : {}) }));
   if (previous) {
     mkdirSync(p.previousDir, { recursive: true });
     writeFileSync(p.previousRelease, JSON.stringify(previous));
@@ -35,7 +35,7 @@ async function installation({ running = "1.0.0", published = ["1.0.0", "1.1.0"],
       return { code: 0, stdout: "", stderr: "" };
     },
   };
-  return { root, L, registry, calls, logs, io, p, env: { ASSISTANT_ROOT: root }, cleanup: async () => { await registry.close(); rmSync(root, { recursive: true, force: true }); } };
+  return { root, L, registry, calls, logs, io, p, env: { VERA_ROOT: root }, cleanup: async () => { await registry.close(); rmSync(root, { recursive: true, force: true }); } };
 }
 
 test("the options: a number where seconds go, and each option only on the command it belongs to", () => {
@@ -54,12 +54,12 @@ test("an update reads the release from the registry, pulls its images by digest 
     assert.equal(code, 0);
     const login = w.calls.find((c) => /^docker login /.test(c.line));
     assert.ok(login && login.input === "pull-token" && !login.line.includes("pull-token"), "the token goes on stdin, never in an argument");
-    assert.match(login.env.DOCKER_CONFIG, /assistant-registry-login-/, "in a directory of its own, which is removed afterwards");
+    assert.match(login.env.DOCKER_CONFIG, /vera-registry-login-/, "in a directory of its own, which is removed afterwards");
     const pulls = w.calls.filter((c) => /^docker pull /.test(c.line));
     assert.equal(pulls.length, 3);
     for (const pull of pulls) assert.match(pull.line, /@sha256:2{64}$/, "by the digest the release names, never a tag");
     const apply = w.calls.at(-1).line;
-    assert.match(apply, /^docker run --rm --network host .* r\/assistant-services@sha256:2{64} node src\/cli\/bin\/assistant\.mjs update --apply --root /, "the release's own image applies it");
+    assert.match(apply, /^docker run --rm --network host .* r\/vera-services@sha256:2{64} node src\/cli\/bin\/veractl\.mjs update --apply --root /, "the release's own image applies it");
     const plan = readJson(w.p.plan);
     assert.equal(plan.kind, "update");
     assert.equal(plan.target.version, "1.1.0");
@@ -101,13 +101,13 @@ test("a rollback goes to the release the last update replaced, and with none to 
   } finally {
     await none.cleanup();
   }
-  const w = await installation({ running: "1.1.0", previous: { version: "1.0.0", images: { head: `r/librechat@${digest("1")}`, services: `r/assistant-services@${digest("1")}`, worker: `r/assistant-worker@${digest("1")}` } } });
+  const w = await installation({ running: "1.1.0", previous: { version: "1.0.0", images: { head: `r/librechat@${digest("1")}`, services: `r/vera-services@${digest("1")}`, worker: `r/vera-worker@${digest("1")}` } } });
   try {
     assert.equal(await runStart("rollback", {}, { env: w.env, log: w.io.log, io: w.io }), 0);
     const plan = readJson(w.p.plan);
     assert.equal(plan.kind, "rollback");
     assert.equal(plan.target.version, "1.0.0");
-    assert.match(w.calls.at(-1).line, /r\/assistant-services@sha256:1{64} node src\/cli\/bin\/assistant\.mjs update --apply/, "the release it returns to does the work");
+    assert.match(w.calls.at(-1).line, /r\/vera-services@sha256:1{64} node src\/cli\/bin\/veractl\.mjs update --apply/, "the release it returns to does the work");
   } finally {
     await w.cleanup();
   }
@@ -170,7 +170,7 @@ test("an installation made before releases had versions has none, and can still 
 
 const composeWith = (openwa, hindsight) => `services:\n  openwa:\n    image: ghcr.io/o/openwa:${openwa}\n  hindsight:\n    image: ghcr.io/v/hindsight:${hindsight}\n`;
 async function rollbackFrom({ now, before }) {
-  const w = await installation({ running: "1.1.0", previous: { version: "1.0.0", images: { head: `r/librechat@${digest("1")}`, services: `r/assistant-services@${digest("1")}`, worker: `r/assistant-worker@${digest("1")}` } } });
+  const w = await installation({ running: "1.1.0", previous: { version: "1.0.0", images: { head: `r/librechat@${digest("1")}`, services: `r/vera-services@${digest("1")}`, worker: `r/vera-worker@${digest("1")}` } } });
   mkdirSync(join(w.L.product, "deploy/compose"), { recursive: true });
   writeFileSync(join(w.L.product, "deploy/compose/compose.yml"), composeWith(...now));
   mkdirSync(join(w.p.previousDir, "product/deploy/compose"), { recursive: true });

@@ -1,4 +1,4 @@
-# Installing the assistant on a machine with nothing but Docker
+# Installing Vera on a machine with nothing but Docker
 
 LOR-641. A fresh server needs Docker and nothing else. One command asks for the domain, sets up TLS
 (a proxy with a public certificate, a proxy with its own authority, or a Cloudflare tunnel), builds the
@@ -8,7 +8,7 @@ head's Settings area (`docs/servers/settings.md`).
 ```sh
 # on the server, as a user who may use Docker
 ANTHROPIC_API_KEY=sk-ant-... ./install.sh --registry ghcr.io/<owner> --head-image ghcr.io/<owner>/librechat:<tag> \
-    --domain assistant.example.com --admin-email you@example.com
+    --domain vera.example.com --admin-email you@example.com
 ```
 
 `install.sh` is `deploy/install/install.sh`; run it from a checkout, or from wherever you downloaded it.
@@ -24,14 +24,14 @@ It is the only part that runs on the host. Everything it starts is a container.
 - For `acme` (the default): the name in `--domain` resolves to this machine and **ports 80 and 443 reach it from the
   internet**. For `internal`: a name your clients resolve and a CA file you install on them. For `tunnel`: a
   Cloudflare tunnel token, and no inbound port at all.
-- The two product images, `assistant-services` and `assistant-worker`, from a registry (`--registry`), built from a
+- The two product images, `vera-services` and `vera-worker`, from a registry (`--registry`), built from a
   checkout (`--source`), or already on the machine (`docker load`, for an air-gapped one), and the head's base
   image (`--head-image`: `<registry>/librechat:<base tag>`, which `node deploy/fork/base-image.mjs --push` builds from the fork in this
   repository and publishes under the same registry setting; the installer pulls it, or uses it when it is already local). The registry is
-  an install-time setting with no default in the product (`ASSISTANT_REGISTRY`, for example `ghcr.io/<owner>`);
+  an install-time setting with no default in the product (`VERA_REGISTRY`, for example `ghcr.io/<owner>`);
   `.github/workflows/install-images.yml` builds and pushes them as a release (below, "Publishing a release and installing it from the registry").
 - **A private registry** (a GHCR package is private until its owner publishes it) needs a pull token on the fresh server: set
-  `ASSISTANT_REGISTRY_USER` and `ASSISTANT_REGISTRY_TOKEN` (a token that may read packages) in the environment of `install.sh`. It logs in with the token on stdin into a
+  `VERA_REGISTRY_USER` and `VERA_REGISTRY_TOKEN` (a token that may read packages) in the environment of `install.sh`. It logs in with the token on stdin into a
   temporary Docker config directory (never your own `~/.docker`), pulls the product images, gives the installer that directory read-only so that it can pull the head and
   browser images with the same login, and removes it when it ends: that is the logout. What the project runs is the digest of what was pulled, recorded in `install.env`;
   Caddy and cloudflared are pinned by digest in `src/install/render-compose.mjs`. How to make that token: "The pull token", below.
@@ -44,12 +44,12 @@ If a host firewall is in front of Docker, remember that Docker's own published p
 there are none to bypass. A host firewall such as `ufw` needs no rule for the install, and none is added: its default (deny incoming, deny routed) drops every packet a container
 sends to an address of the host itself, the bridge's gateway included (measured 2026-11-03: `[UFW BLOCK] IN=br-... SRC=172.30.5.3 DST=172.30.5.1 DPT=8335`), so no container reaches a service of the host by an address.
 What a container reaches is a directory of Unix sockets, which a firewall never sees (below, "What a worker has", and `<root>/run/sockets/`), and Hindsight's model relay, a neighbour on its own bridge, reached by
-bridge traffic that Docker accepts itself (it depends on Docker's default of allowing traffic between containers of one bridge, not `icc: false`). `assistant doctor` proves each of those paths from inside a container.
+bridge traffic that Docker accepts itself (it depends on Docker's default of allowing traffic between containers of one bridge, not `icc: false`). `veractl doctor` proves each of those paths from inside a container.
 
 ## The command
 
 `install.sh` pulls or builds the images, gives the root directory to uid 1000 (the user every service runs as),
-and starts the installer, `assistant install`, in a container of its own with the engine's socket and the root
+and starts the installer, `veractl install`, in a container of its own with the engine's socket and the root
 mounted at the paths they have on the host. The installer asks for what the command line left out. Everything it
 asks it also takes as an option, so `--yes` makes it never ask.
 
@@ -64,11 +64,11 @@ asks it also takes as an option, so `--yes` makes it never ask.
 | `--features` | `minimal`, `standard` or `full` (below) | `standard` |
 | `--browser-host` | a host the chat voice's browser may reach (repeatable, `full`) | none |
 | `--admin-email`, `--admin-name` | the first admin | asked |
-| `--admin-password-file` | file with the admin's password | `$ASSISTANT_ADMIN_PASSWORD`, else generated and printed once |
+| `--admin-password-file` | file with the admin's password | `$VERA_ADMIN_PASSWORD`, else generated and printed once |
 | `--chat-model`, `--titles-model` | the model ids the head offers (what the endpoint behind it serves) | `claude-opus-5`, `claude-sonnet-5` |
-| `--id`, `--persona`, `--locale` | tenant id, the assistant's name, the head's language | `assistant`, `Assistant`, `en-US` |
-| `--head-image` | the head's base image | `$ASSISTANT_HEAD_IMAGE` |
-| `--root` | where the machine keeps its files | `/srv/assistant` |
+| `--id`, `--persona`, `--locale` | tenant id, Vera's name, the head's language | `vera`, `Vera`, `en-US` |
+| `--head-image` | the head's base image | `$VERA_HEAD_IMAGE` |
+| `--root` | where the machine keeps its files | `/srv/vera` |
 | `--no-memory` | the chosen preset with memory off: no Hindsight and no memory gate (a 4 GB image the installation does not pull) | |
 | `--skip-up` | write and render everything, start nothing (no head, no first admin: a later run without it does both) | |
 | `--dry-run` | print the steps, change nothing | |
@@ -92,9 +92,9 @@ and `full` run Hindsight as a service of the installation (next section) and mak
 
 The images are published to `ghcr.io/<owner>`, private, and an installation reads them with a token that can do nothing else. The `Install images` workflow (`.github/workflows/install-images.yml`,
 started by hand with `workflow_dispatch` and a `version`) builds, from the commit it runs on, the head's base image (`<registry>/librechat:<base tag>`, `node deploy/fork/base-image.mjs --push`),
-`assistant-services`, `assistant-worker` and `assistant-browser`, pushes them with the workflow's own `GITHUB_TOKEN` (`packages: write`, never a person's CLI login; `deploy/install/publish-release.sh` builds on the machine's engine and pushes from a throwaway Docker-in-Docker engine with a temporary login, so the machine's own stored registry login is neither used nor overwritten), and ends with
-`<registry>/assistant-release:<version>`, the manifest that names each by digest ("Releases", below). The registry is the repository variable `ASSISTANT_REGISTRY`, else `ghcr.io/<the repository's owner>`.
-A published version is never moved: the first step after the checkout (`deploy/install/release-exists.mjs`) asks the registry for `assistant-release:<version>` and fails the run, before anything is built, when it exists or when the registry cannot say (LOR-906).
+`vera-services`, `vera-worker` and `vera-browser`, pushes them with the workflow's own `GITHUB_TOKEN` (`packages: write`, never a person's CLI login; `deploy/install/publish-release.sh` builds on the machine's engine and pushes from a throwaway Docker-in-Docker engine with a temporary login, so the machine's own stored registry login is neither used nor overwritten), and ends with
+`<registry>/vera-release:<version>`, the manifest that names each by digest ("Releases", below). The registry is the repository variable `VERA_REGISTRY`, else `ghcr.io/<the repository's owner>`.
+A published version is never moved: the first step after the checkout (`deploy/install/release-exists.mjs`) asks the registry for `vera-release:<version>` and fails the run, before anything is built, when it exists or when the registry cannot say (LOR-906).
 The services, worker and browser images are built side by side. The head's base changes only when `apps/librechat` does: when the registry already has `<registry>/librechat:<base tag>` built from the
 same tree (its revision label; `node deploy/fork/base-image.mjs --published <registry>`), the release names that image by its digest and the base is neither built, streamed nor pushed again (LOR-965).
 Every image carries `org.opencontainers.image.source`, which links its package to the repository: the repository's workflows read and write what they published. A package a hand build made earlier
@@ -108,16 +108,16 @@ gh workflow run install-images.yml -f version=1.4.0 -f publish=false # prove a r
 ### The pull token
 
 An installation pulls with a **personal access token (classic)** that has the `read:packages` scope and no other. (A fine-grained token cannot read GitHub Packages.) The owner makes it at
-GitHub, Settings, Developer settings, Personal access tokens, Tokens (classic), Generate new token (classic): a name that says what it is for (`assistant install, <machine>`), an expiry, and only
+GitHub, Settings, Developer settings, Personal access tokens, Tokens (classic), Generate new token (classic): a name that says what it is for (`veractl install, <machine>`), an expiry, and only
 `read:packages`. Its user is the GitHub login that made it. Two things are given to `install.sh`, in its environment and never as arguments:
 
 ```sh
-ASSISTANT_REGISTRY_USER=<github login> ASSISTANT_REGISTRY_TOKEN="$(cat ~/pull-token)" \
-  ./install.sh --registry ghcr.io/<owner> --release 1.4.0 --domain assistant.example.com --admin-email you@example.com
+VERA_REGISTRY_USER=<github login> VERA_REGISTRY_TOKEN="$(cat ~/pull-token)" \
+  ./install.sh --registry ghcr.io/<owner> --release 1.4.0 --domain vera.example.com --admin-email you@example.com
 ```
 
 `install.sh` logs in with the token on stdin into a temporary Docker config directory and removes it when it ends (the logout; nothing is written to the machine's own `~/.docker`), and the installer keeps
-the pair as the credential `registry-login` (0600, in the installation's credentials directory, readable only by the installer and the Settings service) so that `assistant update` and the Settings area
+the pair as the credential `registry-login` (0600, in the installation's credentials directory, readable only by the installer and the Settings service) so that `veractl update` and the Settings area
 pull the next release without being given it again. A token that expires or is revoked stops the next update at its pull, before anything runs: give a new one to `install.sh update` (the same two
 variables) and it is kept in place of the old. The token is never in an argument, in `docker ps`, or in the installer's or a proof's log.
 
@@ -140,10 +140,10 @@ project.
 
 - **The service.** The full image (its own Postgres and local embedders, so the only call it makes outside is the model), pinned by
   tag and digest in `compose.yml`. Its data, database included, is the named volume `librechat_hindsight-data` (`docker volume ls`; back it up with the
-  Docker tooling you already use, or `assistant backup`, which carries it; a copy of the credentials alone does not). It publishes no port: it sits on its own bridge (`assistant-memory`,
+  Docker tooling you already use, or `veractl backup`, which carries it; a copy of the credentials alone does not). It publishes no port: it sits on its own bridge (`vera-memory`,
   `172.30.6.0/24`) at `172.30.6.10`, where the gate and the head's memory page, which share the host's network namespace, reach it, and no other machine does.
 - **Its model.** Hindsight extracts what a retain keeps with a model, and that is the tenant's own **memory model** (`models.routing.memoryAgent`, a model of
-  one of its `models.providers[]`), paid with that provider's key: an `anthropic`, `openai`, `google` or `openai-compatible` provider's key (an `anthropic` provider at its `baseURL` when it has one). `assistant render` opens the key from the vault and writes it, with Hindsight's own key
+  one of its `models.providers[]`), paid with that provider's key: an `anthropic`, `openai`, `google` or `openai-compatible` provider's key (an `anthropic` provider at its `baseURL` when it has one). `veractl render` opens the key from the vault and writes it, with Hindsight's own key
   (the `HINDSIGHT_API_KEY` credential the installer makes), to `<state>/hindsight.env` (0600, read only by the container's `env_file`). A `bedrock` or `vertex`
   memory model is refused by the render with the sentence that says so, since Hindsight cannot sign those requests. A key still to be given in Settings does not stop
   Hindsight from starting: a retain says why it failed.
@@ -161,7 +161,7 @@ project.
   creates the owner's archive (`<id>-owner`) and the group's (`<id>-team`) with Memory Defense on in redaction mode, straight to Hindsight with its own
   key (the gate refuses a config write on purpose). Another person's archive, `<id>-owner-<user key>`, is made by Hindsight on their first write.
   Re-running the installer changes none of this and loses nothing.
-- **What a worker has.** A coding agent runs in a container of its own on the agents' bridge, where the host's loopback is not, and no address of the host answers it (a host firewall drops them). The install makes two directories of sockets under its root, `<root>/run/sockets/agents/` and `<root>/run/sockets/memory/` (uid 1000, mode 0755, sockets 0660; the installer and `assistant up` make them, `ASSISTANT_AGENT_SOCKETS` and `ASSISTANT_MEMORY_SOCKETS` in `compose.env`). In the agents' directory the dispatch service listens on `run.sock` (the run's channel) and the memory gate on `memory.sock`, for the per-run
+- **What a worker has.** A coding agent runs in a container of its own on the agents' bridge, where the host's loopback is not, and no address of the host answers it (a host firewall drops them). The install makes two directories of sockets under its root, `<root>/run/sockets/agents/` and `<root>/run/sockets/memory/` (uid 1000, mode 0755, sockets 0660; the installer and `veractl up` make them, `VERA_AGENT_SOCKETS` and `VERA_MEMORY_SOCKETS` in `compose.env`). In the agents' directory the dispatch service listens on `run.sock` (the run's channel) and the memory gate on `memory.sock`, for the per-run
   token alone (the head's key is refused there), and the dispatch service on `relay.sock` when the installation has the subscription proxy and Settings on: the relay through which omp spends the person's accounts of the pool with a token of their own run (`docs/servers/subscription-proxy.md`, "The agents spend the pool"). The agent's container mounts only the agents' directory, read-only, and
   starts a forwarder on its own loopback (`src/agents/agent-entry.mjs`): `127.0.0.1:8319` to `run.sock`, `127.0.0.1:8333` to `memory.sock`, `127.0.0.1:8335` to `relay.sock`. The run's memory is `http://127.0.0.1:8333` in the container, as on a devbox. A run's token is bound to its person's archive as on a devbox (`docs/servers/hindsight.md`, "The memory gate").
 - **What a voice has.** The `chat` voice mounts `hindsight` (the person's archive) and `team-memory` (the group's, every write behind the head's approval
@@ -178,21 +178,21 @@ One command writes everything an installation holds as one encrypted file, and o
 
 ```sh
 # on the machine, as a user who may use Docker (the same wrapper as the installer; the images must be on the machine)
-./install.sh backup --out /mnt/offsite --new-key-file ~/keys/assistant.key        # the first time: makes the key
-./install.sh backup --out /mnt/offsite --key-file ~/keys/assistant.key
-ASSISTANT_BACKUP_PASSPHRASE=... ./install.sh backup --out /mnt/offsite             # a passphrase instead of a key file
+./install.sh backup --out /mnt/offsite --new-key-file ~/keys/vera.key        # the first time: makes the key
+./install.sh backup --out /mnt/offsite --key-file ~/keys/vera.key
+VERA_BACKUP_PASSPHRASE=... ./install.sh backup --out /mnt/offsite             # a passphrase instead of a key file
 
 # on the new machine, after `install.sh --id <the same tenant id> ...` (an installation with nothing said in it yet)
-./install.sh restore /mnt/offsite/assistant-<id>-20261101T030000Z.asbk --key-file ~/keys/assistant.key
+./install.sh restore /mnt/offsite/vera-<id>-20261101T030000Z.asbk --key-file ~/keys/vera.key
 ```
 
-`backup` and `restore` are `assistant backup` and `assistant restore` in the installer's container, with the root, the Docker socket, the secret file and the directory
+`backup` and `restore` are `veractl backup` and `veractl restore` in the installer's container, with the root, the Docker socket, the secret file and the directory
 named by the flags mounted (the key file read-only, `--out` read-write: made for uid 1000 when it does not exist, and otherwise it has to be writable by that user). The script's own
 options (`--root`, `--registry`, `--version`) go before the word `backup` or `restore`, and name the same images the installation runs.
 
 **The secret is the owner's, never the copy's.** A copy is encrypted with AES-256-GCM under a key from a passphrase (scrypt) or a key file of 32 random bytes that you hold
 (`--new-key-file` makes one and refuses to replace an existing file). Nothing about the secret is written next to the copy: a key file in the directory a copy goes to, or in the
-directory that holds the installation's own keys, is refused. A passphrase is never an argument: `--passphrase-file`, `ASSISTANT_BACKUP_PASSPHRASE`, or a prompt that does not echo.
+directory that holds the installation's own keys, is refused. A passphrase is never an argument: `--passphrase-file`, `VERA_BACKUP_PASSPHRASE`, or a prompt that does not echo.
 **Without the secret a copy cannot be opened and nothing can recover it**; keep it on a machine that is not this one.
 
 **What a copy holds** (`docs/architecture.md`, "State that lives outside the repo", lists what is lost without each):
@@ -218,8 +218,8 @@ of them is never half a file. Take a copy when nobody is in the middle of a long
 **Restore** refuses anything but a fresh installation: the tenant id in the copy has to be the installation's (`install.sh --id <id>`), and the installation must hold no
 conversation, message or uploaded file, no saved artifact, no browser profile made in Settings, and no more than the two accounts the installer makes. `--force` replaces an installation that holds
 something. In order: the whole file is read first (a wrong passphrase, a damaged or cut-off copy stops it here, with nothing changed), the installation is stopped, the tenant and its history, the
-keys and the credentials are put back, `assistant render` runs with them, then every directory, the database (its data directory is emptied so it starts again with the restored password,
-then loaded), and the volumes; the head's image is built again from the restored brand and `assistant up` starts everything and runs `doctor`. Sign in with the account you had: the
+keys and the credentials are put back, `veractl render` runs with them, then every directory, the database (its data directory is emptied so it starts again with the restored password,
+then loaded), and the volumes; the head's image is built again from the restored brand and `veractl up` starts everything and runs `doctor`. Sign in with the account you had: the
 accounts are the copy's, not the installer's first admin. Before it renders, restore makes the credentials the tenant names that the copy does not have (a browser voice's bearer from the install's master secret, a generated key, a marker for a vendor's token that it cannot make), and keeps every one the copy has. `--dry-run` reads the copy and says what it would replace; `--skip-up` stops after the files are in.
 
 To prepare the target, run `install.sh --id <the copy's tenant id> [--features full, for a copy with browser profiles] --skip-up`: it writes and renders the installation and builds the images, and starts nothing. `restore` then starts only what it asks questions of, the database, and puts the files, the database and the volumes (browser profiles included) in; it needs no head running.
@@ -242,18 +242,18 @@ next release in place while the head keeps answering, and the installation goes 
 ./install.sh rollback                   # back to the release the last update replaced
 ```
 
-The same three are `assistant version`, `assistant update` and `assistant rollback` (`docs/cli.md`). In the Settings area, **Updates** (administrators: `settings.write`) shows the running version, that a
+The same three are `veractl version`, `veractl update` and `veractl rollback` (`docs/cli.md`). In the Settings area, **Updates** (administrators: `settings.write`) shows the running version, that a
 newer one exists, the progress of an update in the person's language, and has "Update" and "Go back". A release is the one thing an update takes: nothing is ever pulled by a tag that can move.
 
 ### Releases
 
-`<registry>/assistant-release:<version>` is a small image of labels, built from nothing (`com.assistant.release.version`, `.head`, `.services`, `.worker`, `.browser`, each `<name>@sha256:<digest>`; `.from`,
+`<registry>/vera-release:<version>` is a small image of labels, built from nothing (`com.vera.release.version`, `.head`, `.services`, `.worker`, `.browser`, each `<name>@sha256:<digest>`; `.from`,
 optional). It exists only once its images do (`node deploy/install/release.mjs publish --registry <prefix> --version 1.4.0 --head <image> --services <image> --worker <image> [--browser <image>] [--from <version>]`
 pushes each image, reads the digest from the registry's own answer and pushes the manifest last; the `Install images` workflow does the same, building each image, with its `version` and `from` inputs). A label set is what
-`install.sh` reads with `docker image inspect`, what `assistant update` and the Settings service read over the registry's HTTP API with the pull token the installer kept, and what a person reads with
+`install.sh` reads with `docker image inspect`, what `veractl update` and the Settings service read over the registry's HTTP API with the pull token the installer kept, and what a person reads with
 `docker image inspect`: no one of them parses more than a string. `install.sh --registry <prefix> --release 1.4.0` installs one: the images it runs are those digests, and `release.json` records the version.
-`ASSISTANT_REGISTRY` is the one setting that says where releases come from (`ghcr.io/<owner>`; a private registry needs `ASSISTANT_REGISTRY_USER` and `ASSISTANT_REGISTRY_TOKEN`, a token that may read packages, given to
-`install.sh` once: the installer keeps them as the credential `registry-login`, 0600, so that `assistant update` and the Settings area need nobody to give them again).
+`VERA_REGISTRY` is the one setting that says where releases come from (`ghcr.io/<owner>`; a private registry needs `VERA_REGISTRY_USER` and `VERA_REGISTRY_TOKEN`, a token that may read packages, given to
+`install.sh` once: the installer keeps them as the credential `registry-login`, 0600, so that `veractl update` and the Settings area need nobody to give them again).
 
 An installation made without `--release` (from a checkout, or by tag) has no version: `version` says so, and any release is newer than none. It is **pulled and run by digest**, never by the tag the release was
 published under, and the browser image is no exception: the tag the broker starts containers from is moved to the digest the release names, so an update replaces the browser's front by content (the installer used to
@@ -262,7 +262,7 @@ skip the browser image when its tag was already on the machine, which kept an ol
 ### How an update keeps the head answering
 
 Everything reaches the head at `127.0.0.1:3080` (the services, the proxy or the tunnel, a proxy of your own). 3080 is **the door**, `head-switch`, a Caddy pinned like the proxy, and the head
-itself listens on `3081`. An update starts the release's head as a second container, `assistant-librechat-next`, on `3082` beside the running one, and moves the door between them by reloading Caddy: a request already in
+itself listens on `3081`. An update starts the release's head as a second container, `vera-librechat-next`, on `3082` beside the running one, and moves the door between them by reloading Caddy: a request already in
 flight finishes on the head that took it, and the next one goes to the other. In order (`src/install/update/plan.mjs`; each is one step of the update):
 
 1. The release is read and refused if it is not newer (or reaches past a release that removes what an earlier one added, `from`); its images are pulled by digest.
@@ -282,7 +282,7 @@ flight finishes on the head that took it, and the next one goes to the other. In
    ten seconds, the browser's tools were missing and the update rolled back (the update to 0.1.0-rc.40). A failure here is a failed update: it goes back like the others, and the browsers are put back on the previous image last.
 6. The next head starts beside the running one; it must answer its page and its configuration. The agents (voices and their tools) are synced through it, and it starts again only when the
    sync changed which agent a voice opens: the sync writes the picker's block in another shape than the render, and comparing the text restarted it in every update (LOR-964).
-7. The door moves to it. `assistant doctor` runs against the installation as it now is (and again, after a pause, if a just-replaced service was still settling): **a failed check is a failed update**, the door goes back to the
+7. The door moves to it. `veractl doctor` runs against the installation as it now is (and again, after a pause, if a just-replaced service was still settling): **a failed check is a failed update**, the door goes back to the
    head that never stopped, the next head is removed, the files and the services of the release it came from are put back, and the data is exactly as it was: a service the `data` step copied aside (OpenWA, Hindsight) is stopped and its volume put back from the copy before the services of the release it came from are made again, so the older image never starts on data a newer one migrated.
    The copies are removed when the update stays or is undone. The update says so (`rolled-back`) in the CLI and in Settings.
 8. Only then the head that was running is let go. The door has already moved away from it, so the update first asks the head to end the long-lived connections that every open page holds (the inbox, the browser panel, a task's log, a subagent's activity: `kill -USR2` on the head's own process, through `docker exec`, the pid in `/tmp/librechat-head.pid`); each page opens them again, on the head the door sends it to now, and the person notices nothing. A chat answer being written is not one of them and goes on. Then the update waits until no connection is established to it (a streaming answer finishes there; the cap is `--drain`, 600 s by default) and makes its container again from the release's image. Those page connections never end by themselves, which is why an update used to wait the whole cap here (measured 2026-11-23: 600 s with 15 open). A head that cannot be asked (an older release that writes no pid file) is logged once and waited for as before; this never fails the update.
@@ -292,7 +292,7 @@ flight finishes on the head that took it, and the next one goes to the other. In
 **What survives it.** A request loop of one every 100 ms against the door saw no failed request in the proof below (the update, a failed update and a rollback). A chat answer streaming when the door moves finishes: its
 generation lives in the memory of the head that started it, which is why that head stays until its connections end. A coding agent is a process of the `dispatch` container, so `dispatch`, the reaper that shares its processes
 and the agents guard (the connection every agent's input and output goes through) are not replaced while a run is working; the update waits (`--wait-agents`, six hours by default) and then replaces them. If the wait runs out the
-release is in place but for those three: the update says `waiting`, `assistant version` names what is not replaced, and `assistant update` again finishes it (Settings: "Update" again).
+release is in place but for those three: the update says `waiting`, `veractl version` names what is not replaced, and `veractl update` again finishes it (Settings: "Update" again).
 
 ### What cannot be run twice, and what it does instead
 
@@ -304,21 +304,21 @@ release is in place but for those three: the update says `waiting`, `assistant v
 | A screen handoff that is open | it is a WebSocket from the person's page through the head to the browser container's display | the handoff itself lives in the escalation service and the browser container, not in a head. The page's socket stays on the head it opened on until that head goes (`--drain`, then it closes); the page reconnects through the new head with a new single-use ticket to the same handoff, which no update closes |
 | The coding agents | the supervisor of a run is a process of the `dispatch` container | replaced last, when no run is working (above) |
 | The database, Hindsight, OpenWA, telegram-mcp | one data directory, or one login that a second client unlinks | not replaced unless the release changes their image, and then in place, in the services step: the head cannot reach its database for the seconds its container takes (the head reconnects), and a memory call fails and says so. OpenWA and Hindsight are copied aside first when their image moves (step 3) |
-| The door | it is what keeps the head answering | never replaced by an update; its image is pinned in `compose.yml`, and a release that moves the pin is applied by the next `assistant up` |
+| The door | it is what keeps the head answering | never replaced by an update; its image is pinned in `compose.yml`, and a release that moves the pin is applied by the next `veractl up` |
 
 **The first update of an installation made before the door existed** puts the door up: the next head is started and proven beside the head that answers on 3080, then the head stops (to give up the port), the door starts on it
-and forwards to the next head. That is the one gap an update has, about a second, once. `assistant rollback` to a release that predates the door says so and asks for `--allow-downtime`: it stops the head for the seconds it takes to
+and forwards to the next head. That is the one gap an update has, about a second, once. `veractl rollback` to a release that predates the door says so and asks for `--allow-downtime`: it stops the head for the seconds it takes to
 make it again on 3080.
 
 ### Migrations: expand first
 
 The release that runs now keeps answering while an update runs, and keeps working on whatever the update leaves, so a migration only **adds** (a column, a collection, an index, a file beside the old one; `src/install/update/migrations.mjs`,
-written to be run twice). The step that removes what an earlier release added is a later migration, in a release whose manifest says `from` that earlier release: `assistant update` refuses to reach it from before, and by then the
+written to be run twice). The step that removes what an earlier release added is a later migration, in a release whose manifest says `from` that earlier release: `veractl update` refuses to reach it from before, and by then the
 release that needed the old shape is not the one a rollback goes to. A rollback never migrates. The product has no data migration yet; the registry is where the first one goes, with a test that runs it twice.
 
 ### Rolling back
 
-`assistant rollback` is an update to the release the last update replaced, done the same way (the same door, the same check), so it keeps the head answering too. The release it leaves becomes the one a second
+`veractl rollback` is an update to the release the last update replaced, done the same way (the same door, the same check), so it keeps the head answering too. The release it leaves becomes the one a second
 rollback returns to. Its images are on the machine (an update removes the images of the release two back, never the previous one's). It needs no migration and loses no data: migrations only add.
 
 **What a rollback keeps and what it refuses.** A rollback never restores a service's data: what OpenWA and Hindsight kept since the update would be lost with it. So a rollback across a release that moved the image of one of them (OpenWA or Hindsight)
@@ -328,10 +328,10 @@ or an update to a newer release. The data of an update that is undone by itself,
 
 ### From Settings
 
-An update replaces the services the Settings service runs in, so it does not run there. The service asks its Docker guard for **one container** of the installation's services image, named `assistant-update-<16 hex>`, that runs
-`assistant update --from-settings` (or `rollback`) against the installation's root and outlives everything it restarts; the page follows the file it writes (`<state>/update/status.json`), never a connection, so the few seconds the
+An update replaces the services the Settings service runs in, so it does not run there. The service asks its Docker guard for **one container** of the installation's services image, named `vera-update-<16 hex>`, that runs
+`veractl update --from-settings` (or `rollback`) against the installation's root and outlives everything it restarts; the page follows the file it writes (`<state>/update/status.json`), never a connection, so the few seconds the
 Settings service itself restarts in are a quiet "Reconnecting". That container mounts the engine's own socket and the root (it is the one thing the guard hands the socket to), so the guard (`src/install/docker-guard.mjs`)
-accepts only the exact shape `src/install/update/helper.mjs` defines, which the service builds with the same function, and refuses exec, stop and kill of it. What it can do is what `assistant update` can do: put a release of the
+accepts only the exact shape `src/install/update/helper.mjs` defines, which the service builds with the same function, and refuses exec, stop and kill of it. What it can do is what `veractl update` can do: put a release of the
 registry the installation names in place, with that registry's login. It cannot be made to run anything else.
 
 ### Where it keeps its state
@@ -405,11 +405,11 @@ It is a pin of **this installation**, not of the product, so it is not in `deplo
 To bump it, change the version in the server's `transport.args` (`npm view <name> version` prints the newest), commit it in the tenants repository, and build the head image again, because the image is what carries the package:
 
 ```sh
-node deploy/overlay/build.mjs --tenant <id>      # fetches the pinned `npx` packages into the head's image; `assistant update` does the same as part of its step 3
-node src/cli/bin/assistant.mjs up --tenant <id>
+node deploy/overlay/build.mjs --tenant <id>      # fetches the pinned `npx` packages into the head's image; `veractl update` does the same as part of its step 3
+node src/cli/bin/veractl.mjs up --tenant <id>
 ```
 
-`assistant up` alone, on a tenant file whose pin moved, starts the head on the old image, where the new version is not yet: the head downloads it once, when it starts, which is what the pin exists to avoid. The next `assistant update` builds the image from the tenant file as it then is,
+`veractl up` alone, on a tenant file whose pin moved, starts the head on the old image, where the new version is not yet: the head downloads it once, when it starts, which is what the pin exists to avoid. The next `veractl update` builds the image from the tenant file as it then is,
 so a bump made between two releases reaches the head with the release. `bump.mjs --dry-run` does not report these pins (it reads the product's `main`, never a tenant); `npm view <name> version` against the version in the file is the whole check.
 
 **LibreChat is not in the manifest.** A fork is taken in by merging a release (`deploy/fork/sync.mjs`, `docs/fork.md`, "Taking in upstream"), never by replacing a value, so its release is recorded in `deploy/fork/upstream.json` and not in `manifest.json`.
@@ -426,40 +426,40 @@ so a bump made between two releases reaches the head with the release. `bump.mjs
    master secret. 0600 files in a 0700 directory, never overwritten, never printed. A credential you did not
    provide (the model key, say) is a marker the head renders with and the installer reports.
 5. Builds the head's image: the tenant's brand stamped on the base image (`deploy/overlay/build.mjs`).
-6. Builds the browser image (pulls `<registry>/assistant-browser:<tag>` when there is a registry) when the tenant has a browser.
+6. Builds the browser image (pulls `<registry>/vera-browser:<tag>` when there is a registry) when the tenant has a browser.
 7. Renders and starts the head and its database alone.
 8. Creates the first admin with the head's own `create-user` script, the password on stdin, and proves it signs in as
    an `ADMIN` through the HTTP API a browser uses. The admin's id becomes the user the services post to.
 9. With memory: starts Hindsight and the memory gate first, waits for Hindsight (its first start takes minutes: the agent sync of the next step reads the
    memory tools through it) and makes the installation's two archives with Memory Defense on (above).
-10. Runs `assistant up`: render again, `docker compose up -d` for every service the features enable, agent sync,
+10. Runs `veractl up`: render again, `docker compose up -d` for every service the features enable, agent sync,
    restart the head, `doctor`. It fails if `doctor` does.
 
 It is idempotent. A second run keeps the tenant, every credential and the admin, brings the
-project to what `tenant.yaml` says, and builds the head again when `--head-image` (or `ASSISTANT_HEAD_IMAGE`) names a different base than the one the head was built on
+project to what `tenant.yaml` says, and builds the head again when `--head-image` (or `VERA_HEAD_IMAGE`) names a different base than the one the head was built on
 (a credential left as a marker is replaced when a later run is given its value); to move to a new product version use `install.sh update` ("Updating", above), which
 keeps the head answering and goes back by itself when its check fails: running the installer again with a new `--version` also replaces the images, with the head stopping while its container is made again.
 
 The first admin is found, not made again: the installer signs in with the password stored in `librechat-login` (or the one given). If that does not work and `access.ownerUserId` already names that
 account, the run says `the admin <email> already exists: left as it is` and goes on to render, `up`, the sync and `doctor`. The account is never reset, its stored login is kept.
 
-On the compose profile every command that needs the compose file (`up`, `apply`, `doctor`, `self-monitor`) takes the product's own `<ASSISTANT_REPO_ROOT>/deploy/compose/compose.yml`, with the install's
+On the compose profile every command that needs the compose file (`up`, `apply`, `doctor`, `self-monitor`) takes the product's own `<VERA_REPO_ROOT>/deploy/compose/compose.yml`, with the install's
 `--project-directory` and `--env-file`; an install has no `~/infra` and needs no `--compose`.
 
 ## Where things are
 
-The machine's files are under the root (default `/srv/assistant`), in two homes that are not one directory with two names:
+The machine's files are under the root (default `/srv/vera`), in two homes that are not one directory with two names:
 
 ```
-/srv/assistant/
+/srv/vera/
   product/                     the files the compose project mounts from the host (replaced at each install)
   admin/                       HOME of the installer and of the Settings service: the administrator's side
-    .config/assistant/
+    .config/vera/
       install.env              the box's install settings (images by digest, the Docker group)
       tenants/                 a git repository; tenants/<id>/ is the tenant (tenant.yaml, prompts, brand)
       credentials/<id>/        every credential, 0600 (back this up: nothing can regenerate it)
       librechat-vapid.json     the Web Push private key
-    .local/state/assistant/<id>/   what `render` writes: librechat.yaml, secrets.env, image, compose.env, Caddyfile, hindsight.env,
+    .local/state/vera/<id>/   what `render` writes: librechat.yaml, secrets.env, image, compose.env, Caddyfile, hindsight.env,
                                    svc/<service>/credentials/ (each service's own copy, below); data/ holds the head's database
   home/                        HOME of every other service: working state only
     .local/state/agent-*       run records, the gate store, handoffs, receipts
@@ -467,7 +467,7 @@ The machine's files are under the root (default `/srv/assistant`), in two homes 
     .cache/tmp/                scratch
 ```
 
-Everything stateful is in the box's root and in the engine's volumes, and `assistant backup` writes all of it as one encrypted file ("Backup and restore",
+Everything stateful is in the box's root and in the engine's volumes, and `veractl backup` writes all of it as one encrypted file ("Backup and restore",
 below); copying two directories is not a backup (it leaves out the volumes, the database's consistency and the vault key's meaning without the credentials).
 `openwa-data` and `telegram-data` (volumes of the compose project) ARE the WhatsApp and Telegram logins, so whoever reads a copy of them is that person on that service, and a Google account's stored sign-in is in
 `data/gws-accounts/`: keep any backup of these as private as a credential. They are not regenerated by the install. The proxy's certificates (`proxy-data`), the head's `/app/data` (`librechat-data`) and the browser profiles can be regenerated or re-issued.
@@ -476,13 +476,13 @@ Moving a login from an existing install's own containers is the carry-over below
 ## The services
 
 One compose service per service of the product, behind a compose profile of the same name, so
-the tenant's features decide what runs (`docker compose ps` in `home/.local/state/assistant/<id>/`, or
-`assistant doctor --tenant <id>`):
+the tenant's features decide what runs (`docker compose ps` in `home/.local/state/vera/<id>/`, or
+`veractl doctor --tenant <id>`):
 
 | Service | What it is | Image |
 | --- | --- | --- |
 | `api`, `mongodb` | the head and its database (always) | head image, `mongo` |
-| `head-switch` | the door the head is reached at, `127.0.0.1:3080`: it forwards to the head on 3081, or to the next head (`api-next`, `assistant-librechat-next`, 3082, a profile of its own) while an update is checked ("Updating") | `caddy` |
+| `head-switch` | the door the head is reached at, `127.0.0.1:3080`: it forwards to the head on 3081, or to the next head (`api-next`, `vera-librechat-next`, 3082, a profile of its own) while an update is checked ("Updating") | `caddy` |
 | `dispatch` | delegation to coding agents | worker |
 | `escalation` | a worker's question, a gate, a handoff, the push to the phone | services |
 | `browser-broker`, `docker-guard` | starts a Chrome container per voice, and the only Docker it may call | services |
@@ -490,7 +490,7 @@ the tenant's features decide what runs (`docker compose ps` in `home/.local/stat
 | `websearch` | page reading, and a search for a voice whose model cannot search the web itself (`docs/servers/websearch.md`) | services (it needs no coding agent) |
 | `skills`, `watch`, `pages`, `routine-notify`, `artifacts` | the learning loop, URL and price watches, saved documents, notices of scheduled chats, the artifacts service | services |
 | `settings`, `docker-guard-settings` | the Settings area's apply path (`features.settings`, on in `standard` and `full`), and the only Docker it may call | services |
-| `memory-gate`, `hindsight` | the memory gate every agent reaches memory through, and Hindsight behind it with its database in a volume (`features.memory`, on in `standard` and `full`; the section above). `hindsight` is a third party's image and a container of the project like `gws`: no `run-service.mjs`, no row in `service-spec.mjs`, a profile from the feature flag, a file of its own rendered by `assistant render` | services, `ghcr.io/vectorize-io/hindsight`, pinned |
+| `memory-gate`, `hindsight` | the memory gate every agent reaches memory through, and Hindsight behind it with its database in a volume (`features.memory`, on in `standard` and `full`; the section above). `hindsight` is a third party's image and a container of the project like `gws`: no `run-service.mjs`, no row in `service-spec.mjs`, a profile from the feature flag, a file of its own rendered by `veractl render` | services, `ghcr.io/vectorize-io/hindsight`, pinned |
 | `budget-guard`, `reap` | the two scheduled jobs, run by `run-service.mjs` on their own schedule (`src/install/schedule.mjs`). `reap` is the hourly pass that removes the worktree a killed worker left (a run's own end removes its own at once); it follows `dispatch`, joins its process namespace to tell a live run from a dead one, and holds no credential | worker, worker |
 | `self-monitor`, `docker-guard-monitor` | the installation's own check (`features.selfMonitor`, on in `standard` and `full`; "The installation tells you when a part stops working", below) and the read-only Docker it asks which containers run, a fifth timer on a one-minute schedule | services |
 | `proxy` or `tunnel` | the ingress | `caddy`, `cloudflared` |
@@ -523,7 +523,7 @@ Four services reach Docker, none with the daemon's own socket in a place a model
 - **`settings`** runs `docker compose up` for the apply path, makes the volumes of a browser profile a person creates in Settings and starts and stops it for a cookie import, starts the container in which a person signs a coding agent in, and makes the owner's backup (both below). It connects to **`docker-guard-settings`'s** socket (`DOCKER_GUARD_MODE=settings`), which allows three things and nothing else:
   the browser harness's own calls, judged by exactly the browser policy above (so a made profile's volumes, network and containers, never another tenant's), the sign-in containers (the agents policy's confinement, without the user namespaces a run's container is given: the worker image, the agents' bridge, no host path, one agent's directory of the logins' volume, one of the agents' own sign-in commands; or, with no network and no volume, the one command that lists the agents the image has), the backup's containers (below), and the administration of this compose project: its containers, networks and
   volumes by label (`com.docker.compose.project`), from the images the install runs and with the directories it mounts. A container the project creates carries the project's label and a name of the install's, runs an image from the list the guard was
-  started with, and has no privilege, no host namespace (a process namespace only of another container), no device, no capability beyond the proxy's, a host path only under the install's own directories (the two directories of sockets, `ASSISTANT_AGENT_SOCKETS` and `ASSISTANT_MEMORY_SOCKETS`, are named as roots, never the install's whole root), a volume only of the project's (and the logins' volume, the one fixed name), and the daemon's
+  started with, and has no privilege, no host namespace (a process namespace only of another container), no device, no capability beyond the proxy's, a host path only under the install's own directories (the two directories of sockets, `VERA_AGENT_SOCKETS` and `VERA_MEMORY_SOCKETS`, are named as roots, never the install's whole root), a volume only of the project's (and the logins' volume, the one fixed name), and the daemon's
   socket only if it is a guard running the guard. A verb on a container, network or volume that does not carry the project's label is refused at the daemon (another tenant's container, another project's), and so is any change to `docker-guard-settings`
   itself: the installer recreates the guard, the service it confines cannot stop or replace it. `docker run` of an arbitrary image, a build, a pull of an image the install does not run, a list of every container and the rest of the API are refused (the backup's containers are the one `docker run` it makes).
   The lists the guard is given (the images, the host directories, the project name) are in the guard's own environment in `compose.yml`, which the Settings service cannot rewrite: a change to what the install runs (a new image) needs
@@ -536,13 +536,13 @@ Four services reach Docker, none with the daemon's own socket in a place a model
 
   - the container list filtered to this project's label, or to this tenant's browsers by the harness's labels, and the volume list the browser policy already allows;
   - stop and start of the project's containers (the head, Hindsight) and the tenant's browsers, which the administration of the project and the browser policy already allow, each checked for its label at the daemon;
-  - throwaway containers of one image, the install's services image, named `assistant-backup-<16 hex>` and labelled `com.assistant.backup=true` (a verb on one is refused at the daemon unless it carries the label), with no network, a read-only root, no privilege, no environment, `no-new-privileges`, removed when they end, and exactly one mount, of one of two kinds:
+  - throwaway containers of one image, the install's services image, named `vera-backup-<16 hex>` and labelled `com.vera.backup=true` (a verb on one is refused at the daemon unless it carries the label), with no network, a read-only root, no privilege, no environment, `no-new-privileges`, removed when they end, and exactly one mount, of one of two kinds:
     - a **volume read**: a volume of this project (not the agents' logins) or one of this tenant's browser profiles, mounted **read-only**, read by root with the single capability `DAC_READ_SEARCH`, running `tar` of the whole volume to its output and nothing else;
     - a **directory helper**: the one bind of the directory the owner configured for copies, read-write, as uid 1000 with no capability, running one of six fixed commands on it (probe it, write a copy's `.part` from its input, rename it, discard it, list the copies, remove named copies; a copy's name is one this product makes, so `..` and a path never match). The command is not a shell string the caller writes: the guard accepts only the exact scripts of `TARGET_COMMANDS` with arguments of the shape each takes.
 
-  The directory is read, at each call, from the Settings service's record (`<state>/settings/backups.json`, its directory mounted read-only into the guard; the default `<home>/backups` while the record names none) and judged again by the rule Settings applies when the owner sets it: absolute, no `..`, not a system directory, not where the install keeps its keys. Settings puts a new directory on record before it tries to write it, and takes it off again when it cannot. A volume is never mounted read-write through the guard and no second host path is: a **restore** is the owner's command on the machine (`assistant restore`), which uses the daemon's own socket, never the guard's. A directory of the installation outside the two homes (a data, skills or artifacts directory the installer was told to put elsewhere) is not read through a container either: the backup stops and names it, and `assistant backup` on the machine copies it. A refused call is an error with the guard's words, never a quietly smaller copy. This is a decision about what the socket allows, not about the interface, so it is recorded here and not in `docs/design/DECISIONS.md`.
+  The directory is read, at each call, from the Settings service's record (`<state>/settings/backups.json`, its directory mounted read-only into the guard; the default `<home>/backups` while the record names none) and judged again by the rule Settings applies when the owner sets it: absolute, no `..`, not a system directory, not where the install keeps its keys. Settings puts a new directory on record before it tries to write it, and takes it off again when it cannot. A volume is never mounted read-write through the guard and no second host path is: a **restore** is the owner's command on the machine (`veractl restore`), which uses the daemon's own socket, never the guard's. A directory of the installation outside the two homes (a data, skills or artifacts directory the installer was told to put elsewhere) is not read through a container either: the backup stops and names it, and `veractl backup` on the machine copies it. A refused call is an error with the guard's words, never a quietly smaller copy. This is a decision about what the socket allows, not about the interface, so it is recorded here and not in `docs/design/DECISIONS.md`.
 
-  **What "Update" may ask the guard for** (LOR-779; `src/install/update/helper.mjs` is the one definition and the guard imports it; `docker-guard-settings-update.test.mjs` replays the calls the real docker CLI sent). One kind of container, **the updater**: the install's services image (`DOCKER_GUARD_UPDATE_IMAGE`), named `assistant-update-<16 hex>` and labelled `com.assistant.update=true`, on the host's network, as uid 1000 with the engine's socket group, auto-removed, with exactly two binds (the install's root at its own path, which is `DOCKER_GUARD_UPDATE_ROOT`, and the daemon's own socket), exactly five environment variables, and exactly the command `node src/cli/bin/assistant.mjs <update|rollback> --from-settings --root <root> --tenant <id> [--to <version>]` (a version only for `update`, and only a release version). It is the one container the guard hands the daemon's socket to, so every field is pinned, the body is judged as a set (the docker CLI does not order its environment or its binds), and anything else is refused with the reason. Start, wait, inspect, logs and removal of it are allowed by name or by the id the guard handed out; exec, stop, kill and the rest are refused: an update is not interrupted from the Settings service, the updater ends itself.
+  **What "Update" may ask the guard for** (LOR-779; `src/install/update/helper.mjs` is the one definition and the guard imports it; `docker-guard-settings-update.test.mjs` replays the calls the real docker CLI sent). One kind of container, **the updater**: the install's services image (`DOCKER_GUARD_UPDATE_IMAGE`), named `vera-update-<16 hex>` and labelled `com.vera.update=true`, on the host's network, as uid 1000 with the engine's socket group, auto-removed, with exactly two binds (the install's root at its own path, which is `DOCKER_GUARD_UPDATE_ROOT`, and the daemon's own socket), exactly five environment variables, and exactly the command `node src/cli/bin/veractl.mjs <update|rollback> --from-settings --root <root> --tenant <id> [--to <version>]` (a version only for `update`, and only a release version). It is the one container the guard hands the daemon's socket to, so every field is pinned, the body is judged as a set (the docker CLI does not order its environment or its binds), and anything else is refused with the reason. Start, wait, inspect, logs and removal of it are allowed by name or by the id the guard handed out; exec, stop, kill and the rest are refused: an update is not interrupted from the Settings service, the updater ends itself.
 
 The installer (`install.sh`, one container that ends with the install) is not a service of the project: it mounts the socket to bring the project up, and is gone when it ends.
 
@@ -560,7 +560,7 @@ A tenant's server is an address the head calls (`transport.url`) or a command it
 | OpenWA, a container of its own compose project | `hosted: { kind: openwa, account }` and an `owner` on each person's server at `http://127.0.0.1:2785/mcp` | `openwa`, each person's WhatsApp login (a session of their own) in the volume `openwa-data` |
 | telegram-mcp and its gate, a container pair of its own compose project | `hosted: { kind: telegram, account, apiIdFile, apiHashFile }` and an `owner` on each person's server at `http://127.0.0.1:2786/mcp` | `telegram-mcp` and `telegram-gate`, each person's Telegram login in its own directory of the volume `telegram-data` (`/app/data/<account>/`) |
 
-A `hosted` server turns its container's compose profile on at render (`COMPOSE_PROFILES`), and `assistant render` writes the files that container reads under the state directory (`gws-accounts.json`, `openwa.env`, `telegram.env`,
+A `hosted` server turns its container's compose profile on at render (`COMPOSE_PROFILES`), and `veractl render` writes the files that container reads under the state directory (`gws-accounts.json`, `openwa.env`, `telegram.env`,
 `telegram/Caddyfile`, `telegram/accounts.json`; the ones that hold keys are 0600). Every file a hosted server names (`clientFile`, `adminKeyFile`, `apiIdFile`, `apiHashFile`) is a name under the credential root, never a path; a Google account's OAuth client reaches its container as a copy
 of its own, never through `secrets.env`, so the head does not hold it. Nothing here is on by default: a tenant with no `hosted` server starts none of these containers.
 
@@ -572,7 +572,7 @@ of its own, never through `secrets.env`, so the head does not hold it. Nothing h
 - Telegram: the API id and hash of the installation's own Telegram application (my.telegram.org/apps; the product ships none), the same for every person. An administrator enters them once (Connections, when adding Telegram and none is held, or Settings, Connectors); they are the two files `hosted.apiIdFile` and `hosted.apiHashFile` name (`telegram-api-id.secret`, `telegram-api-hash.secret`), which every telegram server names alike. The first person to add Telegram finds them there. Each person's bearer of the gate is made when they add the account (a random value, sealed under the credential `auth.ref` names).
 - No terminal, no `login.sh`: each sign-in runs in the install's idle `telegram-login` container (the server's image and volume), through the settings guard, on the person's own session. The session lands in the person's directory of `telegram-data` and their process starts on it by itself (no container is restarted); the backup and "Carrying a login over" below already cover it: one volume, one directory a person.
 
-**`assistant doctor` fails a compose install whose server names the box.** `install-server <name>: fail (...)` for each server whose `streamable-http` url or `stdio` command names a loopback port nothing of the project serves, an address of the box's own network
+**`veractl doctor` fails a compose install whose server names the box.** `install-server <name>: fail (...)` for each server whose `streamable-http` url or `stdio` command names a loopback port nothing of the project serves, an address of the box's own network
 (a LAN or tailnet address, a name only a local resolver knows), a path of the box's home or any path outside the head's image, or anything in the head's data volume (`/app/data`). The ports the install serves are the product's own services the tenant's features turn on,
 the memory gate, the hosted servers, a browser container's port (a voice's, or the range a profile made in Settings takes). A vendor's own address (`https://mcp.linear.app`) is not judged. `doctor` also asks each hosted container (running, and healthy where its image says how to tell: `telegram-mcp` is unhealthy when a person who is signed in has no process answering) and proves a hosted Google account answers `tools/list`. A person's WhatsApp or Telegram server declares no
 `healthcheck`: an account its owner has not linked yet would fail a call every minute, and the row of the Connections page reads the real state.
@@ -581,8 +581,8 @@ the memory gate, the hosted servers, a browser container's port (a voice's, or t
 session unlink it), create the new volume without starting anything, then copy. The result has to match the per-person layout (LOR-937): the copied OpenWA volume already holds the session, whose name is the account the person's server names (`hosted.account`; the operator key limited to that session is the one the server's `auth.ref` holds); a Telegram login is files in the volume's root, which belong in the person's directory:
 
 ```sh
-cd /srv/assistant/admin/.local/state/assistant/<id>
-C="docker compose -f /srv/assistant/product/deploy/compose/compose.yml --project-directory . --env-file compose.env"
+cd /srv/vera/admin/.local/state/vera/<id>
+C="docker compose -f /srv/vera/product/deploy/compose/compose.yml --project-directory . --env-file compose.env"
 $C up --no-start openwa telegram-mcp                       # makes librechat_openwa-data and librechat_telegram-data
 docker run --rm -v openwa_openwa-data:/from:ro -v librechat_openwa-data:/to alpine cp -a /from/. /to/
 docker run --rm -v telegram_telegram-data:/from:ro -v librechat_telegram-data:/to alpine cp -a /from/. /to/
@@ -599,10 +599,10 @@ A Google account's stored sign-in is a file: copy `~/.local/state/agents-mcp/<cl
 This is the boundary the compose install draws (`deploy/compose/compose.yml`, "Two homes"; the tests in `src/cli/compose.test.mjs` pin each line):
 
 - **The secrets broker is the one exception to "a copy of exactly the credential files it uses" (LOR-1149).** It holds the vault: the whole credentials folder, the vault key and the directory of retired keys, and the tenant, all read-only, plus its own directory under the services' home and its service key (`docs/servers/secrets-broker.md`; `src/cli/compose.test.mjs` pins the list). It is the only reader of a machine key's value, and it is given no identity key, no state directory and no socket of the agents.
-- **A service never mounts the administrator's home.** It has the services' home (working state), the tenant read-only at `/run/assistant/tenant`, and a
-  copy of exactly the credential files it uses at `/run/assistant/credentials`, read-only (`src/install/service-spec.mjs`, `SERVICE_CREDENTIALS`; `render`
-  re-copies them at every run). A service reads its copy once, when it starts, so a credential replaced (by hand, from Settings or by an update) reaches it only when the next `assistant up` starts it again: each service carries a digest of the
-  content of its own copies, and of the tenant blocks it reads (`TENANT_INPUTS`, `containerBrowser` for the browser services), as the label `com.assistant.inputs`, so compose recreates exactly the services that read what changed and leaves the rest running (LOR-904). `watch` holds the watch bearer and the inbox token; `pages` its own bearer; none of them holds the head's keys
+- **A service never mounts the administrator's home.** It has the services' home (working state), the tenant read-only at `/run/vera/tenant`, and a
+  copy of exactly the credential files it uses at `/run/vera/credentials`, read-only (`src/install/service-spec.mjs`, `SERVICE_CREDENTIALS`; `render`
+  re-copies them at every run). A service reads its copy once, when it starts, so a credential replaced (by hand, from Settings or by an update) reaches it only when the next `veractl up` starts it again: each service carries a digest of the
+  content of its own copies, and of the tenant blocks it reads (`TENANT_INPUTS`, `containerBrowser` for the browser services), as the label `com.vera.inputs`, so compose recreates exactly the services that read what changed and leaves the rest running (LOR-904). `watch` holds the watch bearer and the inbox token; `pages` its own bearer; none of them holds the head's keys
   (`JWT_SECRET`, `CREDS_KEY`), the vault key (the secrets broker alone holds it besides Settings, read-only, LOR-1149: `docs/servers/secrets-broker.md`), another service's bearer, `secrets.env` or `<state>/image`; the Settings key is held by `dispatch` alone (it signs the person's
   identity for each call). `skills` holds only its own bearer, which Settings accepts for one route, the token of the skills repository (`docs/servers/settings.md`).
 - **The push key** (`librechat-vapid.json`) is mounted only into the four services that push to a phone (`dispatch`, `escalation`, `watch`, `routine-notify`), the
@@ -611,8 +611,8 @@ This is the boundary the compose install draws (`deploy/compose/compose.yml`, "T
   and the Settings service mount. No service and no coding agent can write them.
 - **A coding agent is not a service.** `dispatch` (a trusted process) keeps each run's record, gates and finish step, and starts the agent in a container of its own,
   through the agents guard (`docker-guard` in `agents` mode): the worker image, no capability, no new privileges, a read-only root, a tmpfs `/tmp`, uid 1000 (and nothing else of the hardening relaxed but the two that a sandbox inside the container needs, LOR-822, which nothing uses since Codex went, LOR-1111: the repository's seccomp profile, Docker's default plus `clone`, `unshare`, `mount`, `umount2` and `pivot_root` without a capability, so an unprivileged process can make a user namespace and mount inside it, and no AppArmor profile; the guard allows exactly those security options for an agent's container, `docs/servers/dispatch.md`), only the run's worktree
-  and its repository's git directory (and the skills overlay, read-only) mounted (a research run, which has no repository, gets its scratch directory read-write and no git mount), the agents' directory of sockets, read-only and nothing else of the host (the one bind the guard allows beyond those: that directory at `/run/assistant/agent-sockets`, mode `ro`), plus ONE agent's directory of the logins' volume (its own login, never the volume), and only the environment the tenant's `containerHarness.workerEnv` names, by
-  value from the credential files at the start of the run (none of the installation's keys when it spends the pool). It is on the internal `assistant-agent-runs` network, and the one thing with a route out is its run's egress proxy (`docs/servers/dispatch.md`, "A run's way out"): the internet (the model, git, a package registry) through it, and no
+  and its repository's git directory (and the skills overlay, read-only) mounted (a research run, which has no repository, gets its scratch directory read-write and no git mount), the agents' directory of sockets, read-only and nothing else of the host (the one bind the guard allows beyond those: that directory at `/run/vera/agent-sockets`, mode `ro`), plus ONE agent's directory of the logins' volume (its own login, never the volume), and only the environment the tenant's `containerHarness.workerEnv` names, by
+  value from the credential files at the start of the run (none of the installation's keys when it spends the pool). It is on the internal `vera-agent-runs` network, and the one thing with a route out is its run's egress proxy (`docs/servers/dispatch.md`, "A run's way out"): the internet (the model, git, a package registry) through it, and no
   route to the host's loopback, so no database and no service answers it; the one thing of the host it is given is the agents' directory of sockets (read-only, forwarded to its own loopback), where dispatch serves that run's channel
   (`/worker/<run>`) and nothing else. It cannot reach Mongo (loopback only), the Settings service (loopback only), a credential, the state or the Docker socket.
 - **What git runs.** The agent commits into its repository's git directory and writes its worktree, so it could write a `core.fsmonitor`, a hook or a `filter` that the next
@@ -632,7 +632,7 @@ This is the boundary the compose install draws (`deploy/compose/compose.yml`, "T
   Git on the repository itself (the fetch (with `--no-recurse-submodules`) and `worktree add` of a new run) uses the administrator's own git configuration, because a fetch needs its credential helper: the repository's
   configuration is the part the agent cannot write. A worktree made before records existed has none: it is run as before, with the neutral configuration, and only a fresh install has no such worktree.
 - **The database authenticates.** On the compose profile Mongo runs with `--auth` and one user; its password is a credential (`MONGO_PASSWORD`) that the head's connection
-  string (`compose.env` under the names `ASSISTANT_DB_AUTH_MODE`, `ASSISTANT_DB_URI`, `ASSISTANT_DB_USER`, `ASSISTANT_DB_PASSWORD`, written explicitly whichever the mode; mode 0600, administrator's state; the installer and the Settings service drop those names from their own environment so a shell's value cannot outrank the file) and the copies of `skills` and `routine-notify` hold, and no other service. Only a new database
+  string (`compose.env` under the names `VERA_DB_AUTH_MODE`, `VERA_DB_URI`, `VERA_DB_USER`, `VERA_DB_PASSWORD`, written explicitly whichever the mode; mode 0600, administrator's state; the installer and the Settings service drop those names from their own environment so a shell's value cannot outrank the file) and the copies of `skills` and `routine-notify` hold, and no other service. Only a new database
   gets it (`<state>/mongo-auth` remembers the decision): an install made before this keeps `--noauth` on loopback until you move it (create the user in the running
   database with `mongosh`, delete nothing, then add the marker file and render).
 - **Audit.** The Settings service's audit chain key is made by the installer under the administrator's config home and is mounted into no other service.
@@ -678,7 +678,7 @@ What you do, once, as the owner:
    (`list_repos`), to every role or the roles you choose. Removing it, in the same area, deletes the folder.
 
 What each person does, once, an administrator included: open their own Connections page, Repositories, and connect their GitHub account (a sign-in at GitHub that asks them to let the app
-act for them). From then on a run of theirs on a repository works only if their own GitHub says they can push to it and the app is installed there; otherwise the assistant says what to do
+act for them). From then on a run of theirs on a repository works only if their own GitHub says they can push to it and the app is installed there; otherwise Vera says what to do
 (connect GitHub, or ask an owner of the organisation to install the app). The run's agent is given a token of the app for that one repository, and gets a fresh one whenever the first runs out
 (a run can go on for hours); it pushes its branch, and **the pull request is opened as the person**, with their own GitHub access, which the agent never holds (`docs/servers/dispatch.md`,
 "The GitHub App"). A person disconnects in the same place.
@@ -701,7 +701,7 @@ chat voice's, and reaches only the hosts `containerBrowser.created.egress` lists
 | `deploy.ingress.kind` | What runs | What you do |
 | --- | --- | --- |
 | `acme` | `proxy` (Caddy) asks Let's Encrypt for `domain` | point the name at the machine; open 80 and 443 |
-| `internal` | `proxy` signs a certificate with its own authority | install its CA on the clients: `docker cp assistant-proxy:/data/caddy/pki/authorities/local/root.crt .` |
+| `internal` | `proxy` signs a certificate with its own authority | install its CA on the clients: `docker cp vera-proxy:/data/caddy/pki/authorities/local/root.crt .` |
 | `tunnel` | `tunnel` (cloudflared) dials out | remotely managed: create the tunnel and a public hostname pointing at `http://127.0.0.1:3080`, give the installer its token. Locally managed: give it the credentials file and the tunnel's id (below) |
 | `none` | nothing | the head is on `127.0.0.1:3080`; bring your own proxy |
 
@@ -725,7 +725,7 @@ credentials:
 ```
 
 A locally managed tunnel is the shape a devbox's `~/.cloudflared/config.yml` plus `<id>.json` already has: copy `<id>.json` to `<clients dir>/<tenant>/cloudflared-tunnel.json` (0600), name it as above, and
-`assistant render` writes the routing table itself, `<state>/tunnel/config.yml`: one rule per hostname of the tenant (`domain`, then `domainAliases`) to the head on `http://127.0.0.1:3080`, and a 404 for any
+`veractl render` writes the routing table itself, `<state>/tunnel/config.yml`: one rule per hostname of the tenant (`domain`, then `domainAliases`) to the head on `http://127.0.0.1:3080`, and a 404 for any
 other name. The credentials are not in that file: they are `TUNNEL_CRED_CONTENTS` in the 0600 `tunnel.env`, and a file that is not this tunnel's (its `TunnelID` is not `tunnelId`) stops the render. Nothing is set in the
 dashboard: the DNS records of the hostnames already point at the tunnel. A second connector for the same tunnel id shares the traffic with the first, so stop the old one (a devbox's `tunnel` service, `deploy/tunnel/config.yml`) before this one starts.
 
@@ -735,17 +735,17 @@ long timeouts for a streamed answer, and the authorization server's fixed paths 
 
 ## The installation tells you when a part stops working (LOR-783)
 
-With `features.selfMonitor` on (`standard` and `full` turn it on; Settings, Features, "Tell me when something stops working"), the `self-monitor` service runs `assistant self-monitor` once a minute
-(`src/services/self-monitor/self-monitor.mjs`). Each pass asks what `assistant doctor` asks on this profile, with the same functions: every container the features enable is running and not unhealthy
+With `features.selfMonitor` on (`standard` and `full` turn it on; Settings, Features, "Tell me when something stops working"), the `self-monitor` service runs `veractl self-monitor` once a minute
+(`src/services/self-monitor/self-monitor.mjs`). Each pass asks what `veractl doctor` asks on this profile, with the same functions: every container the features enable is running and not unhealthy
 (the daemon's list of the project through `docker-guard-monitor`), the way in answers (the proxy's own certificate for `internal`, the public name for `acme` and `tunnel`, the head's loopback port for `none`), and,
 every five minutes, every header-key server that declares a `healthcheck` and is not on the install's own loopback answers a real `tools/call`, which is how a connector whose key expired is seen. The install's own
 servers are not called that way: their containers are watched, and one stopped service is one notice, not two. A daemon that cannot be asked is one check of its own, `docker`, and leaves the containers at their last result. The eval's container counts only if it exists.
-On a compose install it also reads the health of `agents-probe`, `hindsight-relay`, `dispatch` and `memory-gate`: an unhealthy one is a failed check that says what it means (the run's channel, the memory gate or Hindsight's model relay cannot be reached from where its client is), pushed after two failures in a row like any. `assistant doctor` on the compose profile adds a row for each path, `path agents -> the run's channel (dispatch)`, `path agents -> the memory gate`, `path agents -> the agents' model relay (dispatch)` (by `docker exec` in `agents-probe`) and `path Hindsight -> its model relay` (by `docker exec` in Hindsight's own container), each pass or fail with the path named; the Settings service's doctor runs them too, since `docker exec` on a project container is allowed by its guard. The check itself cannot run a container (its guard only lists).
+On a compose install it also reads the health of `agents-probe`, `hindsight-relay`, `dispatch` and `memory-gate`: an unhealthy one is a failed check that says what it means (the run's channel, the memory gate or Hindsight's model relay cannot be reached from where its client is), pushed after two failures in a row like any. `veractl doctor` on the compose profile adds a row for each path, `path agents -> the run's channel (dispatch)`, `path agents -> the memory gate`, `path agents -> the agents' model relay (dispatch)` (by `docker exec` in `agents-probe`) and `path Hindsight -> its model relay` (by `docker exec` in Hindsight's own container), each pass or fail with the path named; the Settings service's doctor runs them too, since `docker exec` on a project container is allowed by its guard. The check itself cannot run a container (its guard only lists).
 
 What the owner is told, and when:
 
-- **A break**: a check that fails twice in a row. The push says it in the check's own sentence, `assistant-pages is not working: container is exited.` (Italian for an Italian installation), once. It is not repeated while the check stays broken.
-- **A recovery**: a broken check that passes twice in a row, once, `assistant-pages is working again.` A break that healed before it was told is not announced as a recovery. The two share a notification tag, so on a phone the recovery replaces the break.
+- **A break**: a check that fails twice in a row. The push says it in the check's own sentence, `vera-pages is not working: container is exited.` (Italian for an Italian installation), once. It is not repeated while the check stays broken.
+- **A recovery**: a broken check that passes twice in a row, once, `vera-pages is working again.` A break that healed before it was told is not announced as a recovery. The two share a notification tag, so on a phone the recovery replaces the break.
 - **Several at once** (the daemon went away, a restart of the whole project) are one push, listing four and counting the rest.
 - **A flap** (failing, passing, failing) never reaches the phone: one failed pass is nothing, and recovery needs two.
 - **A push that reached no device** is not marked as told and is tried again on the next pass. A tenant with no `access.ownerUserId` is told nothing (the first administrator sets it) and the changes stay owed.
@@ -758,16 +758,16 @@ go through the chat: the head is one of the things that may be down. The service
 ## Operating it
 
 ```sh
-cd /srv/assistant/admin/.local/state/assistant/<id>
-docker compose -f /srv/assistant/product/deploy/compose/compose.yml --project-directory . --env-file compose.env ps
-docker logs assistant-dispatch
-docker exec assistant-librechat ...            # the head
+cd /srv/vera/admin/.local/state/vera/<id>
+docker compose -f /srv/vera/product/deploy/compose/compose.yml --project-directory . --env-file compose.env ps
+docker logs vera-dispatch
+docker exec vera-librechat ...            # the head
 ```
 
-`assistant doctor --tenant <id>` (from the installer image, or any service container with the same mounts) proves the stack
+`veractl doctor --tenant <id>` (from the installer image, or any service container with the same mounts) proves the stack
 works: every enabled service is a running container, every header-auth server answers a real `tools/call`, the head answers
 through the proxy for the tenant's own name (against its own certificate for `internal`). The installer runs it last and fails if
-it fails. Changing a setting from the head runs `assistant apply`, the same render, sync and `up` this installer uses.
+it fails. Changing a setting from the head runs `veractl apply`, the same render, sync and `up` this installer uses.
 
 To upgrade, `install.sh update` ("Updating, rolling back and the version"). To remove the install: `docker compose ... down -v`, then delete the root.
 
@@ -791,7 +791,7 @@ The head's base image defaults to the one `deploy/fork/base-image.mjs` names for
 
 `deploy/install/github-proof.sh [--head-image <ref>] [--log <file>]` is the proof of the GitHub app (LOR-813): in the same kind of host, with a stand-in for a GitHub Enterprise server and a stub coding agent, it shows the app made through the manifest flow and installed, two people connecting their own GitHub (a state of another person's flow completing nothing), a person allowed on one repository and refused on another, the clone with a token of the app, a run's token narrowed to one repository and renewed after it ran out, a push and `gh` after that, the pull request opened as the person, and no secret or token anywhere it should not be (`docs/design/github-proof-2026-11-03.md`; the first proof, of the token connection of LOR-781, is `docs/design/github-proof-2026-11-01.md`). It takes the same lock.
 
-`deploy/install/sync-proof.sh [--head-image <ref>] [--runs <n>] [--keep] [--log <file>]` is the proof of the agent sync (LOR-799): in the same kind of host, memory off, a hosted Google account is added and `install.sh` run three times in five minutes, then once with the account's container stopped while the head starts, then five `assistant apply --class sync --roles` in a row. Each exits 0, the head is not restarted for a container that had to be waited for, and the sync signs in once and reuses the session after (`docs/design/sync-proof-2026-11-02.md`). It takes the same lock.
+`deploy/install/sync-proof.sh [--head-image <ref>] [--runs <n>] [--keep] [--log <file>]` is the proof of the agent sync (LOR-799): in the same kind of host, memory off, a hosted Google account is added and `install.sh` run three times in five minutes, then once with the account's container stopped while the head starts, then five `veractl apply --class sync --roles` in a row. Each exits 0, the head is not restarted for a container that had to be waited for, and the sync signs in once and reuses the session after (`docs/design/sync-proof-2026-11-02.md`). It takes the same lock.
 
 **The host.** `docker:dind`, pinned by tag and digest (`tools/proofs/isolation-image.mjs`) and pulled only when this machine does not already hold that digest, on a network of its own (a random `192.168.x.0/24`), public resolvers only, IPv6 off, started with `--privileged` and one anonymous volume (`/var/lib/docker`):
 the script reads the container's mounts back and fails on any bind. Its network namespace carries the egress policy (`tools/proofs/isolation-egress.mjs`), which every container of
@@ -800,14 +800,14 @@ bridges never leave it, so this is "outside the dind"), `192.168.0.0/16`, link-l
 Everything else, the registries and GitHub included, goes through. The same namespace also carries a host firewall like `ufw`'s default: the INPUT policy is DROP, accepting loopback, established and related connections and tcp 4410 (the model double, which stands for an API outside the machine); every other new connection to an address of the host is logged (NFLOG group 9) and dropped. Before the install, canaries prove the policy bites (a private address from the dind itself and from a container on a bridge
 must be refused and show in the log), that a container on a bridge cannot reach a listener on that bridge's gateway while the same listener answers from the dind's own host, and that the public internet answers; the refusals after that point are what the proof asserts on. The earlier proof passed because its dind had no firewall.
 
-**What goes in.** The product images (`assistant-services`, the worker, the browser) are built from the checkout and streamed in with `docker save | docker load`, as is the head's base image and what
+**What goes in.** The product images (`vera-services`, the worker, the browser) are built from the checkout and streamed in with `docker save | docker load`, as is the head's base image and what
 `compose.yml` pins by tag alone (Mongo, Meilisearch). What it pins by digest (Hindsight, 6 GB) the dind pulls from its registry, over the public internet. The model is a double,
 `@copilotkit/aimock`, started inside the dind and given as the Anthropic provider's `baseURL`; the worker image is the real one with one change, the `omp` binary is a stub agent
 (`src/agents/omp-rpc/fake-omp.fixture.mjs`) that answers every prompt with "done".
 
 **What it does**, in order, each printed with its own PASS line:
 
-1. `install.sh` from zero, preset `full` (memory on), `--ingress none`, the first admin and a browser. It ends in `assistant doctor`, which fails the install when it fails.
+1. `install.sh` from zero, preset `full` (memory on), `--ingress none`, the first admin and a browser. It ends in `veractl doctor`, which fails the install when it fails.
 2. `doctor --compose` again, on its own, with its rows for the paths a container takes to the host's services.
 3. A chat turn through the head's HTTP API as the administrator; the reply must be the double's.
 4. A memory round trip through the memory gate: a retain (Hindsight extracts it with the memory model, which is the double) and a recall that returns it, and a refused clear of the bank. The memory model is on a plan, with a stand-in subscription proxy, so the extraction goes through Hindsight's model relay.

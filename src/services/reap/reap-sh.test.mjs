@@ -14,10 +14,10 @@ test("reap.sh with no tenant in the environment exits 1 and says so in the reap 
   const home = mkdtempSync(join(tmpdir(), "reap-sh-"));
   try {
     const env = { ...process.env, HOME: home };
-    delete env.ASSISTANT_TENANT_DIR;
+    delete env.VERA_TENANT_DIR;
     const run = spawnSync("bash", [REAP_SH], { env, encoding: "utf8" });
     assert.equal(run.status, 1);
-    assert.match(readFileSync(join(home, ".local/state/dispatch-reap.log"), "utf8"), /reap\.sh: no tenant: set ASSISTANT_TENANT_DIR/);
+    assert.match(readFileSync(join(home, ".local/state/dispatch-reap.log"), "utf8"), /reap\.sh: no tenant: set VERA_TENANT_DIR/);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
@@ -26,7 +26,7 @@ test("reap.sh with no tenant in the environment exits 1 and says so in the reap 
 test("reap.sh with a tenant directory that holds no tenant runs the reap and logs why it cannot load it", () => {
   const home = mkdtempSync(join(tmpdir(), "reap-sh-"));
   try {
-    const env = { ...process.env, HOME: home, ASSISTANT_TENANT_DIR: join(home, "no-such", "tenant") };
+    const env = { ...process.env, HOME: home, VERA_TENANT_DIR: join(home, "no-such", "tenant") };
     spawnSync("bash", [REAP_SH], { env, encoding: "utf8" });
     assert.match(readFileSync(join(home, ".local/state/dispatch-reap.log"), "utf8"), new RegExp(`${home}/no-such/tenant/tenant.yaml`));
   } finally {

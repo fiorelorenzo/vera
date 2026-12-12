@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * Full screen draws the remote page at the viewport's size, not scaled up: while it is on and the screen is live, the host
  * is asked (through the head, over the person's own handoff) to give the profile's desktop the size of the screen's box and

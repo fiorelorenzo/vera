@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The transcript of ONE coding agent (LOR-716): header, the outcome card of an assignment that ended (LOR-1051), the
  * assignment, then the rows of what the agent did, the question it waits on in place, and the row of named controls at

@@ -48,7 +48,7 @@ export function createPoolRoute({ settingsUrl, bearer, identityKey, fetch: fetch
     if (!key || !token) throw new PoolRouteError("the Settings service cannot be asked which accounts are given to this person: this service holds no key for it", 503);
     return {
       url: `${settingsUrl()}/v1/accounts/route?service=${service}${typeof model === "string" && model !== "" ? `&model=${encodeURIComponent(model)}` : ""}`,
-      headers: { accept: "application/json", authorization: `Bearer ${token}`, "x-assistant-identity": signIdentity({ uid: userId, email, aud: "settings" }, key, { now: now(), ttlSec: 30 }) },
+      headers: { accept: "application/json", authorization: `Bearer ${token}`, "x-vera-identity": signIdentity({ uid: userId, email, aud: "settings" }, key, { now: now(), ttlSec: 30 }) },
     };
   }
 

@@ -1,4 +1,4 @@
-// Talks to a live assistant deployment as a real logged-in user (LOR-451): log in once, cache the
+// Talks to a live Vera deployment as a real logged-in user (LOR-451): log in once, cache the
 // bearer token, POST a scripted turn to a named voice's agent. `appHeaders()` is copied
 // verbatim from `src/shared/tool-cost.mjs`'s own helper (down to the literal user-agent
 // string) rather than re-derived, so this file's login behavior can never drift from the one
@@ -47,7 +47,7 @@ export async function appHeaders(fetchFn = fetch) {
 export function agentIdForVoice(voice, tenant) {
   // The tenant is only needed to find the default file: a caller that names the file (the deterministic tier
   // does, for its throwaway stack) has no tenant configured and must not be asked for one.
-  const path = process.env.ASSISTANT_AGENTS_JSON ?? join(defaultStateDir(tenant ?? tenantId()), "agents.json");
+  const path = process.env.VERA_AGENTS_JSON ?? join(defaultStateDir(tenant ?? tenantId()), "agents.json");
   const map = JSON.parse(readFileSync(path, "utf8"));
   const agentId = map[voice];
   if (!agentId) throw new Error(`no agent_id for voice "${voice}" in ${path} (known voices: ${Object.keys(map).join(", ") || "none"})`);

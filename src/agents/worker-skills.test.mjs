@@ -15,7 +15,7 @@ function skillMd(name, audience, trigger) {
   return `---\nname: ${name}\ndescription: Use when ${trigger}\nmetadata:\n  audience: ${audience}\n---\n\nbody of ${name}\n`;
 }
 
-/** A fake assistant checkout with one skill in each tree. */
+/** A fake vera checkout with one skill in each tree. */
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), "worker-skills-"));
   for (const [tree, name] of [["shared", "keeping-notes"], ["head", "asking-in-chat"], ["worker", "opening-changes"]]) {
@@ -63,7 +63,7 @@ test("startWorker stages the run's skills and tells the supervisor what to clean
   try {
     const configs = [];
     const spawnFn = (_cmd, args) => { configs.push(JSON.parse(readFileSync(args[1], "utf8"))); return { pid: 1, unref() {} }; };
-    const common = { identifier: "LOR-4", worktreePath: "/w", branch: "b", prompt: "brief", eventsFile: "/e", mcpServers: [{ name: "assistant", url: "http://127.0.0.1:1/mcp" }] };
+    const common = { identifier: "LOR-4", worktreePath: "/w", branch: "b", prompt: "brief", eventsFile: "/e", mcpServers: [{ name: "vera", url: "http://127.0.0.1:1/mcp" }] };
     const make = (deps) => createWorkerRunner({}, { home: f.root, tmpDir: join(f.root, "tmp"), spawnFn, agentContainer: { image: "i", network: "n", tenantId: "t" }, ...deps });
 
     await make({ workerSkills: { repoRoot: f.root } }).startWorker(common);

@@ -1,10 +1,10 @@
-// LOR-779: a registry for tests: one repository of releases (`<prefix>/own/assistant-release`), served over HTTP on a loopback port the way a real registry answers the three reads
+// LOR-779: a registry for tests: one repository of releases (`<prefix>/own/vera-release`), served over HTTP on a loopback port the way a real registry answers the three reads
 // the update makes (the tag list, a manifest, its config blob), with the token challenge of GHCR when asked and an image index when asked.
 import { createServer } from "node:http";
 import { releaseLabels } from "./release.mjs";
 
 export const digest = (c) => `sha256:${c.repeat(64)}`;
-export const releaseOf = (version, c) => ({ version, images: { head: `r/librechat@${digest(c)}`, services: `r/assistant-services@${digest(c)}`, worker: `r/assistant-worker@${digest(c)}` } });
+export const releaseOf = (version, c) => ({ version, images: { head: `r/librechat@${digest(c)}`, services: `r/vera-services@${digest(c)}`, worker: `r/vera-worker@${digest(c)}` } });
 
 /**
  * A registry with one repository of releases. `auth` makes it answer the token challenge the way GHCR does (a realm on the same server, Basic login there);
@@ -35,25 +35,25 @@ export async function fakeRegistry({ releases, auth = false, index = false }) {
       return;
     }
     if (auth && req.headers.authorization !== "Bearer bearer-1") {
-      res.writeHead(401, { "www-authenticate": `Bearer realm="http://127.0.0.1:${server.address().port}/token",service="reg",scope="repository:own/assistant-release:pull"` }).end();
+      res.writeHead(401, { "www-authenticate": `Bearer realm="http://127.0.0.1:${server.address().port}/token",service="reg",scope="repository:own/vera-release:pull"` }).end();
       return;
     }
-    const tags = /^\/v2\/own\/assistant-release\/tags\/list$/.exec(url.pathname);
+    const tags = /^\/v2\/own\/vera-release\/tags\/list$/.exec(url.pathname);
     if (tags) {
       const all = ["latest", ...releases.map((r) => r.version)];
       const start = Number(url.searchParams.get("last") ?? 0);
       const page = all.slice(start, start + 2);
       const headers = { "content-type": "application/json" };
-      if (start + 2 < all.length) headers.link = `</v2/own/assistant-release/tags/list?last=${start + 2}>; rel="next"`;
-      res.writeHead(200, headers).end(JSON.stringify({ name: "own/assistant-release", tags: page }));
+      if (start + 2 < all.length) headers.link = `</v2/own/vera-release/tags/list?last=${start + 2}>; rel="next"`;
+      res.writeHead(200, headers).end(JSON.stringify({ name: "own/vera-release", tags: page }));
       return;
     }
-    const manifest = /^\/v2\/own\/assistant-release\/manifests\/(.+)$/.exec(url.pathname);
+    const manifest = /^\/v2\/own\/vera-release\/manifests\/(.+)$/.exec(url.pathname);
     if (manifest && manifests.has(manifest[1])) {
       res.writeHead(200, { "content-type": "application/json", "docker-content-digest": `sha256:${"9".repeat(64)}` }).end(manifests.get(manifest[1]));
       return;
     }
-    const blob = /^\/v2\/own\/assistant-release\/blobs\/(.+)$/.exec(url.pathname);
+    const blob = /^\/v2\/own\/vera-release\/blobs\/(.+)$/.exec(url.pathname);
     if (blob && blobs.has(blob[1])) {
       res.writeHead(200).end(blobs.get(blob[1]));
       return;

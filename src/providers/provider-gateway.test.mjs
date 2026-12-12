@@ -9,7 +9,7 @@ import { ANTHROPIC, CHATGPT_PLAN, CLAUDE_PLAN, COMPAT, GOOGLE, OPENAI, serviceTe
 import { ServiceUnavailableError } from "./service-subscription.mjs";
 
 // The vault key of the integration test is created under a scratch config home, never the real one.
-process.env.ASSISTANT_CONFIG_HOME = mkdtempSync(join(tmpdir(), "provider-gateway-config-home-"));
+process.env.VERA_CONFIG_HOME = mkdtempSync(join(tmpdir(), "provider-gateway-config-home-"));
 
 const KEYS = { ANTHROPIC_API_KEY: "key-anthropic", OPENAI_API_KEY: "key-openai", GOOGLE_KEY: "key-google", LOCAL_LLM_KEY: "key-local" };
 const readCredential = (name) => {
@@ -254,14 +254,14 @@ test("modelGatewayFor: translation reaches the provider with a key typed in Sett
   const tenant = serviceTenant({ providers: [ANTHROPIC], model: "anthropic/claude-haiku-4-5" });
   mkdirSync(join(clients, tenant.id), { recursive: true });
   writeVaultCredential(join(clients, tenant.id, "anthropic.key"), "sk-typed-in-settings", { aad: credentialAad(tenant.id, "ANTHROPIC_API_KEY") });
-  const saved = { clients: process.env.ASSISTANT_CLIENTS_DIR, fetch: globalThis.fetch };
-  process.env.ASSISTANT_CLIENTS_DIR = clients;
+  const saved = { clients: process.env.VERA_CLIENTS_DIR, fetch: globalThis.fetch };
+  process.env.VERA_CLIENTS_DIR = clients;
   const f = fakeFetch({ body: KINDS[0].call });
   globalThis.fetch = f;
   t.after(() => {
     globalThis.fetch = saved.fetch;
-    if (saved.clients === undefined) delete process.env.ASSISTANT_CLIENTS_DIR;
-    else process.env.ASSISTANT_CLIENTS_DIR = saved.clients;
+    if (saved.clients === undefined) delete process.env.VERA_CLIENTS_DIR;
+    else process.env.VERA_CLIENTS_DIR = saved.clients;
   });
   const gateway = modelGatewayFor(tenant);
   assert.deepEqual(await gateway.translate({ text: "Hello world", targetLocale: "it" }), { text: "Ciao mondo" });

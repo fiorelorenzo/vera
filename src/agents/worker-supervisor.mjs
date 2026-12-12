@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The detached process that owns one worker's stdio (LOR-607). `startWorker` spawns it with
 // `detached` and `unref`, exactly as `dispatch.mjs` spawns its materializer, so restarting
-// `assistant-dispatch` (or the shell that started it) does not kill a worker: omp is a
+// `vera-dispatch` (or the shell that started it) does not kill a worker: omp is a
 // child of THIS process, not of the dispatch server.
 //
 // Everything it does is written down, in order, to the run's event log

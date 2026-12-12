@@ -16,7 +16,7 @@ import { subscriptionProxyPort } from "../tenant/install.mjs";
 import { DEFAULT_SUBSCRIPTION_PROXY_PORT, readApiKey } from "./subscription-proxy.mjs";
 
 // The identity key is created under the config home: a scratch one, never the real one.
-process.env.ASSISTANT_CONFIG_HOME = mkdtempSync(join(tmpdir(), "model-providers-config-home-"));
+process.env.VERA_CONFIG_HOME = mkdtempSync(join(tmpdir(), "model-providers-config-home-"));
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -251,15 +251,15 @@ test("secrets.env carries the proxy's client key for a subscription provider (ma
 
 test("the subscription proxy port is an install setting with a neutral default, and a bad one is refused", () => {
   assert.equal(subscriptionProxyPort({}), DEFAULT_SUBSCRIPTION_PROXY_PORT);
-  assert.equal(subscriptionProxyPort({ ASSISTANT_SUBSCRIPTION_PROXY_PORT: "9123" }), 9123);
-  assert.throws(() => subscriptionProxyPort({ ASSISTANT_SUBSCRIPTION_PROXY_PORT: "http" }), /not a port number/);
-  assert.throws(() => subscriptionProxyPort({ ASSISTANT_SUBSCRIPTION_PROXY_PORT: "70000" }), /not a port number/);
+  assert.equal(subscriptionProxyPort({ VERA_SUBSCRIPTION_PROXY_PORT: "9123" }), 9123);
+  assert.throws(() => subscriptionProxyPort({ VERA_SUBSCRIPTION_PROXY_PORT: "http" }), /not a port number/);
+  assert.throws(() => subscriptionProxyPort({ VERA_SUBSCRIPTION_PROXY_PORT: "70000" }), /not a port number/);
 });
 
 test("openai + openai-compatible: librechat.env carries OPENAI_MODELS, the endpoint order and TENANT_MODEL_PROVIDERS, and no anthropic or gateway line", () => {
   const tenant = openaiAndCompatible();
   const text = renderEnv(tenant);
-  assert.doesNotMatch(text, /\{\{(?!ASSISTANT_USER_BANK)/);
+  assert.doesNotMatch(text, /\{\{(?!VERA_USER_BANK)/);
   assert.match(text, /^OPENAI_MODELS=gpt-5,gpt-5-mini$/m);
   assert.match(text, /^ENDPOINTS=agents,openAI$/m);
   assert.doesNotMatch(text, /^ANTHROPIC_/m);

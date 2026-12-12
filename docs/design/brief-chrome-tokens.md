@@ -54,7 +54,7 @@ to change nothing and record that.
 ## Measured 2026-10-06 (LOR-576): nothing to change
 
 I read the resolved value of every surface, border and text token from the live head
-(`https://assistant.homebase.example.com/login`, headless Chrome, `html` and `html.dark`, `rgb(var(--token))`
+(`https://vera.homebase.example.com/login`, headless Chrome, `html` and `html.dark`, `rgb(var(--token))`
 read from a probe element) and paired them the way the fork's own components pair them: a
 script over `apps/librechat/client/src` (pinned `eeaa71e00`) lists every `bg-surface-*` that sits in
 one class string with a `text-text-*` or `border-border-*`, resolving hover and focus variants to

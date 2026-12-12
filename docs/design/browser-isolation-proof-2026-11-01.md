@@ -2,7 +2,7 @@
 
 `deploy/install/browser-isolation-proof.sh` (under the box's Docker-in-Docker lock), a throwaway `docker:29-dind` (pinned as `tools/proofs/isolation-image.mjs` pins it), memory off: no Hindsight, no head,
 no database. In it: the browser image built from this branch (`deploy/browser-container`, so the front with the bearer on the screen's WebSocket), the services image only as a place to run node
-(`assistant-services:cut`, with this branch's `src/browsers` and `src/agents` source files laid over it), two people's browsers (`alice`, `bob`) started by the real container harness
+(`vera-services:cut`, with this branch's `src/browsers` and `src/agents` source files laid over it), two people's browsers (`alice`, `bob`) started by the real container harness
 (`createBrowserProfiles(...).up`), a handoff holding bob's screen open, and three workers of alice made with a dispatched worker's confinement (`--cap-drop ALL`, `no-new-privileges`, `--read-only`,
 uid 1000), one per network a worker could be on. Each was told bob's port and given, as the strongest thing a worker could hold, alice's own bearer and the master secret (a real run is given neither).
 The dind and its containers were removed afterwards (`containers left in the dind after the run: none`).
@@ -35,7 +35,7 @@ bob's browser afterwards: open pages [], no cookie "planted", and bob's own bear
 PROOF OK
 ```
 
-What it shows. A worker on the network workers are on (the compose file's `assistant-agents`) cannot open a connection to bob's front, by the host's address or by the sidecar's. A process that does reach the
+What it shows. A worker on the network workers are on (the compose file's `vera-agents`) cannot open a connection to bob's front, by the host's address or by the sidecar's. A process that does reach the
 front (a container on the default bridge, or on the host's network: both worse placed than a worker) can drive nothing: every door that changes the browser answers 401 to a bearer that is not bob's, alice's own
 included, and 404 where the front serves nothing. The screen's WebSocket is the door this change closed: before it, `GET /websockify` took no bearer, and while a handoff held the screen open anything that reached the
 port could type into bob's browser (`front.test.mjs` and `screen.test.mjs` hold the unit-level refusals; the escalation service now sends bob's own bearer when it bridges the person's screen, `screen-route.test.mjs`).

@@ -14,7 +14,7 @@ import { serviceAccess } from "../../tenant/service-access.mjs";
 const AGENT = "a".repeat(40);
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("not really a picture")]);
 const HTML = "<!doctype html><title>x</title><p>hello</p>";
-const BODY = { slug: "demo-one", title: "Demo", project: "assistant", question: "A or B?", by: "tester", html: HTML };
+const BODY = { slug: "demo-one", title: "Demo", project: "vera", question: "A or B?", by: "tester", html: HTML };
 
 const temp = () => mkdtempSync(join(tmpdir(), "artifacts-test-"));
 
@@ -54,7 +54,7 @@ function rawPost(base, path, { key = AGENT, size }) {
 async function start({ maxBytes = 1024 * 1024, thumbnail = null, now } = {}) {
   const dir = temp();
   const store = createArtifactStore({ dir, maxBytes, thumbnail, access, ...(now ? { now } : {}) });
-  const server = createArtifactsServer({ store, key: () => AGENT, maxBytes, baseUrl: "https://assistant.example.test/artifacts", access });
+  const server = createArtifactsServer({ store, key: () => AGENT, maxBytes, baseUrl: "https://vera.example.test/artifacts", access });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   const call = (method, path, { key = AGENT, body, headers = {} } = {}) =>
@@ -69,7 +69,7 @@ test("publish, list, get, seen and close over HTTP", async () => {
     assert.equal(published.status, 201);
     const made = await published.json();
     assert.equal(made.slug, "demo-one");
-    assert.equal(made.url, "https://assistant.example.test/artifacts/demo-one");
+    assert.equal(made.url, "https://vera.example.test/artifacts/demo-one");
 
     assert.equal(readFileSync(join(s.dir, "demo-one", "index.html"), "utf8"), HTML, "the html is stored as written");
     assert.equal(readFileSync(join(s.dir, "demo-one", "img", "a.txt"), "utf8"), "hi");
@@ -80,7 +80,7 @@ test("publish, list, get, seen and close over HTTP", async () => {
     assert.equal(listed.count, 1);
     assert.equal(listed.maxBytes, 1024 * 1024, "the CLI reads the limit from here before it sends anything");
     assert.equal(listed.items[0].seen, false);
-    assert.equal(listed.items[0].url, "https://assistant.example.test/artifacts/demo-one");
+    assert.equal(listed.items[0].url, "https://vera.example.test/artifacts/demo-one");
 
     const one = await (await s.call("GET", "/artifacts/demo-one")).json();
     assert.deepEqual(one.files.map((f) => f.path), ["img/a.txt", "index.html", "sheet.png"]);
@@ -303,9 +303,9 @@ test("MCP: tools/list names the four tools and tools/call round-trips publish, l
     assert.deepEqual(tools.map((t) => t.name).sort(), ["close_artifact", "get_artifact", "list_artifacts", "publish_artifact"]);
     for (const t of tools) assert.equal(t.inputSchema.type, "object");
 
-    const published = await client.call("publish_artifact", { slug: "mcp-demo", title: "Via MCP", project: "assistant", question: "Q?", html: HTML });
+    const published = await client.call("publish_artifact", { slug: "mcp-demo", title: "Via MCP", project: "vera", question: "Q?", html: HTML });
     assert.equal(published.isError, false);
-    assert.equal(published.json.url, "https://assistant.example.test/artifacts/mcp-demo");
+    assert.equal(published.json.url, "https://vera.example.test/artifacts/mcp-demo");
     assert.ok(existsSync(join(s.dir, "mcp-demo", "index.html")), "it landed in the same store the HTTP API reads");
     assert.equal((await (await s.call("GET", "/artifacts")).json()).items[0].by, "agent");
 
@@ -438,7 +438,7 @@ test("an existing artifact written by the old command is listed, opened and clos
 test("a run's id is stamped from the dispatch header only, never from a body or an argument (LOR-731)", async () => {
   const s = await start();
   try {
-    const made = await s.call("POST", "/artifacts", { body: { ...BODY, runId: "forged-run" }, headers: { "x-assistant-run": "lor-731" } });
+    const made = await s.call("POST", "/artifacts", { body: { ...BODY, runId: "forged-run" }, headers: { "x-vera-run": "lor-731" } });
     assert.equal(made.status, 201);
     const manifest = JSON.parse(readFileSync(join(s.dir, "demo-one", "artifact.json"), "utf8"));
     assert.equal(manifest.runId, "lor-731", "the header, not the body");
@@ -449,12 +449,12 @@ test("a run's id is stamped from the dispatch header only, never from a body or 
     assert.equal(plain.status, 201);
     assert.equal("runId" in JSON.parse(readFileSync(join(s.dir, "demo-two", "artifact.json"), "utf8")), false, "no header, no stamp");
 
-    const bad = await s.call("POST", "/artifacts", { body: { ...BODY, slug: "demo-three" }, headers: { "x-assistant-run": "not a run id!" } });
+    const bad = await s.call("POST", "/artifacts", { body: { ...BODY, slug: "demo-three" }, headers: { "x-vera-run": "not a run id!" } });
     assert.equal(bad.status, 400);
 
     const mcp = await s.call("POST", "/mcp", { body: { jsonrpc: "2.0", id: 1, method: "initialize", params: {} } });
     const sid = mcp.headers.get("mcp-session-id");
-    const viaTool = await s.call("POST", "/mcp", { headers: { "mcp-session-id": sid, "x-assistant-run": "lor-1" }, body: { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "publish_artifact", arguments: { ...BODY, slug: "demo-four", runId: "lor-1" } } } });
+    const viaTool = await s.call("POST", "/mcp", { headers: { "mcp-session-id": sid, "x-vera-run": "lor-1" }, body: { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "publish_artifact", arguments: { ...BODY, slug: "demo-four", runId: "lor-1" } } } });
     assert.match(JSON.stringify(await viaTool.json()), /unknown argument\(s\): runId/, "the model's own tool has no runId to set");
   } finally { s.stop(); }
 });

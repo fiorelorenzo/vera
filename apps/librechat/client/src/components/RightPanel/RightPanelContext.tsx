@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * What everything that draws or opens a right panel shares (LOR-678): how the open panel sits (a column beside the chat,
  * a drawer over its right edge, a bottom sheet on a phone) and how wide each panel is, kept per panel. Mounted once, in

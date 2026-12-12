@@ -21,7 +21,7 @@ function plant(overrides = {}) {
       id: "11111111-1111-1111-1111-111111111111",
       profile: "outpost",
       reason: "Login su Buffer",
-      requestedBy: "assistant",
+      requestedBy: "vera",
       pid: process.pid,
       status: "open",
       url: "http://box.example/x/vnc.html",
@@ -40,7 +40,7 @@ test("nothing open: refused with the reason, nothing written", async () => {
   assert.deepEqual(await endHandoff(), { closed: false, reason: "no handoff is open" });
 });
 
-test("a handoff a worker asked for is not closed on the assistant's word", async () => {
+test("a handoff a worker asked for is not closed on Vera's word", async () => {
   plant({ requestedBy: "task-4f2a1c" });
   const result = await endHandoff();
   assert.equal(result.closed, false);
@@ -48,7 +48,7 @@ test("a handoff a worker asked for is not closed on the assistant's word", async
   assert.equal(currentHandoff().status, "open");
 });
 
-test("a takeover the person started from the browser panel is not closed on the assistant's word", async () => {
+test("a takeover the person started from the browser panel is not closed on Vera's word", async () => {
   plant({ requestedBy: "person" });
   const result = await endHandoff();
   assert.equal(result.closed, false);
@@ -64,12 +64,12 @@ test("a client voice cannot close a handoff on another profile", async () => {
   assert.equal(currentHandoff().status, "open");
 });
 
-test("the assistant's own handoff closes, the record says who closed it, and a second call is refused", async () => {
+test("Vera's own handoff closes, the record says who closed it, and a second call is refused", async () => {
   plant();
   assert.deepEqual(await endHandoff({ profile: "outpost" }), { closed: true, profile: "outpost" });
   const cur = JSON.parse(readFileSync(currentFile, "utf8"));
   assert.equal(cur.status, "closed");
-  assert.equal(cur.note, "closed by the assistant");
+  assert.equal(cur.note, "closed by Vera");
   assert.equal((await endHandoff()).closed, false);
 });
 
@@ -79,13 +79,13 @@ test("the panel's 'I am done' (requester: person) closes a handoff the person st
   assert.equal(JSON.parse(readFileSync(currentFile, "utf8")).note, "closed by the person");
 });
 
-test("requester: person never closes the assistant's or a worker's handoff", async () => {
-  for (const requestedBy of ["assistant", "task-4f2a1c"]) {
+test("requester: person never closes Vera's or a worker's handoff", async () => {
+  for (const requestedBy of ["vera", "task-4f2a1c"]) {
     plant({ requestedBy });
     const result = await endHandoff({ requester: "person" });
     assert.equal(result.closed, false, requestedBy);
     assert.equal(result.reason, "this handoff was not started from the panel");
-    assert.doesNotMatch(JSON.stringify(result), /task-4f2a1c|assistant|T\d\d:/, "no requester and no deadline reach the panel");
+    assert.doesNotMatch(JSON.stringify(result), /task-4f2a1c|vera|T\d\d:/, "no requester and no deadline reach the panel");
     assert.equal(currentHandoff().status, "open");
   }
 });

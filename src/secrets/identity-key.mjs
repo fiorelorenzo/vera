@@ -1,6 +1,6 @@
 // The shared secret the head signs a signed-in person's identity with, and the host services verify
-// (`identity.mjs`). Same idea as `browser-gate-key.mjs` (LOR-513): `assistant render` creates the key when absent, never
-// replaces one that exists, and writes its value into the rendered `secrets.env` as `ASSISTANT_IDENTITY_KEY`, the head's side.
+// (`identity.mjs`). Same idea as `browser-gate-key.mjs` (LOR-513): `veractl render` creates the key when absent, never
+// replaces one that exists, and writes its value into the rendered `secrets.env` as `VERA_IDENTITY_KEY`, the head's side.
 //
 // It lives under the config home (`<config home>/identity/<tenant id>.key`, 0600, directory 0700), beside the credentials
 // and not in the state directory: the worker permission policy treats the config home as a credential store, and a
@@ -12,9 +12,9 @@ import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
 import { configHome } from "../tenant/install.mjs";
 
-export const IDENTITY_KEY_ENV = "ASSISTANT_IDENTITY_KEY";
+export const IDENTITY_KEY_ENV = "VERA_IDENTITY_KEY";
 /** Overrides the key file a host service reads (a test, a second install on one box). */
-export const IDENTITY_KEY_FILE_ENV = "ASSISTANT_IDENTITY_KEY_FILE";
+export const IDENTITY_KEY_FILE_ENV = "VERA_IDENTITY_KEY_FILE";
 const MIN_KEY_LENGTH = 32;
 
 /** `<config home>/identity/<tenant id>.key`. */

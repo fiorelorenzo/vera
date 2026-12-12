@@ -8,6 +8,6 @@ import { join } from "node:path";
  * @param {{ root: string, image: string, gid?: string, env?: Record<string, string>, argv: string[] }} args
  */
 export function containerArgs({ root, image, gid = "0", env = {}, argv }) {
-  const envs = { HOME: join(root, "admin"), ASSISTANT_SVC_HOME: join(root, "home"), ASSISTANT_ROOT: root, ASSISTANT_REPO_ROOT: join(root, "product"), DOCKER_GID: gid, ...env };
+  const envs = { HOME: join(root, "admin"), VERA_SVC_HOME: join(root, "home"), VERA_ROOT: root, VERA_REPO_ROOT: join(root, "product"), DOCKER_GID: gid, ...env };
   return ["run", "--rm", "--network", "host", "--user", "1000:1000", "--group-add", gid, "-v", `${root}:${root}`, "-v", "/var/run/docker.sock:/var/run/docker.sock", ...Object.entries(envs).flatMap(([k, v]) => ["-e", `${k}=${v}`]), image, ...argv];
 }

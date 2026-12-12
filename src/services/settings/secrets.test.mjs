@@ -204,7 +204,7 @@ test("a key made from Settings is in the index of every secret at once, typed an
   assert.equal(index.read().entries.find((entry) => entry.id === "machine-key/linear-vortex").store.kind, "alias", "a key that is a credential is not stored a second time");
   const stored = readFileSync(join(s.clients, "homebase", "secrets", "deploy-key.secret"), "utf8").trim();
   assert.ok(!JSON.stringify(index.read()).includes(NEW_VALUE) && !JSON.stringify(index.read()).includes(stored), "no value and no envelope in the index");
-  assert.match(readFileSync(join(s.state, "secret-index.sealed"), "utf8"), /^assistant-vault:v2:[0-9a-f]{16}:/);
+  assert.match(readFileSync(join(s.state, "secret-index.sealed"), "utf8"), /^vera-vault:v2:[0-9a-f]{16}:/);
 });
 
 test("an env value may have several lines, a plain value may not, and a path belongs to an env value", async (t) => {
@@ -300,13 +300,13 @@ test("over HTTP: the routes, the status codes, no-store, and the key and the sig
   const server = createServer({
     settings: s.settings,
     bearer: () => KEY,
-    identify: (headers) => (people[headers["x-assistant-identity"]] ? { ok: true, caller: people[headers["x-assistant-identity"]] } : { ok: false, status: 401, reason: "the request names nobody" }),
+    identify: (headers) => (people[headers["x-vera-identity"]] ? { ok: true, caller: people[headers["x-vera-identity"]] } : { ok: false, status: 401, reason: "the request names nobody" }),
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => server.close());
   const base = `http://127.0.0.1:${server.address().port}`;
   const call = async (method, path, { as = "admin", body, bearer = KEY } = {}) => {
-    const res = await fetch(base + path, { method, headers: { ...(bearer ? { authorization: `Bearer ${bearer}` } : {}), "x-assistant-identity": as, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const res = await fetch(base + path, { method, headers: { ...(bearer ? { authorization: `Bearer ${bearer}` } : {}), "x-vera-identity": as, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
     return { status: res.status, cache: res.headers.get("cache-control"), json: await res.json().catch(() => null) };
   };
   void seal;

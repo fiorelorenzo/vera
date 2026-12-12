@@ -34,14 +34,14 @@ is `POST /artifacts/<id>/seen`, with its own key. There is still one store and o
 **Decision: the corpus command does not write the store directly any more.** It is a thin client of the HTTP API
 and fails with a clear message when the service does not answer. A second writer in another language would
 duplicate the validation, the thumbnail, the size cap and the seen mark, and would race the sweep. The cost is
-that publishing needs the service running, which `assistant doctor` checks.
+that publishing needs the service running, which `veractl doctor` checks.
 
 ## Whose an artifact is
 
 An artifact (`docs/multi-user.md`) belongs to
 the person it was published for, and the manifest's `userId` says who:
 
-- **Who calls.** The head signs the signed-in person into every call of the `artifacts` mount (`x-assistant-identity`, audience
+- **Who calls.** The head signs the signed-in person into every call of the `artifacts` mount (`x-vera-identity`, audience
   `artifacts`, `core/access-export.mjs` renders the placeholder) and into its own `seen` call. The service reads the person from that
   header and from nowhere else (`core/service-access.mjs`): a user id in a body, an argument or `_meta` is never read (`publish_artifact`
   refuses an unknown argument, and a `userId` in a REST body is ignored). With no identity (and not the operator key, below), a forged one or one minted for another
@@ -51,7 +51,7 @@ the person it was published for, and the manifest's `userId` says who:
   **operator key** below. A dispatched worker publishes through its run's own channel
   (`dispatch` at `/worker/<id>`: `publish_artifact`, `list_artifacts`, `get_artifact`, LOR-731), never with the operator key: the dispatch
   server calls this service's REST API with the service's key, the identity of the run's person signed for audience `artifacts`, and the
-  header `x-assistant-run: <run id>`, which is stored as the manifest's `runId` (only the REST publish reads it, never a body or a tool
+  header `x-vera-run: <run id>`, which is stored as the manifest's `runId` (only the REST publish reads it, never a body or a tool
   argument). The worker reads back only artifacts whose `runId` is its own. An
   artifact with no `userId`, every one written before this, is the owner's.
 - **Not found, not forbidden.** An artifact is private to its person until they share it (see "Sharing"). What each caller sees:
@@ -78,17 +78,17 @@ A static MCP header cannot carry a signed identity that lives a minute, so the b
 is its name; its file is `artifacts-operator.token`, beside the file `ARTIFACTS_API_KEY` names (for example
 `<clients dir>/<tenant>/artifacts-operator.token`), 0600, created by the service on first start when missing, never printed, read again on
 every request. `ARTIFACTS_OPERATOR_TOKEN_FILE` overrides the path. It is deliberately **not** a `credentials` entry of the tenant file:
-`assistant render` writes every declared credential into the head's `secrets.env`, and the head must not hold this key.
+`veractl render` writes every declared credential into the head's `secrets.env`, and the head must not hold this key.
 
 - A call that presents the operator key acts as the installation's owner (`access.owner`, stamped with the owner's head id,
   `access.ownerUserId`, so it and what the head made for the owner are the same person's). It reads, replaces and closes the owner's
   artifacts, including every one with no `userId`, and nobody else's: another person's artifact is "not found" to it, and an id of
-  theirs is taken. An `x-assistant-identity` header beside the operator key is ignored.
+  theirs is taken. An `x-vera-identity` header beside the operator key is ignored.
 - The head's key (`ARTIFACTS_API_KEY`) without an identity stays a 401 with several users, so a head code path that forgets to sign
   can never act as the owner. If the two files ever hold the same value, the head's reading wins and the key needs an identity.
 - `access.owner` must be set for the operator key to work with several users (it is required); set `access.ownerUserId`
   as well, or the operator cannot reach an artifact the head published for the owner.
-- A compose service whose credentials mount is read-only and lacks `artifacts-operator.token` starts with the operator key off and logs it. On the compose profile the service is given its own copy of that file when the credential root has one (`assistant render` copies it beside `artifacts.token`, and a missing one is only reported), so an operator key a devbox already had, and that the box's own tools hold, keeps working after a move (LOR-768); the service never creates one there.
+- A compose service whose credentials mount is read-only and lacks `artifacts-operator.token` starts with the operator key off and logs it. On the compose profile the service is given its own copy of that file when the credential root has one (`veractl render` copies it beside `artifacts.token`, and a missing one is only reported), so an operator key a devbox already had, and that the box's own tools hold, keeps working after a move (LOR-768); the service never creates one there.
 
 **Mounting it** (the key's file is read at connect time, so no value sits in the config):
 
@@ -147,8 +147,8 @@ artifacts:            # all optional
   maxBytes: 33554432  # one request and one artifact, decoded
 ```
 
-The rendered mount also carries `x-assistant-identity: {{ASSISTANT_IDENTITY:artifacts}}`, which the head fills per
-request. The service reads the tenant (`ASSISTANT_TENANT_DIR`) and the identity key (`<config home>/identity/<tenant>.key`,
+The rendered mount also carries `x-vera-identity: {{VERA_IDENTITY:artifacts}}`, which the head fills per
+request. The service reads the tenant (`VERA_TENANT_DIR`) and the identity key (`<config home>/identity/<tenant>.key`,
 mounted read-only into the compose service) per call, so an access change shows without a restart of the service; restart it after an access change,
 as for the other services.
 
@@ -158,7 +158,7 @@ them in `eager`): publishing is an occasional act and the schemas cost tokens in
 **One key.** The bearer is the file `ARTIFACTS_API_KEY` names under the tenant's credential directory (for example
 `<clients dir>/<tenant>/artifacts.token`), 0600, created by the service on first start when it is
 missing, never printed, read again on every request. Everyone who calls the service holds it: local agents, the MCP
-mount, an operator's command-line client, `doctor`, and the head. The head holds it because `assistant render` writes every credential
+mount, an operator's command-line client, `doctor`, and the head. The head holds it because `veractl render` writes every credential
 the tenant declares into `secrets.env`, which the api container loads, and that is also how every header-auth MCP
 server's bearer reaches LibreChat; a second, "narrower" key for the head would sit next to this one in the same
 file and limit nothing. The boundary is loopback plus the key file's mode, the same as for dispatch and pages.
@@ -168,7 +168,7 @@ network, so that is the host's loopback.
 
 ## HTTP API
 
-JSON in, JSON out, `Authorization: Bearer <key>` (and the signed `x-assistant-identity`, above). A request body must be a JSON object. The request is cut at about
+JSON in, JSON out, `Authorization: Bearer <key>` (and the signed `x-vera-identity`, above). A request body must be a JSON object. The request is cut at about
 `artifacts.maxBytes * 4/3 + 64 KiB` before it is parsed (413; files travel base64, so an artifact of exactly
 `maxBytes` still fits), and the decoded artifact is checked against `maxBytes` (413). A request that is refused
 without being read (no key, wrong key, over the cap) is read to its end, bounded, before the answer is sent, so a
@@ -347,7 +347,7 @@ would be a new behaviour on something already published.
   question is answered but an optional one is empty, the page shows a "Send answers" button that posts what is there (the head's
   `postback` route), and a reader sees none. `POST /artifacts/<id>/posted` is accepted once every REQUIRED question is answered, and
   `postDue` is true only when every question is answered (the automatic case). The message marks an unanswered optional question as
-  skipped. After the post the answers are final as before. The post is made by the head, in process, as the assistant, into that
+  skipped. After the post the answers are final as before. The post is made by the head, in process, as Vera, into that
   conversation (`postNote` of `routes/tenant.js`, the inbox route's own writer, under the person's own id and only into one of their
   conversations): one message with the artifact's title and id and each question with its answer. It is made exactly once: the message id
   is derived from the artifact (slug and `createdAt`), the conversation writes a message of a given id once (`once`), and the head then

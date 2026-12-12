@@ -11,11 +11,11 @@ Every call went through the service's HTTP API with the bearer and a signed iden
 3 import (starts the browser container, writes the store, stops it): {"status":200,"total":1,"landed":1,...}
 4 list after create: [{"name":"proofshop","state":"down","removable":true}]
 
-container assistant-browser-acme--proofshop           Exited (0)
-container assistant-browser-acme--proofshop--egress   Exited (0)
-volume    assistant-browser-acme--proofshop--profile      (labels: created=true, port=19720, profile=proofshop, tenant=acme)
-volume    assistant-browser-acme--proofshop--workspace
-network   assistant-browser-acme--proofshop--net
+container vera-browser-acme--proofshop           Exited (0)
+container vera-browser-acme--proofshop--egress   Exited (0)
+volume    vera-browser-acme--proofshop--profile      (labels: created=true, port=19720, profile=proofshop, tenant=acme)
+volume    vera-browser-acme--proofshop--workspace
+network   vera-browser-acme--proofshop--net
 
 5 DELETE /v1/browsers/proofshop: {"status":200,"name":"proofshop","removed":true}
 6 list after removal: []
@@ -24,7 +24,7 @@ network   assistant-browser-acme--proofshop--net
 (no object of proofshop)
 ```
 
-The guard's own log for the removal: `allowed DELETE` of the two containers, the network and the two volumes, and for the voice (`assistant-browser-acme--acme`, its `--profile` volume and its `--net` network, asked for from the Settings container with the
+The guard's own log for the removal: `allowed DELETE` of the two containers, the network and the two volumes, and for the voice (`vera-browser-acme--acme`, its `--profile` volume and its `--net` network, asked for from the Settings container with the
 Docker CLI) `refused DELETE ...: belongs to the profile acme, which the tenant file names: the operator removes it, not Settings`. The audit trail has `browser.create`, `browser.import`, `browser.remove` (ok), and the two refused removals, none carrying a cookie.
 
 Not run here: `harness: local` against a real `chrome-profiles` (its test stubs the tool and a registry in a scratch HOME), and the Italian rendering of the dialog (the preview page stayed in English; both languages' strings are in the locale files and checked by `i18n-parity`).

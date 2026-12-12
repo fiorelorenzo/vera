@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * One signed-in tab's server-sent stream, relayed byte for byte from a loopback service of the host (the live browser
  * service, the escalation service) through the head, so the page never talks to the service and never holds its key. The

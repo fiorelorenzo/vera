@@ -171,7 +171,7 @@ test("over HTTP: the key and a named person in front of it, the caller's own set
     settings: {},
     approvals: r.approvals,
     bearer: () => KEY,
-    identify: (headers) => (people[headers["x-assistant-identity"]] ? { ok: true, caller: people[headers["x-assistant-identity"]] } : { ok: false, status: 401, reason: "the request names nobody" }),
+    identify: (headers) => (people[headers["x-vera-identity"]] ? { ok: true, caller: people[headers["x-vera-identity"]] } : { ok: false, status: 401, reason: "the request names nobody" }),
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => {
@@ -180,7 +180,7 @@ test("over HTTP: the key and a named person in front of it, the caller's own set
   });
   const base = `http://127.0.0.1:${server.address().port}`;
   const call = async (method, as, body, bearer = KEY) => {
-    const res = await fetch(`${base}/v1/approvals`, { method, headers: { authorization: `Bearer ${bearer}`, ...(as ? { "x-assistant-identity": as } : {}), ...(body === undefined ? {} : { "content-type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await fetch(`${base}/v1/approvals`, { method, headers: { authorization: `Bearer ${bearer}`, ...(as ? { "x-vera-identity": as } : {}), ...(body === undefined ? {} : { "content-type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: res.status, json: await res.json() };
   };
   assert.equal((await call("GET", "bob", undefined, "wrong".repeat(10))).status, 401);

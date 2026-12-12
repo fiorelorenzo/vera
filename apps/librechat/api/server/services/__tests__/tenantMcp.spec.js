@@ -75,20 +75,20 @@ const exportOf = () => {
 
 beforeEach(() => {
   mockSetResolver.mockClear();
-  env({ ASSISTANT_IDENTITY_KEY: KEY, TENANT_ACCESS: exportOf() });
+  env({ VERA_IDENTITY_KEY: KEY, TENANT_ACCESS: exportOf() });
 });
 
 afterEach(() =>
   env({
-    ASSISTANT_IDENTITY_KEY: undefined,
+    VERA_IDENTITY_KEY: undefined,
     TENANT_ACCESS: undefined,
   }),
 );
 
 describe('per-person MCP placeholders (the api half)', () => {
   it('fills the identity of the session user for the audience named, as the host verifies it', () => {
-    const forAda = resolveTenantPlaceholders('{{ASSISTANT_IDENTITY:dispatch}}', ADA);
-    const forBob = resolveTenantPlaceholders('{{ASSISTANT_IDENTITY:dispatch}}', BOB);
+    const forAda = resolveTenantPlaceholders('{{VERA_IDENTITY:dispatch}}', ADA);
+    const forBob = resolveTenantPlaceholders('{{VERA_IDENTITY:dispatch}}', BOB);
     expect(verifyWithCore(forAda, 'dispatch')).toMatchObject({
       ok: true,
       identity: { userId: ADA.id, email: 'ada@example.com' },
@@ -100,30 +100,30 @@ describe('per-person MCP placeholders (the api half)', () => {
     // an audience is its own: the dispatch value is no good for the watcher
     expect(verifyWithCore(forAda, 'watch').ok).toBe(false);
     expect(
-      verifyWithCore(resolveTenantPlaceholders('{{ASSISTANT_IDENTITY:watch}}', ADA), 'watch').ok,
+      verifyWithCore(resolveTenantPlaceholders('{{VERA_IDENTITY:watch}}', ADA), 'watch').ok,
     ).toBe(true);
   });
 
   it('signs a fresh value every time: a value minted a minute ago is not the one sent now', async () => {
-    const first = resolveTenantPlaceholders('{{ASSISTANT_IDENTITY:dispatch}}', ADA);
+    const first = resolveTenantPlaceholders('{{VERA_IDENTITY:dispatch}}', ADA);
     const sixtyOneSecondsLater = Date.now() + 61_000;
     expect(verifyWithCore(first, 'dispatch', sixtyOneSecondsLater).ok).toBe(false);
     await new Promise((resolve) => setTimeout(resolve, 1100));
-    const second = resolveTenantPlaceholders('{{ASSISTANT_IDENTITY:dispatch}}', ADA);
+    const second = resolveTenantPlaceholders('{{VERA_IDENTITY:dispatch}}', ADA);
     expect(second).not.toBe(first);
     expect(verifyWithCore(second, 'dispatch', sixtyOneSecondsLater).ok).toBe(true);
   });
 
   it('sends the call unidentified, never as someone else, with no key or an unusable session', () => {
-    expect(resolveTenantPlaceholders('{{ASSISTANT_IDENTITY:dispatch}}', undefined)).toBe('');
-    expect(resolveTenantPlaceholders('{{ASSISTANT_IDENTITY:dispatch}}', { id: ADA.id })).toBe('');
-    expect(resolveTenantPlaceholders('{{ASSISTANT_IDENTITY:dispatch}}', { email: ADA.email })).toBe(
+    expect(resolveTenantPlaceholders('{{VERA_IDENTITY:dispatch}}', undefined)).toBe('');
+    expect(resolveTenantPlaceholders('{{VERA_IDENTITY:dispatch}}', { id: ADA.id })).toBe('');
+    expect(resolveTenantPlaceholders('{{VERA_IDENTITY:dispatch}}', { email: ADA.email })).toBe(
       '',
     );
-    env({ ASSISTANT_IDENTITY_KEY: undefined });
-    expect(resolveTenantPlaceholders('{{ASSISTANT_IDENTITY:dispatch}}', ADA)).toBe('');
-    env({ ASSISTANT_IDENTITY_KEY: 'short' });
-    expect(resolveTenantPlaceholders('{{ASSISTANT_IDENTITY:dispatch}}', ADA)).toBe('');
+    env({ VERA_IDENTITY_KEY: undefined });
+    expect(resolveTenantPlaceholders('{{VERA_IDENTITY:dispatch}}', ADA)).toBe('');
+    env({ VERA_IDENTITY_KEY: 'short' });
+    expect(resolveTenantPlaceholders('{{VERA_IDENTITY:dispatch}}', ADA)).toBe('');
   });
 
   it('names each person memory bank like packages/core does, and leaves it literal when it must refuse', () => {
@@ -144,12 +144,12 @@ describe('per-person MCP placeholders (the api half)', () => {
       const bank = bankOf(person);
       expect([person.id, bank]).toEqual([person.id, expected[person.id]]);
       const url = resolveTenantPlaceholders(
-        'http://127.0.0.1:8888/v1/default/banks/{{ASSISTANT_USER_BANK}}',
+        'http://127.0.0.1:8888/v1/default/banks/{{VERA_USER_BANK}}',
         person,
       );
       expect(url).toBe(
         bank == null
-          ? 'http://127.0.0.1:8888/v1/default/banks/{{ASSISTANT_USER_BANK}}'
+          ? 'http://127.0.0.1:8888/v1/default/banks/{{VERA_USER_BANK}}'
           : `http://127.0.0.1:8888/v1/default/banks/${bank}`,
       );
     }
@@ -158,8 +158,8 @@ describe('per-person MCP placeholders (the api half)', () => {
     expect(bankOf(undefined)).toBeNull();
   });
 
-  it('fills {{ASSISTANT_USER_KEY}} with the lowercased session user id and leaves it literal when unsafe', () => {
-    const header = 'by:{{ASSISTANT_USER_KEY}}';
+  it('fills {{VERA_USER_KEY}} with the lowercased session user id and leaves it literal when unsafe', () => {
+    const header = 'by:{{VERA_USER_KEY}}';
     expect(resolveTenantPlaceholders(header, ADA)).toBe(`by:${ADA.id}`);
     expect(resolveTenantPlaceholders(header, { id: '65F0C0FFEE0123456789ABCF' })).toBe(
       'by:65f0c0ffee0123456789abcf',

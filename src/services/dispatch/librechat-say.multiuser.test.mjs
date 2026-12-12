@@ -48,7 +48,7 @@ before(async () => {
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   process.env.LIBRECHAT_INBOX_URL = `http://127.0.0.1:${server.address().port}/api/tenant/inbox`;
-  process.env.ASSISTANT_CLIENTS_DIR = join(dir, "clients");
+  process.env.VERA_CLIENTS_DIR = join(dir, "clients");
   process.env.LIBRECHAT_PUSH_FILE = join(dir, "subscriptions.json");
   process.env.LIBRECHAT_PRESENCE_FILE = join(dir, "presence.json");
   process.env.LIBRECHAT_CLOSE_DIR = join(dir, "close-requests");

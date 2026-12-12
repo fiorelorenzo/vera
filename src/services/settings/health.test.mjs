@@ -23,16 +23,16 @@ function rig({ tenant = { id: "homebase", features: { selfMonitor: true } }, sta
 }
 
 test("a broken part comes first with the check's own sentence and when it broke; a part that failed once is still working", async () => {
-  const r = rig({ state: { version: 1, at: AT, checks: { "assistant-watch": entry({}), "assistant-pages": entry({ status: "broken", last: "fail", reason: "container is exited", since: "2026-11-01T09:58:00.000Z", told: true }), "assistant-skills": entry({ last: "fail", reason: "container health is unhealthy", fails: 1 }) } } });
+  const r = rig({ state: { version: 1, at: AT, checks: { "vera-watch": entry({}), "vera-pages": entry({ status: "broken", last: "fail", reason: "container is exited", since: "2026-11-01T09:58:00.000Z", told: true }), "vera-skills": entry({ last: "fail", reason: "container health is unhealthy", fails: 1 }) } } });
   try {
     const answer = await r.health.read(READER);
     assert.equal(answer.enabled, true);
     assert.equal(answer.ok, false);
     assert.equal(answer.stale, false);
     assert.deepEqual(answer.checks.map((c) => [c.name, c.status, c.reason]), [
-      ["assistant-pages", "broken", "container is exited"],
-      ["assistant-skills", "ok", "container health is unhealthy"],
-      ["assistant-watch", "ok", null],
+      ["vera-pages", "broken", "container is exited"],
+      ["vera-skills", "ok", "container health is unhealthy"],
+      ["vera-watch", "ok", null],
     ]);
     assert.equal(answer.checks[0].since, "2026-11-01T09:58:00.000Z");
   } finally {
@@ -41,7 +41,7 @@ test("a broken part comes first with the check's own sentence and when it broke;
 });
 
 test("everything working is ok; a result that is not from the last few minutes says the check is not running; no result yet is not ok", async () => {
-  const state = { version: 1, at: AT, checks: { "assistant-watch": entry({}) } };
+  const state = { version: 1, at: AT, checks: { "vera-watch": entry({}) } };
   const fine = rig({ state });
   const old = rig({ state, nowMs: Date.parse(AT) + 6 * 60_000 });
   const none = rig();

@@ -45,7 +45,7 @@ let answer;
 const realFetch = global.fetch;
 
 const claimsOf = (headers) =>
-  JSON.parse(Buffer.from(headers['x-assistant-identity'].split('.')[1], 'base64url').toString());
+  JSON.parse(Buffer.from(headers['x-vera-identity'].split('.')[1], 'base64url').toString());
 
 let app;
 beforeAll(() => {
@@ -58,7 +58,7 @@ beforeEach(() => {
   process.env.SKILLS_API_KEY = 'bearer-key';
   process.env.DEPLOYMENT_SKILLS_PEOPLE_DIR = '/skills/people';
   process.env.TENANT_VOICE_AGENTS = JSON.stringify({ agent_a: 'chat', agent_b: 'work' });
-  process.env.ASSISTANT_IDENTITY_KEY = 'k'.repeat(64);
+  process.env.VERA_IDENTITY_KEY = 'k'.repeat(64);
   process.env.TENANT_ACCESS = JSON.stringify({ owner: 'ada@example.com' });
   mockSections.allowed = true;
   asked = [];
@@ -76,7 +76,7 @@ afterEach(() => {
     'SKILLS_API_KEY',
     'DEPLOYMENT_SKILLS_PEOPLE_DIR',
     'TENANT_VOICE_AGENTS',
-    'ASSISTANT_IDENTITY_KEY',
+    'VERA_IDENTITY_KEY',
     'TENANT_ACCESS',
   ]) {
     if (ENV[key] === undefined) {
@@ -126,7 +126,7 @@ describe('the Skills page’s routes into the person’s library (LOR-924)', () 
   });
 
   it('signs every call for the session’s person: no query, body or header names another', async () => {
-    const forged = { 'x-assistant-identity': 'v1.forged', 'x-assistant-machine': 'devbox' };
+    const forged = { 'x-vera-identity': 'v1.forged', 'x-vera-machine': 'devbox' };
     const calls = [
       request(app).get(`/api/tenant/library/rules?user=${SAM.id}&email=${SAM.email}`),
       request(app).get('/api/tenant/library/history?name=a-skill&machine=devbox&limit=5'),
@@ -146,8 +146,8 @@ describe('the Skills page’s routes into the person’s library (LOR-924)', () 
     expect(asked).toHaveLength(calls.length);
     for (const { headers, init } of asked) {
       expect(claimsOf(headers)).toMatchObject({ uid: ADA.id, email: ADA.email, aud: 'skills' });
-      expect(headers['x-assistant-identity']).not.toBe('v1.forged');
-      expect(headers['x-assistant-machine']).toBeUndefined();
+      expect(headers['x-vera-identity']).not.toBe('v1.forged');
+      expect(headers['x-vera-machine']).toBeUndefined();
       expect(headers.cookie).toBeUndefined();
       expect(String(init.body ?? '')).not.toContain(SAM.id);
       expect(String(init.body ?? '')).not.toContain(SAM.email);

@@ -71,7 +71,7 @@ const listen = (server) =>
 
 beforeAll(async () => {
   live = http.createServer((req, res) => {
-    const identity = claimsOf(req.headers['x-assistant-identity'] ?? 'v1.e30.x');
+    const identity = claimsOf(req.headers['x-vera-identity'] ?? 'v1.e30.x');
     if (req.headers['x-browser-gate-key'] !== GATE_KEY || identity.aud !== 'browser-live') {
       res.writeHead(403).end();
       return;
@@ -127,7 +127,7 @@ beforeAll(async () => {
   process.env.TENANT_BROWSER_LIVE_URL = `http://127.0.0.1:${livePort}`;
   process.env.TENANT_BROWSER_BROKER_URL = `http://127.0.0.1:${brokerPort}`;
   process.env.BROWSER_GATE_KEY = GATE_KEY;
-  process.env.ASSISTANT_IDENTITY_KEY = IDENTITY_KEY;
+  process.env.VERA_IDENTITY_KEY = IDENTITY_KEY;
   process.env.DOMAIN_CLIENT = 'https://head.example.com';
   const app = express();
   app.use('/api/machines/remote', machinesRemote);
@@ -241,8 +241,8 @@ describe('the DevTools endpoints of a profile', () => {
     const call = brokerSeen.find((c) => c.url.startsWith('/raw/'));
     expect(call.url).toBe('/raw/work-reg/json/list?x=1');
     expect(call.headers['x-browser-gate-key']).toBe(GATE_KEY);
-    expect(call.headers['x-assistant-machine']).toBe('ada-laptop');
-    expect(claimsOf(call.headers['x-assistant-identity'])).toMatchObject({
+    expect(call.headers['x-vera-machine']).toBe('ada-laptop');
+    expect(claimsOf(call.headers['x-vera-identity'])).toMatchObject({
       uid: 'user-ada',
       aud: 'escalation',
     });
@@ -287,7 +287,7 @@ describe('the WebSocket doors', () => {
     });
     expect(echoed.length).toBe(300_000);
     expect(upgradeHeaders[0].url).toBe('/raw/work-reg/devtools/page/ABC123');
-    expect(upgradeHeaders[0].headers['x-assistant-machine']).toBe('ada-laptop');
+    expect(upgradeHeaders[0].headers['x-vera-machine']).toBe('ada-laptop');
     expect(upgradeHeaders[0].headers['x-browser-gate-key']).toBe(GATE_KEY);
     expect(upgradeHeaders[0].headers.authorization).toBeUndefined();
     ws.close();

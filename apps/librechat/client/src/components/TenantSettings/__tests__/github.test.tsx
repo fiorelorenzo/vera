@@ -60,9 +60,9 @@ const USER = {
 const app = (over: Record<string, unknown> = {}) => ({
   state: 'ok',
   name: 'Acme Assistant',
-  slug: 'acme-assistant',
-  htmlUrl: 'https://github.com/apps/acme-assistant',
-  installUrl: 'https://github.com/apps/acme-assistant/installations/new',
+  slug: 'acme-vera',
+  htmlUrl: 'https://github.com/apps/acme-vera',
+  installUrl: 'https://github.com/apps/acme-vera/installations/new',
   ownerLogin: 'acme-org',
   createdAt: '2026-10-30T09:00:00.000Z',
   installations: [ORG, USER],
@@ -152,7 +152,7 @@ afterEach(() => submit.mockRestore());
 
 describe('the GitHub app: none yet', () => {
   it('lets an administrator create it with a form post of the manifest to GitHub, and says nothing of the state or binding', async () => {
-    const manifest = { name: 'Acme Assistant', url: 'https://assistant.example.test' };
+    const manifest = { name: 'Acme Assistant', url: 'https://vera.example.test' };
     mockPost.mockResolvedValue({
       action: 'https://github.com/settings/apps/new?state=abc123',
       manifest,
@@ -232,7 +232,7 @@ describe('the GitHub app: created', () => {
     await screen.findByText('The app answers');
     const block = within(screen.getByTestId('github-app'));
     const link = block.getByRole('link', { name: /Acme Assistant/ });
-    expect(link.getAttribute('href')).toBe('https://github.com/apps/acme-assistant');
+    expect(link.getAttribute('href')).toBe('https://github.com/apps/acme-vera');
     expect(link.getAttribute('rel')).toContain('noopener');
     expect(block.getByText(/Owned by acme-org/)).toBeTruthy();
 
@@ -252,7 +252,7 @@ describe('the GitHub app: created', () => {
     area(github());
     const link = await screen.findByRole('link', { name: /Install it on another account/ });
     expect(link.getAttribute('href')).toBe(
-      'https://github.com/apps/acme-assistant/installations/new',
+      'https://github.com/apps/acme-vera/installations/new',
     );
     expect(
       screen.getByText(/an owner of it has to approve the installation on GitHub/),

@@ -45,8 +45,8 @@ import { DIND_IMAGE, needsPull } from "./isolation-image.mjs";
 import { HOST } from "./github-proof/steps.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const ROOT = "/srv/assistant";
-const TENANT = "assistant";
+const ROOT = "/srv/vera";
+const TENANT = "vera";
 const ALL_PHASES = ["app", "people", "task", "refusals", "disconnect", "evidence"];
 const STUB_ADDRESS = "172.30.5.50";
 /** The longest a proof may take before it is cut off and cleaned up. */
@@ -170,10 +170,10 @@ async function makePki() {
 
 // ---- images ---------------------------------------------------------------------------------------------------------------------------
 
-const servicesImage = `assistant-services:${tag}`;
-const servicesBase = `assistant-services-base:${tag}`;
-const workerBase = `assistant-worker-base:${tag}`;
-const workerImage = `assistant-worker:${tag}`;
+const servicesImage = `vera-services:${tag}`;
+const servicesBase = `vera-services-base:${tag}`;
+const workerBase = `vera-worker-base:${tag}`;
+const workerImage = `vera-worker:${tag}`;
 const stubImage = `github-stub:${tag}`;
 
 /** The one line that makes a throwaway CA trusted: the system store (git, curl, gh) and NODE_EXTRA_CA_CERTS (Node's own store). A real GitHub needs none of it. */
@@ -190,14 +190,14 @@ const USER_TTL_SEC = 45;
 /** The coding agent's script: what the stub agent really runs in the run's worktree. It prints the names of its environment, never a value. */
 const AGENT_SCRIPT = [
   { msg: "the stub agent starts" },
-  { exec: 'echo "env names: $(env | cut -d= -f1 | grep -E \'^(ASSISTANT_|GH_|GITHUB_)\' | sort | tr \'\\n\' \' \')"; echo "origin: $(git remote get-url origin)"; echo "branch: $(git rev-parse --abbrev-ref HEAD)"; echo "credential helper: $(git config --get credential.helper)"; echo "gh: $(command -v gh)"' },
+  { exec: 'echo "env names: $(env | cut -d= -f1 | grep -E \'^(VERA_|GH_|GITHUB_)\' | sort | tr \'\\n\' \' \')"; echo "origin: $(git remote get-url origin)"; echo "branch: $(git rev-parse --abbrev-ref HEAD)"; echo "credential helper: $(git config --get credential.helper)"; echo "gh: $(command -v gh)"' },
   { exec: 'echo "proof run $(date -u +%Y-%m-%dT%H:%M:%SZ)" >> PROOF.md; git status --short' },
   { exec: 'b=$(git rev-parse --abbrev-ref HEAD); git checkout -B "$b" 2>&1; git -c user.name="Stub agent" -c user.email="agent@example.test" add PROOF.md && git -c user.name="Stub agent" -c user.email="agent@example.test" commit -q -m "proof: the stub agent edits PROOF.md" && git log --oneline -1' },
   { exec: 'echo "git push origin HEAD (the first token):"; GIT_TERMINAL_PROMPT=0 git push origin HEAD 2>&1' },
   { exec: `echo "waiting while the first installation token runs out (it lives ${TOKEN_TTL_SEC} s on the stand-in)"; sleep ${TOKEN_TTL_SEC + 6}; echo "waited ${TOKEN_TTL_SEC + 6} s"` },
   { exec: 'echo "proof run again $(date -u +%H:%M:%S)" >> PROOF.md; git -c user.name="Stub agent" -c user.email="agent@example.test" commit -q -am "proof: the stub agent works on" && git log --oneline -1; echo "git push origin HEAD (after the first token ran out):"; GIT_TERMINAL_PROMPT=0 git push origin HEAD 2>&1' },
   { exec: 'repo=$(git remote get-url origin | sed -E "s#^https://[^/]+/##; s#\\.git\\$##"); echo "gh api repos/$repo (after the first token ran out):"; GH_NO_UPDATE_NOTIFIER=1 GH_PROMPT_DISABLED=1 gh api "repos/$repo" --jq .full_name 2>&1 | head -c 300; echo' },
-  { mcp: { server: "assistant", name: "open_pull_request", arguments: { title: "Proof: the stub agent edits PROOF.md", body: "Made by the proof's stub agent, with the run's channel." } } },
+  { mcp: { server: "vera", name: "open_pull_request", arguments: { title: "Proof: the stub agent edits PROOF.md", body: "Made by the proof's stub agent, with the run's channel." } } },
   { msg: "the stub agent is done" },
 ];
 
@@ -250,7 +250,7 @@ async function startDind() {
   let subnet;
   for (let i = 0; i < 40 && !subnet; i += 1) {
     const third = 100 + Math.floor(Math.random() * 150);
-    const made = await docker(["network", "create", `${name}-net`, "--subnet", `192.168.${third}.0/24`, "--label", "assistant-github-proof=1"]);
+    const made = await docker(["network", "create", `${name}-net`, "--subnet", `192.168.${third}.0/24`, "--label", "vera-github-proof=1"]);
     if (made.code === 0) subnet = `192.168.${third}`;
   }
   if (!subnet) throw new ProofFailure("no free 192.168.x.0/24 for the dind's network");
@@ -260,7 +260,7 @@ async function startDind() {
   if (needsPull(held.code === 0 ? held.stdout.trim() : "")) await docker(["pull", "-q", DIND_IMAGE], { must: true });
   else out(`${DIND_IMAGE} is already here: no pull`);
   // Memory off in the installation; the dind itself gets a ceiling so a runaway cannot take the box with it.
-  await docker(["run", "-d", "--name", name, "--privileged", "--memory", "6g", "--network", state.network, "--ip", state.dindIp, "--sysctl", "net.ipv6.conf.all.disable_ipv6=1", "--label", "assistant-github-proof=1", "-e", "DOCKER_TLS_CERTDIR=", "-v", "/var/lib/docker", DIND_IMAGE], { must: true });
+  await docker(["run", "-d", "--name", name, "--privileged", "--memory", "6g", "--network", state.network, "--ip", state.dindIp, "--sysctl", "net.ipv6.conf.all.disable_ipv6=1", "--label", "vera-github-proof=1", "-e", "DOCKER_TLS_CERTDIR=", "-v", "/var/lib/docker", DIND_IMAGE], { must: true });
   state.dind = true;
   for (let i = 0; i < 60; i += 1) {
     if ((await dx(["docker", "info", "--format", "{{.ServerVersion}}"])).code === 0) break;
@@ -312,8 +312,8 @@ let dockerGid = "0";
 /** A command in a container of the services image with the installation's root and the proof's directory, on the dind's own network, as `install.sh` starts the installer. */
 async function inInstall(command, { echo = true, user = "1000:1000", docker: withDocker = false, extra = [] } = {}) {
   const args = ["docker", "run", "--rm", "--network", "host", "--user", user, ...(withDocker ? ["--group-add", dockerGid, "-v", "/var/run/docker.sock:/var/run/docker.sock"] : []),
-    "-v", `${ROOT}:${ROOT}`, "-v", "/root/proof:/proof", "-v", "/root/proof/code:/opt/assistant/tools/proofs/github-proof:ro",
-    "-e", `HOME=${ROOT}/admin`, "-e", `ASSISTANT_SVC_HOME=${ROOT}/home`, "-e", `ASSISTANT_ROOT=${ROOT}`, "-e", `ASSISTANT_REPO_ROOT=${ROOT}/product`, ...extra,
+    "-v", `${ROOT}:${ROOT}`, "-v", "/root/proof:/proof", "-v", "/root/proof/code:/opt/vera/tools/proofs/github-proof:ro",
+    "-e", `HOME=${ROOT}/admin`, "-e", `VERA_SVC_HOME=${ROOT}/home`, "-e", `VERA_ROOT=${ROOT}`, "-e", `VERA_REPO_ROOT=${ROOT}/product`, ...extra,
     servicesImage, ...command];
   return dx(args, { echo });
 }
@@ -359,7 +359,7 @@ async function startStub(pki) {
   writeFileSync(join(ctx, "Dockerfile"), `FROM ${servicesImage}\nUSER root\nWORKDIR /stub\nCOPY stub-github.mjs github-model.mjs /stub/\nCOPY tls /stub/tls\nRUN mkdir -p /stub/log /srv/git\nENV STUB_HOST=${HOST} STUB_TOKEN_TTL_SEC=${TOKEN_TTL_SEC} STUB_USER_TTL_SEC=${USER_TTL_SEC}\nCMD ["node", "/stub/stub-github.mjs"]\n`);
   await buildInDind("the stand-in", ctx, "github-stub");
   // The compose project's agents network exists since `up` (the install made it): the stand-in joins it under the name, so an agent's container resolves it with docker's own DNS.
-  await dx(["docker", "run", "-d", "--name", "gh-stub", "--network", "assistant-agents", "--ip", STUB_ADDRESS, "--network-alias", HOST, "--init", "github-stub"], { must: true });
+  await dx(["docker", "run", "-d", "--name", "gh-stub", "--network", "vera-agents", "--ip", STUB_ADDRESS, "--network-alias", HOST, "--init", "github-stub"], { must: true });
   // The value of the header the proof's own calls to the stand-in carry (`/_stub/*`): made now, given to the stand-in as a file and to the steps as another, never an argument.
   await dx(["sh", "-c", "umask 022; cat > /root/proof/control; : > /root/proof/token"], { input: `${state.control}\n`, must: true });
   await dx(["docker", "cp", "/root/proof/control", "gh-stub:/stub/control"], { must: true });
@@ -369,10 +369,10 @@ async function startStub(pki) {
     await new Promise((r) => setTimeout(r, 1000));
     if (i === 29) throw new ProofFailure(`the stand-in did not start: ${logs.stdout}${logs.stderr}`);
   }
-  out(`the stand-in listens on https://${HOST} (443), alias ${HOST} on assistant-agents at ${STUB_ADDRESS}; its control value was written from stdin; installation tokens live ${TOKEN_TTL_SEC} s, a person's access token ${USER_TTL_SEC} s`);
+  out(`the stand-in listens on https://${HOST} (443), alias ${HOST} on vera-agents at ${STUB_ADDRESS}; its control value was written from stdin; installation tokens live ${TOKEN_TTL_SEC} s, a person's access token ${USER_TTL_SEC} s`);
   // The services run on the dind's host network (`network_mode: host`), so docker's DNS does not serve them: the dind's own hosts file does. They read it when they start.
   await dx(["sh", "-c", `echo "${STUB_ADDRESS} ${HOST}" >> /etc/hosts`], { must: true });
-  await dx(["docker", "restart", "assistant-dispatch", "assistant-settings"], { must: true });
+  await dx(["docker", "restart", "vera-dispatch", "vera-settings"], { must: true });
   await new Promise((r) => setTimeout(r, 8000));
   const probe = async (label, argv) => {
     const r = await dx(argv);
@@ -380,12 +380,12 @@ async function startStub(pki) {
     return r;
   };
   const curl = ["curl", "-sS", "-o", "/dev/null", "-w", "HTTP %{http_code}", `https://${HOST}/api/v3/user`];
-  await probe("dispatch container -> /api/v3/user without a token", ["docker", "exec", "assistant-dispatch", ...curl]);
-  await probe("settings container (Node, NODE_EXTRA_CA_CERTS) -> /api/v3/user without a token", ["docker", "exec", "assistant-settings", "node", "-e", `fetch("https://${HOST}/api/v3/user").then((r) => console.log("HTTP " + r.status), (e) => console.log("ERROR " + (e.cause?.code ?? e.message)))`]);
-  await probe("an agent's container on assistant-agents -> /api/v3/user without a token", ["docker", "run", "--rm", "--network", "assistant-agents", workerImage, ...curl]);
-  await probe("the worker image's git credential helper", ["docker", "run", "--rm", workerImage, "sh", "-c", "git config --system --get credential.helper; ls -l /usr/local/bin/git-credential-assistant-github | cut -c1-60"]);
+  await probe("dispatch container -> /api/v3/user without a token", ["docker", "exec", "vera-dispatch", ...curl]);
+  await probe("settings container (Node, NODE_EXTRA_CA_CERTS) -> /api/v3/user without a token", ["docker", "exec", "vera-settings", "node", "-e", `fetch("https://${HOST}/api/v3/user").then((r) => console.log("HTTP " + r.status), (e) => console.log("ERROR " + (e.cause?.code ?? e.message)))`]);
+  await probe("an agent's container on vera-agents -> /api/v3/user without a token", ["docker", "run", "--rm", "--network", "vera-agents", workerImage, ...curl]);
+  await probe("the worker image's git credential helper", ["docker", "run", "--rm", workerImage, "sh", "-c", "git config --system --get credential.helper; ls -l /usr/local/bin/git-credential-vera-github | cut -c1-60"]);
   state.stubOffset = (await stubLog()).length;
-  const doctor = await inInstall(["node", "src/cli/bin/assistant.mjs", "doctor", "--tenant", TENANT, "--compose", `${ROOT}/product/deploy/compose/compose.yml`], { docker: true });
+  const doctor = await inInstall(["node", "src/cli/bin/veractl.mjs", "doctor", "--tenant", TENANT, "--compose", `${ROOT}/product/deploy/compose/compose.yml`], { docker: true });
   if (doctor.code !== 0) throw new ProofFailure(`doctor --compose exited ${doctor.code}`);
 }
 
@@ -395,7 +395,7 @@ async function startStub(pki) {
  * BusyBox's grep, hence find.
  */
 const SWEEP_HOME = `find ${ROOT}/home -type f -print0 | xargs -0 -r grep -lF -f /root/proof/token 2>/dev/null`;
-const SWEEP_ADMIN = `find ${ROOT}/admin \\( -path '*/overlay' -o -path '*/assistant/data' -o -path '*/tenants/*/build' \\) -prune -o -type f -print0 | xargs -0 -r grep -lF -f /root/proof/token 2>/dev/null`;
+const SWEEP_ADMIN = `find ${ROOT}/admin \\( -path '*/overlay' -o -path '*/vera/data' -o -path '*/tenants/*/build' \\) -prune -o -type f -print0 | xargs -0 -r grep -lF -f /root/proof/token 2>/dev/null`;
 const SWEEP = `{ ${SWEEP_HOME}; ${SWEEP_ADMIN}; }`;
 
 /** The watchers of the runs, inside the dind: the agents' containers (inspected and logged while they run), the processes of the dispatch and Settings containers, and a sweep of the install root for the token. */
@@ -403,7 +403,7 @@ async function startWatchers() {
   const scripts = {
     "agents.sh": `mkdir -p /root/proof/agents
 while [ ! -e /root/proof/stop ]; do
-  for n in $(docker ps --filter label=com.assistant.agent=true --format '{{.Names}}'); do
+  for n in $(docker ps --filter label=com.vera.agent=true --format '{{.Names}}'); do
     if [ ! -e "/root/proof/agents/$n.inspect.json" ]; then
       docker inspect "$n" > "/root/proof/agents/$n.inspect.json" 2>/dev/null
       ( docker logs -f "$n" > "/root/proof/agents/$n.log" 2>&1 & )
@@ -415,7 +415,7 @@ done
     // One long-lived loop per container, reading every process's argv as fast as the shell goes (about 150 passes a second in the dispatch container): a clone that takes
     // a third of a second is sampled dozens of times. Each distinct line is kept once (awk), with a numbered line per pass to count the passes.
     "argv.sh": `for c in dispatch settings; do
-  docker exec assistant-$c sh -c 'rm -f /tmp/stop-sampler; i=0; while [ ! -e /tmp/stop-sampler ]; do i=$((i+1)); echo "#$i"; for f in /proc/[0-9]*/cmdline; do tr "\\0" " " < "$f" 2>/dev/null; echo; done; done | awk "!s[\\$0]++ { print; fflush() }"' >> /root/proof/argv-$c.log 2>/dev/null &
+  docker exec vera-$c sh -c 'rm -f /tmp/stop-sampler; i=0; while [ ! -e /tmp/stop-sampler ]; do i=$((i+1)); echo "#$i"; for f in /proc/[0-9]*/cmdline; do tr "\\0" " " < "$f" 2>/dev/null; echo; done; done | awk "!s[\\$0]++ { print; fflush() }"' >> /root/proof/argv-$c.log 2>/dev/null &
 done
 wait
 `,
@@ -579,7 +579,7 @@ async function phaseDisconnect() {
 async function phaseEvidence() {
   heading("6. where the secrets and the tokens are");
   await dx(["touch", "/root/proof/stop"]);
-  for (const c of ["dispatch", "settings"]) await dx(["docker", "exec", `assistant-${c}`, "touch", "/tmp/stop-sampler"]);
+  for (const c of ["dispatch", "settings"]) await dx(["docker", "exec", `vera-${c}`, "touch", "/tmp/stop-sampler"]);
   await new Promise((r) => setTimeout(r, 3000));
   const n = await refreshNeedles();
   out(`looking for ${n} strings: the app's client secret, a line of its private key, and every access, refresh and installation token the stand-in issued`);
@@ -616,7 +616,7 @@ async function diagnostics() {
   }
   const stub = await dx(["docker", "logs", "--tail", "15", "gh-stub"]);
   out(`--- gh-stub\n${(stub.stdout + stub.stderr).trim()}`);
-  for (const c of ["assistant-dispatch", "assistant-settings"]) {
+  for (const c of ["vera-dispatch", "vera-settings"]) {
     const logs = await dx(["docker", "logs", "--tail", "20", c]);
     out(`--- ${c}\n${(logs.stdout + logs.stderr).trim()}`);
   }

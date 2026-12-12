@@ -24,7 +24,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const DISPATCH_MJS = join(HERE, "dispatch.mjs");
 const RUNS_DIR = join(process.env.HOME, ".local/state/agent-pickup/runs");
 
-/** Copies the acme tenant fixture (no coding agents: `features.dispatch` is off) into a fresh temp dir, ready for `ASSISTANT_TENANT_DIR`. */
+/** Copies the acme tenant fixture (no coding agents: `features.dispatch` is off) into a fresh temp dir, ready for `VERA_TENANT_DIR`. */
 function tenantDirWithoutDispatch() {
   const dir = mkdtempSync(join(tmpdir(), "dispatch-test-tenant-"));
   writeFileSync(join(dir, "tenant.yaml"), readFileSync(join(HERE, "..", "..", "tenant", "tenant.acme.fixture.yaml"), "utf8"), "utf8");
@@ -75,7 +75,7 @@ test("dry-run reservation plan for an ad-hoc task matches the pre-move corpus di
   forgetRun(identifier);
   try {
     const out = internalReserve(
-      { identifier, reason: "dry run parity check task", max: 2, kind: "task", repo: "assistant", task: "prove dry-run parity" },
+      { identifier, reason: "dry run parity check task", max: 2, kind: "task", repo: "vera", task: "prove dry-run parity" },
       { DISPATCH_DRY_RUN: "1", DISPATCH_RUN_ID: "fixed-test-run-id-2" },
     );
     assert.deepEqual(JSON.parse(out.trim()), {
@@ -98,7 +98,7 @@ test("a tenant with features.dispatch off cannot reserve a real run: refused wit
     assert.throws(
       () => internalReserve(
         { identifier, reason: "dispatch off check", max: 2, kind: "issue" },
-        { ASSISTANT_TENANT_DIR: tenantDir },
+        { VERA_TENANT_DIR: tenantDir },
       ),
       (err) => {
         const stderr = String(err.stderr || "");
@@ -119,7 +119,7 @@ test("a tenant with features.dispatch off cannot reserve a real run: refused wit
 // The compose install's tenant has `features.dispatch` on, whose worker runner starts the agent in a container of the worker image: a reservation on it must get past this check.
 test("a tenant with features.dispatch on is not refused for it: the compose install's agents run through it", () => {
   const dir = mkdtempSync(join(tmpdir(), "dispatch-test-container-"));
-  const tenant = buildTenant({ domain: "assistant.example.test", adminEmail: "admin@assistant.example.test", features: "standard" });
+  const tenant = buildTenant({ domain: "vera.example.test", adminEmail: "admin@vera.example.test", features: "standard" });
   assert.equal(tenant.features.dispatch, true);
   for (const [rel, text] of Object.entries(tenantFiles(tenant))) {
     mkdirSync(dirname(join(dir, rel)), { recursive: true });
@@ -131,7 +131,7 @@ test("a tenant with features.dispatch on is not refused for it: the compose inst
   try {
     let stderr = "";
     try {
-      internalReserve({ identifier, reason: "dispatch on check", max: 2, kind: "issue" }, { ASSISTANT_TENANT_DIR: tenantDir });
+      internalReserve({ identifier, reason: "dispatch on check", max: 2, kind: "issue" }, { VERA_TENANT_DIR: tenantDir });
     } catch (err) {
       stderr = String(err.stderr || "");
     }
@@ -149,7 +149,7 @@ test("a tenant with features.dispatch off still reserves nothing under DISPATCH_
   try {
     const out = internalReserve(
       { identifier, reason: "dry run with dispatch off", max: 2, kind: "issue" },
-      { ASSISTANT_TENANT_DIR: tenantDir, DISPATCH_DRY_RUN: "1", DISPATCH_RUN_ID: "fixed-test-run-id-3" },
+      { VERA_TENANT_DIR: tenantDir, DISPATCH_DRY_RUN: "1", DISPATCH_RUN_ID: "fixed-test-run-id-3" },
     );
     assert.equal(JSON.parse(out.trim()).dryRun, true);
   } finally {

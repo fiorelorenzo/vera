@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The one line under the profile chips that says the assistant waits for the person on this profile (an approval or a
  * handoff, LOR-989). Driving is drawn by the picture's moving edge, not here, and the head closes the panel it opened

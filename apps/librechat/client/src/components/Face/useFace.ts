@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * What a surface needs to decide about the root voice's face (LOR-1011, LOR-1015): whether this person sees it, in which palette,
  * and the line it says for an expression. The face is shown only when both switches are on: the tenant's (`features.face`: no

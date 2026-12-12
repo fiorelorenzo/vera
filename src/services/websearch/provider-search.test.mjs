@@ -165,7 +165,7 @@ async function withServer(fn) {
   const tokenFile = join(dir, "websearch.token");
   writeFileSync(tokenFile, `${token}\n`, { mode: 0o600 });
   // An unset variable (undefined) is left out of the child's environment: it has no tenant.
-  const env = { WEBSEARCH_TOKEN_FILE: tokenFile, PATH: "/nonexistent-dir-for-this-test", ASSISTANT_TENANT_DIR: undefined, ASSISTANT_TENANT: undefined };
+  const env = { WEBSEARCH_TOKEN_FILE: tokenFile, PATH: "/nonexistent-dir-for-this-test", VERA_TENANT_DIR: undefined, VERA_TENANT: undefined };
   const { child, port } = await startListeningServer({ script: join(dirname(fileURLToPath(import.meta.url)), "server.mjs"), portEnv: "WEBSEARCH_PORT", env });
   let session;
   const call = async (method, params) => {

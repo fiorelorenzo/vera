@@ -20,7 +20,7 @@ const IDKEY = "i".repeat(40);
 const cleanups = [];
 const keyDir = mkdtempSync(join(tmpdir(), "live-logos-"));
 writeFileSync(join(keyDir, "identity.key"), IDKEY, { mode: 0o600 });
-process.env.ASSISTANT_IDENTITY_KEY_FILE = join(keyDir, "identity.key");
+process.env.VERA_IDENTITY_KEY_FILE = join(keyDir, "identity.key");
 after(async () => {
   for (const c of cleanups.reverse()) await c().catch(() => {});
   rmSync(keyDir, { recursive: true, force: true });

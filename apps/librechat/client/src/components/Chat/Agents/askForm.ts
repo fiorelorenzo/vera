@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * What the agent's own question is, to a person (LOR-1117). omp's `ask` tool puts one HTML `<form>` of plain semantic HTML to its host
  * (`docs/rpc.md` of omp, "Extension UI Sub-Protocol", the `form` request); the dispatch supervisor keeps it whole in an `ask` gate and the

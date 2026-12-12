@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The agent panel (LOR-713 to LOR-715, LOR-716): what opens in the right panel slot (`components/RightPanel`: a column
  * beside the chat, a drawer, a bottom sheet on a phone) when a chip over the composer, a launch card's "Open", a push or

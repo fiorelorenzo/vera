@@ -1,9 +1,9 @@
 // A dispatched run's artifacts (LOR-731): the run's own channel (`/worker/<id>`, `server.mjs`) publishes, lists and reads back artifacts through the artifacts
 // service (docs/servers/artifacts.md), stamped with the run's person and the run's id, and never with the box owner's operator key.
 //
-//   - The person is the run's `userId`, signed into the call as the head signs a signed-in person (`x-assistant-identity`, audience `artifacts`, minted here
+//   - The person is the run's `userId`, signed into the call as the head signs a signed-in person (`x-vera-identity`, audience `artifacts`, minted here
 //     with the identity key the dispatch server already holds). With one user nothing is signed and nothing is stamped, as for every other writer.
-//   - The run is the `x-assistant-run` header, set here and never taken from the model's arguments.
+//   - The run is the `x-vera-run` header, set here and never taken from the model's arguments.
 //   - The bearer is the service's own key (`ARTIFACTS_API_KEY`), which with several users is a 401 without the identity: a worker cannot publish as anybody else.
 //   - What a run reads back is only what it published itself: another artifact of the same person is "not found" to it.
 import { signIdentity } from "../../secrets/identity.mjs";
@@ -52,11 +52,11 @@ export function emailOfUser(tenant, userId) {
  */
 export function createRunArtifacts({ baseUrl, token, tenant, identityKey = () => null, project = "dispatch", fetchFn = fetch }) {
   function headers(runId, userId) {
-    const out = { authorization: `Bearer ${token()}`, "content-type": "application/json", "x-assistant-run": runId };
+    const out = { authorization: `Bearer ${token()}`, "content-type": "application/json", "x-vera-run": runId };
     const email = userId ? emailOfUser(tenant, userId) : ownerEmail(tenant);
     const key = identityKey();
     if (!email || !key) throw new Error("this assignment's person cannot be identified to the artifacts service, so nothing was published");
-    out["x-assistant-identity"] = signIdentity({ uid: userId ?? ownerUserIdOf(tenant), email, aud: "artifacts" }, key);
+    out["x-vera-identity"] = signIdentity({ uid: userId ?? ownerUserIdOf(tenant), email, aud: "artifacts" }, key);
     return out;
   }
   async function call(method, path, runId, userId, body) {

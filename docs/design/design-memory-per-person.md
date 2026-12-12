@@ -8,7 +8,7 @@ author's; everything else is the owner's answer.
 Memory today is split along lines nobody chose on purpose: 21 Hindsight banks on the box, most of them named
 after a repository or a client by the coding agent that happened to write them, and a client voice of the chat
 holds no memory at all because the only memory mount is multi-bank by argument and would let it read the
-owner's bank. The owner wants the opposite: **what the assistant knows about him is one archive, and every
+owner's bank. The owner wants the opposite: **what Vera knows about him is one archive, and every
 agent that works for him reads all of it**. Telling clients, projects and roles apart is a matter of metadata,
 not of walls. Next to each person's archive there is one archive the people of an installation share, and
 nothing reaches it without a person saying yes.
@@ -20,7 +20,7 @@ nothing reaches it without a person saying yes.
    (`src/tenant/memory-bank.mjs`, unchanged).
 2. **Every agent working for a person reads all of that person's archive**: the chat voice, every client voice
    (Seaview, Vortex and the others, which today have no memory), and every coding agent, whether dispatched by
-   the assistant or started on the box by hand.
+   Vera or started on the box by hand.
 3. **One group archive per installation**, readable by every person and every voice of that installation
    (dispatched coding agents do not mount it; see "Coding agents").
 4. **Nothing enters the group archive without the person's explicit yes, every time.** An agent may propose
@@ -133,7 +133,7 @@ markup (`ui-brief-first`).
 ## Migration
 
 What exists (measured 2026-10-27, `memory_units` per bank): `seaview-gruppo-seaview` 7,955,
-`harbor-group` 5,981, `omp-brainstorm` 5,515, `omp-assistant` 4,108, `omp-sazio` 2,800,
+`harbor-group` 5,981, `omp-brainstorm` 5,515, `omp-vera` 4,108, `omp-sazio` 2,800,
 `omp-initech-automation` 2,021, `omp-pitchbox` 1,570, `omp-harbor` 739, `omp-mastro` 146,
 `omp-harbor-old` 105, `omp-crmapp` 87, `lorenzo` 37, and nine empty `omp-*` banks. About 31,000 memories, all
 of them the owner's own work.
@@ -148,7 +148,7 @@ archive, told apart by their `project:` tag):
 | `harbor-group` | `client:harbor` (keeps its existing `project:harbor`) |
 | `omp-harbor-old`, `omp-harbor` | `client:harbor`, `project:harbor` |
 | `omp-initech-automation` | `client:initech`, `project:initech-automation` |
-| `omp-assistant`, `omp-brainstorm`, `omp-sazio`, `omp-pitchbox`, `omp-mastro`, `omp-crmapp` | `project:<name>` |
+| `omp-vera`, `omp-brainstorm`, `omp-sazio`, `omp-pitchbox`, `omp-mastro`, `omp-crmapp` | `project:<name>` |
 | `lorenzo` | unchanged, `cliente:seaview` becomes `client:seaview` |
 | the nine empty `omp-*` banks | none, deleted with the others |
 

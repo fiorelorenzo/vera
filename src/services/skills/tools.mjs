@@ -1,5 +1,5 @@
 // The skills tools the chat voices mount: list, understand usage, read, write, edit, delete, see history, change who gets a skill,
-// and reflect on a conversation now. Every call acts as the person the head signed into it (`x-assistant-identity`, audience
+// and reflect on a conversation now. Every call acts as the person the head signed into it (`x-vera-identity`, audience
 // `skills`) on that person's own library (`people/<key>/`, LOR-919): the person is read from the signed header with the
 // service's authorizer, never from a tool argument, so a call with person A's identity writes into A's library and has no way to
 // name B's. A call with no valid identity is refused.

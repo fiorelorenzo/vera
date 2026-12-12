@@ -13,7 +13,7 @@ import { openSidebar } from './sidebar';
 
 type CreatedAssistant = { id: string };
 
-const ASSISTANT_NAME = 'E2E action auth console assistant';
+const VERA_NAME = 'E2E action auth console assistant';
 const API_KEY = 'e2e-action-secret-7f3c91d2';
 
 const OPENAPI_SPEC = JSON.stringify({
@@ -34,7 +34,7 @@ async function createAssistant(page: Page): Promise<CreatedAssistant> {
     path: '/api/assistants/v2',
     token,
     method: 'POST',
-    body: { endpoint: 'assistants', model: 'gpt-4o-mini', name: ASSISTANT_NAME },
+    body: { endpoint: 'assistants', model: 'gpt-4o-mini', name: VERA_NAME },
   });
 }
 
@@ -60,7 +60,7 @@ async function openBuilder(page: Page) {
     await page.getByRole('button', { name: 'Assistant Builder' }).first().click();
   }
   await expect(
-    page.getByTestId('select-dropdown-button').first().getByText(ASSISTANT_NAME, { exact: true }),
+    page.getByTestId('select-dropdown-button').first().getByText(VERA_NAME, { exact: true }),
   ).toBeVisible();
 }
 

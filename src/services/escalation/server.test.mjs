@@ -1,7 +1,7 @@
 // LOR-394: proves `src/services/escalation` runs the exact same code paths for a tenant with no browser as for one with it, instead of crashing the first
 // time a browser call would have happened. The served tenant (`served.mjs`) decides the profiles; everything else about the process
 // (credentials, state paths, `PORT`) is left exactly as production configures it, isolated into a fresh `$HOME` so this never touches
-// `assistant-escalation.service`'s own state.
+// `vera-escalation.service`'s own state.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, mkdirSync, rmSync, readdirSync } from "node:fs";
@@ -33,9 +33,9 @@ async function waitForHealth(url, timeoutMs) {
 
 test("server.mjs starts, serves /health, and a handoff to a profile that does not exist is refused cleanly", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "escalation-none-"));
-  const { child, port, output } = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "ESCALATION_PORT", env: { ...process.env, HOME: home, ASSISTANT_TENANT_DIR: join(home, "no-tenant") } });
+  const { child, port, output } = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "ESCALATION_PORT", env: { ...process.env, HOME: home, VERA_TENANT_DIR: join(home, "no-tenant") } });
 
-  const savedEnv = { HOME: process.env.HOME, ASSISTANT_TENANT_DIR: process.env.ASSISTANT_TENANT_DIR, ESCALATION_PORT: process.env.ESCALATION_PORT };
+  const savedEnv = { HOME: process.env.HOME, VERA_TENANT_DIR: process.env.VERA_TENANT_DIR, ESCALATION_PORT: process.env.ESCALATION_PORT };
   t.after(() => {
     child.kill("SIGTERM");
     rmSync(home, { recursive: true, force: true });
@@ -65,7 +65,7 @@ test("server.mjs starts, serves /health, and a handoff to a profile that does no
   // The tenant has the browser panel on (a handoff is refused without it, LOR-674), so the browser containers' own answer is the one read.
   writeTenant(join(home, "tenant"));
   process.env.HOME = home;
-  process.env.ASSISTANT_TENANT_DIR = join(home, "tenant");
+  process.env.VERA_TENANT_DIR = join(home, "tenant");
   process.env.ESCALATION_PORT = String(port);
   const { requestHandoff } = await import(`./handoff.mjs?t=${Date.now()}`);
   const result = await requestHandoff({ profile: "test-profile", reason: "prove an unknown profile is refused cleanly" });
@@ -94,7 +94,7 @@ test("server.mjs starts on a state file in the pre-LOR-585 shape and counts its 
       sessionToGate: { s1: "gate_old" },
     }),
   );
-  const { child, port, output } = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "ESCALATION_PORT", env: { ...process.env, HOME: home, ASSISTANT_TENANT_DIR: join(home, "no-tenant") } });
+  const { child, port, output } = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "ESCALATION_PORT", env: { ...process.env, HOME: home, VERA_TENANT_DIR: join(home, "no-tenant") } });
   t.after(() => {
     child.kill("SIGTERM");
     rmSync(home, { recursive: true, force: true });
@@ -115,9 +115,9 @@ test("server.mjs starts on a state file in the pre-LOR-585 shape and counts its 
 // taken out (deleted before it is acted on) within a few seconds of arriving.
 test("server.mjs takes the head's close requests out of the push state directory", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "escalation-close-"));
-  const requests = join(home, ".local/state/assistant/no-tenant/push/close-requests");
+  const requests = join(home, ".local/state/vera/no-tenant/push/close-requests");
   mkdirSync(requests, { recursive: true });
-  const { child, port, output } = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "ESCALATION_PORT", env: { ...process.env, HOME: home, ASSISTANT_TENANT_DIR: join(home, "no-tenant") } });
+  const { child, port, output } = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "ESCALATION_PORT", env: { ...process.env, HOME: home, VERA_TENANT_DIR: join(home, "no-tenant") } });
   t.after(() => {
     child.kill("SIGTERM");
     rmSync(home, { recursive: true, force: true });
@@ -134,7 +134,7 @@ test("server.mjs takes the head's close requests out of the push state directory
 test("/head/screen answers nobody without the head's key, and an upgrade with a foreign Host or no key is cut", async (t) => {
   const { connect } = await import("node:net");
   const home = mkdtempSync(join(tmpdir(), "escalation-screen-"));
-  const { child, port, output } = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "ESCALATION_PORT", env: { ...process.env, HOME: home, ASSISTANT_TENANT_DIR: join(home, "no-tenant") } });
+  const { child, port, output } = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "ESCALATION_PORT", env: { ...process.env, HOME: home, VERA_TENANT_DIR: join(home, "no-tenant") } });
   t.after(() => {
     child.kill("SIGTERM");
     rmSync(home, { recursive: true, force: true });

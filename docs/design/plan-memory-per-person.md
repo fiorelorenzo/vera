@@ -90,7 +90,7 @@ LibreChat fork (React, TypeScript), Postgres SQL for the migration.
 
 **Files:**
 - Create: `src/services/memory-gate/gate.mjs`, `src/services/memory-gate/gate.test.mjs`, `src/services/memory-gate/run-tokens.mjs`
-- Create: `deploy/systemd/assistant-memory-gate.service.tmpl`
+- Create: `deploy/systemd/vera-memory-gate.service.tmpl`
 - Modify: `src/install/service-spec.mjs` (+ its test's table), `src/cli/lib/render.mjs` (unit and
   credential), `packages/memory/docker-compose.yml` (pin), `packages/memory/package.json`
 
@@ -235,10 +235,10 @@ Not code in this repository: the tenants repo, the box and omp's own settings.
 - [ ] fiorelorenzo `tenant.yaml`: `hindsight` → `memory: personal`, `scope: user`, gate URL; one tagged personal
   server per client voice (`client:seaview`, `client:vortex`, `client:initech`, `client:harbor` as the voices
   exist), mounted by that voice only; `team-memory` group server mounted by every voice; keep and eager lists;
-  `assistant sync --tenant fiorelorenzo` (no `--write`) under every ceiling first. seaview `tenant.yaml` the same
+  `veractl sync --tenant fiorelorenzo` (no `--write`) under every ceiling first. seaview `tenant.yaml` the same
   shape, not deployed.
 - [ ] PR with Tasks 1-7, CI green, merge; `deploy/fork/base-image.mjs` (Task 4 touches the fork), overlay build,
-  `assistant up --tenant fiorelorenzo`, restart the host services, doctor all green.
+  `veractl up --tenant fiorelorenzo`, restart the host services, doctor all green.
 - [ ] Live migration: stop writers, dump, run Task 7 on the live database, compare the ten recalls, switch omp's
   own setting (`hindsight.bankId: lorenzo`, `hindsight.scoping: per-project-tagged`; the owner approved it), turn
   writers on.

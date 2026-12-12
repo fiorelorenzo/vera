@@ -430,7 +430,7 @@ test("two people each sign in to Telegram: each on their own session, the sign-i
   assert.deepEqual(r.spawned.map((a) => a.slice(0, 2)), [["exec", "-i"], ["exec", "-i"]]);
   assert.ok(r.spawned[0].includes("TELEGRAM_SESSION_NAME=/app/data/ann/telegram") && !r.spawned[0].some((a) => a.includes("/ben/")), "ann's sign-in is on ann's session");
   assert.ok(r.spawned[1].includes("TELEGRAM_SESSION_NAME=/app/data/ben/telegram"));
-  assert.ok(r.spawned[0].includes("assistant-telegram-login") && r.spawned[0].includes("python"));
+  assert.ok(r.spawned[0].includes("vera-telegram-login") && r.spawned[0].includes("python"));
   assert.ok(!r.spawned.flat().join(" ").includes(SECRET_PHONE), "nothing secret is in argv");
   const [annChild, benChild] = r.children;
   const read = (who, flow) => async () => (await r.accounts.status(who, flow.id)).flow;

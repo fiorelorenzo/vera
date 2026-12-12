@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The rules of a coding agent's panel that have nothing to do with React (LOR-597, LOR-716): how an option is
  * drawn, how long a run has been going, and how a time and a run's usage read. Kept pure so each is a unit test,

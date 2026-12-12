@@ -114,7 +114,7 @@ describe('parseLinearIssues', () => {
       assignee: 'Ada Rossi',
       labelsMore: 0,
     });
-    expect(first?.labels).toEqual(['area:tenant', 'area:i18n', 'assistant', 'fix']);
+    expect(first?.labels).toEqual(['area:tenant', 'area:i18n', 'vera', 'fix']);
     expect(first?.updatedAt).toBe(Date.parse('2026-10-06T16:52:13.589Z'));
     expect(card?.rows[1].assignee).toBeUndefined();
     expect(card?.rows.map((row) => row.statusType)).toEqual([

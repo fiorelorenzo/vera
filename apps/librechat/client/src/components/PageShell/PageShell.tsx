@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The one shell of every full page of the head that is the product's own (LOR-692): Settings, Artifacts, Memory, the
  * approval ledger, Insights and Projects. What it fixes, so that moving from one to another leaves the title and the

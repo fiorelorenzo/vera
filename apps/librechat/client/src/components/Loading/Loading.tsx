@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The one loading language of every surface the product owns and of the stock ones (LOR-829, superseding the skeleton half
  * of LOR-693): a page, a panel or a card that waits shows the brand's own mark, the open check, drawn along its path,

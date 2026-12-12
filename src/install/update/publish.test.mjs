@@ -30,12 +30,12 @@ test("the digest a release names is the one the registry answered to the push", 
 
 test("every image is pushed and pinned by what the registry answered, and the manifest is pushed last", async () => {
   const docker = fakeDocker();
-  const { release, digest, ref } = await publishRelease({ registry: "ghcr.io/owner/", version: "1.2.0", images: { head: "librechat:local", services: "assistant-services:dev", worker: "assistant-worker:dev", browser: "assistant-browser:dev" }, exec: docker.exec, now: () => new Date("2026-11-01T10:00:00Z") });
+  const { release, digest, ref } = await publishRelease({ registry: "ghcr.io/owner/", version: "1.2.0", images: { head: "librechat:local", services: "vera-services:dev", worker: "vera-worker:dev", browser: "vera-browser:dev" }, exec: docker.exec, now: () => new Date("2026-11-01T10:00:00Z") });
   const pushes = docker.calls.filter((c) => c.args[0] === "push").map((c) => c.args[1]);
-  assert.deepEqual(pushes, ["ghcr.io/owner/librechat:1.2.0", "ghcr.io/owner/assistant-services:1.2.0", "ghcr.io/owner/assistant-worker:1.2.0", "ghcr.io/owner/assistant-browser:1.2.0", "ghcr.io/owner/assistant-release:1.2.0"]);
-  assert.equal(ref, "ghcr.io/owner/assistant-release:1.2.0");
+  assert.deepEqual(pushes, ["ghcr.io/owner/librechat:1.2.0", "ghcr.io/owner/vera-services:1.2.0", "ghcr.io/owner/vera-worker:1.2.0", "ghcr.io/owner/vera-browser:1.2.0", "ghcr.io/owner/vera-release:1.2.0"]);
+  assert.equal(ref, "ghcr.io/owner/vera-release:1.2.0");
   assert.match(digest, /^sha256:[0-9a-f]{64}$/);
-  assert.equal(release.images.services, `ghcr.io/owner/assistant-services@sha256:${hex("2")}`);
+  assert.equal(release.images.services, `ghcr.io/owner/vera-services@sha256:${hex("2")}`);
   assert.equal(release.created, "2026-11-01T10:00:00.000Z");
   // The manifest image is built from the labels of exactly this release.
   const build = docker.calls.find((c) => c.args[0] === "build");
@@ -63,10 +63,10 @@ test("an image already pinned by digest is kept and not pushed again, and the br
 });
 
 test("a push that is refused stops the release before its manifest exists, so a release is never half published", async () => {
-  const docker = fakeDocker({ failPush: "assistant-worker" });
-  await assert.rejects(publishRelease({ registry: "ghcr.io/owner", version: "1.2.2", images: { head: "h:dev", services: "s:dev", worker: "w:dev" }, exec: docker.exec }), /pushing ghcr\.io\/owner\/assistant-worker:1\.2\.2 failed.*denied/);
+  const docker = fakeDocker({ failPush: "vera-worker" });
+  await assert.rejects(publishRelease({ registry: "ghcr.io/owner", version: "1.2.2", images: { head: "h:dev", services: "s:dev", worker: "w:dev" }, exec: docker.exec }), /pushing ghcr\.io\/owner\/vera-worker:1\.2\.2 failed.*denied/);
   assert.equal(docker.calls.some((c) => c.args[0] === "build"), false);
-  assert.equal(docker.calls.some((c) => c.args[1]?.includes?.("assistant-release")), false);
+  assert.equal(docker.calls.some((c) => c.args[1]?.includes?.("vera-release")), false);
 });
 
 test("what is not a release is refused before anything is pushed", async () => {

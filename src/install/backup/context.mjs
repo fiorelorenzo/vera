@@ -1,5 +1,5 @@
-// LOR-778: where everything stateful of one installation is, read from the installation itself. `assistant render` writes
-// `<state>/compose.env`, which names the directories (`ASSISTANT_DATA`, `ASSISTANT_PUSH_STATE`, `ASSISTANT_SKILLS`, `ASSISTANT_ARTIFACTS`, the two
+// LOR-778: where everything stateful of one installation is, read from the installation itself. `veractl render` writes
+// `<state>/compose.env`, which names the directories (`VERA_DATA`, `VERA_PUSH_STATE`, `VERA_SKILLS`, `VERA_ARTIFACTS`, the two
 // homes, the tenant and the credentials), so a backup and a restore never re-derive a path another part of the product also derives: they read the
 // file the project itself runs from.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -8,12 +8,12 @@ import { parse as parseYaml } from "yaml";
 import { credentialRootFor } from "../../render/render-env.mjs";
 import { parseEnvFile } from "../install.mjs";
 
-export const MONGO_CONTAINER = "assistant-mongo";
-export const HEAD_CONTAINER = "assistant-librechat";
-export const HINDSIGHT_CONTAINER = "assistant-hindsight";
-export const BROWSER_OWNER_LABEL = "com.assistant.browser";
-export const BROWSER_TENANT_LABEL = "com.assistant.browser.tenant";
-export const BROWSER_PROFILE_LABEL = "com.assistant.browser.profile";
+export const MONGO_CONTAINER = "vera-mongo";
+export const HEAD_CONTAINER = "vera-librechat";
+export const HINDSIGHT_CONTAINER = "vera-hindsight";
+export const BROWSER_OWNER_LABEL = "com.vera.browser";
+export const BROWSER_TENANT_LABEL = "com.vera.browser.tenant";
+export const BROWSER_PROFILE_LABEL = "com.vera.browser.profile";
 
 /** An installation this product cannot back up, in words that say what to do. */
 export class ContextError extends Error {
@@ -66,16 +66,16 @@ export function tenantsUnder(tenantsRoot) {
  */
 export function installContext({ stateDir }) {
   const envFile = join(stateDir, "compose.env");
-  if (!existsSync(envFile)) throw new ContextError(`${stateDir} is not the state of an installation made by \`assistant install\` (it has no compose.env)`);
+  if (!existsSync(envFile)) throw new ContextError(`${stateDir} is not the state of an installation made by \`veractl install\` (it has no compose.env)`);
   const env = parseEnvFile(readFileSync(envFile, "utf8"));
-  for (const name of ["ASSISTANT_HOME", "ASSISTANT_SVC_HOME", "ASSISTANT_CONFIG_HOME", "ASSISTANT_TENANT_ID", "ASSISTANT_TENANT_DIR", "ASSISTANT_CLIENTS_DIR", "ASSISTANT_DATA", "ASSISTANT_PUSH_STATE", "ASSISTANT_REPO"]) {
-    if (!env[name]) throw new ContextError(`${envFile} does not name ${name}: this installation was made by an older version; run \`assistant render\` and try again`);
+  for (const name of ["VERA_HOME", "VERA_SVC_HOME", "VERA_CONFIG_HOME", "VERA_TENANT_ID", "VERA_TENANT_DIR", "VERA_CLIENTS_DIR", "VERA_DATA", "VERA_PUSH_STATE", "VERA_REPO"]) {
+    if (!env[name]) throw new ContextError(`${envFile} does not name ${name}: this installation was made by an older version; run \`veractl render\` and try again`);
   }
-  const tenantId = env.ASSISTANT_TENANT_ID;
-  const tenant = readTenantFile(env.ASSISTANT_TENANT_DIR);
-  const composeFile = join(env.ASSISTANT_REPO, "deploy", "compose", "compose.yml");
+  const tenantId = env.VERA_TENANT_ID;
+  const tenant = readTenantFile(env.VERA_TENANT_DIR);
+  const composeFile = join(env.VERA_REPO, "deploy", "compose", "compose.yml");
   const compose = composeVolumes(composeFile);
-  const svcHome = env.ASSISTANT_SVC_HOME;
+  const svcHome = env.VERA_SVC_HOME;
   return {
     kind: "install",
     tenantId,
@@ -87,22 +87,22 @@ export function installContext({ stateDir }) {
     project: compose.project,
     composeVolumes: compose.volumes,
     mongoImage: compose.mongoImage,
-    helperImage: env.ASSISTANT_SERVICES_IMAGE || compose.mongoImage,
-    home: env.ASSISTANT_HOME,
+    helperImage: env.VERA_SERVICES_IMAGE || compose.mongoImage,
+    home: env.VERA_HOME,
     svcHome,
-    configHome: env.ASSISTANT_CONFIG_HOME,
-    tenantsRoot: dirname(env.ASSISTANT_TENANT_DIR),
-    tenantDir: env.ASSISTANT_TENANT_DIR,
-    clientsDir: env.ASSISTANT_CLIENTS_DIR,
-    credentialRoot: credentialRootFor(tenant, env.ASSISTANT_CLIENTS_DIR),
-    dataDir: env.ASSISTANT_DATA,
-    pushDir: env.ASSISTANT_PUSH_STATE,
-    skillsDir: isPlaceholder(env.ASSISTANT_SKILLS) ? null : env.ASSISTANT_SKILLS,
+    configHome: env.VERA_CONFIG_HOME,
+    tenantsRoot: dirname(env.VERA_TENANT_DIR),
+    tenantDir: env.VERA_TENANT_DIR,
+    clientsDir: env.VERA_CLIENTS_DIR,
+    credentialRoot: credentialRootFor(tenant, env.VERA_CLIENTS_DIR),
+    dataDir: env.VERA_DATA,
+    pushDir: env.VERA_PUSH_STATE,
+    skillsDir: isPlaceholder(env.VERA_SKILLS) ? null : env.VERA_SKILLS,
     // The skills service runs with the services' home, so the working copy it writes is under that one: both are looked at (`sources.mjs`).
-    svcSkillsDir: join(svcHome, ".local", "share", "assistant", tenantId, "skills"),
-    artifactsDir: isPlaceholder(env.ASSISTANT_ARTIFACTS) ? null : env.ASSISTANT_ARTIFACTS,
+    svcSkillsDir: join(svcHome, ".local", "share", "vera", tenantId, "skills"),
+    artifactsDir: isPlaceholder(env.VERA_ARTIFACTS) ? null : env.VERA_ARTIFACTS,
     svcState: join(svcHome, ".local", "state"),
-    mongo: { container: MONGO_CONTAINER, ...mongoAddress(env.ASSISTANT_DB_URI ?? "") },
-    product: env.ASSISTANT_REPO,
+    mongo: { container: MONGO_CONTAINER, ...mongoAddress(env.VERA_DB_URI ?? "") },
+    product: env.VERA_REPO,
   };
 }

@@ -45,7 +45,7 @@ test("every path passes when the probe container and Hindsight's own container r
     ["path Hindsight -> its model relay", "pass"],
   ]);
   assert.deepEqual(calls.map(([container]) => container), [AGENTS_PROBE, HINDSIGHT_CONTAINER]);
-  assert.deepEqual(calls[0][1], ["env", "ASSISTANT_AGENT_PATHS=run,memory,relay", "node", "src/install/agent-paths.mjs"]);
+  assert.deepEqual(calls[0][1], ["env", "VERA_AGENT_PATHS=run,memory,relay", "node", "src/install/agent-paths.mjs"]);
   assert.ok(calls[1][1].includes("http://172.30.6.12:8334/v1/messages"), "Hindsight's own container, at the address it is given");
   assert.equal(calls[1][1][0], "python3", "Hindsight's image has no curl (0.10 on), so the probe is its own python");
 });
@@ -70,8 +70,8 @@ test("a path that fails is named, with what to look at; the others still pass", 
 });
 
 test("a probe container that is not running fails every agent path by name, and the probe printing nothing is not a pass", async () => {
-  const gone = await checkSocketPaths(composeTenant({ features: "standard" }), { where: WHERE, execFn: async () => ({ code: 1, stdout: "", stderr: "Error response from daemon: No such container: assistant-agents-probe" }) });
-  assert.ok(gone.length >= 1 && gone.every((r) => r.status === "fail" && /assistant-agents-probe is not running/.test(r.reason)));
+  const gone = await checkSocketPaths(composeTenant({ features: "standard" }), { where: WHERE, execFn: async () => ({ code: 1, stdout: "", stderr: "Error response from daemon: No such container: vera-agents-probe" }) });
+  assert.ok(gone.length >= 1 && gone.every((r) => r.status === "fail" && /vera-agents-probe is not running/.test(r.reason)));
   const silent = await checkSocketPaths(composeTenant({ features: "standard" }), { where: WHERE, execFn: async () => ({ code: 1, stdout: "", stderr: "boom" }) });
   assert.ok(silent.every((r) => r.status === "fail" && /the probe said nothing of it \(boom\)/.test(r.reason)));
 });
@@ -89,9 +89,9 @@ test("the installation's own check reads an unhealthy probe, relay or socket own
   seen.set("hindsight-relay", { state: "running", health: "unhealthy" });
   const rows = judgeComposeServices(tenant, seen, WHERE);
   const failed = Object.fromEntries(rows.filter((r) => r.status === "fail" && /health/.test(r.reason ?? "")).map((r) => [r.name, r.reason]));
-  assert.match(failed["assistant-agents-probe"], /a coding agent's container cannot reach dispatch, the memory gate or the model relay/);
-  assert.match(failed["assistant-hindsight-relay"], /Hindsight cannot reach its model relay/);
-  assert.ok(rows.some((r) => r.name === "assistant-agents-probe") && rows.some((r) => r.name === "assistant-hindsight-relay"), "both are expected containers");
+  assert.match(failed["vera-agents-probe"], /a coding agent's container cannot reach dispatch, the memory gate or the model relay/);
+  assert.match(failed["vera-hindsight-relay"], /Hindsight cannot reach its model relay/);
+  assert.ok(rows.some((r) => r.name === "vera-agents-probe") && rows.some((r) => r.name === "vera-hindsight-relay"), "both are expected containers");
 });
 
 const dir = mkdtempSync(join(tmpdir(), "agent-paths-"));

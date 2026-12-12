@@ -155,7 +155,7 @@ async function plan(L, tenantId) {
 /** The doctor's rows for the paths a host firewall cuts: each is asked from inside a container, and every one the installation serves must pass. */
 async function paths(L, tenantId) {
   const tenant = loadTenant(L.tenantDir);
-  const where = { repoRoot: process.env.ASSISTANT_REPO_ROOT ?? join(L.root, "product"), tenantDir: L.tenantDir, clientsDir: L.clientsDir, installEnv: L.installEnv };
+  const where = { repoRoot: process.env.VERA_REPO_ROOT ?? join(L.root, "product"), tenantDir: L.tenantDir, clientsDir: L.clientsDir, installEnv: L.installEnv };
   const rows = await checkSocketPaths(tenant, { where });
   for (const row of rows) log(`${row.status.toUpperCase()} ${row.name}: ${row.reason}`);
   const planned = existsSync(stubConfigFile(L));
@@ -275,7 +275,7 @@ export async function dispatchClient(L, tenantId, session) {
   const who = { uid: session.user?.id ?? session.user?._id ?? "proof", email: session.email, aud: "dispatch" };
   const url = `http://127.0.0.1:${dispatchPort(tenant.dispatch)}/mcp`;
   // A signed identity is short-lived (a minute or two): each request carries a fresh one.
-  const headersNow = () => ({ authorization: `Bearer ${bearer}`, "x-assistant-identity": signIdentity(who, key), "content-type": "application/json", accept: "application/json, text/event-stream" });
+  const headersNow = () => ({ authorization: `Bearer ${bearer}`, "x-vera-identity": signIdentity(who, key), "content-type": "application/json", accept: "application/json, text/event-stream" });
   let id = 0;
   let sessionId;
   const rpc = async (method, params) => {
@@ -367,7 +367,7 @@ export function settingsClient(L, tenantId, session) {
   const base = `http://127.0.0.1:${tenant.settings?.port ?? 8328}`;
   const who = { uid: session.user?.id ?? session.user?._id ?? "proof", email: session.email, aud: "settings" };
   return async (method, path, body) => {
-    const res = await fetch(`${base}${path}`, { method, headers: { authorization: `Bearer ${key}`, "x-assistant-identity": signIdentity(who, identityKey), "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(180_000) });
+    const res = await fetch(`${base}${path}`, { method, headers: { authorization: `Bearer ${key}`, "x-vera-identity": signIdentity(who, identityKey), "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(180_000) });
     const text = await res.text();
     let json = null;
     try {
@@ -436,7 +436,7 @@ async function accounts(L, tenantId) {
   // Where a cookie value could have been left: the record, the audit trail, the service's log and every answer the list gave.
   const record = readFileSync(join(L.state, "settings", "browser-profiles.json"), "utf8");
   const audit = readFileSync(join(L.state, "settings", "audit.jsonl"), "utf8");
-  const logs = await run("docker", ["logs", "assistant-settings"]);
+  const logs = await run("docker", ["logs", "vera-settings"]);
   for (const [where, text] of [["the record", record], ["the audit trail", audit], ["the service's log", logs.stdout + logs.stderr], ["the list's answer", dropped.text]]) {
     for (const secret of secrets) if (text.includes(secret)) throw new Error(`a cookie value is in ${where}`);
   }
@@ -533,7 +533,7 @@ async function profileWizard(L, tenantId) {
 
   const record = readFileSync(join(L.state, "settings", "browser-profiles.json"), "utf8");
   const audit = readFileSync(join(L.state, "settings", "audit.jsonl"), "utf8");
-  const logs = await run("docker", ["logs", "assistant-settings"]);
+  const logs = await run("docker", ["logs", "vera-settings"]);
   for (const [where, text] of [["the record", record], ["the audit trail", audit], ["the service's log", logs.stdout + logs.stderr], ["the import's answer", imported.text]]) {
     for (const secret of secrets) if (text.includes(secret)) throw new Error(`a cookie value is in ${where}`);
   }
@@ -545,7 +545,7 @@ async function profileWizard(L, tenantId) {
 const STEPS = { chat, plan, paths, memory, handoff, "repo-task": repoTask, accounts, "profile-wizard": profileWizard };
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { root: { type: "string" }, tenant: { type: "string", default: "assistant" } } });
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { root: { type: "string" }, tenant: { type: "string", default: "vera" } } });
   const step = STEPS[positionals[0]];
   if (!step || !values.root) {
     process.stderr.write(`usage: isolation-steps.mjs <${Object.keys(STEPS).join("|")}> --root <dir> [--tenant <id>]\n`);

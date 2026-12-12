@@ -1006,18 +1006,18 @@ describe('MCPManager', () => {
       const params = await paramsSentTo(loopback, {
         agentId: 'agent_acme',
         requestBody: { conversationId: 'conv-1' },
-        toolArguments: { content: 'a', _meta: { 'assistant/agentId': 'agent_chat' } },
+        toolArguments: { content: 'a', _meta: { 'vera/agentId': 'agent_chat' } },
       });
       expect(params._meta).toEqual({
         'librechat/conversationId': 'conv-1',
-        'assistant/agentId': 'agent_acme',
+        'vera/agentId': 'agent_acme',
       });
-      expect(params.arguments._meta).toEqual({ 'assistant/agentId': 'agent_chat' });
+      expect(params.arguments._meta).toEqual({ 'vera/agentId': 'agent_chat' });
     });
 
     it('names the agent when there is no conversation, and nothing when there is neither', async () => {
       expect((await paramsSentTo(loopback, { agentId: 'agent_chat' }))._meta).toEqual({
-        'assistant/agentId': 'agent_chat',
+        'vera/agentId': 'agent_chat',
       });
       expect((await paramsSentTo(loopback, {}))._meta).toBeUndefined();
     });
@@ -1712,14 +1712,14 @@ describe('MCPManager', () => {
       const serverConfig: t.StreamableHTTPOptions = {
         type: 'streamable-http',
         url: 'http://127.0.0.1:8101/mcp',
-        headers: { 'x-assistant-identity': '{{ASSISTANT_IDENTITY:dispatch}}' },
+        headers: { 'x-vera-identity': '{{VERA_IDENTITY:dispatch}}' },
       };
       mockAppConnections({ get: jest.fn().mockResolvedValue(mockConnection) });
       (mockRegistryInstance.getServerConfig as jest.Mock).mockResolvedValue(serverConfig);
       mockProcessMCPEnv.mockImplementation(jest.requireActual('~/utils/env').processMCPEnv);
       let minted = 0;
       setTenantPlaceholderResolver((value, user) =>
-        value.replace('{{ASSISTANT_IDENTITY:dispatch}}', `signed(${user?.id ?? ''},${++minted})`),
+        value.replace('{{VERA_IDENTITY:dispatch}}', `signed(${user?.id ?? ''},${++minted})`),
       );
       try {
         const manager = await MCPManager.createInstance(newMCPServersConfig());
@@ -1740,13 +1740,13 @@ describe('MCPManager', () => {
         await call({ id: 'user-ada', email: 'ada@example.com' });
 
         expect(mockConnection.setRequestHeaders).toHaveBeenNthCalledWith(1, {
-          'x-assistant-identity': expect.stringMatching(/^signed\(user-ada,\d+\)$/),
+          'x-vera-identity': expect.stringMatching(/^signed\(user-ada,\d+\)$/),
         });
         expect(mockConnection.setRequestHeaders).toHaveBeenNthCalledWith(2, {
-          'x-assistant-identity': expect.stringMatching(/^signed\(user-bob,\d+\)$/),
+          'x-vera-identity': expect.stringMatching(/^signed\(user-bob,\d+\)$/),
         });
         expect(mockConnection.setRequestHeaders).toHaveBeenNthCalledWith(3, {
-          'x-assistant-identity': expect.stringMatching(/^signed\(user-ada,\d+\)$/),
+          'x-vera-identity': expect.stringMatching(/^signed\(user-ada,\d+\)$/),
         });
       } finally {
         setTenantPlaceholderResolver(undefined);

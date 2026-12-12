@@ -134,7 +134,7 @@ beforeAll(async () => {
   process.env.MEMORY_GATE_KEY = 'gate-secret-'.padEnd(40, 'x');
   process.env.TENANT_SKILLS_URL = urlOf(skills);
   process.env.SKILLS_API_KEY = 'skills-bearer';
-  process.env.ASSISTANT_IDENTITY_KEY = IDENTITY_KEY;
+  process.env.VERA_IDENTITY_KEY = IDENTITY_KEY;
   process.env.DOMAIN_CLIENT = 'https://vera.example.test/';
   process.env.TENANT_ACCESS = JSON.stringify({
     owner: ADA.email,
@@ -726,7 +726,7 @@ describe('the relay', () => {
       .post('/api/machines/remote/memory/v1/default/banks/whatever/memories/recall?limit=2')
       .set(auth)
       .set('Cookie', 'refreshToken=secret')
-      .set('X-Assistant-Identity', 'v1.forged')
+      .set('X-Vera-Identity', 'v1.forged')
       .set('X-Memory-Tags', 'owner:ada')
       .set('X-Forwarded-For', '203.0.113.9')
       .set('Content-Type', 'application/json')
@@ -740,7 +740,7 @@ describe('the relay', () => {
     expect(call.body).toBe('{"query":"é"}');
     expect(call.headers.authorization).toBe(`Bearer ${process.env.MEMORY_GATE_KEY}`);
     expect(call.headers['x-memory-tags']).toBe(`machine:${machineId}`);
-    for (const name of ['cookie', 'x-assistant-identity', 'x-forwarded-for']) {
+    for (const name of ['cookie', 'x-vera-identity', 'x-forwarded-for']) {
       expect(call.headers[name]).toBeUndefined();
     }
     expect(JSON.stringify(call.headers)).not.toContain(auth.Authorization.slice(7));
@@ -766,9 +766,9 @@ describe('the relay', () => {
     const res = await request(app)
       .put('/api/machines/remote/skills/v1/library/skills/checking-ci-before-merge?why=x&limit=3')
       .set(auth)
-      .set('X-Assistant-Agent', 'claude-code')
-      .set('X-Assistant-Machine', 'someone-else')
-      .set('X-Assistant-Identity', 'v1.forged')
+      .set('X-Vera-Agent', 'claude-code')
+      .set('X-Vera-Machine', 'someone-else')
+      .set('X-Vera-Identity', 'v1.forged')
       .set('Cookie', 'refreshToken=secret')
       .send({ description: 'd', body: 'b' });
     expect(res.status).toBe(200);
@@ -778,15 +778,15 @@ describe('the relay', () => {
     expect(call.url).toBe('/v1/library/skills/checking-ci-before-merge?limit=3');
     expect(JSON.parse(call.body)).toEqual({ description: 'd', body: 'b' });
     expect(call.headers.authorization).toBe('Bearer skills-bearer');
-    expect(call.headers['x-assistant-machine']).toBe(machineId);
-    expect(call.headers['x-assistant-agent']).toBe('claude-code');
+    expect(call.headers['x-vera-machine']).toBe(machineId);
+    expect(call.headers['x-vera-agent']).toBe('claude-code');
     expect(call.headers.cookie).toBeUndefined();
-    expect(call.headers['x-assistant-identity']).not.toBe('v1.forged');
+    expect(call.headers['x-vera-identity']).not.toBe('v1.forged');
     const verify = `import(${JSON.stringify(path.resolve(__dirname, '../../../../../../packages/core/identity.mjs'))}).then((m) => process.stdout.write(JSON.stringify(m.verifyIdentity(process.argv[1], process.argv[2], { aud: 'skills' }))));`;
     const verified = JSON.parse(
       execFileSync(
         process.execPath,
-        ['-e', verify, call.headers['x-assistant-identity'], IDENTITY_KEY],
+        ['-e', verify, call.headers['x-vera-identity'], IDENTITY_KEY],
         { encoding: 'utf8' },
       ),
     );
@@ -802,12 +802,12 @@ describe('the relay', () => {
     await request(app)
       .get('/api/machines/remote/skills/v1/library/skills')
       .set(auth)
-      .set('X-Assistant-Agent', 'Not A Name');
+      .set('X-Vera-Agent', 'Not A Name');
     await request(app)
       .get('/api/machines/remote/skills/v1/library/skills')
       .set(auth)
-      .set('X-Assistant-Agent', 'a'.repeat(33));
-    expect(seen.map((call) => call.headers['x-assistant-agent'])).toEqual([
+      .set('X-Vera-Agent', 'a'.repeat(33));
+    expect(seen.map((call) => call.headers['x-vera-agent'])).toEqual([
       'unknown',
       'unknown',
       'unknown',
@@ -962,16 +962,16 @@ describe('the relay', () => {
     const res = await request(app)
       .get('/api/machines/remote/skills/bundle?machine=other&name=x')
       .set(auth)
-      .set('X-Assistant-Machine', 'other')
-      .set('X-Assistant-Receives', 'memory,skills,rules')
+      .set('X-Vera-Machine', 'other')
+      .set('X-Vera-Receives', 'memory,skills,rules')
       .set('Cookie', 'refreshToken=secret');
     expect(res.status).toBe(200);
     expect(res.headers.etag).toBe('"new"');
     const [call] = seen;
     expect(call.label).toBe('skills');
     expect(call.url).toBe('/v1/library/bundle');
-    expect(call.headers['x-assistant-machine']).toBe(machineId);
-    expect(call.headers['x-assistant-receives']).toBe('skills,rules');
+    expect(call.headers['x-vera-machine']).toBe(machineId);
+    expect(call.headers['x-vera-receives']).toBe('skills,rules');
     expect(call.headers.cookie).toBeUndefined();
     expect(call.headers.authorization).toBe('Bearer skills-bearer');
 
@@ -989,7 +989,7 @@ describe('the relay', () => {
       .set('If-None-Match', '"same"');
     expect(seen[2].url).toBe('/v1/library/skills');
     expect(seen[2].headers['if-none-match']).toBeUndefined();
-    expect(seen[2].headers['x-assistant-receives']).toBeUndefined();
+    expect(seen[2].headers['x-vera-receives']).toBeUndefined();
   });
 
   it('has one door to the bundle and one to the MCP server, and each needs skills or rules', async () => {
@@ -1018,7 +1018,7 @@ describe('the relay', () => {
     expect(
       (await request(app).get('/api/machines/remote/skills/bundle').set(rulesOnly.auth)).status,
     ).toBe(200);
-    expect(seen[0].headers['x-assistant-receives']).toBe('rules');
+    expect(seen[0].headers['x-vera-receives']).toBe('rules');
   });
 
   it("relays the MCP server as the machine's agent, with what it receives, and nothing of the caller's", async () => {
@@ -1026,8 +1026,8 @@ describe('the relay', () => {
     const res = await request(app)
       .post('/api/machines/remote/skills/mcp')
       .set(auth)
-      .set('X-Assistant-Agent', 'codex')
-      .set('X-Assistant-Receives', 'memory')
+      .set('X-Vera-Agent', 'codex')
+      .set('X-Vera-Receives', 'memory')
       .set('Mcp-Session-Id', 'abc')
       .set('Accept', 'application/json, text/event-stream')
       .set('Content-Type', 'application/json')
@@ -1037,12 +1037,12 @@ describe('the relay', () => {
     expect(call.method).toBe('POST');
     expect(call.url).toBe('/v1/library/mcp');
     expect(call.body).toBe('{"jsonrpc":"2.0","id":1,"method":"tools/list"}');
-    expect(call.headers['x-assistant-machine']).toBe(machineId);
-    expect(call.headers['x-assistant-agent']).toBe('codex');
-    expect(call.headers['x-assistant-receives']).toBe('memory,skills,rules');
+    expect(call.headers['x-vera-machine']).toBe(machineId);
+    expect(call.headers['x-vera-agent']).toBe('codex');
+    expect(call.headers['x-vera-receives']).toBe('memory,skills,rules');
     expect(call.headers['mcp-session-id']).toBe('abc');
     expect(call.headers.authorization).toBe('Bearer skills-bearer');
-    expect(call.headers['x-assistant-identity']).toBeDefined();
+    expect(call.headers['x-vera-identity']).toBeDefined();
   });
 
   it('stamps lastSeenAt on every call', async () => {
@@ -1070,12 +1070,12 @@ describe('the relay', () => {
       (await request(app).get('/api/machines/remote/skills/v1/library/skills').set(auth)).status,
     ).toBe(502);
     process.env.TENANT_SKILLS_URL = saved;
-    const key = process.env.ASSISTANT_IDENTITY_KEY;
-    delete process.env.ASSISTANT_IDENTITY_KEY;
+    const key = process.env.VERA_IDENTITY_KEY;
+    delete process.env.VERA_IDENTITY_KEY;
     expect(
       (await request(app).get('/api/machines/remote/skills/v1/library/skills').set(auth)).status,
     ).toBe(503);
-    process.env.ASSISTANT_IDENTITY_KEY = key;
+    process.env.VERA_IDENTITY_KEY = key;
     expect(seen).toHaveLength(0);
   });
 });
@@ -1346,7 +1346,7 @@ describe('disconnecting, and what the page shows of a machine', () => {
       '/v1/library/proposals?state=open',
     ]);
     expect(asked[0].headers.authorization).toBe('Bearer skills-bearer');
-    expect(asked[0].headers['x-assistant-identity']).toBeDefined();
+    expect(asked[0].headers['x-vera-identity']).toBeDefined();
   });
 
   it('answers the rules state as unknown when the skills service is not there', async () => {

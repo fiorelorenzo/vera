@@ -7,7 +7,7 @@ metadata:
 
 # Using long-term memory
 
-The installation has one long-term memory (a Hindsight instance), shared by the assistant and the
+The installation has one long-term memory (a Hindsight instance), shared by Vera and the
 coding agents. It is not a chat history. What is retained outlives the conversation or run, and what
 is not retained is gone when it ends. This skill is the same for every surface: your own prompt names
 the memory tools you have and any wording the surface wants.

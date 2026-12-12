@@ -356,7 +356,7 @@ function profileState(profile) {
 async function personsProfiles(config, user) {
   const identity = identityHeaders(user, { aud: LIVE_AUDIENCE });
   if (Object.keys(identity).length === 0) {
-    logger.error('[machines] the browser identity cannot be signed (ASSISTANT_IDENTITY_KEY)');
+    logger.error('[machines] the browser identity cannot be signed (VERA_IDENTITY_KEY)');
     return { status: 503, code: 'BROWSER_UNAVAILABLE' };
   }
   const controller = new AbortController();
@@ -431,7 +431,7 @@ function brokerHeaders(config, user, machine) {
   return {
     'x-browser-gate-key': config.key,
     ...identity,
-    'x-assistant-machine': machine.id,
+    'x-vera-machine': machine.id,
   };
 }
 
@@ -539,7 +539,7 @@ async function proxyBrowser(req, res, { config, user, machine, target }) {
   }
   const headers = brokerHeaders(config, user, machine);
   if (headers === null) {
-    logger.error('[machines] the broker identity cannot be signed (ASSISTANT_IDENTITY_KEY)');
+    logger.error('[machines] the broker identity cannot be signed (VERA_IDENTITY_KEY)');
     return send(res, 503, { code: 'BROWSER_UNAVAILABLE' });
   }
   let answer;
@@ -625,7 +625,7 @@ async function askDispatch(user, machine, profile, name, args) {
     };
   } catch (error) {
     if (error.unidentified) {
-      logger.error('[machines] the dispatch identity cannot be signed (ASSISTANT_IDENTITY_KEY)');
+      logger.error('[machines] the dispatch identity cannot be signed (VERA_IDENTITY_KEY)');
       return { status: 503, body: { code: 'HANDOFF_UNAVAILABLE' } };
     }
     if (error.toolError) {
@@ -1259,17 +1259,17 @@ function relaySkills(req, res, { machine, user, target, watch }) {
   }
   const identity = identityHeaders(user, { aud: AUDIENCE });
   if (Object.keys(identity).length === 0) {
-    logger.error('[machines] the skills identity cannot be signed (ASSISTANT_IDENTITY_KEY)');
+    logger.error('[machines] the skills identity cannot be signed (VERA_IDENTITY_KEY)');
     return send(res, 503, { code: 'SKILLS_UNAVAILABLE' });
   }
-  const agent = String(req.headers['x-assistant-agent'] ?? '');
+  const agent = String(req.headers['x-vera-agent'] ?? '');
   const headers = {
     ...callerHeaders(req.headers, { conditional: target.conditional === true }),
     authorization: `Bearer ${key}`,
     ...identity,
-    'x-assistant-machine': machine.id,
-    'x-assistant-agent': AGENT_HEADER.test(agent) ? agent : 'unknown',
-    ...(target.machineView ? { 'x-assistant-receives': receivesOf(machine) } : {}),
+    'x-vera-machine': machine.id,
+    'x-vera-agent': AGENT_HEADER.test(agent) ? agent : 'unknown',
+    ...(target.machineView ? { 'x-vera-receives': receivesOf(machine) } : {}),
   };
   if (target.history && !machine.receives.rules) {
     return relayHistory(req, res, { service, path: target.path, headers });

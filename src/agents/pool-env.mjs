@@ -22,7 +22,7 @@ export function relayEnv({ origin, token, services }) {
  */
 export const KEY_ENV_NAMES = Object.freeze(["ANTHROPIC_API_KEY", "ANTHROPIC_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "OPENAI_CODEX_OAUTH_TOKEN"]);
 
-/** The variable omp's pool provider reads its token from (not `ASSISTANT_*`: the agents guard refuses those names in a container). */
+/** The variable omp's pool provider reads its token from (not `VERA_*`: the agents guard refuses those names in a container). */
 export const OMP_RELAY_KEY_ENV = "RELAY_API_KEY";
 /** The provider omp is given for the ChatGPT plan, and the name its models are chosen by (`pool-chatgpt/<model id>`). */
 export const OMP_POOL_PROVIDER = "pool-chatgpt";

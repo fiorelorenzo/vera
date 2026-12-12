@@ -1,6 +1,6 @@
 # Brief: the artifact page at full height, a floating question card, one access choice (LOR-876)
 
-Approved 2026-11-17 for LOR-876, from the option sheet `assistant-artifact-viewer-876` (three answers: A, A, A). The taste axes in
+Approved 2026-11-17 for LOR-876, from the option sheet `vera-artifact-viewer-876` (three answers: A, A, A). The taste axes in
 the owner's profile apply and are not repeated (flat and drawn, hairlines, no shadows, 120ms transitions behind `motion-safe:`, 44px
 targets, visible focus rings). It builds on `brief-artifact-frame.md` (LOR-758) and the LOR-759, LOR-760 and LOR-875 rows of
 `DECISIONS.md`. Lines marked *inferred* were filled from the repo.

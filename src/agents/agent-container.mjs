@@ -18,16 +18,16 @@ import { pinMismatch, readPin } from "./worktree-pin.mjs";
 import { AGENT_SOCKETS_ENV, AGENT_SOCKETS_TARGET } from "../shared/agent-sockets.mjs";
 
 /** The variable that carries the address of the run's egress proxy into the agent's container, and the resolver its container is given when it has one. */
-export const EGRESS_PROXY_ENV = "ASSISTANT_EGRESS_PROXY";
+export const EGRESS_PROXY_ENV = "VERA_EGRESS_PROXY";
 export const NO_ROUTE_DNS = "192.0.2.1";
 
 /** What of a repository's git directory an agent may read and not write. */
 export const GIT_READONLY = ["config", "hooks", "info"];
 
-export const AGENT_LABEL = "com.assistant.agent";
-export const AGENT_PREFIX = (tenantId) => `assistant-agent-${tenantId}--`;
+export const AGENT_LABEL = "com.vera.agent";
+export const AGENT_PREFIX = (tenantId) => `vera-agent-${tenantId}--`;
 /** The program a run's container starts first (the forwarders to its sockets, then the agent), in the worker image. */
-export const AGENT_ENTRY = "/opt/assistant/src/agents/agent-entry.mjs";
+export const AGENT_ENTRY = "/opt/vera/src/agents/agent-entry.mjs";
 
 /**
  * The seccomp profile of an agent's container: Docker's own default plus the five calls a sandbox inside the container needs (a user namespace of its own, its mounts and its
@@ -47,15 +47,15 @@ export const agentSecurityOptSent = () => AGENT_SECURITY_OPT.map((opt) => (opt =
 
 /** The settings of the isolation, from the environment the compose service gives dispatch; `null` when there is none (no worker image: no run can start). */
 export function agentContainerFromEnv(env = process.env, tenantId) {
-  if (!env.ASSISTANT_AGENT_IMAGE || !env.ASSISTANT_AGENT_NETWORK) return null;
+  if (!env.VERA_AGENT_IMAGE || !env.VERA_AGENT_NETWORK) return null;
   return {
-    image: env.ASSISTANT_AGENT_IMAGE,
-    network: env.ASSISTANT_AGENT_NETWORK,
+    image: env.VERA_AGENT_IMAGE,
+    network: env.VERA_AGENT_NETWORK,
     tenantId,
     ...(env[AGENT_SOCKETS_ENV] ? { sockets: env[AGENT_SOCKETS_ENV] } : {}),
     // LOR-1170: with a route-out network named, `network` is the INTERNAL network the agent is on and every run is given an egress sidecar on both (`egress-sidecar-container.mjs`, `egress-proxy.mjs`); the compose
     // install always names it. Without it the agent is on `network` and nothing stands between it and that network's route out: a container configuration of a test, not of an installation.
-    ...(env.ASSISTANT_AGENT_EGRESS_NETWORK ? { egress: { network: env.ASSISTANT_AGENT_EGRESS_NETWORK } } : {}),
+    ...(env.VERA_AGENT_EGRESS_NETWORK ? { egress: { network: env.VERA_AGENT_EGRESS_NETWORK } } : {}),
   };
 }
 

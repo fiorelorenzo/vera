@@ -440,7 +440,7 @@ describe('personal skills over the skills service’s library (LOR-920)', () => 
     process.env.TENANT_SKILLS_URL = 'http://127.0.0.1:8330';
     process.env.SKILLS_API_KEY = 'service-bearer';
     process.env.DEPLOYMENT_SKILLS_PEOPLE_DIR = '/people';
-    process.env.ASSISTANT_IDENTITY_KEY = 'i'.repeat(48);
+    process.env.VERA_IDENTITY_KEY = 'i'.repeat(48);
     process.env.TENANT_VOICE_AGENTS = JSON.stringify({ agent_a: 'chat', agent_b: 'work' });
     fetchMock = jest.fn(async (url, init) => {
       const { pathname } = new URL(url);
@@ -461,7 +461,7 @@ describe('personal skills over the skills service’s library (LOR-920)', () => 
       'TENANT_SKILLS_URL',
       'SKILLS_API_KEY',
       'DEPLOYMENT_SKILLS_PEOPLE_DIR',
-      'ASSISTANT_IDENTITY_KEY',
+      'VERA_IDENTITY_KEY',
       'TENANT_VOICE_AGENTS',
     ]) {
       delete process.env[name];
@@ -471,7 +471,7 @@ describe('personal skills over the skills service’s library (LOR-920)', () => 
   const writes = () => fetchMock.mock.calls.filter(([, init]) => init.method === 'PUT');
   const claimsOf = (init) =>
     JSON.parse(
-      Buffer.from(init.headers['x-assistant-identity'].split('.')[1], 'base64url').toString(),
+      Buffer.from(init.headers['x-vera-identity'].split('.')[1], 'base64url').toString(),
     );
 
   it('creates a skill in the library as the signed-in person, for every voice, and writes nothing to the database', async () => {

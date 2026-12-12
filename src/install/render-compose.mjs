@@ -1,4 +1,4 @@
-// LOR-641: what `assistant render` adds for the compose installation:
+// LOR-641: what `veractl render` adds for the compose installation:
 //
 //   compose.env   the interpolation variables the service block of `deploy/compose/compose.yml` reads: where the
 //                 box's home, the tenant and the credentials are, which images run, the Docker group, and the
@@ -30,7 +30,7 @@ import { HEAD_PORT, NEXT_PORT, writeSwitch } from "./update/head-switch.mjs";
  * The image variables are in it for a second reason: `install.env` is read into a CLI process once, at its start, and an update rewrites that file in the middle of its run, so
  * a process that kept the old release's image names would have compose leave every service on it.
  */
-export const COMPOSE_OWNED = ["ASSISTANT_DB_AUTH_MODE", "ASSISTANT_DB_URI", "ASSISTANT_DB_USER", "ASSISTANT_DB_PASSWORD", "ASSISTANT_SERVICES_IMAGE", "ASSISTANT_WORKER_IMAGE", "ASSISTANT_PROXY_IMAGE", "ASSISTANT_TUNNEL_IMAGE", AGENT_SOCKETS_ENV, MEMORY_SOCKETS_ENV];
+export const COMPOSE_OWNED = ["VERA_DB_AUTH_MODE", "VERA_DB_URI", "VERA_DB_USER", "VERA_DB_PASSWORD", "VERA_SERVICES_IMAGE", "VERA_WORKER_IMAGE", "VERA_PROXY_IMAGE", "VERA_TUNNEL_IMAGE", AGENT_SOCKETS_ENV, MEMORY_SOCKETS_ENV];
 export function withoutOwned(env) {
   const out = { ...env };
   for (const name of COMPOSE_OWNED) delete out[name];
@@ -88,11 +88,11 @@ export function telegramGateDigest(tenant) {
 
 /** The images an install runs when `install.env` names none. A box that installed from a registry names the exact tags. */
 export const DEFAULT_IMAGES = {
-  ASSISTANT_SERVICES_IMAGE: "assistant-services:latest",
-  ASSISTANT_WORKER_IMAGE: "assistant-worker:latest",
+  VERA_SERVICES_IMAGE: "vera-services:latest",
+  VERA_WORKER_IMAGE: "vera-worker:latest",
   // Pinned by digest, tag kept for the reader: a moved tag changes nothing here (a new pin is a change to this file).
-  ASSISTANT_PROXY_IMAGE: "caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d",
-  ASSISTANT_TUNNEL_IMAGE: "cloudflare/cloudflared:2025.9.1@sha256:4604b477520dc8322af5427da68b44f0bf814938e9d2e4814f2249ee4b03ffdf",
+  VERA_PROXY_IMAGE: "caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d",
+  VERA_TUNNEL_IMAGE: "cloudflare/cloudflared:2025.9.1@sha256:4604b477520dc8322af5427da68b44f0bf814938e9d2e4814f2249ee4b03ffdf",
 };
 
 /**
@@ -126,23 +126,23 @@ export function profilesFor(tenant, values) {
  */
 export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, values, outDir, data }) {
   const image = (name) => env[name] ?? DEFAULT_IMAGES[name];
-  // The services' home is not the administrator's (docker-compose.yml, "Two homes"): `ASSISTANT_SVC_HOME` from the box's install settings, else the
+  // The services' home is not the administrator's (docker-compose.yml, "Two homes"): `VERA_SVC_HOME` from the box's install settings, else the
   // directory called `home` beside the administrator's.
-  const svcHome = env.ASSISTANT_SVC_HOME ?? join(dirname(home), "home");
-  const root = env.ASSISTANT_ROOT || dirname(home);
+  const svcHome = env.VERA_SVC_HOME ?? join(dirname(home), "home");
+  const root = env.VERA_ROOT || dirname(home);
   const sockets = socketDirsOf(root);
   const lines = [
-    `ASSISTANT_HOME=${home}`,
+    `VERA_HOME=${home}`,
     // The root the installation lives under (`<root>/admin` is the administrator's home): the Settings guard names it as the one directory an updater container may mount (LOR-779).
-    `ASSISTANT_ROOT=${root}`,
+    `VERA_ROOT=${root}`,
     // LOR-816: the directories of Unix sockets the services listen in and the containers are given; the settings guard names them as bind roots, never the whole root.
     `${AGENT_SOCKETS_ENV}=${sockets.agents}`,
     `${MEMORY_SOCKETS_ENV}=${sockets.memory}`,
-    `ASSISTANT_SVC_HOME=${svcHome}`,
-    `ASSISTANT_CONFIG_HOME=${configHome(env, home)}`,
-    `ASSISTANT_TENANT_ID=${tenant.id}`,
-    `ASSISTANT_TENANT_DIR=${tenantDir}`,
-    `ASSISTANT_CLIENTS_DIR=${clientsDir}`,
+    `VERA_SVC_HOME=${svcHome}`,
+    `VERA_CONFIG_HOME=${configHome(env, home)}`,
+    `VERA_TENANT_ID=${tenant.id}`,
+    `VERA_TENANT_DIR=${tenantDir}`,
+    `VERA_CLIENTS_DIR=${clientsDir}`,
     ...Object.keys(DEFAULT_IMAGES).map((name) => `${name}=${image(name)}`),
   ];
   // The group that owns the daemon's socket, for the two services that open it (`group_add`). Absent, compose.yml's default
@@ -151,25 +151,25 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
   if (env.DOCKER_GID) lines.push(`DOCKER_GID=${env.DOCKER_GID}`);
   lines.push(...mongoAuthLines(tenant, { clientsDir, outDir, data }));
   const loopback = loopbackPortsOf(tenant);
-  if (loopback) lines.push(`ASSISTANT_HINDSIGHT_LOOPBACK_API=${loopback.api}`, `ASSISTANT_HINDSIGHT_LOOPBACK_UI=${loopback.ui}`);
+  if (loopback) lines.push(`VERA_HINDSIGHT_LOOPBACK_API=${loopback.api}`, `VERA_HINDSIGHT_LOOPBACK_UI=${loopback.ui}`);
   // LOR-779: the head listens on a port of its own and `head-switch` owns 3080, so that a second head can run beside it while an update is checked (`update/head-switch.mjs`).
   // The next release's head image is named only while an update is in the middle of putting it in place (`<state>/image.next`).
-  lines.push(`ASSISTANT_HEAD_PORT=${HEAD_PORT}`, `ASSISTANT_HEAD_NEXT_PORT=${NEXT_PORT}`);
+  lines.push(`VERA_HEAD_PORT=${HEAD_PORT}`, `VERA_HEAD_NEXT_PORT=${NEXT_PORT}`);
   const nextImage = outDir && existsSync(join(outDir, "image.next")) ? readFileSync(join(outDir, "image.next"), "utf8").trim() : "";
   if (nextImage) lines.push(`LIBRECHAT_IMAGE_NEXT=${nextImage}`);
   // LOR-800: `up -d` recreates a container only when its definition changed, and the accounts a hosted Google container runs, and the client file of each, are bind-mounted files. The digest of what it
   // was given is a label of the container (compose.yml), so an account added or a client file replaced from the Settings area makes the next `up` start it again on them.
-  if (hostedOf(tenant, "google-workspace").length) lines.push(`ASSISTANT_GWS_ACCOUNTS_DIGEST=${gwsAccountsDigest(tenant, { clientsDir })}`);
-  if (hostedOf(tenant, "telegram").length) lines.push(`ASSISTANT_TELEGRAM_GATE_DIGEST=${telegramGateDigest(tenant)}`);
+  if (hostedOf(tenant, "google-workspace").length) lines.push(`VERA_GWS_ACCOUNTS_DIGEST=${gwsAccountsDigest(tenant, { clientsDir })}`);
+  if (hostedOf(tenant, "telegram").length) lines.push(`VERA_TELEGRAM_GATE_DIGEST=${telegramGateDigest(tenant)}`);
   for (const name of INPUT_SERVICES) lines.push(`${inputsVarOf(name)}=${serviceInputsDigest(name, tenant, { clientsDir })}`);
   const profiles = [...profilesFor(tenant, values), "head-switch"];
   // The subscription proxy is a third party's container with no `SERVICES` row: `COMPOSE_PROFILES` gets its profile from `features.subscriptionProxy`
   // (`src/cli/lib/render.mjs`), not from here, and its port is what compose.yml interpolates.
-  if (tenant.features.subscriptionProxy) lines.push(`ASSISTANT_SUBSCRIPTION_PROXY_PORT=${subscriptionProxyPort(env)}`);
+  if (tenant.features.subscriptionProxy) lines.push(`VERA_SUBSCRIPTION_PROXY_PORT=${subscriptionProxyPort(env)}`);
   // The services that get a credentials directory of their own: every one that runs from the services or worker image.
   // LOR-816: the channels a coding agent's container is served (`agents-probe` asks each from inside a container shaped like one).
   const channels = [...(profiles.includes("dispatch") ? ["run"] : []), ...(profiles.includes("memory-gate") ? ["memory"] : []), ...(profiles.includes("dispatch") && servesAgentsFromPool(tenant) ? ["relay"] : [])];
-  if (channels.length) lines.push(`ASSISTANT_AGENT_PATHS=${channels.join(",")}`);
+  if (channels.length) lines.push(`VERA_AGENT_PATHS=${channels.join(",")}`);
   const services = profiles.filter((n) => !["proxy", "tunnel", "settings", "hindsight", "head-switch", HINDSIGHT_LOOPBACK.profile, HINDSIGHT_RELAY_SERVICE.profile].includes(n));
   // LOR-766: the hosted Google accounts' container is not one of `SERVICES`, but it is given its own copy of the OAuth client files like one.
   if (hostedOf(tenant, "google-workspace").length) services.push("gws-accounts");
@@ -187,9 +187,9 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
  */
 export function mongoAuthLines(tenant, { clientsDir, outDir, data }) {
   const file = tenant.credentials?.MONGO_PASSWORD;
-  // Said explicitly either way, under names of this product's own (`ASSISTANT_DB_*`): the head's connection string and Mongo's mode are never left to
+  // Said explicitly either way, under names of this product's own (`VERA_DB_*`): the head's connection string and Mongo's mode are never left to
   // compose.yml's defaults or to whatever `MONGO_URI` the invoking shell happens to carry (a shell's variable outranks the env file for interpolation).
-  const noauth = ["ASSISTANT_DB_AUTH_MODE=--noauth", `ASSISTANT_DB_URI=${DEFAULT_MONGO_URI}`];
+  const noauth = ["VERA_DB_AUTH_MODE=--noauth", `VERA_DB_URI=${DEFAULT_MONGO_URI}`];
   if (typeof file !== "string" || !outDir || !data) return noauth;
   const marker = join(outDir, "mongo-auth");
   const dbDir = join(data, "mongo");
@@ -200,7 +200,7 @@ export function mongoAuthLines(tenant, { clientsDir, outDir, data }) {
   mkdirSync(outDir, { recursive: true });
   if (!existsSync(marker)) writeFileSync(marker, "mongod runs with --auth and one user (render-compose.mjs, mongoAuthLines)\n");
   const uri = `mongodb://${MONGO_USER}:${encodeURIComponent(password)}@127.0.0.1:27018/LibreChat?authSource=admin`;
-  return ["ASSISTANT_DB_AUTH_MODE=--auth", `ASSISTANT_DB_USER=${MONGO_USER}`, `ASSISTANT_DB_PASSWORD=${password}`, `ASSISTANT_DB_URI=${uri}`];
+  return ["VERA_DB_AUTH_MODE=--auth", `VERA_DB_USER=${MONGO_USER}`, `VERA_DB_PASSWORD=${password}`, `VERA_DB_URI=${uri}`];
 }
 
 /** Where the profile's rendered files go under the state directory. */
@@ -216,7 +216,7 @@ export const hindsightEnvPath = (outDir) => join(outDir, HINDSIGHT_ENV_FILE);
  * @param {{ outDir: string, home: string, root?: string, data: string, pushState: string, clientsDir: string }} where
  * @returns {string[]} the files written.
  */
-export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirname(home), "home"), root = process.env.ASSISTANT_ROOT || dirname(home), data, pushState, clientsDir, services = [], preflight = false, env = process.env }) {
+export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirname(home), "home"), root = process.env.VERA_ROOT || dirname(home), data, pushState, clientsDir, services = [], preflight = false, env = process.env }) {
   const wrote = [];
   // The directories compose bind-mounts are the box's, made by a real render. A preflight (the Settings service asking whether a change renders) makes none of them.
   if (!preflight) {
@@ -232,7 +232,7 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
         chmodSync(agents, 0o644); // the service's user is not the administrator, whatever the administrator's umask
       }
     }
-    // The services' home is the installer's to make (`assistant install` does), and the Settings container, which runs this render for a change that needs one, has
+    // The services' home is the installer's to make (`veractl install` does), and the Settings container, which runs this render for a change that needs one, has
     // the administrator's home and not that one: the path is not there to make. It is made on the host by the installer, and the daemon mounts it from there.
     for (const dir of [join(svcHome, ".cache", "tmp"), join(svcHome, ".local", "state"), join(svcHome, "projects")]) {
       try {
@@ -242,7 +242,7 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
       }
     }
     // LOR-816: the two directories of Unix sockets the services listen in and the agents' containers and Hindsight's relay are given. A bind source the daemon finds missing is made as
-    // root, and no service could make a socket in it. The installer and `assistant up` make them too; the Settings container, which has no root to make them in, finds them made.
+    // root, and no service could make a socket in it. The installer and `veractl up` make them too; the Settings container, which has no root to make them in, finds them made.
     try {
       ensureSocketDirs(root);
     } catch (error) {
@@ -252,7 +252,7 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
     // directory of retired keys beside it, read-only into the broker. The vault key is made here as it is at the first sealed value, so the mount has a file to name.
     if (tenant.features.settings) {
       ensureBrokerKey(outDir);
-      const vaultEnv = { ...env, ASSISTANT_VAULT_KEY_FILE: env.ASSISTANT_VAULT_KEY_FILE || join(configHome(env, home), "vault.key") };
+      const vaultEnv = { ...env, VERA_VAULT_KEY_FILE: env.VERA_VAULT_KEY_FILE || join(configHome(env, home), "vault.key") };
       loadVaultKey({ env: vaultEnv, create: true });
       mkdirSync(vaultRingDir(vaultEnv), { recursive: true, mode: 0o700 });
     }

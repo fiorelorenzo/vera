@@ -34,10 +34,10 @@ const TIMEOUT_MS = 30_000;
 const MAX_BODY = '8kb';
 const COOKIE_PATH = '/api/tenant/github';
 const COOKIE_SECONDS = 600;
-const APP_COOKIE = 'assistant_gh_app';
-const USER_COOKIE = 'assistant_gh_user';
+const APP_COOKIE = 'vera_gh_app';
+const USER_COOKIE = 'vera_gh_user';
 /** Where the person started a sign-in: a hint for a callback that failed (the service says it for one that worked). Not a secret. */
-const WHERE_COOKIE = 'assistant_gh_user_to';
+const WHERE_COOKIE = 'vera_gh_user_to';
 /** Where a person may be sent back to: their own Connections page, or the administrator's Connections area in Settings. */
 const RETURNS = ['connections', 'settings'];
 /** What an earlier version of the page asked for, and the service may still hold in a flow that began before the update: the Repositories area is now the administrator's Connections area, and the Account tab's GitHub is now the person's Connections page. */

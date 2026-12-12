@@ -35,7 +35,7 @@ describe('TenantDispatchClient: every call carries its own user', () => {
       ...originalEnv,
       DISPATCH_API_KEY: 'bearer',
       DISPATCH_HEAD_URL: 'http://dispatch.test/head',
-      ASSISTANT_IDENTITY_KEY: KEY,
+      VERA_IDENTITY_KEY: KEY,
     };
     calls = [];
     global.fetch = jest.fn(async (url, init) => {
@@ -58,25 +58,25 @@ describe('TenantDispatchClient: every call carries its own user', () => {
     await runOutput(bob, 'LOR-1');
     const tools = calls.filter((c) => c.body.method === 'tools/call');
     expect(tools).toHaveLength(2);
-    expect(claimsOf(tools[0].headers['x-assistant-identity'])).toMatchObject({
+    expect(claimsOf(tools[0].headers['x-vera-identity'])).toMatchObject({
       uid: 'user-ada',
       email: 'ada@example.com',
       aud: 'dispatch',
     });
-    expect(claimsOf(tools[1].headers['x-assistant-identity'])).toMatchObject({
+    expect(claimsOf(tools[1].headers['x-vera-identity'])).toMatchObject({
       uid: 'user-bob',
       aud: 'dispatch',
     });
     expect(calls.filter((c) => c.body.method === 'initialize')).toHaveLength(1);
     expect(tools[1].headers['mcp-session-id']).toBe('sess-1');
-    expect(calls.every((c) => c.headers['x-assistant-identity'])).toBe(true);
+    expect(calls.every((c) => c.headers['x-vera-identity'])).toBe(true);
   });
 
   it('fails closed: no key, or a session with no email, sends nothing', async () => {
     const { listRuns } = loadDispatch();
     await expect(listRuns(undefined)).rejects.toMatchObject({ unidentified: true });
     await expect(listRuns({ id: 'user-x' })).rejects.toMatchObject({ unidentified: true });
-    delete process.env.ASSISTANT_IDENTITY_KEY;
+    delete process.env.VERA_IDENTITY_KEY;
     await expect(listRuns(ada)).rejects.toMatchObject({ unidentified: true });
     expect(global.fetch).not.toHaveBeenCalled();
   });
@@ -97,7 +97,7 @@ describe('TenantDispatchClient: every call carries its own user', () => {
       return json(200, toolResult([{ identifier: 'LOR-1' }]));
     });
     await expect(listRuns(ada)).resolves.toEqual([{ identifier: 'LOR-1' }]);
-    expect(calls.every((c) => c.headers['x-assistant-identity'])).toBe(true);
+    expect(calls.every((c) => c.headers['x-vera-identity'])).toBe(true);
     expect(calls.filter((c) => c.body.method === 'initialize')).toHaveLength(2);
   });
 
@@ -123,9 +123,9 @@ describe('TenantDispatchClient: every call carries its own user', () => {
     const tool = seen.find((c) => c.body.method === 'tools/call');
     expect(tool.url).toBe('http://dispatch.test/handoff/work-reg');
     expect(tool.headers.authorization).toBe('Bearer bearer');
-    expect(tool.headers['x-assistant-machine']).toBe('ada-laptop');
+    expect(tool.headers['x-vera-machine']).toBe('ada-laptop');
     expect(tool.headers['mcp-session-id']).toBe('sess-9');
-    expect(claimsOf(tool.headers['x-assistant-identity'])).toMatchObject({
+    expect(claimsOf(tool.headers['x-vera-identity'])).toMatchObject({
       uid: 'user-ada',
       email: 'ada@example.com',
       aud: 'dispatch',
@@ -160,7 +160,7 @@ describe('TenantDispatchClient: every call carries its own user', () => {
     await listRuns(ada);
     const lists = calls.filter((c) => c.body.params?.name === 'head_list_runs');
     expect(lists).toHaveLength(1);
-    expect(lists[0].headers['x-assistant-machine']).toBeUndefined();
+    expect(lists[0].headers['x-vera-machine']).toBeUndefined();
   });
 });
 
@@ -171,7 +171,7 @@ describe('TenantEscalationClient: every call carries its own user', () => {
       ...originalEnv,
       BROWSER_GATE_KEY: 'gate-key',
       BROWSER_GATE_URL: 'http://esc.test/browser-gate',
-      ASSISTANT_IDENTITY_KEY: KEY,
+      VERA_IDENTITY_KEY: KEY,
     };
     sent = [];
     global.fetch = jest.fn(async (url, init) => {
@@ -199,12 +199,12 @@ describe('TenantEscalationClient: every call carries its own user', () => {
     await gateLink(bob, { identifier: 'LOR-2', gateId: 'g2' });
     expect(sent[0].url).toBe('http://esc.test/head/gate');
     expect(sent[0].headers['x-browser-gate-key']).toBe('gate-key');
-    expect(claimsOf(sent[0].headers['x-assistant-identity'])).toMatchObject({
+    expect(claimsOf(sent[0].headers['x-vera-identity'])).toMatchObject({
       uid: 'user-ada',
       aud: 'escalation',
     });
     expect(sent[1].url).toBe('http://esc.test/head/gate/link');
-    expect(claimsOf(sent[1].headers['x-assistant-identity'])).toMatchObject({
+    expect(claimsOf(sent[1].headers['x-vera-identity'])).toMatchObject({
       uid: 'user-bob',
       aud: 'escalation',
     });

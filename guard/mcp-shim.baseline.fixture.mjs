@@ -7,7 +7,7 @@
 // LOR-240, the half that was missing: the gate in the actual call path.
 //
 // `escalation/browser-gate.mjs` was a correct, tested gate that nothing called. The browser
-// tools reach the assistant as an MCP server, so a control that depends on the model choosing
+// tools reach Vera as an MCP server, so a control that depends on the model choosing
 // to call `guardAction` first is exactly the prompt-only gate that is not a gate: the same
 // model that should ask for confirmation is the one clicking the button.
 //
@@ -87,7 +87,7 @@ const RETRY_DELAY_MS = Number(process.env.BROWSER_RETRY_DELAY_MS ?? 400);
 
 // Anything that can change the page, the account behind it, or a file on disk. The reads
 // (`take_snapshot`, `take_screenshot`, `list_pages`, the console and network tools) are absent
-// on purpose: they are the assistant's eyes, and gating them would make it useless while
+// on purpose: they are Vera's eyes, and gating them would make it useless while
 // protecting nothing.
 const MUTATING = new Set([
   "click", "drag", "fill", "fill_form", "type_text", "press_key",

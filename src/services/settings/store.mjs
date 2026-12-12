@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 
 export const STORE_PATHS = ["tenant.yaml", "prompts", "legal", "brand"];
-const SERVICE = { name: "Assistant Settings", email: "settings@assistant.invalid" };
+const SERVICE = { name: "Vera Settings", email: "settings@vera.invalid" };
 const HASH = /^[0-9a-f]{7,40}$/;
 
 export class StoreError extends Error {
@@ -135,7 +135,7 @@ export function openStore({ tenantDir, git = "git" }) {
   async function snapshot({ when, subject = "Changes made outside Settings", author = "Edited by hand" } = {}) {
     const paths = await dirty();
     if (paths.length === 0) return null;
-    return commit({ paths, author: { name: author, email: "operator@assistant.invalid" }, subject, body: paths.map((p) => `- ${p}`).join("\n"), trailers: { Kind: "snapshot" }, when });
+    return commit({ paths, author: { name: author, email: "operator@vera.invalid" }, subject, body: paths.map((p) => `- ${p}`).join("\n"), trailers: { Kind: "snapshot" }, when });
   }
 
   const TRAILER = /^Settings-([A-Za-z-]+): (.*)$/;

@@ -15,7 +15,7 @@ async function start(t) {
     settings: s.settings,
     bearer: () => KEY,
     identify: (headers) => {
-      const who = IDENTITIES[headers["x-assistant-identity"]];
+      const who = IDENTITIES[headers["x-vera-identity"]];
       return who ? { ok: true, caller: who } : { ok: false, status: 401, reason: "the request names nobody" };
     },
   });
@@ -26,7 +26,7 @@ async function start(t) {
   });
   const base = `http://127.0.0.1:${server.address().port}`;
   return async (path, { as = "sam", headers = {} } = {}) => {
-    const res = await fetch(base + path, { headers: { authorization: `Bearer ${KEY}`, "x-assistant-identity": as, ...headers } });
+    const res = await fetch(base + path, { headers: { authorization: `Bearer ${KEY}`, "x-vera-identity": as, ...headers } });
     return { status: res.status, json: await res.json().catch(() => null) };
   };
 }

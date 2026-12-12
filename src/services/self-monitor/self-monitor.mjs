@@ -1,8 +1,8 @@
-// `assistant self-monitor --tenant <id> [--compose <path>] [--json]` (LOR-783): one pass of the installation's own check. The compose service runs it every minute.
+// `veractl self-monitor --tenant <id> [--compose <path>] [--json]` (LOR-783): one pass of the installation's own check. The compose service runs it every minute.
 //
-// What it checks is what `assistant doctor` checks on the compose profile, as the same functions: every container the tenant's features enable is running and not
+// What it checks is what `veractl doctor` checks on the compose profile, as the same functions: every container the tenant's features enable is running and not
 // unhealthy (`judgeComposeServices`), the way in answers (`checkIngress`), and the connectors that declare a healthcheck answer a real call (`checkServer`, which
-// is the check that sees a key that expired). The containers come from the daemon through a read-only guard's socket (`ASSISTANT_DOCKER_SOCKET`,
+// is the check that sees a key that expired). The containers come from the daemon through a read-only guard's socket (`VERA_DOCKER_SOCKET`,
 // `docker-guard.mjs` `monitor` mode) in a container, and from `docker compose ps` on a host.
 //
 // What it does with it. A check that FAILS TWICE IN A ROW is broken: the owner is pushed once, in the check's own words. A broken check that PASSES TWICE IN A ROW is
@@ -13,7 +13,7 @@
 // The push is the one the budget guard uses (`pushToEveryDevice`, `src/services/dispatch/librechat-say.mjs`): to every device of the owner, a path of the head that opens the
 // Features area of Settings, where the last result is shown. It never goes through the chat: the head is one of the things that may be down.
 //
-// What it leaves: `<state>/self-monitor/state.json` (`ASSISTANT_SELF_MONITOR_DIR`), the debounce counters and the last result of every check, which the Settings service reads
+// What it leaves: `<state>/self-monitor/state.json` (`VERA_SELF_MONITOR_DIR`), the debounce counters and the last result of every check, which the Settings service reads
 // (`src/services/settings/health.mjs`).
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -207,12 +207,12 @@ export async function runSelfMonitor({ repoRoot, tenant: tenantId, compose: comp
   const log = deps.log ?? ((line) => console.error(`[self-monitor] ${line}`));
   const clientsDir = installClientsDir(env);
   const where = { repoRoot, tenantDir, clientsDir, installEnv: installEnvFile(env) };
-  const dir = deps.stateDir ?? env.ASSISTANT_SELF_MONITOR_DIR ?? join(defaultOutDir(tenant.id), "self-monitor");
+  const dir = deps.stateDir ?? env.VERA_SELF_MONITOR_DIR ?? join(defaultOutDir(tenant.id), "self-monitor");
   const at = deps.now ?? new Date();
   const now = at.toISOString();
 
-  const socket = env.ASSISTANT_DOCKER_SOCKET;
-  const ps = deps.ps ?? (socket ? () => guardedPs({ socket, project: env.ASSISTANT_COMPOSE_PROJECT || "librechat" }) : async () => defaultPs({ compose, outDir: defaultOutDir(tenant.id) }));
+  const socket = env.VERA_DOCKER_SOCKET;
+  const ps = deps.ps ?? (socket ? () => guardedPs({ socket, project: env.VERA_COMPOSE_PROJECT || "librechat" }) : async () => defaultPs({ compose, outDir: defaultOutDir(tenant.id) }));
   const ingress = deps.ingress ?? (() => checkIngress(tenant, { publicFn: checkTunnel }));
   const server = deps.server ?? ((entry) => checkServer({ server: entry, tenant, clientsDir, compose, checkEnvVarFn: () => ({ present: true }) }));
 

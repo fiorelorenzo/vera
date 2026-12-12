@@ -2,10 +2,10 @@
 
 /** The two environment variables an install reads a private registry's login from. Throws naming the variable that is missing, never a value. */
 export function registryCredentials(env) {
-  for (const name of ["ASSISTANT_REGISTRY_USER", "ASSISTANT_REGISTRY_TOKEN"]) {
+  for (const name of ["VERA_REGISTRY_USER", "VERA_REGISTRY_TOKEN"]) {
     if (!env[name]) throw new Error(`${name} is not set: the proof installs from a private registry with the login a person gives install.sh`);
   }
-  return { user: env.ASSISTANT_REGISTRY_USER, token: env.ASSISTANT_REGISTRY_TOKEN };
+  return { user: env.VERA_REGISTRY_USER, token: env.VERA_REGISTRY_TOKEN };
 }
 
 /** `ghcr.io/owner` for a prefix that may carry a scheme or a trailing slash; the host is what `docker login` is given. */

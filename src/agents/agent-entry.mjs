@@ -29,7 +29,7 @@ const getDirect = (url) =>
   });
 
 /**
- * The environment the agent is started with when the run has an egress proxy (`egress-proxy.mjs`, `ASSISTANT_EGRESS_PROXY`): the proxy for HTTP and HTTPS under both spellings, and, when the proxy ends TLS for any
+ * The environment the agent is started with when the run has an egress proxy (`egress-proxy.mjs`, `VERA_EGRESS_PROXY`): the proxy for HTTP and HTTPS under both spellings, and, when the proxy ends TLS for any
  * host of the run's injected keys, its authority's certificate (`GET /ca.pem`, a public certificate) in the three places tools look: `NODE_EXTRA_CA_CERTS` adds it to Node's and Bun's own, and a bundle of the system's
  * certificates plus it, for the tools that read one file (`SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `REQUESTS_CA_BUNDLE`, `GIT_SSL_CAINFO`, `AWS_CA_BUNDLE`). The authority is permitted for those hosts alone (name constraint), so what is
  * trusted here is trusted for nothing else. Waits for the proxy to answer: it is starting beside this container. Rejects when it never does: an agent with no way out is told so, not started.

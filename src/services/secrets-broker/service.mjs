@@ -3,11 +3,11 @@
 // (`leases.mjs`, `http.mjs`). It runs where the Settings service runs (`features.settings`), holds the vault key and the credentials read-only, and writes only its own directory.
 //
 // Environment (install.env is read first, as for every entry point):
-//   ASSISTANT_TENANT_DIR / ASSISTANT_TENANT   which tenant it serves (required)
-//   ASSISTANT_CLIENTS_DIR                      where the credentials live (the sealed files of the keys, the credentials they point at)
-//   ASSISTANT_VAULT_KEY_FILE                   the vault's key (and, beside it, `vault-keys/`, the retired ones)
-//   ASSISTANT_STATE_DIR                        `<it>/broker` holds the ledger of leases and the audit chain
-//   BROKER_KEY_FILE                            the service key callers present (default `<ASSISTANT_STATE_DIR>/broker.key`)
+//   VERA_TENANT_DIR / VERA_TENANT   which tenant it serves (required)
+//   VERA_CLIENTS_DIR                      where the credentials live (the sealed files of the keys, the credentials they point at)
+//   VERA_VAULT_KEY_FILE                   the vault's key (and, beside it, `vault-keys/`, the retired ones)
+//   VERA_STATE_DIR                        `<it>/broker` holds the ledger of leases and the audit chain
+//   BROKER_KEY_FILE                            the service key callers present (default `<VERA_STATE_DIR>/broker.key`)
 //   BROKER_HOST, BROKER_PORT                   where to listen (default 127.0.0.1 and 8336); a host that is not loopback also needs BROKER_ALLOW_NON_LOOPBACK=1
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -55,7 +55,7 @@ async function main() {
   const log = (event) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
   const tenantDir = servedTenantDir();
   const id = servedTenantId();
-  const stateRoot = process.env.ASSISTANT_STATE_DIR ?? defaultStateDir(id);
+  const stateRoot = process.env.VERA_STATE_DIR ?? defaultStateDir(id);
   const host = process.env.BROKER_HOST ?? "127.0.0.1";
   if (!["127.0.0.1", "::1", "localhost"].includes(host) && process.env.BROKER_ALLOW_NON_LOOPBACK !== "1") {
     log({ level: "error", msg: `refusing to listen on ${host}: the broker is for the host's own services` });
@@ -63,7 +63,7 @@ async function main() {
   }
   const keyFile = brokerKeyPathFor();
   if (!keyFile || readBrokerKey(keyFile) === null) {
-    log({ level: "error", msg: "the broker's key is missing: `assistant render` makes it", file: keyFile });
+    log({ level: "error", msg: "the broker's key is missing: `veractl render` makes it", file: keyFile });
     process.exit(1);
   }
   const broker = openBroker({ tenantDir, stateDir: join(stateRoot, "broker") });

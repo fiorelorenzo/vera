@@ -20,7 +20,7 @@ async function start(t, options = {}, extra = {}) {
     bearer: () => KEY,
     // Stands in for the signed identity of src/secrets/identity.mjs: the header names who, or the request is refused.
     identify: (headers) => {
-      const who = IDENTITIES[headers["x-assistant-identity"]];
+      const who = IDENTITIES[headers["x-vera-identity"]];
       return who ? { ok: true, caller: who } : { ok: false, status: 401, reason: "the request names nobody" };
     },
     log: (line) => logs.push(line),
@@ -34,7 +34,7 @@ async function start(t, options = {}, extra = {}) {
   const call = async (path, { method = "GET", body, bearer = KEY, identity = "admin-token", headers = {}, raw } = {}) => {
     const res = await fetch(base + path, {
       method,
-      headers: { ...(bearer ? { authorization: `Bearer ${bearer}` } : {}), ...(identity ? { "x-assistant-identity": identity } : {}), ...(body !== undefined || raw !== undefined ? { "content-type": "application/json" } : {}), ...headers },
+      headers: { ...(bearer ? { authorization: `Bearer ${bearer}` } : {}), ...(identity ? { "x-vera-identity": identity } : {}), ...(body !== undefined || raw !== undefined ? { "content-type": "application/json" } : {}), ...headers },
       body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
     });
     const text = await res.text();
@@ -116,7 +116,7 @@ test("credentials over HTTP: set, listed as set, deleted with their entry; the v
   // Still used by a connector: refused, the value stays.
   const del = await call("/v1/credentials/LINEAR_STUDIO_API_KEY", { method: "DELETE" });
   assert.equal(del.status, 422);
-  assert.ok(readFileSync(join(s.clients, "homebase", "linear-studio.pat"), "utf8").startsWith("assistant-vault:v2:"));
+  assert.ok(readFileSync(join(s.clients, "homebase", "linear-studio.pat"), "utf8").startsWith("vera-vault:v2:"));
 });
 
 test("an unexpected error is not shown to the caller", async (t) => {
@@ -134,7 +134,7 @@ test("the schema and the history of a reader-only account are readable, a write 
   const { call } = await start(t);
   const schema = await call("/v1/schema");
   assert.equal(schema.status, 200);
-  assert.equal(schema.json.properties.features.properties.watch["x-assistant"].editable, true);
+  assert.equal(schema.json.properties.features.properties.watch["x-vera"].editable, true);
 });
 
 test("the text of a prompt can be read, and nothing else", async (t) => {

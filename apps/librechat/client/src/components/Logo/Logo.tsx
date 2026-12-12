@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
+ * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The one component that draws a connector's or a site's logo (LOR-785), wherever one is listed or managed: the Connectors and Browsers
  * areas of Settings, a voice's connectors, the browser panel's tabs and history, and the setup wizards when they land. It is decoration
