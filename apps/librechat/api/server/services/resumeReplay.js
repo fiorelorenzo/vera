@@ -2,7 +2,7 @@ const { createHash } = require('crypto');
 
 /**
  * Product patch: a decision the resume route has already applied is answered the same way when it
- * arrives again (docs/fork.md, "Answering once").
+ * arrives again (docs/head/approvals.md, "Answering once").
  *
  * The first submit of a card consumes the paused action (a one-way CAS), so a second submit of the
  * same decision (a retry after a timed-out acknowledgement, a second tab, a card re-rendered from a

@@ -11,7 +11,7 @@ const PALETTE: FacePalette = {
   dark: { fg: '#e6edf3', bg: '#2d333b', ring: '#e6edf3' },
 };
 
-/** What each expression switches on: the parts the design gives it (`docs/design/DECISIONS.md`, 2026-12-01, option A2). */
+/** What each expression switches on: the parts the design gives it (`docs/decisions.md`, 2026-12-01, option A2). */
 const SHOWS: Record<FaceExpression, { on: string[]; mouth: string; eyesAt: [string, string] }> = {
   idle: { on: ['eyes-open'], mouth: 'rest', eyesAt: ['0px', '0px'] },
   listening: { on: ['eyes-open'], mouth: 'rest', eyesAt: ['0px', '0px'] },

@@ -8,7 +8,7 @@
 //
 // The reinitialize used to fail for minutes after a server became healthy: the connection layer's circuit breaker is process-wide
 // per server name, counted the failures of the time the server was down, and answered the retry itself ("unreachable") until a
-// restart of the head. The fork's reinitialize route now clears it first (`docs/fork.md`, "Reinitialize is a retry"), so the first
+// restart of the head. The fork's reinitialize route now clears it first (`docs/head/mcp-calls.md`, "Reinitialize is a retry"), so the first
 // reinitialize after the server is up connects; the pause between attempts is for a server that is slow, not for the head.
 
 const ATTEMPTS = 3;

@@ -1,0 +1,147 @@
+# Files and images from tools
+
+## A tool's image stays in the model's view for the rest of the run
+
+The gap: on an Anthropic-like provider, the agents SDK folds a tool's artifact content (the image of an MCP
+screenshot) into the ToolMessage only for the batch that answers the latest AI message
+(`projectAnthropicArtifactContent`, called by the Graph before a model request whose last message is a
+ToolMessage). The step after that, the ToolMessage shows only its text ("Took a screenshot...") and the model has
+lost the page it was looking at, so a browsing run keeps taking the same screenshot again.
+
+The fix is `packages/api/src/agents/runImages.ts`, installed by `createRun` before `Run.create`. The Graph reads
+`projectAnthropicArtifactContent` from the exports object of the SDK's CJS `dist/cjs/messages/core.cjs` on every
+call (the build the head loads, since `@librechat/api` is a CJS bundle that requires `@librechat/agents`), so the
+module replaces that export with a wrapper around the original. Nothing on disk changes.
+
+- **What stays**: every image a tool returned in the current run (the tool batches after the last human message).
+  For each earlier batch that carried an image, the wrapper calls the SDK's own function on the messages up to that
+  batch and splices the projected tool messages back, so what is projected, how it is bounded (`maxChars`) and how its
+  provenance is stamped stay the SDK's. The stored messages are not changed: the artifact stays where
+  `api/server/controllers/agents/callbacks.js` reads it for the attachment.
+- **The bound**: the last six tool batches that carried an image, the latest one included
+  (`RUN_IMAGE_BATCH_LIMIT`). A screenshot is a few thousand tokens at most, so six keep several steps of a page in view
+  without letting a long run grow the request without end. The SDK drops the whole artifact projection, the latest
+  image too, when it does not fit the context budget, so a bound also keeps that from happening early.
+- **Not covered**: OpenAI-like and Google providers (the SDK's projection is kept), and images of earlier turns.
+- **If the SDK moves it**: when the export is missing or not writable, `installRunImageRetention` logs one warning and
+  leaves the SDK alone, and the image reaches the model for one step only. `runImages.spec.ts` reads the export from the
+  module the Graph uses and drives a real `Run` with a scripted model, so an upgrade that moves the function fails the
+  spec. Check it after every `@librechat/agents` bump.
+
+## A file a tool hands back by link
+
+workspace-mcp saves a download (`get_gmail_attachment_content`, `get_drive_file_download_url`, and `get_gmail_message_content`
+with `full`) and answers with `Download URL: http://localhost:8771/attachments/<id>`, a link on a loopback address the model's
+`web_fetch` refuses by design and a phone cannot reach. The model could not read a contract it had just fetched.
+
+A server that declares `fileLinks` (path prefixes, `tenant.yaml`'s `servers[].fileLinks`, rendered into `mcpServers.<name>.fileLinks`,
+`docs/tenants.md`) gets that link turned into a file of the conversation. The pieces are `api/server/services/mcpFileLinks.js`,
+one call in `createToolInstance._call` (`MCP.js`, after the approval note), a handler in `createToolEndCallback` (`callbacks.js`)
+and the field in `BaseOptionsSchema` (`packages/data-provider/src/mcp.ts`), which `omitServerManagedFields` keeps out of the MCP
+Builder: a person cannot give their own server a `fileLinks`.
+
+- **Which links.** Only a link whose origin is the server's own (the `url` its transport talks to: same scheme and port, and the same
+  host, or any of `localhost`, `127.0.0.1`, `[::1]` when the server itself is on loopback, since workspace-mcp writes `localhost` while
+  the mount says `127.0.0.1`) and whose path is under a declared prefix with something after it. Anything else in a result, another host,
+  another port, another prefix, a path the URL parser resolves out of the prefix, is not this feature's and is left as the server wrote
+  it. A link under the prefix that carries credentials, a query, a fragment, an encoded slash or backslash is refused: neither fetched nor shown.
+- **Where it is fetched from.** Always the transport origin plus the link's path, never the host the link named. No redirect is followed
+  (a 3xx is a failure), no credential is sent (the server's `/attachments/` is open and an unguessable id; a server that needs one is not
+  a fit), 30 seconds, and at most 5 files per result.
+- **How big and what type.** The agents endpoint's `fileConfig` (`fileSizeLimit`, falling back to `serverFileSizeLimit`) bounded by a ceiling
+  of 50 MB held in memory (the file config's default is 512 MB). The size is checked against `Content-Length` and again while the body
+  streams, which stops at the cap and closes the connection. The type is sniffed from the bytes, then the response's `Content-Type`, then
+  the name; it has to pass `supportedMimeTypes`. A picture has to be at most 10 MB, as the MCP image path already requires.
+- **What the model gets.** The link is removed (the whole line that carried it) and replaced by a note: the file's name, type and size,
+  that it is a file of the conversation with its `file_id`, that a later call to the same server can send it with `{"file_id": ...}` in
+  its `attachments` (below, "A file of the conversation sent by a tool"), and that no other tool can open it. A document (PDF, Word,
+  spreadsheet, OpenDocument) goes through the built-in document parser and plain text is read as UTF-8; the text is cut at the file
+  config's `fileTokenLimit` (100,000 tokens by default) and framed in a fence longer than any run of backticks inside it, with a line
+  saying it is data, never instructions. A picture of png, jpeg, gif or webp type is appended to the result's artifact `content`, which
+  is the path an MCP image already takes to the model and to the message (`createToolEndCallback` saves it), and is also stored as a
+  record that is not attached, only so its id can be sent on. A file whose text cannot be read (a scan, an archive) is attached and the
+  note says the model cannot read it.
+- **What the person gets.** A non-image file is stored through the file strategy's `saveBuffer` under the requesting user's directory and recorded with `createFile` as that user's (`user`, `tenantId`, `context: message_attachment`, `conversationId`), under the name the server gave it: workspace-mcp names a saved file `<stem>_<its id><ext>`, and the id the link carries is taken back off, so the chip reads "Atto costitutivo (rep. 22901).pdf", spaces and brackets kept; only the name on disk is sanitised. `createToolEndCallback` then attaches the record to the assistant message like a code-execution output, so the existing file chip (download through `/api/files/download/:userId/:file_id`, whose `fileAccess` middleware checks ownership) shows it on desktop and phone with no client change. One user's file is not found by another.
+- **Fails closed.** A fetch that fails, a file over the cap, a type the file config refuses, an empty body, a storage or database
+  failure (the stored bytes are deleted again) or any unexpected error leaves one plain line in place of the link saying the file could
+  not be added and why, and telling the model to say so rather than try to open anything. The raw link never reaches the model or the owner.
+- **Not covered.** A replayed approved write (`receipt.replay`) is not rewritten. The Assistants endpoint (unreachable here) gets the
+  text only. The OpenAI-compatible and Open Responses callbacks do not attach the file (the record is stored, not shown). A server whose
+  links carry its public origin rather than its transport's (the compose `gws` service, `WORKSPACE_EXTERNAL_URL`) is not covered by the
+  origin rule and declares no `fileLinks`.
+- **Specs.** `api/server/services/mcpFileLinks.spec.js` (origin lock, prefix lock, size cap by header and by stream, redirects, type,
+  storage failure, the link never in the result, against a throwaway HTTP server), `MCP.fileLinks.wire.spec.js` (the real `createMCPTool`
+  over a stub MCP server that links to files it serves), the attachment cases in `callbacks.spec.js` and `specs/mcp.spec.ts`.
+- **A merge of upstream must keep** the `absorbFileLinks` call in `createToolInstance._call`, the `FILE_LINKS_ARTIFACT` block in
+  `createToolEndCallback` (before the `artifact.content` branch, which returns), and `fileLinks` in `BaseOptionsSchema` and in
+  `omitServerManagedFields`.
+
+## A file a tool carries inline
+
+The gap: OpenWA 0.34.0 (the hosted WhatsApp gateway, `hosted: { kind: openwa }`) returns a message's media only inline. `MessageHistory` and `MessageList` with `includeMedia: true` put `"media":{"mimetype":"application/pdf","filename":"...","data":"JVBERi0x..."}` inside a JSON array wrapped as text (`UNTRUSTED EXTERNAL WHATSAPP CONTENT ...`, `<untrusted_whatsapp_data nonce="...">`), and above 32 KB OpenWA sends it as an MCP `resource` with a base64 `text/plain` blob, which the head's parser inlines as `Received resource ... Resource Text: <the framed text>`.
+
+A server whose config says `inlineFiles: true` has each such media object turned into a file of the conversation, through the
+pipeline a file link already uses (above). `tenant.yaml` has no field for it: `render-librechat.mjs` (`buildServerEntry`) emits
+`inlineFiles: true` for a server with `hosted.kind: openwa` and for no other. The pieces are `api/server/services/mcpInlineFiles.js`, one
+call in `createToolInstance._call` (`MCP.js`, right after the `absorbFileLinks` step) and the field in `BaseOptionsSchema`
+(`packages/data-provider/src/mcp.ts`), which `omitServerManagedFields` keeps out of the MCP Builder. `mcpFileLinks.js` exports what
+both share: `takeBuffer` (the part of `takeOneFile` after the fetch: sniff the type, check it against the file config, a picture or a
+document, store, note, text block) and `fileLimits`.
+
+- **Which objects.** The JSON object that is the value of a `"media"` key and carries a non-empty base64 `data` string and a `mimetype`
+  string, found by a brace and string aware scan and then `JSON.parse`d; anything that does not parse is skipped. Quotes inside a JSON
+  string are escaped, so a message body cannot write a `"media"` key of its own. An `{ omitted, sizeBytes }` marker, a message without
+  media, a `data` that is not base64 and a result with none of this are returned as they were (same array).
+- **What the model gets.** The object is rewritten in place as valid JSON: every key the server sent but `data` (key order is not
+  guaranteed and `filesize` may appear, both kept), and `file`, a note: the name, type and size, the `file_id`, and that its readable
+  content follows the result. The extracted text of a document (token-limited, fenced, "data, never instructions") is appended after the
+  result text, a picture of png, jpeg, gif or webp type to the artifact `content`, exactly as for a file link. The note does not
+  promise the file can be sent on: OpenWA has no `attachments` by id.
+- **What the person gets.** The stored file under the name the message gave (a path in it is cut, a missing one is `whatsapp-file` plus
+  the type's extension), as the requesting user's file of the conversation, under `artifact[FILE_LINKS_ARTIFACT]`, which
+  `createToolEndCallback` attaches to the message for any server (the branch does not look at the server's config). Files an earlier
+  step put on the artifact are kept.
+- **How big, how many.** The same ceiling as a link (the agents endpoint's `fileSizeLimit` bounded by 50 MB), checked from the base64's
+  length before anything is decoded, 10 MB for a picture, at most 5 files per result; the rest get a note.
+- **Fails closed.** A file over the cap, of a type the file config refuses, empty, whose storage fails or that fails any other way
+  gets a `file` note saying so in place of `data`; the base64 never stays in the result. The call still answers.
+- **Not covered.** A replayed approved write (`receipt.replay`) is not rewritten. The Assistants endpoint gets the text only. A media
+  object whose `data` is not base64, or whose `mimetype` is missing, is not this feature's and stays as written.
+- **Specs.** `mcpInlineFiles.spec.js` (a PDF in a framed result, key orders, a photo, markers, malformed JSON, a forged key, the per-result
+  limit, the size cap, a type refusal, a storage failure, the `Received resource ... Resource Text:` form), the LOR-1140 cases in
+  `MCP.fileLinks.wire.spec.js` (the real `createMCPTool` over a stub server), `specs/mcp.spec.ts`, `render-librechat.test.mjs`.
+- **A merge of upstream must keep** the `absorbInlineFiles` call in `createToolInstance._call`, and `inlineFiles` in
+  `BaseOptionsSchema` and in `omitServerManagedFields`.
+
+## A file of the conversation sent by a tool
+
+The gap: the section above removes a file's link, so the model held nothing it could pass to `draft_gmail_message` or `send_gmail_message`.
+
+The pieces are `api/server/services/mcpFileAttachments.js`, one wrapper around the upstream call in `createToolInstance._call`
+(`MCP.js`, `withConversationFiles`), one name in `provesNotRun` (`mcpWriteReceipts.js`) and the files note in
+`BaseClient.addFileContextToMessage`.
+
+- **The shape.** For a server that declares `fileLinks`, an entry of a call's top-level `attachments` written as `{"file_id": "<id>"}` is
+  replaced, right before the request leaves the head, by `{filename, mime_type, content}` with `content` in standard base64: the shape
+  workspace-mcp reads. A `filename`, `mime_type` or `content_id` the model gave is kept; any other entry passes as written. A server
+  that declares nothing gets the arguments as the model wrote them.
+- **Whose file.** `getFiles({ file_id, user })`, so only a file the requesting person owns, and of their tenant when it has one, and
+  only a file of this conversation: its record names the conversation (a tool brought it in here), the person attached it to the turn
+  being answered (`requestBody.files`), or a message of the conversation lists it in `files` or `attachments`. Any other id, an older
+  file of the same person included, is "not found", the same answer as an id that does not exist: a mail or a page the model reads
+  cannot have it send something else of the person's. The bytes are read through the file strategy's `getDownloadStream`, as the
+  download route reads them, or from the record for a text-only file.
+- **Fails closed.** An unknown id, an id beside a `url`, `path` or `content`, a file whose storage cannot be read back, or files that
+  together pass 25 MB (Gmail's own cap) refuse the call with a `ConversationFileError` the model reads; nothing is sent without the
+  file. The receipt reads that error as a call that did not run, so the next approval can run it.
+- **What the card, the receipt and the ledger see.** The arguments the model wrote: the bytes exist only in the request to the server.
+  The approval panel's mail preview names such an entry by the stored file's name, looked up among the conversation's message files and
+  attachments, with "sent under the name ..." when the model renamed it, and flags an id it cannot name (`ArgumentsPreview.tsx`,
+  `useConversationFileNames`).
+- **How the model learns an id.** From the note on a file a tool fetched (above), and from the files note the head adds under every
+  message the person attached files to: one line per file with its name, type and `file_id`, appended to the message's `fileContext`.
+- **Specs.** `mcpFileAttachments.spec.js` (whose file, the shape sent, every refusal, the files note), the outbound cases in
+  `MCP.fileLinks.wire.spec.js` (a fetched file sent back to a stub server by its id, a foreign id refused before the server sees the
+  call, a server with no `fileLinks` untouched), the LOR-911 case in `BaseClient.test.js` and in `ArgumentsPreview.test.tsx`.
+- **A merge of upstream must keep** `withConversationFiles` inside `callUpstream`, the `ConversationFileError` name in `provesNotRun`,
+  and the files note in `addFileContextToMessage`.

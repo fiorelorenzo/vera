@@ -1,5 +1,5 @@
 /**
- * What the Machines tab draws and how it reads a machine (LOR-922). The shapes are the head's own (`GET /api/machines`, `docs/fork.md`,
+ * What the Machines tab draws and how it reads a machine (LOR-922). The shapes are the head's own (`GET /api/machines`, `docs/head/machines.md`,
  * "Machines: pairing and the relay"); the state a row shows is worked out here from them, never sent by the head.
  */
 

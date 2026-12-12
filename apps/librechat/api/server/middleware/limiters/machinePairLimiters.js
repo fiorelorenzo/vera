@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md ("Machines: pairing and the relay", LOR-922).
+ * TENANT-ONLY. Never goes upstream: see docs/head/machines.md ("Machines: pairing and the relay", LOR-922).
  *
  * The two calls a machine makes before it has a key (ask to be connected with a ticket, poll for the answer) take no session, so each
  * is limited twice: by the address it comes from, and by the secret it carries (the ticket, the poll token), so one address cannot

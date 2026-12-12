@@ -283,7 +283,7 @@ jobs:
 
   # The fork's mock e2e suite (LOR-796): `apps/librechat/e2e/specs/mock`, the head booted in-process with a fake model, a throwaway in-memory Mongo and the
   # suite's own fixture servers, driven by a real Chromium. The suite sets its agents up the way the head does (a voice, not the Agent Builder, which the
-  # head's sidebar does not show) and decides an approval in the composer's review (`docs/fork.md`, LOR-581). It runs every spec, on a push to `main` and on a manual run.
+  # head's sidebar does not show) and decides an approval in the composer's review (`docs/head/approvals.md`, LOR-581). It runs every spec, on a push to `main` and on a manual run.
   # One stack runs one spec at a time, so the suite is split in `E2E_SHARDS` parts with Playwright's own `--shard`, each on a VM of its own with its own stack: the ports below are
   # the same in every shard because no two shards share a machine. `CI` is set by the runner, which gives the suite its two retries and `forbidOnly`. The wrapper
   # (`deploy/fork/e2e-run.mjs`, LOR-909, LOR-809) takes down every process the suite started when the job is cancelled, times out or the suite ends, and ends the suite shortly after

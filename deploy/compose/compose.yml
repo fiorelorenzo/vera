@@ -28,7 +28,7 @@
 # frontend build peaked well inside it (33s outside the container on 96 cores). The previous
 # note here said the box had no memory to spare for it, which the build disproved.
 #
-#   see docs/fork.md "Building the image" for the build command (deploy/fork/base-image.mjs) and tag scheme
+#   see docs/head/approvals.md "Building the image" for the build command (deploy/fork/base-image.mjs) and tag scheme
 #
 # `network_mode: host` is still the load-bearing choice, for a reason that survived the swap of
 # the brain. The subscription proxy listens on the host's loopback and a bridged container

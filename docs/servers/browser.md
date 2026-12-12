@@ -66,7 +66,7 @@ Both routes need the shared key described under "Accepted residual risk" below.
    (type `page`, `{ url, title }`, exactly as the shim reads them, so the call hash is the one `decide` will compute), runs
    the same classifier, and answers `allow` (not gated, or already approved once), `ask` (`reason` is one sentence in the
    tenant's language, plus `class` and `host`) or `deny` (the same call was declined in the last 30 minutes, or the request
-   is malformed). **It is idempotent per `toolUseId`, for the same call** (a stored ask is replayed only to a preflight with the same tool and arguments; any other call under that id is `deny`): the SDK runs the hooks again when it resumes the paused call, and the resume fails if the reason changed. **A question is put once (LOR-595).** An ask still unanswered replays the same bytes, with no second push and no second audit row. Once it is answered, the replay no longer asks: a yes still standing answers `allow` (the shim spends it, once), a yes already spent or lapsed answers `deny` ("already answered"), and a no keeps replaying its stored ask on purpose (the SDK serves the answer from its resume value, so no card is drawn, and a `deny` would drop the call from a parallel batch and make the SDK refuse its approved siblings). A second tool-use id for an action whose ask is still unanswered, in the same conversation, **and younger than 2 minutes** (`BROWSER_DEDUPE_MS`), is answered `deny` ("already waiting for an answer in the chat"): the same action under two ids shares one question, one push and one audit row. A pause holds its run, so a duplicate arrives within moments of the first; an unanswered ask older than that belongs to a run that was stopped, expired or died, and a new ask supersedes it (the old one is dropped) instead of being refused for the 6 hours the ask is remembered. A spent yes answers `deny` on purpose: the hooks of a paused batch all run again on resume before any call executes, so a spent yes is only met by a hook that runs after the call was executed (not checked against the SDK's batch replay on the live head: the route's order is pinned by `browser-gate-route.test.mjs`). Once the first is answered and spent, the same action asked anew is a new question. The fork's resume route is idempotent the same way (`docs/fork.md`, "Answering once"), so a repeated approve is not shown as "expired or already handled". The first ask stores `toolUseId -> { callHash, rules,
+   is malformed). **It is idempotent per `toolUseId`, for the same call** (a stored ask is replayed only to a preflight with the same tool and arguments; any other call under that id is `deny`): the SDK runs the hooks again when it resumes the paused call, and the resume fails if the reason changed. **A question is put once (LOR-595).** An ask still unanswered replays the same bytes, with no second push and no second audit row. Once it is answered, the replay no longer asks: a yes still standing answers `allow` (the shim spends it, once), a yes already spent or lapsed answers `deny` ("already answered"), and a no keeps replaying its stored ask on purpose (the SDK serves the answer from its resume value, so no card is drawn, and a `deny` would drop the call from a parallel batch and make the SDK refuse its approved siblings). A second tool-use id for an action whose ask is still unanswered, in the same conversation, **and younger than 2 minutes** (`BROWSER_DEDUPE_MS`), is answered `deny` ("already waiting for an answer in the chat"): the same action under two ids shares one question, one push and one audit row. A pause holds its run, so a duplicate arrives within moments of the first; an unanswered ask older than that belongs to a run that was stopped, expired or died, and a new ask supersedes it (the old one is dropped) instead of being refused for the 6 hours the ask is remembered. A spent yes answers `deny` on purpose: the hooks of a paused batch all run again on resume before any call executes, so a spent yes is only met by a hook that runs after the call was executed (not checked against the SDK's batch replay on the live head: the route's order is pinned by `browser-gate-route.test.mjs`). Once the first is answered and spent, the same action asked anew is a new question. The fork's resume route is idempotent the same way (`docs/head/approvals.md`, "Answering once"), so a repeated approve is not shown as "expired or already handled". The first ask stores `toolUseId -> { callHash, rules,
    conversationId, userId, ... }` in memory, writes one audit row and sends **one** Web Push through
    `pushToSubscribers` (the chat's own presence routing: a phone is held behind an active desktop, since the question is in the chat) with `{ from, text, conversationId, url: "/c/<conversationId>", tag: "browser-ask-<toolUseId>" }`; `text` names the action without
    a subject and the host ("Question, tap to answer in the chat: OK to click on dashboard.example.com?"), never a decision link; a screen handoff or a password request is the other kind of push and starts "Take over the screen" or names the password, and carries a link, so the two are not confusable on a lock screen. The service
@@ -295,12 +295,12 @@ route are gone.
   installed app on the path and nothing else. `deliver()` returns the tag and `server.mjs` keeps it in
   `postedGates`, because the tag is also how the notification is taken off the owner's other devices when
   the gate is answered or ends with its run: `gate-close.mjs` sends one close push per answered gate, once
-  (`closedAt`), from the answer itself and again from the poll (LOR-600, `docs/fork.md`, "Closing a
+  (`closedAt`), from the answer itself and again from the poll (LOR-600, `docs/head/notifications.md`, "Closing a
   notification once it is handled"). Zero recorded subscriptions or zero devices reached is a failed
   delivery: the gate shows in `/health` (`stuckGates`) after a minute and `veractl doctor` fails
   `escalation-gates`.
 - **The card.** The app opens on the question and the card reads it through the head's tenant route
-  (`GET /api/tenant/asks`, `docs/fork.md`), which calls the service's `/head/asks` with the key the head shares
+  (`GET /api/tenant/asks`, `docs/head/tasks.md`), which calls the service's `/head/asks` with the key the head shares
   with it and the signed identity of the signed-in person (`head-ask-route.mjs`). A gate is answered with an
   option by position (read back from the store, never from the browser) or, when it offered none, a line of
   text; the answer goes through `approval-decisions.mjs` (one synchronous claim per gate, shared with the task
@@ -884,7 +884,7 @@ see it and how to take a smaller one. A picture is never dropped on the way to t
 ### A picture of each page the agent changed (LOR-533)
 
 **Off by default. Switch it on per mount with `--page-frames` before the `--` (or `BROWSER_PAGE_FRAMES=1` in the shim's
-environment), after reading what it stores below.** The owner's choice of 2026-10-07 (option B, `docs/design/DECISIONS.md`): a turn in which Vera used its browser shows the page it is looking at, under the tool
+environment), after reading what it stores below.** The owner's choice of 2026-10-07 (option B, `docs/decisions.md`): a turn in which Vera used its browser shows the page it is looking at, under the tool
 call, without opening the handoff, which is an interactive screen and a phone notification rather than a glance.
 In a tenant's `tenant.yaml` it is one added line on each browser mount (`browser`, `browser-acme`, `browser-studio`; the owner's call of 2026-10-15, every profile, so each profile's browser card can show its picture):
 
@@ -912,7 +912,7 @@ to the model), keeps it **out of the model's context**, and adds exactly one tex
 browser server that does not route by page, LOR-599). The result is otherwise the browser server's own, byte for byte.
 The model sees no image and no image tokens; it sees one extra short line, and the card maps *its own call* to *its own
 frame* and its own tab, so an old message never shows a newer page (a "latest frame of the profile" route would) and a
-turn across several tabs keeps one picture per tab (`docs/fork.md`, "The browser card").
+turn across several tabs keeps one picture per tab (`docs/head/browser.md`, "The browser card").
 
 **The page is brought to the front first (LOR-599).** Measured 2026-10-15 on chrome-devtools-mcp 1.9.0 and Chrome 155:
 `Page.captureScreenshot` of a tab that is not the active one of its window is never answered, and the browser server holds its
@@ -980,7 +980,7 @@ shim's own behalf, no file, no line and no timer.
   frame it has the id of**: the id is 128 random bits and is given only in the result of the call it belongs to, so it is
   reachable by whoever can read that conversation. This head serves one person; a head with several unrelated people would
   need the frame bound to a conversation, which this does not do.
-- The card (`docs/fork.md`, "The browser card") fetches it with that session and holds it as a blob URL for as long as it is
+- The card (`docs/head/browser.md`, "The browser card") fetches it with that session and holds it as a blob URL for as long as it is
   on screen; nothing is cached by the browser (`no-store`).
 
 **Not covered, said plainly.**
@@ -1030,12 +1030,12 @@ tests refuse a body that is not a picture, a size over the cap, a directory of s
 
 **Off by default: `features.browserPanel` (needs `browser`, `escalation` and `dispatch`, and `auth.kind: email-only`, see "Who may see it" below).** The per-profile card in the chat only knows what
 a tool result said, so it is as old as the last call. With the flag on, the head shows the browser as it is now in a fixed,
-resizable panel on the right, in the right panel slot it shares with the tasks panel (`docs/fork.md`, "The right panel slot": a column
+resizable panel on the right, in the right panel slot it shares with the tasks panel (`docs/head/tasks.md`, "The right panel slot": a column
 only while the chat keeps at least 560 px beside it, a drawer over the chat's right edge on a narrower row, a bottom sheet under 768 px).
 The header's globe toggle, at the right end of the header, opens it, and carries a live dot and the number of open tabs only while the
 panel is open: the tabs need the panel's own stream. Closed, the toggle knows what the activity feed says (below) and no more: whether a profile runs, "In use" while the
 Vera drives one, amber "Needs you" for a browser question the panel was not brought forward for. Before the feed answers it says "Browser" and makes no status claim. The chat keeps one line per profile per turn that opens it. The layout is the sketch the owner chose
-(`docs/design/DECISIONS.md`, 2026-10-19; artifact `browser-panel`): a chip per profile of the tenant (all of them, in every
+(`docs/decisions.md`, 2026-10-19; artifact `browser-panel`): a chip per profile of the tenant (all of them, in every
 conversation, "spento" when its port does not answer; the profiles the Settings area made are chips too, by the name that was typed, see "Which profiles it lists"), the chosen profile's tabs with a thumbnail, title, address and a badge
 (`In primo piano`, `ferma`, `nascosta: <reason>`, cut to the card with its full words as a tooltip; an empty `about:blank` or new-tab page is "Scheda vuota", never "pagina riservata"; LOR-1160: its avatar, in the card, in the blank history step and in the phone strip, is a dashed page icon (`BlankTabIcon`, the size of the `xs` logo tile), never the letters of "Scheda vuota"), one large picture of the chosen tab that follows the page near live (a "Live" chip while a front frame is under 3 s old, else its age), the tabs as a wrapping grid of cards (LOR-1159: `repeat(auto-fill, minmax(8rem, 1fr))`, two columns at the default 440 px, more when the panel is wider, carried by the panel's own vertical scroll: no row that scrolls sideways), and that tab's navigation history as a
 list of steps with the current one marked and the forward ones in grey. The front-tab badge says only that the tab is in front,
@@ -1046,7 +1046,7 @@ the chat line names the profile as the panel does ("Il controllo del browser Mai
 "Handoff su `main` scaduto senza risposta; ... Chi lo aveva richiesto resta bloccato." A gated click's Yes and No stay in the chat as the approval card and
 also show in the panel, on the profile that asked; one answer resolves both.
 
-**The head opens and closes the panel by itself (LOR-982 to LOR-989, 2026-12-01; `docs/design/DECISIONS.md`, "The browser panel opens and closes by itself" and "How the browser panel opens and closes").**
+**The head opens and closes the panel by itself (LOR-982 to LOR-989, 2026-12-01; `docs/decisions.md`, "The browser panel opens and closes by itself" and "How the browser panel opens and closes").**
 *One activity state.* `client/src/hooks/Activity` derives, per conversation, what Vera is doing (idle, thinking, writing, using a tool with its
 connector, driving a browser with its profile, waiting for the person on an approval, a question or a handoff, running tasks, failed) from the newest
 message's tool calls, `isSubmitting`, the pending approval, the person's open questions, the conversation's runs and the activity feed. `reduceActivity` is a pure
@@ -1296,7 +1296,7 @@ caller is the head's machine relay, never a person's machine directly. Both a vo
 
 ### A coding agent on a connected machine asks for a handoff (LOR-946)
 
-A coding agent driving a profile through the raw door meets a login wall like any other agent, and has the same way out: `vera browser handoff <profile> "<reason>" [--page <url>] [--timeout-min N]` on the machine, `vera browser handoff --end <profile>` to close it. The command is the client of the head's machine relay (`/api/machines/remote/browser/<profile>/handoff`, `docs/fork.md`, "The person's browsers from a machine"), which asks dispatch's profile-scoped surface `/handoff/<profile>` (`request_handoff`, `end_handoff`) as the machine's person, so the handoff is the one every other asker opens:
+A coding agent driving a profile through the raw door meets a login wall like any other agent, and has the same way out: `vera browser handoff <profile> "<reason>" [--page <url>] [--timeout-min N]` on the machine, `vera browser handoff --end <profile>` to close it. The command is the client of the head's machine relay (`/api/machines/remote/browser/<profile>/handoff`, `docs/head/machines.md`, "The person's browsers from a machine"), which asks dispatch's profile-scoped surface `/handoff/<profile>` (`request_handoff`, `end_handoff`) as the machine's person, so the handoff is the one every other asker opens:
 
 - **Whose gate.** The relay signs the person's identity for audience `dispatch` and sends the dispatch bearer; dispatch creates the gate with that user id and it is not silent (only a handoff the person took from the panel is), so it is pushed to their devices and opens `/c/new?browser=<profile>&control=1`, there being no conversation.
 - **Who asked.** `x-vera-machine` names the machine, and only the `/handoff/<profile>` surface reads it (`src/services/dispatch/machine-handoff.mjs`; a value that is not a machine id is a 400). The record is `requestedBy: "machine:<id>"`: the chat's `end_handoff` cannot close it and a machine's `end_handoff` closes only what that machine opened. The screen route reports it as `heldBy: "machine"`, the owner's "I am done" answers its gate like an agent's, and the chat line when it ends says the agent resumes by itself. `timeoutMin` is the window of the handoff (default 20 minutes, up to 60), because the agent waits for it.

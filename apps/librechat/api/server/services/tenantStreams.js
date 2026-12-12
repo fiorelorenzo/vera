@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md ("Several users: the tenant routes and clients carry the signed-in user", the subscription streams bullet, LOR-963).
+ * TENANT-ONLY. Never goes upstream: see docs/head/notifications.md ("Several users: the tenant routes and clients carry the signed-in user", the subscription streams bullet, LOR-963).
  *
  * The long-lived subscription streams this head holds for open tabs: the inbox (`routes/tenant.js`), the live browser state
  * (`routes/tenantBrowser.js`), a run's log (`routes/tenantRuns.js`) and a subagent's activity (`convos.js` through

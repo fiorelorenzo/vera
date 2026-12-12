@@ -3,12 +3,12 @@
 // The shim (`mcp-shim.mjs`, switched on per mount by `--page-frames`) takes one screenshot after a page-changing
 // call, keeps it OUT of the model's context and adds one text line, `frame: <id> page: <n>` (the page the call acted on;
 // `frame: <id>` alone when the browser server does not route by page), to that call's result. The head serves the file
-// (a fork route, docs/fork.md "The browser card") and draws it under the call, in the tab it belongs to. This file is the
+// (a fork route, docs/head/browser.md "The browser card") and draws it under the call, in the tab it belongs to. This file is the
 // part that has no process in it: which calls get a frame, the line, the in-page read the guard uses to refuse a
 // bot challenge, and the store (a directory of short-lived, owner-only files, each with a small JSON record of the tab it
 // shows). It imports nothing from the repo, because it runs inside the LibreChat container beside the shim.
 //
-// What is stored is the privacy shape accepted on 2026-10-07 (docs/design/DECISIONS.md): a JPEG or PNG of a
+// What is stored is the privacy shape accepted on 2026-10-07 (docs/decisions.md): a JPEG or PNG of a
 // page, in one directory only this user can open, for `ttlMs`, at most `max` at a time (when it is over, a tab's older
 // pictures go before any tab's newest one), never in a git checkout. The record beside a picture holds the tab and the
 // site, never an address with a path.

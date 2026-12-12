@@ -70,7 +70,7 @@ mental models, config, a recall, an invalidate and its revert, a bank and its Me
 spend is the extraction against the real proxy; a stand-in that answers in the Anthropic shape stored a retained fact and a recall returned it. A fresh volume with `HINDSIGHT_ENABLE_CP=true` (what `memory.loopbackPorts` turns on)
 was healthy in 42 s with the control plane answering on 9999 (1.7 GB in use of the 3 GB the service may hold).
 
-Two archives, and every agent reaches them through the memory gate (LOR-638, `docs/design/design-memory-per-person.md`):
+Two archives, and every agent reaches them through the memory gate (LOR-638, `docs/decisions.md`):
 
 - **One archive per person.** Each person of an installation has one private bank (`bankFor` in `src/tenant/memory-bank.mjs`: the
   owner's is the memory server's `identity`, anyone else's `<identity>-<user key>`). Every agent that works for the person reads and
@@ -116,7 +116,7 @@ the real Hindsight key and no caller does. A caller is bound to one bank:
 - **The head** presents `MEMORY_GATE_KEY` (`src/services/memory-gate/gate-key.mjs`) as a bearer token. The bank is the one in the URL, which the
   head fills per signed-in person (`{{VERA_USER_BANK}}`), never from the browser or the model. The group server's mount sends its author in
   `X-Memory-Tags` (`by:{{VERA_USER_KEY}}`, the verified user's key, so an administrator sees who wrote each group memory). The voice that is
-  calling comes with each tool call as the head's own `_meta` (`vera/agentId`, set from the agent whose tool runs: a tool argument cannot reach it, `docs/fork.md`,
+  calling comes with each tool call as the head's own `_meta` (`vera/agentId`, set from the agent whose tool runs: a tool argument cannot reach it, `docs/head/mcp-calls.md`,
   "Which voice is calling a memory server"); the gate maps it to a voice (`agents.json`, the voice -> agent map the sync writes, mounted into the gate's container on the compose
   install) and adds that voice's tags (`client:<slug>` from `voices[].client` in `tenant.yaml`, read again when either file changes) to every write, on the one
   `memory` server every voice mounts. A write by an agent that is no voice of a tenant that has a client voice is refused (403, its reads pass), since it could not be tagged; the
@@ -142,10 +142,10 @@ the real Hindsight key and no caller does. A caller is bound to one bank:
   A key is bound to its person's bank and adds no tags, like a run token that does not expire: another bank, the cleanup, the keys and
   every refused call are refused to it as to a worker, and it is served on the loopback listener only, never on the agents' socket.
   **Where a tool reaches the gate.** From any machine, through the head's own origin: `/api/memory/remote/mcp/<bank>/` and
-  `/api/memory/remote/v1/default/banks/<bank>/...` (`docs/fork.md`, "Memory keys and the remote memory path"), the same tunnel or proxy
+  `/api/memory/remote/v1/default/banks/<bank>/...` (`docs/head/memory.md`, "Memory keys and the remote memory path"), the same tunnel or proxy
   as the app and no new port. The head forwards only a bearer shaped like a memory key and only those two paths, so its own key and a
   session are never relayed; the gate checks the key. On the machine Vera runs on, `http://127.0.0.1:8333` serves the same paths.
-  A connected machine (LOR-922, `docs/fork.md`, "Machines: pairing and the relay") reaches the same endpoints with its machine key at `/api/machines/remote/memory/mcp/` and `/api/machines/remote/memory/v1/default/banks/<any>/...`: the head fills the person's bank and tags every write `machine:<id>`, as the head's own gate key, so the machine names no bank.
+  A connected machine (LOR-922, `docs/head/machines.md`, "Machines: pairing and the relay") reaches the same endpoints with its machine key at `/api/machines/remote/memory/mcp/` and `/api/machines/remote/memory/v1/default/banks/<any>/...`: the head fills the person's bank and tags every write `machine:<id>`, as the head's own gate key, so the machine names no bank.
   What the memory page hands out, with `BASE` the head's origin plus `/api/memory/remote`:
 
   ```yaml
@@ -187,7 +187,7 @@ read the real Hindsight key from `hindsight.env`.
 
 ## A third reader: the head's memory page (LOR-575)## A third reader: the head's memory page (LOR-575)
 
-The head reads the signed-in person's archive and the group archive in a read-only page at `/memory` (`docs/fork.md`,
+The head reads the signed-in person's archive and the group archive in a read-only page at `/memory` (`docs/head/memory.md`,
 "The memory page"). It reads Hindsight directly, not through the gate: `render-env` writes `TENANT_MEMORY_URL`
 (`<origin>/v1/default/banks/{{VERA_USER_BANK}}`, personal), `TENANT_GROUP_MEMORY_URL` (the fixed group bank) and
 `TENANT_MEMORY_API_KEY` (the value of the server's own header credential, under a fixed name), and the fork's route sends a `GET`

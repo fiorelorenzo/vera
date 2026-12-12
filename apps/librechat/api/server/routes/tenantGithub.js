@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md ("The GitHub app").
+ * TENANT-ONLY. Never goes upstream: see docs/head/settings.md.
  *
  * The browser's half of connecting GitHub (LOR-813, `docs/servers/settings.md`, "The GitHub app"). The installation has ONE GitHub App,
  * created from a manifest, and each person connects their own GitHub to it. Both are a round trip through github.com, so the head

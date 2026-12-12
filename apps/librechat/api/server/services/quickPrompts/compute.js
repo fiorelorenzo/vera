@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md ("Quick prompts").
+ * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Quick prompts").
  *
  * One person's quick prompts, from digest to document (LOR-762, LOR-973):
  *

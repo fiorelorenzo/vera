@@ -934,7 +934,7 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
   }
 
   /**
-   * Product patch (docs/fork.md, "Answering once"): a repeat of a decision this route already
+   * Product patch (docs/head/approvals.md, "Answering once"): a repeat of a decision this route already
    * applied to this paused action is acknowledged as the success it was, not answered 409, which
    * the card shows as "expired or already handled". Another decision, another action, or an action
    * nobody answered still gets the 409.
@@ -1917,7 +1917,7 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
 
       /**
        * Product patch: the decision is claimed, so it is the person's. Record who decided what
-       * (docs/fork.md, "The approval ledger"); never the arguments. A ledger failure is logged and
+       * (docs/head/approval-ledger.md, "The approval ledger"); never the arguments. A ledger failure is logged and
        * does not hold the resume up.
        */
       await recordApprovalDecisions({
@@ -1930,7 +1930,7 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
 
       /**
        * Product patch: a browser call the card answered is told to the browser guard before the run
-       * resumes (docs/fork.md, "The browser card"), so the shim's retry of the held call finds the
+       * resumes (docs/head/browser.md, "The browser card"), so the shim's retry of the held call finds the
        * answer. Bounded at two seconds, never throws: without it the guard refuses the call.
        */
       await notifyBrowserDecisions({

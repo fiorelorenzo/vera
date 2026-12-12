@@ -6,7 +6,7 @@ const {
 } = require('~/server/services/memoryBrowser');
 
 /**
- * Product patch: removing a memory from the memory page (LOR-1077, docs/fork.md, "The memory page").
+ * Product patch: removing a memory from the memory page (LOR-1077, docs/head/memory.md, "The memory page").
  *
  * A removal is never a delete. It is the memory gate's own invalidation, the one the cleanup uses (`PATCH /memories/<id>` with `state`
  * `invalidated`, docs/servers/hindsight.md, "Cleaning an archive"): Hindsight moves the row out of recall and keeps it, and `state: valid` puts it

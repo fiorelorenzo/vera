@@ -49,7 +49,7 @@ environment and never in its argv:
 | `VERA_IDENTITY_KEY` | `${VERA_IDENTITY_KEY}` | signs the person's identity for the dispatch service, as the approval hook does for the escalation service |
 | `BROWSER_USER_ID`, `BROWSER_USER_EMAIL` | `{{LIBRECHAT_USER_ID}}`, `{{LIBRECHAT_USER_EMAIL}}` | the signed-in user the head starts this process for |
 
-A server whose environment carries a per-user placeholder is user-scoped in the head (`docs/fork.md`,
+A server whose environment carries a per-user placeholder is user-scoped in the head (`docs/head/users-and-roles.md`,
 "Why the transport patch is where it is"), so a mount with the flag runs one shim per person who
 uses it, the one each person's own handoffs are made through. A mount without the flag is unchanged
 and stays one shared process.

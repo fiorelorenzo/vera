@@ -3,7 +3,7 @@ const request = require('supertest');
 
 /**
  * LOR-655: an announcement that dispatch posts from inside a turn must land after that turn's
- * answer, never as its sibling (docs/fork.md, "The inbox: an announcement is never a sibling of an
+ * answer, never as its sibling (docs/head/notifications.md, "The inbox: an announcement is never a sibling of an
  * answer").
  */
 

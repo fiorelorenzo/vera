@@ -4,7 +4,7 @@ import { cn } from '~/utils';
 import { InlineMark } from './MarkGlyph';
 
 /**
- * A state as colour, icon and words together (`docs/design/DECISIONS.md`, 2026-12-01): colour alone is never the signal. The tone only
+ * A state as colour, icon and words together (`docs/decisions.md`, 2026-12-01): colour alone is never the signal. The tone only
  * picks the colours; the icon is chosen by the caller, so two states that share a tone but are not the same thing (Rifiutato, Non riuscito)
  * keep different icons. `neutral` is the quiet grey of a state that needs no attention (Fermato).
  */

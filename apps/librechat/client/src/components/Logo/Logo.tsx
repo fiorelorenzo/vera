@@ -17,7 +17,7 @@ import type { OwnTool } from './ownTools';
 import type { LogoPaletteMap, LogoRef } from './logo';
 
 /**
- * The two letters a tile shows when it has no picture (`docs/design/DECISIONS.md`, 2026-12-01: never one letter alone): the first of each of the
+ * The two letters a tile shows when it has no picture (`docs/decisions.md`, 2026-12-01: never one letter alone): the first of each of the
  * first two words, else the first two letters of the only word.
  */
 export function initialsOf(name: string): string {

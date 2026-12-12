@@ -3,7 +3,7 @@
 // A key a machine may read is declared in the tenant file's `secrets:` section by name (`src/tenant/tenant.mjs`): it points at one of the
 // installation's credentials (`credential`, so the connector and the machine read one value) or at a sealed file of its own (`file`, bound to
 // `<tenant>/secrets/<name>` by the vault's additional authenticated data), and says who may read it and from where. This reverses, for
-// `secrets:` alone, the rule that no route carries a value back (docs/design/DECISIONS.md, 2026-12-01).
+// `secrets:` alone, the rule that no route carries a value back (docs/decisions.md, 2026-12-01).
 //
 //   - `lease` (and `read`, the same thing under the route older clients call) asks the secrets broker (`src/services/secrets-broker`) for a short LEASE on the key, for a machine and
 //     the person whose identity signed the request, and returns the value the broker hands back with the lease's id and end. This service never opens a sealed value to

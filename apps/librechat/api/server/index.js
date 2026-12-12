@@ -346,7 +346,7 @@ const startServer = async () => {
   });
 
   /* Product patch: the deployment's own language, between the person's choice and the
-     browser's (docs/fork.md, "The head opens in the tenant's language"). */
+     browser's (docs/head/language.md, "The head opens in the tenant's language"). */
   indexHTML = injectTenantLocaleBootstrap(indexHTML, process.env.TENANT_DEFAULT_LOCALE);
   indexHTML = injectColorModeHandoff(indexHTML, appConfig.interfaceConfig?.colorModeFromUrl);
   const indexShell = createDeploymentThemeShell(
@@ -413,7 +413,7 @@ const startServer = async () => {
   app.use('/api/machines/remote', require('./routes/machinesRemote'));
   /**
    * TENANT-ONLY (LOR-923): the installer and the client a machine downloads to connect (`/connect.sh`, `/connect/vera.mjs`), no session,
-   * from the head's own image, `/app/connect` (docs/fork.md, "Machines: the client").
+   * from the head's own image, `/app/connect` (docs/head/machines.md, "Machines: the client").
    */
   app.use(require('./routes/connectAssets'));
   app.use(express.json({ limit: '3mb' }));

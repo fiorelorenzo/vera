@@ -129,7 +129,7 @@ const PwaSchema = z
 
 // One row per hue this tenant's mark and voice avatars may reference (`hue: studio`), never
 // a raw hex anywhere else in this file or in the generator (`src/render/brand/avatar.mjs`):
-// see `docs/design/DECISIONS.md`, row of 2026-09-17. `fg`/`ring` are the identity's own ink
+// see `docs/decisions.md`, row of 2026-09-17. `fg`/`ring` are the identity's own ink
 // (a client's real logo colour is fixed and identical in both themes; only the drawn glyphs
 // change per theme), `bg` is the pale surface the square is filled with, chosen so `fg` on
 // `bg` measures at least 4.5:1 (`src/render/brand-contrast.test.mjs`) — ours to pick, even
@@ -716,7 +716,7 @@ const ServerSchema = z
     // (`["/attachments/"]` for the Google Workspace server, which saves a download and answers with a
     // link only it can open). The head fetches such a link from the server's transport origin and
     // under these prefixes only, stores it as a file of the conversation owned by whoever asked, reads
-    // it back to the model and removes the link from what model and owner see (`docs/fork.md`,
+    // it back to the model and removes the link from what model and owner see (`docs/head/tool-files.md`,
     // "A file a tool hands back by link"). Unset or empty: a link in a result stays as written.
     // Each prefix starts and ends with `/` and carries no query, fragment, backslash, `%` or `..`;
     // a stdio server has no origin to lock to, so it cannot declare any (checked below).
@@ -958,7 +958,7 @@ const FeaturesSchema = z
     // schedules and memory by a background job of the head. Default false; with it off the screen shows no prompts and nothing runs.
     quickPrompts: z.boolean().default(false),
     // LOR-1015: the root voice's animated face (`brand/face.mjs`, the head's `Face`). On by default, since every installation's root
-    // voice gets one (`docs/design/DECISIONS.md`, 2026-12-01); off, the head draws the mark as before and no person is offered the
+    // voice gets one (`docs/decisions.md`, 2026-12-01); off, the head draws the mark as before and no person is offered the
     // face. Each person can also turn it off for themselves, in their device preferences.
     face: z.boolean().default(true),
     // LOR-783: the installation checks itself every minute (`doctor`'s container, ingress and connector checks) and pushes the owner once when

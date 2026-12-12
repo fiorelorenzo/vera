@@ -2,7 +2,7 @@
 
 LOR-634 (the versioned configuration and the service that applies it), LOR-635 (credentials typed in the head), LOR-636 (the
 Settings area, drawn from the schema). `settings` service, `src/services/settings`, `features.settings` (default
-`false`). The head side, the Settings area an administrator uses, is in `docs/fork.md`.
+`false`). The head side, the Settings area an administrator uses, is in `docs/head/settings.md`.
 
 An administrator changes features, voices (name, prompt, avatar, tools), connectors, credentials, roles and the look from the
 head. The head never writes a host file: it sends each change to this service, on loopback, with a key and the signed identity
@@ -291,7 +291,7 @@ secrets:
   approval, once or standing for one key and one host or repository for 30 days (LOR-1151, `docs/servers/secrets-broker.md`).
 
 A stored value leaves the installation only as a **lease** from the secrets broker (LOR-1149, `docs/servers/secrets-broker.md`), which reverses, for `secrets:` alone, the rule that no route carries a value back
-(`docs/design/DECISIONS.md`, 2026-12-01). This service never opens a sealed value to give it on: it checks the request, asks the broker (`src/secrets/broker-client.mjs`) for a lease on the key as the machine and the person, and
+(`docs/decisions.md`, 2026-12-01). This service never opens a sealed value to give it on: it checks the request, asks the broker (`src/secrets/broker-client.mjs`) for a lease on the key as the machine and the person, and
 returns what the broker hands back with the lease's id and end. The rules, in `src/services/settings/secrets.mjs` and the broker:
 
 - **A lease** (`POST /v1/machine/secrets/:name/lease`, `{ machineId, owner, ttlSec? }`; `POST /v1/secrets/:name/read` is the same call under the route an older client uses, with a 60 s lease) answers only when the key lists
@@ -383,7 +383,7 @@ every `/v1` call.
 | `POST /v1/connections/checks/:name` | the last check of a connector as the head's check route posts it: recorded for whoever manages it, accepted and not recorded (`{ ok: true, recorded: false }`) for a person who only signs in to a shared connector with their own account |
 | `GET /v1/connections/jobs/:id` | the apply job of the caller's own change, without the output of its steps; 404 for anyone else's |
 | `GET /v1/connections/browsers` | the caller's own browser profiles (an administrator's too), without `settings.read` |
-| `GET /v1/machine/connectors` | for any signed-in person (no capability): `{ connectors: [{ name, voices: [{ id, label, client, deny, keep }] }] }`, the servers of the tenant file that are not an installation service or a browser mount, that the caller reaches, and that a voice they may use mounts (`machine-connectors.mjs`, LOR-936); `client` is the client a voice works for or null, `deny` and `keep` are that voice's tool lists for the connector. The head's machine relay asks it on every call, as the person a machine's key names (`docs/fork.md`, "Machines: the connectors") |
+| `GET /v1/machine/connectors` | for any signed-in person (no capability): `{ connectors: [{ name, voices: [{ id, label, client, deny, keep }] }] }`, the servers of the tenant file that are not an installation service or a browser mount, that the caller reaches, and that a voice they may use mounts (`machine-connectors.mjs`, LOR-936); `client` is the client a voice works for or null, `deny` and `keep` are that voice's tool lists for the connector. The head's machine relay asks it on every call, as the person a machine's key names (`docs/head/machines.md`, "Machines: the connectors") |
 | `GET /v1/machine/secrets?machineId=` | for any signed-in person (no capability): `{ secrets: [{ name, type, note, path }] }`, the keys that grant the caller on that machine (a personal key to its owner, a shared one to the people of its roles); never a value (`secrets.mjs`, LOR-975). The head's machine relay asks it, as the person a machine's key names |
 | `GET /v1/secrets` | needs `settings.read`: `{ secrets: [{ name, note, type, class, path, owner, roles[], source, credential, machines[], grants[], set, updatedAt, lastRead }] }` (`machines` is the ids the grants name) for the keys the caller may see (never another person's personal key); never a value |
 | `PUT /v1/secrets/:name` | needs `secrets.write`: `{ value, machineId?, note?, type?, roles?, path? }`, 201 for a new name and 200 for a replaced value: `{ name, created, set, job? }`; 409 when `note`, `type`, `roles` or `path` come with a name that exists |
@@ -452,7 +452,7 @@ every `/v1` call.
 | `POST /v1/github/access`, `run-token`, `clone-token`, `pull-request` | for the dispatch service, as the person a run is for (`dispatch.use`): may the person have a run on the repository, an installation token narrowed to that one repository (read-only, or write for the push bridge), the clone's read-only one, a pull request opened with the person's own token (see "The GitHub App") |
 | `POST /v1/connectors/test` | `{ url, key? }` (`connectors.add_custom`), `{ catalog, key? }` (`connectors.add_supported`) or `{ server }` (`settings.write` or the capability of its kind; its outcome is its last check) does the address (a catalog entry's, or a saved connector with its saved key) answer like an MCP server: `{ ok, status?, tools?, code?, reason? }` |
 | `GET /v1/connectors/catalog` | `{ entries[{ id, name, summary, access, url, host, auth, readTools, voices, check: { tool, arguments, noun }, added[] }] }` (`connectors.add_supported`): the products the catalog supports (see "The connector wizards") |
-| `POST /api/tenant/connectors/postgres/test` (the head's, not this service's: `docs/fork.md`) | `{ connection, readOnly? }` proves a PostgreSQL connection through the real database server before the connector is saved (LOR-834); it asks this service for the catalog (`connectors.add_supported`) as the person before it runs anything |
+| `POST /api/tenant/connectors/postgres/test` (the head's, not this service's: `docs/head/settings.md`) | `{ connection, readOnly? }` proves a PostgreSQL connection through the real database server before the connector is saved (LOR-834); it asks this service for the catalog (`connectors.add_supported`) as the person before it runs anything |
 | `GET /v1/connectors/catalog/:id/logo` | the product's own logo of an entry (bytes, served inert like the other logos); 404 for an unknown id |
 | `POST /v1/connectors/discover` | `{ url, key?, header?, scheme? }` what is at the address and how it signs in: `{ ok, host, checks[], auth, server, tools, proposal, logo }` (`connectors.add_custom`); a probe that fails is an answer, never an error |
 | `POST /v1/connectors/proposal` | `{ tools: [{ name, readOnly: true \| false \| null }] }` (at most 300) what each tool would do by default: `{ proposal: { [name]: "free" \| "asks" } }` (`connectors.add_custom`; pure) |
@@ -959,7 +959,7 @@ listed) and comes back in `GET /v1/state` as `modelTests`, only for providers th
 One list of every model each provider serves, kept next to the configuration and never inside it. **Enabling is configuration, reading is
 observation.** A model is *enabled* when it is in its provider's `models` of the tenant file: that list is the whole set of models the
 installation offers, a voice, the routing, a title model and a role's `models` can name only a model of it, and the head refuses any other
-at execution (`docs/fork.md`). Enabling, giving a model to a role (`roles[].models`, `access.member.models`) and making it a voice's default
+at execution (`docs/head/settings.md`). Enabling, giving a model to a role (`roles[].models`, `access.member.models`) and making it a voice's default
 (`voices[].model`) are therefore ordinary changes through `POST /v1/changes`: audited, undoable, applied by the render plan. What the
 service *reads* from the providers is the catalog, and it lives in `model-catalog.json` in the service's state folder (0600), not in the
 tenant file: a daily timer would otherwise put a commit with no author in the history and a new revision under every administrator's open edit.

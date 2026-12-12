@@ -5,9 +5,9 @@ short sandboxed jobs on, with no coding agent in between (LOR-999, LOR-1007). A 
 (`WORKSPACE_PORT` or `--port`) with an HTTP API and an MCP endpoint over one store, built on the artifacts service's template (`docs/servers/artifacts.md`):
 loopback, one bearer, the signed identity, one writer. The head's Files page and the `chat` voice are its only clients.
 
-The owner's rows of 2026-12-01 in `docs/design/DECISIONS.md` ("A file workspace per person", "Where a person's files live and what a sandbox job may do",
+The owner's rows of 2026-12-01 in `docs/decisions.md` ("A file workspace per person", "Where a person's files live and what a sandbox job may do",
 and the technical rows that follow them) decide that it exists and what a person sees. This file is what an implementer reads for the rest. It reverses
-LOR-530 of 2026-10-05 ("no sandboxed shell or file workspace for now") and the earlier "not built" clause of `docs/design/DECISIONS.md` (option C there, with
+LOR-530 of 2026-10-05 ("no sandboxed shell or file workspace for now") and the earlier "not built" clause of `docs/decisions.md` (option C there, with
 the per-user scoping that analysis said it would be refused without). Status: designed here; the one piece already in the code is the jobs mode of
 `docker-guard` (`src/install/docker-guard.mjs`, "A job", below).
 
@@ -104,7 +104,7 @@ and the two that can are `writeTools`, hence `ask`, hence receipted and in the l
 `replace_file`, and the model that wants to keep the old one writes a new name. `replace_file` and `delete_path` are the card's facts: the path, and for a folder that it is
 recursive, drawn from the arguments alone.
 
-A tool's result may carry `structuredContent` (kept by the head up to 16 KiB, `docs/fork.md`, "Coding agents in their conversation"), which draws the file card (`{ kind: "workspace_file",
+A tool's result may carry `structuredContent` (kept by the head up to 16 KiB, `docs/head/tasks.md`, "Coding agents in their conversation"), which draws the file card (`{ kind: "workspace_file",
 path, size, type, by }`, with Apri and Scarica) and the job card (`{ kind: "workspace_job", ... }`). A card carries a path and never bytes, and its buttons call the person's own routes, which
 check the path under the person's root again. Only this server's results can draw them: a model's prose cannot.
 
@@ -148,13 +148,13 @@ they arrive and stops at the cap. One person filling theirs never refuses anothe
 
 ## How it links to uploads, artifacts and other tools
 
-Three stores stay three stores. A file in the head's own store (an upload, a file a tool brought back by link: `docs/fork.md`, "A file a tool hands back by link") is a message attachment with a
+Three stores stay three stores. A file in the head's own store (an upload, a file a tool brought back by link: `docs/head/tool-files.md`, "A file a tool hands back by link") is a message attachment with a
 database record; an artifact is a page that carries a decision and expires; the workspace is a tree the person works in. Merging them would put the confinement above inside the head, and an
 attachment would silently grow a quota. Instead each crossing is a copy, made on request:
 
 - **Into the workspace.** The Files page's upload goes straight to `POST /files` (multipart, streamed, the caps above). The voice's `save_to_workspace` takes `file: { file_id }` of a file of
   this conversation, which the head replaces with the bytes before the call leaves it, by the same resolver and the same ownership rule as `{file_id}` in a mail's attachments
-  (`docs/fork.md`, "A file of the conversation sent by a tool": the person's own file, of this conversation, nothing else). The tenant declares which servers' tools take such a
+  (`docs/head/tool-files.md`, "A file of the conversation sent by a tool": the person's own file, of this conversation, nothing else). The tenant declares which servers' tools take such a
   reference (`servers[].fileRefs`, the way `fileLinks` is declared).
 - **Out of the workspace, into another tool.** `{ workspace_path: "Dati/x.csv" }` in the arguments of a tool whose server declared it (`attachments` of the mail tools, `files` of
   `publish_artifact`) is replaced at the head, right before the call leaves, by the file's bytes read through this service as the person, at most 25 MiB together. The tool's own gate

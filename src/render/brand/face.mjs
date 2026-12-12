@@ -1,4 +1,4 @@
-// The root voice's face (LOR-1012; `docs/design/DECISIONS.md`, rows of 2026-12-01: "A face for the root voice",
+// The root voice's face (LOR-1012; `docs/decisions.md`, rows of 2026-12-01: "A face for the root voice",
 // "Which face, where, and its character" and "The face's proportions", option A2 of the sheet
 // `vera-root-voice-face-v2`). The mark family's tile carrying two eyes and the open check as the mouth, in the
 // tenant's own palette: this file resolves a named hue against `brand.palette` like `avatar.mjs` does and writes no
@@ -11,7 +11,7 @@
 //
 // Nothing in this file reads the filesystem or `sharp`, so `tenant.mjs` can take the expression names from it.
 
-/** The nine expressions, in the order the sheet lists them. What each one means is in `docs/design/DECISIONS.md`. */
+/** The nine expressions, in the order the sheet lists them. What each one means is in `docs/decisions.md`. */
 export const FACE_EXPRESSIONS = Object.freeze(["idle", "listening", "thinking", "working", "browsing", "waiting", "done", "sorry", "asleep"]);
 
 const GRID = 64;

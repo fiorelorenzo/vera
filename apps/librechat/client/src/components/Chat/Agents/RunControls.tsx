@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
- * The row of named controls at the end of an assignment's transcript (LOR-1050, docs/design/DECISIONS.md, 2026-12-01): each shown
+ * The row of named controls at the end of an assignment's transcript (LOR-1050, docs/decisions.md, 2026-12-01): each shown
  * only when it applies and each an action on a run the person owns, sent through the head's signed routes (`useTenantRunActions`),
  * never through the model.
  *

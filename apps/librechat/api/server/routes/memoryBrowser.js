@@ -38,7 +38,7 @@ const { requireJwtAuth } = require('~/server/middleware');
 const { requireSection } = require('~/server/services/tenantAccess');
 
 /**
- * Product patch: the read-only memory view's data (docs/fork.md, "The memory view").
+ * Product patch: the read-only memory view's data (docs/head/memory.md, "The memory page").
  *
  * Nothing but `GET` is registered here, with `POST /cleanup` (it starts a cleanup run), `POST /items/:id/remove` and `POST /items/:id/restore` (the memory
  * gate's invalidation of one memory, `memoryRemoval.js`) and the keys' verbs, so any other verb falls through to the app's 404. The bank

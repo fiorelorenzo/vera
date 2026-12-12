@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. The one card an approval is drawn in (LOR-994; docs/design/DECISIONS.md, the 2026-12-01 action card rows): a header
+ * TENANT-ONLY. The one card an approval is drawn in (LOR-994; docs/decisions.md, the 2026-12-01 action card rows): a header
  * (the connector's logo, the title a model wrote, a status chip), the facts band code drew from the call's arguments, the model's
  * note (collapsible), the buttons with the effect of each written under it, and a footer naming the model. After the decision it
  * folds to one line with the outcome and the time. Presentational: the thread, the composer's pointer and the browser band all draw

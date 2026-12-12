@@ -90,7 +90,7 @@ export async function initializeAnthropic(
   /**
    * TENANT-ONLY: a subscription model (Claude through the subscription proxy) carries the person's prefix in the `model` of
    * every request. The Anthropic client's `fetch` is the last step before the wire, so thinking, prompt caching and the
-   * other Anthropic-only parameters are built as for any Anthropic call and only `model` changes (docs/fork.md).
+   * other Anthropic-only parameters are built as for any Anthropic call and only `model` changes (docs/head/settings.md, "The subscription prefix").
    */
   const prefixedFetch = subscriptionFetch({
     endpoint,

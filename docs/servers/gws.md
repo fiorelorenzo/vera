@@ -215,7 +215,7 @@ owner can open that. The server has no inline mode a single-account install can 
 whole file as base64 text (a 1 MB PDF becomes about 1.3 million characters of context, and a model cannot decode it), Drive has no such
 argument, and stateless mode needs OAuth 2.1 and refuses single-user mode.
 
-So the head fetches the link itself (`fileLinks`, `docs/tenants.md`; the mechanism is `docs/fork.md`, "A file a tool hands back by
+So the head fetches the link itself (`fileLinks`, `docs/tenants.md`; the mechanism is `docs/head/tool-files.md`, "A file a tool hands back by
 link"). On the single-account host servers a tenant declares it once per server:
 
 ```yaml
@@ -237,7 +237,7 @@ What changes for a voice: the result of those three tools no longer carries a UR
 gives its `file_id` and carries its text (a PDF, Word or spreadsheet file read by the head's document parser, cut at
 `fileConfig.fileTokenLimit`) or its picture. The chat shows the file as one chip under the name the person gave it. To attach it to a
 mail, `send_gmail_message` and `draft_gmail_message` take `{"file_id": "<id>"}` in `attachments`, and the head sends the file itself
-(LOR-911, `docs/fork.md`, "A file of the conversation sent by a tool"); a file the person attached to a message carries an id the same
+(LOR-911, `docs/head/tool-files.md`, "A file of the conversation sent by a tool"); a file the person attached to a message carries an id the same
 way. A message is still forwarded whole with `forward_message_id` and `include_forwarded_attachments`.
 
 ## Upgrade procedure

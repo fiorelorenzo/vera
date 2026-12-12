@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md ("Machines: the keys", LOR-976).
+ * TENANT-ONLY. Never goes upstream: see docs/head/machines.md ("Machines: the keys", LOR-976).
  *
  * The keys a connected machine may read, served through the relay (`routes/machinesRemote.js`, `/secrets`). The head holds none of them: every call
  * goes to the Settings service (`src/services/settings/secrets.mjs`) as the person the machine's key names, with the machine's id, and the service has the

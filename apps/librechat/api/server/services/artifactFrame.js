@@ -1,5 +1,5 @@
 /**
- * Product patch: the one standard frame around every artifact (LOR-758, docs/fork.md,
+ * Product patch: the one standard frame around every artifact (LOR-758, docs/head/artifacts.md,
  * "The artifacts page").
  *
  * An artifact is a page an agent wrote, so its margins, width and background are its own. The frame is a small shell document the

@@ -3,7 +3,7 @@ import type { LucideIcon } from 'lucide-react';
 import type { StatusTone } from '@librechat/client';
 
 /**
- * The icon of each state the head says out loud (`docs/design/DECISIONS.md`, 2026-12-01, the status icon row): Approvato a circled check, Rifiutato
+ * The icon of each state the head says out loud (`docs/decisions.md`, 2026-12-01, the status icon row): Approvato a circled check, Rifiutato
  * a circled x, In attesa a clock, Non riuscito a warning triangle, Fermato a circle with a square. A state that needs a person (a sign-in missing, a key
  * missing) is the warning triangle in its warning colour; one that was never looked at is a circled question mark. The colour is the tone's, chosen at the
  * call site; the words are always written beside the icon, so no state is told by colour alone. Every list that shows a state uses `StatusBadge` with these.

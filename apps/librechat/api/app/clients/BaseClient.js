@@ -1786,7 +1786,7 @@ class BaseClient {
       tokenCountFn: (text) => countTokens(text),
     });
     /** Product patch (LOR-911): every attached file is named with its id, so a tool call can send
-     *  it on (`attachments: [{ "file_id": ... }]`, docs/fork.md, "A file of the conversation sent
+     *  it on (`attachments: [{ "file_id": ... }]`, docs/head/tool-files.md, "A file of the conversation sent
      *  by a tool"). Only messages the person wrote carry it. */
     const filesNote = message?.isCreatedByUser === false ? null : attachedFilesNote(attachments);
     const combined = [fileContext, filesNote].filter(Boolean).join('\n\n');

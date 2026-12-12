@@ -5,7 +5,7 @@ const { can } = require('~/server/services/tenantAccess');
 const { listAllMachines } = require('~/server/services/machines');
 
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md ("Machines: everyone's, for the administrators", LOR-932).
+ * TENANT-ONLY. Never goes upstream: see docs/head/machines.md ("Machines: everyone's, for the administrators", LOR-932).
  *
  * Every person's machines, for the Settings People view. Not `/api/machines`, which is the signed-in person's own and sits behind the
  * `connections` section: this is the administrator's, behind the session and `users.manage` (the capability that lists everyone in

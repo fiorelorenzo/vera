@@ -1018,7 +1018,7 @@ function createToolEndCallback({ req, res, artifactPromises, streamId = null, jo
     }
 
     /** Product patch (LOR-683): files an MCP server's links became are stored already, owned by the
-     *  requesting user; the message only has to carry them (docs/fork.md, "A file a tool hands back by link"). */
+     *  requesting user; the message only has to carry them (docs/head/tool-files.md, "A file a tool hands back by link"). */
     if (Array.isArray(output.artifact[FILE_LINKS_ARTIFACT])) {
       for (const stored of output.artifact[FILE_LINKS_ARTIFACT]) {
         artifactPromises.push(

@@ -160,7 +160,7 @@ The key's lease ending cuts the host off: a lease the broker ended before its cl
 
 Limits, plainly: the hosts a certificate can be made for are those of the keys the run holds a grant on **when the run starts** (a grant added mid-run is used by the next run); an injected host is reached over HTTPS only (a key is never put on a plain-http request); a protocol upgrade (a WebSocket) on an injected host is not carried; HTTP/1.1 only on a terminated connection; the proxy sees the request it adds a key to, in clear, as it must; and an installation whose compose file does not name `VERA_AGENT_EGRESS_NETWORK` keeps the agent on `VERA_AGENT_NETWORK` as before (the compose file always names it). Not the devbox: `harness: local` is gone (compose is the only way to run Vera). The sandbox (`run_job`) has no network at all and takes no part. The proof: `src/services/dispatch/egress-injection.test.mjs` (the real dispatch service, the real broker, the real proxy, a fake API on two hosts, `curl` as the run's tool: the key goes on the call to the leased host and not to the other, a header the run wrote is replaced, the lease revoked mid-run refuses the next request on an open connection and a new one, the other host is untouched, each request is one audit row of the key, the host and the lease), `egress-proxy.test.mjs`, `egress-leases.test.mjs`, `egress-ca.test.mjs`, the guard's `docker-guard-egress.test.mjs` (bodies as this box's docker CLI sends them) and a run of the real thing in containers on this box on 2026-12-09, through the real agents guard: raw sockets and name lookups fail, `curl` through the proxy puts the key on `httpbin.org` and not on `eu.httpbin.org`, and the real omp 19.4 (Bun) with a model provider at the leased host made 21 requests that the proxy ended and added the key to, while the same omp without the certificate in its environment stopped at `UNABLE_TO_VERIFY_LEAF_SIGNATURE` before the first one.
 
-**What a coding agent's container is given (LOR-641, LOR-822, LOR-1111).** `src/agents/agent-container.mjs` starts omp as `docker run` of the worker image through the agents guard: uid 1000, `--cap-drop ALL`, a read-only root with a tmpfs `/tmp`, the internal `vera-agent-runs` network and the resolver that routes nowhere ("A run's way out", below), 2048 processes and 4 GB of memory with no swap, the run's worktree and its repository's git directory (read-only where git would run something, above) and the agents' directory of sockets, read-only, and no volume. Its security options are exactly three, and the guard allows exactly those three and refuses any other set: `no-new-privileges:true`, `seccomp=src/agents/agent-seccomp.json` and `apparmor=unconfined`. The profile is Docker 29.5.3's own default plus `clone`, `unshare`, `mount`, `umount2` and `pivot_root` allowed without a capability, and AppArmor is off: LOR-822 (`docs/design/DECISIONS.md`) widened the container so that Codex's own sandbox (bubblewrap) could run inside it. Codex is gone and omp starts no sandbox of its own, so nothing in the container uses that widening any more: narrowing the profile back to Docker's default with `no-new-privileges` alone is a change of its own, with the guard's fixtures, and not part of LOR-1111.
+**What a coding agent's container is given (LOR-641, LOR-822, LOR-1111).** `src/agents/agent-container.mjs` starts omp as `docker run` of the worker image through the agents guard: uid 1000, `--cap-drop ALL`, a read-only root with a tmpfs `/tmp`, the internal `vera-agent-runs` network and the resolver that routes nowhere ("A run's way out", below), 2048 processes and 4 GB of memory with no swap, the run's worktree and its repository's git directory (read-only where git would run something, above) and the agents' directory of sockets, read-only, and no volume. Its security options are exactly three, and the guard allows exactly those three and refuses any other set: `no-new-privileges:true`, `seccomp=src/agents/agent-seccomp.json` and `apparmor=unconfined`. The profile is Docker 29.5.3's own default plus `clone`, `unshare`, `mount`, `umount2` and `pivot_root` allowed without a capability, and AppArmor is off: LOR-822 (`docs/decisions.md`) widened the container so that Codex's own sandbox (bubblewrap) could run inside it. Codex is gone and omp starts no sandbox of its own, so nothing in the container uses that widening any more: narrowing the profile back to Docker's default with `no-new-privileges` alone is a change of its own, with the guard's fixtures, and not part of LOR-1111.
 
 omp asks the supervisor's guards for every tool call it makes (the gate above), and the supervisor answers allow or deny (`run-guards.mjs`); whether the person is asked is omp's own approval, by their settings (below). A push of the run's own branch is allowed (with the agent-configuration check below), a push into `main` is refused.
 
@@ -645,7 +645,7 @@ What runs, on loopback only (nothing listens on `0.0.0.0`; the tunnel, not a por
    (`docs/multi-user.md`); anything else is "not open", never "forbidden". A sweep cuts every socket within two seconds of the
    record closing, whatever closed it (`end_handoff`, the deadline, an answer, a restart's reaper), and a close frame `4001`
    tells the head it ended; at most three sockets per handoff. Nothing the service sends names the port.
-3. The head (`apps/librechat/api/server/routes/tenantScreen.js`, `docs/fork.md`) is what the page talks to:
+3. The head (`apps/librechat/api/server/routes/tenantScreen.js`, `docs/head/browser.md`) is what the page talks to:
    `POST /api/tenant/screen/<profile>/ticket` (session auth; 404 `no-handoff` when none of the person's is open) mints a
    20-second, single-use ticket bound to the person and the profile, and the page opens the WebSocket
    `/api/tenant/screen/<profile>/ws?ticket=…` (same-origin `Origin` required), which the head bridges to the service's
@@ -702,7 +702,7 @@ service and asserts the event arrives under a second after the gate file exists.
 
 The push is named `gate-<gateId>` and a run's own messages (its start, `tell_owner`, its trace, its
 end) `run-<identifier>`, so the notification can be taken off the owner's other devices: answering the gate
-closes it everywhere (LOR-600; `docs/fork.md`, "Closing a notification once it is handled").
+closes it everywhere (LOR-600; `docs/head/notifications.md`, "Closing a notification once it is handled").
 
 A gate that cannot be delivered (no push subscription, every device refusing, the decision
 listener not up) is reported in `/health` (`stuckGates`) once it has failed for a minute, and
@@ -710,7 +710,7 @@ listener not up) is reported in `/health` (`stuckGates`) once it has failed for 
 
 ## Where a run shows in the head: the tasks tray (LOR-597)
 
-A dispatched run is drawn by the head in one place, the tasks tray on the composer (`docs/fork.md`, "The tasks tray"), and no longer inside the message that started it. Until 2026-10-15 (LOR-334) it was a
+A dispatched run is drawn by the head in one place, the tasks tray on the composer (`docs/head/tasks.md`, "The tasks tray"), and no longer inside the message that started it. Until 2026-10-15 (LOR-334) it was a
 panel under that message, which scrolled away with the thread and could not answer anything. The tray reads the runs the head
 lists (`GET /api/tenant/runs`, which asks dispatch's `list_runs`) and each run's output over its own stream
 (`GET /api/tenant/runs/:id/stream`); it is a read of this server's records plus the answer routes of "Answering a worker from
@@ -779,7 +779,7 @@ head's tray and composer chip on every device, because every device reads this r
 cleared (a live one answers `live`), a repeat changes nothing, and `updatedAt` is not moved, so the report window,
 counted from `finishedAt`, does not slide. A run that ended and nobody opened stays listed for seven days (the head's
 `RECENT_WINDOW_MS`, equal to this file's `REPORT_RECENT_MS`), so a result is never lost silently. The head tells the person's
-other open devices at once (`docs/fork.md`, "Clearing a finished task"). The old per-device set in the browser's
+other open devices at once (`docs/head/tasks.md`, "Clearing a finished task"). The old per-device set in the browser's
 `localStorage` (`tenant-tasks:seen`) is turned into `seenAt` marks once, on the first list a head loads, and dropped.
 
 **Stopping, writing to and retrying a run (LOR-1050), and reading what it changed (LOR-1051).** The end of a run's transcript has three named controls,
@@ -930,7 +930,7 @@ near line 1313) passes `toolCallId: config?.toolCall?.id`, and `packages/api/src
 object it already builds for loopback servers (next to `librechat/conversationId`). Not covered
 here and not coverable outside the fork: writes to third-party servers (Gmail, Jira, Linear, the
 OpenWA gateway container). The fork records those itself since LOR-562: one receipt per
-approved call, kept in the api container, for every tool `toolApproval` asks about (`docs/fork.md`,
+approved call, kept in the api container, for every tool `toolApproval` asks about (`docs/head/approvals.md`,
 "Third-party writes: a receipt per approved call"; its liveness check is the same pid plus start
 time idea as the handoff owner above); `sidecars/openwa` here is a compose file and
 env template, not code.

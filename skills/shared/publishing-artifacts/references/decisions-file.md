@@ -9,7 +9,7 @@ creates |`, newest last. The last column is usually empty and is the only part b
 implementer: it is filled when a decision produced something a component can violate (for
 instance "a raw hex in a component is a violated rule"). Prose belongs under the table. A decision
 moves by editing its row and saying so on the issues it blocks, never by being settled quietly in
-a component. Its default path is `docs/design/DECISIONS.md`; the repo's `AGENTS.md` says where it
+a component. Its default path is `docs/decisions.md`; the repo's `AGENTS.md` says where it
 is if it differs. Name it as "the repo's decisions file" everywhere else.
 
 ## What a repo owes this pipeline, in its own `AGENTS.md`

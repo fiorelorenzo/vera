@@ -1,5 +1,5 @@
 /**
- * Product patch (LOR-1140, docs/fork.md, "A file a tool carries inline"): a hosted WhatsApp gateway
+ * Product patch (LOR-1140, docs/head/tool-files.md, "A file a tool carries inline"): a hosted WhatsApp gateway
  * (OpenWA) hands a message's media back only inside the result, as base64 in a JSON object:
  *
  *   "media":{"mimetype":"application/pdf","filename":"invoice.pdf","data":"JVBERi0x..."}

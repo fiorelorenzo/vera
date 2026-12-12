@@ -3,7 +3,7 @@ import * as RadioGroupPrimitive from '@radix-ui/react-radio-group';
 import { cn } from '~/utils';
 
 /**
- * One choice of a few where each reads as its own line (`docs/design/DECISIONS.md`, 2026-12-01): a round mark that is neutral dark
+ * One choice of a few where each reads as its own line (`docs/decisions.md`, 2026-12-01): a round mark that is neutral dark
  * when chosen, never the stock blue. Radix supplies the radiogroup pattern: one tab stop, the arrows move the choice, Home and End jump.
  * For two to four short, equal choices, `Radio` (the segmented control) is the shape instead.
  */

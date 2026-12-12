@@ -2,7 +2,7 @@ const { SLUG, readManifest } = require('./publishedArtifacts');
 const { callService, refusal, READ_ONLY } = require('./publishedArtifactAnswers');
 
 /**
- * Product patch: who an artifact is shared with (LOR-759, docs/fork.md, "The artifacts page").
+ * Product patch: who an artifact is shared with (LOR-759, docs/head/artifacts.md, "The artifacts page").
  *
  * An artifact is private to the person it was published for until they share it with chosen people of the installation or with
  * everyone in it. The head never writes the share: it asks the artifacts service, the one writer, as the signed-in person (the

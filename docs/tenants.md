@@ -225,7 +225,7 @@ the installation's shared archive: scope `install`, a fixed bank, and every tool
 `tags` field. A voice that works for a client says so with `voices[].client: <slug>` (`acme`), and the memory gate adds the tag `client:<slug>` to
 every memory that voice writes, in code and never by the model, whatever server it writes through; the memory server is the same one the chat voice
 mounts, so what the client voice writes is in the person's one archive, tagged. The gate learns which voice is calling from the agent the head names in
-each tool call (`docs/fork.md`, "Which voice is calling a memory server") and maps it to the voice through `agents.json` and to the tags through
+each tool call (`docs/head/mcp-calls.md`, "Which voice is calling a memory server") and maps it to the voice through `agents.json` and to the tags through
 `tenant.yaml`, so a voice added, renamed or given a client takes effect without restarting the gate. A voice with `client` is also a client voice for
 a person's own connectors (a new one is not put on it unless its owner picks it, LOR-839). The group server's mount sends `by:{{VERA_USER_KEY}}`, the
 verified user. Both servers send `Authorization: Bearer ${MEMORY_GATE_KEY}`; the real Hindsight key stays behind the gate (`docs/servers/hindsight.md`).
@@ -252,7 +252,7 @@ Each prefix starts and ends with `/` and has no query, fragment, `%`, backslash 
 has no origin), and the head's own MCP Builder cannot set the field. The fetch goes to the server's transport origin only,
 under these prefixes only, follows no redirect and sends no credential; size and type are the agents endpoint's `fileConfig`,
 bounded by 50 MB. A fetch that fails leaves a plain line, never the link. The mechanism, what it does not cover and the specs
-are in `docs/fork.md`, "A file a tool hands back by link" and "A file of the conversation sent by a tool". Unset (the default) a link stays as the server wrote it, and the
+are in `docs/head/tool-files.md`, "A file a tool hands back by link" and "A file of the conversation sent by a tool". Unset (the default) a link stays as the server wrote it, and the
 rendered `librechat.yaml` of every other server is unchanged.
 
 ## The `servers[].hosted` field (LOR-766): a server the install runs itself
@@ -321,7 +321,7 @@ mounts (`browser-studio`, `browser-acme`) must not, and a client tenant's own br
 off unless its owner decides it the same way: the frame is a copy of a page the voice browsed, kept in the head's container
 for 15 minutes. What it stores, when it is withheld and who can fetch it is `docs/servers/browser.md`, "A picture of each
 page the agent changed". A new value is picked up by recreating the `api` container (`veractl up`), like any mount
-change; the head's route and card need a base image built from a fork commit with the read-only browser card, `3012ca944` or later (`docs/fork.md`), and a head without it
+change; the head's route and card need a base image built from a fork commit with the read-only browser card, `3012ca944` or later (`docs/head/browser.md`), and a head without it
 simply never draws the card (the extra line in the result is inert text). A tenant with `features.browser` off or no `browser` server has
 nothing to switch.
 
@@ -653,7 +653,7 @@ sources is a `dispatch_research` run (`docs/servers/dispatch.md`).
 ## `features.quickPrompts` and the `quickPrompts` block (LOR-762): suggested first messages
 
 With `features.quickPrompts` on, the new chat screen shows a few prompts under the greeting, written for each person from what that person
-already does with Vera (`docs/fork.md` "Quick prompts"). A tap fills the composer and never sends.
+already does with Vera (`docs/head/new-chat.md` "Quick prompts"). A tap fills the composer and never sends.
 The voice's description no longer shows on that screen, with the feature on or off.
 
 ```yaml
@@ -842,7 +842,7 @@ never drove a picker, whatever an older comment in a tenant file said.
 
 **How the head gets it.** `render-env` writes `TENANT_DEFAULT_LOCALE=<code>` (`it`, not `it-IT`).
 The fork serves the shell with `window.__LIBRECHAT_CONFIG__.defaultLocale`, and the client reads it
-after the cookie and the stored setting and before the browser's language (`docs/fork.md`, "The head
+after the cookie and the stored setting and before the browser's language (`docs/head/language.md`, "The head
 opens in the tenant's language"). A person who picked a language, English included, keeps it. Only
 the first load of a person with no choice differs from before.
 
@@ -903,7 +903,7 @@ field; there is nothing to migrate.
   `legal/terms.html`): the default language's text plus a short script that opens the reader's
   language. It reads what the head reads, in the head's order: the `lang` cookie the picker sets, then
   the stored `lang` choice, then the default. The browser's language is not read, for the reason the
-  head does not (`docs/fork.md`, "The head opens in the tenant's language"). With no script, or with
+  head does not (`docs/head/language.md`, "The head opens in the tenant's language"). With no script, or with
   the default language, the text on screen is the default's. The string form writes the single page it
   always wrote, with no switch and no script. The CI `boot` job requests the link's page and every
   language page.
@@ -934,7 +934,7 @@ field; there is nothing to migrate.
   instructions are never touched**: the persona text is one string and the model's voice does not
   change per reader, and the expanded record the agent builder edits is not overlaid, so a save never
   writes a translation back. A language the tenant lacks, and a language that has no entry in a
-  field's map, read the default language's text (`docs/fork.md`, "Welcome, footer and voices in the
+  field's map, read the default language's text (`docs/head/language.md`, "Welcome, footer and voices in the
   reader's language"). The client matches a reader's tag to a map key by the key itself, then its
   primary subtag (`en-US` reads `en`, a bare `pt` reads `pt-PT`); a script the tenant did not list
   (`zh-Hant` against `zh-Hans`) reads the default.
@@ -1024,7 +1024,7 @@ deployment, none of them a credential this repo could ever hold a value for:
 | `workers` | `true` | a dispatched worker gets `shared` and `worker` in the form omp reads. Read when a run starts: restart the `dispatch` service |
 | `voices` | omitted: every voice | the voices that see the head's product skills at all (an empty list means none); a skill's own `metadata.voices` narrows it further. Must name voices the tenant has |
 
-A dispatched worker's bank is its person's own archive (LOR-638, `docs/design/design-memory-per-person.md`); there is no per-repository
+A dispatched worker's bank is its person's own archive (LOR-638, `docs/decisions.md`); there is no per-repository
 bank setting any more.
 
 ## `retention` (LOR-421): how long a conversation survives

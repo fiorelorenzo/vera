@@ -2,7 +2,7 @@
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * What makes the head bring the browser panel forward by itself (LOR-985 to LOR-987), as a pure function of the activity
- * state. The decision row of 2026-12-01 (`docs/design/DECISIONS.md`, "How the browser panel opens and closes"):
+ * state. The decision row of 2026-12-01 (`docs/decisions.md`, "How the browser panel opens and closes"):
  *
  *   - it opens on the first browser call of a turn, on that profile;
  *   - it comes forward for a pending browser approval or a handoff the person is asked to take, on that profile, with

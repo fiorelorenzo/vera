@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md ("Quick prompts").
+ * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Quick prompts").
  *
  * The quick prompts under the greeting of an empty conversation (LOR-762, reworked by LOR-973):
  * a grid of cards, two columns from the `sm` width and one below it, each a next step with its kind and where it comes from (the

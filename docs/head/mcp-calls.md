@@ -1,0 +1,61 @@
+# MCP calls from the head
+
+## What the head renders of an MCP server's `ui://` resource
+
+A tool result of a mounted MCP server may carry an embedded resource whose URI starts with `ui://`. None of the product's own servers return one; it can only come from a third-party server a tenant mounts. `packages/api/src/mcp/parsers.ts` takes every such HTML resource out of the text the model reads (the body is a whole document meant for the sandbox), keeps it with the message as `ui_resources`, and gives the model only its id and the marker `\ui{id}` (`\ui{a,b}` for several). Where the model writes the marker in its answer the head draws the resource in the message (`MCPUIResource.tsx`, `MCPUIResourceCarousel.tsx`, the markdown plugin `plugin.ts`); the tool-call card shows nothing of it.
+
+- **How it is drawn depends on the resource's type and the head's policy** (`mcpSettings.apps` of `librechat.yaml`, read by `resolveMCPAppsPolicy`). A plain `text/html` `ui://` resource (legacy MCP-UI) is drawn by `@mcp-ui/client` in a sandboxed iframe unless the setting is `false` (`legacyHtmlEnabled`). A resource of the MCP Apps type (`text/html;profile=mcp-app`) is drawn as an App view with the App Bridge, whose requests for an action the person approves in a dialog, only when the setting is `true` (`enabled`). The tenant render writes no value for `mcpSettings.apps`, so a head rendered by this product draws the legacy kind and not an App until an installation sets it.
+- **What its buttons can do.** A button of a legacy resource is one of three kinds, `intent`, `tool` or `prompt`, and `handleUIAction` (`client/src/utils/index.ts`) turns it into a chat message that asks the model to do it; any other kind is ignored. It is a third party's content: the message asks the model for nothing the model could not do, the model's call meets the gate like any other, and the model may change the arguments of a `tool` button. It is not a card, carries none of the closed set of effects and is never an approval.
+- **What it cannot do** that a card of the head can (`docs/write-approval-gate.md`, "Cards a voice presents"): name an effect the head checked (a `call_tool` limited to the voice's own tools, an `open` limited to its paths and `https`), pause the run and have the answer read against a stored record, or be shown in the folded, reloadable form of a card. The two do not share a code path: a `ui://` button posts a message, a card button answers a pause.
+
+## Reinitialize is a retry
+
+`POST /api/mcp/:serverName/reinitialize` clears the connection layer's circuit breaker for that server before it connects (`MCPConnection.clearCooldown(serverName)` in `api/server/routes/mcp.js`, after the 404 for a server that is not configured). The breaker (`packages/api/src/mcp/connection.ts`) is one static map in the process, keyed by server name: failed rounds inside two minutes back it off for 30 s, doubling to five minutes, and it is not told when the server comes back. A server that was not ready when the head started, or while a catalog read asked for it, left the breaker open; the reinitialize that came after the server was healthy was refused by it ("is still unreachable", the re-inspection of the start-up stub failing with it), and every further attempt deepened the backoff, until the head was restarted. `forceNew` already cleared it for a chat turn's connection; the route did not.
+
+The catalog read (`GET /api/mcp/tools`) keeps its own backoff, five minutes after a failed passive discovery (`DEFAULT_RECOVERY_POLICY.discoveryBackoffMs` in `catalog/recovery.ts`), which is why the
+agent sync asks for a reinitialize when the list is empty (`src/tenant/head-tools.mjs`) rather than waiting for the list to fill. A merge of upstream must keep the call before `reinitMCPServer`
+(it is also before the re-inspection `resolveMCPReinitializeConfig` does inside it). Spec: `api/server/routes/__tests__/mcp.spec.js`, "clears the server circuit breaker before it reconnects".
+
+## Which conversation a run reports back into
+
+This change patches an upstream file in place
+rather than adding a new one: four lines in `packages/api/src/mcp/MCPManager.ts`, right where
+`tools/call` is sent. They put the current conversation id in the call's `_meta` as
+`librechat/conversationId`, **for loopback servers only**.
+
+This makes two things possible, both of which used to go to "the most recently updated
+conversation" instead: a worker's `tell_owner` lands in the thread the work was asked for
+in, and so does the end-of-run announcement, which can arrive an hour and several
+conversations later. The dispatch server records it with the run
+(`~/.local/state/agent-pickup/runs/<slug>.json`, field `conversationId`) and hands it back to
+`POST /api/tenant/inbox`.
+
+**Loopback only is the point, not a shortcut.** A hosted tracker, a notetaker's API or any other remote server has no business being told which conversation is open; the check is on the configured `url`, so a server that is not on this machine never receives the field.
+
+**The obvious config-level way does not work, and its failure is quiet.** LibreChat already resolves `{{LIBRECHAT_BODY_CONVERSATIONID}}` inside a server's `headers` (`ALLOWED_BODY_FIELDS` in `packages/api/src/utils/env.ts`), so one line in `librechat.yaml` looks like the whole job. It works, and it also makes the server **request-scoped**, meaning its connection is built per request and never at startup. The startup log then reads `[MCP][dispatch] Tools: undefined`, `/api/mcp/tools` does not list it, and `sync-agents.mjs` aborts with "dispatch exposes no tools after three attempts" (its own guard, which exists so a sync cannot silently strip an agent's tools). The tools keep working in the meantime, so nothing looks broken until the next sync. `librechat.yaml` carries that note where the header would have gone.
+
+**Cost of the in-place patch**: an upstream bump can conflict here, unlike a new file under
+`tenant/`. It is four lines around an unchanged `connection!.client.request(...)` call, marked
+`TENANT-ONLY`, so a patch for upstream can be checked for leftovers.
+
+## Which voice is calling a memory server
+
+A person's archive is mounted **once**: one `memory: personal` server, mounted by the chat voice and by every client voice. What tells the
+memory gate to tag a client voice's writes `client:<slug>` is not a second mount but the agent whose tool is running, which the head puts in the call itself.
+Placeholders could not do it: LibreChat's header placeholders (`{{LIBRECHAT_USER_*}}`, `{{LIBRECHAT_BODY_*}}`, `ALLOWED_BODY_FIELDS` in `packages/api/src/utils/env.ts`)
+are resolved per **connection**, and one connection serves a person's every voice (the connection is per user and server, not per agent); the request body names the
+agent of the chat, not the agent a subagent's tool belongs to. So the patch is the same one as the conversation id above, extended by one field:
+
+- `api/app/clients/tools/util/handleTools.js` passes the loaded tool's own `agent.id` into the MCP load context (`agentId`); it is the id of the agent the tool was **loaded for**, which for a
+  subagent or a handoff is that agent's, not the chat's. `api/server/services/MCP.js` (`createMCPTools`, `createMCPTool`, `createToolInstance`) carries it to `mcpManager.callTool({ agentId })`.
+- `packages/api/src/mcp/MCPManager.ts` puts it in the `tools/call` `params._meta` as `vera/agentId`, next to `librechat/conversationId`, **for loopback servers only** (the gate is loopback; a remote
+  server is never told which agent runs). It is set from the tool's own context and never from `toolArguments`, so nothing the model writes can reach it (the model's arguments are `params.arguments`; `_meta` is the head's).
+  Marked `TENANT-ONLY`.
+- The gate (`src/services/memory-gate/gate.mjs`, `voice-tags.mjs`) reads it only from a call made with the head's key, removes it before forwarding, maps the agent to a voice with the voice -> agent
+  map the agent sync writes (`<state>/agents.json`; the compose install mounts that file into the gate's container, `VERA_AGENTS_FILE`) and the voice to its tags with the tenant file
+  (`voices[].client`). Both files are read again when they change. An agent the map does not know, in a tenant that has a client voice, may read but not write: a refusal, never a guess.
+
+The mapping lives with the gate on purpose: the head's `TENANT_VOICE_AGENTS` env is written at render time and goes stale for a voice the sync creates after it, which for a skill is
+a delay and for a client's tag would be a write stored untagged. Not covered: the Agents API routes `/v1` and `/v1/responses` (`packages/api/src/agents/openai/service.ts`) call MCP
+tools without an `agentId`, so a write through them carries no voice's tags (an API-key caller is not a voice of the picker). Spec: `src/services/memory-gate/gate.test.mjs`,
+`voice-tags.test.mjs`.

@@ -146,7 +146,7 @@ command, never from a title; a card closed by a merge is not proof a deploy ran.
 Secrets, tokens, passwords or where to find them beyond "on the server, root-only".
 Personal data of a customer or a signup (a name, an email, a CV). Screenshots with
 real customer data. A claim a test did not make. A restated board. A decision that
-belongs in `docs/design/DECISIONS.md` and is not also recorded there. A full
+belongs in `docs/decisions.md` and is not also recorded there. A full
 neighbour scan, measurement or design exploration in an issue body (one line points
 at it, wherever it properly lives). An issue filed after the work only to have a
 `Done` card: the commit is the record of finished work that needed no decision.

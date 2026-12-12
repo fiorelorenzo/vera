@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md ("The Skills page: everything that reaches the person", LOR-924).
+ * TENANT-ONLY. Never goes upstream: see docs/head/skills.md ("The Skills page: everything that reaches the person", LOR-924).
  *
  * What the head's Skills page reads and writes in the signed-in person's library besides the skills themselves (`routes/skills.js`
  * writes those): the library with who gets each skill, the history of its changes and an undo, how often each skill was used (LOR-1079), the always-on rules, each machine's

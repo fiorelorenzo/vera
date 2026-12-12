@@ -6,7 +6,7 @@ const { ownsRecord } = require('./tenantAccess');
 const { identityHeaders } = require('./tenantIdentity');
 
 /**
- * Product patch: the artifacts an agent publishes for the owner to look at (docs/fork.md, "The artifacts page").
+ * Product patch: the artifacts an agent publishes for the owner to look at (docs/head/artifacts.md, "The artifacts page").
  *
  * The box's artifacts service (the assistant repo's `src/services/artifacts`, the one writer, reached by `agent-artifact`,
  * its MCP endpoint and its HTTP API) writes one directory per artifact into a directory on the host,

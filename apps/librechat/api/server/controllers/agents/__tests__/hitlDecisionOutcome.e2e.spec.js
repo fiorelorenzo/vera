@@ -7,7 +7,7 @@
  * the no was the card's own question text ("... It has not happened yet: approve to let it through
  * ... or reject to stop it"), because a reject with no typed reason carried none and the SDK falls
  * back to the policy's `reason`. The browser card already worded its no itself and was answered
- * correctly (docs/fork.md, "The browser card").
+ * correctly (docs/head/browser.md, "The browser card").
  *
  * Everything between the gate and the model is real, as in `hitlCheckpoint.e2e.spec.js`: the
  * `@librechat/agents` Run (a scripted model that records what it is sent), the policy hook built

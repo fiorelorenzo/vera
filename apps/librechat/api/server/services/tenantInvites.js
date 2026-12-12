@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md ("Invite and reset links").
+ * TENANT-ONLY. Never goes upstream: see docs/head/settings.md ("Invite and reset links").
  *
  * A person is added to an installation, and a lost password is reset, with a link an administrator hands over (LOR-780;
  * `docs/multi-user.md`, "Adding a person"). No email is sent: the head shows the link once to whoever made it.

@@ -22,8 +22,7 @@ A reader with only this repo should be able to answer all five without opening a
    `[MCP][...] Initialized` banner proves nothing. It proves a real `tools/call`
    against every header-auth server that declares a healthcheck, the head's public hostname
    answering 200, and every compose service the tenant's features enable running and healthy.
-5. **Where is a design decision recorded?** One row in `docs/design/DECISIONS.md`, newest
-   last. An artifact or a rendered sheet is evidence for that row, never the source of truth.
+5. **Where is a design decision recorded?** A paragraph in `docs/decisions.md`, under its surface, stating the decision and its reason. An artifact or a rendered sheet is evidence for it, never the source of truth.
 
 ## What this repo is
 
@@ -108,7 +107,7 @@ packages/
                   from the connector catalog (LOR-800, `google-accounts.mjs`: its client file through the vault, its sign-in on a browser's screen, docs/servers/gws.md)
   connect/        the client a person's machine runs to stay in step with their skills, rules, memory and connectors (LOR-923): `vera.mjs`, `connect.sh`; since 1.2.0 it also installs three generic hooks (sources in `hooks/`,
                   embedded in `vera.mjs` by `embed-hooks.mjs`) and runs the browser door for the person's Vera browsers (LOR-932); since 1.3.0 it writes the person's Vera connectors into the agents under their Vera names (LOR-936);
-                  plain Node, no dependencies; served by the head at `/connect.sh` and `/connect/vera.mjs` (docs/fork.md, "Machines: the client")
+                  plain Node, no dependencies; served by the head at `/connect.sh` and `/connect/vera.mjs` (docs/head/machines.md, "Machines: the client")
   skills/         the self-learning skills loop (LOR-497): the git-backed skill store with its
                   lint gate and scope rules, the reflection loop, the owner's chat tools and the
                   service that runs them (docs/skills.md)
@@ -280,7 +279,7 @@ cuts the socket within two seconds. `docs/servers/dispatch.md`, "The screen is s
 `features.skills`) that owns a git working copy of skills (the private repo the tenant's `skills.repo` names, pushed after every
 change): each person's **library** (`people/<key>/skills/<name>/SKILL.md`, plus their always-on rules, LOR-919) and the team's skills (`team/`).
 The head reads those directories read-only as hot-reloaded deployment skills, each library for its person alone (a fork patch,
-`docs/fork.md`), so writing a file deploys it. After a conversation goes quiet and clears a mechanical bar, a reflection pass reads it
+`docs/head/skills.md`), so writing a file deploys it. After a conversation goes quiet and clears a mechanical bar, a reflection pass reads it
 and creates, edits or deletes skills of the voice that had it **in the library of the person whose conversation it was**, with **no approval by
 design**: the lint gate, per-person and per-voice scope (a skill names its voices in its own frontmatter), a library cap, a daily change budget and a
 commit per change with an undo are what bound it. The person manages it from the `chat` voice, and every tool call acts as the person
@@ -359,7 +358,7 @@ voice that carries the memory, the dispatch tools and the owner's own accounts, 
 client voices as named subagents, never itself (`allowSelf: false`; WhatsApp is the `openwa` server, `docs/servers/openwa.md`, not a browser tab); each client voice carries its
 own accounts, tracker, browser profile and nothing of anyone else's. Isolation
 is the mount, not who owns the credential behind it, and the mount holds at execution too (the
-fork refuses a call naming a tool the agent does not hold, `docs/fork.md`). The `homebase` and
+fork refuses a call naming a tool the agent does not hold, `docs/head/approvals.md`). The `homebase` and
 `acme` fixtures (`packages/core/tenant.*.fixture.yaml`) are the two shapes worked out, and
 `docs/tenants.md` is where the schema and the per-shape rules live; the generic server kinds
 (`docs/servers/tracker.md`, `browser-profile.md`, `handoff.md` (a flag of a browser mount), `shared-key-readonly.md`,
@@ -412,19 +411,19 @@ or a model's output) and puts one prefix in front of the model, the next account
 applies on the next request. A repeated sign-in to an account someone else holds asks before moving it. On a compose install the coding agents spend the same pool: each run is given a relay's address and a token of its own run, and the dispatch service's relay asks the same route as the person (`src/services/dispatch/agent-relay.mjs`, LOR-811). No token ever leaves the proxy,
 which also reads each account's windows for that area's account rows and the budget guard.
 
-**The memory rule.** Two archives (LOR-638, `docs/design/design-memory-per-person.md`): one bank per person, which every
+**The memory rule.** Two archives (LOR-638, `docs/decisions.md`): one bank per person, which every
 agent of that person reads and writes (the chat voice, every client voice, every coding agent), and one group bank per
 installation, `team-memory` (`memory: group`). Every mount is single-bank: no tool takes a `bank_id`, and the multi-bank
 `/mcp/` endpoint is never mounted. Every agent reaches Hindsight only through the memory gate (`src/services/memory-gate/gate.mjs`), which
 holds the real key; the head presents `MEMORY_GATE_KEY` and the bank the head filled for the verified user, a dispatched worker
 presents a per-run token bound to its person's bank and tags, a person's own coding agents on any machine present a memory key they made on
-the memory page (LOR-900, `src/services/memory-gate/memory-keys.mjs`, reached through the head's `/api/memory/remote`, which relays nothing else; a connected machine's key (`vm_`, LOR-922) is checked by the head, which relays as itself with the person's bank and a `machine:<id>` tag, `docs/fork.md`, "Machines: pairing and the relay"), and the gate adds the caller's tags to every write in code, never by a
+the memory page (LOR-900, `src/services/memory-gate/memory-keys.mjs`, reached through the head's `/api/memory/remote`, which relays nothing else; a connected machine's key (`vm_`, LOR-922) is checked by the head, which relays as itself with the person's bank and a `machine:<id>` tag, `docs/head/machines.md`, "Machines: pairing and the relay"), and the gate adds the caller's tags to every write in code, never by a
 prompt. A write to the group archive goes through the approval card only (the group server's write tools are in `approval.ask`;
 saying yes in the chat approves nothing), and a worker never mounts the group. That every agent of a person reads all of that person's
 archive, a client voice included, is an accepted, documented risk of the design (`docs/servers/hindsight.md`): do not put per-client walls
 back. The head's memory page (LOR-575, `/memory`) reads both archives with `TENANT_MEMORY_URL`,
 `TENANT_GROUP_MEMORY_URL` and `TENANT_MEMORY_API_KEY`, which `render-env` writes from `tenant.yaml`, never by an argument from the
-browser, and every request it makes to Hindsight is a `GET` (`docs/fork.md`, "The memory page"), except removing a memory (LOR-1077): an invalidation,
+browser, and every request it makes to Hindsight is a `GET` (`docs/head/memory.md`, "The memory page"), except removing a memory (LOR-1077): an invalidation,
 `PATCH /memories/<id>` with `state: invalidated` (`valid` restores it), never a delete, which the gate takes from the head's key only (a run token or a memory key is
 403). Its other write is the cleanup of the
 person's own archive (LOR-873), which it asks the memory gate for (`TENANT_MEMORY_CLEANUP_URL`, `MEMORY_GATE_KEY`): the gate runs the
@@ -525,8 +524,8 @@ The procedure for filing a card, writing on it, opening the PR and merging is th
 
 The brief (LOR-374) covers: subject, audience, the job, palette, type,
 density, signature, states, constraints, non-goals, written before any pixel ships. Every
-decision that follows it is one row in `docs/design/DECISIONS.md`, newest last; an artifact or a
-rendered sheet is the evidence column on that row, never the source of truth on its own.
+decision that follows it is a paragraph in `docs/decisions.md`, under its surface; an artifact or a
+rendered sheet is evidence for it, never the source of truth on its own.
 
 **Token rule**: a hex value is written exactly once, inside a tenant's `brand.palette` in
 `tenant.yaml` (each entry a light `fg`/`bg`/`ring` triple plus a `dark` counterpart, `fg` on
@@ -588,7 +587,7 @@ Each of these cost someone time once. They are written as rules; `docs/` has the
 - **A test that listens takes an ephemeral port, never a fixed one.** The host suite runs its files concurrently, and two suites can run on one machine (CI's two runners, an agent's own `pnpm test`), so a test listens on port 0 and reads the address (`server.address().port`), or, when a child it starts must be told the port before it binds (a fake `chrome-devtools-mcp`, `chrome --remote-debugging-port`), asks `freePort()` in `guard/free-port.fixture.mjs`; code under test gets the address as an argument or environment variable, never from a production default (the shim's 9391, the 939x debugging range), and a number such as 9391 in a test is only data. A fixed port shows as `EADDRINUSE`, `no reply to tools/call` or `no reply to new_page` in files your change never touched. CI serializes the steps that still bind a fixed host port or own a fixed name (the fork's base image build, the deterministic stack's port, the mock e2e suite's ports, the images workflow's registry login, the Docker-in-Docker proofs) with `flock` on lock files that `.github/workflows/ci.yml` and the other workflows name; a run on the machine of a self-hosted runner takes the same locks the workflows take. A job that waits for a lock counts the wait against its `timeout-minutes`. The host unit suite takes none.
 - **Never stop a process by pattern, and run local e2e on ports other than CI's.** `pkill -f` and `killall` match a spec name or a command fragment in other jobs' processes too (a selected spec's name is on every other command line that lists it). Stop only the pids you started. A local e2e run takes the e2e locks and uses ports of its own, not CI's (3394, the 189xx and 190xx set, 19190 and 19191): the locks keep two runs apart, the ports keep a stray process of one from answering for the other (`deploy/fork/e2e-run.mjs` also takes down what a cancelled run left).
 - **The gate and the e2e job run side by side on one machine, so their parallelism is capped by memory.** `fork-gate` runs one jest at a time with 4 workers (about 1 GB each) and the mock e2e suite runs 1 stack (about 2 GB). With more, the load passed 20 and specs on both sides failed on timeouts that pass alone. Measure a change to either number with both running (`free -m` every 10 s), not alone.
-- **A fork spec never mocks a module with `{ virtual: true }`, and a hook that boots the server takes `BOOT_TIMEOUT_MS`.** Jest shares one resolver across the spec files of a worker and caches a mock's id per requiring file, so a virtual mock of a module that exists is applied or silently missed depending on which specs shared the worker: the trunk suite failed in a different file on each of five pushes (LOR-717). `deploy/fork/spec-mocks.test.mjs` fails on the option; `docs/fork.md`, "Specs on the shared runner", has the rest.
+- **A fork spec never mocks a module with `{ virtual: true }`, and a hook that boots the server takes `BOOT_TIMEOUT_MS`.** Jest shares one resolver across the spec files of a worker and caches a mock's id per requiring file, so a virtual mock of a module that exists is applied or silently missed depending on which specs shared the worker: the trunk suite failed in a different file on each of five pushes (LOR-717). `deploy/fork/spec-mocks.test.mjs` fails on the option; `docs/fork.md`, "Rules the specs follow", has the rest.
 - **A wave of PRs runs on the hosted runners' own capacity.** A PR run is `secrets`, `kit`, `check`, `fork-gate` and the `image` job (the mock e2e suite runs on a push to main only), each on a VM of its own, so parallel PRs do not wait for one another and need no integration branch to save runner time. Integrate a batch's branches into one branch when the PRs depend on each other (merge, not rebase, so each PR closes as merged). A draft PR runs only `secrets` and `kit`; marking it ready runs the rest.
 - **A secret-shaped literal in a batch branch cannot be fixed on the integration branch.** `secrets` scans the tree and then the PR's commits with `--first-parent`, which reads each merge as one diff: a merged literal still fails the commit scan after a later commit removed it, while the tree scan passes. Amend the branch that introduced it, rebuild the integration branch from `main`, and build fake keys at run time in tests (`` `gate-head-key-${"g".repeat(36)}` ``), which `gitleaks` does not read as a key.
 - **LibreChat drops a tool name's prefix when it equals the server's name.** `dispatch_issue` on the `dispatch` server is mounted as `issue_mcp_dispatch`, `dispatch_repo_task` as `repo_task_mcp_dispatch`. A client match on the full name never fires (the launch card did not draw); match the name as it is stored in a message.

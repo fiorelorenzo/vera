@@ -39,7 +39,7 @@ The head gets `TENANT_SUBSCRIPTION_PROXY_URL=http://127.0.0.1:<port>` in `librec
 entries named by the provider's id and keyed by the client key (`${SUBSCRIPTION_PROXY_API_KEY}`): a ChatGPT plan at `<url>/v1`, a Claude plan at `<url>`
 with `provider: anthropic`, so the head speaks Anthropic Messages to it (the Anthropic client appends `/v1/messages` itself, and the proxy takes the
 key as `x-api-key` there). A Claude plan therefore sets no `ANTHROPIC_*` variable, and an Anthropic key or Vertex, which render
-LibreChat's built-in `anthropic` endpoint, can sit beside it (LOR-960, `docs/design/DECISIONS.md`).
+LibreChat's built-in `anthropic` endpoint, can sit beside it (LOR-960, `docs/decisions.md`).
 
 ## Web search through the proxy
 

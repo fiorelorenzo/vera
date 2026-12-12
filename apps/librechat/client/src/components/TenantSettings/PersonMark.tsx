@@ -3,7 +3,7 @@ import { cn } from '~/utils';
 import type { PeopleProfiles } from './usePeople';
 
 /**
- * A person as they are shown wherever one owns something (`docs/design/DECISIONS.md`, 2026-11-21): the avatar they set, else the mark of their
+ * A person as they are shown wherever one owns something (`docs/decisions.md`, 2026-11-21): the avatar they set, else the mark of their
  * initials. Decoration with the name beside it (`alt=""`, hidden from assistive technology), and the same size and shape either way, so a picture
  * that arrives late or fails to load moves nothing.
  */
