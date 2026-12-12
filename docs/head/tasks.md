@@ -47,7 +47,7 @@ The transcript shows the helpers the agent started above the log (`HelperList.ts
 The agent panel's transcript (`components/Chat/Agents/RunTranscript.tsx`) ends with a row of named controls, each shown only when it applies (`RunControls.tsx`): `Ferma l'incarico`
 (a red outline, one tap, no dialog) and `Scrivi all'agente` (opens a one-line field, Enter sends) while the agent works or waits, `Riprova` when it failed. They call
 `POST /api/tenant/runs/:id/stop`, `/message` and `/retry` (`api/server/routes/tenantRuns.js`), which act as the signed-in session on its own run through dispatch's `/head`
-surface (`docs/servers/dispatch.md`, "Stopping, writing to and retrying a run"); the model has no route to them. A retry opens the new assignment in the panel. An assignment that ended
+surface (`docs/servers/dispatch.md`, "A conversation's agents, and a run's whole transcript"); the model has no route to them. A retry opens the new assignment in the panel. An assignment that ended
 opens with an outcome card (`RunOutcome.tsx`) above the log: how it went as colour, icon and words, its time and cost, the agent's own summary and its files, `Rivedi le modifiche`
 (`RunChanges.tsx`: the whole branch's diff by file, from `GET /api/tenant/runs/:id/changes`, or the agent's own recorded edits when git can no longer read the branch) and its pull request
 with its state and `Apri la PR`; a research shows its report rendered with `Copia` and `Continua da qui`, which writes the report into the composer and sends nothing.
@@ -56,7 +56,7 @@ LibreChat's own tray in the header is named `Strumenti in background` and stays 
 ### Clearing a finished task, live on every device
 
 "Seen" and "cleared" are the run's own record, per person, so a task opened on the desktop is read on the phone too: dispatch keeps
-`seenAt` and `dismissedAt` on it (`docs/servers/dispatch.md`, "Clearing a finished run"), and the head only relays.
+`seenAt` and `dismissedAt` on it (`docs/servers/dispatch.md`, "A conversation's agents, and a run's whole transcript"), and the head only relays.
 
 - **Routes** (`api/server/routes/tenantRuns.js`, behind the session and the signed identity, not behind
   `answerFromHead`): `POST /api/tenant/runs/:id/seen` (opened), `POST /api/tenant/runs/:id/dismiss` (cleared) and `POST

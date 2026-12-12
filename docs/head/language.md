@@ -8,8 +8,7 @@ real content fix to it has nowhere else to live yet, even though it is true for 
 using this fork and not for one deployment. `docs/i18n.md` is the full account; the commits are
 `147040a25` (the full review, 609 missing keys filled), `48342c68a` (a shorter label for the
 message font size, it clipped at 390px) and `c729874f0` (five values Locize's QA flagged on
-import, written the day the review went to Locize as 704 proposals, `docs/i18n.md`, "Submitting
-upstream").
+import, written the day the review went to Locize as 704 proposals, `docs/i18n.md`, "a) The accepted contribution path: Locize, not a JSON pull request").
 
 The change lives in the fork only because upstream does not have it yet, and it goes the day upstream's own Locize project carries a native Italian review. Nothing marks it: it is an
 ordinary commit, and the place a merge of upstream would show a conflict if upstream ever

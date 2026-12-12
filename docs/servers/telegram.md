@@ -1,42 +1,26 @@
-# telegram
+# Telegram
 
-The owner's own Telegram account, as an MCP server on the `chat` voice alone, the same shape as
-`openwa` (`docs/servers/openwa.md`): a user session, not a bot, so it reads and sends as the
-owner, with one tool per verb and a click in front of every send.
+Telegram gives a person's own Telegram account to their voices as an MCP server: a user session, not a bot, so it reads and sends as that person, with one tool per verb and a click in front of every send. It has the same shape as WhatsApp (`docs/servers/openwa.md`). Each person signs in to their own account; one process per person runs inside one container, behind one gate.
 
 ## What runs
 
-[telegram-mcp](https://github.com/chigwell/telegram-mcp) v3.3.1 (Apache-2.0, Telethon over
-MTProto), built from the tag's exact commit by `packages/telegram/docker-compose.yml`, project
-`telegram`, since upstream publishes no image. Two containers:
+[telegram-mcp](https://github.com/chigwell/telegram-mcp) v3.3.1 (Apache-2.0, Telethon over MTProto), built from the tag's exact commit by `docker compose` the first time the profile starts, since upstream publishes no image. Three containers of `deploy/compose/compose.yml` (profile `telegram`):
 
-- `telegram-mcp`, the server, with `MCP_TRANSPORT=http`. It is not published: it listens only on
-  the compose network, because upstream's HTTP transport has no authentication at all.
-- `gate`, a Caddy sidecar on `127.0.0.1:2786`, the one door. It proxies a request carrying one
-  of two bearer tokens and answers 401 to anything else, so the account sits behind a
-  credential file (as OpenWA's does behind a scoped key) instead of behind any process on the
-  box that can open a loopback socket.
+| Compose service | Container | What | Address |
+| --- | --- | --- | --- |
+| `telegram-mcp` | `vera-telegram-mcp` | the servers, one process per signed-in person (`sidecars/telegram/accounts.py`), each upstream's HTTP transport, which has no authentication of its own | the compose network only, ports 8801 and up |
+| `telegram-gate` | `vera-telegram-gate` | a Caddy gate, the one door: it proxies a request carrying a person's bearer to that person's process and answers 401 to anything else | `127.0.0.1:2786` |
+| `telegram-login` | `vera-telegram-login` | idle; the Settings service runs `sidecars/telegram/pair.py` in it to sign a person in | none |
 
-`restart: unless-stopped` brings both back after a reboot, and the session
-file in the volume reconnects on its own. The LibreChat container reaches the gate on loopback
-because it runs with `network_mode: host`.
+`restart: unless-stopped` brings them back after a reboot, and each session file in the volume reconnects on its own. The head reaches the gate on loopback because it runs with `network_mode: host`. Other files: `sidecars/telegram/Caddyfile` (the gate's template), `sidecars/telegram/healthcheck.py`, `sidecars/telegram/unlink.py`.
 
-## Where things live
+## What it is given, and what it never sees
 
-| What | Where |
-| --- | --- |
-| Compose file, Caddyfile, `login.sh` (the devbox's own), `pair.py` (Settings') | `sidecars/telegram/`; `~/infra/telegram/` holds symlinks to the three |
-| Env | `~/infra/telegram/telegram.env` (0600, not in git); the shape is `packages/telegram/telegram.env.example` |
-| API id and hash | in that env file: the owner's own application from `my.telegram.org/apps` |
-| Vera's bearer | `<clients dir>/<tenant>/telegram-mcp-token.secret`, ref `TELEGRAM_MCP_TOKEN` in `tenant.yaml`; the same value is `TELEGRAM_MCP_TOKEN_VERA` in the env file |
-| A second bearer, optional (LOR-768) | `hosted.userTokenFile` on the server (a name under the credential root): rendered as `TELEGRAM_MCP_TOKEN_USER` and let through the gate beside Vera's (two lines on one header field are OR-ed, each rotated alone), for tools of the same machine that already speak to Telegram directly. The same value may not be both. Unset, only Vera's passes. |
-| The user-scope bridge's bearer | `~/.config/agents-mcp/clients/user/telegram.pat`; the same value is `TELEGRAM_MCP_TOKEN_USER` |
-| The Telegram login | docker volume `telegram_telegram-data` (`/app/data/telegram.session`). It is the account: not backed up, not copied off the box |
+`<state>/telegram.env` (0600) holds the installation's Telegram application (API id and hash, the installation's own from `my.telegram.org/apps`), the exposed tool set, and each person's bearer. A process gets its person's own session directory in the volume and **no bearer of the gate in its environment**. The Telegram login is a named volume, `librechat_telegram-data` (`/app/data/<account>/telegram.session`): it is the account, not backed up, not copied off the box. A person's voice reaches only their own process, because the gate routes by the bearer they hold.
 
-## Run by the install (LOR-766, LOR-937)
+## Configuration in `tenant.yaml`
 
-On a box that is only Docker the install runs the pair itself: a server of the tenant file says `hosted: { kind: telegram }` and `veractl render` turns the `telegram` profile of `deploy/compose/compose.yml` on (`telegram-mcp` and `telegram-gate`, the same
-images and hardening as `packages/telegram/docker-compose.yml`, which stays the devbox's own, standalone form). **Telegram is each person's own (LOR-937):** a user session of their own, a process of their own and a bearer of their own, so there is one `hosted: { kind: telegram }` server per person, with that person as its `owner`. The url is fixed and the same for all of them, `http://127.0.0.1:2786/mcp`; the door is the person's bearer at the gate, which sends it to that person's process:
+A server of the tenant file says `hosted: { kind: telegram }` and `veractl render` turns the `telegram` profile of `deploy/compose/compose.yml` on (`telegram-mcp`, `telegram-gate` and `telegram-login`). **Telegram is each person's own:** a user session of their own, a process of their own and a bearer of their own, so there is one `hosted: { kind: telegram }` server per person, with that person as its `owner`. The url is fixed and the same for all of them, `http://127.0.0.1:2786/mcp`; the door is the person's bearer at the gate, which sends it to that person's process:
 
 ```yaml
 servers:
@@ -53,7 +37,7 @@ servers:
       apiIdFile: telegram-api-id.secret     # files under <clients dir>/<tenant>/: the installation's own application from my.telegram.org/apps; every telegram server names the same two
       apiHashFile: telegram-api-hash.secret
       expectedUsername: ann_tg              # optional: the process refuses to start on a session of anybody else
-      userTokenFile: telegram-ann-user.token  # optional: a second bearer for the same person's other tools (LOR-768)
+      userTokenFile: telegram-ann-user.token  # optional: a second bearer for the same person's other tools
 credentials:
   CONN_TELEGRAM_ANN: conn-telegram-ann.secret
 ```
@@ -64,28 +48,13 @@ The tenant refuses a second Telegram server of the same owner, two with the same
 - **One process a person.** The `telegram-mcp` container runs `sidecars/telegram/accounts.py` (mounted from the product's copy) instead of upstream's `main.py` alone: it starts upstream's server for each account that is signed in, on that account's port, with its own `TELEGRAM_SESSION_NAME`, aliases file and transcript cache in `/app/data/<account>/` and the installation's API id and hash, and **no bearer of the gate in its environment**. It starts an account when its session file appears (a person signing in from Connections) without anything restarted, starts it again on the new session when `linked.json` beside it changes (a person signing in again), stops it when the account leaves `accounts.json`, and starts a process that died again with a growing delay. Its healthcheck fails when an account that is signed in has no process answering.
 - **`telegram-mcp` is built, once,** from the exact commit of its v3.3.1 tag by `docker compose` the first time the profile is started (`VERA_TELEGRAM_IMAGE` names an image built elsewhere; the installer's own offline path loads one). It needs network access and `git` in the process that runs compose.
 - **The login is a named volume**, `librechat_telegram-data`: one directory a person with the Telethon session, the transcript cache and the aliases. `telegram-mcp` does not log in by itself (upstream refuses to prompt over a transport): an account with no session has no process.
-- **Each person signs in from the Connections page** (LOR-782, LOR-937): Connectors, Add, Telegram makes the server above (the Settings service writes the entry and the person's bearer; the installation's application must be saved first, by an administrator, once), applies it, and then asks for the phone number, the code Telegram sends to its own app and the two-step password when there is one, and shows a count of the account's conversations. `sidecars/telegram/pair.py` runs in the install's idle `telegram-login` container (`docker exec -i -e TELEGRAM_SESSION_NAME=/app/data/<account>/telegram`, through the settings guard; the server's own image, user, volume and API id and hash), with its stdin and stdout as the only interface, so nothing typed is in argv, a log, an audit entry or a job; `docs/servers/settings.md`, "Linked accounts". The login is made under a session name of its own and moved over the real one only once Telegram accepted it, so a refused login never touches the session a process runs on; the account's process then starts on the new session by itself. Removing the account runs `sidecars/telegram/unlink.py` the same way: it signs the session out at Telegram (the device leaves the person's list) and deletes the person's directory. Or **carry an existing session over** (`docs/install.md`, "Carrying a login over"; the old volume is `telegram_telegram-data`, whose files belong in the person's directory) after stopping the old pair. The gate does not wait for any process (an account that is not signed in has none), so `up -d` of a fresh install succeeds.
-- **An existing single Telegram server becomes one person's** (what an operator changes when an installation that hosted one Telegram for everyone moves to per-person accounts): give the server `owner: <the person's email>` and `hosted.account: <a name for their directory>`, move what the volume holds in its root into `/app/data/<account>/` (`telegram.session`, `aliases.json`, `transcripts/`, and `linked.json` when there is one; the command is in `docs/install.md`, "Carrying a login over"), and list the old gate's other bearer, if the person's other tools use one, as `hosted.userTokenFile`. The bearer in `auth.ref` and the application files need no change, and `TELEGRAM_EXPECTED_USERNAME`, which was one environment variable, is now `hosted.expectedUsername` of the server. Nobody signs in again.
+- **Each person signs in from the Connections page**: Connectors, Add, Telegram makes the server above (the Settings service writes the entry and the person's bearer; the installation's application must be saved first, by an administrator, once), applies it, and then asks for the phone number, the code Telegram sends to its own app and the two-step password when there is one, and shows a count of the account's conversations. `sidecars/telegram/pair.py` runs in the install's idle `telegram-login` container (`docker exec -i -e TELEGRAM_SESSION_NAME=/app/data/<account>/telegram`, through the settings guard; the server's own image, user, volume and API id and hash), with its stdin and stdout as the only interface, so nothing typed is in argv, a log, an audit entry or a job; `docs/servers/settings.md`, "Linked accounts". The login is made under a session name of its own and moved over the real one only once Telegram accepted it, so a refused login never touches the session a process runs on; the account's process then starts on the new session by itself. Removing the account runs `sidecars/telegram/unlink.py` the same way: it signs the session out at Telegram (the device leaves the person's list) and deletes the person's directory. The gate does not wait for any process (an account that is not signed in has none), so `up -d` of a fresh install succeeds.
+- **An existing single Telegram server becomes one person's** (what an operator changes when an installation that hosted one Telegram for everyone moves to per-person accounts): give the server `owner: <the person's email>` and `hosted.account: <a name for their directory>`, move what the volume holds in its root into `/app/data/<account>/` (`telegram.session`, `aliases.json`, `transcripts/`, and `linked.json` when there is one), and list the old gate's other bearer, if the person's other tools use one, as `hosted.userTokenFile`. The bearer in `auth.ref` and the application files need no change, and `TELEGRAM_EXPECTED_USERNAME`, which was one environment variable, is now `hosted.expectedUsername` of the server. Nobody signs in again.
 - **Linked as, expired:** the row on the Connections page reads the server. A session that is in the person's directory while their process does not answer as signed in on it (the account ended it under Settings, Devices on the phone, or Telegram revoked it) shows as "Link expired"; Link again replaces the session.
 - **`doctor`** asks both containers (running, healthy). A person's Telegram server declares no `healthcheck`: an account its owner has not signed in yet would fail a call every minute, and the row on the Connections page runs the real `get_me` call through the gate with the person's bearer.
 
 
-## Signing in on a devbox
-
-On a compose install this is Settings (above). A devbox's own standalone project is signed in with `login.sh`, run by hand in a terminal on the box (it needs a TTY). It asks for the API id and
-hash when the env file has none, mints the two bearers when they are missing, builds the image,
-stops the server (a Telethon session must not be used by two connections at once), then
-Telethon asks for the phone number, the code Telegram sends to the app, and the two-step
-verification password if the account has one, without echoing it. The session lands in the
-volume and the script brings the project up. Nothing secret reaches argv or a log. Afterwards,
-set `TELEGRAM_EXPECTED_USERNAME` in the env file, so the server refuses to start on a session
-that belongs to somebody else, and `docker compose up -d` (a `restart` does not re-read
-`env_file`).
-
-The device shows up in Telegram's Settings, Devices as `Vera (devbox)`. Terminating it
-there signs the server out; `login.sh` again signs it back in.
-
-## What Vera can and cannot do
+## What a voice can and cannot do
 
 Two layers. The server registers upstream's read-only set plus four sends and nothing else
 (`TELEGRAM_EXPOSED_TOOLS=read-only+send_message,reply_to_message,forward_message,send_reaction`),
@@ -100,9 +69,7 @@ list, and the bridge's `tools` list at user scope, the same 18 tools.
   registered).
 - Writes, 4, each pausing for a click through `approval.ask`: `send_message`,
   `reply_to_message`, `forward_message`, `send_reaction`.
-- Eager, one door: `list_chats`. Everything else waits behind `tool_search`. `get_history` was
-  meant as the second door and was deferred because it took the `chat` voice over its 20,000
-  ceiling (20,514 measured on 2026-10-27).
+- Eager, one door: `list_chats`. Everything else waits behind `tool_search`. `get_history` is deferred because making it eager takes the `chat` voice over its 20,000 ceiling.
 
 Not mounted: drafts, folders, the contact book and aliases (the alias file is the server's own
 state), media download and file sends (they need allowed roots inside the container), polls,
@@ -111,6 +78,12 @@ scheduled messages, inline buttons, and voice transcription, which is off on the
 
 ## Rotating a bearer
 
-Write a new value into the env file and into the client's credential file, then
-`docker compose up -d gate` for the gate and `veractl up --tenant <id>` for Vera.
-The other bearer keeps working throughout.
+Write a new value into the person's credential file (the file `auth.ref` names), then run `veractl up --tenant <id>`: the render rewrites `<state>/telegram.env` and the gate's Caddyfile, and the gate is started again on the new digest. The person's other bearer (`hosted.userTokenFile`) keeps working throughout.
+
+## Checking it
+
+`veractl doctor` shows `service vera-telegram-mcp` and `service vera-telegram-gate` (running, healthy). A person's Telegram server declares no `healthcheck`, so its `server` row is `skipped`; the row on the Connections page runs a real `get_me` through the gate with the person's bearer.
+
+## Limits
+
+One Telegram application and one container per installation; one server per owner. The device shows up in the person's Telegram under Settings, Devices; terminating it there signs the account out and the Connections row reads "Link expired" until they link again. Each person's process counts against the container's memory limit in `deploy/compose/compose.yml`.

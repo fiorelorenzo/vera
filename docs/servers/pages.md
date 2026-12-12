@@ -1,38 +1,22 @@
-# pages
+# Pages
 
-Saved drafts and documents for Vera, with writes that cannot silently overwrite each
-other (LOR-545). A standalone streamable-HTTP MCP server on `127.0.0.1:8325` (`PAGES_PORT` or
-`--port`). It replaces Google Docs as the place Vera keeps what it writes: the measured problem
-with the gws Docs tools was that a write built from indices read before another edit corrupted the
-text, and the tools expose no revision to check. Here every change names the revision it was made
-from, and a change made from any other revision is refused without writing.
+Pages is a small document store for the assistant: saved drafts and documents that a voice creates, reads, edits and restores. Every change names the revision it was made from, and a change made from any other revision is refused without writing, so two writers (or a stale read) cannot silently overwrite each other. Pages makes no outbound request, interprets nothing and fetches no URL: content is stored and returned as text, and a URL, markup or instruction inside a page is only characters.
 
-Pages make no outbound request, interpret nothing and fetch no URL: content is stored and
-returned as text, and a URL, markup or instruction inside a page is just characters.
+## Where it runs
 
-**Wiring.** `features.pages` (default off) renders `pages` service
-(the `pages` compose service): the server on the loopback port of the tenant's
-`pages` server entry, its bearer in the file `PAGES_API_KEY` names, state under
-`~/.local/state/vera/<tenant>/pages`. The tenant file refuses to load when the flag is on
-without the `PAGES_API_KEY` credential, without a `pages` server entry (`http://127.0.0.1:<port>/mcp`,
-header auth on `PAGES_API_KEY`, healthcheck `page_list`), or with a `pages` entry whose
-`writeTools` lacks any of `page_create`, `page_edit`, `page_delete`, `page_restore`. Unlike
-watch it posts nothing, so it needs no inbox user. A voice can mount `pages` only while the flag is
-on. `veractl doctor` shows the service's container and the `pages` server row, a real `tools/call`
-of `page_list` with the bearer from that file. Port 8325 collides with nothing in the repo or the
-other services (dispatch 8319, websearch 8320, escalation 8321, broker 8322, skills 8323, watch
-8324); a tenant picks another by changing the URL, and the service follows it.
+| | |
+| --- | --- |
+| Compose service | `pages` (container `vera-pages`, profile `pages`), on `features.pages` (default off; `veractl scaffold` turns it on for the standard install) |
+| Code | `src/services/pages/` (`server.mjs`, `pages.mjs`, `store.mjs`, `tools.mjs`) |
+| Port | 8325 on `127.0.0.1` (`PAGES_PORT` or `--port`; a tenant picks another by changing the URL of its `pages` server entry, and the service follows it) |
+| State | `pages.json` in `VERA_STATE_DIR` (0600, in a 0700 directory) |
+| Auth | a bearer in the file the `PAGES_API_KEY` credential names (`PAGES_TOKEN_FILE` overrides), created 0600 at first start and never printed |
 
-**Several users.** Each page (`docs/multi-user.md`) belongs to the person whose conversation created it
-(`userId` on the page in `pages.json`; a page with none, every page written before, is the owner's). The head signs the person
-into every call of the `pages` mount (`x-vera-identity`, audience `pages`) and the server reads the person from that header only:
-a `userId` argument is refused as unknown, and a call with no identity, a forged one or one minted for another service is refused.
-`page_read`, `page_list` (and its `query`), `page_edit`, `page_delete`, `page_history` and `page_restore` see only the caller's
-pages, and another person's id answers "no page with id", as one that never existed does; a `parentId` has to be the caller's
-own page. The 500-page and 64 MiB caps count the caller's own pages, so one person filling theirs never refuses another. The
-version check is unchanged and is made on the caller's page. The
-service reads the tenant (`VERA_TENANT_DIR`) and the identity key per call; restart the service after
-an access change. `veractl doctor` makes its `page_list` call as the owner.
+## What it is given, and what it never sees
+
+It reads the tenant (`VERA_TENANT_DIR`) and the identity key on each call, and nothing else: no model, no network, no other service's state. A call carries the signed identity of the person (`x-vera-identity`, audience `pages`); a call with no identity, a forged one or one minted for another service is refused. Restart the service after an access change.
+
+**Several users.** Each page belongs to the person whose conversation created it (`userId` on the page in `pages.json`; a page with none is the owner's). The server reads the person from the header only: a `userId` argument is refused as unknown. `page_read`, `page_list` (and its `query`), `page_edit`, `page_delete`, `page_history` and `page_restore` see only the caller's pages, and another person's id answers "no page with id", as one that never existed does. A `parentId` must be the caller's own page. The page and size caps count the caller's own pages, so one person filling theirs never refuses another (`docs/multi-user.md`).
 
 ## Tools
 
@@ -114,10 +98,7 @@ Bearer: `PAGES_TOKEN_FILE`, else the file the tenant's `PAGES_API_KEY` credentia
 `<clients dir>/<tenant>/`, `VERA_CLIENTS_DIR`), created
 0600 on first start, never printed. Binds `127.0.0.1` only.
 
-## Enabling it on a tenant
-
-Nothing here is enabled until the tenant's own `tenant.yaml` (a separate repository) says so. The
-owner adds these lines to it:
+## Configuration in `tenant.yaml`
 
 ```yaml
 features:
@@ -148,22 +129,20 @@ servers:
 voices:
   - id: chat
     servers:
-      - pages          # appended to chat's list
-    deny:
-      pages: []
+      - pages
 ```
 
-`writeTools` carries the full tool names, not `create`/`edit`: the head drops a leading
-`<server>_` (here `pages_`) from a tool's name before it builds the approval key, and `page_edit`
-does not start with `pages_`, so the key is `page_edit_mcp_pages`.
-`render-librechat.test.mjs` derives the keys from the tools the real server advertises. The four
-write tools ask; `page_read`, `page_list` and `page_history` do not.
+The tenant file refuses to load when `features.pages` is on without the `PAGES_API_KEY` credential, without a `pages` server entry on `http://127.0.0.1:<port>/mcp` with header auth on that credential and the `page_list` healthcheck, or with a `writeTools` list that lacks any of `page_create`, `page_edit`, `page_delete`, `page_restore`. A voice can mount `pages` only while the flag is on. Unlike `watch`, pages posts nothing, so it needs no inbox user.
 
-Then, on the box (the token first, because `render` reads every credential file and the server
-only creates its own after it starts):
+`writeTools` carries the full tool names: the head drops a leading `<server>_` (here `pages_`) from a tool name before it builds the approval key, and `page_edit` does not start with `pages_`, so the key is `page_edit_mcp_pages`. The four write tools ask for a click; `page_read`, `page_list` and `page_history` do not.
+
+Put the token in place first, because `veractl render` reads every credential file and the server only creates its own after it starts:
 
 ```
-umask 077; openssl rand -hex 32 > <clients dir>/homebase/pages.token
-node src/cli/bin/veractl.mjs up --tenant homebase
-node src/cli/bin/veractl.mjs up --tenant homebase
+umask 077; openssl rand -hex 32 > <clients dir>/<tenant id>/pages.token
+veractl up --tenant <tenant id>
 ```
+
+## Checking it
+
+`veractl doctor` shows `service vera-pages` (running) and `server pages`, a real `page_list` call with the bearer from that file, made as the owner.

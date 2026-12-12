@@ -2,7 +2,7 @@
 
 ### Several users: the tenant routes and clients carry the signed-in user
 
-The head side of the section above (`docs/multi-user.md`, "Head side" items 2, 4 and 5). Every file below is TENANT-ONLY;
+The head side of the section above (`docs/multi-user.md`, "Who a person is: the signed identity" items 2, 4 and 5). Every file below is TENANT-ONLY;
 the identity is signed from `req.user` only (`services/tenantIdentity.js`), never read from a
 body, a query or a tool argument.
 

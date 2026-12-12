@@ -15,7 +15,7 @@ git clone https://github.com/fiorelorenzo/vera vera && cd vera
 corepack pnpm install --frozen-lockfile
 ```
 
-The product's own code is plain Node ES modules with no build step. [AGENTS.md](AGENTS.md) is the map of the repository: what each package does, how a deployment runs, and the traps that have cost time before. [docs/architecture.md](docs/architecture.md) draws the layers.
+The product's own code is plain Node ES modules with no build step. [AGENTS.md](AGENTS.md) is the map of the repository: what each directory does, how a deployment runs, and the traps that have cost time before. [docs/architecture.md](docs/architecture.md) draws the layers.
 
 Work on a branch of your own, never on `main`. A git worktree keeps your branch out of a checkout you use for something else:
 
@@ -29,12 +29,28 @@ Run these before you open a pull request:
 
 ```sh
 corepack pnpm run check     # syntax check of every module, locale parity, the skills lint
-node --test packages/<package>/*.test.mjs   # the tests of the package you changed
+node --import ./deploy/test-sandbox/setup.mjs --test src/<area>/*.test.mjs   # the tests of the area you changed
 ```
 
-`pnpm test` runs every test of every package. It takes a while and starts local servers on fixed ports, so run the package you touched, and let CI run the rest. Tests use invented fixtures only (`example.com`, `example.test`): never a real address, name or key. A change to behavior comes with a test that fails without it.
+`pnpm test` runs every test in the repository. It takes a while and starts local servers on fixed ports, so run the tests of the area you touched, and let CI run the rest. The `--import` is the test sandbox `pnpm test` also loads: it keeps a test away from your own home directory. Tests use invented fixtures only (`example.com`, `example.test`): never a real address, name or key. A change to behavior comes with a test that fails without it.
 
 CI is the required check, named `ci`. It also scans the tree and your commits for secrets, so a credential you committed and then deleted is still found: remove it from the commit that added it, and if it was real, treat it as leaked.
+
+## Proofs of the install path
+
+A change to the installer, to egress, to the update path or to what an installation reaches is checked by proofs that run a whole installation inside a throwaway Docker-in-Docker host. They need Docker, Node and `pnpm install`, take a lock so two proofs never share the machine's memory (`ISOLATION_LOCK_FILE` overrides its path), and each prints a PASS line per step. CI does not run them on every pull request; run the one that matches your change (`--help` lists each one's options):
+
+| Script | What it proves |
+| --- | --- |
+| `deploy/install/isolation-proof.sh` | an install from zero in a host that has no bind mount and no route to your machine, then a chat turn, a memory round trip, a browser handoff, a repository task and a browser profile's accounts; it fails if any container of the installation tried to reach outside the public internet |
+| `deploy/install/registry-proof.sh --registry <prefix> --release <version>` | an install from a registry on a host that holds no image: every image comes from the release's digests, then `doctor` and a sign-in with a chat turn |
+| `deploy/install/update-proof.sh` | an update, a failed update that rolls itself back, and a rollback, with a request loop, a streaming answer and a running agent in flight: no request fails and the data is as it was |
+| `deploy/install/github-proof.sh` | the GitHub App: made through the manifest flow, two people connecting their own accounts, a run's token narrowed to one repository, the pull request opened as the person |
+| `deploy/install/sync-proof.sh` | repeated installs and syncs with a hosted Google account, with the head not restarted for a container that had to be waited for |
+| `deploy/install/connector-proof.sh`, `google-proof.sh` | the connector wizards and the Google account wizard |
+| `deploy/install/browser-isolation-proof.sh` | one person's browser profiles are unreachable from another's |
+
+The models in these proofs are a double (`@copilotkit/aimock`) and the coding agent is a stub, so they prove the install and the wiring, not a real model, a real agent or a real Google, WhatsApp or Telegram account.
 
 ## The LibreChat fork
 

@@ -2,8 +2,7 @@
 
 ## The root voice's face
 
-All `TENANT-ONLY`. The tenant file renders one variable, `TENANT_FACE` (`{ default, palette, words? }`, `features.face`, on by default; `docs/tenants.md`, "`persona.personality`
-and `features.face`"). `api/server/services/tenantFace.js` parses it once per value and refuses a palette colour that is not a 6-digit hex (it ends up in a style attribute);
+All `TENANT-ONLY`. The tenant file renders one variable, `TENANT_FACE` (`{ default, palette, words? }`, `features.face`, on by default; `docs/tenants.md`, "`id`, `owner`, `persona`"). `api/server/services/tenantFace.js` parses it once per value and refuses a palette colour that is not a 6-digit hex (it ends up in a style attribute);
 `/api/config` carries it as `face` to a signed-in person only, and without it the head has no face. The client draws it from `client/src/components/Face`: `Face` is
 the drawing (nine expressions, the palette as custom properties, a transition on the motion tokens between expressions, loops only inside
 `prefers-reduced-motion: no-preference`), `RootFace` is the face where a surface's mark would be, with the mark as its `fallback` when the tenant or the person has

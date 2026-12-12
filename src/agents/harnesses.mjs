@@ -2,7 +2,7 @@
 // what to tell the person when it has no account to spend. Nothing here talks to the agent: `worker-supervisor.mjs` wraps what `ompLaunch` returns in `docker run` of the worker image
 // (`agent-container.mjs`) and spawns that.
 //
-// `omp --mode rpc-ui` is the binary of the worker image (it pins it, `deploy/install/Dockerfile`, `docs/servers/dispatch.md`, "The omp pin"). It has no login: it spends the person's accounts
+// `omp --mode rpc-ui` is the binary of the worker image (it pins it, `deploy/install/Dockerfile`, `docs/servers/dispatch.md`, "Workers over omp's RPC protocol, in plain worktrees"). It has no login: it spends the person's accounts
 // of the subscription pool through the agents' relay (`pool-env.mjs`: the relay's origin and the run's token, in the container's environment by name), or the installation's key.
 //
 // It calls nobody it was not asked to (LOR-1113): see `OMP_QUIET_FLAGS`.

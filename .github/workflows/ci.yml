@@ -14,7 +14,7 @@ name: CI
 #
 # A release is proven by its own workflow, which installs the release it just published from the registry in a host that starts empty (`install-images.yml`). The isolated
 # install proof (`deploy/install/isolation-proof.sh`) is not run here: the release's proof covers the install, and the isolation one is run by hand before a change to the
-# install path (`docs/install.md`, "Proof").
+# install path (`docs/install.md`.
 #
 # A pull request from a fork runs this workflow with a read-only token and no secret. Nothing here uses a secret, and no workflow in this repository runs on
 # `pull_request_target`: keep it so, because a workflow that checks out a fork's code must never also hold a credential.

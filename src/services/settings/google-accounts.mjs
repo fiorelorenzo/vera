@@ -1,4 +1,4 @@
-// The Google accounts an installation hosts, added from Settings (docs/servers/settings.md, "Google accounts", LOR-800). One account is a server of the tenant file that says
+// The Google accounts an installation hosts, added from Settings (docs/servers/settings.md, "A Google account from the catalog", LOR-800). One account is a server of the tenant file that says
 // `hosted: { kind: google-workspace }`, served by the `gws-accounts` container (docs/servers/gws.md, "Several accounts"): its own process, its own loopback port, pinned to one Google
 // account, signing in with the Google OAuth client of that account (a Desktop app the person makes in their own Google Cloud project).
 //

@@ -26,7 +26,7 @@ server is mounted **read-only, not per-user**. (Per-user servers: `docs/servers/
 The server may refuse unauthenticated `tools/list`, so this cannot be a cron; it is a step for
 whoever next holds a token: `npx @modelcontextprotocol/inspector` against the URL with the bearer
 header, `List Tools`, and everything whose name is not a read (`*_get_*`, `lookup`, `list_*`)
-belongs on the write lists above. Record the count and the date next to the list. The same
+belongs on the write lists above. Record the count next to the list. The same
 `tools/list` round verifies the healthcheck actually answers.
 
 ## Healthcheck

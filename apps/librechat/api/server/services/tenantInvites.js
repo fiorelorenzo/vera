@@ -2,7 +2,7 @@
  * TENANT-ONLY. Never goes upstream: see docs/head/settings.md ("Invite and reset links").
  *
  * A person is added to an installation, and a lost password is reset, with a link an administrator hands over (LOR-780;
- * `docs/multi-user.md`, "Adding a person"). No email is sent: the head shows the link once to whoever made it.
+ * `docs/multi-user.md`, "Adding a person with a link"). No email is sent: the head shows the link once to whoever made it.
  *
  *   - The link is `<domain>/invite#<token>`: the token sits in the fragment, so no server, proxy or log ever sees it in a URL,
  *     and the page posts it in a body. The token is 32 random bytes; only its SHA-256 is stored (the `Token` collection, TTL

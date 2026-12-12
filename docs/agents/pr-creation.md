@@ -22,7 +22,7 @@ rendered from a build, not from the Vite dev server (`AGENTS.md`, Traps: "Render
 a worktree"); the render-before-claim rule and the `ui-visual-review` skill
 say how to look at it. Attach the image in the command that opens the PR
 (`gh pr create ... --attach ./pair-1.png`, or `gh pr edit <n> --attach ./pair-1.png` on a PR
-already open), and reference it in the body as `![](./pair-1.png)`. If nothing visible changed,
+already open), and reference it in the body as an image link to the attached file. If nothing visible changed,
 or a pair cannot be captured, say so and why under the same heading.
 
 ## CI and merge

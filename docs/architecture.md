@@ -1,128 +1,193 @@
-# Architecture: the layers, the couplings, and what lives outside the repo
+# Architecture
 
-This document draws what `AGENTS.md` describes in prose: which layer talks to which, which of
-those calls name `docker` or `omp` literally, and
-where the state a `git clone` will never give you back actually sits. Read `AGENTS.md`'s "Reaching the box's own tools"
-first; this file is the audit that rule is grounded in.
+This page draws the layers of a Vera installation, how its parts talk to each other, what each part is allowed to reach, and where the state that a `git clone` will never give you back lives.
+
+Vera has one way to run: a Compose project of containers on one machine ([install.md](install.md)). Everything below describes that installation.
 
 ## The layers
 
 ```mermaid
 graph TD
+    Person["A person: browser, installed app, phone"]
     subgraph head["Head"]
-        LibreChat["LibreChat, one container per tenant<br/>deploy/compose/compose.yml"]
+        LibreChat["api: the head (a LibreChat fork)<br/>behind head-switch, the door"]
+        Mongo[("mongodb")]
     end
-    subgraph voices["Voices"]
-        V["tenant.yaml voices[]<br/>chat / acme / studio / outpost"]
+    subgraph voices["Voices and their servers"]
+        V["tenant.yaml voices[]"]
+        Mem["memory-gate, hindsight"]
+        Dispatch["dispatch"]
+        Browser["browser-broker, browser containers"]
+        Other["settings, skills, pages, artifacts, watch,<br/>websearch, hosted Google, WhatsApp, Telegram,<br/>third-party servers"]
     end
-    subgraph servers["MCP servers, per tenant"]
-        Memory["hindsight"]
-        DispatchSrv["dispatch-mcp"]
-        BrowserSrv["browser / browser-studio"]
-        Other["gws-*, linear-*, jira-acme,<br/>slack-acme, meetings, staffhub-acme"]
+    subgraph agents["Coding agents"]
+        Worker["worker container: omp in a git worktree"]
     end
-    subgraph worker["Coding agents"]
-        DispatchMod["src/services/dispatch/dispatch.mjs"]
-        WorkerRunnerAdapter["src/agents/tenant-runner.mjs<br/>worker-runner.mjs + worker-supervisor.mjs, run-guards.mjs"]
+    subgraph gates["Questions and approvals"]
+        Esc["escalation"]
+        Store[("gate store: one file per gate")]
     end
-    subgraph gate["Gates"]
-        EscServer["src/services/escalation/server.mjs"]
-        Handoff["src/services/escalation/handoff.mjs"]
-        GateBrokerAdapter["src/agents/gate-broker.mjs<br/>create() / list() / resolve()"]
-        GateStore[("~/.local/state/agent-escalation/gates/<br/>one file per gate, one per answer")]
-    end
-    subgraph browsers["Browsers"]
-        Broker["src/services/browser-broker/profile-broker.mjs"]
-        BrowserProfilesAdapter["src/browsers/for-tenant.mjs + index.mjs<br/>list() / up() / handoff() / handoffEnd()<br/>create() / importCookies()"]
-    end
-    BudgetGuard["src/services/budget-guard/budget-guard.mjs"]
-    subgraph vendor["Tools outside this repo"]
-        Model["the model's provider, at its baseURL when it has one"]
-        OmpChrome["docker: one browser container per profile"]
-        OmpAgents["omp --mode rpc (the one coding agent)"]
-    end
-    Push[["Vera web push<br/>(dispatch-mcp/librechat-say.mjs pushToEveryDevice)"]]
+    Guards["Docker guards: one per service that needs Docker"]
+    Model["Model providers, subscription proxy"]
+    Push["Web Push to the person's devices"]
 
-    LibreChat -->|"the provider the tenant declares (ANTHROPIC_REVERSE_PROXY when it has a baseURL)"| Model
+    Person --> LibreChat
+    LibreChat --> Mongo
+    LibreChat -->|"the provider the tenant declares"| Model
     LibreChat --> V
-    V --> Memory
-    V --> DispatchSrv
-    V --> BrowserSrv
+    V --> Mem
+    V --> Dispatch
+    V --> Browser
     V --> Other
-    DispatchSrv -->|spawns, sibling file| DispatchMod
-    DispatchMod -->|"workerRunnerFor(tenant)"| WorkerRunnerAdapter
-    DispatchMod -->|"modelGatewayFor(tenant): translate / complete over HTTP"| Model
-    WorkerRunnerAdapter -->|"git worktree; a detached supervisor speaks omp's RPC protocol to the agent"| OmpAgents
-    BrowserSrv -->|every tools/call, before it reaches Chrome| Broker
-    Broker -->|"browserLifecycleFor(tenant): list() / up()"| BrowserProfilesAdapter
-    BrowserProfilesAdapter -->|"docker run / list / handoff / handoffEnd, the only file allowed to name it"| OmpChrome
-    EscServer -->|"served().gateBroker"| GateBrokerAdapter
-    GateBrokerAdapter -->|"atomic file writes, no other process needed"| GateStore
-    EscServer -->|"a single-use decision link per pending gate"| Push
-    Handoff -->|"served().browserProfiles.handoff/.handoffEnd"| BrowserProfilesAdapter
-    SettingsSvc["src/services/settings/browsers.mjs"] -->|"browserProfilesFor(tenant).list/.create/.importCookies"| BrowserProfilesAdapter
-    Handoff -->|"served().gateBroker"| GateBrokerAdapter
-    BudgetGuard -->|"the subscription proxy's readings"| Model
+    Dispatch -->|"docker-guard-agents"| Guards
+    Guards --> Worker
+    Worker -->|"run.sock, memory.sock, relay.sock"| Dispatch
+    Browser -->|"docker-guard"| Guards
+    Esc --- Store
+    Dispatch -->|"a worker's question"| Esc
+    Browser -->|"a page asks for a person"| Esc
+    Esc --> Push
+    Push --> Person
 ```
 
-Every call this product makes into `omp` or the browser containers routes through a `src/agents` or
-`src/browsers` module, which are the only places allowed to name them. A tenant with `features.browser` off has no browser profiles and each call answers
-`NotEnabled`. The gate store has no orchestrator behind it: it is a directory of files the escalation service owns. What `AGENTS.md`'s rule protects is the absence of a second path: a
-new call into the box's own tooling belongs in those packages, never in the caller.
+**The head** is the interface: a fork of LibreChat in `apps/librechat`, stamped with the tenant's brand into an image ([overlay.md](overlay.md)). It authenticates people, keeps conversations in Mongo, renders approval cards and calls models. It listens on 3081 behind `head-switch` (the door, 3080), which is what lets an update run two heads side by side.
 
-## The couplings, read from the code, not assumed from a package name
+**Voices** are the agents in the picker, declared in `tenant.yaml` (`voices[]`). Each voice names the servers it mounts and nothing else: a tool that is not mounted on a voice is not there for the model to find, so a voice for one identity (a mailbox, a client's tracker) cannot reach another identity's tools. A tenant's `servers[]` are MCP servers the head calls over streamable HTTP, or commands it runs (`stdio`).
 
-| Component | Depends on | Names a tool of the box, or neutral | The line that creates the coupling |
-| --- | --- | --- | --- |
-| `src/services/budget-guard/budget-guard.mjs` | the subscription proxy's readings (`src/providers/subscription-proxy.mjs`) and the spend ledger | **neutral**: policy (compare against the thresholds, log, tell the administrators; never touches `docker`, LOR-440) over what the readers return | `readSpend`, `createProxyClient(...)` |
-| `src/agents/worker-runner.mjs`, built by `tenant-runner.mjs` | `git worktree`, the repo's setup command, a scan of the tenant's repo roots, Linear's API with the owner's key, and a detached `worker-supervisor.mjs` that speaks omp's RPC protocol (`src/agents/omp-rpc`) to omp in a container of the worker image | **names `docker`, `git` and `omp`** | `startWorker({ identifier, worktreePath, prompt, mcpServers, eventsFile, finish, observer })` returns the supervisor's pid; typed events go to `runs/<id>.events.jsonl` (`src/agents/run-events.mjs`) |
-| `src/services/dispatch/dispatch.mjs` | `workerRunnerFor(tenant)` for the worktree, the worker, the repo list and the issue reads and writes; `modelGatewayFor(tenant).translate` for the finished-run announcement; `createLinear` from `harness-local/linear-api.mjs` for `dispatch_create_issue`'s own GraphQL | **neutral** (it names no vendor CLI) | `runner().createWorktree({...})`, `runner().startWorker({...})`, `runner().listRepos()` |
-| `src/services/dispatch/dispatch-observer.mjs` | `modelGatewayFor(tenant).translate` for each milestone line posted mid-run | **neutral** | `translate({ text: body, targetLocale: tenant().locale.default })` |
-| `src/services/dispatch/server.mjs` | delegates to `dispatch.mjs`; calls `escalation/handoff.mjs` for `request_handoff`; asks `src/secrets/identity-service.mjs` who is calling and `scope.mjs` whose a run is (`docs/multi-user.md`) | **neutral** | `const DISPATCH_MODULE = join(dirname(fileURLToPath(import.meta.url)), "dispatch.mjs")` |
-| `src/services/escalation/server.mjs` | `served().gateBroker` for `list`/`resolve`/`prune`; `dispatch-mcp/dispatch.mjs`'s `listRuns`/`chatTargetOf` and `librechat-say.mjs`'s `pushToEveryDevice` by path (which run a gate belongs to, and the push itself) | **neutral** | `gateBroker.list({ status: "pending" })`, `gateBroker.resolve({ gateId, resolution })` |
-| `src/services/memory-gate/gate.mjs` | Hindsight's HTTP and MCP endpoints, `run-tokens.mjs` (per-run tokens under the runs directory), `gate-key.mjs` (`MEMORY_GATE_KEY`); `dispatch-mcp` issues and revokes a run's token | **neutral** (the coding agents' memory tools, and the head's, are pointed at it) | `forward(req, { bank, tags })`: the gate holds the real Hindsight key, binds each caller to one bank, unions the caller's tags into every write and refuses the destructive tools; no caller holds the key |
-| `src/services/escalation/browser-gate.mjs`, `browser-gate-route.mjs` | nothing: the classifier and the decision are plain code, and a browser confirmation is asked in the chat, not through a gate | not applicable | not applicable |
-| `src/services/escalation/handoff.mjs` | `served().browserProfiles.handoff`/`.handoffEnd` and `.gateBroker` | **neutral** | `browserProfiles.handoff({ profile, reason })`, checked for `.enabled === false` before the gate is created; `gateBroker.create({ runId, kind: "handoff", question, options })` (plus `userId` on a multi-user installation: the gate is its opener's) |
-| `src/services/settings/browsers.mjs` | `browserProfilesFor(tenant).list`/`.create`/`.importCookies` | **neutral** | the profiles a tenant owns (its browser mounts' debugging ports plus the ones this service made), `create({ name, purpose })`, `importCookies({ name, cookies })` with cookies already validated by `cookies.mjs`; each result checked for `.enabled === false`, and a `profile_busy` error is a 409 |
-| `src/services/browser-broker/profile-broker.mjs` | `browserLifecycleFor(tenant)`'s `list()`/`.up()` | **neutral**: it takes a profiles object by constructor injection | `createBroker({ browserProfiles, stop, isPinned })` |
-| `src/browsers/index.mjs` (+ `docker.mjs`, `token.mjs`, `for-tenant.mjs`) | `docker` CLI (run/start/stop/rm, named volumes and their labels, an `--internal` network and an egress sidecar per voice), one browser container per voice from `deploy/browser-container/Dockerfile`, and the container's own front over loopback HTTP (`/health`, `/screen`, `/websockify`) with the profile's bearer; a profile made from Settings is a labelled profile volume | **names `docker`** | `docker run -d --cap-drop ALL --security-opt no-new-privileges:true --read-only --network <name>--net ...` for the browser, `-p 127.0.0.1:<port>:8931` on the egress sidecar; bearer = HMAC-SHA256(master, `vera-browser:<tenant>:<voice>`) |
-| `guard/mcp-http-client.mjs` | the container's `POST /mcp` over loopback HTTP, the broker's `/ensure` on a refused connection | **neutral**: a stdio-to-HTTP child the guard shim spawns in place of `chrome-devtools-mcp` for a container voice | `fetch(\`${BASE}/mcp\`, { headers: { authorization: \`Bearer ${TOKEN}\` } })` |
-| `src/agents/gate-broker.mjs` | nothing outside this repo: a directory of files under `~/.local/state/agent-escalation/gates/` (`ESCALATION_GATES_DIR` overrides it) | **neutral** (a store this product owns) | a gate is written once under a fresh id; its answer is `<id>.resolved.json`, created exclusively, so two processes answering one gate cannot both land and no lock exists to leave behind; `prune()` (housekeeping, called by the escalation service) is beside it |
-| `src/render/sync-agents.mjs` | `tenant.yaml` plus LibreChat's own HTTP API | **neutral** | reads the tenant file, writes `librechat.yaml`'s `modelSpecs` block over HTTP |
-| `src/cli` (`render`/`up`/`doctor`) | `docker compose`, the proxy's and the tunnel's own HTTP endpoints | **neutral** | `doctor` and `render` name `omp` only for the coding agent; nothing there requires it |
-| the rendered `librechat.yaml` (the LibreChat container) | the provider the tenant declares; an `anthropic` provider's `baseURL` is rendered as `ANTHROPIC_REVERSE_PROXY` | **neutral** | `src/render/render-env.mjs` writes the address from the provider, not from the box |
+**The installation's own services** are containers of one image, `vera-services` (the coding agents' container uses `vera-worker`). Each is one directory under `src/services/` and is described in `docs/servers/`:
 
-## State that lives outside the repo, and what a fresh box loses without it
+| Service | Job |
+| --- | --- |
+| `dispatch` | starts and supervises coding-agent runs, keeps their records, serves each run's channel |
+| `escalation` | keeps, delivers and answers the questions an agent or a browser asks a person; sends the push |
+| `memory-gate` | the one door to Hindsight; binds every caller to one archive |
+| `browser-broker`, `browser-live` | start a Chrome container per voice or profile; feed the head's browser panel |
+| `settings`, `secrets-broker` | the host side of the Settings area; the one reader of a machine key's value |
+| `skills`, `watch`, `pages`, `artifacts`, `routine-notify`, `websearch` | the learning loop, URL and price watches, saved documents, published artifacts, notices of scheduled chats, web search and page reading |
+| `budget-guard`, `self-monitor`, `reap` | scheduled jobs: limit windows, the installation's own check, cleaning worktrees |
 
-| Path | Holds | Lost on a fresh box unless restored |
+**Coding agents** run in a container of their own, started by `dispatch` through a Docker guard, in a plain git worktree. Everything that names `docker` or `omp` lives in `src/agents` (the worker runner, the supervisor, the container shape, the gate store) and `src/browsers` (browser containers); a new call into either belongs there, never in a caller. That keeps the rest of the code neutral about how an agent or a browser is run.
+
+**Gates.** A write tool, a browser action that changes something, a coding agent's question or a request for a password pauses outside the model until a person answers. The head draws the card; for an agent or a browser the question is a file in the gate store (`src/agents/gate-broker.mjs`): written once under a fresh id, answered by creating `<id>.resolved.json` exclusively, so two processes answering one gate cannot both land and no lock exists to leave behind. The escalation service sends the person a single-use decision link as a push. See [write-approval-gate.md](write-approval-gate.md).
+
+## How the parts talk
+
+| From | To | How |
 | --- | --- | --- |
-| `~/.local/state/vera/<id>/` | everything `render` writes: `librechat.yaml`, `librechat.env`, `secrets.env` (0600), `compose.env`, `agents.json` (voice to LibreChat agent id map), `caddy/`, `svc/`, `<tenantDir>/build/avatars` | regenerated by the next `render`, except `agents.json`'s id map, which is what stops `sync-agents.mjs` from creating duplicate agents on a name collision |
-| `<tenants root>/<id>/` (`VERA_TENANTS_ROOT`, default `~/.config/vera/tenants`) | every tenant's own directory: `tenant.yaml`, `prompts/`, `legal/`, brand assets, `docs/` (`docs/tenants.md`, "The tenants root") | a separate private repository the operator keeps, never part of this one: clone it back under the tenants root |
-| `<clients dir>/<tenant>/` (`VERA_CLIENTS_DIR`, default `~/.config/vera/credentials`; a ref's explicit `path:` may point at another directory) | every credential value a `tenant.yaml` ref resolves to: `CREDS_KEY`, `CREDS_IV`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, one token file per `tenant.inbox.senders` entry (`DISPATCH_INBOX_TOKEN` today; LOR-405, the matching userId lives in `tenant.yaml` itself, not a file), `TENANT_PUSH_PUBLIC_KEY`, `HINDSIGHT_API_KEY`, the tracker PATs, a Slack app pair, a staff-hub token | **irrecoverable from this repo**: nothing in git can regenerate a real credential, so this directory is the one thing a box migration has to carry across by hand, never by clone. `docs/tenants.md`'s "What a fresh box must carry by hand, per profile" table is the per-`deploy.profile` breakdown (LOR-413/414): an `ec2-nginx` tenant's own root is typically a KMS-encrypted EBS volume, not this default path at all |
-| `<root>/admin/.local/state/vera/<id>/data` (`VERA_DATA`) | LibreChat's own Mongo/Meilisearch volumes: every conversation, every uploaded file, every stored MCP OAuth token | irrecoverable: a fresh `up` starts a new, empty LibreChat, not a restored one |
-| `~/.local/state/librechat-push` | recorded Web Push subscriptions (`tenant-push`), bind-mounted into the container | lost, silently: the fix is each browser re-subscribing on its next visit, not a restore |
-| `~/.local/state/agent-pickup/`, `~/.local/state/agent-handoff/`, `~/.local/state/agent-escalation/`, `~/.local/state/browser-guard/` | dispatch's run records and reservation lock, the one-open-handoff ration, the escalation service's delivered-gate record (`state.json`) and decision links (`decisions/`, tokens kept as hashes), the browser gate's pending/approved maps | ephemeral by design: losing any of them at worst re-asks a question already answered or re-runs a reservation check, never loses a merged PR or a credential |
+| a person | the head | HTTPS through the proxy or the tunnel, to the door on 3080 |
+| the head | a voice's servers | MCP over streamable HTTP on loopback with a per-service bearer, or a `stdio` child of the head (the browser guard shim is one) |
+| the head | the person's identity, for a service | a signed header, `x-vera-identity`, made per request and verified by the service ([multi-user.md](multi-user.md)) |
+| a service | a person's chat | the head's inbox route, with a per-sender token (`inbox.senders`) |
+| a service | a person's phone | Web Push, signed with the installation's VAPID key (`librechat-vapid.json`), mounted only into the services that push |
+| `dispatch` | a coding agent | `docker run` through `docker-guard-agents`; afterwards a Unix socket per run channel |
+| a coding agent | `dispatch`, the memory gate, the model relay | Unix sockets in `<root>/run/sockets/agents/`, forwarded to the agent's own loopback (`127.0.0.1:8319`, `8333`, `8335`) |
+| a coding agent | the internet | one egress proxy per run on an internal network; nothing else has a route out |
+| `browser-broker` | a browser container | `docker run` through `docker-guard`; afterwards loopback HTTP to the container's front with its own bearer |
+| a browser container | the internet | an egress sidecar that lets it reach only the hosts the tenant lists |
+| the head and the services | the model | the provider `models.providers` declares; an `anthropic` provider's `baseURL` is rendered as `ANTHROPIC_REVERSE_PROXY` |
+| every agent | memory | the memory gate, which holds Hindsight's real key and binds each caller to one archive |
 
-### On a compose installation, and what `veractl backup` carries (LOR-778)
+A tenant with `features.browser` off has no browser profiles and every call answers "not enabled". Nothing needs an orchestrator: the gate store is a directory the escalation service owns.
 
-A compose installation (`docs/install.md`) keeps its state under one root and in the engine's volumes. `veractl backup` writes every row below as one encrypted file, and `veractl restore` puts it
-back on a fresh installation of the same tenant id; the third column is what is lost for good when a part is missing from the copy, or the machine is lost with no copy.
+### Which module names which tool
 
-| Part (under the root, `admin/` is the administrator's home, `home/` the services') | Holds | Lost without it |
+| Module | Depends on | Names a tool of the machine? |
 | --- | --- | --- |
-| the head's database (`admin/.local/state/vera/<id>/data/mongo`, dumped as one archive) | conversations, messages, accounts and their password hashes, agents, stored connector tokens, preferences | irrecoverable: a new, empty head with no one able to sign in |
-| `admin/.config/vera/credentials/<id>/` (and the files a `path:` ref names under the credentials directory) | every credential: the head's `CREDS_KEY`/`CREDS_IV` and JWT secrets, the database password, every service's bearer, model and connector keys, the browser master secret, the first admin's login | irrecoverable: nothing can regenerate a real credential. Without `CREDS_KEY` and `CREDS_IV` every stored connector token in the database is unreadable |
-| `admin/.config/vera/vault.key` and `vault-keys/` | the key every credential typed into the Settings area is sealed with, and the keys a rekey retired (an envelope names the key it was sealed with) | irrecoverable: those credentials are envelopes nothing opens, and each has to be typed again; without `vault-keys/` after a rekey, whatever a backup holds under a retired key |
-| `admin/.config/vera/identity/<id>.key`, `audit/<id>.key` | the key the head signs a person's identity with (every service verifies it), and the key of the audit trail's chain | a new identity key signs everyone out of every service until they sign in again; a new audit key makes the existing trail fail its check |
-| the Hindsight volume (`librechat_hindsight-data`) | every archive of the installation's memory, its database included | irrecoverable: the memory starts empty (the keys alone do not carry it) |
-| the browser profile volumes (`vera-browser-<id>--<profile>--profile`, and `--workspace`) | Chrome's cookies and logins of every voice's browser and every profile made in Settings; a made profile is the volume and its three labels (that it was made, its port, its purpose) | the logins are lost (each needs a cookie export again); a made profile ceases to exist |
-| `admin/.config/vera/tenants/<id>/` and its git history | the tenant file, prompts, legal pages, brand, and the history the Settings area's undo walks | the tenant has to be rebuilt by hand; with the history gone, no undo |
-| `admin/.local/state/vera/<id>/settings/`, `agents.json`, `browser-gate.key`, `broker.key` | the audit trail and the jobs of the Settings area, the record of made profiles, the sealed index of every secret (`secret-index.sealed`), the GitHub App's records, the voice-to-agent map, the browser gate's key | the audit trail starts over; the index is made again at the next start of Settings (it holds no value); a lost `agents.json` makes the next sync create duplicate agents |
-| `admin/.local/state/vera/<id>/artifacts`, the skills working copy, `push/` and `admin/.config/vera/librechat-vapid.json` | saved artifacts, the learned skills, the phones' push subscriptions and the push key pair | artifacts and learned skills are lost (the skills repository on the remote holds the skills, not the working copy's unpushed state); push subscriptions are lost silently, and a new push key pair makes every phone subscribe again |
-| the head's files (`.../data/uploads`, `images`, `gws`, `subscription-proxy`) and the `librechat-data` volume | uploaded files, the Google Workspace tokens of `gws`, the subscription proxy's accounts | uploads are lost; the Google and subscription accounts have to be signed in again |
-| `home/.local/state/` (`broker/`, the secrets broker's ledger of leases and its audit chain, `agent-escalation`, the watches, the pages, `routine-notify`) | the gate store, a watch's last seen value, saved pages, scheduled-chat notices, the leases in force and the broker's own audit chain | ephemeral by design for the gate store; watches and pages are lost; a broker's lost ledger ends every lease (callers ask again), its lost audit chain starts over |
-| `proxy-data` (the proxy's certificates and ACME account) | the ingress's certificates | re-issued on start; a fresh account counts against the certificate authority's limits |
-| `admin/.local/state/vera/<id>/update/` (`release.json`, `previous/`, `status.json`, `update.log`) and `head-switch/` | the release the installation runs (its version and image digests), what a rollback restores, the last update's progress, and the head the door forwards to | not in a backup (a restored installation has no history of updates): the installation runs what `install.env` names and says no version until the next update; the door's file is rendered again |
-| `admin/.config/vera/credentials/<id>/registry-login` | the pull token for the registry releases come from | an update cannot pull until it is given again (`VERA_REGISTRY_USER`/`VERA_REGISTRY_TOKEN` to `install.sh update`) |
+| `src/agents/worker-runner.mjs`, built by `tenant-runner.mjs` | `git worktree`, the repository's setup command, a scan of the tenant's repository roots, the issue tracker's API, and a detached `worker-supervisor.mjs` that speaks omp's RPC protocol (`src/agents/omp-rpc`) to omp in a worker container | `docker`, `git`, `omp` |
+| `src/browsers/index.mjs` with `docker.mjs`, `token.mjs`, `for-tenant.mjs` | the `docker` CLI (one browser container per voice from `deploy/browser-container/Dockerfile`, an internal network and an egress sidecar), and the container's own front over loopback HTTP; a browser's bearer is an HMAC of the master secret | `docker` |
+| `src/services/dispatch` | `workerRunnerFor(tenant)` for worktrees, workers and repositories; a model gateway for the report of a finished run | neutral |
+| `src/services/escalation` | the gate broker; the browser profiles object for handoffs (list, up, handoff, handoff end) | neutral |
+| `src/services/browser-broker/profile-broker.mjs` | a profiles object given by its constructor | neutral |
+| `src/services/memory-gate` | Hindsight's HTTP and MCP endpoints and per-run tokens | neutral |
+| `src/services/budget-guard`, `src/providers` | the subscription proxy's readings and the spend ledger | neutral |
+| `src/render/sync-agents.mjs` | `tenant.yaml` and the head's HTTP API | neutral |
+| `src/cli` | `docker compose`, the proxy's and tunnel's own HTTP endpoints | neutral |
 
-Not in a copy, because each can be made again from the product: the images, the search index, caches, a coding agent's worktrees and the repositories under `home/projects`.
+## What each service can reach
+
+The boundary the Compose installation draws (`deploy/compose/compose.yml`; the tests in `src/cli/compose.test.mjs` pin each line):
+
+- **Confinement.** Every service runs as uid 1000 with a read-only root filesystem, a tmpfs `/tmp`, no Linux capability and no privilege gain. The credentials and the tenant are mounted read-only.
+- **A service never mounts the administrator's home.** It has the services' home (working state), the tenant read-only at `/run/vera/tenant`, and a copy of exactly the credential files it uses at `/run/vera/credentials` (`SERVICE_CREDENTIALS` in `src/install/service-spec.mjs`; `render` copies them again on every run). A service reads its copy when it starts, so each service carries a digest of the content of its copies and of the tenant blocks it reads as the label `com.vera.inputs`: Compose recreates exactly the services that read what changed and leaves the rest running.
+- **The vault.** The secrets broker is the one exception: it holds the whole credentials folder, the vault key and the retired keys read-only, and is the only reader of a machine key's value ([servers/secrets-broker.md](servers/secrets-broker.md)). It is given no identity key and no state directory.
+- **Keys with a narrow reach.** The push key is mounted only into the four services that push (`dispatch`, `escalation`, `watch`, `routine-notify`); the browser-gate key only into `dispatch` and `escalation`; the head's keys (`JWT_SECRET`, `CREDS_KEY`) into no service; the Settings service's key into `dispatch` alone, which signs the person's identity for each call. `<state>/image` and `compose.env` are in the administrator's state, which only the installer and the Settings service mount.
+- **The database authenticates.** Mongo runs with `--auth` and one user; its password is the credential `MONGO_PASSWORD`, held by the head, `skills` and `routine-notify` and no other service. Only a new database gets it (`<state>/mongo-auth` remembers the decision).
+- **Audit.** The Settings service's audit-chain key is made by the installer under the administrator's config home and mounted into no other service.
+
+### What holds the Docker socket
+
+Four services reach Docker, none with the daemon's own socket where a model's code or a request could reach it. Each connects to the socket of a guard (`src/install/docker-guard.mjs`, one container per mode) that forwards to the daemon only what that service makes. The guards are the only containers of the project that mount the daemon's socket, and each logs every change with the object it names and every refusal with its reason.
+
+| Service | Guard | What the guard allows |
+| --- | --- | --- |
+| `browser-broker` | `docker-guard` | the browser containers' own calls on objects it labelled: the browser image, no privilege, no host path, every capability dropped, a read-only root, an internal network, a port published only on loopback for one of the tenant's browsers; volumes listed only by this tenant's label |
+| `dispatch` | `docker-guard-agents` | a coding agent's container, in the shape below |
+| `settings` | `docker-guard-settings` | the browser policy; the sign-in containers; the backup containers (below); the administration of this Compose project by label, from the images the install runs, with host paths only under the install's own directories; and one updater container (below). `docker run` of an arbitrary image, a build, a pull of an image the install does not run and the rest of the API are refused |
+| `self-monitor` | `docker-guard-monitor` | one call: the list of the project's containers with state and health |
+
+The lists a guard is given (the images, the host directories, the project name) are in the guard's own environment in `compose.yml`, which the Settings service cannot rewrite. A change to what the install runs needs the installer to recreate the guard. A guard limits what a service may ask the daemon for; it is not a sandbox for the service.
+
+**Backup containers.** "Back up now" asks `docker-guard-settings` for throwaway containers of one image (the install's services image, named `vera-backup-<16 hex>`, labelled `com.vera.backup=true`, no network, a read-only root, no privilege, exactly one mount). The mount is either a volume of this project or one of the tenant's browser profiles, read-only, read by `tar` with the single capability `DAC_READ_SEARCH`; or the directory the owner configured for copies, read-write as uid 1000, running one of six fixed commands (probe, write a copy's `.part`, rename it, discard it, list the copies, remove named copies). The argument lists a backup builds and the shapes the guard accepts come from one definition (`src/install/backup/helper.mjs`), so they cannot drift. A volume is never mounted read-write through the guard: a restore is the owner's command on the machine, which uses the daemon's own socket.
+
+**The updater.** "Update" asks for one kind of container: the install's services image, named `vera-update-<16 hex>` and labelled `com.vera.update=true`, on the host's network, with exactly two binds (the install's root and the daemon's socket), exactly five environment variables and exactly the command `node src/cli/bin/veractl.mjs <update|rollback> --from-settings --root <root> --tenant <id> [--to <version>]` (`src/install/update/helper.mjs`).
+
+### A coding agent is not a service
+
+`dispatch` is a trusted process: it keeps each run's record, gates and finish step, and starts the agent in a container of its own through `docker-guard-agents`.
+
+- The worker image, no capability, no new privileges, a read-only root, a tmpfs `/tmp`, uid 1000. The seccomp profile is Docker's default plus the calls a user namespace needs (`src/agents/agent-seccomp.json`), without a capability.
+- Only the run's worktree and its repository's git directory are mounted, plus the skills overlay read-only. A research run, which has no repository, gets its scratch directory and no git mount.
+- The agents' directory of sockets is mounted read-only and is the one thing of the host the agent is given. The environment is only what the tenant's `containerHarness.workerEnv` names, by value from the credential files at the start of the run.
+- It runs on the internal `vera-agent-runs` network. The one thing with a route out is the run's own egress proxy: the internet (the model, git, a package registry) through it, and no route to the host's loopback. The agent cannot reach Mongo, the Settings service, a credential, the state or the Docker socket.
+
+**What git runs.** The agent commits into its repository's git directory and writes its worktree, so it could write a `core.fsmonitor`, a hook or a `filter` that the next trusted `git status` would run, or point its worktree's `.git` file at a git directory of its own. Closed by `src/agents/worktree-pin.mjs`, `safe-git.mjs` and `agent-container.mjs`:
+
+1. When dispatch makes a worktree it records, under `<worktree root>/.pins/` (mounted into no agent), which git directory and common directory are the worktree's. The agent's container mounts come from that record, never from the `.git` file; a worktree with no record gets no container.
+2. Every git call dispatch makes on a worktree runs with `GIT_DIR`, `GIT_COMMON_DIR` and `GIT_WORK_TREE` from the record, and is refused when they no longer say what was recorded. The worktree's `.gitattributes` is not read (attributes come from the empty tree), every setting that names a program is overridden, no global or system configuration is read and no prompt is possible.
+3. In the agent's container the repository's `config`, `hooks` and `info`, the worktree's `.git` pointer and the entry's `gitdir` and `commondir` are read-only. `HEAD` stays writable. So `git push -u`, `git remote add` and `git config` fail inside the agent; it uses `git push origin HEAD` and `gh pr create --head <branch>`.
+4. Trusted git never descends into a submodule, and a worktree-config file is recorded with its digest and mounted read-only.
+5. A repository's `setupCommands` run only in a worktree the call just made, never in a kept one an agent has written in.
+
+git 2.40 or newer is required (attributes from the empty tree); the images carry 2.47.
+
+### What this does not do
+
+A service shares the services' home with the others, and holds the credentials it uses. A repository's own setup command runs in the `dispatch` container, not in the agent's. The `settings` service holds the administrator's home, so it can change the tenant, the credentials and the project, and it reaches Docker only through its guard.
+
+## State that lives outside the repo
+
+A fresh machine loses all of this unless it is restored. The paths below are on an installation, under its root (`/srv/vera` by default); `admin/` is the administrator's home and `home/` the services'.
+
+| Path | Holds | If lost |
+| --- | --- | --- |
+| `admin/.config/vera/tenants/<id>/` | the tenant file, prompts, legal pages, brand, and the git history the Settings area's undo walks | the tenant has to be rebuilt by hand; with the history gone, no undo |
+| `admin/.config/vera/credentials/<id>/` | every credential: the head's keys, the database password, every service's bearer, model and connector keys, the browser master secret, the first admin's login | irrecoverable: nothing can regenerate a real credential. Without `CREDS_KEY` and `CREDS_IV` every stored connector token in the database is unreadable |
+| `admin/.config/vera/vault.key`, `vault-keys/` | the key credentials typed in Settings are sealed with, and the keys a rekey retired | the credentials typed in Settings are envelopes nothing opens, and each is typed again |
+| `admin/.config/vera/identity/<id>.key`, `audit/<id>.key` | the key the head signs a person's identity with; the audit chain's key | a new identity key signs everyone out of every service; a new audit key makes the existing trail fail its check |
+| `admin/.local/state/vera/<id>/` | what `render` writes (`librechat.yaml`, env files, `compose.env`, `image`, `caddy/`, `svc/`), `agents.json` (voice to agent id), the Settings service's state, the update state | regenerated by the next `render`, except `agents.json` (a lost one makes the next sync create duplicate agents) and the Settings audit trail |
+| `admin/.local/state/vera/<id>/data` (`VERA_DATA`) | the head's Mongo, uploads, images and Google Workspace tokens | irrecoverable: a fresh `up` starts a new, empty head |
+| the Hindsight volume `librechat_hindsight-data` | every archive of the installation's memory | irrecoverable: memory starts empty |
+| browser profile volumes (`vera-browser-<id>--<profile>--profile`, `--workspace`) | Chrome's cookies and logins of every browser | logins are lost (each needs a cookie export or a sign-in again); a made profile ceases to exist |
+| `admin/.config/vera/librechat-vapid.json`, `push/` | the push key pair and the phones' subscriptions | a new key pair makes every phone subscribe again |
+| `home/.local/state/` | run records, the gate store, watches, pages, scheduled-chat notices, the secrets broker's ledger of leases | ephemeral by design: at worst a question already answered is asked again |
+
+### What a backup carries
+
+`veractl backup` writes the rows below as one encrypted file and `veractl restore` puts them back on a fresh installation of the same tenant id ([install.md](install.md#backup-and-restore)).
+
+| Part | Lost for good without it |
+| --- | --- |
+| the head's database (dumped as one archive) | conversations, messages, accounts and their password hashes, agents, stored connector tokens: a new, empty head with no one able to sign in |
+| `credentials/<id>/` and the files a `path:` ref names | every credential |
+| `vault.key` and `vault-keys/` | the credentials typed in Settings |
+| `identity/<id>.key`, `audit/<id>.key` | everyone is signed out of every service; the audit trail fails its check |
+| the Hindsight volume | memory |
+| the browser profile volumes | the logins; a made profile |
+| the tenant directory and its history | the tenant, and undo |
+| the Settings state (`settings/`, `agents.json`, `browser-gate.key`, `broker.key`) | the audit trail and jobs; the record of made profiles; the sealed index of every secret (made again at the next start, it holds no value); a lost `agents.json` makes the next sync duplicate agents |
+| artifacts, the skills working copy, `push/`, `librechat-vapid.json` | artifacts and learned skills; push subscriptions and the key pair |
+| the head's files (`uploads`, `images`, `gws`, `subscription-proxy`) | uploads; the Google and subscription accounts must be signed in again |
+| `home/.local/state/` (broker ledger and audit chain, gate store, watches, pages, notices) | watches and pages; the broker's leases end and its audit chain starts over |
+| `proxy-data` | re-issued on start; a fresh ACME account counts against the certificate authority's limits |
+
+Not in a copy, because each can be made again: the images, the search index, caches, a coding agent's worktrees and the repositories under `home/projects`. The update state (`<state>/update/`, `head-switch/`) is not in a copy either: a restored installation has no update history and runs what `install.env` names until the next update. The pull token for the registry (`credentials/<id>/registry-login`) is in the credentials, and has to be given again if the registry has revoked it.

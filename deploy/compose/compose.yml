@@ -28,7 +28,7 @@
 # frontend build peaked well inside it (33s outside the container on 96 cores). The previous
 # note here said the box had no memory to spare for it, which the build disproved.
 #
-#   see docs/head/approvals.md "Building the image" for the build command (deploy/fork/base-image.mjs) and tag scheme
+#   see docs/fork.md "Building the image" for the build command (deploy/fork/base-image.mjs) and tag scheme
 #
 # `network_mode: host` is still the load-bearing choice, for a reason that survived the swap of
 # the brain. The subscription proxy listens on the host's loopback and a bridged container
@@ -175,7 +175,7 @@ services:
     # without letting a leak reach the swap that the whole box shares.
     mem_limit: 1g
 
-  # LOR-779: the head an update starts beside the running one (`veractl update`, docs/install.md, "Updating"). The same container as `api` (this anchor), on the next
+  # LOR-779: the head an update starts beside the running one (`veractl update`, docs/install.md, "Updating, rolling back and the version"). The same container as `api` (this anchor), on the next
   # port and from the next release's image, behind a profile no render turns on: only the update starts it, checks it, moves the switch to it and, once the running head's
   # own container has been replaced, stops it again. Its scheduler is off: two heads must never fire the same scheduled chat, and the one that answers while the other
   # is replaced would lose a run it had started when it stops.
@@ -638,7 +638,7 @@ services:
   # none with the daemon's own: `browser-broker` through `docker-guard` (the calls and container shapes the
   # browser harness makes), `dispatch` through `docker-guard-agents`, `settings` through `docker-guard-settings`
   # (the browser harness's calls and the administration of this project). The guards are the only containers
-  # that mount the daemon's socket (docs/install.md, "What holds the Docker socket").
+  # that mount the daemon's socket (docs/architecture.md, "What holds the Docker socket").
   # ---------------------------------------------------------------------------------------------
   dispatch:
     <<: *service-worker
