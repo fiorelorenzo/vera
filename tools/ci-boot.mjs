@@ -92,8 +92,8 @@
 // The base image (`--base`, the overlay build's `FROM`) defaults to the local image built from
 // `apps/librechat` at HEAD, `assistant-librechat:src-<tree12>` (`deploy/fork/base-image.mjs`,
 // `docs/fork.md`, "Building the image"). It is not built here (the fork's `npm ci` plus `npm run
-// frontend` measured 7m12s, the note above `deploy/compose/compose.yml`'s `image:`): the `base`
-// job of `.github/workflows/ci.yml` builds it once per source tree before this one starts, and
+// frontend` measured 7m12s, the note above `deploy/compose/compose.yml`'s `image:`): the step
+// before this one in the `image` lane of `.github/workflows/nightly.yml` builds it, and
 // it must carry the tree it was built from (`assertBaseMatchesSource`). What this job proves is
 // everything past that `FROM`, which is exactly what this repo owns: the render, the brand
 // stamp, the compose file, and the served surfaces.

@@ -1,20 +1,19 @@
 name: CI
 
-# Every job runs on a GitHub-hosted `ubuntu-latest` VM: a fresh machine per job, Docker available, nothing carried from one job to the next, so no job depends on
-# another's leftovers and nothing here takes a lock or cleans up after a cancelled run.
+# What a pull request and a push to main wait for is short on purpose: three jobs and `ci`, the one required check.
 #
-# Gating jobs. `secrets` scans the tree and the PR's commits with a pinned gitleaks. `kit` checks the workflow kit's copy and the PR's title and body. `check` is the
-# cheap gate: static checks and the whole host suite. `fork-gate` is the LibreChat fork's lint, type-check and Jest specs (the fork is the directory `apps/librechat`).
-# `image` builds the fork's base image from this commit and runs, on top of it, `boot` (the overlay artifact that actually ships, booted with every real surface requested:
-# a green health check has served a stale build before, and nothing `check` runs would ever notice) and `det` (the head booted with a scripted model, and the
-# deterministic scenarios run against it). `e2e` is the fork's mock Playwright suite against a throwaway head, sharded over several jobs; it runs on a push to `main` and on a
-# manual run, not on a pull request. `ci` requires every job that ran for the event to have succeeded, and is the one required check.
+#   check  the secret scan, the kit and PR-text lint, the example tenant, the syntax and locale checks, and the whole host suite, in one job.
+#   fork   when the fork (`apps/librechat`) changed: its ESLint on the changed files, the type-check of every workspace, and jest on the specs jest relates to the changed
+#          files (`--changedSince`).
+#   e2e    when the fork changed: a short list of smoke specs (SMOKE_SPECS below) plus the e2e specs the change edited, against a throwaway head.
 #
-# A draft pull request runs `secrets` and `kit` only; marking it ready for review runs the rest. A new push to a pull request cancels its previous run.
+# Everything slower runs at night (`nightly.yml`): the whole jest and e2e suites of the fork in shards, the image build, the boot and det scenarios, and the install proofs. A night
+# that fails opens an issue naming the test. Keep SMOKE_SPECS short: a spec joins it only when a night found what a pull request should have caught.
 #
-# A release is proven by its own workflow, which installs the release it just published from the registry in a host that starts empty (`install-images.yml`). The isolated
-# install proof (`deploy/install/isolation-proof.sh`) is not run here: the release's proof covers the install, and the isolation one is run by hand before a change to the
-# install path (`docs/install.md`, "Proof").
+# Every job runs on a GitHub-hosted `ubuntu-latest` VM: a fresh machine per job, nothing carried from one job to the next. A draft pull request runs only the secret scan and the
+# kit checks (the first steps of `check`); marking it ready for review runs the rest. A new push to a pull request cancels its previous run.
+#
+# A release is proven by its own workflow, which installs the release it just published from the registry in a host that starts empty (`release.yml`).
 #
 # A pull request from a fork runs this workflow with a read-only token and no secret. Nothing here uses a secret, and no workflow in this repository runs on
 # `pull_request_target`: keep it so, because a workflow that checks out a fork's code must never also hold a credential.
@@ -35,23 +34,26 @@ permissions:
   contents: read
 
 jobs:
-  # The secret scanner (LOR-632). Pinned gitleaks, checksum-verified, run over the working tree
-  # and over the commits this PR adds, with `.gitleaks.toml` (the default rule set plus an
-  # allowlist for the invented `example.com`/`example.test` fixture values and nothing else).
-  # Cheap on purpose (a seven-megabyte download and a few seconds of scanning), so it gates
-  # every PR rather than a nightly: a credential that reached the trunk is already burned.
-  secrets:
-    name: no secrets in the tree or the PR
+  # A job-level block replaces the workflow-level one, so `contents: read` is restated: `pr_lint.py --github` reads the PR from the API.
+  check:
+    name: check
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
     env:
       GITLEAKS_VERSION: 8.30.1
       GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      HEAVY: ${{ github.event.pull_request.draft != true }}
     steps:
+      # Full history: the secret scan walks the commits a pull request adds.
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
+      # The secret scanner (LOR-632). Pinned gitleaks, checksum-verified, run over the working tree and over the commits this PR adds, with `.gitleaks.toml` (the default rule
+      # set plus an allowlist for the invented `example.com`/`example.test` fixture values and nothing else). A credential that reached the trunk is already burned.
       - name: Install the pinned gitleaks
         run: |
           set -euo pipefail
@@ -64,112 +66,95 @@ jobs:
       - name: Scan the tree
         run: '"$RUNNER_TEMP/gitleaks/gitleaks" dir . --config .gitleaks.toml --redact --no-banner'
 
-      # `--first-parent`: the commits this PR adds on its own line, each merge as one diff against
-      # its first parent. The fork's imported history (`apps/librechat`, LOR-629) comes in through
-      # such a merge, so its thousands of upstream commits are not walked one by one (their paths
-      # have no `apps/librechat/` prefix, so the allowlist could not cover them), and the import
-      # itself is scanned as one diff under the prefix.
+      # `--first-parent`: the commits this PR adds on its own line, each merge as one diff against its first parent. The fork's imported history (`apps/librechat`, LOR-629)
+      # comes in through such a merge, so its thousands of upstream commits are not walked one by one (their paths have no `apps/librechat/` prefix, so the allowlist could
+      # not cover them), and the import itself is scanned as one diff under the prefix.
       - name: Scan the commits this PR adds
         if: github.event_name == 'pull_request'
         run: |
           "$RUNNER_TEMP/gitleaks/gitleaks" git . --config .gitleaks.toml --redact --no-banner \
             --log-opts "origin/${{ github.base_ref }}..HEAD --first-parent"
 
-  # The workflow kit's copy and the PR's text. `kit.py check` compares the kit's files, the
-  # `.claude/skills` mirror and the PR template with `.github/kit/manifest.json`; on a pull
-  # request `pr_lint.py --github` checks the title and body against `.github/workflow.json`,
-  # reading the PR from the API rather than from the event, so after a `gh pr edit` a re-run of
-  # the failed jobs checks the new text without a push. Seconds, no setup: both scripts use
-  # the standard library only, and python3 is on the runner. `ci` requires it.
-  kit:
-    name: kit · check and PR lint
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    # A job-level block replaces the workflow-level one, so `contents: read` is restated.
-    permissions:
-      contents: read
-      pull-requests: read
-    steps:
-      - uses: actions/checkout@v5
+      # The kit's copy and the PR's text. `kit.py check` compares the kit's files, the `.claude/skills` mirror and the PR template with `.github/kit/manifest.json`; on a pull
+      # request `pr_lint.py --github` checks the title and body against `.github/workflow.json`, reading the PR from the API rather than from the event, so after a `gh pr edit`
+      # a re-run of the failed job checks the new text without a push. Both scripts use the standard library only.
       - name: The kit's copy is intact
         run: python3 .github/kit/bin/kit.py check
+
       - name: The PR's title and body follow .github/workflow.json
         if: github.event_name == 'pull_request'
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 .github/kit/bin/pr_lint.py --github
 
-  # The cheap gate: the example tenant renders, a syntax check across the packages, the locale parity guards, and the whole host suite. The suite includes the tests that
-  # drive a real headless Chrome and the real chrome-devtools-mcp (`src/services/escalation/secret-real-chrome.test.mjs`): the runner's own `google-chrome` serves, and the MCP
-  # server is installed below from the browser container's lockfile, the version that ships.
-  check:
-    name: check
-    if: github.event.pull_request.draft != true
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      # This repository has no submodule left: the fork is the directory `apps/librechat` and
-      # tenants are not part of it at all (`docs/tenants.md`): the fixtures and
-      # `examples/tenants/example` are the invented tenants this gate validates against.
-      - uses: actions/checkout@v5
-
-      # pnpm/action-setup reads the version to install from package.json's own "packageManager" field, and
-      # actions/setup-node resolves Node from .nvmrc and caches the pnpm store keyed on the lockfile.
+      # From here on a draft stops: pnpm/action-setup reads the version from package.json's "packageManager" field, and actions/setup-node resolves Node from .nvmrc and caches
+      # the pnpm store keyed on the lockfile.
       - uses: pnpm/action-setup@v4
+        if: env.HEAVY == 'true'
 
       - uses: actions/setup-node@v5
+        if: env.HEAVY == 'true'
         with:
           node-version-file: .nvmrc
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+        if: env.HEAVY == 'true'
 
-      # What the real-Chrome tests need besides Chrome: `chrome-devtools-mcp` at the version the browser container pins.
+      # What the real-Chrome tests need besides Chrome (the runner's own `google-chrome` serves): `chrome-devtools-mcp` at the version the browser container pins.
       - name: Install chrome-devtools-mcp
+        if: env.HEAVY == 'true'
         run: npm ci --prefix deploy/browser-container --ignore-scripts --no-audit --no-fund
 
       # The shipped example tenant must keep loading and rendering: it is what the docs tell an operator to start from.
       - name: Example tenant renders
+        if: env.HEAVY == 'true'
         run: |
           out="$RUNNER_TEMP/example-render"
           ASSISTANT_TENANTS_ROOT="$PWD/examples/tenants" ASSISTANT_CLIENTS_DIR="$RUNNER_TEMP/no-credentials" \
             node src/cli/bin/assistant.mjs render librechat --tenant example --out "$out"
 
-      # Cheapest first: a syntax error in any package fails in well
-      # under a second, before any test spawns.
-      - name: Syntax check
+      # Cheapest first: a syntax error in any package fails in well under a second, before any test spawns. The client half of the locale parity guard (LOR-572) is part of it.
+      - name: Syntax and locale checks
+        if: env.HEAVY == 'true'
         run: pnpm run check
 
-      # The client half of the locale parity guard (LOR-572) is part of `pnpm run check` above:
-      # the fork is a directory of this repo now, so it always runs for real.
-
-      - name: Unit tests
+      - name: Host suite
+        if: env.HEAVY == 'true'
         run: pnpm test
 
-  # The fork's gate: ESLint, the type-check and every Jest spec of the fork's seven workspaces (`apps/librechat`). The workspaces run one after
-  # the other, each with a few workers, because a worker holds about 1 GB and the VM has 16 GB.
-  # A pull request that changes nothing under `apps/librechat` runs none of it (the job succeeds after the first step); a push runs all of it.
-  fork-gate:
-    name: fork lint, types and specs
+  fork:
+    name: fork lint, types and related specs
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    defaults:
-      run:
-        working-directory: apps/librechat
+    timeout-minutes: 45
+    env:
+      # What the change is measured against: the pull request's base, or the commit a push to main moved from.
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
     steps:
       - uses: actions/checkout@v5
 
-      # The merge ref against the base's tip: both trees are compared, so no history is fetched beyond the base commit itself.
+      # `--changedSince` asks git for the commits `HEAD` has and the base does not, and lists the files of each; a merge commit lists none, and a pull request can be made of
+      # merges. So HEAD becomes one commit on top of the base that holds the whole net change (the same tree), and the question has one honest answer. The base is fetched at depth
+      # one: no history is needed for that.
       - name: Did the fork change
         id: fork
-        working-directory: .
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          if [ "${{ github.event_name }}" != pull_request ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          git fetch --no-tags --depth=1 origin "$BASE_SHA"
-          if git diff --quiet "$BASE_SHA" HEAD -- apps/librechat; then echo "changed=false" >> "$GITHUB_OUTPUT"; echo "nothing under apps/librechat changed"; else echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = 0000000000000000000000000000000000000000 ] || ! git fetch --no-tags --depth=1 origin "$BASE_SHA"; then
+            echo "no base to compare with: the fork counts as changed and every spec runs"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git diff --quiet "$BASE_SHA" HEAD -- apps/librechat; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "nothing under apps/librechat changed"
+            exit 0
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "since=$BASE_SHA" >> "$GITHUB_OUTPUT"
+          git diff --name-only --diff-filter=d "$BASE_SHA" HEAD -- apps/librechat | sed 's|^apps/librechat/||' | grep -E '\.(js|jsx|ts|tsx|mjs|cjs)$' > "$RUNNER_TEMP/lint-files" || true
+          git reset --soft "$BASE_SHA"
+          git -c user.name=ci -c user.email=ci@example.test commit -q -m "net change of this run"
 
       - uses: actions/setup-node@v5
         if: steps.fork.outputs.changed == 'true'
@@ -180,128 +165,73 @@ jobs:
 
       - run: npm ci --no-audit --no-fund
         if: steps.fork.outputs.changed == 'true'
+        working-directory: apps/librechat
 
       # The build type-checks `packages/*`; the lint and the client's type-check need what it builds.
       - name: Build the workspace packages
         if: steps.fork.outputs.changed == 'true'
+        working-directory: apps/librechat
         run: npm run build:packages
 
-      - name: ESLint
+      # The files this change touched, not the whole fork: the whole fork is linted every night.
+      - name: ESLint on the changed files
         if: steps.fork.outputs.changed == 'true'
-        run: npx eslint --pass-on-unpruned-suppressions .
+        working-directory: apps/librechat
+        run: |
+          if [ ! -s "$RUNNER_TEMP/lint-files" ]; then echo "no lintable file changed"; exit 0; fi
+          xargs -a "$RUNNER_TEMP/lint-files" npx eslint --pass-on-unpruned-suppressions
 
-      # The type-check is `bun check` (TypeScript 7's checker, in Bun) when Bun provides it, and the repository's `tsc` otherwise; the two do not agree on every workspace (`tsc` has no
-      # declarations for `bcryptjs` or `proxy-from-env`, and a `lib` without `String.isWellFormed`), and the fork is held to the first, at the version it pins in `.bun-version`.
+      # The type-check is `bun check` (TypeScript 7's checker, in Bun) when Bun provides it (`scripts/typecheck.mts`), and the repository's `tsc` otherwise; the fork is held to the
+      # first, at the version its script names.
       - uses: oven-sh/setup-bun@v2
         if: steps.fork.outputs.changed == 'true'
         with:
-          bun-version-file: apps/librechat/.bun-version
+          bun-version: 1.4.4
 
       # `packages/api` holds a type graph past node's default 4 GB heap; the fork's own workflows give it 6 GB too.
       - name: Type-check
         if: steps.fork.outputs.changed == 'true'
+        working-directory: apps/librechat
         env:
           NODE_OPTIONS: --max-old-space-size=6144
         run: npm run typecheck
 
-      # The 30 s a spec gets by default is for a quiet machine, and a spec that loads the built package cold takes longer. `--testTimeout` raises it for most workspaces; the api workspace's setup file calls `jest.setTimeout`, which wins over the flag, so it reads `JEST_TEST_TIMEOUT_MS`.
-      # Never `--runInBand`: in band every suite runs in jest's own process, so its leftovers stay there (a heap past 4 GB once died, and a suite that leaves a timer open kept the process alive after
-      # every spec passed). A worker that `--workerIdleMemoryLimit` replaces starts over, and jest stops the workers at the end, open handles or not.
-      # A pull request runs, in each workspace, the specs jest relates to the files it changed under the fork (`--findRelatedTests`): the whole suite fails on
-      # timing in a different spec each run, and it says nothing about a change that does not reach it. A push runs every spec.
-      - name: Jest specs
+      # In each workspace, the specs jest relates to what changed since the base. The 30 s a spec gets by default is for a quiet machine, and a spec that loads the built package cold
+      # takes longer: `--testTimeout` raises it for most workspaces, and the api workspace's setup file calls `jest.setTimeout`, which wins over the flag, so it reads
+      # `JEST_TEST_TIMEOUT_MS`. Never `--runInBand`: a suite that leaves a timer open would keep jest's own process alive after every spec passed. A worker that
+      # `--workerIdleMemoryLimit` replaces starts over. With no base to compare with, every spec runs.
+      - name: Jest on the specs related to the change
         if: steps.fork.outputs.changed == 'true'
+        working-directory: apps/librechat
         env:
           JEST_TEST_TIMEOUT_MS: '120000'
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          SINCE: ${{ steps.fork.outputs.since }}
         run: |
-          related=()
-          if [ "${{ github.event_name }}" = pull_request ]; then
-            while IFS= read -r f; do [ -f "../../$f" ] && related+=("$PWD/${f#apps/librechat/}"); done < <(git diff --name-only --diff-filter=d "$BASE_SHA" HEAD -- .)
-            echo "${#related[@]} changed files under the fork"
-            [ "${#related[@]}" -gt 0 ] || { echo "only deletions under the fork: no spec relates to them"; exit 0; }
-          fi
           failed=""
           for ws in api client packages/api packages/chat packages/client packages/data-provider packages/data-schemas; do
             echo "=== jest in $ws"
             args=(--passWithNoTests --coverage=false --maxWorkers=4 --testTimeout=120000 --workerIdleMemoryLimit=1GB)
-            [ "${#related[@]}" -eq 0 ] || args+=(--findRelatedTests "${related[@]}")
+            [ -z "$SINCE" ] || args+=("--changedSince=$SINCE")
             (cd "$ws" && npm run test:ci -- "${args[@]}") || failed="$failed $ws"
           done
           [ -z "$failed" ] || { echo "jest failed in:$failed"; exit 1; }
 
-  # The image lane. The fork's base image (LOR-629) is built from `apps/librechat` at this commit and labelled with that directory's git tree hash; `boot` and `det` look it up by the
-  # tag the source decides (`assistant-librechat:src-<tree12>`) and refuse one whose label names another tree (`assertBaseMatchesSource`), so they can never run on a stale
-  # fork. The build (`npm ci` plus `npm run frontend`) is also what proves the fork's Dockerfile still builds. A fresh VM has no image, so each run builds it; the two
-  # jobs that use it run in the same job rather than in jobs of their own, because the image is 4.4 GB and handing it over (`docker save`, an artifact, `docker load`, once per
-  # job) costs more than the minute each of them takes.
-  #
-  # `boot` (LOR-416) renders each tenant fixture the way the compose installation does (the head's files, `compose.env` with every Compose profile the tenant's services turn on,
-  # the services' credential copies, the proxy's Caddyfile), stamps the overlay brand layer onto the base image, resolves the whole compose project with `docker compose config`,
-  # boots the head with an ephemeral Mongo and Meilisearch in a throwaway project, and requests `/health`, `/`, `/login`, `/manifest.webmanifest`, the two legal pages and
-  # `/api/config` for real, including a served-version check against the tag it just built. Vera runs one way, the compose installation (LOR-1126), so the fixtures differ in
-  # what they switch on, not in a profile: `homebase` is the full installation (the container harness, dispatch, escalation, the browser, memory, the budget guard: 14 Compose
-  # profiles) and `acme` the smallest (a head with a search service and a proxy). A pull request boots `homebase` alone, the one whose project resolves the most services; a push
-  # to main and a manual run boot both. The substitutions a CI job needs live inside `ci-boot.mjs` and are documented there.
-  #
-  # `det` (LOR-553) is the deterministic eval tier: the head booted with its model and its MCP servers replaced by `@copilotkit/aimock`, and the scenarios that need no judgement
-  # (the approval card, a decline, a subagent resumed after approval, a tool the policy refuses) run against it. It needs no account and no network beyond the VM, and the stack is
-  # a throwaway compose project on loopback 3093 (`tools/det-stack.mjs`). A scenario can carry a `knownGap` marker: it stays green while it fails, and one that starts
-  # passing turns this job red until the marker is removed (none carry one now). `doctor` is not part of it and stays a live-box check.
-  image:
-    name: fork base image, boot and deterministic scenarios
+  # The fork's mock e2e suite (LOR-796): `apps/librechat/e2e/specs/mock`, the head booted in-process with a fake model, a throwaway in-memory Mongo and the suite's own fixture
+  # servers, driven by a real Chromium. This job runs the smoke list and the specs the change edited; the whole suite runs at night, in shards (`nightly.yml`).
+  e2e:
+    name: smoke e2e
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: pnpm/action-setup@v4
-
-      - uses: actions/setup-node@v5
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-
-      # `render-avatars.mjs` imports sharp: the brand render is not
-      # dependency-free, only the in-image patch steps are.
-      - run: pnpm install --frozen-lockfile
-
-      # No upstream tags in this checkout, so no release tag: the `src-` tag is the name the steps below use, and the release-named one is for a deployment (`docs/fork.md`).
-      - name: Build the fork's base image
-        run: node deploy/fork/base-image.mjs --no-release-tag
-
-      - name: Boot homebase and request every surface
-        run: node tools/ci-boot.mjs --tenant homebase
-
-      - name: Boot acme and request every surface
-        if: github.event_name != 'pull_request'
-        run: node tools/ci-boot.mjs --tenant acme
-
-      - name: Run the deterministic scenarios
-        run: pnpm run eval:det
-
-  # The fork's mock e2e suite (LOR-796): `apps/librechat/e2e/specs/mock`, the head booted in-process with a fake model, a throwaway in-memory Mongo and the
-  # suite's own fixture servers, driven by a real Chromium. The suite sets its agents up the way the head does (a voice, not the Agent Builder, which the
-  # head's sidebar does not show) and decides an approval in the composer's review (`docs/fork.md`, LOR-581). It runs every spec, on a push to `main` and on a manual run.
-  # One stack runs one spec at a time, so the suite is split in `E2E_SHARDS` parts with Playwright's own `--shard`, each on a VM of its own with its own stack: the ports below are
-  # the same in every shard because no two shards share a machine. `CI` is set by the runner, which gives the suite its two retries and `forbidOnly`. The wrapper
-  # (`deploy/fork/e2e-run.mjs`, LOR-909, LOR-809) takes down every process the suite started when the job is cancelled, times out or the suite ends, and ends the suite shortly after
-  # Playwright's summary, which a fixture server holding the pipe open once delayed until the job's timeout.
-  e2e:
-    name: fork mock e2e suite, shard ${{ matrix.shard }} of ${{ strategy.job-total }}
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    strategy:
-      # A shard's failure must not hide another's.
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
-    defaults:
-      run:
-        working-directory: apps/librechat
+    timeout-minutes: 30
     env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+      # Under `apps/librechat/e2e/specs/mock`. The app opens, sign-in, a chat turn, an approval card, Settings.
+      SMOKE_SPECS: |
+        app-load.spec.ts
+        auth.spec.ts
+        chat.spec.ts
+        tool-approvals.spec.ts
+        scenarios/settings-dropdown-escape.spec.ts
       E2E_BASE_URL: http://localhost:3394
       E2E_MCP_HTTP_PORT: 18965
       E2E_MCP_DYNAMIC_PORT: 18966
@@ -314,65 +244,87 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Did the fork change, and which specs did the change edit
+        id: fork
+        run: |
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = 0000000000000000000000000000000000000000 ] || ! git fetch --no-tags --depth=1 origin "$BASE_SHA"; then
+            echo "no base to compare with: the fork counts as changed, the smoke list alone runs"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git diff --quiet "$BASE_SHA" HEAD -- apps/librechat; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "nothing under apps/librechat changed"
+            exit 0
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          git diff --name-only --diff-filter=d "$BASE_SHA" HEAD -- apps/librechat/e2e/specs/mock | grep -E '\.spec\.ts$' | sed 's|^apps/librechat/e2e/specs/mock/||' > "$RUNNER_TEMP/edited-specs" || true
+
       - uses: actions/setup-node@v5
+        if: steps.fork.outputs.changed == 'true'
         with:
           node-version-file: apps/librechat/.nvmrc
           cache: npm
           cache-dependency-path: apps/librechat/package-lock.json
 
       - run: npm ci --no-audit --no-fund
+        if: steps.fork.outputs.changed == 'true'
+        working-directory: apps/librechat
 
       - run: npx playwright install --with-deps chromium
+        if: steps.fork.outputs.changed == 'true'
+        working-directory: apps/librechat
 
       # `e2e:prepare` builds the four packages and the client the head serves (`npm run frontend`).
       - name: Build what the head serves
+        if: steps.fork.outputs.changed == 'true'
+        working-directory: apps/librechat
         run: npm run e2e:prepare
 
-      - name: Run the suite
-        run: node ../../deploy/fork/e2e-run.mjs -- npx playwright test --config=e2e/playwright.config.mock.ts --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      # Playwright takes its file arguments as patterns on the path: each is anchored on both sides so that `chat.spec.ts` does not also pick `thread-chat.spec.ts`.
+      # `CI` is set by the runner, which gives the suite its two retries and `forbidOnly`, and a test that passes only on a retry fails the run.
+      - name: Run the smoke specs and the edited ones
+        if: steps.fork.outputs.changed == 'true'
+        working-directory: apps/librechat
+        run: |
+          specs=$( { printf '%s\n' "$SMOKE_SPECS"; cat "$RUNNER_TEMP/edited-specs" 2>/dev/null || true; } | sed '/^$/d' | sort -u)
+          echo "$specs"
+          patterns=()
+          while IFS= read -r spec; do patterns+=("(^|/)specs/mock/$(printf '%s' "$spec" | sed 's/[.]/\\./g')\$"); done <<<"$specs"
+          npx playwright test --config=e2e/playwright.config.mock.ts "${patterns[@]}"
 
       - name: Keep the report of a failed run
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-mock-report-${{ matrix.shard }}
+          name: e2e-smoke-report
           path: |
             apps/librechat/e2e/playwright-report*
             apps/librechat/e2e/specs/.test-results*
           retention-days: 7
           if-no-files-found: ignore
 
-  # The single required status check (never rename it without updating any
-  # branch ruleset): it aggregates every job above, so one name protects the
-  # trunk and the protection list never has to change. `if: always()` plus an
-  # explicit look at each result exists because the default behaviour of
-  # `needs:` with no `if:` is to skip this job when a needed job fails, and
-  # a skipped required check satisfies branch protection instead of blocking it,
-  # the opposite of "a failing test turns it red". A job is allowed to be skipped only
-  # where its `if:` says so: `e2e` on a pull request, the heavy jobs on a draft.
+  # The single required status check (never rename it without updating the branch ruleset): it aggregates every job above, so one name protects the trunk and the protection list
+  # never has to change. `if: always()` plus an explicit look at each result exists because the default behaviour of `needs:` with no `if:` is to skip this job when a needed job
+  # fails, and a skipped required check satisfies branch protection instead of blocking it, the opposite of "a failing test turns it red". A job is allowed to be skipped only
+  # where its `if:` says so: `fork` and `e2e` on a draft.
   ci:
     name: ci
     if: always()
-    needs: [secrets, kit, check, fork-gate, image, e2e]
+    needs: [check, fork, e2e]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Require every job to have succeeded
         env:
           NEEDS: ${{ toJSON(needs) }}
-          EVENT: ${{ github.event_name }}
           DRAFT: ${{ github.event.pull_request.draft }}
         run: |
           failed=0
           for job in $(jq -r 'keys[]' <<<"$NEEDS"); do
             result=$(jq -r --arg job "$job" '.[$job].result' <<<"$NEEDS")
             echo "$job: $result"
-            if [ "$result" = skipped ]; then
-              case "$job" in
-                e2e) [ "$EVENT" = pull_request ] && continue ;;
-                check | fork-gate | image) [ "$DRAFT" = true ] && continue ;;
-              esac
-            fi
+            if [ "$result" = skipped ] && [ "$DRAFT" = true ] && [ "$job" != check ]; then continue; fi
             [ "$result" = success ] || failed=1
           done
           exit "$failed"

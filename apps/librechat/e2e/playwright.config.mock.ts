@@ -2,13 +2,11 @@ import { defineConfig, devices, type ReporterDescription } from '@playwright/tes
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
-import { getLocalE2EEnv, getE2EBaseURL, getResultsDir, getShardSuffix } from './setup/env';
+import { getLocalE2EEnv, getE2EBaseURL, getResultsDir } from './setup/env';
 import { managementAuth } from './setup/agent-management';
 import { getE2EUser } from './setup/user';
 
 const rootPath = path.resolve(__dirname, '..');
-/** One of several stacks run side by side (`deploy/fork/e2e-shards.mjs`): the files below carry its number. */
-const shardSuffix = getShardSuffix();
 const resultsDir = getResultsDir();
 const replicaCount = Number(process.env.E2E_REPLICAS || '1');
 if (replicaCount !== 1 && replicaCount !== 2) {
@@ -46,8 +44,8 @@ const RAG_API_PORT = process.env.E2E_RAG_API_PORT || '8791';
  *  hard-codes 8793; `writeRuntimeMockConfig` substitutes any override into the generated copy. */
 const gitHostServerPath = path.resolve(rootPath, 'e2e/setup/fake-git-host-server.js');
 const GIT_HOST_PORT = process.env.E2E_GIT_HOST_PORT || '8793';
-const gitHostKeyPath = path.resolve(rootPath, `e2e/.generated/git-host${shardSuffix}.key`);
-const gitHostCertPath = path.resolve(rootPath, `e2e/.generated/git-host${shardSuffix}.crt`);
+const gitHostKeyPath = path.resolve(rootPath, `e2e/.generated/git-host.key`);
+const gitHostCertPath = path.resolve(rootPath, `e2e/.generated/git-host.crt`);
 const fakeModelHookPath = path.resolve(rootPath, 'e2e/setup/fake-model.js');
 /** Model-fixture record mode: the run hook taps the REAL provider stream into a
  *  replayable fixture instead of overriding the model (e2e/setup/model-replay.js). */
@@ -115,9 +113,9 @@ const ASSISTANTS_PORT = process.env.E2E_ASSISTANTS_PORT || '8890';
 const fluxServerPath = path.resolve(rootPath, 'e2e/setup/fake-flux-server.js');
 const FLUX_PORT = process.env.E2E_FLUX_PORT || '8794';
 const configTemplatePath = path.resolve(rootPath, 'e2e/config/librechat.e2e.yaml');
-const configPath = path.resolve(rootPath, `e2e/.generated/librechat.e2e${shardSuffix}.yaml`);
-const tenantPushPath = path.resolve(rootPath, `e2e/.generated/tenant-push${shardSuffix}`);
-const reportPath = path.resolve(rootPath, `e2e/playwright-report${shardSuffix}`);
+const configPath = path.resolve(rootPath, `e2e/.generated/librechat.e2e.yaml`);
+const tenantPushPath = path.resolve(rootPath, `e2e/.generated/tenant-push`);
+const reportPath = path.resolve(rootPath, `e2e/playwright-report`);
 const deploymentSkillsPath = path.resolve(rootPath, 'e2e/fixtures/deployment-skills');
 const enableDynamicMcp = process.env.E2E_MCP_LIST_CHANGED === 'true';
 const enableMcpApps = process.env.E2E_MCP_APPS === 'true';
@@ -558,8 +556,10 @@ export default defineConfig({
   retries: process.env.CI ? 2 : 0,
   /** In CI a test that fails and then passes on a retry fails the run. The retries stay for
    *  what they show: a trace of each failed attempt, video of the first retry, and whether the
-   *  failure is deterministic. Derived profiles inherit this with the rest of the config. */
-  failOnFlakyTests: !!process.env.CI,
+   *  failure is deterministic. Derived profiles inherit this with the rest of the config.
+   *  `E2E_ALLOW_RETRIED_PASS` is set by the nightly run only: it counts retried passes over
+   *  fourteen nights (`deploy/ci/nightly-report.mjs`) instead of failing the night on the first. */
+  failOnFlakyTests: !!process.env.CI && !process.env.E2E_ALLOW_RETRIED_PASS,
   workers: 1,
   /** In CI the JSON results land beside the HTML report (reporters end in order, after the HTML
    *  reporter has replaced its folder), so the report artifact also carries the per-file
@@ -581,7 +581,7 @@ export default defineConfig({
     trace: 'retain-on-failure',
     ignoreHTTPSErrors: true,
     headless: true,
-    storageState: path.resolve(process.cwd(), `e2e/storageState${shardSuffix}.json`),
+    storageState: path.resolve(process.cwd(), `e2e/storageState.json`),
     screenshot: 'only-on-failure',
     /** Each test opens a fresh context, so the PWA service worker installs and claims the page
      *  during that test's first load. A `page.route` installed within a few milliseconds of the
