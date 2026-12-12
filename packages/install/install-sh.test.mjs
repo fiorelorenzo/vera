@@ -5,7 +5,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
+import { needs } from "../../deploy/test-sandbox/prerequisites.mjs";
 
+const SKIP_NO_SOCKET = needs("the container engine's socket path, which install.sh refuses to run without", () => existsSync("/var/run/docker.sock"));
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "deploy", "install", "install.sh");
 
 /** A `docker` on PATH that records what it is asked, and answers the few calls install.sh makes. */
@@ -45,7 +47,7 @@ function run(env, args = []) {
   return { dir, r, log };
 }
 
-test("the registry login is in a private temporary directory the installer can read, never on a command line, and gone when the script ends, whatever the installer's exit", { skip: !existsSync("/var/run/docker.sock") ? "install.sh needs the engine's socket path" : false }, () => {
+test("the registry login is in a private temporary directory the installer can read, never on a command line, and gone when the script ends, whatever the installer's exit", { skip: SKIP_NO_SOCKET }, () => {
   for (const exit of ["0", "3"]) {
     const { dir, r, log } = run({ FAKE_RUN_EXIT: exit });
     try {
@@ -63,7 +65,7 @@ test("the registry login is in a private temporary directory the installer can r
   }
 });
 
-test("what the project runs is the digest of what was pulled", { skip: !existsSync("/var/run/docker.sock") ? "install.sh needs the engine's socket path" : false }, () => {
+test("what the project runs is the digest of what was pulled", { skip: SKIP_NO_SOCKET }, () => {
   const { dir, log } = run({ FAKE_DIGEST: "beef" });
   try {
     assert.match(log, /ASSISTANT_SERVICES_IMAGE=r\.example\/team\/assistant-services@sha256:beef/);
@@ -75,7 +77,6 @@ test("the script parses", () => {
   assert.equal(spawnSync("sh", ["-n", SCRIPT]).status, 0);
 });
 
-const SKIP_NO_SOCKET = !existsSync("/var/run/docker.sock") ? "install.sh needs the engine's socket path" : false;
 /** The arguments of the one `docker run` that starts the installer's container. */
 const installerRun = (log) => log.split("\n").filter((l) => l.startsWith("ARGS run") && l.includes("node packages/cli/bin/assistant.mjs")).at(-1) ?? "";
 

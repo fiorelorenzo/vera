@@ -134,13 +134,18 @@ async function openPages() {
 
 // The pages the browser itself lists on its debugging port: what exists and at which address, in a form no
 // page and no tool argument can format. LOR-522 trusts this, not the MCP's text, for which tabs there are.
-// A port that did not answer is not asked again for a few seconds by callers that can do without it.
+// A port that did not answer is not asked again for a few seconds by callers that can do without it. A read that decides
+// something (`force`: the tabs before and after a `new_page`, the check of a request or a fill) waits longer: Chrome
+// starved of CPU, or kept busy by a tab that rewrites its address, can leave `/json/list` unanswered for seconds, and for
+// the `new_page` pair a missed read is not a refusal that passes but a lost fact (the tab the call opened is vouched for
+// only by the difference of those two reads, never later).
 const CDP_TIMEOUT_MS = Number(process.env.BROWSER_INTERNAL_CDP_TIMEOUT_MS ?? 1000);
+const CDP_DECIDING_TIMEOUT_MS = Number(process.env.BROWSER_INTERNAL_CDP_DECIDING_TIMEOUT_MS ?? 10_000);
 let cdpDownUntil = 0;
 async function cdpTargets({ force = false } = {}) {
   if (!force && Date.now() < cdpDownUntil) return null;
   try {
-    return await fetchTargets(CDP_TIMEOUT_MS);
+    return await fetchTargets(force ? CDP_DECIDING_TIMEOUT_MS : CDP_TIMEOUT_MS);
   } catch {
     cdpDownUntil = Date.now() + 15_000;
     return null;

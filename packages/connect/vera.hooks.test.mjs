@@ -9,8 +9,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { TICKET, fakeRelay, makeRun, makeTestContext, put, snapshot, tempHome } from "./testkit.mjs";
 import { connect, disconnect, main } from "./vera.mjs";
 import { withEmbedded } from "./embed-hooks.mjs";
+import { needs } from "../../deploy/test-sandbox/prerequisites.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+const NEEDS_TYPESCRIPT = needs("a Node with TypeScript support", () => process.features.typescript);
 const source = (name) => readFileSync(join(HERE, "hooks", name), "utf8");
 const text = (home, rel) => readFileSync(join(home, rel), "utf8");
 
@@ -134,7 +136,7 @@ test("the hooks name no person, account or machine", () => {
   }
 });
 
-test("the omp hooks load and answer (Node with TypeScript support)", { skip: !process.features.typescript }, async () => {
+test("the omp hooks load and answer (Node with TypeScript support)", { skip: NEEDS_TYPESCRIPT }, async () => {
   const guard = (await import(pathToFileURL(join(HERE, "hooks", "gmail-format-guard.ts")).href)).default;
   const handlers = {};
   guard({ on: (event, handler) => (handlers[event] = handler) });
@@ -156,7 +158,7 @@ test("the omp hooks load and answer (Node with TypeScript support)", { skip: !pr
   assert.equal(await events.context({ messages: [{ role: "user", content: "do it" }] }), undefined, "once per process");
 });
 
-test("the omp Gmail guard lets a listed server type its closing in both tool namings, and no other", { skip: !process.features.typescript }, async () => {
+test("the omp Gmail guard lets a listed server type its closing in both tool namings, and no other", { skip: NEEDS_TYPESCRIPT }, async () => {
   const t = tempHome();
   const home = process.env.HOME;
   try {

@@ -11,7 +11,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { acquireCdpSlot } from "./cdp-slot.fixture.mjs";
+import { freePort } from "./free-port.fixture.mjs";
 import { onLines } from "./lines.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -146,11 +146,10 @@ const ordinary = async ({ call, post, notify }) => {
   await tool("navigate_page", { type: "reload" });
 };
 
-test("with the switch off the shim is the shim that was on main: same bytes to the model, same lines to the browser server, same requests to the service, same log", async (t) => {
-  const lease = await acquireCdpSlot();
-  t.after(() => lease.release());
-  const before = await run({ shimPath: BASELINE, cdpPort: lease.port, steps: ordinary });
-  const after = await run({ shimPath: SHIM, cdpPort: lease.port, steps: ordinary });
+test("with the switch off the shim is the shim that was on main: same bytes to the model, same lines to the browser server, same requests to the service, same log", async () => {
+  const cdpPort = await freePort();
+  const before = await run({ shimPath: BASELINE, cdpPort, steps: ordinary });
+  const after = await run({ shimPath: SHIM, cdpPort, steps: ordinary });
   // What the model reads: the whole stream, byte for byte (the session is sequential, so the order is the same).
   assert.equal(after.stdout, before.stdout);
   assert.ok(before.stdout.includes("A handoff was raised"), "the session did exercise the bot-challenge path");
@@ -168,34 +167,32 @@ test("with the switch off the shim is the shim that was on main: same bytes to t
   assert.equal(after.stderr, before.stderr);
 });
 
-test("with the switch off a browser server whose own listing hangs costs nothing: no internal call is made at all", async (t) => {
-  const lease = await acquireCdpSlot();
-  t.after(() => lease.release());
+test("with the switch off a browser server whose own listing hangs costs nothing: no internal call is made at all", async () => {
+  const cdpPort = await freePort();
   // The fake never answers a list_pages whose id starts with assistant-secret-; the shim with the tools off never sends one.
-  const ran = await run({ shimPath: SHIM, cdpPort: lease.port, steps: ordinary, fakeEnv: { FAKE_HANG_INTERNAL_LIST: "1" } });
+  const ran = await run({ shimPath: SHIM, cdpPort, steps: ordinary, fakeEnv: { FAKE_HANG_INTERNAL_LIST: "1" } });
   assert.equal(/assistant-secret-/.test(ran.childLines), false);
   assert.ok(Math.max(...ran.latencies) < 1500, `the slowest call took ${Math.max(...ran.latencies)} ms`);
-  const base = await run({ shimPath: BASELINE, cdpPort: lease.port, steps: ordinary, fakeEnv: { FAKE_HANG_INTERNAL_LIST: "1" } });
+  const base = await run({ shimPath: BASELINE, cdpPort, steps: ordinary, fakeEnv: { FAKE_HANG_INTERNAL_LIST: "1" } });
   assert.equal(ran.stdout, base.stdout);
 });
 
-test("the tools are switched on per mount, by BROWSER_SECRET=1 or by --secret-tools before the --, and not by anything else", async (t) => {
-  const lease = await acquireCdpSlot();
-  t.after(() => lease.release());
+test("the tools are switched on per mount, by BROWSER_SECRET=1 or by --secret-tools before the --, and not by anything else", async () => {
+  const cdpPort = await freePort();
   const namesOf = (r) => JSON.parse(r.stdout.split("\n")[1]).result.tools.map((x) => x.name);
   const listOnly = async ({ call }) => {
     await call("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "0" } });
     await call("tools/list", {});
   };
-  const off = await run({ shimPath: SHIM, cdpPort: lease.port, steps: listOnly });
+  const off = await run({ shimPath: SHIM, cdpPort, steps: listOnly });
   assert.equal(namesOf(off).some((n) => /_secret$/.test(n)), false);
   for (const [label, opts] of [["env", { env: { BROWSER_SECRET: "1" } }], ["flag", { shimArgs: ["--secret-tools"] }]]) {
-    const on = await run({ shimPath: SHIM, cdpPort: lease.port, steps: listOnly, ...opts });
+    const on = await run({ shimPath: SHIM, cdpPort, steps: listOnly, ...opts });
     assert.ok(namesOf(on).includes("request_secret") && namesOf(on).includes("fill_secret"), label);
   }
   // Other values and look-alike flags do not turn them on.
   for (const opts of [{ env: { BROWSER_SECRET: "0" } }, { env: { BROWSER_SECRET: "true" } }, { env: { BROWSER_SECRET: "" } }, { shimArgs: ["--secret"] }, { shimArgs: ["--secret-tools=0"] }]) {
-    const no = await run({ shimPath: SHIM, cdpPort: lease.port, steps: listOnly, ...opts });
+    const no = await run({ shimPath: SHIM, cdpPort, steps: listOnly, ...opts });
     assert.equal(namesOf(no).some((n) => /_secret$/.test(n)), false, JSON.stringify(opts));
   }
   // A flag after the -- belongs to the browser server, never to the shim.

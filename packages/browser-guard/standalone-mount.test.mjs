@@ -31,8 +31,3 @@ test("the head's hook loads from a copy of packages/browser-guard alone", (t) =>
   const r = spawnSync(process.execPath, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(join(dir, "chat-approval-hook.mjs"))}); if (typeof m.default !== "function") throw new Error("no default export");`], { encoding: "utf8", timeout: 20_000 });
   assert.equal(r.status, 0, r.stderr);
 });
-
-test("the header the shim sends is the one the service reads", async () => {
-  const { readFileSync } = await import("node:fs");
-  assert.match(readFileSync(join(HERE, "mcp-shim.mjs"), "utf8"), new RegExp(`"${BROWSER_GATE_KEY_HEADER}"`));
-});

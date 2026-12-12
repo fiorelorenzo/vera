@@ -11,9 +11,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { connect, disconnect, foldersAdd, foldersRemove, install, main, normalizeConnectors, projectDirs, sync } from "./vera.mjs";
 import { KEY, TICKET, fakeRelay, makeRun, makeTestContext, put, snapshot, tempHome } from "./testkit.mjs";
+import { needsBinary } from "../../deploy/test-sandbox/prerequisites.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REAL_GIT = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+const NEEDS_GIT = needsBinary("git");
 const WHOLE = { memory: false, skills: false, rules: false, connectors: true };
 const CHAT = { id: "chat", label: "Chat", client: null };
 const ACME = { id: "acme", label: "Acme", client: "acme" };
@@ -403,7 +405,7 @@ test("the folder walk: the folder itself, then each checkout below it, five leve
   }
 });
 
-test("a file this client makes in a git checkout goes into .git/info/exclude, a tracked file is never written, and `git status` shows only the person's own", { skip: !REAL_GIT }, async () => {
+test("a file this client makes in a git checkout goes into .git/info/exclude, a tracked file is never written, and `git status` shows only the person's own", { skip: NEEDS_GIT }, async () => {
   const git = (dir, ...args) => spawnSync(REAL_GIT, ["-C", dir, "--no-optional-locks", ...args], { encoding: "utf8" });
   const prepare = (home) => {
     ownersFiles(home);
@@ -593,7 +595,7 @@ function repoWithWorktrees(home) {
   rmSync(join(home, WORKTREES.gone), { recursive: true });
 }
 
-test("every worktree git reports for a mapped checkout gets the connectors, wherever it lives; a deleted one is never recreated, git status stays empty, and the shared exclude line is written once", { skip: !REAL_GIT }, async () => {
+test("every worktree git reports for a mapped checkout gets the connectors, wherever it lives; a deleted one is never recreated, git status stays empty, and the shared exclude line is written once", { skip: NEEDS_GIT }, async () => {
   process.env.GIT_CONFIG_GLOBAL = "/dev/null";
   const prepare = (home) => repoWithWorktrees(home);
   await withMachine(async ({ relay, ctx, before, home }) => {
@@ -620,7 +622,7 @@ test("every worktree git reports for a mapped checkout gets the connectors, wher
   }, { git: true, prepare, connectors: [connector("acme-crm", ACME)] });
 });
 
-test("a worktree that is removed has its entries retired and nothing written at its old path, the shared exclude line stays for the others and goes with the last", { skip: !REAL_GIT }, async () => {
+test("a worktree that is removed has its entries retired and nothing written at its old path, the shared exclude line stays for the others and goes with the last", { skip: NEEDS_GIT }, async () => {
   process.env.GIT_CONFIG_GLOBAL = "/dev/null";
   let original;
   const prepare = (home) => {
@@ -654,7 +656,7 @@ test("a worktree that is removed has its entries retired and nothing written at 
   }, { git: true, prepare, connectors: [connector("acme-crm", ACME)] });
 });
 
-test("worktrees outside the mapped folder come in through git alone, and the manifest of client 1.3.1 (an exclude entry keyed by checkout) is taken over and retires cleanly", { skip: !REAL_GIT }, async () => {
+test("worktrees outside the mapped folder come in through git alone, and the manifest of client 1.3.1 (an exclude entry keyed by checkout) is taken over and retires cleanly", { skip: NEEDS_GIT }, async () => {
   process.env.GIT_CONFIG_GLOBAL = "/dev/null";
   let original;
   const prepare = (home) => {

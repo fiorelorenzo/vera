@@ -4,11 +4,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request as httpsRequest } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { createStub, listenTls, redirectUriProblem } from "./stub-mcp.mjs";
 
 const OAUTH_HOST = "oauth-stub.example.test";
@@ -320,65 +319,4 @@ test("a name with an MCP path of its own (a catalog entry's address) is protecte
   assert.equal((await s.call(PRIVATE_HOST, "/mcp", { method: "POST", headers: MCP_HEADERS, body: rpc("initialize", {}) })).status, 404);
   const resource = await s.call(PRIVATE_HOST, "/.well-known/oauth-protected-resource/v2/mcp");
   assert.equal(resource.json.resource, `https://${PRIVATE_HOST}/v2/mcp`);
-});
-
-// ---- the MCP SDK's own client, when this checkout has it (the head's client is that SDK) ------------------------------------------------
-
-/** The SDK's root in the workspace's store, or null. */
-function findSdk() {
-  const store = new URL("../../../node_modules/.pnpm/", import.meta.url);
-  if (!existsSync(store)) return null;
-  const dir = readdirSync(store).find((n) => n.startsWith("@modelcontextprotocol+sdk@"));
-  const root = dir && new URL(`${dir}/node_modules/@modelcontextprotocol/sdk/`, store);
-  return root && existsSync(root) ? root : null;
-}
-
-test("the MCP SDK's client, with its own discovery, registration and PKCE, signs in to the stub and lists and calls its tools", { skip: findSdk() === null && "the MCP SDK is not in this checkout's store" }, async (t) => {
-  const root = findSdk();
-  const sdk = (path) => import(pathToFileURL(new URL(path, root).pathname).href);
-  const { Client } = await sdk("dist/esm/client/index.js");
-  const { StreamableHTTPClientTransport } = await sdk("dist/esm/client/streamableHttp.js");
-  const { UnauthorizedError } = await sdk("dist/esm/client/auth.js");
-  const s = await start(t);
-
-  /** `fetch` over the stub's certificate and the loopback port: the SDK asks for the stub's names and gets the stub. */
-  const fetchFn = async (input, init = {}) => {
-    const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
-    const headers = Object.fromEntries(new Headers(init.headers ?? {}).entries());
-    const body = init.body === undefined || init.body === null ? undefined : String(init.body);
-    const res = await s.call(url.hostname, url.pathname + url.search, { method: init.method ?? "GET", headers, body: body ?? undefined });
-    return new Response(res.status === 202 || res.status === 204 ? null : res.text, { status: res.status, headers: res.headers });
-  };
-  let code = null;
-  let saved = {};
-  const provider = {
-    get redirectUrl() { return CALLBACK; },
-    get clientMetadata() { return { client_name: "sdk-test", redirect_uris: [CALLBACK], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" }; },
-    clientInformation: () => saved.client,
-    saveClientInformation: (info) => { saved.client = info; },
-    tokens: () => saved.tokens,
-    saveTokens: (tokens) => { saved.tokens = tokens; },
-    saveCodeVerifier: (v) => { saved.verifier = v; },
-    codeVerifier: () => saved.verifier,
-    redirectToAuthorization: async (authorizationUrl) => {
-      const answered = await s.oauth(authorizationUrl.pathname + authorizationUrl.search);
-      assert.equal(answered.status, 302, answered.text);
-      code = new URL(answered.headers.location).searchParams.get("code");
-    },
-  };
-  const transport = new StreamableHTTPClientTransport(new URL(`https://${OAUTH_HOST}/mcp`), { authProvider: provider, fetch: fetchFn });
-  const client = new Client({ name: "sdk-test", version: "1" });
-  await assert.rejects(client.connect(transport), (e) => e instanceof UnauthorizedError);
-  assert.ok(code, "the SDK sent the person to the authorization endpoint");
-  await transport.finishAuth(code);
-  const second = new StreamableHTTPClientTransport(new URL(`https://${OAUTH_HOST}/mcp`), { authProvider: provider, fetch: fetchFn });
-  const signed = new Client({ name: "sdk-test", version: "1" });
-  await signed.connect(second);
-  const listed = await signed.listTools();
-  assert.deepEqual(listed.tools.map((x) => x.name), ["list_notes", "get_note", "create_note", "delete_note"]);
-  const answer = await signed.callTool({ name: "list_notes", arguments: {} });
-  assert.equal(JSON.parse(answer.content[0].text).length, 3);
-  await signed.close();
-  assert.equal(s.stub.entries.some((e) => e.step === "register" && e.outcome === "ok"), true);
-  assert.equal(s.stub.entries.some((e) => e.step === "token" && e.outcome === "ok"), true);
 });

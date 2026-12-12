@@ -2,6 +2,7 @@
 // for the capability check, an executor that records what it was asked, and the service core wired to all of them over a real
 // git repository. Not a test file itself.
 import { execFileSync } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -71,8 +72,28 @@ export function makeTenantDir() {
   return { scratch, root, dir, clients, cleanup: () => rmSync(scratch, { recursive: true, force: true }) };
 }
 
+/**
+ * What the service reaches the network with, in a test that does not give it a stand-in: each refuses as an unreachable host does, so no test of this package
+ * connects to anything (`resolveHost` below answers every name with a public address, and a real transport would then go there).
+ */
+const unreachable = () => Object.assign(new Error("getaddrinfo ENOTFOUND (the tests of this package have no network)"), { code: "ENOTFOUND" });
+const offlineGithub = async () => {
+  throw unreachable();
+};
+const offlineFetch = async () => {
+  throw unreachable();
+};
+const offlineTransport = () => {
+  const req = new EventEmitter();
+  req.destroy = () => req;
+  req.write = () => true;
+  req.setTimeout = () => req;
+  req.end = () => void setImmediate(() => req.emit("error", unreachable()));
+  return req;
+};
+
 /** Everything wired together. `resolveHost` answers every name with a public address unless a test passes another. */
-export async function makeSettings({ executor = fakeExecutor(), rebuild = "queue", resolveHost = async () => [{ address: "93.184.216.34" }], env = {}, sharedRepo = false, browserProfilesFor, dispatchStatus, githubTransport, githubNow, connectorTransport, modelTransport, proxyFetch, can: canOf = can, connectorCatalog, tenantText, brokerFor = (engine) => engine } = {}) {
+export async function makeSettings({ executor = fakeExecutor(), rebuild = "queue", resolveHost = async () => [{ address: "93.184.216.34" }], env = {}, sharedRepo = false, browserProfilesFor, dispatchStatus, githubTransport = offlineGithub, githubNow, connectorTransport = offlineTransport, modelTransport = offlineTransport, proxyFetch = offlineFetch, can: canOf = can, connectorCatalog, tenantText, brokerFor = (engine) => engine } = {}) {
   const t = makeTenantDir();
   if (sharedRepo) {
     // The live layout: the tenants root is the repository, with other tenants beside this one.

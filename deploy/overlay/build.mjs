@@ -129,12 +129,11 @@ export function registryRef(pushedRepo, localTag) {
 
 /** Derive the base name (`<upstream-tag>-product.<yyyymmddHHMM>.<tree7>`, or an older
  * `<upstream-tag>-product.<n>`, `deploy/fork/base-tag.mjs`) from a `--base` ref with no
- * upstream tags to hand: everything after the LAST colon, so a registry carrying a port
+ * checkout to hand: everything after the LAST colon, so a registry carrying a port
  * (`localhost:5999/librechat:<tag>`, the shape this file's tests push to) still yields the tag
  * and not `5999/librechat:<tag>`. A `@sha256:` digest ref is not a supported `--base` shape.
- * A CI runner's checkout of THIS repo cannot run `forkBaseTag` - the `v*` release tags live on
- * the `upstream` remote, and `origin` alone carries none (`docs/fork.md`) - so CI
- * passes the full `--base` ref and the name is read back out of it. */
+ * A CI runner's depth-one checkout of THIS repo cannot date the source for `forkBaseTag`
+ * (`docs/fork.md`), so CI passes the full `--base` ref and the name is read back out of it. */
 export function tagOfRef(ref) {
   return ref.slice(ref.lastIndexOf(":") + 1);
 }
