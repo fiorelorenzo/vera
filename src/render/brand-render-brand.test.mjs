@@ -65,8 +65,8 @@ test("renderBrand copies the fork's exact asset filenames and writes a manifest 
     assert.equal(manifest.background_color, "#ffffff");
     assert.equal(manifest.theme_color, "#111111");
     assert.equal(manifest.lang, "it");
-    assert.equal(manifest.start_url, "../tenant/");
-    assert.equal(manifest.scope, "../tenant/");
+    assert.equal(manifest.start_url, "./");
+    assert.equal(manifest.scope, "./");
     assert.deepEqual(
       manifest.icons.map((icon) => icon.src),
       ["assets/favicon-32x32.png", "assets/favicon-16x16.png", "assets/apple-touch-icon-180x180.png", "assets/icon-192x192.png", "assets/maskable-icon.png"],
