@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
  *
- * The band a task that waits on him draws (LOR-597, docs/design/brief-tasks-tray.md): the
+ * The band a task that waits on him draws (LOR-597): the
  * question, and buttons that name the answer. Which buttons depends on what the run is blocked on:
  *
  *   question   a worker's `worker-ask`: its options by index, or a free-text reply when it has none

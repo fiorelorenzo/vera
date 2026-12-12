@@ -44,7 +44,7 @@ beforeAll(async () => {
     owner: 'owner@example.com',
     roles: [{ name: 'root', admin: true, members: ['boss@example.com'] }],
     member: {},
-    memoryServer: { name: 'hindsight', identity: 'lorenzo' },
+    memoryServer: { name: 'hindsight', identity: 'luca' },
   });
 });
 

@@ -30,14 +30,14 @@ describe('the row menu (LOR-1063)', () => {
     const test = jest.fn();
     render(
       <RowMenu
-        subject="fiorelorenzo/assistant"
+        subject="example/assistant"
         items={[
           { id: 'test', label: 'Check', onSelect: test },
           { id: 'remove', label: 'Remove', destructive: true, onSelect: remove },
         ]}
       />,
     );
-    const trigger = screen.getByRole('button', { name: 'More actions for fiorelorenzo/assistant' });
+    const trigger = screen.getByRole('button', { name: 'More actions for example/assistant' });
     fireEvent.keyDown(trigger, { key: 'Enter' });
     expect(remove).not.toHaveBeenCalled();
     const item = screen.getByRole('menuitem', { name: 'Remove' });

@@ -2300,7 +2300,7 @@ describe('ToolCallGroup result cards', () => {
   });
   const baseProps = {
     parts: [
-      { part: makePart('c1', issues, 'list_issues_mcp_linear-fiorelorenzo'), idx: 0 },
+      { part: makePart('c1', issues, 'list_issues_mcp_linear-example'), idx: 0 },
       { part: makePart('c2', 'plain', 'fetch_image'), idx: 1 },
       { part: makePart('c3', issues, 'list_issues_mcp_linear-seaview'), idx: 2 },
     ],
@@ -2343,7 +2343,7 @@ describe('ToolCallGroup result cards', () => {
         type: ContentTypes.TOOL_CALL,
         [ContentTypes.TOOL_CALL]: {
           id: 'x',
-          name: 'list_issues_mcp_linear-fiorelorenzo',
+          name: 'list_issues_mcp_linear-example',
           args: '{}',
           output: issues,
           ...extra,

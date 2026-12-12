@@ -55,7 +55,7 @@ const row = (over: Partial<LedgerRow>): LedgerRow => ({
   outcome: 'done',
   withheld: null,
   reason: null,
-  who: { name: 'Lorenzo', own: true },
+  who: { name: 'Luca', own: true },
   voice: 'Vera',
   conversation: { id: 'convo-1', exists: true },
   ...over,

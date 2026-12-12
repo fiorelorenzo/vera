@@ -48,7 +48,7 @@ describe('/api/memory-browser/keys', () => {
     process.env.MEMORY_GATE_KEY = 'gate-secret';
     process.env.TENANT_ACCESS = JSON.stringify({
       owner: 'o@x.it',
-      memoryServer: { identity: 'lorenzo' },
+      memoryServer: { identity: 'luca' },
     });
     fetchMock = jest.fn();
     global.fetch = fetchMock;
@@ -66,12 +66,12 @@ describe('/api/memory-browser/keys', () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
       keys: [KEY],
-      bank: 'lorenzo-user-1',
+      bank: 'luca-user-1',
       remotePath: '/api/memory/remote',
     });
     expect(res.headers['cache-control']).toBe('no-store');
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe('http://127.0.0.1:8333/keys/lorenzo-user-1');
+    expect(url).toBe('http://127.0.0.1:8333/keys/luca-user-1');
     expect(init.method).toBe('GET');
     expect(init.headers.Authorization).toBe('Bearer gate-secret');
   });
@@ -108,11 +108,11 @@ describe('/api/memory-browser/keys', () => {
     expect(res.body).toEqual({
       key: KEY,
       token,
-      bank: 'lorenzo-user-1',
+      bank: 'luca-user-1',
       remotePath: '/api/memory/remote',
     });
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe('http://127.0.0.1:8333/keys/lorenzo-user-1');
+    expect(url).toBe('http://127.0.0.1:8333/keys/luca-user-1');
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body)).toEqual({ name: 'laptop' });
   });
@@ -130,7 +130,7 @@ describe('/api/memory-browser/keys', () => {
     fetchMock.mockResolvedValueOnce({ status: 204 });
     let res = await request(app).delete(`/api/memory-browser/keys/${KEY.id}`);
     expect(res.status).toBe(204);
-    expect(fetchMock.mock.calls[0][0]).toBe(`http://127.0.0.1:8333/keys/lorenzo-user-1/${KEY.id}`);
+    expect(fetchMock.mock.calls[0][0]).toBe(`http://127.0.0.1:8333/keys/luca-user-1/${KEY.id}`);
     expect(fetchMock.mock.calls[0][1].method).toBe('DELETE');
 
     fetchMock.mockResolvedValueOnce(json(404, { error: 'unknown key' }));

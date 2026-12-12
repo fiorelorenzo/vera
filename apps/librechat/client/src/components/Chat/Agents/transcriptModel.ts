@@ -1,8 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
  *
- * The rules of a coding agent's transcript that have nothing to do with React (LOR-716, section
- * "Coding agents in their conversation" of docs/design/analysis-providers-usage-runs.md): how the typed
+ * The rules of a coding agent's transcript that have nothing to do with React (LOR-716, "Coding agents in their conversation" in docs/design/DECISIONS.md): how the typed
  * events of a run (`packages/harness/run-events.mjs`) fold into rows, when a run of tool calls folds into
  * one burst, when a thought is still being thought, how a diff is drawn and counted, and what the end
  * strip adds up. Pure, so each rule is a unit test and not a render. The shapes of the burst and the

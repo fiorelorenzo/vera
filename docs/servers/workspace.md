@@ -7,7 +7,7 @@ loopback, one bearer, the signed identity, one writer. The head's Files page and
 
 The owner's rows of 2026-12-01 in `docs/design/DECISIONS.md` ("A file workspace per person", "Where a person's files live and what a sandbox job may do",
 and the technical rows that follow them) decide that it exists and what a person sees. This file is what an implementer reads for the rest. It reverses
-LOR-530 of 2026-10-05 ("no sandboxed shell or file workspace for now") and the "not built" clause of `docs/design/analysis-tool-files.md` (option C there, with
+LOR-530 of 2026-10-05 ("no sandboxed shell or file workspace for now") and the earlier "not built" clause of `docs/design/DECISIONS.md` (option C there, with
 the per-user scoping that analysis said it would be refused without). Status: designed here; the one piece already in the code is the jobs mode of
 `docker-guard` (`src/install/docker-guard.mjs`, "A job", below).
 

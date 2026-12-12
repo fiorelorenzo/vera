@@ -52,7 +52,7 @@ describe('the address and the short name', () => {
   it('makes the server name gws-<slug>, unique among every server, and none from a name that cannot make one', () => {
     expect(googleServerName('Work', [])).toBe('gws-work');
     expect(googleServerName('  Ada   King ', [])).toBe('gws-ada-king');
-    expect(googleServerName('Café Lorenzo', [])).toBe('gws-cafe-lorenzo');
+    expect(googleServerName('Café Luca', [])).toBe('gws-cafe-luca');
     expect(googleServerName('Work', ['gws-work'])).toBe('gws-work-2');
     expect(googleServerName('Work', ['gws-work', 'gws-work-2', 'memory'])).toBe('gws-work-3');
     // A server that is not a Google account does not take the name: only an exact match does.

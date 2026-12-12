@@ -7,7 +7,7 @@ import { cn } from '~/utils';
 import { ENTER, SAVE } from './ui';
 
 /**
- * The frame every wizard of Settings shares (`docs/design/brief-connector-and-profile-wizards.md`): an in-area page, not a dialog, with a
+ * The frame every wizard of Settings shares: an in-area page, not a dialog, with a
  * numbered stepper at the left from 768px, "Step 2 of 3: Access" over the thin progress track on a phone, and a sticky foot (Cancel at
  * the left, Back, then Next, and on the last step the green button that does it). The step shown is the caller's to keep, in the
  * address, so a reload resumes. The repository wizard, the two connector wizards and the profile wizard share it.
