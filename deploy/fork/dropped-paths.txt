@@ -1,0 +1,105 @@
+# Paths of upstream LibreChat that this repo does not carry, one git pathspec per line, relative to
+# the root of upstream's tree. `sync.mjs` leaves them out of the base and of the release it merges, so
+# upstream's changes to them never reach `apps/librechat` and never conflict.
+#
+# What goes here is what nothing in this repo builds, runs or reads: upstream's own CI, editor and
+# agent setup, its other ways of deploying itself, its other test harnesses. A path the build, a
+# kept test or a kept script reads does not belong here; list it only together with its readers.
+
+# Upstream's own repository, CI and editor setup (GitHub reads only this repo's root `.github`)
+.github
+.husky
+.devcontainer
+.vscode
+.claude
+.codex
+.oss-scanner
+.bun-version
+scripts/quality
+scripts/pre-push.mts
+scripts/pre-push.test.mts
+e2e/specs/mock/scenarios/ci-setup.spec.ts
+e2e/specs/mock/scenarios/shard-plan.spec.ts
+e2e/specs/mock/scenarios/suppression-baseline.spec.ts
+e2e/specs/mock/scenarios/typecheck.spec.ts
+e2e/specs/mock/scenarios/pre-push.spec.ts
+
+# Upstream's other ways of shipping and running itself (this repo builds `Dockerfile` and composes its own)
+deploy-compose.yml
+deploy-compose.langfuse-fanout.yml
+docker-compose.yml
+docker-compose.channels.yml
+docker-compose.channels-build.yml
+docker-compose.langfuse-fanout.yml
+docker-compose.mongo-replica.yml
+docker-compose.override.yml.example
+docker-compose.slack-workspaces.yml
+config/deployed-update.js
+helm
+otel
+redis-config
+scripts/redis-mode.sh
+search
+rag.yml
+bun.lock
+
+# Upstream's agent instructions, notes and proposals
+AGENTS.md
+CONTEXT.md
+tool-intent-spec.md
+skill
+prep-stream-dev-restack
+
+# Upstream's other Playwright projects: only `e2e/playwright.config.mock.ts` runs here
+e2e/playwright.config.a11y.ts
+e2e/playwright.config.benchmark.ts
+e2e/playwright.config.deployed.ts
+e2e/playwright.config.email.ts
+e2e/playwright.config.fade-perf.ts
+e2e/playwright.config.lighthouse.ts
+e2e/playwright.config.local.ts
+e2e/playwright.config.mermaid.ts
+e2e/playwright.config.mobile-chat-perf.ts
+e2e/playwright.config.navigation-perf.ts
+e2e/playwright.config.real.ts
+e2e/playwright.config.reasoning-perf.ts
+e2e/playwright.config.redis.ts
+e2e/playwright.config.rum.ts
+e2e/playwright.config.tree-parity.ts
+e2e/playwright.config.tree-perf-prod.ts
+e2e/playwright.config.tree-perf.ts
+e2e/playwright.config.ts
+
+# Upstream's performance, accessibility, e-mail and deployed-site harnesses and what only they run
+e2e/benchmarks
+e2e/benchmarks-fade
+e2e/benchmarks-navigation
+e2e/benchmarks-reasoning
+e2e/benchmarks-tree
+e2e/benchmarks-mobile-chat/README.md
+e2e/benchmarks-mobile-chat/RESULTS.md
+e2e/benchmarks-mobile-chat/mobile-chat.perf.spec.ts
+e2e/byom
+e2e/lighthouse
+e2e/lighthouse.test.mts
+e2e/mcp-apps/workflow.test.mjs
+e2e/perf
+e2e/rum
+e2e/specs/a11y.spec.ts
+e2e/specs/keys.spec.ts
+e2e/specs/landing.spec.ts
+e2e/specs/messages.spec.ts
+e2e/specs/nav.spec.ts
+e2e/specs/popup.spec.ts
+e2e/specs/real
+e2e/specs/email
+e2e/specs/deployed
+e2e/config.local.example.ts
+e2e/config/librechat.real.yaml
+e2e/setup/global-setup.email.ts
+e2e/setup/global-setup.local.ts
+e2e/setup/global-teardown.email.ts
+e2e/setup/global-teardown.local.ts
+e2e/setup/mailbox-server.js
+e2e/setup/mailbox.ts
+e2e/setup/users.email.ts

@@ -368,7 +368,7 @@ added without a bump for it.
 | gitleaks | `.github/workflows/ci.yml` | version and the sha256 of the tarball |
 
 What is not in the manifest: the Debian packages of the base images (they float with the image's own repository, which the Dockerfiles say), the actions a workflow `uses`, the dependency tree of `apps/librechat` (its own lockfile,
-Dependabot) and `apps/librechat` itself (`upstream-probe.yml` below), the Node version of `.nvmrc`, and the standalone compose files under `packages/openwa` and `packages/telegram`, of which only the OpenWA and telegram-mcp lines follow the manifest.
+Dependabot) and `apps/librechat` itself (taken in by `deploy/fork/sync.mjs`, below), the Node version of `.nvmrc`, and the standalone compose files under `packages/openwa` and `packages/telegram`, of which only the OpenWA and telegram-mcp lines follow the manifest.
 
 **The manifest.** One entry per tool, nothing in the code names one. `sites` are the places it is pinned: a file and a regular expression whose named groups (`version`, `digest`, `amd64`, `sha256`, `commit`...) are the values, and
 which is read and rewritten at every place it occurs in the file. `source` says where the newest release is found (a GitHub release or tag, npm, a listing page, a JSON document, Docker Hub's tags, or a floating tag whose digest is the
@@ -412,8 +412,7 @@ node packages/cli/bin/assistant.mjs up --tenant <id>
 `assistant up` alone, on a tenant file whose pin moved, starts the head on the old image, where the new version is not yet: the head downloads it once, when it starts, which is what the pin exists to avoid. The next `assistant update` builds the image from the tenant file as it then is,
 so a bump made between two releases reaches the head with the release. `bump.mjs --dry-run` does not report these pins (it reads the product's `main`, never a tenant); `npm view <name> version` against the version in the file is the whole check.
 
-**LibreChat is not in the manifest.** `upstream-probe.yml` does a different job: it merges an upstream tag into a throwaway branch to measure what taking it in would cost (a clean merge or the conflicting files) and files a Linear
-issue, because a fork is taken in by merge with history (`deploy/fork/upstream.mjs`, `docs/fork.md`) and never by replacing a value. The two do not overlap.
+**LibreChat is not in the manifest.** A fork is taken in by merging a release (`deploy/fork/sync.mjs`, `docs/fork.md`, "Taking in upstream"), never by replacing a value, so its release is recorded in `deploy/fork/upstream.json` and not in `manifest.json`.
 
 ## What the installer does, in order
 

@@ -121,9 +121,7 @@ Default base: `assistant-librechat:<base tag>`, where `<base tag>` is
 `<upstream-tag>-product.<yyyymmddHHMM>.<tree7>`, e.g.
 `assistant-librechat:v0.8.8-product.202610191432.a1b2c3d`. `deploy/fork/base-tag.mjs` derives it
 from `apps/librechat` at this checkout's `HEAD` (`docs/fork.md`, "Building the image", has the format and why):
-`<upstream-tag>` is `git describe --tags --abbrev=0 --match "v*"`, the nearest app-version release tag
-(`--match "v*"` skips the `chart-*` Helm releases, which plain `--abbrev=0` would otherwise often
-pick as the nearer tag), `<yyyymmddHHMM>` the committer time in UTC of the last commit that changed `apps/librechat` and `<tree7>` the first seven characters of that directory's git tree hash.
+`<upstream-tag>` is the release `deploy/fork/upstream.json` records, `<yyyymmddHHMM>` the committer time in UTC of the last commit that changed `apps/librechat` and `<tree7>` the first seven characters of that directory's git tree hash.
 There is no patch count in it. The base tags built before 2026-10-19
 (`<upstream-tag>-product.<n>`, the last one `v0.8.8-rc3-product.57`) stay valid: `--base` takes any ref
 and only reads the tag back out of it, and `build.test.mjs` stamps an overlay on one of those and on a

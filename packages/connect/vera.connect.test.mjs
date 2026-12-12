@@ -2,12 +2,13 @@
 // the head refuses, expires or cannot be reached. And `connect.sh`, the installer, run for real under a temporary HOME with a fake `curl`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { bigCode, connect, detectAgents, disconnect, makeContext } from "./vera.mjs";
+import { CLIENT_VERSION, bigCode, connect, detectAgents, disconnect, makeContext } from "./vera.mjs";
 import { KEY, KEY2, TICKET, fakeRelay, makeRun, makeTestContext, put, snapshot, tempHome } from "./testkit.mjs";
+import { needs } from "../../deploy/test-sandbox/prerequisites.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -156,7 +157,7 @@ test("disconnect tells Vera first, and when Vera cannot be reached it removes no
 
 // ----- connect.sh ---------------------------------------------------------------------------------------------------------------
 
-const root = process.getuid?.() === 0;
+const skipAsRoot = needs("a user other than root: the script's permission checks mean nothing to root", () => process.getuid?.() !== 0);
 
 /** Runs the script without blocking this process: the fake relay answers from it. */
 function runScript(t, args, { env = {}, path = [t.bin, "/usr/bin", "/bin"] } = {}) {
@@ -173,7 +174,7 @@ function runScript(t, args, { env = {}, path = [t.bin, "/usr/bin", "/bin"] } = {
   });
 }
 
-test("connect.sh refuses a missing ticket, an origin it was not given and a Node older than 20", { skip: root }, async () => {
+test("connect.sh refuses a missing ticket, an origin it was not given and a Node older than 20", { skip: skipAsRoot }, async () => {
   const t = tempHome();
   try {
     assert.match((await runScript(t, [])).out, /Missing or malformed ticket/);
@@ -194,7 +195,7 @@ test("connect.sh refuses a missing ticket, an origin it was not given and a Node
   }
 });
 
-test("connect.sh installs the client and a two-line wrapper, and starts the pairing against the head's origin", { skip: root }, async () => {
+test("connect.sh installs the client and a two-line wrapper, and starts the pairing against the head's origin", { skip: skipAsRoot }, async () => {
   const t = tempHome();
   const relay = await fakeRelay({ polls: 0 });
   try {
@@ -234,18 +235,26 @@ test("connect.sh installs the client and a two-line wrapper, and starts the pair
   }
 });
 
-test("connect.sh takes the client over https only (http only for an http origin), follows no redirect, and runs only once it was downloaded whole", { skip: root }, async () => {
-  const script = readFileSync(join(HERE, "connect.sh"), "utf8");
-  const code = script.split("\n").filter((l) => l.trim() && !l.startsWith("#"));
-  assert.equal(code.at(-1), 'main "$@"', "the body is a function called on the last line, so a cut download runs nothing");
-  assert.ok(code.some((l) => l === "main() {"));
+test("connect.sh takes the client over https only (http only for an http origin), follows no redirect, and runs only once it was downloaded whole", { skip: skipAsRoot }, async () => {
+  const lines = readFileSync(join(HERE, "connect.sh"), "utf8").split("\n");
   const t = tempHome();
   try {
-    put(t.root, "bin/curl", `#!/bin/sh\necho "$@" >> '${t.root}/curl.args'\nexit 22\n`, 0o755);
     const nodeDir = join(t.root, "nodebin");
     mkdirSync(nodeDir);
     writeFileSync(join(nodeDir, "node"), `#!/bin/sh\nexec '${process.execPath}' "$@"\n`, { mode: 0o755 });
     const path = [t.bin, nodeDir, "/usr/bin", "/bin"];
+    // A download that is cut anywhere short of the last line (`main "$@"`), piped into sh the way the documented one-liner does, runs nothing: it fetches nothing and installs nothing.
+    put(t.root, "bin/curl", `#!/bin/sh\necho "$@" >> '${t.root}/cut.args'\nexit 22\n`, 0o755);
+    for (const keep of [5, Math.floor(lines.length / 2), lines.length - 4, lines.length - 3, lines.length - 2]) {
+      const cut = spawnSync("/bin/sh", ["-s", "--", TICKET], { input: lines.slice(0, keep).join("\n"), encoding: "utf8", env: { HOME: t.home, PATH: path.join(":"), VERA_ORIGIN: "https://vera.example.test" } });
+      assert.ok(!existsSync(join(t.root, "cut.args")), `a download cut after ${keep} of ${lines.length} lines ran curl: ${cut.stderr}`);
+      assert.ok(!existsSync(join(t.home, ".local")), `a download cut after ${keep} lines installed something`);
+    }
+    // The control: the whole script does start its download, so the checks above can tell.
+    spawnSync("/bin/sh", ["-s", "--", TICKET], { input: lines.join("\n"), encoding: "utf8", env: { HOME: t.home, PATH: path.join(":"), VERA_ORIGIN: "https://vera.example.test" } });
+    assert.ok(existsSync(join(t.root, "cut.args")), "the whole script fetches the client");
+    rmSync(join(t.root, "cut.args"));
+    put(t.root, "bin/curl", `#!/bin/sh\necho "$@" >> '${t.root}/curl.args'\nexit 22\n`, 0o755);
     await runScript(t, [TICKET], { env: { VERA_ORIGIN: "https://vera.example.test" }, path });
     await runScript(t, [TICKET], { env: { VERA_ORIGIN: "http://127.0.0.1:9" }, path });
     const [secure, local] = readFileSync(join(t.root, "curl.args"), "utf8").trim().split("\n");
@@ -261,5 +270,5 @@ test("connect.sh takes the client over https only (http only for an http origin)
 
 test("the client's version is the package's", () => {
   const pkg = JSON.parse(readFileSync(join(HERE, "package.json"), "utf8"));
-  assert.match(readFileSync(join(HERE, "vera.mjs"), "utf8"), new RegExp(`CLIENT_VERSION = "${pkg.version.replace(/\./g, "\\.")}"`));
+  assert.equal(CLIENT_VERSION, pkg.version);
 });

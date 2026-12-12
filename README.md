@@ -53,7 +53,7 @@ docs/             architecture, the fork contract, decisions, design brief
 ```
 
 `apps/librechat` is outside the pnpm workspace: the fork has its own npm lockfile and build
-(`docs/fork.md`). Take an upstream release into it with `node deploy/fork/upstream.mjs release`.
+(`docs/fork.md`). Take an upstream release into it with `node deploy/fork/sync.mjs`.
 
 Orientation for agents and for the owner: `AGENTS.md`. The work lives in Linear, initiative
 `assistant`.

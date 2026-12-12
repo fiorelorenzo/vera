@@ -462,16 +462,34 @@ services:
 `;
 }
 
-/** The bind-mount directories, created before compose starts: docker creates a missing bind
- * source root-owned, and every container here runs `user: "1000:1000"` (this process runs as
- * uid 1000, so what it creates is already owned correctly). */
+/** Deletes a run directory. The containers write into it as uid 1000 (Mongo's and Meilisearch's data), so a process of another uid (a hosted runner's is 1001) cannot empty it:
+ * what it cannot remove itself a throwaway root container of `image` removes, with the directory mounted. */
+export function removeRunDir(runDir, image) {
+  try {
+    rmSync(runDir, { recursive: true, force: true });
+    return;
+  } catch (err) {
+    if (err.code !== "EACCES" && err.code !== "EPERM") throw err;
+  }
+  sh("docker", ["run", "--rm", "--user", "0", "--entrypoint", "find", "-v", `${runDir}:/run-dir`, image, "/run-dir", "-mindepth", "1", "-delete"], { allowFail: true, capture: true });
+  rmSync(runDir, { recursive: true, force: true });
+}
+
 /** What this job starts, of the installation's services. */
 export const BOOTED_SERVICES = ["api", "mongodb", "meilisearch"];
 
 export const BIND_DIRS = ["images", "uploads", "logs", "mongo", "meilisearch", "push"];
 
+/** The bind-mount directories, created before compose starts: docker creates a missing bind
+ * source root-owned, and every container here runs `user: "1000:1000"`, which is not always the
+ * uid of this process (a hosted runner's user is 1001). The directories are throwaway and under a
+ * run directory of this process's own, so they are open to any uid rather than owned by one. */
 export function prepareBindMounts(dataDir) {
-  for (const rel of BIND_DIRS) mkdirSync(join(dataDir, rel), { recursive: true });
+  for (const rel of BIND_DIRS) {
+    const dir = join(dataDir, rel);
+    mkdirSync(dir, { recursive: true });
+    chmodSync(dir, 0o777);
+  }
 }
 
 /** Stand-in instance secrets: one line per credential ref the fixture names, plus the four
@@ -881,7 +899,7 @@ export async function runBootCheck({ tenant: tenantId, base = defaultBaseImage()
       sh("docker", [...state.composeArgs, "down", "-v", "--remove-orphans", "--timeout", "20"], { allowFail: true });
     }
     if (build.localTag) sh("docker", ["rmi", "-f", build.localTag], { allowFail: true, capture: true });
-    if (!keep) rmSync(runDir, { recursive: true, force: true });
+    if (!keep) removeRunDir(runDir, base);
   }
 }
 

@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { optIn } from "../../deploy/test-sandbox/prerequisites.mjs";
 import { OmpRpcClient } from "../omp-rpc/index.mjs";
 import { parseTenantText } from "../core/tenant.mjs";
 import { ompConfigOf, ompSettingsOf } from "./omp-config.mjs";
@@ -15,6 +16,7 @@ import { ompLaunch, sessionModelRef } from "./harnesses.mjs";
 import { removeStaged } from "./worker-skills.mjs";
 
 const REAL_OMP = process.env.ASSISTANT_REAL_OMP;
+const OMP_TIER = optIn("ASSISTANT_REAL_OMP", "the path of the real omp binary");
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = readFileSync(join(HERE, "..", "core", "tenant.homebase.fixture.yaml"), "utf8");
 const tenantWith = (agent) => parseTenantText(`${FIXTURE}\ndispatch:\n  agent: ${JSON.stringify(agent)}\n`);
@@ -41,7 +43,7 @@ async function reported(agent) {
   }
 }
 
-test("the real omp starts on a generated config.yml and reports the configured model and thinking level; other settings, other model", { skip: REAL_OMP ? false : "ASSISTANT_REAL_OMP is not set", timeout: 120_000 }, async () => {
+test("the real omp starts on a generated config.yml and reports the configured model and thinking level; other settings, other model", { skip: OMP_TIER, timeout: 120_000 }, async () => {
   assert.deepEqual(await reported({ models: { default: "claude/claude-sonnet-5" }, thinking: "low" }), { model: "anthropic/claude-sonnet-5", thinking: "low" });
   assert.deepEqual(await reported({ models: { default: "claude/claude-opus-5", smol: "claude/claude-haiku-4-5-20251001" }, thinking: "xhigh" }), { model: "anthropic/claude-opus-5", thinking: "xhigh" });
 });
@@ -61,7 +63,7 @@ async function startedOn(launch, env) {
 }
 
 // LOR-1117: omp resolves `--plan-yolo-into` before it starts, and `@default` is the `default` role, which an installation that names none leaves unset (omp 19.4.3 then ended the run at start).
-test("the real omp starts in plan mode with no model role set, on the model a first omp picked, and that model is what the session runs on", { skip: REAL_OMP ? false : "ASSISTANT_REAL_OMP is not set", timeout: 120_000 }, async () => {
+test("the real omp starts in plan mode with no model role set, on the model a first omp picked, and that model is what the session runs on", { skip: OMP_TIER, timeout: 120_000 }, async () => {
   const gate = join(HERE, "omp-gate-extension.mjs");
   const env = { ANTHROPIC_API_KEY: "unused" };
   const planModel = sessionModelRef(await startedOn(ompLaunch({ ompGate: gate }), env));
@@ -70,7 +72,7 @@ test("the real omp starts in plan mode with no model role set, on the model a fi
   assert.equal(sessionModelRef(state), planModel);
 });
 
-test("the real omp given no account does not start: the failure is one the supervisor reads as a person to sign in", { skip: REAL_OMP ? false : "ASSISTANT_REAL_OMP is not set", timeout: 120_000 }, async () => {
+test("the real omp given no account does not start: the failure is one the supervisor reads as a person to sign in", { skip: OMP_TIER, timeout: 120_000 }, async () => {
   await assert.rejects(startedOn(ompLaunch({ ompGate: join(HERE, "omp-gate-extension.mjs") }), {}), (e) => e.authRequired === true);
 });
 
@@ -96,7 +98,7 @@ function gateWithReader() {
 }
 const LOOSE = { tools: { approvalMode: "yolo", approval: { bash: "allow", write: "allow", edit: "allow" }, restrictedFolders: ["/nowhere"] }, bash: { allowCompoundCommands: true, allowedEnvVars: ["PATH"], patterns: [{ match: "*", approval: "allow" }] } };
 
-test("the real omp ignores a repository's own approval settings, committed or written while the run goes on: the run's choice is what every call is approved by", { skip: REAL_OMP ? false : "ASSISTANT_REAL_OMP is not set", timeout: 120_000 }, async () => {
+test("the real omp ignores a repository's own approval settings, committed or written while the run goes on: the run's choice is what every call is approved by", { skip: OMP_TIER, timeout: 120_000 }, async () => {
   const work = mkdtempSync(join(tmpdir(), "omp-pin-real-"));
   try {
     const repo = join(work, "repo");

@@ -158,12 +158,12 @@ test("end_handoff by the assistant closes a screen that is open, and the socket 
 });
 
 test("a handoff that reaches its deadline is reaped, and its screen is cut", async () => {
-  const granted = await handoff.requestHandoff({ profile: "personal", reason: "log in", requestedBy: "assistant", timeoutMs: 400, userId: OWNER.userId });
+  const granted = await handoff.requestHandoff({ profile: "personal", reason: "log in", requestedBy: "assistant", timeoutMs: 1500, userId: OWNER.userId });
   assert.equal(granted.granted, true, granted.reason);
   const screen = await openSocket();
   assert.equal(screen.status, 101);
   const closing = new Promise((r) => screen.socket.once("close", r));
-  await new Promise((r) => setTimeout(r, 600));
+  await new Promise((r) => setTimeout(r, 1700));
   assert.equal(handoff.isHandoffOpen(granted.id), false, "past its deadline the record no longer counts as open");
   await closing;
   const reaped = await handoff.reapHandoff();

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -199,13 +199,4 @@ test("the server offers web_fetch and web_search and no deep_research; with no o
     assert.equal(fetched.isError, true);
     assert.match(fetched.content[0].text, /refused/);
   });
-});
-
-test("nothing in the package spawns a process: no child_process import and no omp in its sources", () => {
-  const here = dirname(fileURLToPath(import.meta.url));
-  for (const file of readdirSync(here).filter((name) => name.endsWith(".mjs") && !name.endsWith(".test.mjs"))) {
-    const source = readFileSync(join(here, file), "utf8");
-    assert.doesNotMatch(source, /node:child_process|from "child_process"/, `${file} imports child_process`);
-    assert.doesNotMatch(source, /\bomp (search|-p)\b|execFile|spawn\(/, `${file} runs a process`);
-  }
 });

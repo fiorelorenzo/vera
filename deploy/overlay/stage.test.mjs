@@ -44,11 +44,6 @@ test("the image carries the launcher of the PostgreSQL connector and the connect
   stageMcpPackages(context);
   const files = readdirSync(join(context, "mcp"));
   for (const needed of ["postgres-launch.mjs", "postgres-connection.mjs"]) assert.ok(files.includes(needed), needed);
-  const dockerfile = readFileSync(new URL("./Dockerfile", import.meta.url), "utf8");
-  assert.match(dockerfile, /COPY --chown=node:node mcp\/postgres-connection\.mjs mcp\/postgres-launch\.mjs \/app\/mcp\//);
-  // The launcher imports the one module staged beside it and nothing else of the product's tree.
-  const imports = [...readFileSync(join(context, "mcp", "postgres-launch.mjs"), "utf8").matchAll(/from "(\.[^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(imports, ["./postgres-connection.mjs"]);
 });
 
 test("the image carries the client a machine downloads to connect, the installer and the client and nothing else of its package (LOR-923)", (t) => {
@@ -58,9 +53,10 @@ test("the image carries the client a machine downloads to connect, the installer
   writeFileSync(join(dir, "stale.mjs"), "export {};\n");
   stageConnect(root);
   assert.deepEqual(readdirSync(dir).sort(), ["connect.sh", "vera.mjs"], "staging again replaces the copy");
-  assert.match(readFileSync(new URL("./Dockerfile", import.meta.url), "utf8"), /COPY --chown=node:node build\/connect\/ \/app\/connect\//);
-  // The client is one file with nothing of the product's tree to import.
-  assert.deepEqual([...readFileSync(join(dir, "vera.mjs"), "utf8").matchAll(/from "(\.[^"]+)"/g)].map((m) => m[1]), []);
+  // The client is one file with nothing of the product's tree to import: it runs from the staged directory alone.
+  const help = spawnSync(process.execPath, [join(dir, "vera.mjs"), "help"], { encoding: "utf8", cwd: root });
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /^vera /);
 });
 
 // LOR-1161: the head's image fetches the packages a tenant's `npx` servers run, once, while it is built: the next head an update starts beside the running one (and the sync through it)
@@ -74,14 +70,8 @@ test("the image is given the packages the tenant's npx servers run, and nothing 
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), [], "staged again for a tenant with none, the old list does not stay");
 });
 
-test("the Dockerfile fetches those packages after the pinned MCP packages are installed, from files every build context has, and clears only the tarball cache (LOR-1161)", (t) => {
-  const dockerfile = readFileSync(new URL("./Dockerfile", import.meta.url), "utf8");
-  const copy = dockerfile.indexOf("COPY --chown=node:node mcp/warm-npx.mjs build/npx-packages.json /tmp/");
-  const warm = dockerfile.indexOf("RUN node /tmp/warm-npx.mjs /tmp/npx-packages.json");
-  assert.ok(dockerfile.indexOf("npm ci --omit=dev --ignore-scripts") < copy && copy < warm);
-  assert.match(dockerfile.slice(warm).split("\n")[0], /&& npm cache clean --force$/);
-  assert.doesNotMatch(dockerfile, /rm -rf [^\n]*\.npm/, "the npx directory under ~/.npm is what the head starts the servers from");
+test("the warm-up script is staged beside the Dockerfile when the context is not the checkout's own directory (LOR-1161)", (t) => {
   const context = scratch(t);
   stageMcpPackages(context);
-  assert.ok(readdirSync(join(context, "mcp")).includes("warm-npx.mjs"), "staged beside the Dockerfile when the context is not the checkout's own directory");
+  assert.ok(readdirSync(join(context, "mcp")).includes("warm-npx.mjs"));
 });

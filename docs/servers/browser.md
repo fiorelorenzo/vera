@@ -813,6 +813,7 @@ status) and `handoffGate.address`.
 | `BROWSER_SECRET_WAIT_MS` | 45 s | how long one `fill_secret` waits for the person |
 | `BROWSER_INTERNAL_LIST_TIMEOUT_MS` | 5 s | how long the shim waits for its own `list_pages` (a failure backs it off for 15 s for the calls that can do without it) |
 | `BROWSER_INTERNAL_CDP_TIMEOUT_MS` | 1 s | how long the shim waits for the debugging port's `/json/list` |
+| `BROWSER_INTERNAL_CDP_DECIDING_TIMEOUT_MS` | 10 s | the same wait for a read the guard decides on (the tabs before and after a `new_page`, the checks of a request or a fill): a busy Chrome can leave the list unanswered for seconds, and a missed read there loses the tab `new_page` opened |
 | `BROWSER_INTERNAL_SWEEP_TAB_MS` | 2.5 s | the bound on the first-call sweep's listing, and the base of its deadline (plus 250 ms per tab) |
 | `BROWSER_INTERNAL_SWEEP_RETRY_MS` | 1 min | how soon a script call may retry a sweep whose listing failed |
 

@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { acquireCdpSlot } from "./cdp-slot.fixture.mjs";
+import { freePort } from "./free-port.fixture.mjs";
 
 const SHIM = join(dirname(fileURLToPath(import.meta.url)), "mcp-shim.mjs");
 const ORIGIN = "https://portal.client.example";
@@ -55,8 +55,7 @@ createInterface({ input: process.stdin }).on("line", (l) => {
 `;
 
 async function withStack(t, { gateDelayMs }, fn) {
-  const lease = await acquireCdpSlot();
-  t.after(() => lease.release());
+  const cdpPort = await freePort();
   const dir = mkdtempSync(join(tmpdir(), "assistant-admission-"));
   const child = join(dir, "fake-browser.mjs");
   const counter = join(dir, "scripts.txt");
@@ -85,8 +84,8 @@ async function withStack(t, { gateDelayMs }, fn) {
   });
   await new Promise((r) => service.listen(0, "127.0.0.1", r));
   const port = service.address().port;
-  const shim = spawn(process.execPath, [SHIM, "--", process.execPath, child, "--browserUrl", `http://127.0.0.1:${lease.port}`], {
-    env: { ...process.env, BROWSER_GATE_URL: `http://127.0.0.1:${port}/browser-gate`, BROWSER_BROKER_URL: "http://127.0.0.1:1/ensure", BROWSER_BROKER_TIMEOUT_MS: "300", BROWSER_INITIATOR: "person", BROWSER_SECRET: "1", SCRIPT_COUNT_FILE: counter, CDP_PORT: String(lease.port) },
+  const shim = spawn(process.execPath, [SHIM, "--", process.execPath, child, "--browserUrl", `http://127.0.0.1:${cdpPort}`], {
+    env: { ...process.env, BROWSER_GATE_URL: `http://127.0.0.1:${port}/browser-gate`, BROWSER_BROKER_URL: "http://127.0.0.1:1/ensure", BROWSER_BROKER_TIMEOUT_MS: "300", BROWSER_INITIATOR: "person", BROWSER_SECRET: "1", SCRIPT_COUNT_FILE: counter, CDP_PORT: String(cdpPort) },
     stdio: ["pipe", "pipe", "ignore"],
   });
   const replies = new Map();
@@ -122,7 +121,7 @@ async function withStack(t, { gateDelayMs }, fn) {
   const scriptsRun = () => Number(readFileSync(counter));
   for (const until = Date.now() + 10_000; ; await sleep(50)) {
     try {
-      await fetch(`http://127.0.0.1:${lease.port}/json/list`, { signal: AbortSignal.timeout(500) });
+      await fetch(`http://127.0.0.1:${cdpPort}/json/list`, { signal: AbortSignal.timeout(500) });
       break;
     } catch {
       if (Date.now() > until) throw new Error("the fake browser never listened");

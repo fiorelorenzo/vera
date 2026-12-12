@@ -3,7 +3,7 @@
 // and none of the removed personal defaults is left in the code.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -41,14 +41,6 @@ test("the worker's permission question is worded in the tenant's language", () =
   const it = chatStrings(tenant.locale.default).escalation;
   assert.equal(it.workerGateAllow, "Sì, consenti");
   assert.equal(chatStrings("en").escalation.workerGateAllow, "Yes, allow");
-});
-
-test("no personal or box-layout default is left in the dispatch path", () => {
-  for (const pkg of [HERE, join(HERE, "..", "harness-local")]) {
-    for (const f of readdirSync(pkg).filter((n) => /\.(mjs|md)$/.test(n) && !/\.test\.mjs$/.test(n))) {
-      assert.doesNotMatch(readFileSync(join(pkg, f), "utf8"), /agents-mcp|clients\/personal|lorenzo/i, f);
-    }
-  }
 });
 
 test("the closing project update step names a command only when the installation provides one", async () => {

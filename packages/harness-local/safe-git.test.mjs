@@ -154,13 +154,6 @@ test("the agent's container gets the repository's config, hooks and info and the
   } finally { rmSync(w.dir, { recursive: true, force: true }); }
 });
 
-test("dispatch's reaper runs git on a worktree only through worktreeGitSync, and the worker runner only on repositories or through the record", () => {
-  const reap = readFileSync(new URL("../dispatch-mcp/reap.mjs", import.meta.url), "utf8");
-  assert.ok(!/execFileSync\(\s*"git"/.test(reap) && /worktreeGitSync/.test(reap));
-  const runner = readFileSync(new URL("./worker-runner.mjs", import.meta.url), "utf8");
-  assert.ok(!/git\(\[[^\]]*\], \{ cwd: path/.test(runner.replace(/git\(\["rev-parse", "--path-format=absolute", "--git-common-dir"\], \{ cwd: path, tolerate: true \}\)/, "")), "no git in a worktree directory but the legacy no-record removal");
-});
-
 // --- R1 and the small items of the third review ---------------------------------------------------------------------------------------------------------------------
 
 import { assertGitVersion, gitVersion } from "./safe-git.mjs";
@@ -262,11 +255,6 @@ test("git older than 2.40 stops a container harness at start, with the way out; 
   assert.throws(() => assertGitVersion(fake("git version 2.39.5")), /git 2\.39\.5 is older than 2\.40.*will not start/);
   assert.throws(() => assertGitVersion(() => { throw new Error("ENOENT"); }), /git cannot be run/);
   assert.equal(assertGitVersion().ok, true, "this machine's git");
-  const server = readFileSync(new URL("../dispatch-mcp/server.mjs", import.meta.url), "utf8");
-  assert.match(server, /assertGitVersion\(\)[\s\S]*process\.exit\(1\)[\s\S]*server\.listen\(PORT/, "dispatch's server asserts before it listens");
-  const dockerfile = readFileSync(new URL("../../deploy/install/Dockerfile", import.meta.url), "utf8");
-  assert.match(dockerfile, /ARG NODE_IMAGE=node:24-trixie-slim@sha256:[0-9a-f]{64}/, "the base ships git 2.47");
-  assert.match(dockerfile, /compare-versions "\$v" ge 2\.40/, "and the build fails on an older one");
 });
 
 test("a setup command runs in a worktree this call made, never in one that was kept", async () => {

@@ -8,9 +8,8 @@
 // HEAD>` and tagged
 //   - `assistant-librechat:src-<tree12>`: a name that is a function of the source, the cache key
 //     the boot and det jobs look the base up by (`sourceImage`), and
-//   - `assistant-librechat:<base tag>` (`base-tag.mjs`) when an upstream `v*` tag is reachable
-//     from HEAD, which is the name a deployment and the overlay build use. A checkout without
-//     the upstream tags (CI's) skips it and says so.
+//   - `assistant-librechat:<base tag>` (`base-tag.mjs`), the name a deployment and the overlay build use,
+//     unless `--no-release-tag` (CI's depth-one checkout cannot date the source).
 //
 // `--ensure` builds only when no image tagged `src-<tree12>` carries that tree in its label: the
 // 7-minute `npm ci` plus `npm run frontend` build (docs/fork.md) is then paid once per source
@@ -20,8 +19,7 @@
 // when `/app/client/dist/assets` is empty in the image, whatever `docker build` said.
 //
 // `--push <registry>` (LOR-752) publishes the base the way a release names it, `<registry>/librechat:<base tag>`
-// (linux/amd64: the platform of the machine that built it), and prints `pushed <ref>@<digest>` as its last line. It needs the
-// release tag, so a checkout with the upstream `v*` tags. The pushed image is the built one plus a label layer,
+// (linux/amd64: the platform of the machine that built it), and prints `pushed <ref>@<digest>` as its last line. The pushed image is the built one plus a label layer,
 // `org.opencontainers.image.source=<--source>`, which is what links a GHCR package to its repository (so that the
 // repository's own workflows may read it with their `GITHUB_TOKEN`); the push logs in with whatever `docker` is logged in with.
 //
@@ -167,13 +165,8 @@ export function main(argv, repoRoot = REPO_ROOT) {
   const tags = [src];
   let baseTag = null;
   if (flags.releaseTag) {
-    try {
-      baseTag = forkBaseTag(repoRoot);
-      tags.push(`${IMAGE_REPO}:${baseTag}`);
-    } catch (err) {
-      if (flags.push) throw new Error(`--push needs the release tag and there is none: ${String(err.message).split("\n")[0]}`);
-      console.log(`no release tag: ${String(err.message).split("\n")[0]}`);
-    }
+    baseTag = forkBaseTag(repoRoot);
+    tags.push(`${IMAGE_REPO}:${baseTag}`);
   }
 
   if (flags.ensure && imageRevision(src) === tree) {

@@ -1833,11 +1833,6 @@
       "count": 1
     }
   },
-  "examples/sdk-runtime/agent.cjs": {
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
   "packages/chat/src/components/Reveal.tsx": {
     "shadcn/no-arbitrary-values": {
       "count": 1

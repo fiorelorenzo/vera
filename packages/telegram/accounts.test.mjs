@@ -8,10 +8,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { needsBinary } from "../../deploy/test-sandbox/prerequisites.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const python = spawnSync("python3", ["--version"], { encoding: "utf8" });
-const skip = python.status === 0 ? false : "python3 is not installed";
+const skip = needsBinary("python3");
 
 function fixture(t, accounts) {
   const root = mkdtempSync(join(tmpdir(), "telegram-accounts-"));
