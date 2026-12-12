@@ -884,8 +884,7 @@ see it and how to take a smaller one. A picture is never dropped on the way to t
 ### A picture of each page the agent changed (LOR-533)
 
 **Off by default. Switch it on per mount with `--page-frames` before the `--` (or `BROWSER_PAGE_FRAMES=1` in the shim's
-environment), after reading what it stores below.** The owner's choice of 2026-10-07 (option B, `docs/design/DECISIONS.md`,
-`docs/design/brief-browser-card.md`): a turn in which the assistant used its browser shows the page it is looking at, under the tool
+environment), after reading what it stores below.** The owner's choice of 2026-10-07 (option B, `docs/design/DECISIONS.md`): a turn in which the assistant used its browser shows the page it is looking at, under the tool
 call, without opening the handoff, which is an interactive screen and a phone notification rather than a glance.
 In a tenant's `tenant.yaml` it is one added line on each browser mount (`browser`, `browser-acme`, `browser-studio`; the owner's call of 2026-10-15, every profile, so each profile's browser card can show its picture):
 

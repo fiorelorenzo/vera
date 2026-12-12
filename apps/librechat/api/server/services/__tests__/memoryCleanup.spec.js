@@ -26,7 +26,7 @@ beforeEach(() => {
   process.env.TENANT_ACCESS = JSON.stringify({
     owner: 'owner@example.com',
     ownerUserId: owner.id,
-    memoryServer: { name: 'hindsight', identity: 'lorenzo' },
+    memoryServer: { name: 'hindsight', identity: 'luca' },
   });
 });
 afterEach(() => {
@@ -48,10 +48,10 @@ describe('memory cleanup gate client', () => {
     expect(out).toEqual({ status: 200, body: { running: false } });
     expect(seen.method).toBe('POST');
     expect(seen.auth).toBe(`Bearer ${process.env.MEMORY_GATE_KEY}`);
-    expect(seen.url).toBe(`/cleanup/lorenzo-${user.id}`);
+    expect(seen.url).toBe(`/cleanup/luca-${user.id}`);
 
     await cleanupRequest('GET', owner);
-    expect(seen.url).toBe('/cleanup/lorenzo');
+    expect(seen.url).toBe('/cleanup/luca');
   });
 
   it.each([202, 409])('passes a %s body through', async (status) => {

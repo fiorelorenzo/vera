@@ -17,10 +17,10 @@ const KEY = "real-hindsight-key";
 const HEAD_KEY = "h".repeat(40);
 
 test("two facts that differ only in case, accents and punctuation are the same fact; a sign or a sharp is not punctuation", () => {
-  assert.equal(normalizeFact("Lorenzo prefers   Italian!"), normalizeFact("lorenzo prefers italian"));
+  assert.equal(normalizeFact("Luca prefers   Italian!"), normalizeFact("luca prefers italian"));
   assert.equal(normalizeFact("Perché è così?"), "perche e cosi");
   assert.notEqual(normalizeFact("The temperature is -5"), normalizeFact("The temperature is 5"));
-  assert.notEqual(normalizeFact("Lorenzo writes C#"), normalizeFact("Lorenzo writes C"));
+  assert.notEqual(normalizeFact("Luca writes C#"), normalizeFact("Luca writes C"));
 });
 
 test("the plan archives the older copies of a repeated fact, the too-short ones and the old experiences, in that order, and never an old world fact", () => {
@@ -33,7 +33,7 @@ test("the plan archives the older copies of a repeated fact, the too-short ones 
     { id: "short-but-whole", fact_type: "world", text: "Luca ha 5 anni", mentioned_at: ago(3) },
     { id: "old-exp", fact_type: "experience", text: "The assistant ran the release checklist for pitchbox.", date: ago(400) },
     { id: "old-event-mentioned-today", fact_type: "experience", text: "The assistant shipped the first release of sazio.", date: ago(400), mentioned_at: ago(1) },
-    { id: "old-world", fact_type: "world", text: "Lorenzo studied at the University of Milano-Bicocca.", date: ago(4000) },
+    { id: "old-world", fact_type: "world", text: "Luca studied at the University of Milano-Bicocca.", date: ago(4000) },
     { id: "obs", fact_type: "observation", text: "ok", mentioned_at: ago(1) },
   ];
   const plan = planFacts(facts, { now: NOW, staleExperienceDays: 180 });
@@ -43,7 +43,7 @@ test("the plan archives the older copies of a repeated fact, the too-short ones 
 });
 
 test("a fact listed twice (it straddled two pages) is one fact, never archived as a copy of itself", () => {
-  const fact = { id: "only", fact_type: "world", text: "Lorenzo works from Italy.", mentioned_at: ago(1) };
+  const fact = { id: "only", fact_type: "world", text: "Luca works from Italy.", mentioned_at: ago(1) };
   assert.deepEqual(planFacts([fact, { ...fact }], { now: NOW, staleExperienceDays: 180 }), []);
 });
 
@@ -72,7 +72,7 @@ test("a mental model stuck at the placeholder is refreshed after a day and remov
     { id: "orphan", content: "Conventions of a probe.", tags: ["project:hookprobe"], created_at: ago(40), last_refreshed_at: ago(31) },
     { id: "starting-project", content: "Conventions.", tags: ["project:new"], created_at: ago(40), last_refreshed_at: ago(10) },
     { id: "alive", content: "Conventions of sazio.", tags: ["project:sazio"], created_at: ago(90), last_refreshed_at: ago(60) },
-    { id: "pinned", content: "Lorenzo's preferences.", tags: [], created_at: ago(70) },
+    { id: "pinned", content: "Luca's preferences.", tags: [], created_at: ago(70) },
   ];
   const plan = planModels(models, new Set(["project:sazio"]), { now: NOW });
   assert.deepEqual(plan.map((p) => [p.id, p.action]), [["stuck", "refresh"], ["dead", "remove"], ["orphan", "remove"]]);

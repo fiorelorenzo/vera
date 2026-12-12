@@ -298,11 +298,11 @@ describe('the people a browser may be given to', () => {
   it('are the owner, the members of the roles and the owners of servers, lowercase, sorted and once each', () => {
     expect(
       peopleOf({
-        access: { owner: 'Lorenzo@Example.com' },
-        roles: [{ name: 'Sales', members: ['giulia@example.com', 'LORENZO@example.com'] }],
+        access: { owner: 'Luca@Example.com' },
+        roles: [{ name: 'Sales', members: ['giulia@example.com', 'LUCA@example.com'] }],
         servers: [{ name: 'browser-sam', owner: 'Sam@Example.com' }, { name: 'notes' }],
       }),
-    ).toEqual(['giulia@example.com', 'lorenzo@example.com', 'sam@example.com']);
+    ).toEqual(['giulia@example.com', 'luca@example.com', 'sam@example.com']);
     expect(peopleOf({})).toEqual([]);
   });
 });

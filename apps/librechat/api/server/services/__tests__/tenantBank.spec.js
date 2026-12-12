@@ -16,9 +16,9 @@ const owner = { id: access.ownerUserId, email: 'owner@example.com' };
 const sam = { id: '65F0C0FFEE0123456789ABCE', email: 'sam@example.com' };
 const ada = { id: '65f0c0ffee0123456789abcf', email: 'ada@example.com' };
 
-/** The host's own answer for a caller, from packages/core/memory-bank.mjs. */
+/** The host's own answer for a caller, from src/tenant/memory-bank.mjs. */
 function coreBank(caller) {
-  const core = path.resolve(__dirname, '../../../../../../packages/core/memory-bank.mjs');
+  const core = path.resolve(__dirname, '../../../../../../src/tenant/memory-bank.mjs');
   const script = `import(${JSON.stringify(core)}).then((m) => { try { process.stdout.write(JSON.stringify({ bank: m.bankFor(JSON.parse(process.argv[1]), JSON.parse(process.argv[2])) })); } catch (e) { process.stdout.write(JSON.stringify({ throws: true })); } });`;
   return JSON.parse(
     execFileSync(process.execPath, ['-e', script, JSON.stringify(tenant), JSON.stringify(caller)], {
@@ -28,7 +28,7 @@ function coreBank(caller) {
 }
 
 describe('tenantBank', () => {
-  it('agrees with packages/core/memory-bank.mjs for the owner and two other users', () => {
+  it('agrees with src/tenant/memory-bank.mjs for the owner and two other users', () => {
     expect(bankFor(access, owner)).toBe('acme');
     expect(coreBank({ userId: owner.id, isOwner: true })).toEqual({ bank: 'acme' });
     for (const user of [sam, ada]) {

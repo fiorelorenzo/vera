@@ -26,7 +26,7 @@ const entries = [
     at: '2026-10-20T18:54:00.000Z',
     kind: 'change',
     undone: false,
-    author: { name: 'Lorenzo', email: 'l@example.com' },
+    author: { name: 'Luca', email: 'l@example.com' },
     details: null,
   },
   {
@@ -139,7 +139,7 @@ describe('Settings > History', () => {
     expect(screen.getByText('Edited by hand')).toBeTruthy();
     expect(screen.queryByText('operator@assistant.invalid')).toBeNull();
     expect(screen.getByText('Update the voices')).toBeTruthy();
-    expect(screen.getByText('Lorenzo')).toBeTruthy();
+    expect(screen.getByText('Luca')).toBeTruthy();
     expect(screen.getByText('because the old one was too long')).toBeTruthy();
   });
 

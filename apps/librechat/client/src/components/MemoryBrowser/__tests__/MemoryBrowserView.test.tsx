@@ -134,7 +134,7 @@ const ITEMS: MemoryItem[] = [
   item({}),
   item({
     id: 'm2',
-    text: 'Lorenzo vuole una bozza prima di ogni invio.',
+    text: 'Luca vuole una bozza prima di ogni invio.',
     type: 'observation',
     tags: [],
     provenance: {
@@ -157,7 +157,7 @@ const ITEMS: MemoryItem[] = [
 ];
 
 const page = (over: Partial<MemoryPage> = {}): MemoryPage => ({
-  bank: 'lorenzo',
+  bank: 'luca',
   items: ITEMS,
   counts: { all: 3, world: 2, experience: 0, observation: 1 },
   nextOffset: null,
@@ -208,7 +208,7 @@ describe('MemoryBrowserView', () => {
     expect(screen.queryByTestId('memory-readonly')).toBeNull();
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Memory');
-    expect(screen.getByText('lorenzo').tagName).toBe('CODE');
+    expect(screen.getByText('luca').tagName).toBe('CODE');
     expect(screen.queryByRole('table')).toBeNull();
   });
 
@@ -240,7 +240,7 @@ describe('MemoryBrowserView', () => {
   it('shows the memory text as it was retained, in any language, never translated', () => {
     renderView('en-US');
 
-    expect(screen.getByText('Lorenzo vuole una bozza prima di ogni invio.')).toBeTruthy();
+    expect(screen.getByText('Luca vuole una bozza prima di ogni invio.')).toBeTruthy();
   });
 
   it('puts a provenance line on every card', () => {

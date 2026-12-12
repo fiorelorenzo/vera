@@ -93,7 +93,7 @@ describe('absorbInlineFiles', () => {
       JSON.stringify([
         message('a', {
           mimetype: 'application/pdf',
-          filename: 'Fattura-Fiore Lorenzo.pdf',
+          filename: 'Fattura-Fiore Luca.pdf',
           data: PDF_B64,
         }),
       ]),
@@ -101,14 +101,14 @@ describe('absorbInlineFiles', () => {
     const [out, artifact] = await run(text, deps);
 
     expect(out).not.toContain(PDF_B64.slice(0, 40));
-    expect(out).toContain('Content of the file "Fattura-Fiore Lorenzo.pdf"');
+    expect(out).toContain('Content of the file "Fattura-Fiore Luca.pdf"');
     expect(out).toContain('Invoice 42: total 120 EUR.');
     expect(artifact[FILE_LINKS_ARTIFACT]).toHaveLength(1);
     expect(kept.saved[0].buffer.equals(PDF)).toBe(true);
     expect(kept.records[0]).toMatchObject({
       user: 'user-1',
       conversationId: 'convo-1',
-      filename: 'Fattura-Fiore Lorenzo.pdf',
+      filename: 'Fattura-Fiore Luca.pdf',
       type: 'application/pdf',
     });
 

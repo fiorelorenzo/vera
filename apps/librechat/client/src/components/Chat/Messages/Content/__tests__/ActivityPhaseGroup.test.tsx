@@ -568,7 +568,7 @@ describe('ActivityPhaseGroup', () => {
         <ActivityPhaseGroup
           labelPart={labelPart}
           hasContent
-          resultCards={[{ key: 'c1', name: 'list_issues_mcp_linear-fiorelorenzo', output }]}
+          resultCards={[{ key: 'c1', name: 'list_issues_mcp_linear-example', output }]}
         >
           <div data-testid="phase-content" />
         </ActivityPhaseGroup>
@@ -592,7 +592,7 @@ describe('ActivityPhaseGroup', () => {
         <ActivityPhaseGroup
           labelPart={labelPart}
           hasContent
-          resultCards={[{ key: 'c1', name: 'list_issues_mcp_linear-fiorelorenzo', output }]}
+          resultCards={[{ key: 'c1', name: 'list_issues_mcp_linear-example', output }]}
         >
           <Probe />
         </ActivityPhaseGroup>
