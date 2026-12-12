@@ -56,7 +56,7 @@ import { artifactsDirFor } from "../../tenant/artifacts-dir.mjs";
 import { tenantDir } from "../../tenant/tenant-dir.mjs";
 import { chatStrings, escalationText } from "../../render/chat-strings.mjs";
 import { pushTitle } from "../dispatch/librechat-say.mjs";
-import { ownsRecord } from "../../tenant/scope.mjs";
+import { ownsRecord, recipientOf } from "../../tenant/scope.mjs";
 import { attachGate } from "../dispatch/dispatch.mjs";
 import { escalationHealthy } from "./browser-gate.mjs";
 import { HANDOFF_STATUS, isOpen, canTransition, ownerIdentity, ownerReplaced, ownerVisible, openHandoffs } from "./handoff-state.mjs";
@@ -254,6 +254,10 @@ function internalAcquire({ profile, reason, requestedBy, timeoutMs, pid, userId 
     const expired = Date.now() > Date.parse(existing.deadline);
     const ownerGone = ownerVisible(existing) && (!pidAlive(existing.pid) || ownerReplaced(existing));
     if (!expired && !ownerGone) {
+      // A person taking the screen of a handoff that was opened for them (by their agent, a voice, a dispatch run or a connected
+      // machine's agent, or their own tap on another device) is attached to that handoff: it is theirs, so a second record and a second gate
+      // would only be refused by the first (LOR-1210).
+      if (requestedBy === "person" && openedFor(existing, profile, userId)) return { ok: true, attached: existing };
       // The slot is one for the whole installation: another person's handoff is not described to this one (LOR-637).
       if ((userId || existing.userId) && (existing.userId ?? null) !== (userId ?? null)) return { ok: false, reason: tenantText().s.slotBusy };
       return {
@@ -285,6 +289,17 @@ function internalAcquire({ profile, reason, requestedBy, timeoutMs, pid, userId 
   };
   writeCurrentAtomic(record);
   return { ok: true, record };
+}
+
+/** Whether `record` is an open handoff on `profile` that was opened for the person `userId` (a record with no stamp is the owner's) and whose screen is up: the one that person's own take-control attaches to. */
+function openedFor(record, profile, userId) {
+  let served = null;
+  try {
+    served = tenant();
+  } catch {
+    // No tenant to say who the owner is: only an exact match of the two stamps attaches.
+  }
+  return record.profile === profile && Number.isInteger(record.screen?.port) && recipientOf(served, record.userId) === recipientOf(served, userId);
 }
 
 function runLocked(payload) {
@@ -495,6 +510,12 @@ export async function requestHandoff({
 
   const acquired = runLocked({ profile: profileName, reason: reasonText, requestedBy, timeoutMs, pid, ...(userId ? { userId } : {}) });
   if (!acquired.ok) return { granted: false, reason: acquired.reason };
+  if (acquired.attached) {
+    // No new record, browser handoff or gate: the person is shown the screen the open one holds, and answering it (`screen-route.mjs`, "done") resolves its own gate, which is what resumes whoever waits.
+    const held = acquired.attached;
+    log(`handoff ${held.id} (${held.profile}) taken by the person it was opened for (asked by ${held.requestedBy})`);
+    return { granted: true, attached: true, id: held.id, profile: held.profile, gateId: held.gateId, deadline: held.deadline };
+  }
   const { record } = acquired;
 
   let screenPort;
