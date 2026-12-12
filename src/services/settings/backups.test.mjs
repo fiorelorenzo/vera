@@ -17,7 +17,7 @@ function installation() {
   const config = join(home, ".config/vera");
   const product = join(root, "product");
   mkdirSync(join(product, "deploy/compose"), { recursive: true });
-  writeFileSync(join(product, "deploy/compose/compose.yml"), "name: librechat\nservices:\n  mongodb:\n    image: mongo:8.0.20\nvolumes:\n  librechat-data:\n");
+  writeFileSync(join(product, "deploy/compose/compose.yml"), "name: vera\nservices:\n  mongodb:\n    image: mongo:8.0.20\nvolumes:\n  librechat-data:\n");
   for (const dir of [join(state, "data"), join(state, "push"), join(config, "tenants", id), join(config, "credentials", id), join(svc, ".local/state")]) mkdirSync(dir, { recursive: true });
   writeFileSync(join(config, "tenants", id, "tenant.yaml"), `id: ${id}\naccess:\n  owner: owner@example.test\n`);
   writeFileSync(join(config, "credentials", id, "JWT_SECRET"), "a-secret\n", { mode: 0o600 });

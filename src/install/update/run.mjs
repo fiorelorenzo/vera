@@ -623,7 +623,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
       const added = (state.replaced ?? []).filter((name) => !all.includes(name));
       for (const name of added) {
         // By the labels compose put on it (the restored compose file no longer names the service, so `compose rm` would refuse it).
-        const ids = (await docker(["ps", "-aq", "--filter", "label=com.docker.compose.project=librechat", "--filter", `label=com.docker.compose.service=${name}`])).stdout.split("\n").filter(Boolean);
+        const ids = (await docker(["ps", "-aq", "--filter", "label=com.docker.compose.project=vera", "--filter", `label=com.docker.compose.service=${name}`])).stdout.split("\n").filter(Boolean);
         if (ids.length) await docker(["rm", "-f", ...ids]);
       }
       state.agentsDone = false;

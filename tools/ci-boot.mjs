@@ -36,7 +36,7 @@
 // 524288000" while the host's real filesystem had 67G free, because the bind-mounted
 // `/data/db` sat on tmpfs, not disk; never `~/.local/state/vera/`, never
 // an installation's own root), the compose project is named for the run so the
-// named volume and networks take the project's identity rather than the live `librechat` one,
+// named volume and networks take the project's identity rather than the live `vera` one,
 // every `container_name` of a service that starts is overridden (the live ones are
 // `vera-librechat` and `vera-mongo`, and docker names are global), and the only
 // published ports are per-run loopback ones far from 3080/27018/8771/8772. Teardown (`down -v --remove-orphans`, an `rmi`

@@ -16,7 +16,7 @@
  },
  {
   "method": "GET",
-  "url": "/v1.54/volumes/librechat_librechat-data",
+  "url": "/v1.54/volumes/vera_librechat-data",
   "label": "volume labels"
  },
  {
@@ -140,7 +140,7 @@
     "Mounts": [
      {
       "Type": "volume",
-      "Source": "librechat_librechat-data",
+      "Source": "vera_librechat-data",
       "Target": "/vol",
       "ReadOnly": true
      }

@@ -212,7 +212,7 @@ export async function runSelfMonitor({ repoRoot, tenant: tenantId, compose: comp
   const now = at.toISOString();
 
   const socket = env.VERA_DOCKER_SOCKET;
-  const ps = deps.ps ?? (socket ? () => guardedPs({ socket, project: env.VERA_COMPOSE_PROJECT || "librechat" }) : async () => defaultPs({ compose, outDir: defaultOutDir(tenant.id) }));
+  const ps = deps.ps ?? (socket ? () => guardedPs({ socket, project: env.VERA_COMPOSE_PROJECT || "vera" }) : async () => defaultPs({ compose, outDir: defaultOutDir(tenant.id) }));
   const ingress = deps.ingress ?? (() => checkIngress(tenant, { publicFn: checkTunnel }));
   const server = deps.server ?? ((entry) => checkServer({ server: entry, tenant, clientsDir, compose, checkEnvVarFn: () => ({ present: true }) }));
 

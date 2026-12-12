@@ -41,7 +41,7 @@ function realInstall(root = mkdtempSync(join(tmpdir(), "census-"))) {
   const creds = join(clients, ID);
   const tenantDir = join(config, "tenants", ID);
   mkdirSync(join(product, "deploy/compose"), { recursive: true });
-  writeFileSync(join(product, "deploy/compose/compose.yml"), "name: librechat\nservices:\n  mongodb:\n    image: mongo:8.0.20\nvolumes:\n  librechat-data:\n");
+  writeFileSync(join(product, "deploy/compose/compose.yml"), "name: vera\nservices:\n  mongodb:\n    image: mongo:8.0.20\nvolumes:\n  librechat-data:\n");
   for (const dir of [join(state, "data"), join(state, "push"), join(state, "settings"), tenantDir, creds, join(creds, "secrets"), join(clients, "shared"), join(svc, ".local/state")]) mkdirSync(dir, { recursive: true });
   writeFileSync(join(state, "compose.env"), [
     `VERA_STATE=${state}`, `VERA_REPO=${product}`, `VERA_DATA=${join(state, "data")}`, `VERA_PUSH_STATE=${join(state, "push")}`,

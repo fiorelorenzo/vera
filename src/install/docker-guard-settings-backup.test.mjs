@@ -23,7 +23,7 @@ const tmp = mkdtempSync(join(tmpdir(), "guard-backup-"));
 const record = join(tmp, "backups.json");
 writeFileSync(record, JSON.stringify({ dir: COPIES }));
 const ENV = {
-  DOCKER_GUARD_PROJECT: "librechat",
+  DOCKER_GUARD_PROJECT: "vera",
   DOCKER_GUARD_IMAGES: `${IMAGE},vera-worker:latest,mongo:8.0.20`,
   DOCKER_GUARD_HEAD_IMAGE: "vera-librechat:proof",
   DOCKER_GUARD_BIND_ROOTS: "/srv/vera/admin:/srv/vera/home",
@@ -74,8 +74,8 @@ test("the helpers the code builds are the ones the guard was shown: a drift in a
     const at = (flag) => args[args.indexOf(flag) + 1];
     return { user: at("--user"), net: at("--network"), mount: at("--mount"), entrypoint: at("--entrypoint"), label: at("--label"), caps: args.filter((a, i) => args[i - 1] === "--cap-add") };
   };
-  const read = fields(volumeReadArgs("librechat_librechat-data", IMAGE));
-  assert.deepEqual(read, { user: "0", net: "none", mount: "type=volume,src=librechat_librechat-data,dst=/vol,readonly", entrypoint: "tar", label: "com.vera.backup=true", caps: ["DAC_READ_SEARCH"] });
+  const read = fields(volumeReadArgs("vera_librechat-data", IMAGE));
+  assert.deepEqual(read, { user: "0", net: "none", mount: "type=volume,src=vera_librechat-data,dst=/vol,readonly", entrypoint: "tar", label: "com.vera.backup=true", caps: ["DAC_READ_SEARCH"] });
   for (const id of Object.keys(TARGET_COMMANDS)) {
     const args = id === "remove" ? ["vera-vera-20261101T030000Z.asbk"] : TARGET_COMMANDS[id].args([]) ? [] : ["vera-vera-20261101T030000Z.asbk"];
     const built = targetArgs(COPIES, IMAGE, id, args);
@@ -92,13 +92,13 @@ test("a volume is read read-only, and only a volume of this project or one of th
   assert.match(refusal(created("read compose volume", (b) => { b.HostConfig.Mounts[0].Source = "other_librechat-data"; })), /neither this project's nor/);
   assert.match(refusal(created("read compose volume", (b) => { b.HostConfig.Mounts[0].Source = "vera-agent-logins"; })), /neither this project's nor/, "the agents' logins are a fixed name of the project, and not part of a copy");
   assert.match(refusal(created("read compose volume", (b) => { b.HostConfig.Mounts[0].Source = "vera-browser-other--chat--profile"; })), /neither this project's nor/);
-  assert.match(refusal(created("read compose volume", (b) => { b.HostConfig.Mounts[0].Source = "librechat_x/../../y"; })), /neither this project's nor/);
+  assert.match(refusal(created("read compose volume", (b) => { b.HostConfig.Mounts[0].Source = "vera_x/../../y"; })), /neither this project's nor/);
   assert.match(refusal(created("read compose volume", (b) => { b.HostConfig.Mounts[0].ReadOnly = false; })), /mounted read-only/);
   assert.match(refusal(created("read compose volume", (b) => { delete b.HostConfig.Mounts[0].ReadOnly; })), /mounted read-only/);
   assert.match(refusal(created("read compose volume", (b) => { b.HostConfig.Mounts[0].Target = "/"; })), /one volume at \/vol/);
   assert.match(refusal(created("read compose volume", (b) => { b.HostConfig.Mounts[0].Type = "bind"; b.HostConfig.Mounts[0].Source = "/etc"; })), /one volume at \/vol/);
   assert.match(refusal(created("read compose volume", (b) => { b.HostConfig.Mounts[0].VolumeOptions = { DriverConfig: { Name: "local", Options: { device: "/", o: "bind" } } }; })), /mount field VolumeOptions/);
-  assert.match(refusal(created("read compose volume", (b) => { b.HostConfig.Mounts.push({ Type: "volume", Source: "librechat_mongo-data", Target: "/other", ReadOnly: true }); })), /exactly one mount/);
+  assert.match(refusal(created("read compose volume", (b) => { b.HostConfig.Mounts.push({ Type: "volume", Source: "vera_mongo-data", Target: "/other", ReadOnly: true }); })), /exactly one mount/);
 });
 
 test("the one bind is the directory the owner configured, read-write, and nothing else", () => {
@@ -109,7 +109,7 @@ test("the one bind is the directory the owner configured, read-write, and nothin
   assert.match(refusal(created("target write+finish", (b) => { b.HostConfig.Mounts.push({ Type: "bind", Source: "/etc", Target: "/host" }); })), /exactly one mount/);
   assert.match(refusal(created("target write+finish", (b) => { b.HostConfig.Binds = ["/etc:/host"]; })), /host setting Binds is refused/);
   assert.match(refusal(created("target write+finish", (b) => { b.HostConfig.Mounts[0].Target = "/host"; })), /mounts the backup directory at \/d/);
-  assert.match(refusal(created("target write+finish", (b) => { b.HostConfig.Mounts[0].Type = "volume"; b.HostConfig.Mounts[0].Source = "librechat_librechat-data"; })), /mounts the backup directory at \/d/);
+  assert.match(refusal(created("target write+finish", (b) => { b.HostConfig.Mounts[0].Type = "volume"; b.HostConfig.Mounts[0].Source = "vera_librechat-data"; })), /mounts the backup directory at \/d/);
   assert.match(refusal(created("target write+finish", (b) => { b.HostConfig.Mounts[0].ReadOnly = true; b.HostConfig.Mounts[0].Type = "volume"; })), /mounts the backup directory/);
   assert.match(refusal(created("target write+finish", (b) => { b.HostConfig.Mounts[0].BindOptions = { Propagation: "rshared" }; })), /mount field BindOptions/);
 });
@@ -163,7 +163,7 @@ test("no image but the install's services image, no network, no privilege, one c
   assert.match(bad("read compose volume", (b) => { b.Image = "alpine"; }), /is not the install's services image/);
   assert.match(bad("target probe", (b) => { b.Image = "attacker/vera-services:latest"; }), /is not the install's services image/);
   assert.match(bad("read compose volume", (b) => { b.HostConfig.NetworkMode = "host"; }), /no network/);
-  assert.match(bad("read compose volume", (b) => { b.HostConfig.NetworkMode = "librechat_default"; }), /no network/);
+  assert.match(bad("read compose volume", (b) => { b.HostConfig.NetworkMode = "vera_default"; }), /no network/);
   assert.match(bad("read compose volume", (b) => { b.HostConfig.Privileged = true; }), /privileged/);
   assert.match(bad("read compose volume", (b) => { b.HostConfig.CapAdd = ["CAP_SYS_ADMIN"]; }), /DAC_READ_SEARCH and no other/);
   assert.match(bad("read compose volume", (b) => { b.HostConfig.CapAdd = ["CAP_DAC_READ_SEARCH", "CAP_DAC_OVERRIDE"]; }), /DAC_READ_SEARCH and no other/);
@@ -184,7 +184,7 @@ test("no image but the install's services image, no network, no privilege, one c
   assert.match(bad("read compose volume", (b) => { b.Tty = true; }), /field Tty must be empty/);
   assert.match(bad("read compose volume", (b) => { b.WorkingDir = "/"; }), /field WorkingDir must be empty/);
   assert.match(bad("read compose volume", (b) => { b.Labels = {}; }), /label com\.vera\.backup=true and no other/);
-  assert.match(bad("read compose volume", (b) => { b.Labels["com.docker.compose.project"] = "librechat"; }), /and no other/);
+  assert.match(bad("read compose volume", (b) => { b.Labels["com.docker.compose.project"] = "vera"; }), /and no other/);
   assert.match(bad("read compose volume", (b) => { b.capdrop = []; }), /not spelt as one the backup sets/);
   assert.match(bad("read compose volume", (b) => { b.AttachStdin = true; }), /stdin is attached or not/);
   assert.match(bad("read compose volume", (b) => { b.OpenStdin = true; b.AttachStdin = true; b.StdinOnce = true; }), /takes no input/);
@@ -213,7 +213,7 @@ test("the container list a backup makes is this tenant's browsers, by the harnes
   const list = FIXTURE.find((f) => f.label === "running with labels");
   assert.equal(judge(list).allow, true);
   const filters = (obj) => ({ method: "GET", url: `/v1.54/containers/json?filters=${encodeURIComponent(JSON.stringify({ label: obj }))}` });
-  assert.equal(judge(filters({ "com.docker.compose.project=librechat": true })).allow, true);
+  assert.equal(judge(filters({ "com.docker.compose.project=vera": true })).allow, true);
   assert.match(refusal(judge(filters({ "com.vera.browser.tenant=other": true }))), /filtered to this project's label/);
   assert.match(refusal(judge(filters({ "com.vera.browser.profile=chat": true }))), /filtered to this project's label/, "a profile name alone is every tenant's");
   assert.match(refusal(judge(filters({ "com.vera.browser.tenant=vera": true, "com.docker.compose.project=other": true }))), /filtered to this project's label/);

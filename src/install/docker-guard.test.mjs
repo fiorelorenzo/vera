@@ -96,7 +96,7 @@ test("names outside this tenant's prefix are never allowed, for any object or ve
     ["GET", "/containers/vera-librechat/json"],
     ["POST", "/containers/vera-mongo/stop"],
     ["DELETE", "/containers/other"],
-    ["DELETE", "/volumes/librechat_librechat-data"],
+    ["DELETE", "/volumes/vera_librechat-data"],
     ["GET", "/volumes/vera-browser-other--chat--profile"],
     ["DELETE", "/networks/bridge"],
     ["POST", "/networks/bridge/connect"],

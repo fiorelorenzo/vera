@@ -10,7 +10,7 @@ import { readJson, updatePaths } from "./state.mjs";
 
 const digest = (c) => `sha256:${c.repeat(64)}`;
 const images = (c) => ({ head: `r/librechat@${digest(c)}`, services: `r/vera-services@${digest(c)}`, worker: `r/vera-worker@${digest(c)}` });
-const COMPOSE = "name: librechat\nservices:\n  api:\n    image: x\n  api-next:\n    image: x\n";
+const COMPOSE = "name: vera\nservices:\n  api:\n    image: x\n  api-next:\n    image: x\n";
 const SERVICES = ["api", "api-next", "head-switch", "mongodb", "escalation", "settings", "docker-guard-settings", "dispatch", "reap", "docker-guard-agents"];
 
 /**
@@ -356,7 +356,7 @@ test("a rollback is an update to the release it replaced: the same dance, no mig
 });
 
 test("a rollback to a release from before the door stops the head for a few seconds, and says so before it does anything unless it is told to", async () => {
-  const old = "name: librechat\nservices:\n  api:\n    image: x\n";
+  const old = "name: vera\nservices:\n  api:\n    image: x\n";
   const previous = { record: { version: "0.9.0", images: images("a"), overlay: "vera-librechat:older", installedAt: "2026-01-01T00:00:00Z" }, compose: old };
   const refused = world({ current: "1.0.0", previous });
   try {
@@ -671,7 +671,7 @@ test("one ask to the broker never outlasts what the engine's fetch tolerates: a 
 
 // ---- the data of a service whose image migrates it --------------------------------------------------------
 const WITH_DATA = (openwa, hindsight) => `${COMPOSE}  openwa:\n    image: ghcr.io/x/openwa:${openwa}\n  hindsight:\n    image: ghcr.io/x/hindsight:${hindsight}\n`;
-const VOLUMES = { "vera-openwa": "librechat_openwa-data", "vera-hindsight": "librechat_hindsight-data" };
+const VOLUMES = { "vera-openwa": "vera_openwa-data", "vera-hindsight": "vera_hindsight-data" };
 
 /** The world with OpenWA and Hindsight in the project, on `from` images, and a release whose compose file names `to` (the product's files are put in place by a container: the fake writes it there). */
 function dataWorld({ from = ["0.23.7", "0.9.2"], to = ["0.34.0", "1.2.1"], copyFails = null, doctor } = {}) {
@@ -698,8 +698,8 @@ test("an update that replaces OpenWA's and Hindsight's image copies their volume
     const c = w.calls;
     const made = copies(c);
     assert.deepEqual(made.map(({ l }) => copyOf(l)), [
-      { from: "librechat_openwa-data", to: "librechat_openwa-data.pre-update" },
-      { from: "librechat_hindsight-data", to: "librechat_hindsight-data.pre-update" },
+      { from: "vera_openwa-data", to: "vera_openwa-data.pre-update" },
+      { from: "vera_hindsight-data", to: "vera_hindsight-data.pre-update" },
     ], "each volume into a copy of its own, and nothing is copied back");
     const services = indexOfCall(c, /compose .* up -d --no-deps .*escalation/);
     for (const [name, at] of [["vera-openwa", made[0].i], ["vera-hindsight", made[1].i]]) {
@@ -707,8 +707,8 @@ test("an update that replaces OpenWA's and Hindsight's image copies their volume
       assert.ok(stop >= 0 && stop < at && at < services, `${name} is stopped, then its volume copied, before the services are replaced`);
     }
     assert.match(made[0].l, /--network none .*--user 0 .*--entrypoint sh r\/vera-services@sha256:b{64} /, "by the release's own services image, as root with no network");
-    assert.ok(indexOfCall(c, /^docker volume rm -f librechat_openwa-data\.pre-update$/, services) > 0, "the copy is removed once the update stays");
-    assert.ok(indexOfCall(c, /^docker volume rm -f librechat_hindsight-data\.pre-update$/, services) > 0);
+    assert.ok(indexOfCall(c, /^docker volume rm -f vera_openwa-data\.pre-update$/, services) > 0, "the copy is removed once the update stays");
+    assert.ok(indexOfCall(c, /^docker volume rm -f vera_hindsight-data\.pre-update$/, services) > 0);
     assert.equal(existsSync(w.p.data), false);
   } finally {
     w.cleanup();
@@ -724,8 +724,8 @@ test("an update that rolls back for another reason puts OpenWA's and Hindsight's
     const all = copies(c);
     assert.equal(all.length, 4, "two copies aside, two put back");
     assert.deepEqual(all.slice(2).map(({ l }) => copyOf(l)), [
-      { from: "librechat_openwa-data.pre-update", to: "librechat_openwa-data" },
-      { from: "librechat_hindsight-data.pre-update", to: "librechat_hindsight-data" },
+      { from: "vera_openwa-data.pre-update", to: "vera_openwa-data" },
+      { from: "vera_hindsight-data.pre-update", to: "vera_hindsight-data" },
     ]);
     const servicesUp = indexOfCall(c, /compose .* up -d --no-deps .*escalation/);
     const back = all[2].i;
@@ -734,7 +734,7 @@ test("an update that rolls back for another reason puts OpenWA's and Hindsight's
     const previousServices = c.findLastIndex((l) => /compose .* up -d --no-deps/.test(l));
     assert.ok(stopBack > servicesUp, "the container the new image runs is stopped while its volume is replaced");
     assert.ok(rendered < back && back < previousServices, "after the previous release's files are back and rendered, before the services are made again from them");
-    assert.ok(indexOfCall(c, /^docker volume rm -f librechat_hindsight-data\.pre-update$/, back) > back, "the copies go once the data is back");
+    assert.ok(indexOfCall(c, /^docker volume rm -f vera_hindsight-data\.pre-update$/, back) > back, "the copies go once the data is back");
     assert.equal(existsSync(w.p.data), false);
     // The installation is what it was: the same update runs again from it.
     const again = await runUpdate({ layout: w.L, plan: { id: "d2b", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
@@ -750,10 +750,10 @@ test("a copy that cannot be made stops the update before any new image starts, a
   try {
     const result = await runUpdate({ layout: w.L, plan: { id: "d3", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
     assert.equal(result.outcome, "rolled-back");
-    assert.match(result.message, /copying librechat_hindsight-data to librechat_hindsight-data\.pre-update failed \(exit 1\): cp: no space left on device/);
-    assert.equal(copies(w.calls).filter(({ l }) => /\/from:ro/.test(l) && copyOf(l).to === "librechat_hindsight-data").length, 0);
-    assert.equal(copies(w.calls).filter(({ l }) => copyOf(l).to === "librechat_openwa-data").length, 0, "the copy of OpenWA that was finished is not put back: no new image ever started on it");
-    assert.ok(w.calls.some((l) => /^docker volume rm -f librechat_hindsight-data\.pre-update$/.test(l)), "the half copy is removed");
+    assert.match(result.message, /copying vera_hindsight-data to vera_hindsight-data\.pre-update failed \(exit 1\): cp: no space left on device/);
+    assert.equal(copies(w.calls).filter(({ l }) => /\/from:ro/.test(l) && copyOf(l).to === "vera_hindsight-data").length, 0);
+    assert.equal(copies(w.calls).filter(({ l }) => copyOf(l).to === "vera_openwa-data").length, 0, "the copy of OpenWA that was finished is not put back: no new image ever started on it");
+    assert.ok(w.calls.some((l) => /^docker volume rm -f vera_hindsight-data\.pre-update$/.test(l)), "the half copy is removed");
     assert.ok(indexOfCall(w.calls, /compose .* up -d --no-deps/, indexOfCall(w.calls, /^docker stop -t 60 vera-hindsight$/)) > 0, "the services are started again from the previous files, Hindsight included");
   } finally {
     w.cleanup();

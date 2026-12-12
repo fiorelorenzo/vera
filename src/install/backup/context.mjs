@@ -39,7 +39,7 @@ export function mongoAddress(uri) {
 export function composeVolumes(composeFile) {
   const doc = parseYaml(readFileSync(composeFile, "utf8"));
   const image = String(doc.services?.mongodb?.image ?? "");
-  return { project: String(doc.name ?? "librechat"), volumes: Object.keys(doc.volumes ?? {}), mongoImage: image.startsWith("mongo:") ? image : null };
+  return { project: String(doc.name ?? "vera"), volumes: Object.keys(doc.volumes ?? {}), mongoImage: image.startsWith("mongo:") ? image : null };
 }
 
 /** Raw tenant file fields this module needs, from the tenant's own directory. */
