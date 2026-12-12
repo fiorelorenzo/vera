@@ -24,7 +24,7 @@ jest.mock('react-i18next', () => ({ useTranslation: () => ({ i18n: { language: '
 
 const profile = (over: Partial<BrowserProfile> = {}): BrowserProfile => ({
   name: 'seaview',
-  owner: 'lorenzo@example.com',
+  owner: 'luca@example.com',
   mine: false,
   state: 'down',
   mounted: true,
@@ -33,7 +33,7 @@ const profile = (over: Partial<BrowserProfile> = {}): BrowserProfile => ({
   label: null,
   mountLabel: null,
   removable: true,
-  accounts: [{ label: 'Google (lorenzo@seaview.example)', host: 'google.com', source: 'detected' }],
+  accounts: [{ label: 'Google (luca@seaview.example)', host: 'google.com', source: 'detected' }],
   accountsCheckedAt: null,
   imported: null,
   canManage: true,
@@ -41,7 +41,7 @@ const profile = (over: Partial<BrowserProfile> = {}): BrowserProfile => ({
 });
 
 const PEOPLE = {
-  'lorenzo@example.com': { name: 'Lorenzo', avatar: null },
+  'luca@example.com': { name: 'Luca', avatar: null },
   'giulia@example.com': { name: 'Giulia', avatar: null },
 };
 const VOICES = [
@@ -67,7 +67,7 @@ const setup = (
         profile={p}
         admin
         canGive
-        owners={['giulia@example.com', 'lorenzo@example.com']}
+        owners={['giulia@example.com', 'luca@example.com']}
         people={PEOPLE}
         voices={VOICES}
         {...handlers}
@@ -227,6 +227,6 @@ describe('ProfilePanel actions', () => {
 
   it('lists every site with its account, as the row cannot', () => {
     setup(profile());
-    expect(screen.getByText('Google (lorenzo@seaview.example)')).toBeTruthy();
+    expect(screen.getByText('Google (luca@seaview.example)')).toBeTruthy();
   });
 });

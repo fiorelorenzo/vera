@@ -11,7 +11,7 @@ test("a browser mount with no identity drives the profile its name says: browser
   assert.equal(mountOfProfile(tenant, "nope"), null);
 });
 
-test("a mount's own identity names its profile: the real fiorelorenzo pairings", () => {
+test("a mount's own identity names its profile: the example pairings", () => {
   const tenant = { servers: [{ name: "dispatch" }, { name: "browser", identity: "personal" }, { name: "browser-ciao-harbor", identity: "harbor" }] };
   assert.equal(profileOfMount(tenant.servers[1]), "personal");
   assert.equal(mountOfProfile(tenant, "personal"), "browser");

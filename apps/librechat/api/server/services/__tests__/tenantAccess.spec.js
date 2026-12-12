@@ -2,7 +2,7 @@ const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 const access = require('../tenantAccess');
 
-const CORE = path.resolve(__dirname, '../../../../../../packages/core');
+const SRC = path.resolve(__dirname, '../../../../../../src');
 
 const PEOPLE = [
   'owner@example.com',
@@ -113,9 +113,9 @@ const tenantFixture = () => ({
 /** What `capabilities.mjs`/`scope.mjs` say about every person, voice and server, plus what the head is told. */
 function coreAnswers() {
   const script = `
-    const cap = await import(${JSON.stringify(path.join(CORE, 'capabilities.mjs'))});
-    const scope = await import(${JSON.stringify(path.join(CORE, 'scope.mjs'))});
-    const exp = await import(${JSON.stringify(path.join(CORE, 'access-export.mjs'))});
+    const cap = await import(${JSON.stringify(path.join(SRC, 'tenant/capabilities.mjs'))});
+    const scope = await import(${JSON.stringify(path.join(SRC, 'tenant/scope.mjs'))});
+    const exp = await import(${JSON.stringify(path.join(SRC, 'tenant/access-export.mjs'))});
     const tenant = ${JSON.stringify(tenantFixture())};
     const { people, voices, servers, owners, stamps } = JSON.parse(process.argv[1]);
     const answers = {};

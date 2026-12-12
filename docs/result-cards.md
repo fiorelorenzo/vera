@@ -25,7 +25,7 @@ Anything else keeps showing as it did: `get_issue`, `save_issue`, `stripe_api_de
 recognise.
 
 The browser card (LOR-533, rebuilt by LOR-592 and LOR-593) is the exception to "nothing fetched" and to "one card per
-call": its brief is `docs/design/brief-browser-card.md`, its account is `docs/fork.md`, "The browser card", and what it
+call": its account is `docs/fork.md`, "The browser card", and what it
 never shows, a typed value or a URL path or query, is in its model's tests (`ToolResultCards/__tests__/browserSessions.test.ts`
 in the fork).
 

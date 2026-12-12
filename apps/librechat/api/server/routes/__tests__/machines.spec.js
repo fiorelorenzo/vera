@@ -696,10 +696,10 @@ describe("the person's machines", () => {
   });
 
   it('makes ids that a memory-only id can never be, and that the skills service accepts', () => {
-    const core = path.resolve(__dirname, '../../../../../../packages/core/library-layout.mjs');
+    const core = path.resolve(__dirname, '../../../../../../src/tenant/library-layout.mjs');
     const names = [
       'Work laptop',
-      'Lorenzo’s MacBook Pro',
+      'Luca’s MacBook Pro',
       '  ---  ',
       'ÉTÉ 2026',
       'x'.repeat(80),
@@ -782,7 +782,7 @@ describe('the relay', () => {
     expect(call.headers['x-assistant-agent']).toBe('claude-code');
     expect(call.headers.cookie).toBeUndefined();
     expect(call.headers['x-assistant-identity']).not.toBe('v1.forged');
-    const verify = `import(${JSON.stringify(path.resolve(__dirname, '../../../../../../packages/core/identity.mjs'))}).then((m) => process.stdout.write(JSON.stringify(m.verifyIdentity(process.argv[1], process.argv[2], { aud: 'skills' }))));`;
+    const verify = `import(${JSON.stringify(path.resolve(__dirname, '../../../../../../src/secrets/identity.mjs'))}).then((m) => process.stdout.write(JSON.stringify(m.verifyIdentity(process.argv[1], process.argv[2], { aud: 'skills' }))));`;
     const verified = JSON.parse(
       execFileSync(
         process.execPath,

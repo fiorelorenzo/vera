@@ -9,7 +9,7 @@
  *
  * Why this is not `POST /api/agents/v1/events`: that endpoint is the right way to make the
  * agent *do* work asynchronously, and it spends a model call to produce its own words. Here
- * the words already exist. A worker's note has to reach Lorenzo verbatim, at no cost, and with
+ * the words already exist. A worker's note has to reach Luca verbatim, at no cost, and with
  * the run's identity on it, so it is a write and a fan-out, not a generation.
  *
  * A note from a dispatch run (`run` in the body) is only ever written into the conversation the run

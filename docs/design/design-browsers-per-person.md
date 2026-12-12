@@ -38,7 +38,7 @@ What it gives up, on purpose. Chrome's raw protocol is full control: a page open
 password typed through it is not held by the secret flow. The containment is who can reach it: only a machine the person paired and did
 not revoke, only for that person's profiles, through four authenticated hops, none of which hands the profile bearer to the machine.
 What does not change: a dispatched worker gets no browser of any kind (its container has no route to the host's loopback and holds no machine
-key, `browser-isolation-proof-2026-11-01.md`), and another person's machine reaches nothing of this person's.
+key), and another person's machine reaches nothing of this person's.
 
 ## Moving a devbox's profiles in
 

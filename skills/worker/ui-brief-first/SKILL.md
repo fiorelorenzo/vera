@@ -34,7 +34,7 @@ Unsure which? It is a new surface.
 Before asking anything, read in this order and stop asking about what is settled:
 
 1. The repo's `AGENTS.md` (design section), its token layer and its decisions file.
-2. `docs/design/brief.md` and any `docs/design/brief-*.md` the repo keeps for this product.
+2. The repo's design brief, if it keeps one.
 3. The owner's recorded taste, if the installation keeps it (a taste file in the repo's design docs,
    a skill the installation adds, or memory when the session has it). A question the owner has
    already answered is a defect to ask again.

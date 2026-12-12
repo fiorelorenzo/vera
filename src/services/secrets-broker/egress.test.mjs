@@ -15,7 +15,7 @@ const fixture = (t) => {
     owner: ${OWNER}
     inject: { hosts: ["api.linear.test", "alt.linear.test:8443"], header: X-Api-Key }
     grants:
-      - { surface: machine:devbox-2 }
+      - { surface: machine:box-two }
       - { person: ${OWNER}, surface: run }
 `);
   return f;
@@ -54,7 +54,7 @@ test("the run is listed an injected key with where the proxy adds it, and the pr
   const forProxy = (await f.broker.grants(egress())).secrets;
   assert.deepEqual(forProxy.map((secret) => secret.name), ["linear-api"]);
   // A machine reads it as it always did: the key is injected into a run's requests, not withdrawn from the person's machines.
-  const read = await f.broker.issue({ kind: "machine", machine: "devbox-2", person: OWNER }, { secret: "linear-api", reveal: true });
+  const read = await f.broker.issue({ kind: "machine", machine: "box-two", person: OWNER }, { secret: "linear-api", reveal: true });
   assert.equal(read.value, `${VALUE}-linear`);
 });
 

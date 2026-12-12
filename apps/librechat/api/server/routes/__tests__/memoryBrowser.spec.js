@@ -98,7 +98,7 @@ describe('GET /api/memory-browser/items', () => {
     jest.clearAllMocks();
     mockSignedIn = true;
     mockIsConfigured.mockReturnValue(true);
-    mockListMemoryItems.mockResolvedValue({ bank: 'lorenzo', items: [] });
+    mockListMemoryItems.mockResolvedValue({ bank: 'luca', items: [] });
   });
 
   it('lists with the validated query and nothing else, and is not cacheable', async () => {

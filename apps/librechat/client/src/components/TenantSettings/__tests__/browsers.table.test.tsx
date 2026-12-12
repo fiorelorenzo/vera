@@ -6,7 +6,7 @@ import type { BrowserProfile } from '../useBrowsers';
 
 jest.mock('../usePeople', () => ({
   usePeopleProfiles: () => ({
-    'lorenzo@example.com': { name: 'Lorenzo', avatar: null },
+    'luca@example.com': { name: 'Luca', avatar: null },
     'giulia@example.com': { name: 'Giulia', avatar: '/images/g/avatar.png' },
   }),
 }));
@@ -36,7 +36,7 @@ jest.mock('react-i18next', () => ({
 const make = (name: string, owner: string, over: Partial<BrowserProfile> = {}): BrowserProfile => ({
   name,
   owner,
-  mine: owner === 'lorenzo@example.com',
+  mine: owner === 'luca@example.com',
   state: 'down',
   mounted: true,
   voices: ['vera'],
@@ -52,8 +52,8 @@ const make = (name: string, owner: string, over: Partial<BrowserProfile> = {}): 
 });
 
 const PROFILES = [
-  make('personal', 'lorenzo@example.com'),
-  make('seaview', 'lorenzo@example.com'),
+  make('personal', 'luca@example.com'),
+  make('seaview', 'luca@example.com'),
   make('accounts', 'giulia@example.com'),
 ];
 
@@ -64,10 +64,10 @@ const draw = (admin: boolean, profiles = PROFILES) =>
         profiles={profiles}
         admin={admin}
         canGive
-        owners={['giulia@example.com', 'lorenzo@example.com']}
+        owners={['giulia@example.com', 'luca@example.com']}
         voices={[{ id: 'vera', label: 'Vera' }]}
         voiceNames={{ vera: 'Vera' }}
-        me="lorenzo@example.com"
+        me="luca@example.com"
         onJob={jest.fn()}
       />
     </MemoryRouter>,
@@ -87,7 +87,7 @@ describe('the administrator’s table', () => {
     const row = screen.getByTestId('browser-accounts');
     expect(within(row).getByText('Giulia')).toBeTruthy();
     expect(within(row).getByTestId('person-mark').dataset.person).toBe('avatar');
-    expect(within(screen.getByTestId('browser-personal')).getByText('Lorenzo (you)')).toBeTruthy();
+    expect(within(screen.getByTestId('browser-personal')).getByText('Luca (you)')).toBeTruthy();
   });
 
   it('filters by person, with the count of each, and back to everyone', () => {
@@ -97,7 +97,7 @@ describe('the administrator’s table', () => {
     expect(within(filter).getByText('Giulia 1')).toBeTruthy();
     fireEvent.click(within(filter).getByRole('radio', { name: 'Giulia 1' }));
     expect(names()).toEqual(['browser-accounts']);
-    fireEvent.click(within(filter).getByRole('radio', { name: 'Lorenzo 2' }));
+    fireEvent.click(within(filter).getByRole('radio', { name: 'Luca 2' }));
     expect(names()).toEqual(['browser-personal', 'browser-seaview']);
     fireEvent.click(within(filter).getByRole('radio', { name: 'All 3' }));
     expect(names()).toHaveLength(3);
