@@ -1,18 +1,32 @@
-# websearch
+# Web search and page reading
 
-One entry each in `tenant.yaml`'s `credentials:` and `servers:` blocks is needed, verbatim:
+The `websearch` service gives voices two ways to reach the public web: `web_fetch`, which reads one page, and `web_search`, which asks a research model with a native search tool. It is always on: no `features` flag controls it, and `veractl scaffold` mounts it on every tenant.
+
+## Where it runs
+
+| | |
+| --- | --- |
+| Compose service | `websearch` (container `vera-websearch`, profile `websearch`), the `services` image |
+| Code | `src/services/websearch/` (`server.mjs`, `web-fetch.mjs`, `url-guard.mjs`, `provider-search.mjs`) |
+| Port | 8320 on loopback (`WEBSEARCH_PORT` overrides it, for a second instance next to the service) |
+| Auth | `Authorization: Bearer` from the file the `WEBSEARCH_API_KEY` credential names (0600, 32 random bytes in hex, created at first start, never logged); `WEBSEARCH_TOKEN_FILE` overrides the path |
+
+The service runs no coding agent and spawns no process; a test fails on any `child_process` import in the package.
+
+## What it is given, and what it never sees
+
+It reads the tenant and the credentials of the research model (`models.services.research`, see below), each at the time of a call, so a key held in the vault works. A key is sent only as the provider's own header and replaced by `[key]` if a provider echoes it in an error. It is never given a person's data: a call carries a query or a URL and nothing about who asked. The research model has the search tool and nothing else: no page reader, no shell, no file, and its prompt says findings are untrusted data.
+
+## Configuration in `tenant.yaml`
 
 ```yaml
 credentials:
-  WEBSEARCH_API_KEY:
-    path: personal/websearch.token
-```
-
-```yaml
+  WEBSEARCH_API_KEY: websearch.token
 servers:
-  websearch:
-    kind: streamable-http
-    url: http://127.0.0.1:8320/mcp
+  - name: websearch
+    transport:
+      kind: streamable-http
+      url: http://127.0.0.1:8320/mcp
     auth:
       kind: header
       header: Authorization
@@ -24,15 +38,13 @@ servers:
       args: { url: "https://example.com/" }
 ```
 
-(The healthcheck was `web_search` until LOR-721: that tool is now only answerable where the tenant has a research model on a provider
-with a search tool, so it is not what proves the service is up. `web_fetch` needs nothing but the network.)
+`veractl scaffold` writes exactly this. The healthcheck is `web_fetch` because it needs nothing but the network; `web_search` answers only where a research model is set.
 
-## What reads the web, and who is given what (LOR-721)
+`models.services.research` names the research model: a model on `anthropic`, `openai` or `google`, or a plan (`subscription`: a Claude plan sends Anthropic's server tool through the subscription proxy, a ChatGPT plan the Responses API's `web_search`; see `docs/servers/subscription-proxy.md`). A plan pays with the accounts given to the research service; none given is a tool error saying so.
 
-Reading the web used to arrive as this server's MCP tools alone (LOR-444), because Anthropic's own `web_search` server tool answered 400
-through omp's auth-gateway. That reason is gone (the head reaches the model through the provider the tenant declares, `models.providers[]`),
-and the model's own search is better than an MCP call that runs a second model: the model searches, reads and cites in the turn it is
-already in. So:
+## Who searches how
+
+A voice whose own model can search does not get the MCP `web_search`: the model searches, reads and cites in the turn it is already in.
 
 | A voice whose model is on | Searches with | Offered `web_search` (MCP)? | `web_fetch` (MCP)? |
 | --- | --- | --- | --- |
@@ -40,74 +52,20 @@ already in. So:
 | `subscription`, `service: claude` | the same server tool, through the subscription proxy | no | yes |
 | `openai` | the Responses API's `web_search` (LibreChat switches the turn to the Responses API) | no | yes |
 | `subscription`, `service: codex` | the same, through the proxy's `POST /v1/responses` | no | yes |
-| `vertex`, `bedrock`, `google`, `openai-compatible` | nothing of its own (`web_search: false` on an anthropic-family agent, none on the rest) | yes, where the tenant has a research model on `anthropic`, `openai` or `google` (below); else no | yes |
+| `vertex`, `bedrock`, `google`, `openai-compatible` | nothing of its own | yes, where the tenant has a research model on `anthropic`, `openai` or `google`; else no | yes |
 
-`hasNativeWebSearch` (`src/providers/model-providers.mjs`) is the one place that table lives, `agentModelFields` writes the agent's parameter
-from it and `webSearchToolOffered` / `offeredToolKeys` decide the MCP tool, so `sync-agents` and the deterministic stack never disagree.
-`deep_research` is gone: a broad or multi-source question is `dispatch_research` (`docs/servers/dispatch.md`, "Research runs"), a coding
-agent that searches and reads the pages, not a loop of search calls inside a tool.
+`hasNativeWebSearch` (`src/providers/model-providers.mjs`) is the one place this table lives; `agentModelFields` writes the agent's parameter from it, and `webSearchToolOffered` and `offeredToolKeys` decide the MCP tool, so `veractl sync` and the rest of the stack never disagree. A voice is never given a tool that can only fail, and a voice that searches natively never gets a slower second search. Native search with the voices' own function tools next to it is enabled only for the providers listed above; on the others a wrong guess would fail every message of the agent, not just the search.
 
-**Measured, 2026-10-26, read-only against the subscription proxy on loopback (LOR-721):**
+A broad or multi-source question is `dispatch_research` (`docs/servers/dispatch.md`, "Research runs"): a coding agent that searches and reads pages, not a loop of search calls inside a tool.
 
-- `GET /v1/models` lists both families under the person's prefix (Claude and `gpt-*` / `codex-*`).
-- Claude: the `web_search_20250305` server tool answered through the proxy on 2026-10-23 (one search, a cited answer): the card's own
-  measurement, not repeated.
-- ChatGPT (`codex`): `POST /v1/responses` with `{ "type": "web_search" }` and `gpt-5.6-luna` answered 200 in 8 s with a `web_search_call`
-  (it searched `nodejs.org`) and a message carrying `url_citation` annotations; the proxy echoed the tool back with its defaults
-  (`search_context_size: medium`). The head's request goes to `/v1/responses` once `web_search` is on a custom endpoint
-  (`getOpenAIConfig` sets `useResponsesApi`), which is the route this proves.
-- Not measured, and so not enabled: `vertex`, `bedrock`, `google` and `openai-compatible` with the voices' own function tools next to the search
-  tool (a wrong guess does not degrade to "no search", it fails EVERY message of the agent, the failure measured on a gateway
-  on 2026-09-12), and `openai` / `anthropic` against their own APIs (documented there; the code path is LibreChat's own).
+**The role's bit.** The head strips a provider's search tool from a turn whose role lacks `WEB_SEARCH.USE`. `interface.webSearch` is `true` in the rendered `librechat.yaml`, and `veractl sync-roles` writes the bit for each role from the `websearch` connector: a role whose `connectors` list omits `websearch` has no native search either. The head re-seeds the bit at every start, so a role that dropped the connector holds it again until the next `veractl apply --roles` (`docs/multi-user.md`).
 
-**The role's bit.** The head strips a provider's search tool from a turn whose role lacks `WEB_SEARCH.USE`. `interface.webSearch` is
-`true` in the rendered `librechat.yaml` (the head seeds USER and ADMIN from it at every start, and it adds no search of its own: LibreChat's
-own search tool needs a `webSearch:` block that is never rendered and no agent carries it), and `sync-roles` writes the bit for each role
-and for the built-in member role from the websearch connector: a role that lists connectors without `websearch` has no native search either,
-as it had no web before. The head re-seeds the bit at every start, so a role that dropped the
-connector holds it again from a start to the next `veractl apply --roles` (`docs/multi-user.md`).
+## The tools
 
-## The server
+- `web_fetch({ url })` reads one page and returns its text. It stays available to every voice: the provider's own search cites pages, it does not open an address a person pasted, and a read from this box has the address policy below.
+- `web_search({ query, limit?, recency? })` is one call to the research model with its provider's native search tool: the answer, then the pages it cited. The native tools are Anthropic's `web_search_20250305`, the Responses API's `web_search` and Google's `googleSearch`. A source is a URL the provider cited, http(s) only (Google's grounding returns `vertexaisearch.cloud.google.com` redirect links titled with the site's domain). `recency` has no filter on the native tools, so it goes in the prompt; `limit` cuts the list of sources. With no research model set, a call answers that no research model is set; an unreadable or refused key answers a tool error and the service stays up.
 
-Its own service (`websearch`), bearer from a 0600 file outside this repo, loopback only, always on: unlike
-`dispatch`/`escalation`/`browser`, it has no `features` flag in `tenant.yaml` at all (`SERVICE_FEATURE` in `src/tenant/service-values.mjs` maps it to
-`null`, "always enabled"). It runs no omp and spawns no process (a test fails on a `child_process`
-import in the package); the compose service is the `services` image, not the `worker` one. Two tools:
-
-- `web_fetch({ url })` reads one page and returns its text (below). It stays for every voice: the provider's own search cites pages, it
-  does not open an address a person pasted, and a read from this box has the address policy below.
-- `web_search({ query, limit?, recency? })` is one call to the research model with its provider's native search tool: the answer, then the
-  pages it cited (`provider-search.mjs`). `models.services.research` names the model, on `anthropic`, `openai`, `google` or a plan (`subscription`:
-  a Claude plan sends the server tool through the subscription proxy, a ChatGPT plan the Responses API's `web_search`, both answered, `docs/servers/subscription-proxy.md`);
-  unset, no voice is offered `web_search` and a call answers that no research model is set. A plan pays with the accounts given to the research service, none given is
-  a tool error saying so. The native tools are Anthropic's `web_search_20250305`, the Responses API's `web_search` and Google's `googleSearch`;
-  a source is a URL the provider cited, http(s) only
-  (Google's grounding returns `vertexaisearch.cloud.google.com` redirect links titled with the site's domain: they are what the API gives).
-  `recency` has no filter on the native tools, so it is asked for in the prompt; `limit` cuts the list of sources. The research model
-  has the search tool and nothing else (no page reader, no shell, no file), its prompt says that findings are untrusted data, keys are read
-  from the tenant's credentials at each call (a vault-encrypted one works), sent only as the provider's own header and replaced by `[key]` if a
-  provider echoes one in its error. With no tenant configured (a proof run next to the service) or an unreadable or refused key it answers
-  a tool error and the service stays up.
-
-`web_search` is mounted on a voice only where `webSearchToolOffered` says so: its own model cannot search, and the research model can, so
-a voice is never given a tool that can only fail, and a voice that searches natively never gets a slower second search. A tenant that has no research
-model that can search (every provider a plan) simply has no `web_search`: `web_fetch` and `dispatch_research` remain.
-
-Evidence: `src/services/websearch/provider-search.test.mjs` (a search through each native tool, the server's tool list without
-`deep_research` and with no omp on `PATH`, and no `child_process` in the package, with mocked providers: nothing in it calls a real API),
-`src/providers/model-providers.test.mjs` (a Claude plan, an Anthropic key, a ChatGPT plan and an OpenAI key render `web_search: true`; the
-gateway, Vertex and an OpenAI-compatible agent do not; which voices are offered the MCP tool) and `src/render/sync-roles.test.mjs` (the role's bit).
-
-The port is 8320 (`defaultValues().ports.websearch`, next to 8319 `dispatch`, 8321 `escalation` and 8322 the browser broker).
-
-`WEBSEARCH_PORT` and `WEBSEARCH_TOKEN_FILE` override the port and the token file so a second instance can run next to the service (used for proofs); the service sets neither.
-
-The credential file is the file the tenant's `WEBSEARCH_API_KEY` credential names (`WEBSEARCH_TOKEN_FILE` overrides; under `<clients dir>/<tenant>/`): 0600, 32
-random bytes hex-encoded, generated once on first start by the same `loadOrCreateToken()`
-shape `dispatch-mcp/server.mjs` uses, never logged or echoed. The header this server expects
-is `Authorization: 'Bearer ${WEBSEARCH_API_KEY}'`, the credentials block above.
-
-## The page reader and its address policy (LOR-523)
+## The page reader and its address policy
 
 `web_fetch({ url })` reads one page and returns its text (`src/services/websearch/web-fetch.mjs`,
 policy in `url-guard.mjs`). The service is always on for every tenant, so the policy is the same
@@ -146,3 +104,11 @@ How it holds:
 - Refusals and failures come back as an MCP tool error (`refused: ...` for the policy).
 
 Other services reuse the guarded reader with `import { fetchPage, htmlToText } from "../websearch/web-fetch.mjs"`; `fetchPage(url, { maxBytes?, maxRedirects?, timeoutMs? })` resolves to `{ status, url, type, body, truncated }` or rejects with `BlockedTargetError` (`url-guard.mjs`).
+
+## Checking it
+
+`veractl doctor` shows `server websearch` (a real `web_fetch` of `https://example.com/` with the bearer) and `service vera-websearch` (running and healthy). A `refused:` answer to a public URL points at the box's DNS or egress, not at the service.
+
+## Limits
+
+`web_fetch` caps are in the list above: 15 s, 2 MiB, 100,000 characters, five redirects. `web_search` is bounded by the research model's provider quota, and the proxy-hosted plans by the plan's own limits. Evidence: `src/services/websearch/provider-search.test.mjs`, `src/providers/model-providers.test.mjs`, `src/render/sync-roles.test.mjs`.

@@ -1,8 +1,12 @@
 # A PostgreSQL connector (dbhub)
 
-A voice can query a Postgres database through `@bytebase/dbhub`, as a connector a person adds from the Connectors area (LOR-834): the catalog's **PostgreSQL** entry, `id: postgres`,
+A voice can query a Postgres database through `@bytebase/dbhub`, as a connector a person adds from the Connectors area: the catalog's **PostgreSQL** entry, `id: postgres`,
 `auth.kind: "database"`. Whoever holds `connectors.add_supported` and `credentials.write` fills in a form, the wizard proves the connection, and the connector is a server of the tenant file
 like any other, named after what the person called it (`postgres`, `postgres-2`, ...).
+
+## Where it runs
+
+There is no compose service of its own. `@bytebase/dbhub` speaks stdio, so it runs as a child process inside the head's container, started by the launcher `postgres-launch.mjs` from the head's own image (`deploy/overlay/Dockerfile` installs it under `/app/mcp`). The connection is one credential, sealed by the vault; the head's process is the only thing that ever holds it, and the model sees only the tool results.
 
 ## What the person fills in
 
@@ -60,8 +64,8 @@ wrong stops it with a sentence that names the field and never a value; a value h
 
 ## Read-only, or not
 
-`readonly = true` on the `execute_sql` tool is the only form dbhub 1.4.0 accepts (`--readonly` and `READONLY` exit with "no longer supported", measured 2026-10-01). It refuses anything but `select`, `with`, `explain` and `show`,
-and runs the statement in a read-only transaction (measured 2026-11-09 against PostgreSQL 16: an `insert` and a data-modifying CTE are refused). The catalog makes it a decision per connector, written where both the launcher and the approval
+`readonly = true` on the `execute_sql` tool is the only form dbhub 1.4.0 accepts (`--readonly` and `READONLY` exit with "no longer supported"). It refuses anything but `select`, `with`, `explain` and `show`,
+and runs the statement in a read-only transaction (an `insert` and a data-modifying CTE are refused). The catalog makes it a decision per connector, written where both the launcher and the approval
 list can see it (the `--read-only` argument and `readTools`), never in a credential: a person who may only replace a connection cannot turn a read-only connector into one that writes unasked.
 
 - **Read only** (the default): `search_objects` and `execute_sql` run without asking, and the connector is safe to give to a voice that also reads the web and mail.

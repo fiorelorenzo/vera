@@ -1,23 +1,16 @@
 # workspace
 
-A private file workspace for each person, kept apart per person and per installation, that the chat voice reads, writes and organises and runs
-short sandboxed jobs on, with no coding agent in between (LOR-999, LOR-1007). A standalone service on `127.0.0.1:8336`
-(`WORKSPACE_PORT` or `--port`) with an HTTP API and an MCP endpoint over one store, built on the artifacts service's template (`docs/servers/artifacts.md`):
-loopback, one bearer, the signed identity, one writer. The head's Files page and the `chat` voice are its only clients.
+# Workspace (design, not yet shipped)
 
-The owner's rows of 2026-12-01 in `docs/design/DECISIONS.md` ("A file workspace per person", "Where a person's files live and what a sandbox job may do",
-and the technical rows that follow them) decide that it exists and what a person sees. This file is what an implementer reads for the rest. It reverses
-LOR-530 of 2026-10-05 ("no sandboxed shell or file workspace for now") and the earlier "not built" clause of `docs/design/DECISIONS.md` (option C there, with
-the per-user scoping that analysis said it would be refused without). Status: designed here; the one piece already in the code is the jobs mode of
-`docker-guard` (`src/install/docker-guard.mjs`, "A job", below).
+The workspace is a planned service: a private file area for each person, kept apart per person and per installation, that the `chat` voice reads, writes and organises, and where it runs short sandboxed jobs (a script over the person's own files) with no coding agent in between. This page is the design the implementation follows. **No `workspace` service, `features.workspace` flag or tenant key exists in the tree yet**; the one piece that exists is the jobs mode of the Docker guard (`src/install/docker-guard.mjs`, "A job" below). Everything marked as configuration below is the planned shape, not something `veractl` accepts today.
 
-> Proposed defaults, awaiting the owner's confirmation in LOR-1093. What this file sets for the workspace, its boundary and its jobs is not yet settled.
+It is a standalone service on `127.0.0.1:8336` (`WORKSPACE_PORT` or `--port`) with an HTTP API and an MCP endpoint over one store, built on the artifacts service's template (`docs/servers/artifacts.md`): loopback, one bearer, the signed identity, one writer. The head's Files page and the `chat` voice are its only clients. The decision that it exists, and what a person sees, are in `docs/design/DECISIONS.md` ("A file workspace per person", "Where a person's files live and what a sandbox job may do").
 
 **Not here.** The host's own filesystem. A voice never gets a path of the box, a home directory or a mount of it: isolation between people and between tenants is only possible
-inside a root the service confines, and the product's boundary has always been a mount, not a prompt (`AGENTS.md`). Repository work and anything long stay with the coding
+inside a root the service confines, and the product's boundary has always been a mount, not a prompt (`docs/architecture.md`). Repository work and anything long stay with the coding
 agents (`docs/servers/dispatch.md`); a worker does not mount the workspace and the box's own tools (omp, Claude Code, a command line) have no key to it.
 
-## Wiring
+## Planned wiring and configuration
 
 `features.workspace` (default off) renders the service for the install's profile. The tenant file refuses to load with the flag on and no `WORKSPACE_API_KEY` credential, no `workspace` server
 entry (`http://127.0.0.1:<port>/mcp`, header auth on `WORKSPACE_API_KEY`, healthcheck `list_files`, `chatMenu: false`, the same entry shape as `artifacts`) or an entry whose
@@ -42,9 +35,9 @@ workspace:               # all optional
   jobs: { enabled: true, timeoutSeconds: 120, memoryMb: 1024, cpus: 1 }
 ```
 
-- **Who reaches it.** `identityServers` in `src/tenant/access-export.mjs` gains `workspace: "workspace"`: the head signs the person into every call of the mount (`x-vera-identity`,
+- **Who reaches it.** `identityServers` in `src/tenant/access-export.mjs` would gain `workspace: "workspace"`: the head signs the person into every call of the mount (`x-vera-identity`,
   audience `workspace`) and into the Files page's own calls, and the service verifies it with `serviceAccess({ aud: "workspace" })` (`createAuthorizer`). `SERVICE_GATES` in
-  `src/tenant/service-servers.mjs` gains `workspace: { section: "files" }`, so the `files` section (already one of `SECTIONS`) decides who sees the page and who is given the
+  `src/tenant/service-servers.mjs` would gain `workspace: { section: "files" }`, so the `files` section (already one of `SECTIONS`) decides who sees the page and who is given the
   tools; the tenant file's `deny` and `keep` narrow them per voice as for any server. A voice mounts it with `servers: [..., workspace]`; keep the tools deferred behind `tool_search`
   except `list_files` and `read_file`.
 - **No operator key, no unstamped record.** The artifacts service lets the box's own tools act as the owner (`ARTIFACTS_OPERATOR_KEY`) and treats a record with no `userId` as the owner's.
@@ -58,7 +51,7 @@ workspace:               # all optional
 - **The head never mounts the root.** Unlike artifacts, which the head reads from a read-only mount, every read and write of the Files page goes through this service's API as the person: the
   confinement below lives in one place, and a mount in the head would be a second implementation of it. The service is the only writer.
 
-`veractl doctor` shows the container, a real `list_files` call as the owner, the mode and ownership of the root (below), and whether jobs are available (the job image is present) and says which piece is missing.
+`veractl doctor` would show the container, a real `list_files` call as the owner, the mode and ownership of the root (below), and whether jobs are available (the job image is present) and says which piece is missing.
 
 ## Layout and what is kept about a file
 
@@ -98,7 +91,7 @@ The server advertises these names; the head adds `_mcp_workspace` when it builds
 | `replace_file` | `path`, and one source: `content`, `from_path` (another file of the workspace) or `from_job` with `from_path` (a file a job produced): **overwrites** | yes, **asked** |
 | `delete_path` | `path`, `recursive` (a folder with content needs it): deletes for good | yes, **asked** |
 
-The owner's rule is that a job and a plain write run without a card and that deleting or overwriting asks (`DECISIONS.md`). The gate sees tool names, never arguments
+The rule is that a job and a plain write run without a card and that deleting or overwriting asks (`docs/design/DECISIONS.md`). The gate sees tool names, never arguments
 (`docs/write-approval-gate.md`, "browser"), so "ask only when the file exists" cannot be written as a rule on `write_file`. The tools are split instead: a tool that cannot destroy anything never asks,
 and the two that can are `writeTools`, hence `ask`, hence receipted and in the ledger like every gated write. There is no tool that edits a file in place: changing a file's content is
 `replace_file`, and the model that wants to keep the old one writes a new name. `replace_file` and `delete_path` are the card's facts: the path, and for a folder that it is
@@ -168,19 +161,17 @@ attachment would silently grow a quota. Instead each crossing is a copy, made on
   wrote is hostile until proven otherwise.
 - **Memory and the ledger.** The workspace's content is not memory and is never written to it. The ledger records `replace_file` and `delete_path` decisions as for any gated tool.
 
-## A job (LOR-1007)
+## A job
 
-> Proposed defaults, awaiting the owner's confirmation in LOR-1093.
-
-The owner's answers: a job runs inside the sandbox with no approval, deleting or overwriting asks, and a job never reaches the network (`DECISIONS.md`). The shape that follows:
+The decision: a job runs inside the sandbox with no approval, deleting or overwriting asks, and a job never reaches the network (`docs/design/DECISIONS.md`). The shape that follows:
 
 - **A container per job, not per person.** Started for one `run_job`, removed when it ends (`AutoRemove`), holding no state: a job cannot read what an earlier one left in memory or in `/tmp`, nothing
   accumulates, and there is no lifecycle to supervise or garbage-collect for a person who is away. A container per person would keep a process the person did not ask for, make `/tmp` and the
   environment shared between jobs, and need an idle sweep. The price is a start of about a second, which a job of seconds to minutes does not feel.
-- **The image.** `vera-job`, built and published with each release like the services and worker images (`docs/install.md`, "Updating"), Debian trixie, no compiler and no package manager reachable
+- **The image.** `vera-job`, built and published with each release like the services and worker images (`docs/install.md`, "Updating, rolling back and the version"), Debian trixie, no compiler and no package manager reachable
   (the root is read-only and there is no network to install from): Python 3 with numpy, pandas, scipy, matplotlib, openpyxl, XlsxWriter, python-docx, python-pptx, pypdf, pdfplumber, Pillow, lxml,
   Beautiful Soup, PyYAML and tabulate, pinned by hash in one lock file; `pandoc`, `ffmpeg`, poppler's `pdftotext` and `pdftoppm`, `jq`, `sqlite3` and DejaVu fonts for charts. No office suite
-  (LibreOffice is about 700 MB), no browser, no `curl` or `git`. A library that is not in it cannot be added by the model; the image is what the owner updates.
+  (LibreOffice is about 700 MB), no browser, no `curl` or `git`. A library that is not in it cannot be added by the model; the image is what an operator updates.
 - **What it is given.** Exactly three directories, the shape `docker-guard` enforces: `/work`, the person's whole tree **read-only** (the one directory of `<state>/workspaces/<tenant>/` named by the
   caller); `/out`, an empty directory of the job's own, read-write; `/job`, the staged script (`main.py` or `main.sh`), read-only. The working directory is `/work`, `HOME` and `/tmp` are a tmpfs, and
   the environment is `WORK=/work`, `OUT=/out`, `HOME=/tmp`, `LANG`, `TZ`, `MPLBACKEND=Agg` and `PYTHONDONTWRITEBYTECODE=1`, and nothing of the installation's. The model is told in the tool
@@ -192,7 +183,7 @@ The owner's answers: a job runs inside the sandbox with no approval, deleting or
   result says which; putting a result over the original is `replace_file` with `from_job`, which asks. A job that fails, times out or is killed commits nothing, and the original files are
   untouched.
 - **No network, at all.** `NetworkMode: none`: no interface but the loopback, no DNS, no proxy, no socket of the installation (the agents' sockets are not mounted). There is no mode that turns it on, no
-  approval that does, and no package install: the guard refuses any other `NetworkMode`. The owner can open it later, as the sheet says, by a decision of its own and a new guard mode.
+  approval that does, and no package install: the guard refuses any other `NetworkMode`. Opening it later would be a decision of its own and a new guard mode.
 - **Caps** (the service's defaults, the guard's ceilings above them, so a bug in the service cannot ask for more than the ceiling): CPU 1 (guard at most 2); memory 1 GiB, no swap (at most 2 GiB); 256
   processes (at most 512); a `/tmp` of 256 MiB (at most 512 MiB), `noexec`; wall time 120 seconds by default and 600 at most, enforced by the service with `kill` and reported as
   `timed_out`; a log read to 1 MiB, shown as its last 4 KiB on the card and kept at 64 KiB for `job_log`, 24 hours; output as above; **one running job per person and two per installation**, a
@@ -238,9 +229,9 @@ confinement tests and holds the key. The guard still fixes that a job can never 
   and is skipped. A restore puts the trees back and the module's checks above run again on them.
 - **Retention.** Files never expire. Only the job records (24 hours) and leftover job directories (an hour, swept hourly with the staging directory's leftovers) do.
 
-## What the implementation owes (tests)
+## What the implementation must prove (tests)
 
-`node --test` in the package, no network and no Docker (the container half is `docker-guard-jobs.test.mjs`, already there):
+`node --test` in the package, no network and no Docker (the container half is `src/install/docker-guard-jobs.test.mjs`, which exists):
 
 - every refused path form of "Path confinement", step 1, each refused, and none repaired into an allowed one;
 - a symbolic link planted in a person's directory (as a directory component, as the last component, as the root itself) is never followed by a read, a write, a list or a move, and a hard link is refused;
