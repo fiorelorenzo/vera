@@ -18,10 +18,7 @@ export type UsageGroupBy = (typeof USAGE_GROUP_BY)[number];
  * Provider kinds whose spend is a plan the person already pays for: their rows are priced like any other
  * (what the same tokens would have cost on an API key) and flagged so a screen can say "would have cost".
  */
-export const SUBSCRIPTION_PROVIDER_KINDS: readonly string[] = [
-  'subscription',
-  'coding-agent',
-];
+export const SUBSCRIPTION_PROVIDER_KINDS: readonly string[] = ['subscription', 'coding-agent'];
 
 /**
  * Provider kinds that bill per token on a key. A coding-agent row (`coding-agent`) runs on the agent CLI's own sign-in,
