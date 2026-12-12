@@ -247,7 +247,9 @@ there is no switch and no decision page). A gate the run's task panel can answer
 `/c/<conversation>?task=<run>`, where the panel answers a question, a gate or a screen handoff by their tap, through
 the head's own routes, the dispatch server's `/head` surface and the escalation service's `/head/gate` (a URL and a key
 the model does not have). Any other gate (no run, or one the panel cannot answer) is a push that opens a question card
-in the head (`/c/new?ask=<gateId>`), and a password request opens a card where it is typed in one step
+in the head (`/c/new?ask=<gateId>`); a choice or a question in words of a run with no conversation (started from the
+dispatch service, LOR-1196) is one of these, and `worker-ask` of such a run opens a gate even without `--gate`, since no chat
+carries a question that sits only on the record, and a password request opens a card where it is typed in one step
 (`/c/new?browser=<profile>&ask=<gateId>`); the answer resolves the gate with `gateBroker.resolve()`. The owner answers
 once (one claim set for the panel and the cards), the chat voice's model is not on the path, and a link never enters a
 run record or a conversation the model reads, which is what keeps a page the model visits from approving

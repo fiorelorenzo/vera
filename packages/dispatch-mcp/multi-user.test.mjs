@@ -7,7 +7,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -174,6 +174,24 @@ test("a gate a worker opens for its run (worker-ask --gate) takes the run's stam
   const made = readdirSync(gates).filter((f) => f.startsWith("gate-") && !f.endsWith(".resolved.json")).map((f) => JSON.parse(readFileSync(join(gates, f), "utf8")));
   assert.equal(made.find((g) => g.runId === "task-ask-a").userId, USERS.alice.uid);
   assert.equal("userId" in made.find((g) => g.runId === "task-ask-old"), false);
+});
+
+test("worker-ask with no --gate opens a gate when the run has no conversation to carry its question, and not when it has one (LOR-1196)", () => {
+  const gates = join(home, "ask-gates-chat");
+  const ask = (run) => {
+    try {
+      execFileSync(process.execPath, [join(HERE, "worker-ask.mjs"), "--run", run, "--timeout-min", "0.003", "--poll-ms", "20", "Which key?"], { env: { ...process.env, ESCALATION_GATES_DIR: gates }, stdio: "ignore" });
+    } catch (e) {
+      assert.equal(e.status, 3, "it timed out waiting, which is all this test needs of it");
+    }
+  };
+  writeRun("task-ask-cli");
+  writeRun("task-ask-chat", { conversationId: "5e8e4a39-5a3b-4a39-9d37-2f6f0f4b9a10" });
+  ask("task-ask-cli");
+  ask("task-ask-chat");
+  const made = existsSync(gates) ? readdirSync(gates).filter((f) => f.startsWith("gate-") && !f.endsWith(".resolved.json")).map((f) => JSON.parse(readFileSync(join(gates, f), "utf8"))) : [];
+  assert.deepEqual(made.map((g) => g.runId), ["task-ask-cli"]);
+  assert.equal(made[0].question, "Which key?");
 });
 
 // --- the HTTP door -------------------------------------------------------------------------------------
