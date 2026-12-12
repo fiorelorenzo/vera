@@ -661,9 +661,7 @@ describe('audit cases', () => {
 
 describe('parseToolResultCard', () => {
   it('routes by the mounted tool name and fails closed on any other name', () => {
-    expect(parseToolResultCard('list_issues_mcp_linear-example', linearJson)?.kind).toBe(
-      'linear',
-    );
+    expect(parseToolResultCard('list_issues_mcp_linear-example', linearJson)?.kind).toBe('linear');
     expect(parseToolResultCard('get_events_mcp_gws-seaview', eventsText)?.kind).toBe('calendar');
     expect(
       parseToolResultCard('stripe_api_read_mcp_stripe-production', read('stripe-invoices.json'))

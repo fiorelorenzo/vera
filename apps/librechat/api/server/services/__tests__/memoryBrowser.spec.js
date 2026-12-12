@@ -441,9 +441,7 @@ describe('listMemoryItems with a bank per person (LOR-638)', () => {
     await listMemoryItems({}, sam);
     expect(requests.length).toBeGreaterThan(0);
     expect(
-      requests.every((r) =>
-        r.path.startsWith('/v1/default/banks/luca-65f0c0ffee0123456789abce/'),
-      ),
+      requests.every((r) => r.path.startsWith('/v1/default/banks/luca-65f0c0ffee0123456789abce/')),
     ).toBe(true);
   });
 

@@ -225,9 +225,7 @@ describe('/api/memory/remote', () => {
     const saved = process.env.TENANT_MEMORY_GATE_URL;
     process.env.TENANT_MEMORY_GATE_URL = `http://127.0.0.1:${port}`;
     try {
-      const res = await request(app)
-        .get('/api/memory/remote/mcp/luca/')
-        .set('Authorization', AUTH);
+      const res = await request(app).get('/api/memory/remote/mcp/luca/').set('Authorization', AUTH);
       expect(res.status).toBe(502);
       expect(res.body).toEqual({ code: 'MEMORY_UNAVAILABLE' });
     } finally {
