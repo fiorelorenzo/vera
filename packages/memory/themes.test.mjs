@@ -45,7 +45,7 @@ function memoryModelDouble({ failWith = null } = {}) {
       const listed = [...text.matchAll(/^(th-[0-9a-f]+): ([^;\n]+)/gm)].map((m) => ({ id: m[1], name: m[2] }));
       const placements = [...text.matchAll(/^(G\d+): entities: ([^;]+);/gm)].map((m) => {
         const names = m[2].split(", ").map((e) => e.replace(/ \(\d+\)$/, ""));
-        if (names.every((n) => entityKey(n) === "lorenzo")) return { group: m[1], notASubject: true };
+        if (names.every((n) => entityKey(n) === "luca")) return { group: m[1], notASubject: true };
         const subject = names.map(subjectOfName).find(Boolean);
         const existing = listed.find((t) => subjectOfName(t.name) === subject);
         return existing ? { group: m[1], theme: existing.id } : { group: m[1], name: names[0] };
@@ -82,7 +82,7 @@ const archive = () => [
   ...memories("initech", [["Initech", "Facebook"], ["Initech", "Facebook"], ["Initech"]]),
   ...memories("blog", [["Initech blog", "WordPress"], ["Initech blog", "WordPress"], ["Initech blog"]]),
   // The owner's own name is on everything and is no subject; some memories name nothing.
-  ...memories("owner", [["Lorenzo"], ["Lorenzo"], ["Lorenzo"]]),
+  ...memories("owner", [["Luca"], ["Luca"], ["Luca"]]),
   ...memories("nothing", [[], []]),
 ];
 
@@ -123,7 +123,7 @@ test("two runs in a row give one theme per subject with the same ids, synonyms m
     const members1 = store.members("sam");
     assert.equal(members1.entities["Seaview S.r.l."], members1.entities.Seaview);
     assert.equal(members1.entities["Pitch Box app"], members1.entities.Pitchbox);
-    assert.equal(members1.entities.Lorenzo, undefined);
+    assert.equal(members1.entities.Luca, undefined);
     assert.equal(members1.memories[base.find((m) => m.text.startsWith("owner")).id], undefined);
     assert.equal(members1.memories[base.find((m) => m.text.startsWith("seaview")).id], members1.entities.Seaview);
 

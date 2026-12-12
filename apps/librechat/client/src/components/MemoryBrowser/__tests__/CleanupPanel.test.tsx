@@ -32,11 +32,11 @@ const get = (request as unknown as { get: jest.Mock }).get;
 const post = (request as unknown as { post: jest.Mock }).post;
 
 const STATUS: CleanupStatus = {
-  bank: 'lorenzo',
+  bank: 'luca',
   running: false,
   schedule: { every: 'weekly', at: '04:30', timezone: 'Europe/Rome', next: null },
   last: {
-    bank: 'lorenzo',
+    bank: 'luca',
     trigger: 'manual',
     startedAt: new Date(Date.now() - 3_600_000).toISOString(),
     finishedAt: new Date(Date.now() - 3_500_000).toISOString(),

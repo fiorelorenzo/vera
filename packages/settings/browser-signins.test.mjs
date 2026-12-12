@@ -43,13 +43,13 @@ test("an unknown site with a live HttpOnly session-like cookie is listed by its 
 
 test("the account shows only where an open tab shows it, and a service's other tabs say nothing", () => {
   const pages = [
-    { url: "https://mail.google.com/mail/u/0/#inbox", title: "Inbox (12) - Lorenzo.Test@Example.com - Gmail" },
+    { url: "https://mail.google.com/mail/u/0/#inbox", title: "Inbox (12) - Luca.Test@Example.com - Gmail" },
     { url: "https://example.org/", title: "mail me at stranger@example.net" },
     { url: "https://linear.app/acme/team/ENG/active", title: "Active - Linear" },
     { url: "https://linear.app/login", title: "Log in" },
   ];
   const items = detect([cookie(".google.com", "SID"), cookie(".linear.app", "linear_session"), cookie(".github.com", "user_session")], pages);
-  assert.deepEqual(keys(items), ["google:lorenzo.test@example.com", "github:", "linear:acme"]);
+  assert.deepEqual(keys(items), ["google:luca.test@example.com", "github:", "linear:acme"]);
 });
 
 test("an Atlassian site is read from the session cookie's domain, a Slack workspace from its tab's title", () => {

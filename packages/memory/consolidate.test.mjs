@@ -11,8 +11,8 @@ test("facts that share a rare entity and wording, or two rare entities in anothe
     fact("a", "PR #691 tracks every schema regeneration with its cost", { entities: "PR #691, schema regeneration", mentioned_at: ago(2) }),
     fact("b", "PR #691 implements full tracking of schema regenerations and their cost", { entities: "PR #691, schema regeneration", mentioned_at: ago(1) }),
     fact("c", "La PR #691 registra ogni rigenerazione dello schema", { entities: "PR #691, schema regeneration", mentioned_at: ago(3) }),
-    fact("d", "Lorenzo prefers short answers", { entities: "Lorenzo" }),
-    fact("e", "Lorenzo works from Italy", { entities: "Lorenzo" }),
+    fact("d", "Luca prefers short answers", { entities: "Luca" }),
+    fact("e", "Luca works from Italy", { entities: "Luca" }),
     fact("f", "PR #691 tracks every schema regeneration with its cost", { entities: "PR #691, schema regeneration", tags: ["project:other"] }),
   ];
   const clusters = planClusters(facts);

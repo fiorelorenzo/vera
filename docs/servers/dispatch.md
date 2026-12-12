@@ -725,8 +725,7 @@ listener not up) is reported in `/health` (`stuckGates`) once it has failed for 
 
 ## Where a run shows in the head: the tasks tray (LOR-597)
 
-A dispatched run is drawn by the head in one place, the tasks tray on the composer (`docs/fork.md`, "The tasks tray";
-`docs/design/brief-tasks-tray.md`), and no longer inside the message that started it. Until 2026-10-15 (LOR-334) it was a
+A dispatched run is drawn by the head in one place, the tasks tray on the composer (`docs/fork.md`, "The tasks tray"), and no longer inside the message that started it. Until 2026-10-15 (LOR-334) it was a
 panel under that message, which scrolled away with the thread and could not answer anything. The tray reads the runs the head
 lists (`GET /api/tenant/runs`, which asks dispatch's `list_runs`) and each run's output over its own stream
 (`GET /api/tenant/runs/:id/stream`); it is a read of this server's records plus the answer routes of "Answering a worker from

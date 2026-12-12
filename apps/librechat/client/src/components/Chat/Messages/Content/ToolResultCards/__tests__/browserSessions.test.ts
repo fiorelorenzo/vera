@@ -88,7 +88,7 @@ describe('browserSessions', () => {
       done('b', 'navigate_page_mcp_browser'),
       done('c', 'click_mcp_browser-seaview'),
       done('d', 'click_mcp_browser'),
-      done('e', 'search_mcp_linear-fiorelorenzo'),
+      done('e', 'search_mcp_linear-example'),
     ]);
     expect(sessions.map((s) => [s.server, s.anchorId, s.steps.length])).toEqual([
       ['browser-seaview', 'a', 2],
@@ -117,7 +117,7 @@ describe('browserSessions', () => {
   });
 
   it('is empty for a message with no browser call', () => {
-    expect(sessionsOf([done('a', 'search_mcp_linear-fiorelorenzo')])).toEqual([]);
+    expect(sessionsOf([done('a', 'search_mcp_linear-example')])).toEqual([]);
     expect(browserSessions(undefined, { isSubmitting: false })).toEqual([]);
     expect(browserSessions([undefined, null], { isSubmitting: false })).toEqual([]);
   });
@@ -128,13 +128,13 @@ describe('browserSessions', () => {
       done(
         'b',
         'navigate_page_mcp_browser',
-        'Not run yet: the browser guard holds `navigate_page` (moneySurfaceNavigation) until Lorenzo has answered in the chat.',
+        'Not run yet: the browser guard holds `navigate_page` (moneySurfaceNavigation) until Luca has answered in the chat.',
         '{"type":"url","url":"https://pay.example/checkout"}',
       ),
       done(
         'c',
         'click_mcp_browser',
-        'Refused by the browser guard: Lorenzo already declined this action.',
+        'Refused by the browser guard: Luca already declined this action.',
       ),
       done('d', 'take_snapshot_mcp_browser'),
     ]);
@@ -1016,7 +1016,7 @@ describe('browserCallIds', () => {
     expect(
       browserCallIds([
         done('a', 'click_mcp_browser'),
-        done('b', 'search_mcp_linear-fiorelorenzo'),
+        done('b', 'search_mcp_linear-example'),
         done('c', 'take_snapshot_mcp_browser-seaview'),
         done('d', 'click_mcp_browserless'),
         part('', 'click_mcp_browser'),
@@ -1025,7 +1025,7 @@ describe('browserCallIds', () => {
         { type: ContentTypes.TEXT, text: 'hi' } as unknown as TMessageContentParts,
       ]),
     ).toEqual(['a', 'c']);
-    expect(browserCallIds([done('b', 'search_mcp_linear-fiorelorenzo')])).toBeUndefined();
+    expect(browserCallIds([done('b', 'search_mcp_linear-example')])).toBeUndefined();
     expect(browserCallIds([])).toBeUndefined();
   });
 });

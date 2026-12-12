@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the personal-assistant repo.
  *
- * The frame of every right panel (LOR-678, docs/design/brief-right-panels.md): a header with the title and a close, a
+ * The frame of every right panel (LOR-678): a header with the title and a close, a
  * body, and one way to open, close and resize that matches the left conversations column. Beside the chat it is a
  * column that opens by width on the sidebar's own easing and duration (`UnifiedSidebar/constants`), with a drag handle
  * on its left edge that is the sidebar's, mirrored; arrow keys move it, Home and End go to the ends, a double click

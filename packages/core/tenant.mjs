@@ -158,7 +158,7 @@ const PaletteEntrySchema = z
 // unrelated to `palette`: `palette` names per-voice avatar hues, this is the one hue applied
 // to buttons, links and focus rings across the whole interface. A tenant that omits it (the
 // primary stays neutral and the palette hues remain the only colour signal,
-// `docs/design/brief.md`) ships the fork's own default teal untouched.
+// the brand brief) ships the fork's own default teal untouched.
 const ThemeSchema = z
   .object({
     accent: hexColor(),
@@ -959,7 +959,7 @@ const FeaturesSchema = z
     // so every tenant file that predates it loads unchanged (docs/servers/subscription-proxy.md).
     subscriptionProxy: z.boolean().default(false),
     // LOR-762: quick prompts under the greeting of the new chat screen, written for each person from their own conversations, open runs,
-    // schedules and memory by a background job of the head (docs/design/brief-quick-prompts.md). Default false so every tenant file that
+    // schedules and memory by a background job of the head. Default false so every tenant file that
     // predates it loads unchanged; with it off the screen shows no prompts and nothing runs.
     quickPrompts: z.boolean().default(false),
     // LOR-1015: the root voice's animated face (`brand/face.mjs`, the head's `Face`). On by default, since every installation's root

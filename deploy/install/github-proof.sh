@@ -1,5 +1,5 @@
 #!/bin/sh
-# LOR-781: the GitHub connection proof (docs/design/github-proof-2026-11-01.md). Runs packages/install/github-proof.mjs under the box's one Docker-in-Docker lock, so two proofs
+# LOR-781: the GitHub connection proof. Runs packages/install/github-proof.mjs under the box's one Docker-in-Docker lock, so two proofs
 # (this one, the isolation proof, a backup proof, a CI run) never share the machine's 16 GB. The lock is held for the whole run and released by the shell that took it, also when
 # the proof fails or is interrupted.
 #

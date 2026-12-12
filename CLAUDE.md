@@ -13,7 +13,7 @@
   a time are in it.
 - `opening-a-pull-request` and `ui-visual-review` (the product's own worker skills,
   `skills/worker`) for the PR checks and for looking at a UI change rendered before claiming it
-  looks right (`docs/design/brief.md`'s render-before-claim rule).
+  looks right.
 
 ## Hard rules
 

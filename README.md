@@ -1,63 +1,65 @@
-# assistant
+# Vera
 
-One assistant platform, many tenants.
+Vera is a self-hosted AI assistant for a person or a small team. You talk to it in a chat on the web or on your phone, it remembers what matters, it can hand real work to coding agents, and every action that changes something outside the chat waits for your approval.
 
-A tenant is a person or a team that talks to its own assistant: a persona with a name, one or
-more **voices** (agents bound to one identity each, with the tools of that identity and nothing
-else), long-term memory, and, where the tenant enables it, the ability to hand real work to
-coding agents and read back what they did.
+It runs on your own server, from one Docker command, and it keeps its tools, its credentials and its memory behind gates that the model cannot talk its way past.
 
-The head is a [LibreChat](https://github.com/danny-avila/LibreChat) clone kept in this repository as `apps/librechat`. Everything a tenant is, from the mark on the login page to
-which MCP server a voice may call, is a file in that tenant's directory; the product itself
-knows no person and no client.
+<!-- Screenshot goes here: save it as docs/images/vera.png and add an image line for it. -->
 
-## Quick start
+## What it does
 
-```bash
-git clone <this repository> assistant && cd assistant
-corepack pnpm install
-node packages/cli/bin/assistant.mjs render librechat --tenant example --out /tmp/assistant-example   # with ASSISTANT_TENANTS_ROOT=examples/tenants
+- **Voices.** An installation has one or more voices: agents in the chat's picker, each with its own prompt, its own picture and its own tools, and nothing else. A voice for one identity (your mail, a client's tracker) cannot reach another identity's tools, because they are never mounted on it.
+- **Memory.** Each person has a long-term archive (Hindsight, self-hosted), and the installation has one for the group. Every agent reaches memory through one gate that binds it to its person's archive, so nobody holds the memory key. A write to the group's archive shows an approval card first.
+- **Dispatch to coding agents.** Ask for an assignment in the chat, from a Linear issue or from one sentence about a repository, and a coding agent does it in its own git worktree, inside a hardened container, and opens a pull request. A research question gets a report written from the web. The agent can ask you back, and you answer in the chat or from the phone.
+- **A browser, with approvals.** A voice can drive a real Chrome in a container that reaches only the hosts you list. Anything that changes something on a page asks you in the chat first, and a password is typed into a page by the guard, never read by the model.
+- **A secrets broker.** A key your machines need (an API key, a whole `.env`) is stored sealed on the server and handed only to a machine you named, for the person you named, with every read audited.
+- **Approvals everywhere.** A write tool (send a mail, post a message, delete) pauses outside the model until you press approve. Which tools ask is set in the tenant's file, and a tenant can make every tool it has not classified ask too.
+- **Settings in the head.** Models and accounts, connectors, voices, people and roles, backups and updates are changed from the Settings area, with a history you can undo and an audit trail.
+
+The head, the part you see, is a fork of [LibreChat](https://github.com/danny-avila/LibreChat) kept in `apps/librechat`.
+
+## Install
+
+You need a Linux machine with Docker, a domain that points at it (ports 80 and 443 open for the default certificate setup), 4 GB of memory for the minimal preset and 8 GB with memory and the other services, and a model: an Anthropic API key, or a gateway that speaks the Anthropic Messages API.
+
+The installer pulls or builds the images, asks for the domain and the first admin, sets up TLS, and starts every service as a container. From a clone of this repository (a published release can also be installed from a registry, see [docs/install.md](docs/install.md)):
+
+```sh
+git clone https://github.com/fiorelorenzo/vera vera && cd vera
+
+# the head's base image, built from apps/librechat (several minutes the first time)
+node deploy/fork/base-image.mjs
+
+# the installer builds the other images from this checkout and starts everything;
+# use the tag that the previous command prints, assistant-librechat:<tag>
+ANTHROPIC_API_KEY=sk-ant-... ./deploy/install/install.sh --source . \
+    --head-image assistant-librechat:<tag> \
+    --domain vera.example.com --admin-email you@example.com
 ```
 
-On a machine with only Docker, `assistant install` makes a whole installation (`docs/install.md`).
+When it ends the head answers on your domain. If you did not give the first admin's password, the installer generates one and prints it once. Sign in, and finish the setup from Settings. A secret is never an option on the command line: the key comes from the environment, a file or a prompt.
 
-A tenant lives outside this repository, in the tenants root (`ASSISTANT_TENANTS_ROOT`, default
-`~/.config/assistant/tenants`): `assistant install` writes one there, `examples/tenants/example/` is a
-complete invented one to read or copy, and `docs/tenants.md` has the install-time settings
-(`<config home>/install.env`) and what happens when a tenant is missing.
+Presets (`--features minimal|standard|full`), TLS choices, backups, updates, rollbacks and installing a published release from a registry are in [docs/install.md](docs/install.md).
 
-`up` renders the tenant's config, starts the compose stack, waits for LibreChat's `/health`,
-syncs its agents, and runs `doctor`. See `docs/cli.md` for `render`/`sync`/`doctor` on their
-own.
+Some names in the code and the commands still say `assistant`, the project's earlier name. They are being renamed to Vera, and the commands in these documents are the ones that work today.
 
-## Layout
+## Documentation
 
-```
-packages/
-  core/           tenant model, the agent sync (voices, mounts, eager sets, ceilings), tool costing
-  cli/            the `assistant` binary: render, sync, doctor, up
-  harness-local/  the worker runner, the gate store and the budget guard
-  dispatch-mcp/   MCP server that starts and reads coding-agent runs
-  escalation/     turns a worker's question into a push notification that opens the head's tasks
-                  panel or the question card, and takes the answer back
-  browser-guard/  the stdio shim and the profile broker in front of Chrome
-  memory/         Hindsight compose and the memory defences
-deploy/
-  compose/        compose.yml (parametric) and the env template the renderer fills in
-  overlay/        brand assets stamped onto the fork image, per tenant
-  fork/           import, upstream merge, base image and gate scripts for apps/librechat
-  tunnel/         Cloudflare tunnel unit and config
-apps/librechat    the LibreChat clone with this product's changes, a plain directory (`docs/fork.md`)
-examples/         tenants/example: a complete invented tenant directory (tenant.yaml, prompts, legal, brand)
-docs/             architecture, the fork contract, decisions, design brief
-```
+- [docs/install.md](docs/install.md): installing, presets, backup and restore, updates.
+- [docs/architecture.md](docs/architecture.md): the layers, what talks to what, and where state lives.
+- [docs/tenants.md](docs/tenants.md): a tenant is one deployment; its file, its credentials and the install-time settings. [examples/tenants/example/](examples/tenants/example/) is a complete invented one to copy.
+- [docs/cli.md](docs/cli.md): the command-line tool that renders, syncs, checks and starts a deployment.
+- [docs/skills.md](docs/skills.md): the skills the assistant uses and the loop that learns new ones.
+- [docs/write-approval-gate.md](docs/write-approval-gate.md), [docs/servers/browser.md](docs/servers/browser.md), [docs/servers/hindsight.md](docs/servers/hindsight.md) and [docs/servers/settings.md](docs/servers/settings.md): the approval gate, the browser guard, the memory gate and the secrets broker.
+- [docs/servers/dispatch.md](docs/servers/dispatch.md): how an assignment runs and how a coding agent asks back.
+- [docs/fork.md](docs/fork.md): the LibreChat fork and how upstream comes in.
+- [docs/design/DECISIONS.md](docs/design/DECISIONS.md): every design decision, with its reason, newest last.
+- [AGENTS.md](AGENTS.md): orientation for coding agents and for anyone who works in this repository.
 
-`apps/librechat` is outside the pnpm workspace: the fork has its own npm lockfile and build
-(`docs/fork.md`). Take an upstream release into it with `node deploy/fork/sync.mjs`.
+## Contributing and security
 
-Orientation for agents and for the owner: `AGENTS.md`. The work lives in Linear, initiative
-`assistant`.
+Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Please report a vulnerability privately, as [SECURITY.md](SECURITY.md) says, and follow the [code of conduct](CODE_OF_CONDUCT.md).
 
-## Licence
+## License
 
-AGPL-3.0-only. The LibreChat fork keeps its MIT licence.
+Vera is licensed under the GNU Affero General Public License v3.0 only ([LICENSE](LICENSE)). The head in `apps/librechat` is a fork of [LibreChat](https://github.com/danny-avila/LibreChat), which is MIT-licensed; its own [license notice](apps/librechat/LICENSE) is kept with it, and its authors have the credit for the chat interface Vera is built on.

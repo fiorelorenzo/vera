@@ -21,7 +21,7 @@ const fixtureJson = (name: string) => JSON.parse(read(name)) as Record<string, u
 
 describe('tool names', () => {
   it.each([
-    ['list_issues_mcp_linear-fiorelorenzo', true],
+    ['list_issues_mcp_linear-example', true],
     ['list_issues_mcp_linear', true],
     ['list_issues_mcp_evil-server', false],
     ['list_issues_mcp_linearish', false],
@@ -35,7 +35,7 @@ describe('tool names', () => {
     ['stripe_api_write_mcp_stripe-production', false],
     ['stripe_api_details_mcp_stripe-production', false],
     ['list_issues', false],
-    ['get_issue_mcp_linear-fiorelorenzo', false],
+    ['get_issue_mcp_linear-example', false],
     ['list_invoices_mcp_chargebee-production', false],
     ['__proto___mcp_x', false],
   ])('%s -> %s', (name, expected) => {
@@ -661,7 +661,7 @@ describe('audit cases', () => {
 
 describe('parseToolResultCard', () => {
   it('routes by the mounted tool name and fails closed on any other name', () => {
-    expect(parseToolResultCard('list_issues_mcp_linear-fiorelorenzo', linearJson)?.kind).toBe(
+    expect(parseToolResultCard('list_issues_mcp_linear-example', linearJson)?.kind).toBe(
       'linear',
     );
     expect(parseToolResultCard('get_events_mcp_gws-seaview', eventsText)?.kind).toBe('calendar');

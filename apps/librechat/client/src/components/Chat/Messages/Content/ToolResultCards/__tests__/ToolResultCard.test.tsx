@@ -35,7 +35,7 @@ function renderCard(name: string, output: string, lang = 'en-US') {
   );
 }
 
-const LINEAR = 'list_issues_mcp_linear-fiorelorenzo';
+const LINEAR = 'list_issues_mcp_linear-example';
 
 function expectSafeAnchors(container: HTMLElement, hosts: string[]) {
   const anchors = Array.from(container.querySelectorAll('a'));
@@ -138,7 +138,7 @@ describe('Linear issues card', () => {
   });
 
   it('renders nothing for a tool it has no card for', () => {
-    const { container } = renderCard('get_issue_mcp_linear-fiorelorenzo', linear);
+    const { container } = renderCard('get_issue_mcp_linear-example', linear);
     expect(container.innerHTML).toBe('');
   });
 });

@@ -4,7 +4,7 @@
 // (merge-banks.sql, written against the 0.9.2 schema in schema-0.9.2.sql); this file validates the map and runs
 // the SQL through psql, so there is no database driver dependency.
 //
-//   node packages/memory/merge-banks.mjs --db <postgres url> --map <map.json> --target lorenzo [--dry-run]
+//   node packages/memory/merge-banks.mjs --db <postgres url> --map <map.json> --target luca [--dry-run]
 //        [--psql "docker exec -i hindsight /home/hindsight/.pg0/installation/18.1.0/bin/psql"]
 //
 // The map is { "<old bank>": ["client:acme", "project:acme"], ..., "renameTags": { "cliente:acme": "client:acme" } }

@@ -1041,7 +1041,7 @@ tools without an `agentId`, so a write through them carries no voice's tags (an 
 ## The tasks tray: dispatched tasks live on the composer (2026-10-15, LOR-597)
 
 The run panel LOR-334 drew under the message that started a run (`TenantRunPanel.tsx`) is gone. The owner chose option A of two
-drawn options on 2026-10-15 (`docs/design/DECISIONS.md`; brief `docs/design/brief-tasks-tray.md`): a pill on the composer's top
+drawn options on 2026-10-15 (`docs/design/DECISIONS.md`): a pill on the composer's top
 edge that opens a bottom sheet under 768px and a right-hand drawer from there up, so a task is one tap away in any conversation
 and does not scroll away with the thread. One commit on branch `lor-597-tasks-tray`, on top of `lor-598-answer-from-head` (it
 reads that branch's `useTenantRuns` and `useTenantRunActions`). Tenant-only files, and one line each in three upstream ones.
@@ -1148,7 +1148,7 @@ as before. The viewport meta is unchanged: in a browser that does honour `resize
 
 One slot at the right of the chat holds at most one panel, the browser's or the tasks'. It replaces the browser panel's own column,
 drawer and sheet (`BrowserPanel.tsx`, `BrowserPanelSlot.tsx`) and the tasks tray's Radix sheet and drawer: both are now bodies in one
-shell. The design record is `docs/design/DECISIONS.md` (2026-10-20) and `docs/design/brief-right-panels.md`.
+shell. The design record is `docs/design/DECISIONS.md` (2026-10-20).
 
 - **`client/src/components/RightPanel/`.** `RightPanelShell.tsx` (the frame: header with title and close, a column that opens by width
   on the left sidebar's easing and duration from `UnifiedSidebar/constants`, a drawer where the chat would drop under 560px, a bottom
@@ -1397,7 +1397,7 @@ document, store, note, text block) and `fileLimits`.
 The gap: the section above removes a file's link, so the model held nothing it could pass to `draft_gmail_message` or
 `send_gmail_message`. Measured 2026-11-19: asked to reply to a bank attaching a deed from Drive, Vera downloaded the PDF, was told
 «other tools cannot open it», made the draft without it and ended the turn on a handoff to a signed-out Gmail in the browser. This was
-the outbound step `docs/design/analysis-tool-files.md` named as the first thing to build once the need showed up.
+the outbound step the 2026-10-20 row of `docs/design/DECISIONS.md` names as the first thing to build once the need showed up.
 
 The pieces are `api/server/services/mcpFileAttachments.js`, one wrapper around the upstream call in `createToolInstance._call`
 (`MCP.js`, `withConversationFiles`), one name in `provesNotRun` (`mcpWriteReceipts.js`) and the files note in
@@ -1813,7 +1813,7 @@ review fixes in `85259eca5`) adds a collection and two writers.
 
 The rows LOR-573 writes had no reader: "who approved this and when" still meant opening the conversation.
 The change (commit `69e14d4ec`) adds a page, one route and one listing method. Layout and colours are the decision rows of 2026-10-06 and
-2026-10-07 (`docs/design/DECISIONS.md`), the brief is `docs/design/brief-approval-ledger.md`.
+2026-10-07 (`docs/design/DECISIONS.md`).
 
 - **Where it lives.** `/approvals`, opened from the account menu (`AccountSettings.tsx`, `data-testid="nav-approvals"`)
   and, since LOR-651, from the rail. It is a page, not a sidebar panel: the one page route the sidebar had at first,
@@ -1883,8 +1883,7 @@ The change (commit `69e14d4ec`) adds a page, one route and one listing method. L
 
 What the assistant remembers could only be read through the Hindsight UI on loopback or by asking it, and LibreChat's own
 memory feature is off on purpose ("One memory, in Hindsight"). The change (commit `b21eae244`) adds a page, a route and one service.
-Layout and wording are the decision rows of 2026-10-06 and 2026-10-07 (`docs/design/DECISIONS.md`); the brief is
-`docs/design/brief-memory-browser.md`.
+Layout and wording are the decision rows of 2026-10-06 and 2026-10-07 (`docs/design/DECISIONS.md`).
 
 - **Where it lives.** `/memory`, opened from the account menu (`AccountSettings.tsx`, `data-testid="nav-memory"`), for
   the reason the ledger is: a sidebar entry would have copied Insights' special case across the sidebar and the
@@ -2167,8 +2166,7 @@ the client of the version the installation runs, from no checkout.
 ## The browser card: one live card per Chrome profile (2026-10-07, LOR-533; live card 2026-10-14, LOR-592 and LOR-593)
 
 A browsing turn of the `chat` voice showed only tool text, so on 2026-10-07 the head drew the last page a call left as a read-only
-card (commit `3012ca944`). On 2026-10-14 the owner chose layout A of two drawn options (`docs/design/DECISIONS.md`; brief
-`docs/design/brief-browser-card.md`): **one card per Chrome profile per assistant message**, live while the message streams, holding the
+card (commit `3012ca944`). On 2026-10-14 the owner chose layout A of two drawn options (`docs/design/DECISIONS.md`): **one card per Chrome profile per assistant message**, live while the message streams, holding the
 actions, the tabs and the page as it looks now, and answering the browser's confirmations itself instead of a decision page. The browser
 shim keeps one picture after each page-changing call of every browser mount and adds one `frame: <id>` line to that call's result
 (`docs/servers/browser.md`, "A picture of each page the agent changed", which is also the privacy account). One commit (`08f0eae9d`) replaces the
@@ -2233,7 +2231,7 @@ route is unchanged. Tests: `browserSessions.test.ts` (per-tab frames and steps, 
   `ToolResultCardsHoistedContext` the Linear, calendar and Stripe cards use), so a profile has exactly one card per message
   wherever its calls are grouped or phased, the card sits where the profile was first used, and it follows its anchor call when
   that call joins a group. A card is wrapped in `CardErrorBoundary`. A message that is not the latest never reads as streaming.
-- **The card.** `ToolResultCards/BrowserSessionCard.tsx`, layout A of `docs/design/brief-browser-card.md`: the header (globe mark, the
+- **The card.** `ToolResultCards/BrowserSessionCard.tsx`, layout A of the 2026-10-14 decision row: the header (globe mark, the
   server's `title` from `useMCPServerTitles`, which reads the `title` the client's own `/api/mcp/servers` list already carries
   and falls back to the server name; "N actions · M tabs open"; the pill), the question band, one row of tab chips (title, else host, else
   "Blank tab"; the selected one with `border-border-xheavy`), the picture with "host · temporary copy until 14:47" (the time from
@@ -2421,7 +2419,7 @@ One commit on branch `lor-598-answer-from-head` . Tenant-only files; no upstream
   never in state), `GateAsk` a gate's. The chat's browser card shows the password cards while its browser works; the
   browser and tasks panels mount `AskStack` too (`?browser=<profile>&ask=<gate>`, `?ask=<gate>`).
 - **The service worker (`sw/tenant-push.js`)** opens or focuses a window of its own scope on the push's `path` and refuses
-  any other target (`tenantPushWorker.spec.ts`). Design: `docs/design/brief-question-cards.md`. With the app already open
+  any other target (`tenantPushWorker.spec.ts`). Design: the 2026-10-20 rows of `docs/design/DECISIONS.md`. With the app already open
   (LOR-749) the tap does not trust one step of getting there: it raises the window without letting that gate the rest, asks
   the page to open the path itself (`LC_OPEN_PATH`, answered `LC_OPEN_PATH_ACK`; `hooks/useNotificationOpen.ts`, mounted in
   `Root.tsx`: the router when the page is already on that chat, so `RightPanelHost` reads `?browser=&control=1` with no
@@ -2640,7 +2638,7 @@ the routes answer 404 without it.
   hour, compared in constant time. It sits in the path, not the query, so the artifact's relative links
   (`style.css`, `img/a.png`) resolve under it. Every refusal (bad, expired or foreign ticket, a missing file, an
   unconfigured deployment) is the same bare 404.
-- **One standard frame (LOR-758, `docs/design/brief-artifact-frame.md`).** `/view/<ticket>/` answers a small shell document, not the
+- **One standard frame (LOR-758).** `/view/<ticket>/` answers a small shell document, not the
   page: a sheet (a hairline box with a 12px radius, the head's `presentation` ground and `surface-primary` sheet in light and dark, the
   width cap and side insets of `PAGE_FRAME`, 20px above and 16px inside on a phone, 24px each from 768px) whose one child is the
   artifact's `index.html` in a nested iframe with the same `sandbox`. The head's viewer frames the shell (`?theme=light|dark` from the
@@ -2789,7 +2787,7 @@ cannot import; `packages/core/face.test.mjs` fails when the two differ. The expr
 ## Quick prompts: suggested first messages under the greeting (2026-11-01, LOR-762)
 
 All `TENANT-ONLY`, on only with `features.quickPrompts` (`docs/tenants.md`, "`features.quickPrompts` and the `quickPrompts` block"); the design is
-`docs/design/brief-quick-prompts.md` and its rows of 2026-11-01 and 2026-11-30 (LOR-973) in `docs/design/DECISIONS.md`. The tenant file renders one variable,
+its rows of 2026-11-01 and 2026-11-30 (LOR-973) in `docs/design/DECISIONS.md`. The tenant file renders one variable,
 `TENANT_QUICK_PROMPTS` (`{ max, model, fallback }`); without it the route answers 404, `/api/config` says `quickPromptsEnabled: false`, no job is armed and the
 screen draws nothing.
 
@@ -2851,8 +2849,7 @@ on the owner's real pairs, the follow-up that moved on, the tenant fallback, the
 
 ## The Settings area (LOR-636)
 
-`/settings`, an entry in the left rail, drawn from the host's Settings service (`docs/servers/settings.md`,
-`docs/design/brief-settings-area.md`). The head adds no logic about who may do what:
+`/settings`, an entry in the left rail, drawn from the host's Settings service (`docs/servers/settings.md`). The head adds no logic about who may do what:
 
 - `api/server/routes/tenantSettings.js` is a proxy at `/api/tenant/settings`, behind `requireJwtAuth`, 404 unless
   `TENANT_SETTINGS_URL` and `TENANT_SETTINGS_API_KEY` are set (read per request). It forwards only the service's own routes,

@@ -19,7 +19,7 @@
 // by this issue's own screenshot verification) - the real target is both properties.
 //
 // A tenant without `brand.theme` (a personal-shape tenant: "the primary stays neutral, the client hues remain
-// the only colour signal", `docs/design/brief.md`) writes `patch-css.json` as bare `null`
+// the only colour signal") writes `patch-css.json` as bare `null`
 // (`packages/core/brand/render-brand.mjs`), and this script is a no-op: the fork's own teal
 // ships untouched, so a tenant swap never needs a fork commit either way.
 //

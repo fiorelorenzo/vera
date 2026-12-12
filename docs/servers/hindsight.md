@@ -67,7 +67,7 @@ puts it back if that update is undone; a later `assistant rollback` across it is
 How it was proved: a `pg_dump -Fc` of the live database (read-only, `docker exec assistant-hindsight`), restored into a throwaway container of the old image on a volume of its own, then the new image started on that volume with a
 memory model that cannot be reached (a dead address and a placeholder key, so no plan or key was spent), the counts taken in the old and the new, and the gate's and the head's calls made against both (list, stats, tags, operations,
 mental models, config, a recall, an invalidate and its revert, a bank and its Memory Defense, an MCP session), then every throwaway container and volume removed. On the 2026-11-18 copy the counts were the same before and after
-(`lorenzo`: 5,063 `experience`, 18,280 `observation`, 18,398 `world`; 664 documents, 3,648 chunks, 12,780 entities, 1,459,164 links, 12 mental models, 1,423 operations). The one thing that could not be proved without a plan's
+(`luca`: 5,063 `experience`, 18,280 `observation`, 18,398 `world`; 664 documents, 3,648 chunks, 12,780 entities, 1,459,164 links, 12 mental models, 1,423 operations). The one thing that could not be proved without a plan's
 spend is the extraction against the real proxy; a stand-in that answers in the Anthropic shape stored a retained fact and a recall returned it. A fresh volume with `HINDSIGHT_ENABLE_CP=true` (what `memory.loopbackPorts` turns on)
 was healthy in 42 s with the control plane answering on 9999 (1.7 GB in use of the 3 GB the service may hold).
 

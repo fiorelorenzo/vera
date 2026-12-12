@@ -44,7 +44,7 @@ const profile = (over: Partial<BrowserProfile> = {}): BrowserProfile => ({
   mountLabel: null,
   removable: false,
   accounts: [
-    { label: 'Google (lorenzo@example.com)', host: 'google.com', source: 'detected' },
+    { label: 'Google (luca@example.com)', host: 'google.com', source: 'detected' },
     { label: 'AWS', host: 'aws.amazon.com' },
     { label: 'Linear', host: null },
   ],

@@ -399,7 +399,7 @@ shows; it cannot decide who opens a TCP connection to a port). What the containe
   were open until the second part of LOR-777).
 - **A worker cannot open the connection.** The front is published on `127.0.0.1:<port>` of the host by the egress sidecar, and a worker runs on the agents' internal network (`assistant-agent-runs`, whose only way out is its run's egress proxy; the route-out bridge is `assistant-agents`,
   172.30.5.0/24), a bridge of its own: not the host's loopback, and not the default bridge the sidecars sit on (Docker keeps bridge networks apart).
-- **Proved, 2026-11-01** (`deploy/install/browser-isolation-proof.sh`, `docs/design/browser-isolation-proof-2026-11-01.md`): two people's browsers started by this harness in a throwaway
+- **Proved, 2026-11-01** (`deploy/install/browser-isolation-proof.sh`): two people's browsers started by this harness in a throwaway
   Docker-in-Docker, memory off, the second person's screen held open by a handoff, and three workers of the first person, made with a worker's confinement, on the agents' network, on
   the default bridge and on the host's network, given the second person's port, the first person's own bearer and the master secret. The first could not connect to anything; the other two
   got a 404 for `/json/new`, `/json/close` and the CDP socket and a 401 for every call to `/mcp`, `/cdp`, `/screen` and `/websockify`; no page was opened in the second person's browser

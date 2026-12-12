@@ -16,7 +16,7 @@ nothing reaches it without a person saying yes.
 ## Goals
 
 1. **One archive per person.** Each person of an installation has exactly one private archive. The owner's is
-   the existing bank `lorenzo` (the memory server's `identity`), anyone else's is `<identity>-<user key>`
+   the existing bank `luca` (the memory server's `identity`), anyone else's is `<identity>-<user key>`
    (`packages/core/memory-bank.mjs`, unchanged).
 2. **Every agent working for a person reads all of that person's archive**: the chat voice, every client voice
    (Seaview, Vortex and the others, which today have no memory), and every coding agent, whether dispatched by
@@ -98,7 +98,7 @@ them could read another's archive. So (*my call*, needed for goal 1 to hold with
   runs with nobody in front of an approval card, and omp's backend holds one bank). A fact it thinks the group
   should know goes in its final message, and the chat voice proposes it with the card when the person reads it.
 - **Started on the box by hand** (omp, the owner's own sessions): omp's Hindsight backend points at the same
-  bank `lorenzo` (`hindsight.bankId: lorenzo`). This is the owner's harness configuration, outside the product;
+  bank `luca` (`hindsight.bankId: luca`). This is the owner's harness configuration, outside the product;
   see the open question below on its scoping mode. The same-uid limit stays as everywhere on this box: a
   process running as the owner's user can read the real key.
 - **Tags from the repo**: a coding agent's memories carry `project:<repo>` (omp already does this in
@@ -123,7 +123,7 @@ them could read another's archive. So (*my call*, needed for goal 1 to hold with
 
 ## The memory page
 
-The existing read-only page (`/memory`, LOR-575, `brief-memory-browser.md`) gains the group archive and the
+The existing read-only page (`/memory`, LOR-575) gains the group archive and the
 tags. *My call, to confirm on a render before it ships:* two tabs, "Mia" and "Del gruppo", each the same list of
 cards as today, plus a row of tag chips (client, project, role) to filter. A card from the group archive says
 so in its provenance line. The page stays read-only; deleting or moving a memory stays a chat action. This is
@@ -135,21 +135,21 @@ markup (`ui-brief-first`).
 What exists (measured 2026-10-27, `memory_units` per bank): `seaview-gruppo-seaview` 7,955,
 `harbor-group` 5,981, `omp-brainstorm` 5,515, `omp-assistant` 4,108, `omp-sazio` 2,800,
 `omp-initech-automation` 2,021, `omp-pitchbox` 1,570, `omp-harbor` 739, `omp-mastro` 146,
-`omp-harbor-old` 105, `omp-crmapp` 87, `lorenzo` 37, and nine empty `omp-*` banks. About 31,000 memories, all
+`omp-harbor-old` 105, `omp-crmapp` 87, `luca` 37, and nine empty `omp-*` banks. About 31,000 memories, all
 of them the owner's own work.
 
 Tag mapping, confirmed by the owner on 2026-10-27 (Initech is a client; Harbor is a client that was renamed
 and its old name no longer exists, so every bank of either name becomes Harbor; the personal projects share the one
 archive, told apart by their `project:` tag):
 
-| Old bank | Tags added in `lorenzo` |
+| Old bank | Tags added in `luca` |
 |---|---|
 | `seaview-gruppo-seaview` | `client:seaview`, `project:seaview` |
 | `harbor-group` | `client:harbor` (keeps its existing `project:harbor`) |
 | `omp-harbor-old`, `omp-harbor` | `client:harbor`, `project:harbor` |
 | `omp-initech-automation` | `client:initech`, `project:initech-automation` |
 | `omp-assistant`, `omp-brainstorm`, `omp-sazio`, `omp-pitchbox`, `omp-mastro`, `omp-crmapp` | `project:<name>` |
-| `lorenzo` | unchanged, `cliente:seaview` becomes `client:seaview` |
+| `luca` | unchanged, `cliente:seaview` becomes `client:seaview` |
 | the nine empty `omp-*` banks | none, deleted with the others |
 
 Every migrated memory keeps a `project:` tag because an omp session started by hand in `per-project-tagged`
@@ -166,13 +166,13 @@ How:
    `latest`), since the script is written against that schema. Stop every writer (the memory mounts' services,
    omp sessions' auto-retain) for the duration.
 2. Dump Hindsight's Postgres (`pg_dump` of the bundled instance) and restore it into a throwaway instance.
-3. On the copy, copy each old bank's rows into `lorenzo` (memory units, documents, chunks, entities, links,
+3. On the copy, copy each old bank's rows into `luca` (memory units, documents, chunks, entities, links,
    observations), adding the tags above. Hindsight has no bank-to-bank copy and its `/export`/`/import` skip
    memories, and `POST /memories` re-extracts (lossy), so this is SQL on the schema; entities with the same
    name in two banks are merged, and every foreign key (`memory_links`, `source_memory_ids`, `chunk_id`,
    `document_id`) is remapped. The old banks stay intact.
 4. Verify on the copy: row counts per table equal the sum of the sources; every link resolves; ten recalls
-   chosen beforehand (two per big bank) return the same top results from `lorenzo` with the tag filter as
+   chosen beforehand (two per big bank) return the same top results from `luca` with the tag filter as
    from the old bank; Hindsight starts and its consolidation runs without errors.
 5. Apply the same script to the live instance, switch the mounts and omp's `bankId`, run the same recalls.
 6. The old banks stay, unmounted, until the owner confirms; then they are deleted.
@@ -191,7 +191,7 @@ with a yes". The always-on file changes through `bin/agent-rule-apply.sh`, the s
 
 omp's Hindsight backend has three modes: `global` reads everything but writes untagged, `per-project-tagged`
 writes `project:<repo>` but recalls only that project's memories plus untagged ones, and `per-project` is
-today's bank per repo. **omp sessions started by hand use `per-project-tagged` with `hindsight.bankId: lorenzo`**
+today's bank per repo. **omp sessions started by hand use `per-project-tagged` with `hindsight.bankId: luca`**
 (the owner's choice). A dispatched worker's staged config uses `global` on its person's bank instead, and the
 run-bound endpoint adds the `project:<repo>` tag to its writes, so a worker both reads everything and tags what
 it writes.

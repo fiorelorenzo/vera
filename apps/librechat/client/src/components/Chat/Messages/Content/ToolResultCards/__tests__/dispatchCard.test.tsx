@@ -46,7 +46,7 @@ describe('the dispatch tools have a card', () => {
   });
 
   it('keeps the cards that existed', () => {
-    expect(hasToolResultCard('list_issues_mcp_linear-fiorelorenzo')).toBe(true);
+    expect(hasToolResultCard('list_issues_mcp_linear-example')).toBe(true);
     expect(hasToolResultCard('web_search')).toBe(false);
   });
 

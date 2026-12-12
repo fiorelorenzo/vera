@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { accountLabel, accountsOf } from "./browser-accounts.mjs";
 
 test("a service with an email shows the email; a service with any other detail shows its name alone", () => {
-  assert.equal(accountLabel("google:lorenzo@example.com"), "Google (lorenzo@example.com)");
+  assert.equal(accountLabel("google:luca@example.com"), "Google (luca@example.com)");
   assert.equal(accountLabel("aws"), "AWS");
   assert.equal(accountLabel("linear:acme"), "Linear", "a handle is not an account in words");
   assert.equal(accountLabel("slack:T04D28ARU81"), "Slack", "a workspace id is a number to the person");

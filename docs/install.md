@@ -249,7 +249,7 @@ On the new machine run `install.sh --id <the tenant's id> ...`, then `install.sh
 puts everything in place and does **not** start the installation, since that tenant is not a compose one; make it one (`deploy.profile: compose`), run `install.sh` again to make the
 credentials the compose services need (it keeps every credential that exists, derives each browser voice's bearer from the install's master secret, and leaves a marker, reported, for a token it cannot make, such as a vendor's), then `assistant up`. When the tenant the copy carries is already a compose one (the cutover's: its file is taken from the tenants root named when the copy was made), restore does that part itself: before it renders it makes the credentials the tenant names that the copy does not have (a browser voice's bearer from the install's master secret, a generated key, a marker for a vendor's token), keeps every one the copy has, and starts the installation. A volume of the devbox's other projects is read from its own name; `--hindsight-volume`, `--openwa-volume` and `--telegram-volume` name a copy of it instead (a live volume is copied first with `docker run --rm -v <volume>:/src:ro -v <copy>:/dst alpine cp -a /src/. /dst/`, so nothing is stopped). The credentials the installer made that the copy does not have are kept.
 
-Proofs and limits: `docs/design/backup-proof-2026-11-01.md`.
+
 
 ## Updating, rolling back and the version (LOR-779)
 
@@ -365,7 +365,7 @@ heartbeat; one with no heartbeat for three minutes is a dead updater and is show
 `deploy/install/update-proof.sh --head-image <base image>` (takes the box's one Docker-in-Docker lock) builds three releases of this checkout, publishes them to a registry started inside the dind, installs the first with
 `install.sh --release`, and runs: `version --check`; an update of the second started from the Settings service as the head calls it, with a request loop, a slow streamed chat answer and a running stub agent in flight;
 an update to a third release whose `routine-notify` never stays up (its check fails and it is taken out by itself); and `rollback`. It fails when a request of the loop fails, when the stream was not in flight at the moment the door moved,
-when the agent's assignment does not end finished, when a container does not run the release it should, or when the conversation made before is not as it was (`docs/design/update-proof-2026-11-01.md`).
+when the agent's assignment does not end finished, when a container does not run the release it should, or when the conversation made before is not as it was.
 
 ## Pins and their manual bumps (LOR-1128)
 
@@ -779,7 +779,7 @@ What the owner is told, and when:
 The push is `pushToEveryDevice` of `packages/dispatch-mcp/librechat-say.mjs`, the one the budget guard's alerts use: every device of the owner, signed with the push key the other pushers mount. It opens `/settings?area=features`. It does not
 go through the chat: the head is one of the things that may be down. The service mounts the push directory and key, the tenant, a copy of the keys of the servers it calls, the guard's socket and `<state>/self-monitor/`, where it leaves
 `state.json` (the counters and the last result of every check). The Settings service reads that file for the panel at the top of the Features area (`GET /v1/health`, `docs/servers/settings.md`). The tenant loader refuses
-`features.selfMonitor` off the compose profile: the check asks the compose project what runs. Stopping one service of a Docker-in-Docker install pushed the owner within two minutes and starting it again pushed the recovery: `docs/design/self-monitor-proof-2026-11-01.md`.
+`features.selfMonitor` off the compose profile: the check asks the compose project what runs. Stopping one service of a Docker-in-Docker install pushed the owner within two minutes and starting it again pushed the recovery.
 
 ## Operating it
 
@@ -817,9 +817,9 @@ deploy/install/isolation-proof.sh [--head-image <ref>] [--features minimal|stand
 The head's base image defaults to the one `deploy/fork/base-image.mjs` names for this source tree (the `base` job builds it). The script takes the box's one Docker-in-Docker lock
 (`~/.cache/tmp/dind.lock`, `ISOLATION_LOCK_FILE`) for its whole run, so a second proof queues instead of sharing the machine's memory with it.
 
-`deploy/install/github-proof.sh [--head-image <ref>] [--log <file>]` is the proof of the GitHub app (LOR-813): in the same kind of host, with a stand-in for a GitHub Enterprise server and a stub coding agent, it shows the app made through the manifest flow and installed, two people connecting their own GitHub (a state of another person's flow completing nothing), a person allowed on one repository and refused on another, the clone with a token of the app, a run's token narrowed to one repository and renewed after it ran out, a push and `gh` after that, the pull request opened as the person, and no secret or token anywhere it should not be (`docs/design/github-proof-2026-11-03.md`; the first proof, of the token connection of LOR-781, is `docs/design/github-proof-2026-11-01.md`). It takes the same lock.
+`deploy/install/github-proof.sh [--head-image <ref>] [--log <file>]` is the proof of the GitHub app (LOR-813): in the same kind of host, with a stand-in for a GitHub Enterprise server and a stub coding agent, it shows the app made through the manifest flow and installed, two people connecting their own GitHub (a state of another person's flow completing nothing), a person allowed on one repository and refused on another, the clone with a token of the app, a run's token narrowed to one repository and renewed after it ran out, a push and `gh` after that, the pull request opened as the person, and no secret or token anywhere it should not be; the first proof, of the token connection of LOR-781, is. It takes the same lock.
 
-`deploy/install/sync-proof.sh [--head-image <ref>] [--runs <n>] [--keep] [--log <file>]` is the proof of the agent sync (LOR-799): in the same kind of host, memory off, a hosted Google account is added and `install.sh` run three times in five minutes, then once with the account's container stopped while the head starts, then five `assistant apply --class sync --roles` in a row. Each exits 0, the head is not restarted for a container that had to be waited for, and the sync signs in once and reuses the session after (`docs/design/sync-proof-2026-11-02.md`). It takes the same lock.
+`deploy/install/sync-proof.sh [--head-image <ref>] [--runs <n>] [--keep] [--log <file>]` is the proof of the agent sync (LOR-799): in the same kind of host, memory off, a hosted Google account is added and `install.sh` run three times in five minutes, then once with the account's container stopped while the head starts, then five `assistant apply --class sync --roles` in a row. Each exits 0, the head is not restarted for a container that had to be waited for, and the sync signs in once and reuses the session after. It takes the same lock.
 
 **The host.** `docker:dind`, pinned by tag and digest (`packages/install/isolation-image.mjs`) and pulled only when this machine does not already hold that digest, on a network of its own (a random `192.168.x.0/24`), public resolvers only, IPv6 off, started with `--privileged` and one anonymous volume (`/var/lib/docker`):
 the script reads the container's mounts back and fails on any bind. Its network namespace carries the egress policy (`packages/install/isolation-egress.mjs`), which every container of
@@ -853,7 +853,7 @@ must be refused and show in the log), that a container on a bridge cannot reach 
 and Hindsight's first start are most of it) and under 1 for the steps. A cold runner pays the pulls of Hindsight and the build of the images on top.
 
 What it does not prove: a real model, a real coding agent or a real Google, WhatsApp or Telegram account (the proof is of the install, not of the services' upstreams), the `acme` and `tunnel` ingress
-(`--ingress none`: there is no name for a certificate authority to find), and arm64. The hosted servers are measured in `docs/design/install-proof-2026-11-01.md`.
+(`--ingress none`: there is no name for a certificate authority to find), and arm64.
 
 ## Known limits
 

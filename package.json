@@ -4,7 +4,7 @@
   "version": "0.5.0",
   "description": "One assistant platform, many tenants: a LibreChat head, voices per identity with structural tool isolation, memory, and delegation to coding agents behind a harness adapter.",
   "license": "AGPL-3.0-only",
-  "repository": "github:fiorelorenzo/assistant",
+  "repository": "github:fiorelorenzo/vera",
   "engines": {
     "node": ">=24",
     "pnpm": ">=9"
