@@ -101,7 +101,35 @@ const {
   getSkillToolDeps,
   withDeploymentSkillIds,
   getSkillManagementFileSaver,
+  buildAgentToolContext,
 } = require('./skillDeps');
+
+describe('skillDeps buildAgentToolContext', () => {
+  /** The chat voice as stored: on the custom endpoint `claude`, which declares `provider: anthropic`. */
+  const storedAgent = {
+    id: 'agent_vera',
+    provider: 'claude',
+    model: 'claude-opus-5-5',
+    tools: ['take_screenshot_mcp_browser'],
+  };
+
+  it('creates the run tools for the provider the run settled, not the endpoint name', () => {
+    const context = buildAgentToolContext({
+      agent: storedAgent,
+      config: { id: 'agent_vera', provider: 'anthropic' },
+    });
+
+    expect(context.agent.provider).toBe('anthropic');
+    expect(context.agent).toMatchObject({ id: 'agent_vera', tools: storedAgent.tools });
+    expect(storedAgent.provider).toBe('claude');
+  });
+
+  it('keeps the stored provider when the run settled none', () => {
+    const context = buildAgentToolContext({ agent: storedAgent, config: {} });
+
+    expect(context.agent.provider).toBe('claude');
+  });
+});
 
 describe('skillDeps withDeploymentSkillIds', () => {
   const ACCESS = {

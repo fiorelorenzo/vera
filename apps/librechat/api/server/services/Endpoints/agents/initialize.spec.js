@@ -3974,6 +3974,38 @@ describe('initializeClient — subagent loading', () => {
     expect(arg.actionsEnabled).toBe(true);
   });
 
+  it('executes a custom endpoint voice tools for the provider the run settled', async () => {
+    /** The live chat voice: stored on the custom endpoint `claude` (`provider: anthropic`), so
+     *  the tool instance MCP shapes a screenshot by must be created for `anthropic`; the name
+     *  `claude` is a provider no result shaping knows, and it hands the image over as base64 text. */
+    const endpointOption = {
+      agent: Promise.resolve({
+        id: PRIMARY_ID,
+        name: 'Vera',
+        provider: 'claude',
+        model: 'claude-opus-5-5',
+        tools: ['take_screenshot_mcp_browser'],
+      }),
+      model_parameters: { model: 'claude-opus-5-5' },
+      endpoint: 'agents',
+    };
+    mockInitializeAgent.mockResolvedValue({
+      ...makePrimaryConfig({}),
+      provider: 'anthropic',
+    });
+
+    await initializeClient({
+      req: makeSubagentReq(),
+      res: {},
+      signal: new AbortController().signal,
+      endpointOption,
+    });
+    await capturedToolExecuteOptions.loadTools(['take_screenshot_mcp_browser'], PRIMARY_ID);
+
+    expect(mockLoadToolsForExecution).toHaveBeenCalledTimes(1);
+    expect(mockLoadToolsForExecution.mock.calls[0][0].agent.provider).toBe('anthropic');
+  });
+
   it('threads run-scoped MCP tool definitions into ON_TOOL_EXECUTE loading', async () => {
     /** Regression guard for the request-scoped MCP/PTC handoff: the
      *  `mcpAvailableTools` discovered at run start must survive
