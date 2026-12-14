@@ -10,7 +10,7 @@
 #             settings, the installer CLI) plus the tools they shell out to: git, flock, curl, the
 #             docker CLI and its compose v2 and buildx plugins. No coding agent.
 #   worker    services plus omp, the one coding agent a dispatched run starts (over its RPC protocol), and the
-#             tools those runs use: gh, ripgrep, ssh, pnpm.
+#             tools those runs use: gh, ripgrep, ssh, pnpm, python3 (the kit's pr_lint).
 #
 # What is pinned, and why each pin is the kind it is:
 #   - the base image by digest (the index digest deploy/browser-container/Dockerfile pins too, node 24
@@ -135,7 +135,7 @@ ARG GH_SHA256_ARM64=7862c86c72f43df3a2d93ddde6f473285b4e2af61b494849846827e513ef
 
 USER root
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends openssh-client ripgrep \
+    && apt-get install -y --no-install-recommends openssh-client python3 ripgrep \
     && rm -rf /var/lib/apt/lists/*
 
 # gh from the release tarball (the apt repository serves only the newest build, which no digest can pin), installed under /usr/lib/vera: the `gh` on PATH is the wrapper below.
