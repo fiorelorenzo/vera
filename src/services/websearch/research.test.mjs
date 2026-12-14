@@ -1,7 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BlockedTargetError } from "./url-guard.mjs";
-import { DEFAULT_LIMITS, dropUnknownCitations, limitsOf, runResearch } from "./research.mjs";
+import { DEFAULT_LIMITS, STEP_OUTPUT_TOKENS, dropUnknownCitations, limitsOf, runResearch, salvageFindings } from "./research.mjs";
+
+/** An answer the model began and the output limit cut: `text` is all that arrived, `stop_reason` says max_tokens. */
+const cut = (text) => ({ cut: text });
 
 /** Which step a request is, from the shape its first message asks for. */
 const stepOf = (request) => {
@@ -22,11 +25,12 @@ function fakeModel(script, { usage = { inputTokens: 100, outputTokens: 50 }, onC
     const name = stepOf(request);
     const user = request.messages[0].content;
     const n = (counts[name] = (counts[name] ?? -1) + 1);
-    calls.push({ name, user, system: request.system, timeoutMs: request.timeoutMs, messages: request.messages });
+    calls.push({ name, user, system: request.system, timeoutMs: request.timeoutMs, messages: request.messages, maxTokens: request.maxTokens });
     onCall?.(name, n);
     const entry = script[name];
     const answer = typeof entry === "function" ? entry(n, user) : entry?.[Math.min(n, entry.length - 1)];
     if (answer instanceof Error) throw answer;
+    if (answer?.cut !== undefined) return { content: [{ type: "text", text: answer.cut }], stopReason: "max_tokens", usage };
     const text = typeof answer === "string" ? answer : name === "deliver_report" ? answer.markdown : JSON.stringify(answer);
     return { content: [{ type: "text", text }], stopReason: "end_turn", usage };
   };
@@ -307,22 +311,23 @@ test("the first balanced object is found anywhere in the text; an answer with no
   assert.equal(again.tokens, 150 * 4 + 20, "four model calls, the retry included, and the search");
 });
 
-test("a shape the step does not have is refused by code: the wrong type, an array, a missing key; the second bad answer is the step's failure", async () => {
+test("a shape the step does not have is refused by code: the wrong type, an array, a missing key; a page whose findings stay unusable is left without them, not the end of the run", async () => {
   const bad = [{ queries: "a", enough: false }, { queries: ["a"] }, { queries: ["a"], enough: "no" }];
   for (const answer of bad) {
     await assert.rejects(runResearch({ question: "q", complete: fakeModel({ plan_round: [answer] }), search: fakeSearch({}), readPage: fakeReader({}) }), /the model's answer for the plan of a round was not usable/, JSON.stringify(answer));
   }
-  // A digest that cannot be parsed twice after the pages were read ends the round with what exists: a partial report that says a step failed.
+  // A digest the model cannot make usable for a page, twice, does not end the run: the page is left without findings, the footer says so, and the report is still written.
   const model = fakeModel({
-    plan_round: [{ queries: ["a"], enough: false }],
+    plan_round: [{ queries: ["a"], enough: false }, { queries: [], enough: true }],
     record_findings: [{ findings: [{ source: "1", point: "x" }], gaps: [] }],
     deliver_report: [{ markdown: "Only what the search said." }],
   });
   const out = await runResearch({ question: "q", complete: model, search: fakeSearch({ a: { answer: "Search says A.", sources: [src(1)] } }), readPage: fakeReader(PAGES) });
   assert.equal(model.of("record_findings").length, 2);
-  assert.equal(out.partial, true);
-  assert.equal(out.stop, "error");
-  assert.match(out.markdown, /a step failed: the model's answer for the findings was not usable/);
+  assert.equal(out.partial, false);
+  assert.equal(out.stop, "complete");
+  assert.match(out.markdown, /^Only what the search said\./);
+  assert.match(out.markdown, /The findings of 1 page could not be recorded\./);
   assert.equal(out.sources.length, 1, "the page that was read is still listed");
 });
 
@@ -335,6 +340,102 @@ test("no call of the run carries tools or a forced tool choice", async () => {
   const out = await runResearch({ question: "q", limits: { rounds: 1 }, complete: model, search: fakeSearch({ a: { sources: [src(1)] } }), readPage: fakeReader(PAGES) });
   assert.equal(out.partial, false, "the model double answers any request with tools or toolChoice with the plan's 400");
   assert.equal(model.calls.length, 3);
+});
+
+const FOUR = [1, 2, 3, 4].map((n) => src(n));
+const TWO_ROUNDS = [{ queries: ["a"], enough: false }, { queries: ["b"], enough: false }, { queries: [], enough: true }];
+const searchTwo = () => fakeSearch({ a: { answer: "A.", sources: FOUR }, b: { answer: "B.", sources: [src(7)] } });
+const reportOf = [{ markdown: "Done [1] [3] [5]." }];
+
+test("a findings answer cut at the output limit keeps the findings it had written whole, the pages it did not reach are asked again, and the run goes on to its next round", async () => {
+  const model = fakeModel({
+    plan_round: TWO_ROUNDS,
+    record_findings: [
+      cut('{"findings": [{"source": 1, "point": "Page 1 says 10."}, {"source": 2, "point": "Page 2 says 20."}, {"source": 3, "poi'),
+      { findings: [{ source: 3, point: "Page 3 says 30." }, { source: 4, point: "Page 4 says 40." }], gaps: ["the price"] },
+      { findings: [{ source: 5, point: "Page 7 says 70." }], gaps: [] },
+    ],
+    deliver_report: reportOf,
+  });
+  const out = await runResearch({ question: "q", complete: model, search: searchTwo(), readPage: fakeReader(PAGES) });
+  assert.equal(out.rounds, 2, "the cut answer did not end the run: the second round ran");
+  assert.equal(out.partial, false);
+  assert.equal(out.stop, "complete");
+  const asks = model.of("record_findings");
+  assert.equal(asks.length, 3);
+  assert.match(asks[1].user, /<page n="3"/);
+  assert.match(asks[1].user, /<page n="4"/);
+  assert.doesNotMatch(asks[1].user, /<page n="1"|<page n="2"/, "only the pages the cut answer did not reach");
+  assert.match(model.of("plan_round")[1].user, /Page 1 says 10\.[\s\S]*Page 4 says 40\./, "round 2 plans from every finding, the salvaged ones too");
+  assert.match(out.markdown, /^Done \[1\] \[3\] \[5\]\./);
+  assert.match(out.markdown, /## Sources\n1\. Page 1 - .*\n2\. Page 2 - .*\n3\. Page 3 - .*\n4\. Page 4 - .*\n5\. Page 7 - /);
+});
+
+test("an answer cut before any finding closed splits the round's pages: each half is asked alone, and the rest of the run is not affected", async () => {
+  const model = fakeModel({
+    plan_round: TWO_ROUNDS,
+    record_findings: [
+      cut('{"findings": [{"source": 1, "point": "Page 1 says 1'),
+      { findings: [{ source: 1, point: "Page 1 says 10." }, { source: 2, point: "Page 2 says 20." }], gaps: [] },
+      { findings: [{ source: 3, point: "Page 3 says 30." }, { source: 4, point: "Page 4 says 40." }], gaps: ["the price"] },
+      { findings: [{ source: 5, point: "Page 7 says 70." }], gaps: [] },
+    ],
+    deliver_report: reportOf,
+  });
+  const out = await runResearch({ question: "q", complete: model, search: searchTwo(), readPage: fakeReader(PAGES) });
+  const asks = model.of("record_findings");
+  assert.equal(asks.length, 4, "the cut answer for four pages was not asked again as it was: two halves, then round 2");
+  assert.deepEqual([asks[1].user.match(/<page n="\d+"/g).length, asks[2].user.match(/<page n="\d+"/g).length], [2, 2]);
+  assert.equal(out.rounds, 2);
+  assert.equal(out.partial, false);
+  assert.match(out.markdown, /Page 1 says 10\.|Done/);
+});
+
+test("a single page the model cannot summarise within its budget is left without findings, said in the footer, and the run goes on", async () => {
+  const model = fakeModel({
+    plan_round: [{ queries: ["a"], enough: false }, { queries: [], enough: true }],
+    record_findings: [cut('{"findings": [{"source": 1, "point": "A very long poi')],
+    deliver_report: [{ markdown: "From the search only." }],
+  });
+  const out = await runResearch({ question: "q", complete: model, search: fakeSearch({ a: { answer: "A.", sources: [src(1)] } }), readPage: fakeReader(PAGES) });
+  assert.equal(model.of("record_findings").length, 2, "a lone page is asked once more, much shorter");
+  assert.match(model.of("record_findings")[1].messages[2].content, /cut at the model's output limit.*much shorter/s);
+  assert.equal(model.of("plan_round").length, 2, "the run went on to plan its second round and then wrote its report");
+  assert.equal(out.stop, "complete");
+  assert.match(out.markdown, /^From the search only\./);
+  assert.match(out.markdown, /The findings of 1 page could not be recorded\./);
+});
+
+test("a report cut at the output limit is kept as far as it goes, marked as cut and partial", async () => {
+  const model = fakeModel({
+    plan_round: [{ queries: ["a"], enough: false }],
+    record_findings: [{ findings: [{ source: 1, point: "ten" }], gaps: [] }],
+    deliver_report: [cut("Ten [1]. And then the rep")],
+  });
+  const out = await runResearch({ question: "q", limits: { rounds: 1 }, complete: model, search: fakeSearch({ a: { sources: [src(1)] } }), readPage: fakeReader(PAGES) });
+  assert.equal(out.partial, true);
+  assert.match(out.markdown, /^Ten \[1\]\. And then the rep\n\n\(The report was cut at the model's output limit\.\)/);
+  assert.equal(model.of("deliver_report").length, 1, "no second try of a report that long");
+});
+
+test("every step is given an explicit output budget, the findings the most after the report, and asks for compact findings", async () => {
+  const model = fakeModel({
+    plan_round: [{ queries: ["a"], enough: false }],
+    choose_pages: [{ candidates: [1] }],
+    record_findings: [{ findings: [{ source: 1, point: "ten" }], gaps: [] }],
+    deliver_report: [{ markdown: "Ten [1]." }],
+  });
+  await runResearch({ question: "q", limits: { rounds: 1 }, complete: model, search: fakeSearch({ a: { sources: [1, 2, 3, 4, 5].map((n) => src(n)) } }), readPage: fakeReader(PAGES) });
+  assert.deepEqual(Object.fromEntries(model.calls.map((c) => [c.name, c.maxTokens])), { plan_round: STEP_OUTPUT_TOKENS.plan, choose_pages: STEP_OUTPUT_TOKENS.choose, record_findings: STEP_OUTPUT_TOKENS.findings, deliver_report: STEP_OUTPUT_TOKENS.report });
+  assert.ok(STEP_OUTPUT_TOKENS.findings >= 6_000 && STEP_OUTPUT_TOKENS.report > STEP_OUTPUT_TOKENS.findings);
+  assert.match(model.of("record_findings")[0].user, /at most 6 findings per page.*under 40 words/s);
+});
+
+test("salvageFindings reads the whole objects of a cut findings array, in order, and stops at the first that is not whole", () => {
+  assert.deepEqual(salvageFindings('{"findings": [{"source": 1, "point": "a } b"}, {"source": 2, "point": "c"}, {"source": 3, "po'), { findings: [{ source: 1, point: "a } b" }, { source: 2, point: "c" }], gaps: [] });
+  assert.equal(salvageFindings('{"findings": [{"source": 1, "po'), null);
+  assert.equal(salvageFindings("no json"), null);
+  assert.equal(salvageFindings('{"findings": [{"source": "x", "point": "a"}, {"source": 2, "point": "b"}]}'), null, "a first item of the wrong shape stops it");
 });
 
 test("citations to a source that does not exist are removed; a year in brackets and a valid list stay", () => {
