@@ -34,7 +34,7 @@ github.com/<repo> (private)  the head (LibreChat): catalog, `skill` tool, `read_
   copy, no import step. The fork hot-reloads those directories
   (`DEPLOYMENT_SKILLS_WATCH_INTERVAL_MS`, `docs/head/skills.md`); writing the file is deploying it.
 - **No token is spent on GitHub for this.** The head never talks to GitHub; only the service
-  pushes, through the installation's GitHub App ("Running it").
+  pushes, with the tenant's own token or the installation's GitHub App ("Running it").
 
 ## Scope: who may see a skill
 
@@ -383,14 +383,36 @@ dirty and a restart keeps it.
 - **Service**: the `skills` compose service, MCP on
   `127.0.0.1:8323`, bearer token `SKILLS_API_KEY` from `skills.token` (created on first start,
   0600). `GET /status` on the same token feeds `doctor`.
-- **The push is the GitHub App's**. The service has no git credentials of its own: before each git call that talks to the
-  remote (clone, `ls-remote`, push, pull) it asks the Settings service for an installation token narrowed to the tenant's `skills.repo`
-  with `contents` write (`POST /v1/github/skills-token`, `docs/servers/settings.md`), with its own `SKILLS_API_KEY` as the bearer: the one route that key opens, and no Settings key or signed identity is involved, renewed ten minutes before it expires. The token
-  goes to that one git process through its environment and a credential helper on its command line: never into a file, an argument,
-  a log or git's config. It needs `features.settings` and the
-  app installed on the skills repository; without Settings, or with `VERA_SKILLS_REMOTE` set, the box's own git credentials
-  are used as before. When the token cannot be made, the call is tried without it and the `skills` row of `doctor` shows Settings'
-  sentence (for instance, an administrator has to install the app on that repository). A compose install has no other credential, so a service that has no token and no credentials of the box logs git's `could not read Username` on every push and pull, and the `skills` row says what to do: turn on `features.settings` and create the app, or, with Settings on, have an administrator install the app on the skills repository.
+- **The push token**. The service pushes to the skills repository over https with a token it holds only in memory, asked before each git call that talks to the remote
+  (clone, `ls-remote`, push, pull); it goes to that one git process through its environment and a credential helper on its command line: never into a file, an argument, a log or git's config.
+  Two sources, in this order:
+  1. **The tenant's own token**: `skills.tokenRef` names a `credentials:` entry holding a fine-grained GitHub token for the skills repository alone (Contents read and write). The service is given its own copy of
+     that credential's file and reads it at each call, so a token replaced in Settings is the next call's token; nothing else of the installation holds it.
+  2. **The GitHub App's token**, while `skills.tokenRef` is unset or its credential holds no value: the service asks the Settings service for an installation token narrowed to `skills.repo`
+     with `contents` write (`POST /v1/github/skills-token`, `docs/servers/settings.md`), with its own `SKILLS_API_KEY` as the bearer, renewed ten minutes before it expires. It needs
+     `features.settings` and the app installed on the skills repository. This path goes away when the GitHub App does.
+
+  With `VERA_SKILLS_REMOTE` set (a proof run's local remote) neither is used and git's own credentials apply. When neither source gives a token, the call is tried without one and the `skills` row of `doctor`
+  names what is missing: a `skills.tokenRef` whose credential holds no value is a fail naming it, and git's `could not read Username` on a compose install says to create the token below.
+
+  **Creating the token, once** (the owner does this; the service never creates it):
+  1. On GitHub, signed in as the account that owns the skills repository (or an organisation owner for an organisation's repository): **Settings, Developer settings, Personal access tokens, Fine-grained tokens, Generate new token**.
+  2. Resource owner: the owner of the skills repository. Repository access: **Only select repositories**, and select the skills repository (`skills.repo`) and nothing else.
+  3. Repository permissions: **Contents: Read and write**. Leave every other permission at *No access* (Metadata read is added by GitHub itself). An organisation that requires approval of fine-grained tokens needs its owner to approve it.
+  4. Choose an expiry (GitHub caps it at one year) and note the date: an expired token makes the `skills` row of `doctor` fail with GitHub's refusal, and the replacement is typed the same way.
+  5. In `tenant.yaml` (an operator's edit: the `skills` block is not written from the head) add the credential and name it:
+
+     ```yaml
+     credentials:
+       CONN_SKILLS_PUSH: skills-push.token
+     skills:
+       repo: <owner>/<name>
+       tokenRef: CONN_SKILLS_PUSH
+     ```
+
+     then `veractl render` and `veractl up --tenant <id>`. A credential the head may type is named `CONN_` followed by capitals, digits or `_`.
+  6. In the head, **Settings, Credentials**: the row `CONN_SKILLS_PUSH` ("Used by skills repository push") shows *Not set*; paste the token and save. It is sealed in the vault, copied to the skills service by the render that
+     follows, and never shown again. `veractl doctor` then proves the push on the `skills` row.
 - **State**: repo at `~/.local/share/vera/<tenant>/skills`; learner bookkeeping and its log at
   `~/.local/state/vera/<tenant>/skills/{learner.json,learner.log.jsonl}`.
 - **`veractl doctor`** proves a real `list_skills` call (signed as the owner of the host, as the other per-person services are probed), the service running, and (`skills` row) that

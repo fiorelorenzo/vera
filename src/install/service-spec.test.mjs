@@ -196,3 +196,12 @@ test("the skills service holds its own bearer and not the Settings key, which wo
   assert.ok(files.includes(tenant.credentials.SKILLS_API_KEY));
   assert.ok(!files.includes(tenant.credentials.SETTINGS_API_KEY));
 });
+
+test("the skills service is given the credential skills.tokenRef names, its copy of the push token, and no other service is", () => {
+  const tenant = fullTenant();
+  assert.ok(!credentialFilesOf("skills", tenant).includes("skills-push.token"), "no tokenRef, no copy");
+  tenant.credentials.CONN_SKILLS_PUSH = "skills-push.token";
+  tenant.skills.tokenRef = "CONN_SKILLS_PUSH";
+  assert.ok(credentialFilesOf("skills", tenant).includes("skills-push.token"));
+  for (const name of Object.keys(SERVICE_CREDENTIALS).filter((n) => n !== "skills")) assert.ok(!credentialFilesOf(name, tenant).includes("skills-push.token"), name);
+});

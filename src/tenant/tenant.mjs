@@ -1559,6 +1559,9 @@ const SkillsSchema = z
     // The email the service authors its commits as. Optional: unset, the package uses a GitHub
     // noreply address, so a tenant never gets somebody else's identity by default.
     gitEmail: z.string().email().optional(),
+    // The credential the service pushes with: a fine-grained GitHub token for this one repository (Contents read and write), named in `credentials:`. Set, it is used for every
+    // git call that talks to the remote, and the GitHub App's token (Settings) is the fallback only while the credential holds no value. Unset, the App's token is the push.
+    tokenRef: nonEmpty().optional(),
     // The id this installation's own box has among the machines of a person's library. A dispatched run is given the library skills that reach coding agents with no
     // machine restriction; with this set it is also given the ones restricted to this machine (the skills about this box). Unset, a run gets the unrestricted skills only.
     machine: z
@@ -2257,6 +2260,9 @@ export const TenantSchema = z
       }
       if (!credentialRefs.has("SKILLS_API_KEY")) {
         ctx.addIssue({ code: "custom", path: ["credentials"], message: 'features.skills requires the credential "SKILLS_API_KEY" (the bearer token of the skills MCP server)' });
+      }
+      if (tenant.skills?.tokenRef && !credentialRefs.has(tenant.skills.tokenRef)) {
+        ctx.addIssue({ code: "custom", path: ["skills", "tokenRef"], message: `skills.tokenRef references undefined credential "${tenant.skills.tokenRef}"` });
       }
     } else if (tenant.skills) {
       ctx.addIssue({ code: "custom", path: ["skills"], message: "a `skills` block is set but features.skills is off" });

@@ -179,9 +179,9 @@ export const SERVICE_CREDENTIALS = {
   "browser-broker": (t) => [masterFile(t)].filter(Boolean),
   "browser-live": (t) => [masterFile(t)].filter(Boolean),
   websearch: (t) => ["WEBSEARCH_API_KEY", ...researchRefs(t), ...planFiles(t, "research")],
-  // Not the Settings key, which would let it sign the owner's identity: the push to the skills repository asks Settings for the GitHub App's token with its own `SKILLS_API_KEY`, the one route
-  // that bearer opens. Same host network as dispatch, so `settingsUrlFor` is as reachable.
-  skills: (t) => ["SKILLS_API_KEY", "MONGO_PASSWORD", ...modelRefs(t), ...providerRefs(t, "skills"), ...planFiles(t, "skills")],
+  // Not the Settings key, which would let it sign the owner's identity: the push to the skills repository uses the token of `skills.tokenRef` (its own copy), or else asks Settings for the GitHub App's token
+  // with its own `SKILLS_API_KEY`, the one route that bearer opens. Same host network as dispatch, so `settingsUrlFor` is as reachable.
+  skills: (t) => ["SKILLS_API_KEY", ...(t.skills?.tokenRef ? [t.skills.tokenRef] : []), "MONGO_PASSWORD", ...modelRefs(t), ...providerRefs(t, "skills"), ...planFiles(t, "skills")],
   watch: (t) => ["WATCH_API_KEY", ...inboxRefs(t)],
   pages: () => ["PAGES_API_KEY"],
   "routine-notify": (t) => [...inboxRefs(t), "MONGO_PASSWORD"],

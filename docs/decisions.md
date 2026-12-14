@@ -202,6 +202,8 @@ The product decisions behind Vera, grouped by surface. Each one states what is d
 
 **Learned skills are written from a person's conversations, so they stay with that person.** The product skills name no person and every voice needs them; learned skills name people and habits and are not offered to another person's voice.
 
+**The skills repository is pushed with a token of its own, not the GitHub App's.** `skills.tokenRef` names a credential holding a fine-grained GitHub token for that one repository (Contents read and write), which the owner creates once and types in Settings; the service prefers it and asks the GitHub App only while it holds no value. Why: the App also carries per-person connections and repositories that no longer belong in the product, and deleting it must not stop skill learning; the token has the same narrowing (one repository, contents write) with nothing else behind it. See `docs/skills.md`.
+
 **The head's Skills page lists everything that reaches the person and where each arrives.** Origin filters (All, Yours, Your agents', Learned, Team, Product, External), a destination filter (Everywhere, Voices, Coding agents, one chip per connected machine), a row with an origin tag and words for where it arrives, and a pinned "Always-on rules" entry with a badge of open proposals. A skill's detail shows its provenance and an audience editor, and its history with an undo per commit. Administrators see personal skills only as a count. See `docs/head/skills.md`.
 
 ## Connections, machines and ownership
