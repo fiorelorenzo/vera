@@ -1,6 +1,6 @@
 // Which run a pending gate belongs to, and so where its push goes.
 //
-// Every gate in the store the gate broker keeps (`src/agents/gate-broker.mjs`) was made
+// Every gate in the store the gate broker keeps (`src/services/escalation/gate-store.mjs`) was made
 // by something that wants him to answer it: a dispatch worker's question or permission request
 // (keyed by the dispatch run's identifier), or this service's own screen handoff and password
 // request (no run). Nothing here is somebody else's session that he already sees elsewhere, so no

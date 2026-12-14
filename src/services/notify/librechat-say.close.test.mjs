@@ -5,7 +5,7 @@ import http from "node:http";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { useInboxTenant } from "./multi-user.fixture.mjs";
+import { useInboxTenant } from "../dispatch/multi-user.fixture.mjs";
 
 // The push, presence, close and closed-tag files all hang off one scratch directory, set before
 // the module loads, so nothing here reads or writes the live push state.

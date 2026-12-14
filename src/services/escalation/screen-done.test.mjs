@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { USERS, KEY, writeTenant, identityHeader } from "../dispatch/multi-user.fixture.mjs";
-import { createGateBroker } from "../../agents/gate-broker.mjs";
+import { createGateBroker } from "./gate-store.mjs";
 import { ownerIdentity } from "./handoff-state.mjs";
 import { BROWSER_GATE_KEY_HEADER } from "../../secrets/browser-gate-key.mjs";
 import { escalationText } from "../../render/chat-strings.mjs";

@@ -9,7 +9,7 @@ import http from "node:http";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { useInboxTenant } from "./multi-user.fixture.mjs";
+import { useInboxTenant } from "../dispatch/multi-user.fixture.mjs";
 
 let dir;
 let server;

@@ -50,7 +50,7 @@ const token = readFileSync(tokenFile, "utf8").trim();
 const log = (event) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
 
 // Imported late: `librechat-say.mjs` reads LIBRECHAT_INBOX_URL and the push file at import time.
-const { say } = await import("../dispatch/librechat-say.mjs");
+const { say } = await import("../notify/librechat-say.mjs");
 // The tenant the identity checks read: afresh each time (an access change shows without a restart), the last good one when
 // the file cannot be read.
 let lastTenant = null;

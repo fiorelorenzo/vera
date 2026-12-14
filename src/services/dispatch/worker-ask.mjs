@@ -24,8 +24,8 @@
 // branch committed, say what is still unanswered, and stop.
 
 import { askRun, answerRun, readAnswer, runByWorktree, runUserOf, chatTargetOf, expireQuestion, attachGate, settleGate } from "./dispatch.mjs";
-// The `--gate` path opens a gate in the gate store (`src/agents/gate-broker.mjs`), the directory of files the escalation service owns.
-import { gateBroker } from "../../agents/gate-broker.mjs";
+// The `--gate` path opens a gate in the gate store (`src/services/escalation/gate-store.mjs`), the directory of files the escalation service owns.
+import { gateBroker } from "../escalation/gate-store.mjs";
 
 // The gate takes the run's stamp: it is answered by, and pushed to, the person the run is for.
 const openGate = async ({ runId, question, options }) => (await gateBroker.create({ runId, kind: "gate", question, options, userId: runUserOf(runId) })).gateId;

@@ -64,8 +64,7 @@ const INBOX_BODY_LIMIT_BYTES = 256 * 1024;
  * these limits (a quarter of a megabyte of chat, a notification) is not an everyday event. */
 const CUT_MARKER = "[...]";
 
-import { tenantDir } from "./tenant-dir.mjs";
-import { tenantId } from "../../tenant/tenant-dir.mjs";
+import { tenantDir, tenantId } from "../../tenant/tenant-dir.mjs";
 import { defaultStateDir } from "../../secrets/browser-gate-key.mjs";
 
 /**

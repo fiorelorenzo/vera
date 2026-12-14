@@ -27,7 +27,7 @@ The channel is four files plus one line in each of five upstream ones:
 ### Notifications: who is told, and when
 
 The page raises no system notification of its own any more. The host sender
-(`src/services/dispatch/push-routing.mjs`) reads `presence.json`, written by the api container
+(`src/services/notify/push-routing.mjs`) reads `presence.json`, written by the api container
 next to `subscriptions.json`, and decides per message:
 
 | state at send time | what happens |
@@ -48,9 +48,9 @@ subscription after a few silent pushes. The push payload and the toast carry `pl
 **The VAPID private key never enters the container.** The api process runs third-party MCP
 servers and a browser, so it only records subscriptions into `/app/tenant-push`
 (bind-mounted from `~/.local/state/librechat-push`); the host's `librechat-say.mjs`
-(`src/services/dispatch/librechat-say.mjs`; it speaks
+(`src/services/notify/librechat-say.mjs`; it speaks
 this route's own protocol, not a corpus-shared concern) reads that file and signs and sends
-through `src/services/dispatch/web-push.mjs`, with the key pair in
+through `src/services/notify/web-push.mjs`, with the key pair in
 `librechat-vapid.json` in Vera's config home (`~/.config/vera`, 0600). A `410`/`404` from the push service drops
 the subscription from the file, which is what keeps it from becoming a list of failures.
 
@@ -160,7 +160,7 @@ of the app) ignores a close and reports no click.
 Describes the host side (the head's half is the next section). With several users (`docs/multi-user.md`) the push
 state stays the same three flat files (`subscriptions.json`, `presence.json`, `close-requests/`), and every reader here
 narrows them to one recipient: `pushToSubscribers`, `pushToEveryDevice`, the delayed second wave (`escalate`) and
-`closeNotifications` in `src/services/dispatch/librechat-say.mjs` take a `userId` and keep only the subscription entries
+`closeNotifications` in `src/services/notify/librechat-say.mjs` take a `userId` and keep only the subscription entries
 and presence entries stamped with it. An entry with no `userId` is the owner's (`access.ownerUserId`, else the one user
 the inbox senders name), and so is a push with no `userId`. A push is never a broadcast: a push for one user reaches no
 other user's device, however the presence of the other user looks, and the delayed wave, the sent-tags ledger and a

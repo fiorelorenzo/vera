@@ -28,7 +28,7 @@ writeBrowserSecret(join(home, "clients"));
 Object.assign(process.env, { HOME: home, VERA_TENANT_DIR: tenantDir, VERA_CLIENTS_DIR: join(home, "clients"), ESCALATION_PORT: String(health.address().port), ESCALATION_GATES_DIR: join(home, "gates") });
 const handoff = await import("./handoff.mjs");
 const { createScreenRoute } = await import("./screen-route.mjs");
-const { createGateBroker } = await import("../../agents/gate-broker.mjs");
+const { createGateBroker } = await import("./gate-store.mjs");
 const { browserControl } = await import("./handoff-control.mjs");
 const broker = createGateBroker({ dir: () => join(home, "gates") });
 

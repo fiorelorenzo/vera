@@ -125,8 +125,8 @@ Two more kinds of skill sit beside them. The team's skills are written by an adm
 | Surface | How it is scoped | Where |
 | --- | --- | --- |
 | Runs (list, output, answer, send, the head's per-conversation list and transcripts) | stamped `userId` on reserve and filtered by ownership; the cap on live runs stays global | `src/services/dispatch/` |
-| Gates and handoffs | the gate carries `userId` (a run's gate takes the run's); the head's gate routes check the key, the identity (audience `escalation`, `dispatch.use`) and that the run is the caller's | `src/agents/gate-broker.mjs`, `src/services/escalation/head-gate-route.mjs` |
-| Pushes | subscriptions and presence are filtered by recipient; an entry with no `userId` is the owner's; a post goes through the recipient's own inbox sender and refuses rather than borrow another's | `src/services/dispatch/librechat-say.mjs` |
+| Gates and handoffs | the gate carries `userId` (a run's gate takes the run's); the head's gate routes check the key, the identity (audience `escalation`, `dispatch.use`) and that the run is the caller's | `src/services/escalation/gate-store.mjs`, `src/services/escalation/head-gate-route.mjs` |
+| Pushes | subscriptions and presence are filtered by recipient; an entry with no `userId` is the owner's; a post goes through the recipient's own inbox sender and refuses rather than borrow another's | `src/services/notify/librechat-say.mjs` |
 | Browser questions | keyed to the signed identity; a decision is accepted only from the user asked | `src/services/escalation/browser-gate-route.mjs` |
 | Bot challenge, password request | go to the profile's owner (`servers[].owner`, then `inbox.senders[].email` or `access.ownerUserId` to a user id); no owner or no id means refused | `src/services/escalation/profile-recipient.mjs` |
 | Browser panel | each viewer is streamed only the profiles they can reach; another person's is never read | `src/services/browser-live/` |

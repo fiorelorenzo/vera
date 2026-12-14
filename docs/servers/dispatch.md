@@ -687,7 +687,7 @@ No listener of the escalation service serves a page: every question is answered 
 ## How a gate reaches the person's phone
 
 Every handoff, password request and dispatched worker's gate is a file in the gate store
-(`src/agents/gate-broker.mjs`; a browser confirmation is not: it is asked in the chat,
+(`src/services/escalation/gate-store.mjs`; a browser confirmation is not: it is asked in the chat,
 `docs/servers/browser.md`). The escalation service lists the pending ones every 7 seconds and delivers
 each to the dispatch run its `runId` names, or as its own when it names none
 (`src/services/escalation/gate-routing.mjs`): a web push to every subscribed device

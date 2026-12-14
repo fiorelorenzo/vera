@@ -14,7 +14,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { KEY, USERS, writeBrowserSecret, writeTenant, identityHeader } from "../dispatch/multi-user.fixture.mjs";
 import { startFakeFront } from "./fake-front.fixture.mjs";
-import { createGateBroker } from "../../agents/gate-broker.mjs";
+import { createGateBroker } from "./gate-store.mjs";
 import { BROWSER_GATE_KEY_HEADER } from "../../secrets/browser-gate-key.mjs";
 import { escalationText } from "../../render/chat-strings.mjs";
 import { startListeningServer } from "../../shared/listening-server.fixture.mjs";

@@ -5,7 +5,7 @@
 // The gate carries only the sentence that announces the request (its first paragraph is the push
 // text). There is no link and no option: the person answers in the head's question card, which reads the
 // request's facts from the service by the gate's id and posts the typed value back (`head-ask-route.mjs`).
-import { gateBroker as defaultGateBroker } from "../../agents/gate-broker.mjs";
+import { gateBroker as defaultGateBroker } from "./gate-store.mjs";
 
 export function createGateNotifier({ gateBroker = defaultGateBroker } = {}) {
   return {
