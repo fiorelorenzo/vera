@@ -1525,6 +1525,7 @@ function createToolInstance({
             user: effectiveUser,
             appConfig: await getAppConfigForUser(effectiveUser?.id, effectiveUser),
             conversationId: receiptConversationId,
+            provider,
             serverName,
             toolName: serverToolName,
             signal: derivedSignal,
@@ -1542,6 +1543,7 @@ function createToolInstance({
               user: effectiveUser,
               appConfig: await getAppConfigForUser(effectiveUser?.id, effectiveUser),
               conversationId: receiptConversationId,
+              provider,
               serverName,
               toolName: serverToolName,
             })

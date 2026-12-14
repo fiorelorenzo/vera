@@ -138,9 +138,9 @@ function failureNote(reason, detail) {
 /**
  * Takes one media object into the conversation.
  *
- * @returns {Promise<{ note: string, textBlock?: string, image?: object, file?: object }>}
+ * @returns {Promise<{ note: string, textBlock?: string, parts?: object[], file?: object }>}
  */
-async function takeInlineFile({ media, user, appConfig, conversationId, deps }) {
+async function takeInlineFile({ media, user, appConfig, conversationId, provider, deps }) {
   const { maxBytes } = fileLimits(appConfig, deps);
   /** The size is known from the length before a byte is decoded. */
   if (Math.floor((media.data.length * 3) / 4) > maxBytes) {
@@ -157,6 +157,7 @@ async function takeInlineFile({ media, user, appConfig, conversationId, deps }) 
     user,
     appConfig,
     conversationId,
+    provider,
     deps,
     reuse: INLINE_FILE_REUSE,
   });
@@ -181,6 +182,7 @@ async function absorbInlineFiles({
   user,
   appConfig,
   conversationId,
+  provider,
   serverName,
   toolName,
   deps = defaultDeps(),
@@ -195,7 +197,7 @@ async function absorbInlineFiles({
   }
 
   const textBlocks = [];
-  const images = [];
+  const parts = [];
   const files = [];
   let rewritten = '';
   let cursor = 0;
@@ -207,13 +209,20 @@ async function absorbInlineFiles({
     } else {
       taken += 1;
       try {
-        const result = await takeInlineFile({ media, user, appConfig, conversationId, deps });
+        const result = await takeInlineFile({
+          media,
+          user,
+          appConfig,
+          conversationId,
+          provider,
+          deps,
+        });
         note = result.note;
         if (result.textBlock) {
           textBlocks.push(result.textBlock);
         }
-        if (result.image) {
-          images.push(result.image);
+        if (result.parts) {
+          parts.push(...result.parts);
         }
         if (result.file) {
           files.push(result.file);
@@ -235,8 +244,8 @@ async function absorbInlineFiles({
   rewritten += text.slice(cursor);
 
   const merged = { ...(artifact ?? {}) };
-  if (images.length > 0) {
-    merged.content = [...(Array.isArray(merged.content) ? merged.content : []), ...images];
+  if (parts.length > 0) {
+    merged.content = [...(Array.isArray(merged.content) ? merged.content : []), ...parts];
   }
   if (files.length > 0) {
     merged[FILE_LINKS_ARTIFACT] = [

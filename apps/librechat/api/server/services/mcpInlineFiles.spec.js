@@ -40,6 +40,15 @@ const makeDeps = (overrides = {}) => {
     }),
     documentParserMimeTypes: [/^application\/pdf$/],
     isNativelyReadableText: (type) => type.startsWith('text/'),
+    Providers: { ANTHROPIC: 'anthropic' },
+    validatePdf: jest.fn(async () => ({ isValid: true })),
+    formatDocumentBlock: jest.fn((_provider, mimeType, data) => ({
+      type: 'document',
+      source: { type: 'base64', media_type: mimeType, data },
+    })),
+    renderPdfPages: jest.fn(async () => {
+      throw new Error('no canvas on this host');
+    }),
     parseDocument: jest.fn(async () => ({ text: 'Invoice 42: total 120 EUR.' })),
     countTokens: async (text) => Math.ceil(text.length / 4),
     processTextWithTokenLimit: async ({ text }) => ({ text, wasTruncated: false }),
@@ -73,12 +82,13 @@ const makeDeps = (overrides = {}) => {
   return { deps, kept };
 };
 
-const run = (text, deps, artifact) =>
+const run = (text, deps, artifact, provider) =>
   absorbInlineFiles({
     answer: [text, artifact],
     user: USER,
     appConfig: {},
     conversationId: 'convo-1',
+    provider,
     serverName: 'whatsapp',
     toolName: 'MessageHistory',
     deps,
@@ -264,6 +274,23 @@ describe('absorbInlineFiles', () => {
     );
     expect(out).toContain('may be a scan');
     expect(artifact[FILE_LINKS_ARTIFACT]).toHaveLength(1);
+  });
+
+  it('gives a scanned PDF to a provider that reads PDFs as a document part', async () => {
+    const { deps } = makeDeps({ parseDocument: jest.fn(async () => ({ text: '' })) });
+    const [out, artifact] = await run(
+      frame(JSON.stringify([message('a', { mimetype: 'application/pdf', data: PDF_B64 })])),
+      deps,
+      undefined,
+      'anthropic',
+    );
+    expect(artifact.content).toEqual([
+      {
+        type: 'document',
+        source: { type: 'base64', media_type: 'application/pdf', data: PDF_B64 },
+      },
+    ]);
+    expect(out).toContain('The document itself follows this result');
   });
 
   it('reads the form the head gives a result above 32 KB: a resource whose text is the framed JSON', async () => {
