@@ -13,8 +13,7 @@
 #             tools those runs use: gh, ripgrep, ssh, pnpm, python3 (the kit's pr_lint).
 #
 # What is pinned, and why each pin is the kind it is:
-#   - the base image by digest (the index digest deploy/browser-container/Dockerfile pins too, node 24
-#     as .nvmrc), so a moved `node:26-trixie-slim` tag changes nothing here;
+#   - the base image by digest (node 26 as .nvmrc), so a moved `node:26-trixie-slim` tag changes nothing here;
 #   - every npm dependency by pnpm-lock.yaml: `pnpm install --frozen-lockfile` fails on any drift, and
 #     pnpm 9.15.9 itself (package.json `packageManager`) is fetched once and checked against the
 #     registry's sha512 of that tarball before it runs;
