@@ -47,7 +47,9 @@ export function RootAvatar({
     <Suspense
       fallback={<Face palette={face.palette} shape="disc" expression="idle" className={classes} />}
     >
-      <LiveFace palette={face.palette} conversationId={conversationId}
+      <LiveFace
+        palette={face.palette}
+        conversationId={conversationId}
         working={working}
         className={classes}
       />
