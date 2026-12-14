@@ -1,6 +1,6 @@
 ---
 name: publishing-artifacts
-description: Use when the owner has to look at something, with or without a decision to make (a UI option, a mockup, an option sheet, a diagram, a flow), when an HTML artifact is to be published, listed or closed, or when a design decision has to be recorded as a row in the repo's decisions file.
+description: Use when the owner has to look at something, with or without a decision (a UI option, mockup, option sheet, diagram, flow), when an HTML artifact is published, listed or closed, or a design decision is recorded as a row in the repo's decisions file.
 metadata:
   audience: shared
 ---

@@ -1,6 +1,6 @@
 ---
 name: ui-visual-review
-description: Use when UI code is written but not yet shown or called done, when reviewing a UI change or PR, when a visual defect must be reproduced, or when about to claim that a page, screen or component looks right. It verifies an implemented surface renders as claimed.
+description: Use when UI code is written but not yet shown or called done, when reviewing a UI change or PR, when a visual defect must be reproduced, or when about to claim that a page, screen or component looks right. It verifies the surface renders as claimed.
 metadata:
   audience: worker
 ---

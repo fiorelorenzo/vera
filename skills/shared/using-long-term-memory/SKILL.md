@@ -1,6 +1,6 @@
 ---
 name: using-long-term-memory
-description: Use when about to recall or retain long-term memory, when a person, client, project or past decision comes up, when told to remember something, when a preference or correction is stated, or when unsure whether a fact belongs in memory, a skill or a repo file.
+description: Use when about to recall or retain long-term memory, when a person, client, project or past decision comes up, when told to remember something, a preference or correction is stated, or unsure if a fact belongs in memory, a skill or a repo file.
 metadata:
   audience: shared
 ---

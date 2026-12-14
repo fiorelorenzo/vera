@@ -1,6 +1,6 @@
 ---
 name: using-leased-keys
-description: Use when a command in an assignment needs a token, key or password that is not in the environment, such as pushing or pulling from a host other than the assignment's own repository, calling a cloud or registry API, or running a script that reads a variable or a file.
+description: Use when a command in an assignment needs a token, key or password that is not in the environment, such as pushing or pulling from a host other than the assignment's repository, calling a cloud or registry API, or running a script that reads one.
 metadata:
   audience: worker
 ---
