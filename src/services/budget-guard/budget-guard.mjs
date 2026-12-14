@@ -19,7 +19,7 @@ import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } fr
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readSpend } from "../../agents/spend-ledger.mjs";
+import { readSpend } from "../../providers/spend-ledger.mjs";
 import { chatStrings } from "../../render/chat-strings.mjs";
 import { defaultStateDir } from "../../secrets/browser-gate-key.mjs";
 import { clientsDir, subscriptionProxyPort } from "../../tenant/install.mjs";
@@ -134,7 +134,7 @@ function alertMessage(tenant, { reading, limit, threshold }) {
 }
 
 async function defaultPush(payload, opts) {
-  const { pushToEveryDevice } = await import("../dispatch/librechat-say.mjs");
+  const { pushToEveryDevice } = await import("../notify/librechat-say.mjs");
   return pushToEveryDevice(payload, opts);
 }
 

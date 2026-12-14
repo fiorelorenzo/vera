@@ -9,7 +9,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync } from "nod
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { listenForwards } from "../../shared/socket-forward.mjs";
-import { createGateBroker } from "../../agents/gate-broker.mjs";
+import { createGateBroker } from "../escalation/gate-store.mjs";
 import { AWS, DEPLOY, REGISTRY, VALUE } from "../secrets-broker/broker.fixture.mjs";
 import { startLeaseStack } from "./lease-stack.fixture.mjs";
 

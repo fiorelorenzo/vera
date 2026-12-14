@@ -5,7 +5,7 @@ import { createServer, request as httpRequest } from "node:http";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startFakeChrome } from "../agents/fake-cdp.fixture.mjs";
+import { startFakeChrome } from "./fake-cdp.fixture.mjs";
 import { bearerMatches, createFront, createMultiplexer } from "../../deploy/browser-container/front.mjs";
 import { createScreen } from "../../deploy/browser-container/screen.mjs";
 import { deriveToken } from "./token.mjs";

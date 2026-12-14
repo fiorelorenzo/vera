@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { foldRunEvents, parseRunEvents } from "./run-events.mjs";
 import { askResolution, planResolution } from "../tenant/gate-form.mjs";
-import { createGateBroker } from "./gate-broker.mjs";
+import { createGateBroker } from "../services/escalation/gate-store.mjs";
 import { sendControl } from "./run-control.mjs";
 import { ALLOW_LABEL, DENY_LABEL, createEventWriter, runSupervisor } from "./worker-supervisor.mjs";
 import { approvalOverlay } from "./approval-overlay.mjs";

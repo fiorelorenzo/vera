@@ -612,7 +612,7 @@ router.post('/presence', requireJwtAuth, express.json({ limit: '1kb' }), (req, r
  * above), so reporting "handled" means leaving a request file in `close-requests/` beside the
  * subscriptions. The host's escalation service drains that directory every couple of seconds and
  * sends one close push to every subscribed device (`closeNotifications` in
- * `src/services/dispatch/librechat-say.mjs` in the Vera repo). The file is the whole protocol:
+ * `src/services/notify/librechat-say.mjs` in the Vera repo). The file is the whole protocol:
  * a request is `{ tags?, conversationId?, exceptEndpoint?, userId?, at }`, and the host trusts none of it
  * beyond its shape, because the api process runs third-party MCP servers that can write here too.
  *

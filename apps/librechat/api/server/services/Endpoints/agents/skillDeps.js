@@ -250,6 +250,24 @@ function buildSkillPrimedIdsByName(manualSkillPrimes, alwaysApplySkillPrimes) {
 }
 
 /**
+ * The agent a run's tools are created for. `initializeAgent` settles the provider on its own copy
+ * of the agent (a custom endpoint `claude` that declares `provider: anthropic` runs as
+ * `anthropic`), so the agent held here still names the endpoint. A tool shapes what it hands the
+ * model by the provider it is created with, and the endpoint's name is none a provider is known
+ * by: an MCP screenshot then reaches the model as base64 text, not as an image. The settled
+ * provider goes on a copy, so the stored agent stays as it was read.
+ * @param {object} agent
+ * @param {{ provider?: string }} config
+ * @returns {object}
+ */
+function agentForToolLoading(agent, config) {
+  const settled = config?.provider;
+  return typeof settled === 'string' && settled !== '' && settled !== agent?.provider
+    ? { ...agent, provider: settled }
+    : agent;
+}
+
+/**
  * Builds the per-agent context consumed by ON_TOOL_EXECUTE. Keeping this
  * shape in one Adapter gives every runtime path the same configurable
  * fields and the same primed-skill pinning behavior.
@@ -257,13 +275,14 @@ function buildSkillPrimedIdsByName(manualSkillPrimes, alwaysApplySkillPrimes) {
  * @param {object} params
  * @param {object} params.agent
  * @param {object} params.config
+ * @param {string} [params.config.provider] - The provider `initializeAgent` settled.
  * @param {Record<string, import('@librechat/api').LCAvailableTools>} [params.config.mcpAvailableTools]
  * @param {import('@librechat/api').RequestScopedMCPConnectionStore} [params.config.requestScopedConnections]
  * @returns {object}
  */
 function buildAgentToolContext({ agent, config }) {
   return {
-    agent,
+    agent: agentForToolLoading(agent, config),
     fileEncodingAgent: {
       provider: config.provider,
       model_parameters: config.model_parameters,

@@ -58,7 +58,7 @@ import { chatStrings, clipReadable } from "../../render/chat-strings.mjs";
 import { formatElapsed } from "../../shared/duration.mjs";
 import { foldRunEvents, liteRows, readRunEvents, readRunEventsPage, renderRunText } from "../../agents/run-events.mjs";
 import { DEFAULTS as RUNNER_DEFAULTS, createLinear } from "../../agents/worker-runner.mjs";
-import { gateBroker } from "../../agents/gate-broker.mjs";
+import { gateBroker } from "../escalation/gate-store.mjs";
 import { containerKeyEnv, workerRunnerFor } from "../../agents/tenant-runner.mjs";
 import { gitRemoteNote, openPullRequestStep } from "./git-note.mjs";
 import { assertCardFits, cardOf, cardSection, workflowOf } from "./repo-card.mjs";
@@ -123,7 +123,7 @@ const REAP_FILE = join(dirname(THIS_FILE), "..", "reap", "reap.mjs");
 // beside this file now, same reason as RENDER_FILE above (it speaks this route's
 // own protocol, not a corpus-shared concern) rather than the corpus's shared chat helper it
 // used to be (`src/services/escalation/handoff.mjs` still imports the corpus copy independently).
-const LIBRECHAT_SAY = join(dirname(THIS_FILE), "librechat-say.mjs");
+const LIBRECHAT_SAY = join(dirname(THIS_FILE), "..", "notify", "librechat-say.mjs");
 // Where the chat lives is the tenant's own domain (`tenant.yaml`'s `domain`). Used to store which
 // conversation an issue was discussed in ON the issue, so a later run still knows.
 

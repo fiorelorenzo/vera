@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { createGateBroker, AlreadyResolved, EXPIRED_RESOLUTION } from "./gate-broker.mjs";
+import { createGateBroker, defaultGatesDir, AlreadyResolved, EXPIRED_RESOLUTION } from "./gate-store.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 
@@ -59,7 +59,7 @@ test("two processes racing to answer one gate: exactly one lands", async () => {
   const racer = (resolution) =>
     new Promise((resolve) => {
       const child = spawn(process.execPath, ["-e", `
-        import(${JSON.stringify(new URL("./gate-broker.mjs", import.meta.url).href)}).then(async ({ createGateBroker }) => {
+        import(${JSON.stringify(new URL("./gate-store.mjs", import.meta.url).href)}).then(async ({ createGateBroker }) => {
           const b = createGateBroker({ dir: () => ${JSON.stringify(dir)} });
           try { await b.resolve({ gateId: ${JSON.stringify(gateId)}, resolution: ${JSON.stringify(resolution)} }); console.log("won"); }
           catch (e) { console.log(e.code ?? e.message); }
@@ -191,5 +191,25 @@ test("a silent gate is stored and listed as silent; one made without the flag is
     assert.equal("silent" in listed.find((g) => g.id === loud.gateId), false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the default store is the directory handoffs were written to before the move", async () => {
+  const root = mkdtempSync(join(tmpdir(), "gate-default-"));
+  const home = process.env.HOME;
+  const override = process.env.ESCALATION_GATES_DIR;
+  try {
+    process.env.HOME = root;
+    delete process.env.ESCALATION_GATES_DIR;
+    const oldDir = join(root, ".local/state/agent-escalation/gates");
+    assert.equal(defaultGatesDir(), oldDir);
+    const { gateId } = await createGateBroker({ dir: () => oldDir }).create({ question: "Q?", options: ["a", "b"] });
+    const [seen] = (await createGateBroker().list({ gateId })).gates;
+    assert.ok(seen);
+    assert.equal(seen.status, "pending");
+  } finally {
+    process.env.HOME = home;
+    if (override !== undefined) process.env.ESCALATION_GATES_DIR = override;
+    rmSync(root, { recursive: true, force: true });
   }
 });

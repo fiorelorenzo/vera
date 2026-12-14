@@ -5,7 +5,7 @@ import { posix } from "node:path";
 import { SETTINGS_CREDENTIAL } from "../tenant/tenant.mjs";
 import { SERVICE_FEATURE, mergeValues } from "../tenant/service-values.mjs";
 import { API_KEY_FILE, MANAGEMENT_KEY_FILE } from "../providers/subscription-proxy.mjs";
-import { credentialOf, providerOfRef, serviceModelRef, webSearchToolOffered } from "../providers/model-providers.mjs";
+import { credentialOf, providerOfRef, serviceModelRef } from "../providers/model-providers.mjs";
 import { servesAgentsFromPool } from "../tenant/agent-pool.mjs";
 import { MEMORY_GATE_KEY_FILE } from "../services/memory-gate/gate-key.mjs";
 import { GWS_IMAGE, HOSTED_PROFILES, OPENWA_IMAGE, OPENWA_PORT, TELEGRAM_IMAGE, TELEGRAM_PORT, hostedOf } from "../tenant/hosted-servers.mjs";
@@ -152,8 +152,8 @@ const providerRefs = (t, id) => {
   const provider = providerOfRef(t, serviceModelRef(t, id));
   return provider && credentialOf(provider) ? [credentialOf(provider)] : [];
 };
-/** The credential of the research model's provider, only where some voice is offered `web_search` (a voice whose own model cannot search): the one case the service calls a provider. */
-const researchRefs = (t) => (t.voices.some((voice) => webSearchToolOffered(t, voice)) ? providerRefs(t, "research") : []);
+/** The credential of the research model's provider, where the tenant has a research model: `web_search` and `web_research` are the only calls the service makes to a provider. */
+const researchRefs = (t) => providerRefs(t, "research");
 /**
  * What the dispatch service holds to serve the agents' model relay (`src/services/dispatch/agent-relay.mjs`), where the agents spend the person's accounts of the pool: the proxy's
  * client key (it puts the account's prefix on the model and calls the proxy with it). The Settings service's key it also uses (to ask which accounts a person may spend, signed as that
@@ -185,10 +185,13 @@ export const SERVICE_CREDENTIALS = {
   escalation: (t) => ["DISPATCH_API_KEY", ...inboxRefs(t), ...modelRefs(t), ...[masterFile(t)].filter(Boolean)],
   "browser-broker": (t) => [masterFile(t)].filter(Boolean),
   "browser-live": (t) => [masterFile(t)].filter(Boolean),
+  // Not the Settings key: `web_research` asks Settings which accounts the person may spend with the service's own bearer (`WEBSEARCH_API_KEY`, which Settings accepts on that one route) and the
+  // person's identity as the head signed it, forwarded unchanged, so the service holds nothing that signs a person for that. (It holds the identity key's file only to name the account given to
+  // the research service for `web_search` on a plan, `service-subscription.mjs`.)
   websearch: (t) => ["WEBSEARCH_API_KEY", ...researchRefs(t), ...planFiles(t, "research")],
-  // Not the Settings key, which would let it sign the owner's identity: the push to the skills repository asks Settings for the GitHub App's token with its own `SKILLS_API_KEY`, the one route
-  // that bearer opens. Same host network as dispatch, so `settingsUrlFor` is as reachable.
-  skills: (t) => ["SKILLS_API_KEY", "MONGO_PASSWORD", ...modelRefs(t), ...providerRefs(t, "skills"), ...planFiles(t, "skills")],
+  // Not the Settings key, which would let it sign the owner's identity: the push to the skills repository uses the token of `skills.tokenRef` (its own copy), or else asks Settings for the GitHub App's token
+  // with its own `SKILLS_API_KEY`, the one route that bearer opens. Same host network as dispatch, so `settingsUrlFor` is as reachable.
+  skills: (t) => ["SKILLS_API_KEY", ...(t.skills?.tokenRef ? [t.skills.tokenRef] : []), "MONGO_PASSWORD", ...modelRefs(t), ...providerRefs(t, "skills"), ...planFiles(t, "skills")],
   watch: (t) => ["WATCH_API_KEY", ...inboxRefs(t)],
   pages: () => ["PAGES_API_KEY"],
   workspace: () => ["WORKSPACE_API_KEY"],

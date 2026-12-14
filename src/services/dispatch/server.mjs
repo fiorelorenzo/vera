@@ -103,7 +103,7 @@ const TOKEN_FILE = dispatchTokenFile(SERVED_TENANT);
 const DISPATCH_MODULE = join(dirname(fileURLToPath(import.meta.url)), "dispatch.mjs");
 // sibling file, same reason as dispatch.mjs above (it speaks this route's own
 // protocol, not a corpus-shared concern) and moved here alongside it.
-const LIBRECHAT_SAY_MODULE = join(dirname(fileURLToPath(import.meta.url)), "librechat-say.mjs");
+const LIBRECHAT_SAY_MODULE = join(dirname(fileURLToPath(import.meta.url)), "..", "notify", "librechat-say.mjs");
 const HANDOFF_MODULE = join(dirname(fileURLToPath(import.meta.url)), "..", "escalation", "handoff.mjs");
 const PROTOCOL_VERSION = "2025-06-18";
 

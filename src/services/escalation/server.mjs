@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The relay between the gates the gate broker keeps and Vera's own
-// web push. The gate store is this service's own (`src/agents/gate-broker.mjs`): a worker's
+// web push. The gate store is this service's own (`src/services/escalation/gate-store.mjs`): a worker's
 // question or permission request, a screen handoff and a password request are all files in it.
 //
 // Two directions:
@@ -33,7 +33,7 @@ import { createAuthorizer } from "../../secrets/identity-service.mjs";
 import { ownerUserIdOf } from "../../tenant/scope.mjs";
 // The push transport and the record of which runs Vera started live in the dispatch
 // package; escalation reaches them by path, the way `dispatch-mcp/worker-handoff.mjs` reaches here.
-import { pushToEveryDevice, pushToSubscribers, closeNotifications, drainClosures, subscriberIds } from "../dispatch/librechat-say.mjs";
+import { pushToEveryDevice, pushToSubscribers, closeNotifications, drainClosures, subscriberIds } from "../notify/librechat-say.mjs";
 import { listRuns as listDispatchRuns, chatTargetOf, runUserOf, attachGate, readRunGate, settleGate, openQuestionsSignature } from "../dispatch/dispatch.mjs";
 import { createStuckGates } from "./stuck-gates.mjs";
 // The classifier and the gate itself live next door, so the `/browser-gate` route

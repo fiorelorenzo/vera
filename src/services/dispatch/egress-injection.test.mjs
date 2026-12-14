@@ -12,7 +12,7 @@ import { request as httpRequest } from "node:http";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { listenForwards } from "../../shared/socket-forward.mjs";
-import { createGateBroker } from "../../agents/gate-broker.mjs";
+import { createGateBroker } from "../escalation/gate-store.mjs";
 import { createAuthority } from "../../agents/egress-ca.mjs";
 import { startEgressSidecar } from "../../agents/egress-sidecar.mjs";
 import { proxyAuthorization } from "../../agents/egress-proxy.mjs";

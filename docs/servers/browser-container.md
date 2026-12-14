@@ -336,7 +336,7 @@ containerBrowser:
   not be given: not a list, more than 5000, a cookie that is not an object, an empty name, a control character, a domain that is not a host name, a path that does
   not start with `/`, flags that are not booleans, a `sameSite` outside `Strict`, `Lax`, `None`, an expiry that is not a time. The answer names the cookie's
   position and the field, never a name or a value. Chrome's own debugging port is not published, so the cookies go through the front's `POST /cdp` (below) with
-  the profile's bearer, by the same code the local harness uses (`src/agents/cookie-inject.mjs`: `Storage.setCookies`, the `SameSite` and `__Host-` rules,
+  the profile's bearer, by the same code the local harness uses (`src/browsers/cookie-inject.mjs`: `Storage.setCookies`, the `SameSite` and `__Host-` rules,
   a refused batch retried cookie by cookie), and the store is read back: `landed` is what the browser holds. A profile that is down is started for the import
   and stopped after it. The stop closes Chrome through CDP, which is what writes the cookie store, so the cookies are on the volume when it returns and nothing
   is left running for the broker never to stop; one that is already up is not touched, and one whose screen a person holds is refused
@@ -345,7 +345,7 @@ containerBrowser:
   the three window commands the full-screen fit makes (`Target.getTargets`, `Browser.getWindowForTarget`, `Browser.setWindowBounds`), and the two that close the tabs a
   Google sign-in left (`Target.closeTarget`, and `Target.createTarget` for the blank tab that keeps the browser's last window open), and nothing else (`readSession` asks
   `Storage.getCookies` and `Target.getTargets` every minute while a profile runs, to work out what it is signed in to: names, domains and expiry, never a value; `closePages` asks
-  `Target.getTargets` and closes only the tabs whose address carries the ended sign-in's `state`, `src/agents/page-close.mjs`, and starts nothing in a browser that is not running): any other
+  `Target.getTargets` and closes only the tabs whose address carries the ended sign-in's `state`, `src/browsers/page-close.mjs`, and starts nothing in a browser that is not running): any other
   method is a 403, so this is not a way to the rest of the protocol. Its body may be 4 MiB (a cookie export is larger than an MCP call).
   A browser image built before this change has no such path and answers 404: `importCookies` then says to rebuild the image (`docker build`, below) and import
   again. A rebuilt image replaces a running instance on the next `up` (the spec carries the image id), volumes kept.

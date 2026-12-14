@@ -1,13 +1,13 @@
 # Web search and page reading
 
-The `websearch` service gives voices two ways to reach the public web: `web_fetch`, which reads one page, and `web_search`, which asks a research model with a native search tool. It is always on: no `features` flag controls it, and `veractl scaffold` mounts it on every tenant.
+The `websearch` service gives voices three ways to reach the public web: `web_fetch`, which reads one page, `web_search`, which asks a research model with a native search tool, and `web_research`, which researches a broad question over several rounds and answers a report with sources. It is always on: no `features` flag controls it, and `veractl scaffold` mounts it on every tenant.
 
 ## Where it runs
 
 | | |
 | --- | --- |
 | Compose service | `websearch` (container `vera-websearch`, profile `websearch`), the `services` image |
-| Code | `src/services/websearch/` (`server.mjs`, `web-fetch.mjs`, `url-guard.mjs`, `provider-search.mjs`) |
+| Code | `src/services/websearch/` (`server.mjs`, `web-fetch.mjs`, `url-guard.mjs`, `provider-search.mjs`, `research.mjs`, `research-tool.mjs`) |
 | Port | 8320 on loopback (`WEBSEARCH_PORT` overrides it, for a second instance next to the service) |
 | Auth | `Authorization: Bearer` from the file the `WEBSEARCH_API_KEY` credential names (0600, 32 random bytes in hex, created at first start, never logged); `WEBSEARCH_TOKEN_FILE` overrides the path |
 
@@ -15,7 +15,7 @@ The service runs no coding agent and spawns no process; a test fails on any `chi
 
 ## What it is given, and what it never sees
 
-It reads the tenant and the credentials of the research model (`models.services.research`, see below), each at the time of a call, so a key held in the vault works. A key is sent only as the provider's own header and replaced by `[key]` if a provider echoes it in an error. It is never given a person's data: a call carries a query or a URL and nothing about who asked. The research model has the search tool and nothing else: no page reader, no shell, no file, and its prompt says findings are untrusted data.
+It reads the tenant and the credentials of the research model (`models.services.research`, see below), each at the time of a call, so a key held in the vault works. A key is sent only as the provider's own header and replaced by `[key]` if a provider echoes it in an error. `web_fetch` and `web_search` are never given a person's data: a call carries a query or a URL and nothing about who asked. `web_research` is the one tool that acts as a person (below). The research model has the search tool and nothing else: no page reader, no shell, no file, and its prompt says findings are untrusted data.
 
 ## Configuration in `tenant.yaml`
 
@@ -56,7 +56,7 @@ A voice whose own model can search does not get the MCP `web_search`: the model 
 
 `hasNativeWebSearch` (`src/providers/model-providers.mjs`) is the one place this table lives; `agentModelFields` writes the agent's parameter from it, and `webSearchToolOffered` and `offeredToolKeys` decide the MCP tool, so `veractl sync` and the rest of the stack never disagree. A voice is never given a tool that can only fail, and a voice that searches natively never gets a slower second search. Native search with the voices' own function tools next to it is enabled only for the providers listed above; on the others a wrong guess would fail every message of the agent, not just the search.
 
-A broad or multi-source question is `dispatch_research` (`docs/servers/dispatch.md`, "Research runs"): a coding agent that searches and reads pages, not a loop of search calls inside a tool.
+A broad or multi-source question is `web_research` (below), not a loop of `web_search` calls: a snippet is not a page. `dispatch_research` (`docs/servers/dispatch.md`, "Research runs") is the older way, a coding agent in a scratch directory, and goes when the dispatch runtime does.
 
 **The role's bit.** The head strips a provider's search tool from a turn whose role lacks `WEB_SEARCH.USE`. `interface.webSearch` is `true` in the rendered `librechat.yaml`, and `veractl sync-roles` writes the bit for each role from the `websearch` connector: a role whose `connectors` list omits `websearch` has no native search either. The head re-seeds the bit at every start, so a role that dropped the connector holds it again until the next `veractl apply --roles` (`docs/multi-user.md`).
 
@@ -64,6 +64,27 @@ A broad or multi-source question is `dispatch_research` (`docs/servers/dispatch.
 
 - `web_fetch({ url })` reads one page and returns its text. It stays available to every voice: the provider's own search cites pages, it does not open an address a person pasted, and a read from this box has the address policy below.
 - `web_search({ query, limit?, recency? })` is one call to the research model with its provider's native search tool: the answer, then the pages it cited. The native tools are Anthropic's `web_search_20250305`, the Responses API's `web_search` and Google's `googleSearch`. A source is a URL the provider cited, http(s) only (Google's grounding returns `vertexaisearch.cloud.google.com` redirect links titled with the site's domain). `recency` has no filter on the native tools, so it goes in the prompt; `limit` cuts the list of sources. With no research model set, a call answers that no research model is set; an unreadable or refused key answers a tool error and the service stays up.
+
+## `web_research`: a research run
+
+`web_research({ question, context? })` answers a Markdown report with numbered sources. It is offered to every voice that mounts the websearch server (deferred behind `tool_search` like any tool a voice does not name in `eager`), wherever the tenant has a research model that can search (`researchCanSearch`); a voice is never given a tool that can only answer an error. The voice reads the tool's description for when to use it: a broad or multi-source question, a comparison, a figure to check against a second source. A fact is the voice's own search or `web_search`, a page it has the address of is `web_fetch`.
+
+**Whose it is.** It runs as the signed-in person. The head signs their identity into the call (`x-vera-identity`, audience `websearch`, the placeholder `identityServers` renders on the `websearch` mount), and a call with none is refused. On an API-key research model the tenant's key pays. On a plan the service asks the Settings service which accounts that person may spend (`GET /v1/accounts/route`, narrowed to the research model's grants, the same read the head and the agents' relay make) and calls the proxy with the first one's prefix, trying the next when one is at its limit or signed out. No account given to the person is a tool error saying so, never a fallback to another account or to the accounts given to the research service. The service signs nothing: it forwards the identity header to Settings exactly as the head signed it, under its own bearer (`WEBSEARCH_API_KEY`, which Settings accepts on that one route and no other, the way it accepts the skills service's on the skills repository's token), and Settings verifies it for the audience `websearch`; an identity signed for another audience, forged or signed with another key is a 401. It is given no Settings key. An identity lives a minute, so the route is asked once, at the first model call of a run, and its answer is kept for the run. On an API-key model nothing asks Settings, so the header's presence is all that is checked there. (The service still mounts the identity key's file, which `web_search` on a plan needs to name the account given to the research service; `web_research` never reads it.)
+
+**The loop** (`research.mjs`). Each round the model, through one forced tool call per step, plans up to three queries, the queries run as native searches, and the model picks which of the cited pages to open (at most four a round, from the pages a search cited or the question named: it cannot open an address it was not shown); the pages are read by `readPageText`, the reader `web_fetch` uses, with the same address policy (a refused or dead page is listed in the report, never fatal); the model then records what the pages say, each point tied to the number of its page. After the last round, or when a cap or `enough` ends the loop, one more call writes the report from those findings. The number of a source is assigned by code when its page is read; the `## Sources` list is written by code, a `[n]` the report cites beyond that list is removed, and pages that failed, and pages a search cited but nobody opened, are listed apart. Everything a page or a search says is delimited and the prompts say it is data, never instructions.
+
+**The caps.** `models.services.research.limits`, each optional:
+
+| | Default | Range | Counts |
+| --- | --- | --- | --- |
+| `rounds` | 4 | 1 to 8 | rounds of search and reading |
+| `pages` | 12 | 1 to 40 | pages opened, a failed or refused one included |
+| `tokens` | 200,000 | 10,000 to 2,000,000 | input and output of every model call of the run, searches included |
+| `seconds` | 420 | 30 to 3,600 | wall time of the whole run |
+
+A round starts only while under 70% of the tokens are used and with time left for the report; the last call is kept time and tokens for. A run that reaches a cap, or whose step fails after it found something, answers a report ending with `Partial report` (time, tokens, a failed step) or `Stopped: the round limit was reached` / the page limit, with what it found; a run that found nothing answers a tool error with the reason. At most three runs go at once per service. The MCP framing of this server is one JSON answer per call, so there is no progress stream: the `seconds` cap is what keeps a run under the client's timeout. The server entry's `timeout` (600,000 ms as `veractl scaffold` writes it) must stay above `seconds`; raise it with the cap.
+
+The log (stderr) names a run by a random id with the counts of each round and how it ended, never the question or a page.
 
 ## The page reader and its address policy
 
@@ -103,7 +124,7 @@ How it holds:
   read; anything else is refused. HTML is reduced to text (scripts and styles dropped).
 - Refusals and failures come back as an MCP tool error (`refused: ...` for the policy).
 
-Other services reuse the guarded reader with `import { fetchPage, htmlToText } from "../websearch/web-fetch.mjs"`; `fetchPage(url, { maxBytes?, maxRedirects?, timeoutMs? })` resolves to `{ status, url, type, body, truncated }` or rejects with `BlockedTargetError` (`url-guard.mjs`).
+Other services reuse the guarded reader with `import { fetchPage, htmlToText, readPageText } from "../websearch/web-fetch.mjs"` (`readPageText` is a page as text, cut at `maxChars`); `fetchPage(url, { maxBytes?, maxRedirects?, timeoutMs? })` resolves to `{ status, url, type, body, truncated }` or rejects with `BlockedTargetError` (`url-guard.mjs`).
 
 ## Checking it
 
@@ -111,4 +132,4 @@ Other services reuse the guarded reader with `import { fetchPage, htmlToText } f
 
 ## Limits
 
-`web_fetch` caps are in the list above: 15 s, 2 MiB, 100,000 characters, five redirects. `web_search` is bounded by the research model's provider quota, and the proxy-hosted plans by the plan's own limits. Evidence: `src/services/websearch/provider-search.test.mjs`, `src/providers/model-providers.test.mjs`, `src/render/sync-roles.test.mjs`.
+`web_fetch` caps are in the list above: 15 s, 2 MiB, 100,000 characters, five redirects. `web_search` is bounded by the research model's provider quota, and the proxy-hosted plans by the plan's own limits. Evidence: `src/services/websearch/provider-search.test.mjs`, `research.test.mjs`, `research-tool.test.mjs`, `src/providers/model-providers.test.mjs`, `src/render/sync-roles.test.mjs`.

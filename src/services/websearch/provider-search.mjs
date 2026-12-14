@@ -39,7 +39,7 @@ function searchOptions({ limit, recency }) {
 const fail = (error) => ({ isError: true, text: String(error?.message ?? error) });
 
 /** The research model's client and id, or an `isError` result saying what to change. */
-function researchTarget(tenant, deps) {
+export function researchTarget(tenant, deps) {
   const ref = researchModelRef(tenant);
   if (!ref) return { error: fail("no research model is set (models.services.research): a voice whose own model cannot search the web has no web search until one is") };
   const target = resolveModel(tenant, ref);
@@ -48,7 +48,21 @@ function researchTarget(tenant, deps) {
   if (!NATIVE_SEARCH_KINDS.includes(provider.kind)) {
     return { error: fail(`the research model "${ref}" is on provider "${provider.id}" (${provider.kind}), which has no native web search tool this service can call (${NATIVE_SEARCH_KINDS.join(", ")} have): set models.services.research to a model on one of them`) };
   }
-  return { client: providerClientFor(provider, deps), modelId: target.modelId };
+  const { subscriptionFor, ...clientDeps } = deps;
+  // A plan's way in: the accounts given to the research service, or (`subscriptionFor`) a function of the model, for a caller that spends a person's.
+  return { client: providerClientFor(provider, subscriptionFor ? { ...clientDeps, subscription: subscriptionFor(target.modelId) } : clientDeps), modelId: target.modelId };
+}
+
+/**
+ * One native search by the research model: the short answer and the pages it cited, `{ answer, sources: [{ url, title }] }`. Throws what the provider client throws.
+ * The one place a search is asked, for the `web_search` tool and for a research run's rounds (`research.mjs`).
+ * @param {{ client: { call: Function }, modelId: string }} target - `researchTarget`'s answer.
+ */
+export async function searchSources(target, { query, limit, recency, timeoutMs = WEB_SEARCH_TIMEOUT_MS }) {
+  const options = searchOptions({ limit, recency });
+  const prompt = [`Query: ${query}`, `List at most ${options.limit} sources.`, options.recency ? `Prefer pages published in the last ${options.recency}.` : null].filter(Boolean).join("\n");
+  const out = await target.client.call({ model: target.modelId, system: SYSTEM, messages: [{ role: "user", content: prompt }], maxTokens: 1500, timeoutMs, webSearch: { maxUses: 3 } });
+  return { answer: textOf(out.content), sources: out.sources.slice(0, options.limit), usage: out.usage };
 }
 
 /**
@@ -66,17 +80,9 @@ export function createWebSearch({ tenant, readCredential, fetchImpl, subscriptio
     async webSearch({ query, limit, recency }) {
       const target = researchTarget(tenant, { readCredential, fetchImpl, subscription });
       if (target.error) return target.error;
-      let options;
       try {
-        options = searchOptions({ limit, recency });
-      } catch (err) {
-        return fail(err);
-      }
-      const prompt = [`Query: ${query}`, `List at most ${options.limit} sources.`, options.recency ? `Prefer pages published in the last ${options.recency}.` : null].filter(Boolean).join("\n");
-      try {
-        const out = await target.client.call({ model: target.modelId, system: SYSTEM, messages: [{ role: "user", content: prompt }], maxTokens: 1500, timeoutMs: WEB_SEARCH_TIMEOUT_MS, webSearch: { maxUses: 3 } });
-        const answer = textOf(out.content);
-        const lines = sourceLines(out.sources.slice(0, options.limit));
+        const { answer, sources } = await searchSources(target, { query, limit, recency });
+        const lines = sourceLines(sources);
         if (!answer && !lines.length) return { isError: false, text: "No results." };
         return { isError: false, text: [answer, lines.length ? `Sources:\n${lines.join("\n")}` : null].filter(Boolean).join("\n\n") };
       } catch (err) {

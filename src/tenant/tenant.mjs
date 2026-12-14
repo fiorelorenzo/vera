@@ -373,11 +373,19 @@ const ProviderSchema = z
 // account's holders); a service on an API-key provider pays with that provider's key; `titles` is made inside a person's turn, so that
 // person's own plan pays for it.
 const ModelServiceSchema = z.object({ model: nonEmpty() }).strict();
+// The research service also bounds a `web_research` run (`src/services/websearch/research.mjs`, defaults `DEFAULT_LIMITS`): the rounds of search and reading, the pages it may open,
+// the tokens every model call of the run may use together, and the seconds it may take (the `websearch` server entry's `timeout`, in milliseconds, must stay above it).
+const ResearchServiceSchema = z
+  .object({
+    model: nonEmpty(),
+    limits: z.object({ rounds: z.number().int().min(1).max(8), pages: z.number().int().min(1).max(40), tokens: z.number().int().min(10_000).max(2_000_000), seconds: z.number().int().min(30).max(3_600) }).partial().strict().optional(),
+  })
+  .strict();
 const ModelServicesSchema = z
   .object({
     translation: ModelServiceSchema.optional(),
     skills: ModelServiceSchema.optional(),
-    research: ModelServiceSchema.optional(),
+    research: ResearchServiceSchema.optional(),
     titles: ModelServiceSchema.optional(),
     // The model that writes each person's quick prompts. Unset, the title model (`quickPromptsModelRef`).
     quickPrompts: ModelServiceSchema.optional(),
@@ -1569,6 +1577,9 @@ const SkillsSchema = z
     // The email the service authors its commits as. Optional: unset, the package uses a GitHub
     // noreply address, so a tenant never gets somebody else's identity by default.
     gitEmail: z.string().email().optional(),
+    // The credential the service pushes with: a fine-grained GitHub token for this one repository (Contents read and write), named in `credentials:`. Set, it is used for every
+    // git call that talks to the remote, and the GitHub App's token (Settings) is the fallback only while the credential holds no value. Unset, the App's token is the push.
+    tokenRef: nonEmpty().optional(),
     // The id this installation's own box has among the machines of a person's library. A dispatched run is given the library skills that reach coding agents with no
     // machine restriction; with this set it is also given the ones restricted to this machine (the skills about this box). Unset, a run gets the unrestricted skills only.
     machine: z
@@ -1910,7 +1921,7 @@ export const TenantSchema = z
     credentials: z.record(z.string(), z.union([nonEmpty(), z.object({ path: nonEmpty() }).strict()])),
     // The keys a paired machine reads through the head, by name (`SecretSchema`). Optional: an installation that grants none has none.
     secrets: z.record(z.string().regex(SECRET_NAME, "a secret is named in lowercase letters, digits and hyphens"), SecretSchema).optional(),
-    // How long the escalation service keeps the gates it holds (`src/agents/gate-broker.mjs`):
+    // How long the escalation service keeps the gates it holds (`src/services/escalation/gate-store.mjs`):
     // a question nobody answers is closed as expired after `pendingTtlHours`, an answered one is
     // deleted after `resolvedTtlDays`.
     gates: z
@@ -2267,6 +2278,9 @@ export const TenantSchema = z
       }
       if (!credentialRefs.has("SKILLS_API_KEY")) {
         ctx.addIssue({ code: "custom", path: ["credentials"], message: 'features.skills requires the credential "SKILLS_API_KEY" (the bearer token of the skills MCP server)' });
+      }
+      if (tenant.skills?.tokenRef && !credentialRefs.has(tenant.skills.tokenRef)) {
+        ctx.addIssue({ code: "custom", path: ["skills", "tokenRef"], message: `skills.tokenRef references undefined credential "${tenant.skills.tokenRef}"` });
       }
     } else if (tenant.skills) {
       ctx.addIssue({ code: "custom", path: ["skills"], message: "a `skills` block is set but features.skills is off" });

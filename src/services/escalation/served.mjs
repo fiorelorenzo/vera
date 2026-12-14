@@ -2,7 +2,7 @@
 // profiles: with `features.browser` its browsers are containers the service reaches over the published loopback port with the tenant's own master secret, which only that
 // tenant's file says how to do. A tenant with no browser (and a tenant that cannot be loaded: a test, CI) has none, and every profile call answers `NotEnabled`; the gate store is the
 // same directory of files either way.
-import { gateBroker } from "../../agents/gate-broker.mjs";
+import { gateBroker } from "./gate-store.mjs";
 import { browserProfilesFor, noBrowserProfiles } from "../../browsers/for-tenant.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
 import { tenantDir } from "../../tenant/tenant-dir.mjs";

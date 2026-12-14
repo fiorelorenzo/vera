@@ -108,13 +108,15 @@ test("a service is given only the credential files it uses: its own key, the inb
   for (const name of ["watch", "pages", "websearch", "escalation", "artifacts"]) assert.ok(!of(name).includes("settings.token"), `${name} has no use for the settings key`);
   assert.ok(!of("watch").includes("pages.token") && !of("pages").includes("watch.token") && !of("websearch").includes("dispatch.token"));
   assert.ok(of("dispatch").includes("dispatch.token") && of("dispatch").includes("anthropic-api-key.secret"), "the agents' key");
-  // A voice on a model with no native search is the one case the service calls a provider: then, and only then, it is given the research model's key.
+  // The research model's key is the one provider key the service holds (`web_search` and `web_research` are its only calls to a provider), whichever voice calls it.
   const mixed = fullTenant();
-  assert.deepEqual(credentialFilesOf("websearch", mixed), ["websearch.token"], "every voice searches the web itself: the service calls no provider");
+  assert.deepEqual(credentialFilesOf("websearch", mixed), [mixed.credentials.ANTHROPIC_API_KEY, "websearch.token"].sort(), "the research model's provider key");
   mixed.models.providers.push({ id: "local", kind: "openai-compatible", label: "Local", credential: "LOCAL_LLM_KEY", baseURL: "https://llm.example.test/v1", models: [{ id: "qwen-3", label: "Qwen 3" }] });
   mixed.credentials.LOCAL_LLM_KEY = "local-llm.key";
   mixed.voices[0].model = "local/qwen-3";
-  assert.deepEqual(credentialFilesOf("websearch", mixed), [mixed.credentials.ANTHROPIC_API_KEY, "websearch.token"].sort(), "that voice is offered web_search, answered by the research model: its provider's key");
+  assert.deepEqual(credentialFilesOf("websearch", mixed), [mixed.credentials.ANTHROPIC_API_KEY, "websearch.token"].sort(), "a voice that cannot search is answered by the research model: no other provider's key");
+  delete mixed.models.services.research;
+  assert.deepEqual(credentialFilesOf("websearch", mixed), ["websearch.token"], "no research model: the service calls no provider");
   assert.ok(!credentialFilesOf("escalation", mixed).includes("local-llm.key"));
   assert.ok(of("escalation").includes("browser-master"), "the handoff opens a container profile's screen with that profile's own derived key");
   const noBrowser = fullTenant();
@@ -138,6 +140,22 @@ test("a service whose model is on a plan is given the proxy's client and managem
   assert.ok(keys.every((file) => !credentialFilesOf("skills", tenant).includes(file)), "the learner is still on the key");
   assert.ok(credentialFilesOf("skills", tenant).includes(tenant.credentials.ANTHROPIC_API_KEY));
   for (const name of ["websearch", "pages", "watch", "artifacts", "escalation"]) assert.ok(keys.every((file) => !credentialFilesOf(name, tenant).includes(file)), name);
+});
+
+test("the websearch service holds neither the Settings key nor any other service's bearer, plan or no plan: `web_research` forwards the person's identity under its own bearer", () => {
+  const tenant = fullTenant();
+  tenant.features.subscriptionProxy = true;
+  tenant.features.settings = true;
+  const settings = tenant.credentials.SETTINGS_API_KEY;
+  assert.ok(settings, "the full preset has a Settings key");
+  assert.ok(!credentialFilesOf("websearch", tenant).includes(settings), "a research model on a key needs no route");
+  tenant.models.providers.push({ id: "plan", kind: "subscription", service: "claude", label: "Claude plan", models: [{ id: "claude-haiku-4-5", label: "Haiku" }] });
+  tenant.models.services.research = { model: "plan/claude-haiku-4-5" };
+  const files = credentialFilesOf("websearch", tenant);
+  assert.ok(!files.includes(settings), "on a plan too: the route is asked with the service's own bearer");
+  assert.ok(files.includes(tenant.credentials.WEBSEARCH_API_KEY), "which is the one it already holds");
+  assert.ok(["subscription-proxy-api.key", "subscription-proxy-management.key"].every((file) => files.includes(file)), "and the proxy is called with its client key");
+  assert.deepEqual(files.filter((f) => /identity/.test(f)), [], "no identity key among its credential files");
 });
 
 test("on an install that serves its agents from the pool the dispatch service holds the proxy's client key and the Settings key for its relay, never the management key; no other service does", () => {
@@ -210,4 +228,13 @@ test("the workspace service binds the tenant server's port, reads its own bearer
   off.features.workspace = false;
   assert.ok(!enabledServices(serviceValues(off, WHERE)).includes("workspace"), "no flag, no container");
   assert.equal(serviceSpec("workspace", { ...values, workspaceDir: "/run/vera/workspace" }, { repo: REPO, home: HOME }).env.WORKSPACE_DIR, "/run/vera/workspace");
+});
+
+test("the skills service is given the credential skills.tokenRef names, its copy of the push token, and no other service is", () => {
+  const tenant = fullTenant();
+  assert.ok(!credentialFilesOf("skills", tenant).includes("skills-push.token"), "no tokenRef, no copy");
+  tenant.credentials.CONN_SKILLS_PUSH = "skills-push.token";
+  tenant.skills.tokenRef = "CONN_SKILLS_PUSH";
+  assert.ok(credentialFilesOf("skills", tenant).includes("skills-push.token"));
+  for (const name of Object.keys(SERVICE_CREDENTIALS).filter((n) => n !== "skills")) assert.ok(!credentialFilesOf(name, tenant).includes("skills-push.token"), name);
 });

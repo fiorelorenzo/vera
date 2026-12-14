@@ -57,6 +57,7 @@
 //   DELETE /v1/github/user               disconnects the caller's own GitHub and revokes its token
 //   POST   /v1/github/access             { repo, host? } for the dispatch service: may the caller have a run on it (the app is installed there and their own GitHub can push)
 //   POST   /v1/github/run-token          { repo, host?, access? } for the dispatch service: an installation token of the app narrowed to that one repository: `access` read (the default, contents and pull requests read: what an agent can reach) or write (contents and pull requests write: only the dispatch service's push bridge holds it)
+//   GET    /v1/accounts/route?service=&model=  ALSO for the websearch service, with ITS OWN bearer (WEBSEARCH_API_KEY; the only route that bearer opens) and the identity the head signed for the audience `websearch`, forwarded as it came: which accounts that person may spend for `web_research` (`account` is ignored under that bearer)
 //   POST   /v1/github/skills-token       (no body, no identity) for the skills service, with ITS OWN bearer (SKILLS_API_KEY; the only route that bearer opens): the same, contents write, on the tenant's skills.repo (404 no_skills_repo without one)
 //   POST   /v1/github/clone-token        { repo, host? } for the dispatch service: the same, contents read only, for the clone and fetch (no person is asked about)
 //   POST   /v1/github/pull-request       { repo, host?, head, base?, title, body?, draft? } for the dispatch service: opens it with the caller's own user token
@@ -189,13 +190,15 @@ const LOGO_HEADERS = {
  *   health?: ReturnType<import("./health.mjs").createHealth>,
  *   bearer: () => string,
  *   skillsBearer?: () => string,
+ *   websearchBearer?: () => string,
+ *   identifyWebsearch?: (headers: Record<string, unknown>) => { ok: true, caller: { email: string, userId?: string } } | { ok: false, status: number, reason: string },
  *   linkedAccounts?: ReturnType<import("./linked-accounts.mjs").createLinkedAccounts>,
  *   googleAccounts?: ReturnType<import("./google-accounts.mjs").createGoogleAccounts>,
  *   identify: (headers: Record<string, unknown>) => { ok: true, caller: { email: string, userId?: string } } | { ok: false, status: number, reason: string },
  *   log?: (line: object) => void,
  * }} options
  */
-export function createServer({ settings, accounts, approvals, linkedAccounts, googleAccounts, backups, updates, health, bearer, skillsBearer = () => "", identify, log = () => {} }) {
+export function createServer({ settings, accounts, approvals, linkedAccounts, googleAccounts, backups, updates, health, bearer, skillsBearer = () => "", websearchBearer = () => "", identifyWebsearch = () => ({ ok: false, status: 401, reason: "no identity for the websearch service" }), identify, log = () => {} }) {
   return createHttpServer(async (req, res) => {
     const started = Date.now();
     const url = new URL(req.url ?? "/", "http://localhost");
@@ -220,6 +223,15 @@ export function createServer({ settings, accounts, approvals, linkedAccounts, go
         if (req.method === "POST" && url.pathname === "/v1/github/skills-token" && skillsKey && given && sameSecret(given, skillsKey)) {
           who = "skills-service";
           return send(200, await settings.github.skillsToken());
+        }
+        // The websearch service's own bearer opens one route, the accounts a person may spend, and only for the identity the head signed for it (audience `websearch`) that the service
+        // forwards unchanged: it holds no key that signs a person, so a forged or Settings-audience identity is refused here.
+        const websearchKey = websearchBearer();
+        if (req.method === "GET" && url.pathname === "/v1/accounts/route" && accounts !== undefined && websearchKey && given && sameSecret(given, websearchKey)) {
+          const forwarded = identifyWebsearch(req.headers);
+          if (!forwarded.ok) throw new HttpError(forwarded.status, forwarded.reason, forwarded.status === 401 ? "unauthorized" : "forbidden");
+          who = forwarded.caller.email ?? null;
+          return send(200, await accounts.route(forwarded.caller, url.searchParams.get("service"), { model: url.searchParams.get("model") ?? undefined }));
         }
         throw new HttpError(401, "the key is wrong", "unauthorized");
       }

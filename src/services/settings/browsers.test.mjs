@@ -7,9 +7,9 @@ import { can as realCan } from "../../tenant/capabilities.mjs";
 import { openAudit } from "./audit.mjs";
 import { createBrowsers, mayCreate, mayManage, mountsOf } from "./browsers.mjs";
 import { ChangeError } from "./changes.mjs";
-import { injectCookies } from "../../agents/cookie-inject.mjs";
-import { startFakeChrome } from "../../agents/fake-cdp.fixture.mjs";
-import { readSession } from "../../agents/session-read.mjs";
+import { injectCookies } from "../../browsers/cookie-inject.mjs";
+import { startFakeChrome } from "../../browsers/fake-cdp.fixture.mjs";
+import { readSession } from "../../browsers/session-read.mjs";
 
 const SECRET = "cookie-VALUE-0123456789abcdef";
 const SECRET_NAME = "sessionNAMEtoken";

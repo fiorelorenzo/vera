@@ -108,7 +108,7 @@ these tools can create standing outbound traffic, so mount them only on voices w
   redirects, network error) in the alert and in `watch_list`, so no server-supplied substring
   travels with it. The alert text is the tenant's `locale` (`chatStrings(locale).watch`;
   the service passes `--tenant`, English without one); `watch_list` keeps the English sentence.
-- Delivery: an alert is stored on the watch until `src/services/dispatch/librechat-say.mjs` accepts it, so a refused
+- Delivery: an alert is stored on the watch until `src/services/notify/librechat-say.mjs` accepts it, so a refused
   send is retried on the next pass and never re-reads the page. Alerts land in the latest
   conversation and push to the phone.
 - Overdue after downtime: one check runs, not one per missed interval.
