@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
 import { SkillError, createStore, learnerActor, personActor } from "./store.mjs";
+import { createSkillsPushAuth } from "./push-auth.mjs";
 
 const VOICES = ["chat", "acme", "studio"];
 const KEY = "ab12cd";
@@ -319,6 +320,45 @@ test("the remote's token goes to the git calls that talk to the remote only, thr
     assert.ok((await bare.init()).lastPullError, "refused without it");
     assert.equal(existsSync(join(root, "third", ".git")), false);
     assert.ok(remote.challenged.length > 0);
+  } finally {
+    remote.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a push is made with the typed credential when it holds a value (the GitHub App is not asked), with the App's token when it holds none, and the error names the credential when there is neither", async () => {
+  const root = mkdtempSync(join(tmpdir(), "skills-auth-"));
+  const TYPED = "github_pat_typed_value";
+  const APP = "ghs_app_value";
+  const remote = await httpRemote(root, TYPED);
+  try {
+    let typed = TYPED;
+    let appAsked = 0;
+    const auth = createSkillsPushAuth({
+      ref: "CONN_SKILLS_PUSH",
+      read: () => {
+        if (typed === "") throw new Error("credential CONN_SKILLS_PUSH is empty");
+        return typed;
+      },
+      app: async () => (appAsked++, APP),
+    });
+    const store = createStore({ dir: join(root, "work"), remote: remote.url, knownVoices: VOICES, auth });
+    assert.equal((await store.init()).lastPullError ?? null, null);
+    await store.library(KEY).write(skill(), USER);
+    assert.deepEqual(await store.push(), { ok: true });
+    assert.match(git(remote.bare, "log", "--format=%s", "main"), SUBJECT("checking-ci-before-merge", "create"));
+    assert.equal(appAsked, 0, "the typed credential is preferred, so the App is never asked");
+
+    // The credential holds no value: the App's token is what the remote sees, and this remote wants the typed one.
+    typed = "";
+    await store.library(KEY).write(skill({ name: "reading-the-ci-log", description: "Use when a CI run failed and its log has not been read this turn.", body: "Open the failing job's log first." }), USER);
+    const refusedPush = await store.push();
+    assert.equal(refusedPush.ok, false);
+    assert.equal(appAsked >= 1, true, "the App's token was asked for once the credential held nothing");
+
+    // Neither source: the reason git's error starts with names the credential to fill in.
+    const none = createStore({ dir: join(root, "none"), remote: remote.url, knownVoices: VOICES, auth: createSkillsPushAuth({ ref: "CONN_SKILLS_PUSH", read: () => { throw new Error("x"); } }) });
+    assert.match((await none.init()).lastPullError, /^the credential CONN_SKILLS_PUSH that skills\.tokenRef names holds no value/);
   } finally {
     remote.close();
     rmSync(root, { recursive: true, force: true });

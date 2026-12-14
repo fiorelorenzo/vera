@@ -22,6 +22,7 @@ export function usedBy(config, ref) {
       if (path[0] === "servers" && typeof path[1] === "number") found.add(`server ${config.servers?.[path[1]]?.name ?? path[1]}`);
       else if (path[0] === "auth") found.add("sign-in");
       else if (path[0] === "inbox") found.add("notifications");
+      else if (path[0] === "skills" && path[1] === "tokenRef") found.add("skills repository push");
       else found.add(path.map((p, i) => (typeof p === "number" ? `[${p}]` : i ? `.${p}` : p)).join(""));
     } else if (node && typeof node === "object") {
       for (const [k, v] of Object.entries(node)) walk(v, [...path, Array.isArray(node) ? Number(k) : k]);

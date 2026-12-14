@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createCredentials } from "./credentials.mjs";
+import { credentialReader } from "../../secrets/credential-reader.mjs";
 
 // Invented per run; the value must never appear in anything the service answers.
 const VALUE = `value-${Math.random().toString(36).slice(2)}-never-shown`;
@@ -85,4 +86,20 @@ test("the value of a credential is read for the connector test only, from either
   assert.equal(s.credentials.readValue(s.tenant, "MISSING"), null);
   assert.equal(s.credentials.readValue(s.tenant, "OUTSIDE"), null);
   assert.equal(s.credentials.readValue(s.tenant, "NOT_LISTED"), null);
+});
+
+test("the skills push token is typed in Settings as a CONN_ credential, listed as used by the skills push, and read back by the skills service's own reader", (t) => {
+  const clients = mkdtempSync(join(tmpdir(), "credentials-test-"));
+  t.after(() => rmSync(clients, { recursive: true, force: true }));
+  const env = { ...process.env, VERA_CLIENTS_DIR: clients, VERA_VAULT_KEY_FILE: join(clients, "vault.key") };
+  const tenant = { id: "homebase", servers: [], credentials: { CONN_SKILLS_PUSH: "skills-push.token" }, skills: { repo: "acme/skills", tokenRef: "CONN_SKILLS_PUSH" } };
+  mkdirSync(join(clients, "homebase"), { recursive: true });
+  const credentials = createCredentials({ env });
+  const before = credentials.list(tenant, tenant).find((r) => r.ref === "CONN_SKILLS_PUSH");
+  assert.equal(before.set, false);
+  assert.equal(before.editable, true, "the head may type it");
+  assert.deepEqual(before.usedBy, ["skills repository push"]);
+  credentials.set(tenant, "CONN_SKILLS_PUSH", `${VALUE}\n`);
+  assert.equal(credentials.list(tenant, tenant).find((r) => r.ref === "CONN_SKILLS_PUSH").source, "vault");
+  assert.equal(credentialReader(tenant, env)("CONN_SKILLS_PUSH"), VALUE);
 });
