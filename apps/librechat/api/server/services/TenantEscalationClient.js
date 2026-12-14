@@ -150,6 +150,59 @@ const cancelSecret = (user, { gateId }) =>
 const answerAsk = (user, { gateId, optionIndex, text, idempotencyKey }) =>
   askCall(user, '/head/ask/gate', { gateId, optionIndex, text, idempotencyKey }, '/head/ask/gate');
 
+/**
+ * What a handoff route answered, as the callers of the old dispatch client read it: the answer itself (`{ granted, deadline }`,
+ * `{ granted: false, reason }`, `{ closed, reason? }`), or a rejection. A refusal in words (a request the service will not take, an account
+ * that may not) rejects with an error marked `toolError`; any other rejection is a service that could not be reached.
+ */
+function handoffAnswer(status, body, what) {
+  if (status === 200 && body?.ok === true) {
+    const { ok, ...answer } = body;
+    return answer;
+  }
+  if ([400, 401, 403, 409].includes(status) && typeof body?.reason === 'string') {
+    throw Object.assign(new Error(body.reason), { toolError: true });
+  }
+  throw new Error(`escalation service answered ${status} to ${what}`);
+}
+
+/** The person's "take control" of a Chrome profile (the live browser panel): the same screen handoff the model's
+ * `request_handoff` starts, asked of the escalation service on the person's own tap. Resolves to `{ granted: true, deadline }` or
+ * `{ granted: false, reason }`. */
+async function requestHandoff(user, { profile, conversationId, page }) {
+  try {
+    const { status, body } = await post(user, '/head/handoff/request', {
+      profile,
+      ...(conversationId ? { conversationId } : {}),
+      ...(page ? { page } : {}),
+    });
+    return handoffAnswer(status, body, '/head/handoff/request');
+  } catch (error) {
+    if (!error.toolError) {
+      logger.error('[TenantEscalationClient] /head/handoff/request failed', error);
+    }
+    throw error;
+  }
+}
+
+/**
+ * A connected machine's coding agent asks for a screen handoff, or closes the one its machine opened: the same two tools a
+ * client voice's `/handoff/<profile>` surface serves (`request_handoff`, `end_handoff`), called as the machine's person and naming the
+ * machine. The profile is the request's. `args` is `{ reason, page?, timeoutMin? }` for a request and `{}` for an end. Resolves to
+ * `{ granted, deadline }` or `{ granted: false, reason }` for a request, `{ closed, reason? }` for an end.
+ */
+async function machineHandoff(user, { profile, machine, name, args }) {
+  try {
+    const { status, body } = await post(user, '/head/handoff/machine', { profile, machine, name, args });
+    return handoffAnswer(status, body, '/head/handoff/machine');
+  } catch (error) {
+    if (!error.toolError) {
+      logger.error('[TenantEscalationClient] /head/handoff/machine failed', error);
+    }
+    throw error;
+  }
+}
+
 /** Whether the caller's own handoff is open on `profile`: `{ status, body: { ok, open, heldBy, deadline } }`. */
 async function screenStatus(user, { profile }) {
   try {
@@ -213,6 +266,8 @@ module.exports = {
   submitSecret,
   cancelSecret,
   answerAsk,
+  requestHandoff,
+  machineHandoff,
   screenStatus,
   screenDone,
   screenFit,

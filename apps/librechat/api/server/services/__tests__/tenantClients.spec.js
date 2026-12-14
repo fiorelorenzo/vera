@@ -100,68 +100,6 @@ describe('TenantDispatchClient: every call carries its own user', () => {
     expect(calls.every((c) => c.headers['x-vera-identity'])).toBe(true);
     expect(calls.filter((c) => c.body.method === 'initialize')).toHaveLength(2);
   });
-
-  it("asks a profile's handoff surface as the person with the dispatch bearer, naming the machine", async () => {
-    const { machineHandoff } = loadDispatch();
-    const seen = [];
-    global.fetch = jest.fn(async (url, init) => {
-      const body = JSON.parse(init.body);
-      seen.push({ url, headers: init.headers, body });
-      if (body.method === 'initialize') {
-        return json(200, { result: {} }, { 'mcp-session-id': 'sess-9' });
-      }
-      return json(200, toolResult({ granted: true, deadline: '2026-11-22T12:00:00Z' }));
-    });
-    await expect(
-      machineHandoff(ada, {
-        profile: 'work-reg',
-        machine: 'ada-laptop',
-        name: 'request_handoff',
-        args: { reason: 'Sign in', page: 'https://example.com/login' },
-      }),
-    ).resolves.toEqual({ granted: true, deadline: '2026-11-22T12:00:00Z' });
-    const tool = seen.find((c) => c.body.method === 'tools/call');
-    expect(tool.url).toBe('http://dispatch.test/handoff/work-reg');
-    expect(tool.headers.authorization).toBe('Bearer bearer');
-    expect(tool.headers['x-vera-machine']).toBe('ada-laptop');
-    expect(tool.headers['mcp-session-id']).toBe('sess-9');
-    expect(claimsOf(tool.headers['x-vera-identity'])).toMatchObject({
-      uid: 'user-ada',
-      email: 'ada@example.com',
-      aud: 'dispatch',
-    });
-    expect(tool.body.params).toEqual({
-      name: 'request_handoff',
-      arguments: { reason: 'Sign in', page: 'https://example.com/login' },
-    });
-    expect(seen.find((c) => c.body.method === 'initialize').url).toBe('http://dispatch.test/head');
-  });
-
-  it("passes a tool error of the handoff surface on as one in words, and never sends the machine header to the head's own surface", async () => {
-    const { machineHandoff, listRuns } = loadDispatch();
-    global.fetch = jest.fn(async (url, init) => {
-      const body = JSON.parse(init.body);
-      calls.push({ url, headers: init.headers, body });
-      if (body.method === 'initialize') {
-        return json(200, { result: {} }, { 'mcp-session-id': 'sess-2' });
-      }
-      return body.params?.name === 'request_handoff'
-        ? json(200, { result: { isError: true, content: [{ text: 'reason is required' }] } })
-        : json(200, toolResult([]));
-    });
-    await expect(
-      machineHandoff(ada, {
-        profile: 'work-reg',
-        machine: 'ada-laptop',
-        name: 'request_handoff',
-        args: {},
-      }),
-    ).rejects.toMatchObject({ toolError: true, message: 'reason is required' });
-    await listRuns(ada);
-    const lists = calls.filter((c) => c.body.params?.name === 'head_list_runs');
-    expect(lists).toHaveLength(1);
-    expect(lists[0].headers['x-vera-machine']).toBeUndefined();
-  });
 });
 
 describe('TenantEscalationClient: every call carries its own user', () => {
@@ -208,6 +146,47 @@ describe('TenantEscalationClient: every call carries its own user', () => {
       uid: 'user-bob',
       aud: 'escalation',
     });
+  });
+
+  it("asks the service to take control as the person and for a machine's handoff as the machine's person, and reads the answer as the tool's own", async () => {
+    const { requestHandoff, machineHandoff } = require('../TenantEscalationClient');
+    global.fetch = jest.fn(async (url, init) => {
+      sent.push({ url, headers: init.headers, body: JSON.parse(init.body) });
+      return json(200, { ok: true, granted: true, deadline: '2026-11-22T12:00:00Z' });
+    });
+    await expect(
+      requestHandoff(ada, { profile: 'work-reg', conversationId: undefined, page: 'https://a.test/' }),
+    ).resolves.toEqual({ granted: true, deadline: '2026-11-22T12:00:00Z' });
+    await expect(
+      machineHandoff(bob, {
+        profile: 'work-reg',
+        machine: 'bob-laptop',
+        name: 'request_handoff',
+        args: { reason: 'Sign in' },
+      }),
+    ).resolves.toEqual({ granted: true, deadline: '2026-11-22T12:00:00Z' });
+    expect(sent[0].url).toBe('http://esc.test/head/handoff/request');
+    expect(sent[0].body).toEqual({ profile: 'work-reg', page: 'https://a.test/' });
+    expect(sent[0].headers['x-browser-gate-key']).toBe('gate-key');
+    expect(claimsOf(sent[0].headers['x-vera-identity'])).toMatchObject({ uid: 'user-ada', aud: 'escalation' });
+    expect(sent[1].url).toBe('http://esc.test/head/handoff/machine');
+    expect(sent[1].body).toEqual({
+      profile: 'work-reg',
+      machine: 'bob-laptop',
+      name: 'request_handoff',
+      args: { reason: 'Sign in' },
+    });
+    expect(claimsOf(sent[1].headers['x-vera-identity'])).toMatchObject({ uid: 'user-bob', aud: 'escalation' });
+  });
+
+  it('passes a refusal in words on as one, and a service that did not answer as a plain failure', async () => {
+    const { machineHandoff, requestHandoff } = require('../TenantEscalationClient');
+    global.fetch = jest.fn(async () => json(409, { ok: false, code: 'refused', reason: 'reason is required' }));
+    await expect(
+      machineHandoff(ada, { profile: 'work-reg', machine: 'ada-laptop', name: 'request_handoff', args: {} }),
+    ).rejects.toMatchObject({ toolError: true, message: 'reason is required' });
+    global.fetch = jest.fn(async () => json(502, { ok: false, code: 'broker' }));
+    await expect(requestHandoff(ada, { profile: 'work-reg' })).rejects.not.toHaveProperty('toolError');
   });
 
   it('fails closed and sends nothing for an unsignable user', async () => {

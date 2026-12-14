@@ -561,9 +561,11 @@ No argument. Answers one line per browser profile of the signed-in person that a
 browser, with the account where a tab showed it) and what it is for (the mount's `limit`, or the line a profile made in Settings was given). It is how a voice picks the profile signed in to a site without a
 line in a prompt. Read at every call, so it follows what the browser detects; only the caller's own profiles are in it. It needs `browser.use`; it is on `/mcp` and not on `/handoff/<profile>`, whose voice drives one
 profile. What it reads, why it is a tool and the cost against the ceiling are in `docs/servers/browser.md`, "Telling a voice which profile is for what". Implementation:
-`src/services/dispatch/browser-profiles-tool.mjs`, `src/services/browser-broker/profile-listing.mjs`.
+`src/services/escalation/browser-profiles-tool.mjs`, `src/services/browser-broker/profile-listing.mjs`.
 
 ## `end_handoff`, and the client voices' surface
+
+> **Moved.** `request_handoff`, `end_handoff` and `list_browser_profiles`, the client voices' `/handoff/<profile>` surface and the panel's "take control" are served by the escalation service (`src/services/escalation/handoff-mcp.mjs`, `handoff-tools.mjs`; LOR-1243), and the browser mounts, the head and the machine relay call it there (LOR-1245). The dispatch service still answers the same tools on `/mcp`, `/handoff/<profile>` and `/head`, from the same code, for a tenant file rendered before the move; **LOR-1257 removes that copy**. The rest of this section describes the tools, which are the same on both.
 
 `end_handoff` closes the open handoff on the voice's word: the person writes in chat that
 they are done, and the voice calls it before going back to the page. It ends the browser exposure first, and only then marks
@@ -574,14 +576,13 @@ then shows the question as answered. A teardown that fails leaves the record ope
 still up. Only a handoff requested by Vera can be closed
 this way, never one a worker asked for, and when a profile is given it must be the open one's.
 
-The same process serves `/handoff/<profile>`, a third surface next to `/mcp` and
+The same process serves `/handoff/<profile>` (and, on the escalation service, the same), a third surface next to `/mcp` and
 `/worker/<identifier>`: `request_handoff` with the profile fixed by the URL, and `end_handoff`,
 nothing else. It is not a server a tenant mounts: a client voice's own browser mount
 offers the two tools when its shim flags carry `--handoff-tools`, and the shim is this surface's
 client for the mount's own profile (`docs/servers/handoff.md`), so each voice can hand its own
 Chrome profile to the person and cannot open another profile or dispatch a
-worker. It uses the same bearer as `dispatch` (the mount's environment carries it by name), so no
-credential is added, and the person's signed identity is the one the shim signs for this process's
+worker. On the escalation service the door is the head's key (`BROWSER_GATE_KEY`, which the mount already carries) and the identity is signed for audience `escalation`; on this service's copy it is the `dispatch` bearer and audience `dispatch`. The person's signed identity is the one the shim signs for this process's
 user. The tools of that mount are what `sync` needs to see before it accepts them as eager: run
 `veractl up` after a change, not `sync` alone.
 

@@ -270,8 +270,8 @@ test("a mount keeps a picture of each page with --page-frames before the --, whi
   assert.deepEqual(both.slice(0, 4), ["/app/browser-guard/mcp-shim.mjs", "--secret-tools", "--page-frames", "--"]);
 });
 
-// A mount that hands its own profile's screen over is told which profile, where dispatch is and who is asking by its environment.
-test("a mount with --handoff-tools gets the dispatch address of its own profile, the bearer and the identity key by name, and the person as placeholders", () => {
+// A mount that hands its own profile's screen over is told which profile, where the escalation service is and who is asking by its environment.
+test("a mount with --handoff-tools gets the escalation address of its own profile, the identity key by name, and the person as placeholders", () => {
   const rendered = parseYaml(renderLibrechat(fixtureTenant()));
   const studio = rendered.mcpServers["browser-studio"];
   assert.deepEqual(studio.args.slice(0, 3), ["/app/browser-guard/mcp-shim.mjs", "--handoff-tools", "--"]);
@@ -279,19 +279,18 @@ test("a mount with --handoff-tools gets the dispatch address of its own profile,
     BROWSER_TOKEN: "${BROWSER_TOKEN_STUDIO}",
     BROWSER_INITIATOR: "person",
     BROWSER_GATE_KEY: "${BROWSER_GATE_KEY}",
-    BROWSER_HANDOFF_URL: "http://127.0.0.1:8319/handoff/studio",
-    BROWSER_HANDOFF_KEY: "${DISPATCH_API_KEY}",
+    BROWSER_HANDOFF_URL: "http://127.0.0.1:8321/handoff/studio",
     VERA_IDENTITY_KEY: "${VERA_IDENTITY_KEY}",
     BROWSER_USER_ID: "{{LIBRECHAT_USER_ID}}",
     BROWSER_USER_EMAIL: "{{LIBRECHAT_USER_EMAIL}}",
   });
-  assert.equal(JSON.stringify(studio.args).includes("DISPATCH_API_KEY"), false, "no credential, not even its name, in the argv");
+  assert.equal(JSON.stringify(studio.args).includes("BROWSER_GATE_KEY"), false, "no credential, not even its name, in the argv");
   assert.deepEqual(Object.keys(rendered.mcpServers.browser.env), ["BROWSER_TOKEN", "BROWSER_INITIATOR", "BROWSER_GATE_KEY"], "a mount without the flag gets none of the handoff variables");
   assert.equal(Object.keys(rendered.mcpServers).some((name) => name.startsWith("handoff-")), false);
   // The profile is the mount's own: its identity when it has one, never a name the model passes.
   const tenant = fixtureTenant();
   tenant.servers.find((x) => x.name === "browser-studio").identity = "workshop";
-  assert.equal(parseYaml(renderLibrechat(tenant)).mcpServers["browser-studio"].env.BROWSER_HANDOFF_URL, "http://127.0.0.1:8319/handoff/workshop");
+  assert.equal(parseYaml(renderLibrechat(tenant)).mcpServers["browser-studio"].env.BROWSER_HANDOFF_URL, "http://127.0.0.1:8321/handoff/workshop");
 });
 
 // The browser card asks a gated call in the chat through a PreToolUse hook the head loads at start-up.

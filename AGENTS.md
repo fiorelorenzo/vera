@@ -84,6 +84,8 @@ packages/
                   Vera and takes the answer inside the app (question cards, the browser panel's screen); holds the browser gate's
                   decision, whose question is asked in the chat (`preflight`, `chat-decision`)
                   and pushes a new artifact once (`artifacts-watch.mjs`, `features.artifacts`)
+                  and serves the browser handoff tools (`request_handoff`, `end_handoff`, `list_browser_profiles`) to a voice's `escalation` server, a browser mount's `--handoff-tools`,
+                  the panel's "take control" and a connected machine's relay (`handoff-mcp.mjs`; the dispatch service still answers the same tools until LOR-1257)
   browser-guard/  the stdio shim and the profile broker in front of Chrome, and the live reader behind
                   the head's browser panel (`live-server.mjs`; `features.browserPanel`, off by default,
                   docs/servers/browser.md)

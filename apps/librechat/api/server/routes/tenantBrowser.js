@@ -13,11 +13,11 @@
  *                                                  the head is open, panel or not.
  *   GET  /api/tenant/browser/picture/:profile/:tab the front tab's last picture (`image/jpeg`), never cached.
  *   POST /api/tenant/browser/handoff               the person's "take control": the same screen handoff the model's
- *                                                  `request_handoff` starts, through dispatch's `/head` surface. The
+ *                                                  `request_handoff` starts, through the escalation service's `/head/handoff`. The
  *                                                  screen itself is `routes/tenantScreen.js` (a ticket, then a WebSocket,
  *                                                  then "I am done").
  *
- * Every call to the live service and to dispatch carries the signed identity of the signed-in person:
+ * Every call to the live service and to the escalation service carries the signed identity of the signed-in person:
  * the live service streams each viewer only the profiles they can reach, so nothing here is shared between users
  * (no per-process cache) and a session that cannot be signed is a 401.
  *
@@ -28,7 +28,7 @@
 const express = require('express');
 const { logger } = require('@librechat/data-schemas');
 const { requireJwtAuth } = require('~/server/middleware');
-const { requestHandoff } = require('~/server/services/TenantDispatchClient');
+const { requestHandoff } = require('~/server/services/TenantEscalationClient');
 const { identityHeaders } = require('~/server/services/tenantIdentity');
 const { requireIdentity } = require('~/server/services/tenantIdentityGuard');
 const { sendLogo } = require('~/server/services/tenantLogo');
@@ -210,7 +210,7 @@ router.get('/palette', requireJwtAuth, requireIdentity('browser-live'), async (r
   }
 });
 
-router.post('/handoff', requireJwtAuth, requireIdentity('dispatch'), async (req, res) => {
+router.post('/handoff', requireJwtAuth, requireIdentity('escalation'), async (req, res) => {
   const { profile, conversationId, page } = req.body ?? {};
   if (typeof profile !== 'string' || !HANDOFF_PROFILE.test(profile)) {
     return res.status(400).json({ granted: false, reason: 'malformed profile' });
@@ -233,7 +233,7 @@ router.post('/handoff', requireJwtAuth, requireIdentity('dispatch'), async (req,
       return res.status(409).json({ granted: false, reason: String(error.message).slice(0, 300) });
     }
     logger.error(`[tenant/browser] handoff for ${profile} failed`, error);
-    return res.status(502).json({ granted: false, reason: 'dispatch is unreachable' });
+    return res.status(502).json({ granted: false, reason: 'the escalation service is unreachable' });
   }
   if (outcome?.granted === true) {
     logger.info(`[tenant/browser] handoff of ${profile} granted to user ${req.user?.id}`);

@@ -3,7 +3,6 @@ const express = require('express');
 const { logger } = require('@librechat/data-schemas');
 const { pipeToUpstream } = require('~/server/services/relayPipe');
 const tenantAccess = require('~/server/services/tenantAccess');
-const tenantDispatch = require('~/server/services/TenantDispatchClient');
 const tenantEscalation = require('~/server/services/TenantEscalationClient');
 const { identityHeaders } = require('~/server/services/tenantIdentity');
 const machines = require('~/server/services/machines');
@@ -575,7 +574,7 @@ async function proxyBrowser(req, res, { config, user, machine, target }) {
 
 const HANDOFF_ROUTE = new RegExp(`^/browser/(${BROWSER_PROFILE})/handoff$`);
 const HANDOFF_METHODS = new Set(['GET', 'POST', 'DELETE']);
-/** The name dispatch's `/handoff/<profile>` takes (`server.mjs`): narrower than the names the broker takes. */
+/** The name the escalation service's `/handoff/<profile>` takes (`handoff-mcp.mjs`): narrower than the names the broker takes. */
 const HANDOFF_PROFILE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const HANDOFF_PAGE = /^https?:\/\/\S{1,2000}$/;
 const HANDOFF_MAX_REASON = 500;
@@ -612,11 +611,11 @@ function handoffArguments(body) {
   return { args };
 }
 
-/** What the machine's person's dispatch says to `name`, or the refusal to send: `{ answer }` or `{ status, body }`. */
-async function askDispatch(user, machine, profile, name, args) {
+/** What the escalation service says to `name` for the machine's person, or the refusal to send: `{ answer }` or `{ status, body }`. */
+async function askEscalation(user, machine, profile, name, args) {
   try {
     return {
-      answer: await tenantDispatch.machineHandoff(user, {
+      answer: await tenantEscalation.machineHandoff(user, {
         profile,
         machine: machine.id,
         name,
@@ -625,13 +624,13 @@ async function askDispatch(user, machine, profile, name, args) {
     };
   } catch (error) {
     if (error.unidentified) {
-      logger.error('[machines] the dispatch identity cannot be signed (VERA_IDENTITY_KEY)');
+      logger.error('[machines] the escalation identity cannot be signed (VERA_IDENTITY_KEY)');
       return { status: 503, body: { code: 'HANDOFF_UNAVAILABLE' } };
     }
     if (error.toolError) {
       return { status: 400, body: { code: 'INVALID_HANDOFF', reason: error.message } };
     }
-    logger.error(`[machines] dispatch did not answer a handoff: ${error.message}`);
+    logger.error(`[machines] the escalation service did not answer a handoff: ${error.message}`);
     return { status: 502, body: { code: 'HANDOFF_UNAVAILABLE' } };
   }
 }
@@ -700,7 +699,7 @@ router.all(HANDOFF_ROUTE, jsonBody, bodyError, async (req, res) => {
     }
     args = checked.args;
   }
-  const asked = await askDispatch(
+  const asked = await askEscalation(
     user,
     machine,
     profile,

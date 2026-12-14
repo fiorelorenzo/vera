@@ -36,10 +36,11 @@ jest.mock('~/server/middleware/limiters/machinePairLimiters', () => {
     pollTokenLimiter: pass,
   };
 });
-jest.mock('~/server/services/TenantDispatchClient', () => ({ machineHandoff: jest.fn() }));
-jest.mock('~/server/services/TenantEscalationClient', () => ({ screenStatus: jest.fn() }));
+jest.mock('~/server/services/TenantEscalationClient', () => ({
+  screenStatus: jest.fn(),
+  machineHandoff: jest.fn(),
+}));
 
-const tenantDispatch = require('~/server/services/TenantDispatchClient');
 const tenantEscalation = require('~/server/services/TenantEscalationClient');
 const machinesRemote = require('../machinesRemote');
 
@@ -97,7 +98,7 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
-  tenantDispatch.machineHandoff.mockReset();
+  tenantEscalation.machineHandoff.mockReset();
   tenantEscalation.screenStatus.mockReset();
 });
 
@@ -111,8 +112,8 @@ const call = (method, path, key, body) => {
 };
 
 describe('POST /api/machines/remote/browser/<profile>/handoff', () => {
-  it('asks dispatch as the machine and its person, for the profile the host names, and answers what dispatch granted', async () => {
-    tenantDispatch.machineHandoff.mockResolvedValue({
+  it('asks the escalation service as the machine and its person, for the profile the host names, and answers what it granted', async () => {
+    tenantEscalation.machineHandoff.mockResolvedValue({
       granted: true,
       deadline: '2026-11-22T12:00:00.000Z',
     });
@@ -123,8 +124,8 @@ describe('POST /api/machines/remote/browser/<profile>/handoff', () => {
     });
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ granted: true, deadline: '2026-11-22T12:00:00.000Z' });
-    expect(tenantDispatch.machineHandoff).toHaveBeenCalledTimes(1);
-    expect(tenantDispatch.machineHandoff).toHaveBeenCalledWith(ada, {
+    expect(tenantEscalation.machineHandoff).toHaveBeenCalledTimes(1);
+    expect(tenantEscalation.machineHandoff).toHaveBeenCalledWith(ada, {
       profile: 'work-reg',
       machine: 'ada-laptop',
       name: 'request_handoff',
@@ -136,19 +137,19 @@ describe('POST /api/machines/remote/browser/<profile>/handoff', () => {
     });
   });
 
-  it("passes dispatch's refusal through in its words", async () => {
+  it("passes the service's refusal through in its words", async () => {
     const reason = 'the browser handoff is in use right now, try again in a few minutes';
-    tenantDispatch.machineHandoff.mockResolvedValue({ granted: false, reason });
+    tenantEscalation.machineHandoff.mockResolvedValue({ granted: false, reason });
     const res = await call('post', '/work-reg/handoff', ADA_KEY, { reason: 'Sign in' });
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ granted: false, reason });
   });
 
-  it("is refused for another person's profile and for one that does not exist, and asks dispatch nothing", async () => {
+  it("is refused for another person's profile and for one that does not exist, and asks the service nothing", async () => {
     expect((await call('post', '/bobs-reg/handoff', ADA_KEY, { reason: 'x' })).status).toBe(404);
     expect((await call('post', '/work-reg/handoff', BOB_KEY, { reason: 'x' })).status).toBe(404);
     expect((await call('post', '/nothing/handoff', ADA_KEY, { reason: 'x' })).status).toBe(404);
-    expect(tenantDispatch.machineHandoff).not.toHaveBeenCalled();
+    expect(tenantEscalation.machineHandoff).not.toHaveBeenCalled();
   });
 
   it('is refused without a key, with a key of no machine, and for a person without browser.use', async () => {
@@ -159,10 +160,10 @@ describe('POST /api/machines/remote/browser/<profile>/handoff', () => {
     const noBrowser = await call('post', '/work-reg/handoff', NOBROWSER_KEY, { reason: 'x' });
     expect(noBrowser.status).toBe(403);
     expect(noBrowser.body.code).toBe('BROWSER_NOT_GRANTED');
-    expect(tenantDispatch.machineHandoff).not.toHaveBeenCalled();
+    expect(tenantEscalation.machineHandoff).not.toHaveBeenCalled();
   });
 
-  it('refuses a request that is not well formed before dispatch is asked', async () => {
+  it('refuses a request that is not well formed before the service is asked', async () => {
     for (const body of [
       {},
       { reason: '' },
@@ -177,23 +178,23 @@ describe('POST /api/machines/remote/browser/<profile>/handoff', () => {
       expect([res.status, res.body.code]).toEqual([400, 'INVALID_HANDOFF']);
       expect(typeof res.body.reason).toBe('string');
     }
-    expect(tenantDispatch.machineHandoff).not.toHaveBeenCalled();
+    expect(tenantEscalation.machineHandoff).not.toHaveBeenCalled();
   });
 
-  it("says so for a profile whose name dispatch's handoff surface does not take", async () => {
+  it("says so for a profile whose name the handoff surface does not take", async () => {
     const res = await call('post', '/Odd_Name/handoff', ADA_KEY, { reason: 'x' });
     expect([res.status, res.body.code]).toEqual([400, 'INVALID_HANDOFF']);
-    expect(tenantDispatch.machineHandoff).not.toHaveBeenCalled();
+    expect(tenantEscalation.machineHandoff).not.toHaveBeenCalled();
   });
 
-  it('is a 502 when dispatch cannot be reached, a 503 when the person cannot be signed, a 400 with the words of a tool error', async () => {
-    tenantDispatch.machineHandoff.mockRejectedValueOnce(new Error('dispatch down'));
+  it('is a 502 when the escalation service cannot be reached, a 503 when the person cannot be signed, a 400 with the words of a tool error', async () => {
+    tenantEscalation.machineHandoff.mockRejectedValueOnce(new Error('escalation down'));
     expect((await call('post', '/work-reg/handoff', ADA_KEY, { reason: 'x' })).status).toBe(502);
-    tenantDispatch.machineHandoff.mockRejectedValueOnce(
+    tenantEscalation.machineHandoff.mockRejectedValueOnce(
       Object.assign(new Error('no signed identity'), { unidentified: true }),
     );
     expect((await call('post', '/work-reg/handoff', ADA_KEY, { reason: 'x' })).status).toBe(503);
-    tenantDispatch.machineHandoff.mockRejectedValueOnce(
+    tenantEscalation.machineHandoff.mockRejectedValueOnce(
       Object.assign(new Error('page must be an http(s) URL'), { toolError: true }),
     );
     const words = await call('post', '/work-reg/handoff', ADA_KEY, { reason: 'x' });
@@ -239,11 +240,11 @@ describe('GET /api/machines/remote/browser/<profile>/handoff', () => {
 
 describe('DELETE /api/machines/remote/browser/<profile>/handoff', () => {
   it('closes the handoff this machine opened, as this machine', async () => {
-    tenantDispatch.machineHandoff.mockResolvedValue({ closed: true, profile: 'work-reg' });
+    tenantEscalation.machineHandoff.mockResolvedValue({ closed: true, profile: 'work-reg' });
     const res = await call('delete', '/work-reg/handoff', ADA_KEY);
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ closed: true, profile: 'work-reg' });
-    expect(tenantDispatch.machineHandoff).toHaveBeenCalledWith(ada, {
+    expect(tenantEscalation.machineHandoff).toHaveBeenCalledWith(ada, {
       profile: 'work-reg',
       machine: 'ada-laptop',
       name: 'end_handoff',
@@ -252,7 +253,7 @@ describe('DELETE /api/machines/remote/browser/<profile>/handoff', () => {
   });
 
   it("says why when it could not, and never reaches another person's profile", async () => {
-    tenantDispatch.machineHandoff.mockResolvedValue({
+    tenantEscalation.machineHandoff.mockResolvedValue({
       closed: false,
       reason: 'no handoff is open',
     });
@@ -260,9 +261,9 @@ describe('DELETE /api/machines/remote/browser/<profile>/handoff', () => {
       closed: false,
       reason: 'no handoff is open',
     });
-    tenantDispatch.machineHandoff.mockClear();
+    tenantEscalation.machineHandoff.mockClear();
     expect((await call('delete', '/bobs-reg/handoff', ADA_KEY)).status).toBe(404);
-    expect(tenantDispatch.machineHandoff).not.toHaveBeenCalled();
+    expect(tenantEscalation.machineHandoff).not.toHaveBeenCalled();
   });
 });
 

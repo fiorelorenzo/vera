@@ -38,6 +38,7 @@ import { HANDOFF_TOOLS_FLAG, offersHandoff, profileOfMount } from "../services/b
 import { CAPABILITIES, SECTIONS, AGENT_MODES, ALL as SCOPE_ALL } from "./capabilities.mjs";
 import { SECRET_NAME, SecretSchema, entryProblems } from "../secrets/secret-schema.mjs";
 import { APPROVAL_MODES, DEFAULT_ASK, DEFAULT_MODE, MAX_ENTRY_CHARS, MAX_FOLDERS, MAX_PATTERNS } from "./approval.mjs";
+import { aliasMovedHandoffTools } from "./handoff-alias.mjs";
 import { ACCOUNT_ID, CREDENTIAL_FILE_NAME, GWS_USER_SERVER_PORT, OPENWA_PORT, TELEGRAM_PORT, hostedOf, portOf } from "./hosted-servers.mjs";
 import { unpinnedStdioPackage } from "../shared/stdio-pin.mjs";
 import { KIND_SPEC, NATIVE_SEARCH_KINDS, PROVIDER_ID_PATTERN, PROVIDER_KINDS, RESERVED_ENDPOINT_NAMES, SUBSCRIPTION_SERVICES, credentialOf, endpointOf, libreChatProviderName, rendersBuiltInAnthropic, providerOfRef, splitModelRef } from "../providers/model-providers.mjs";
@@ -1507,11 +1508,10 @@ function checkAccess(tenant, ctx) {
 }
 
 // A screen handoff is a tool of the browser mount that drives the profile (`--handoff-tools`, `browser-guard/handoff-tools.mjs`), not a server
-// of its own: a mount that turns the tools on must be able to reach the dispatch service the way `dispatch` does, for the profile it drives.
+// of its own: a mount that turns the tools on asks the escalation service, which serves the handoff (`/handoff/<profile>`), for the profile it drives.
 const HANDOFF_PROFILE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 function checkHandoffMounts(tenant, ctx) {
   const issue = (path, message) => ctx.addIssue({ code: "custom", path, message });
-  const dispatch = tenant.servers.find((server) => server.name === "dispatch");
   for (const [index, server] of tenant.servers.entries()) {
     if (server.transport.kind === "streamable-http") continue;
     if (!offersHandoff(server)) continue;
@@ -1523,8 +1523,8 @@ function checkHandoffMounts(tenant, ctx) {
     if (!HANDOFF_PROFILE.test(profile)) {
       issue(["servers", index, "identity"], `browser mount "${server.name}" has "${HANDOFF_TOOLS_FLAG}" but drives the profile "${profile}", which is not a profile name the handoff service takes (lowercase letters, digits and hyphens, up to 32)`);
     }
-    if (!dispatch || dispatch.transport.kind !== "streamable-http" || dispatch.auth.kind !== "header") {
-      issue(["servers", index, "transport", "args"], `browser mount "${server.name}" has "${HANDOFF_TOOLS_FLAG}", which asks the dispatch service for the handoff: this tenant needs a "dispatch" server (streamable-http, auth: header) for it`);
+    if (!tenant.features.escalation) {
+      issue(["servers", index, "transport", "args"], `browser mount "${server.name}" has "${HANDOFF_TOOLS_FLAG}", which asks the escalation service for the handoff: this tenant needs features.escalation for it`);
     }
   }
 }
@@ -2431,5 +2431,5 @@ export function parseTenantText(raw, label = "tenant.yaml") {
     throw Object.assign(new Error(messages.join("\n")), { issues: issues.map((issue) => ({ path: issue.path, message: issue.message })) });
   }
 
-  return result.data;
+  return aliasMovedHandoffTools(result.data);
 }

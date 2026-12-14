@@ -176,16 +176,14 @@ function buildServerEntry(server, tenant) {
       // The key the service demands on /browser-gate/secret/* and /challenge, from the head's env (`secrets.env`).
       entry.env = { ...entry.env, BROWSER_INITIATOR: "person", BROWSER_GATE_KEY: "${BROWSER_GATE_KEY}" };
     }
-    // A mount that hands its own profile's screen over (`--handoff-tools`) is told which profile, where the dispatch service is and who is asking,
-    // by its environment and never by an argument or a tool argument: the URL names the profile, the bearer is the one `dispatch` already uses (its
-    // credential name, read from the `dispatch` server), and the person is the signed-in user the head starts this process for (`{{LIBRECHAT_USER_*}}`
+    // A mount that hands its own profile's screen over (`--handoff-tools`) is told which profile, where the escalation service is and who is asking,
+    // by its environment and never by an argument or a tool argument: the URL names the profile, the bearer is the head's key the shim already holds
+    // (`BROWSER_GATE_KEY`, above), and the person is the signed-in user the head starts this process for (`{{LIBRECHAT_USER_*}}`
     // resolve in a stdio env as in a header, and make the connection that person's own), signed by the shim with the identity key like the approval hook.
     if (offersHandoff(server)) {
-      const dispatch = tenant.servers.find((s) => s.name === "dispatch");
       entry.env = {
         ...entry.env,
-        BROWSER_HANDOFF_URL: `${new URL(dispatch.transport.url).origin}/handoff/${profileOfMount(server)}`,
-        BROWSER_HANDOFF_KEY: `\${${dispatch.auth.ref}}`,
+        BROWSER_HANDOFF_URL: `${new URL(BROWSER_GATE_URL).origin}/handoff/${profileOfMount(server)}`,
         VERA_IDENTITY_KEY: "${VERA_IDENTITY_KEY}",
         BROWSER_USER_ID: "{{LIBRECHAT_USER_ID}}",
         BROWSER_USER_EMAIL: "{{LIBRECHAT_USER_EMAIL}}",
@@ -199,6 +197,11 @@ function buildServerEntry(server, tenant) {
     // (`client:<slug>`) is not rendered: the head tells the gate which agent is calling and the gate reads the voice's tags from the tenant file.
     entry.requiresOAuth = false;
     entry.headers = { Authorization: `Bearer \${${MEMORY_GATE_KEY_ENV}}`, ...(server.memory === "group" ? { [MEMORY_TAGS_HEADER]: AUTHOR_TAG } : {}) };
+  } else if (server.name === "escalation" && server.transport.kind === "streamable-http") {
+    // The escalation service's own server (the handoff tools): its door is the head's key, the one the head already holds for that service's other routes, so the
+    // tenant file names no credential for it (`auth: { kind: none }`), exactly as a memory mount names none for the gate's key.
+    entry.requiresOAuth = false;
+    entry.headers = { Authorization: "Bearer ${BROWSER_GATE_KEY}" };
   } else if (server.auth.kind === "none" && server.transport.kind === "streamable-http") {
     // The tenant says the server takes no sign-in: a server that also advertises OAuth discovery (an optional sign-in) would otherwise be held behind "connect" by
     // LibreChat's auto-detect, for every person and on every machine the relay serves.
