@@ -18,6 +18,7 @@ import { coveredRepo } from "../../tenant/repo-url.mjs";
 import { createTokenCache } from "../../tenant/github-settings.mjs";
 import { remoteUrlsOf } from "../../agents/agent-stage.mjs";
 import { join } from "node:path";
+import { withCardLine } from "./repo-card.mjs";
 import { emailOfUser } from "./run-artifacts.mjs";
 import { egressKeyFor, runKeyFor, runKeyMatches } from "./run-key.mjs";
 
@@ -156,7 +157,8 @@ export function createRunGithub({ settings, tenant, bearer, readRun, noteRun, no
         head: record.branch,
         ...(args.base ? { base: args.base } : {}),
         title,
-        ...(args.body ? { body: args.body } : {}),
+        // A task given a card ends its body with the card line the repository's lint asks for, whatever the agent wrote.
+        ...(record.card ? { body: withCardLine(args.body, record.card) } : args.body ? { body: args.body } : {}),
         ...(args.draft === true ? { draft: true } : {}),
       });
       if (!opened.ok) return { isError: true, text: opened.message };
