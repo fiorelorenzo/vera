@@ -13,7 +13,7 @@ export const AUDIENCE = "settings";
 
 /**
  * @param {{ tenantFile: string, identityKey: string|(() => string|null) }} options
- * @returns {Promise<{ identify: (headers: Record<string, unknown>) => object, can: (tenant: object|null, email: string|null, capability: string) => boolean }>}
+ * @returns {Promise<{ identify: (headers: Record<string, unknown>, aud?: string) => object, can: (tenant: object|null, email: string|null, capability: string) => boolean }>}
  */
 export async function loadAccess({ tenantFile, identityKey }) {
   const scope = await import("../../tenant/scope.mjs");
@@ -30,12 +30,13 @@ export async function loadAccess({ tenantFile, identityKey }) {
 
   return {
     can: (tenant, email, capability) => tenant !== null && capabilities.can(tenant, email, capability),
-    identify(headers) {
+    /** The caller of a request, from its signed identity; `aud` is the audience the identity must name (the head's own is `settings`; the websearch service forwards one signed for `websearch`). */
+    identify(headers, aud = AUDIENCE) {
       if (headers[IDENTITY_HEADER] === undefined) return { ok: false, status: 401, reason: "the request names nobody" };
       const tenant = tenantNow();
       const key = typeof identityKey === "function" ? identityKey() : identityKey;
       if (!key) return { ok: false, status: 401, reason: "this service has no identity key to verify with" };
-      const checked = scope.callerFromHeaders(headers, { tenant: tenant ?? {}, key, aud: AUDIENCE });
+      const checked = scope.callerFromHeaders(headers, { tenant: tenant ?? {}, key, aud });
       if (!checked.ok) return checked;
       if (!checked.caller.email) return { ok: false, status: 401, reason: "the identity has no email" };
       return { ok: true, caller: { email: checked.caller.email, userId: checked.caller.userId ?? undefined } };

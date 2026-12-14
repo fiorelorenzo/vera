@@ -4,11 +4,11 @@ import { EventEmitter } from "node:events";
 import { Readable } from "node:stream";
 import { ANTHROPIC, CLAUDE_PLAN, serviceTenant } from "../../tenant/tenant-service-models.fixture.mjs";
 import { PoolRouteError } from "../dispatch/pool-route.mjs";
-import { MAX_CONCURRENT_RUNS, createWebResearch } from "./research-tool.mjs";
+import { MAX_CONCURRENT_RUNS, createForwardedRoute, createWebResearch, personSubscription } from "./research-tool.mjs";
 
-const PERSON = { userId: "user-ada", email: "ada@example.test" };
-const authorize = (headers) => (headers["x-vera-identity"] === "signed" ? { ok: true, caller: PERSON } : { ok: false, reason: "this installation has several users: the request names none" });
-const SIGNED = { "x-vera-identity": "signed" };
+// What the head signed into the call for this service: this service never reads it, it forwards it as it came.
+const IDENTITY = "v1.eyJhYmMiOjF9.c2lnbmVk";
+const SIGNED = { "x-vera-identity": IDENTITY };
 const readCredentialFor = () => (name) => {
   if (name === "ANTHROPIC_API_KEY") return "key-anthropic";
   throw new Error(`credential ${name} cannot be read`);
@@ -84,7 +84,6 @@ function setup({ tenant, fetchImpl, pages = WEB, planAccessFor, limits }) {
   const logs = [];
   const tool = createWebResearch({
     tenant: () => tenant,
-    authorize,
     readCredentialFor,
     fetchImpl,
     planAccessFor,
@@ -118,7 +117,7 @@ test("a research run on an API key: the model, the same reader as web_fetch, a r
   assert.ok(logs.some((line) => /ended: rounds, 1 rounds, 2 pages/.test(line)));
 });
 
-test("on a plan the run spends the accounts of the person who asked, asked of the Settings route for that person and the research model, never the research service's", async () => {
+test("on a plan the run spends the accounts of the person who asked, asked of the Settings route with their forwarded identity and the research model, never the research service's", async () => {
   const tenant = serviceTenant({ providers: [CLAUDE_PLAN], model: "claude-plan/claude-sonnet-4-6", research: "claude-plan/claude-sonnet-4-6" });
   const model = fakeAnthropic({ sourcesFor: () => ["https://a.example.com/report"], script: SCRIPT });
   const asked = [];
@@ -127,7 +126,8 @@ test("on a plan the run spends the accounts of the person who asked, asked of th
   const out = await tool.webResearch({ question: "q?" }, SIGNED);
 
   assert.equal(out.isError, false, out.text);
-  assert.ok(asked.length >= 1 && asked.every((who) => who.userId === "user-ada" && who.email === "ada@example.test" && who.service === "claude" && who.model === "claude-sonnet-4-6"), JSON.stringify(asked));
+  assert.equal(asked.length, 1, "the route is asked once for the run: an identity lives a minute, a run longer");
+  assert.deepEqual(asked[0], { identity: IDENTITY, service: "claude", model: "claude-sonnet-4-6" }, "the identity the head signed, unchanged, and the research model");
   assert.ok(model.requests.every((r) => r.url === "http://127.0.0.1:8331/v1/messages" && r.headers["x-api-key"] === "proxy-client-key" && r.body.model === "pfxADA00000000000000000001/claude-sonnet-4-6"), "the person's first account answers every call");
 });
 
@@ -153,13 +153,14 @@ test("a person with no usable account gets the reason, and nothing is sent to an
   assert.equal(model.requests.length, 0);
 });
 
-test("a call that names no signed person is refused before anything is read or spent; a missing question or model is a tool error", async () => {
+test("a call that carries no identity is refused before anything is read or spent; a missing question or model is a tool error", async () => {
   const tenant = serviceTenant({ providers: [ANTHROPIC], model: "anthropic/claude-sonnet-5", research: "anthropic/claude-sonnet-5" });
   const model = fakeAnthropic({ sourcesFor: () => [], script: SCRIPT });
   const { tool } = setup({ tenant, fetchImpl: model });
   const anonymous = await tool.webResearch({ question: "q?" }, {});
   assert.equal(anonymous.isError, true);
   assert.match(anonymous.text, /acts as the signed-in person/);
+  assert.match((await tool.webResearch({ question: "q?" }, { "x-vera-identity": " " })).text, /acts as the signed-in person/);
   assert.equal((await tool.webResearch({ question: "  " }, SIGNED)).text, "question is required");
   assert.match((await tool.webResearch({ question: "x".repeat(4_001) }, SIGNED)).text, /longer than 4000/);
   assert.equal(model.requests.length, 0);
@@ -201,4 +202,29 @@ test("at most three runs go at once: a fourth is told to wait, and a finished ru
   release();
   for (const result of await Promise.all(running)) assert.equal(result.isError, false, result.text);
   assert.equal((await tool.webResearch({ question: "q?" }, SIGNED)).isError, false);
+});
+
+test("the route is asked under the service's own bearer with the identity forwarded untouched, and a refusal of that identity is a reason, not a fallback", async () => {
+  const seen = [];
+  const answer = (status, json) => async (url, init) => (seen.push({ url, headers: init.headers }), { status, ok: status === 200, json: async () => json });
+  const route = createForwardedRoute({ settingsUrl: () => "http://127.0.0.1:8326", bearer: () => "websearch-bearer", fetch: answer(200, { accounts: [{ id: "a", prefix: "pfx1" }, { id: "b", prefix: "pfx2" }] }) });
+  const out = await route.route({ identity: IDENTITY, service: "claude", model: "claude-sonnet-4-6" });
+  assert.deepEqual(out.accounts, ["pfx1", "pfx2"]);
+  assert.equal(seen[0].url, "http://127.0.0.1:8326/v1/accounts/route?service=claude&model=claude-sonnet-4-6");
+  assert.deepEqual(seen[0].headers, { accept: "application/json", authorization: "Bearer websearch-bearer", "x-vera-identity": IDENTITY });
+
+  const refused = createForwardedRoute({ settingsUrl: () => "http://127.0.0.1:8326", bearer: () => "websearch-bearer", fetch: answer(401, null) });
+  await assert.rejects(refused.route({ identity: "forged", service: "claude" }), (err) => err instanceof PoolRouteError && err.status === 401);
+  const keyless = createForwardedRoute({ settingsUrl: () => "http://127.0.0.1:8326", bearer: () => { throw new Error("no file"); }, fetch: answer(200, { accounts: [] }) });
+  await assert.rejects(keyless.route({ identity: IDENTITY, service: "claude" }), /holds no key for it/);
+});
+
+test("a run asks the route once per plan: later calls reuse the answer, and a refusal is asked again by the next run", async () => {
+  let asked = 0;
+  const route = { route: async () => (asked += 1, asked === 1 ? { accounts: [], autoSwitch: true, unavailable: [] } : { accounts: ["pfx1"], autoSwitch: true, unavailable: [] }) };
+  const subscription = personSubscription({ route, proxyUrl: "http://127.0.0.1:8331", apiKey: () => "k", identity: IDENTITY, modelId: "m" });
+  await assert.rejects(subscription.prefixes("claude"), /No Claude account is given to you/);
+  assert.deepEqual(await subscription.prefixes("claude"), ["pfx1"]);
+  assert.deepEqual(await subscription.prefixes("claude"), ["pfx1"]);
+  assert.equal(asked, 2);
 });

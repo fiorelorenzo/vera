@@ -36,10 +36,9 @@ import { createServer } from "node:http";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync, existsSync, mkdirSync, chmodSync } from "node:fs";
 import { dirname } from "node:path";
-import { NO_TENANT_MESSAGE, serverTokenFile, tenantDir, tenantId } from "../../tenant/tenant-dir.mjs";
+import { NO_TENANT_MESSAGE, serverTokenFile, tenantDir } from "../../tenant/tenant-dir.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
 import { credentialReader } from "../../secrets/credential-reader.mjs";
-import { createAuthorizer } from "../../secrets/identity-service.mjs";
 import { createWebSearch } from "./provider-search.mjs";
 import { createWebResearch } from "./research-tool.mjs";
 import { webFetchTool } from "./web-fetch.mjs";
@@ -122,17 +121,9 @@ function webSearch() {
   return searchState;
 }
 
-// `web_research` acts as the person whose signed identity (audience `websearch`) the head put in the call; the tenant is read at each call.
-const webResearch = createWebResearch({
-  tenant: () => loadTenant(tenantDir()),
-  authorize: (headers) => {
-    try {
-      return createAuthorizer({ tenant: () => loadTenant(tenantDir()), tenantId: tenantId(), aud: "websearch" })(headers);
-    } catch (e) {
-      return { ok: false, reason: e.message === NO_TENANT_MESSAGE ? "no tenant configured" : String(e.message || e) };
-    }
-  },
-});
+// `web_research` acts as the person whose identity (audience `websearch`) the head put in the call: this service forwards it to the Settings service, which verifies it,
+// and holds no key that signs one. The tenant is read at each call.
+const webResearch = createWebResearch({ tenant: () => loadTenant(tenantDir()) });
 
 async function callTool(name, args, headers) {
   if (name === "web_search") {

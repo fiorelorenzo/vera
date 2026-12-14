@@ -148,11 +148,6 @@ const providerRefs = (t, id) => {
 /** The credential of the research model's provider, where the tenant has a research model: `web_search` and `web_research` are the only calls the service makes to a provider. */
 const researchRefs = (t) => providerRefs(t, "research");
 /**
- * The Settings service's key, for the websearch service when its research model is on a plan: `web_research` runs on the accounts of the person who asked and asks the Settings
- * service which they are (`/v1/accounts/route`, signed as that person), as the agents' relay does. A research model on an API key needs none of it.
- */
-const researchRoute = (t) => (providerOfRef(t, serviceModelRef(t, "research"))?.kind === "subscription" ? [SETTINGS_CREDENTIAL] : []);
-/**
  * What the dispatch service holds to serve the agents' model relay (`src/services/dispatch/agent-relay.mjs`), where the agents spend the person's accounts of the pool: the proxy's
  * client key (it puts the account's prefix on the model and calls the proxy with it). The Settings service's key it also uses (to ask which accounts a person may spend, signed as that
  * person) is given to dispatch on every install (`SETTINGS_CREDENTIAL`, which the GitHub calls need too). Nothing of the management key: the relay reads no account list of its own.
@@ -183,7 +178,10 @@ export const SERVICE_CREDENTIALS = {
   escalation: (t) => ["DISPATCH_API_KEY", ...inboxRefs(t), ...modelRefs(t), ...[masterFile(t)].filter(Boolean)],
   "browser-broker": (t) => [masterFile(t)].filter(Boolean),
   "browser-live": (t) => [masterFile(t)].filter(Boolean),
-  websearch: (t) => ["WEBSEARCH_API_KEY", ...researchRefs(t), ...researchRoute(t), ...planFiles(t, "research")],
+  // Not the Settings key: `web_research` asks Settings which accounts the person may spend with the service's own bearer (`WEBSEARCH_API_KEY`, which Settings accepts on that one route) and the
+  // person's identity as the head signed it, forwarded unchanged, so the service holds nothing that signs a person for that. (It holds the identity key's file only to name the account given to
+  // the research service for `web_search` on a plan, `service-subscription.mjs`.)
+  websearch: (t) => ["WEBSEARCH_API_KEY", ...researchRefs(t), ...planFiles(t, "research")],
   // Not the Settings key, which would let it sign the owner's identity: the push to the skills repository asks Settings for the GitHub App's token with its own `SKILLS_API_KEY`, the one route
   // that bearer opens. Same host network as dispatch, so `settingsUrlFor` is as reachable.
   skills: (t) => ["SKILLS_API_KEY", "MONGO_PASSWORD", ...modelRefs(t), ...providerRefs(t, "skills"), ...planFiles(t, "skills")],

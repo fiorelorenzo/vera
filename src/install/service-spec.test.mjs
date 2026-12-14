@@ -142,7 +142,7 @@ test("a service whose model is on a plan is given the proxy's client and managem
   for (const name of ["websearch", "pages", "watch", "artifacts", "escalation"]) assert.ok(keys.every((file) => !credentialFilesOf(name, tenant).includes(file)), name);
 });
 
-test("the websearch service is given the Settings key only when its research model is on a plan: `web_research` asks which accounts the person who asked may spend", () => {
+test("the websearch service holds neither the Settings key nor any other service's bearer, plan or no plan: `web_research` forwards the person's identity under its own bearer", () => {
   const tenant = fullTenant();
   tenant.features.subscriptionProxy = true;
   tenant.features.settings = true;
@@ -152,9 +152,10 @@ test("the websearch service is given the Settings key only when its research mod
   tenant.models.providers.push({ id: "plan", kind: "subscription", service: "claude", label: "Claude plan", models: [{ id: "claude-haiku-4-5", label: "Haiku" }] });
   tenant.models.services.research = { model: "plan/claude-haiku-4-5" };
   const files = credentialFilesOf("websearch", tenant);
-  assert.ok(files.includes(settings), "the route is asked with the Settings key, signed as the person");
+  assert.ok(!files.includes(settings), "on a plan too: the route is asked with the service's own bearer");
+  assert.ok(files.includes(tenant.credentials.WEBSEARCH_API_KEY), "which is the one it already holds");
   assert.ok(["subscription-proxy-api.key", "subscription-proxy-management.key"].every((file) => files.includes(file)), "and the proxy is called with its client key");
-  assert.ok(!files.includes(tenant.credentials.ANTHROPIC_API_KEY), "a plan has no provider key");
+  assert.deepEqual(files.filter((f) => /identity/.test(f)), [], "no identity key among its credential files");
 });
 
 test("on an install that serves its agents from the pool the dispatch service holds the proxy's client key and the Settings key for its relay, never the management key; no other service does", () => {

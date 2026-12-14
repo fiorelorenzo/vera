@@ -159,3 +159,52 @@ test("the pool's routes: give is an administrator's, route and next answer for t
   assert.equal((await call("/v1/accounts/route?service=claude", { as: "ann" })).json.autoSwitch, false);
   assert.equal((await call("/v1/accounts/preferences", { as: null })).status, 401);
 });
+
+test("the websearch service's own bearer opens the accounts route and nothing else, for the identity the head signed for `websearch` and the service forwards; no other identity opens it", async (t) => {
+  const tenant = makeTenantDir();
+  const r = await rig();
+  const access = await loadAccess({ tenantFile: join(tenant.dir, "tenant.yaml"), identityKey: IDENTITY_KEY });
+  const WS = "w".repeat(40);
+  const server = createServer({ settings: {}, accounts: r.accounts, bearer: () => KEY, websearchBearer: () => WS, identifyWebsearch: (headers) => access.identify(headers, "websearch"), identify: access.identify });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(async () => {
+    server.close();
+    await r.done();
+    tenant.cleanup();
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const send = async (path, { bearer, aud, as = ANN, method = "GET", body, identity } = {}) => {
+    const header = identity ?? (aud ? signIdentity({ uid: as.userId, email: as.email, aud }, IDENTITY_KEY) : undefined);
+    const res = await fetch(base + path, { method, headers: { authorization: `Bearer ${bearer}`, ...(header ? { "x-vera-identity": header } : {}), ...(body === undefined ? {} : { "content-type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const text = await res.text();
+    return { status: res.status, json: text ? JSON.parse(text) : null };
+  };
+  const one = r.proxy.add({ provider: "claude", email: "one@example.com" });
+  const given = await send(`/v1/accounts/${encodeURIComponent(one)}/access`, { bearer: KEY, aud: "settings", as: OWNER, method: "PUT", body: { grants: [ANN.email] } });
+  assert.equal(given.status, 200);
+
+  // The forwarded identity names the person: Ann's account comes back, and Bob, who holds none, gets none.
+  const route = "/v1/accounts/route?service=claude&model=claude-opus-4-8";
+  const ann = await send(route, { bearer: WS, aud: "websearch" });
+  assert.deepEqual([ann.status, ann.json.accounts.map((a) => a.id)], [200, [one]]);
+  const bob = await send(route, { bearer: WS, aud: "websearch", as: BOB });
+  assert.deepEqual([bob.status, bob.json.accounts], [200, []]);
+  assert.deepEqual((await send(`${route}&account=nothing-like-it`, { bearer: WS, aud: "websearch" })).json.accounts.map((a) => a.id), [one], "an account named in the query is not honoured under this bearer");
+
+  // An identity the service could not have been given: signed for the Settings service, another audience, forged, absent, or signed with another key.
+  for (const [what, options] of [["a Settings identity", { aud: "settings" }], ["a dispatch identity", { aud: "dispatch" }], ["a forged one", { identity: "forged" }], ["none", {}], ["another key", { identity: signIdentity({ uid: ANN.userId, email: ANN.email, aud: "websearch" }, "z".repeat(32)) }]]) {
+    assert.equal((await send(route, { bearer: WS, ...options })).status, 401, what);
+  }
+  assert.equal((await send(route, { bearer: KEY, aud: "websearch" })).status, 401, "the Settings key does not take a websearch identity");
+
+  // That bearer opens no other route, read or write, whatever identity it carries.
+  for (const [path, method, body] of [["/v1/accounts", "GET"], ["/v1/accounts/choices", "GET"], ["/v1/accounts/preferences", "GET"], ["/v1/state", "GET"], [`/v1/accounts/${encodeURIComponent(one)}/access`, "PUT", { grants: [BOB.email] }], ["/v1/accounts/route?service=claude", "POST", {}]]) {
+    assert.equal((await send(path, { bearer: WS, aud: "websearch", as: OWNER, method, body })).status, 401, `${method} ${path}`);
+    assert.equal((await send(path, { bearer: WS, aud: "settings", as: OWNER, method, body })).status, 401, `${method} ${path} with a Settings identity`);
+  }
+  const none = createServer({ settings: {}, accounts: r.accounts, bearer: () => KEY, websearchBearer: () => "", identify: access.identify });
+  await new Promise((resolve) => none.listen(0, "127.0.0.1", resolve));
+  t.after(() => none.close());
+  const res = await fetch(`http://127.0.0.1:${none.address().port}${route}`, { headers: { authorization: "Bearer ", "x-vera-identity": signIdentity({ uid: ANN.userId, email: ANN.email, aud: "websearch" }, IDENTITY_KEY) } });
+  assert.equal(res.status, 401, "with no websearch key held, nothing opens it");
+});
