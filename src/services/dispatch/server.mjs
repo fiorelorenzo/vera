@@ -43,16 +43,14 @@ import { loadTenant } from "../../tenant/tenant.mjs";
 import { createAuthorizer } from "../../secrets/identity-service.mjs";
 import { can, canUseRepo } from "../../tenant/capabilities.mjs";
 import { tenantId } from "../../tenant/tenant-dir.mjs";
-import { mayUseProfileNamed, profileRecordsFile, readProfileRecords } from "../browser-broker/profile-access.mjs";
-import { LIST_BROWSER_PROFILES_TOOL, listBrowserProfiles } from "./browser-profiles-tool.mjs";
-import { browserGateKeyFile, defaultStateDir, readBrowserGateKey } from "../../secrets/browser-gate-key.mjs";
 import { browserProfilesFor } from "../../browsers/for-tenant.mjs";
+// The handoff tools moved to the escalation service (`escalation/handoff-mcp.mjs`); this server answers the same ones on the addresses a tenant file rendered before the move
+// still names (`/mcp`, `/handoff/<profile>`, `/head`), from the same code. Removed with this service.
+import { createHandoffTools, HANDOFF_TOOLS, HEAD_REQUEST_HANDOFF_TOOL, handoffScopeTools, machineRequester } from "../escalation/handoff-tools.mjs";
 import { agentContainerFromEnv } from "../../agents/agent-container.mjs";
 import { assertGitVersion } from "../../agents/safe-git.mjs";
 import { tenantDir } from "./tenant-dir.mjs";
 import { dispatchPort, dispatchTokenFile } from "./channel.mjs";
-import { headRequestHandoff } from "./head-handoff.mjs";
-import { machineHandoff, machineRequester } from "./machine-handoff.mjs";
 import { RUN_ARTIFACT_TOOLS, createRunArtifacts } from "./run-artifacts.mjs";
 import { RUN_LIBRARY_TOOLS, offersLibrary } from "./run-library.mjs";
 import { OPEN_PULL_REQUEST_TOOL } from "./run-github.mjs";
@@ -155,42 +153,14 @@ const mayCall = (caller, name) => !TOOL_CAPABILITY.has(name) || can(currentTenan
 /** The shape of a conversation id LibreChat sends: anything else is treated as absent or refused, never recorded as a target nothing will match. */
 const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/**
- * A browser profile is one person's: the profile may be a mount's (by its own `identity`) or one made in
- * Settings (the same list the panel shows, `profile-access.mjs`), and on several users it has to be one this caller may use.
- * `request_handoff`, `end_handoff` and the panel's "take control" all ask here. Null when it is.
- */
-function profileRefusal(caller, profile) {
-  return mayUseProfileNamed(currentTenant(), caller, String(profile ?? ""), readProfileRecords(profileRecordsFile(SERVED_TENANT.id))) ? null : "this browser profile is not available to this account";
-}
-
-/** The installation's browser profiles; empty when it has none. */
-async function browserRegistry() {
-  const listed = await browserProfilesFor(SERVED_TENANT).list().catch(() => null);
-  return listed?.enabled !== false && Array.isArray(listed?.profiles) ? listed.profiles : [];
-}
-
-/** Where the browser broker answers `POST /ensure` (the shim's own default; the compose services share the host's network). */
-const BROKER_URL = process.env.BROWSER_BROKER_URL || "http://127.0.0.1:8322/ensure";
-
-/**
- * Starts the profile when it is off; the screen cannot be handed over otherwise. A profile is a `docker run`, and the Docker socket's guard belongs to the browser broker alone: this
- * service asks the broker, as the browser shim does before every call.
- */
-async function ensureProfileUp(profile) {
-  const browserProfiles = browserProfilesFor(SERVED_TENANT);
-  const registry = await browserRegistry();
-  const known = registry.find((p) => p.name === profile);
-  if (!known || known.up) return;
-  if (typeof browserProfiles.screenDriver === "function") {
-    const key = readBrowserGateKey(process.env.BROWSER_GATE_KEY_FILE ?? browserGateKeyFile(defaultStateDir(SERVED_TENANT.id)));
-    const res = await fetch(BROKER_URL, { method: "POST", headers: { "content-type": "application/json", ...(key ? { "x-browser-gate-key": key } : {}) }, body: JSON.stringify({ profile }), signal: AbortSignal.timeout(90_000) });
-    if (!res.ok) throw new Error(`the browser broker could not start profile ${profile} (${res.status})`);
-    return;
-  }
-  const started = await browserProfiles.up({ name: profile });
-  if (started?.enabled === false) throw new Error(started.reason);
-}
+const handoffTools = createHandoffTools({
+  tenant: currentTenant,
+  browserProfiles: () => browserProfilesFor(SERVED_TENANT),
+  requestHandoff,
+  endHandoff,
+  tenantFeature,
+  tenantText,
+});
 
 // --- tool surface ------------------------------------------------------------------------
 
@@ -308,27 +278,7 @@ const TOOLS = [
       required: ["identifier", "message"],
     },
   },
-  {
-    // Named after what it does, not after the transport: the model asks for
-    // a handoff, it does not know or care that a confirmation gate carries it.
-    name: "request_handoff",
-    description: "Hand the live browser to the owner for a login wall, a 2FA or one-time code, a CAPTCHA, or a confirmation you may not give yourself. Call it yourself as soon as you hit one; never tell them to log in on their own. Their devices get a notification that opens the live screen inside the app (also in its browser panel); there is no link to pass on, so tell them the screen is waiting in the app. Returns `granted` and a `deadline` (UTC). It closes when they tap \"I'm done\", when you call `end_handoff` after they say in chat they are done, or at `deadline`. One handoff at a time on the whole box, shared with agents: a second is refused with the reason. Never use it for a decision you can make, or to ask permission to continue.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        profile: { type: "string", description: "chrome-profiles profile name exactly as `chrome-profiles list` shows it; never invent one" },
-        reason: { type: "string", description: "One line: what this is for and what he is expected to do (log in, read a code, solve a CAPTCHA, confirm an action)" },
-        page: { type: "string", description: "http(s) URL of the page that needs him, e.g. the sign-in page; the screen opens on it. No #fragment: it is dropped on the way. Omit only if the window already shows it" },
-      },
-      required: ["profile", "reason"],
-    },
-  },
-  {
-    name: "end_handoff",
-    description: "Close the handoff you opened. Call it when they write in chat that they are done or the login worked, before you go back to the page; otherwise the screen stays open to them until the deadline. Only a handoff you requested closes this way; an agent's closes when they answer it. Returns `closed: false` with the reason when none is open or it could not be closed: then it is still open, so say so.",
-    inputSchema: { type: "object", properties: {} },
-  },
-  LIST_BROWSER_PROFILES_TOOL,
+  ...HANDOFF_TOOLS,
   {
     // `dispatch_create_issue` -> `create_issue` once LibreChat's prefix strip runs, the same
     // rule `dispatch_issue` -> `issue` and `dispatch_repo_task` -> `repo_task` already follow
@@ -443,43 +393,7 @@ async function callTool(name, args, conversationId = null, caller) {
       return { isError: true, text: String(e.message || e) };
     }
   }
-  if (name === "list_browser_profiles") {
-    return listBrowserProfiles({ tenant: currentTenant(), caller, registry: browserRegistry, records: () => readProfileRecords(profileRecordsFile(SERVED_TENANT.id)) });
-  }
-  if (name === "end_handoff") {
-    try {
-      if (args?.profile) {
-        const refused = profileRefusal(caller, args.profile);
-        if (refused) return { isError: false, text: JSON.stringify({ closed: false, reason: refused }) };
-      }
-      const result = await endHandoff({ profile: args?.profile, caller });
-      return { isError: false, text: JSON.stringify(result) };
-    } catch (e) {
-      return { isError: true, text: String(e.message || e) };
-    }
-  }
-  if (name === "request_handoff") {
-    if (!args?.profile) return { isError: true, text: "profile is required" };
-    if (!args?.reason) return { isError: true, text: "reason is required: one line naming what this is for and what he is expected to do" };
-    const refused = profileRefusal(caller, args.profile);
-    if (refused) return { isError: false, text: JSON.stringify({ granted: false, reason: refused }) };
-    try {
-      const result = await requestHandoff({ profile: args.profile, reason: args.reason, requestedBy: "vera", conversationId, page: args.page, userId: caller.userId });
-      if (!result.granted) return { isError: false, text: JSON.stringify({ granted: false, reason: result.reason }) };
-      // Deliberately not awaited past this point: `result.outcome` can run for the length of
-      // the handoff window, and holding this tool call open for it would hit the same MCP
-      // client timeout `browser-gate.mjs` already measured (~2 minutes) against a blocking
-      // gate. The reply, when it comes, reaches this same chat through `requestHandoff`'s own
-      // announcement, not through this call returning late.
-      //
-      // No address of the screen is returned, or exists: the screen opens inside the head, for the signed-in person,
-      // through the notification this raises or the browser panel. The model is told so, and holds nothing it could leak.
-      result.outcome.catch((e) => process.stderr.write(`handoff ${result.id} outcome failed: ${e.message}\n`));
-      return { isError: false, text: JSON.stringify({ granted: true, deadline: result.deadline, opensIn: "the app: the owner was notified and the screen is in the browser panel" }) };
-    } catch (e) {
-      return { isError: true, text: String(e.message || e) };
-    }
-  }
+  if (name === "list_browser_profiles" || name === "end_handoff" || name === "request_handoff") return handoffTools.callTool(name, args, conversationId, caller);
   if (name === "dispatch_create_issue") {
     if (!args?.repo) return { isError: true, text: "repo is required" };
     if (!args?.title) return { isError: true, text: "title is required" };
@@ -561,33 +475,7 @@ const WORKER_TOOLS = [
 // `chat` does, but none of them may open the owner's `main` browser or another client's,
 // nor dispatch a worker. Same rule as the memory banks and the worker path: the boundary is
 // the URL each side is handed, not a prompt asking it to stay in its lane.
-const REQUEST_HANDOFF_TOOL = TOOLS.find((t) => t.name === "request_handoff");
-const END_HANDOFF_TOOL = TOOLS.find((t) => t.name === "end_handoff");
-function handoffScopeTools(profile) {
-  const { profile: _fixed, ...properties } = REQUEST_HANDOFF_TOOL.inputSchema.properties;
-  return [
-    {
-      ...REQUEST_HANDOFF_TOOL,
-      description: `${REQUEST_HANDOFF_TOOL.description} It always opens the \`${profile}\` profile, the one you drive.`,
-      inputSchema: { type: "object", properties, required: ["reason"] },
-    },
-    END_HANDOFF_TOOL,
-  ];
-}
-
-async function callHandoffScopeTool(profile, name, args, conversationId, caller, machine = null) {
-  if (name !== "request_handoff" && name !== "end_handoff") return { isError: true, text: `unknown tool: ${name}` };
-  // A connected machine's agent, through the head's relay. Its handoffs are the machine's own (`machine-handoff.mjs`).
-  if (machine) {
-    try {
-      return await machineHandoff(name, args, { profile, machine, caller, refusal: profileRefusal, requestHandoff, endHandoff, log: (line) => process.stderr.write(`${line}\n`) });
-    } catch (e) {
-      return { isError: true, text: String(e.message || e) };
-    }
-  }
-  // The profile is overwritten, never defaulted: whatever the model passed is ignored.
-  return callTool(name, { ...args, profile }, conversationId, caller);
-}
+const callHandoffScopeTool = (profile, name, args, conversationId, caller, machine = null) => handoffTools.callScoped(profile, name, args, conversationId, caller, machine);
 
 // --- the head's own surface ----------------------------------------------------------------
 // A fourth surface at /head, for the one client that is the signed-in person's own browser
@@ -727,15 +615,7 @@ const HEAD_TOOLS = [
     description: "What an assignment changed, whole: its branch against where it started, by file with each file's patch, and the state of the pull request it opened. Returns { ok, branch, base, files: [{ path, status, added, removed, binary, patch }], truncated, source, pullRequest } or { ok: false, code, reason }. Read-only.",
     inputSchema: { type: "object", properties: { identifier: { type: "string" } }, required: ["identifier"], additionalProperties: false },
   },
-  {
-    name: "head_request_handoff",
-    description: "Take control of a browser profile's screen from the head's browser panel: starts the same screen handoff as request_handoff, for the signed-in user who tapped the button. `profile` is the name the panel was given for that profile. Returns { granted: true, deadline } (the screen is then shown in the panel, over the head's own session: no link exists) or { granted: false, reason }. Refused when features.browserPanel is off.",
-    inputSchema: {
-      type: "object",
-      properties: { profile: { type: "string" }, conversationId: { type: "string" }, page: { type: "string", description: "A web address (http or https) the screen opens on" } },
-      required: ["profile"],
-    },
-  },
+  HEAD_REQUEST_HANDOFF_TOOL,
 ];
 
 async function callHeadTool(name, args, caller) {
@@ -799,9 +679,7 @@ async function callHeadTool(name, args, caller) {
       return { isError: false, text: JSON.stringify(clearFinishedRuns({ caller })) };
     }
     if (name === "head_request_handoff") {
-      const refused = profileRefusal(caller, args?.profile);
-      if (refused) return { isError: false, text: JSON.stringify({ granted: false, reason: refused }) };
-      return await headRequestHandoff(args ?? {}, { userId: caller.userId, ensureUp: ensureProfileUp, enabled: () => tenantFeature("browserPanel"), reason: () => tenantText().s.panelHandoffReason, requestHandoff, log: (line) => process.stderr.write(`${line}\n`) });
+      return await handoffTools.callHead(args ?? {}, caller);
     }
   } catch (e) {
     return { isError: true, text: String(e.message || e) };

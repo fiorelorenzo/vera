@@ -45,10 +45,12 @@ import { createBrowserGateRoute, readBoundedJson } from "./browser-gate-route.mj
 // already polls gates on. `pollGates` below needs no change for it: a handoff's gate is
 // delivered and resolved through the exact same generic path.
 import { createArtifactsWatch } from "./artifacts-watch.mjs";
-import { reapHandoff, listOpenHandoffs, isHandoffOpen, openHandoffOn, openHandoffOfGate, handoffPathFor, endHandoff, tenantLocale, tenantText, tenantPushTitle, tenantFeature, tenantGateTtl, tenantArtifactsDir, servedTenant } from "./handoff.mjs";
+import { reapHandoff, requestHandoff, listOpenHandoffs, isHandoffOpen, openHandoffOn, openHandoffOfGate, handoffPathFor, endHandoff, tenantLocale, tenantText, tenantPushTitle, tenantFeature, tenantGateTtl, tenantArtifactsDir, servedTenant } from "./handoff.mjs";
 import { decideGate } from "./approval-decisions.mjs";
 import { browserControl, profileForCdpPort } from "./handoff-control.mjs";
 import { createScreenRoute } from "./screen-route.mjs";
+import { createHandoffTools } from "./handoff-tools.mjs";
+import { createHandoffMcp } from "./handoff-mcp.mjs";
 import { createScreenFit } from "./screen-fit.mjs";
 import { createDecisionLog } from "./decision-log.mjs";
 import { createSecretStore } from "./secret-store.mjs";
@@ -307,6 +309,18 @@ const screenRoute = createScreenRoute({
   },
   log,
 });
+// The tools a voice, a browser mount, the panel and a connected machine's relay hand a screen over with (`handoff-mcp.mjs`): the same code the dispatch service
+// answers its own copy of them with, built here from this service's served tenant.
+const handoffTools = createHandoffTools({
+  tenant: () => currentTenant() ?? servedTenant(),
+  browserProfiles: () => browserProfiles,
+  requestHandoff,
+  endHandoff,
+  tenantFeature,
+  tenantText,
+  log,
+});
+const handoffMcp = createHandoffMcp({ tools: handoffTools, authorize: authorizeHead, keyFile: () => gateKeyFile(), log });
 // A restart in the middle of a full screen: what the last run resized and no open handoff holds goes back now.
 screenFit.restoreStale(isHandoffOpen).catch((e) => log("restoring resized screens at start failed:", e.message));
 
@@ -440,7 +454,7 @@ const server = createServer(async (req, res) => {
   // the Host check exists: only `127.0.0.1:<port>` and `localhost:<port>` pass it, and the shim's
   // own fetch is the first of them. These are the cheap layer; the claim key is the one that holds.
   const hostOk = req.headers.host === `127.0.0.1:${PORT}` || req.headers.host === `localhost:${PORT}`;
-  if ((String(req.url).startsWith("/browser-gate") || String(req.url).startsWith("/head/")) && (!hostOk || req.headers.origin !== undefined || req.headers["sec-fetch-site"] !== undefined)) {
+  if ((String(req.url).startsWith("/browser-gate") || String(req.url).startsWith("/head/") || req.url === "/mcp" || String(req.url).startsWith("/handoff/")) && (!hostOk || req.headers.origin !== undefined || req.headers["sec-fetch-site"] !== undefined)) {
     res.writeHead(403, { "content-type": "application/json", "cache-control": "no-store" });
     res.end(JSON.stringify({ ok: false, approved: false, reason: "this route is for the browser guard, not for a page" }));
     return;
@@ -450,6 +464,9 @@ const server = createServer(async (req, res) => {
     res.end(JSON.stringify({ ok: true, trackedGates: Object.keys(state.postedGates).length, stuckGates: stuckGates.report(), openHandoffs: listOpenHandoffs(), secretRequests: secretStore.report(), browserControlFailures: controlFailureReport(), browserGateKey: readBrowserGateKey(gateKeyFile()) ? "present" : "missing: /browser-gate/preflight and /chat-decision refuse every request" }));
     return;
   }
+
+  // The handoff tools (`request_handoff`, `end_handoff`, `list_browser_profiles`): a voice's `escalation` server at /mcp, a browser mount's and a machine's at /handoff/<profile>.
+  if (await handoffMcp.handle(req, res)) return;
 
   // Whether a person holds the profile (a handoff is open) or handed it back and the
   // agent has not re-read the page. Asked by the browser shim before each mutating call; it
@@ -582,6 +599,8 @@ const server = createServer(async (req, res) => {
     "/head/gate/link": [headGateLink, "dispatch.use"],
     "/head/gate/form": [headGateForm, "dispatch.use"],
     "/head/gate/answer": [headGateAnswer, "dispatch.use"],
+    "/head/handoff/request": [handoffMcp.headRoutes.request, "browser.use"],
+    "/head/handoff/machine": [handoffMcp.headRoutes.machine, "browser.use"],
     "/head/screen/status": [screenRoute.status, "browser.use"],
     "/head/screen/done": [screenRoute.done, "browser.use"],
     "/head/screen/fit": [screenRoute.fit, "browser.use"],
