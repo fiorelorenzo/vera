@@ -385,7 +385,7 @@ test("the reaper joins dispatch's process namespace, which is how it tells a run
 test("the identity key is mounted read-only into exactly the services that verify a signed identity, and the vault key into none but the secrets broker (settings has the administrator's home)", () => {
   const compose = loadCompose();
   const has = (name, needle) => compose.services[name].volumes.map(String).some((v) => v.includes(needle));
-  assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "/run/vera/identity.key")).sort(), ["artifacts", "browser-broker", "browser-live", "dispatch", "escalation", "memory-gate", "pages", "skills", "watch", "websearch"]);
+  assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "/run/vera/identity.key")).sort(), ["artifacts", "browser-broker", "browser-live", "dispatch", "escalation", "memory-gate", "pages", "skills", "watch", "websearch", "workspace"]);
   for (const name of Object.keys(SERVICES).filter((n) => n !== "secrets-broker")) for (const v of compose.services[name].volumes.map(String)) {
     assert.ok(!v.includes("vault.key") && !v.includes("VERA_VAULT"), `${name} mounts ${v}`);
     if (v.includes("identity.key")) assert.ok(v.endsWith(":ro"), `${name}: the identity key is read-only`);

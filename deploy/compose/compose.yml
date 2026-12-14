@@ -58,11 +58,12 @@ x-service-env: &service-env
   VERA_CLIENTS_DIR: /run/vera/credentials
   VERA_PUSH_STATE: /run/vera/push
   VERA_ARTIFACTS_DIR: /run/vera/artifacts
+  VERA_WORKSPACE_DIR: /run/vera/workspace
   LIBRECHAT_VAPID_FILE: /run/vera/vapid.json
   BROWSER_GATE_KEY_FILE: /run/vera/browser-gate.key
   # Where a service that asks the secrets broker (dispatch) reads the broker's service key, and where the broker listens (`BROKER_PORT`, the loopback; the same address for all).
   BROKER_KEY_FILE: /run/vera/broker.key
-  # Where a service that verifies a signed identity reads the head's identity key (mounted only into those that do: dispatch, escalation, watch, browser-live, browser-broker, pages, artifacts, memory-gate,
+  # Where a service that verifies a signed identity reads the head's identity key (mounted only into those that do: dispatch, escalation, watch, browser-live, browser-broker, pages, workspace, artifacts, memory-gate,
   # skills; and web search, which needs it to name the plan account given to it).
   VERA_IDENTITY_KEY_FILE: /run/vera/identity.key
   # The code the image carries (read-only); the services read it from here, never from a home.
@@ -1058,6 +1059,22 @@ services:
       - *tenant-mount
       - ${VERA_STATE:-/nonexistent}/svc/pages/credentials:/run/vera/credentials:ro
       - *identity-mount
+
+  # Every person's files, one folder per voice (docs/servers/workspace.md): loopback only, no port is published (the service shares the
+  # host's network and binds 127.0.0.1), and its data is the data directory's `workspace` folder, which the backup carries as its own tree.
+  workspace:
+    <<: *service
+    container_name: vera-workspace
+    labels:
+      com.vera.inputs: ${VERA_INPUTS_WORKSPACE:-none}
+    profiles: [workspace]
+    command: ["node", "src/install/run-service.mjs", "workspace"]
+    volumes:
+      - *svc-home
+      - *tenant-mount
+      - ${VERA_STATE:-/nonexistent}/svc/workspace/credentials:/run/vera/credentials:ro
+      - *identity-mount
+      - ${VERA_DATA:-/nonexistent}/workspace:/run/vera/workspace
 
   routine-notify:
     <<: *service

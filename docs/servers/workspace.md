@@ -16,6 +16,19 @@ Coding agents keep repositories that need to be written to, and long work.
 - Tools: list, read, write, edit, move, delete, search and stat, text and capped binary. A path
   that leaves the root (symlinks included) and a write past the quota are refused.
 - Deleting or overwriting a file moves it to a trash the person restores from.
+- Approval: `workspace_delete` is the write tool of the `workspace` server entry (`writeTools: [delete]`, the head strips the server name), so it asks the person
+  for a card; the other writes do not, since the folder is the voice's own and the trash undoes them.
+
+## Install
+
+- `features.workspace` turns it on; it needs a `workspace` server on `http://127.0.0.1:<port>/mcp` (the scaffold uses 8330),
+  header auth on the credential `WORKSPACE_API_KEY` and the healthcheck tool `workspace_list`. It is a compose service
+  (`vera-workspace`, loopback only, no published port) and the `full` preset turns it on.
+- The files are the data directory's `workspace/` folder (`VERA_DATA`), mounted into the container, carried by
+  `veractl backup` as the `workspace` tree and put back by `restore`.
+- Every call from the head carries the signed identity (`x-vera-identity`, audience `workspace`) with the `voice` claim: the
+  head maps the agent whose tool makes the call to its voice (`TENANT_VOICE_AGENTS`) and signs it, so no tool
+  argument can name a voice. `doctor` makes a real `workspace_list` call as the first voice that mounts the server.
 
 ## Running code
 

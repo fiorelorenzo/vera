@@ -11,6 +11,7 @@ import {
   resolveTenantPlaceholders,
   setTenantPlaceholderResolver,
   tenantHeaderProvider,
+  withTenantCall,
 } from './tenantPlaceholders';
 import { processMCPEnv } from './env';
 
@@ -54,6 +55,25 @@ afterEach(() => {
 });
 
 describe('tenant placeholders in MCP configs', () => {
+  it('gives the resolver the agent of the call in flight, to each call on its own', async () => {
+    const seen: Array<string | undefined> = [];
+    setTenantPlaceholderResolver((value, _user, context) => {
+      seen.push(context?.agentId);
+      return `${value}|${context?.agentId ?? 'none'}`;
+    });
+    const provider = tenantHeaderProvider(dispatch as { headers: Record<string, string> }, ada);
+    expect(provider?.()['x-vera-identity']).toMatch(/\|none$/);
+    const call = async (agentId: string, wait: number) =>
+      withTenantCall({ agentId }, async () => {
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        return provider?.()['x-vera-identity'];
+      });
+    const [a, b] = await Promise.all([call('agent_a', 20), call('agent_b', 1)]);
+    expect(a).toMatch(/\|agent_a$/);
+    expect(b).toMatch(/\|agent_b$/);
+    expect(provider?.()['x-vera-identity']).toMatch(/\|none$/);
+  });
+
   it('knows both placeholders and nothing else', () => {
     expect(TENANT_PLACEHOLDER_PATTERN.test('{{VERA_IDENTITY:escalation}}')).toBe(true);
     expect(TENANT_PLACEHOLDER_PATTERN.test('{{VERA_USER_BANK}}')).toBe(true);

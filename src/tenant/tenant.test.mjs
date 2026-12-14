@@ -1220,6 +1220,54 @@ test("features.pages defaults off, needs its credential and a loopback pages ser
   }
 });
 
+// The workspace service: its credential, a loopback `workspace` server with the workspace_list healthcheck, and workspace_delete asking for approval.
+const workspaceServer = (url = "http://127.0.0.1:8330/mcp") => ({
+  name: "workspace",
+  chatMenu: false,
+  timeout: 60000,
+  identity: "example-user",
+  transport: { kind: "streamable-http", url },
+  auth: { kind: "header", header: "Authorization", ref: "WORKSPACE_API_KEY", scheme: "Bearer" },
+  healthcheck: { tool: "workspace_list", args: {} },
+  writeTools: ["delete"],
+});
+const workspaceOn = (t) => {
+  t.features.workspace = true;
+  t.credentials.WORKSPACE_API_KEY = "workspace.token";
+  t.servers.push(workspaceServer());
+};
+
+test("features.workspace defaults off, needs its credential and a loopback workspace server with the workspace_list healthcheck and workspace_delete asking", () => {
+  const off = exampleWith(() => {});
+  try {
+    assert.equal(loadTenant(off).features.workspace, false);
+  } finally {
+    rmSync(off, { recursive: true, force: true });
+  }
+  const dir = exampleWith(workspaceOn);
+  try {
+    assert.equal(loadTenant(dir).features.workspace, true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  const cases = [
+    [(t) => { workspaceOn(t); delete t.credentials.WORKSPACE_API_KEY; }, /WORKSPACE_API_KEY/],
+    [(t) => { workspaceOn(t); t.servers = t.servers.filter((s) => s.name !== "workspace"); }, /requires a server named "workspace"/],
+    [(t) => { workspaceOn(t); t.servers.find((s) => s.name === "workspace").transport.url = "http://0.0.0.0:8330/mcp"; }, /127\.0\.0\.1/],
+    [(t) => { workspaceOn(t); delete t.servers.find((s) => s.name === "workspace").healthcheck; }, /healthcheck tool workspace_list/],
+    [(t) => { workspaceOn(t); t.servers.find((s) => s.name === "workspace").writeTools = []; }, /must list "delete" in writeTools/],
+    [(t) => { workspaceOn(t); t.features.workspace = false; t.voices[0].servers.push("workspace"); }, /feature "workspace" is off/],
+  ];
+  for (const [mutate, pattern] of cases) {
+    const bad = exampleWith(mutate);
+    try {
+      assert.throws(() => loadTenant(bad), pattern);
+    } finally {
+      rmSync(bad, { recursive: true, force: true });
+    }
+  }
+});
+
 // The artifacts service needs its credential and a loopback `artifacts` server with the list_artifacts
 // healthcheck and close_artifact asking for approval.
 const artifactsServer = (url = "http://127.0.0.1:8327/mcp") => ({

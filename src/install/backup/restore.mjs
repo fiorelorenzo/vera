@@ -53,13 +53,14 @@ export async function verifyArchive({ open, secret }) {
 }
 
 /** What makes an installation not fresh, from what was found in it. An empty list is a fresh installation. */
-export function freshReasons({ counts, artifactEntries = 0, madeProfiles = [], accounts = INSTALLER_ACCOUNTS }) {
+export function freshReasons({ counts, artifactEntries = 0, workspaceEntries = 0, madeProfiles = [], accounts = INSTALLER_ACCOUNTS }) {
   const reasons = [];
   for (const [one, many, n] of [["conversation", "conversations", counts?.conversations], ["message", "messages", counts?.messages], ["uploaded file", "uploaded files", counts?.files]]) {
     if (n > 0) reasons.push(`${n} ${n === 1 ? one : many}`);
   }
   if (counts?.users > accounts) reasons.push(`${counts.users} accounts (the installer makes at most ${accounts})`);
   if (artifactEntries > 0) reasons.push(`${artifactEntries} saved artifact${artifactEntries === 1 ? "" : "s"}`);
+  if (workspaceEntries > 0) reasons.push(`${workspaceEntries} workspace folder${workspaceEntries === 1 ? "" : "s"}`);
   if (madeProfiles.length) reasons.push(`${madeProfiles.length} browser profile${madeProfiles.length === 1 ? "" : "s"} made in Settings (${madeProfiles.join(", ")})`);
   return reasons;
 }
@@ -103,6 +104,7 @@ export function treeTarget(key, ctx) {
     case "svc-state": return { base: ctx.svcState, secret: false };
     case "skills": return { base: ctx.skillsDir ?? join(ctx.home, ".local", "share", "vera", ctx.tenantId, "skills"), secret: false };
     case "artifacts": return { base: ctx.artifactsDir ?? join(ctx.stateDir, "artifacts"), secret: false };
+    case "workspace": return { base: ctx.workspaceDir, secret: false };
     case "push": return { base: ctx.pushDir, secret: false };
     case "data": return { base: ctx.dataDir, secret: false };
     // The hosted Google accounts' stores, one directory per server of the tenant file (`<server>/credentials/<address>.json`).
@@ -206,7 +208,7 @@ export async function freshnessOf(ctx, docker, { sleep, log = () => {} }) {
   }
   const counts = await waitFor(() => mongoCounts(ctx, docker), "the head's database", 120_000, sleep);
   const made = (await docker.listVolumes({ [BROWSER_OWNER_LABEL]: "true", [BROWSER_TENANT_LABEL]: ctx.tenantId, "com.vera.browser.created": "true" })).map((v) => v.replace(/^.*--(.+)--profile$/, "$1"));
-  return freshReasons({ counts, artifactEntries: entriesOf(ctx.artifactsDir), madeProfiles: made });
+  return freshReasons({ counts, artifactEntries: entriesOf(ctx.artifactsDir), workspaceEntries: entriesOf(ctx.workspaceDir), madeProfiles: made });
 }
 
 /** After the tenant, the keys and the credentials are in: render with them, and read where everything goes from what the render wrote. */

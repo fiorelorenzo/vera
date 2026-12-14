@@ -3,12 +3,13 @@
 // in the tenant file reaches a container exactly as it reaches every other reader of the same function.
 import { resolveCredentialPath } from "../render/render-env.mjs";
 import { clientsDir as installClientsDir } from "./install.mjs";
-import { ARTIFACTS_CREDENTIAL, DEFAULT_SETTINGS_PORT, loopbackServerPort } from "./tenant.mjs";
+import { ARTIFACTS_CREDENTIAL, DEFAULT_SETTINGS_PORT, WORKSPACE_CREDENTIAL, loopbackServerPort } from "./tenant.mjs";
 import { BROWSER_LIVE_PORT } from "./browser-live.mjs";
 import { MEMORY_GATE_PORT } from "../services/memory-gate/gate-key.mjs";
 import { DEFAULT_BROKER_PORT } from "../secrets/broker-key.mjs";
 import { DEFAULT_ARTIFACTS_PORT, artifactsBaseUrlFor, artifactsPortFor } from "./artifacts-config.mjs";
 import { artifactsDirFor } from "./artifacts-dir.mjs";
+import { workspaceDirFor } from "./workspace-dir.mjs";
 
 /**
  * One row per service the product owns, in start order: the compose service's name, and the tenant's own `features` flag that gates it. A tenant that disables the flag never gets
@@ -28,6 +29,7 @@ export const SERVICE_FEATURE = {
   "routine-notify": "routineNotify",
   watch: "watch",
   pages: "pages",
+  workspace: "workspace",
   artifacts: "artifacts",
   "browser-live": "browserPanel",
   settings: "settings",
@@ -53,10 +55,10 @@ export function defaultValues() {
     // 8324 and 8325 are the watch and pages servers' own defaults (`src/services/watch/server.mjs`,
     // `src/services/pages/server.mjs`); a tenant's `watch` / `pages` server entry overrides them
     // in `mergeValues`.
-    ports: { dispatch: 8319, escalation: 8321, broker: 8322, websearch: 8320, skills: 8323, watch: 8324, pages: 8325, live: BROWSER_LIVE_PORT, artifacts: DEFAULT_ARTIFACTS_PORT, settings: DEFAULT_SETTINGS_PORT, secretsBroker: DEFAULT_BROKER_PORT, memoryGate: MEMORY_GATE_PORT },
+    ports: { dispatch: 8319, escalation: 8321, broker: 8322, websearch: 8320, skills: 8323, watch: 8324, pages: 8325, workspace: 8330, live: BROWSER_LIVE_PORT, artifacts: DEFAULT_ARTIFACTS_PORT, settings: DEFAULT_SETTINGS_PORT, secretsBroker: DEFAULT_BROKER_PORT, memoryGate: MEMORY_GATE_PORT },
     // routineNotify and watch default off even here: their services need an inbox user a bare
     // values object does not carry, so a caller that forces them on must pass a tenant.
-    features: { dispatch: true, escalation: true, browser: true, budgetGuard: true, selfMonitor: false, skills: true, routineNotify: false, watch: false, pages: false, artifacts: false, browserPanel: false, settings: false, memory: false },
+    features: { dispatch: true, escalation: true, browser: true, budgetGuard: true, selfMonitor: false, skills: true, routineNotify: false, watch: false, pages: false, workspace: false, artifacts: false, browserPanel: false, settings: false, memory: false },
   };
 }
 
@@ -90,6 +92,16 @@ function servingPages(tenant, features, clientsDir) {
   return { pagesPort: port, pagesTokenFile: resolveCredentialPath(clientsDir, tenant, tenant.credentials.PAGES_API_KEY) };
 }
 
+// What the workspace service needs beyond a flag: its port and bearer file from the `workspace` server entry and the
+// `WORKSPACE_API_KEY` credential, and the directory it keeps every person's files in (`workspaceDirFor`).
+function servingWorkspace(tenant, features, clientsDir) {
+  if (!features.workspace) return {};
+  const server = tenant.servers.find((s) => s.name === "workspace");
+  const port = server && loopbackServerPort(server);
+  if (!port || !tenant.credentials[WORKSPACE_CREDENTIAL]) throw new Error(`features.workspace needs a \`workspace\` server on http://127.0.0.1:<port>/mcp and the ${WORKSPACE_CREDENTIAL} credential`);
+  return { workspacePort: port, workspaceTokenFile: resolveCredentialPath(clientsDir, tenant, tenant.credentials[WORKSPACE_CREDENTIAL]), workspaceDir: workspaceDirFor(tenant) };
+}
+
 // What the artifacts service needs beyond a flag: its port and bearer file from the `artifacts`
 // server entry and the `ARTIFACTS_API_KEY` credential, the directory it writes (the same one the head
 // mounts and the push watcher reads: `artifactsDirFor`), and the settings of the `artifacts:` block.
@@ -116,16 +128,19 @@ export function mergeValues(overrides = {}, tenant) {
   const posting = tenant ? postingAs(tenant, features, clientsDir) : {};
   const pages = tenant ? servingPages(tenant, features, clientsDir) : {};
   const artifacts = tenant ? servingArtifacts(tenant, features, clientsDir) : {};
+  const workspace = tenant ? servingWorkspace(tenant, features, clientsDir) : {};
   const tenantId = overrides.tenant ?? tenant?.id ?? base.tenant;
   if (!tenantId) throw new Error("service-values: no tenant: pass a loaded tenant or values.tenant");
   return {
     tenant: tenantId,
-    ports: { ...base.ports, ...(tenant?.dispatch?.port ? { dispatch: tenant.dispatch.port } : {}), ...(tenant?.skills?.port ? { skills: tenant.skills.port } : {}), ...(tenant?.settings?.port ? { settings: tenant.settings.port } : {}), ...(posting.watchPort ? { watch: posting.watchPort } : {}), ...(pages.pagesPort ? { pages: pages.pagesPort } : {}), ...(artifacts.artifactsPort ? { artifacts: artifacts.artifactsPort } : {}), ...overrides.ports },
+    ports: { ...base.ports, ...(tenant?.dispatch?.port ? { dispatch: tenant.dispatch.port } : {}), ...(tenant?.skills?.port ? { skills: tenant.skills.port } : {}), ...(tenant?.settings?.port ? { settings: tenant.settings.port } : {}), ...(posting.watchPort ? { watch: posting.watchPort } : {}), ...(pages.pagesPort ? { pages: pages.pagesPort } : {}), ...(workspace.workspacePort ? { workspace: workspace.workspacePort } : {}), ...(artifacts.artifactsPort ? { artifacts: artifacts.artifactsPort } : {}), ...overrides.ports },
     features,
     ownerUserId: overrides.ownerUserId ?? posting.ownerUserId,
     inboxTokenFile: overrides.inboxTokenFile ?? posting.inboxTokenFile,
     watchTokenFile: overrides.watchTokenFile ?? posting.watchTokenFile,
     pagesTokenFile: overrides.pagesTokenFile ?? pages.pagesTokenFile,
+    workspaceTokenFile: overrides.workspaceTokenFile ?? workspace.workspaceTokenFile,
+    workspaceDir: overrides.workspaceDir ?? workspace.workspaceDir,
     artifactsTokenFile: overrides.artifactsTokenFile ?? artifacts.artifactsTokenFile,
     artifactsDir: overrides.artifactsDir ?? artifacts.artifactsDir,
     artifactsBaseUrl: overrides.artifactsBaseUrl ?? artifacts.artifactsBaseUrl,

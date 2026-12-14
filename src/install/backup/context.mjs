@@ -103,6 +103,8 @@ export function installContext({ stateDir }) {
     // The skills service runs with the services' home, so the working copy it writes is under that one: both are looked at (`sources.mjs`).
     svcSkillsDir: join(svcHome, ".local", "share", "vera", tenantId, "skills"),
     artifactsDir: isPlaceholder(env.VERA_ARTIFACTS) ? null : env.VERA_ARTIFACTS,
+    // The workspace service's files: the data directory's `workspace` folder (compose.yml mounts it into the service).
+    workspaceDir: env.VERA_DATA ? join(env.VERA_DATA, "workspace") : null,
     svcState: join(svcHome, ".local", "state"),
     mongo: { container: MONGO_CONTAINER, ...mongoAddress(env.VERA_DB_URI ?? "") },
     product: env.VERA_REPO,

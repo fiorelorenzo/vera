@@ -202,10 +202,12 @@ export async function checkServer({ server, tenant, clientsDir, compose, checkEn
     return { name: server.name, status: "fail", reason: `credential file unreadable (${err.code ?? err.message})` };
   }
 
-  // With several users the servers that keep a person's records (dispatch, watch, pages, artifacts) refuse a call that names
+  // With several users the servers that keep a person's records (dispatch, watch, pages, workspace, artifacts) refuse a call that names
   // none: the probe is made as the owner, the operator of this host, with the identity the key it holds signs.
   const audience = identityServers(tenant)[server.name];
-  const person = audience ? operatorIdentity(tenant, audience) : null;
+  // The workspace keeps each voice to its own folder and refuses a call that names none: the probe goes through the first voice that mounts it.
+  const voice = audience === "workspace" ? (tenant.voices ?? []).find((v) => v.servers?.includes(server.name))?.id ?? tenant.voices?.[0]?.id : undefined;
+  const person = audience ? operatorIdentity(tenant, audience, { voice }) : null;
   const headers = { [server.auth.header]: `${server.auth.scheme} ${value}`, ...(person ? { [IDENTITY_HEADER]: person } : {}) };
   const probe = await probeHealthcheck({ url: server.transport.url, headers, healthcheck: server.healthcheck, timeoutMs: probeTimeoutMs });
   if (!probe.pass || !server.gateUnclassified) return { name: server.name, status: probe.pass ? "pass" : "fail", reason: probe.reason };

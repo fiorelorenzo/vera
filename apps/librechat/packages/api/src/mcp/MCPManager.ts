@@ -82,6 +82,7 @@ import { guardUnattendedOAuth } from './oauth/unattended';
 import { OAuthLifecycleRelay } from './oauth/pending';
 import { getMCPAgentConnectionKey } from './utils';
 import { isOwnedAbortError } from '~/utils/errors';
+import { withTenantCall } from '~/utils/tenantPlaceholders';
 import { markMCPToolResultError } from './status';
 import { withMCPRequestSignal } from './signal';
 import { MCPConnection } from './connection';
@@ -2030,62 +2031,63 @@ Please follow these instructions when using tools from the respective MCP server
               }
             : undefined;
 
-        const requestTool = async () => {
-          if (isScheduledMCPBearer(requestScopedConnections) && directBearerRecovery) {
-            if (!scheduledBearerInvocation)
-              throw new ScheduledMCPBearerError('tool_policy_denied', serverName);
-            const current = await scheduledBearerInvocation.resolve({
+        const requestTool = () =>
+          withTenantCall({ agentId }, async () => {
+            if (isScheduledMCPBearer(requestScopedConnections) && directBearerRecovery) {
+              if (!scheduledBearerInvocation)
+                throw new ScheduledMCPBearerError('tool_policy_denied', serverName);
+              const current = await scheduledBearerInvocation.resolve({
+                user,
+                serverName,
+                config: declaredConfig,
+                signal: options?.signal,
+              });
+              const bearerHeader = Object.entries(
+                'headers' in current ? (current.headers ?? {}) : {},
+              ).find(([name]) => name.toLowerCase() === 'authorization');
+              if (!bearerHeader) throw new ScheduledMCPBearerError('binding_mismatch', serverName);
+              connection!.setRequestHeaders({
+                ...resolvedHeaders,
+                [bearerHeader[0]]: bearerHeader[1],
+              });
+            }
+            await scheduledMCPInvocation?.authorize({
               user,
               serverName,
-              config: declaredConfig,
+              serverConfig: declaredConfig,
+              toolName,
+              loadTools: () => connection!.fetchToolsSnapshot(undefined, options?.signal),
               signal: options?.signal,
             });
-            const bearerHeader = Object.entries(
-              'headers' in current ? (current.headers ?? {}) : {},
-            ).find(([name]) => name.toLowerCase() === 'authorization');
-            if (!bearerHeader) throw new ScheduledMCPBearerError('binding_mismatch', serverName);
-            connection!.setRequestHeaders({
-              ...resolvedHeaders,
-              [bearerHeader[0]]: bearerHeader[1],
-            });
-          }
-          await scheduledMCPInvocation?.authorize({
-            user,
-            serverName,
-            serverConfig: declaredConfig,
-            toolName,
-            loadTools: () => connection!.fetchToolsSnapshot(undefined, options?.signal),
-            signal: options?.signal,
-          });
-          options?.signal?.throwIfAborted();
-          await assertToolApprovalTransportEpoch(
-            serverName,
-            connection!.getOAuthCredentialSetId?.() ?? null,
-            true,
-          );
-          return withMCPRequestSignal(
-            options?.signal,
-            (signal) =>
-              connection!.client.request(
-                {
-                  method: 'tools/call',
-                  params: {
-                    name: toolName,
-                    arguments: toolArguments,
-                    ...tenantMeta,
+            options?.signal?.throwIfAborted();
+            await assertToolApprovalTransportEpoch(
+              serverName,
+              connection!.getOAuthCredentialSetId?.() ?? null,
+              true,
+            );
+            return withMCPRequestSignal(
+              options?.signal,
+              (signal) =>
+                connection!.client.request(
+                  {
+                    method: 'tools/call',
+                    params: {
+                      name: toolName,
+                      arguments: toolArguments,
+                      ...tenantMeta,
+                    },
                   },
-                },
-                CallToolResultSchema,
-                {
-                  timeout: connection!.timeout,
-                  resetTimeoutOnProgress: true,
-                  ...options,
-                  signal,
-                },
-              ),
-            isScheduledMCPBearer(requestScopedConnections) && directBearerRecovery,
-          );
-        };
+                  CallToolResultSchema,
+                  {
+                    timeout: connection!.timeout,
+                    resetTimeoutOnProgress: true,
+                    ...options,
+                    signal,
+                  },
+                ),
+              isScheduledMCPBearer(requestScopedConnections) && directBearerRecovery,
+            );
+          });
 
         // Deliberately use `request`: the typed wrapper also enforces the tool's output schema and
         // rejects task-required tools, which would turn a server response into a host-side failure.
