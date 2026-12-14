@@ -81,6 +81,28 @@ describe('a voice avatar drawn from an image address', () => {
     expect(screen.getByRole('img')).toHaveAttribute('src', CLIENT_ICON);
   });
 
+  it("replaces a running row's own mark with the loader in the same box, never over it", () => {
+    const idle = renderIn(<URLIcon iconURL={CLIENT_ICON} altName="Acme" liveFace />);
+    expect(screen.getByRole('img')).toHaveAttribute('src', CLIENT_ICON);
+    expect(screen.queryByTestId('running-loader')).toBeNull();
+    const box = idle.container.firstElementChild?.className;
+    idle.unmount();
+
+    const running = renderIn(<URLIcon iconURL={CLIENT_ICON} altName="Acme" liveFace faceWorking />);
+    expect(screen.getByTestId('running-loader')).toBeInTheDocument();
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.queryByTestId('face')).toBeNull();
+    expect(running.container.firstElementChild?.className).toBe(box);
+  });
+
+  it('keeps the face alone, with no loader, when the running row is the root voice', async () => {
+    renderIn(<URLIcon iconURL={ROOT_ICON} altName="Vera" liveFace faceWorking />);
+    await waitFor(() =>
+      expect(screen.getByTestId('face')).toHaveAttribute('data-expression', 'thinking'),
+    );
+    expect(screen.queryByTestId('running-loader')).toBeNull();
+  }, 60_000);
+
   it('gives the mark back when the tenant has the face off', () => {
     mockFace = undefined;
     renderIn(<URLIcon iconURL={ROOT_ICON} altName="Vera" />);

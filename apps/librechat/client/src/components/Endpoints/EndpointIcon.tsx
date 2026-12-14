@@ -6,6 +6,7 @@ import type {
   TAssistantsMap,
   TEndpointsConfig,
 } from 'librechat-data-provider';
+import RunningLoader from '~/components/Endpoints/RunningLoader';
 import ConvoIconURL from '~/components/Endpoints/ConvoIconURL';
 import { getAgentAvatarUrl, getIconEndpoint } from '~/utils';
 import MinimalIcon from '~/components/Endpoints/MinimalIcon';
@@ -77,6 +78,10 @@ export default function EndpointIcon({
         faceWorking={faceWorking}
       />
     );
+  }
+
+  if (liveFace && faceWorking) {
+    return <RunningLoader />;
   }
 
   return (

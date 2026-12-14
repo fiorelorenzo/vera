@@ -1,6 +1,7 @@
 import { memo, useMemo } from 'react';
 import { ProviderIcon } from '@librechat/client';
 import type { ProviderId } from 'librechat-data-provider';
+import RunningLoader from '~/components/Endpoints/RunningLoader';
 import { URLIcon } from '~/components/Endpoints/URLIcon';
 import { isImageURL } from '~/utils/icons';
 
@@ -58,6 +59,10 @@ const ConvoIconURL: React.FC<ConvoIconURLProps> = ({
         faceWorking={faceWorking}
       />
     );
+  }
+
+  if (liveFace && faceWorking) {
+    return <RunningLoader />;
   }
 
   return (

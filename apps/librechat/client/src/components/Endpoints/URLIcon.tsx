@@ -2,6 +2,7 @@ import React, { memo, useState } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { pxToRem, ProviderIcon } from '@librechat/client';
 import type { ProviderId } from 'librechat-data-provider';
+import RunningLoader from '~/components/Endpoints/RunningLoader';
 import { RootAvatar } from '~/components/Face';
 
 /** Intrinsic fallback for parents without a definite size; `h-full w-full` scales it elsewhere. */
@@ -37,6 +38,10 @@ export const URLIcon = memo(
     const handleImageError = () => {
       setImageError(true);
     };
+
+    if (liveFace && faceWorking && (imageError || !iconURL)) {
+      return <RunningLoader />;
+    }
 
     if (imageError || !iconURL) {
       const numericSize =
@@ -76,7 +81,7 @@ export const URLIcon = memo(
       <div className={className} style={containerStyle}>
         <RootAvatar
           iconURL={iconURL}
-          fallback={image}
+          fallback={liveFace && faceWorking ? <RunningLoader /> : image}
           live={liveFace}
           conversationId={faceConversationId}
           working={faceWorking}
