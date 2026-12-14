@@ -907,6 +907,29 @@ describe("the hooks' settings", () => {
     );
   });
 
+  it('names each chip by the account (its title and address), never by the id it is filed under', async () => {
+    hookSettings = { gmail: { typedClosingServers: [] }, updatedAt: iso(MIN) };
+    const base = connections();
+    const block = await open(
+      connections({
+        config: {
+          ...base.config,
+          servers: [
+            ...(base.config.servers ?? []),
+            {
+              ...google('google-personal', 'Personal Gmail'),
+              hosted: { kind: 'google-workspace', email: 'ada@example.com' },
+            },
+          ],
+        },
+        mine: ['notes', 'google-personal'],
+      }),
+    );
+    const chip = await within(block).findByTestId('hook-mailbox-google-personal');
+    expect(chip).toHaveTextContent('Personal Gmail (ada@example.com)');
+    expect(chip).not.toHaveTextContent('google-personal');
+  });
+
   it('shows a stored name that is no longer one of the accounts as no longer there, with Remove', async () => {
     mockPut.mockImplementation((_url: string, body: unknown) =>
       Promise.resolve({ ...(body as object), updatedAt: null }),
@@ -917,11 +940,11 @@ describe("the hooks' settings", () => {
     };
     const block = await open(withAccounts('google-ada'));
     const gone = await within(block).findByTestId('hook-mailbox-gone-google-old');
-    expect(gone).toHaveTextContent('google-old');
+    expect(gone).toHaveTextContent('Google Old');
     expect(gone).toHaveTextContent('no longer there');
     expect(gone.querySelector('svg')).not.toBeNull();
     fireEvent.click(
-      within(gone).getByRole('button', { name: 'Remove google-old from the settings' }),
+      within(gone).getByRole('button', { name: 'Remove Google Old from the settings' }),
     );
     await waitFor(() =>
       expect(mockPut).toHaveBeenCalledWith('/api/machines/hook-settings', {

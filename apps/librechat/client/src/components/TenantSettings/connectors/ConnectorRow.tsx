@@ -24,6 +24,7 @@ import { RowMenu } from '../RowMenu';
 import type { RowMenuItem } from '../RowMenu';
 import type { KeyStatus } from './ops';
 import { rowState } from './rowState';
+import { SIGN_IN_FIX, SignInBadge, ownSignIn } from './signInState';
 import type { RowState } from './rowState';
 import { KIND_TITLE, LINKED_LOOK, LINKED_STATE_TEXT, rowView } from '../linked/ops';
 import type { Account, TelegramApp } from '../linked/ops';
@@ -145,6 +146,8 @@ export function ConnectorRow({
   // Each person signs in to an OAuth connector themselves: there is nothing the service could test on their behalf.
   const testable = status !== 'person' && !linkedKind;
   const state = rowState(status, check);
+  // A connection the person signs in to says it with the sign-in vocabulary (Connected, Not connected, Expired, Wrong account) and offers what fixes it.
+  const signInState = linkedKind ? null : ownSignIn(status, check);
   const failure = check && !check.ok ? failureOf(localize, check) : null;
   const names = voices.map((voice) => voiceLabel(voice, lang)).join(', ');
   // The voices that use it, on the Connections page too: a connector of one's own is given to the voices its owner picked.
@@ -169,7 +172,19 @@ export function ConnectorRow({
    * beside a sign-in) is in the three-dot menu.
    */
   const signIn =
-    (state === 'sign_in' || (account && state !== 'working')) && onFinish !== undefined;
+    (signInState !== null
+      ? signInState !== 'connected'
+      : state === 'sign_in' || (account && state !== 'working')) && onFinish !== undefined;
+  let fix: { text: TranslationKeys; label: TranslationKeys } | null = null;
+  // A connector of theirs nobody has signed in to yet keeps its Finish; a lapsed or wrong sign-in is fixed by signing in again.
+  const finishing = signInState === 'not-connected' && !account;
+  if (signInState && signInState !== 'connected' && !finishing) fix = SIGN_IN_FIX[signInState];
+  else if (account) {
+    fix = {
+      text: 'com_tenant_settings_gw_row_signin',
+      label: 'com_tenant_settings_gw_row_signin_label',
+    };
+  }
   const editLabel = localize('com_tenant_settings_connectors_edit');
   const toggleEdit = () => setOpen(!open);
   let mainAction: ReactNode;
@@ -179,15 +194,13 @@ export function ConnectorRow({
         type="button"
         className="min-h-11"
         aria-label={
-          account
-            ? localize('com_tenant_settings_gw_row_signin_label', { name: title })
+          fix
+            ? localize(fix.label, { name: title })
             : localize('com_tenant_settings_cw_finish_label', { name: title })
         }
         onClick={onFinish}
       >
-        {account
-          ? localize('com_tenant_settings_gw_row_signin')
-          : localize('com_tenant_settings_cw_finish_row')}
+        {fix ? localize(fix.text) : localize('com_tenant_settings_cw_finish_row')}
       </Button>
     );
   } else if (linkedKind) {
@@ -318,7 +331,11 @@ export function ConnectorRow({
             data-state={state}
             className="flex flex-wrap items-center gap-x-1.5 text-sm"
           >
-            <StatusBadge {...STATE_LOOK[state]} label={localize(STATE_TEXT[state])} />
+            {signInState ? (
+              <SignInBadge state={signInState} testId={`connector-signin-${server.name}`} />
+            ) : (
+              <StatusBadge {...STATE_LOOK[state]} label={localize(STATE_TEXT[state])} />
+            )}
             {test.busy ? (
               <span className="text-text-secondary inline-flex items-center gap-1.5 text-xs">
                 <InlineMark />
@@ -332,7 +349,14 @@ export function ConnectorRow({
                 })}
               </span>
             ) : null}
-            {state === 'failing' && failure ? (
+            {signInState === 'wrong-account' && account && server.hosted?.email ? (
+              <span className="text-text-secondary basis-full text-xs break-words">
+                {localize('com_tenant_settings_gw_code_wrong_account', {
+                  email: String(server.hosted.email),
+                })}
+              </span>
+            ) : null}
+            {state === 'failing' && !signInState && failure ? (
               <span className="text-text-secondary basis-full text-xs break-words">{failure}</span>
             ) : null}
           </p>

@@ -285,7 +285,7 @@ describe('a Google account in the Connectors area', () => {
     );
     const working = await screen.findByTestId('connector-gws-work');
     expect(
-      within(screen.getByTestId('connector-state-gws-work')).getByText('Working'),
+      within(screen.getByTestId('connector-state-gws-work')).getByText('Connected'),
     ).toBeTruthy();
     expect(within(working).queryByRole('button', { name: /Sign in with Google/ })).toBeNull();
     expect(screen.queryByTestId('connectors-strip')).toBeNull();

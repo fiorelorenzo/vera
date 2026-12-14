@@ -78,13 +78,14 @@ export const linkIn = (text) => {
  *   tenantNow: () => Promise<object|null>,
  *   browserProfilesFor?: (tenant: object) => Promise<object>|object,
  *   profilesOf?: (caller: object) => Promise<Array<{ name: string }>>,
+ *   keepCheck?: (server: string, check: { ok: boolean, code?: string, reason?: string }) => unknown,
  *   env?: NodeJS.ProcessEnv,
  *   fetch?: typeof fetch,
  *   now?: () => number, ttlMs?: number, log?: (line: object) => void,
  * }} options `browserProfilesFor` is the harness's `BrowserProfiles` (its `readSession` reads the sign-in browser's tabs, its `closePages` closes this flow's tabs when it ends, its `list` says whether there are browsers at all); `profilesOf` the
  *   profiles the caller may manage (`settings.browsers.list`), which is the only set a sign-in may be opened on.
  */
-export function createGoogleAccounts({ audit, can, tenantNow, browserProfilesFor = async () => ({ list: async () => ({ enabled: false }) }), profilesOf = async () => [], env = process.env, fetch: fetchImpl = globalThis.fetch, now = () => Date.now(), ttlMs = FLOW_TTL_MS, log = () => {} }) {
+export function createGoogleAccounts({ audit, can, tenantNow, browserProfilesFor = async () => ({ list: async () => ({ enabled: false }) }), profilesOf = async () => [], keepCheck = () => {}, env = process.env, fetch: fetchImpl = globalThis.fetch, now = () => Date.now(), ttlMs = FLOW_TTL_MS, log = () => {} }) {
   /** flow id -> the open or recently ended flow (process memory only). */
   const flows = new Map();
 
@@ -357,6 +358,8 @@ export function createGoogleAccounts({ audit, can, tenantNow, browserProfilesFor
       if (lower(as) === lower(entry.email)) end(entry, "signed-in");
       else end(entry, "failed", "wrong_account");
     }
+    if (entry.status === "signed-in") keepCheck(entry.server, { ok: true });
+    else if (entry.code === "wrong_account") keepCheck(entry.server, { ok: false, code: "wrong_account", reason: "Signed in as another Google account than the one this account is pinned to." });
     audit.record({ actor: { email: entry.owner }, action: "google-account.sign-in.end", target: entry.server, outcome: entry.status === "signed-in" ? "ok" : "failed", detail: entry.code === null ? {} : { code: entry.code } });
   }
 

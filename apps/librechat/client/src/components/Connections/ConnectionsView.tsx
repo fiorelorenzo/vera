@@ -7,6 +7,7 @@ import { useRecoilValue } from 'recoil';
 import { Loading } from '~/components/Loading';
 import { useGetStartupConfig } from '~/data-provider';
 import { useAuthContext, useLocalize } from '~/hooks';
+import { useMCPConnectionStatus } from '~/hooks/MCP/useMCPConnectionStatus';
 import useTenantSections from '~/hooks/Nav/useTenantSections';
 import store from '~/store';
 import { cn } from '~/utils';
@@ -19,6 +20,7 @@ import {
   isDatabaseConnector,
   isHostedAccount,
   isMessagingAccount,
+  serverTitle,
   voiceLabel,
 } from '~/components/TenantSettings/labels';
 import { ConnectWizard } from '~/components/TenantSettings/connectors/ConnectWizard';
@@ -87,6 +89,8 @@ function ConnectionsBody({ state, lang, onJob }: BodyProps) {
   const removingAccount = servers.find(
     (server) => String(server.name) === removing && isMessagingAccount(server),
   );
+  // The head's own word on each shared connector the person signs in to: signed in, never, or a sign-in that stopped working.
+  const { connectionStatus } = useMCPConnectionStatus({ enabled: shared.length > 0 });
   const accountOf = (name: string) =>
     linked.data?.accounts.find((account) => account.mine && account.server === name);
   const profiles = browsers.profiles ?? [];
@@ -388,7 +392,12 @@ function ConnectionsBody({ state, lang, onJob }: BodyProps) {
             title={localize('com_connections_signins_title')}
             help={localize('com_connections_signins_help')}
           >
-            <SignIns servers={shared.map(({ server }) => server)} lang={lang} onSignIn={reopen} />
+            <SignIns
+              servers={shared.map(({ server }) => server)}
+              lang={lang}
+              statuses={connectionStatus}
+              onSignIn={reopen}
+            />
           </Block>
         ) : null}
 
@@ -439,7 +448,10 @@ function ConnectionsBody({ state, lang, onJob }: BodyProps) {
               .filter(({ server }) => isHostedAccount(server))
               .map(({ server }) => ({
                 name: String(server.name),
-                title: typeof server.title === 'string' ? server.title : undefined,
+                // The account by its name and its address, never the id the connector is filed under.
+                title: server.hosted?.email
+                  ? `${serverTitle(server, lang)} (${server.hosted.email})`
+                  : serverTitle(server, lang),
               }))}
           />
         ) : null}

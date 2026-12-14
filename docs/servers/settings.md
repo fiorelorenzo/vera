@@ -906,7 +906,7 @@ running is not started, and a failure is logged without the address (it carries 
 
 **What the account does with it.** `up` recreates the `gws-accounts` container when an account is added or a client file is replaced (the digest of both is a label of the container, `compose.yml`), the supervisor starts one process per account
 with that account's client in its environment alone, and the sign-in stays in the account's own store (`data/gws-accounts/<server>/credentials`). Removing the account from the Connectors area removes the server and then, best effort, takes back its client file
-(`DELETE /v1/google-accounts/client/<server>`, which the page calls once the change is accepted); its stored sign-in stays where it is until the operator removes it. A sign-in as another Google account than the pinned one is refused (`wrong_account`) and is not stored: the account's guard (`sidecars/gws/guard.py`) refuses the credential store's write for any address but the pinned one.
+(`DELETE /v1/google-accounts/client/<server>`, which the page calls once the change is accepted); its stored sign-in stays where it is until the operator removes it. How a sign-in ended is also kept as the account's last check (`connectorChecks`): `{ ok: true }` when it signed in, `{ ok: false, code: "wrong_account" }` when it came back as another address, so the Connections row says "Wrong account" after the flow is gone, until the next sign-in or check replaces it. A sign-in as another Google account than the pinned one is refused (`wrong_account`) and is not stored: the account's guard (`sidecars/gws/guard.py`) refuses the credential store's write for any address but the pinned one.
 
 ## Logos
 
