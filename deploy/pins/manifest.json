@@ -80,7 +80,7 @@
       "scope": "deploy",
       "source": { "kind": "npm", "package": "pnpm", "versionPattern": "^9\\." },
       "changelog": "https://github.com/pnpm/pnpm/compare/v{from}...v{version}",
-      "notes": "Held to the 9 line: a new major is a decision, and changes what `pnpm install --frozen-lockfile` accepts. `packageManager` in package.json is what CI and a developer's corepack use, and the worker image installs the same version.",
+      "notes": "Held to the 9 line: a new major is a decision, and changes what `pnpm install --frozen-lockfile` accepts. `packageManager` in package.json is what CI and a developer's pnpm follow, and the worker image installs the same version.",
       "sites": [
         { "file": "package.json", "pattern": "\"packageManager\": \"pnpm@(?<version>[0-9.]+)\"" },
         { "file": "deploy/install/Dockerfile", "pattern": "^ARG PNPM_VERSION=(?<version>\\S+)$" },
@@ -92,22 +92,22 @@
     "node-trixie-slim": {
       "scope": "deploy",
       "source": { "kind": "floating-tag" },
-      "image": { "ref": "node", "tag": "24-trixie-slim" },
-      "changelog": "https://hub.docker.com/_/node/tags?name=24-trixie-slim",
+      "image": { "ref": "node", "tag": "26-trixie-slim" },
+      "changelog": "https://hub.docker.com/_/node/tags?name=26-trixie-slim",
       "notes": "The base of the services and worker images. The tag does not move: its digest does, with Node's patch releases and Debian's security updates. The Dockerfile refuses a git older than 2.40 and `src/agents/safe-git.test.mjs` reads this line.",
       "sites": [
-        { "file": "deploy/install/Dockerfile", "pattern": "^ARG NODE_IMAGE=node:24-trixie-slim@sha256:(?<digest>[0-9a-f]{64})$" },
-        { "file": "deploy/sandbox/Dockerfile", "pattern": "^ARG NODE_IMAGE=node:24-trixie-slim@sha256:(?<digest>[0-9a-f]{64})$" }
+        { "file": "deploy/install/Dockerfile", "pattern": "^ARG NODE_IMAGE=node:26-trixie-slim@sha256:(?<digest>[0-9a-f]{64})$" },
+        { "file": "deploy/sandbox/Dockerfile", "pattern": "^ARG NODE_IMAGE=node:26-trixie-slim@sha256:(?<digest>[0-9a-f]{64})$" }
       ]
     },
     "node-bookworm-slim": {
       "scope": "harness",
       "source": { "kind": "floating-tag" },
-      "image": { "ref": "node", "tag": "24-bookworm-slim" },
-      "changelog": "https://hub.docker.com/_/node/tags?name=24-bookworm-slim",
+      "image": { "ref": "node", "tag": "26-bookworm-slim" },
+      "changelog": "https://hub.docker.com/_/node/tags?name=26-bookworm-slim",
       "notes": "The base of the browser image, which also runs the egress sidecar. The tag does not move: its digest does.",
       "sites": [
-        { "file": "deploy/browser-container/Dockerfile", "pattern": "^FROM node:24-bookworm-slim@sha256:(?<digest>[0-9a-f]{64})$" }
+        { "file": "deploy/browser-container/Dockerfile", "pattern": "^FROM node:26-bookworm-slim@sha256:(?<digest>[0-9a-f]{64})$" }
       ]
     },
     "caddy": {

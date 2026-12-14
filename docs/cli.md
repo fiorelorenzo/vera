@@ -9,7 +9,7 @@ It has no framework dependency. Most commands take a tenant (`--tenant <id>`, se
 | Where | How |
 | --- | --- |
 | On a machine with only Docker | `deploy/install/install.sh` runs `install`, `backup`, `restore`, `version`, `update` and `rollback` for you, in the installation's own container ([install.md](install.md)). |
-| From a checkout of this repository | `corepack pnpm veractl <command> ...` or `node src/cli/bin/veractl.mjs <command> ...`. |
+| From a checkout of this repository | `pnpm veractl <command> ...` or `node src/cli/bin/veractl.mjs <command> ...`. |
 | Any other command on an installation | Run it in the installation's services image, with the root and the Docker socket mounted the way `install.sh` mounts them (see the last `docker run` in `deploy/install/install.sh`), or from the Settings area, which runs `apply` and `doctor` for you. |
 
 Usage, as the parser prints it:

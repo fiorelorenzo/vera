@@ -83,7 +83,7 @@ test('hasRegistry applies the host rule Docker and Podman share', () => {
     'mongo:8.0.20',
     'getmeili/meilisearch:v1.35.1',
     'pgvector/pgvector:0.8.0-pg15-trixie',
-    'node:24.22.1-alpine',
+    'node:26.15.0-alpine',
   ];
   for (const ref of qualified) assert.ok(hasRegistry(ref), ref);
   for (const ref of short) assert.ok(!hasRegistry(ref), ref);
@@ -148,7 +148,7 @@ test('commentedImages reads template snippets and exempts a local build tag', ()
 
 test('dockerfileImages ignores stages, scratch, stage indexes and args without a default', () => {
   const text = [
-    'FROM node:24-alpine AS base',
+    'FROM node:26-alpine AS base',
     'FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.26 AS build',
     'FROM base AS dev',
     'FROM ${RUNTIME}',
@@ -161,7 +161,7 @@ test('dockerfileImages ignores stages, scratch, stage indexes and args without a
     '# FROM redis:7',
   ].join('\n');
   assert.deepEqual(dockerfileImages(text), [
-    { at: 'FROM', ref: 'node:24-alpine' },
+    { at: 'FROM', ref: 'node:26-alpine' },
     { at: 'FROM', ref: 'docker.io/library/golang:1.26' },
     { at: 'FROM', ref: 'alpine:3.22' },
     { at: 'COPY --from', ref: 'ghcr.io/astral-sh/uv:0.9' },

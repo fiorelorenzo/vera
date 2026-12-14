@@ -461,11 +461,13 @@ chat voice or a body field). A plan or a question that is on a run's record is t
 
 ## Research runs
 
+This run is going away: `web_research` in the websearch service (`docs/servers/websearch.md`) answers a broad web question, and no voice's tool text or product skill points at the run any more.
+
 `dispatch_research({ question, context?, reason? })` is the third start tool: a question that wants several sources
 read in full, answered by omp, which searches the
 web and fetches the pages with its own tools and writes a report. The research is done by the agent, with no search API key of the product behind it; a voice's own web search (`docs/servers/websearch.md`) is the quick lookup and this is the research. The model reads the
 tool's description for when to reach for it (a broad or multi-source question; the quick lookup stays the model's own search) and the product skill `researching-with-an-agent`
-(`skills/head`) says how to write the question; it is mounted as `research_mcp_dispatch` and deferred behind `tool_search`
+(`skills/head`) now steers a voice to `web_research`, not here; it is mounted as `research_mcp_dispatch` and deferred behind `tool_search`
 (1,122 budget tokens, so eager it would take `chat` from 92% to 98% of its ceiling; it is not a door in the
 three-test sense (`AGENTS.md`, "The tool budget"): a web search is always in hand (the model's own, or `web_search` where the voice's model cannot search), so the model never answers "I cannot", and the
 surfaces text names this tool and says to find it with `tool_search`).
@@ -504,7 +506,7 @@ ordinary run is that a refusal needs no human and a research run never leaves it
 **The gate holds for a research run as it does for any.** The same gate (`omp-gate-extension.mjs`) puts every tool call of a research run to the supervisor, which judges it by `classifyResearchToolCall`; no approval-mode overlay is needed: `write` is judged by its path like every other tool. 
 
 **The end, and the reaper.** The run ends as an ad-hoc task does (`--internal-finish` writes `finished` or `failed`, posts the
-report into the conversation it was asked in, or into the agents panel when it had none, and spawns the reaper). The note (`finish-notice.mjs`) is a heading and then the whole report, which for a research run is the answer: the heading carries the question as an excerpt marked with an ellipsis, never cut bare mid-sentence, and a report longer than 8,000 characters is cut at a paragraph, says it is the start and says the whole of it is in the agents panel. The `preview` a push and a toast show (`say({ preview })`) leads with the answer, not the question, so a lock screen reads the answer's first lines. The voice is told never to claim the notice has the answer (`researching-with-an-agent`). The report is the
+report into the conversation it was asked in, or into the agents panel when it had none, and spawns the reaper). The note (`finish-notice.mjs`) is a heading and then the whole report, which for a research run is the answer: the heading carries the question as an excerpt marked with an ellipsis, never cut bare mid-sentence, and a report longer than 8,000 characters is cut at a paragraph, says it is the start and says the whole of it is in the agents panel. The `preview` a push and a toast show (`say({ preview })`) leads with the answer, not the question, so a lock screen reads the answer's first lines. The voice is told never to claim the notice has the answer. The report is the
 final message of the run's event log, written before the finish command ran, so `reapResearch` (`reap.mjs`, called by `--reap-now`
 and by the hourly `reap.sh`, which the `reap` service runs) removes the scratch directory the moment no process works in it and marks the record `done`; the log
 and the report stay, readable by `run_output` and the head. It removes only a directory directly under `<state dir>/research`,

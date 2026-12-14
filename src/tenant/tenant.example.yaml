@@ -400,7 +400,7 @@ features:
   artifacts: false
   # The browser panel in the head: a fixed, collapsible panel with every browser profile, its
   # tabs, the front tab's picture and each tab's history, live (`browser-live` service).
-  # Needs `browser`, `escalation` and `dispatch`, and `auth.kind: email-only` (no per-user scoping yet). Settings: the
+  # Needs `browser` and `escalation`, and `auth.kind: email-only` (no per-user scoping yet). Settings: the
   # `browserPanel:` block (`neverPicture`, `neverPictureWords`, `pictures`), every field defaulted. Off, the chat draws a card per browser profile as before.
   browserPanel: false
   # suggested first messages under the greeting of a new chat, written for each person in the background from their own

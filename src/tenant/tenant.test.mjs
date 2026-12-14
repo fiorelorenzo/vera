@@ -6,6 +6,8 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { loadTenant, TenantSchema } from "./tenant.mjs";
+import { mergeValues } from "./service-values.mjs";
+import { enabledServices } from "../install/service-spec.mjs";
 import { quickPromptsModelRef, cardsModelRef, serviceModelRef } from "../providers/model-providers.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -1420,9 +1422,9 @@ test("quick prompts may sit on a plan: the title model is the default writer and
   }
 });
 
-const panelOn = (t) => { t.features.browserPanel = true; t.features.browser = true; t.features.escalation = true; t.features.dispatch = true; t.containerBrowser = { secretFile: "browser-master", voices: { chat: { port: 19700 } } }; };
+const panelOn = (t) => { t.features.browserPanel = true; t.features.browser = true; t.features.escalation = true; t.containerBrowser = { secretFile: "browser-master", voices: { chat: { port: 19700 } } }; };
 
-test("features.browserPanel defaults off and needs browser, escalation and dispatch", () => {
+test("features.browserPanel defaults off and needs browser and escalation", () => {
   const off = exampleWith(() => {});
   try {
     assert.equal(loadTenant(off).features.browserPanel, false);
@@ -1435,13 +1437,27 @@ test("features.browserPanel defaults off and needs browser, escalation and dispa
   } finally {
     rmSync(on, { recursive: true, force: true });
   }
-  for (const flag of ["browser", "escalation", "dispatch"]) {
+  for (const flag of ["browser", "escalation"]) {
     const bad = exampleWith((t) => { panelOn(t); t.features[flag] = false; });
     try {
-      assert.throws(() => loadTenant(bad), /features\.browserPanel requires features\.browser, features\.escalation and features\.dispatch/, flag);
+      assert.throws(() => loadTenant(bad), /features\.browserPanel requires features\.browser and features\.escalation/, flag);
     } finally {
       rmSync(bad, { recursive: true, force: true });
     }
+  }
+});
+
+test("features.browserPanel runs without features.dispatch: the live reader is planned and the delegation service is not", () => {
+  const dir = exampleWith((t) => { panelOn(t); t.features.dispatch = false; });
+  try {
+    const tenant = loadTenant(dir);
+    assert.equal(tenant.features.browserPanel, true);
+    assert.equal(tenant.features.dispatch, false);
+    const services = enabledServices(mergeValues({}, tenant));
+    assert.ok(services.includes("browser-live"));
+    assert.ok(!services.includes("dispatch"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

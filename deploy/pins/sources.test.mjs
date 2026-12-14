@@ -87,8 +87,8 @@ test("an image's digest is the manifest digest the registry serves, asked with t
 
 test("a floating tag is a pin by digest alone: its label is the start of the digest", async () => {
   const digest = "d".repeat(64);
-  const table = { "https://registry-1.docker.io/v2/library/node/manifests/24-trixie-slim": new Response(null, { status: 200, headers: { "docker-content-digest": `sha256:${digest}` } }) };
-  const latest = await createResolver({ fetch: fakeFetch(table) })({ id: "node", source: { kind: "floating-tag" }, image: { ref: "node", tag: "24-trixie-slim" } });
+  const table = { "https://registry-1.docker.io/v2/library/node/manifests/26-trixie-slim": new Response(null, { status: 200, headers: { "docker-content-digest": `sha256:${digest}` } }) };
+  const latest = await createResolver({ fetch: fakeFetch(table) })({ id: "node", source: { kind: "floating-tag" }, image: { ref: "node", tag: "26-trixie-slim" } });
   assert.equal(latest.version, null);
   assert.equal(latest.label, `sha256:${digest.slice(0, 12)}`);
   assert.deepEqual(latest.values, { digest });

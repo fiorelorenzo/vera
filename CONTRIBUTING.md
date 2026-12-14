@@ -8,11 +8,11 @@ Open one on GitHub. A good bug report says what you did, what you expected, what
 
 ## Setting up
 
-You need Node 24 (the version in `.nvmrc`), pnpm through Corepack, Git and, to run a whole installation, Docker.
+You need Node 26 (the version in `.nvmrc`), pnpm (`npm install -g pnpm`, it follows the `packageManager` field), Git and, to run a whole installation, Docker.
 
 ```sh
 git clone https://github.com/fiorelorenzo/vera vera && cd vera
-corepack pnpm install --frozen-lockfile
+pnpm install --frozen-lockfile
 ```
 
 The product's own code is plain Node ES modules with no build step. [AGENTS.md](AGENTS.md) is the map of the repository: what each directory does, how a deployment runs, and the traps that have cost time before. [docs/architecture.md](docs/architecture.md) draws the layers.
@@ -28,7 +28,7 @@ git worktree add -b fix/short-name ../vera-short-name origin/main
 Run these before you open a pull request:
 
 ```sh
-corepack pnpm run check     # syntax check of every module, locale parity, the skills lint
+pnpm run check     # syntax check of every module, locale parity, the skills lint
 node --import ./deploy/test-sandbox/setup.mjs --test src/<area>/*.test.mjs   # the tests of the area you changed
 ```
 
