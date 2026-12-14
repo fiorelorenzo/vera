@@ -1,0 +1,362 @@
+// The workspace store: one private file area per person, one folder per voice inside it (docs/servers/workspace.md).
+//
+//   <dir>/people/u-<user id>/files/<voice>/...     what the voice's tools, and the person on the Files page, see
+//   <dir>/people/u-<user id>/trash/<voice>/<id>/   a deleted or overwritten item (`item`) and where it came from (`meta.json`)
+//
+// Who is calling comes only from the signed identity (`caller = { userId, voice? }`, `serviceAccess`): a call with a voice sees
+// that voice's folder and paths are relative to it; a call with no voice is the person acting on the Files page, sees every
+// voice folder, and a path starts with the voice's name. No path argument can name another person or, for a voice, another
+// voice. A path that leaves the folder (`..`, an absolute path) or crosses a symlink is refused, and so is a write that
+// would take the person's files past the quota. Every answer is `{ ok: true, ... }` or `{ ok: false, error }`.
+import { lstatSync, mkdirSync, realpathSync } from "node:fs";
+import { lstat, mkdir, open, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { constants as fsc } from "node:fs";
+import { dirname, join } from "node:path";
+
+export const DEFAULTS = {
+  quotaBytes: 5 * 1024 ** 3,
+  maxTextBytes: 1024 * 1024,
+  maxBinaryBytes: 8 * 1024 * 1024,
+  trashDays: 30,
+  listLimit: 1000,
+  searchLimit: 100,
+  searchFiles: 5000,
+};
+const VOICE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const MAX_PATH = 1024;
+const MAX_DEPTH = 32;
+
+const fail = (error) => ({ ok: false, error });
+const FS_ERRORS = { ENOENT: "not found", ENOTDIR: "a parent of that path is not a folder", EISDIR: "that is a folder", EEXIST: "something is already there", ENOTEMPTY: "the target folder is not empty", EINVAL: "that move is not possible", ELOOP: "that path crosses a symlink", EXDEV: "that move crosses a filesystem" };
+const fsFail = (error) => fail(FS_ERRORS[error?.code] ?? `the filesystem refused it (${error?.code ?? "error"})`);
+
+/** What the caller sees of a stat. */
+const describe = (path, st) => ({ path, type: st.isDirectory() ? "folder" : st.isFile() ? "file" : "other", size: st.isFile() ? st.size : 0, modifiedAt: st.mtime.toISOString() });
+
+async function usedBytes(dir) {
+  let total = 0;
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+  for (const entry of entries) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) total += await usedBytes(path);
+    else total += (await lstat(path).catch(() => null))?.size ?? 0;
+  }
+  return total;
+}
+
+const looksBinary = (buffer) => buffer.includes(0);
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+
+export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxTextBytes = DEFAULTS.maxTextBytes, maxBinaryBytes = DEFAULTS.maxBinaryBytes, trashDays = DEFAULTS.trashDays, now = Date.now }) {
+  mkdirSync(dir, { recursive: true });
+  const root = realpathSync(dir);
+
+  /**
+   * Where `path` is for this caller, with every existing component checked not to be a symlink.
+   * @returns {Promise<{ ok: true, voice: string|null, segs: string[], abs: string, person: string, st: import("node:fs").Stats|null } | { ok: false, error: string }>}
+   */
+  async function resolve(caller, path, { allowEmpty = true } = {}) {
+    if (typeof caller?.userId !== "string" || caller.userId === "") return fail("no person");
+    if (path === undefined || path === null) path = "";
+    if (typeof path !== "string") return fail("path must be a string");
+    if (path.length > MAX_PATH || path.includes("\0")) return fail("that path is not allowed");
+    if (path.startsWith("/") || path.startsWith("\\") || path.includes("\\")) return fail("path must be relative to your folder");
+    const segs = [];
+    for (const part of path.split("/")) {
+      if (part === "" || part === ".") continue;
+      if (part === "..") return fail("path must stay inside your folder");
+      segs.push(part);
+    }
+    if (segs.length > MAX_DEPTH) return fail("that path is too deep");
+    let voice = caller.voice ?? null;
+    if (voice !== null && !VOICE.test(voice)) return fail("no voice folder");
+    if (voice === null && segs.length > 0) {
+      voice = segs.shift();
+      if (!VOICE.test(voice)) return fail("a path starts with a voice's name");
+    }
+    // `segs` is now relative to the voice's folder; for a person-level call with an empty path `voice` is null: the root of all folders.
+    const person = join(root, "people", `u-${caller.userId}`);
+    const chain = [person, join(person, "files"), ...(voice ? [join(person, "files", voice)] : [])];
+    const base = chain[chain.length - 1];
+    let abs = base;
+    for (const seg of segs) {
+      abs = join(abs, seg);
+      chain.push(abs);
+    }
+    if (!allowEmpty && segs.length === 0) return fail("that names a whole folder");
+    let st = null;
+    for (let i = 0; i < chain.length; i++) {
+      let here;
+      try {
+        here = await lstat(chain[i]);
+      } catch (error) {
+        if (error.code === "ENOENT") {
+          st = null;
+          break;
+        }
+        return fsFail(error);
+      }
+      if (here.isSymbolicLink()) return fail("that path crosses a symlink");
+      if (i < chain.length - 1 && !here.isDirectory()) return fail("a parent of that path is not a folder");
+      st = here;
+    }
+    return { ok: true, voice, segs, abs, person, st };
+  }
+
+  const shownPath = (caller, voice, segs) => (caller.voice ? segs.join("/") : [voice, ...segs].filter(Boolean).join("/"));
+
+  /** Makes the parent folders of `abs` (they exist as real folders or are new). */
+  const ensureParent = (abs) => mkdir(dirname(abs), { recursive: true });
+
+  async function toTrash(person, voice, segs, abs) {
+    const id = `${new Date(now()).toISOString().replace(/[:.]/g, "-")}-${randomBytes(3).toString("hex")}`;
+    const slot = join(person, "trash", voice, id);
+    await mkdir(slot, { recursive: true });
+    await rename(abs, join(slot, "item"));
+    await writeFile(join(slot, "meta.json"), JSON.stringify({ path: segs.join("/"), deletedAt: new Date(now()).toISOString() }));
+    return id;
+  }
+
+  async function purgeTrash(person) {
+    const cutoff = now() - trashDays * 86_400_000;
+    let voices;
+    try {
+      voices = await readdir(join(person, "trash"));
+    } catch {
+      return;
+    }
+    for (const voice of voices) {
+      const slots = await readdir(join(person, "trash", voice)).catch(() => []);
+      for (const slot of slots) {
+        const at = Date.parse((await readFile(join(person, "trash", voice, slot, "meta.json"), "utf8").then(JSON.parse, () => null))?.deletedAt ?? "");
+        if (!Number.isNaN(at) && at < cutoff) await rm(join(person, "trash", voice, slot), { recursive: true, force: true });
+      }
+    }
+  }
+
+  /** Writes `buffer` at the resolved file path, the old file going to the trash; refuses past the quota. */
+  async function put(caller, target, buffer) {
+    const { voice, segs, abs, person, st } = target;
+    if (!voice || segs.length === 0) return fail("a file goes inside a voice's folder");
+    if (st && !st.isFile()) return fail("that is a folder");
+    const used = await usedBytes(join(person, "files"));
+    if (used - (st?.size ?? 0) + buffer.length > quotaBytes) return fail(`that would take your files past the ${quotaBytes} byte quota (${used} used)`);
+    await ensureParent(abs);
+    const temp = join(dirname(abs), `.ws-${randomBytes(6).toString("hex")}.tmp`);
+    try {
+      await writeFile(temp, buffer, { flag: "wx", mode: 0o600 });
+      let trashed = null;
+      if (st) trashed = await toTrash(person, voice, segs, abs);
+      await rename(temp, abs);
+      purgeTrash(person).catch(() => {});
+      return { ok: true, path: shownPath(caller, voice, segs), size: buffer.length, ...(trashed ? { previousVersion: trashed } : {}) };
+    } catch (error) {
+      await rm(temp, { force: true });
+      return fsFail(error);
+    }
+  }
+
+  const decode = (content, encoding) => {
+    if (typeof content !== "string") return fail("content must be a string");
+    if (encoding === "base64") {
+      if (!BASE64.test(content) || content.length % 4 !== 0) return fail("content is not valid base64");
+      const buffer = Buffer.from(content, "base64");
+      return buffer.length > maxBinaryBytes ? fail(`binary content is capped at ${maxBinaryBytes} bytes`) : { ok: true, buffer };
+    }
+    if (encoding !== undefined && encoding !== "utf8") return fail("encoding is utf8 or base64");
+    const buffer = Buffer.from(content, "utf8");
+    return buffer.length > maxTextBytes ? fail(`text content is capped at ${maxTextBytes} bytes; write it in parts or as base64 up to ${maxBinaryBytes}`) : { ok: true, buffer };
+  };
+
+  return {
+    async list(caller, { path } = {}) {
+      const r = await resolve(caller, path);
+      if (!r.ok) return r;
+      if (!r.st) return r.segs.length === 0 ? { ok: true, path: shownPath(caller, r.voice, r.segs), entries: [], truncated: false } : fail("not found");
+      if (!r.st.isDirectory()) return fail("that is a file, not a folder");
+      const names = (await readdir(r.abs)).filter((n) => !n.startsWith(".ws-")).sort();
+      const entries = [];
+      for (const name of names.slice(0, DEFAULTS.listLimit)) {
+        const st = await lstat(join(r.abs, name)).catch(() => null);
+        if (!st || st.isSymbolicLink()) continue;
+        const { path: _p, ...rest } = describe(name, st);
+        entries.push({ name, ...rest });
+      }
+      return { ok: true, path: shownPath(caller, r.voice, r.segs), entries, truncated: names.length > DEFAULTS.listLimit };
+    },
+
+    async stat(caller, { path } = {}) {
+      const r = await resolve(caller, path);
+      if (!r.ok) return r;
+      if (!r.st) return fail("not found");
+      return { ok: true, ...describe(shownPath(caller, r.voice, r.segs), r.st) };
+    },
+
+    async read(caller, { path, offset = 0, length, encoding } = {}) {
+      const r = await resolve(caller, path, { allowEmpty: false });
+      if (!r.ok) return r;
+      if (!r.st) return fail("not found");
+      if (!r.st.isFile()) return fail("that is a folder; use workspace_list");
+      if (encoding !== undefined && encoding !== "utf8" && encoding !== "base64") return fail("encoding is utf8 or base64");
+      if (!Number.isInteger(offset) || offset < 0) return fail("offset must be a non-negative integer");
+      const cap = encoding === "base64" ? maxBinaryBytes : maxTextBytes;
+      if (length !== undefined && (!Number.isInteger(length) || length < 1)) return fail("length must be a positive integer");
+      const want = Math.min(length ?? cap, cap);
+      const handle = await open(r.abs, fsc.O_RDONLY | fsc.O_NOFOLLOW).catch((e) => e);
+      if (handle instanceof Error) return fsFail(handle);
+      try {
+        const buffer = Buffer.alloc(Math.min(want, Math.max(0, r.st.size - offset)));
+        const { bytesRead } = await handle.read(buffer, 0, buffer.length, offset);
+        const chunk = buffer.subarray(0, bytesRead);
+        const more = offset + bytesRead < r.st.size;
+        if (encoding === "base64") return { ok: true, encoding, size: r.st.size, offset, bytes: bytesRead, truncated: more, content: chunk.toString("base64") };
+        if (looksBinary(chunk)) return fail("that file is binary; read it with encoding base64");
+        return { ok: true, encoding: "utf8", size: r.st.size, offset, bytes: bytesRead, truncated: more, content: chunk.toString("utf8") };
+      } finally {
+        await handle.close();
+      }
+    },
+
+    async write(caller, { path, content, encoding } = {}) {
+      const target = await resolve(caller, path, { allowEmpty: false });
+      if (!target.ok) return target;
+      const data = decode(content, encoding);
+      if (!data.ok) return data;
+      return put(caller, target, data.buffer);
+    },
+
+    async edit(caller, { path, find, replace } = {}) {
+      if (typeof find !== "string" || find === "" || typeof replace !== "string") return fail("find (not empty) and replace must be strings");
+      const target = await resolve(caller, path, { allowEmpty: false });
+      if (!target.ok) return target;
+      if (!target.st) return fail("not found");
+      if (!target.st.isFile()) return fail("that is a folder");
+      if (target.st.size > maxTextBytes) return fail(`only files up to ${maxTextBytes} bytes can be edited`);
+      const text = (await readFile(target.abs).catch(() => null))?.toString("utf8");
+      if (text === undefined || text === null) return fail("not found");
+      const at = text.indexOf(find);
+      if (at === -1) return fail("find does not occur in the file");
+      if (text.indexOf(find, at + find.length) !== -1) return fail("find occurs more than once; make it longer so it matches one place");
+      const next = Buffer.from(text.slice(0, at) + replace + text.slice(at + find.length), "utf8");
+      if (next.length > maxTextBytes) return fail(`the edited file would pass ${maxTextBytes} bytes`);
+      return put(caller, target, next);
+    },
+
+    async move(caller, { from, to } = {}) {
+      const a = await resolve(caller, from, { allowEmpty: false });
+      if (!a.ok) return a;
+      const b = await resolve(caller, to, { allowEmpty: false });
+      if (!b.ok) return b;
+      if (!a.st) return fail("not found");
+      if (b.st) return fail("something is already at the destination");
+      if (!b.voice || b.segs.length === 0) return fail("the destination goes inside a voice's folder");
+      try {
+        await ensureParent(b.abs);
+        await rename(a.abs, b.abs);
+      } catch (error) {
+        return fsFail(error);
+      }
+      return { ok: true, from: shownPath(caller, a.voice, a.segs), to: shownPath(caller, b.voice, b.segs) };
+    },
+
+    async delete(caller, { path } = {}) {
+      const r = await resolve(caller, path, { allowEmpty: false });
+      if (!r.ok) return r;
+      if (!r.st) return fail("not found");
+      try {
+        const trashId = await toTrash(r.person, r.voice, r.segs, r.abs);
+        purgeTrash(r.person).catch(() => {});
+        return { ok: true, path: shownPath(caller, r.voice, r.segs), trashId };
+      } catch (error) {
+        return fsFail(error);
+      }
+    },
+
+    async search(caller, { query, path } = {}) {
+      if (typeof query !== "string" || query === "") return fail("query must be a non-empty string");
+      const r = await resolve(caller, path);
+      if (!r.ok) return r;
+      if (!r.st) return r.segs.length === 0 ? { ok: true, matches: [], truncated: false } : fail("not found");
+      const needle = query.toLowerCase();
+      const matches = [];
+      let visited = 0;
+      let truncated = false;
+      const walk = async (abs, voice, segs) => {
+        if (matches.length >= DEFAULTS.searchLimit || visited >= DEFAULTS.searchFiles) {
+          truncated = true;
+          return;
+        }
+        const st = await lstat(abs).catch(() => null);
+        if (!st || st.isSymbolicLink()) return;
+        if (st.isDirectory()) {
+          for (const name of (await readdir(abs).catch(() => [])).sort()) {
+            if (name.startsWith(".ws-")) continue;
+            await walk(join(abs, name), voice ?? name, voice === null ? [] : [...segs, name]);
+          }
+          return;
+        }
+        if (!st.isFile() || voice === null) return;
+        visited++;
+        const shown = shownPath(caller, voice, segs);
+        if (segs[segs.length - 1].toLowerCase().includes(needle)) matches.push({ path: shown, match: "name" });
+        if (st.size > maxTextBytes) return;
+        const buffer = await readFile(abs).catch(() => null);
+        if (!buffer || looksBinary(buffer)) return;
+        const lines = buffer.toString("utf8").split("\n");
+        for (let i = 0; i < lines.length && matches.length < DEFAULTS.searchLimit; i++) {
+          if (lines[i].toLowerCase().includes(needle)) matches.push({ path: shown, line: i + 1, text: lines[i].slice(0, 200) });
+        }
+      };
+      await walk(r.abs, r.voice, r.segs);
+      return { ok: true, matches, truncated };
+    },
+
+    /** The trash of the caller's folder (a voice) or of every folder (the person): `{ id, voice, path, deletedAt }`, newest first. */
+    async trash(caller) {
+      const r = await resolve(caller, "");
+      if (!r.ok) return r;
+      const items = [];
+      for (const voice of caller.voice ? [caller.voice] : await readdir(join(r.person, "trash")).catch(() => [])) {
+        for (const id of await readdir(join(r.person, "trash", voice)).catch(() => [])) {
+          const meta = await readFile(join(r.person, "trash", voice, id, "meta.json"), "utf8").then(JSON.parse, () => null);
+          if (meta) items.push({ id, voice, path: meta.path, deletedAt: meta.deletedAt });
+        }
+      }
+      return { ok: true, items: items.sort((x, y) => (x.deletedAt < y.deletedAt ? 1 : -1)) };
+    },
+
+    /** Puts a trashed item back where it was (a voice restores only from its own trash). The place must be free. */
+    async restore(caller, { id, voice: named } = {}) {
+      const r = await resolve(caller, "");
+      if (!r.ok) return r;
+      const voice = caller.voice ?? named;
+      if (typeof voice !== "string" || !VOICE.test(voice) || typeof id !== "string" || !/^[A-Za-z0-9-]{1,64}$/.test(id)) return fail("name the trash item (and, as the person, its voice)");
+      const slot = join(r.person, "trash", voice, id);
+      const meta = await readFile(join(slot, "meta.json"), "utf8").then(JSON.parse, () => null);
+      if (!meta) return fail("not found");
+      const target = await resolve(caller.voice ? caller : { ...caller, voice: undefined }, caller.voice ? meta.path : `${voice}/${meta.path}`, { allowEmpty: false });
+      if (!target.ok) return target;
+      if (target.st) return fail("something is already at the original place");
+      try {
+        await ensureParent(target.abs);
+        await rename(join(slot, "item"), target.abs);
+        await rm(slot, { recursive: true, force: true });
+      } catch (error) {
+        return fsFail(error);
+      }
+      return { ok: true, path: shownPath(caller, voice, meta.path.split("/")) };
+    },
+
+    async usage(caller) {
+      const r = await resolve(caller, "");
+      if (!r.ok) return r;
+      return { ok: true, usedBytes: await usedBytes(join(r.person, "files")), quotaBytes };
+    },
+  };
+}

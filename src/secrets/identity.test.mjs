@@ -108,3 +108,13 @@ test("a verifier that names an audience refuses a value that names none", () => 
   assert.equal(verifyIdentity(bare, KEY, { now: NOW, aud: "dispatch" }).reason, "identity for another service");
   assert.equal(verifyIdentity(bare, KEY, { now: NOW }).ok, true, "a verifier with no audience takes any");
 });
+
+test("a voice claim is signed, verified and validated; an edited one is refused", () => {
+  const value = signIdentity({ ...WHO, voice: "elia" }, KEY, { now: NOW });
+  assert.equal(verifyIdentity(value, KEY, { now: NOW }).identity.voice, "elia");
+  assert.equal("voice" in verifyIdentity(signIdentity(WHO, KEY, { now: NOW }), KEY, { now: NOW }).identity, false);
+  assert.throws(() => signIdentity({ ...WHO, voice: "../x" }, KEY, { now: NOW }), /voice/);
+  const [v, body, sig] = value.split(".");
+  const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(body, "base64url")), voice: "lucia" })).toString("base64url");
+  assert.equal(verifyIdentity(`${v}.${forged}.${sig}`, KEY, { now: NOW }).reason, "bad signature");
+});

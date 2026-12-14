@@ -9,7 +9,7 @@
 //   v1.<base64url JSON claims>.<base64url HMAC-SHA256(key, "v1." + the claims part)>
 //
 // Claims: `uid` (the head's user id, the one `inbox.senders[].userId` names), `email`, `iat` and `exp`
-// (seconds, at most `MAX_TTL_SEC` apart), and optionally `aud` (the service it is minted for). The role and
+// (seconds, at most `MAX_TTL_SEC` apart), and optionally `aud` (the service it is minted for) and `voice` (the voice the call goes through). The role and
 // the capabilities are NOT claims: they are resolved from the tenant file by email (`capabilities.mjs`), so a
 // role changed in the file takes effect on the next call and nothing the head signs can widen what the file
 // grants.
@@ -28,23 +28,25 @@ export const CLOCK_SKEW_SEC = 30;
 export const DEFAULT_TTL_SEC = 60;
 const MAX_HEADER_BYTES = 2048;
 const UID = /^[A-Za-z0-9._:-]{1,64}$/;
+const VOICE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}$/;
 
 const b64 = (value) => Buffer.from(value).toString("base64url");
 const mac = (key, text) => createHmac("sha256", key).update(text).digest();
 
 /** The identity claims of a signed-in person, validated and normalised; throws on anything the verifier would refuse. */
-function claimsOf({ uid, email, aud }, now, ttlSec) {
+function claimsOf({ uid, email, aud, voice }, now, ttlSec) {
   if (typeof uid !== "string" || !UID.test(uid)) throw new Error("an identity needs a uid of 1 to 64 letters, digits and . _ : -");
   if (typeof email !== "string" || !EMAIL.test(email.trim())) throw new Error("an identity needs an email address");
   if (!Number.isInteger(ttlSec) || ttlSec < 1 || ttlSec > MAX_TTL_SEC) throw new Error(`an identity lives 1 to ${MAX_TTL_SEC} seconds`);
+  if (voice !== undefined && (typeof voice !== "string" || !VOICE.test(voice))) throw new Error("an identity's voice is 1 to 64 letters, digits and . _ -, starting with a letter or digit");
   const iat = Math.floor(now / 1000);
-  return { uid, email: email.trim().toLowerCase(), iat, exp: iat + ttlSec, ...(aud ? { aud: String(aud) } : {}) };
+  return { uid, email: email.trim().toLowerCase(), iat, exp: iat + ttlSec, ...(aud ? { aud: String(aud) } : {}), ...(voice ? { voice } : {}) };
 }
 
 /**
  * The header value for one signed-in person. `key` is the shared secret (`identity-key.mjs`).
- * @param {{ uid: string, email: string, aud?: string }} who
+ * @param {{ uid: string, email: string, aud?: string, voice?: string }} who `voice`: the voice the call is made through, when there is one (the workspace service scopes a call to that voice's folder)
  * @param {string} key
  * @param {{ now?: number, ttlSec?: number }} [opts] `now` in milliseconds
  */
@@ -82,6 +84,7 @@ export function verifyIdentity(value, key, { now = Date.now(), aud } = {}) {
   const seconds = Math.floor(now / 1000);
   if (seconds + CLOCK_SKEW_SEC < iat) return { ok: false, reason: "identity from the future" };
   if (seconds > exp) return { ok: false, reason: "identity expired" };
+  if (claims.voice !== undefined && (typeof claims.voice !== "string" || !VOICE.test(claims.voice))) return { ok: false, reason: "malformed identity" };
   if (aud !== undefined && claims.aud !== aud) return { ok: false, reason: "identity for another service" };
-  return { ok: true, identity: { userId: uid, email: email.toLowerCase(), exp, ...(claims.aud ? { aud: claims.aud } : {}) } };
+  return { ok: true, identity: { userId: uid, email: email.toLowerCase(), exp, ...(claims.aud ? { aud: claims.aud } : {}), ...(claims.voice ? { voice: claims.voice } : {}) } };
 }

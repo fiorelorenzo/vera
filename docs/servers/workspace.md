@@ -8,6 +8,7 @@ Coding agents keep repositories that need to be written to, and long work.
 
 - One root per tenant and person. The person comes from the signed identity
   (`x-vera-identity`); no tool argument names a person or a voice.
+- The service is `src/services/workspace` (eight `workspace_*` MCP tools on loopback, audience `workspace`, port 8330, `WORKSPACE_DIR`, `WORKSPACE_QUOTA_BYTES`). The signed identity carries an optional `voice` claim; a call without one is the person's (the Files page) and its paths start with the voice's name. Quota counts live files; the trash is purged after 30 days.
 - One folder per voice inside the root. The voice also comes from the signed identity. A voice's
   file tools, its sandbox runs and its sandbox home see only that voice's folder.
 - The Files page acts as the person: it shows every folder and moves files between them. That
