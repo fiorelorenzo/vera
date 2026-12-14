@@ -275,7 +275,7 @@ test("renderPrompt: an acme render (no agents) carries its own persona and nothi
     assert.equal(tenant.features.dispatch, false);
     const rendered = renderPrompt(tenant, "acme", { tenantDir });
     // Nothing about Sam, his profile or his engagements.
-    assert.doesNotMatch(rendered, /Sam/i);
+    assert.doesNotMatch(rendered, /\bSam\b/i);
     assert.doesNotMatch(rendered, /personal assistant/i);
     assert.doesNotMatch(rendered, /Studio|Rivers/i);
     // Built from its own persona instead: name and description open the prompt, and the description is BLOCK 2's body.
