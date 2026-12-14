@@ -10,7 +10,7 @@
 //   WORKSPACE_TOKEN_FILE     the bearer key, 0600, created on first start (default: the file the tenant's `WORKSPACE_API_KEY` credential names)
 //
 // The served tenant (VERA_TENANT_DIR, set by the unit) says who may call, and every call must carry the head's signed identity
-// (audience `workspace`) naming the person and, for a voice's call, the voice: `../../tenant/service-access.mjs`.
+// naming the person: audience `workspace` with the voice claim for a voice's call, audience `workspace-files` (signed only for the Files page) for the person's view of every folder: `../../tenant/service-access.mjs`.
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
@@ -40,7 +40,7 @@ const log = (event) => process.stdout.write(`${JSON.stringify({ at: new Date().t
 
 const access = serviceAccess({ aud: "workspace" });
 const workspace = createWorkspace({ dir, quotaBytes });
-const tools = createTools({ workspace, authorize: access.authorize });
+const tools = createTools({ workspace, authorize: access.authorize, authorizeFiles: serviceAccess({ aud: "workspace-files" }).authorize });
 
 const server = serveMcp({
   port: PORT,

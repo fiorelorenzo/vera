@@ -15,8 +15,13 @@ const ALLOWED = {
   workspace_stat: ["path"],
 };
 
-/** `workspace` is `createWorkspace(...)`; `authorize(headers)` is `serviceAccess({ aud: "workspace" }).authorize`. */
-export function createTools({ workspace, authorize }) {
+/**
+ * `workspace` is `createWorkspace(...)`. Two audiences, two ways in, and no third:
+ *  - `authorize` (`serviceAccess({ aud: "workspace" }).authorize`): a voice's call; the identity must carry the voice, and the call sees that voice's folder only.
+ *  - `authorizeFiles` (`serviceAccess({ aud: "workspace-files" }).authorize`): the person's Files page, which only the head signs for that audience; sees every folder.
+ * An identity for neither audience, or a voice call with no voice, is refused: a caller that forgets the voice gets nothing, not everything.
+ */
+export function createTools({ workspace, authorize, authorizeFiles }) {
   const definitions = [
     { name: "workspace_list", description: "List a folder of your workspace (name, type, size, modifiedAt). No path lists the top of your folder.", inputSchema: { type: "object", properties: { path: PATH }, additionalProperties: false } },
     {
@@ -47,9 +52,19 @@ export function createTools({ workspace, authorize }) {
     if (args === null || typeof args !== "object" || Array.isArray(args)) return { isError: true, text: "arguments must be an object" };
     const unknown = Object.keys(args).filter((k) => !allowed.includes(k));
     if (unknown.length) return { isError: true, text: `unknown argument(s) for ${name}: ${unknown.slice(0, 8).map(echo).join(", ")}; allowed: ${allowed.join(", ")}` };
-    const who = authorize(ctx?.headers ?? {});
-    if (!who.ok) return { isError: true, text: who.reason };
-    const { ok, error, ...rest } = await workspace[METHOD[name]](who.caller, args);
+    const headers = ctx?.headers ?? {};
+    let caller;
+    const asVoice = authorize(headers);
+    if (asVoice.ok) {
+      if (!asVoice.caller.voice) return { isError: true, text: "this identity names no voice: a voice's call must carry its voice, and the person's view is the Files page's" };
+      caller = asVoice.caller;
+    } else {
+      const asPerson = authorizeFiles(headers);
+      if (!asPerson.ok) return { isError: true, text: asVoice.reason };
+      if (asPerson.caller.voice) return { isError: true, text: "a Files page identity names no voice" };
+      caller = asPerson.caller;
+    }
+    const { ok, error, ...rest } = await workspace[METHOD[name]](caller, args);
     return ok ? { isError: false, text: JSON.stringify(rest, null, 2) } : { isError: true, text: error };
   }
   return { definitions, call };

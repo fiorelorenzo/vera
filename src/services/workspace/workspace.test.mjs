@@ -15,7 +15,8 @@ const tenant = { access: { owner: "owner@example.com", ownerUserId: "uOwner", me
 const id = (uid, email, voice, aud = "workspace", key = KEY) => ({ [IDENTITY_HEADER]: signIdentity({ uid, email, aud, ...(voice ? { voice } : {}) }, key) });
 const ALICE_ELIA = id("uA", "a@example.com", "elia");
 const ALICE_LUCIA = id("uA", "a@example.com", "lucia");
-const ALICE = id("uA", "a@example.com");
+const ALICE = id("uA", "a@example.com", undefined, "workspace-files");
+const ALICE_NO_VOICE = id("uA", "a@example.com");
 const BOB_ELIA = id("uB", "b@example.com", "elia");
 
 function start(t, opts = {}) {
@@ -25,7 +26,7 @@ function start(t, opts = {}) {
   process.env[IDENTITY_KEY_FILE_ENV] = keyFile;
   const data = join(dir, "data");
   const workspace = createWorkspace({ dir: data, ...opts });
-  const tools = createTools({ workspace, authorize: serviceAccess({ aud: "workspace", tenant, tenantId: "t" }).authorize });
+  const tools = createTools({ workspace, authorize: serviceAccess({ aud: "workspace", tenant, tenantId: "t" }).authorize, authorizeFiles: serviceAccess({ aud: "workspace-files", tenant, tenantId: "t" }).authorize });
   t.after(() => {
     delete process.env[IDENTITY_KEY_FILE_ENV];
     rmSync(dir, { recursive: true, force: true });
@@ -181,4 +182,17 @@ test("a voice never reaches another voice's folder, and the person sees all of t
   assert.equal((await s.call(ALICE_LUCIA, "workspace_read", { path: "e.txt" })).json.content, "from elia");
   assert.equal((await s.call(ALICE, "workspace_write", { path: "stray.txt", content: "x" })).isError, true, "a file goes inside a voice's folder");
   assert.equal((await s.call(ALICE, "workspace_delete", { path: "elia" })).isError, true, "a whole voice folder is not deleted by a path");
+});
+
+test("a call with no voice and no person marker is refused, and the person marker cannot carry a voice", async (t) => {
+  const s = start(t);
+  await s.call(ALICE_ELIA, "workspace_write", { path: "e.txt", content: "x" });
+  for (const [tool, args] of [["workspace_list", {}], ["workspace_search", { query: "x" }]]) {
+    const r = await s.call(ALICE_NO_VOICE, tool, args);
+    assert.equal(r.isError, true, tool);
+    assert.match(r.text, /no voice/);
+  }
+  assert.equal((await s.call(ALICE_NO_VOICE, "workspace_read", { path: "elia/e.txt" })).isError, true);
+  assert.equal((await s.call(id("uA", "a@example.com", "elia", "workspace-files"), "workspace_list")).isError, true);
+  assert.equal((await s.call(ALICE, "workspace_list")).json.entries.length, 1, "the Files page identity sees the folders");
 });
