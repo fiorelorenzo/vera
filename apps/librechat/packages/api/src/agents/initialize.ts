@@ -2233,7 +2233,9 @@ export async function initializeAgent(
    */
   const callLoadTools = async (tools: string[]) =>
     loadTools?.({
-      provider,
+      /** The settled provider, not the endpoint name: a custom endpoint with `provider: anthropic`
+       *  is an Anthropic agent, and MCP results are shaped by the provider the tool is captured with. */
+      provider: agent.provider,
       agentId: agent.id,
       tools,
       model: agent.model,

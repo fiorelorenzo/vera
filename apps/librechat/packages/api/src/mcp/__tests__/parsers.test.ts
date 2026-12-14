@@ -12,6 +12,26 @@ import {
 const ENABLED_MCP_APPS_POLICY = { enabled: true, legacyHtmlEnabled: true } as const;
 
 describe('formatToolContent', () => {
+  describe('an anthropic-backed agent', () => {
+    it('hands a screenshot to the model as an image part and keeps base64 out of the text', () => {
+      const data = 'iVBORw0KGgoAAAANSUhEUgAA'.repeat(40);
+      const result: t.MCPToolCallResponse = {
+        content: [
+          { type: 'text', text: 'Took a screenshot of the page.' },
+          { type: 'image', data, mimeType: 'image/jpeg' },
+        ],
+      };
+
+      const [content, artifacts] = formatToolContent(result, 'anthropic' as t.Provider);
+
+      expect(content).toBe('Took a screenshot of the page.');
+      expect(content).not.toContain(data);
+      expect(artifacts?.content).toEqual([
+        { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${data}` } },
+      ]);
+    });
+  });
+
   describe('unrecognized providers', () => {
     it('should return string for unrecognized provider', () => {
       const result: t.MCPToolCallResponse = {
