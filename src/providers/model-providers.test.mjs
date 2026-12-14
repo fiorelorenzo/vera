@@ -102,12 +102,19 @@ test("a transactions block is always rendered; balance stays opt-in", () => {
   assert.equal(spend.balance.enabled, true);
 });
 
-test("memory follows the memory model's provider: native agent on its own provider's name", () => {
+test("memory follows the memory model's provider: native agent on its own provider's name, where Hindsight is not the memory", () => {
   const tenant = openaiAndCompatible();
+  tenant.features.memory = false;
   assert.deepEqual(parseYaml(renderLibrechat(tenant)).memory, { disabled: false, agent: { enabled: true, provider: "local", model: "llama-4" } });
   const openaiMemory = structuredClone(tenant);
   openaiMemory.models.routing.memoryAgent = "openai/gpt-5-mini";
   assert.equal(parseYaml(renderLibrechat(openaiMemory)).memory.agent.provider, "openAI");
+});
+
+test("memory agent is off wherever Hindsight is the memory, whatever provider the memory model sits on", () => {
+  const tenant = openaiAndCompatible();
+  tenant.features.memory = true;
+  assert.deepEqual(parseYaml(renderLibrechat(tenant)).memory, { disabled: true });
 });
 
 test("a ChatGPT subscription is a custom endpoint at the loopback proxy on the install's port, keyed by the proxy's client key variable and no credential of its own", () => {
@@ -152,6 +159,8 @@ test("a Claude subscription is a custom endpoint speaking Anthropic at the proxy
   assert.match(env, /^ENDPOINTS=agents$/m);
   assert.match(env, /^TENANT_SUBSCRIPTION_PROXY_URL=/m);
   assert.deepEqual(modelProviderMap(tenant)["claude-plan"]["claude-sonnet-4-6"], { providerId: "claude-plan", providerKind: "subscription", service: "claude" });
+  assert.deepEqual(parseYaml(renderLibrechat(tenant)).memory, { disabled: true }, "Hindsight is the memory: LibreChat's agent stays off on a subscription endpoint too");
+  tenant.features.memory = false;
   assert.equal(parseYaml(renderLibrechat(tenant)).memory.agent.provider, "claude-plan", "the memory agent names the custom endpoint");
 });
 

@@ -334,6 +334,8 @@ const modelIdOf = (ref) => ref.slice(ref.indexOf("/") + 1);
 
 test("endpoints.anthropic carries titleModel/memory.agent.model for the direct and vertex providers", () => {
   for (const tenant of [anthropicTenant(), vertexTenant()]) {
+    assert.deepEqual(parseYaml(renderLibrechat(tenant)).memory, { disabled: true }, "Hindsight is the memory: the native agent is off");
+    tenant.features.memory = false;
     const rendered = parseYaml(renderLibrechat(tenant));
     assert.equal(rendered.endpoints.anthropic.titleConvo, true);
     assert.equal(rendered.endpoints.anthropic.titleModel, modelIdOf(tenant.models.services.titles.model));
@@ -346,6 +348,7 @@ test("endpoints.anthropic carries titleModel/memory.agent.model for the direct a
 
 test("endpoints.bedrock (not endpoints.anthropic) carries titleModel/memory.agent.model for the bedrock endpoint", () => {
   const tenant = bedrockTenant();
+  tenant.features.memory = false;
   const rendered = parseYaml(renderLibrechat(tenant));
   assert.ok(!("anthropic" in rendered.endpoints));
   assert.equal(rendered.endpoints.bedrock.titleConvo, true);
