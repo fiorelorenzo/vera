@@ -1777,3 +1777,23 @@ test("a pinned stdio package loads, as do a commit-pinned URL and a server that 
     ["node", ["/app/mcp/anything.mjs"]],
   ]) assert.ok(loadWithStdio(command, args).servers.some((s) => s.name === "discord-test"), `${command} ${args.join(" ")}`);
 });
+
+// --- sandbox -----------------------------------------------------------------
+
+test("sandbox defaults to the release's image without Chrome, and takes an administrator's override", () => {
+  const base = parseYaml(readFileSync(join(HERE, "tenant.example.yaml"), "utf8"));
+  const load = (sandbox) => {
+    const tenant = structuredClone(base);
+    if (sandbox !== undefined) tenant.sandbox = sandbox;
+    const dir = tenantDirWith(stringifyYaml(tenant));
+    try {
+      return loadTenant(dir).sandbox;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  assert.deepEqual(load(undefined), { chrome: false });
+  assert.deepEqual(load({ chrome: true, image: "registry.example/box@sha256:" + "a".repeat(64) }), { chrome: true, image: "registry.example/box@sha256:" + "a".repeat(64) });
+  assert.throws(() => load({ image: "-v /:/host" }), /image reference/);
+  assert.throws(() => load({ chrom: true }));
+});

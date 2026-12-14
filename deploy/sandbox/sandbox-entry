@@ -1,0 +1,15 @@
+#!/bin/sh
+# Entry of the sandbox image: points every package cache at the person's home, then runs the command.
+# The paths are read from HOME at start (a Dockerfile ENV cannot expand it), so a run that mounts the person's
+# home keeps what pip, uv, npm and pnpm downloaded for the next call. A variable already set is kept.
+: "${HOME:=/home/sandbox}"
+export HOME
+export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
+export PIP_CACHE_DIR="${PIP_CACHE_DIR:-$HOME/.cache/pip}"
+export UV_CACHE_DIR="${UV_CACHE_DIR:-$HOME/.cache/uv}"
+export npm_config_cache="${npm_config_cache:-$HOME/.cache/npm}"
+export PNPM_HOME="${PNPM_HOME:-$HOME/.local/share/pnpm}"
+export npm_config_store_dir="${npm_config_store_dir:-$HOME/.local/share/pnpm/store}"
+export npm_config_prefix="${npm_config_prefix:-$HOME/.local}"
+export PATH="$HOME/.local/bin:$PNPM_HOME:$PATH"
+exec "$@"

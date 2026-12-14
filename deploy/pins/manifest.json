@@ -84,6 +84,7 @@
       "sites": [
         { "file": "package.json", "pattern": "\"packageManager\": \"pnpm@(?<version>[0-9.]+)\"" },
         { "file": "deploy/install/Dockerfile", "pattern": "^ARG PNPM_VERSION=(?<version>\\S+)$" },
+        { "file": "deploy/sandbox/Dockerfile", "pattern": "^ARG PNPM_VERSION=(?<version>\\S+)$" },
         { "file": "deploy/install/Dockerfile", "pattern": "^ARG PNPM_INTEGRITY=(?<integrity>sha512-[A-Za-z0-9+/=]+)$" },
         { "file": "deploy/install/Dockerfile", "pattern": "pnpm (?<version>[0-9.]+) itself" }
       ]
@@ -95,7 +96,8 @@
       "changelog": "https://hub.docker.com/_/node/tags?name=24-trixie-slim",
       "notes": "The base of the services and worker images. The tag does not move: its digest does, with Node's patch releases and Debian's security updates. The Dockerfile refuses a git older than 2.40 and `src/agents/safe-git.test.mjs` reads this line.",
       "sites": [
-        { "file": "deploy/install/Dockerfile", "pattern": "^ARG NODE_IMAGE=node:24-trixie-slim@sha256:(?<digest>[0-9a-f]{64})$" }
+        { "file": "deploy/install/Dockerfile", "pattern": "^ARG NODE_IMAGE=node:24-trixie-slim@sha256:(?<digest>[0-9a-f]{64})$" },
+        { "file": "deploy/sandbox/Dockerfile", "pattern": "^ARG NODE_IMAGE=node:24-trixie-slim@sha256:(?<digest>[0-9a-f]{64})$" }
       ]
     },
     "node-bookworm-slim": {
@@ -231,6 +233,8 @@
       "sites": [
         { "file": "deploy/browser-container/Dockerfile", "pattern": "^ARG CHROME_VERSION=(?<version>\\S+)$" },
         { "file": "deploy/browser-container/Dockerfile", "pattern": "^ARG CHROME_SHA256=(?<sha256>[0-9a-f]{64})$" },
+        { "file": "deploy/sandbox/Dockerfile", "pattern": "^ARG CHROME_VERSION=(?<version>\\S+)$" },
+        { "file": "deploy/sandbox/Dockerfile", "pattern": "^ARG CHROME_SHA256=(?<sha256>[0-9a-f]{64})$" },
         { "file": "deploy/browser-container/Dockerfile", "pattern": "vera-browser:(?<version>[0-9.]+)-mcp" },
         { "file": "src/browsers/config.mjs", "pattern": "vera-browser:(?<version>[0-9.]+)-mcp" },
         { "file": "src/install/install.mjs", "pattern": "vera-browser:(?<version>[0-9.]+)-mcp" },

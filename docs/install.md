@@ -99,7 +99,7 @@ Everything stateful is in the root and in the engine's volumes. `veractl backup`
 
 ## Installing a published release
 
-A release is a version and a set of images pinned by digest: the head (`vera-librechat`), `vera-services`, `vera-worker` and `vera-browser`. `<registry>/vera-release:<version>` is a small image of labels that names each image by digest (`com.vera.release.version`, `.head`, `.services`, `.worker`, `.browser`, and optionally `.from`). It exists only once its images do.
+A release is a version and a set of images pinned by digest: the head (`vera-librechat`), `vera-services`, `vera-worker`, `vera-browser`, and the two images sandbox runs execute in: `vera-sandbox` (Python 3 with uv, pandas, numpy, requests and openpyxl; Node 24 with npm and pnpm; a compiler toolchain, git, curl, jq, sqlite3, pandoc, ffmpeg, poppler and fonts, with the pip, uv and npm caches under the person's home) and `vera-sandbox-chrome` (the same with headless Chrome). `<registry>/vera-release:<version>` is a small image of labels that names each image by digest (`com.vera.release.version`, `.head`, `.services`, `.worker`, `.browser`, `.sandbox`, `.sandbox-chrome`, and optionally `.from`). `sandbox.chrome: true` in the tenant file selects the Chrome variant, which an update then pulls; `sandbox.image` replaces the release's image with an administrator's own. `veractl doctor` has a `sandbox-image` row that names the image that runs. It exists only once its images do.
 
 ```sh
 ./deploy/install/install.sh --registry ghcr.io/<owner> --release 1.4.0 --domain vera.example.com --admin-email you@example.com

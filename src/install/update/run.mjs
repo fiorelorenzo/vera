@@ -386,6 +386,8 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
 
     async pull() {
       for (const [kind, ref] of Object.entries(target.images)) {
+        // The Chrome variant of the sandbox is large: it is pulled only for an installation whose administrator turned it on (`sandbox.chrome`).
+        if (kind === "sandbox-chrome" && !tenantFile()?.sandbox?.chrome) continue;
         if ((await docker(["image", "inspect", ref])).code === 0) continue;
         say(`pulling ${kind}: ${ref}`);
         await must(["pull", ref], `pulling ${ref}`);

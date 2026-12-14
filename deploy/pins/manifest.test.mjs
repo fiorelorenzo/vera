@@ -45,10 +45,10 @@ test("every image digest the code and the compose files pin is a pin of the mani
   assert.deepEqual(missing, [], "a digest pinned in a file that no tool of deploy/pins/manifest.json records");
 });
 
-test("every ARG with a default in the two Dockerfiles that pin tools is a pin of the manifest", () => {
+test("every ARG with a default in the Dockerfiles that pin tools is a pin of the manifest", () => {
   const sites = tools.flatMap((t) => t.sites).filter((s) => s.file.endsWith("Dockerfile"));
   const missing = [];
-  for (const file of ["deploy/install/Dockerfile", "deploy/browser-container/Dockerfile"]) {
+  for (const file of ["deploy/install/Dockerfile", "deploy/browser-container/Dockerfile", "deploy/sandbox/Dockerfile"]) {
     const text = readFileSync(join(REPO_ROOT, file), "utf8");
     const covered = new Set();
     for (const s of sites.filter((x) => x.file === file)) for (const m of text.matchAll(new RegExp(s.pattern, "gm"))) covered.add(text.slice(0, m.index).split("\n").length);

@@ -4,6 +4,7 @@
 //   services  the image every service of the install runs from (`<registry>/vera-services@sha256:...`)
 //   worker    the image of the coding agents and of the services that run them (`<registry>/vera-worker@sha256:...`)
 //   browser   the browser's image (`<registry>/vera-browser@sha256:...`), when the install has a browser
+//   sandbox, sandbox-chrome   the image sandbox runs execute in (`<registry>/vera-sandbox@sha256:...`) and its variant with headless Chrome (`vera-sandbox-chrome`)
 //
 // It is published as one more image, `<registry>/vera-release:<version>`, built from nothing (`FROM scratch`) and carrying the set as labels. A label
 // set is what a shell script can read with `docker image inspect` and what a registry client reads from the image's config, so the same manifest is read
@@ -17,10 +18,13 @@ export const RELEASE_REPO = "vera-release";
 export const LABEL = "com.vera.release";
 
 /** What each image is called in the registry, under the prefix. The head's base keeps the name the fork's own publisher gives it (`deploy/fork/base-image.mjs`). */
-export const IMAGE_REPOS = Object.freeze({ head: "librechat", services: "vera-services", worker: "vera-worker", browser: "vera-browser" });
+export const IMAGE_REPOS = Object.freeze({ head: "librechat", services: "vera-services", worker: "vera-worker", browser: "vera-browser", sandbox: "vera-sandbox", "sandbox-chrome": "vera-sandbox-chrome" });
 
-/** The kinds a release names. `browser` is the only one an install may not have. */
-export const KINDS = Object.freeze(["head", "services", "worker", "browser"]);
+/** The kinds a release names. The browser and the sandbox images are the ones an install may not have (a release made before they existed names none). */
+export const KINDS = Object.freeze(["head", "services", "worker", "browser", "sandbox", "sandbox-chrome"]);
+
+/** The kinds a release may leave out. */
+export const OPTIONAL_KINDS = Object.freeze(["browser", "sandbox", "sandbox-chrome"]);
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
 const DIGEST_REF = /^[a-z0-9][a-z0-9._:\/-]*@sha256:[0-9a-f]{64}$/;
@@ -68,7 +72,7 @@ export const isDigestRef = (ref) => typeof ref === "string" && DIGEST_REF.test(r
 /**
  * @typedef {Object} Release
  * @property {string} version
- * @property {{ head: string, services: string, worker: string, browser?: string }} images - each `<name>@sha256:<64 hex>`
+ * @property {{ head: string, services: string, worker: string, browser?: string, sandbox?: string, "sandbox-chrome"?: string }} images - each `<name>@sha256:<64 hex>`
  * @property {string} [from] - the oldest release that may update straight to this one (it holds a step that removes what that release added)
  * @property {string} [created]
  */
@@ -85,7 +89,7 @@ export function validateRelease(raw) {
   const images = r.images && typeof r.images === "object" ? r.images : {};
   for (const kind of KINDS) {
     if (images[kind] === undefined) {
-      if (kind === "browser") continue;
+      if (OPTIONAL_KINDS.includes(kind)) continue;
       throw new Error(`release ${r.version} names no ${kind} image`);
     }
     if (!isDigestRef(images[kind])) throw new Error(`release ${r.version}: the ${kind} image ${JSON.stringify(images[kind])} is not pinned by digest (<name>@sha256:<64 hex>)`);

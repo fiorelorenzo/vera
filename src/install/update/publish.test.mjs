@@ -75,3 +75,10 @@ test("what is not a release is refused before anything is pushed", async () => {
   await assert.rejects(publishRelease({ registry: "ghcr.io/owner", version: "1.0.0", images: { head: "h", services: "s" }, exec: docker.exec }), /no worker image to publish/);
   assert.equal(docker.calls.length, 0, "not even the images that were given");
 });
+
+test("the sandbox images are pushed under their own repositories and recorded in the release", async () => {
+  const docker = fakeDocker();
+  const { release } = await publishRelease({ registry: "ghcr.io/owner", version: "1.2.0", images: { head: "h:l", services: "s:l", worker: "w:l", sandbox: "sb:l", "sandbox-chrome": "sc:l" }, exec: docker.exec });
+  assert.match(release.images.sandbox, /^ghcr\.io\/owner\/vera-sandbox@sha256:/);
+  assert.match(release.images["sandbox-chrome"], /^ghcr\.io\/owner\/vera-sandbox-chrome@sha256:/);
+});

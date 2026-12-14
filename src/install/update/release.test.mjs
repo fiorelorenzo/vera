@@ -76,3 +76,13 @@ test("an update goes forward only, and not past a release that removes what an e
   assert.equal(updateRefusal("1.2.1", contract), null);
   assert.equal(updateRefusal(null, contract), null, "an install made before versions existed may update to anything");
 });
+
+test("a release carries the sandbox image and its Chrome variant by digest, and refuses either by tag", () => {
+  const withSandbox = release("1.0.0", "a", {});
+  withSandbox.images = { ...images("a"), sandbox: `ghcr.io/owner/vera-sandbox@${digest("d")}`, "sandbox-chrome": `ghcr.io/owner/vera-sandbox-chrome@${digest("e")}` };
+  const back = releaseFromLabels(releaseLabels(withSandbox));
+  assert.equal(back.images.sandbox, withSandbox.images.sandbox);
+  assert.equal(back.images["sandbox-chrome"], withSandbox.images["sandbox-chrome"]);
+  assert.match(releaseDockerfile(withSandbox), /LABEL com\.vera\.release\.sandbox-chrome="ghcr\.io\/owner\/vera-sandbox-chrome@sha256:e{64}"/);
+  assert.throws(() => validateRelease({ ...withSandbox, images: { ...withSandbox.images, sandbox: "ghcr.io/owner/vera-sandbox:1.0.0" } }), /sandbox image .* not pinned by digest/);
+});
