@@ -49,6 +49,7 @@ import { join } from "node:path";
 import { renderEnv, CREDENTIAL_ENV_ALIASES, resolveCredentialPath } from "../../render/render-env.mjs";
 import { credentialAad, readCredential } from "../../secrets/vault.mjs";
 import { FEATURE_KEYS } from "../../tenant/tenant.mjs";
+import { droppedRetired } from "../../tenant/retired-fields.mjs";
 import { providerOfKind } from "../../providers/model-providers.mjs";
 import { resolveTenant } from "./tenant-resolve.mjs";
 import { probeHealthcheck, listTools } from "./mcp-probe.mjs";
@@ -501,6 +502,16 @@ export function checkNoStaticAwsKey(tenant) {
 }
 
 /**
+ * The retired fields the tenant file still carries (`src/tenant/retired-fields.mjs`): the loader ignores each, so this is a warning to remove them
+ * from the tenants repository, never a failure.
+ */
+export function checkRetiredFields(tenant) {
+  const dropped = droppedRetired(tenant);
+  if (dropped.length === 0) return { name: "retired-fields", status: "pass" };
+  return { name: "retired-fields", status: "warn", reason: `ignored, remove from tenant.yaml: ${dropped.join(", ")}` };
+}
+
+/**
  * The image sandbox runs execute in: the administrator's own (`sandbox.image`), else the release's, the Chrome variant when `sandbox.chrome` asks for it. A row, never a failure
  * for an installation that predates the image: it says which digest runs, or that the release names none.
  * @param {{ sandbox?: { image?: string, chrome?: boolean } }} tenant
@@ -537,6 +548,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
 
   const skip = (name) => ({ name, status: "skipped", reason: "offline" });
   const awsStaticKey = checkNoStaticAwsKey(tenant);
+  const retiredFields = checkRetiredFields(tenant);
 
   const features = planFeatureChecks(tenant);
   const servers = offline
@@ -571,7 +583,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   // The paths a host firewall cuts, each asked from inside a container, the way an agent and Hindsight reach it.
   const paths = offline ? [{ name: "paths", status: "skipped", reason: "offline" }] : await checkSocketPaths(tenant, { where });
   const anyFail = [...features, ...servers, tunnel, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, openid, awsStaticKey, sandboxImage].some((c) => c.status === "fail");
-  const report = { features, servers, tunnel: { name: tenant.domain, ...tunnel }, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, awsStaticKey, sandboxImage };
+  const report = { features, servers, tunnel: { name: tenant.domain, ...tunnel }, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, awsStaticKey, retiredFields, sandboxImage };
   if (json) {
     log(JSON.stringify(report, null, 2));
   } else {
@@ -591,6 +603,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
     log(`openid: ${openid.status}${openid.reason ? ` (${openid.reason})` : ""}`);
     log(`sandbox-image: ${sandboxImage.status}${sandboxImage.reason ? ` (${sandboxImage.reason})` : ""}`);
     log(`aws-static-key: ${awsStaticKey.status}${awsStaticKey.reason ? ` (${awsStaticKey.reason})` : ""}`);
+    log(`retired-fields: ${retiredFields.status}${retiredFields.reason ? ` (${retiredFields.reason})` : ""}`);
   }
 
   return { report, exitCode: anyFail ? 1 : 0 };
