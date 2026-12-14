@@ -59,6 +59,8 @@ import { identityServers } from "../../tenant/access-export.mjs";
 import { IDENTITY_HEADER } from "../../secrets/identity.mjs";
 import { checkComposeServices, checkIngress, expectedServices } from "../../install/doctor-compose.mjs";
 import { checkSocketPaths } from "../../install/doctor-sockets.mjs";
+import { currentRecord } from "../../install/update/state.mjs";
+import { defaultStateDir } from "../../secrets/browser-gate-key.mjs";
 import { installEnvFile } from "../../tenant/install.mjs";
 import { checkInstallReach } from "../../tenant/install-reach.mjs";
 
@@ -485,6 +487,32 @@ export function checkNoStaticAwsKey(tenant) {
 }
 
 /**
+ * The image sandbox runs execute in: the administrator's own (`sandbox.image`), else the release's, the Chrome variant when `sandbox.chrome` asks for it. A row, never a failure
+ * for an installation that predates the image: it says which digest runs, or that the release names none.
+ * @param {{ sandbox?: { image?: string, chrome?: boolean } }} tenant
+ * @param {{ images?: Record<string, string>, version?: string | null } | null} record - the release record of the installation, when it has one
+ */
+export function checkSandboxImage(tenant, record) {
+  const name = "sandbox-image";
+  const override = tenant.sandbox?.image;
+  if (override) return { name, status: "pass", reason: `${override} (administrator's override of the release's image)${/@sha256:[0-9a-f]{64}$/.test(override) ? "" : "; not pinned by digest"}` };
+  const kind = tenant.sandbox?.chrome ? "sandbox-chrome" : "sandbox";
+  const ref = record?.images?.[kind];
+  if (ref) return { name, status: "pass", reason: `${ref}${record.version ? ` (release ${record.version})` : ""}` };
+  return { name, status: "skipped", reason: record ? `the installation's release names no ${kind} image` : "no release recorded for this installation" };
+}
+
+/** The release record of the installation the tenant file belongs to, or null when there is none to read (a box that is not an install, an unreadable state directory). */
+function installedRecord(tenantId) {
+  try {
+    const record = currentRecord({ state: defaultStateDir(tenantId), installEnv: {} });
+    return record?.version || Object.keys(record?.images ?? {}).length ? record : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * @param {{ repoRoot: string, tenant: string, compose?: string, json?: boolean, offline?: boolean }} args
  * @param {(line: string) => void} [log]
  */
@@ -525,10 +553,11 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
     : [];
   const subscriptionProxy = tenant.features.subscriptionProxy ? [offline ? skip("subscription-proxy") : await checkSubscriptionProxy(tenant, { compose, clientsDir })] : [];
   const installServers = checkInstallServers(tenant);
+  const sandboxImage = checkSandboxImage(tenant, installedRecord(tenant.id));
   // The paths a host firewall cuts, each asked from inside a container, the way an agent and Hindsight reach it.
   const paths = offline ? [{ name: "paths", status: "skipped", reason: "offline" }] : await checkSocketPaths(tenant, { where });
-  const anyFail = [...features, ...servers, tunnel, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, openid, awsStaticKey].some((c) => c.status === "fail");
-  const report = { features, servers, tunnel: { name: tenant.domain, ...tunnel }, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, awsStaticKey };
+  const anyFail = [...features, ...servers, tunnel, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, openid, awsStaticKey, sandboxImage].some((c) => c.status === "fail");
+  const report = { features, servers, tunnel: { name: tenant.domain, ...tunnel }, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, awsStaticKey, sandboxImage };
   if (json) {
     log(JSON.stringify(report, null, 2));
   } else {
@@ -546,6 +575,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
     for (const s of installServers) log(`install-server ${s.name}: ${s.status}${s.reason ? ` (${s.reason})` : ""}`);
     for (const p of paths) log(`${p.name}: ${p.status}${p.reason ? ` (${p.reason})` : ""}`);
     log(`openid: ${openid.status}${openid.reason ? ` (${openid.reason})` : ""}`);
+    log(`sandbox-image: ${sandboxImage.status}${sandboxImage.reason ? ` (${sandboxImage.reason})` : ""}`);
     log(`aws-static-key: ${awsStaticKey.status}${awsStaticKey.reason ? ` (${awsStaticKey.reason})` : ""}`);
   }
 

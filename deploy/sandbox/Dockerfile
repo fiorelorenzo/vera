@@ -1,0 +1,70 @@
+# The image a sandbox run executes in (the run tool of the workspace service): a rich toolbox where code installs what else it needs.
+#
+# Build from the repo root, with this directory as the build context:
+#   docker build -t vera-sandbox deploy/sandbox                      # the base image
+#   docker build --target chrome -t vera-sandbox-chrome deploy/sandbox   # the same with headless Chrome, which an administrator turns on (`sandbox.chrome`)
+#
+# Contents: Python 3 with uv and pandas, numpy, requests and openpyxl; Node 24 with npm and pnpm; a compiler toolchain, git, curl, jq, sqlite3, pandoc, ffmpeg,
+# poppler-utils and fonts. The pip, uv and npm caches follow HOME (`sandbox-entry`), which a run mounts from the person's own home.
+#
+# What is pinned: the base image by digest (the same line `deploy/install/Dockerfile` carries, one pin entry in `deploy/pins/manifest.json`), pnpm and Chrome by exact
+# version, Chrome also by the sha256 of its archive, the Python libraries by version (`requirements.txt`, which holds uv too). The Debian packages float with the base image's own repository.
+# Nothing in the image holds a secret.
+ARG NODE_IMAGE=node:24-trixie-slim@sha256:7f486cabe892bff8fef04c0f7da8dba84a560be3e4e2740b7a86afc57ebec315
+
+FROM ${NODE_IMAGE} AS base
+ARG PNPM_VERSION=9.15.9
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates build-essential git curl jq sqlite3 pandoc ffmpeg poppler-utils unzip zip xz-utils \
+        python3 python3-venv python3-dev fonts-liberation fonts-dejavu-core fonts-noto-core fonts-noto-color-emoji \
+    && rm -rf /var/lib/apt/lists/*
+
+# uv and the data libraries live in one environment on PATH: `uv run --with <package>` and a plain `python` both find it.
+COPY requirements.txt /tmp/requirements.txt
+RUN python3 -m venv /opt/venv \
+    && /opt/venv/bin/pip install --no-cache-dir "$(grep '^uv==' /tmp/requirements.txt)" \
+    && /opt/venv/bin/uv pip install --python /opt/venv/bin/python --no-cache -r /tmp/requirements.txt \
+    && rm /tmp/requirements.txt \
+    && npm install -g --no-audit --no-fund "pnpm@${PNPM_VERSION}" \
+    && npm cache clean --force
+
+ENV PATH=/opt/venv/bin:$PATH \
+    VIRTUAL_ENV=/opt/venv \
+    UV_PYTHON=/opt/venv/bin/python \
+    UV_LINK_MODE=copy \
+    PYTHONDONTWRITEBYTECODE=1
+
+COPY sandbox-entry /usr/local/bin/sandbox-entry
+RUN chmod 0755 /usr/local/bin/sandbox-entry \
+    && useradd --uid 10002 --user-group --create-home --home-dir /home/sandbox --shell /bin/bash sandbox
+USER sandbox
+WORKDIR /home/sandbox
+ENTRYPOINT ["sandbox-entry"]
+CMD ["bash"]
+
+# The Chrome variant: Chrome for Testing at the version the browser image runs, with the libraries it needs.
+FROM base AS chrome
+ARG CHROME_VERSION=158.0.8127.36
+ARG CHROME_SHA256=dba9cc838e1ce269c33ea68170881127bd15d078fc3ca5891c90802819a4d7c7
+USER root
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        libasound2 libatk-bridge2.0-0 libatk1.0-0 libcairo2 libcups2 libdbus-1-3 libdrm2 \
+        libgbm1 libglib2.0-0 libnspr4 libnss3 libpango-1.0-0 libx11-6 libxcb1 \
+        libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 \
+    && rm -rf /var/lib/apt/lists/*
+ADD https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/linux64/chrome-linux64.zip /tmp/chrome.zip
+RUN echo "${CHROME_SHA256}  /tmp/chrome.zip" | sha256sum -c \
+    && unzip -q /tmp/chrome.zip -d /opt \
+    && mv /opt/chrome-linux64 /opt/chrome \
+    && rm /tmp/chrome.zip \
+    && ln -s /opt/chrome/chrome /usr/local/bin/chrome \
+    && ln -s /opt/chrome/chrome /usr/local/bin/google-chrome
+# Chrome refuses its own sandbox inside an unprivileged container: the container is the sandbox, so a run starts it with `chrome --no-sandbox --headless`.
+ENV CHROME_BIN=/opt/chrome/chrome
+USER sandbox
+
+# The default target is the base image: a build with no `--target` gives the last stage, so the base is named last.
+FROM base AS sandbox

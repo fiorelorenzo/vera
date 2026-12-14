@@ -98,6 +98,8 @@ fi
 SERVICES_IMAGE="vera-services:$VERSION"
 WORKER_IMAGE="vera-worker:$VERSION"
 BROWSER_REF=""
+SANDBOX_REF=""
+SANDBOX_CHROME_REF=""
 INSTALL_ENV="$ROOT/admin/.config/vera/install.env"
 case "$SUB" in
   version|update|rollback)
@@ -130,9 +132,12 @@ elif [ -n "$RELEASE" ]; then
   SERVICES_IMAGE="$(release_label services)"
   WORKER_IMAGE="$(release_label worker)"
   BROWSER_REF="$(release_label browser)"
+  SANDBOX_REF="$(release_label sandbox)"
+  # The Chrome variant is only recorded: it is pulled when an administrator turns it on (`sandbox.chrome`), and by `veractl update` then.
+  SANDBOX_CHROME_REF="$(release_label sandbox-chrome)"
   [ -z "$HEAD_IMAGE" ] || [ "$HEAD_IMAGE" = "$(release_label head)" ] || die "--head-image names another head than release $RELEASE does: a release names its own"
   HEAD_IMAGE="$(release_label head)"
-  for ref in "$SERVICES_IMAGE" "$WORKER_IMAGE" "$HEAD_IMAGE" "$BROWSER_REF"; do
+  for ref in "$SERVICES_IMAGE" "$WORKER_IMAGE" "$HEAD_IMAGE" "$BROWSER_REF" "$SANDBOX_REF"; do
     [ -n "$ref" ] || continue
     case "$ref" in *@sha256:*) ;; *) die "release $RELEASE names an image that is not pinned by digest: $ref" ;; esac
     echo "pulling $ref ..."
@@ -238,7 +243,8 @@ docker run --rm $TTY --network host $DOCKER_CONFIG_MOUNT --user 1000:1000 --grou
   -e HOME="$ROOT/admin" -e VERA_SVC_HOME="$ROOT/home" -e VERA_ROOT="$ROOT" -e VERA_REPO_ROOT="$ROOT/product" \
   -e VERA_SERVICES_IMAGE="$SERVICES_IMAGE" -e VERA_WORKER_IMAGE="$WORKER_IMAGE" \
   -e DOCKER_GID="$DOCKER_GID" ${REGISTRY:+-e VERA_REGISTRY="$REGISTRY"} ${HEAD_IMAGE:+-e VERA_HEAD_IMAGE="$HEAD_IMAGE"} \
-  ${RELEASE:+-e VERA_RELEASE_VERSION="$RELEASE"} ${BROWSER_REF:+-e VERA_BROWSER_IMAGE_REF="$BROWSER_REF"} $PASS \
+  ${RELEASE:+-e VERA_RELEASE_VERSION="$RELEASE"} ${BROWSER_REF:+-e VERA_BROWSER_IMAGE_REF="$BROWSER_REF"} \
+  ${SANDBOX_REF:+-e VERA_SANDBOX_IMAGE_REF="$SANDBOX_REF"} ${SANDBOX_CHROME_REF:+-e VERA_SANDBOX_CHROME_IMAGE_REF="$SANDBOX_CHROME_REF"} $PASS \
   "$SERVICES_IMAGE" node src/cli/bin/veractl.mjs "$SUB" --root "$ROOT" "$@"
 status=$?
 exit "$status"

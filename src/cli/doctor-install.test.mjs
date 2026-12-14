@@ -61,3 +61,16 @@ test("a hosted Google account passes when its process answers tools/list, and fa
   assert.equal(down.status, "fail");
   assert.equal(down.name, "gws-personal");
 });
+
+test("doctor names the sandbox image that runs: the override, else the release's digest (the Chrome variant when asked for)", async () => {
+  const { checkSandboxImage } = await import("./lib/doctor.mjs");
+  const record = { version: "1.4.0", images: { sandbox: `ghcr.io/o/vera-sandbox@sha256:${"a".repeat(64)}`, "sandbox-chrome": `ghcr.io/o/vera-sandbox-chrome@sha256:${"b".repeat(64)}` } };
+  assert.match(checkSandboxImage({ sandbox: { chrome: false } }, record).reason, new RegExp(`vera-sandbox@sha256:${"a".repeat(64)} \\(release 1\\.4\\.0\\)`));
+  assert.match(checkSandboxImage({ sandbox: { chrome: true } }, record).reason, /vera-sandbox-chrome@sha256:b{64}/);
+  const own = checkSandboxImage({ sandbox: { image: "mine/box:1", chrome: true } }, record);
+  assert.equal(own.status, "pass");
+  assert.match(own.reason, /mine\/box:1.*override.*not pinned by digest/);
+  const none = checkSandboxImage({ sandbox: { chrome: false } }, { version: "1.0.0", images: {} });
+  assert.equal(none.status, "skipped");
+  assert.match(none.reason, /names no sandbox image/);
+});

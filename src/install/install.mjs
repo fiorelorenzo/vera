@@ -242,7 +242,7 @@ export async function runInstall({ parsed, opts, io }) {
   if (opts.env.VERA_RELEASE_VERSION && !existsSync(recordFile)) {
     writeJson(recordFile, {
       version: opts.env.VERA_RELEASE_VERSION,
-      images: { head: headBase, services: installEnv.VERA_SERVICES_IMAGE, worker: installEnv.VERA_WORKER_IMAGE, ...(opts.env.VERA_BROWSER_IMAGE_REF ? { browser: opts.env.VERA_BROWSER_IMAGE_REF } : {}) },
+      images: { head: headBase, services: installEnv.VERA_SERVICES_IMAGE, worker: installEnv.VERA_WORKER_IMAGE, ...(opts.env.VERA_BROWSER_IMAGE_REF ? { browser: opts.env.VERA_BROWSER_IMAGE_REF } : {}), ...(opts.env.VERA_SANDBOX_IMAGE_REF ? { sandbox: opts.env.VERA_SANDBOX_IMAGE_REF } : {}), ...(opts.env.VERA_SANDBOX_CHROME_IMAGE_REF ? { "sandbox-chrome": opts.env.VERA_SANDBOX_CHROME_IMAGE_REF } : {}) },
       overlay: existsSync(imageFile) ? readFileSync(imageFile, "utf8").trim() : null,
       installedAt: new Date().toISOString(),
     });

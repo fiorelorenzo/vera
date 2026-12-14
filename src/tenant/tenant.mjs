@@ -1087,6 +1087,15 @@ const RetentionSchema = z
   })
   .strict();
 
+// The image a sandbox run executes in. `image` is an administrator's own image (a reference, a digest reference by preference) and replaces the release's; `chrome`
+// asks for the variant with headless Chrome, which is not pulled otherwise.
+const SandboxSchema = z
+  .object({
+    image: z.string().regex(/^[a-zA-Z0-9][^\s]*$/, "image is an image reference: no leading '-', no whitespace").optional().describe("An image to run sandbox runs in instead of the release's. Unset, the release's own, pinned by digest."),
+    chrome: z.boolean().default(false).describe("Use the sandbox image that has headless Chrome. Ignored when `image` is set."),
+  })
+  .strict();
+
 // The refill units LibreChat accepts for `balance.refillIntervalUnit`, copied from the fork's
 // own enum (`packages/data-provider/src/balance.ts:1-8` on branch `product`) rather than
 // imported: this repo validates the tenant file before any container ever reads it, and the
@@ -1906,6 +1915,8 @@ export const TenantSchema = z
     // required when `features.browser` is on (checked by `checkContainerBrowser`):
     // a client voice's Chrome in a hardened container of its own, see docs/servers/browser-container.md.
     containerBrowser: ContainerBrowserSchema.optional(),
+    // The image sandbox runs execute in (deploy/sandbox/Dockerfile). Unset, the release's own image, pinned by digest.
+    sandbox: SandboxSchema.prefault({}),
     // The credentials the coding agents run with. Optional; see `compose-profile.mjs`.
     containerHarness: ContainerHarnessSchema.optional(),
     // How the installation is reached (`ingress`). A tenant file with no `deploy:` block parses as `{}`.
