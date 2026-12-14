@@ -342,7 +342,7 @@ One switch per optional part. A flag turns on a Compose service, a server mount,
 | `pages` | `pages`: saved drafts and documents with version-checked writes | the credential `PAGES_API_KEY`, the `pages` server |
 | `workspace` | `workspace`: a file area per person, a folder per voice | the credential `WORKSPACE_API_KEY`, the `workspace` server |
 | `artifacts` | `artifacts`: the Artifacts page and its service | the credential `ARTIFACTS_API_KEY`, the `artifacts` server |
-| `browserPanel` | `browser-live`: the head's panel of every browser profile, its tabs and live picture | `browser`, `escalation`, `dispatch`, and `auth.kind: email-only` |
+| `browserPanel` | `browser-live`: the head's panel of every browser profile, its tabs and live picture | `browser`, `escalation`, and `auth.kind: email-only` |
 | `settings` | `settings`: the Settings area's host side | the credential `SETTINGS_API_KEY`; someone holding `settings.*` |
 | `subscriptionProxy` | `subscription-proxy`: each person's Claude or ChatGPT plan | required by any `subscription` provider |
 | `selfMonitor` | `self-monitor`: tells the owner when a part stops working | `access.ownerUserId`, to tell anyone |
@@ -448,6 +448,10 @@ A grant names a person, a role, a surface (`machine:<id>`) or one run, and a rea
 | `browserPanel` | `neverPicture` (host patterns the panel never photographs, added to a built-in list of password managers, banks and account pages), `neverPictureWords`, `pictures` (per browser mount, `on` or `off`), `machineProfiles` | `features.browserPanel` |
 | `quickPrompts` | `max` (4, 1 to 8), `fallback` (fixed prompts for a person with no conversation yet) | `features.quickPrompts` |
 | `skillTrees` | `head` (mount the shared and head trees into the head), `workers` (give a coding agent the shared and worker trees), `voices` (the voices that see the head's product skills; unset every voice, empty none) | always; it only narrows |
+
+### Retired fields
+
+A field the product stops reading is listed in `src/tenant/retired-fields.mjs`. A file that still carries one loads: the loader drops the field before validation and logs one line naming it (`tenant.yaml: <file> "<path>" is retired and ignored; remove it`), and `veractl doctor` shows a `retired-fields` warning listing each so it can be removed from the tenants repository. A change made from Settings that adds one back is refused.
 
 ## The settings schema
 

@@ -9,7 +9,7 @@
 import { lookup } from "node:dns/promises";
 import { BlockedTargetError, parseTarget, resolvePublic } from "../websearch/url-guard.mjs";
 import { parse as parseYaml } from "yaml";
-import { featureOf, parseTenantText } from "../../tenant/tenant.mjs";
+import { featureOf, parseTenantText, retiredPaths } from "../../tenant/tenant.mjs";
 import { KIND_SPEC, credentialOf } from "../../providers/model-providers.mjs";
 import { contrastRatio } from "../../render/brand/contrast.mjs";
 import { svgProblem } from "../../render/brand/svg-safety.mjs";
@@ -403,7 +403,7 @@ export async function prepareChange({ text, ops = [], afterText: given, files = 
 
   let tenant;
   try {
-    tenant = parseTenantText(afterText, "tenant.yaml");
+    tenant = parseTenantText(afterText, "tenant.yaml", { refuseRetired: true, tolerate: retiredPaths(text) });
   } catch (err) {
     const issues = err.issues?.map((i) => ({ path: pathToString(i.path), message: i.message })) ?? [{ message: err.message }];
     throw new ChangeError(`the result is not a valid configuration: ${issues[0].message}`, { code: "invalid", status: 422, problems: issues });

@@ -27,6 +27,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { parse as parseYaml } from "yaml";
 import { enumMessage, fieldMessage, withoutShadowedIssues } from "../shared/zod-messages.mjs";
+import { RETIRED_FIELDS, dropRetired, rememberDropped, retiredLine, retiredPathText } from "./retired-fields.mjs";
 import { CLIENT_LOCALES, normalizeClientLocale } from "../render/client-locales.mjs";
 import { checkTextMap, textsOf } from "../render/tenant-text.mjs";
 import { FACE_EXPRESSIONS } from "../render/brand/face.mjs";
@@ -954,7 +955,7 @@ const FeaturesSchema = z
     // The browser panel in the head: a fixed, collapsible right panel with every browser profile of the tenant, its
     // tabs, the picture of the tab in front and each tab's navigation history, live, replacing the per-profile browser
     // card in the chat (`browser-live` service, `src/services/browser-live/live-server.mjs`). Default false;
-    // needs `browser`, `escalation` and `dispatch`, and an `owner` on every browser mount.
+    // needs `browser` and `escalation`, and an `owner` on every browser mount.
     browserPanel: z.boolean().default(false),
     // The Settings area of the head and the service behind it (`settings` service,
     // `src/services/settings`): an admin changes features, voices, connectors, credentials, roles and the appearance from
@@ -2090,14 +2091,13 @@ export const TenantSchema = z
       }
     }
 
-    // The browser panel reads each profile's own debugging port, so it means nothing without a browser mount; a picture is kept
-    // only after the escalation service says no person holds the profile; and "take control" goes through the dispatch server's
-    // head surface, so without dispatch the button would be offered and could not work.
-    if (tenant.features.browserPanel && !(tenant.features.browser && tenant.features.escalation && tenant.features.dispatch)) {
+    // The browser panel reads each profile's own debugging port, so it means nothing without a browser mount, and a picture is kept
+    // only after the escalation service says no person holds the profile. Nothing of delegation is needed.
+    if (tenant.features.browserPanel && !(tenant.features.browser && tenant.features.escalation)) {
       ctx.addIssue({
         code: "custom",
         path: ["features", "browserPanel"],
-        message: "features.browserPanel requires features.browser, features.escalation and features.dispatch: the panel reads the browser mounts' profiles, a picture is kept only after the escalation service says no person holds the profile, and \"take control\" is started through the dispatch server's head surface",
+        message: "features.browserPanel requires features.browser and features.escalation: the panel reads the browser mounts' profiles, and a picture is kept only after the escalation service says no person holds the profile",
       });
     }
     // A `subscription` provider renders an endpoint at the subscription proxy: without the container that endpoint answers nothing and
@@ -2406,10 +2406,15 @@ export function loadTenant(dir) {
  * service runs on a change before it writes anything. `label` names the file in the messages.
  *
  * @param {string} raw - the YAML text.
+ * Retired fields (`retired-fields.mjs`) are dropped before validation and each is named in one line to `log` (stderr by default); with
+ * `refuseRetired` the file is refused instead, naming each, except the paths in `tolerate` (what the file already carried): what
+ * Settings runs on an edit, so a change cannot add a retired field back.
+ *
  * @param {string} [label] - what to call it in an error (a path).
+ * @param {{ retired?: readonly import("./retired-fields.mjs").RetiredField[], log?: (line: string) => void, refuseRetired?: boolean, tolerate?: Iterable<string> }} [options]
  * @returns {Tenant}
  */
-export function parseTenantText(raw, label = "tenant.yaml") {
+export function parseTenantText(raw, label = "tenant.yaml", { retired = RETIRED_FIELDS, log = (line) => console.error(line), refuseRetired = false, tolerate = [] } = {}) {
   const filePath = label;
 
   if (CREDENTIAL_VALUE_PATTERN.test(raw)) {
@@ -2423,6 +2428,18 @@ export function parseTenantText(raw, label = "tenant.yaml") {
     throw new Error(`tenant.yaml: ${filePath} is not valid YAML (${err.message})`);
   }
 
+  const dropped = dropRetired(parsed, retired);
+  if (refuseRetired) {
+    const allowed = new Set(tolerate);
+    const added = dropped.filter((d) => !allowed.has(d.text));
+    if (added.length > 0) {
+      const issues = added.map((d) => ({ path: d.path, message: `${d.text} is retired: it is no longer read, so it cannot be set` }));
+      throw Object.assign(new Error(issues.map((issue) => `tenant.yaml: ${label} ${retiredPathText(issue.path)}: ${issue.message}`).join("\n")), { issues });
+    }
+  } else {
+    for (const d of dropped) log(retiredLine(label, d.text));
+  }
+
   const result = TenantSchema.safeParse(parsed, { error: fieldMessage });
   if (!result.success) {
     const issues = withoutShadowedIssues(result.error.issues);
@@ -2431,5 +2448,23 @@ export function parseTenantText(raw, label = "tenant.yaml") {
     throw Object.assign(new Error(messages.join("\n")), { issues: issues.map((issue) => ({ path: issue.path, message: issue.message })) });
   }
 
-  return result.data;
+  const tenant = result.data;
+  rememberDropped(tenant, dropped);
+  return tenant;
+}
+
+/**
+ * The retired fields a tenant text carries, as `parseTenantText` names them; nothing is logged or validated. Settings reads it from the
+ * file as it stands, to tolerate those in an edit's result.
+ *
+ * @param {string} raw
+ * @param {readonly import("./retired-fields.mjs").RetiredField[]} [retired]
+ * @returns {string[]}
+ */
+export function retiredPaths(raw, retired = RETIRED_FIELDS) {
+  try {
+    return dropRetired(parseYaml(raw), retired).map((d) => d.text);
+  } catch {
+    return [];
+  }
 }

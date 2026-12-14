@@ -1038,7 +1038,7 @@ tests refuse a body that is not a picture, a size over the cap, a directory of s
 
 ### The browser panel: every profile, live, in the head
 
-**Off by default: `features.browserPanel` (needs `browser`, `escalation` and `dispatch`, and `auth.kind: email-only`, see "Who may see it" below).** The per-profile card in the chat only knows what
+**Off by default: `features.browserPanel` (needs `browser` and `escalation`, and `auth.kind: email-only`, see "Who may see it" below).** The per-profile card in the chat only knows what
 a tool result said, so it is as old as the last call. With the flag on, the head shows the browser as it is now in a fixed,
 resizable panel on the right, in the right panel slot it shares with the tasks panel (`docs/head/tasks.md`, "The right panel slot": a column
 only while the chat keeps at least 560 px beside it, a drawer over the chat's right edge on a narrower row, a bottom sheet under 768 px).
