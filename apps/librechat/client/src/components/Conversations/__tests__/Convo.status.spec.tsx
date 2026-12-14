@@ -60,7 +60,9 @@ jest.mock('../ConvoOptions', () => ({
 
 jest.mock('../ConversationEndpointIcon', () => ({
   __esModule: true,
-  default: () => <div data-testid="convo-icon" />,
+  default: ({ working }: { working?: boolean }) => (
+    <div data-testid="convo-icon" data-working={working ? 'true' : 'false'} />
+  ),
 }));
 
 jest.mock('../RenameForm', () => ({
@@ -99,33 +101,31 @@ describe('Conversation row status', () => {
     mockIsUnseen = false;
   });
 
-  it('rings the avatar while running and keeps the row menu reachable', () => {
+  it('shows a running chat as the face alone, with no loader over or instead of it', () => {
     renderRow({ isGenerating: true });
 
-    const ring = screen.getByTestId('status-ring');
-    expect(rowButton()).toContainElement(ring);
+    expect(screen.queryByTestId('status-ring')).not.toBeInTheDocument();
+    const icon = screen.getByTestId('convo-icon');
+    expect(icon).toHaveAttribute('data-working', 'true');
+    expect(rowButton()).toContainElement(icon);
     expect(rowButton()).toHaveAccessibleName('com_ui_conversation_label, com_ui_generating');
     /* The trailing slot used to hold the spinner in place of the menu, so a running chat
        could not be renamed or archived from the list. */
     fireEvent.contextMenu(screen.getByTestId('convo-item'));
     expect(screen.getByTestId('convo-options')).toBeInTheDocument();
-    expect(screen.getAllByTestId('status-ring')).toHaveLength(1);
-    expect(rowButton()).toContainElement(ring);
   });
 
-  it('sizes the ring in rem so it follows the avatar box at any UI scale', () => {
+  it('keeps a running row the idle row: same icon box, same row classes', () => {
+    const idle = renderRow();
+    const idleItem = screen.getByTestId('convo-item').className;
+    const idleBox = screen.getByTestId('convo-icon').parentElement?.className;
+    expect(screen.getByTestId('convo-icon')).toHaveAttribute('data-working', 'false');
+    idle.unmount();
+
     renderRow({ isGenerating: true });
-
-    expect(screen.getByTestId('status-ring').getAttribute('class')).toContain('size-[2.125rem]');
-  });
-
-  it('offsets the ring in rem so it stays centered on the avatar at any UI scale', () => {
-    renderRow({ isGenerating: true });
-
-    const className = screen.getByTestId('status-ring').getAttribute('class') ?? '';
-    expect(className).toContain('-top-[0.4375rem]');
-    expect(className).toContain('-inset-s-[0.4375rem]');
-    expect(className).not.toMatch(/\[\d+px\]/);
+    expect(screen.getByTestId('convo-item').className).toBe(idleItem);
+    expect(screen.getByTestId('convo-icon').parentElement?.className).toBe(idleBox);
+    expect(idleBox).toContain('size-5');
   });
 
   it('marks an unseen reply on the avatar and in the title weight', () => {
@@ -139,11 +139,11 @@ describe('Conversation row status', () => {
     expect(screen.getByText('Tool Approval UI').parentElement).toHaveClass('font-semibold');
   });
 
-  it('shows only the ring when a chat with an unseen reply runs again', () => {
+  it('shows only the working face when a chat with an unseen reply runs again', () => {
     mockIsUnseen = true;
     const { container } = renderRow({ isGenerating: true });
 
-    expect(screen.getByTestId('status-ring')).toBeInTheDocument();
+    expect(screen.getByTestId('convo-icon')).toHaveAttribute('data-working', 'true');
     expect(unreadDot(container)).toBeNull();
     expect(rowButton()).toHaveAccessibleName('com_ui_conversation_label, com_ui_generating');
     expect(screen.getByText('Tool Approval UI').parentElement).not.toHaveClass('font-semibold');

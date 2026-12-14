@@ -23,15 +23,18 @@ import type { FacePalette } from './Face';
 export function LiveFace({
   palette,
   conversationId,
+  working = false,
   className,
 }: {
   palette: FacePalette;
   conversationId?: string | null;
+  /** The surface knows the conversation is running (a sidebar row): the face wears the at-work expression even if the store lags. */
+  working?: boolean;
   className?: string;
 }) {
   const raw = useFaceExpression(conversationId);
   const { slot } = useWorkingRowSlot();
-  const expression = slot != null ? atWork(raw) : raw;
+  const expression = slot != null || working ? atWork(raw) : raw;
   return <Face palette={palette} shape="disc" expression={expression} className={className} />;
 }
 

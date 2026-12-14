@@ -1,6 +1,7 @@
 import { memo, useMemo } from 'react';
 import { ProviderIcon } from '@librechat/client';
 import type { ProviderId } from 'librechat-data-provider';
+import RunningLoader from '~/components/Endpoints/RunningLoader';
 import { URLIcon } from '~/components/Endpoints/URLIcon';
 import { isImageURL } from '~/utils/icons';
 
@@ -16,6 +17,7 @@ interface ConvoIconURLProps {
   /** The root voice's face follows this conversation's activity (a sidebar row passes its own); unset, it rests. */
   liveFace?: boolean;
   faceConversationId?: string | null;
+  faceWorking?: boolean;
 }
 
 const classMap = {
@@ -41,6 +43,7 @@ const ConvoIconURL: React.FC<ConvoIconURLProps> = ({
   context,
   liveFace,
   faceConversationId,
+  faceWorking,
 }) => {
   const isURL = useMemo(() => isImageURL(iconURL), [iconURL]);
   if (isURL) {
@@ -53,8 +56,13 @@ const ConvoIconURL: React.FC<ConvoIconURLProps> = ({
         imageStyle={styleImageMap[context ?? 'default'] ?? styleImageMap.default}
         liveFace={liveFace}
         faceConversationId={faceConversationId}
+        faceWorking={faceWorking}
       />
     );
+  }
+
+  if (liveFace && faceWorking) {
+    return <RunningLoader />;
   }
 
   return (

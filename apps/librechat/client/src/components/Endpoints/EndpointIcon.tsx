@@ -6,6 +6,7 @@ import type {
   TAssistantsMap,
   TEndpointsConfig,
 } from 'librechat-data-provider';
+import RunningLoader from '~/components/Endpoints/RunningLoader';
 import ConvoIconURL from '~/components/Endpoints/ConvoIconURL';
 import { getAgentAvatarUrl, getIconEndpoint } from '~/utils';
 import MinimalIcon from '~/components/Endpoints/MinimalIcon';
@@ -23,6 +24,7 @@ export default function EndpointIcon({
   context,
   size = 20,
   liveFace,
+  faceWorking,
 }: {
   conversation: TConversation | TPreset | null;
   endpointsConfig: TEndpointsConfig;
@@ -34,6 +36,8 @@ export default function EndpointIcon({
   size?: number;
   /** The root voice's face follows this conversation's activity (a sidebar row); unset, it rests. */
   liveFace?: boolean;
+  /** With `liveFace`: the conversation is running, so the face wears the at-work expression. */
+  faceWorking?: boolean;
 }) {
   const convoIconURL = conversation?.iconURL ?? '';
   const originalEndpoint = conversation?.endpoint;
@@ -71,8 +75,13 @@ export default function EndpointIcon({
         agentName={agentName}
         liveFace={liveFace}
         faceConversationId={conversation?.conversationId}
+        faceWorking={faceWorking}
       />
     );
+  }
+
+  if (liveFace && faceWorking) {
+    return <RunningLoader />;
   }
 
   return (

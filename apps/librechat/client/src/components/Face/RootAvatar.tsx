@@ -20,6 +20,7 @@ export function RootAvatar({
   fallback,
   live = false,
   conversationId,
+  working = false,
   className,
 }: {
   iconURL?: string | null;
@@ -29,6 +30,8 @@ export function RootAvatar({
   live?: boolean;
   /** The conversation a live face stands for; unset, the open one. */
   conversationId?: string | null;
+  /** The conversation is running: a live face wears the at-work expression. */
+  working?: boolean;
   className?: string;
 }) {
   /** Both hooks run on every render: a short circuit would change the hook count when the config loads. */
@@ -44,7 +47,12 @@ export function RootAvatar({
     <Suspense
       fallback={<Face palette={face.palette} shape="disc" expression="idle" className={classes} />}
     >
-      <LiveFace palette={face.palette} conversationId={conversationId} className={classes} />
+      <LiveFace
+        palette={face.palette}
+        conversationId={conversationId}
+        working={working}
+        className={classes}
+      />
     </Suspense>
   ) : (
     <Face palette={face.palette} shape="disc" expression="idle" className={classes} />
