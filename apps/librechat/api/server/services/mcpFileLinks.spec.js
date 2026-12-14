@@ -11,9 +11,12 @@ jest.mock('@librechat/data-schemas', () => ({
   logger: { debug: jest.fn(), error: jest.fn(), info: jest.fn(), warn: jest.fn() },
 }));
 
+const { Providers } = require('@librechat/agents');
+const { validatePdf, formatDocumentBlock } = require('@librechat/api');
 const {
   FILE_LINKS_ARTIFACT,
   MAX_FILES_PER_RESULT,
+  MAX_PDF_PART_BYTES,
   fileLinkPlan,
   findFileLinks,
   absorbFileLinks,
@@ -24,6 +27,36 @@ const PNG = Buffer.from(
   'base64',
 );
 const USER = { id: 'user-1', tenantId: 'tenant-a' };
+
+/**
+ * A valid one-page PDF that is a picture and nothing else, as a scanner makes it. `padding` adds a
+ * comment of that many bytes, to make a scan too big to be sent as a document part.
+ */
+const scannedPdf = ({ padding = 0, encrypted = false } = {}) => {
+  const content = 'q 200 0 0 100 0 0 cm /Im0 Do Q';
+  const hex = '80'.repeat(64);
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [5 0 R] /Count 1 >>',
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    `<< /Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length ${hex.length + 1} >>\nstream\n${hex}>\nendstream`,
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 3 0 R >>',
+  ];
+  let pdf = '%PDF-1.4\n';
+  const offsets = objects.map((body, index) => {
+    const offset = pdf.length;
+    pdf += `${index + 1} 0 obj\n${body}\nendobj\n`;
+    return offset;
+  });
+  if (padding > 0) {
+    pdf += `%${'x'.repeat(padding)}\n`;
+  }
+  const startXref = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  pdf += offsets.map((offset) => `${String(offset).padStart(10, '0')} 00000 n \n`).join('');
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R${encrypted ? ' /Encrypt 9 0 R' : ''} >>\nstartxref\n${startXref}\n%%EOF\n`;
+  return Buffer.from(pdf, 'latin1');
+};
 
 /** The server stub: every request it receives is logged, so "not fetched" is a fact, not an absence of an assertion. */
 const startServer = async () => {
@@ -55,6 +88,15 @@ const startServer = async () => {
         'content-disposition': "attachment; filename*=utf-8''II%20tranche%20B3.pdf",
       });
       return res.end(Buffer.from('%PDF-1.4 fake'));
+    }
+    const scans = {
+      '/attachments/scanned.pdf': scannedPdf(),
+      '/attachments/scanned-big.pdf': scannedPdf({ padding: MAX_PDF_PART_BYTES }),
+      '/attachments/scanned-locked.pdf': scannedPdf({ encrypted: true }),
+    };
+    if (scans[req.url]) {
+      res.writeHead(200, { 'content-type': 'application/pdf' });
+      return res.end(scans[req.url]);
     }
     if (req.url === '/attachments/5d0e2f6a-7c41-4b8e-9a1d-3f2b6c8e0a11') {
       /** workspace-mcp's own shape: the saved name is `<stem>_<the id it serves the file under><ext>`. */
@@ -130,6 +172,12 @@ const makeDeps = (overrides = {}) => {
     }),
     documentParserMimeTypes: [/^application\/pdf$/],
     isNativelyReadableText: (type) => type.startsWith('text/'),
+    Providers,
+    validatePdf,
+    formatDocumentBlock,
+    renderPdfPages: jest.fn(async () => {
+      throw new Error('no canvas on this host');
+    }),
     parseDocument: jest.fn(async () => ({ text: 'Tranche B3: repayment from 2027.' })),
     countTokens: async (text) => Math.ceil(text.length / 4),
     processTextWithTokenLimit: async ({ text, tokenLimit, tokenCountFn }) =>
@@ -228,13 +276,14 @@ describe("fileLinkPlan and findFileLinks: which links are the server's files", (
 describe('absorbFileLinks: a link becomes a file of the conversation', () => {
   let server;
   let plan;
-  const absorb = (text, { artifact, deps, signal } = {}) =>
+  const absorb = (text, { artifact, deps, signal, provider } = {}) =>
     absorbFileLinks({
       answer: [text, artifact],
       plan,
       user: USER,
       appConfig: {},
       conversationId: 'conv-1',
+      provider,
       serverName: 'gws-personal',
       toolName: 'get_gmail_attachment_content',
       signal,
@@ -523,7 +572,7 @@ describe('absorbFileLinks: a link becomes a file of the conversation', () => {
       expect(kept.deleted[0].filepath).toBe(`/uploads/user-1/${kept.saved[0].fileName}`);
     });
 
-    it('a document the parser cannot read is still attached, and the model is told it cannot read it', async () => {
+    it('a document the parser cannot read is still attached, and the model is told it could not be shown either', async () => {
       const { deps } = makeDeps({
         parseDocument: jest.fn(async () => {
           throw new Error('No text found in document');
@@ -531,8 +580,11 @@ describe('absorbFileLinks: a link becomes a file of the conversation', () => {
       });
       const [text, artifact] = await absorb(message('scan.pdf'), { deps });
       expect(text).toContain('Its text could not be extracted');
+      expect(text).toContain('could not be shown to you as a document or as pictures');
       expect(text).not.toContain('/attachments/');
+      expect(text).not.toContain('No other tool can open it');
       expect(artifact[FILE_LINKS_ARTIFACT]).toHaveLength(1);
+      expect(artifact.content).toBeUndefined();
     });
 
     it(`takes in at most ${MAX_FILES_PER_RESULT} files of one result and says so for the rest`, async () => {
@@ -553,6 +605,124 @@ describe('absorbFileLinks: a link becomes a file of the conversation', () => {
       expect((result[0].match(/a result can carry only a few files/g) ?? []).length).toBe(2);
       expect(result[0]).not.toContain('/attachments/');
       expect(kept.saved.length).toBeGreaterThan(0);
+    });
+  });
+
+  describe('a PDF with no text layer still reaches the model', () => {
+    const noText = () =>
+      jest.fn(async () => {
+        throw new Error('No text found in document');
+      });
+    const pages = (count, total = count) => ({
+      totalPages: total,
+      pages: Array.from({ length: count }, (_, index) => ({
+        page: index + 1,
+        mimeType: 'image/jpeg',
+        data: Buffer.from(`page-${index + 1}`).toString('base64'),
+      })),
+    });
+
+    it('is a document part on the native Anthropic provider, whose bytes are the PDF', async () => {
+      const { deps, kept } = makeDeps({ parseDocument: noText() });
+      const [text, artifact] = await absorb(message('scanned.pdf'), {
+        deps,
+        provider: 'anthropic',
+      });
+
+      expect(artifact.content).toHaveLength(1);
+      const [part] = artifact.content;
+      expect(part.type).toBe('document');
+      expect(part.source).toEqual({
+        type: 'base64',
+        media_type: 'application/pdf',
+        data: scannedPdf().toString('base64'),
+      });
+      expect(deps.renderPdfPages).not.toHaveBeenCalled();
+      expect(text).toContain('The document itself follows this result');
+      expect(text).not.toContain('No other tool can open it');
+      expect(text).not.toContain('you cannot read it');
+      expect(text).toContain(`{"file_id": "${kept.records[0].file_id}"}`);
+      expect(artifact[FILE_LINKS_ARTIFACT]).toHaveLength(1);
+    });
+
+    it('is drawn as pictures of its first pages on a provider that does not read PDFs', async () => {
+      const { deps } = makeDeps({
+        parseDocument: noText(),
+        renderPdfPages: jest.fn(async () => pages(2, 7)),
+      });
+      const [text, artifact] = await absorb(message('scanned.pdf'), { deps, provider: 'openai' });
+
+      expect(deps.renderPdfPages).toHaveBeenCalledTimes(1);
+      expect(artifact.content).toEqual([
+        { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,cGFnZS0x' } },
+        { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,cGFnZS0y' } },
+      ]);
+      expect(text).toContain('Its first 2 of 7 pages follow this result as pictures');
+      expect(text).not.toContain('No other tool can open it');
+      expect(artifact[FILE_LINKS_ARTIFACT]).toHaveLength(1);
+    });
+
+    it('says "its page" for a one-page scan, and adds the pictures to what the tool already returned', async () => {
+      const { deps } = makeDeps({
+        parseDocument: noText(),
+        renderPdfPages: jest.fn(async () => pages(1)),
+      });
+      const [text, artifact] = await absorb(message('scanned.pdf'), {
+        deps,
+        provider: 'openai',
+        artifact: {
+          content: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } }],
+        },
+      });
+      expect(artifact.content).toHaveLength(2);
+      expect(text).toContain('Its page follows this result as a picture: read it there.');
+    });
+
+    it('is drawn as pictures when it is too big for a document part, even on Anthropic', async () => {
+      const { deps } = makeDeps({
+        parseDocument: noText(),
+        renderPdfPages: jest.fn(async () => pages(1)),
+        getEndpointFileConfig: () => ({
+          fileSizeLimit: 1024 * 1024,
+          supportedMimeTypes: [/^application\/pdf$/],
+        }),
+      });
+      const [, artifact] = await absorb(message('scanned-big.pdf'), {
+        deps,
+        provider: 'anthropic',
+      });
+      expect(artifact.content.map((part) => part.type)).toEqual(['image_url']);
+    });
+
+    it('is drawn as pictures when Anthropic would refuse the PDF, which it would on every later turn', async () => {
+      const { deps } = makeDeps({
+        parseDocument: noText(),
+        renderPdfPages: jest.fn(async () => pages(1)),
+      });
+      const [, artifact] = await absorb(message('scanned-locked.pdf'), {
+        deps,
+        provider: 'anthropic',
+      });
+      expect(artifact.content.map((part) => part.type)).toEqual(['image_url']);
+    });
+
+    it('keeps the note, without claiming no tool can open the file, when it cannot be drawn', async () => {
+      const { deps, kept } = makeDeps({ parseDocument: noText() });
+      const [text, artifact] = await absorb(message('scanned.pdf'), { deps, provider: 'openai' });
+
+      expect(artifact.content).toBeUndefined();
+      expect(artifact[FILE_LINKS_ARTIFACT]).toHaveLength(1);
+      expect(text).toContain('could not be shown to you as a document or as pictures here either');
+      expect(text).not.toContain('No other tool can open it');
+      expect(text).toContain(`{"file_id": "${kept.records[0].file_id}"}`);
+    });
+
+    it('is not drawn when its text was read', async () => {
+      const { deps } = makeDeps({ renderPdfPages: jest.fn(async () => pages(1)) });
+      const [text, artifact] = await absorb(message('scan.pdf'), { deps, provider: 'anthropic' });
+      expect(text).toContain('Tranche B3: repayment from 2027.');
+      expect(deps.renderPdfPages).not.toHaveBeenCalled();
+      expect(artifact.content).toBeUndefined();
     });
   });
 

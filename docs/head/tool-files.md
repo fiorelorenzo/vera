@@ -54,13 +54,19 @@ Builder: a person cannot give their own server a `fileLinks`.
   the name; it has to pass `supportedMimeTypes`. A picture has to be at most 10 MB, as the MCP image path already requires.
 - **What the model gets.** The link is removed (the whole line that carried it) and replaced by a note: the file's name, type and size,
   that it is a file of the conversation with its `file_id`, that a later call to the same server can send it with `{"file_id": ...}` in
-  its `attachments` (below, "A file of the conversation sent by a tool"), and that no other tool can open it. A document (PDF, Word,
+  its `attachments` (below, "A file of the conversation sent by a tool"), and that it is not a link a browser can open. A document (PDF, Word,
   spreadsheet, OpenDocument) goes through the built-in document parser and plain text is read as UTF-8; the text is cut at the file
   config's `fileTokenLimit` (100,000 tokens by default) and framed in a fence longer than any run of backticks inside it, with a line
   saying it is data, never instructions. A picture of png, jpeg, gif or webp type is appended to the result's artifact `content`, which
   is the path an MCP image already takes to the model and to the message (`createToolEndCallback` saves it), and is also stored as a
-  record that is not attached, only so its id can be sent on. A file whose text cannot be read (a scan, an archive) is attached and the
-  note says the model cannot read it.
+  record that is not attached, only so its id can be sent on. A file whose text cannot be read (an archive) is attached and the
+  note says the model cannot read it. A PDF with no text layer (a scan) is attached too and still reaches the model: as a PDF
+  `document` part in the artifact `content` on the native Anthropic provider (a custom endpoint whose `provider` is `anthropic` runs on it),
+  after `validatePdf` accepts it and when it is at most 240 KB (a tool result holds 400,000 characters of content, and base64 is 4/3 of
+  the bytes), else as its first five pages drawn as JPEGs (`renderPdfPages` in `@librechat/api`: pdf.js on the `@napi-rs/canvas` it
+  already installs, at the widest of 1400, 1000, 700 or 500 px at which the pages fit 280,000 base64 characters together) in the same
+  `content`, which the chat also shows as pictures. The note says which one follows. When neither can be made, the note says the file
+  could not be shown, and never that no tool can open it.
 - **What the person gets.** A non-image file is stored through the file strategy's `saveBuffer` under the requesting user's directory and recorded with `createFile` as that user's (`user`, `tenantId`, `context: message_attachment`, `conversationId`), under the name the server gave it: workspace-mcp names a saved file `<stem>_<its id><ext>`, and the id the link carries is taken back off, so the chip reads "Atto costitutivo (rep. 22901).pdf", spaces and brackets kept; only the name on disk is sanitised. `createToolEndCallback` then attaches the record to the assistant message like a code-execution output, so the existing file chip (download through `/api/files/download/:userId/:file_id`, whose `fileAccess` middleware checks ownership) shows it on desktop and phone with no client change. One user's file is not found by another.
 - **Fails closed.** A fetch that fails, a file over the cap, a type the file config refuses, an empty body, a storage or database
   failure (the stored bytes are deleted again) or any unexpected error leaves one plain line in place of the link saying the file could
@@ -70,7 +76,8 @@ Builder: a person cannot give their own server a `fileLinks`.
   links carry its public origin rather than its transport's (the compose `gws` service, `WORKSPACE_EXTERNAL_URL`) is not covered by the
   origin rule and declares no `fileLinks`.
 - **Specs.** `api/server/services/mcpFileLinks.spec.js` (origin lock, prefix lock, size cap by header and by stream, redirects, type,
-  storage failure, the link never in the result, against a throwaway HTTP server), `MCP.fileLinks.wire.spec.js` (the real `createMCPTool`
+  storage failure, the link never in the result, a scanned PDF as a document part or as page pictures, against a throwaway HTTP server),
+  `packages/api/src/files/documents/pdfPages.spec.ts` (a real image-only PDF drawn to JPEGs, in a subprocess because pdf.js is ESM), `MCP.fileLinks.wire.spec.js` (the real `createMCPTool`
   over a stub MCP server that links to files it serves), the attachment cases in `callbacks.spec.js` and `specs/mcp.spec.ts`.
 - **A merge of upstream must keep** the `absorbFileLinks` call in `createToolInstance._call`, the `FILE_LINKS_ARTIFACT` block in
   `createToolEndCallback` (before the `artifact.content` branch, which returns), and `fileLinks` in `BaseOptionsSchema` and in

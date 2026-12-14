@@ -179,7 +179,7 @@ function usesAnthropicDocumentCapabilities(provider: Providers, model?: string):
  * Formats a base64-encoded document into the appropriate provider-specific block.
  * Returns `null` when the provider has no matching handler.
  */
-function formatDocumentBlock(
+export function formatDocumentBlock(
   provider: Providers,
   mimeType: string,
   content: string,
