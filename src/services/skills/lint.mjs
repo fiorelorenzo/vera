@@ -38,6 +38,8 @@ export const LIBRARY_LIMITS = Object.freeze({
   ...DEFAULT_LIMITS,
   bodyChars: 20000,
   bodyLines: 400,
+  // A description for coding agents alone (no voice in its audience) never reaches the head's catalog, and Claude Code and omp show up to 1024; a skill a voice gets is held to `SKILL_DESCRIPTION_MAX_CHARS` in `lintLibrarySkill`.
+  descriptionMax: 1024,
   referenceChars: 60000,
   references: 20,
   perPerson: 300,
@@ -398,7 +400,10 @@ function lintFolder(files, { limits, ownerName, mdBytes, style, dash, contact, s
  */
 export function lintLibrarySkill(skill, { knownVoices, limits: override, ownerName, vendored = false, style = true, contact = false, scans = true, tally } = {}) {
   const audience = skill.audience ?? { voices: [], agents: false, machines: null };
-  const problems = lintSkill({ ...skill, voices: audience.voices }, { knownVoices, limits: { ...LIBRARY_LIMITS, ...override }, requireVoices: false, ownerName, vendored, style, contact, scans, tally });
+  const limits = { ...LIBRARY_LIMITS, ...override };
+  // A skill some voice gets is shown by the head, which cuts a description at 250 (an external source's text keeps its own ceiling).
+  if (!vendored && audience.voices?.length) limits.descriptionMax = Math.min(limits.descriptionMax, SKILL_DESCRIPTION_MAX_CHARS);
+  const problems = lintSkill({ ...skill, voices: audience.voices }, { knownVoices, limits, requireVoices: false, ownerName, vendored, style, contact, scans, tally });
   if (!audience.voices?.length && audience.agents !== true) problems.push("a skill nobody gets: name a voice, or give it to the coding agents");
   if (audience.machines !== null && audience.machines !== undefined) {
     if (!Array.isArray(audience.machines) || audience.machines.length === 0) problems.push("machines, when given, names at least one machine");

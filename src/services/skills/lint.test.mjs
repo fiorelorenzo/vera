@@ -309,4 +309,7 @@ test("a description past what the head shows is refused for every writer, and th
   const lib = (description) => lintLibrarySkill({ name: "checking-ci-before-merge", description, body: "Read the CI status.", audience, origin: "authored" }, { knownVoices: ["chat"] });
   assert.deepEqual(lib(fits), []);
   assert.match(lib(`${fits}z`).join("\n"), /at most 250/);
+  const agentsOnly = { voices: [], agents: true, machines: null };
+  const solo = (description) => lintLibrarySkill({ name: "checking-ci-before-merge", description, body: "Read the CI status.", audience: agentsOnly, origin: "authored" }, { knownVoices: ["chat"] });
+  assert.deepEqual(solo(`${fits}z`.repeat(2).slice(0, 600)), []);
 });

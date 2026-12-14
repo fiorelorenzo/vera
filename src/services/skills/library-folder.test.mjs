@@ -326,12 +326,17 @@ test("a call with the run header writes as that run", async () => {
   });
 });
 
-test("every writer's description is held to the 250 characters the head shows, and the refusal says so", async () => {
+test("a description the head shows is held to 250 characters and a coding-agent-only one to 1024, and the refusal says the limit", async () => {
   const long = (n) => `Use when ${"a long situation, ".repeat(100)}`.slice(0, n);
   await withStore({}, async (store) => {
     const lib = store.library(A);
-    assert.equal((await lib.write({ ...base, description: long(250) }, personActor(A))).action, "create");
-    await refused(lib.write({ ...base, name: "too-long-description", description: long(251) }, personActor(A)), /description is too long \(251 characters, at most 250\)/);
+    const seen = { ...base, audience: { voices: ["chat"], agents: false } };
+    assert.equal((await lib.write({ ...seen, description: long(250) }, personActor(A))).action, "create");
+    await refused(lib.write({ ...seen, name: "too-long-description", description: long(251) }, personActor(A)), /description is too long \(251 characters, at most 250\)/);
+    // Coding agents alone never reach the head's catalog: up to 1024.
+    const agentsOnly = { ...base, name: "agents-only-skill", audience: { voices: [], agents: true, machines: null } };
+    assert.equal((await lib.write({ ...agentsOnly, description: long(600) }, personActor(A))).action, "create");
+    await refused(lib.write({ ...agentsOnly, name: "agents-only-too-long", description: long(1025) }, personActor(A)), /at most 1024/);
     await refused(lib.write({ ...base, name: "no-use-when-here", description: `Notes about ${"x".repeat(100)}` }, personActor(A)), /must start with `Use when`/);
     await refused(store.teamWrite({ name: "team-long-description", description: long(400), body: "b" }, { kind: "team", who: "admin" }), /at most 250/);
   });
