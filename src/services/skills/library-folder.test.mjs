@@ -326,15 +326,14 @@ test("a call with the run header writes as that run", async () => {
   });
 });
 
-test("a library skill's description may be up to 1024 characters and still opens with `Use when`; learned and team skills stay at 300", async () => {
+test("every writer's description is held to the 250 characters the head shows, and the refusal says so", async () => {
   const long = (n) => `Use when ${"a long situation, ".repeat(100)}`.slice(0, n);
   await withStore({}, async (store) => {
     const lib = store.library(A);
-    assert.equal((await lib.write({ ...base, description: long(1024) }, personActor(A))).action, "create");
-    await refused(lib.write({ ...base, name: "too-long-description", description: long(1025) }, personActor(A)), /description is too long \(1025 characters, at most 1024\)/);
-    await refused(lib.write({ ...base, name: "no-use-when-here", description: `Notes about ${"x".repeat(400)}` }, personActor(A)), /must start with `Use when`/);
-    // The learned and team limits are the store's own: 300.
-    await refused(store.teamWrite({ name: "team-long-description", description: long(400), body: "b" }, { kind: "team", who: "admin" }), /at most 300/);
+    assert.equal((await lib.write({ ...base, description: long(250) }, personActor(A))).action, "create");
+    await refused(lib.write({ ...base, name: "too-long-description", description: long(251) }, personActor(A)), /description is too long \(251 characters, at most 250\)/);
+    await refused(lib.write({ ...base, name: "no-use-when-here", description: `Notes about ${"x".repeat(100)}` }, personActor(A)), /must start with `Use when`/);
+    await refused(store.teamWrite({ name: "team-long-description", description: long(400), body: "b" }, { kind: "team", who: "admin" }), /at most 250/);
   });
 });
 

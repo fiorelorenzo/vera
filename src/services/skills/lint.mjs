@@ -18,12 +18,16 @@ import { fileKind } from "./library-files.mjs";
 /** The most characters of a skill's free-text `source` note. */
 const MAX_SOURCE_CHARS = 4000;
 
+/** The most characters of a skill description the head shows the model: its catalog cuts every entry there (`SKILL_CATALOG_MAX_ENTRY_CHARS` in the fork's
+ * `agents/skills.ts`), so a trigger phrase or an exclusion past it never reaches the model. Every writer's description is held to it. */
+export const SKILL_DESCRIPTION_MAX_CHARS = 250;
+
 export const DEFAULT_LIMITS = Object.freeze({
   perVoice: 30,
   bodyChars: 8000,
   bodyLines: 200,
   descriptionMin: 24,
-  descriptionMax: 300,
+  descriptionMax: SKILL_DESCRIPTION_MAX_CHARS,
   referenceChars: 20000,
   references: 5,
 });
@@ -34,8 +38,6 @@ export const LIBRARY_LIMITS = Object.freeze({
   ...DEFAULT_LIMITS,
   bodyChars: 20000,
   bodyLines: 400,
-  // The corpus a library replaces allows a description of 1024 characters; the `Use when` opening still applies. Learned and team skills keep `DEFAULT_LIMITS`' 300.
-  descriptionMax: 1024,
   referenceChars: 60000,
   references: 20,
   perPerson: 300,
@@ -270,7 +272,7 @@ export function lintSkill(skill, { knownVoices, limits: override, requireVoices 
     const d = description.trim();
     if (!vendored && !/^Use when\b/.test(d)) problems.push("description must start with `Use when` and name the situation that should load this skill, not the steps it contains");
     if (d.length < limits.descriptionMin) problems.push(`description is too short (${d.length} characters, at least ${limits.descriptionMin})`);
-    if (d.length > limits.descriptionMax) problems.push(`description is too long (${d.length} characters, at most ${limits.descriptionMax}): it is shown in every catalog`);
+    if (d.length > limits.descriptionMax) problems.push(`description is too long (${d.length} characters, at most ${limits.descriptionMax}): the head shows the model only the first ${SKILL_DESCRIPTION_MAX_CHARS} characters of a description, so shorten it and keep the trigger phrases first`);
     if (/\n/.test(d)) problems.push("description must be one line");
   }
   if (typeof body !== "string" || body.trim().length === 0) {

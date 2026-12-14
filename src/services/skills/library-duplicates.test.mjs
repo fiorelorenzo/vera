@@ -20,7 +20,7 @@ const refusal = async (promise) => {
   assert.fail("the write was not refused");
 };
 
-const SLOW_CI = "Use when CI feels slow or you spend a run waiting for a workflow, when Actions minutes run out, when a suite is fast locally and slow on a runner, when a PR needs several CI rounds, or before splitting a workflow job that is also a required status check.";
+const SLOW_CI = "Use when CI feels slow or you wait on a workflow, when Actions minutes run out, when a suite is fast locally and slow on a runner, when a PR needs several CI rounds, or before splitting a workflow job that is also a required status check.";
 const slowCi = { name: "speeding-up-slow-ci", description: SLOW_CI, body: "Shard the suite before buying runner CPU." };
 const ciRuns = { name: "speeding-up-ci-runs", description: "Use when CI runs are slow and a build takes long to finish on the runner.", body: "Cache the dependencies between runs." };
 const dns = { name: "checking-dns-records", description: "Use when a domain stops resolving or a record has to be added, to look up the nameservers and compare what each one answers.", body: "Ask each nameserver for the record with `dig`." };

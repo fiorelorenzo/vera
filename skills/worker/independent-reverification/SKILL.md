@@ -1,6 +1,6 @@
 ---
 name: independent-reverification
-description: Use when a check passed but the bug is still there, when a claim (a peer's, a subagent's, a CI job's, your own) must be confirmed rather than trusted, when a suite is green on code you do not believe, or before agreeing something is fixed on a health check.
+description: Use when a check passed but the bug is still there, when a claim (a peer's, a subagent's, CI's, your own) must be confirmed rather than trusted, when a suite is green on code you do not believe, or before agreeing a fix on a health check.
 metadata:
   audience: worker
 ---

@@ -1,6 +1,6 @@
 ---
 name: moving-work-out-of-the-model
-description: Use when a model-backed feature fails intermittently on a mechanical step (copying a span, emitting exact JSON, echoing an id, formatting a date) and you are about to sharpen the prompt or add a retry, before claiming a prompt change fixed anything, or before writing that a model cannot do it.
+description: Use when a model-backed feature fails intermittently on a mechanical step (copying a span, exact JSON, echoing an id, formatting a date) and you would sharpen the prompt or add a retry, before claiming a prompt fix worked or a model cannot do it.
 metadata:
   audience: worker
 ---

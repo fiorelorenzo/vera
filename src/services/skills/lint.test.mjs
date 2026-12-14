@@ -3,7 +3,7 @@
 // let through (a real skill: a gate that refuses ordinary prose gets worked around).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LIBRARY_LIMITS, VENDORED_LIMITS, lintAlwaysOn, lintLibraryChange, lintLibrarySkill, lintSkill } from "./lint.mjs";
+import { SKILL_DESCRIPTION_MAX_CHARS, LIBRARY_LIMITS, VENDORED_LIMITS, lintAlwaysOn, lintLibraryChange, lintLibrarySkill, lintSkill } from "./lint.mjs";
 
 const knownVoices = ["chat", "acme"];
 const good = () => ({
@@ -297,4 +297,16 @@ test("a vendored skill's folder is held to the source's ceilings, with a doc's e
   assert.match(folder([{ path: "assets/big.bin", size: 600_000 }]), /at most 524288 for one file/);
   assert.match(folder(Array.from({ length: 25 }, (_, i) => ({ path: `assets/p${i}.bin`, size: 500_000 }))), /bytes with its files, at most 12000000/);
   assert.match(folder([{ path: "a/b/c/d/e.md", size: 3 }]), /5 folders deep, at most 4/);
+});
+
+test("a description past what the head shows is refused for every writer, and the refusal says the limit", () => {
+  const fits = `Use when ${"ab ".repeat(80)}`.slice(0, SKILL_DESCRIPTION_MAX_CHARS - 1) + "z";
+  assert.equal(fits.length, SKILL_DESCRIPTION_MAX_CHARS);
+  assert.equal(SKILL_DESCRIPTION_MAX_CHARS, 250);
+  assert.deepEqual(lint({ description: fits }), []);
+  assert.match(lint({ description: `${fits}z` }).join("\n"), /too long \(251 characters, at most 250\)/);
+  const audience = { voices: ["chat"], agents: false, machines: null };
+  const lib = (description) => lintLibrarySkill({ name: "checking-ci-before-merge", description, body: "Read the CI status.", audience, origin: "authored" }, { knownVoices: ["chat"] });
+  assert.deepEqual(lib(fits), []);
+  assert.match(lib(`${fits}z`).join("\n"), /at most 250/);
 });

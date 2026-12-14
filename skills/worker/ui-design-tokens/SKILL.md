@@ -1,6 +1,6 @@
 ---
 name: ui-design-tokens
-description: Use when writing or reviewing CSS, a Tailwind theme or React Native styles, especially when about to type a raw hex, px, rem or shadow value, and when a repo needs a token layer, a contrast check, or the same design values shared between web and mobile.
+description: Use when writing or reviewing CSS, a Tailwind theme or React Native styles, especially when about to type a raw hex, px, rem or shadow value, and when a repo needs a token layer, a contrast check, or design values shared between web and mobile.
 metadata:
   audience: worker
 ---

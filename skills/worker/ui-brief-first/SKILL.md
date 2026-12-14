@@ -1,6 +1,6 @@
 ---
 name: ui-brief-first
-description: Use when a UI surface is about to exist or change shape (a new page, screen, component or landing, or a redesign that restructures one) and before any markup, CSS or styled component is written, or when it is unclear whether a UI choice needs a picture or a decisions-file row.
+description: Use when a UI surface is about to exist or change shape (a new page, screen, component, landing, or a redesign that restructures one), before any markup, CSS or styled component is written, or when a choice may need a picture or a decisions row.
 metadata:
   audience: worker
 ---

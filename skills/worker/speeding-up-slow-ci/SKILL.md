@@ -1,6 +1,6 @@
 ---
 name: speeding-up-slow-ci
-description: Use when CI feels slow or you spend a run waiting for a workflow, when Actions minutes run out, when a suite is fast locally and slow on a runner, when a PR needs several CI rounds, or before splitting a workflow job that is also a required status check.
+description: Use when CI feels slow or you wait on a workflow, when Actions minutes run out, when a suite is fast locally and slow on a runner, when a PR needs several CI rounds, or before splitting a workflow job that is also a required status check.
 metadata:
   audience: worker
 ---
