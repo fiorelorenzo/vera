@@ -6,8 +6,7 @@
 // broker) taken, so 8320 is the next free one, and this file's own `ports.websearch` claims it there too.
 //
 // A voice whose model searches the web itself (`model_parameters.web_search`, `hasNativeWebSearch` in model-providers.mjs) uses that and
-// is never offered `web_search` here (sync-agents.mjs, `offeredToolKeys`); a broad question goes to `web_research` below (or still to
-// `dispatch_research`, a coding agent's research run, until that is retired). What is left, and why it is here:
+// is never offered `web_search` here (sync-agents.mjs, `offeredToolKeys`); a broad question goes to `web_research` below. What is left, and why it is here:
 //
 //   web_fetch({ url }) -> one page as text, public addresses only (url-guard.mjs, web-fetch.mjs; policy in docs/servers/websearch.md).
 //     The one tool that reads a page the model was given an address of: the provider's own search cites pages, it does not
@@ -79,7 +78,7 @@ const TOOLS = [
   {
     name: "web_search",
     description:
-      "Search the web and get back a short answer plus sources. Fast, a few seconds: for a quick lookup, not research. A broad or multi-source question is not answered by searching here again and again: with the dispatch tools, give it to `dispatch_research` (mounted as `research_mcp_dispatch`). Only a voice whose own model cannot search the web is given this tool.",
+      "Search the web and get back a short answer plus sources. Fast, a few seconds: for a quick lookup, not research. A broad or multi-source question is not answered by searching here again and again: give it to `web_research`, which reads the pages and answers a report with sources. Only a voice whose own model cannot search the web is given this tool.",
     inputSchema: {
       type: "object",
       properties: {
