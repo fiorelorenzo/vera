@@ -1,0 +1,71 @@
+// The MCP tool surface over the workspace. Answers are JSON text. Who is calling (the person and the voice) comes only from the
+// signed identity header of the call (`authorize`, `serviceAccess`): no tool takes either as an argument, and a stray argument
+// is refused.
+const echo = (value) => String(value).slice(0, 64);
+const PATH = { type: "string", description: "A path inside your folder, relative, no `..`" };
+
+const ALLOWED = {
+  workspace_list: ["path"],
+  workspace_read: ["path", "offset", "length", "encoding"],
+  workspace_write: ["path", "content", "encoding"],
+  workspace_edit: ["path", "find", "replace"],
+  workspace_move: ["from", "to"],
+  workspace_delete: ["path"],
+  workspace_search: ["query", "path"],
+  workspace_stat: ["path"],
+};
+
+/**
+ * `workspace` is `createWorkspace(...)`. Two audiences, two ways in, and no third:
+ *  - `authorize` (`serviceAccess({ aud: "workspace" }).authorize`): a voice's call; the identity must carry the voice, and the call sees that voice's folder only.
+ *  - `authorizeFiles` (`serviceAccess({ aud: "workspace-files" }).authorize`): the person's Files page, which only the head signs for that audience; sees every folder.
+ * An identity for neither audience, or a voice call with no voice, is refused: a caller that forgets the voice gets nothing, not everything.
+ */
+export function createTools({ workspace, authorize, authorizeFiles }) {
+  const definitions = [
+    { name: "workspace_list", description: "List a folder of your workspace (name, type, size, modifiedAt). No path lists the top of your folder.", inputSchema: { type: "object", properties: { path: PATH }, additionalProperties: false } },
+    {
+      name: "workspace_read",
+      description: "Read a file. Text by default (up to 1 MiB per call; a binary file is refused); encoding base64 reads bytes (up to 8 MiB per call). offset and length read a part; truncated says there is more.",
+      inputSchema: { type: "object", properties: { path: PATH, offset: { type: "integer", minimum: 0 }, length: { type: "integer", minimum: 1 }, encoding: { type: "string", enum: ["utf8", "base64"] } }, required: ["path"], additionalProperties: false },
+    },
+    {
+      name: "workspace_write",
+      description: "Write a file, creating its folders. A file that is there is moved to the trash first, so an overwrite can be undone. Text up to 1 MiB; encoding base64 for bytes up to 8 MiB. Refused past your storage quota.",
+      inputSchema: { type: "object", properties: { path: PATH, content: { type: "string" }, encoding: { type: "string", enum: ["utf8", "base64"] } }, required: ["path", "content"], additionalProperties: false },
+    },
+    {
+      name: "workspace_edit",
+      description: "Replace the one place where find occurs exactly once in a text file (refused on zero or several matches). The previous version goes to the trash.",
+      inputSchema: { type: "object", properties: { path: PATH, find: { type: "string" }, replace: { type: "string" } }, required: ["path", "find", "replace"], additionalProperties: false },
+    },
+    { name: "workspace_move", description: "Move or rename a file or folder inside your workspace. Refused when something is already at the destination.", inputSchema: { type: "object", properties: { from: PATH, to: PATH }, required: ["from", "to"], additionalProperties: false } },
+    { name: "workspace_delete", description: "Delete a file or folder: it moves to a trash the person can restore from.", inputSchema: { type: "object", properties: { path: PATH }, required: ["path"], additionalProperties: false } },
+    { name: "workspace_search", description: "Find files by name and lines of text files by content (case-insensitive substring), under path or everywhere in your folder. At most 100 matches.", inputSchema: { type: "object", properties: { query: { type: "string" }, path: PATH }, required: ["query"], additionalProperties: false } },
+    { name: "workspace_stat", description: "Type, size and modification time of a path.", inputSchema: { type: "object", properties: { path: PATH }, required: ["path"], additionalProperties: false } },
+  ];
+  const METHOD = { workspace_list: "list", workspace_read: "read", workspace_write: "write", workspace_edit: "edit", workspace_move: "move", workspace_delete: "delete", workspace_search: "search", workspace_stat: "stat" };
+
+  async function call(name, args, ctx) {
+    const allowed = typeof name === "string" && Object.hasOwn(ALLOWED, name) ? ALLOWED[name] : null;
+    if (!allowed) return { isError: true, text: `unknown tool: ${echo(name)}` };
+    if (args === null || typeof args !== "object" || Array.isArray(args)) return { isError: true, text: "arguments must be an object" };
+    const unknown = Object.keys(args).filter((k) => !allowed.includes(k));
+    if (unknown.length) return { isError: true, text: `unknown argument(s) for ${name}: ${unknown.slice(0, 8).map(echo).join(", ")}; allowed: ${allowed.join(", ")}` };
+    const headers = ctx?.headers ?? {};
+    let caller;
+    const asVoice = authorize(headers);
+    if (asVoice.ok) {
+      if (!asVoice.caller.voice) return { isError: true, text: "this identity names no voice: a voice's call must carry its voice, and the person's view is the Files page's" };
+      caller = asVoice.caller;
+    } else {
+      const asPerson = authorizeFiles(headers);
+      if (!asPerson.ok) return { isError: true, text: asVoice.reason };
+      if (asPerson.caller.voice) return { isError: true, text: "a Files page identity names no voice" };
+      caller = asPerson.caller;
+    }
+    const { ok, error, ...rest } = await workspace[METHOD[name]](caller, args);
+    return ok ? { isError: false, text: JSON.stringify(rest, null, 2) } : { isError: true, text: error };
+  }
+  return { definitions, call };
+}

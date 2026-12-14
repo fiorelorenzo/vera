@@ -14,7 +14,7 @@ import { normalizeEmail, ownerEmail, canUseConnector, can } from "./capabilities
 export function callerOf(tenant, identity) {
   const email = normalizeEmail(identity?.email);
   const isOwner = (email !== "" && email === ownerEmail(tenant)) || (Boolean(tenant?.access?.ownerUserId) && identity?.userId === tenant.access.ownerUserId);
-  return { userId: identity.userId, email, isOwner, via: "identity" };
+  return { userId: identity.userId, email, isOwner, via: "identity", ...(identity.voice ? { voice: identity.voice } : {}) };
 }
 
 /**
