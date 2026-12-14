@@ -707,7 +707,7 @@ and then stopped and started again so Chrome's own ~30 second write timer cannot
 that was already up is not restarted. On the container harness the profile is started for the import and stopped after it, which writes the store the same way
 (the container's stop closes Chrome through CDP) and leaves nothing running that the broker would never stop; the cookies reach the browser over its bearer-gated
 `POST /cdp` door, not a published debugging port. The cookies go in over the DevTools Protocol (`Storage.setCookies`, the rules in
-`src/agents/cookie-inject.mjs`: an unspecified or non-secure `SameSite=None` is sent with no `sameSite`, a `__Host-` cookie goes with a
+`src/browsers/cookie-inject.mjs`: an unspecified or non-secure `SameSite=None` is sent with no `sameSite`, a `__Host-` cookie goes with a
 `url`, a refused batch is retried cookie by cookie) and the browser's store is read back, so `landed` is what the browser holds, not
 what was sent; `rejectedDomains` names the domains of the ones it dropped.
 
@@ -721,7 +721,7 @@ What the import claims, and what it does not:
 
 **What a profile is signed in to.** The service works it out from what the profile's browser shows of itself and keeps it in the profile's record
 (`accounts`), so the Browsers area shows it with each site's logo and it is no longer whatever somebody typed. The harness's `readSession` (both harnesses;
-`src/agents/session-read.mjs`) asks the running browser for `Storage.getCookies` and `Target.getTargets` (on the container harness through the front's
+`src/browsers/session-read.mjs`) asks the running browser for `Storage.getCookies` and `Target.getTargets` (on the container harness through the front's
 `POST /cdp`) and hands back each cookie as `{ domain, name, path, secure, httpOnly, expires }` (an
 explicit copy of those fields: the value is never read out of the browser's answer) and each open web tab as its address and title. Nothing runs in a page, no
 request is made to a site, and nothing is read of a page but the tab list.
@@ -901,7 +901,7 @@ and the service hands it to the account's own port from inside the installation 
 
 **The tabs are closed when the flow ends.** Google's link opens in a new tab of the sign-in browser, and the tab that reached the end keeps the `localhost` address with the one-time code. When a flow with a `profile` ends (signed in, failed, expired or cancelled; `end()` in
 `src/services/settings/google-accounts.mjs` is the one place), the service asks the harness's `browserProfiles.closePages({ name, state })` to close, in that browser, the tabs of that flow only: the redirect tab and the Google sign-in pages whose address carries the flow's `state`
-(raw, percent-encoded, or nested and encoded again in a `continue=` parameter, `src/agents/page-close.mjs`). Every other tab stays, other Google tabs included; if they would be all the browser has, a blank tab is opened first so the browser keeps a window. It is best effort: a browser that is not
+(raw, percent-encoded, or nested and encoded again in a `continue=` parameter, `src/browsers/page-close.mjs`). Every other tab stays, other Google tabs included; if they would be all the browser has, a blank tab is opened first so the browser keeps a window. It is best effort: a browser that is not
 running is not started, and a failure is logged without the address (it carries a code) and never changes the flow's outcome. A harness with no browsers answers `NotEnabled` and nothing is closed.
 
 **What the account does with it.** `up` recreates the `gws-accounts` container when an account is added or a client file is replaced (the digest of both is a label of the container, `compose.yml`), the supervisor starts one process per account

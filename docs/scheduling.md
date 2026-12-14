@@ -36,7 +36,7 @@ An unseen result is a run that settled (`success`, `error`, `interrupted`) after
 
 ## The notifier
 
-`features.routineNotify` (on in `standard` and `full`) runs the `routine-notify` service (`src/services/routine-notify`). It is a poller, not a server: no port, nothing to authenticate to. Every 60 seconds (`ROUTINE_NOTIFY_POLL_MS`) it reads each person's `scheduleruns` and `schedules` from the head's database, decides in `notify.mjs`, and posts through `src/services/dispatch/librechat-say.mjs`, which writes the message into the run's own conversation and pushes it to the phone with the installation's VAPID key (the container never holds a person's session).
+`features.routineNotify` (on in `standard` and `full`) runs the `routine-notify` service (`src/services/routine-notify`). It is a poller, not a server: no port, nothing to authenticate to. Every 60 seconds (`ROUTINE_NOTIFY_POLL_MS`) it reads each person's `scheduleruns` and `schedules` from the head's database, decides in `notify.mjs`, and posts through `src/services/notify/librechat-say.mjs`, which writes the message into the run's own conversation and pushes it to the phone with the installation's VAPID key (the container never holds a person's session).
 
 | Outcome | Message |
 | --- | --- |

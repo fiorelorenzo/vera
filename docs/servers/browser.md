@@ -288,7 +288,7 @@ pending one into a Web Push.
   names a dispatch run (its `runId`, or the run whose record holds it) carries that run's conversation
   and, when the head's task panel can answer it, opens that panel; the service's own (no run) and one the
   run's panel cannot answer open a question card in the head.
-- **The push.** `gate-delivery.mjs` calls `pushToEveryDevice` in `src/services/dispatch/librechat-say.mjs`:
+- **The push.** `gate-delivery.mjs` calls `pushToEveryDevice` in `src/services/notify/librechat-say.mjs`:
   every recorded subscription, whatever the presence file says (the chat's routing would hold a phone behind
   an active desktop, and a question has to reach the device in the person's hand), dead subscriptions pruned.
   The payload is `{ from, text, path, tag, conversationId? }`: `text` is the question's first paragraph as
@@ -1211,7 +1211,7 @@ the screen closes with it within seconds. The panel knows which is which from th
 
 **The conversation resumes by itself.** The chat voice does not exist between turns, so a handoff it asked for used to end with
 "write here to pick it up". Now the handoff's poller (`pollAndClose` in `escalation/handoff.mjs`) asks the head to start the conversation's
-next turn when the person answers it (`resumeAfterHandoff`, then `resume` in `src/services/dispatch/librechat-say.mjs`, which calls the head's
+next turn when the person answers it (`resumeAfterHandoff`, then `resume` in `src/services/notify/librechat-say.mjs`, which calls the head's
 `POST /api/tenant/resume` with the inbox sender token). A take-control the person started from the panel resumes the conversation it was
 started from only when that conversation's latest turn called a tool of the same browser mount (the head decides, `latestTurnUsed` in
 `api/server/services/tenantResume.js`); a worker's handoff resumes on its gate as before, an expired one never resumes. The head waits for a

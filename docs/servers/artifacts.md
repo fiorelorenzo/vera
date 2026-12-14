@@ -358,7 +358,7 @@ once, keyed on the slug and `createdAt`, and a close clears the notification. A 
 but neither its slug nor its `createdAt`, so it never pushes again. 
 
 - **The audience** is the artifact's person (the manifest's `userId`, none is the owner), then `share.users`, then, when `share.everyone`
-  is set, every person that has a push subscription (the file `pushToSubscribers` reads, `subscriberIds` in `src/services/dispatch/librechat-say.mjs`). Each
+  is set, every person that has a push subscription (the file `pushToSubscribers` reads, `subscriberIds` in `src/services/notify/librechat-say.mjs`). Each
   one is pushed to under their own id with the chat's routing, the same tag `artifact-<slug>` and the same path `/artifacts/<slug>`.
 - **The ledger** (`artifacts-pushed.json`) keeps who was pushed, `userIds` per artifact . A person is pushed once: a person added to the share later is pushed on the next pass (about every 15
   seconds), and one already pushed never again. A push that reached nobody is retried for ten minutes, counted from the artifact's

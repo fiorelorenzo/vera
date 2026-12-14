@@ -68,7 +68,7 @@ graph TD
 
 **Coding agents** run in a container of their own, started by `dispatch` through a Docker guard, in a plain git worktree. Everything that names `docker` or `omp` lives in `src/agents` (the worker runner, the supervisor, the container shape, the gate store) and `src/browsers` (browser containers); a new call into either belongs there, never in a caller. That keeps the rest of the code neutral about how an agent or a browser is run.
 
-**Gates.** A write tool, a browser action that changes something, a coding agent's question or a request for a password pauses outside the model until a person answers. The head draws the card; for an agent or a browser the question is a file in the gate store (`src/agents/gate-broker.mjs`): written once under a fresh id, answered by creating `<id>.resolved.json` exclusively, so two processes answering one gate cannot both land and no lock exists to leave behind. The escalation service sends the person a single-use decision link as a push. See [write-approval-gate.md](write-approval-gate.md).
+**Gates.** A write tool, a browser action that changes something, a coding agent's question or a request for a password pauses outside the model until a person answers. The head draws the card; for an agent or a browser the question is a file in the gate store (`src/services/escalation/gate-store.mjs`): written once under a fresh id, answered by creating `<id>.resolved.json` exclusively, so two processes answering one gate cannot both land and no lock exists to leave behind. The escalation service sends the person a single-use decision link as a push. See [write-approval-gate.md](write-approval-gate.md).
 
 ## How the parts talk
 

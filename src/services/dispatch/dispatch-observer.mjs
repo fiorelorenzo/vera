@@ -52,7 +52,7 @@ export function create({ identifier }, deps = {}) {
     try {
       // Lazy, and inside the try: a missing chat or a record that is gone must never break a
       // trace, and this file also loads where no tenant is checked out.
-      const say = deps.say ?? (await import(pathToFileURL(join(HERE, "librechat-say.mjs")).href)).sayQuietly;
+      const say = deps.say ?? (await import(pathToFileURL(join(HERE, "..", "notify", "librechat-say.mjs")).href)).sayQuietly;
       const chatTarget = deps.chatTarget ?? (await import(pathToFileURL(join(HERE, "dispatch.mjs")).href)).chatTargetOf;
       // The worker's own narration is never seen by a model, so it is English whatever
       // the tenant's language. Best-effort: any error keeps the English text.

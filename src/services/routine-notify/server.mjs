@@ -38,7 +38,7 @@ try {
 const log = (event) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
 
 // Imported late: `librechat-say.mjs` reads LIBRECHAT_INBOX_URL and the push file at import time.
-const { say } = await import("../dispatch/librechat-say.mjs");
+const { say } = await import("../notify/librechat-say.mjs");
 const mongo = createMongo();
 const strings = chatStrings(tenant.locale.default).routine;
 const passes = resolved.map((pass) => ({

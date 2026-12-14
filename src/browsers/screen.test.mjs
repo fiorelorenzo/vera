@@ -4,7 +4,7 @@ import { createServer as createHttp } from "node:http";
 import { createServer as createNet } from "node:net";
 import { createDecoder, createScreen, frame, xrandrAllowed } from "../../deploy/browser-container/screen.mjs";
 import { createFront, createMultiplexer } from "../../deploy/browser-container/front.mjs";
-import { startFakeChrome } from "../agents/fake-cdp.fixture.mjs";
+import { startFakeChrome } from "./fake-cdp.fixture.mjs";
 
 const TOKEN = "t".repeat(48);
 const closers = [];

@@ -18,9 +18,9 @@
 // head to it); nothing here mints a link or publishes a port. `screenDriver` is beside them for the full-screen fit
 // (`src/services/escalation/screen-fit.mjs`), which resizes the display and the window through the same door.
 import { PROFILE_NAME, ProfileBusyError, ProfileExistsError, ProfileNameError, ProfileNotRemovableError } from "./profiles.mjs";
-import { injectCookiesVia } from "../agents/cookie-inject.mjs";
-import { closePagesVia } from "../agents/page-close.mjs";
-import { readSessionVia } from "../agents/session-read.mjs";
+import { injectCookiesVia } from "./cookie-inject.mjs";
+import { closePagesVia } from "./page-close.mjs";
+import { readSessionVia } from "./session-read.mjs";
 import { namesFor, isIdent, createdOf, MAX_DNS_LABEL } from "./config.mjs";
 import { cookieProblem } from "./cookies.mjs";
 import { buildProxyRunArgs, buildRunArgs, createDocker, CREATED_LABEL, DockerError, labelsFor, OWNER_LABEL, PORT_LABEL, PROFILE_LABEL, PROXY_PORT, PURPOSE_LABEL, SPEC_LABEL, specOf, TENANT_LABEL } from "./docker.mjs";

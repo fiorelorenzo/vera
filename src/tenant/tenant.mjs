@@ -1911,7 +1911,7 @@ export const TenantSchema = z
     credentials: z.record(z.string(), z.union([nonEmpty(), z.object({ path: nonEmpty() }).strict()])),
     // The keys a paired machine reads through the head, by name (`SecretSchema`). Optional: an installation that grants none has none.
     secrets: z.record(z.string().regex(SECRET_NAME, "a secret is named in lowercase letters, digits and hyphens"), SecretSchema).optional(),
-    // How long the escalation service keeps the gates it holds (`src/agents/gate-broker.mjs`):
+    // How long the escalation service keeps the gates it holds (`src/services/escalation/gate-store.mjs`):
     // a question nobody answers is closed as expired after `pendingTtlHours`, an answered one is
     // deleted after `resolvedTtlDays`.
     gates: z

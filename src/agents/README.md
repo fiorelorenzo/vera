@@ -2,7 +2,7 @@
 
 What runs the coding agents, and what the escalation service keeps for them. (The package keeps its name until the restructure.)
 
-- `gate-broker.mjs`: the gate store, a directory of files the escalation service owns (`AGENTS.md`, "A worker can ask back").
+- `../services/escalation/gate-store.mjs`: the gate store, a directory of files the escalation service owns (`AGENTS.md`, "A worker can ask back").
 - `worker-runner.mjs`, `worker-supervisor.mjs`, `agent-container.mjs`, `agent-stage.mjs`: the worker runner. Every coding agent is omp in a container of the worker image, started with
   `docker run` by a detached supervisor, in a plain git worktree; a run cannot start without the worker image. The host's PATH and `~/.omp` are never read
   (`docs/servers/dispatch.md`, "What a worker sees").

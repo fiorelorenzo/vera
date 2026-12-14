@@ -45,7 +45,7 @@ import { pinFile, pinMismatch, readPin, recordPin } from "./worktree-pin.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SUPERVISOR = join(HERE, "worker-supervisor.mjs");
-const GATE_BROKER = join(HERE, "gate-broker.mjs");
+const GATE_BROKER = join(HERE, "..", "services", "escalation", "gate-store.mjs");
 const GATE_EXTENSION = join(HERE, "omp-gate-extension.mjs");
 
 /** Mirrors `DispatchSettingsSchema` in src/tenant/tenant.mjs; `worker-runner.test.mjs` asserts they agree. */

@@ -10,7 +10,7 @@
 // never told about (it healed before the second failure was pushed) is not announced as a recovery. A push that did not reach anyone's devices is not remembered as sent
 // and is tried again on the next pass. Several checks that change in one pass are one push, not one each.
 //
-// The push is the one the budget guard uses (`pushToEveryDevice`, `src/services/dispatch/librechat-say.mjs`): to every device of the owner, a path of the head that opens the
+// The push is the one the budget guard uses (`pushToEveryDevice`, `src/services/notify/librechat-say.mjs`): to every device of the owner, a path of the head that opens the
 // Features area of Settings, where the last result is shown. It never goes through the chat: the head is one of the things that may be down.
 //
 // What it leaves: `<state>/self-monitor/state.json` (`VERA_SELF_MONITOR_DIR`), the debounce counters and the last result of every check, which the Settings service reads
@@ -228,7 +228,7 @@ export async function runSelfMonitor({ repoRoot, tenant: tenantId, compose: comp
     if (owner === null) {
       log(`${events.length} change${events.length === 1 ? "" : "s"} to tell, and the tenant has no access.ownerUserId to tell them to: set it (the installer does once the first administrator exists)`);
     } else {
-      const push = deps.push ?? (async (payload, options) => (await import("../dispatch/librechat-say.mjs")).pushToEveryDevice(payload, options));
+      const push = deps.push ?? (async (payload, options) => (await import("../notify/librechat-say.mjs")).pushToEveryDevice(payload, options));
       const words = chatStrings(tenant.locale?.default).health;
       const persona = tenant.persona?.name ?? chatStrings(tenant.locale?.default).pushTitle;
       for (const message of messagesFor(events, { words, persona, now: at.getTime() })) {
