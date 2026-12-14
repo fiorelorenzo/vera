@@ -3,7 +3,7 @@
 // `dispatch_research` did this with omp in a scratch directory; this does it with four kinds of plain model call (no tools, no forced tool choice) and the guarded page reader.
 //
 // The loop is code, the judgement is the model's, and the two never swap places: which queries to run, which of the found pages to open and
-// what a page says are the model's (each a JSON answer that code parses and checks, with one retry on the reason it failed); which pages exist, what a number
+// what a page says are the model's (each a JSON object that code finds in the text and checks, with one retry on the reason it failed); which pages exist, what a number
 // stands for, the caps and the source list are code's. A model cannot open an address it was not shown (a chosen URL must be one a search cited
 // or the question named), cannot cite a source that was not read (a `[n]` beyond the list is removed) and cannot lengthen the run.
 //
@@ -77,19 +77,32 @@ const REPORT_STEP = {
   },
 };
 
-/** The answer of a JSON step as an object: the whole text, or the whole text inside one code fence; anything else (prose around it, an array, two objects) is refused. */
+/**
+ * The answer of a JSON step as an object: the first balanced top-level `{...}` of the text that parses as JSON, whatever prose or code fence surrounds it. What the object
+ * holds is not judged here (`parse` of the step does that); text with no such object is refused.
+ */
 export function parseJsonAnswer(text) {
-  let body = String(text).trim();
-  const fenced = /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/i.exec(body);
-  if (fenced) body = fenced[1].trim();
-  let value;
-  try {
-    value = JSON.parse(body);
-  } catch (error) {
-    throw new Error(`the answer is not a single JSON object (${error.message.slice(0, 120)})`);
+  const src = String(text);
+  for (let start = src.indexOf("{"); start !== -1; start = src.indexOf("{", start + 1)) {
+    let depth = 0;
+    let inString = false;
+    for (let i = start; i < src.length; i += 1) {
+      const c = src[i];
+      if (inString) {
+        if (c === "\\") i += 1;
+        else if (c === '"') inString = false;
+      } else if (c === '"') inString = true;
+      else if (c === "{") depth += 1;
+      else if (c === "}" && (depth -= 1) === 0) {
+        try {
+          return JSON.parse(src.slice(start, i + 1));
+        } catch {
+          break; // balanced but not JSON: the next `{` may start the real one
+        }
+      }
+    }
   }
-  if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("the answer is not a JSON object");
-  return value;
+  throw new Error("the answer holds no JSON object");
 }
 
 const textOf = (content) => content.filter((block) => block.type === "text").map((block) => block.text).join("\n");
@@ -166,7 +179,7 @@ export async function runResearch({ question, context = "", limits: rawLimits, c
    * step parsed, or throws a `Stop` naming the cap that forbids a call, or the error the model call or the second answer failed with.
    */
   async function ask(step, { system, user, maxTokens = 2_000, final = false }) {
-    const how = step.text ? step.rules : `Answer with only a JSON object of this shape, nothing before or after it and no code fence: ${step.format}\n${step.rules}`;
+    const how = step.text ? step.rules : `Answer with a JSON object of this shape (any text around it is ignored): ${step.format}\n${step.rules}`;
     let messages = [{ role: "user", content: `${user}\n\n${how}` }];
     for (let attempt = 1; ; attempt += 1) {
       if (tokens >= limits.tokens) throw new Stop("tokens");

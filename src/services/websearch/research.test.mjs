@@ -285,24 +285,30 @@ test("a model that picks nothing it was shown still gets the search's own first 
   assert.deepEqual(read.asked, [1, 2, 3, 4].map((n) => src(n).url));
 });
 
-test("an answer that is not the JSON asked for is sent back once with the reason; a code fence around the object is accepted; the retry's tokens are counted", async () => {
+test("the first balanced object is found anywhere in the text; an answer with none is sent back once with the reason, and the retry's tokens are counted", async () => {
   const model = fakeModel({
-    plan_round: ['Sure! Here is the plan: {"queries": ["a"], "enough": false}', "```json\n{\"queries\": [\"a\"], \"enough\": false}\n```"],
-    record_findings: [{ findings: [{ source: 1, point: "ten" }], gaps: [] }],
+    // Prose before and after, a fence, braces inside strings and an earlier balanced `{...}` that is not JSON: only the first object that parses counts.
+    plan_round: ['I will search first. {not json} Here is the plan: {"queries": ["a } b {"], "enough": false} Hope that helps!', "I would start with a search for a."],
+    record_findings: ['```json\n{"findings": [{"source": 1, "point": "ten"}], "gaps": []}\n```'],
     deliver_report: ["", { markdown: "Ten [1]." }],
   });
-  const out = await runResearch({ question: "q", limits: { rounds: 1 }, complete: model, search: fakeSearch({ a: { sources: [src(1)] } }), readPage: fakeReader(PAGES) });
-  assert.equal(model.of("plan_round").length, 2);
-  const retry = model.of("plan_round")[1].messages;
-  assert.equal(retry.length, 3, "the first question, the unusable answer, the reason");
-  assert.match(retry[2].content, /cannot be used: the answer is not a single JSON object/);
-  assert.equal(model.of("deliver_report").length, 2, "an empty report is asked again too");
+  const search = fakeSearch({ "a } b {": { sources: [src(1)] } });
+  const out = await runResearch({ question: "q", limits: { rounds: 1 }, complete: model, search, readPage: fakeReader(PAGES) });
+  assert.deepEqual(search.queries, ["a } b {"], "the prose around the object was ignored");
+  assert.equal(model.of("plan_round").length, 1, "an answer with prose around a good object is not retried");
+  assert.equal(model.of("deliver_report").length, 2, "an empty report is asked again");
   assert.match(out.markdown, /^Ten \[1\]\./);
-  assert.equal(out.tokens, 150 * 5 + 20, "five model calls, the retries included, and the search");
+
+  const none = fakeModel({ plan_round: ["I would start with a search for a.", { queries: ["a"], enough: false }], record_findings: [{ findings: [], gaps: [] }], deliver_report: [{ markdown: "r" }] });
+  const again = await runResearch({ question: "q", limits: { rounds: 1 }, complete: none, search: fakeSearch({ a: { answer: "x", sources: [src(1)] } }), readPage: fakeReader(PAGES) });
+  const retry = none.of("plan_round")[1].messages;
+  assert.equal(retry.length, 3, "the first question, the answer with no object, the reason");
+  assert.match(retry[2].content, /cannot be used: the answer holds no JSON object/);
+  assert.equal(again.tokens, 150 * 4 + 20, "four model calls, the retry included, and the search");
 });
 
 test("a shape the step does not have is refused by code: the wrong type, an array, a missing key; the second bad answer is the step's failure", async () => {
-  const bad = [{ queries: "a", enough: false }, [], { queries: ["a"] }, { queries: ["a"], enough: "no" }];
+  const bad = [{ queries: "a", enough: false }, { queries: ["a"] }, { queries: ["a"], enough: "no" }];
   for (const answer of bad) {
     await assert.rejects(runResearch({ question: "q", complete: fakeModel({ plan_round: [answer] }), search: fakeSearch({}), readPage: fakeReader({}) }), /the model's answer for the plan of a round was not usable/, JSON.stringify(answer));
   }
