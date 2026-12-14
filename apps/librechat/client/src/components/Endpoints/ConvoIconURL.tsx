@@ -16,6 +16,7 @@ interface ConvoIconURLProps {
   /** The root voice's face follows this conversation's activity (a sidebar row passes its own); unset, it rests. */
   liveFace?: boolean;
   faceConversationId?: string | null;
+  faceWorking?: boolean;
 }
 
 const classMap = {
@@ -41,6 +42,7 @@ const ConvoIconURL: React.FC<ConvoIconURLProps> = ({
   context,
   liveFace,
   faceConversationId,
+  faceWorking,
 }) => {
   const isURL = useMemo(() => isImageURL(iconURL), [iconURL]);
   if (isURL) {
@@ -53,6 +55,7 @@ const ConvoIconURL: React.FC<ConvoIconURLProps> = ({
         imageStyle={styleImageMap[context ?? 'default'] ?? styleImageMap.default}
         liveFace={liveFace}
         faceConversationId={faceConversationId}
+        faceWorking={faceWorking}
       />
     );
   }

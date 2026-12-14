@@ -3,7 +3,7 @@ import { useDrag } from 'react-dnd';
 import { Link2, SquareTerminal } from 'lucide-react';
 import { useRecoilValue } from 'recoil';
 import { useParams } from 'react-router-dom';
-import { Spinner, useToastContext, useMediaQuery } from '@librechat/client';
+import { useToastContext, useMediaQuery } from '@librechat/client';
 import {
   Constants,
   PULL_REQUEST_BATCH_VERSION,
@@ -493,16 +493,15 @@ function Conversation({
           ariaLabel={agentsLabel}
         >
           {/* Status sits on the avatar so the row's trailing edge stays free for its badges
-              and menu. The ring is 2.125rem around the 1.25rem icon: offset by half the
-              difference. Both are rem so the ring follows the icon box at any UI scale. */}
+              and menu. A running chat is the face's own working expression, never a loader
+              drawn over or instead of it, so the icon box is the idle row's. */}
           <span className="relative flex size-5 shrink-0 items-center justify-center">
-            <ConversationEndpointIcon conversation={conversation} size={20} context="menu-item" />
-            {isGenerating && (
-              <Spinner
-                size={34}
-                className="pointer-events-none absolute -inset-s-[0.4375rem] -top-[0.4375rem] size-[2.125rem]"
-              />
-            )}
+            <ConversationEndpointIcon
+              conversation={conversation}
+              size={20}
+              context="menu-item"
+              working={isGenerating}
+            />
             {isUnseen && !isGenerating && (
               /* `ConvoLink`'s aria-label carries the text equivalent of the ring and the dot. */
               <span

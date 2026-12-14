@@ -211,6 +211,19 @@ describe('a working answer with nothing to show yet', () => {
     expect(await screen.findByTestId('face')).toHaveAttribute('data-expression', 'idle');
   }, 60_000);
 
+  it("wears the working expression on a running row's face even before the activity store says so", async () => {
+    renderIn(
+      <URLIcon iconURL={ROOT_ICON} altName="Vera" liveFace faceWorking faceConversationId="c1" />,
+    );
+    expect(await screen.findByTestId('face')).toHaveAttribute('data-expression', 'thinking');
+    expect(screen.queryByTestId('mark')).not.toBeInTheDocument();
+  }, 60_000);
+
+  it('leaves an idle row on the resting face', async () => {
+    renderIn(<URLIcon iconURL={ROOT_ICON} altName="Vera" liveFace faceConversationId="c1" />);
+    expect(await screen.findByTestId('face')).toHaveAttribute('data-expression', 'idle');
+  }, 60_000);
+
   it('hands the time back to the footer once text streams', async () => {
     const view = renderIn(
       answer('agent_root', <EmptyText underHeaderIcon />),

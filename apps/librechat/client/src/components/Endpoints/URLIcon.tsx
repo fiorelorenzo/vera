@@ -17,6 +17,7 @@ export const URLIcon = memo(
     provider,
     liveFace = false,
     faceConversationId,
+    faceWorking = false,
   }: {
     iconURL: string;
     altName?: string | null;
@@ -28,6 +29,8 @@ export const URLIcon = memo(
     liveFace?: boolean;
     /** The conversation a live face stands for; unset, the open one. */
     faceConversationId?: string | null;
+    /** The conversation is running: the live face wears the at-work expression. */
+    faceWorking?: boolean;
   }) => {
     const [imageError, setImageError] = useState(false);
 
@@ -76,6 +79,7 @@ export const URLIcon = memo(
           fallback={image}
           live={liveFace}
           conversationId={faceConversationId}
+          working={faceWorking}
         />
       </div>
     );

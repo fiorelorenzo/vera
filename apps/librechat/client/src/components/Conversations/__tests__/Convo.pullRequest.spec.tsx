@@ -229,9 +229,9 @@ describe('Conversation row pull request', () => {
     expect(screen.getByTestId('convo-pull-request')).toBeInTheDocument();
   });
 
-  it('leaves the mark out while the chat runs, so the ring is the only status', () => {
+  it('leaves the mark out while the chat runs, so the face is the only status', () => {
     renderRow({ isGenerating: true });
     expect(screen.queryByTestId('convo-pull-request')).not.toBeInTheDocument();
-    expect(screen.getByTestId('status-ring')).toBeInTheDocument();
+    expect(screen.queryByTestId('status-ring')).not.toBeInTheDocument();
   });
 });
