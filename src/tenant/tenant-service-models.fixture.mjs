@@ -24,10 +24,11 @@ const CREDENTIALS = { ANTHROPIC_API_KEY: "anthropic.key", OPENAI_API_KEY: "opena
  * @param {string} options.model - the reference every voice and the chat route use, and the default of the translation and title services.
  * @param {string | false} [options.translation] - `models.services.translation.model` (default `model`; `false` sets none).
  * @param {string} [options.research] - `models.services.research.model` (default none).
+ * @param {object} [options.researchLimits] - `models.services.research.limits` (default none).
  * @param {string} [options.skills] - `models.services.skills.model` (default none).
  * @param {object} [options.extra] - top-level blocks of the tenant file merged as written (a test of what the schema refuses).
  */
-export function serviceTenant({ providers, model, translation, research, skills, extra }) {
+export function serviceTenant({ providers, model, translation, research, researchLimits, skills, extra }) {
   const doc = parseYaml(readFileSync(join(HERE, "tenant.homebase.fixture.yaml"), "utf8"));
   Object.assign(doc.credentials, CREDENTIALS);
   // A `subscription` provider is served by the subscription proxy, which the tenant loader requires the flag for.
@@ -40,7 +41,7 @@ export function serviceTenant({ providers, model, translation, research, skills,
     services: {
       titles: { model },
       ...(translation === false ? {} : { translation: { model: translation ?? model } }),
-      ...(research ? { research: { model: research } } : {}),
+      ...(research ? { research: { model: research, ...(researchLimits ? { limits: researchLimits } : {}) } } : {}),
       ...(skills ? { skills: { model: skills } } : {}),
     },
   };

@@ -6,8 +6,8 @@
 // broker) taken, so 8320 is the next free one, and this file's own `ports.websearch` claims it there too.
 //
 // A voice whose model searches the web itself (`model_parameters.web_search`, `hasNativeWebSearch` in model-providers.mjs) uses that and
-// is never offered `web_search` here (sync-agents.mjs, `offeredToolKeys`); a broad question goes to `dispatch_research`, a coding agent's
-// research run, not to this server. What is left, and why it is here:
+// is never offered `web_search` here (sync-agents.mjs, `offeredToolKeys`); a broad question goes to `web_research` below (or still to
+// `dispatch_research`, a coding agent's research run, until that is retired). What is left, and why it is here:
 //
 //   web_fetch({ url }) -> one page as text, public addresses only (url-guard.mjs, web-fetch.mjs; policy in docs/servers/websearch.md).
 //     The one tool that reads a page the model was given an address of: the provider's own search cites pages, it does not
@@ -16,6 +16,10 @@
 //   web_search({ query, limit?, recency? }) -> the research model's provider searching with its own native tool, the answer and then the
 //     pages it cited (provider-search.mjs). For a voice on a provider with no native search (an openai-compatible endpoint, the omp
 //     gateway) when the tenant has a research model on one that has. Nothing is spawned: this unit never runs omp.
+//
+//   web_research({ question, context? }) -> a multi-round research run: plans searches, searches, opens the pages itself through the same
+//     reader as `web_fetch`, iterates within caps (rounds, pages, tokens, seconds) and answers a markdown report with numbered sources, as the
+//     signed-in person (their identity header, their accounts of the plan; research.mjs, research-tool.mjs). Nothing is spawned here either.
 //
 // Bound to loopback only, same reasoning as dispatch-mcp/server.mjs: the `vera-librechat` container runs with `network_mode: host`, so
 // loopback is reachable from it; nothing else on the box needs a route to this port, and UFW's default-deny does not apply to loopback
@@ -32,10 +36,12 @@ import { createServer } from "node:http";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync, existsSync, mkdirSync, chmodSync } from "node:fs";
 import { dirname } from "node:path";
-import { NO_TENANT_MESSAGE, serverTokenFile, tenantDir } from "../../tenant/tenant-dir.mjs";
+import { NO_TENANT_MESSAGE, serverTokenFile, tenantDir, tenantId } from "../../tenant/tenant-dir.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
 import { credentialReader } from "../../secrets/credential-reader.mjs";
+import { createAuthorizer } from "../../secrets/identity-service.mjs";
 import { createWebSearch } from "./provider-search.mjs";
+import { createWebResearch } from "./research-tool.mjs";
 import { webFetchTool } from "./web-fetch.mjs";
 
 const HOST = "127.0.0.1";
@@ -85,6 +91,19 @@ const TOOLS = [
       required: ["query"],
     },
   },
+  {
+    name: "web_research",
+    description:
+      "Research a broad or multi-source question: it plans searches, reads the pages themselves over several rounds, cross-checks, and answers a Markdown report with numbered sources. Takes minutes, within caps of rounds, pages, tokens and time; a run that hits one answers a partial report that says which. Runs on the signed-in person's own model account. A single fact is `web_search` or your own search, one page you have the address of is `web_fetch`. Put what the person is deciding in the question and what is already known or ruled out in context; never put a credential or private data in either.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        question: { type: "string", description: "What to find out, with what it is for, the period, the market and the language of the sources that matter (one question per call)" },
+        context: { type: "string", description: "What is already known or ruled out, and any limit on the sources (official ones only, the last year)" },
+      },
+      required: ["question"],
+    },
+  },
 ];
 
 // The `web_search` tool of this tenant (`provider-search.mjs`), built from the tenant on the first call and kept. A tenant that cannot be
@@ -103,7 +122,19 @@ function webSearch() {
   return searchState;
 }
 
-async function callTool(name, args) {
+// `web_research` acts as the person whose signed identity (audience `websearch`) the head put in the call; the tenant is read at each call.
+const webResearch = createWebResearch({
+  tenant: () => loadTenant(tenantDir()),
+  authorize: (headers) => {
+    try {
+      return createAuthorizer({ tenant: () => loadTenant(tenantDir()), tenantId: tenantId(), aud: "websearch" })(headers);
+    } catch (e) {
+      return { ok: false, reason: e.message === NO_TENANT_MESSAGE ? "no tenant configured" : String(e.message || e) };
+    }
+  },
+});
+
+async function callTool(name, args, headers) {
   if (name === "web_search") {
     const query = String(args?.query ?? "").trim();
     if (!query) return { isError: true, text: "query is required" };
@@ -112,6 +143,7 @@ async function callTool(name, args) {
     return search.webSearch({ query, limit: args?.limit, recency: args?.recency });
   }
   if (name === "web_fetch") return webFetchTool(args);
+  if (name === "web_research") return webResearch.webResearch(args, headers);
   return { isError: true, text: `unknown tool: ${name}` };
 }
 
@@ -128,7 +160,7 @@ function rpcResult(id, result) {
   return { jsonrpc: "2.0", id, result };
 }
 
-async function handleMessage(msg) {
+async function handleMessage(msg, headers) {
   const { id, method, params } = msg;
   if (method === "initialize") {
     const newSessionId = randomUUID();
@@ -151,7 +183,7 @@ async function handleMessage(msg) {
   }
   if (method === "tools/call") {
     const { name, arguments: args } = params ?? {};
-    const { isError, text } = await callTool(name, args ?? {});
+    const { isError, text } = await callTool(name, args ?? {}, headers);
     return { body: rpcResult(id, { content: [{ type: "text", text }], isError }) };
   }
   if (method === "ping") {
@@ -224,7 +256,7 @@ const server = createServer(async (req, res) => {
 
   let outcome;
   try {
-    outcome = await handleMessage(msg);
+    outcome = await handleMessage(msg, req.headers);
   } catch (e) {
     res.writeHead(500, { "content-type": "application/json" });
     res.end(JSON.stringify(rpcError(msg?.id ?? null, -32000, String(e.message || e))));

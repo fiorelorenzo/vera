@@ -373,11 +373,19 @@ const ProviderSchema = z
 // account's holders); a service on an API-key provider pays with that provider's key; `titles` is made inside a person's turn, so that
 // person's own plan pays for it.
 const ModelServiceSchema = z.object({ model: nonEmpty() }).strict();
+// The research service also bounds a `web_research` run (`src/services/websearch/research.mjs`, defaults `DEFAULT_LIMITS`): the rounds of search and reading, the pages it may open,
+// the tokens every model call of the run may use together, and the seconds it may take (the `websearch` server entry's `timeout`, in milliseconds, must stay above it).
+const ResearchServiceSchema = z
+  .object({
+    model: nonEmpty(),
+    limits: z.object({ rounds: z.number().int().min(1).max(8), pages: z.number().int().min(1).max(40), tokens: z.number().int().min(10_000).max(2_000_000), seconds: z.number().int().min(30).max(3_600) }).partial().strict().optional(),
+  })
+  .strict();
 const ModelServicesSchema = z
   .object({
     translation: ModelServiceSchema.optional(),
     skills: ModelServiceSchema.optional(),
-    research: ModelServiceSchema.optional(),
+    research: ResearchServiceSchema.optional(),
     titles: ModelServiceSchema.optional(),
     // The model that writes each person's quick prompts. Unset, the title model (`quickPromptsModelRef`).
     quickPrompts: ModelServiceSchema.optional(),

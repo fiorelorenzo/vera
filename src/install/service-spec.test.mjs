@@ -108,13 +108,15 @@ test("a service is given only the credential files it uses: its own key, the inb
   for (const name of ["watch", "pages", "websearch", "escalation", "artifacts"]) assert.ok(!of(name).includes("settings.token"), `${name} has no use for the settings key`);
   assert.ok(!of("watch").includes("pages.token") && !of("pages").includes("watch.token") && !of("websearch").includes("dispatch.token"));
   assert.ok(of("dispatch").includes("dispatch.token") && of("dispatch").includes("anthropic-api-key.secret"), "the agents' key");
-  // A voice on a model with no native search is the one case the service calls a provider: then, and only then, it is given the research model's key.
+  // The research model's key is the one provider key the service holds (`web_search` and `web_research` are its only calls to a provider), whichever voice calls it.
   const mixed = fullTenant();
-  assert.deepEqual(credentialFilesOf("websearch", mixed), ["websearch.token"], "every voice searches the web itself: the service calls no provider");
+  assert.deepEqual(credentialFilesOf("websearch", mixed), [mixed.credentials.ANTHROPIC_API_KEY, "websearch.token"].sort(), "the research model's provider key");
   mixed.models.providers.push({ id: "local", kind: "openai-compatible", label: "Local", credential: "LOCAL_LLM_KEY", baseURL: "https://llm.example.test/v1", models: [{ id: "qwen-3", label: "Qwen 3" }] });
   mixed.credentials.LOCAL_LLM_KEY = "local-llm.key";
   mixed.voices[0].model = "local/qwen-3";
-  assert.deepEqual(credentialFilesOf("websearch", mixed), [mixed.credentials.ANTHROPIC_API_KEY, "websearch.token"].sort(), "that voice is offered web_search, answered by the research model: its provider's key");
+  assert.deepEqual(credentialFilesOf("websearch", mixed), [mixed.credentials.ANTHROPIC_API_KEY, "websearch.token"].sort(), "a voice that cannot search is answered by the research model: no other provider's key");
+  delete mixed.models.services.research;
+  assert.deepEqual(credentialFilesOf("websearch", mixed), ["websearch.token"], "no research model: the service calls no provider");
   assert.ok(!credentialFilesOf("escalation", mixed).includes("local-llm.key"));
   assert.ok(of("escalation").includes("browser-master"), "the handoff opens a container profile's screen with that profile's own derived key");
   const noBrowser = fullTenant();
@@ -138,6 +140,21 @@ test("a service whose model is on a plan is given the proxy's client and managem
   assert.ok(keys.every((file) => !credentialFilesOf("skills", tenant).includes(file)), "the learner is still on the key");
   assert.ok(credentialFilesOf("skills", tenant).includes(tenant.credentials.ANTHROPIC_API_KEY));
   for (const name of ["websearch", "pages", "watch", "artifacts", "escalation"]) assert.ok(keys.every((file) => !credentialFilesOf(name, tenant).includes(file)), name);
+});
+
+test("the websearch service is given the Settings key only when its research model is on a plan: `web_research` asks which accounts the person who asked may spend", () => {
+  const tenant = fullTenant();
+  tenant.features.subscriptionProxy = true;
+  tenant.features.settings = true;
+  const settings = tenant.credentials.SETTINGS_API_KEY;
+  assert.ok(settings, "the full preset has a Settings key");
+  assert.ok(!credentialFilesOf("websearch", tenant).includes(settings), "a research model on a key needs no route");
+  tenant.models.providers.push({ id: "plan", kind: "subscription", service: "claude", label: "Claude plan", models: [{ id: "claude-haiku-4-5", label: "Haiku" }] });
+  tenant.models.services.research = { model: "plan/claude-haiku-4-5" };
+  const files = credentialFilesOf("websearch", tenant);
+  assert.ok(files.includes(settings), "the route is asked with the Settings key, signed as the person");
+  assert.ok(["subscription-proxy-api.key", "subscription-proxy-management.key"].every((file) => files.includes(file)), "and the proxy is called with its client key");
+  assert.ok(!files.includes(tenant.credentials.ANTHROPIC_API_KEY), "a plan has no provider key");
 });
 
 test("on an install that serves its agents from the pool the dispatch service holds the proxy's client key and the Settings key for its relay, never the management key; no other service does", () => {

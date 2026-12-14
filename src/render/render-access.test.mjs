@@ -67,3 +67,14 @@ test("a server named skills is signed for the skills audience, and its mount car
   assert.equal(servers.skills.headers["x-vera-identity"], "{{VERA_IDENTITY:skills}}");
   assert.match(servers.skills.headers.Authorization, /SKILLS_API_KEY/, "the bearer is still there beside it");
 });
+
+test("the websearch mount carries the placeholder for its own audience: `web_research` acts as the signed-in person", () => {
+  const tenant = homebase((t) => {
+    t.credentials.WEBSEARCH_API_KEY = "websearch.token";
+    t.servers.push({ name: "websearch", chatMenu: false, timeout: 600000, identity: "example-user", transport: { kind: "streamable-http", url: "http://127.0.0.1:8320/mcp" }, auth: { kind: "header", header: "Authorization", ref: "WEBSEARCH_API_KEY", scheme: "Bearer" }, healthcheck: { tool: "web_fetch", args: { url: "https://example.com/" } } });
+  });
+  assert.equal(identityServers(tenant).websearch, "websearch");
+  const entry = parseYaml(renderLibrechat(tenant)).mcpServers.websearch;
+  assert.equal(entry.headers["x-vera-identity"], "{{VERA_IDENTITY:websearch}}");
+  assert.match(entry.headers.Authorization, /WEBSEARCH_API_KEY/);
+});
