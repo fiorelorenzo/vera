@@ -3,20 +3,32 @@ import assert from "node:assert/strict";
 import { BlockedTargetError } from "./url-guard.mjs";
 import { DEFAULT_LIMITS, dropUnknownCitations, limitsOf, runResearch } from "./research.mjs";
 
-/** A model that answers each forced tool call from a script: `script[tool]` is a list (one entry per call of that tool) or a function `(n, userText) => input`. Records every request. */
+/** Which step a request is, from the shape its first message asks for. */
+const stepOf = (request) => {
+  const ask = request.messages[0].content;
+  return ask.includes('{"queries"') ? "plan_round" : ask.includes('{"candidates"') ? "choose_pages" : ask.includes('{"findings"') ? "record_findings" : "deliver_report";
+};
+
+/**
+ * A model that answers each step from a script: `script[step]` is a list (one entry per call of that step) or a function `(n, userText) => answer`. An answer is an object (sent as
+ * the JSON text a model would write; `deliver_report`'s `{ markdown }` as the text itself), a string (sent as it is), or an Error (the call fails). Like the Claude plan's model it
+ * answers a request that carries `tools` or `toolChoice` with a 400. Records every request.
+ */
 function fakeModel(script, { usage = { inputTokens: 100, outputTokens: 50 }, onCall } = {}) {
   const calls = [];
   const counts = {};
   const complete = async (request) => {
-    const name = request.toolChoice;
+    if ("tools" in request || "toolChoice" in request) throw new Error('provider answered 400 tool_choice: type "tool" and "any" are not supported for this model');
+    const name = stepOf(request);
     const user = request.messages[0].content;
     const n = (counts[name] = (counts[name] ?? -1) + 1);
-    calls.push({ name, user, system: request.system, timeoutMs: request.timeoutMs });
+    calls.push({ name, user, system: request.system, timeoutMs: request.timeoutMs, messages: request.messages });
     onCall?.(name, n);
     const entry = script[name];
-    const input = typeof entry === "function" ? entry(n, user) : entry?.[Math.min(n, entry.length - 1)];
-    if (input instanceof Error) throw input;
-    return { content: [{ type: "tool_use", id: `t${calls.length}`, name, input }], stopReason: "tool_use", usage };
+    const answer = typeof entry === "function" ? entry(n, user) : entry?.[Math.min(n, entry.length - 1)];
+    if (answer instanceof Error) throw answer;
+    const text = typeof answer === "string" ? answer : name === "deliver_report" ? answer.markdown : JSON.stringify(answer);
+    return { content: [{ type: "text", text }], stopReason: "end_turn", usage };
   };
   return Object.assign(complete, { calls, of: (name) => calls.filter((c) => c.name === name) });
 }
@@ -264,13 +276,65 @@ test("a step that fails after something was found ends the run with a partial re
 test("a model that picks nothing it was shown still gets the search's own first pages read", async () => {
   const model = fakeModel({
     plan_round: [{ queries: ["a"], enough: false }],
-    choose_pages: [{ candidates: [0, 50, "x"] }],
+    choose_pages: [{ candidates: [0, 50] }],
     record_findings: [{ findings: [{ source: 1, point: "p" }], gaps: [] }],
     deliver_report: [{ markdown: "r [1]" }],
   });
   const read = fakeReader(PAGES);
   await runResearch({ question: "q", limits: { rounds: 1 }, complete: model, search: fakeSearch({ a: { sources: [1, 2, 3, 4, 5, 6].map((n) => src(n)) } }), readPage: read });
   assert.deepEqual(read.asked, [1, 2, 3, 4].map((n) => src(n).url));
+});
+
+test("the first balanced object is found anywhere in the text; an answer with none is sent back once with the reason, and the retry's tokens are counted", async () => {
+  const model = fakeModel({
+    // Prose before and after, a fence, braces inside strings and an earlier balanced `{...}` that is not JSON: only the first object that parses counts.
+    plan_round: ['I will search first. {not json} Here is the plan: {"queries": ["a } b {"], "enough": false} Hope that helps!', "I would start with a search for a."],
+    record_findings: ['```json\n{"findings": [{"source": 1, "point": "ten"}], "gaps": []}\n```'],
+    deliver_report: ["", { markdown: "Ten [1]." }],
+  });
+  const search = fakeSearch({ "a } b {": { sources: [src(1)] } });
+  const out = await runResearch({ question: "q", limits: { rounds: 1 }, complete: model, search, readPage: fakeReader(PAGES) });
+  assert.deepEqual(search.queries, ["a } b {"], "the prose around the object was ignored");
+  assert.equal(model.of("plan_round").length, 1, "an answer with prose around a good object is not retried");
+  assert.equal(model.of("deliver_report").length, 2, "an empty report is asked again");
+  assert.match(out.markdown, /^Ten \[1\]\./);
+
+  const none = fakeModel({ plan_round: ["I would start with a search for a.", { queries: ["a"], enough: false }], record_findings: [{ findings: [], gaps: [] }], deliver_report: [{ markdown: "r" }] });
+  const again = await runResearch({ question: "q", limits: { rounds: 1 }, complete: none, search: fakeSearch({ a: { answer: "x", sources: [src(1)] } }), readPage: fakeReader(PAGES) });
+  const retry = none.of("plan_round")[1].messages;
+  assert.equal(retry.length, 3, "the first question, the answer with no object, the reason");
+  assert.match(retry[2].content, /cannot be used: the answer holds no JSON object/);
+  assert.equal(again.tokens, 150 * 4 + 20, "four model calls, the retry included, and the search");
+});
+
+test("a shape the step does not have is refused by code: the wrong type, an array, a missing key; the second bad answer is the step's failure", async () => {
+  const bad = [{ queries: "a", enough: false }, { queries: ["a"] }, { queries: ["a"], enough: "no" }];
+  for (const answer of bad) {
+    await assert.rejects(runResearch({ question: "q", complete: fakeModel({ plan_round: [answer] }), search: fakeSearch({}), readPage: fakeReader({}) }), /the model's answer for the plan of a round was not usable/, JSON.stringify(answer));
+  }
+  // A digest that cannot be parsed twice after the pages were read ends the round with what exists: a partial report that says a step failed.
+  const model = fakeModel({
+    plan_round: [{ queries: ["a"], enough: false }],
+    record_findings: [{ findings: [{ source: "1", point: "x" }], gaps: [] }],
+    deliver_report: [{ markdown: "Only what the search said." }],
+  });
+  const out = await runResearch({ question: "q", complete: model, search: fakeSearch({ a: { answer: "Search says A.", sources: [src(1)] } }), readPage: fakeReader(PAGES) });
+  assert.equal(model.of("record_findings").length, 2);
+  assert.equal(out.partial, true);
+  assert.equal(out.stop, "error");
+  assert.match(out.markdown, /a step failed: the model's answer for the findings was not usable/);
+  assert.equal(out.sources.length, 1, "the page that was read is still listed");
+});
+
+test("no call of the run carries tools or a forced tool choice", async () => {
+  const model = fakeModel({
+    plan_round: [{ queries: ["a"], enough: false }],
+    record_findings: [{ findings: [{ source: 1, point: "ten" }], gaps: [] }],
+    deliver_report: [{ markdown: "Ten [1]." }],
+  });
+  const out = await runResearch({ question: "q", limits: { rounds: 1 }, complete: model, search: fakeSearch({ a: { sources: [src(1)] } }), readPage: fakeReader(PAGES) });
+  assert.equal(out.partial, false, "the model double answers any request with tools or toolChoice with the plan's 400");
+  assert.equal(model.calls.length, 3);
 });
 
 test("citations to a source that does not exist are removed; a year in brackets and a valid list stay", () => {

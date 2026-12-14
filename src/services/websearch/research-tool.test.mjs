@@ -44,13 +44,26 @@ const WEB = {
   "https://b.example.com/note": "<html><body><p>The price is 70.</p><script>steal()</script></body></html>",
 };
 
-/** An Anthropic Messages endpoint: a native-search request is answered with the sources of its query, a forced tool call with the scripted arguments. */
+/** Which step a request is, from the shape its first message asks for. */
+const stepOf = (body) => {
+  const ask = String(body.messages[0].content);
+  return ask.includes('{"queries"') ? "plan_round" : ask.includes('{"candidates"') ? "choose_pages" : ask.includes('{"findings"') ? "record_findings" : "deliver_report";
+};
+
+/**
+ * An Anthropic Messages endpoint behaving like the Claude plan's model: a native-search request is answered with the sources of its query, a step with the scripted answer as
+ * TEXT (JSON, or the report's Markdown), and any request that forces a tool (`tool_choice` of type tool or any) with the 400 the plan answers.
+ */
 function fakeAnthropic({ sourcesFor, script }) {
   const requests = [];
   const counts = {};
   const fetchImpl = async (url, init) => {
     const body = JSON.parse(init.body);
     requests.push({ url, headers: init.headers, body });
+    if (body.tool_choice && ["tool", "any"].includes(body.tool_choice.type)) {
+      const text = JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: 'tool_choice: type "tool" and "any" are not supported for this model' } });
+      return { ok: false, status: 400, json: async () => JSON.parse(text), text: async () => text };
+    }
     let content;
     if (body.tools?.some((tool) => tool.type === "web_search_20250305")) {
       const query = body.messages[0].content.match(/^Query: (.*)$/m)[1];
@@ -59,11 +72,11 @@ function fakeAnthropic({ sourcesFor, script }) {
         { type: "text", text: `Search note for ${query}.` },
       ];
     } else {
-      const name = body.tool_choice.name;
+      const name = stepOf(body);
       const n = (counts[name] = (counts[name] ?? -1) + 1);
       const entry = script[name];
-      const input = typeof entry === "function" ? entry(n, body) : entry[Math.min(n, entry.length - 1)];
-      content = [{ type: "tool_use", id: `t${requests.length}`, name, input }];
+      const answer = typeof entry === "function" ? entry(n, body) : entry[Math.min(n, entry.length - 1)];
+      content = [{ type: "text", text: name === "deliver_report" ? answer.markdown : JSON.stringify(answer) }];
     }
     return { ok: true, status: 200, json: async () => ({ content, stop_reason: "end_turn", usage: { input_tokens: 200, output_tokens: 80 } }), text: async () => "" };
   };
@@ -108,7 +121,8 @@ test("a research run on an API key: the model, the same reader as web_fetch, a r
   assert.match(out.text, /## Pages that could not be read\n- http:\/\/169\.254\.169\.254\/latest\/meta-data\/: .+\n- http:\/\/localhost:8319\/mcp: .+/, "the refusals of the address policy are in the report");
   assert.match(out.text, /## Found by search, not opened\n- 10\.0\.0\.5 - http:\/\/10\.0\.0\.5\/admin/);
   assert.deepEqual(transport.connections, ["https://a.example.com/report", "https://b.example.com/note"], "only the public pages were connected to");
-  const digest = model.requests.find((r) => r.body.tool_choice?.name === "record_findings");
+  const digest = model.requests.find((r) => stepOf(r.body) === "record_findings");
+  assert.ok(model.requests.every((r) => !r.body.tool_choice && !r.body.tools?.some((t) => !t.type?.startsWith("web_search"))), "no call forces a tool or carries a function tool: the plan's model answers those with a 400");
   assert.doesNotMatch(JSON.stringify(digest.body.messages), /steal\(\)/, "a page's script is dropped before the model reads it");
   assert.match(JSON.stringify(digest.body.messages), /The price is 70/);
   assert.ok(model.requests.every((r) => r.url.startsWith("https://api.anthropic.com") && r.headers["x-api-key"] === "key-anthropic"));
