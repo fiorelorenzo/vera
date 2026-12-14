@@ -15,7 +15,7 @@ export const identityPlaceholder = (aud) => `{{VERA_IDENTITY:${aud}}}`;
 /**
  * The tenant servers the head must sign the signed-in person's identity into (host services of this installation that scope
  * what they do to a user; `skills` is the skills service, whose chat tools act on the signed-in person's own library), as `{ <server name>: <audience> }`: the `dispatch` server is the dispatch service, the `watch`
- * server is the watcher, `pages` and `artifacts` are the services that keep each person's documents. (A browser mount that hands
+ * server is the watcher, `pages` and `artifacts` are the services that keep each person's documents, `websearch` runs `web_research` on the signed-in person's own accounts. (A browser mount that hands
  * its screen over has no header to fill: its shim signs for the dispatch service itself, `browser-guard/handoff-tools.mjs`.)
  */
 export function identityServers(tenant) {
@@ -27,6 +27,7 @@ export function identityServers(tenant) {
     else if (server.name === "artifacts") out[server.name] = "artifacts";
     else if (server.name === "skills") out[server.name] = "skills";
     else if (server.name === "workspace") out[server.name] = "workspace";
+    else if (server.name === "websearch") out[server.name] = "websearch";
   }
   return out;
 }

@@ -87,6 +87,16 @@ const server = createServer({
       return "";
     }
   },
+  // The websearch service's own bearer opens one route (`GET /v1/accounts/route`) and only for an identity the head signed for the audience `websearch` and the service forwards unchanged.
+  websearchBearer: () => {
+    try {
+      const ref = tenant.credentials.WEBSEARCH_API_KEY;
+      return ref ? readFileSync(resolveCredentialPath(clientsDir(), tenant, ref), "utf8").trim() : "";
+    } catch {
+      return "";
+    }
+  },
+  identifyWebsearch: (headers) => access.identify(headers, "websearch"),
   identify: access.identify,
   log,
 });

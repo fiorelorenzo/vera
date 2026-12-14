@@ -175,21 +175,30 @@ export function htmlToText(html) {
     .trim();
 }
 
+/**
+ * One page as text, through the guarded reader (`fetchPage`): `{ status, url, type, text, truncated }`, `text` cut at `maxChars` (default `MAX_TEXT_CHARS`).
+ * Rejects as `fetchPage` does. The one place a page body becomes the text a tool or a research run reads.
+ */
+export async function readPageText(rawUrl, { maxChars = MAX_TEXT_CHARS, ...opts } = {}) {
+  const page = await fetchPage(rawUrl, opts);
+  const isHtml = /html/i.test(page.type);
+  let text = isHtml ? htmlToText(page.body) : page.body.trim();
+  let truncated = page.truncated || (isHtml && page.body.length > MAX_HTML_CHARS);
+  if (text.length > maxChars) {
+    text = text.slice(0, maxChars);
+    truncated = true;
+  }
+  return { status: page.status, url: page.url, type: page.type, text, truncated };
+}
+
 /** The MCP tool body: `{ isError, text }`, same shape server.mjs's other tools return. */
 export async function webFetchTool(args, opts) {
   const url = String(args?.url ?? "").trim();
   if (!url) return { isError: true, text: "url is required" };
   try {
-    const page = await fetchPage(url, opts);
-    const isHtml = /html/i.test(page.type);
-    let text = isHtml ? htmlToText(page.body) : page.body.trim();
-    let cut = page.truncated || (isHtml && page.body.length > MAX_HTML_CHARS);
-    if (text.length > MAX_TEXT_CHARS) {
-      text = text.slice(0, MAX_TEXT_CHARS);
-      cut = true;
-    }
-    const head = `URL: ${page.url}\nStatus: ${page.status}\nContent-Type: ${page.type}${cut ? "\n[truncated]" : ""}`;
-    return { isError: page.status >= 400, text: `${head}\n\n${text}` };
+    const page = await readPageText(url, opts);
+    const head = `URL: ${page.url}\nStatus: ${page.status}\nContent-Type: ${page.type}${page.truncated ? "\n[truncated]" : ""}`;
+    return { isError: page.status >= 400, text: `${head}\n\n${page.text}` };
   } catch (e) {
     return { isError: true, text: e instanceof BlockedTargetError ? `refused: ${e.message}` : String(e.message || e) };
   }

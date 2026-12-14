@@ -446,6 +446,10 @@ test("the websearch server's web_search tool goes only to a voice that cannot se
   // No research model that can search: the chat model is on the compatible endpoint, so the tool could only answer an error.
   const without = searchTenant([COMPAT, CLAUDE_PLAN], ["local/qwen-3", "claude-plan/claude-sonnet-4-6"]);
   assert.deepEqual(offeredToolKeys(without, without.voices[0], keys), ["web_fetch_mcp_websearch", "list_runs_mcp_dispatch"]);
+  // `web_research` is the research model's own multi-round tool: every voice that mounts the server is offered it, whatever its model can do, wherever the tenant has such a model.
+  const both = [...keys, "web_research_mcp_websearch"];
+  for (const voice of withResearch.voices.slice(0, 3)) assert.ok(offeredToolKeys(withResearch, voice, both).includes("web_research_mcp_websearch"), voice.model);
+  assert.ok(!offeredToolKeys(without, without.voices[0], both).includes("web_research_mcp_websearch"), "no research model that can search: a tool that could only answer an error is not offered");
   // A research model on a plan is a research model for a service call: a Claude plan sends Anthropic's search tool through the proxy.
   const onPlan = searchTenant([COMPAT, CLAUDE_PLAN], ["local/qwen-3"], { research: "claude-plan/claude-sonnet-4-6" });
   assert.deepEqual(offeredToolKeys(onPlan, onPlan.voices[0], keys), keys);

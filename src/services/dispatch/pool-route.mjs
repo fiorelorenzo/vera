@@ -96,7 +96,7 @@ export function createPoolRoute({ settingsUrl, bearer, identityKey, fetch: fetch
 }
 
 /** The route's answer, validated: a status that is not 200 or a body of another shape is an error, never an empty list. */
-function answerOf(status, json) {
+export function answerOf(status, json) {
   if (status !== 200 || !json || !Array.isArray(json.accounts)) throw new PoolRouteError(`the Settings service answered ${status} to the accounts route`, 503);
   const accounts = [...new Set(json.accounts.map((account) => account?.prefix).filter((prefix) => typeof prefix === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(prefix)))];
   return { accounts, autoSwitch: json.autoSwitch !== false, unavailable: unavailableOf(json.unavailable) };

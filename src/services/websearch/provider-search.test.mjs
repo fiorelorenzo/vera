@@ -186,12 +186,15 @@ async function withServer(fn) {
   }
 }
 
-test("the server offers web_fetch and web_search and no deep_research; with no omp on PATH and no tenant, web_search is a tool error and web_fetch still refuses a private address", async () => {
+test("the server offers web_fetch, web_search and web_research and no deep_research; with no omp on PATH and no tenant, web_search and web_research are tool errors and web_fetch still refuses a private address", async () => {
   await withServer(async ({ call }) => {
-    assert.deepEqual((await call("tools/list")).tools.map((tool) => tool.name).sort(), ["web_fetch", "web_search"]);
+    assert.deepEqual((await call("tools/list")).tools.map((tool) => tool.name).sort(), ["web_fetch", "web_research", "web_search"]);
     const search = await call("tools/call", { name: "web_search", arguments: { query: "x" } });
     assert.equal(search.isError, true);
     assert.match(search.content[0].text, /no tenant configured/);
+    const research = await call("tools/call", { name: "web_research", arguments: { question: "x" } });
+    assert.equal(research.isError, true);
+    assert.match(research.content[0].text, /acts as the signed-in person and this call names none/);
     const gone = await call("tools/call", { name: "deep_research", arguments: { question: "x" } });
     assert.equal(gone.isError, true);
     assert.match(gone.content[0].text, /unknown tool: deep_research/);

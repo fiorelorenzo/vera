@@ -31,3 +31,12 @@ test("the translation, skills and research services are model references the pro
   assert.throws(() => serviceTenant({ ...base, translation: "openai/gpt-9" }), /services\.translation\.model "openai\/gpt-9" names model "gpt-9"/);
   assert.throws(() => serviceTenant({ ...base, research: "gpt-5" }), /services\.research\.model "gpt-5" is not a model reference/);
 });
+
+test("the research service's limits are optional, bounded numbers; one outside what a run may be given, or a name that is not a limit, is refused", () => {
+  const base = { providers: [ANTHROPIC], model: "anthropic/claude-sonnet-5", research: "anthropic/claude-sonnet-5" };
+  assert.equal(serviceTenant(base).models.services.research.limits, undefined, "unset: the service's defaults");
+  assert.deepEqual(serviceTenant({ ...base, researchLimits: { pages: 20, seconds: 300 } }).models.services.research.limits, { pages: 20, seconds: 300 }, "each one on its own");
+  for (const limits of [{ rounds: 0 }, { rounds: 9 }, { pages: 41 }, { tokens: 100 }, { seconds: 10 }, { seconds: 90.5 }, { minutes: 5 }]) {
+    assert.throws(() => serviceTenant({ ...base, researchLimits: limits }), /limits/, JSON.stringify(limits));
+  }
+});
