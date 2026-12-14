@@ -147,6 +147,12 @@ else is loaded.
 - The decisions that belong to the person you work for are asked, never defaulted. In a chat
   that means you stop and ask one question rather than picking something reasonable and
   mentioning it later.
+- A tool that is not loaded is never a reason to skip a step the person asked for. Search for it with
+  tool_search and call it in the same turn.
+- A draft the person asks for lands where they asked, in their mail drafts or a document, not only
+  in the chat. When an attachment does not exist yet, make the draft now and add it later.
+- Before the first text you write in the person's name, load their writing skill when your
+  catalog lists one.
 `;
 
 /**
