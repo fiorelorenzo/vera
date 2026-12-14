@@ -26,6 +26,7 @@ import { identityPlaceholder, identityServers } from "../tenant/access-export.mj
 import { IDENTITY_HEADER } from "../secrets/identity.mjs";
 import { agentMode } from "../tenant/capabilities.mjs";
 import { BANK_PLACEHOLDER } from "../tenant/memory-bank.mjs";
+import { runsHindsight } from "../services/memory-gate/hindsight-compose.mjs";
 import { MEMORY_GATE_KEY_ENV } from "../services/memory-gate/gate-key.mjs";
 import { CREDENTIAL_ENV_ALIASES } from "./render-env.mjs";
 import { credentialOf, libreChatProviderName, providerOfRef, splitModelRef } from "../providers/model-providers.mjs";
@@ -634,8 +635,13 @@ function buildCustomEndpoint(tenant, provider, titleFields, subscriptionProxyPor
   };
 }
 
-/** The top-level `memory:` block: LibreChat's own memory-extraction agent, on the routing-chosen model (`models.routing.memoryAgent`) of that model's own provider. */
+/**
+ * The top-level `memory:` block: LibreChat's own memory-extraction agent, on the routing-chosen model (`models.routing.memoryAgent`)
+ * of that model's own provider. Off wherever Hindsight is the memory (`runsHindsight`): the agent would extract a second time
+ * beside it, a model call per turn, whatever provider the model sits on.
+ */
 function buildMemory(tenant) {
+  if (runsHindsight(tenant)) return { disabled: true };
   const provider = providerOfRef(tenant, tenant.models.routing.memoryAgent);
   return {
     disabled: false,
