@@ -81,6 +81,7 @@ async function rig(t, { account, profiles = [], pagesOf = () => [], servers, clo
   const logged = [];
   const reads = [];
   const closes = [];
+  const kept = [];
   let at = 1_000_000;
   const accounts = createGoogleAccounts({
     audit: { record: (entry) => audited.push(entry) },
@@ -98,6 +99,7 @@ async function rig(t, { account, profiles = [], pagesOf = () => [], servers, clo
       },
     }),
     profilesOf: async () => profiles.map((name) => ({ name })),
+    keepCheck: (server, check) => kept.push({ server, check }),
     env,
     now: () => at,
     log: (line) => logged.push(line),
@@ -108,7 +110,7 @@ async function rig(t, { account, profiles = [], pagesOf = () => [], servers, clo
     rmSync(dir, { recursive: true, force: true });
   });
   const everything = () => JSON.stringify({ audited, logged });
-  return { world, accounts, tenant, clients, env, audited, logged, reads, closes, everything, tick: (ms) => (at += ms), root: join(clients, "homebase") };
+  return { world, accounts, tenant, clients, env, audited, logged, reads, closes, kept, everything, tick: (ms) => (at += ms), root: join(clients, "homebase") };
 }
 
 /** Lets the best-effort tab closing a flow's end starts run to its end. */
@@ -251,6 +253,7 @@ test("an address that is not this sign-in's redirect is told so, nothing is hand
   const good = await r.accounts.address(ADMIN, flow.id, { address: callbackAddress(r.world, { host: "127.0.0.1" }) });
   assert.equal(good.flow.status, "signed-in");
   assert.equal(good.flow.code, null);
+  assert.deepEqual(r.kept, [{ server: "gws-work", check: { ok: true } }], "a good sign-in is the account's last check, so an earlier wrong account is cleared");
 });
 
 test("signing in as another Google account than the one the account is pinned to fails and says who signed in; Google's refusal is its own code", async (t) => {
@@ -261,11 +264,13 @@ test("signing in as another Google account than the one the account is pinned to
   assert.equal(wrongAccount.flow.status, "failed");
   assert.equal(wrongAccount.flow.code, "wrong_account");
   assert.equal(wrongAccount.flow.as, "someone.else@example.com");
+  assert.deepEqual(r.kept.map((k) => [k.server, k.check.ok, k.check.code]), [["gws-work", false, "wrong_account"]], "the row keeps saying so after the flow is gone");
   const { flow: second } = await r.accounts.start(ADMIN, { server: "gws-work" });
   const denied = await r.accounts.address(ADMIN, second.id, { address: `http://localhost:${r.world.port}/oauth2callback?error=access_denied&state=${r.world.state}` });
   assert.equal(denied.flow.status, "failed");
   assert.equal(denied.flow.code, "denied");
   assert.equal(r.world.callbacks.length, 1, "a refusal is not handed to the account");
+  assert.equal(r.kept.length, 1, "a refusal is not a wrong account");
   const { flow: third } = await r.accounts.start(ADMIN, { server: "gws-work" });
   r.world.status = 500;
   const broke = await r.accounts.address(ADMIN, third.id, { address: callbackAddress(r.world) });

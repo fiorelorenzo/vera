@@ -92,6 +92,7 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
     tenantNow,
     browserProfilesFor,
     profilesOf: async (caller) => (await settings.browsers.list(caller)).profiles ?? [],
+    keepCheck: settings.keepCheck,
     env,
     log: (line) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...line })}\n`),
   });

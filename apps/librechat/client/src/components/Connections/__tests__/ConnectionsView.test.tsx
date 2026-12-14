@@ -50,6 +50,12 @@ jest.mock('~/components/TenantSettings/browsers/ProfileWizard', () => ({
   ProfileWizard: () => <div data-testid="profile-wizard" />,
 }));
 
+// The head's per-person word on each connector is a query of the chat's own; here only what the rows make of it is under test.
+let mockMcpStatus: Record<string, unknown> = {};
+jest.mock('~/hooks/MCP/useMCPConnectionStatus', () => ({
+  useMCPConnectionStatus: () => ({ connectionStatus: mockMcpStatus }),
+}));
+
 const mockGet = jest.fn();
 const mockPost = jest.fn();
 const mockDelete = jest.fn();
@@ -154,6 +160,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   location = '';
   mockLinked = null;
+  mockMcpStatus = {};
   mockStartup = { settingsEnabled: true };
   rememberWizard(null, true);
   mockPost.mockResolvedValue({ unchanged: false, revision: 'rev-2' });
@@ -448,7 +455,7 @@ describe('a member with only sign-ins and a browser', () => {
     setup(state());
     const row = await screen.findByTestId('signin-linear');
     expect(within(row).getByText('Linear')).toBeTruthy();
-    expect(within(row).getByText('You sign in with your own account')).toBeTruthy();
+    expect(within(row).getByText('Not connected')).toBeTruthy();
     expect(screen.queryByText('Your connectors')).toBeNull();
     expect(buttons('Add a connector')).toHaveLength(0);
     expect(buttons('Add a browser')).toHaveLength(0);
@@ -505,5 +512,108 @@ describe('when the page cannot be drawn', () => {
     setup(answer());
     expect(await screen.findByText('You do not have access to connections.')).toBeTruthy();
     expect(mockGet).not.toHaveBeenCalled();
+  });
+});
+
+describe('the sign-in state of every connection row', () => {
+  const sharedState = () =>
+    answer({
+      config: { voices: [], roles: [], servers: [{ name: '' }, linear], credentials: {} },
+      signIns: ['linear'],
+    });
+  const shared = (state: string) => screen.findByTestId(`signin-state-${state}`);
+
+  it('says Connected on a shared connector the person is signed in to, with nothing to fix', async () => {
+    mockMcpStatus = { linear: { requiresOAuth: true, connectionState: 'connected' } };
+    setup(sharedState());
+    const badge = await shared('linear');
+    await waitFor(() => expect(badge).toHaveAttribute('data-state', 'connected'));
+    expect(badge).toHaveTextContent('Connected');
+    expect(badge.querySelector('svg')).not.toBeNull();
+    expect(buttons('Sign in to Linear')).toHaveLength(0);
+  });
+
+  it('says Not connected on a shared connector with Sign in, which reopens the check', async () => {
+    mockMcpStatus = {
+      linear: {
+        requiresOAuth: true,
+        connectionState: 'disconnected',
+        authorizationState: 'needs_authorization',
+      },
+    };
+    setup(sharedState());
+    const badge = await shared('linear');
+    expect(badge).toHaveAttribute('data-state', 'not-connected');
+    expect(badge).toHaveTextContent('Not connected');
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in to Linear' }));
+    expect(await screen.findByTestId('supported-wizard')).toBeTruthy();
+  });
+
+  it('says Expired on a shared connector whose sign-in stopped working, with Sign in again', async () => {
+    mockMcpStatus = {
+      linear: { requiresOAuth: true, connectionState: 'error', authorizationState: 'error' },
+    };
+    setup(sharedState());
+    const badge = await shared('linear');
+    await waitFor(() => expect(badge).toHaveAttribute('data-state', 'expired'));
+    expect(badge).toHaveTextContent('Expired');
+    expect(screen.getByRole('button', { name: 'Sign in again to Linear' })).toBeTruthy();
+  });
+
+  const google = {
+    name: 'google-work',
+    title: 'Work Google',
+    transport: { kind: 'streamable-http', url: 'http://127.0.0.1:8101/mcp' },
+    hosted: { kind: 'google-workspace', email: 'ann@example.com' },
+  };
+  const personal = (check?: Record<string, unknown>) =>
+    answer({
+      config: { voices: [], roles: [], servers: [google], credentials: {} },
+      mine: ['google-work'],
+      may: { supported: true, custom: false, browser: false, repositories: false },
+      ...(check
+        ? {
+            connectorChecks: { 'google-work': { at: '2026-12-01T09:00:00.000Z', ...check } as any },
+          }
+        : {}),
+    });
+  const own = () => screen.findByTestId('connector-signin-google-work');
+
+  it("says Not connected on the person's own Google account never checked, with Sign in", async () => {
+    setup(personal());
+    const badge = await own();
+    expect(badge).toHaveAttribute('data-state', 'not-connected');
+    expect(badge).toHaveTextContent('Not connected');
+    expect(screen.getByRole('button', { name: 'Sign in to Work Google' })).toBeTruthy();
+  });
+
+  it("says Connected on the person's own Google account whose last check passed", async () => {
+    setup(personal({ ok: true, tools: 12 }));
+    const badge = await own();
+    expect(badge).toHaveAttribute('data-state', 'connected');
+    expect(badge).toHaveTextContent('Connected');
+    expect(buttons('Sign in to Work Google')).toHaveLength(0);
+  });
+
+  it('says Expired when the signed-in account asks to sign in again, with Sign in again', async () => {
+    setup(personal({ ok: false, code: 'needs_sign_in' }));
+    const badge = await own();
+    expect(badge).toHaveAttribute('data-state', 'expired');
+    expect(badge).toHaveTextContent('Expired');
+    expect(screen.getByRole('button', { name: 'Sign in again to Work Google' })).toBeTruthy();
+  });
+
+  it('says Wrong account, which address was expected and the way to fix it', async () => {
+    setup(personal({ ok: false, code: 'wrong_account' }));
+    const badge = await own();
+    expect(badge).toHaveAttribute('data-state', 'wrong-account');
+    expect(badge).toHaveTextContent('Wrong account');
+    expect(badge.querySelector('svg')).not.toBeNull();
+    expect(screen.getByText(/Try again with ann@example\.com/)).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Sign in to Work Google with the right account' }),
+    );
+    expect(await screen.findByTestId('supported-wizard')).toBeTruthy();
+    expect(location).toContain('step=signin');
   });
 });

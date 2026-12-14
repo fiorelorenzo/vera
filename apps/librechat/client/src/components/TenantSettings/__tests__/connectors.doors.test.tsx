@@ -263,7 +263,7 @@ describe('the rows say whether the connector works', () => {
     );
   const state = (name: string) => screen.getByTestId(`connector-state-${name}`);
 
-  it('reads Working, Sign-in missing, Failing with its reason and Not checked from the last check the service kept', () => {
+  it('reads Working, Not connected, Failing with its reason and Not checked from the last check the service kept', () => {
     rows({
       docs: { at, ok: false, code: 'unreachable' },
       notion: { at, ok: true, tools: 9, asks: 3 },
@@ -272,7 +272,7 @@ describe('the rows say whether the connector works', () => {
     expect(within(state('notion')).getByText(/Checked/)).toBeTruthy();
     expect(within(state('docs')).getByText('Failing')).toBeTruthy();
     expect(within(state('docs')).getByText('Nothing answered at that address')).toBeTruthy();
-    expect(within(state('linear')).getByText('Sign-in missing')).toBeTruthy();
+    expect(within(state('linear')).getByText('Not connected')).toBeTruthy();
   });
 
   it('says Not checked when nothing was checked, and Key missing when the key is gone', () => {
@@ -317,7 +317,7 @@ describe('the rows say whether the connector works', () => {
       }),
     );
     expect(screen.queryByRole('button', { name: /Finish adding/ })).toBeNull();
-    expect(within(state('linear')).getByText('Working')).toBeTruthy();
+    expect(within(state('linear')).getByText('Connected')).toBeTruthy();
   });
 });
 

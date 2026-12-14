@@ -2,6 +2,7 @@ import { Check, CircleAlert, X } from 'lucide-react';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 import { Callout } from '~/components/TenantSettings/ui';
+import { readableName } from '~/components/TenantSettings/labels';
 import { useHookSettings, useSetHookSettings } from './api';
 
 /** One of the person's Google accounts, by its Vera connector name: the name is what the Gmail check recognises a server by. */
@@ -81,14 +82,16 @@ export function HookSettings({ accounts }: { accounts: GoogleAccount[] }) {
                   className="border-status-warning text-status-warning inline-flex min-h-11 items-center gap-2 rounded-lg border px-3 text-sm"
                 >
                   <CircleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span className="font-medium">{name}</span>
+                  <span className="font-medium">{readableName(name)}</span>
                   <span>{localize('com_machines_hook_settings_gone')}</span>
                   <button
                     type="button"
                     disabled={save.isLoading}
                     onClick={() => change(names.filter((n) => n !== name))}
                     className="text-text-primary inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium underline"
-                    aria-label={localize('com_machines_hook_settings_remove_label', { name })}
+                    aria-label={localize('com_machines_hook_settings_remove_label', {
+                      name: readableName(name),
+                    })}
                   >
                     <X className="h-3.5 w-3.5" aria-hidden="true" />
                     {localize('com_machines_remove')}
