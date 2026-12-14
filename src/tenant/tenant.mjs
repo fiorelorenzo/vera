@@ -938,6 +938,10 @@ const FeaturesSchema = z
     // writes (`src/services/pages`). Default false. Needs a `pages` server entry (the loopback
     // URL the service binds) and the `PAGES_API_KEY` credential (its bearer). No inbox user.
     pages: z.boolean().default(false),
+    // `workspace` service, a file area per person with a folder per voice (`src/services/workspace`,
+    // docs/servers/workspace.md). Default false. Needs a `workspace` server entry (the loopback URL the
+    // service binds) and the `WORKSPACE_API_KEY` credential (its bearer). Its files live under the install's data directory.
+    workspace: z.boolean().default(false),
     // The head's Artifacts page (`/artifacts`): the sketches, options and diagrams an agent
     // publishes into the tenant's artifacts directory (`artifacts.dir`), opened full screen in a
     // sandboxed frame, plus the push for a new one. On: render mounts that directory read-only into
@@ -1003,6 +1007,7 @@ export const SERVER_FEATURE = {
   watch: "watch",
   pages: "pages",
   artifacts: "artifacts",
+  workspace: "workspace",
 };
 
 /** The `features` flag that gates `server`, or undefined: a memory server by its `memory` field, any other by its name. */
@@ -1015,6 +1020,11 @@ export const FEATURE_KEYS = Object.keys(FeaturesSchema.shape);
 
 /** The `pages` tools that change or remove a document: all four must ask for approval. */
 export const PAGES_WRITE_TOOLS = ["page_create", "page_edit", "page_delete", "page_restore"];
+
+/** The credential name of the workspace service's bearer, and the one tool that deletes (`workspace_delete`): a deleted file goes to the person's trash, but it is still the person's file, so it needs the approval card.
+ * Named `delete`, like `watch`'s: the head strips the server name from a tool's own name before it builds the approval key (`delete_mcp_workspace`). */
+export const WORKSPACE_CREDENTIAL = "WORKSPACE_API_KEY";
+export const WORKSPACE_WRITE_TOOLS = ["delete"];
 
 /** The credential name of the artifacts service's bearer, and the one tool that deletes an artifact (it needs the approval card). */
 export const ARTIFACTS_CREDENTIAL = "ARTIFACTS_API_KEY";
@@ -1467,7 +1477,7 @@ function checkRoles(tenant, ctx) {
 // The load-time checks of `access`, `roles[].grants|voices|connectors`, `servers[].owner|scope`. Every refusal
 // names what to change. Pages and artifacts are per person (their documents carry the user they were made for), so they
 // run like the rest.
-const SHARED_SERVICES = ["dispatch", "escalation", "skills", "watch", "pages", "artifacts"];
+const SHARED_SERVICES = ["dispatch", "escalation", "skills", "watch", "pages", "artifacts", "workspace"];
 function checkAccess(tenant, ctx) {
   const issue = (path, message) => ctx.addIssue({ code: "custom", path, message });
   const voiceIds = new Set((tenant.voices ?? []).map((v) => v.id));
@@ -2338,6 +2348,26 @@ export const TenantSchema = z
         for (const tool of ARTIFACTS_WRITE_TOOLS) {
           if (!artifacts.writeTools.includes(tool)) {
             ctx.addIssue({ code: "custom", path: ["servers"], message: `server "artifacts" must list "${tool}" in writeTools: it deletes what the owner was shown, so it needs the approval card` });
+          }
+        }
+      }
+    }
+    // The workspace service. Its own block, like the ones above.
+    if (tenant.features.workspace) {
+      if (!credentialRefs.has(WORKSPACE_CREDENTIAL)) {
+        ctx.addIssue({ code: "custom", path: ["credentials"], message: `features.workspace requires the credential "${WORKSPACE_CREDENTIAL}" (the bearer token of the workspace MCP server)` });
+      }
+      const workspace = tenant.servers.find((s) => s.name === "workspace");
+      if (!workspace) {
+        ctx.addIssue({ code: "custom", path: ["servers"], message: 'features.workspace requires a server named "workspace" (its loopback URL is the port the service binds)' });
+      } else if (!loopbackServerPort(workspace)) {
+        ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "workspace" must be streamable-http on http://127.0.0.1:<port>/mcp, the only address the service binds' });
+      } else if (workspace.auth.kind !== "header" || workspace.auth.ref !== WORKSPACE_CREDENTIAL || workspace.healthcheck?.tool !== "workspace_list") {
+        ctx.addIssue({ code: "custom", path: ["servers"], message: `server "workspace" must use header auth with ref ${WORKSPACE_CREDENTIAL} and healthcheck tool workspace_list, so doctor can prove it with a real call` });
+      } else {
+        for (const tool of WORKSPACE_WRITE_TOOLS) {
+          if (!workspace.writeTools.includes(tool)) {
+            ctx.addIssue({ code: "custom", path: ["servers"], message: `server "workspace" must list "${tool}" in writeTools: it removes the person's files, so it needs the approval card` });
           }
         }
       }

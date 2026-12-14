@@ -57,7 +57,7 @@ The presets are a starting point for the Settings area:
 | --- | --- |
 | `minimal` | web search and page reading |
 | `standard` | delegation to coding agents, the question channel (`escalation`), push to the phone, pages, artifacts, watches, notices of scheduled chats, the Settings area, the installation's self-check, and memory: Hindsight with each person's archive and the group's |
-| `full` | `standard` plus the browser (a Chrome in a container, allowed to reach only the hosts you list), the browser panel and the budget guard |
+| `full` | `standard` plus the browser (a Chrome in a container, allowed to reach only the hosts you list), the browser panel, the budget guard and the workspace (a file area per person, a folder per voice) |
 
 Skills (the learning loop pushes to a git repository of your own) are left to Settings in every preset.
 
@@ -219,6 +219,7 @@ VERA_BACKUP_PASSPHRASE=... ./deploy/install/install.sh backup --out /mnt/offsite
 | keys and credentials | the vault key and retired keys, the identity and audit keys, the push key pair, every credential file of the tenant (and the ones it takes from another directory by `path:`) |
 | the tenant | its directory and its git history (the Settings area's history and undo), and the Settings state: the audit trail, the jobs, the record of browser profiles |
 | browser profiles | every profile volume of the tenant's browsers, made ones included, cookies and logins with them |
+| the workspace | every person's files, trash included (only with `features.workspace`) |
 | the rest | saved artifacts, the skills working copy, push subscriptions, the agent id map, the escalation gate store and the services' working state (watches, pages, scheduled-chat notices) |
 
 It does not hold the images (the product's: `install.sh` gets them), the search index (the head rebuilds it), caches, a coding agent's worktrees and repositories (`home/projects`: they are git clones), a made profile's Chrome cache, or the update history. The proxy's certificates are carried, so a restored `acme` ingress does not ask the certificate authority again. [architecture.md](architecture.md#what-a-backup-carries) lists what is lost for good without each part.
@@ -376,7 +377,7 @@ One Compose service per service of the product, behind a Compose profile of the 
 | `escalation` | a worker's question, a gate, a handoff, the push to the phone |
 | `browser-broker`, `docker-guard`, `browser-live` | starts a Chrome container per voice and the only Docker it may call; the live reader behind the head's browser panel |
 | `websearch` | page reading, and a search for a voice whose model cannot search the web itself |
-| `skills`, `watch`, `pages`, `routine-notify`, `artifacts` | the learning loop, URL and price watches, saved documents, notices of scheduled chats, the artifacts service |
+| `skills`, `watch`, `pages`, `routine-notify`, `artifacts`, `workspace` | the learning loop, URL and price watches, saved documents, notices of scheduled chats, the artifacts service, every person's files |
 | `settings`, `docker-guard-settings`, `secrets-broker` | the Settings area's apply path and the only Docker it may call; the one reader of a machine key's value |
 | `memory-gate`, `hindsight`, `hindsight-relay` | the memory gate, Hindsight behind it, and the model relay for a plan |
 | `budget-guard` | the scheduled reading of every limit window (it never stops anything) |

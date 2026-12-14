@@ -13,7 +13,7 @@ export const FORMAT = 1;
 export const PRODUCT = "vera";
 
 /** The places of an installation a tree can belong to. A restore maps each to a directory of the machine it restores onto. */
-export const TREE_KEYS = ["tenant", "config", "credentials", "credentials-shared", "state", "svc-state", "skills", "artifacts", "push", "data", "gws-accounts"];
+export const TREE_KEYS = ["tenant", "config", "credentials", "credentials-shared", "state", "svc-state", "skills", "artifacts", "workspace", "push", "data", "gws-accounts"];
 
 export const KINDS = ["tree", "history", "mongo", "volume"];
 const ID = /^[a-z][a-z0-9-]{0,62}$/;

@@ -9,7 +9,7 @@
 // value). The result is validated by `TenantSchema` in the tests, so a schema change that this
 // file no longer satisfies fails there rather than at somebody's first install.
 import { stringify } from "yaml";
-import { ARTIFACTS_CREDENTIAL, ARTIFACTS_WRITE_TOOLS, FEATURE_KEYS, PAGES_WRITE_TOOLS } from "../tenant/tenant.mjs";
+import { ARTIFACTS_CREDENTIAL, ARTIFACTS_WRITE_TOOLS, FEATURE_KEYS, PAGES_WRITE_TOOLS, WORKSPACE_CREDENTIAL, WORKSPACE_WRITE_TOOLS } from "../tenant/tenant.mjs";
 import { MEMORY_GATE_PORT } from "../services/memory-gate/gate-key.mjs";
 
 export const INGRESS_KINDS = ["acme", "internal", "tunnel", "none"];
@@ -71,10 +71,10 @@ export function presetFeatures(preset) {
   const standard = { ...base, settings: true, dispatch: true, escalation: true, inboxPush: true, pages: true, artifacts: true, watch: true, routineNotify: true, memory: true, selfMonitor: true };
   if (preset === "standard") return standard;
   // `full`: every service that needs nothing from outside the box. The skills loop (a private git repository to push to) is left to Settings.
-  return { ...standard, browser: true, browserPanel: true, budgetGuard: true };
+  return { ...standard, browser: true, browserPanel: true, budgetGuard: true, workspace: true };
 }
 
-const PORTS = { dispatch: 8319, websearch: 8320, watch: 8324, pages: 8325, artifacts: 8327, browser: 9391, memory: MEMORY_GATE_PORT };
+const PORTS = { dispatch: 8319, websearch: 8320, watch: 8324, pages: 8325, workspace: 8330, artifacts: 8327, browser: 9391, memory: MEMORY_GATE_PORT };
 
 /** The credentials a tenant carries, by ref: the file name each lives in and how its value is made. */
 const CREDENTIAL_FILES = {
@@ -88,6 +88,7 @@ const CREDENTIAL_FILES = {
   WEBSEARCH_API_KEY: { file: "websearch.token", recipe: "hex32" },
   WATCH_API_KEY: { file: "watch.token", recipe: "hex32" },
   PAGES_API_KEY: { file: "pages.token", recipe: "hex32" },
+  [WORKSPACE_CREDENTIAL]: { file: "workspace.token", recipe: "hex32" },
   [ARTIFACTS_CREDENTIAL]: { file: "artifacts.token", recipe: "hex32" },
   SETTINGS_API_KEY: { file: "settings.token", recipe: "hex32" },
   // Hindsight's own key: the one the memory gate presents to it, and Hindsight accepts (`hindsight.env`, `HINDSIGHT_API_TENANT_API_KEY`).
@@ -151,6 +152,7 @@ export function buildTenant(answers) {
   if (features.dispatch) { need("DISPATCH_API_KEY"); mount(header("dispatch", PORTS.dispatch)); }
   if (features.watch) { need("WATCH_API_KEY"); mount(header("watch", PORTS.watch, { healthcheck: { tool: "watch_list", args: {} }, writeTools: ["create", "delete"] })); }
   if (features.pages) { need("PAGES_API_KEY"); mount(header("pages", PORTS.pages, { auth: { kind: "header", header: "Authorization", ref: "PAGES_API_KEY", scheme: "Bearer" }, healthcheck: { tool: "page_list", args: {} }, writeTools: [...PAGES_WRITE_TOOLS] })); }
+  if (features.workspace) { need(WORKSPACE_CREDENTIAL); mount(header("workspace", PORTS.workspace, { auth: { kind: "header", header: "Authorization", ref: WORKSPACE_CREDENTIAL, scheme: "Bearer" }, healthcheck: { tool: "workspace_list", args: {} }, writeTools: [...WORKSPACE_WRITE_TOOLS] })); }
   if (features.artifacts) { need(ARTIFACTS_CREDENTIAL); mount(header("artifacts", PORTS.artifacts, { auth: { kind: "header", header: "Authorization", ref: ARTIFACTS_CREDENTIAL, scheme: "Bearer" }, healthcheck: { tool: "list_artifacts", args: {} }, writeTools: [...ARTIFACTS_WRITE_TOOLS] })); }
   if (features.memory) {
     need("HINDSIGHT_API_KEY");

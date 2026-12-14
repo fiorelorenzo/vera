@@ -29,6 +29,41 @@ describe('tenantIdentity', () => {
     expect(wrong.ok).toBe(false);
   });
 
+  it('signs the voice of the call for the workspace audience, as the host verifies it', () => {
+    const core = path.resolve(__dirname, '../../../../../../src/secrets/identity.mjs');
+    const verify = (value, aud) => {
+      const script = `import(${JSON.stringify(core)}).then((m) => process.stdout.write(JSON.stringify(m.verifyIdentity(process.argv[1], process.argv[2], { now: ${NOW}, aud: process.argv[3] }))));`;
+      return JSON.parse(
+        execFileSync(process.execPath, ['-e', script, value, KEY, aud], { encoding: 'utf8' }),
+      );
+    };
+    const value = signIdentity(user, { aud: 'workspace', voice: 'work', now: NOW, key: KEY });
+    expect(verify(value, 'workspace')).toMatchObject({
+      ok: true,
+      identity: { userId: user.id, aud: 'workspace', voice: 'work' },
+    });
+    expect(signIdentity(user, { aud: 'workspace', voice: '../x', now: NOW, key: KEY })).toBeNull();
+  });
+
+  it('fills the voice of the agent into the workspace value only, and none for an agent that is no voice', () => {
+    process.env.VERA_IDENTITY_KEY = KEY;
+    process.env.TENANT_VOICE_AGENTS = JSON.stringify({ agent_a: 'chat', agent_b: 'bad voice' });
+    const claims = (value) => JSON.parse(Buffer.from(value.split('.')[1], 'base64url').toString());
+    try {
+      const ws = (agentId) =>
+        fillIdentity('{{VERA_IDENTITY:workspace}}', user, { now: NOW, agentId });
+      expect(claims(ws('agent_a'))).toMatchObject({ aud: 'workspace', voice: 'chat' });
+      expect(claims(ws('agent_zzz'))).not.toHaveProperty('voice');
+      expect(claims(ws('agent_b'))).not.toHaveProperty('voice');
+      expect(claims(ws(undefined))).not.toHaveProperty('voice');
+      const other = fillIdentity('{{VERA_IDENTITY:pages}}', user, { now: NOW, agentId: 'agent_a' });
+      expect(claims(other)).not.toHaveProperty('voice');
+    } finally {
+      delete process.env.VERA_IDENTITY_KEY;
+      delete process.env.TENANT_VOICE_AGENTS;
+    }
+  });
+
   it('signs nothing without a key, an id or an email', () => {
     expect(signIdentity(user, { now: NOW, key: null })).toBeNull();
     expect(signIdentity({ id: user.id }, { now: NOW, key: KEY })).toBeNull();

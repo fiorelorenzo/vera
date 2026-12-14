@@ -387,6 +387,9 @@ features:
   # (`pages` service). Needs a `pages` server entry on http://127.0.0.1:<port>/mcp
   # and the `PAGES_API_KEY` credential; no inbox user. docs/servers/pages.md.
   pages: false
+  # a file area per person with a folder per voice (`workspace` service). Needs a `workspace` server
+  # entry on http://127.0.0.1:<port>/mcp and the `WORKSPACE_API_KEY` credential. docs/servers/workspace.md.
+  workspace: false
   # The installation checks itself every minute and pushes the owner once when a part stops working and once when it works
   # again (`vera-self-monitor`). It asks the compose project which containers run. docs/install.md.
   selfMonitor: false

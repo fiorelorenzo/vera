@@ -61,3 +61,22 @@ test("OpenWA's and Telegram's volumes are carried, each read while its own conta
   assert.deepEqual(chat(await plan(["telegram"])).map((e) => e.key), ["compose:telegram-data"]);
   assert.deepEqual(chat(await plan([])), [], "a tenant that hosts neither carries neither");
 });
+
+test("every person's workspace files are a tree of their own, read without stopping anything, and only when the folder exists", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sources-workspace-"));
+  const data = join(root, "state/data");
+  mkdirSync(join(data, "workspace/user-1/chat"), { recursive: true });
+  writeFileSync(join(data, "workspace/user-1/chat/notes.md"), "hello");
+  const ctx = {
+    tenantId: "vera", tenant: { credentials: {} }, helperImage: "none:test", tenantsRoot: join(root, "tenants"), configHome: join(root, "config"), credentialRoot: join(root, "cred"), clientsDir: join(root, "clients"),
+    skillsDir: null, svcSkillsDir: null, artifactsDir: null, workspaceDir: join(data, "workspace"), pushDir: join(root, "push"), stateDir: join(root, "state"), svcState: join(root, "svc"), dataDir: data,
+    mongo: { container: "vera-mongo", db: "LibreChat" }, composeVolumes: [], project: "vera",
+  };
+  const docker = { listVolumes: async () => [], volumeLabels: async () => null, pathsPresent: async () => [] };
+  const groups = await installPlan(ctx, { docker, visible: [root] });
+  const at = groups.findIndex((g) => g.steps.some((s) => s.meta.key === "workspace"));
+  assert.deepEqual(groups[at].steps.find((s) => s.meta.key === "workspace").meta, { kind: "tree", key: "workspace", paths: [], whole: true });
+  assert.deepEqual(groups[at].quiesce, [], "the service writes live files, as the artifacts service does: nothing is stopped for it");
+  const without = await installPlan({ ...ctx, workspaceDir: join(root, "no-such-folder") }, { docker, visible: [root] });
+  assert.ok(!without.flatMap((g) => g.steps).some((s) => s.meta.key === "workspace"), "a feature that is off has no folder and no entry");
+});

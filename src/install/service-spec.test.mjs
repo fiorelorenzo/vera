@@ -215,6 +215,21 @@ test("the skills service holds its own bearer and not the Settings key, which wo
   assert.ok(!files.includes(tenant.credentials.SETTINGS_API_KEY));
 });
 
+test("the workspace service binds the tenant server's port, reads its own bearer and keeps every person's files in the mounted data folder, loopback only", () => {
+  const tenant = fullTenant();
+  const values = serviceValues(tenant, WHERE);
+  assert.ok(enabledServices(values).includes("workspace"));
+  const spec = serviceSpec("workspace", values, { repo: REPO, home: HOME, node: "/usr/local/bin/node" });
+  assert.deepEqual(spec.command, ["/usr/local/bin/node", `${REPO}/src/services/workspace/server.mjs`, "--port", "8330"]);
+  assert.equal(spec.env.WORKSPACE_TOKEN_FILE, `${WHERE.clientsDir}/${tenant.id}/workspace.token`);
+  assert.equal(spec.image, "services");
+  assert.deepEqual(credentialFilesOf("workspace", tenant), ["workspace.token"], "its own bearer and nothing else");
+  const off = fullTenant();
+  off.features.workspace = false;
+  assert.ok(!enabledServices(serviceValues(off, WHERE)).includes("workspace"), "no flag, no container");
+  assert.equal(serviceSpec("workspace", { ...values, workspaceDir: "/run/vera/workspace" }, { repo: REPO, home: HOME }).env.WORKSPACE_DIR, "/run/vera/workspace");
+});
+
 test("the skills service is given the credential skills.tokenRef names, its copy of the push token, and no other service is", () => {
   const tenant = fullTenant();
   assert.ok(!credentialFilesOf("skills", tenant).includes("skills-push.token"), "no tokenRef, no copy");

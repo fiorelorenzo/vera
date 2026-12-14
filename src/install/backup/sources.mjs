@@ -131,6 +131,8 @@ export async function installPlan(ctx, { docker, visible }) {
   add(await treeStep({ key: "skills", base: ctx.skillsDir, whole: true }, deps));
   if (ctx.svcSkillsDir && ctx.svcSkillsDir !== ctx.skillsDir && steps.every((st) => st.meta.key !== "skills")) add(await treeStep({ key: "skills", base: ctx.svcSkillsDir, whole: true }, deps));
   add(await treeStep({ key: "artifacts", base: ctx.artifactsDir, whole: true }, deps));
+  // Every person's workspace files. The service writes them live, like the artifacts, so they are read without stopping anything.
+  add(await treeStep({ key: "workspace", base: ctx.workspaceDir, whole: true }, deps));
   add(await treeStep({ key: "push", base: ctx.pushDir, whole: true }, deps));
   add(await treeStep({ key: "state", base: ctx.stateDir, paths: adminStatePaths(ctx.stateDir) }, deps));
   add(await treeStep({ key: "svc-state", base: ctx.svcState, whole: true, excludes: ["./agent-pickup/worktrees"] }, deps));

@@ -16,10 +16,30 @@
  * The user is only ever the verified session's (`req.user`) the caller already holds: nothing here reads a body, a
  * query, a tool argument or an MCP `_meta`.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { IUser } from '@librechat/data-schemas';
 
-/** Fills every tenant placeholder in `value` for `user` (empty for one it cannot fill, a throw for a bank it must refuse). */
-export type TenantPlaceholderResolver = (value: string, user?: Partial<IUser>) => string;
+/** What a tool call adds to the placeholders it resolves: the agent whose tool it is (`MCPManager.callTool`), set by the head, never from a tool argument. */
+export type TenantCallContext = { agentId?: string };
+
+/** Fills every tenant placeholder in `value` for `user` (empty for one it cannot fill, a throw for a bank it must refuse); `context` is the running tool call's, when there is one. */
+export type TenantPlaceholderResolver = (
+  value: string,
+  user?: Partial<IUser>,
+  context?: TenantCallContext,
+) => string;
+
+/**
+ * The tool call in flight. A user's connection is shared by every voice's calls and its headers are asked for on each request,
+ * so the agent cannot live on the connection (two voices calling at once would see each other's): it follows the call's own
+ * async chain, down to the request that reads the headers.
+ */
+const callContext = new AsyncLocalStorage<TenantCallContext>();
+
+/** Runs `fn` as the call of `context`'s agent: every tenant placeholder resolved inside it, headers included, is for that agent. */
+export function withTenantCall<T>(context: TenantCallContext, fn: () => T): T {
+  return callContext.run(context, fn);
+}
 
 /** One tenant placeholder, whichever kind. Non-global so `test` stays stateless. */
 export const TENANT_PLACEHOLDER_PATTERN: RegExp =
@@ -37,7 +57,7 @@ export function resolveTenantPlaceholders(value: string, user?: Partial<IUser>):
   if (resolver == null || typeof value !== 'string' || !TENANT_PLACEHOLDER_PATTERN.test(value)) {
     return value;
   }
-  return resolver(value, user);
+  return resolver(value, user, callContext.getStore());
 }
 
 /**

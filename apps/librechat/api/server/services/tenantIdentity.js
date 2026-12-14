@@ -5,7 +5,7 @@
  * `x-vera-identity` so they know whose call it is. Byte for byte what `src/secrets/identity.mjs` signs and
  * verifies (a spec cross-checks the two):
  *
- *   v1.<base64url JSON {uid, email, iat, exp, aud?}>.<base64url HMAC-SHA256(key, "v1." + the claims part)>
+ *   v1.<base64url JSON {uid, email, iat, exp, aud?, voice?}>.<base64url HMAC-SHA256(key, "v1." + the claims part)>
  *
  * The key is `VERA_IDENTITY_KEY` (secrets.env). Without it nothing is signed and the caller must not send the
  * call: a host service refuses an unidentified one anyway. A user id is only ever taken
@@ -21,6 +21,10 @@ const UID = /^[A-Za-z0-9._:-]{1,64}$/;
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}$/;
 /** The placeholder a rendered MCP header carries for the head to fill per request: `{{VERA_IDENTITY:<aud>}}`. */
 const IDENTITY_PLACEHOLDER = /\{\{VERA_IDENTITY:([a-z][a-z-]{0,31})\}\}/g;
+
+const VOICE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+/** The audiences whose calls are scoped to a voice: the signed identity names the voice the conversation runs on (the workspace service). */
+const VOICE_AUDIENCES = new Set(['workspace']);
 
 const b64 = (value) => Buffer.from(value).toString('base64url');
 
@@ -40,14 +44,17 @@ function personOf(user) {
  * The signed value for `user`, for the service named `aud`; null when there is no key or the session has no usable
  * id and email.
  * @param {{ id?: string, _id?: unknown, email?: string } | null | undefined} user
- * @param {{ aud?: string, now?: number, ttlSec?: number, key?: string | null }} [opts] `now` in milliseconds
+ * @param {{ aud?: string, voice?: string, now?: number, ttlSec?: number, key?: string | null }} [opts] `now` in milliseconds; `voice`: the voice the call goes through, signed as the `voice` claim (a malformed one signs nothing)
  */
 function signIdentity(
   user,
-  { aud, now = Date.now(), ttlSec = DEFAULT_TTL_SEC, key = identityKey() } = {},
+  { aud, voice, now = Date.now(), ttlSec = DEFAULT_TTL_SEC, key = identityKey() } = {},
 ) {
   const person = personOf(user);
   if (!person || !key || ttlSec < 1 || ttlSec > MAX_TTL_SEC) {
+    return null;
+  }
+  if (voice !== undefined && (typeof voice !== 'string' || !VOICE.test(voice))) {
     return null;
   }
   const iat = Math.floor(now / 1000);
@@ -57,6 +64,7 @@ function signIdentity(
     iat,
     exp: iat + ttlSec,
     ...(aud ? { aud: String(aud) } : {}),
+    ...(voice ? { voice } : {}),
   };
   const body = `${VERSION}.${b64(JSON.stringify(claims))}`;
   return `${body}.${b64(createHmac('sha256', key).update(body).digest())}`;
@@ -68,12 +76,30 @@ function identityHeaders(user, opts = {}) {
   return value ? { [IDENTITY_HEADER]: value } : {};
 }
 
-/** Replaces every `{{VERA_IDENTITY:<aud>}}` in `text` with `user`'s value for that audience; unsignable leaves it out (empty). */
+/** The voice an agent of the head is (`TENANT_VOICE_AGENTS`, the map the render writes), or undefined for an agent that is no voice. */
+function voiceOfAgent(agentId, env = process.env) {
+  if (typeof agentId !== 'string' || agentId === '') {
+    return undefined;
+  }
+  try {
+    const voice = JSON.parse(env.TENANT_VOICE_AGENTS || '{}')[agentId];
+    return typeof voice === 'string' && VOICE.test(voice) ? voice : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Replaces every `{{VERA_IDENTITY:<aud>}}` in `text` with `user`'s value for that audience; unsignable leaves it out (empty).
+ * For an audience scoped to a voice the value carries the voice of `agentId` (the agent whose tool makes the call, set by the
+ * head, never read from a tool argument); an agent that is no voice gets none, and the service refuses the call.
+ */
 function fillIdentity(text, user, opts = {}) {
-  return String(text).replace(
-    IDENTITY_PLACEHOLDER,
-    (_m, aud) => signIdentity(user, { ...opts, aud }) ?? '',
-  );
+  const { agentId, ...rest } = opts;
+  return String(text).replace(IDENTITY_PLACEHOLDER, (_m, aud) => {
+    const voice = VOICE_AUDIENCES.has(aud) ? voiceOfAgent(agentId) : undefined;
+    return signIdentity(user, { ...rest, aud, ...(voice ? { voice } : {}) }) ?? '';
+  });
 }
 
 module.exports = {
@@ -82,5 +108,6 @@ module.exports = {
   signIdentity,
   identityHeaders,
   fillIdentity,
+  voiceOfAgent,
   personOf,
 };

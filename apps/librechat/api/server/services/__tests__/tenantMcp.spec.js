@@ -168,6 +168,27 @@ describe('per-person MCP placeholders (the api half)', () => {
     }
   });
 
+  it('signs the voice of the agent that makes the call into the workspace identity only', () => {
+    env({ VERA_IDENTITY_KEY: KEY, TENANT_VOICE_AGENTS: JSON.stringify({ agent_a: 'chat' }) });
+    try {
+      const claims = (value) =>
+        JSON.parse(Buffer.from(value.split('.')[1], 'base64url').toString());
+      const header = '{{VERA_IDENTITY:workspace}}';
+      const own = resolveTenantPlaceholders(header, ADA, { agentId: 'agent_a' });
+      expect(claims(own)).toMatchObject({ aud: 'workspace', voice: 'chat' });
+      expect(verifyWithCore(own, 'workspace').identity).toMatchObject({ voice: 'chat' });
+      expect(
+        claims(resolveTenantPlaceholders(header, ADA, { agentId: 'agent_x' })),
+      ).not.toHaveProperty('voice');
+      expect(claims(resolveTenantPlaceholders(header, ADA))).not.toHaveProperty('voice');
+      expect(
+        claims(resolveTenantPlaceholders('{{VERA_IDENTITY:pages}}', ADA, { agentId: 'agent_a' })),
+      ).not.toHaveProperty('voice');
+    } finally {
+      env({ VERA_IDENTITY_KEY: undefined, TENANT_VOICE_AGENTS: undefined });
+    }
+  });
+
   it('registers the resolver', () => {
     registerTenantPlaceholders();
     expect(mockSetResolver).toHaveBeenCalledWith(resolveTenantPlaceholders);

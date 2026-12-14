@@ -11,6 +11,7 @@ import { renderLibrechat } from "./render-librechat.mjs";
 import { agentToolKey } from "../shared/tool-cost.mjs";
 import { createTools } from "../services/watch/tools.mjs";
 import { createTools as createPagesTools } from "../services/pages/tools.mjs";
+import { createTools as createWorkspaceTools } from "../services/workspace/tools.mjs";
 import { createTools as createArtifactsTools } from "../services/artifacts/tools.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -116,6 +117,22 @@ test("a pages server's writeTools match the approval keys of page_create, page_e
   const gated = advertised.filter((name) => ask.includes(agentToolKey("pages", name)));
   assert.deepEqual(gated.sort(), ["page_create", "page_delete", "page_edit", "page_restore"]);
   assert.deepEqual(advertised.filter((n) => !gated.includes(n)).sort(), ["page_history", "page_list", "page_read"]);
+});
+
+// Only workspace_delete asks, and the rendered header carries the identity for the audience `workspace` (the head adds the voice per call).
+test("a workspace server's writeTools match the approval key of workspace_delete only, and its header is the identity placeholder of the workspace audience", () => {
+  const tenant = fixtureTenant();
+  const watch = tenant.servers.find((s) => s.name === "watch");
+  tenant.features.workspace = true;
+  tenant.servers.push({ ...watch, name: "workspace", transport: { kind: "streamable-http", url: "http://127.0.0.1:8330/mcp" }, auth: { ...watch.auth, ref: "WORKSPACE_API_KEY" }, healthcheck: { tool: "workspace_list", args: {} }, writeTools: ["delete"] });
+  const rendered = parseYaml(renderLibrechat(tenant));
+  assert.equal(rendered.mcpServers.workspace.url, "http://127.0.0.1:8330/mcp");
+  assert.equal(rendered.mcpServers.workspace.headers["x-vera-identity"], "{{VERA_IDENTITY:workspace}}");
+  const { ask } = rendered.endpoints.agents.toolApproval;
+  const advertised = createWorkspaceTools({ workspace: {} }).definitions.map((t) => t.name);
+  const gated = advertised.filter((name) => ask.includes(agentToolKey("workspace", name)));
+  assert.deepEqual(gated, ["workspace_delete"]);
+  assert.equal(advertised.length, 8);
 });
 
 // Only close_artifact (it deletes) asks. The tool names are `*_artifact(s)`, none starting with `artifacts_`,

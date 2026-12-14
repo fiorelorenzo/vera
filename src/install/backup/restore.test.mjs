@@ -7,7 +7,7 @@ import { createReadStream, createWriteStream } from "node:fs";
 import { createDocker } from "./docker.mjs";
 import { ArchiveError, createArchiveWriter } from "./format.mjs";
 import { buildManifest } from "./manifest.mjs";
-import { RestoreError, freshReasons, restoreBackup, verifyArchive } from "./restore.mjs";
+import { RestoreError, freshReasons, restoreBackup, treeTarget, verifyArchive } from "./restore.mjs";
 import { treeSource } from "./sources.mjs";
 
 const PASS = { passphrase: "a long enough passphrase" };
@@ -102,6 +102,12 @@ test("an installation that holds only what the installer made is fresh: its two 
   assert.deepEqual(freshReasons({ counts: { conversations: 0, messages: 0, files: 0, users: 2 } }), []);
   assert.deepEqual(freshReasons({ counts: { conversations: 0, messages: 0, files: 0, users: 3 } }), ["3 accounts (the installer makes at most 2)"]);
   assert.deepEqual(freshReasons({ counts: { conversations: 0, messages: 0, files: 0, users: 1 }, artifactEntries: 2, madeProfiles: ["shop"] }), ["2 saved artifacts", "1 browser profile made in Settings (shop)"]);
+});
+
+test("the workspace tree goes back to the workspace folder of the data directory, and a workspace that holds files makes the installation not fresh", () => {
+  assert.deepEqual(treeTarget("workspace", { workspaceDir: "/data/workspace" }), { base: "/data/workspace", secret: false });
+  assert.deepEqual(freshReasons({ counts: { conversations: 0, messages: 0, files: 0, users: 1 }, workspaceEntries: 1 }), ["1 workspace folder"]);
+  assert.deepEqual(freshReasons({ counts: { conversations: 0, messages: 0, files: 0, users: 1 }, workspaceEntries: 0 }), []);
 });
 
 test("a wrong passphrase stops a restore before the machine is looked at, let alone changed", async () => {

@@ -16,6 +16,9 @@
  *                                    (`X-Memory-Tags: by:{{VERA_USER_KEY}}`); left literal when the id is not a safe
  *                                    key, which the memory gate refuses as a tag, so a write is never authored by nobody.
  *
+ * For the `workspace` audience the signed value also carries the `voice` the call goes through, mapped from the agent whose
+ * tool makes it (`TENANT_VOICE_AGENTS`), so the workspace service can keep each voice to its own folder.
+ *
  * The user is the one the caller holds from the verified session, never a tool argument or an MCP `_meta`.
  */
 const { setTenantPlaceholderResolver } = require('@librechat/api');
@@ -28,9 +31,10 @@ const USER_KEY_PLACEHOLDER = '{{VERA_USER_KEY}}';
 /**
  * @param {string} value a config string carrying tenant placeholders
  * @param {{ id?: string, _id?: unknown, email?: string } | undefined} user
+ * @param {{ agentId?: string } | undefined} [context] the agent whose tool makes the call, when there is one
  */
-function resolveTenantPlaceholders(value, user) {
-  let filled = fillIdentity(value, user);
+function resolveTenantPlaceholders(value, user, context) {
+  let filled = fillIdentity(value, user, { agentId: context?.agentId });
   if (filled.includes(USER_KEY_PLACEHOLDER)) {
     const key = userKeyOf(user);
     if (key != null) {

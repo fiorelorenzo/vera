@@ -50,6 +50,7 @@ export function installPorts(tenant) {
   own("skills", tenant.skills?.port ?? base.skills, "the skills service");
   own("watch", named("watch") ?? base.watch, "the watch service");
   own("pages", named("pages") ?? base.pages, "the pages service");
+  own("workspace", named("workspace") ?? base.workspace, "the workspace service");
   own("artifacts", named("artifacts") ?? base.artifacts, "the artifacts service");
   own("browserPanel", base.live, "the live browser reader");
   own("settings", tenant.settings?.port ?? base.settings, "the settings service");

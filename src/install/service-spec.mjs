@@ -55,6 +55,13 @@ export const SERVICES = {
     args: (v) => ["--port", String(v.ports.pages)],
     env: (v, home) => ({ PAGES_TOKEN_FILE: v.pagesTokenFile, VERA_STATE_DIR: `${home}/.local/state/vera/${v.tenant}/pages`, ...TMP(v, home) }),
   },
+  // A file area per person (docs/servers/workspace.md). The directory is the data directory's `workspace` folder, mounted at the path `VERA_WORKSPACE_DIR` names (compose.yml).
+  workspace: {
+    image: "services",
+    script: "src/services/workspace/server.mjs",
+    args: (v) => ["--port", String(v.ports.workspace)],
+    env: (v, home) => ({ WORKSPACE_DIR: v.workspaceDir, WORKSPACE_TOKEN_FILE: v.workspaceTokenFile, ...TMP(v, home) }),
+  },
   artifacts: {
     image: "services",
     script: "src/services/artifacts/server.mjs",
@@ -187,6 +194,7 @@ export const SERVICE_CREDENTIALS = {
   skills: (t) => ["SKILLS_API_KEY", ...(t.skills?.tokenRef ? [t.skills.tokenRef] : []), "MONGO_PASSWORD", ...modelRefs(t), ...providerRefs(t, "skills"), ...planFiles(t, "skills")],
   watch: (t) => ["WATCH_API_KEY", ...inboxRefs(t)],
   pages: () => ["PAGES_API_KEY"],
+  workspace: () => ["WORKSPACE_API_KEY"],
   "routine-notify": (t) => [...inboxRefs(t), "MONGO_PASSWORD"],
   // The operator key (`artifacts-operator.token`, beside the bearer key's file, docs/servers/artifacts.md) is no declared credential, so it is a file by name: the service is given its own
   // copy when the credential root has one (a devbox's, carried by a move; the owner's own tools hold the same value) and starts with the operator key off, logged, when it has none.
