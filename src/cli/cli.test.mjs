@@ -566,16 +566,16 @@ test("checkServer: a header-auth server with no healthcheck is skipped, not sile
   assert.deepEqual(result, { name: "no-hc", status: "skipped", reason: "no healthcheck" });
 });
 
-test("planFeatureChecks: every feature false reports eighteen skipped lines, pure, no docker or network", () => {
+test("planFeatureChecks: every feature false reports nineteen skipped lines, pure, no docker or network", () => {
   const tenant = {
     features: { dispatch: false, escalation: false, browser: false, memory: false, inboxPush: false, budgetGuard: false, meilisearch: false, skills: false, routineNotify: false, watch: false, pages: false, artifacts: false, browserPanel: false },
   };
   const result = planFeatureChecks(tenant);
-  assert.equal(result.length, 18);
+  assert.equal(result.length, 19);
   assert.ok(result.every((r) => r.status === "skipped" && r.reason === "feature disabled"));
   assert.deepEqual(
     result.map((r) => r.name).sort(),
-    ["artifacts", "browser", "browserPanel", "budgetGuard", "dispatch", "escalation", "face", "inboxPush", "meilisearch", "memory", "pages", "quickPrompts", "routineNotify", "selfMonitor", "settings", "skills", "subscriptionProxy", "watch"],
+    ["artifacts", "browser", "browserPanel", "budgetGuard", "dispatch", "escalation", "face", "inboxPush", "meilisearch", "memory", "pages", "quickPrompts", "routineNotify", "selfMonitor", "settings", "skills", "subscriptionProxy", "watch", "workspace"],
   );
 });
 
@@ -584,7 +584,7 @@ test("planFeatureChecks: an enabled feature produces no line", () => {
     features: { dispatch: true, escalation: false, browser: false, memory: false, inboxPush: false, budgetGuard: false, meilisearch: false, skills: false, routineNotify: false, watch: false, pages: false, artifacts: false, browserPanel: false },
   };
   const result = planFeatureChecks(tenant);
-  assert.equal(result.length, 17);
+  assert.equal(result.length, 18);
   assert.ok(!result.some((r) => r.name === "dispatch"));
 });
 
