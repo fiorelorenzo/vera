@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
 import { createAuthorizer } from "../../secrets/identity-service.mjs";
 import { openCdp } from "./cdp-session.mjs";
-import { startFakeChrome } from "../../browsers/fake-cdp.fixture.mjs";
+import { startFakeChrome } from "./fake-cdp.fixture.mjs";
 import { createLiveReader } from "./live-reader.mjs";
 import { createLiveServer } from "./live-server.mjs";
 import { DEFAULT_NEVER_PICTURE_HOSTS, DEFAULT_NEVER_PICTURE_WORDS } from "../../tenant/browser-live.mjs";
