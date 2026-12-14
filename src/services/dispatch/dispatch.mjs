@@ -61,6 +61,7 @@ import { DEFAULTS as RUNNER_DEFAULTS, createLinear } from "../../agents/worker-r
 import { gateBroker } from "../../agents/gate-broker.mjs";
 import { containerKeyEnv, workerRunnerFor } from "../../agents/tenant-runner.mjs";
 import { gitRemoteNote, openPullRequestStep } from "./git-note.mjs";
+import { assertCardFits, cardOf, cardSection, workflowOf } from "./repo-card.mjs";
 import { finishNotice } from "./finish-notice.mjs";
 import { ownsRecord, stampOf } from "../../tenant/scope.mjs";
 import { canUseRepo } from "../../tenant/capabilities.mjs";
@@ -572,6 +573,8 @@ export function listRuns({ consume = false, forHead = false, caller, conversatio
     // this a list of `task-4f2a1c` rows says which runs exist and not one word about what
     // any of them is doing.
     subject: subjectOf(r) ?? null,
+    // The card its pull request names, for a task given one.
+    ...(r.card ? { card: r.card } : {}),
     worktree: r.worktree,
     branch: r.branch,
     state: r.state,
@@ -1005,7 +1008,7 @@ export function retryRun(identifier, { idempotencyKey, caller } = {}) {
   const common = { conversationId: record.conversationId ?? undefined, plan: record.plan === true, caller };
   let started;
   try {
-    if (kind === "task") started = dispatchTask({ repo: record.repoName, task: record.task, reason: record.reason ?? undefined, ...common });
+    if (kind === "task") started = dispatchTask({ repo: record.repoName, task: record.task, card: record.card ?? undefined, reason: record.reason ?? undefined, ...common });
     else if (kind === "research") started = dispatchResearch({ question: record.researchQuestion, context: record.context, reason: record.reason ?? undefined, conversationId: common.conversationId, caller });
     else started = dispatchIssue({ identifier: record.identifier, reason: record.reason ?? undefined, ...common });
   } catch (e) {
@@ -1266,12 +1269,12 @@ export function finishRun(identifier, { state, note } = {}) {
 // Runs the critical section in a subprocess wrapped by the real `flock(1)`, so the OS
 // serializes it across every process on the box that calls dispatchIssue, not just
 // threads or promises within one. `flock` creates the lock file itself if missing.
-function runLocked({ identifier, reason, max, kind, repo, task, question, context, conversationId, plan, caller }) {
+function runLocked({ identifier, reason, max, kind, repo, task, card, question, context, conversationId, plan, caller }) {
   mkdirSync(STATE_DIR, { recursive: true });
   // The machine's state is read here, in this process, before the lock: a refusal never takes a slot.
   assertAgentReady(caller);
   // `caller` rides along for a person (the CLI has none): the reservation stamps the record with it and tells a duplicate that is someone else's from its own.
-  const payload = JSON.stringify({ identifier, reason: reason ?? null, max, kind, repo, task, question, context, conversationId, ...(plan === true ? { plan: true } : {}), ...(caller?.userId ? { caller: { userId: caller.userId ?? null, email: caller.email ?? null, isOwner: caller.isOwner === true } } : {}) });
+  const payload = JSON.stringify({ identifier, reason: reason ?? null, max, kind, repo, task, ...(card ? { card } : {}), question, context, conversationId, ...(plan === true ? { plan: true } : {}), ...(caller?.userId ? { caller: { userId: caller.userId ?? null, email: caller.email ?? null, isOwner: caller.isOwner === true } } : {}) });
   let out;
   try {
     out = execFileSync(
@@ -1289,7 +1292,7 @@ function runLocked({ identifier, reason, max, kind, repo, task, question, contex
 // The critical section itself: cap check, duplicate check, then a state file written
 // before the lock is released. Runs single-threaded because flock holds every other
 // caller out while this executes.
-async function internalReserve({ identifier, reason, max, kind = "issue", repo, task, question, context, conversationId, plan, caller }) {
+async function internalReserve({ identifier, reason, max, kind = "issue", repo, task, card, question, context, conversationId, plan, caller }) {
   const cap = Number(max) || settings().maxLiveRuns || DEFAULT_MAX;
   const runs = allRuns();
 
@@ -1355,7 +1358,7 @@ async function internalReserve({ identifier, reason, max, kind = "issue", repo, 
   if (dryRun) {
     worktree = kind === "research" ? researchScratchOf(identifier) : plannedWorktree("dry-run");
     runId = process.env.DISPATCH_RUN_ID || `dry-${randomUUID()}`;
-    if (kind === "task") meta = { kind, task, repoName: repo ?? null, repoPath: null };
+    if (kind === "task") meta = { kind, task, repoName: repo ?? null, repoPath: null, ...(card ? { card } : {}) };
     if (kind === "research") meta = researchMeta();
   } else if (kind === "research") {
     // No repo to resolve and no worktree to plan: the scratch directory is made when the run materializes.
@@ -1370,11 +1373,12 @@ async function internalReserve({ identifier, reason, max, kind = "issue", repo, 
     const entry = await resolveRepo(repo, caller);
     if (!task || !String(task).trim()) throw new Error("an assignment needs a description of the work: nothing to hand an agent");
     worktree = plannedWorktree(basename(entry.path));
+    assertCardFits(card, workflowOf(entry.path), basename(entry.path));
     // A repository the GitHub App covers is used by a person who may push to it, or not at all; refused here with the Settings service's words, before anything is reserved.
     const { github, githubReadOnly } = await guardGithub(caller, entry.path);
     const reserved = (await runner().reserve({ objective: `Ad-hoc task on ${basename(entry.path)}` }));
     runId = reserved.runId;
-    meta = { kind, task: String(task).trim(), repoName: basename(entry.path), repoPath: entry.path, ...(github ? { github } : {}), ...(githubReadOnly ? { githubReadOnly } : {}) };
+    meta = { kind, task: String(task).trim(), repoName: basename(entry.path), repoPath: entry.path, ...(card ? { card } : {}), ...(github ? { github } : {}), ...(githubReadOnly ? { githubReadOnly } : {}) };
   } else {
     const { issue } = (await runner().fetchIssue({ identifier }));
     if (!issue) throw new Error(`issue ${identifier} not found`);
@@ -1524,6 +1528,7 @@ function buildSpec(identifier, record, branch) {
     .replaceAll("{{COMMIT}}", settings().commitEmail ? `\`git ${settings().commitName ? `-c user.name=${JSON.stringify(settings().commitName)} ` : ""}-c user.email=${settings().commitEmail} commit\`` : "`git commit` with the repository's own git identity")
     .replaceAll("{{GIT_REMOTE}}", gitRemoteNote(process.env, branch))
     .replaceAll("{{OPEN_PR}}", openPullRequestStep({ covered: Boolean(record.github), readOnly: Boolean(record.githubReadOnly), branch }))
+    .replaceAll("{{CARD}}", record.kind === "task" ? cardSection({ card: record.card, workflow: workflowOf(record.worktree && existsSync(record.worktree) ? record.worktree : record.repoPath) }) : "")
     .replaceAll("{{OWNER}}", tenant().owner?.name ?? "the owner")
     .replaceAll("{{PROJECT_UPDATE}}", projectUpdateStep())
     .replaceAll("{{WORKER_ASK}}", join(dirname(fileURLToPath(import.meta.url)), "worker-ask.mjs"))
@@ -1794,11 +1799,12 @@ export function dispatchIssue({ identifier, reason, max, conversationId, plan, c
 // The identifier is synthetic and unique, so it can never collide with a Linear one and the
 // duplicate check keeps meaning what it means. Consent here is the request itself: nobody
 // spawns one of these without being asked, and the worker's prompt forbids it from merging.
-export function dispatchTask({ repo, task, reason, max, conversationId, plan, caller } = {}) {
+export function dispatchTask({ repo, task, card, reason, max, conversationId, plan, caller } = {}) {
   if (!repo) throw new Error("dispatchTask: repo is required");
   if (!task || !String(task).trim()) throw new Error("dispatchTask: task is required");
+  const cardId = cardOf(card);
   const identifier = `task-${randomUUID().slice(0, 8)}`;
-  const reservation = runLocked({ identifier, reason, max, kind: "task", repo, task, conversationId, plan, caller });
+  const reservation = runLocked({ identifier, reason, max, kind: "task", repo, task, card: cardId, conversationId, plan, caller });
   spawnMaterializer(identifier);
   return {
     identifier: reservation.identifier,

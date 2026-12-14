@@ -38,7 +38,7 @@ never widen it.
    explicitly asks you to merge, or to ship to staging, that is what you do, in the order the
    repo's `AGENTS.md` prescribes (squash PR once CI is green, then the fast-forward promotion
    it names) and no further than the owner named. Absent that sentence, the owner gets the PR first. If the
-   repo takes direct pushes to `main`, push the branch anyway and open the PR.
+   repo takes direct pushes to `main`, push the branch anyway and open the PR.{{CARD}}
 
 ## The channel: you are not working alone
 

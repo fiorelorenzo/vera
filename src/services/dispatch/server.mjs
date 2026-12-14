@@ -7,7 +7,7 @@
 //   dispatch_issue({ identifier, reason }) -> the identifier and branch, within a second.
 //     Never waits for the worker: dispatchIssue() reserves the slot (fast, flock-guarded)
 //     and starts the real worktree/task/terminal creation in a detached child process.
-//   dispatch_repo_task({ repo, task, reason }) -> the same, for work with no Linear issue behind
+//   dispatch_repo_task({ repo, task, card?, reason }) -> the same, for work with no Linear issue behind
 //     it, which is most of what gets asked out loud. The repo has to be one the tenant offers, the
 //     worker opens a PR and stops unless the request tells it to land it, and the cap is shared with dispatch_issue.
 //   dispatch_research({ question, context, reason }) -> the same, for a question that wants several sources read in full: no repo, no
@@ -214,12 +214,13 @@ const TOOLS = [
     // nothing next to `tool_search` and `subagent`. Measured against /api/mcp/tools on
     // 2026-09-12: `dispatch_issue` arrives there as `issue`, this one as `repo_task`.
     name: "dispatch_repo_task",
-    description: "Give an agent an assignment with no Linear issue behind it: a repo this machine offers (`list_repos`), plus a description of the work. Creates the worktree and starts the agent, returns within a second with the identifier and branch, and never waits for the agent to finish. The agent opens a pull request and stops, unless the description tells it to merge or ship to staging; it never touches production. The chat shows a live card for the assignment, so do not repeat its identifier or poll its state: say in one sentence what you assigned; the result comes back to this conversation by itself, and `run_output` reads it later on request.",
+    description: "Give an agent an assignment with no Linear issue behind it: a repo this machine offers (`list_repos`), plus a description of the work. Creates the worktree and starts the agent, returns within a second with the identifier and branch, and never waits for the agent to finish. The agent opens a pull request (naming `card`, when one is given) and stops, unless the description tells it to merge or ship to staging; it never touches production. The chat shows a live card for the assignment, so do not repeat its identifier or poll its state: say in one sentence what you assigned; the result comes back to this conversation by itself, and `run_output` reads it later on request.",
     inputSchema: {
       type: "object",
       properties: {
         repo: { type: "string", description: "Repo name as `list_repos` shows it, e.g. acme-automation, or its absolute path" },
         task: { type: "string", description: "What the agent has to do, in enough detail to act on without asking: the symptom, where it appears, what 'done' means" },
+        card: { type: "string", description: "Optional Linear issue identifier the pull request names, e.g. LOR-1165. The agent is told the repository's pull request rules and ends the body with `Linear: <id>.`, so the repository's own lint passes. Give it when the repository's pull requests name a card; leave it out otherwise" },
         reason: { type: "string", description: "Why this assignment is being given now" },
         plan: { type: "boolean", description: "True to have the agent plan first: it works in a read-only plan mode and the person approves or refines its plan in the task panel before it changes anything" },
       },
@@ -381,7 +382,7 @@ async function callTool(name, args, conversationId = null, caller) {
     if (!args?.repo) return { isError: true, text: "repo is required" };
     if (!args?.task) return { isError: true, text: "task is required" };
     try {
-      const result = dispatchTask({ repo: args.repo, task: args.task, reason: args?.reason, conversationId, plan: args?.plan === true, caller });
+      const result = dispatchTask({ repo: args.repo, task: args.task, card: args?.card, reason: args?.reason, conversationId, plan: args?.plan === true, caller });
       return { isError: false, text: JSON.stringify(result), structuredContent: startCard(result.identifier) ?? undefined };
     } catch (e) {
       return { isError: true, text: String(e.message || e) };
