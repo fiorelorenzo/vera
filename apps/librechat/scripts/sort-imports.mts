@@ -12,7 +12,7 @@
  * (`~/`, `src/`, `test/`). Workspace packages such as `librechat-data-provider`
  * and `@librechat/*` are treated as package imports, not local.
  *
- * Runs on Node 24+ via native type-stripping (`.mts` keeps ESM semantics under
+ * Runs on Node 26+ via native type-stripping (`.mts` keeps ESM semantics under
  * the CommonJS repo root):
  *
  *   Run:        npm run sort-imports

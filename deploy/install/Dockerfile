@@ -14,7 +14,7 @@
 #
 # What is pinned, and why each pin is the kind it is:
 #   - the base image by digest (the index digest deploy/browser-container/Dockerfile pins too, node 24
-#     as .nvmrc), so a moved `node:24-trixie-slim` tag changes nothing here;
+#     as .nvmrc), so a moved `node:26-trixie-slim` tag changes nothing here;
 #   - every npm dependency by pnpm-lock.yaml: `pnpm install --frozen-lockfile` fails on any drift, and
 #     pnpm 9.15.9 itself (package.json `packageManager`) is fetched once and checked against the
 #     registry's sha512 of that tarball before it runs;
@@ -31,7 +31,7 @@
 # /tmp, `--cap-drop ALL`, `--security-opt no-new-privileges` and HOME pointed at a bind mount.
 # No ENTRYPOINT: compose sets `command` per service.
 
-ARG NODE_IMAGE=node:24-trixie-slim@sha256:7f486cabe892bff8fef04c0f7da8dba84a560be3e4e2740b7a86afc57ebec315
+ARG NODE_IMAGE=node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
 
 FROM ${NODE_IMAGE} AS base
 

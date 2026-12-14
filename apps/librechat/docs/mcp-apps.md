@@ -284,7 +284,7 @@ scenario independently verify the complete restrictive default. The same scenari
 ordinary legacy `text/html` resource with the installed `@mcp-ui/client`, verifies its resize
 message, and follows a benign tool action through the normal chat/tool flow.
 
-Use Node 24 with the exact lockfile installed and Playwright Chromium available. From the repository
+Use Node 26 with the exact lockfile installed and Playwright Chromium available. From the repository
 root, run the profile with one command:
 
 ```bash

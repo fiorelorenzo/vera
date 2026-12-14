@@ -4,13 +4,13 @@
 #   docker build -t vera-sandbox deploy/sandbox                      # the base image
 #   docker build --target chrome -t vera-sandbox-chrome deploy/sandbox   # the same with headless Chrome, which an administrator turns on (`sandbox.chrome`)
 #
-# Contents: Python 3 with uv and pandas, numpy, requests and openpyxl; Node 24 with npm and pnpm; a compiler toolchain, git, curl, jq, sqlite3, pandoc, ffmpeg,
+# Contents: Python 3 with uv and pandas, numpy, requests and openpyxl; Node 26 with npm and pnpm; a compiler toolchain, git, curl, jq, sqlite3, pandoc, ffmpeg,
 # poppler-utils and fonts. The pip, uv and npm caches follow HOME (`sandbox-entry`), which a run mounts from the person's own home.
 #
 # What is pinned: the base image by digest (the same line `deploy/install/Dockerfile` carries, one pin entry in `deploy/pins/manifest.json`), pnpm and Chrome by exact
 # version, Chrome also by the sha256 of its archive, the Python libraries by version (`requirements.txt`, which holds uv too). The Debian packages float with the base image's own repository.
 # Nothing in the image holds a secret.
-ARG NODE_IMAGE=node:24-trixie-slim@sha256:7f486cabe892bff8fef04c0f7da8dba84a560be3e4e2740b7a86afc57ebec315
+ARG NODE_IMAGE=node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
 
 FROM ${NODE_IMAGE} AS base
 ARG PNPM_VERSION=9.15.9

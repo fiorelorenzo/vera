@@ -4,7 +4,7 @@
 #   docker build -t vera-browser:158.0.8127.36-mcp1.10.1 deploy/browser-container
 #
 # What is pinned, and why each pin is the kind it is:
-#   - the base image by digest, so a moved `node:24-bookworm-slim` tag changes nothing here;
+#   - the base image by digest, so a moved `node:26-bookworm-slim` tag changes nothing here;
 #   - Chrome by exact version AND sha256 of the archive. Google's apt repository serves only
 #     the newest stable, so an apt pin stops existing within weeks; Chrome for Testing keeps
 #     every version at a fixed URL, and the digest makes "exactly these bytes" checkable
@@ -26,7 +26,7 @@
 #
 # Nothing in the image holds a secret: the per-instance bearer arrives as an environment
 # variable at `docker run` (src/browsers/docker.mjs).
-FROM node:24-bookworm-slim@sha256:0e0ff40c39bc087845bfb27465a0df4ea419520094bc35842ff83dd8cbe6f9b6
+FROM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f
 
 ARG CHROME_VERSION=158.0.8127.36
 ARG CHROME_SHA256=dba9cc838e1ce269c33ea68170881127bd15d078fc3ca5891c90802819a4d7c7
