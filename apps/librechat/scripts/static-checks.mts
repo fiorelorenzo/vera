@@ -19,7 +19,7 @@
  * working tree, the same as running them by hand — reading the index instead
  * would mean materializing a second checkout with its own installs and builds.
  *
- * Runs on Node 24+ via native type-stripping (`.mts` keeps ESM semantics under
+ * Runs on Node 26+ via native type-stripping (`.mts` keeps ESM semantics under
  * the CommonJS repo root):
  *
  *   Staged diff (what the pre-commit hook runs):

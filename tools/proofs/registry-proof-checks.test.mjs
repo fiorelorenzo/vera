@@ -18,7 +18,7 @@ test("a registry prefix loses its scheme and trailing slashes, and an empty one 
 
 test("a host with any image in it is not empty", () => {
   assert.deepEqual(imagesFound("\n"), []);
-  assert.deepEqual(imagesFound("vera-services:latest\n\nnode:24\n"), ["vera-services:latest", "node:24"]);
+  assert.deepEqual(imagesFound("vera-services:latest\n\nnode:26\n"), ["vera-services:latest", "node:26"]);
 });
 
 test("an image of the release that the engine did not get from the registry is named", () => {
