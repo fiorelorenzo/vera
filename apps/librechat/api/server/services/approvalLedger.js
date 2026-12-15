@@ -267,6 +267,55 @@ async function recordApprovalOutcome({ userId, conversationId, toolCallId, outco
 }
 
 /**
+ * The calls the viewer's own runs are paused on right now, nobody has answered yet: one entry per paused call of every live pending
+ * tool approval, read from the job store, the one place that holds a pause until it is answered (the ledger itself only learns of a call
+ * when it is decided). A run a person stopped, an answered pause and one past its expiry are not listed by the store as active, so nothing
+ * here can go stale and nothing has to be cleaned up. A subagent's call waits on its parent's job, so it is here like any other.
+ *
+ * @param {object} params
+ * @param {string} params.viewerId
+ * @param {string} [params.tenantId]
+ * @returns {Promise<Array<{ conversationId: string, actionId: string, toolCallId: string, name: string, agentId?: string, since: Date }>>}
+ */
+async function listWaitingCalls({ viewerId, tenantId }) {
+  try {
+    /** Required here for the same reason as the models above: the write paths load with every MCP call. */
+    const { GenerationJobManager } = require('@librechat/api');
+    const streamIds = await GenerationJobManager.getActiveJobIdsForUser(viewerId, tenantId);
+    const jobs = await Promise.all(
+      streamIds.map((streamId) => GenerationJobManager.getJob(streamId)),
+    );
+    const waiting = [];
+    for (const [index, job] of jobs.entries()) {
+      const pendingAction = job?.metadata?.pendingAction;
+      if (
+        job?.status !== 'requires_action' ||
+        job.metadata?.userId !== viewerId ||
+        pendingAction?.payload?.type !== 'tool_approval'
+      ) {
+        continue;
+      }
+      for (const request of pendingAction.payload.action_requests) {
+        waiting.push({
+          conversationId: pendingAction.conversationId ?? streamIds[index],
+          actionId: pendingAction.actionId,
+          toolCallId: request.tool_call_id,
+          name: request.name,
+          agentId: job.metadata.agent_id,
+          since: new Date(pendingAction.createdAt),
+        });
+      }
+    }
+    return waiting;
+  } catch (error) {
+    logger.warn(
+      `[ApprovalLedger] Could not read the calls waiting for an answer: ${error.message}`,
+    );
+    return [];
+  }
+}
+
+/**
  * One page of the ledger for the approval ledger page (docs/head/approval-ledger.md, "The approval ledger page").
  *
  * A person sees their own decisions; `canReadAll` (the audit log capability, checked by the
@@ -278,28 +327,63 @@ async function recordApprovalOutcome({ userId, conversationId, toolCallId, outco
  * manager reading someone else's decision cannot open that person's chat, so no link and no title
  * is sent for it.
  *
+ * The viewer's own paused calls (`listWaitingCalls`) are `pending` rows too, with no decision: they
+ * count under `pending` and `all` on every page and are listed at the head of the first page when
+ * the filter is none or `pending`, since a person has to act on them. They answer the same search.
+ *
  * @param {object} params
  * @param {string} params.viewerId
+ * @param {string} [params.tenantId]
  * @param {boolean} params.canReadAll
  * @param {string} [params.state]
  * @param {string} [params.q]
  * @param {string} [params.cursor]
  * @param {number} [params.limit]
  */
-async function listApprovalLedger({ viewerId, canReadAll, state, q, cursor, limit }) {
+async function listApprovalLedger({ viewerId, tenantId, canReadAll, state, q, cursor, limit }) {
   /** Required here, not at the top: the write paths above load with every MCP call, and a suite
    * that mocks `@librechat/data-schemas` must not have to build the models to import them. */
   const { User, Agent, Conversation } = require('~/db/models');
-  const page = await db.listApprovalLedger({
-    ...(canReadAll ? {} : { user: viewerId }),
-    state,
-    q,
-    cursor,
-    limit,
+  const [page, waitingCalls] = await Promise.all([
+    db.listApprovalLedger({
+      ...(canReadAll ? {} : { user: viewerId }),
+      state,
+      q,
+      cursor,
+      limit,
+    }),
+    listWaitingCalls({ viewerId, tenantId }),
+  ]);
+  const search = typeof q === 'string' ? q.trim().slice(0, 100).toLowerCase() : '';
+  const waiting = waitingCalls.filter((call) => {
+    const { tool, server } = splitToolName(call.name);
+    return (
+      search === '' ||
+      [call.name, tool, server].some((part) => part?.toLowerCase().includes(search))
+    );
   });
+  const counts = {
+    ...page.counts,
+    pending: page.counts.pending + waiting.length,
+    all: page.counts.all + waiting.length,
+  };
+  /** The first page of the unfiltered or the pending view: later pages are older decisions. */
+  const listedWaiting = cursor == null && (state == null || state === 'pending') ? waiting : [];
+
   const viewer = String(viewerId);
-  const userIds = [...new Set(page.rows.map((row) => String(row.user)))];
-  const agentIds = [...new Set(page.rows.map((row) => row.agentId).filter(Boolean))];
+  const userIds = [
+    ...new Set([
+      ...page.rows.map((row) => String(row.user)),
+      ...(listedWaiting.length > 0 ? [viewer] : []),
+    ]),
+  ];
+  const agentIds = [
+    ...new Set(
+      [...page.rows.map((row) => row.agentId), ...listedWaiting.map((call) => call.agentId)].filter(
+        Boolean,
+      ),
+    ),
+  ];
   const ownConversationIds = [
     ...new Set(
       page.rows.filter((row) => String(row.user) === viewer).map((row) => row.conversationId),
@@ -328,28 +412,51 @@ async function listApprovalLedger({ viewerId, canReadAll, state, q, cursor, limi
   const voiceName = new Map(agents.map((agent) => [agent.id, agent.name || null]));
   const openable = new Set(conversations.map((conversation) => conversation.conversationId));
 
+  /** The paused calls come first, the one that has waited longest at the top: it is the one to answer first. */
+  const waitingRows = [...listedWaiting]
+    .sort((a, b) => a.since - b.since)
+    .map((call) => {
+      const named = splitToolName(call.name);
+      return {
+        id: `waiting:${call.actionId}:${call.toolCallId}`,
+        decidedAt: call.since.toISOString(),
+        tool: named.tool,
+        server: named.server ?? null,
+        decision: null,
+        state: 'pending',
+        outcome: null,
+        withheld: null,
+        reason: null,
+        waiting: true,
+        who: { name: userName.get(viewer) ?? null, own: true },
+        voice: (call.agentId && voiceName.get(call.agentId)) || null,
+        conversation: { id: call.conversationId, exists: true },
+      };
+    });
+  const decidedRows = page.rows.map((row) => {
+    const own = String(row.user) === viewer;
+    return {
+      id: String(row._id),
+      decidedAt: row.decidedAt.toISOString(),
+      tool: row.tool,
+      server: row.server ?? null,
+      decision: row.decision,
+      state: row.state,
+      outcome: row.outcome ?? null,
+      withheld: row.withheld ?? null,
+      reason: row.reason ?? null,
+      who: { name: userName.get(String(row.user)) ?? null, own },
+      voice: (row.agentId && voiceName.get(row.agentId)) || null,
+      conversation: own
+        ? { id: row.conversationId, exists: openable.has(row.conversationId) }
+        : null,
+    };
+  });
+
   return {
     scope: canReadAll ? 'all' : 'own',
-    rows: page.rows.map((row) => {
-      const own = String(row.user) === viewer;
-      return {
-        id: String(row._id),
-        decidedAt: row.decidedAt.toISOString(),
-        tool: row.tool,
-        server: row.server ?? null,
-        decision: row.decision,
-        state: row.state,
-        outcome: row.outcome ?? null,
-        withheld: row.withheld ?? null,
-        reason: row.reason ?? null,
-        who: { name: userName.get(String(row.user)) ?? null, own },
-        voice: (row.agentId && voiceName.get(row.agentId)) || null,
-        conversation: own
-          ? { id: row.conversationId, exists: openable.has(row.conversationId) }
-          : null,
-      };
-    }),
-    counts: page.counts,
+    rows: [...waitingRows, ...decidedRows],
+    counts,
     nextCursor: page.nextCursor,
     startedAt: page.startedAt ? page.startedAt.toISOString() : null,
   };

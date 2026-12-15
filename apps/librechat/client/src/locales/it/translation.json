@@ -3597,6 +3597,7 @@
   "com_ledger_summary_replay": "Azione non ripetuta: era già stata eseguita",
   "com_ledger_summary_refused": "Azione non ripetuta: l'esito precedente era sconosciuto",
   "com_ledger_summary_pending": "Approvata, esito non ancora registrato",
+  "com_ledger_summary_waiting": "Aspetta la tua risposta nella conversazione",
   "com_ledger_summary_no_outcome": "Approvata, per questo tipo di strumento l'esito non si registra",
   "com_ledger_summary_rejected": "Azione non eseguita: rifiutata",
   "com_ledger_summary_answered": "Azione non eseguita: è stata data una risposta al suo posto",

@@ -92,6 +92,16 @@ Without a page, "who approved this and when" means opening the conversation.
   `unknown` ("Esito sconosciuto: l'azione potrebbe essere partita"), in the filter, the counts and the row alike
   (`LEDGER_PENDING_MAX_AGE_MS`, `approvalLedgerState`/`approvalLedgerOutcome`). The stored row is never rewritten by
   this, and an outcome that does arrive late still settles it and is shown.
+- **Calls waiting for an answer.** A call nobody has decided has no row, so a run waiting on a person was invisible here (a carousel run
+  of a client voice waited 50 minutes with 0 pending). `listApprovalLedger` therefore also reads the viewer's own paused runs from the
+  job store (`listWaitingCalls`: `getActiveJobIdsForUser`, then each job that is `requires_action` with a tool approval, one entry per
+  paused call; a subagent's call waits on its parent's job, so it is counted like any other) and returns them as `pending` rows with
+  `decision: null` and `waiting: true`, `decidedAt` being when the call began to wait, the summary "Aspetta la tua risposta nella
+  conversazione", and the conversation link of the run. They count under `pending` and `all` on every page and under the search, are listed
+  first (the oldest wait first) on the first page of the unfiltered and the `pending` views only, and are the viewer's own even for a
+  reader of everyone's decisions, since a pause is answered by the person it was asked of. Nothing is stored: a run that was stopped, a
+  pause that was answered or one past its expiry is no longer listed by the store, so the count cannot go stale. An unreadable store
+  leaves the page without them (a warning is logged), never without the decisions. The paused run's own arguments are not read.
 - **Layout.** From 760px a gridded table (Quando, Strumento, Riepilogo, Decisione, Chi, rows near 68px, a stronger
   rule under the header, date and time right-aligned in tabular numerals), below it one card per decision; a
   search, one chip per state with its count, the note that the ledger starts on the first recorded day, and
@@ -101,7 +111,9 @@ Without a page, "who approved this and when" means opening the conversation.
 - **Tests** (fork, all new): `approvalDecision.spec.ts` (listing over mongodb-memory-server: states, filter and
   row agree, counts, own rows, text search not a pattern, paging through equal times, forged cursors, the day the
   ledger starts, another tenant never listed), `routes/__tests__/approvals.spec.js` (capabilities, bad queries
-  answered with a code), `approvalLedger.spec.js` (names, conversation only on own rows, no argument text) and
+  answered with a code, the viewer's tenant passed on), `approvalLedger.spec.js` (names, conversation only on own rows, no argument text,
+  and the calls waiting for an answer: counted, listed first on the first page only, searched, never another person's, a failing job
+  store), `subagentApprovalReload.e2e.spec.js` (a real subagent paused on a gated call counted as pending, then settled by its answer) and
   `ApprovalLedger/__tests__` (both languages, no key name on the page, states, links, empty, error, filtered).
 - **A merge of upstream must keep** the mount lines in `api/server/index.js` and `routes/index.js`, the `approvals` route in
   `client/src/routes/index.tsx` and the menu item in `AccountSettings.tsx`: a dropped one shows as a page that

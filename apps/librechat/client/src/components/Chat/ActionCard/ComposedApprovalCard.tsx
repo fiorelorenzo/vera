@@ -20,6 +20,7 @@ import { ChatContext } from '~/Providers/ChatContext';
 import { resolveConnector, useMCPConnectors } from '~/hooks/MCP';
 import { useLocalize } from '~/hooks';
 import ActionCard from './ActionCard';
+import { useDrawnCardClaim } from './drawnCards';
 import { cardState, decisionForButton } from './model';
 import type { SubmitStatus } from './model';
 
@@ -44,6 +45,8 @@ export default function ComposedApprovalCard({
   const conversationId =
     useContext(ChatContext)?.conversation?.conversationId ?? Constants.NEW_CONVO;
   const pendingAction = useAtomValue(pendingApprovalActionFamily(conversationId));
+  /** The composer points to this card only while it is mounted: a card nobody can see must not hold the question. */
+  useDrawnCardClaim(conversationId, card.id);
   const connectors = useMCPConnectors();
   const { setDecision, getStatus, registerToolCall, unregisterToolCall, isReady } =
     useApprovalContext();
