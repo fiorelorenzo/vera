@@ -1,5 +1,5 @@
-// A browser mount hands its own profile's screen over. A real shim process in front of a fake browser server, talking to a fake dispatch
-// service. What is asserted is what leaves the process: which tools the model is offered, and which request the dispatch service receives.
+// A browser mount hands its own profile's screen over. A real shim process in front of a fake browser server, talking to a fake escalation
+// service. What is asserted is what leaves the process: which tools the model is offered, and which request the escalation service receives.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -11,7 +11,7 @@ import { onLines } from "./lines.mjs";
 
 const SHIM = join(dirname(fileURLToPath(import.meta.url)), "mcp-shim.mjs");
 const KEY = `identity-${"k".repeat(40)}`;
-const BEARER = `dispatch-${"d".repeat(40)}`;
+const BEARER = `gate-${"d".repeat(40)}`;
 const CONVERSATION = "0c8a6a3e-2f1d-4b7a-9d55-3f6f2c1a7e10";
 
 // The browser server: lists one tool and answers every call with the name it was asked for.
@@ -22,7 +22,7 @@ process.stdin.on("data", (d) => { for (const l of String(d).split("\\n")) { if (
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }) + "\\n"); } });
 `;
 
-/** The dispatch service's handoff surface, as far as a client can see it: every request is recorded; the tool answers with what it was called with. */
+/** The escalation service's handoff surface, as far as a client can see it: every request is recorded; the tool answers with what it was called with. */
 async function fakeDispatch() {
   const requests = [];
   const known = new Set();
@@ -61,7 +61,7 @@ async function withShim(t, { flags = [], env = {} }, fn) {
       BROWSER_CONTROL_TIMEOUT_MS: "300",
       BROWSER_INITIATOR: "person",
       BROWSER_HANDOFF_URL: `http://127.0.0.1:${dispatch.port}/handoff/studio`,
-      BROWSER_HANDOFF_KEY: BEARER,
+      BROWSER_GATE_KEY: BEARER,
       VERA_IDENTITY_KEY: KEY,
       BROWSER_USER_ID: "u-1",
       BROWSER_USER_EMAIL: "sam@example.com",
@@ -106,11 +106,11 @@ test("the handoff tools are offered with --handoff-tools and by nothing else", a
     assert.ok(!names(await ask(2, "tools/list", {})).some((name) => name.endsWith("_handoff")), "the other two switches do not offer them");
     const called = await ask(3, "tools/call", { name: "request_handoff", arguments: { reason: "log in" } });
     assert.equal(textOf(called), "browser:request_handoff", "without the flag the name is the browser server's to answer");
-    assert.equal(dispatch.requests.length, 0, "and the dispatch service is never asked");
+    assert.equal(dispatch.requests.length, 0, "and the escalation service is never asked");
   });
 });
 
-test("request_handoff and end_handoff ask the dispatch service for the mount's own profile and nothing else", async (t) => {
+test("request_handoff and end_handoff ask the escalation service for the mount's own profile and nothing else", async (t) => {
   await withShim(t, { flags: ["--handoff-tools"] }, async ({ ask, dispatch }) => {
     const granted = await ask(2, "tools/call", {
       name: "request_handoff",
@@ -133,8 +133,8 @@ test("request_handoff and end_handoff ask the dispatch service for the mount's o
     assert.equal(calls[0].msg.params._meta["librechat/toolCallId"], undefined);
     for (const { headers } of dispatch.requests) {
       assert.equal(headers.authorization, `Bearer ${BEARER}`);
-      const who = verifyIdentity(headers["x-vera-identity"], KEY, { aud: "dispatch" });
-      assert.deepEqual([who.ok, who.identity?.userId, who.identity?.email], [true, "u-1", "sam@example.com"], "the person the head started this process for, signed for the dispatch service");
+      const who = verifyIdentity(headers["x-vera-identity"], KEY, { aud: "escalation" });
+      assert.deepEqual([who.ok, who.identity?.userId, who.identity?.email], [true, "u-1", "sam@example.com"], "the person the head started this process for, signed for the escalation service");
     }
     assert.deepEqual(dispatch.requests.map((r) => r.msg.method), ["initialize", "notifications/initialized", "tools/call", "tools/call"], "one session, reused");
   });
@@ -164,12 +164,12 @@ test("a mount that cannot tell whose chat it is, or where to ask, asks nobody", 
   await refused({ BROWSER_HANDOFF_URL: "" });
 });
 
-test("the browser server the shim spawns never receives the handoff address, bearer, identity key or person", async (t) => {
+test("the browser server the shim spawns never receives the handoff address, identity key or person", async (t) => {
   // With the tools on, and with them off (the variables are the shim's own either way); the rest of the environment is the child's as before.
   for (const flags of [["--handoff-tools"], []]) {
     await withShim(t, { flags, env: { BROWSER_TOKEN: "browser-bearer", BROWSER_GATE_KEY: "gate-key" } }, async ({ ask }) => {
       const seen = JSON.parse(textOf(await ask(2, "tools/call", { name: "dump_env", arguments: {} })));
-      for (const name of ["BROWSER_HANDOFF_URL", "BROWSER_HANDOFF_KEY", "VERA_IDENTITY_KEY", "BROWSER_USER_ID", "BROWSER_USER_EMAIL"]) assert.equal(name in seen, false, `${name} reached the child (flags: ${flags.join(" ") || "none"})`);
+      for (const name of ["BROWSER_HANDOFF_URL", "VERA_IDENTITY_KEY", "BROWSER_USER_ID", "BROWSER_USER_EMAIL"]) assert.equal(name in seen, false, `${name} reached the child (flags: ${flags.join(" ") || "none"})`);
       assert.equal(JSON.stringify(seen).includes(KEY) || JSON.stringify(seen).includes(BEARER), false, "no value either, under any name");
       assert.deepEqual([seen.BROWSER_TOKEN, seen.BROWSER_GATE_KEY, seen.BROWSER_INITIATOR], ["browser-bearer", "gate-key", "person"], "what the child does need is still there");
     });

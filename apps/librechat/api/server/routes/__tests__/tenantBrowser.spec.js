@@ -18,7 +18,7 @@ jest.mock('~/server/middleware', () => ({
 jest.mock('~/server/services/tenantIdentityGuard', () => ({
   requireIdentity: () => (_req, _res, next) => next(),
 }));
-jest.mock('~/server/services/TenantDispatchClient', () => ({
+jest.mock('~/server/services/TenantEscalationClient', () => ({
   requestHandoff: (...args) => mockRequestHandoff(...args),
 }));
 jest.mock('@librechat/data-schemas', () => ({
@@ -418,11 +418,11 @@ describe('tenant browser: the live browser panel routes', () => {
       expect(res.body).toEqual({ granted: false, reason: 'no such profile: nope' });
     });
 
-    it('maps an unreachable dispatch to 502', async () => {
+    it('maps an unreachable escalation service to 502', async () => {
       mockRequestHandoff.mockRejectedValue(new Error('connect ECONNREFUSED'));
       const res = await post({ profile: 'personal' });
       expect(res.status).toBe(502);
-      expect(res.body).toEqual({ granted: false, reason: 'dispatch is unreachable' });
+      expect(res.body).toEqual({ granted: false, reason: 'the escalation service is unreachable' });
       expect(JSON.stringify(res.body)).not.toContain('ECONNREFUSED');
     });
   });

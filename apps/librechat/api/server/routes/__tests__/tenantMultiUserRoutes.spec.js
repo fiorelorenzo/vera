@@ -33,7 +33,6 @@ jest.mock('~/server/services/TenantDispatchClient', () => ({
   answerRun: (...a) => mockAnswerRun(...a),
   runCounts: (...a) => mockRunCounts(...a),
   runEvents: (...a) => mockRunEvents(...a),
-  requestHandoff: (...a) => mockRequestHandoff(...a),
   clearRun: (...a) => mockClearRun(...a),
   clearFinishedRuns: (...a) => mockClearFinishedRuns(...a),
   stopRun: (...a) => mockStopRun(...a),
@@ -44,6 +43,7 @@ jest.mock('~/server/services/TenantDispatchClient', () => ({
 jest.mock('~/server/services/TenantEscalationClient', () => ({
   resolveGate: (...a) => mockResolveGate(...a),
   gateLink: (...a) => mockGateLink(...a),
+  requestHandoff: (...a) => mockRequestHandoff(...a),
 }));
 jest.mock('@librechat/data-schemas', () => ({
   logger: { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() },
@@ -284,7 +284,7 @@ describe('tenant routes', () => {
       expect(seen).toHaveLength(0);
     });
 
-    it("handoff start passes the caller's user to dispatch", async () => {
+    it("handoff start passes the caller's user to the escalation service", async () => {
       mockRequestHandoff.mockResolvedValue({ granted: true, deadline: null });
       await request(app)
         .post('/api/tenant/browser/handoff')

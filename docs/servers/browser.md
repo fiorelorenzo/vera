@@ -1178,8 +1178,8 @@ opens a TCP connection to that profile's debugging port. What does, per harness:
   that bearer on `/mcp`, `/cdp`, `/screen` and the screen's `/websockify` upgrade, Chrome's own port is not published, and a worker of one person runs on a network that cannot
   reach another's published port at all. `deploy/install/browser-isolation-proof.sh` is the Docker-in-Docker proof of exactly that.
 
-**Take control.** The head's `POST /api/tenant/browser/handoff` calls the dispatch server's `/head` tool `head_request_handoff`
-(`src/services/dispatch/head-handoff.mjs`; refused when the flag is off; it answers `{ granted, deadline }`, never an address), which calls `requestHandoff` with the profile name
+**Take control.** The head's `POST /api/tenant/browser/handoff` calls the escalation service's `POST /head/handoff/request` (the head's key, the signed identity for audience `escalation`, `browser.use`;
+`src/services/escalation/head-handoff.mjs`; refused when the flag is off; it answers `{ granted, deadline }`, never an address), which calls `requestHandoff` with the profile name
 the live service reported for that profile (`handoffProfile`, from the harness's `browserProfiles.list()`; absent, the button is off). **A profile that is
 off can be taken**: the head surface starts it first through the adapter's `up` (`ensureUp`, idempotent), and the panel shows "Starting <profile>…" while it
 comes up; a start that fails is the answer, in words, and no handoff is opened. The handoff's gate is created **silent** (`silent: true`, `requestedBy:
@@ -1304,15 +1304,15 @@ caller is the head's machine relay, never a person's machine directly. Both a vo
 
 ### A coding agent on a connected machine asks for a handoff
 
-A coding agent driving a profile through the raw door meets a login wall like any other agent, and has the same way out: `vera browser handoff <profile> "<reason>" [--page <url>] [--timeout-min N]` on the machine, `vera browser handoff --end <profile>` to close it. The command is the client of the head's machine relay (`/api/machines/remote/browser/<profile>/handoff`, `docs/head/machines.md`, "Machines: pairing and the relay"), which asks dispatch's profile-scoped surface `/handoff/<profile>` (`request_handoff`, `end_handoff`) as the machine's person, so the handoff is the one every other asker opens:
+A coding agent driving a profile through the raw door meets a login wall like any other agent, and has the same way out: `vera browser handoff <profile> "<reason>" [--page <url>] [--timeout-min N]` on the machine, `vera browser handoff --end <profile>` to close it. The command is the client of the head's machine relay (`/api/machines/remote/browser/<profile>/handoff`, `docs/head/machines.md`, "Machines: pairing and the relay"), which asks the escalation service (`POST /head/handoff/machine`, the same code as its profile-scoped surface `/handoff/<profile>`: `request_handoff`, `end_handoff`) as the machine's person, so the handoff is the one every other asker opens:
 
-- **Whose gate.** The relay signs the person's identity for audience `dispatch` and sends the dispatch bearer; dispatch creates the gate with that user id and it is not silent (only a handoff the person took from the panel is), so it is pushed to their devices and opens `/c/new?browser=<profile>&control=1`, there being no conversation.
-- **Who asked.** `x-vera-machine` names the machine, and only the `/handoff/<profile>` surface reads it (`src/services/dispatch/machine-handoff.mjs`; a value that is not a machine id is a 400). The record is `requestedBy: "machine:<id>"`: the chat's `end_handoff` cannot close it and a machine's `end_handoff` closes only what that machine opened. The screen route reports it as `heldBy: "machine"`, the owner's "I am done" answers its gate like an agent's, and the chat line when it ends says the agent resumes by itself. `timeoutMin` is the window of the handoff (default 20 minutes, up to 60), because the agent waits for it.
+- **Whose gate.** The relay signs the person's identity for audience `escalation` and sends the head's key; the escalation service creates the gate with that user id and it is not silent (only a handoff the person took from the panel is), so it is pushed to their devices and opens `/c/new?browser=<profile>&control=1`, there being no conversation.
+- **Who asked.** `x-vera-machine` names the machine, and only the `/handoff/<profile>` surface reads it (`src/services/escalation/machine-handoff.mjs`; a value that is not a machine id is a 400). The record is `requestedBy: "machine:<id>"`: the chat's `end_handoff` cannot close it and a machine's `end_handoff` closes only what that machine opened. The screen route reports it as `heldBy: "machine"`, the owner's "I am done" answers its gate like an agent's, and the chat line when it ends says the agent resumes by itself. `timeoutMin` is the window of the handoff (default 20 minutes, up to 60), because the agent waits for it.
 - **Taking it.** The person takes the screen from the push, from its link, or from the panel's "Take control" on that profile, which stays on while a handoff is open. Their take-control is attached to the agent's handoff: no second record, browser handoff or gate is made, and "I'm done" in the screen answers the agent's gate, which ends its wait (exit 0, the same as when the handoff is answered anywhere else).
 - **One at a time.** The box's one handoff slot is shared with Vera and workers. A refusal comes back in the service's words and the command prints it and exits 2; it does not retry.
 - **How it waits.** The relay's `GET` reads the handoff record through the escalation service's `/head/screen/status`, not the profile's `state` in the list (which follows the page's own tick and can lag by seconds), and adds the head's clock so the command can tell an expiry (exit 3) from an answer (exit 0).
 
-Tests: `machinesRemote.handoff.spec.js` (the relay), `tenantClients.spec.js` (the wire to dispatch), `machine-handoff.test.mjs` and `multi-user.test.mjs` (dispatch), `screen-route.test.mjs` (`heldBy`), `vera.browser.test.mjs` (the command against a fake head), `handoff-attach.test.mjs` (the person's take-control attaches to the agent's handoff, and answering it ends the agent's wait), `BrowserPanel.spec.tsx` (the panel's button on a handed-over profile).
+Tests: `machinesRemote.handoff.spec.js` (the relay), `tenantClients.spec.js` (the wire to the escalation service), `machine-handoff.test.mjs`, `handoff-surface.test.mjs` (escalation) and `multi-user.test.mjs` (dispatch's copy), `screen-route.test.mjs` (`heldBy`), `vera.browser.test.mjs` (the command against a fake head), `handoff-attach.test.mjs` (the person's take-control attaches to the agent's handoff, and answering it ends the agent's wait), `BrowserPanel.spec.tsx` (the panel's button on a handed-over profile).
 
 ### Making a profile and importing a login from the Settings area
 
@@ -1336,7 +1336,7 @@ Browser profiles of the person you speak to, with what each is signed in to (a p
 - studio (browser-studio): signed in to Google (studio@example.com), Stripe. For: the studio's billing and mail.
 ```
 
-(`src/services/browser-broker/profile-listing.mjs`, served by `src/services/dispatch/browser-profiles-tool.mjs`.) The model opens a site with the browser tools of the server in brackets, which is
+(`src/services/browser-broker/profile-listing.mjs`, served by `src/services/escalation/browser-profiles-tool.mjs`.) The model opens a site with the browser tools of the server in brackets, which is
 how it already tells the profiles apart: the server's name is part of every browser tool's own name.
 
 **Whose.** The person is the signed identity the head puts on every call to the dispatch server (`identityServers`, `docs/servers/dispatch.md`, "Several users"): never an argument, never

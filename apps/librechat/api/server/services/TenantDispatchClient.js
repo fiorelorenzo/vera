@@ -14,8 +14,6 @@
  * the read `head_run_changes`: stopping, writing to and giving an agent again are actions on the person's own run,
  * which no tool the model holds can make on his behalf.
  *
- * One more surface, `/handoff/<profile>`, is reached through the same session for a connected machine's coding agent (`machineHandoff`).
- *
  * Reachable because the api container runs with `network_mode: host` (librechat/compose.yml):
  * loopback here is the host's loopback. `DISPATCH_API_KEY` is the same bearer already read from
  * `~/.config/agents-mcp/clients/personal/dispatch.token` for the `dispatch` mount, so this file
@@ -45,8 +43,8 @@ function identityOf(user) {
   return headers;
 }
 
-async function post(headers, body, url = BASE_URL) {
-  return fetch(url, {
+async function post(headers, body) {
+  return fetch(BASE_URL, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}`, ...headers },
     body: JSON.stringify(body),
@@ -81,7 +79,7 @@ async function ensureSession(user) {
   return initializing;
 }
 
-async function rpc(user, method, params, { retry = true, url = BASE_URL, extraHeaders = {} } = {}) {
+async function rpc(user, method, params, { retry = true } = {}) {
   if (!TOKEN) {
     throw new Error(
       'DISPATCH_API_KEY is not set; this deployment has no dispatch layer next to it',
@@ -90,9 +88,8 @@ async function rpc(user, method, params, { retry = true, url = BASE_URL, extraHe
   const identity = identityOf(user);
   await ensureSession(user);
   const response = await post(
-    { ...identity, ...extraHeaders, 'mcp-session-id': sessionId },
+    { ...identity, 'mcp-session-id': sessionId },
     { jsonrpc: '2.0', id: Date.now(), method, params },
-    url,
   );
   if (response.status === 404 && retry) {
     // The server no longer recognises this session (its own restart, ours, or both): get a
@@ -100,7 +97,7 @@ async function rpc(user, method, params, { retry = true, url = BASE_URL, extraHe
     // session cannot fix.
     sessionId = null;
     await ensureSession(user);
-    return rpc(user, method, params, { retry: false, url, extraHeaders });
+    return rpc(user, method, params, { retry: false });
   }
   if (!response.ok) {
     throw new Error(`dispatch MCP server answered ${response.status}`);
@@ -112,8 +109,8 @@ async function rpc(user, method, params, { retry = true, url = BASE_URL, extraHe
   return payload.result;
 }
 
-async function callTool(user, name, args, options) {
-  const result = await rpc(user, 'tools/call', { name, arguments: args }, options);
+async function callTool(user, name, args) {
+  const result = await rpc(user, 'tools/call', { name, arguments: args });
   const text = result?.content?.[0]?.text ?? '';
   if (result?.isError) {
     // The server's own tool errors are plain strings ("no assignment recorded for X"), not JSON. They are
@@ -179,34 +176,6 @@ async function answerRun(user, identifier, { questionId, optionIndex, answer, id
   });
 }
 
-/** The person's "take control" of a Chrome profile (the live browser panel): the same screen handoff the model's
- * `request_handoff` starts, asked through the head's own tool. Resolves to `{ granted: true, deadline }` or
- * `{ granted: false, reason }`. A refusal in words (an unknown profile, none to offer) rejects with an error marked
- * `toolError`; any other rejection is a dispatch that could not be reached. The screen itself is the escalation
- * service's (`TenantEscalationClient`), not dispatch's. */
-async function requestHandoff(user, { profile, conversationId, page }) {
-  return callTool(user, 'head_request_handoff', {
-    profile,
-    ...(conversationId ? { conversationId } : {}),
-    ...(page ? { page } : {}),
-  });
-}
-
-/**
- * A connected machine's coding agent asks for a screen handoff, or closes the one its machine opened: the same two tools a
- * client voice's `/handoff/<profile>` surface serves (`request_handoff`, `end_handoff`), called as the machine's person and naming the
- * machine (`x-vera-machine`, which dispatch takes only on that surface, from this head's bearer). The profile is the URL's.
- * `args` is `{ reason, page?, timeoutMin? }` for a request and `{}` for an end. Resolves to `{ granted, deadline }` or
- * `{ granted: false, reason }` for a request, `{ closed, reason? }` for an end; a refusal in words is an answer. A tool error
- * (a malformed request) rejects with an error marked `toolError`; any other rejection is a dispatch that could not be reached.
- */
-async function machineHandoff(user, { profile, machine, name, args }) {
-  return callTool(user, name, args, {
-    url: new URL(`/handoff/${encodeURIComponent(profile)}`, BASE_URL).href,
-    extraHeaders: { 'x-vera-machine': machine },
-  });
-}
-
 /** The person has opened a run that ended (`as: 'seen'`) or cleared it (`as: 'dismissed'`): dispatch
  * keeps the mark on the run's own record, so every device of the person reads the same list. Resolves to
  * `{ ok: true, changed }` or `{ ok: false, code, reason }` (`not-found`: not this person's run, `live`: still
@@ -262,8 +231,6 @@ module.exports = {
   listRuns,
   runOutput,
   answerRun,
-  requestHandoff,
-  machineHandoff,
   clearRun,
   clearFinishedRuns,
   stopRun,

@@ -1717,11 +1717,13 @@ test("features.face: on by default, off when the file says so", () => {
   }
 });
 
-test("--handoff-tools is for a browser mount, among the shim's own flags, with a dispatch server to ask", () => {
+test("--handoff-tools is for a browser mount, among the shim's own flags, with the escalation service to ask", () => {
   const withFlag = loads(() => {});
   assert.ok(server(withFlag, "browser-studio").transport.args.includes("--handoff-tools"), "the fixture's studio mount carries it");
   loadFails((t) => { server(t, "meetings").transport = { kind: "stdio", command: "node", args: ["/app/browser-guard/mcp-shim.mjs", "--handoff-tools", "--", "node", "x.js"] }; }, /"--handoff-tools" belongs to a browser mount .*not to "meetings"/);
-  loadFails((t) => { t.servers = t.servers.filter((s) => s.name !== "dispatch"); t.voices[0].servers = t.voices[0].servers.filter((n) => n !== "dispatch"); delete t.voices[0].keep.dispatch; t.voices[0].eager = t.voices[0].eager.filter((n) => !n.endsWith("_mcp_dispatch")); delete t.voices[0].deny.dispatch; }, /needs a "dispatch" server/);
+  loadFails((t) => { t.features.escalation = false; }, /asks the escalation service for the handoff: this tenant needs features\.escalation/);
+  // The dispatch service is no longer asked: a tenant with no `dispatch` server loads with the flag.
+  loads((t) => { t.servers = t.servers.filter((s) => s.name !== "dispatch"); t.voices[0].servers = t.voices[0].servers.filter((n) => n !== "dispatch"); delete t.voices[0].keep.dispatch; t.voices[0].eager = t.voices[0].eager.filter((n) => !n.endsWith("_mcp_dispatch")); delete t.voices[0].deny.dispatch; });
   // After the `--` the same word is an argument of the browser server, not a switch of the shim.
   const after = loads((t) => {
     const mount = server(t, "browser-studio");

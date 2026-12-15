@@ -5,7 +5,7 @@ import { isMap } from "yaml";
 
 /** The features the proof turns off, and the servers (the voice's mounts) that go with them. What stays: the dispatch service, the Settings service and the container harness. */
 export const TRIMMED_FEATURES = ["memory", "selfMonitor", "watch", "pages", "artifacts", "routineNotify", "escalation"];
-export const TRIMMED_SERVERS = ["memory", "team-memory", "watch", "pages", "artifacts"];
+export const TRIMMED_SERVERS = ["memory", "team-memory", "watch", "pages", "artifacts", "escalation"];
 
 /** Turns the features off and removes their servers from the tenant and from each voice's mounts and kept tools. */
 export function trimTenant(doc) {

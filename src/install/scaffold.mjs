@@ -74,7 +74,7 @@ export function presetFeatures(preset) {
   return { ...standard, browser: true, browserPanel: true, budgetGuard: true, workspace: true };
 }
 
-const PORTS = { dispatch: 8319, websearch: 8320, watch: 8324, pages: 8325, workspace: 8330, artifacts: 8327, browser: 9391, memory: MEMORY_GATE_PORT };
+const PORTS = { dispatch: 8319, escalation: 8321, websearch: 8320, watch: 8324, pages: 8325, workspace: 8330, artifacts: 8327, browser: 9391, memory: MEMORY_GATE_PORT };
 
 /** The credentials a tenant carries, by ref: the file name each lives in and how its value is made. */
 const CREDENTIAL_FILES = {
@@ -150,6 +150,8 @@ export function buildTenant(answers) {
   mount(header("websearch", PORTS.websearch, { timeout: 600000, healthcheck: { tool: "web_fetch", args: { url: "https://example.com/" } } }));
   if (features.settings) need("SETTINGS_API_KEY");
   if (features.dispatch) { need("DISPATCH_API_KEY"); mount(header("dispatch", PORTS.dispatch)); }
+  // The handoff tools (`request_handoff`, `end_handoff`, `list_browser_profiles`): the escalation service's own server, reached with the head's key, so no credential is named.
+  if (features.escalation) mount(header("escalation", PORTS.escalation, { auth: { kind: "none" } }));
   if (features.watch) { need("WATCH_API_KEY"); mount(header("watch", PORTS.watch, { healthcheck: { tool: "watch_list", args: {} }, writeTools: ["create", "delete"] })); }
   if (features.pages) { need("PAGES_API_KEY"); mount(header("pages", PORTS.pages, { auth: { kind: "header", header: "Authorization", ref: "PAGES_API_KEY", scheme: "Bearer" }, healthcheck: { tool: "page_list", args: {} }, writeTools: [...PAGES_WRITE_TOOLS] })); }
   if (features.workspace) { need(WORKSPACE_CREDENTIAL); mount(header("workspace", PORTS.workspace, { auth: { kind: "header", header: "Authorization", ref: WORKSPACE_CREDENTIAL, scheme: "Bearer" }, healthcheck: { tool: "workspace_list", args: {} }, writeTools: [...WORKSPACE_WRITE_TOOLS] })); }

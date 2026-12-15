@@ -3,12 +3,13 @@
 //   request_handoff({ reason, page? })  hands this mount's profile screen to the person, for a login wall, a one-time code or a CAPTCHA.
 //   end_handoff()                       closes the handoff the voice opened, when the person writes in chat that they are done.
 //
-// They are not a second implementation of the handoff. The dispatch service already serves `/handoff/<profile>` (one profile fixed by the
+// They are not a second implementation of the handoff. The escalation service serves `/handoff/<profile>` (one profile fixed by the
 // URL, the person's signed identity checked against the tenant file, the one open handoff per box, the push, `HUMAN_HAS_CONTROL` while it
 // is open), and this module is its client: one JSON-RPC session over HTTP, the same two tools called by name. What it adds is only what
 // decides WHICH profile and WHO: the URL names the mount's own profile (the head's renderer builds it from the mount, `BROWSER_HANDOFF_URL`)
 // and the person is the signed-in user the head spawned this process for (`BROWSER_USER_ID`, `BROWSER_USER_EMAIL`), signed here with the
-// head's identity key exactly as the approval hook signs for the escalation service. Nothing the model passes names a profile or a person.
+// head's identity key as the approval hook signs for the same service. The door is the head's key (`BROWSER_GATE_KEY`, the one the shim already
+// presents to that service's other routes). Nothing the model passes names a profile or a person.
 //
 // Pure of the shim and import-light: the shim runs in the head's container where this directory is mounted and nothing else of the repo is.
 import { identityHeaderFor, IDENTITY_HEADER } from "./identity-header.mjs";
@@ -60,7 +61,7 @@ function argumentsFor(name, args) {
 const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * A client of one dispatch handoff surface.
+ * A client of one escalation handoff surface.
  * @param {{ env?: Record<string, string | undefined>, fetchFn?: typeof fetch, now?: () => number, timeoutMs?: number }} [opts] `env` is the shim's own environment.
  * @returns {{ call: (name: string, args: unknown, meta?: unknown) => Promise<{ isError: boolean, text: string }> }}
  */
@@ -68,14 +69,14 @@ export function createHandoffClient({ env = process.env, fetchFn = fetch, now = 
   let session = null;
 
   const post = async (body, extra = {}) => {
-    const identity = identityHeaderFor({ uid: env.BROWSER_USER_ID, email: env.BROWSER_USER_EMAIL, aud: "dispatch" }, env.VERA_IDENTITY_KEY, { now: now() });
+    const identity = identityHeaderFor({ uid: env.BROWSER_USER_ID, email: env.BROWSER_USER_EMAIL, aud: "escalation" }, env.VERA_IDENTITY_KEY, { now: now() });
     if (!identity) return { status: 0, reason: "identity" };
     const res = await fetchFn(env.BROWSER_HANDOFF_URL, {
       method: "POST",
       headers: {
         "content-type": "application/json",
         accept: "application/json",
-        authorization: `Bearer ${env.BROWSER_HANDOFF_KEY}`,
+        authorization: `Bearer ${env.BROWSER_GATE_KEY}`,
         [IDENTITY_HEADER]: identity,
         ...extra,
       },
@@ -115,7 +116,7 @@ export function createHandoffClient({ env = process.env, fetchFn = fetch, now = 
   return {
     async call(name, args, meta) {
       if (!HANDOFF_TOOL_NAMES.includes(name)) return { isError: true, text: `unknown tool: ${name}` };
-      if (!env.BROWSER_HANDOFF_URL || !env.BROWSER_HANDOFF_KEY) return { isError: true, text: "this browser connector is not set up to hand over its screen (no handoff service address). Tell the person and stop." };
+      if (!env.BROWSER_HANDOFF_URL || !env.BROWSER_GATE_KEY) return { isError: true, text: "this browser connector is not set up to hand over its screen (no handoff service address). Tell the person and stop." };
       let answer;
       try {
         answer = await callOnce(name, args, meta);
@@ -142,11 +143,12 @@ export function createHandoffClient({ env = process.env, fetchFn = fetch, now = 
 }
 
 /**
- * What only the shim's own handoff client reads: the address of the dispatch handoff surface, its bearer, the identity key that signs for it and the
+ * What only the shim's own handoff client reads: the address of the escalation handoff surface, the identity key that signs for it and the
  * person it signs for. The browser server the shim spawns after the `--` (the HTTP client of a container browser, chrome-devtools-mcp) and anything
  * that server starts has no use for them, and a page the model drives must never be one bug away from a key that signs as any person.
+ * (The head's key it presents, `BROWSER_GATE_KEY`, stays: the child asks the browser broker with it.)
  */
-export const HANDOFF_ENV = Object.freeze(["BROWSER_HANDOFF_URL", "BROWSER_HANDOFF_KEY", "VERA_IDENTITY_KEY", "BROWSER_USER_ID", "BROWSER_USER_EMAIL"]);
+export const HANDOFF_ENV = Object.freeze(["BROWSER_HANDOFF_URL", "VERA_IDENTITY_KEY", "BROWSER_USER_ID", "BROWSER_USER_EMAIL"]);
 
 /** `env` as the child of the shim gets it: a copy without the handoff variables. Everything else (the browser token, the gate key the HTTP client asks the broker with) is the child's as before. */
 export function childEnv(env = process.env) {
