@@ -56,7 +56,15 @@ router.get('/ledger', requireJwtAuth, requireSection('approvals'), async (req, r
 
   try {
     res.json(
-      await listApprovalLedger({ viewerId: req.user.id, canReadAll, state, q, cursor, limit }),
+      await listApprovalLedger({
+        viewerId: req.user.id,
+        tenantId: req.user.tenantId,
+        canReadAll,
+        state,
+        q,
+        cursor,
+        limit,
+      }),
     );
   } catch (error) {
     if (error?.name === 'LedgerCursorError') {

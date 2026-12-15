@@ -53,6 +53,16 @@ describe('GET /api/approvals/ledger', () => {
     });
   });
 
+  it('names the viewer’s tenant, so the calls waiting for an answer are read from that tenant’s runs', async () => {
+    mockUser = { id: 'user-1', role: 'USER', tenantId: 'acme' };
+
+    await request(app).get('/api/approvals/ledger');
+
+    expect(mockListApprovalLedger).toHaveBeenCalledWith(
+      expect.objectContaining({ viewerId: 'user-1', tenantId: 'acme' }),
+    );
+  });
+
   it('lists everyone’s decisions for a viewer who holds the admin surface and the audit log', async () => {
     mockHasCapability.mockResolvedValue(true);
 

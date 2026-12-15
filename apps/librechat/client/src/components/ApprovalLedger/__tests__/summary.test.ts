@@ -46,6 +46,12 @@ describe('summarize', () => {
     expect(summarize(row({ state: 'pending' })).main).toBe('com_ledger_summary_pending');
   });
 
+  it('says a call nobody has answered yet is waiting for the person, not that it was approved', () => {
+    expect(summarize(row({ state: 'pending', decision: null, waiting: true }))).toEqual({
+      main: 'com_ledger_summary_waiting',
+    });
+  });
+
   it('quotes the reason of a reject and nothing else', () => {
     expect(
       summarize(row({ decision: 'reject', state: 'rejected', reason: 'wrong client' })),

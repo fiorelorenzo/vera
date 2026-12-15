@@ -4664,6 +4664,7 @@
   "com_ledger_summary_replay": "Action not repeated: it had already run",
   "com_ledger_summary_refused": "Action not repeated: the earlier result was unknown",
   "com_ledger_summary_pending": "Approved, result not recorded yet",
+  "com_ledger_summary_waiting": "Waiting for your answer in the conversation",
   "com_ledger_summary_no_outcome": "Approved, no result is recorded for this kind of tool",
   "com_ledger_summary_rejected": "Action not run: rejected",
   "com_ledger_summary_answered": "Action not run: a reply was given instead",
