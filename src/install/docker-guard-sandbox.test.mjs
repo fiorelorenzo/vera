@@ -35,7 +35,7 @@ test("a run never gets a network, a stdin, a capability, a device, a port, a hos
   assert.match(refused((b) => { b.HostConfig.NetworkMode = "bridge"; }), /no network/);
   assert.match(refused((b) => { b.HostConfig.NetworkMode = "vera-agents"; }), /no network/);
   assert.match(refused((b) => { b.HostConfig.NetworkMode = "host"; }), /no network/);
-  assert.match(refused((b) => { b.NetworkingConfig = { EndpointsConfig: { bridge: {} } }; }), /no network/);
+  assert.match(refused((b) => { b.NetworkingConfig = { EndpointsConfig: { bridge: {} } }; }), /not one a run sends/);
   assert.match(refused((b) => { b.HostConfig.Dns = ["10.0.0.1"]; }), /refused/);
   assert.match(refused((b) => { b.HostConfig.ExtraHosts = ["metadata:169.254.169.254"]; }), /refused/);
   assert.match(refused((b) => { b.HostConfig.PortBindings = { "22/tcp": [{ HostIp: "0.0.0.0", HostPort: "22" }] }; }), /refused/);
@@ -117,7 +117,7 @@ test("a run sees one voice's folder and that voice's home of one person, read-wr
   assert.match(refused((b) => { binds(b)[1] = `${person}/home/chat:/etc`; }), /once each/);
   assert.match(refused((b) => { b.HostConfig.Mounts = [{ Type: "volume", Source: "vera-agent-logins", Target: "/login" }]; }), /refused/);
   assert.match(refused((b) => { b.HostConfig.VolumesFrom = ["vera-api"]; }), /refused/);
-  assert.match(refused((b) => { b.Volumes = { "/data": {} }; }), /must be empty/);
+  assert.match(refused((b) => { b.Volumes = { "/data": {} }; }), /not one a run sends/);
 });
 
 test("a run is one of three interpreters given code, with the environment names it is allowed and nothing else", () => {
@@ -134,11 +134,23 @@ test("a run is one of three interpreters given code, with the environment names 
   assert.match(refused((b) => { b.Env[0] = "HOME=/"; }), /HOME/);
 });
 
+test("a run is exactly the keys the service sends: a path list of the daemon's own, a mount or a zero value of anything else is refused, set or empty", () => {
+  for (const key of ["MaskedPaths", "ReadonlyPaths"]) {
+    for (const value of [[], null, ["/proc/kcore"]]) assert.match(refused((b) => { b.HostConfig[key] = value; }), /is refused/, `${key} ${JSON.stringify(value)}`);
+    assert.equal(key in BODY.HostConfig, false, "the service sends neither, so the daemon's defaults apply");
+  }
+  for (const [key, value] of [["Mounts", []], ["Dns", []], ["CapAdd", null], ["Devices", []], ["PortBindings", {}], ["UsernsMode", ""], ["RestartPolicy", { Name: "no" }]]) {
+    assert.match(refused((b) => { b.HostConfig[key] = value; }), /is refused/, `${key} empty`);
+  }
+  for (const key of ["Entrypoint", "Volumes", "NetworkingConfig", "Hostname", "ExposedPorts", "OpenStdin"]) assert.match(refused((b) => { b[key] = null; }), /not one a run sends/, `${key} null`);
+  assert.match(refused((b) => { delete b.HostConfig.AutoRemove; }), /AutoRemove/, "what the service sends is required, not only allowed");
+});
+
 test("a key the daemon reads as another, or one the service does not send, is refused", () => {
   assert.match(refused((b) => { b.HostConfig.capdrop = []; }), /which the daemon reads as one/);
   assert.match(refused((b) => { b.hostconfig = {}; }), /which the daemon reads as one/);
-  assert.match(refused((b) => { b.Healthcheck = { Test: ["CMD", "true"] }; }), /must be empty/);
-  assert.match(refused((b) => { b.Surprise = true; }), /not spelt/);
+  assert.match(refused((b) => { b.Healthcheck = { Test: ["CMD", "true"] }; }), /not one a run sends/);
+  assert.match(refused((b) => { b.Surprise = true; }), /not one a run sends/);
 });
 
 test("the verdict names only sandbox containers: a name of another harness, a bad id, another image's inspect, the list of anything but the label, and the rest of the API are refused", () => {

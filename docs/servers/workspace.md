@@ -42,17 +42,24 @@ with the signed `voice` claim, like every voice tool: the Files page runs nothin
 - **One container per call**, from the sandbox image (Python with `uv`, Node with npm and pnpm, a compiler toolchain, `git`, `curl`, `jq`, `pandoc`, `ffmpeg`, poppler and fonts),
   started through the sandbox guard (`docker-guard-sandbox`, `DOCKER_GUARD_MODE=sandbox`), never the daemon's own socket. The service builds the create body in
   `src/services/workspace/sandbox-shape.mjs` and the guard judges the same shape (`checkSandboxCreate`): uid 1000, no capability, `no-new-privileges`, Docker's own seccomp
-  profile, a read-only root with a 512 MiB `/tmp`, an init process, no network, `python3 -c`, `node -e` or `bash -c` as the command, a fixed environment, and exactly two mounts.
+  profile, a read-only root with a 512 MiB `/tmp`, an init process, no network, `python3 -c`, `node -e` or `bash -c` as the command, a fixed environment, and exactly two mounts. A body with any other key, set or empty (a `Mounts`, a `MaskedPaths: []`), is refused.
 - **The image** is `sandbox.image` of the tenant file, else the release's (`vera-sandbox`, or `vera-sandbox-chrome` with `sandbox.chrome`), named in `compose.env` as `VERA_SANDBOX_IMAGE`
   by every render. A release that names none leaves it empty: the guard still starts and allows no run, and the tool says so.
 - **Mounts.** The calling voice's folder, read-write, at `/work` (the working directory), and the person's home for that voice at `/home/sandbox`
   (`people/u-<id>/home/<voice>` of the workspace directory, carried by the backup with the rest). The guard allows a folder and a home of one person and one voice and nothing else, so
   one voice never reaches another's folder or home. The daemon names a bind's source on the host, so the service is told where the workspace directory is there
   (`VERA_WORKSPACE_HOST_DIR`).
-- **The trash.** The folder is snapshotted before the run (a file up to 32 MiB is copied, a reflink where the filesystem has them; a larger one is hard-linked) and compared with it after.
+- **The trash.** The folder is snapshotted before the run (a file up to 32 MiB is copied, read through a handle opened with O_NOFOLLOW; a larger one is hard-linked) and compared with it after.
   What the run deleted or rewrote has its earlier version moved to the person's trash, the same one `workspace_delete` and an overwrite fill, so the Files page restores it; a deleted
   folder is one item. A larger file rewritten in place has no earlier version (a hard link shares the bytes): the answer lists it under `rewrittenInPlaceWithoutBackup`. Symlinks the code
   makes are never followed or kept. A snapshot the service did not live to settle is kept as long as the trash.
+- **The voice's files are closed while it runs.** Code in a container can swap a folder for a symlink at any moment, so every file tool that names a voice's folder (and the person's view of
+  it on the Files page) answers `409: a run of this voice is in progress` until the run is settled; the person's search passes over it, and the voice's other tools and other voices are not affected.
+  A snapshot the service could not settle is kept (its path is logged) instead of removed, and the voice is opened again.
+- **A container that will not go.** Removal is tried four times in the call. If the daemon still refuses, the call fails and the voice's lock, the person's slot and the memory stay held, so the
+  voice's files and next run stay closed, until a later try (every 30 seconds) removes it; the run is settled then. Nothing is snapshotted over a container that may still be writing.
+- **The disk is watched.** While a run goes the person's files and the voice's home are measured every few seconds (a slow tree less often) and the run is killed when the files pass the
+  quota or the home passes its limit: the answer says `stoppedBecause`. A run can write for up to one interval past a limit.
 - **The home** persists between calls, per person and voice. `pip install` goes to `~/.local/pypkgs` (`PIP_TARGET`, found through `PYTHONPATH`: the image's virtual environment has no
   user site) and `npm install -g` to `~/.local` (found through `NODE_PATH`), so what one call installs the next finds. Over its limit the next run clears `~/.cache` first, and is refused if that is not enough.
 - **Nothing is left running.** The call waits for the container (the time limit is `timeoutSeconds`, at most the tenant's), kills it when the time is up, reads the log and removes the
@@ -76,8 +83,9 @@ with the signed `voice` claim, like every voice tool: the Files page runs nothin
   | `totalMemoryMb` | Memory for all runs | 4096 | 32768 |
 
   Files per person are the service's own quota (`WORKSPACE_QUOTA_BYTES`, 5 GiB): a run is refused for a person at it, and the answer shows the use after the run. One voice runs one call
-  at a time (two would snapshot each other's changes). A run that would pass the person's or the machine's caps is refused at once, not queued. What a run writes to its folder and
-  home while it goes on is not capped: the quota and the home limit are checked before a run, and the quota is reported after it.
+  at a time (two would snapshot each other's changes). A run that would pass the person's or the machine's caps is refused at once, not queued. The quota and the home limit are checked before a
+  run and by the watchdog during it, and the quota is reported after it. Files the service writes in a folder (`.ws-*` temporary names) are not listed or snapshotted, and a file rewritten in place with
+  the same size and modification time looks unchanged to the comparison.
 - **No keys.** A run holds no credential: nothing of the machine's, and no key chosen for the call. Emptying a home is a run that deletes its files.
 - Repo tasks (clone, run a test, build a PDF) are for public or read-only granted repos. A task that writes to a repo or opens a pull request is an assignment.
 

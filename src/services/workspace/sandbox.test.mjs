@@ -14,9 +14,10 @@ const JOBS = { cpus: 2, memoryMb: 2048, timeoutSeconds: 300, outputMb: 500, home
 const IMAGE = "registry.example/vera-sandbox@sha256:" + "b".repeat(64);
 const HOST = "/srv/host/workspace";
 const CHAT = { userId: "uA", voice: "chat" };
+const MAIL = { userId: "uA", voice: "mail" };
 
 /** A daemon that records what it is asked and runs nothing: `behave` decides what a run does to the folder and how it ends. */
-function fakeDocker({ behave = async () => 0, hold = null } = {}) {
+function fakeDocker({ behave = async () => 0, hold = null, remove = null, labelled = null, kill = null } = {}) {
   const calls = [];
   let n = 0;
   const docker = {
@@ -34,25 +35,27 @@ function fakeDocker({ behave = async () => 0, hold = null } = {}) {
     },
     async kill(id) {
       calls.push(["kill", id]);
+      await kill?.(id);
     },
     async logs() {
       return { stdout: Buffer.from("out"), stderr: Buffer.from("err"), stdoutBytes: 3, stderrBytes: 3 };
     },
     async remove(id) {
       calls.push(["remove", id]);
+      await remove?.(id);
     },
     async labelled() {
-      return ["left1", "left2"];
+      return labelled ? labelled() : ["left1", "left2"];
     },
   };
   return docker;
 }
 
-function setup(t, { docker = fakeDocker(), jobs = JOBS, image = IMAGE, quotaBytes } = {}) {
+function setup(t, { docker = fakeDocker(), jobs = JOBS, image = IMAGE, quotaBytes, ...timing } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "sandbox-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const workspace = createWorkspace({ dir, ...(quotaBytes ? { quotaBytes } : {}) });
-  const sandbox = createSandbox({ workspace, docker, tenantId: "t", image, hostRoot: HOST, jobs });
+  const sandbox = createSandbox({ workspace, docker, tenantId: "t", image, hostRoot: HOST, jobs, ...timing });
   const files = (user = "uA", voice = "chat") => join(dir, "people", `u-${user}`, "files", voice);
   return { dir, workspace, sandbox, docker, files, home: (user = "uA", voice = "chat") => join(dir, "people", `u-${user}`, "home", voice) };
 }
@@ -274,4 +277,144 @@ test("a service that died mid-run leaves containers that the next start removes,
   assert.deepEqual(docker.calls.filter(([c]) => c === "remove").at(-1), ["remove", "c1"]);
   release();
   await pending;
+});
+
+const settle = (ms = 50) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test("while a voice has a run, every tool that names its folder is refused with a 409, and the other voices and the end of the run are not affected", async (t) => {
+  let end;
+  const s = setup(t, { docker: fakeDocker({ hold: () => new Promise((resolve) => (end = () => resolve(0))) }) });
+  await s.workspace.write(CHAT, { path: "a.txt", content: "a" });
+  await s.workspace.write(MAIL, { path: "m.txt", content: "mail" });
+  const pending = s.sandbox.run(CHAT, { runtime: "shell", code: "sleep" });
+  await settle();
+  const person = { userId: "uA" };
+  const refusals = await Promise.all([
+    s.workspace.list(CHAT, {}), s.workspace.read(CHAT, { path: "a.txt" }), s.workspace.write(CHAT, { path: "b.txt", content: "b" }), s.workspace.edit(CHAT, { path: "a.txt", find: "a", replace: "z" }),
+    s.workspace.move(CHAT, { from: "a.txt", to: "c.txt" }), s.workspace.delete(CHAT, { path: "a.txt" }), s.workspace.search(CHAT, { query: "a" }), s.workspace.stat(CHAT, { path: "a.txt" }),
+    s.workspace.trash(CHAT), s.workspace.restore(CHAT, { id: "x" }), s.workspace.list(person, { path: "chat" }), s.workspace.read(person, { path: "chat/a.txt" }), s.workspace.move(person, { from: "mail/m.txt", to: "chat/m.txt" }),
+  ]);
+  for (const r of refusals) assert.deepEqual([r.ok, r.status, /^409: a run of this voice is in progress/.test(r.error)], [false, 409, true]);
+  assert.equal((await s.workspace.read(MAIL, { path: "m.txt" })).content, "mail", "another voice of the person is not locked");
+  assert.deepEqual((await s.workspace.search(person, { query: "mail" })).matches.map((m) => m.path), ["mail/m.txt"], "the person's search passes over the voice that is running");
+  assert.match((await s.workspace.beginRun(CHAT, { homeBytes: 1e9 })).error, /still going/);
+  end();
+  assert.equal((await pending).ok, true);
+  assert.equal((await s.workspace.read(CHAT, { path: "a.txt" })).content, "a", "open again once the run is settled");
+  const failed = await s.workspace.beginRun({ userId: "uA", voice: "docs" }, { homeBytes: 0 });
+  assert.equal(failed.ok, true);
+  await s.workspace.endRun(failed.run);
+  const refused = await s.workspace.beginRun({ userId: "uA", voice: "legal" }, { homeBytes: -1 });
+  assert.equal(refused.ok, false, "a refused beginning");
+  assert.equal((await s.workspace.write({ userId: "uA", voice: "legal" }, { path: "x", content: "x" })).ok, true, "...leaves the voice unlocked");
+});
+
+test("a container that will not be removed keeps its voice locked, its slot and its memory, fails the call, and is settled when a later try removes it", async (t) => {
+  let removable = false;
+  const docker = fakeDocker({
+    behave: async () => {
+      rmSync(join(s.files(), "gone.txt"), { force: true });
+      return 0;
+    },
+    remove: () => {
+      if (!removable) throw new Error("device busy");
+    },
+  });
+  const s = setup(t, { docker, removeRetryMs: 1, stuckRetryMs: 30, jobs: { ...JOBS, concurrentPerPerson: 1 } });
+  await s.workspace.write(CHAT, { path: "gone.txt", content: "precious" });
+  const r = await s.sandbox.run(CHAT, { runtime: "shell", code: "rm gone.txt" });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /could not be removed/);
+  assert.equal(docker.calls.filter(([c]) => c === "remove").length, 4, "it was tried a bounded number of times");
+  // Closed to the next run, to the tools, to the person's other voices' slot, and nothing is snapshotted over it.
+  const creates = () => docker.calls.filter(([c]) => c === "create").length;
+  assert.match((await s.sandbox.run(CHAT, { runtime: "shell", code: "x" })).error, /still going/);
+  assert.match((await s.sandbox.run(MAIL, { runtime: "shell", code: "x" })).error, /1 runs of yours/);
+  assert.equal((await s.workspace.read(CHAT, { path: "gone.txt" })).status, 409);
+  assert.equal(creates(), 1);
+  removable = true;
+  await settle(150);
+  assert.equal(readdirSync(join(s.dir, "people", "u-uA", "snap")).length, 0, "settled, the snapshot is gone");
+  const trash = (await s.workspace.trash(CHAT)).items;
+  assert.deepEqual(trash.map((x) => x.path), ["gone.txt"], "what the run deleted is in the trash after all");
+  const again = await s.sandbox.run(CHAT, { runtime: "shell", code: "x" });
+  assert.equal(again.ok, true, again.error);
+});
+
+test("a removal that fails and then goes is retried within the call, and the call succeeds", async (t) => {
+  let failures = 2;
+  const docker = fakeDocker({ remove: () => { if (failures-- > 0) throw new Error("busy"); } });
+  const s = setup(t, { docker, removeRetryMs: 1 });
+  assert.equal((await s.sandbox.run(CHAT, { runtime: "shell", code: "x" })).ok, true);
+  assert.equal(docker.calls.filter(([c]) => c === "remove").length, 3);
+});
+
+test("a run that cannot be settled keeps its snapshot, names where, and opens the voice's files again", async (t) => {
+  const s = setup(t);
+  await s.workspace.write(CHAT, { path: "keep.txt", content: "earlier" });
+  const begun = await s.workspace.beginRun(CHAT, { homeBytes: 1e9 });
+  rmSync(s.files(), { recursive: true }); // the folder is gone: the comparison cannot be made
+  const ended = await s.workspace.endRun(begun.run);
+  assert.equal(ended.ok, false);
+  assert.equal(ended.snapshot, begun.run.snap);
+  assert.equal(readFileSync(join(ended.snapshot, "keep.txt"), "utf8"), "earlier", "the earlier version is still there");
+  assert.equal((await s.workspace.stat(CHAT, { path: "" })).status, undefined, "the voice is not locked for ever");
+});
+
+test("a sweep leaves the containers of runs going now alone and is tried again while the guard's socket is not there yet", async (t) => {
+  let end;
+  let list = ["c1", "left"];
+  const docker = fakeDocker({ hold: () => new Promise((resolve) => (end = () => resolve(0))), labelled: () => list });
+  const s = setup(t, { docker });
+  const pending = s.sandbox.run(CHAT, { runtime: "shell", code: "sleep" });
+  await settle();
+  await s.sandbox.sweep();
+  assert.deepEqual(docker.calls.filter(([c]) => c === "remove"), [["remove", "left"]], "c1 is a run in progress");
+  end();
+  await pending;
+
+  let tries = 0;
+  const late = fakeDocker({ labelled: () => { if (++tries < 3) throw Object.assign(new Error("connect ENOENT"), { code: "ENOENT" }); return ["old"]; } });
+  const l = setup(t, { docker: late });
+  await l.sandbox.sweep({ attempts: 5, delayMs: 1 });
+  assert.deepEqual([tries, late.calls.filter(([c]) => c === "remove")], [3, [["remove", "old"]]]);
+  const never = setup(t, { docker: fakeDocker({ labelled: () => { throw Object.assign(new Error("connect ENOENT"), { code: "ENOENT" }); } }) });
+  await assert.rejects(never.sandbox.sweep({ attempts: 2, delayMs: 1 }), /ENOENT/);
+  const refused = setup(t, { docker: fakeDocker({ labelled: () => { throw new Error("guard refused"); } }) });
+  await assert.rejects(refused.sandbox.sweep({ attempts: 5, delayMs: 1 }), /guard refused/, "another failure is not retried");
+});
+
+test("a run that fills the disk is killed when the person's files pass their quota or the home passes its limit, and the answer says why", async (t) => {
+  const run = async (what, jobs, quotaBytes) => {
+    const resolvers = [];
+    const docker = fakeDocker({ hold: () => new Promise((resolve) => resolvers.push(resolve)), kill: () => resolvers.forEach((resolve) => resolve(137)) });
+    const s = setup(t, { docker, jobs, quotaBytes, watchMs: 20 });
+    const pending = s.sandbox.run(CHAT, { runtime: "shell", code: "fill" });
+    await settle(60);
+    what(s);
+    const out = await pending;
+    assert.equal(out.ok, true, out.error);
+    assert.deepEqual(docker.calls.filter(([c]) => c === "kill"), [["kill", "c1"]]);
+    assert.equal(out.timedOut, false);
+    assert.equal(out.exitCode, 137);
+    assert.equal(out.hint, undefined, "the reason is the limit's, not a guess");
+    return out;
+  };
+  const files = await run((s) => writeFileSync(join(s.files(), "big"), "x".repeat(5000)), JOBS, 1000);
+  assert.match(files.stoppedBecause, /files passed their 1000 byte quota/);
+  const home = await run((s) => writeFileSync(join(s.home(), "big"), "x".repeat(2 * 1024 ** 2)), { ...JOBS, homeMb: 1 });
+  assert.match(home.stoppedBecause, /home passed its 1 MiB limit/);
+});
+
+test("a run within its limits is measured and left alone", async (t) => {
+  const resolvers = [];
+  const docker = fakeDocker({ hold: () => new Promise((resolve) => resolvers.push(resolve)) });
+  const s = setup(t, { docker, watchMs: 10 });
+  const pending = s.sandbox.run(CHAT, { runtime: "shell", code: "x" });
+  await settle(80);
+  writeFileSync(join(s.files(), "small"), "x");
+  await settle(40);
+  resolvers.forEach((resolve) => resolve(0));
+  const out = await pending;
+  assert.deepEqual([out.exitCode, out.stoppedBecause, docker.calls.filter(([c]) => c === "kill").length], [0, undefined, 0]);
 });

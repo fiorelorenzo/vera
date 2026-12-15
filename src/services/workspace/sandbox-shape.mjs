@@ -73,3 +73,8 @@ export function sandboxCreateBody({ image, runtime, code, binds, caps }) {
     },
   };
 }
+
+// The keys of a create body, which is all the guard allows: any other key, set or zero, is refused (a daemon reads `MaskedPaths: []` or a `Mounts` list as a weaker container).
+const SAMPLE = sandboxCreateBody({ image: "i", runtime: "shell", code: "", binds: [], caps: capsOf({ cpus: 1, memoryMb: 1, outputMb: 1 }) });
+export const SANDBOX_TOP_KEYS = new Set(Object.keys(SAMPLE));
+export const SANDBOX_HOST_KEYS = new Set(Object.keys(SAMPLE.HostConfig));

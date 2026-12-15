@@ -34,7 +34,7 @@ import { EGRESS_ENV, EGRESS_LABEL, EGRESS_LIMITS, EGRESS_PORT, EGRESS_SIDECAR_FI
 import { AGENT_SOCKETS_ENV, AGENT_SOCKETS_TARGET } from "../shared/agent-sockets.mjs";
 import { badBackupDir } from "./backup/sink.mjs";
 import { HELPER_LABEL, HELPER_NAME, HELPER_PREFIX, TARGET_AT, VOLUME_AT, VOLUME_READ, targetCommandOf } from "./backup/helper.mjs";
-import { SANDBOX_ENV, SANDBOX_HOME, SANDBOX_LABEL, SANDBOX_MAX_CODE_BYTES, SANDBOX_PERSON, SANDBOX_PREFIX, SANDBOX_RUNTIMES, SANDBOX_TMPFS_OPTIONS, SANDBOX_USER, SANDBOX_VOICE, SANDBOX_WORK, capsOf } from "../services/workspace/sandbox-shape.mjs";
+import { SANDBOX_ENV, SANDBOX_HOME, SANDBOX_LABEL, SANDBOX_MAX_CODE_BYTES, SANDBOX_PERSON, SANDBOX_PREFIX, SANDBOX_HOST_KEYS, SANDBOX_RUNTIMES, SANDBOX_TMPFS_OPTIONS, SANDBOX_TOP_KEYS, SANDBOX_USER, SANDBOX_VOICE, SANDBOX_WORK, capsOf } from "../services/workspace/sandbox-shape.mjs";
 import { UPDATER_LABEL, UPDATER_NAME, UPDATER_PREFIX, updaterCreateProblem, updaterWhy } from "./update/helper.mjs";
 
 /** The deny-by-default shape of what this guard lets through, built from the tenant. */
@@ -510,17 +510,14 @@ export function checkSandboxCreate(policy, name, body) {
   if (!objectOrNull(body)) return "the create body is not an object";
   const folded = foldCollision(body);
   if (folded) return folded;
-  const stray = unknownKey(body, TOP_KEYS);
-  if (stray) return `field ${stray} is not spelt as one the sandbox harness sets`;
+  // Exactly the keys the service builds: a stdin, a terminal, an entrypoint, a volume, a network or a path list of the daemon's own is refused whatever its value.
+  const stray = unknownKey(body, SANDBOX_TOP_KEYS);
+  if (stray) return `field ${stray} is not one a run sends (it sends ${[...SANDBOX_TOP_KEYS].join(", ")}): a stdin, a terminal, an entrypoint, a volume or a network is refused`;
   if (!policy.image) return "this installation has no sandbox image: its release names none and the tenant file sets none";
   if (body.Image !== policy.image) return `image ${JSON.stringify(body.Image)} is not the sandbox image ${policy.image}`;
   if (body.User !== SANDBOX_USER) return `a run is ${SANDBOX_USER}`;
   const labels = body.Labels ?? {};
   if (!objectOrNull(labels) || labels[policy.label] !== "true" || Object.keys(labels).length !== 1) return `a run carries the one label ${policy.label}=true`;
-  if (!zero(body.Entrypoint)) return "an entrypoint override is refused";
-  for (const key of ["AttachStdin", "OpenStdin", "StdinOnce", "Tty", "ExposedPorts", "Healthcheck", "OnBuild", "Shell", "NetworkDisabled", "MacAddress", "Hostname", "Domainname"]) if (!zero(body[key])) return `field ${key} must be empty: a run has no stdin, no terminal and no setting of its own beyond the ones below`;
-  // `zero` reads {"/data": {}} (an anonymous volume at /data) as empty, since its one value is; a run's volumes are its two binds and no key of this map.
-  if (body.Volumes !== undefined && body.Volumes !== null && (!objectOrNull(body.Volumes) || Object.keys(body.Volumes).length > 0)) return "field Volumes must be empty: a run has its two binds and no volume of its own";
   if (body.WorkingDir !== SANDBOX_WORK) return `a run starts in ${SANDBOX_WORK}`;
   for (const entry of body.Env ?? []) if (!SANDBOX_ENV.includes(String(entry))) return `environment ${String(entry).split("=")[0]} is not one a run may set`;
   const cmd = body.Cmd;
@@ -529,21 +526,17 @@ export function checkSandboxCreate(policy, name, body) {
   if (Buffer.byteLength(cmd[2]) > SANDBOX_MAX_CODE_BYTES) return `the code of a run is at most ${SANDBOX_MAX_CODE_BYTES} bytes`;
   const host = body.HostConfig ?? {};
   if (!objectOrNull(host)) return "HostConfig is not an object";
-  const strayHost = unknownKey(host, HOST_KEYS);
-  if (strayHost) return `host setting ${strayHost} is not spelt as one the sandbox harness sets`;
   if (host.Privileged) return "a privileged container is refused";
-  const allowedNonZero = new Set(["Init", "CapDrop", "SecurityOpt", "ReadonlyRootfs", "Tmpfs", "PidsLimit", "Memory", "MemorySwap", "NanoCpus", "RestartPolicy", "NetworkMode", "Binds", "LogConfig"]);
-  for (const key of Object.keys(host)) if (!allowedNonZero.has(key) && !hostZero(key, host[key])) return `host setting ${key} is refused (privilege, a host namespace, a device, a port, a volume, a DNS override or removal by the daemon: the service removes its own run)`;
+  const strayHost = unknownKey(host, SANDBOX_HOST_KEYS);
+  if (strayHost) return `host setting ${strayHost} is refused: a run sets only ${[...SANDBOX_HOST_KEYS].join(", ")} (a privilege, a host namespace, a device, a port, a mount, a DNS override, a restart policy and the daemon's own masked or read-only path lists are not among them)`;
+  if (host.AutoRemove !== false) return "AutoRemove is false: the service removes its own run";
   if (host.Init !== true) return "the container must run under an init process";
   if (JSON.stringify(host.CapDrop) !== JSON.stringify(["ALL"])) return "every Linux capability must be dropped";
   if (!Array.isArray(host.SecurityOpt) || host.SecurityOpt.length !== 1 || host.SecurityOpt[0] !== "no-new-privileges:true") return "a run has no-new-privileges and Docker's own seccomp profile, nothing else (not the agents' profile, which allows user namespaces)";
   if (host.ReadonlyRootfs !== true) return "the root filesystem must be read-only";
   const tmpfs = Object.entries(host.Tmpfs ?? {});
   if (tmpfs.length !== 1 || tmpfs[0][0] !== "/tmp" || tmpfs[0][1] !== SANDBOX_TMPFS_OPTIONS) return `a run's only tmpfs is /tmp, ${SANDBOX_TMPFS_OPTIONS}`;
-  if (host.RestartPolicy?.Name && host.RestartPolicy.Name !== "no") return "a restart policy is refused";
   if (host.NetworkMode !== "none") return `a run has no network: NetworkMode ${JSON.stringify(host.NetworkMode)} is not "none"`;
-  const nc = body.NetworkingConfig;
-  if (nc !== undefined && nc !== null && (!objectOrNull(nc) || unknownKey(nc, new Set(["EndpointsConfig"])) || Object.keys(nc.EndpointsConfig ?? {}).length > 0)) return "a run is attached to no network";
   const log = host.LogConfig;
   const logSize = SANDBOX_LOG_SIZE.exec(String(log?.Config?.["max-size"] ?? ""));
   if (!objectOrNull(log) || unknownKey(log, new Set(["Type", "Config"])) || log.Type !== "json-file" || !objectOrNull(log.Config) || unknownKey(log.Config, new Set(["max-size", "max-file"])) || log.Config["max-file"] !== "1" || !logSize) return "a run's log is the json-file driver with a max-size and one file";

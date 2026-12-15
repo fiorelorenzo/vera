@@ -33,7 +33,7 @@ const MAIL = { userId: "uA", voice: "mail" };
 const leftovers = () => spawnSync("docker", ["ps", "-aq", "--filter", "label=com.vera.sandbox=true"], { encoding: "utf8" }).stdout.split("\n").filter(Boolean);
 
 /** A workspace, a guard on a socket of its own and a sandbox that reaches the daemon only through that guard. */
-async function rig(jobs = JOBS) {
+async function rig(jobs = JOBS, timing = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "sandbox-docker-")));
   const data = join(dir, "data");
   const workspace = createWorkspace({ dir: data });
@@ -42,7 +42,7 @@ async function rig(jobs = JOBS) {
   const refusals = [];
   const guard = serve({ policy, socket, upstream: DAEMON, log: (line) => (String(line).includes("refused") ? refusals.push(line) : undefined) });
   await new Promise((resolve) => (guard.listening ? resolve() : guard.once("listening", resolve)));
-  const sandbox = createSandbox({ workspace, docker: dockerClient({ socketPath: socket }), tenantId: "t", image: IMAGE, hostRoot: realpathSync(data), jobs });
+  const sandbox = createSandbox({ workspace, docker: dockerClient({ socketPath: socket }), tenantId: "t", image: IMAGE, hostRoot: realpathSync(data), jobs, ...timing });
   const files = (caller) => join(data, "people", `u-${caller.userId}`, "files", caller.voice);
   const stop = async () => {
     guard.close();
@@ -179,6 +179,25 @@ describe("a run past its memory is stopped by the daemon", { skip: SKIP }, () =>
       assert.equal(out.exitCode, 137);
       assert.match(out.hint, /memory limit of 256 MiB/);
       assert.doesNotMatch(out.stdout, /survived/);
+      assert.deepEqual(leftovers(), []);
+    } finally {
+      await small.stop();
+      process.umask(umask);
+    }
+  });
+});
+
+describe("a run that fills the disk", { skip: SKIP }, () => {
+  test("is killed once the home passes its limit, with the reason, and leaves no container", async () => {
+    const umask = process.umask(0);
+    const small = await rig({ ...JOBS, homeMb: 5 }, { watchMs: 300 });
+    try {
+      const started = Date.now();
+      const out = await small.sandbox.run(CHAT, { runtime: "shell", code: "i=0; while true; do head -c 2000000 /dev/zero > ~/fill-$i; i=$((i+1)); sleep 0.1; done", timeoutSeconds: 100 });
+      assert.equal(out.ok, true, out.error);
+      assert.match(out.stoppedBecause, /home passed its 5 MiB limit/);
+      assert.equal(out.exitCode, 137);
+      assert.ok(Date.now() - started < 30_000, "stopped by the watchdog, not by the time limit");
       assert.deepEqual(leftovers(), []);
     } finally {
       await small.stop();

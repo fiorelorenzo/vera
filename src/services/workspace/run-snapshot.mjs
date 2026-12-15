@@ -4,10 +4,12 @@
 // snapshotted into a directory of its own beside the trash: a file up to `COPY_LIMIT` is copied (a reflink where the filesystem has them), a larger one is hard-linked.
 // After the run the folder is compared with the snapshot, and a file that is gone or different has its snapshot moved to the trash, where the person restores it from, exactly as
 // a `workspace_delete` or an overwrite of `workspace_write` leaves it. A hard link keeps the old bytes only while the file was removed or replaced by a rename; a larger file
-// rewritten in place has no earlier version, and the run's answer says so (`unprotected`). Symlinks and anything but plain files and folders are never followed or kept.
-import { constants } from "node:fs";
-import { copyFile, link, lstat, mkdir, readFile, readdir } from "node:fs/promises";
+// rewritten in place has no earlier version, and the run's answer says so (`unprotected`). Symlinks and anything but plain files and folders are never followed or kept: a file is opened
+// with O_NOFOLLOW and judged by its own handle (`fstat`), not by a path that could be swapped between the check and the read.
+import { constants, createWriteStream } from "node:fs";
+import { link, lstat, mkdir, open, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { pipeline } from "node:stream/promises";
 
 /** The largest file the snapshot copies; a bigger one is linked. */
 export const COPY_LIMIT = 32 * 1024 ** 2;
@@ -15,6 +17,19 @@ export const COPY_LIMIT = 32 * 1024 ** 2;
 export const LIST_LIMIT = 100;
 
 const skipped = (name) => name.startsWith(".ws-");
+
+/** The bytes of a plain file, opened without following a symlink and judged by the handle; `null` for anything else or a failure. */
+export async function readNoFollow(path) {
+  let handle;
+  try {
+    handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    return (await handle.stat()).isFile() ? await handle.readFile() : null;
+  } catch {
+    return null;
+  } finally {
+    await handle?.close();
+  }
+}
 
 /**
  * Copies (or links) the plain files and folders of `live` into `snap`, and remembers each one as it was.
@@ -34,10 +49,23 @@ export async function takeSnapshot(live, snap) {
         manifest.set(path, { dir: true });
         await walk(path);
       } else if (st.isFile()) {
-        const copied = st.size <= COPY_LIMIT;
-        if (copied) await copyFile(join(live, path), join(snap, path), constants.COPYFILE_FICLONE);
-        else await link(join(live, path), join(snap, path));
-        manifest.set(path, { size: st.size, mtimeMs: st.mtimeMs, ino: st.ino, copied });
+        // The handle, not the path, is what is copied and recorded: a path swapped for a symlink since the lstat is refused by O_NOFOLLOW (or is not the file the handle says).
+        let handle;
+        try {
+          handle = await open(join(live, path), constants.O_RDONLY | constants.O_NOFOLLOW);
+        } catch {
+          continue;
+        }
+        try {
+          const own = await handle.stat();
+          if (!own.isFile()) continue;
+          const copied = own.size <= COPY_LIMIT;
+          if (copied) await pipeline(handle.createReadStream({ autoClose: false }), createWriteStream(join(snap, path), { flags: "wx", mode: own.mode & 0o777 }));
+          else await link(join(live, path), join(snap, path));
+          manifest.set(path, { size: own.size, mtimeMs: own.mtimeMs, ino: own.ino, copied });
+        } finally {
+          await handle.close();
+        }
       }
     }
   };
@@ -45,9 +73,9 @@ export async function takeSnapshot(live, snap) {
   return manifest;
 }
 
-/** Whether two files hold the same bytes. */
-async function sameBytes(a, b) {
-  const [x, y] = await Promise.all([readFile(a).catch(() => null), readFile(b).catch(() => null)]);
+/** Whether two files hold the same bytes (the live one read without following a symlink). */
+async function sameBytes(live, snap) {
+  const [x, y] = await Promise.all([readNoFollow(live), readNoFollow(snap)]);
   return x !== null && y !== null && x.equals(y);
 }
 
