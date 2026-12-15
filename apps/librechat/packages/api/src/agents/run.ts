@@ -137,6 +137,7 @@ import { getDirectDispatcher, getProxyDispatcher } from '~/utils/proxy';
 import { getAzureCredentials, constructAzureURL } from '~/utils/azure';
 import { buildEffectiveToolApprovalPolicy } from '~/agents/hitl/allow';
 import { prepareQueuedCodeFileContext } from '~/files/code/queued';
+import { createDiscoveryRestore } from '~/agents/discoveryRestore'; // TENANT-ONLY
 import { getBuiltInBaseURL } from '~/endpoints/openai/initialize';
 import { getProviderConfig } from '~/endpoints/config/providers';
 import { createSafeUser, createSafeAgent } from '~/utils/env';
@@ -3257,14 +3258,20 @@ export async function createRun({
     await preemption.disable?.();
     preemption = undefined;
   }
-  const toolHandler = customHandlers?.[GraphEvents.ON_TOOL_EXECUTE];
-  const runHandlers =
-    toolHandler != null && preemption != null && isSteerPreemptSupported()
-      ? {
-          ...customHandlers,
-          [GraphEvents.ON_TOOL_EXECUTE]: interruptToolHandler(toolHandler, preemption),
-        }
-      : customHandlers;
+  const hostToolHandler = customHandlers?.[GraphEvents.ON_TOOL_EXECUTE];
+  /** TENANT-ONLY: a deferred tool a `tool_search` found stays callable when an injected message follows its batch (`discoveryRestore.ts`). */
+  const toolHandler =
+    hostToolHandler != null ? createDiscoveryRestore(agentInputs).wrap(hostToolHandler) : undefined;
+  let runHandlers = customHandlers;
+  if (toolHandler != null) {
+    const interruptible = preemption != null && isSteerPreemptSupported();
+    runHandlers = {
+      ...customHandlers,
+      [GraphEvents.ON_TOOL_EXECUTE]: interruptible
+        ? interruptToolHandler(toolHandler, preemption as StreamPreemption)
+        : toolHandler,
+    };
+  }
 
   const runConfig = {
     runId: resolvedRunId,
