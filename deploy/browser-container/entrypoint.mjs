@@ -8,6 +8,7 @@ import { existsSync, rmSync } from "node:fs";
 import { connect } from "node:net";
 import { createFront, createMultiplexer } from "./front.mjs";
 import { createScreen } from "./screen.mjs";
+import { proxyFlags } from "./proxy-flags.mjs";
 
 const env = (name, fallback) => process.env[name] ?? fallback;
 const PROFILE = env("BROWSER_PROFILE_DIR", "/data/profile");
@@ -83,7 +84,7 @@ const chromeArgs = [
   "--no-default-browser-check",
   "--disable-gpu",
   "--disable-background-networking",
-  ...(process.env.BROWSER_PROXY_SERVER ? [`--proxy-server=${process.env.BROWSER_PROXY_SERVER}`] : []),
+  ...proxyFlags(process.env.BROWSER_PROXY_SERVER),
   "about:blank",
 ];
 const chrome = spawn(env("BROWSER_CHROME", "/opt/chrome/chrome"), chromeArgs, { stdio: ["ignore", "inherit", "inherit"] });

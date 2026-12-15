@@ -49,7 +49,7 @@ RUN echo "${CHROME_SHA256}  /tmp/chrome.zip" | sha256sum -c \
 COPY package.json package-lock.json /opt/mcp/
 RUN cd /opt/mcp && npm ci --omit=dev --no-audit --no-fund
 
-COPY front.mjs screen.mjs entrypoint.mjs egress-proxy.mjs openbox-rc.xml /opt/browser/
+COPY front.mjs screen.mjs entrypoint.mjs egress-proxy.mjs proxy-flags.mjs openbox-rc.xml /opt/browser/
 # Made readable here, not taken from the checkout: a checkout made under a restrictive umask (install.sh --source on a hardened box) gave 0600 files
 # the browser's own user could not read, and every instance exited at its first line (EACCES on /opt/browser/egress-proxy.mjs, measured 2026-11-01).
 RUN chmod -R a+rX /opt/browser /opt/mcp

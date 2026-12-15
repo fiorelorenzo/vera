@@ -1799,6 +1799,11 @@ test("--handoff-tools is for a browser mount, among the shim's own flags, with t
   loadFails((t) => { server(t, "browser-studio").identity = "Studio_Profile"; }, /not a profile name the handoff service takes/);
 });
 
+test("--workspace-tools is the renderer's switch: a tenant file that writes it on a browser mount is refused, and the same word after the `--` is the browser server's", () => {
+  loadFails((t) => { const mount = server(t, "browser-studio"); mount.transport.args.splice(mount.transport.args.indexOf("--"), 0, "--workspace-tools"); }, /"--workspace-tools" is added by the renderer .*remove it from "browser-studio"/);
+  loads((t) => { server(t, "browser-studio").transport.args.push("--workspace-tools"); });
+});
+
 // One personal memory server, whatever the number of voices and clients: a second is refused, naming every one.
 test("two personal memory servers are refused whatever their URL or their identity, and the message names them", () => {
   const copy = (name) => (t) => { t.servers.push({ ...structuredClone(server(t, "memory")), name, chatMenu: false }); };

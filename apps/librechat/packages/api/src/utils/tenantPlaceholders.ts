@@ -20,7 +20,11 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { IUser } from '@librechat/data-schemas';
 
 /** What a tool call adds to the placeholders it resolves: the agent whose tool it is (`MCPManager.callTool`), set by the head, never from a tool argument. */
-export type TenantCallContext = { agentId?: string };
+export type TenantCallContext = {
+  agentId?: string;
+  /** How long the identity signed for this resolution lives, when the call that holds it needs longer than the default minute (the browser guard's file tools, which upload after a fetch that can take minutes). */
+  identityTtlSec?: number;
+};
 
 /** Fills every tenant placeholder in `value` for `user` (empty for one it cannot fill, a throw for a bank it must refuse); `context` is the running tool call's, when there is one. */
 export type TenantPlaceholderResolver = (
@@ -53,11 +57,70 @@ export function setTenantPlaceholderResolver(fn?: TenantPlaceholderResolver): vo
 }
 
 /** `value` with its tenant placeholders filled for `user`; unchanged without a resolver or a placeholder. */
-export function resolveTenantPlaceholders(value: string, user?: Partial<IUser>): string {
+export function resolveTenantPlaceholders(
+  value: string,
+  user?: Partial<IUser>,
+  extra?: Pick<TenantCallContext, 'identityTtlSec'>,
+): string {
   if (resolver == null || typeof value !== 'string' || !TENANT_PLACEHOLDER_PATTERN.test(value)) {
     return value;
   }
-  return resolver(value, user, callContext.getStore());
+  return resolver(
+    value,
+    user,
+    extra ? { ...callContext.getStore(), ...extra } : callContext.getStore(),
+  );
+}
+
+/** The `_meta` key a stdio browser mount's call carries the head-signed workspace identity under (`vera/identity`). */
+export const WORKSPACE_IDENTITY_META = 'vera/identity';
+
+/**
+ * The shim fetches a file (up to minutes for a cold profile) before it uploads it with this identity, so the value is signed for the longest an identity may live (`MAX_TTL_SEC` of
+ * `identity.mjs`) and not the default minute. It stays in the shim's memory for one call and the service still wants its own bearer.
+ */
+export const WORKSPACE_IDENTITY_TTL_SEC = 300;
+
+/** The shim flag the renderer adds to a browser mount whose voice mounts the workspace (`guard/workspace-tools.mjs`). */
+const WORKSPACE_TOOLS_FLAG = '--workspace-tools';
+
+/**
+ * Whether `config` is the browser guard's shim started with `--workspace-tools` among its own flags: the arguments between the shim's path and the `--` that starts
+ * the browser server's command. The same word after the `--` is an argument of the browser server.
+ */
+export function startsWorkspaceTools(config?: unknown): boolean {
+  const server = config as { command?: unknown; args?: unknown } | null | undefined;
+  if (typeof server?.command !== 'string' || !Array.isArray(server.args)) {
+    return false;
+  }
+  const args = server.args.map(String);
+  const shim = args.findIndex((arg) => arg.endsWith('browser-guard/mcp-shim.mjs'));
+  if (shim < 0) {
+    return false;
+  }
+  const sep = args.indexOf('--', shim + 1);
+  return args.slice(shim + 1, sep < 0 ? undefined : sep).includes(WORKSPACE_TOOLS_FLAG);
+}
+
+/**
+ * TENANT-ONLY. The identity the browser guard's workspace tools act as, for one call: the signed-in person, the voice of the agent whose tool this is, for the `workspace`
+ * audience, signed by the head exactly as the header of the `workspace` server is (the same placeholder and resolver). A stdio server has no header to carry it, and its process
+ * belongs to the person but not to a voice, so it rides in the call's `_meta` and only for a server that asks for it with `--workspace-tools`: no other stdio server is handed a
+ * signed identity. Empty when it cannot be signed (no key, no usable session, an agent that is no voice), and the shim then refuses. Call it inside `withTenantCall`.
+ */
+export function workspaceIdentityMeta(
+  config: unknown,
+  user?: Partial<IUser>,
+): Record<string, string> | undefined {
+  if (!startsWorkspaceTools(config)) {
+    return undefined;
+  }
+  const signed = resolveTenantPlaceholders('{{VERA_IDENTITY:workspace}}', user, {
+    identityTtlSec: WORKSPACE_IDENTITY_TTL_SEC,
+  });
+  return signed !== '' && !signed.includes('{{')
+    ? { [WORKSPACE_IDENTITY_META]: signed }
+    : undefined;
 }
 
 /**

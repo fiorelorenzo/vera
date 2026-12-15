@@ -369,6 +369,8 @@ containerBrowser:
 
 What this does not do. It does not prove a site considers the profile signed in (the import claims the cookies are in the store, nothing more). It writes a mount only when a person gives the profile voices (above). Removing a profile is Settings' `remove` (`DELETE /v1/browsers/:name`, above); `reset` empties one and keeps it.
 
+`--proxy-server` is given with `--proxy-bypass-list=<-loopback>` (`proxy-flags.mjs`): without it Chrome sends loopback addresses straight out whatever the proxy, so a page or a redirected fetch could reach the container's own loopback (the debugging port has no authentication). With it a loopback address goes to the proxy, which refuses it.
+
 ## The raw debugging door
 
 `/cdp-raw` on the front's published port is Chrome's own DevTools surface for a person's coding agents (the head's machine relay and the broker's `/raw/<profile>` reach it; nothing else is meant to):
@@ -377,6 +379,8 @@ What this does not do. It does not prove a site considers the profile signed in 
 - WebSocket: `/cdp-raw/devtools/browser/<id>` and `/cdp-raw/devtools/page/<id>`, piped both ways byte for byte once Chrome has answered the upgrade; no cap on a frame (a screenshot is large).
 - Every path of it, the WebSocket upgrade included, needs the profile's bearer (`Authorization: Bearer <token>`, the one `/mcp` takes), compared in constant time. A refused request is answered before Chrome's port is asked anything.
 - The addresses in Chrome's answers (`webSocketDebuggerUrl`, `devtoolsFrontendUrl`) are rewritten to the front's own base as the caller reached it: its `Host` header (and `wss` when a hop in front says `x-forwarded-proto: https`), then `/cdp-raw`. The bearer and the `Origin` header are not forwarded to Chrome.
+
+The browser guard's file tools (`docs/servers/browser.md`, "Saving a file from a profile into the person's workspace") use this door for one call at a time: they open `/cdp-raw/devtools/page/<id>` of a page of their own mount's profile with that mount's bearer, read a response or print the page, and close it.
 
 It is full control of the browser, which is why it is held to the bearer and why the existing `POST /cdp` (the five commands of the cookie import and the window fit) stays as it is.
 

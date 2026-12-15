@@ -9,7 +9,7 @@
 // voice. A path that leaves the folder (`..`, an absolute path) or crosses a symlink is refused, and so is a write that
 // would take the person's files past the quota. Every answer is `{ ok: true, ... }` or `{ ok: false, error }`.
 import { lstatSync, mkdirSync, realpathSync } from "node:fs";
-import { lstat, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { link, lstat, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { constants as fsc } from "node:fs";
 import { dirname, join } from "node:path";
@@ -20,6 +20,8 @@ export const DEFAULTS = {
   quotaBytes: 5 * 1024 ** 3,
   maxTextBytes: 1024 * 1024,
   maxBinaryBytes: 8 * 1024 * 1024,
+  // A file saved by the browser guard (`save`): the bytes come over HTTP from a browser mount, never through a tool result, so they are not held to the MCP caps.
+  maxSaveBytes: 25 * 1024 * 1024,
   trashDays: 30,
   listLimit: 1000,
   searchLimit: 100,
@@ -56,7 +58,7 @@ async function usedBytes(dir) {
 const looksBinary = (buffer) => buffer.includes(0);
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
-export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxTextBytes = DEFAULTS.maxTextBytes, maxBinaryBytes = DEFAULTS.maxBinaryBytes, trashDays = DEFAULTS.trashDays, now = Date.now }) {
+export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxTextBytes = DEFAULTS.maxTextBytes, maxBinaryBytes = DEFAULTS.maxBinaryBytes, maxSaveBytes = DEFAULTS.maxSaveBytes, trashDays = DEFAULTS.trashDays, now = Date.now }) {
   mkdirSync(dir, { recursive: true });
   const root = realpathSync(dir);
   // The voices (`<user id>/<voice>`) that have a sandbox run in progress: code in a container is writing their folder, and can swap a folder for a symlink between the service's check and its use of
@@ -153,8 +155,11 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
     }
   }
 
-  /** Writes `buffer` at the resolved file path, the old file going to the trash; refuses past the quota. */
-  async function put(caller, target, buffer) {
+  /**
+   * Writes `buffer` at the resolved file path, the old file going to the trash; refuses past the quota.
+   * `exclusive`: the name must be free at the moment the file lands (a hard link of the finished temporary file, which fails when anything is there), so two writers of one name cannot replace each other unseen.
+   */
+  async function put(caller, target, buffer, { exclusive = false } = {}) {
     const { voice, segs, abs, person, st } = target;
     if (!voice || segs.length === 0) return fail("a file goes inside a voice's folder");
     if (st && !st.isFile()) return fail("that is a folder");
@@ -165,8 +170,13 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
     try {
       await writeFile(temp, buffer, { flag: "wx", mode: 0o600 });
       let trashed = null;
-      if (st) trashed = await toTrash(person, voice, segs, abs);
-      await rename(temp, abs);
+      if (exclusive) {
+        await link(temp, abs);
+        await rm(temp, { force: true });
+      } else {
+        if (st) trashed = await toTrash(person, voice, segs, abs);
+        await rename(temp, abs);
+      }
       purgeTrash(person).catch(() => {});
       return { ok: true, path: shownPath(caller, voice, segs), size: buffer.length, ...(trashed ? { previousVersion: trashed } : {}) };
     } catch (error) {
@@ -272,6 +282,21 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       const data = decode(content, encoding);
       if (!data.ok) return data;
       return put(caller, target, data.buffer);
+    },
+
+    /**
+     * Saves bytes that came from a browser mount (`save.mjs`) as a new file of the caller's folder, up to `maxSaveBytes`. A name already taken is refused (409) unless
+     * `overwrite` says to replace it, and then the old file goes to the trash like any overwrite.
+     */
+    async save(caller, { path, buffer, overwrite = false } = {}) {
+      if (!caller?.voice) return fail("a file is saved into a voice's folder");
+      if (!Buffer.isBuffer(buffer)) return fail("no content");
+      if (buffer.length > maxSaveBytes) return { ok: false, status: 413, error: `a saved file is capped at ${maxSaveBytes} bytes` };
+      const target = await resolve(caller, path, { allowEmpty: false });
+      if (!target.ok) return target;
+      if (target.st && !overwrite) return { ok: false, status: 409, error: `${shownPath(caller, target.voice, target.segs)} already exists: save under another name, or say overwrite to replace it (the old file goes to the trash)` };
+      const saved = await put(caller, target, buffer, { exclusive: !overwrite });
+      return !saved.ok && !overwrite && /already there/.test(saved.error) ? { ...saved, status: 409, error: `${shownPath(caller, target.voice, target.segs)} already exists: save under another name, or say overwrite to replace it` } : saved;
     },
 
     async edit(caller, { path, find, replace } = {}) {

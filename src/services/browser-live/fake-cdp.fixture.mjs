@@ -17,7 +17,7 @@ const GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 // Not a real image: the first bytes of a JPEG are all `imageKind` reads.
 export const FAKE_JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from("fake page picture")]);
 
-function frame(text) {
+export function frame(text) {
   const payload = Buffer.from(text);
   const n = payload.length;
   const head = n < 126 ? Buffer.from([0x81, n]) : n < 65536 ? Buffer.from([0x81, 126, n >> 8, n & 255]) : Buffer.concat([Buffer.from([0x81, 127]), Buffer.alloc(8)]);
@@ -26,7 +26,7 @@ function frame(text) {
 }
 
 /** Splits the masked client frames out of `buffer`; returns the text messages and what is left. */
-function parseFrames(buffer) {
+export function parseFrames(buffer) {
   const messages = [];
   let at = 0;
   while (buffer.length - at >= 2) {

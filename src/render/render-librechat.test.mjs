@@ -135,6 +135,31 @@ test("a workspace server's writeTools match the approval key of workspace_delete
   assert.equal(advertised.length, 9);
 });
 
+// The renderer, not the tenant file, turns the browser mount's file tools on: a browser mount that a voice mounts together with the workspace.
+test("a browser mount whose voice mounts the workspace gets --workspace-tools and the workspace's address, its bearer by name and its own name, and no mount without that voice does", () => {
+  const tenant = fixtureTenant();
+  const watch = tenant.servers.find((s) => s.name === "watch");
+  tenant.features.workspace = true;
+  tenant.servers.push({ ...watch, name: "workspace", transport: { kind: "streamable-http", url: "http://127.0.0.1:8330/mcp" }, auth: { ...watch.auth, ref: "WORKSPACE_API_KEY" }, healthcheck: { tool: "workspace_list", args: {} }, writeTools: ["delete"] });
+  tenant.voices.find((v) => v.id === "studio").servers.push("workspace");
+  const before = structuredClone(tenant.servers.find((s) => s.name === "browser-studio").transport.args);
+  const rendered = parseYaml(renderLibrechat(tenant));
+  const studio = rendered.mcpServers["browser-studio"];
+  assert.deepEqual(studio.args.slice(0, 4), ["/app/browser-guard/mcp-shim.mjs", "--workspace-tools", "--handoff-tools", "--"]);
+  assert.deepEqual([studio.env.BROWSER_WORKSPACE_URL, studio.env.BROWSER_WORKSPACE_KEY, studio.env.BROWSER_WORKSPACE_MOUNT], ["http://127.0.0.1:8330", "${WORKSPACE_API_KEY}", "browser-studio"]);
+  assert.equal(JSON.stringify(studio.args).includes("WORKSPACE_API_KEY"), false, "no credential, not even its name, in the argv");
+  assert.equal(studio.env.VERA_IDENTITY_KEY, "${VERA_IDENTITY_KEY}", "the handoff variables are as before");
+  assert.deepEqual(tenant.servers.find((s) => s.name === "browser-studio").transport.args, before, "the tenant's own args are not edited");
+  // No voice mounts `browser` and the workspace together, so that mount stays as it was.
+  assert.equal(rendered.mcpServers.browser.args.includes("--workspace-tools"), false);
+  assert.equal(Object.keys(rendered.mcpServers.browser.env).some((name) => name.startsWith("BROWSER_WORKSPACE")), false);
+  // With the feature off nothing is added, whatever the voices mount.
+  tenant.features.workspace = false;
+  const off = parseYaml(renderLibrechat(tenant)).mcpServers["browser-studio"];
+  assert.equal(off.args.includes("--workspace-tools"), false);
+  assert.equal(Object.keys(off.env).some((name) => name.startsWith("BROWSER_WORKSPACE")), false);
+});
+
 // `workspace_run` asks for nothing by default (it acts on the calling voice's own folder, where the trash undoes it); a tenant that lists `run` in the server's writeTools gets the card.
 test("workspace_run is approval-free unless the tenant lists run in the workspace server's writeTools", () => {
   const gatedTools = (writeTools) => {
