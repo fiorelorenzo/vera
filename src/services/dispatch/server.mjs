@@ -115,6 +115,11 @@ const { requestHandoff, endHandoff, reapHandoff, tenantFeature, tenantText } = a
 // Close that screen link now, not at the next reaper tick of a service that may itself be down.
 reapHandoff().catch((e) => process.stderr.write(`boot handoff reap failed: ${e.message}\n`));
 
+// A retried write returns its receipt, an unknown outcome is shown, never re-run.
+const { createReceipts, withReceipts } = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), "write-receipts.mjs")).href);
+const receipts = createReceipts();
+for (const r of receipts.recover()) process.stderr.write(`write ${r.tool} started ${r.at} has an unknown outcome (the service restarted mid-call)\n`);
+
 // The chat channel, same rule: the CLI, this server and the end-of-run announcement all post
 // through one implementation.
 const { sayQuietly } = await import(pathToFileURL(LIBRECHAT_SAY_MODULE).href);
@@ -730,6 +735,8 @@ function rpcResult(id, result) {
   return { jsonrpc: "2.0", id, result };
 }
 
+const receiptedCallTool = withReceipts(callTool, receipts, { log: (m) => process.stderr.write(`${m}\n`) });
+
 async function handleMessage(msg, sessionId, run = null, handoffProfile = null, head = false, caller = null, machine = null) {
   const { id, method, params } = msg;
   const isWorker = run !== null;
@@ -768,7 +775,7 @@ async function handleMessage(msg, sessionId, run = null, handoffProfile = null, 
         ? await callHeadTool(name, args ?? {}, caller)
         : handoffProfile
           ? await callHandoffScopeTool(handoffProfile, name, args ?? {}, conversationId, caller, machine)
-          : await callTool(name, args ?? {}, conversationId, caller);
+          : await receiptedCallTool(name, args ?? {}, conversationId, params?._meta?.["librechat/toolCallId"], caller);
     return { body: rpcResult(id, { content: [{ type: "text", text }], ...(structuredContent ? { structuredContent } : {}), isError }) };
   }
   if (method === "ping") {
