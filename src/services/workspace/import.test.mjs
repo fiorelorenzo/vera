@@ -55,11 +55,15 @@ async function start(t) {
       { id: "other", servers: ["workspace", "gws-elsewhere"] },
       { id: "nogoogle", servers: ["workspace"] },
       { id: "noworkspace", servers: ["gws-agency"] },
+      { id: "drive-only", servers: ["workspace", "gws-drive"] },
+      { id: "wrong-drive", servers: ["workspace", "gws-drive-elsewhere"] },
     ],
     servers: [
       { name: "workspace" },
       { name: "gws-agency", transport: { kind: "streamable-http", url: `http://127.0.0.1:${port}/mcp` }, hosted: { kind: "google-workspace" } },
       { name: "gws-elsewhere", transport: { kind: "streamable-http", url: "http://127.0.0.1:1/mcp" }, hosted: { kind: "google-workspace" } },
+      { name: "gws-drive", transport: { kind: "streamable-http", url: `http://127.0.0.1:${port}/mcp` } },
+      { name: "gws-drive-elsewhere", transport: { kind: "streamable-http", url: "http://127.0.0.1:1/mcp" } },
       { name: "plain", transport: { kind: "streamable-http", url: `http://127.0.0.1:${port}/mcp` } },
     ],
   };
@@ -168,4 +172,15 @@ test("a body past the cap is refused and nothing is saved", async (t) => {
   assert.equal(r.ok, false);
   assert.match(r.error, /capped/);
   assert.equal((await workspace.list({ userId: "uA", voice: "immobilsistem" }, {})).entries?.length ?? 0, 0);
+});
+
+test("an entry without a hosted block that points at the hosted account's address counts as mounting it, one at another port does not", async (t) => {
+  const s = await start(t);
+  const url = `http://localhost:${s.port}/attachments/${UUID}`;
+  const ok = await s.run({ url, path: "d.jpg" }, id("uA", "a@example.com", "drive-only"));
+  assert.equal(ok.isError, false, ok.text);
+  assert.deepEqual(readFileSync(join(s.folder("drive-only"), "d.jpg")), IMAGE);
+  const wrong = await s.run({ url, path: "d.jpg" }, id("uA", "a@example.com", "wrong-drive"));
+  assert.equal(wrong.isError, true);
+  assert.equal(existsSync(s.folder("wrong-drive")), false);
 });

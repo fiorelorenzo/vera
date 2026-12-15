@@ -2,7 +2,7 @@
 // without its bytes passing through a model (docs/servers/workspace.md, "Files from a hosted Google account").
 //
 // The link is `http://localhost:<port>/attachments/<uuid>`, which only this machine reaches, so the service fetches it itself. That makes the tool a way to make the service issue a request, which is
-// why it is narrow: the link must be the attachment endpoint of a hosted Google server (`hosted.kind: google-workspace`) that the calling voice mounts and its person reaches, on that server's own
+// why it is narrow: the link must be the attachment endpoint of a hosted Google server (`hosted.kind: google-workspace`) that the person reaches and the calling voice mounts, by its own entry or by another entry with the same transport address, on that server's own
 // loopback port and nothing else (the fetch goes to 127.0.0.1 on that port, built here from the parsed port and uuid, never from the text the model wrote). A redirect is never followed, only a 200 is
 // accepted, and the body is capped at 25 MiB while it arrives. The name is cleaned as `POST /v1/save` cleans it, and a name that is taken is refused unless `overwrite` is set.
 import { createHash } from "node:crypto";
@@ -61,7 +61,18 @@ export function createImporter({ workspace, tenant, fetchImpl = fetch, maxBytes 
     const link = parseLink(url);
     const reasons = "url must be the temporary link a Google tool of yours answered with: http://localhost:<port>/attachments/<id>";
     if (!link) return fail(reasons);
-    const server = hostedOf(current, "google-workspace").find((entry) => portOf(entry) === link.port && voice.servers.includes(entry.name) && canReachServer(current, caller, entry.name));
+    // The hosted account is the one the person reaches; the voice may mount it under its own name or through another entry that points at the same container (a narrowed `keep` list).
+    const origin = (entry) => {
+      try {
+        const { hostname, port } = new URL(entry.transport?.url);
+        return entry.transport?.kind === "streamable-http" ? `${hostname}:${port}` : null;
+      } catch {
+        return null;
+      }
+    };
+    const hosted = hostedOf(current, "google-workspace").filter((entry) => portOf(entry) === link.port && canReachServer(current, caller, entry.name));
+    const mounted = (current.servers ?? []).filter((entry) => voice.servers.includes(entry.name) && canReachServer(current, caller, entry.name));
+    const server = hosted.find((account) => mounted.some((entry) => origin(entry) !== null && origin(entry) === origin(account)));
     if (!server) return fail(`${reasons}; no Google server this voice mounts is on port ${link.port}`);
     const named = sanitizePath(path);
     if (!named.ok) return fail(named.error);
