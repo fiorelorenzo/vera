@@ -24,12 +24,16 @@ skills service ──reads──▶ Mongo (conversations, messages, agents)
 github.com/<repo> (private)  the head (LibreChat): catalog, `skill` tool, `read_file`, per person
 ```
 
-- **The repo is the source of truth**, the git repository the tenant's `skills.repo` names (private). A skill is
+- **The repo is the source of truth**, the git repository in the service's working copy. `skills.repo` names a private GitHub repository that keeps a copy of it off the box; it is optional (below). A skill is
   `<name>/SKILL.md` plus optional `references/<file>.md`, in the library of the person it belongs to
   (`people/<key>/skills/`, "Each person's library"); the team's are under `team/`. Every change is one commit; the reason,
   the actor and the conversation it came from are in the commit trailers. The service pushes after
   each change and pulls every ten minutes, so a hand edit elsewhere is picked up. The top level of the working copy holds no skill:
   what the learner learns lands in the person's own library.
+- **The copy off the box is optional.** With no `skills.repo` the working copy is a local git repository: the service creates it on first start
+  (`git init`, the same layout), every change is still one commit with its trailers and an undo, and nothing is cloned, listed, pulled or pushed, and no token is asked for. The `skills` row of `doctor`
+  reports it as `local`, not as a failure. `veractl backup` carries the whole working copy, `.git` included (the `skills` tree of `src/install/backup/sources.mjs`), so the history survives a restore.
+  A tenant that names a repo keeps the behaviour below.
 - **The head reads the working copy directly**, as LibreChat "deployment skills": no database
   copy, no import step. The fork hot-reloads those directories
   (`DEPLOYMENT_SKILLS_WATCH_INTERVAL_MS`, `docs/head/skills.md`); writing the file is deploying it.
@@ -383,7 +387,7 @@ dirty and a restart keeps it.
 - **Service**: the `skills` compose service, MCP on
   `127.0.0.1:8323`, bearer token `SKILLS_API_KEY` from `skills.token` (created on first start,
   0600). `GET /status` on the same token feeds `doctor`.
-- **The push token**. The service pushes to the skills repository over https with a token it holds only in memory, asked before each git call that talks to the remote
+- **The push token** (only with `skills.repo`; without it nothing is pushed and no token is read, and `skills.tokenRef` is ignored). The service pushes to the skills repository over https with a token it holds only in memory, asked before each git call that talks to the remote
   (clone, `ls-remote`, push, pull); it goes to that one git process through its environment and a credential helper on its command line: never into a file, an argument, a log or git's config.
   Two sources, in this order:
   1. **The tenant's own token**: `skills.tokenRef` names a `credentials:` entry holding a fine-grained GitHub token for the skills repository alone (Contents read and write). The service is given its own copy of

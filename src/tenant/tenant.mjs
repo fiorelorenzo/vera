@@ -1591,7 +1591,8 @@ function checkMemory(tenant, ctx) {
 // them, and a tenant file only names what it changes.
 const SkillsSchema = z
   .object({
-    repo: z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/, "must be <owner>/<name>"),
+    // The copy off the box. Unset, the skills live in a local git repository in the working copy: every change is still a commit, nothing is cloned, pulled or pushed, and `veractl backup` carries the tree.
+    repo: z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/, "must be <owner>/<name>").optional(),
     branch: nonEmpty().default("main"),
     dir: nonEmpty().optional(),
     port: z.number().int().min(1024).max(65535).default(8323),
@@ -2290,7 +2291,7 @@ export const TenantSchema = z
     // server, and voices that exist for its groups and its `skills` mount.
     if (tenant.features.skills) {
       if (!tenant.skills) {
-        ctx.addIssue({ code: "custom", path: ["skills"], message: "features.skills requires a `skills` block naming the repo" });
+        ctx.addIssue({ code: "custom", path: ["skills"], message: "features.skills requires a `skills` block (it may name no repo: the skills are then kept in a local git repository)" });
       }
       if (!credentialRefs.has("SKILLS_API_KEY")) {
         ctx.addIssue({ code: "custom", path: ["credentials"], message: 'features.skills requires the credential "SKILLS_API_KEY" (the bearer token of the skills MCP server)' });

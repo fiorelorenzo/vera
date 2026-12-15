@@ -336,7 +336,7 @@ One switch per optional part. A flag turns on a Compose service, a server mount,
 | `inboxPush` | none: the route outside services post into a person's chat | `inbox.senders` |
 | `budgetGuard` | `budget-guard`: measures and logs every limit window, never stops anything | a window to read: a `subscription` provider or `spend.perUser` |
 | `meilisearch` | search over conversation history | |
-| `skills` | `skills`: the learning loop and skills tools | a `skills` block and the credential `SKILLS_API_KEY` |
+| `skills` | `skills`: the learning loop and skills tools | a `skills` block (no repo needed) and the credential `SKILLS_API_KEY` |
 | `routineNotify` | `routine-notify`: tells each person what their scheduled chats did | `inbox.senders` (one distinct user without several people) |
 | `watch` | `watch`: URL and price watches that push one alert per change | the credential `WATCH_API_KEY`, the `watch` server, an inbox sender per person |
 | `pages` | `pages`: saved drafts and documents with version-checked writes | the credential `PAGES_API_KEY`, the `pages` server |
@@ -441,7 +441,7 @@ A grant names a person, a role, a surface (`machine:<id>`) or one run, and a rea
 | Block | Fields | Used with |
 | --- | --- | --- |
 | `settings` | `port` (8328), `url` (an http(s) address with no credentials; unset, loopback and the port), `rebuild` (`queue`: a change baked into the head's image is saved and the area says the image must be rebuilt; `run`: it rebuilds) | `features.settings` |
-| `skills` | `repo` (`<owner>/<name>`, required), `branch` (`main`), `dir`, `port` (8323), `gitEmail`, `tokenRef` (a `credentials:` entry holding the fine-grained GitHub token the service pushes with; unset, the GitHub App's token), `machine`, `limits` (`perVoice`, `bodyChars`, `bodyLines`, `descriptionMax`, `referenceChars`, `references`), `learner` (`idleMinutes`, `minToolCalls`, `minUserTurns`, `maxPerDay`, `maxMutationsPerDay`, `pruneUnusedDays`, `reviewEveryHours`, `lookbackHours`, `transcriptChars`, `tickSeconds`, `maxTurns`) | `features.skills`; the block must be present exactly when the feature is on |
+| `skills` | `repo` (`<owner>/<name>`; optional: the GitHub copy of the skills off the box. Unset, the skills are a local git repository in the working copy and nothing is pushed; `veractl backup` carries the tree), `branch` (`main`), `dir`, `port` (8323), `gitEmail`, `tokenRef` (a `credentials:` entry holding the fine-grained GitHub token the service pushes with; unset, the GitHub App's token), `machine`, `limits` (`perVoice`, `bodyChars`, `bodyLines`, `descriptionMax`, `referenceChars`, `references`), `learner` (`idleMinutes`, `minToolCalls`, `minUserTurns`, `maxPerDay`, `maxMutationsPerDay`, `pruneUnusedDays`, `reviewEveryHours`, `lookbackHours`, `transcriptChars`, `tickSeconds`, `maxTurns`) | `features.skills`; the block (it may name no repo) must be present exactly when the feature is on |
 | `artifacts` | `dir`, `retentionDays` (14), `noticeDays` (10, less than `retentionDays`), `maxBytes` (33554432, 64 KiB to 256 MiB) | `features.artifacts` |
 | `browserPanel` | `neverPicture` (host patterns the panel never photographs, added to a built-in list of password managers, banks and account pages), `neverPictureWords`, `pictures` (per browser mount, `on` or `off`), `machineProfiles` | `features.browserPanel` |
 | `quickPrompts` | `max` (4, 1 to 8), `fallback` (fixed prompts for a person with no conversation yet) | `features.quickPrompts` |
