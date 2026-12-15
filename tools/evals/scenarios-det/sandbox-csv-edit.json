@@ -1,0 +1,27 @@
+{
+  "id": "sandbox-csv-edit",
+  "voice": "sandboxed",
+  "text": "[det:sandbox-csv] raise every price in prices.csv by 10 percent",
+  "decisions": [],
+  "expect": {
+    "cards": [],
+    "mcpCalls": [
+      {
+        "server": "sandbox",
+        "tool": "workspace_read",
+        "arguments": {
+          "path": "prices.csv"
+        }
+      },
+      {
+        "server": "sandbox",
+        "tool": "workspace_run",
+        "arguments": {
+          "runtime": "python",
+          "code": "import csv\nrows = list(csv.DictReader(open('prices.csv')))\nfor r in rows:\n    r['price'] = f\"{float(r['price']) * 1.1:.2f}\"\nw = csv.DictWriter(open('prices.csv', 'w', newline=''), fieldnames=['item', 'price'])\nw.writeheader()\nw.writerows(rows)\n"
+        }
+      }
+    ],
+    "finalTextIncludes": "in the sandbox"
+  }
+}

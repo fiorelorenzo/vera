@@ -8,7 +8,7 @@ agents, the approval policy, the resumable generation protocol.
 
 **Verdict: proceed, and it is done.** One scripted turn ran end to end with no
 gateway and no subscription tokens, then the deterministic scenarios on top of it. Run it with
-`pnpm run eval:det` (about a minute for the 26 scenarios, the result cards and the profile pick included). CI runs it as the `det` job.
+`pnpm run eval:det` (about a minute for the 30 scenarios, the result cards and the profile pick included). CI runs it as the `det` job.
 
 ## What runs
 
@@ -80,6 +80,8 @@ person depends on, from the servers' side (the double's call journal):
   with "may or may not have gone through" and not sent, and the next approval runs.
 
 - `profile-pick-work`, `profile-pick-books`: the `browsing` voice mounts a `profiles` double (a server named `dispatch` needs `features.dispatch`, which this tenant leaves off) that answers `list_browser_profiles` with the person's two profiles, and two profile servers standing in for their Chrome profiles (`profile-work`, `profile-books`; not named `browser-<x>`, which would make the render add the browser approval hook, whose module this tier's base image does not carry). The scripted model calls the listing, then `take_snapshot` on the server whose line names the site in the request (Linear, Xero), and the journal must hold those two calls and no others.
+
+`sandbox-csv-edit` and `sandbox-repo-change` drive the voice `sandboxed`, which mounts a `sandbox` double standing in for the workspace service (a server named `workspace` is gated by `features.workspace`, which this tenant leaves off) with the tools `workspace_read` and `workspace_run`. A file job must reach `workspace_run` with a script (the journal holds the read and the run); a request to change a repository must make no tool call and answer that it is a job for the person's own coding tools. The model is scripted, so these pin the tools the voice is given and what a call does, while the choice itself is written in `skills/head/working-in-the-sandbox`.
 
 A tool spec in `aimock.json` may carry `failFirstCalls`, `slowFirstCalls` with `delayMs`, and the
 `error` text; `serve.mjs` strips them before the head sees the tool definition. The browser side

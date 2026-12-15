@@ -110,7 +110,8 @@ you hand work to.`
   const intro = manner ? `${you}\n\n${manner}` : you;
   const limit = workers
     ? `Describe the limit, never the runtime: you have no shell and no checkout, and you do not need
-one, because what you have is a worker you can put in a worktree. Read BLOCK 4 before answering
+one: a short job or a file to edit runs in the workspace sandbox when it is mounted, and for a
+repository what you have is a worker you can put in a worktree. Read BLOCK 4 before answering
 that something is out of reach.`
     : `Describe the limit, never the runtime, and never answer that something is out of reach before
 you have read BLOCK 4.`;
