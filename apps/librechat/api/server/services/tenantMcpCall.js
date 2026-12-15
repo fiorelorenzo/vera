@@ -19,7 +19,9 @@ const {
   createSafeUser,
   getUserMCPAuthMap,
   isHITLEnabled,
+  isReadCall,
   mapToolApprovalPolicy,
+  readCallRules,
   normalizeServerName,
   prepareMCPAuthorizationMutation,
   MCPAuthenticationRejectedError,
@@ -54,8 +56,9 @@ const REASONS = Object.freeze({
 
 /**
  * What `endpoints.agents.toolApproval` does with a tool of this server, asked of the SDK's own policy hook with the name the
- * agent sees. Without an enabled policy nothing is known to run freely, so nothing does.
- * @returns {(tool: string) => Promise<'allow' | 'ask' | 'deny'>}
+ * agent sees. Without an enabled policy nothing is known to run freely, so nothing does. A tool the policy lists in `readCalls` is free only
+ * for a call whose `args` are one of its reads, so it asks when asked about without arguments.
+ * @returns {(tool: string, args?: unknown) => Promise<'allow' | 'ask' | 'deny'>}
  */
 function approvalOf(policy, server) {
   const config = isHITLEnabled(policy) ? (mapToolApprovalPolicy(policy) ?? {}) : null;
@@ -64,7 +67,12 @@ function approvalOf(policy, server) {
   }
   const hook = createToolPolicyHook(config);
   const suffix = `${Constants.mcp_delimiter}${normalizeServerName(server)}`;
-  return async (tool) => (await hook({ toolName: `${tool}${suffix}` })).decision;
+  return async (tool, args) => {
+    const toolName = `${tool}${suffix}`;
+    const { decision } = await hook({ toolName });
+    const rules = readCallRules(policy, toolName);
+    return decision === 'allow' && rules.length > 0 && !isReadCall(rules, args) ? 'ask' : decision;
+  };
 }
 
 /** The status context `routes/mcp.js` builds for `getServerConnectionStatus`. */

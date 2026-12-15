@@ -102,6 +102,36 @@ carved open by `allow`; the rendered block therefore switches to `mode: default`
 `allow` list covering the other servers whole, the opted-in server's reads and LibreChat's own
 tools, and the unmatched fallthrough is the card.
 
+## Reads told apart by their arguments
+
+Some connectors ship one generic tool that reads or writes depending on what the call says: a Wix site's `CallWixSiteAPI` takes a `method`, a `url` and a `body`, so a GET and a delete are the same tool name. A name list cannot tell them apart: under `gateUnclassified` with no `readTools` every call asks, and listing the tool in `readTools` opens every write. A server entry can say which calls of such a tool are reads instead (`servers[].readCalls`, `docs/tenants.md`); every other call of the tool still asks.
+
+```yaml
+servers:
+  - name: wix
+    gateUnclassified: true
+    readCalls:
+      - tool: CallWixSiteAPI
+        when:
+          - { argument: method, oneOf: [GET, HEAD] }
+      - tool: CallWixSiteAPI
+        when:
+          - { argument: method, oneOf: [POST] }
+          - argument: url
+            pattern: '^https://www\.wixapis\.com/(wix-data/v2/items|blog/v3/posts|site-media/v1/files)/(query|search)(\?[^#]*)?$'
+```
+
+With that, a GET of anything and a POST to `/wix-data/v2/items/query`, `/blog/v3/posts/query` or `/site-media/v1/files/search` run with no card. An insert (a POST to `/wix-data/v2/items`), a PUT, a DELETE, a draft publish, a call on another host and a call whose arguments are missing, not a text or not an object all ask. A rule holds a list of conditions that must all hold; a condition names one argument and either `oneOf` (exact texts, capitals count) or `pattern` (a regular expression).
+
+How it works, and why it fails closed:
+
+- **The render allows the tool by name and the head tightens it.** `render-librechat.mjs` adds `CallWixSiteAPI_mcp_wix` to the `allow` list and writes the rules as `toolApproval.readCalls` (the tool under its full name). The fork registers a `PreToolUse` hook for a policy that has rules (`packages/api/src/agents/hitl/readCalls.ts`), and hooks only tighten: a call that matches no rule becomes an `ask`, so it pauses before it runs, with a reason that quotes the arguments the rules looked at. A tool the policy also asks about by name (`ask`) keeps asking.
+- **A pattern must be anchored.** It starts with `^` and ends with an unescaped `$`, it compiles, and it has no nested quantifier (`(a+)+`); `tenant.yaml` is refused otherwise, and a server lists at most 32 rules. The head wraps the body whole, so a top-level alternation (`^a|b$`) cannot leave one side open, and an argument longer than 4,096 characters is never a read. A pattern the head cannot honour matches nothing, so its call asks.
+- **Anything it cannot read asks.** Arguments that are not an object, a missing condition argument, a value that is not a text: no rule matches, so the call asks.
+- **"Always allow" is never offered for such a tool**: remembering the tool would let every call of it through. The write receipts (below) treat a call that is not a read as gated, so an approved insert is still not sent twice.
+- **A rule is as strong as its pattern.** `readCalls` says a call is a read because its arguments say so, not because the server proves it: a pattern wider than the endpoints it names (a `.*` where one path segment is meant) turns writes into reads. Anchor it on the host and the whole path, and list reads one endpoint at a time.
+- **The card says why.** The person sees the usual write card for the connector with the call's `method` and `url` in the arguments; the model is told that the call is not one of the reads the tenant listed. A connector Check in the wizards runs such a tool only with arguments that are one of its reads.
+
 ## A retried approved write is not sent twice
 
 The card cannot tell a retry from a new request: after a lost response, a model that re-issues the call, or a resume delivered twice, a second card for the same send is a normal-looking question, and approving it sent twice. The dispatch service keeps its own receipts for the writes it owns; the mail, WhatsApp and Slack servers are third-party and keep none.

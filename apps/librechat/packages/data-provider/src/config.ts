@@ -1461,6 +1461,32 @@ export const toolApprovalHookConfigSchema = z.object({
 
 export type TToolApprovalHookConfig = z.infer<typeof toolApprovalHookConfigSchema>;
 
+/**
+ * One condition on an argument of a call: the argument must be a string that is one of `oneOf`, or that the
+ * anchored regular expression `pattern` (`^...$`) matches whole. Exactly one of the two. A missing or
+ * non-string argument never satisfies it.
+ */
+export const toolApprovalReadCallConditionSchema = z.object({
+  argument: z.string().min(1).max(64),
+  oneOf: z.array(z.string().max(512)).min(1).max(32).optional(),
+  pattern: z.string().min(1).max(512).optional(),
+});
+
+export type TToolApprovalReadCallCondition = z.infer<typeof toolApprovalReadCallConditionSchema>;
+
+/**
+ * A call of one tool that is a read: every condition in `when` holds. `tool` is the full tool name the run
+ * sees (`<tool>_mcp_<server>`), literally. The tool must also be allowed by `allow`: this list only tightens
+ * that allowance, so a call of the tool that matches none of its rules is paused for approval, and a call
+ * whose arguments cannot be read is paused too.
+ */
+export const toolApprovalReadCallSchema = z.object({
+  tool: z.string().min(1).max(256),
+  when: z.array(toolApprovalReadCallConditionSchema).min(1).max(8),
+});
+
+export type TToolApprovalReadCall = z.infer<typeof toolApprovalReadCallSchema>;
+
 export const toolApprovalPolicySchema = z
   .object({
     enabled: z.boolean().optional(),
@@ -1502,6 +1528,13 @@ export const toolApprovalPolicySchema = z
      * module list per override. Honored only when `enabled` is true.
      */
     hooks: z.array(toolApprovalHookConfigSchema).optional(),
+    /**
+     * Reads of a tool that is otherwise a write, told apart by the arguments of the call (one generic
+     * connector tool takes an HTTP method and a URL, and a GET is a read where a POST is not). Each
+     * tool named here is allowed by `allow` and then paused for approval unless a rule of its own
+     * matches the call. See {@link toolApprovalReadCallSchema}.
+     */
+    readCalls: z.array(toolApprovalReadCallSchema).max(256).optional(),
   })
   .optional();
 
