@@ -18,12 +18,14 @@ export function toolPatternToRegex(pattern) {
  * `readOnlyHint` is reported but never counts as a classification: it is a claim by the server,
  * and this repo's rule is that a read is declared in the tenant file, by someone.
  *
- * @param {{ readTools: string[], writeTools: string[], approval: { ask: string[], deny: string[] } }} server
+ * A tool with `readCalls` rules is classified: its reads are listed, and the rest of its calls ask.
+ *
+ * @param {{ readTools: string[], readCalls?: { tool: string }[], writeTools: string[], approval: { ask: string[], deny: string[] } }} server
  * @param {{ name: string, annotations?: { readOnlyHint?: boolean } }[]} tools
  * @returns {{ name: string, readOnlyHint: boolean }[]}
  */
 export function unclassifiedTools(server, tools) {
-  const regexes = [...server.readTools, ...server.writeTools, ...server.approval.ask, ...server.approval.deny].map(toolPatternToRegex);
+  const regexes = [...server.readTools, ...(server.readCalls ?? []).map((rule) => rule.tool), ...server.writeTools, ...server.approval.ask, ...server.approval.deny].map(toolPatternToRegex);
   return tools
     .filter((tool) => !regexes.some((regex) => regex.test(tool.name)))
     .map((tool) => ({ name: tool.name, readOnlyHint: tool.annotations?.readOnlyHint === true }));

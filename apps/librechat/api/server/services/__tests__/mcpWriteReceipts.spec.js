@@ -1235,6 +1235,23 @@ describe('isGatedByApprovalPolicy', () => {
     expect(isGatedByApprovalPolicy(policy, ['read_thread_mcp_srv'])).toBe(false);
   });
 
+  it('gates a call of a readCalls tool unless its arguments are one of the tool reads', () => {
+    const tool = 'CallWixSiteAPI_mcp_wix';
+    const policy = {
+      enabled: true,
+      mode: 'bypass',
+      readCalls: [{ tool, when: [{ argument: 'method', oneOf: ['GET'] }] }],
+    };
+    expect(isGatedByApprovalPolicy(policy, [tool], { method: 'GET', url: 'https://x/y' })).toBe(
+      false,
+    );
+    expect(isGatedByApprovalPolicy(policy, [tool], { method: 'POST', url: 'https://x/y' })).toBe(
+      true,
+    );
+    expect(isGatedByApprovalPolicy(policy, [tool], '{"method":"GET"}')).toBe(true);
+    expect(isGatedByApprovalPolicy(policy, [tool], undefined)).toBe(true);
+  });
+
   it('never gates a denied tool, and matches any spelling it is given', () => {
     const policy = { enabled: true, mode: 'bypass', ask, deny: ['send_gmail_message_mcp_gws-*'] };
     expect(isGatedByApprovalPolicy(policy, ['send_gmail_message_mcp_gws-personal'])).toBe(false);

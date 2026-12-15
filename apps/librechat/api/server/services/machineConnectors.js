@@ -27,6 +27,7 @@ const { User } = require('~/db/models');
 const {
   REASONS,
   approvalOf,
+  notAReadCall,
   connect,
   invokeTool,
   isSignInError,
@@ -207,6 +208,14 @@ async function toolsCall({ id, params, machine, entry, context }) {
   }
   if (!holdsTool(entry, tool) || (await deniedByPolicy(context, entry.name)(tool))) {
     return failure(id, RPC.invalidParams, `Unknown tool: ${tool}`);
+  }
+  /** A machine has no card to answer, and its agent's own prompt is not this head's approval: a call that is not one of the tool's listed reads is refused, not asked. */
+  if (notAReadCall(context.req.config?.endpoints?.agents?.toolApproval, entry.name)(tool, args)) {
+    return failure(
+      id,
+      RPC.invalidParams,
+      `${tool}: this call is not one of the reads the tenant listed for this connector, and a connected machine cannot ask for approval`,
+    );
   }
   const config = context.setup.mcpConfig?.[entry.name];
   const signal = AbortSignal.timeout(CALL_TIMEOUT_MS);

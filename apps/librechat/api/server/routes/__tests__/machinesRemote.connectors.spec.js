@@ -385,6 +385,31 @@ describe('POST /connectors/<name>/mcp', () => {
     expect(asks.body.result.content).toEqual([{ type: 'text', text: 'two issues' }]);
   });
 
+  it('refuses, rather than asks, a call of a readCalls tool that is not one of its reads, and runs one that is', async () => {
+    mockState.policy = {
+      enabled: true,
+      mode: 'default',
+      readCalls: [
+        { tool: 'list_issues_mcp_linear-homebase', when: [{ argument: 'q', oneOf: ['open'] }] },
+      ],
+    };
+    for (const args of [{ q: 'delete' }, {}, undefined]) {
+      const refused = await rpc(
+        'linear-homebase',
+        call(40, 'tools/call', { name: 'list_issues', arguments: args }),
+      ).expect(200);
+      expect(refused.body.error).toMatchObject({ code: -32602 });
+      expect(refused.body.error.message).toContain('not one of the reads');
+    }
+    expect(mockCallTool).not.toHaveBeenCalled();
+    const read = await rpc(
+      'linear-homebase',
+      call(41, 'tools/call', { name: 'list_issues', arguments: { q: 'open' } }),
+    ).expect(200);
+    expect(read.body.result.content).toEqual([{ type: 'text', text: 'two issues' }]);
+    expect(mockCallTool).toHaveBeenCalledTimes(1);
+  });
+
   it('calls a tool as the person and answers the raw MCP result, never the text formatted for a model', async () => {
     const res = await rpc(
       'linear-homebase',

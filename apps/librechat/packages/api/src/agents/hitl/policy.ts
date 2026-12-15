@@ -7,9 +7,15 @@ import {
   normalizeServerName,
   reasoningOverrideSchema,
 } from 'librechat-data-provider';
-import type { Agents, TReasoningOverride, TToolApprovalPolicy } from 'librechat-data-provider';
+import type {
+  Agents,
+  TReasoningOverride,
+  TToolApprovalPolicy,
+  TToolApprovalReadCall,
+} from 'librechat-data-provider';
 import type { ToolPolicyConfig } from '@librechat/agents';
 import type { MCPToolAlias } from '~/tools/classification';
+import { hasReadCallRules, withReadCallAllows } from './readCalls';
 
 /**
  * Layered sources that combine into the effective tool-approval policy for a turn.
@@ -58,7 +64,8 @@ export interface ToolApprovalPolicyLayers {
  * an agent-scoped hook supplies its coding decisions. An already-enabled endpoint
  * policy remains the run-wide administrative baseline, including its unmatched-tool
  * mode. An explicit endpoint `enabled: false` remains the administrator emergency
- * override. `agent`/`skills` are accepted but not yet merged.
+ * override. `agent`/`skills` are accepted but not yet merged. A tool the endpoint policy lists in
+ * `readCalls` is allowed by name here, from the rules this head loaded (`withReadCallAllows`).
  */
 export function resolveToolApprovalPolicy(
   layers: ToolApprovalPolicyLayers,
@@ -69,12 +76,12 @@ export function resolveToolApprovalPolicy(
     layers.endpoint?.enabled !== false
   ) {
     return {
-      ...layers.endpoint,
+      ...withReadCallAllows(layers.endpoint),
       enabled: true,
       mode: 'bypass',
     };
   }
-  return layers.endpoint;
+  return withReadCallAllows(layers.endpoint);
 }
 
 /**
@@ -126,7 +133,11 @@ export function isToolApprovalPauseCapable(
       if (isToolBlockedByApprovalPolicy(enabledPolicy, name)) {
         return false;
       }
-      if (hasProgrammaticHooks || matchesToolApprovalPatterns(enabledPolicy.ask, name)) {
+      if (
+        hasProgrammaticHooks ||
+        hasReadCallRules(enabledPolicy, name) ||
+        matchesToolApprovalPatterns(enabledPolicy.ask, name)
+      ) {
         return true;
       }
       if (matchesToolApprovalPatterns(enabledPolicy.allow, name, true)) {
@@ -138,7 +149,11 @@ export function isToolApprovalPauseCapable(
   if (policy?.deny?.includes('*')) {
     return false;
   }
-  if (hasProgrammaticHooks || (policy?.ask?.length ?? 0) > 0) {
+  if (
+    hasProgrammaticHooks ||
+    (policy?.ask?.length ?? 0) > 0 ||
+    (policy?.readCalls?.length ?? 0) > 0
+  ) {
     return true;
   }
   if (policy?.mode === 'bypass' || policy?.mode === 'dontAsk') {
@@ -337,11 +352,30 @@ export function healToolApprovalPolicy(
     }
     return appended.length > 0 ? [...patterns, ...appended] : patterns;
   };
+  /** A rule written for one spelling of a tool is copied to the other, or the tool would keep its allowance and lose the rule. */
+  const healReadCalls = (rules: TToolApprovalReadCall[]): TToolApprovalReadCall[] => {
+    if (!rules || rules.length === 0) {
+      return rules;
+    }
+    const appended = aliases.flatMap(({ name, aliasName }) => {
+      if (name === aliasName) {
+        return [];
+      }
+      const known = (tool: string) => rules.some((rule) => rule.tool === tool);
+      const copy = (from: string, to: string) =>
+        known(from) && !known(to)
+          ? rules.filter((rule) => rule.tool === from).map((rule) => ({ ...rule, tool: to }))
+          : [];
+      return [...copy(name, aliasName), ...copy(aliasName, name)];
+    });
+    return appended.length > 0 ? [...rules, ...appended] : rules;
+  };
   return {
     ...policy,
     allow: healList(policy.allow, true),
     deny: healList(policy.deny),
     ask: healList(policy.ask),
+    ...(policy.readCalls ? { readCalls: healReadCalls(policy.readCalls) } : {}),
   };
 }
 

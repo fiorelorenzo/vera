@@ -26,7 +26,7 @@ export const ID = /^[a-z][a-z0-9-]{1,30}$/;
 /** Every field a server the wizard writes may carry. */
 const ALLOWED = new Set(["name", "title", "transport", "auth", "chatMenu", "timeout", "identity", "approval", "writeTools", "gateUnclassified", "readTools"]);
 /** What the parsed tenant fills in on its own: these are no field of the wizard's when they hold the default. */
-const PARSED_DEFAULTS = { scope: (value) => value === "install", fileLinks: (value) => Array.isArray(value) && value.length === 0, fileRefs: (value) => Array.isArray(value) && value.length === 0 };
+const PARSED_DEFAULTS = { scope: (value) => value === "install", fileLinks: (value) => Array.isArray(value) && value.length === 0, fileRefs: (value) => Array.isArray(value) && value.length === 0, readCalls: (value) => Array.isArray(value) && value.length === 0 };
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const emptyList = (value) => value === undefined || (Array.isArray(value) && value.length === 0);

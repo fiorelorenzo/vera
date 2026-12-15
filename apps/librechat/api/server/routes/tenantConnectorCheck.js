@@ -251,7 +251,7 @@ router.post(
         return fail(res, 404, 'not_found', `MCP server '${server}' not found in configuration`);
       }
       const decide = approvalOf(req.config?.endpoints?.agents?.toolApproval, server);
-      if (parsed.tool != null && (await decide(parsed.tool)) !== 'allow') {
+      if (parsed.tool != null && (await decide(parsed.tool, parsed.args)) !== 'allow') {
         return fail(res, 400, 'tool_not_free', REASONS.tool_not_free);
       }
 

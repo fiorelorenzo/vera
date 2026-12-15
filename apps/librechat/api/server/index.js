@@ -44,6 +44,7 @@ const {
   hasDeploymentPluginToolApprovalHooks,
   setPluginHookSource,
   loadToolApprovalHooks,
+  readCallProblems,
   maybeInjectQueryDevtoolsBootstrap,
   injectConfiguredFooterBootstrap,
   injectTenantLocaleBootstrap,
@@ -305,6 +306,10 @@ const startServer = async () => {
   await loadToolApprovalHooks(toolApproval?.enabled ? toolApproval.hooks : undefined, {
     basePath: path.resolve(__dirname, '../..'),
   });
+  // A `readCalls` rule whose pattern this head cannot honour never matches, so its call asks every time: say so at start.
+  for (const problem of readCallProblems(toolApproval)) {
+    logger.error(`[toolApproval] readCalls rule never matches, its calls always ask: ${problem}`);
+  }
   await runAsSystem(async () => {
     await performStartupChecks(appConfig);
     await updateInterfacePermissions({

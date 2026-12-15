@@ -646,6 +646,77 @@ function checkHosted(tenant, ctx) {
 /** The name of a tool argument: what an MCP tool's JSON schema calls a property. */
 const ARGUMENT_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 
+/** The most `readCalls` rules one server declares, and the longest regular expression or value a condition holds. */
+export const MAX_READ_CALL_RULES = 32;
+const MAX_READ_CALL_TEXT = 512;
+
+/**
+ * Why a `pattern` of a read condition is not one the head honours, or null when it is. It starts with `^` and ends with an unescaped `$`,
+ * compiles, and stays in the subset that cannot backtrack without end: no backreference, only `(...)` and `(?:...)` groups, no group followed
+ * by `+`, `*` or `{`, and no group that holds an alternation or another group followed by `?`. The head wraps the body whole, so `^a|b$`
+ * cannot leave one side open, and matches with a linear-time engine. Kept in step with `readCallPatternProblem` in the fork's
+ * `packages/api/src/agents/hitl/readCalls.ts`.
+ */
+function anchoredPatternProblem(pattern) {
+  if (pattern.length < 2 || !pattern.startsWith("^") || !pattern.endsWith("$")) return "must be anchored: start with ^ and end with $";
+  const body = pattern.slice(1, -1);
+  if ((body.length - body.replace(/\\+$/, "").length) % 2 === 1) return "must end with an unescaped $";
+  try {
+    new RegExp(`^(?:${body})$`);
+  } catch (err) {
+    return `does not compile (${err.message})`;
+  }
+  const open = [];
+  for (let index = 0; index < body.length; index++) {
+    const char = body[index];
+    if (char === "\\") {
+      if (/[0-9k]/.test(body[index + 1] ?? "")) return "has a backreference";
+      index++;
+    } else if (char === "[") {
+      const first = body[index + 1] === "^" ? index + 2 : index + 1;
+      if (body[first] === "]") return "has an empty character class";
+      for (index = first; index < body.length && body[index] !== "]"; index++) if (body[index] === "\\") index++;
+    } else if (char === "(") {
+      if (body[index + 1] === "?" && body.slice(index, index + 3) !== "(?:") return "has a group that is not a plain or (?: group";
+      open.push({ hasAlternation: false, hasGroup: false });
+    } else if (char === "|") {
+      for (const group of open) group.hasAlternation = true;
+    } else if (char === ")") {
+      const group = open.pop();
+      const next = body[index + 1];
+      if (next === "+" || next === "*" || next === "{") return "has a quantified group, which can backtrack without end";
+      if (next === "?" && (group.hasAlternation || group.hasGroup)) return "has an optional group that holds an alternation or another group";
+      if (open.length > 0) open[open.length - 1].hasGroup = true;
+    }
+  }
+  return null;
+}
+
+// One condition on an argument of a call: that argument is a string that is one of `oneOf` (exact, case-sensitive), or that `pattern` matches whole.
+const ReadCallConditionSchema = z
+  .object({
+    argument: nonEmpty().refine((name) => ARGUMENT_NAME.test(name), "an argument name is a plain identifier"),
+    oneOf: z.array(z.string().max(MAX_READ_CALL_TEXT)).min(1).max(32).optional(),
+    pattern: z.string().min(1).max(MAX_READ_CALL_TEXT).optional(),
+  })
+  .strict()
+  .superRefine((condition, ctx) => {
+    if ((condition.oneOf === undefined) === (condition.pattern === undefined)) {
+      ctx.addIssue({ code: "custom", message: `the condition on "${condition.argument}" sets exactly one of oneOf and pattern` });
+    }
+    const problem = condition.pattern === undefined ? null : anchoredPatternProblem(condition.pattern);
+    if (problem) ctx.addIssue({ code: "custom", path: ["pattern"], message: `the pattern of "${condition.argument}" ${problem}` });
+  });
+
+// A call of one tool that is a read: every condition of `when` holds. Anything else of that tool asks.
+const ReadCallSchema = z
+  .object({
+    // The server's tool name as the server advertises it, without the head's `_mcp_<server>` suffix. No globs: the call is told apart by its arguments, so the tool is exact.
+    tool: nonEmpty().refine((tool) => /^[A-Za-z0-9_.-]{1,128}$/.test(tool), "a tool name has letters, digits, `_`, `.` and `-` only"),
+    when: z.array(ReadCallConditionSchema).min(1).max(8),
+  })
+  .strict();
+
 /**
  * One argument of one tool of a server that the head fills with a file of the calling voice's workspace folder
  * (`docs/servers/workspace.md`, "Handing a file to another tool"). The model writes `{ "workspace_path": "<path>" }` where the tool
@@ -736,6 +807,10 @@ const ServerSchema = z
     // `_mcp_<server>` suffix, same convention as `writeTools`). Only meaningful with
     // `gateUnclassified: true`; the schema refuses it otherwise rather than let it sit unread.
     readTools: z.array(nonEmpty()).default([]),
+    // For a server whose one generic tool reads or writes by its arguments (an HTTP method and a URL): the calls of that tool that are reads, told apart
+    // by what the call says. A call of the tool that matches none of its rules asks, and so does one whose arguments cannot be read. Needs
+    // `gateUnclassified: true`, and the tool must be named in no other list (`readTools`, `writeTools`, `approval`); `docs/write-approval-gate.md`.
+    readCalls: z.array(ReadCallSchema).max(MAX_READ_CALL_RULES).default([]),
     // Mirrors `mcpServers.<name>.serverInstructions` in `librechat.yaml`. `true` uses the
     // server's own advertised instructions, a string overrides them verbatim, and omitting
     // this (the default) sends none: most servers do not carry usage instructions worth the
@@ -797,6 +872,20 @@ const ServerSchema = z
       for (const tool of server.readTools) {
         if (!HINDSIGHT_READ_TOOLS.includes(tool)) {
           ctx.addIssue({ code: "custom", path: ["readTools"], message: `group memory server "${server.name}" lists "${tool}" in readTools, which is not a Hindsight read tool (${HINDSIGHT_READ_TOOLS.join(", ")})` });
+        }
+      }
+    }
+    if (server.readCalls.length > 0) {
+      if (!server.gateUnclassified) {
+        ctx.addIssue({ code: "custom", path: ["readCalls"], message: `server "${server.name}" lists readCalls but does not set gateUnclassified: true, so nothing would ask for the calls they do not list` });
+      }
+      if (server.memory !== undefined) {
+        ctx.addIssue({ code: "custom", path: ["readCalls"], message: `memory server "${server.name}" cannot list readCalls: a memory tool is read or written by its name` });
+      }
+      const claimed = [...server.readTools, ...server.writeTools, ...server.approval.ask, ...server.approval.deny];
+      for (const rule of server.readCalls) {
+        if (claimed.some((pattern) => toolPatternToRegex(pattern).test(rule.tool))) {
+          ctx.addIssue({ code: "custom", path: ["readCalls"], message: `server "${server.name}" lists readCalls for "${rule.tool}", which readTools, writeTools or approval already classify by name: leave the tool out of them` });
         }
       }
     }

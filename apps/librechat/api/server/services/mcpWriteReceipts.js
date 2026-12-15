@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { logger } = require('@librechat/data-schemas');
+const { isReadCall, readCallRules } = require('@librechat/api');
 
 /**
  * A gated MCP write (a send, a post, an invite) that is repeated after its first run must not
@@ -158,12 +159,14 @@ const matches = (patterns, name) =>
  * Whether the approval policy would pause for one tool of an enabled policy: the SDK's own order
  * (deny, ask, allow, then the mode's fallthrough, which asks unless bypass or dontAsk). A tool it
  * denies never reaches the call, so it is not receipted. Any of the spellings may match, since a
- * pattern can be written against the pre-strip or the current name of a tool.
+ * pattern can be written against the pre-strip or the current name of a tool. A tool the policy lists in `readCalls`
+ * is paused by its arguments (`hitl/readCalls.ts`) whatever the lists say: its call is gated unless `args` are one of its reads.
  *
- * @param {{ enabled?: boolean, mode?: string, allow?: string[], deny?: string[], ask?: string[] } | undefined} policy
+ * @param {{ enabled?: boolean, mode?: string, allow?: string[], deny?: string[], ask?: string[], readCalls?: { tool: string, when: object[] }[] } | undefined} policy
  * @param {string[]} names
+ * @param {unknown} [args] the arguments of the call
  */
-function isGatedByApprovalPolicy(policy, names) {
+function isGatedByApprovalPolicy(policy, names, args) {
   if (policy?.enabled !== true) {
     return false;
   }
@@ -173,6 +176,10 @@ function isGatedByApprovalPolicy(policy, names) {
   }
   if (candidates.some((n) => matches(policy.ask, n))) {
     return true;
+  }
+  const ruled = candidates.map((n) => readCallRules(policy, n)).filter((rules) => rules.length > 0);
+  if (ruled.length > 0) {
+    return ruled.some((rules) => !isReadCall(rules, args));
   }
   if (candidates.some((n) => matches(policy.allow, n))) {
     return false;
@@ -844,7 +851,7 @@ const stores = new Map();
 async function openWriteReceipt({ getPolicy, names, approvedInChat = false, ...call }) {
   let gated = false;
   try {
-    gated = isGatedByApprovalPolicy(await getPolicy(), names);
+    gated = isGatedByApprovalPolicy(await getPolicy(), names, call.toolArguments);
   } catch (error) {
     logger.warn(
       `[MCP][receipts] Could not read the approval policy for ${call.serverName}/${call.toolName}; not receipted`,

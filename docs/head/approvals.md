@@ -170,7 +170,8 @@ The gap: the approval card sits in front of every gated call, so it cannot tell 
 - **Which tools.** Only a tool `endpoints.agents.toolApproval` would ask about: deny, ask, allow,
   then the mode's fallthrough (`default` asks, `bypass` and `dontAsk` do not), the SDK's order,
   so a tenant rendered with `writeTools`, `approval.ask` or `gateUnclassified` is covered by the
-  same list that draws the card. The policy is read per call through `getAppConfig`; if that
+  same list that draws the card (a tool with `readCalls` rules is gated unless the call's arguments
+  are one of its reads, `docs/write-approval-gate.md`). The policy is read per call through `getAppConfig`; if that
   read fails the call runs as before this patch and a warning is logged, since there is no way to
   say it was gated. A gated call with no resolved user id is not receipted (logged at error
   level), since its identity would be shared by every such caller. `draft_gmail_message` and

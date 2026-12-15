@@ -305,6 +305,20 @@ describe('POST /api/tenant/connectors/:server/check', () => {
     expect(mockCallTool).toHaveBeenCalledTimes(1);
   });
 
+  it('runs a readCalls tool as a check only with arguments that are one of its reads', async () => {
+    mockToolApproval = {
+      enabled: true,
+      mode: 'default',
+      readCalls: [{ tool: 'get_issue_mcp_linear', when: [{ argument: 'method', oneOf: ['GET'] }] }],
+    };
+    await post({ tool: 'get_issue', arguments: { method: 'DELETE' } }).expect(400);
+    await post({ tool: 'get_issue' }).expect(400);
+    expect(mockCallTool).not.toHaveBeenCalled();
+    mockCallTool.mockImplementation(async ({ resultObserver }) => resultObserver(rawResult('{}')));
+    await post({ tool: 'get_issue', arguments: { method: 'GET' } }).expect(200);
+    expect(mockCallTool).toHaveBeenCalledTimes(1);
+  });
+
   it('calls a free tool as the person with the given arguments, returns only a count, and never the content', async () => {
     const secret = `private-${'x'.repeat(12)}`;
     const text = JSON.stringify({
