@@ -198,10 +198,15 @@ describe('per-person MCP placeholders (the api half)', () => {
       };
       const header = '{{VERA_IDENTITY:workspace}}';
       expect(life(resolveTenantPlaceholders(header, ADA, { agentId: 'agent_a' }))).toBe(60);
-      const long = resolveTenantPlaceholders(header, ADA, { agentId: 'agent_a', identityTtlSec: 300 });
+      const long = resolveTenantPlaceholders(header, ADA, {
+        agentId: 'agent_a',
+        identityTtlSec: 300,
+      });
       expect(life(long)).toBe(300);
       expect(verifyWithCore(long, 'workspace').identity).toMatchObject({ voice: 'chat' });
-      expect(resolveTenantPlaceholders(header, ADA, { agentId: 'agent_a', identityTtlSec: 301 })).toBe('');
+      expect(
+        resolveTenantPlaceholders(header, ADA, { agentId: 'agent_a', identityTtlSec: 301 }),
+      ).toBe('');
     } finally {
       env({ VERA_IDENTITY_KEY: undefined, TENANT_VOICE_AGENTS: undefined });
     }

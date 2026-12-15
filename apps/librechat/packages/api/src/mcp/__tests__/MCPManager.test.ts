@@ -1042,7 +1042,9 @@ describe('MCPManager', () => {
       setTenantPlaceholderResolver((value, user, context) =>
         value.replace(
           '{{VERA_IDENTITY:workspace}}',
-          context?.agentId ? `signed(${user?.id},${context.agentId},${context.identityTtlSec})` : '',
+          context?.agentId
+            ? `signed(${user?.id},${context.agentId},${context.identityTtlSec})`
+            : '',
         ),
       );
       try {
@@ -1085,7 +1087,9 @@ describe('MCPManager', () => {
     });
 
     it('signs nothing for a call with no agent, so the shim refuses it', async () => {
-      expect((await paramsSentTo(stdio([shim, '--workspace-tools', '--', 'chrome']), {}))._meta).toBeUndefined();
+      expect(
+        (await paramsSentTo(stdio([shim, '--workspace-tools', '--', 'chrome']), {}))._meta,
+      ).toBeUndefined();
     });
 
     it('hands nothing to a shim without the flag, to the flag after the `--`, or to another stdio server', async () => {

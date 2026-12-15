@@ -65,7 +65,11 @@ export function resolveTenantPlaceholders(
   if (resolver == null || typeof value !== 'string' || !TENANT_PLACEHOLDER_PATTERN.test(value)) {
     return value;
   }
-  return resolver(value, user, extra ? { ...callContext.getStore(), ...extra } : callContext.getStore());
+  return resolver(
+    value,
+    user,
+    extra ? { ...callContext.getStore(), ...extra } : callContext.getStore(),
+  );
 }
 
 /** The `_meta` key a stdio browser mount's call carries the head-signed workspace identity under (`vera/identity`). */
@@ -113,7 +117,9 @@ export function workspaceIdentityMeta(
   const signed = resolveTenantPlaceholders('{{VERA_IDENTITY:workspace}}', user, {
     identityTtlSec: WORKSPACE_IDENTITY_TTL_SEC,
   });
-  return signed !== '' && !signed.includes('{{') ? { [WORKSPACE_IDENTITY_META]: signed } : undefined;
+  return signed !== '' && !signed.includes('{{')
+    ? { [WORKSPACE_IDENTITY_META]: signed }
+    : undefined;
 }
 
 /**
