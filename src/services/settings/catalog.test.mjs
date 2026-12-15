@@ -21,14 +21,14 @@ const LOCAL = { id: "local", kind: "openai-compatible", label: "Local", baseURL:
 const CHATGPT = { id: "chatgpt", kind: "subscription", service: "codex", label: "ChatGPT", models: [{ id: "gpt-6-luna", label: "GPT-6 Luna" }] };
 const PROXY_KEY = "client-key-for-the-test-0123456789abcdef";
 
-/** A provider on loopback whose list the test sets: `upstream.ids` is what `GET /models` answers, `upstream.status` what it answers with. */
+/** A provider on loopback whose list the test sets: `upstream.ids` is what `GET /models` answers, `upstream.status` what it answers with, `upstream.delayMs` how long it takes. */
 async function upstream(t, ids) {
-  const state = { ids, status: 200, seen: [] };
+  const state = { ids, status: 200, seen: [], delayMs: 0 };
   const server = http.createServer((req, res) => {
     // Anthropic's own address answers the fixture's list, so a keyed `claude` provider is read and finds nothing new.
     const ids = req.headers["x-upstream-host"] === "api.anthropic.com" ? ["claude-sonnet-5", "claude-opus-5"] : state.ids;
-    state.seen.push({ url: req.url, authorization: req.headers.authorization });
-    res.writeHead(state.status, { "content-type": "application/json" }).end(JSON.stringify({ data: ids.map((id) => ({ id })) }));
+    state.seen.push({ url: req.url, authorization: req.headers.authorization, host: req.headers["x-upstream-host"] });
+    setTimeout(() => res.writeHead(state.status, { "content-type": "application/json" }).end(JSON.stringify({ data: ids.map((id) => ({ id })) })), state.delayMs);
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => (server.closeAllConnections?.(), server.close(resolve))));
@@ -268,6 +268,8 @@ test("listPlanModels answers a plan's models by service with settings.write, rec
 test("the schedule reads every provider that was not read within the day, once at start, and stops when told", async (t) => {
   const { s, up } = await withLocal(t);
   assert.equal((await catalogOf(s)).checkedAt, null, "nothing was read yet");
+  // A read slower than the tick: the ticks that come while it runs must not start a second one.
+  up.delayMs = 100;
   const stop = s.settings.scheduleModelRefresh({ tickMs: 20 });
   t.after(stop);
   for (let tries = 0; tries < 100 && (await catalogOf(s)).checkedAt === null; tries += 1) await new Promise((resolve) => setTimeout(resolve, 20));
@@ -275,8 +277,9 @@ test("the schedule reads every provider that was not read within the day, once a
   assert.equal(local.ok, true);
   assert.equal(local.counts.available, 1);
   const reads = up.seen.length;
-  await new Promise((resolve) => setTimeout(resolve, 120));
+  await new Promise((resolve) => setTimeout(resolve, 250));
   assert.equal(up.seen.length, reads, "a provider read within the day is not read again");
+  assert.equal(new Set(up.seen.map((r) => `${r.host}${r.url}`)).size, up.seen.length, "each provider was read once, though ticks came while the read ran");
   s.settings.stopModelRefresh();
 });
 

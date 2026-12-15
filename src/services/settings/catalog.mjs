@@ -258,13 +258,20 @@ export function createCatalog({ file, tenantNow, listProvider, now = () => new D
    * @returns {() => void} stops it
    */
   function start({ tickMs = 60 * 60_000, maxAgeMs = DAY_MS, onRefresh = () => {} } = {}) {
+    // A tick that comes while a read is still running is skipped: the read is recorded only when it ends, so the
+    // provider would still look due and be read a second time.
+    let running = false;
     const tick = async () => {
+      if (running) return;
+      running = true;
       try {
         if (!(await due(maxAgeMs))) return;
         const result = await refresh();
         if (result.providers.some((p) => p.added.length > 0 || p.gone.length > 0 || (!p.ok && p.code !== "not_listable"))) onRefresh(result);
       } catch (err) {
         log({ level: "warn", msg: "the scheduled model refresh failed", error: String(err?.message ?? err).slice(0, 200) });
+      } finally {
+        running = false;
       }
     };
     tick();
