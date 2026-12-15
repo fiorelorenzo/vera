@@ -13,7 +13,7 @@ import { createGateBroker } from "../escalation/gate-store.mjs";
 import { AWS, DEPLOY, REGISTRY, VALUE } from "../secrets-broker/broker.fixture.mjs";
 import { startLeaseStack } from "./lease-stack.fixture.mjs";
 
-const INSTALL = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "deploy", "install");
+const INSTALL = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "deploy", "lease");
 const NODE_DIR = dirname(process.execPath);
 
 let stack;

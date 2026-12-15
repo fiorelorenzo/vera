@@ -4,23 +4,27 @@
 //                     (`src/secrets/broker-key.mjs`) and say WHO is asking in `caller`. They may ask for anything the grants allow that caller.
 //   the sandbox egress service   presents its own narrow key (`sandbox-egress.key`): grants, a lease and a lease's value, for the one caller `{ kind: "job", via: "egress" }` and for no other route or caller. The
 //                     service key may not name that caller, so Settings and dispatch cannot speak for a person's sandbox.
-//   a sandbox job     presents its own token (`jt_...`, from `POST /v1/job-tokens`), which names the job, its person and the keys it may ask for; it can ask for those and nothing else, and
-//                     says nothing about who it is.
+//   the workspace service   presents its own narrower key (`sandbox-jobs.key`): it mints a sandbox job's token and ends it (`/v1/job-tokens`, for job ids `ws-<12 hex>` only), and does nothing else. It never leases
+//                     or reads, and the tokens it mints open nothing for it.
+//   a sandbox job     holds a token (`jt_...`, from `POST /v1/job-tokens`) that names the job, its person and the keys it may ask for, and it says nothing about who it is. The token is no credential
+//                     of its own: it is honoured only when the sandbox egress service's relay (`src/services/sandbox-egress/lease-relay.mjs`) presents it, with the egress key, in `x-vera-job-token`
+//                     and the person who owns the socket it came in on in `x-vera-person`; a token of another person, or presented alone, is a 401.
 //
 //   GET    /health                          liveness, no auth
 //   POST   /v1/grants                       { caller } the keys the caller may lease: [{ name, type, note, path }], never a value
 //   POST   /v1/leases                       { caller, secret, ttlSec?, reveal?, scope? } a lease (201): { lease }; with `reveal`, also { name, type, path, value }. A key whose grant asks first is a 409 `approval_required` until
 //                                           an approval exists for it (`scope`, `host:<name>` or `repo:<owner/name>`, is what a standing approval is for)
 //   POST   /v1/leases/<id>/value            { caller } the value, while the lease lives and the grant holds
-//   POST   /v1/leases/<id>/release          { caller } the holder gives it back
+//   POST   /v1/leases/<id>/release          { caller } the holder gives it back (a job too)
 //   POST   /v1/leases/revoke                { id | run | runId | machine | person | job | secret, by? } ends every live lease that matches (service only): { revoked }
 //   GET    /v1/leases?state=&run=&machine=&person=&job=&secret=   the leases, never a value (service only)
 //   POST   /v1/approvals                    { person, secret, kind: once|standing, scope?, caller? (once), by? } a person's yes to a lease (201, service only): { approval }
 //   GET    /v1/approvals?state=&person=&secret=&kind=   the approvals, never a value (service only)
 //   POST   /v1/approvals/<id>/withdraw      { by? } takes an approval back and ends the leases lent under it (service only)
 //   GET    /v1/access?secret=&person=&since=&limit=   who held which key and when, from the audit chain, (service only)
-//   POST   /v1/job-tokens                   { person, job, secrets, ttlSec? } a job's token, once (service only, 201)
-//   POST   /v1/job-tokens/<job>/revoke      ends the job's token and its leases (service only)
+//   POST   /v1/job-tokens                   { person, job, secrets, ttlSec? } a job's token, once (service key or the workspace service's key, 201)
+//   POST   /v1/job-tokens/<job>/revoke      ends the job's token and its leases (service key or the workspace service's key)
+//   POST   /v1/job-tokens/revoke            { prefix, except? } ends every live token whose job id starts with prefix, bar those of `except` (the workspace service: prefix `ws-`)
 //
 // A body is JSON of at most 64 KB; a response is never cached and the request log holds the method, the path and the status, never a body.
 import { createServer as createHttpServer } from "node:http";
@@ -52,11 +56,13 @@ async function readJson(req) {
 const LEASE = /^[a-z0-9_]{1,40}$/;
 const APPROVAL = /^ap_[0-9a-f]{24}$/;
 const JOB = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+/** The job ids the workspace service mints: `ws-` and the 12 hex digits of its run. */
+const WORKSPACE_JOB = /^ws-[0-9a-f]{12}$/;
 
 /**
- * @param {{ broker: ReturnType<typeof import("./leases.mjs").createBroker>, key: () => string, egressKey?: () => string, log?: (line: object) => void }} options `key` and `egressKey` are read at each call: the files may be made after the broker starts.
+ * @param {{ broker: ReturnType<typeof import("./leases.mjs").createBroker>, key: () => string, egressKey?: () => string, jobsKey?: () => string, log?: (line: object) => void }} options `key`, `egressKey` and `jobsKey` are read at each call: the files may be made after the broker starts.
  */
-export function createBrokerServer({ broker, key, egressKey = () => "", log = () => {} }) {
+export function createBrokerServer({ broker, key, egressKey = () => "", jobsKey = () => "", log = () => {} }) {
   return createHttpServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     let status = 500;
@@ -71,11 +77,18 @@ export function createBrokerServer({ broker, key, egressKey = () => "", log = ()
       const auth = String(req.headers.authorization ?? "");
       const bearer = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
       const service = brokerKeyMatches(bearer, key());
-      const sandbox = !service && brokerKeyMatches(bearer, egressKey());
-      const job = service || sandbox ? null : broker.jobCaller(bearer);
-      if (!service && !sandbox && job === null) return send(401, { code: "unauthorized", message: "unauthorized" });
+      const egress = !service && brokerKeyMatches(bearer, egressKey());
+      const minter = !service && !egress && brokerKeyMatches(bearer, jobsKey());
+      // A job's token is not a credential of its own: it is redeemed only by the sandbox egress service's relay, which presents its own key, the token, and the person who owns the socket the token came in on.
+      // A token alone (a bearer of `jt_...`) is a 401 wherever it comes from, so whoever mints one (the workspace service) cannot use it, and a token from another person's socket is refused.
+      const presented = egress ? req.headers["x-vera-job-token"] : undefined;
+      const job = presented === undefined ? null : broker.jobCaller(String(presented), req.headers["x-vera-person"]);
+      if ((!service && !egress && !minter) || (presented !== undefined && job === null)) return send(401, { code: "unauthorized", message: "unauthorized" });
+      const sandbox = egress && job === null;
       const seg = url.pathname.split("/").filter(Boolean);
       if (seg[0] !== "v1") return send(404, { code: "not_found", message: "not found" });
+      // The workspace service's key mints and ends job tokens and is refused everything else, before a body is read for it.
+      if (minter && seg[1] !== "job-tokens") throw new BrokerError(403, "forbidden", "the workspace service's key mints and ends a sandbox job's token and does nothing else");
       const body = await readJson(req);
       // A job names no caller: who it is comes from its token, whatever the body says.
       const caller = job ?? body.caller;
@@ -87,6 +100,7 @@ export function createBrokerServer({ broker, key, egressKey = () => "", log = ()
       const only = (what) => {
         if (job !== null) throw new BrokerError(403, "forbidden", `a job's token does not ${what}`);
         if (sandbox) throw new BrokerError(403, "forbidden", `the sandbox egress key does not ${what}`);
+        if (minter) throw new BrokerError(403, "forbidden", `the workspace service's key does not ${what}`);
       };
 
       if (req.method === "POST" && seg[1] === "grants" && seg.length === 2) return send(200, await broker.grants(caller, options));
@@ -108,7 +122,7 @@ export function createBrokerServer({ broker, key, egressKey = () => "", log = ()
         if (req.method === "POST" && seg.length === 4 && LEASE.test(seg[2])) {
           if (seg[3] === "value") return send(200, await broker.use(caller, seg[2], options));
           if (seg[3] === "release") {
-            only("give a lease back");
+            if (sandbox) only("give a lease back");
             return send(200, await broker.release(caller, seg[2], options));
           }
         }
@@ -129,10 +143,24 @@ export function createBrokerServer({ broker, key, egressKey = () => "", log = ()
         return send(200, await broker.access({ ...filter, ...(limit === undefined ? {} : { limit: Number(limit) }) }));
       }
       if (seg[1] === "job-tokens") {
-        only("mint or end job tokens");
+        if (!service && !minter) only("mint or end job tokens");
         const by = body.by && typeof body.by === "object" ? { label: body.by.label, email: body.by.email } : {};
-        if (req.method === "POST" && seg.length === 2) return send(201, await broker.mintJob(body, by));
-        if (req.method === "POST" && seg.length === 4 && seg[3] === "revoke" && JOB.test(seg[2])) return send(200, await broker.revokeJob(seg[2], by));
+        // The workspace service names the jobs it starts `ws-<12 hex>` and may mint and end those only: it cannot end another caller's token, or write over its record.
+        const ownJob = (id) => {
+          if (minter && !WORKSPACE_JOB.test(String(id))) throw new BrokerError(403, "forbidden", "the workspace service's key mints and ends the tokens of its own runs (ws-<12 hex>) and no other");
+        };
+        if (req.method === "POST" && seg.length === 2) {
+          ownJob(body.job);
+          return send(201, await broker.mintJob(body, by));
+        }
+        if (req.method === "POST" && seg.length === 3 && seg[2] === "revoke") {
+          if (minter && body.prefix !== "ws-") throw new BrokerError(403, "forbidden", "the workspace service's key ends the tokens of its own runs (prefix ws-) and no other");
+          return send(200, await broker.revokeJobs(body, by));
+        }
+        if (req.method === "POST" && seg.length === 4 && seg[3] === "revoke" && JOB.test(seg[2])) {
+          ownJob(seg[2]);
+          return send(200, await broker.revokeJob(seg[2], by));
+        }
       }
       return send(404, { code: "not_found", message: "not found" });
     } catch (err) {

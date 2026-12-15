@@ -12,6 +12,7 @@
 //   DOCKER_HOST              the sandbox guard's socket, `unix://...`; unset, the service runs no code (the file tools are unaffected)
 //   VERA_SANDBOX_IMAGE       the image a run executes in; none, no run
 //   VERA_SANDBOX_SOCKETS     the directory of the sandbox egress service's sockets, absolute, the same path on the host and in this container (compose.yml); unset, a run has no way out
+//   BROKER_KEY_FILE, BROKER_URL, BROKER_PORT   how a run's keys are leased (`src/secrets/broker-key.mjs`): the key is this service's own (`sandbox-jobs.key`), which mints and ends a run's token and nothing else
 //
 // The served tenant (VERA_TENANT_DIR, set by the unit) says who may call, and every call must carry the head's signed identity
 // naming the person: audience `workspace` with the voice claim for a voice's call, audience `workspace-files` (signed only for the Files page) for the person's view of every folder: `../../tenant/service-access.mjs`.
@@ -19,6 +20,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
+import { createBrokerClient } from "../../secrets/broker-client.mjs";
 import { serverTokenFile } from "../../tenant/tenant-dir.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
@@ -55,7 +57,7 @@ if (!isAbsolute(hostRoot)) throw new Error(`VERA_WORKSPACE_HOST_DIR must be abso
 const egressRoot = process.env[SANDBOX_SOCKETS_ENV] || null;
 if (egressRoot !== null && !isAbsolute(egressRoot)) throw new Error(`${SANDBOX_SOCKETS_ENV} must be absolute, got ${egressRoot}`);
 const sandbox = process.env.DOCKER_HOST
-  ? createSandbox({ workspace, docker: dockerClient({ socketPath: socketOf(process.env.DOCKER_HOST) }), tenantId: tenant.id, image: process.env.VERA_SANDBOX_IMAGE || null, hostRoot, egress: egressRoot ? { root: egressRoot, control: controlClient({ dir: egressRoot }) } : null, jobs: tenant.workspace.jobs, log })
+  ? createSandbox({ workspace, docker: dockerClient({ socketPath: socketOf(process.env.DOCKER_HOST) }), tenantId: tenant.id, image: process.env.VERA_SANDBOX_IMAGE || null, hostRoot, egress: egressRoot ? { root: egressRoot, control: controlClient({ dir: egressRoot }) } : null, leases: createBrokerClient(), jobs: tenant.workspace.jobs, log })
   : null;
 if (!sandbox) log({ level: "warn", msg: "DOCKER_HOST is not set: workspace_run is not available" });
 // A run the last service did not live to end left its container behind: it is removed first. The files do not wait for it: a daemon that is not there only costs the runs.

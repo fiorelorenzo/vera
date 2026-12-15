@@ -6,6 +6,9 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, sy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkSandboxCreate, sandboxPolicyFromTenant } from "../../install/docker-guard.mjs";
+import { createBrokerClient } from "../../secrets/broker-client.mjs";
+import { createBrokerServer } from "../secrets-broker/http.mjs";
+import { DEPLOY, MEMBER, OWNER, VALUE, makeBroker } from "../secrets-broker/broker.fixture.mjs";
 import { createSandbox } from "./sandbox.mjs";
 import { createWorkspace } from "./workspace.mjs";
 import { COPY_LIMIT } from "./run-snapshot.mjs";
@@ -476,4 +479,332 @@ test("an installation with no egress service runs as before: two binds, no quest
   const r = await s.sandbox.run(PEOPLE, { runtime: "python", code: "x" });
   assert.equal(r.network, undefined);
   assert.equal(s.docker.calls.find(([c]) => c === "create")[2].HostConfig.Binds.length, 2);
+});
+
+// --- keys: a run that names them is given a token of its own, and loses it and every lease when the call ends ---------------------------------------------------------------------
+
+const SERVICE_KEY = `broker-key-${"k".repeat(40)}`;
+const JOBS_KEY = `jobs-key-${"j".repeat(40)}`;
+const EGRESS_KEY = `egress-key-${"e".repeat(40)}`;
+const OWN = { userId: "uA", voice: "chat", email: OWNER };
+const MEM = { userId: "uB", voice: "chat", email: MEMBER };
+
+/** The real broker behind its real door, and the workspace service's client of it: the key it holds mints and ends a job's token and does nothing else. */
+async function withBroker(t, prepare = () => {}) {
+  const f = makeBroker();
+  prepare(f);
+  const server = createBrokerServer({ broker: f.broker, key: () => SERVICE_KEY, egressKey: () => EGRESS_KEY, jobsKey: () => JOBS_KEY });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    f.cleanup();
+  });
+  const url = `http://127.0.0.1:${server.address().port}`;
+  // `container(token, person)` is the container's side: what the egress service's relay does for a token that came in on `person`'s socket. The workspace service's own client (`leases`) cannot.
+  const relay = createBrokerClient({ url, key: () => EGRESS_KEY });
+  return { f, url, leases: createBrokerClient({ url, key: () => JOBS_KEY }), service: createBrokerClient({ url, key: () => SERVICE_KEY }), container: (token, person = OWNER) => relay.asRelayedJob(token, person) };
+}
+const INJECTED = (f) => {
+  f.seal("sandbox-api", `${VALUE}-injected`);
+  f.edit((text) => `${text}
+  sandbox-api:
+    file: secrets/sandbox-api.secret
+    owner: ${OWNER}
+    inject: { hosts: ["api.sandbox.test"], header: Authorization }
+    grants:
+      - { person: ${OWNER}, surface: sandbox }
+`);
+};
+const withKeys = (t, broker, over = {}) => setup(t, { egress: { root: SOCKETS, control: { ensure: async () => ({ ok: true }) } }, leases: broker.leases, ...over });
+const created = (docker) => docker.calls.filter(([c]) => c === "create");
+/** The token a run was given, as the container sees it, from the body the service asked the daemon for. */
+const tokenOf = (docker, id = "c1") => created(docker)[Number(id.slice(1)) - 1][2].Env.find((entry) => entry.startsWith("VERA_LEASE_TOKEN="))?.slice("VERA_LEASE_TOKEN=".length);
+const status = (promise) => promise.then(() => null, (err) => err.status);
+/** Waits for a condition, bounded, never a fixed sleep. */
+const until = async (condition, what = "the condition") => {
+  for (let i = 0; i < 200; i++) {
+    if (condition()) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`timed out waiting for ${what}`);
+};
+const started = (docker) => until(() => docker.calls.some(([c]) => c === "start"), "the container to start");
+
+test("a run that names a granted key is given a token for that run alone, leases the key in the container, and the token and the lease are gone when the call ends", async (t) => {
+  const broker = await withBroker(t);
+  let seen = null;
+  const docker = fakeDocker({
+    behave: async (id) => {
+      // What `vera-lease` does in the container: ask for the key with the token the run was given, read it, give it back.
+      const job = broker.container(tokenOf(docker, id));
+      seen = { listed: (await job.grants()).secrets.map((entry) => entry.name), token: tokenOf(docker, id) };
+      const lease = await job.issue({ secret: "deploy-token" });
+      seen.value = (await job.use(lease.lease.id)).value;
+      seen.lease = lease.lease.id;
+      seen.second = (await job.issue({ secret: "deploy-token" })).lease.id;
+      return 0;
+    },
+  });
+  const s = withKeys(t, broker, { docker });
+  const r = await s.sandbox.run(OWN, { runtime: "shell", code: "vera-lease get deploy-token", secrets: ["deploy-token"] });
+  assert.equal(r.ok, true);
+  assert.deepEqual(seen.listed, ["deploy-token"], "the token names the keys of the call and no other");
+  assert.equal(seen.value, DEPLOY, "the container read the key through its token");
+  assert.equal(r.keysWarning, undefined);
+  // The body the service built is one the guard allows, with the token in the one variable made for it and the socket directory it is leased through.
+  const [, name, body] = created(docker)[0];
+  assert.deepEqual(body.Env.filter((entry) => entry.startsWith("VERA_")), [`VERA_LEASE_TOKEN=${seen.token}`]);
+  assert.equal(body.HostConfig.Binds[2], `${SOCKETS}/u-uA:/run/vera/egress:ro`);
+  assert.equal(checkSandboxCreate(sandboxPolicyFromTenant({ id: "t", workspace: { jobs: JOBS } }, { image: IMAGE, workspaceRoot: HOST, egressRoot: SOCKETS }), name, body), null);
+  // After the call: the token is refused, and so is every lease it made, which the broker says it ended.
+  const job = broker.container(seen.token);
+  assert.equal(await status(job.use(seen.lease)), 401);
+  assert.equal(await status(job.issue({ secret: "deploy-token" })), 401);
+  const made = (await broker.service.list({ secret: "deploy-token" })).leases;
+  assert.deepEqual(made.map((lease) => lease.state), ["revoked", "revoked"]);
+  assert.deepEqual(made.map((lease) => lease.holder.person), [OWNER, OWNER]);
+  assert.match(broker.f.auditText(), /"action":"job\.revoke"/);
+});
+
+test("the keys end when the run is killed for its time, when the daemon cannot start it, and when a call fails before it begins", async (t) => {
+  const broker = await withBroker(t);
+  // Past its time: the token works while the run goes, and is refused when the call returns.
+  let release;
+  let during = null;
+  const stuck = fakeDocker({
+    hold: async (id) => {
+      const job = broker.container(tokenOf(stuck, id));
+      during = (await job.use((await job.issue({ secret: "deploy-token" })).lease.id)).value;
+      return new Promise((resolve) => (release = () => resolve(137)));
+    },
+  });
+  const slow = withKeys(t, broker, { docker: stuck });
+  const pending = slow.sandbox.run(OWN, { runtime: "shell", code: "sleep 999", secrets: ["deploy-token"], timeoutSeconds: 1 });
+  await until(() => stuck.calls.some(([c]) => c === "kill"), "the kill at the time limit");
+  assert.equal(during, DEPLOY);
+  assert.equal(await status(broker.container(tokenOf(stuck)).grants()), null, "valid until the call ends, which is when the container is gone");
+  release();
+  const out = await pending;
+  assert.deepEqual([out.ok, out.timedOut], [true, true]);
+  assert.equal(await status(broker.container(tokenOf(stuck)).grants()), 401);
+  assert.deepEqual((await broker.service.list({ secret: "deploy-token" })).leases.map((lease) => lease.state), ["revoked"]);
+
+  // The daemon cannot start it.
+  const broken = fakeDocker();
+  broken.start = async () => {
+    throw new Error("cannot start");
+  };
+  const failed = withKeys(t, broker, { docker: broken });
+  assert.equal((await failed.sandbox.run(OWN, { runtime: "shell", code: "true", secrets: ["deploy-token"] })).ok, false);
+  assert.equal(await status(broker.container(tokenOf(broken)).grants()), 401, "the token that was minted for a run that never ran is ended");
+
+  // The voice's files are busy: the call returns before any container, and the token minted for it is not left behind.
+  const busy = withKeys(t, broker);
+  const started = new Promise((resolve) => {
+    busy.docker.wait = async () => {
+      resolve();
+      await new Promise((r) => setTimeout(r, 300));
+      return 0;
+    };
+  });
+  const first = busy.sandbox.run(OWN, { runtime: "shell", code: "true" });
+  await started;
+  const refused = await busy.sandbox.run(OWN, { runtime: "shell", code: "true", secrets: ["deploy-token"] });
+  assert.match(refused.error, /still going/);
+  await first;
+  const mints = [...broker.f.auditText().matchAll(/"action":"job\.mint"/g)].length;
+  const ends = [...broker.f.auditText().matchAll(/"action":"job\.revoke"/g)].length;
+  assert.equal(mints, ends, "every token minted was ended");
+});
+
+test("a key is refused before anything starts when it is not granted to the person's sandbox, is another person's, does not exist or is added to requests by the proxy; a key that asks first is named but not lent", async (t) => {
+  const broker = await withBroker(t, INJECTED);
+  const s = withKeys(t, broker);
+  for (const [secrets, reason] of [
+    [["keeper-own"], /no key named "keeper-own" is granted to your sandbox/],
+    [["run-only"], /no key named "run-only" is granted/],
+    [["there-is-none"], /no key named "there-is-none" is granted/],
+    [["deploy-token", "keeper-own"], /no key named "keeper-own"/],
+    [["sandbox-api"], /"sandbox-api" is added by the egress proxy to your requests to api\.sandbox\.test: it is never given to the code/],
+  ]) {
+    const r = await s.sandbox.run(OWN, { runtime: "shell", code: "true", secrets });
+    assert.equal(r.ok, false, secrets.join());
+    assert.match(r.error, reason);
+  }
+  assert.equal(created(s.docker).length, 0, "no container was made for a run whose keys were refused");
+  assert.equal((await broker.service.list()).leases.length, 0, "and no lease was made");
+  const mints = [...broker.f.auditText().matchAll(/"action":"job\.mint"/g)].length;
+  assert.equal(mints, [...broker.f.auditText().matchAll(/"action":"job\.revoke"/g)].length, "every token minted was ended");
+  // A person who is not the key's owner: the member's sandbox holds the team's key and not the owner's.
+  const other = await s.sandbox.run(MEM, { runtime: "shell", code: "true", secrets: ["deploy-token"] });
+  assert.match(other.error, /no key named "deploy-token" is granted to your sandbox/);
+
+  // A key that asks first can be named, and is not lent without the person's yes, which nothing in a run can give.
+  let asked = null;
+  const docker = fakeDocker({
+    behave: async (id) => {
+      asked = await broker.container(tokenOf(docker, id)).issue({ secret: "ask-key" }).then(() => "lent", (err) => `${err.status} ${err.code}`);
+      return 0;
+    },
+  });
+  const ask = withKeys(t, broker, { docker });
+  assert.equal((await ask.sandbox.run(OWN, { runtime: "shell", code: "true", secrets: ["ask-key"] })).ok, true);
+  assert.equal(asked, "409 approval_required");
+});
+
+test("another person's token opens nothing of this run's, and the key it names is judged for the person it was minted for", async (t) => {
+  const broker = await withBroker(t);
+  let ownLease;
+  let ownToken;
+  let leasedByOwner;
+  const ownLeased = new Promise((resolve) => (leasedByOwner = resolve));
+  let memberDone;
+  const memberFinished = new Promise((resolve) => (memberDone = resolve));
+  const outcome = {};
+  const docker = fakeDocker({
+    behave: async (id) => {
+      const token = tokenOf(docker, id);
+      // Whose run this is, from the folder it was given: the two runs start in either order.
+      const owners = created(docker)[Number(id.slice(1)) - 1][2].HostConfig.Binds[0].includes("/u-uA/");
+      const job = broker.container(token, owners ? OWNER : MEMBER);
+      if (owners) {
+        ownToken = token;
+        ownLease = (await job.issue({ secret: "deploy-token" })).lease.id;
+        leasedByOwner();
+        await memberFinished;
+        return 0;
+      }
+      await ownLeased;
+      // The member's run, with the member's own token: it cannot use, give back or ask for what the owner's run holds.
+      outcome.use = await status(job.use(ownLease));
+      outcome.release = await status(job.release(ownLease));
+      outcome.deploy = await status(job.issue({ secret: "deploy-token" }));
+      outcome.team = (await job.issue({ secret: "team-ssh" })).lease.holder.person;
+      memberDone();
+      return 0;
+    },
+  });
+  const s = withKeys(t, broker, { docker });
+  const owns = s.sandbox.run(OWN, { runtime: "shell", code: "x", secrets: ["deploy-token"] });
+  const members = s.sandbox.run(MEM, { runtime: "shell", code: "x", secrets: ["team-ssh"] });
+  assert.deepEqual([(await owns).ok, (await members).ok], [true, true]);
+  assert.deepEqual(outcome, { use: 404, release: 404, deploy: 404, team: MEMBER });
+  assert.notEqual(tokenOf(docker, "c1"), tokenOf(docker, "c2"));
+  assert.ok(ownToken, "the owner's run took part");
+  // And the owner's lease was ended by the owner's run, not by the other's end.
+  assert.equal(await status(broker.container(ownToken).grants()), 401);
+});
+
+test("a call that names keys is refused where there is no broker, no lease socket or a list that is not names, and a revoke the broker did not hear says when the token ends by itself", async (t) => {
+  const bare = setup(t, { egress: { root: SOCKETS, control: { ensure: async () => ({ ok: true }) } } });
+  assert.match((await bare.sandbox.run(OWN, { runtime: "shell", code: "true", secrets: ["deploy-token"] })).error, /has no secrets broker/);
+  const broker = await withBroker(t);
+  // No egress service: the lease socket is in its directory.
+  const noSocket = setup(t, { leases: broker.leases });
+  const lost = await noSocket.sandbox.run(OWN, { runtime: "shell", code: "true", secrets: ["deploy-token"] });
+  assert.match(lost.error, /leased through the egress service's socket, which is not available/);
+  assert.equal(created(noSocket.docker).length, 0);
+  assert.equal((await broker.service.list()).leases.length, 0);
+  const down = setup(t, { egress: { root: SOCKETS, control: { ensure: async () => ({ ok: false, error: "the egress service is not running" }) } }, leases: broker.leases });
+  assert.match((await down.sandbox.run(OWN, { runtime: "shell", code: "true", secrets: ["deploy-token"] })).error, /not available: the egress service is not running/);
+  // What is not a list of key names is refused as an argument.
+  const s = withKeys(t, broker);
+  for (const secrets of ["deploy-token", [1], ["Deploy Token"], [""], Array.from({ length: 17 }, (_, i) => `key-${i}`), [{ name: "deploy-token" }]]) {
+    assert.match((await s.sandbox.run(OWN, { runtime: "shell", code: "true", secrets })).error, /secrets is a list of at most 16 key names/, JSON.stringify(secrets));
+  }
+  assert.equal(created(s.docker).length, 0);
+  // An empty list is no keys: no token, no variable.
+  assert.equal((await s.sandbox.run(OWN, { runtime: "shell", code: "true", secrets: [] })).ok, true);
+  assert.equal(tokenOf(s.docker), undefined);
+
+  // The broker does not hear the end of the run: the answer says so and when the token ends by itself.
+  const deaf = withKeys(t, broker, { leases: { ...broker.leases, revokeJob: async () => { throw new Error("the secrets broker does not answer"); } } });
+  const r = await deaf.sandbox.run(OWN, { runtime: "shell", code: "true", secrets: ["deploy-token"], timeoutSeconds: 60 });
+  assert.equal(r.ok, true);
+  assert.match(r.keysWarning, /could not be revoked now \(the secrets broker does not answer\): they end by themselves at 2026-12-04T10:01:30\.000Z/);
+});
+
+// --- the end of a run's keys, when the broker blips, when the service stops and when it died before ----------------------------------------------------------------------------------------
+
+test("ending a run's keys is tried again when the broker does not answer, and a failure is not remembered: the answer warns only when every try failed", async (t) => {
+  const broker = await withBroker(t);
+  // Two blips and then the broker has it: nothing to warn about, and the token is over.
+  let calls = 0;
+  const flaky = { ...broker.leases, revokeJob: (job, by) => (++calls <= 2 ? Promise.reject(Object.assign(new Error("the secrets broker does not answer"), { status: 503 })) : broker.leases.revokeJob(job, by)) };
+  const s = withKeys(t, broker, { leases: flaky, keysRetryMs: 1 });
+  const ok = await s.sandbox.run(OWN, { runtime: "shell", code: "true", secrets: ["deploy-token"] });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.keysWarning, undefined);
+  assert.equal(calls, 3, "two failures and the try that worked, and the end after it asks nothing more");
+  assert.equal(await status(broker.container(tokenOf(s.docker)).grants()), 401);
+  // The broker is down for the whole call: every end tries three times, the second end (the call's last word) is not answered from the first's failure, and the answer says when the token ends on its own.
+  let down = 0;
+  const gone = { ...broker.leases, revokeJob: () => (down++, Promise.reject(Object.assign(new Error("the secrets broker does not answer"), { status: 503 }))) };
+  const d = withKeys(t, broker, { leases: gone, keysRetryMs: 1 });
+  const r = await d.sandbox.run(OWN, { runtime: "shell", code: "true", secrets: ["deploy-token"], timeoutSeconds: 60 });
+  assert.equal(r.ok, true);
+  assert.match(r.keysWarning, /could not be revoked now \(the secrets broker does not answer\)/);
+  assert.equal(down, 6, "three tries after the run and three more in the call's last step: a failure is asked again, not cached");
+  // A token the broker has never heard of has nothing to end.
+  const unknown = { ...broker.leases, revokeJob: () => Promise.reject(Object.assign(new Error("there is no such job"), { status: 404 })) };
+  const u = withKeys(t, broker, { leases: unknown, keysRetryMs: 1 });
+  assert.equal((await u.sandbox.run(OWN, { runtime: "shell", code: "true", secrets: ["deploy-token"] })).keysWarning, undefined);
+});
+
+test("when the service stops it ends the keys of the runs going before it exits, and does not wait on the broker for more than a few seconds", async (t) => {
+  const broker = await withBroker(t);
+  let release;
+  const docker = fakeDocker({ hold: () => new Promise((resolve) => (release = () => resolve(137))) });
+  const s = withKeys(t, broker, { docker, keysRetryMs: 1 });
+  const pending = s.sandbox.run(OWN, { runtime: "shell", code: "sleep 999", secrets: ["deploy-token"] });
+  await started(docker);
+  const token = tokenOf(docker);
+  assert.equal(await status(broker.container(token).grants()), null, "the run is going and its token works");
+  await s.sandbox.stopAll();
+  assert.equal(await status(broker.container(token).grants()), 401, "stopAll returned after the token was ended, not before");
+  assert.deepEqual((await broker.service.list({ secret: "deploy-token" })).leases.map((lease) => lease.state), []);
+  release();
+  await pending;
+  // A broker that never answers costs the stop its limit and no more.
+  const waiting = [];
+  const hung = { ...broker.leases, revokeJob: () => new Promise((resolve) => waiting.push(resolve)) };
+  let letGo;
+  const second = withKeys(t, broker, { docker: fakeDocker({ hold: () => new Promise((resolve) => (letGo = () => resolve(0))) }), leases: hung, stopKeysMs: 150 });
+  const going = second.sandbox.run(OWN, { runtime: "shell", code: "x", secrets: ["deploy-token"] });
+  await started(second.docker);
+  const began = Date.now();
+  await second.sandbox.stopAll();
+  assert.ok(Date.now() - began < 2000, "bounded");
+  // The broker answers at last, and the run's own end settles with it.
+  letGo();
+  await until(() => waiting.length > 0, "the run's own end");
+  while (waiting.length) waiting.pop()();
+  assert.equal((await going).ok, true);
+});
+
+test("a sweep at start ends the keys of the runs the last service left going, and leaves the keys of a run this service has already started", async (t) => {
+  const broker = await withBroker(t);
+  // The last service died with two runs going: their tokens are in the broker, and nobody here knows their ids.
+  const dead = [await broker.leases.mintJob({ person: OWNER, job: "ws-0000000000aa", secrets: ["deploy-token"] }), await broker.leases.mintJob({ person: MEMBER, job: "ws-0000000000bb", secrets: ["team-ssh"] })];
+  const lease = (await broker.container(dead[0].token).issue({ secret: "deploy-token" })).lease;
+  // Something that is not the workspace service's is not touched.
+  const other = await broker.service.mintJob({ person: OWNER, job: "job-elsewhere", secrets: ["deploy-token"] });
+  let release;
+  const docker = fakeDocker({ hold: () => new Promise((resolve) => (release = () => resolve(0))) });
+  const s = withKeys(t, broker, { docker });
+  const going = s.sandbox.run(OWN, { runtime: "shell", code: "x", secrets: ["deploy-token"] });
+  await started(docker);
+  await s.sandbox.sweep();
+  for (const [index, person] of [[0, OWNER], [1, MEMBER]]) assert.equal(await status(broker.container(dead[index].token, person).grants()), 401, `the dead run ${index} has no token`);
+  await assert.rejects(broker.container(dead[0].token).use(lease.id), (err) => err.status === 401);
+  assert.deepEqual((await broker.service.list({ secret: "deploy-token" })).leases.filter((l) => l.id === lease.id).map((l) => l.state), ["revoked"]);
+  assert.equal(await status(broker.container(other.token).grants()), null, "another caller's job stays");
+  assert.equal(await status(broker.container(tokenOf(docker)).grants()), null, "and so does the token of the run this service started before the sweep");
+  release();
+  assert.equal((await going).ok, true);
+  // The broker is down at start: the sweep says so and does not fail, since the tokens end by their clocks.
+  const warned = [];
+  const quiet = withKeys(t, broker, { leases: { ...broker.leases, revokeJobs: () => Promise.reject(new Error("the secrets broker does not answer")) }, log: (event) => warned.push(event.msg) });
+  await quiet.sandbox.sweep();
+  assert.ok(warned.some((msg) => /could not be revoked/.test(msg)));
 });

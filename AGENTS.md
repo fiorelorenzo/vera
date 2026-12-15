@@ -100,7 +100,7 @@ packages/
   gws/            what runs inside the Google Workspace image for the accounts an install hosts: the supervisor
                   (`accounts.py`), the account-pinning guard (`guard.py`) and the container's healthcheck; docs/servers/gws.md
   broker/         the secrets broker (the `secrets-broker` compose service, on `features.settings`): the one reader of a machine key's value, which it hands out only as a lease bound to a run,
-                  a paired machine or a sandbox job, bounded in time and revocable; a run uses one through `vera-lease` of the worker image, with no value in its environment
+                  a paired machine or a sandbox job, bounded in time and revocable; a run uses one through `vera-lease` (`deploy/lease`, in the worker and the sandbox images), with no value in its environment
                   (docs/servers/secrets-broker.md)
   settings/       the Settings service (the `settings` compose service, `features.settings`): the
                   git-backed history of a tenant's configuration, the validated, capability-checked, audited change an admin

@@ -30,7 +30,7 @@ Coding agents keep repositories that need to be written to, and long work.
   `workspace.jobs.timeoutSeconds` plus 30 seconds is more than the entry's timeout). `doctor` also expects both containers to be running.
 - Runs reach the public internet through the `sandbox-egress` compose service (its own profile, on wherever `features.workspace` is; `src/services/sandbox-egress`, listening on no port):
   `VERA_SANDBOX_SOCKETS` names its directory of sockets (`<root>/run/sockets/sandbox`, made by the installer and `veractl up`), at the same path on the host and in `workspace` and `sandbox-egress`, which
-  mount it, and in `docker-guard-sandbox`, which only names it as the one place a run's extra bind may come from. `doctor` expects the container to be running and healthy (its control socket answers). It holds its own narrow broker key (`sandbox-egress.key` of the state directory, made by `render`, carried by the backup) and not the broker's service key, because it parses traffic from sandbox code;
+  mount it, and in `docker-guard-sandbox`, which only names it as the one place a run's extra bind may come from. `doctor` expects the container to be running and healthy (its control socket answers). It holds its own narrow broker key (`sandbox-egress.key` of the state directory, made by `render`, carried by the backup) and not the broker's service key, because it parses traffic from sandbox code, and it makes the lease socket beside the proxy's (Keys below); the workspace service holds another (`sandbox-jobs.key`, the same way: it mints and ends a run's token and cannot lease anything);
   the Network paragraph below says what it does.
 - The files are the data directory's `workspace/` folder (`VERA_DATA`), mounted into the container, carried by
   `veractl backup` as the `workspace` tree and put back by `restore`.
@@ -40,7 +40,7 @@ Coding agents keep repositories that need to be written to, and long work.
 
 ## Running code
 
-`workspace_run` takes `runtime` (`python`, `node` or `shell`), `code` (the script, or for `shell` the command line, up to 100 KiB) and an optional `timeoutSeconds`. It is audience `workspace`
+`workspace_run` takes `runtime` (`python`, `node` or `shell`), `code` (the script, or for `shell` the command line, up to 100 KiB), an optional `timeoutSeconds` and optional `secrets` (names of keys the code may lease, "Keys" below). It is audience `workspace`
 with the signed `voice` claim, like every voice tool: the Files page runs nothing, and no argument names a person, a voice, an image or a mount.
 
 - **One container per call**, from the sandbox image (Python with `uv`, Node with npm and pnpm, a compiler toolchain, `git`, `curl`, `jq`, `pandoc`, `ffmpeg`, poppler and fonts),
@@ -54,7 +54,7 @@ with the signed `voice` claim, like every voice tool: the Files page runs nothin
   (`people/u-<id>/home/<voice>` of the workspace directory, carried by the backup with the rest). The guard allows a folder and a home of one person and one voice and nothing else, so
   one voice never reaches another's folder or home. The daemon names a bind's source on the host, so the service is told where the workspace directory is there
   (`VERA_WORKSPACE_HOST_DIR`). Where the egress service runs the guard allows one more bind, and only that: the calling person's own socket directory (`<VERA_SANDBOX_SOCKETS>/u-<id>`), read-only, at
-  `/run/vera/egress`, of the same person as the folder and the home (see Network).
+  `/run/vera/egress`, of the same person as the folder and the home (see Network). It holds two sockets, the proxy's (`egress.sock`) and the one a run's keys are leased through (`lease.sock`, see Keys); the bind is the same one, so the guard allows no other.
 - **The trash.** The folder is snapshotted before the run (a file up to 32 MiB is copied, read through a handle opened with O_NOFOLLOW; a larger one is hard-linked) and compared with it after.
   What the run deleted or rewrote has its earlier version moved to the person's trash, the same one `workspace_delete` and an overwrite fill, so the Files page restores it; a deleted
   folder is one item. A larger file rewritten in place has no earlier version (a hard link shares the bytes): the answer lists it under `rewrittenInPlaceWithoutBackup`. Symlinks the code
@@ -115,7 +115,7 @@ with the signed `voice` claim, like every voice tool: the Files page runs nothin
   at a time (two would snapshot each other's changes). A run that would pass the person's or the machine's caps is refused at once, not queued. The quota and the home limit are checked before a
   run and by the watchdog during it, and the quota is reported after it. Files the service writes in a folder (`.ws-*` temporary names) are not listed or snapshotted, and a file rewritten in place with
   the same size and modification time looks unchanged to the comparison.
-- **No keys in the run.** A run holds no credential: nothing of the machine's, and no value in its environment, its files, its output or the proxy's address. A machine key the tenant file marks `inject`
+- **No keys in the run, unless it names them (see Keys).** A run that names none holds no credential: nothing of the machine's, and no value in its environment, its files, its output or the proxy's address. A machine key the tenant file marks `inject`
   (`secrets:`, `docs/servers/secrets-broker.md`, "Keys a run uses and never holds") and grants to `surface: sandbox` for a person reaches a host through that person's proxy: it asks the secrets broker
   (with a key of the service's own, `sandbox-egress.key`, which opens the lease routes for this caller and nothing else of the broker; `src/services/sandbox-egress/broker-channel.mjs`) for a lease as the person's sandbox, `{ kind: "job", via: "egress" }`, one lease per key and host, reads its value for each request
   and adds `header: <prefix><value>` to the requests to the hosts the key names, replacing any such header the run wrote. For those hosts alone the proxy ends TLS itself, with an authority of its own
@@ -123,6 +123,21 @@ with the signed `voice` claim, like every voice tool: the Files page runs nothin
   (`SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `REQUESTS_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`, `GIT_SSL_CAINFO`, `AWS_CA_BUNDLE`, `PIP_CERT`). The authority is made again only when a key names a host none permits, and after six hours; the older one keeps signing for the hosts it permits until it is a day old and `/ca.pem` hands out every one that is good, so a run in flight is not stranded by a rebuild (a key added for a new host mid-run is the one thing it cannot use). The broker judges the grant at every request and writes one `lease.use` row
   (the key, `via: egress`, the host, never the value); a grant taken away cuts the key at the next request, and a key that was cut is asked about again the next time the person's keys are looked at (every run start, at most every 30 seconds). A key whose grant says `mode: ask` is lent only against a standing approval for that host, since a
   sandbox cannot put a question to the person. A person the key is not granted to gets a plain tunnel to the host and no key; another person's socket is not theirs to use. Emptying a home is a run that deletes its files.
+- **Keys.** A key the code has to hold as a value (a file an SDK reads, a password a script passes on) is named in `secrets`, up to 16 names. Before anything starts the service has the broker mint a token for this run
+  alone (`POST /v1/job-tokens`, job `ws-<12 hex>`, with the service's own key `sandbox-jobs.key`, which mints and ends a token and nothing else, and cannot redeem it: `docs/servers/secrets-broker.md`) for the calling person. The answer to the mint says
+  which of the names the token may lease. A name the person's sandbox is not granted, that is another person's, that does not exist or that says `inject` (the proxy adds those to requests, never to the code: the answer says
+  for which hosts) is refused with the run not started, the token ended; so is a call on an installation with no broker or no lease socket (the egress service not running), since a run
+  that cannot lease would only carry a token for nothing. Otherwise the container's environment holds `VERA_LEASE_TOKEN` (the one value of it that is not fixed, which the guard allows once, of the shape the broker mints, and only
+  on a run that has the person's socket directory); the image's entry (`sandbox-entry`) pipes `127.0.0.1:3129` to `lease.sock`, gives `vera-lease` its address and the token as `VERA_RUN_CHANNEL` and `VERA_RUN_KEY` and removes the
+  first from the environment. `vera-lease` (`deploy/lease/vera-lease`, also in the worker image; `docs/servers/secrets-broker.md`, "Using a leased key from a run") then leases each use for a minute at most (`get`, `file`, `env`,
+  `git-credential`; `list` says what the token names), as a job of that person's sandbox. `lease.sock` is made by the egress service beside the proxy's socket (`src/services/sandbox-egress/lease-relay.mjs`): it carries four
+  routes and presents the token to the broker with the egress service's own key and the person who owns the socket, which is the only way the broker honours a token (a token that came in on another person's socket, or anywhere else, is a 401),
+  and lets nothing through that reveals, lists, ends or approves; the broker alone knows who the token is. The broker judges the grants of the person's
+  sandbox (`surface: sandbox`) at every lease and every use, and a grant taken away ends the lease at its next use. A key that asks first (`mode: ask`) is lent only against a standing approval for the host the code names
+  with `--host`, since a run cannot put a question to the person. **When the call ends** (done, failed, killed for its time or its disk, or the service could not start the container) the service ends the token, which ends
+  every lease it holds (`job.revoke` in the broker's record), before the files are settled; the end is tried three times a moment apart, and a failure is not remembered, so the call's last step asks again. A token whose end the broker still did not hear ends by its own clock, at the time the answer's `keysWarning` says, which is the run's time limit
+  and 30 seconds. **When the service stops** it ends the keys of the runs going before it exits (waiting for the broker a few seconds at the most), and **at start** its sweep ends every live token of a `ws-` job that it has not started itself, which is what a service that died mid-run left behind. A leased value is in the memory of `vera-lease` and in the environment or the 0600 file of the command it runs, which is removed when that command ends; the code that was given the key can of course
+  print or send it, which is what leasing it to code means, so a person grants a key to the sandbox knowing that. Every use is a `lease.use` row of the broker's record with the key, the person and the job, never the value.
 - Repo tasks (clone, run a test, build a PDF) are for public or read-only granted repos. A task that writes to a repo or opens a pull request is an assignment.
 
 ## Handing a file to another tool

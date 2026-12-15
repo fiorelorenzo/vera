@@ -119,10 +119,10 @@ jobs:
         if: env.HEAVY == 'true'
         run: pnpm run check
 
-      # The run tool's container tests execute in the real sandbox image, built here from `deploy/sandbox` the way the release builds it (they read VERA_TEST_SANDBOX_IMAGE).
+      # The run tool's container tests execute in the real sandbox image, built here from `deploy/sandbox/Dockerfile` the way the release builds it (they read VERA_TEST_SANDBOX_IMAGE).
       - name: Build the sandbox image
         if: env.HEAVY == 'true'
-        run: docker build -t vera-sandbox:ci deploy/sandbox
+        run: docker build -t vera-sandbox:ci -f deploy/sandbox/Dockerfile .
 
       - name: Host suite
         if: env.HEAVY == 'true'

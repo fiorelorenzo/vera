@@ -1,6 +1,7 @@
-// Inside a sandbox run: 127.0.0.1:<port> piped to the Unix socket of the person's egress proxy (`src/services/sandbox-egress`), which the run was given as a read-only directory.
+// Inside a sandbox run: 127.0.0.1:<port> piped to a Unix socket of the person's directory (`src/services/sandbox-egress`), which the run was given read-only: the egress proxy's, and, for a run that holds a
+// lease token, the lease socket's (`vera-lease` speaks to it).
 //   node egress-forward.mjs <socket path> [port]
-// The container has no network interface of its own, so this loopback listener and the socket behind it are the only way out; `sandbox-entry` starts it and sets the proxy variables.
+// The container has no network interface of its own, so this loopback listener and the socket behind it are the only way out; `sandbox-entry` starts them and sets the proxy variables.
 // Nothing is inspected or added. A socket that is gone or has nobody listening closes the connection at once, which a client reads as a refusal.
 import { createServer, connect } from "node:net";
 

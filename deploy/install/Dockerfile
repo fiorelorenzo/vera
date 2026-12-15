@@ -163,9 +163,9 @@ RUN install -m 0755 /opt/vera/deploy/install/git-credential-vera-github /usr/loc
 
 # `vera-lease`, the way a run uses a key it holds a grant on: it asks the same channel for a short LEASE and turns it into a git credential, an AWS `credential_process`, a Docker
 # login, a variable or a file for one command (`docs/servers/secrets-broker.md`, "Using a leased key from a run"). Nothing is configured system-wide: a run says which key serves which tool.
-# A node script of one file: the image's node runs it. The sandbox image of the plan does not exist yet; it takes the same two files.
-RUN install -m 0755 /opt/vera/deploy/install/vera-lease /usr/local/bin/vera-lease \
-    && install -m 0755 /opt/vera/deploy/install/docker-credential-vera-lease /usr/local/bin/docker-credential-vera-lease
+# A node script of one file (`deploy/lease`, which the sandbox image carries too): the image's node runs it.
+RUN install -m 0755 /opt/vera/deploy/lease/vera-lease /usr/local/bin/vera-lease \
+    && install -m 0755 /opt/vera/deploy/lease/docker-credential-vera-lease /usr/local/bin/docker-credential-vera-lease
 
 # pnpm for a repo's `setupCommands`.
 COPY --from=pnpm /usr/local/lib/node_modules/pnpm /usr/local/lib/node_modules/pnpm

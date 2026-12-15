@@ -34,7 +34,7 @@ import { EGRESS_ENV, EGRESS_LABEL, EGRESS_LIMITS, EGRESS_PORT, EGRESS_SIDECAR_FI
 import { AGENT_SOCKETS_ENV, AGENT_SOCKETS_TARGET, SANDBOX_SOCKETS_ENV } from "../shared/agent-sockets.mjs";
 import { badBackupDir } from "./backup/sink.mjs";
 import { HELPER_LABEL, HELPER_NAME, HELPER_PREFIX, TARGET_AT, VOLUME_AT, VOLUME_READ, targetCommandOf } from "./backup/helper.mjs";
-import { SANDBOX_EGRESS_DIR, SANDBOX_ENV, SANDBOX_HOME, SANDBOX_LABEL, SANDBOX_MAX_CODE_BYTES, SANDBOX_PERSON, SANDBOX_PREFIX, SANDBOX_HOST_KEYS, SANDBOX_RUNTIMES, SANDBOX_TMPFS_OPTIONS, SANDBOX_TOP_KEYS, SANDBOX_USER, SANDBOX_VOICE, SANDBOX_WORK, capsOf } from "../services/workspace/sandbox-shape.mjs";
+import { SANDBOX_EGRESS_DIR, SANDBOX_ENV, SANDBOX_HOME, SANDBOX_LABEL, SANDBOX_LEASE_TOKEN, SANDBOX_LEASE_TOKEN_ENV, SANDBOX_MAX_CODE_BYTES, SANDBOX_PERSON, SANDBOX_PREFIX, SANDBOX_HOST_KEYS, SANDBOX_RUNTIMES, SANDBOX_TMPFS_OPTIONS, SANDBOX_TOP_KEYS, SANDBOX_USER, SANDBOX_VOICE, SANDBOX_WORK, capsOf } from "../services/workspace/sandbox-shape.mjs";
 import { UPDATER_LABEL, UPDATER_NAME, UPDATER_PREFIX, updaterCreateProblem, updaterWhy } from "./update/helper.mjs";
 
 /** The deny-by-default shape of what this guard lets through, built from the tenant. */
@@ -544,7 +544,18 @@ export function checkSandboxCreate(policy, name, body) {
   const labels = body.Labels ?? {};
   if (!objectOrNull(labels) || labels[policy.label] !== "true" || Object.keys(labels).length !== 1) return `a run carries the one label ${policy.label}=true`;
   if (body.WorkingDir !== SANDBOX_WORK) return `a run starts in ${SANDBOX_WORK}`;
-  for (const entry of body.Env ?? []) if (!SANDBOX_ENV.includes(String(entry))) return `environment ${String(entry).split("=")[0]} is not one a run may set`;
+  // The fixed names, and one more: a job's lease token, which is the one value that differs from run to run (its shape is checked, and it is only useful where the socket is bound, below).
+  let leaseTokens = 0;
+  for (const entry of body.Env ?? []) {
+    const text = String(entry);
+    if (SANDBOX_ENV.includes(text)) continue;
+    if (text.startsWith(`${SANDBOX_LEASE_TOKEN_ENV}=`) && SANDBOX_LEASE_TOKEN.test(text.slice(SANDBOX_LEASE_TOKEN_ENV.length + 1))) {
+      leaseTokens += 1;
+      if (leaseTokens > 1) return `a run has one ${SANDBOX_LEASE_TOKEN_ENV}`;
+      continue;
+    }
+    return `environment ${text.split("=")[0]} is not one a run may set`;
+  }
   const cmd = body.Cmd;
   if (!Array.isArray(cmd) || cmd.length !== 3 || !cmd.every((a) => typeof a === "string" && !a.includes("\0"))) return "a run is an interpreter, its flag and the code";
   if (!Object.values(SANDBOX_RUNTIMES).some(([bin, flag]) => bin === cmd[0] && flag === cmd[1])) return "a run is python3 -c, node -e or bash -c, with the code as the argument, and nothing else";
@@ -569,7 +580,11 @@ export function checkSandboxCreate(policy, name, body) {
   if (!Number.isFinite(host.PidsLimit) || host.PidsLimit <= 0 || host.PidsLimit > policy.caps.pids) return `a process limit of at most ${policy.caps.pids} is required`;
   if (!Number.isFinite(host.Memory) || host.Memory <= 0 || host.Memory > policy.caps.memory || host.MemorySwap !== host.Memory) return `a memory limit of at most ${policy.caps.memory} bytes, with no swap, is required`;
   if (!Number.isFinite(host.NanoCpus) || host.NanoCpus <= 0 || host.NanoCpus > policy.caps.nanoCpus) return `a CPU limit of at most ${policy.caps.nanoCpus / 1e9} CPUs is required`;
-  return sandboxBindProblem(policy, host.Binds);
+  const binds = sandboxBindProblem(policy, host.Binds);
+  if (binds) return binds;
+  // A token is for the lease socket, which lives in the person's egress directory: without that bind it would be a credential carried into a run for nothing.
+  if (leaseTokens > 0 && !host.Binds.some((bind) => BIND.exec(String(bind))?.[2] === SANDBOX_EGRESS_DIR)) return `${SANDBOX_LEASE_TOKEN_ENV} is for a run that has ${SANDBOX_EGRESS_DIR}, where the lease socket is`;
+  return null;
 }
 
 /** The verdict for one request under the sandbox policy: create (checked), the one list the service sweeps leftovers with, and the verbs a run makes on a container this guard saw created. */

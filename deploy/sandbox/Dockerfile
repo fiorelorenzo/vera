@@ -1,16 +1,17 @@
 # The image a sandbox run executes in (the run tool of the workspace service): a rich toolbox where code installs what else it needs.
 #
-# Build from the repo root, with this directory as the build context:
-#   docker build -t vera-sandbox deploy/sandbox                      # the base image
-#   docker build --target chrome -t vera-sandbox-chrome deploy/sandbox   # the same with headless Chrome, which an administrator turns on (`sandbox.chrome`)
+# Build from the repo root, which is the build context (the image carries `deploy/lease/vera-lease`, which the worker image carries too):
+#   docker build -t vera-sandbox -f deploy/sandbox/Dockerfile .                      # the base image
+#   docker build --target chrome -t vera-sandbox-chrome -f deploy/sandbox/Dockerfile .   # the same with headless Chrome, which an administrator turns on (`sandbox.chrome`)
 #
 # Contents: Python 3 with uv and pandas, numpy, requests and openpyxl; Node 26 with npm and pnpm; a compiler toolchain, git, curl, jq, sqlite3, pandoc, ffmpeg,
 # poppler-utils and fonts. The pip, uv and npm caches follow HOME (`sandbox-entry`), which a run mounts from the person's own home. A run has no network interface: where the installation runs the
-# sandbox egress service the entry pipes 127.0.0.1:3128 to the person's own socket (`egress-forward.mjs`) and sets the proxy variables, so pip, npm, curl and git reach public sites through it.
+# sandbox egress service the entry pipes 127.0.0.1:3128 to the person's own socket (`egress-forward.mjs`) and sets the proxy variables, so pip, npm, curl and git reach public sites through it. A run that
+# was given keys (`secrets` of the run tool) also has `vera-lease`, which leases them through a second socket of the same directory (127.0.0.1:3129).
 #
 # What is pinned: the base image by digest (the same line `deploy/install/Dockerfile` carries, one pin entry in `deploy/pins/manifest.json`), pnpm and Chrome by exact
 # version, Chrome also by the sha256 of its archive, the Python libraries by version (`requirements.txt`, which holds uv too). The Debian packages float with the base image's own repository.
-# Nothing in the image holds a secret.
+# Nothing in the image holds a secret: a run is given a token of its own when it names keys, and the broker judges every lease.
 ARG NODE_IMAGE=node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
 
 FROM ${NODE_IMAGE} AS base
@@ -23,7 +24,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 # uv and the data libraries live in one environment on PATH: `uv run --with <package>` and a plain `python` both find it.
-COPY requirements.txt /tmp/requirements.txt
+COPY deploy/sandbox/requirements.txt /tmp/requirements.txt
 RUN python3 -m venv /opt/venv \
     && /opt/venv/bin/pip install --no-cache-dir "$(grep '^uv==' /tmp/requirements.txt)" \
     && /opt/venv/bin/uv pip install --python /opt/venv/bin/python --no-cache -r /tmp/requirements.txt \
@@ -37,9 +38,10 @@ ENV PATH=/opt/venv/bin:$PATH \
     UV_LINK_MODE=copy \
     PYTHONDONTWRITEBYTECODE=1
 
-COPY sandbox-entry /usr/local/bin/sandbox-entry
-COPY egress-forward.mjs /usr/local/lib/vera/egress-forward.mjs
-RUN chmod 0755 /usr/local/bin/sandbox-entry \
+COPY deploy/sandbox/sandbox-entry /usr/local/bin/sandbox-entry
+COPY deploy/sandbox/egress-forward.mjs /usr/local/lib/vera/egress-forward.mjs
+COPY deploy/lease/vera-lease /usr/local/bin/vera-lease
+RUN chmod 0755 /usr/local/bin/sandbox-entry /usr/local/bin/vera-lease \
     && useradd --uid 10002 --user-group --create-home --home-dir /home/sandbox --shell /bin/bash sandbox
 USER sandbox
 WORKDIR /home/sandbox

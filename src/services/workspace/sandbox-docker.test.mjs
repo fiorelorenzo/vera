@@ -1,6 +1,6 @@
 // The run tool against a real container engine and the real sandbox guard: the guard is started on a socket of the test's own, forwarding to the daemon, and the service talks to the guard
 // exactly as it does in the installation. Needs the daemon's socket and the sandbox image (`VERA_TEST_SANDBOX_IMAGE`, else a `vera-sandbox` image already in the local Docker; CI builds
-// `deploy/sandbox`). Every container a test starts is labelled by the guard's own shape, and each test ends by asking the daemon for any that is left.
+// `deploy/sandbox/Dockerfile`). Every container a test starts is labelled by the guard's own shape, and each test ends by asking the daemon for any that is left.
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";

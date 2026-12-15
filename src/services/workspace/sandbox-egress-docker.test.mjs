@@ -1,7 +1,7 @@
 // The way out of a run against a real container engine, the real sandbox guard and the real image's entry: a run has no network interface, and the person's own socket, bound read-only, is
 // how `curl` reaches a public site, is refused a private address and the installation's own services, and how a key it never sees is added to a request. The proxy is this process's own
 // (`createSandboxEgress`), on the directory the container is given; the public site is a stand-in on 127.0.0.2 that the test's resolver names and the proxy's judge calls public (CI's runners may
-// have no public egress at all). Needs the daemon's socket and a sandbox image built from this tree (`VERA_TEST_SANDBOX_IMAGE`, else a local `vera-sandbox`: CI builds `deploy/sandbox`).
+// have no public egress at all). Needs the daemon's socket and a sandbox image built from this tree (`VERA_TEST_SANDBOX_IMAGE`, else a local `vera-sandbox`: CI builds `deploy/sandbox/Dockerfile`).
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -34,7 +34,7 @@ function localSandboxImage() {
 const IMAGE = existsSync(DAEMON) ? localSandboxImage() : null;
 /** An image from before the way out has no forwarder in it: that is the build to make, not a failure of the code. */
 const hasForwarder = () => IMAGE !== null && spawnSync("docker", ["run", "--rm", "--entrypoint", "test", IMAGE, "-f", "/usr/local/lib/vera/egress-forward.mjs"]).status === 0;
-const SKIP = needs("the container engine's socket and a sandbox image built from this tree (VERA_TEST_SANDBOX_IMAGE, or a vera-sandbox image of deploy/sandbox in the local Docker)", hasForwarder);
+const SKIP = needs("the container engine's socket and a sandbox image built from this tree (VERA_TEST_SANDBOX_IMAGE, or a vera-sandbox image built from deploy/sandbox/Dockerfile in the local Docker)", hasForwarder);
 
 const JOBS = { cpus: 1, memoryMb: 1024, timeoutSeconds: 120, outputMb: 50, homeMb: 5120, concurrentPerPerson: 4, totalMemoryMb: 8192 };
 const PUBLIC = "127.0.0.2";
@@ -190,7 +190,7 @@ describe("a run's way out, in a real container", { skip: SKIP }, () => {
   test("another person's run has its own socket and its own log, and neither the key nor the socket of the first", async () => {
     const port = api.address().port;
     const out = await run(B, [
-      "ls /run/vera/egress",
+      'echo $(ls /run/vera/egress)',
       "find / -name '*.sock' 2>/dev/null | wc -l",
       // B's sandbox holds no key, so the proxy has no authority for B to trust and the host is a plain tunnel: the request that reaches the site carries none.
       'echo "${NODE_EXTRA_CA_CERTS:-no-authority}"',
@@ -198,7 +198,7 @@ describe("a run's way out, in a real container", { skip: SKIP }, () => {
       "echo",
       `curl -s --max-time 10 http://public.example.test:${web.address().port}/b`,
     ].join("\n"));
-    assert.deepEqual(lines(out), ["egress.sock", "1", "no-authority", "api answered", "hello from the public site"], "its own directory holds one socket, and the container sees no other");
+    assert.deepEqual(lines(out), ["egress.sock lease.sock", "2", "no-authority", "api answered", "hello from the public site"], "its own directory holds the person's two sockets (the proxy's and the lease socket's), and the container sees no other");
     assert.deepEqual(hits.api.at(-1), { path: "/v1/whoami", apiKey: null }, "the key is A's: B's request to the same host carries none");
     const logOf = (userId) => readFileSync(join(dir, "egress-logs", `u-${userId}.log`), "utf8");
     const deniedOf = (userId) => readFileSync(join(dir, "egress-logs", `u-${userId}.deny.log`), "utf8");

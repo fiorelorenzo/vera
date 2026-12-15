@@ -205,9 +205,13 @@ test("workspace_run runs as the signed voice and person, with no argument to nam
   const r = await s.call(ALICE_ELIA, "workspace_run", { runtime: "python", code: "print('hi')", timeoutSeconds: 5 });
   assert.deepEqual([r.isError, r.json], [false, { exitCode: 0, stdout: "hi" }]);
   assert.deepEqual([seen[0][0].userId, seen[0][0].voice, seen[0][1]], ["uA", "elia", { runtime: "python", code: "print('hi')", timeoutSeconds: 5 }]);
-  for (const stray of [{ voice: "lucia" }, { userId: "uB" }, { path: "x" }, { image: "alpine" }, { network: "host" }, { mounts: ["/"] }]) {
+  for (const stray of [{ voice: "lucia" }, { userId: "uB" }, { path: "x" }, { image: "alpine" }, { network: "host" }, { mounts: ["/"] }, { token: "jt_x" }, { job: "j1" }, { leaseToken: "jt_x" }, { person: "b@example.com" }]) {
     assert.match((await s.call(ALICE_ELIA, "workspace_run", { runtime: "shell", code: "id", ...stray })).text, /unknown argument/);
   }
+  // The keys of a call are names, and the only thing of that kind a caller supplies: who they are leased for is the signed person, which the sandbox reads from the caller.
+  await s.call(ALICE_ELIA, "workspace_run", { runtime: "shell", code: "vera-lease list", secrets: ["deploy-token"] });
+  assert.deepEqual([seen[1][0].userId, seen[1][1].secrets], ["uA", ["deploy-token"]]);
+  seen.pop();
   assert.equal((await s.call(ALICE, "workspace_run", { runtime: "shell", code: "id" })).isError, false, "the tool layer lets it through...");
   assert.equal(seen.length, 2);
   assert.equal(seen[1][0].voice, undefined, "...with no voice, which the sandbox refuses");
