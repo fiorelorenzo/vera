@@ -1097,6 +1097,17 @@ test("features.skills with a skills block and the credential loads, with the ser
   }
 });
 
+test("a skills block with no repo loads: the skills are kept locally", () => {
+  const dir = exampleWith((t) => { skillsOn(t); delete t.skills.repo; });
+  try {
+    const tenant = loadTenant(dir);
+    assert.equal(tenant.skills.repo, undefined);
+    assert.equal(tenant.skills.branch, "main");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("the skills feature, the skills block and the credential are each required by the others", () => {
   const cases = [
     [(t) => { skillsOn(t); delete t.skills; }, /requires a `skills` block/],

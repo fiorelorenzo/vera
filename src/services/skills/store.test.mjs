@@ -419,3 +419,35 @@ test("a token with a newline or a space in it is never given to git, and the cal
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("with no remote, a learned skill and an undo are commits in the local history and no git call talks to a remote", async () => {
+  const bin = mkdtempSync(join(tmpdir(), "skills-git-shim-"));
+  const calls = join(bin, "calls.log");
+  const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+  writeFileSync(join(bin, "git"), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${calls}'\nexec '${real}' "$@"\n`, { mode: 0o755 });
+  const oldPath = process.env.PATH;
+  process.env.PATH = `${bin}${process.platform === "win32" ? ";" : ":"}${oldPath}`;
+  try {
+    await withStore({ remote: null, auth: async () => assert.fail("no remote asks for no token") }, async (store, dir, changes, lib) => {
+      const made = await lib.write(skill(), learnerActor(KEY, "chat"), { why: "learned" });
+      await lib.revert(made.commit, USER);
+      await store.sync();
+      await store.pull();
+      await store.push();
+      await new Promise((r) => setTimeout(r, 50));
+      const subjects = git(dir, "log", "--format=%s").trim().split("\n");
+      assert.equal(subjects.length, 2);
+      assert.match(subjects[1], SUBJECT("checking-ci-before-merge", "create"));
+      assert.equal(existsSync(area(dir, "checking-ci-before-merge", "SKILL.md")), false, "the undo removed it");
+      assert.equal((await store.status()).remote, null);
+      const seen = readFileSync(calls, "utf8");
+      const verbs = seen.trim().split("\n").map((l) => l.replace(/(-c \S+ )+/, "").split(" ")[0]);
+      assert.ok(verbs.includes("init"), "the history is a local repository");
+      assert.deepEqual(verbs.filter((v) => ["clone", "ls-remote", "pull", "push", "fetch", "remote"].includes(v)), []);
+      assert.equal(git(dir, "remote").trim(), "", "no remote is configured");
+    });
+  } finally {
+    process.env.PATH = oldPath;
+    rmSync(bin, { recursive: true, force: true });
+  }
+});
