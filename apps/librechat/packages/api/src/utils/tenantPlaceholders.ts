@@ -88,11 +88,12 @@ const WORKSPACE_TOOLS_FLAG = '--workspace-tools';
  * Whether `config` is the browser guard's shim started with `--workspace-tools` among its own flags: the arguments between the shim's path and the `--` that starts
  * the browser server's command. The same word after the `--` is an argument of the browser server.
  */
-export function startsWorkspaceTools(config?: { command?: unknown; args?: unknown }): boolean {
-  if (typeof config?.command !== 'string' || !Array.isArray(config.args)) {
+export function startsWorkspaceTools(config?: unknown): boolean {
+  const server = config as { command?: unknown; args?: unknown } | null | undefined;
+  if (typeof server?.command !== 'string' || !Array.isArray(server.args)) {
     return false;
   }
-  const args = config.args.map(String);
+  const args = server.args.map(String);
   const shim = args.findIndex((arg) => arg.endsWith('browser-guard/mcp-shim.mjs'));
   if (shim < 0) {
     return false;
@@ -108,7 +109,7 @@ export function startsWorkspaceTools(config?: { command?: unknown; args?: unknow
  * signed identity. Empty when it cannot be signed (no key, no usable session, an agent that is no voice), and the shim then refuses. Call it inside `withTenantCall`.
  */
 export function workspaceIdentityMeta(
-  config: { command?: unknown; args?: unknown } | undefined,
+  config: unknown,
   user?: Partial<IUser>,
 ): Record<string, string> | undefined {
   if (!startsWorkspaceTools(config)) {
