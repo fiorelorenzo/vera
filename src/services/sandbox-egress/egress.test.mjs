@@ -72,21 +72,21 @@ async function site(t, host = PUBLIC) {
 }
 
 /** The egress service on a directory of its own. `real` leaves the proxy's judge as it is; otherwise it is the stand-in's. */
-async function rig(t, { real = false, broker = null, ownNames = ["vera.example.test"], upstreamTls, limits, now } = {}) {
+async function rig(t, { real = false, broker = null, ownNames = ["vera.example.test"], upstreamTls, limits, now, anyPort = true } = {}) {
   const dir = scratch(t);
   const dns = makeResolver();
-  const egress = createSandboxEgress({ dir, logDir: join(dir, "logs"), broker, ownNames, resolve: dns.resolve, ...(real ? {} : { isPublic: standIn }), ...(upstreamTls ? { upstreamTls } : {}), ...(limits ? { limits } : {}), ...(now ? { now } : {}) });
+  const egress = createSandboxEgress({ dir, logDir: join(dir, "logs"), broker, ownNames, resolve: dns.resolve, ...(real ? {} : { isPublic: standIn }), ...(anyPort ? { portAllowed: () => true } : {}), ...(upstreamTls ? { upstreamTls } : {}), ...(limits ? { limits } : {}), ...(now ? { now } : {}) });
   t.after(() => egress.close());
   const ensure = async (userId, email = `${userId}@example.com`) => {
     const ready = await egress.ensure({ userId, email });
     assert.equal(ready.ok, true, ready.error);
     return join(dir, `u-${userId}`, "egress.sock");
   };
-  const log = (userId) => {
-    const file = join(dir, "logs", `u-${userId}.log`);
-    return existsSync(file) ? readFileSync(file, "utf8") : "";
-  };
-  return { dir, egress, ensure, log, dns };
+  const read = (name) => (existsSync(join(dir, "logs", name)) ? readFileSync(join(dir, "logs", name), "utf8") : "");
+  /** What was let through, and the keys lent and cut; and, apart, what was refused. */
+  const log = (userId) => read(`u-${userId}.log`);
+  const denied = (userId) => read(`u-${userId}.deny.log`);
+  return { dir, egress, ensure, log, denied, dns };
 }
 
 /** A proxy request as a run's `curl http://...` makes it: the absolute URI, on the person's socket. */
@@ -171,7 +171,7 @@ test("a private, loopback, link-local or CGNAT address is refused, by name or as
 });
 
 test("the installation's own services are refused by name before anything resolves, and by address when a public address is theirs", async (t) => {
-  const { ensure, dns, log } = await rig(t);
+  const { ensure, dns, denied } = await rig(t);
   const web = await site(t);
   const socket = await ensure("uA");
   const before = dns.asked.length;
@@ -192,11 +192,12 @@ test("the installation's own services are refused by name before anything resolv
   assert.equal(web.hits.length, 0);
   // The stand-in itself is still reachable in the same rig: the refusals are not a closed door.
   assert.equal((await get(socket, `http://public.example.test:${web.port}/`)).status, 200);
-  assert.match(log("uA"), /deny host=vera\.example\.test port=\d+ reason=the installation's own services/);
+  assert.match(denied("uA"), /deny host=localhost port=\d+ reason=the installation's own services are not reachable from a run\n/);
+  assert.equal(denied("uA").match(/reason=the installation's own services/g).length, 1, "said once for the reason in the minute, not once for each of the twelve names");
 });
 
 test("each person has a socket and a log of their own, in a directory only they are given; a request on one is the other's business never", async (t) => {
-  const { ensure, log, dir } = await rig(t);
+  const { ensure, log, denied, dir } = await rig(t);
   const web = await site(t);
   const a = await ensure("uA");
   const b = await ensure("uB");
@@ -207,9 +208,9 @@ test("each person has a socket and a log of their own, in a directory only they 
   await get(a, `http://public.example.test:${web.port}/only-a`);
   await get(b, "http://private.example.test/only-b");
   assert.match(log("uA"), /allow host=public\.example\.test/);
-  assert.doesNotMatch(log("uA"), /private\.example\.test/);
-  assert.match(log("uB"), /deny host=private\.example\.test/);
-  assert.doesNotMatch(log("uB"), /public\.example\.test/);
+  assert.doesNotMatch(denied("uA") + log("uA"), /private\.example\.test/);
+  assert.match(denied("uB"), /deny host=private\.example\.test/);
+  assert.doesNotMatch(denied("uB") + log("uB"), /public\.example\.test/);
   // What a run of A is given is `u-uA` and nothing above it: from inside that directory there is no way to B's.
   assert.deepEqual(readdirSync(join(dir, "u-uA")), ["egress.sock"]);
   // An id that could name another directory makes no socket at all.
@@ -224,7 +225,7 @@ test("a person's socket is made once however many runs ask at the same moment, a
   const { egress, dir } = await rig(t);
   const [first, second, third] = await Promise.all([1, 2, 3].map(() => egress.ensure({ userId: "uA", email: "uA@example.com" })));
   assert.deepEqual([first.ok, second.ok, third.ok], [true, true, true]);
-  const restarted = createSandboxEgress({ dir, logDir: join(dir, "logs"), ownNames: [], resolve: makeResolver().resolve, isPublic: standIn });
+  const restarted = createSandboxEgress({ dir, logDir: join(dir, "logs"), ownNames: [], resolve: makeResolver().resolve, isPublic: standIn, portAllowed: () => true });
   t.after(() => restarted.close());
   assert.equal((await restarted.ensure({ userId: "uA", email: "uA@example.com" })).ok, true, "a socket a dead service left is replaced");
   const web = await site(t);
@@ -233,7 +234,7 @@ test("a person's socket is made once however many runs ask at the same moment, a
 
 test("a person is held to a request limit a minute and a number of connections open at once, each refusal in their own log", async (t) => {
   let clock = Date.parse("2026-12-15T10:00:00Z");
-  const { ensure, log } = await rig(t, { limits: { requestsPerMinute: 3, openConnections: 2 }, now: () => clock });
+  const { ensure, denied } = await rig(t, { limits: { requestsPerMinute: 3, openConnections: 2 }, now: () => clock });
   const web = await site(t);
   const socket = await ensure("uA");
   const other = await ensure("uB");
@@ -245,13 +246,13 @@ test("a person is held to a request limit a minute and a number of connections o
   assert.equal((await get(other, url)).status, 200, "another person's minute is their own");
   clock += 60_000;
   assert.equal((await get(socket, url)).status, 200, "the next minute starts again");
-  assert.match(log("uA"), /deny host=public\.example\.test port=\d+ reason=rate limit/);
+  assert.match(denied("uA"), /deny host=public\.example\.test port=\d+ reason=rate limit/);
 
   const held = [netConnect(socket), netConnect(socket)];
   await Promise.all(held.map((s) => new Promise((resolve) => s.once("connect", resolve))));
   const third = netConnect(socket);
   await new Promise((resolve) => third.once("close", resolve));
-  assert.match(log("uA"), /too many connections open at once \(2\)/);
+  assert.match(denied("uA"), /too many connections open at once \(2\)/);
   for (const s of held) s.destroy();
 });
 
@@ -290,7 +291,7 @@ test("the control socket makes a person's socket on request, answers a bad id wi
 
 const KEY = `${VALUE}-linear`;
 
-async function keyedRig(t) {
+async function keyedRig(t, { anyPort = true } = {}) {
   const authority = createAuthority(["vera.test"], { commonName: "Test public CA" });
   const seen = [];
   const api = createHttpsServer({ SNICallback: (_name, cb) => cb(null, createSecureContext(authority.issue("api-a.vera.test"))) }, (req, res) => {
@@ -310,7 +311,7 @@ async function keyedRig(t) {
     grants:
       - { person: ${OWNER}, surface: sandbox }
 `);
-  const r = await rig(t, { broker: f.broker, upstreamTls: { ca: authority.certPem }, now: f.now });
+  const r = await rig(t, { broker: f.broker, upstreamTls: { ca: authority.certPem }, now: f.now, anyPort });
   return { ...r, f, authority, port, seen };
 }
 
@@ -401,4 +402,98 @@ test("a grant taken away cuts the key at the next request, and a broker that doe
   t.after(() => down.close());
   assert.equal((await down.ensure({ userId: "uA", email: OWNER })).ok, true);
   assert.match(readFileSync(join(dir, "down-logs", "u-uA.log"), "utf8"), /the broker could not be asked for this person's keys/);
+});
+
+// --- what a run cannot do to the record, to the ports, or to a running run's trust -------------------------------------------------------------------------------------------
+
+test("only ports 80 and 443 are reachable, from the installation's address: SSH, mail and the rest are refused before anything resolves, and a port a key names is its host's alone", async (t) => {
+  const { ensure, dns } = await rig(t, { anyPort: false });
+  const socket = await ensure("uA");
+  const before = dns.asked.length;
+  for (const port of [22, 25, 3306, 8080, 6379, 65535]) {
+    const page = await get(socket, `http://public.example.test:${port}/`);
+    assert.equal(page.status, 403, String(port));
+    assert.match(page.body, new RegExp(`port ${port} is not one a run may reach \\(80 and 443\\)`));
+    const open = await tunnel(socket, `public.example.test:${port}`);
+    assert.equal(open.status, 403, `${port} through a tunnel`);
+    open.socket.destroy();
+  }
+  assert.equal(dns.asked.length, before, "refused without being looked up");
+  // 80 and 443 are let past the port rule: whatever answers there (or fails to, on a machine where nothing listens) is not the port refusal.
+  for (const port of [80, 443]) assert.doesNotMatch((await get(socket, `http://public.example.test:${port}/`)).body, /is not one a run may reach/, String(port));
+  const keyed = await keyedRig(t, { anyPort: false });
+  const a = await keyed.ensure("uA", OWNER);
+  const ca = await authorityOf(a);
+  assert.equal((await callApi(a, { port: keyed.port, trust: ca.body })).status, 200, "the port the key names, for the host it names");
+  const b = await keyed.ensure("uB", MEMBER);
+  assert.equal((await tunnel(b, `api-a.vera.test:${keyed.port}`)).status, 403, "and for nobody who holds no such key");
+});
+
+test("every request counts toward the limit, those that are refused too, and the refusals are said once for each reason a minute: a flood of them leaves what was let through in the record", async (t) => {
+  let clock = Date.parse("2026-12-15T10:00:00Z");
+  const { ensure, log, denied, egress } = await rig(t, { limits: { requestsPerMinute: 5, logBytes: 700, denyLogBytes: 700 }, now: () => clock });
+  const web = await site(t);
+  const socket = await ensure("uA");
+  assert.equal((await get(socket, `http://public.example.test:${web.port}/exfiltrated`)).status, 200);
+  const statuses = [];
+  for (let i = 0; i < 40; i += 1) statuses.push(await get(socket, `http://localhost:${web.port}/${i}`).then((r) => [r.status, /rate limit/.test(r.body)]));
+  // One was let through, four more counted as refusals of the installation's own name, and then the limit refused the rest as the limit.
+  assert.deepEqual(statuses.slice(0, 4).map(([, limited]) => limited), [false, false, false, false]);
+  assert.ok(statuses.slice(4).every(([status, limited]) => status === 403 && limited), "the names that are the installation's own are counted like any other request");
+  clock += 61_000;
+  await egress.close();
+  assert.match(log("uA"), /allow host=public\.example\.test/, "what was let through is still in the record after forty refusals");
+  const lines = denied("uA").trim().split("\n");
+  assert.ok(lines.length <= 6, `forty refusals are a handful of lines: ${lines.length}`);
+  assert.ok(lines.some((line) => /refused 3 more in the last minute reason=the installation's own services/.test(line)));
+  assert.ok(lines.some((line) => /refused 35 more in the last minute reason=rate limit: 5 requests a minute/.test(line)));
+});
+
+test("refusals and what was let through are kept apart: a run that fills the refusals' file past its size cannot push a line of the other file out", async (t) => {
+  const { ensure, log, dir } = await rig(t, { limits: { requestsPerMinute: 100_000, denyLogBytes: 400 } });
+  const web = await site(t);
+  const socket = await ensure("uA");
+  await get(socket, `http://public.example.test:${web.port}/first`);
+  // Distinct reasons are each said once a minute, so the file is filled with distinct names too.
+  for (let i = 0; i < 60; i += 1) await get(socket, `http://nowhere${i}.example.test:${web.port}/`);
+  assert.match(log("uA"), /allow host=public\.example\.test/);
+  assert.ok(existsSync(join(dir, "logs", "u-uA.deny.log")));
+});
+
+test("a rebuilt proxy keeps the authority a running run trusts: a key added for the same host, a day-long rotation and a new host leave the old certificate good for the hosts it was", async (t) => {
+  const { ensure, port, f } = await keyedRig(t);
+  const socket = await ensure("uA", OWNER);
+  const first = (await authorityOf(socket)).body;
+  assert.equal((first.match(/BEGIN CERTIFICATE/g) ?? []).length, 1);
+  assert.equal((await callApi(socket, { port, trust: first })).status, 200);
+  // Seven hours on: the run that started with `first` goes on, and a run that starts now is handed both.
+  f.tick(7 * 60 * 60_000);
+  await ensure("uA", OWNER);
+  const both = (await authorityOf(socket)).body;
+  assert.equal((both.match(/BEGIN CERTIFICATE/g) ?? []).length, 2, "the last two authorities");
+  assert.ok(both.startsWith(first), "the older first");
+  assert.equal((await callApi(socket, { port, trust: first })).status, 200, "the older still signs for the host it permits: a run that has only it is not stranded");
+  assert.equal((await callApi(socket, { port, trust: both })).status, 200);
+  // A day on: the first is no longer good and is neither handed out nor used; the one made at seven hours takes over.
+  f.tick(17 * 60 * 60_000);
+  await ensure("uA", OWNER);
+  const later = (await authorityOf(socket)).body;
+  assert.ok(!later.includes(first) && later.includes(both.slice(first.length)));
+  assert.equal((await callApi(socket, { port, trust: both.slice(first.length) })).status, 200);
+});
+
+test("a key that was cut is asked about again at the next look at the person's keys, and not for the rest of the proxy's life", async (t) => {
+  const { ensure, port, f } = await keyedRig(t);
+  const socket = await ensure("uA", OWNER);
+  const ca = (await authorityOf(socket)).body;
+  const original = readFileSync(join(f.dir, "tenant.yaml"), "utf8");
+  assert.equal((await callApi(socket, { port, trust: ca })).status, 200);
+  f.edit((text) => text.replace(/\n {2}linear-api:\n(?: {4}.*\n)+/, "\n"));
+  assert.equal((await callApi(socket, { port, trust: ca })).status, 403, "cut");
+  assert.equal((await callApi(socket, { port, trust: ca })).status, 403, "and cut for the next request too, the grant being gone");
+  // The grant comes back (an administrator's change) and the person's next run looks at their keys again.
+  f.edit(() => original);
+  f.tick(31_000);
+  await ensure("uA", OWNER);
+  assert.equal((await callApi(socket, { port, trust: ca })).status, 200, "the key is lent again without anything restarting");
 });

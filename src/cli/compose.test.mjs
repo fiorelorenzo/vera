@@ -321,14 +321,19 @@ test("the secrets broker is the one service besides settings that opens the vaul
       "${VERA_CONFIG_HOME:-/nonexistent}/vault-keys:/run/vera/vault/vault-keys:ro",
       "${VERA_CONFIG_HOME:-/nonexistent}/vault.key:/run/vera/vault/vault.key:ro",
       "${VERA_STATE:-/nonexistent}/broker.key:/run/vera/broker.key:ro",
+      "${VERA_STATE:-/nonexistent}/sandbox-egress.key:/run/vera/sandbox-egress.key:ro",
       "${VERA_SVC_HOME:-/nonexistent}:${VERA_SVC_HOME:-/nonexistent}",
       "${VERA_TENANT_DIR:-/nonexistent}:/run/vera/tenant:ro",
     ].sort(),
   );
   assert.equal(compose.services["secrets-broker"].environment.VERA_VAULT_KEY_FILE, "/run/vera/vault/vault.key");
-  // The vault's own key is the broker's and settings' alone; the broker's service key is mounted read-only into the services that ask it (dispatch for a run, the sandbox egress for a person's sandbox) and nowhere else.
+  // The vault's own key is the broker's and settings' alone; the broker's service key is mounted read-only into the service that asks it (dispatch) and nowhere else.
   const has = (name, needle) => compose.services[name].volumes.map(String).some((v) => v.includes(needle));
-  assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "broker.key")).sort(), ["dispatch", "sandbox-egress", "secrets-broker"]);
+  assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "broker.key")).sort(), ["dispatch", "secrets-broker"]);
+  // The sandbox egress service reads run traffic, so it is given a key of its own, narrower than the service key, and the broker (which accepts it) is the only other holder.
+  assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "sandbox-egress.key")).sort(), ["sandbox-egress", "secrets-broker"]);
+  assert.equal(compose.services["sandbox-egress"].environment.BROKER_KEY_FILE, "/run/vera/sandbox-egress.key");
+  assert.equal(compose.services["secrets-broker"].environment.SANDBOX_EGRESS_KEY_FILE, "/run/vera/sandbox-egress.key");
   assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "vault")).sort(), ["secrets-broker"]);
 });
 

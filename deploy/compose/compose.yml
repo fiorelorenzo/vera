@@ -78,6 +78,8 @@ x-vapid-mount: &vapid-mount ${VERA_CONFIG_HOME:-/nonexistent}/librechat-vapid.js
 x-identity-mount: &identity-mount ${VERA_CONFIG_HOME:-/nonexistent}/identity/${VERA_TENANT_ID:-vera}.key:/run/vera/identity.key:ro
 x-gate-key-mount: &gate-key-mount ${VERA_STATE:-/nonexistent}/browser-gate.key:/run/vera/browser-gate.key:ro
 x-broker-key-mount: &broker-key-mount ${VERA_STATE:-/nonexistent}/broker.key:/run/vera/broker.key:ro
+# The sandbox egress service's own, narrow key to the broker (`src/secrets/broker-key.mjs`): the lease routes for a person's sandbox and nothing else. Mounted into that service and the broker, and into no one else.
+x-sandbox-egress-key-mount: &sandbox-egress-key-mount ${VERA_STATE:-/nonexistent}/sandbox-egress.key:/run/vera/sandbox-egress.key:ro
 x-settings-records-mount: &settings-records-mount ${VERA_STATE:-/nonexistent}/settings:/run/vera/settings:ro
 # The two directories of Unix sockets (`src/shared/agent-sockets.mjs`, `<root>/run/sockets/{agents,memory}` in compose.env), made by the installer and `veractl up` and mounted at their own paths,
 # since the daemon resolves a bind's source on the host and the agents guard names the same path. `agents`: dispatch's run channel and model relay and the memory gate's run-token
@@ -1123,7 +1125,7 @@ services:
 
   # The way out of a workspace run (src/services/sandbox-egress, docs/servers/workspace.md, "Network"): a proxy on a Unix socket for each person whose runs may reach the public internet. It listens on
   # no port. It resolves names itself and refuses private, loopback, link-local and CGNAT answers, the host's own networks and the installation's own names; it asks the secrets broker (the service key
-  # below) for the keys a person's sandbox holds with `inject` and adds them to the requests to their hosts. It keeps a log and a request limit for each person under the services' home.
+  # a key of its own, narrower than the service key) for the keys a person's sandbox holds with `inject` and adds them to the requests to their hosts. It keeps a log and a request limit for each person under the services' home.
   sandbox-egress:
     <<: *service
     container_name: vera-sandbox-egress
@@ -1134,11 +1136,13 @@ services:
     environment:
       <<: *service-env
       VERA_SANDBOX_SOCKETS: ${VERA_SANDBOX_SOCKETS:-/nonexistent}
+      # Not the broker's service key: this service reads run traffic, so its credential opens the lease routes for a person's sandbox and no other.
+      BROKER_KEY_FILE: /run/vera/sandbox-egress.key
     volumes:
       - *svc-home
       - *tenant-mount
       - ${VERA_STATE:-/nonexistent}/svc/sandbox-egress/credentials:/run/vera/credentials:ro
-      - *broker-key-mount
+      - *sandbox-egress-key-mount
       - *sandbox-sockets-mount
     # The control socket is how the workspace service asks for a person's socket: a service that is up and has none is not serving what it is for.
     healthcheck:
@@ -1298,10 +1302,12 @@ services:
     environment:
       <<: *service-env
       VERA_VAULT_KEY_FILE: /run/vera/vault/vault.key
+      SANDBOX_EGRESS_KEY_FILE: /run/vera/sandbox-egress.key
     volumes:
       - *svc-home
       - *tenant-mount
       - *broker-key-mount
+      - *sandbox-egress-key-mount
       - ${VERA_CLIENTS_DIR:-/nonexistent}:/run/vera/credentials:ro
       - ${VERA_CONFIG_HOME:-/nonexistent}/vault.key:/run/vera/vault/vault.key:ro
       - ${VERA_CONFIG_HOME:-/nonexistent}/vault-keys:/run/vera/vault/vault-keys:ro

@@ -30,7 +30,7 @@ Coding agents keep repositories that need to be written to, and long work.
   `workspace.jobs.timeoutSeconds` plus 30 seconds is more than the entry's timeout). `doctor` also expects both containers to be running.
 - Runs reach the public internet through the `sandbox-egress` compose service (its own profile, on wherever `features.workspace` is; `src/services/sandbox-egress`, listening on no port):
   `VERA_SANDBOX_SOCKETS` names its directory of sockets (`<root>/run/sockets/sandbox`, made by the installer and `veractl up`), at the same path on the host and in `workspace` and `sandbox-egress`, which
-  mount it, and in `docker-guard-sandbox`, which only names it as the one place a run's extra bind may come from. `doctor` expects the container to be running and healthy (its control socket answers);
+  mount it, and in `docker-guard-sandbox`, which only names it as the one place a run's extra bind may come from. `doctor` expects the container to be running and healthy (its control socket answers). It holds its own narrow broker key (`sandbox-egress.key` of the state directory, made by `render`, carried by the backup) and not the broker's service key, because it parses traffic from sandbox code;
   the Network paragraph below says what it does.
 - The files are the data directory's `workspace/` folder (`VERA_DATA`), mounted into the container, carried by
   `veractl backup` as the `workspace` tree and put back by `restore`.
@@ -89,9 +89,12 @@ with the signed `voice` claim, like every voice tool: the Files page runs nothin
     403 whose body says so.
   - **One socket per person.** A run is bound its own person's directory and no other: the guard checks the directory is of the same person as the folder and the home, the root of the sockets and the
     control socket are in no run's reach, and another person's directory does not exist for it. Nothing is published on any port.
-  - **A log and limits for each person.** `<state>/sandbox-egress/logs/u-<id>.log` (under the services' home, never mounted into a run) has a line for every connection let through (host and port) and
-    every refusal with its reason, 1 MiB and then the older part moves to `.1`. A person is held to 600 requests a minute (a plain request or a tunnel opened; what flows inside a tunnel is not counted) and
-    64 connections open at once; a refusal for either is a 403 to the tool and a line in the log.
+  - **Ports 80 and 443 only.** A request or a tunnel to any other port is refused before the name is looked up (a 403 that says the port), so the installation's address is not a way to knock on SSH,
+    mail or a database server of a public host. The one exception is a port a key names for its own host (`inject: { hosts: ["api.example.com:8443"] }`).
+  - **Two logs and limits for each person.** Under the services' home, never mounted into a run: `<state>/sandbox-egress/logs/u-<id>.log` (4 MiB, then the older part moves to `.1`) has a line for every connection
+    let through (host and port), every key lent and every key used or cut, and `u-<id>.deny.log` (1 MiB) the refusals, each reason said once a minute with the host that met it, and then once with how many more there
+    were. The two are apart, so a run that asks for what is refused as often as it likes cannot push what was let through out of the record. A person is held to 600 requests a minute (a plain request or a tunnel opened,
+    every one counted whether it is let through or refused; what flows inside a tunnel is not counted) and 64 connections open at once; a refusal for either is a 403 to the tool and in the deny log.
   - **No egress service, no network.** An installation without it (or a service that does not answer when a run starts) runs with the two binds and no way out, and the answer says
     `network: none for this run: <why>`. A restart of the egress service takes the network from the runs going at that moment (the socket is made again for the next run that asks).
   What it costs, plainly: a run can send whatever it holds (the person's files, its home) to any public host, so a prompt that talks the model into it is an exfiltration path that a list would have
@@ -114,11 +117,11 @@ with the signed `voice` claim, like every voice tool: the Files page runs nothin
   the same size and modification time looks unchanged to the comparison.
 - **No keys in the run.** A run holds no credential: nothing of the machine's, and no value in its environment, its files, its output or the proxy's address. A machine key the tenant file marks `inject`
   (`secrets:`, `docs/servers/secrets-broker.md`, "Keys a run uses and never holds") and grants to `surface: sandbox` for a person reaches a host through that person's proxy: it asks the secrets broker
-  (the service's key, `src/services/sandbox-egress/broker-channel.mjs`) for a lease as the person's sandbox, `{ kind: "job", via: "egress" }`, one lease per key and host, reads its value for each request
+  (with a key of the service's own, `sandbox-egress.key`, which opens the lease routes for this caller and nothing else of the broker; `src/services/sandbox-egress/broker-channel.mjs`) for a lease as the person's sandbox, `{ kind: "job", via: "egress" }`, one lease per key and host, reads its value for each request
   and adds `header: <prefix><value>` to the requests to the hosts the key names, replacing any such header the run wrote. For those hosts alone the proxy ends TLS itself, with an authority of its own
   that is permitted for those hosts and no others (a name constraint): the entry fetches its certificate from the proxy (`GET /ca.pem`, a public certificate) and adds it to what `curl`, `pip`, Node and `git` trust
-  (`SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `REQUESTS_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`, `GIT_SSL_CAINFO`, `AWS_CA_BUNDLE`, `PIP_CERT`). The broker judges the grant at every request and writes one `lease.use` row
-  (the key, `via: egress`, the host, never the value); a grant taken away cuts the key at the next request. A key whose grant says `mode: ask` is lent only against a standing approval for that host, since a
+  (`SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `REQUESTS_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`, `GIT_SSL_CAINFO`, `AWS_CA_BUNDLE`, `PIP_CERT`). The authority is made again only when a key names a host none permits, and after six hours; the older one keeps signing for the hosts it permits until it is a day old and `/ca.pem` hands out every one that is good, so a run in flight is not stranded by a rebuild (a key added for a new host mid-run is the one thing it cannot use). The broker judges the grant at every request and writes one `lease.use` row
+  (the key, `via: egress`, the host, never the value); a grant taken away cuts the key at the next request, and a key that was cut is asked about again the next time the person's keys are looked at (every run start, at most every 30 seconds). A key whose grant says `mode: ask` is lent only against a standing approval for that host, since a
   sandbox cannot put a question to the person. A person the key is not granted to gets a plain tunnel to the host and no key; another person's socket is not theirs to use. Emptying a home is a run that deletes its files.
 - Repo tasks (clone, run a test, build a PDF) are for public or read-only granted repos. A task that writes to a repo or opens a pull request is an assignment.
 

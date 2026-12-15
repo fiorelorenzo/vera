@@ -144,8 +144,19 @@ export function createEgressProxy({ rules = [], mode = "allowlist", resolve = as
   }
 
   const deny = (host, port, reason) => log(`deny host=${host} port=${port} reason=${reason}`);
+  // One connection fails alone: a handler that throws (a header the runtime refuses, a path it will not send) ends that request or socket and is logged, never an unhandled rejection that
+  // would end a process other connections, and in a per-person service other people, are using.
+  const guarded = (handler, end) => (...args) => Promise.resolve().then(() => handler(...args)).catch((err) => {
+    log(`error reason=${err?.code ?? err?.message ?? "unknown"}`);
+    try {
+      end(...args);
+    } catch {
+      // the socket is already gone
+    }
+  });
+  const endRequest = (req, res) => (res.headersSent ? res.destroy() : res.writeHead(502, { "content-type": "text/plain" }).end("egress error\n"));
 
-  const server = createHttpServer(async (req, res) => {
+  const server = createHttpServer(guarded(async (req, res) => {
     // Proxy requests carry an absolute URI; anything else is somebody talking to the proxy as a web server.
     let url;
     try {
@@ -177,9 +188,9 @@ export function createEgressProxy({ rules = [], mode = "allowlist", resolve = as
       else res.destroy();
     });
     req.pipe(out);
-  });
+  }, endRequest));
 
-  server.on("connect", async (req, socket, head) => {
+  server.on("connect", guarded(async (req, socket, head) => {
     socket.on("error", () => {});
     const m = /^([^:\s]+|\[[^\]]+\]):(\d+)$/.exec(req.url ?? "");
     if (!m) return void socket.end("HTTP/1.1 400 Bad Request\r\n\r\n");
@@ -204,7 +215,7 @@ export function createEgressProxy({ rules = [], mode = "allowlist", resolve = as
     upstream.on("error", () => socket.end("HTTP/1.1 502 Bad Gateway\r\n\r\n"));
     socket.on("close", () => upstream.destroy());
     upstream.on("close", () => socket.destroy());
-  });
+  }, (req, socket) => socket.destroy()));
 
   // Who may use the proxy: when `allowPeer` is given, a connection from any other address is cut before a byte of it is read. The proxy listens on the bridge too, where
   // another container could otherwise spend this voice's allowlist.

@@ -64,6 +64,15 @@ export function createInjectingProxy({ token, bindings, keeper, ca, resolve, isP
   server.removeAllListeners("request");
   server.removeAllListeners("connect");
 
+  /** One connection fails alone: a handler that throws ends that request or socket and is logged, and never ends the process other people's connections are on. */
+  const guarded = (handler, end) => (...args) => Promise.resolve().then(() => handler(...args)).catch((err) => {
+    log(`error reason=${err?.code ?? err?.message ?? "unknown"}`);
+    try {
+      end(...args);
+    } catch {
+      // the socket is already gone
+    }
+  });
   const refuse = (res, status, text, extra = {}) => res.writeHead(status, { "content-type": "text/plain", ...extra }).end(`egress denied: ${text}\n`);
   const needAuth = (res) => refuse(res, 407, "this proxy answers the run it was made for", { "proxy-authenticate": 'Basic realm="vera-run-egress"' });
 
@@ -76,13 +85,14 @@ export function createInjectingProxy({ token, bindings, keeper, ca, resolve, isP
     passRequest(req, res);
   });
 
-  server.on("connect", async (req, socket, head) => {
+  server.on("connect", guarded(async (req, socket, head) => {
     if (!authorized(req.headers["proxy-authorization"])) {
       socket.on("error", () => {});
       return void socket.end('HTTP/1.1 407 Proxy Authentication Required\r\nproxy-authenticate: Basic realm="vera-run-egress"\r\ncontent-length: 0\r\nconnection: close\r\n\r\n');
     }
     const m = /^([^:\s]+|\[[^\]]+\]):(\d+)$/.exec(req.url ?? "");
-    const host = m ? hostKey(m[1]) : "";
+    // One spelling of the name for every comparison and for the certificate: `api.example.com.` is the same host to the resolver, to `bindingsOf` and to a client, and must be to `ca.context`.
+    const host = m ? hostKey(m[1]).toLowerCase().replace(/\.$/, "") : "";
     const port = m ? Number(m[2]) : 0;
     const found = host ? bindingsOf(host, port) : [];
     if (found.length === 0) return void passConnect(req, socket, head);
@@ -95,21 +105,28 @@ export function createInjectingProxy({ token, bindings, keeper, ca, resolve, isP
       log(`deny host=${host} port=${port} reason=${denied.message}`);
       return void socket.end(`HTTP/1.1 ${denied.status} ${denied.status === 403 ? "Forbidden" : denied.status === 503 ? "Service Unavailable" : "Bad Gateway"}\r\ncontent-type: text/plain\r\n${denied.retryAfter ? `retry-after: ${denied.retryAfter}\r\n` : ""}connection: close\r\n\r\negress denied: ${denied.message}\n`);
     }
+    let secureContext;
+    try {
+      secureContext = ca.context(host);
+    } catch (err) {
+      log(`deny host=${host} port=${port} reason=no certificate can be made for this name`);
+      return void socket.end("HTTP/1.1 502 Bad Gateway\r\ncontent-type: text/plain\r\nconnection: close\r\n\r\negress denied: no certificate can be made for this name\n");
+    }
     socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
     if (head?.length) socket.unshift(head);
-    const tls = new TLSSocket(socket, { isServer: true, secureContext: ca.context(host) });
+    const tls = new TLSSocket(socket, { isServer: true, secureContext });
     tls.on("error", () => {});
     tls.setTimeout(idleMs, () => tls.destroy());
     terminated.set(tls, { host, port, bindings: found });
     open.add(tls);
     tls.once("close", () => open.delete(tls));
     inner.emit("connection", tls);
-  });
+  }, (req, socket) => socket.destroy()));
 
   /** What each decrypted connection is for: the host CONNECT named and the keys that go on its requests. */
   const terminated = new WeakMap();
   const open = new Set();
-  const inner = createHttpServer(async (req, res) => {
+  const inner = createHttpServer(guarded(async (req, res) => {
     const target = terminated.get(req.socket);
     if (!target) return void refuse(res, 400, "no host");
     const { host, port, bindings: toAdd } = target;
@@ -147,7 +164,7 @@ export function createInjectingProxy({ token, bindings, keeper, ca, resolve, isP
       else res.destroy();
     });
     req.pipe(out);
-  });
+  }, (req, res) => (res.headersSent ? res.destroy() : refuse(res, 502, "the request could not be carried"))));
   // A connection upgrade is not carried: a key goes on a request, and a socket the run upgrades is no longer a request.
   inner.on("upgrade", (req, socket) => socket.destroy());
   inner.on("clientError", (err, socket) => socket.destroy());

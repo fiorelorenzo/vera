@@ -12,8 +12,10 @@
 //   - a key the person's sandbox is granted with `inject` (`secrets:`, `secret-schema.mjs`) is added to the requests to its hosts by the proxy, which ends TLS for those hosts alone with an authority of
 //     its own that the run trusts for them and nothing else (`egress-ca.mjs`), from a lease it asks the secrets broker for on each request. The value is never in the run: not in its environment,
 //     its files or its answer (`broker-channel.mjs`);
-//   - each person has a log (`<logs>/<person>.log`, 1 MiB, then the older half is dropped into `.1`) of every connection let through and every refusal, which no run can read, a request
-//     limit per minute and a limit of connections open at once.
+//   - only ports 80 and 443 are reachable (and a port a key names for its own host): the installation's address is not a way to knock on SSH or mail servers;
+//   - each person has two logs no run can read: `<logs>/<person>.log` (4 MiB, then the older part goes to `.1`) of every connection let through, every key lent and cut, and
+//     `<person>.deny.log` (1 MiB) of the refusals, which says each reason once a minute and then how many more there were, so that refused traffic cannot push what was let through out of the record.
+//     Every request counts toward a limit a minute, refused or not, and so do the connections open at once.
 import { createHash } from "node:crypto";
 import { appendFileSync, chmodSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { lookup } from "node:dns/promises";
@@ -27,10 +29,19 @@ import { SANDBOX_EGRESS_SOCKET, SANDBOX_PERSON, sandboxEgressDirName } from "../
 import { CHANNEL_BASE, brokerChannel } from "./broker-channel.mjs";
 
 const PERSON_ID = new RegExp(`^${SANDBOX_PERSON}$`);
-export const LIMITS = Object.freeze({ requestsPerMinute: 600, openConnections: 64, logBytes: 1024 * 1024 });
-/** A person's keys and hosts are asked of the broker at most this often, and the authority is made again after this long (it is valid for a day). */
+export const LIMITS = Object.freeze({ requestsPerMinute: 600, openConnections: 64, logBytes: 4 * 1024 * 1024, denyLogBytes: 1024 * 1024 });
+/** The ports a run may reach. A key may also name a port for its own host (`host:8443`). */
+const PORTS = new Set([80, 443]);
+/** A person's keys and hosts are asked of the broker at most this often. */
 const BINDINGS_MS = 30_000;
-const CA_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+/**
+ * A person's authority is made again when a key names a host it does not permit, and after `CA_ROTATE_MS` otherwise; the older one keeps signing for the hosts it permits until `CA_VALID_MS` (it is
+ * valid for a day), and `/ca.pem` hands out every one that is valid, so a run that started before a rotation goes on trusting what the proxy presents.
+ */
+const CA_ROTATE_MS = 6 * 60 * 60 * 1000;
+const CA_VALID_MS = 23 * 60 * 60 * 1000;
+const MAX_AUTHORITIES = 5;
+const DENY_WINDOW_MS = 60_000;
 const OWN_REFRESH_MS = 60_000;
 /** Names that are never a public site: refused before any lookup. A name with no dot is one of the installation's own (a compose service, a container) or the machine's. */
 const PRIVATE_SUFFIXES = ["localhost", "local", "internal", "lan", "home.arpa", "localdomain", "docker", "svc"];
@@ -101,6 +112,35 @@ export function createLineLog(file, { maxBytes = LIMITS.logBytes, now = Date.now
 }
 
 /**
+ * The refusals of a person, said once for each reason in each minute with the line that names the host, and then once with how many more there were: a run that asks for what is refused ten thousand
+ * times writes two lines for it, not ten thousand. `write` is a line log; `flush()` writes the counts of windows that have ended (and `all` those still open, at the end).
+ */
+export function createDenyLog(write, { now = Date.now, windowMs = DENY_WINDOW_MS } = {}) {
+  /** @type {Map<string, { since: number, more: number }>} */
+  const windows = new Map();
+  const reasonOf = (line) => /reason=(.*)$/.exec(line)?.[1] ?? "unknown";
+  const close = (reason, state) => {
+    if (state.more > 0) write(`refused ${state.more} more in the last minute reason=${reason}`);
+    windows.delete(reason);
+  };
+  const log = (line) => {
+    const reason = reasonOf(line);
+    const state = windows.get(reason);
+    if (state && now() - state.since < windowMs) {
+      state.more += 1;
+      return;
+    }
+    if (state) close(reason, state);
+    windows.set(reason, { since: now(), more: 0 });
+    write(line);
+  };
+  log.flush = ({ all = false } = {}) => {
+    for (const [reason, state] of [...windows]) if (all || now() - state.since >= windowMs) close(reason, state);
+  };
+  return log;
+}
+
+/**
  * @param {{
  *   dir: string,
  *   logDir: string,
@@ -108,17 +148,18 @@ export function createLineLog(file, { maxBytes = LIMITS.logBytes, now = Date.now
  *   ownNames?: string[],
  *   resolve?: (host: string) => Promise<string[]>,
  *   isPublic?: (address: string) => boolean,
+ *   portAllowed?: (port: number) => boolean,
  *   upstreamTls?: { ca?: string | string[], rejectUnauthorized?: boolean },
  *   limits?: Partial<typeof LIMITS>,
  *   modes?: { dir: number, socket: number },
  *   now?: () => number,
  *   log?: (line: string) => void,
- * }} options `dir` is the directory of the sockets (`VERA_SANDBOX_SOCKETS`). `broker` is how the person's keys are asked for; none, and no key is added to anything. `resolve`, `isPublic` and
- * `upstreamTls` are the seams of a test with no public address; the service passes none. `isPublic` stands for the public ranges and the host's own networks only: an address the installation's own
+ * }} options `dir` is the directory of the sockets (`VERA_SANDBOX_SOCKETS`). `broker` is how the person's keys are asked for; none, and no key is added to anything. `resolve`, `isPublic`, `portAllowed` and
+ * `upstreamTls` are the seams of a test with no public address and a stand-in site on a port of its own; the service passes none. `isPublic` stands for the public ranges and the host's own networks only: an address the installation's own
  * name answers with is refused whatever it says. `modes` are those of a person's directory and socket: only the service's user, which is the container's too (uid 1000), may open them; a test that
  * runs as another user opens them up, which a real container's single directory and socket never need.
  */
-export function createSandboxEgress({ dir, logDir, broker = null, ownNames = [], resolve, isPublic, upstreamTls, limits = {}, modes = { dir: 0o700, socket: 0o600 }, now = Date.now, log = () => {} }) {
+export function createSandboxEgress({ dir, logDir, broker = null, ownNames = [], resolve, isPublic, portAllowed = (port) => PORTS.has(port), upstreamTls, limits = {}, modes = { dir: 0o700, socket: 0o600 }, now = Date.now, log = () => {} }) {
   const caps = { ...LIMITS, ...limits };
   const own = createOwnGuard({ names: ownNames, ...(resolve ? { resolve } : {}), now });
   const judge = (address) => (isPublic ?? own.isPublicRange)(address) && !own.ownsAddress(address);
@@ -131,22 +172,54 @@ export function createSandboxEgress({ dir, logDir, broker = null, ownNames = [],
   const ownTimer = setInterval(() => own.refresh().catch(() => {}), OWN_REFRESH_MS);
   ownTimer.unref();
 
-  /** The proxy of a person, as it is now: its keys, its authority, its leases. Made again when the person's keys change and every few hours. */
-  function build(person, bindings, keeper) {
-    const ca = bindings.length > 0 ? createRunCa([...new Set(bindings.map((b) => b.host))]) : null;
-    // One count for the person, not for this proxy: a proxy made again (their keys changed) does not start the minute over.
-    const refuse = (host) => {
-      const by = own.reasonFor(host);
-      if (by) return by;
+  /** The person's authorities that are still good, oldest first (the oldest signs: a run that started under it trusts it, and later runs trust every one that `/ca.pem` handed them). */
+  const validAuthorities = (person) => person.cas.filter((g) => now() - g.builtAt < CA_VALID_MS);
+  /** One authority as the proxy sees it, made of all of those: the certificates are the valid ones, and a host is signed by the oldest that permits it. */
+  const authorityOf = (person) => ({
+    get certPem() {
+      return validAuthorities(person).map((g) => g.ca.certPem).join("");
+    },
+    get hosts() {
+      return [...new Set(validAuthorities(person).flatMap((g) => g.ca.hosts))];
+    },
+    context(host) {
+      const signer = validAuthorities(person).find((g) => g.ca.hosts.includes(host));
+      if (!signer) throw new Error(`no authority of this person permits ${host}`);
+      return signer.ca.context(host);
+    },
+  });
+  /** Makes an authority when a key names a host none permits, or the newest is old; drops those that are no longer good. */
+  function keepAuthorities(person, bindings) {
+    person.cas = validAuthorities(person);
+    const hosts = [...new Set(bindings.map((b) => b.host))];
+    if (hosts.length === 0) return;
+    const newest = person.cas.at(-1);
+    const permitted = hosts.every((h) => person.cas.some((g) => g.ca.hosts.includes(h)));
+    if (permitted && now() - newest.builtAt < CA_ROTATE_MS) return;
+    // The certificates' own dates are the wall clock's, whatever `now` says: a client checks them against its own.
+    person.cas.push({ ca: createRunCa(hosts), builtAt: now() });
+    person.cas = person.cas.slice(-MAX_AUTHORITIES);
+  }
+
+  /** The proxy of a person, as it is now: its keys, its authority, its leases. Made again when the person's keys change; its authority and its leases outlive it. */
+  function build(person, bindings) {
+    // One count for the person, not for this proxy, and every request counts, refused or not: a proxy made again does not start the minute over, and what is refused cannot be asked for free.
+    const refuse = (host, port) => {
       if (now() - person.window.startedAt >= 60_000) person.window = { startedAt: now(), count: 0 };
       person.window.count += 1;
-      return person.window.count > caps.requestsPerMinute ? `rate limit: ${caps.requestsPerMinute} requests a minute` : null;
+      if (person.window.count > caps.requestsPerMinute) return `rate limit: ${caps.requestsPerMinute} requests a minute`;
+      const by = own.reasonFor(host);
+      if (by) return by;
+      const named = person.current?.bindings ?? bindings;
+      if (!portAllowed(port) && !named.some((b) => b.host === normalise(host) && b.port === port)) return `port ${port} is not one a run may reach (80 and 443)`;
+      return null;
     };
     const proxy = createInjectingProxy({
       token: null,
       bindings,
-      keeper: keeper ?? { ensure: async () => {}, value: async () => { throw new Error("no keeper"); } },
-      ca,
+      // The keeper is the person's current one, whichever proxy asks: a proxy made again keeps the leases, and a keeper replaced (a key that was cut) is the next request's.
+      keeper: { ensure: (binding) => person.keeper.ensure(binding), value: (binding) => person.keeper.value(binding) },
+      ca: bindings.length > 0 ? authorityOf(person) : null,
       refuse,
       logAllow: true,
       isPublic: judge,
@@ -154,7 +227,7 @@ export function createSandboxEgress({ dir, logDir, broker = null, ownNames = [],
       ...(upstreamTls ? { upstreamTls } : {}),
       log: person.log,
     });
-    return { proxy, ca, bindings, keeper, key: JSON.stringify(bindings), builtAt: now() };
+    return { proxy, bindings, key: JSON.stringify(bindings) };
   }
 
   /** Asks the broker which keys this person's sandbox holds and for which hosts, and swaps the proxy when that changed. A broker that does not answer leaves the proxy as it was. */
@@ -162,20 +235,25 @@ export function createSandboxEgress({ dir, logDir, broker = null, ownNames = [],
     if (person.current && person.email === email && now() - person.checkedAt < BINDINGS_MS) return;
     person.email = email;
     person.checkedAt = now();
-    let keeper = null;
+    let fresh = null;
     let bindings = [];
     if (broker) {
-      keeper = createKeeper({ base: CHANNEL_BASE, key: "", fetchFn: brokerChannel({ broker, caller: { kind: "job", job: jobOf(person.id), person: email, via: "egress" } }), ttlSec: 300, now, log: person.log });
+      fresh = createKeeper({ base: CHANNEL_BASE, key: "", fetchFn: brokerChannel({ broker, caller: { kind: "job", job: jobOf(person.id), person: email, via: "egress" } }), ttlSec: 300, now, log: person.log });
       try {
-        bindings = (await keeper.bindings()) ?? [];
+        bindings = (await fresh.bindings()) ?? [];
       } catch (error) {
         person.log(`the broker could not be asked for this person's keys: ${error.message}`);
         if (person.current) return;
       }
     }
     const key = JSON.stringify(bindings);
-    if (person.current && person.current.key === key && now() - person.current.builtAt < CA_MAX_AGE_MS) return;
-    person.current = build(person, bindings, keeper);
+    const changed = !person.current || person.current.key !== key;
+    // A key that was cut (a grant taken away, a standing approval not there yet) is asked about again at the next look, not for the rest of the proxy's life.
+    if (fresh && (!person.keeper || changed || person.keeper.state().some((state) => state.cut))) person.keeper = fresh;
+    person.keeper ??= { ensure: async () => {}, value: async () => { throw new Error("no keeper"); }, state: () => [] };
+    keepAuthorities(person, bindings);
+    if (!changed) return;
+    person.current = build(person, bindings);
     person.log(`proxy ready injects=${bindings.map((b) => `${b.secret}@${b.host}:${b.port}`).join(",") || "(nothing)"}`);
   }
 
@@ -185,7 +263,13 @@ export function createSandboxEgress({ dir, logDir, broker = null, ownNames = [],
     chmodSync(folder, modes.dir);
     const socket = join(folder, SANDBOX_EGRESS_SOCKET);
     rmSync(socket, { force: true });
-    const person = { id, email, folder, socket, current: null, checkedAt: 0, window: { startedAt: now(), count: 0 }, clients: new Set(), server: null, log: createLineLog(join(logDir, `${sandboxEgressDirName(id)}.log`), { now }) };
+    const name = sandboxEgressDirName(id);
+    const denied = createDenyLog(createLineLog(join(logDir, `${name}.deny.log`), { maxBytes: caps.denyLogBytes, now }), { now });
+    const allowed = createLineLog(join(logDir, `${name}.log`), { maxBytes: caps.logBytes, now });
+    // What was let through (and the keys lent and cut) and what was refused go to files of their own: refused traffic is the run's to make as much of as it likes, and must not push the other out.
+    const written = (line) => (String(line).startsWith("deny ") ? denied(line) : allowed(line));
+    written.flush = denied.flush;
+    const person = { id, email, folder, socket, current: null, keeper: null, cas: [], checkedAt: 0, window: { startedAt: now(), count: 0 }, clients: new Set(), server: null, log: written };
     await refresh(person, email);
     person.server = createServer((client) => {
       if (person.clients.size >= caps.openConnections) {
@@ -205,6 +289,12 @@ export function createSandboxEgress({ dir, logDir, broker = null, ownNames = [],
     log(`socket ready person=${id}`);
     return person;
   }
+
+  /** The counts of refusals whose minute has ended are written out, and a run that stopped asking still has its last minute said. */
+  const flushing = setInterval(() => {
+    for (const made of people.values()) made.then((person) => person.log.flush(), () => {});
+  }, DENY_WINDOW_MS);
+  flushing.unref();
 
   return {
     /**
@@ -235,16 +325,18 @@ export function createSandboxEgress({ dir, logDir, broker = null, ownNames = [],
     /** The person's own proxy objects, for a test: what keys it holds and the log's path. */
     async inspect(userId) {
       const person = await people.get(userId);
-      return person ? { socket: person.socket, bindings: person.current.bindings, ca: person.current.ca?.certPem ?? null, open: person.clients.size } : null;
+      return person ? { socket: person.socket, bindings: person.current.bindings, ca: validAuthorities(person).map((g) => g.ca.certPem).join("") || null, authorities: validAuthorities(person).length, open: person.clients.size } : null;
     },
 
     /** Stops listening, ends every connection and removes the sockets. */
     async close() {
       closing = true;
       clearInterval(ownTimer);
+      clearInterval(flushing);
       for (const made of people.values()) {
         const person = await made.catch(() => null);
         if (!person) continue;
+        person.log.flush({ all: true });
         for (const client of person.clients) client.destroy();
         await new Promise((done) => person.server.close(() => done()));
         await person.current.proxy.close();

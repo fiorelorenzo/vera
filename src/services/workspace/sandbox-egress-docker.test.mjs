@@ -101,6 +101,8 @@ describe("a run's way out, in a real container", { skip: SKIP }, () => {
         throw new Error(`ENOTFOUND ${host}`);
       },
       isPublic: (address) => address === PUBLIC || address === OWN,
+      // The stand-ins are on ports of their own; 22 and the like stay refused, as in an installation.
+      portAllowed: (port) => port === 80 || port === 443 || port === web?.address().port || port === api?.address().port,
       upstreamTls: { ca: authority.certPem },
       modes: { dir: 0o755, socket: 0o666 },
       now: broker.now,
@@ -163,9 +165,11 @@ describe("a run's way out, in a real container", { skip: SKIP }, () => {
       code(through, `http://localhost:${port}/`),
       code("", "http://vera-api:8330/"),
       code(`-k ${through}`, "https://host.docker.internal/"),
+      code("", "http://public.example.test:22/"),
     ].join("\n"));
     assert.deepEqual(lines(out).slice(0, 6), ["403", "403", "403", "403", "403", "403"]);
     assert.match(lines(out)[6], /^(403|000)$/, "a tunnel that is refused is a failed connection to curl");
+    assert.equal(lines(out)[7], "403", "a port that is not 80 or 443 is refused, from the installation's address");
     assert.equal(hits.web.length, before, "no request reached the stand-in");
   });
 
@@ -197,8 +201,9 @@ describe("a run's way out, in a real container", { skip: SKIP }, () => {
     assert.deepEqual(lines(out), ["egress.sock", "1", "no-authority", "api answered", "hello from the public site"], "its own directory holds one socket, and the container sees no other");
     assert.deepEqual(hits.api.at(-1), { path: "/v1/whoami", apiKey: null }, "the key is A's: B's request to the same host carries none");
     const logOf = (userId) => readFileSync(join(dir, "egress-logs", `u-${userId}.log`), "utf8");
+    const deniedOf = (userId) => readFileSync(join(dir, "egress-logs", `u-${userId}.deny.log`), "utf8");
     assert.match(logOf("uB"), /allow host=public\.example\.test port=\d+/);
-    assert.doesNotMatch(logOf("uB"), /private\.example\.test|vera\.example\.test/);
-    assert.match(logOf("uA"), /deny host=private\.example\.test/);
+    assert.doesNotMatch(logOf("uB") + (existsSync(join(dir, "egress-logs", "u-uB.deny.log")) ? deniedOf("uB") : ""), /private\.example\.test|vera\.example\.test/);
+    assert.match(deniedOf("uA"), /deny host=private\.example\.test/);
   });
 });

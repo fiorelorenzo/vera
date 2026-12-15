@@ -74,3 +74,31 @@ test("without any authority there is nothing to end TLS with: a bound host is re
   t.after(() => proxy.close());
   assert.equal((await connect(port, "api.example.com:443", auth)).status, 502);
 });
+
+test("a host written with a trailing dot or capitals is the same keyed host, whose certificate is made for the one spelling: the connection is carried, and no spelling can end the process", async (t) => {
+  const { proxy, port } = await start();
+  t.after(() => proxy.close());
+  for (const target of ["api.example.com.:443", "API.Example.COM:443", "Api.Example.Com.:443"]) assert.equal((await connect(port, target, auth)).status, 200, target);
+});
+
+test("a handler that throws ends its own connection and is logged: a request or a CONNECT the proxy cannot carry never becomes an unhandled rejection", async (t) => {
+  const rejections = [];
+  const onRejection = (err) => rejections.push(err);
+  process.on("unhandledRejection", onRejection);
+  t.after(() => process.off("unhandledRejection", onRejection));
+  const lines = [];
+  // An authority that cannot make a certificate for the name, as a name outside its constraint would.
+  const broken = { certPem: "x", hosts: ["api.example.com"], context: () => { throw new Error("no certificate for this name"); } };
+  const proxy = createInjectingProxy({ token: TOKEN, bindings: [BINDING], keeper: { ensure: async () => {}, value: async () => "v" }, ca: broken, log: (line) => lines.push(line) });
+  await new Promise((done) => proxy.server.listen(0, "127.0.0.1", done));
+  t.after(() => proxy.close());
+  const answer = await connect(proxy.server.address().port, "api.example.com:443", auth);
+  assert.equal(answer.status, 502);
+  assert.ok(lines.some((line) => /deny host=api\.example\.com port=443 reason=no certificate can be made/.test(line)));
+  // A path the runtime refuses to send is a 502 for that request, and the proxy answers the next one.
+  const odd = await get(proxy.server.address().port, "http://metadata.example.com/\u0001", auth).catch(() => ({ status: 0 }));
+  assert.ok([0, 400, 403, 502].includes(odd.status));
+  assert.equal((await get(proxy.server.address().port, "/ca.pem")).status, 200);
+  await new Promise((done) => setImmediate(done));
+  assert.deepEqual(rejections, []);
+});

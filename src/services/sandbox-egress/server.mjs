@@ -5,7 +5,8 @@
 //   VERA_SANDBOX_SOCKETS   the directory of the sockets, absolute; `control.sock` (the workspace service asks for a person's socket there) and one `u-<id>` directory per person (required)
 //   VERA_STATE_DIR         where its logs go: `<state>/sandbox-egress/logs/u-<id>.log`
 //   VERA_TENANT_DIR        the served tenant: its domain and aliases are the installation's own names, which no run reaches
-//   BROKER_KEY_FILE, BROKER_URL, BROKER_PORT   how the secrets broker is asked for the keys a person's sandbox holds (`src/secrets/broker-key.mjs`); a broker that does not answer means no key is added
+//   BROKER_KEY_FILE, BROKER_URL, BROKER_PORT   how the secrets broker is asked for the keys a person's sandbox holds (`src/secrets/broker-key.mjs`): the key is the service's own narrow one
+//                          (`sandbox-egress.key`, compose.yml), never the broker's service key; a broker that does not answer means no key is added
 import { isAbsolute, join } from "node:path";
 import { createBrokerClient } from "../../secrets/broker-client.mjs";
 import { SANDBOX_SOCKETS_ENV } from "../../shared/agent-sockets.mjs";
@@ -24,6 +25,9 @@ if (!process.env.VERA_STATE_DIR) {
 }
 const tenant = loadTenant(process.env.VERA_TENANT_DIR);
 const log = (line) => process.stdout.write(`${new Date().toISOString()} ${line}\n`);
+
+// A backstop, not a plan: the proxy catches what one connection does (`guarded` in `egress-proxy.mjs`), but a failure nobody foresaw must not end the proxies of every other person.
+process.on("unhandledRejection", (reason) => log(`unhandled rejection kept out of the process: ${String(reason?.stack ?? reason).split("\n").slice(0, 3).join(" | ").slice(0, 400)}`));
 
 const egress = createSandboxEgress({
   dir,

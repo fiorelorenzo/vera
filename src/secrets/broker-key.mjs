@@ -26,9 +26,8 @@ export function readBrokerKey(file) {
   }
 }
 
-/** The key in `<stateDir>/broker.key`, made (0600) when absent and never replaced: two renders racing end with one key. */
-export function ensureBrokerKey(stateDir) {
-  const file = brokerKeyFile(stateDir);
+/** The key in `file`, made (0600, in `stateDir`) when absent and never replaced: two renders racing end with one key. */
+function ensureKeyFile(stateDir, file) {
   const existing = readBrokerKey(file);
   if (existing) {
     chmodSync(file, 0o600);
@@ -45,6 +44,22 @@ export function ensureBrokerKey(stateDir) {
     writeFileSync(file, `${key}\n`, { mode: 0o600 });
   }
   return key;
+}
+
+/** The key in `<stateDir>/broker.key`, made (0600) when absent and never replaced: two renders racing end with one key. */
+export const ensureBrokerKey = (stateDir) => ensureKeyFile(stateDir, brokerKeyFile(stateDir));
+
+/**
+ * The sandbox egress service's own credential (`<state>/sandbox-egress.key`): a second key the broker accepts from that one service for the lease routes and for one caller, `{ kind: "job", via: "egress" }`,
+ * and for nothing else (`src/services/secrets-broker/http.mjs`). The service parses traffic from sandbox runs, so it is never given the service key, which opens every route.
+ */
+export const SANDBOX_EGRESS_KEY_FILE_ENV = "SANDBOX_EGRESS_KEY_FILE";
+export const sandboxEgressKeyFile = (stateDir) => join(stateDir, "sandbox-egress.key");
+export const ensureSandboxEgressKey = (stateDir) => ensureKeyFile(stateDir, sandboxEgressKeyFile(stateDir));
+/** Where the broker reads that key: `SANDBOX_EGRESS_KEY_FILE`, else `<VERA_STATE_DIR>/sandbox-egress.key`. Null when neither is set. */
+export function sandboxEgressKeyPathFor(env = process.env) {
+  if (env[SANDBOX_EGRESS_KEY_FILE_ENV]) return env[SANDBOX_EGRESS_KEY_FILE_ENV];
+  return env.VERA_STATE_DIR ? sandboxEgressKeyFile(env.VERA_STATE_DIR) : null;
 }
 
 /** Whether `presented` is `expected`, in constant time (both are reduced to a digest of one length first). */

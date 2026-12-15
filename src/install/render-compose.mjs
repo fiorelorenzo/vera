@@ -38,7 +38,7 @@ export function withoutOwned(env) {
   return out;
 }
 import { credentialAad, loadVaultKey, readCredential, vaultRingDir, writeFileAtomic } from "../secrets/vault.mjs";
-import { ensureBrokerKey } from "../secrets/broker-key.mjs";
+import { ensureBrokerKey, ensureSandboxEgressKey } from "../secrets/broker-key.mjs";
 
 /**
  * A short digest of the Google accounts a tenant hosts: each one's name, port, address and the content of its OAuth client file. It names nothing secret (a SHA-256 cut to 16 hex characters of text
@@ -265,8 +265,9 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
     } catch (error) {
       if (!["ENOENT", "EROFS", "EACCES"].includes(error?.code)) throw error;
     }
-    // The sandbox egress service asks the broker for a person's injected keys with the broker's service key, so its mount needs a file to name wherever the workspace runs, Settings or not.
-    if (tenant.features.workspace && !tenant.features.settings) ensureBrokerKey(outDir);
+    // The sandbox egress service asks the broker for a person's injected keys with a key of its own (`sandbox-egress.key`, never the service key), which the broker is mounted with too: a file for
+    // each mount to name wherever either runs, or compose would make a directory of it as root.
+    if (tenant.features.workspace || tenant.features.settings) ensureSandboxEgressKey(outDir);
     // What the secrets broker is mounted with, which compose would otherwise make as root: its service key (`<state>/broker.key`, never replaced), and the vault's key and the
     // directory of retired keys beside it, read-only into the broker. The vault key is made here as it is at the first sealed value, so the mount has a file to name.
     if (tenant.features.settings) {
