@@ -10,6 +10,7 @@ import { lookup } from "node:dns/promises";
 import { BlockedTargetError, parseTarget, resolvePublic } from "../websearch/url-guard.mjs";
 import { parse as parseYaml } from "yaml";
 import { featureOf, parseTenantText, retiredPaths } from "../../tenant/tenant.mjs";
+import { retiredPathText } from "../../tenant/retired-fields.mjs";
 import { KIND_SPEC, credentialOf } from "../../providers/model-providers.mjs";
 import { contrastRatio } from "../../render/brand/contrast.mjs";
 import { svgProblem } from "../../render/brand/svg-safety.mjs";
@@ -369,9 +370,13 @@ export async function prepareChange({ text, ops = [], afterText: given, files = 
     const own = personal ? personalVerdict(before, after, actor, catalog) : null;
     // The paths that add a connector (and mount it) are judged by the kind of the connector, not by `settings.write`.
     const additions = additionsOf(before, after, catalog);
+    // A retired field the file still carries is ignored at load with a line asking to remove it, so removing it is an
+    // administrator's to do from the head even where the field was the operator's to set.
+    const retired = new Set(retiredPaths(text));
     for (const path of paths) {
       const policy = policyFor(path);
-      if (!policy.editable) problems.push({ path: pathToString(path), message: `${pathToString(path)} is set by the operator and is not changed from the head` });
+      if (!policy.editable && retired.has(retiredPathText(path)) && getAt(after, path) === undefined) capabilities.add(CAPABILITY.write);
+      else if (!policy.editable) problems.push({ path: pathToString(path), message: `${pathToString(path)} is set by the operator and is not changed from the head` });
       else if (own === null) for (const capability of additionCapabilities(path, additions, after) ?? [policy.capability]) capabilities.add(capability);
     }
     if (own !== null) for (const capability of own.capabilities) capabilities.add(capability);

@@ -124,6 +124,16 @@ test("the memory cleanup's schedule is an administrator's to set, applies on nex
   await rejects(s.settings.change(ADMIN, { ops: [{ op: "set", path: ["memory", "loopbackPorts"], value: { api: 8888, ui: 9999 } }] }), { status: 403, match: /set by the operator/ });
 });
 
+test("a retired field the file still carries is removed from the head by an administrator, and only removed", async (t) => {
+  const s = await makeSettings({ tenantText: (text) => text.replace("dispatch:\n  branchPrefix: dispatch\n", "dispatch:\n  branchPrefix: dispatch\n  linearInitiative: Old initiative\n  linearRepoLabel: repo:old\n") });
+  t.after(s.cleanup);
+  await rejects(s.settings.change(ADMIN, { ops: [{ op: "set", path: ["dispatch", "linearInitiative"], value: "Another" }] }), { status: 403, match: /set by the operator/ });
+  await rejects(s.settings.change(READER, { ops: [{ op: "unset", path: ["dispatch", "linearInitiative"] }] }), { status: 403, code: "forbidden" });
+  await s.settings.change(ADMIN, { ops: [{ op: "unset", path: ["dispatch", "linearInitiative"] }, { op: "unset", path: ["dispatch", "linearRepoLabel"] }] });
+  assert.deepEqual(parseYaml(readFileSync(join(s.dir, "tenant.yaml"), "utf8")).dispatch, { branchPrefix: "dispatch" });
+  await rejects(s.settings.change(ADMIN, { ops: [{ op: "unset", path: ["dispatch", "branchPrefix"] }] }), { status: 403, match: /set by the operator/ });
+});
+
 test("an invalid result is refused with the field named, a stale revision with a conflict", async (t) => {
   const s = await makeSettings();
   t.after(s.cleanup);
