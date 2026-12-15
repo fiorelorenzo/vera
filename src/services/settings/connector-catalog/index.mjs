@@ -26,7 +26,7 @@ export const ID = /^[a-z][a-z0-9-]{1,30}$/;
 /** Every field a server the wizard writes may carry. */
 const ALLOWED = new Set(["name", "title", "transport", "auth", "chatMenu", "timeout", "identity", "approval", "writeTools", "gateUnclassified", "readTools"]);
 /** What the parsed tenant fills in on its own: these are no field of the wizard's when they hold the default. */
-const PARSED_DEFAULTS = { scope: (value) => value === "install", fileLinks: (value) => Array.isArray(value) && value.length === 0 };
+const PARSED_DEFAULTS = { scope: (value) => value === "install", fileLinks: (value) => Array.isArray(value) && value.length === 0, fileRefs: (value) => Array.isArray(value) && value.length === 0 };
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const emptyList = (value) => value === undefined || (Array.isArray(value) && value.length === 0);
@@ -58,7 +58,12 @@ function sameAuth(entryAuth, auth) {
 }
 
 /** What a hosted entry's server carries beyond the fields of the others. */
-const HOSTED_FIELDS = new Set(["fileLinks", "hosted"]);
+const HOSTED_FIELDS = new Set(["fileLinks", "fileRefs", "hosted"]);
+/**
+ * The one `fileRefs` entry a hosted Google account may carry (docs/servers/gws.md, "A workspace file in Drive"): `create_drive_file` takes a file of the voice's workspace folder
+ * in `base64_content`, with its checksum and media type in the two arguments the tool has for them. An administrator writes it in the tenant file where `features.workspace` is on.
+ */
+export const GOOGLE_DRIVE_FILE_REF = Object.freeze({ tool: "create_drive_file", argument: "base64_content", shape: "base64", sha256: "base64_sha256", mimeType: "content_mime_type" });
 const HOSTED_URL = /^http:\/\/127\.0\.0\.1:([0-9]{4,5})\/mcp$/;
 const GOOGLE_CLIENT_FILE = /^google-client-[a-z0-9][a-z0-9-]*\.secret$/;
 
@@ -74,6 +79,7 @@ function sameHosted(entry, server) {
   if (!isObject(server.transport) || server.transport.kind !== "streamable-http" || Object.keys(server.transport).length !== 2 || hostedPort(server.transport.url) === null) return false;
   if (!isObject(server.auth) || server.auth.kind !== "none" || Object.keys(server.auth).length !== 1) return false;
   if (!Array.isArray(server.fileLinks) || server.fileLinks.length !== 1 || server.fileLinks[0] !== "/attachments/") return false;
+  if (!emptyList(server.fileRefs) && !(Array.isArray(server.fileRefs) && server.fileRefs.length === 1 && sameKeys(server.fileRefs[0], Object.keys(GOOGLE_DRIVE_FILE_REF)) && Object.entries(GOOGLE_DRIVE_FILE_REF).every(([key, value]) => server.fileRefs[0][key] === value))) return false;
   const hosted = server.hosted;
   if (!isObject(hosted) || hosted.kind !== entry.auth.hosted || !sameKeys(hosted, ["kind", "clientFile", "email"])) return false;
   // The file is the one this account's own wizard run makes, named after the server: a server that points at another credential file of the installation is not this entry's.

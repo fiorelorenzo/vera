@@ -164,6 +164,27 @@ mail, `send_gmail_message` and `draft_gmail_message` take `{"file_id": "<id>"}` 
 (`docs/head/tool-files.md`, "A file of the conversation sent by a tool"); a file the person attached to a message carries an id the same
 way. A message is still forwarded whole with `forward_message_id` and `include_forwarded_attachments`.
 
+## A workspace file in Drive
+
+`create_drive_file` takes the bytes of a file only as `base64_content` (with `content_mime_type`, required beside it, and an optional `base64_sha256`, the lowercase hex SHA-256 of the decoded bytes), or as a `fileUrl` the server fetches. A voice
+holding a file in its workspace folder (an invoice a browser profile saved, a PDF a run made) must not read it into the conversation to pass it on. Where `features.workspace` is on, an account declares the pair once and the model names the file by path:
+
+```yaml
+servers:
+  - name: gws-personal
+    # ... transport, auth: none, identity, fileLinks as above
+    fileRefs:
+      - tool: create_drive_file
+        argument: base64_content
+        shape: base64
+        sha256: base64_sha256
+        mimeType: content_mime_type
+```
+
+then `veractl up`. The call is `create_drive_file { file_name, folder_id, base64_content: { "workspace_path": "invoices/2026-11/fattura.pdf" } }`: the head reads that file from the calling voice's folder, puts its bytes in `base64_content`, its SHA-256 in `base64_sha256`
+and its media type in `content_mime_type` (unless the model gave one), and the server checks the bytes against the checksum before it stores them. The Drive file's md5 equals the workspace file's. The call is a write and must ask: the schema refuses the declaration unless `create_drive_file` is in the account's `writeTools` or `approval.ask`, or the account's `gateUnclassified` covers it (the catalog's accounts set it and do not name the tool in `readTools`). The card names the file, its size and the start of its digest, and the send is refused if the file changed after the card.
+`docs/servers/workspace.md`, "Handing a file to another tool", has the rules (25 MiB, one voice's folder, what is refused). The Settings catalog still recognises such an account as its own: this one declaration is the only `fileRefs` it accepts on a hosted Google account.
+
 ## Checking it
 
 `veractl doctor` shows `gws gws: pass` (the container's own health check; the per-user isolation is the runbook above) and, for `gws-accounts`, the container running and healthy plus one `server <name>` row per hosted account that answers `tools/list`. A call that reaches Google needs the account's own sign-in, so `doctor` makes none.

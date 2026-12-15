@@ -29,6 +29,7 @@ const {
   recordApprovalOutcome,
   listApprovalLedger,
   takeApprovedCall,
+  takeApprovedFiles,
   splitToolName,
 } = require('../approvalLedger');
 
@@ -367,5 +368,60 @@ describe('listApprovalLedger', () => {
       'who',
       'withheld',
     ]);
+  });
+});
+
+/** The digest a card showed for a workspace file travels with the approval to the call that sends it, once, and only for an approved call. */
+describe('takeApprovedFiles', () => {
+  const driveAction = {
+    ...pendingAction,
+    payload: {
+      ...pendingAction.payload,
+      action_requests: [
+        {
+          name: 'create_drive_file_mcp_gws-personal',
+          tool_call_id: 'call_f',
+          arguments: { base64_content: { workspace_path: 'a.pdf' } },
+          files: [
+            {
+              argument: 'base64_content',
+              path: 'a.pdf',
+              name: 'a.pdf',
+              sizeBytes: 9,
+              sha256: 'ab'.repeat(32),
+            },
+            { argument: 'other', path: 'b.pdf', error: 'not found' },
+          ],
+        },
+      ],
+    },
+  };
+  const take = (over = {}) =>
+    takeApprovedFiles({ userId: 'u1', conversationId: 'c1', toolCallId: 'call_f', ...over });
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it('hands the approved call its digests once, and only those of files the card could read', async () => {
+    await recordApprovalDecisions({
+      userId: 'u1',
+      conversationId: 'c1',
+      pendingAction: driveAction,
+      decisions: [{ tool_call_id: 'call_f', decision: 'approve' }],
+    });
+    expect(take({ userId: 'u2' })).toEqual([]);
+    expect(take()).toEqual([
+      { argument: 'base64_content', path: 'a.pdf', sha256: 'ab'.repeat(32) },
+    ]);
+    expect(take()).toEqual([]);
+  });
+
+  it('keeps nothing for a rejected call', async () => {
+    await recordApprovalDecisions({
+      userId: 'u1',
+      conversationId: 'c1',
+      pendingAction: driveAction,
+      decisions: [{ tool_call_id: 'call_f', decision: 'reject' }],
+    });
+    expect(take()).toEqual([]);
   });
 });

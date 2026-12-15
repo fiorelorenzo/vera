@@ -79,6 +79,38 @@ describe('MCP server fileLinks', () => {
   });
 });
 
+describe('MCP server fileRefs', () => {
+  const base = { type: 'streamable-http', url: 'http://127.0.0.1:8771/mcp' };
+  const ref = {
+    tool: 'create_drive_file',
+    argument: 'base64_content',
+    shape: 'base64',
+    sha256: 'base64_sha256',
+    mimeType: 'content_mime_type',
+  };
+
+  it('accepts the tool, argument, shape and companions the tenant file renders', () => {
+    const parsed = MCPOptionsSchema.safeParse({ ...base, fileRefs: [ref, { ...ref, tool: 'x' }] });
+    expect(parsed.success).toBe(true);
+  });
+
+  it.each([
+    { ...ref, shape: 'hex' },
+    { ...ref, tool: 'create_*' },
+    { ...ref, argument: 'files[0]' },
+    { ...ref, sha256: 'a b' },
+    { tool: 'create_drive_file', argument: 'base64_content' },
+  ])('rejects the entry %p', (entry) => {
+    expect(MCPOptionsSchema.safeParse({ ...base, fileRefs: [entry] }).success).toBe(false);
+  });
+
+  it('is not a field a person can set from the MCP Builder', () => {
+    expect(MCP_USER_INPUT_FIELDS.has('fileRefs')).toBe(false);
+    const parsed = MCPServerUserInputSchema.safeParse({ ...base, fileRefs: [ref] });
+    expect(parsed.success ? 'fileRefs' in parsed.data : false).toBe(false);
+  });
+});
+
 describe('MCPOptionsSchema', () => {
   describe('OBO transport support', () => {
     it('should accept obo on SSE transport', () => {

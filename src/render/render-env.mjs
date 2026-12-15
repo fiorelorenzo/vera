@@ -161,6 +161,9 @@ function blockFlags(tenant) {
     deploymentSkills: containerSkillDirs(tenant).length > 0,
     // Each person's library (the skills service's `people/` directory) is read by the head with the skills feature, and only then.
     skillsLibrary: Boolean(tenant.features?.skills),
+    // Which voice each of the head's agents is (`TENANT_VOICE_AGENTS`): a library skill reaches the voices it names, and a call to the workspace service
+    // (its MCP mount and the file a `fileRefs` argument hands to another tool) is signed with the voice whose tool makes it.
+    voiceAgents: Boolean(tenant.features?.skills || tenant.features?.workspace),
     // Who may open Settings is read from the file on every installation, so the head is told the owner and the roles
     // whenever the tenant has an `access` block (always, after the schema's defaults).
     headAccess: accessForHead(tenant) !== null,
@@ -226,6 +229,12 @@ function tenantTextsValue(tenant) {
     throw new Error(`render-env: the translated welcome, footer and voice texts are ${json.length} characters as TENANT_TEXTS, over the ${MAX_TENANT_TEXTS_LENGTH} the head can take`);
   }
   return `'${json}'`;
+}
+
+/** The workspace service's loopback origin (the `workspace` server's own address), or "" without `features.workspace`: the block that reads it is then dropped. */
+function workspaceUrlOf(tenant) {
+  const server = tenant.features.workspace ? tenant.servers.find((s) => s.name === "workspace") : undefined;
+  return server?.transport.kind === "streamable-http" ? new URL(server.transport.url).origin : "";
 }
 
 /** The env-template values derived from a tenant; see `librechat.env.tmpl`'s `{{token}}`s. */
@@ -302,6 +311,8 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     peopleSkillsDir: PEOPLE_SKILLS_MOUNT,
     voiceAgentsJson: voiceAgentsValue(tenant, agentIds),
     skillsUrl: `http://127.0.0.1:${tenant.skills?.port ?? 8323}`,
+    // Only read inside the `workspace` block (`features.workspace`): where the head reads a voice's file for a `fileRefs` argument.
+    workspaceUrl: workspaceUrlOf(tenant),
     // Only read inside the `settings` block (`features.settings`): where the head reaches the Settings service.
     settingsUrl: settingsUrlFor(tenant),
     // Only read inside the `subscriptionProxy` block: the subscription proxy's loopback address (`VERA_SUBSCRIPTION_PROXY_PORT`).

@@ -10,7 +10,7 @@ import { GWS_ACCOUNT_PORTS } from "../../../tenant/hosted-servers.mjs";
 import { svgProblem } from "../../../render/brand/svg-safety.mjs";
 import { FIXTURE } from "../test-support.mjs";
 import { WRITE_VERBS, nameWords } from "../connector-discover.mjs";
-import { ID, catalog as shipped, createConnectorCatalog } from "./index.mjs";
+import { GOOGLE_DRIVE_FILE_REF, ID, catalog as shipped, createConnectorCatalog } from "./index.mjs";
 import { ENTRIES } from "./entries.mjs";
 import { markById, markOfKind } from "./marks.mjs";
 
@@ -162,6 +162,16 @@ test("every shipped entry yields a server that is a valid tenant, and is recogni
     // Another entry never claims it.
     for (const other of ENTRIES) if (other.id !== entry.id) assert.notEqual(shipped.match(server), other.id);
   }
+});
+
+// An administrator gives a hosted Google account the Drive upload of a workspace file in the tenant file (docs/servers/gws.md): the account is still the catalog's.
+test("a hosted Google account that carries the Drive workspace-file reference is still recognised, and any other fileRefs make it a custom server", () => {
+  const entry = ENTRIES.find((e) => e.auth.kind === "hosted");
+  const server = shippedServer(entry);
+  assert.equal(shipped.match({ ...server, fileRefs: [GOOGLE_DRIVE_FILE_REF] }), entry.id);
+  assert.equal(shipped.match({ ...server, fileRefs: [] }), entry.id, "as parsed");
+  assert.equal(shipped.match({ ...server, fileRefs: [{ ...GOOGLE_DRIVE_FILE_REF, argument: "content" }] }), null);
+  assert.equal(shipped.match({ ...server, fileRefs: [GOOGLE_DRIVE_FILE_REF, { tool: "t", argument: "a", shape: "base64" }] }), null);
 });
 
 test("a custom address never matches, whatever name it takes; neither does a shipped entry with one more tool", () => {

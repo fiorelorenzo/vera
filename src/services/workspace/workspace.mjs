@@ -236,6 +236,36 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       }
     },
 
+    /**
+     * A whole file's bytes, for the HTTP route that hands it to another tool (`file-http.mjs`). Refused with 413 past `maxBytes`, checked on the size the
+     * folder holds and again on the handle the bytes are read through (opened without following a symlink), so a file that grew is not read whole.
+     */
+    async readFile(caller, { path, maxBytes } = {}) {
+      const r = await resolve(caller, path, { allowEmpty: false });
+      if (!r.ok) return r;
+      if (!r.st) return fail("not found");
+      if (!r.st.isFile()) return fail("that is a folder, not a file");
+      const tooBig = (size) => ({ ok: false, status: 413, error: `that file is ${size} bytes, over the ${maxBytes} bytes a file can be handed to another tool` });
+      if (r.st.size > maxBytes) return tooBig(r.st.size);
+      const handle = await open(r.abs, fsc.O_RDONLY | fsc.O_NOFOLLOW).catch((e) => e);
+      if (handle instanceof Error) return fsFail(handle);
+      try {
+        const st = await handle.stat();
+        if (!st.isFile()) return fail("that is a folder, not a file");
+        if (st.size > maxBytes) return tooBig(st.size);
+        const buffer = Buffer.alloc(st.size);
+        let read = 0;
+        while (read < buffer.length) {
+          const { bytesRead } = await handle.read(buffer, read, buffer.length - read, read);
+          if (bytesRead === 0) break;
+          read += bytesRead;
+        }
+        return { ok: true, path: shownPath(caller, r.voice, r.segs), size: read, modifiedAt: st.mtime.toISOString(), buffer: buffer.subarray(0, read) };
+      } finally {
+        await handle.close();
+      }
+    },
+
     async write(caller, { path, content, encoding } = {}) {
       const target = await resolve(caller, path, { allowEmpty: false });
       if (!target.ok) return target;
