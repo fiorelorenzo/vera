@@ -62,14 +62,12 @@ test("a tenant that turns features off runs only what is left: the always-on web
   assert.deepEqual(enabledServices(serviceValues(minimal, WHERE)), ["websearch"]);
 });
 
-test("the budget guard and the agent-environment flags", () => {
+test("the budget guard runs from the services image", () => {
   const values = serviceValues(fullTenant(), WHERE);
-  assert.equal(serviceSpec("budget-guard", values, { repo: REPO, home: HOME }).image, "worker");
+  assert.equal(serviceSpec("budget-guard", values, { repo: REPO, home: HOME }).image, "services", "it only reads limit windows and spend: no coding agent in its image");
   assert.equal(serviceSpec("dispatch", values, { repo: REPO, home: HOME }).image, "worker");
   assert.equal(serviceSpec("escalation", values, { repo: REPO, home: HOME }).image, "services");
-  assert.equal(serviceSpec("websearch", values, { repo: REPO, home: HOME }).agentEnv, false, "the websearch service runs no omp");
   assert.equal(serviceSpec("websearch", values, { repo: REPO, home: HOME }).image, "services", "so it needs no coding agent in its image");
-  assert.equal(serviceSpec("watch", values, { repo: REPO, home: HOME }).agentEnv, false);
   assert.equal(serviceSpec("browser-broker", values, { repo: REPO, home: HOME }).docker, true);
 });
 

@@ -34,25 +34,11 @@ test("a service's run is its spec over the container's environment, with the ten
   }
 });
 
-test("only the services that run omp are given the agents' credentials, read from their files", () => {
-  const { home, env } = installed();
-  try {
-    assert.equal(resolveRun("budget-guard", env).env.ANTHROPIC_API_KEY, "sk-test");
-    assert.equal(resolveRun("websearch", env).env.ANTHROPIC_API_KEY, undefined, "the websearch service runs no omp: a provider key reaches it as a mounted credential file, never as an agent's environment");
-    assert.equal(resolveRun("watch", env).env.ANTHROPIC_API_KEY, undefined, "a service that runs no agent never sees the key");
-    assert.equal(resolveRun("escalation", env).env.ANTHROPIC_API_KEY, undefined);
-  } finally {
-    rmSync(home, { recursive: true, force: true });
-  }
-});
-
 test("a container with no tenant, a service the tenant does not run, or a missing credential fails with a message that names it", () => {
   const { home, env } = installed();
   try {
     assert.throws(() => resolveRun("watch", { ...env, VERA_TENANT_DIR: undefined }), /was not given a tenant/);
     assert.throws(() => resolveRun("nope", env), /no service called "nope"/);
-    rmSync(join(home, ".config/vera/credentials/vera/anthropic-api-key.secret"));
-    assert.throws(() => resolveRun("budget-guard", env), /ANTHROPIC_API_KEY of tenant vera cannot be read/);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

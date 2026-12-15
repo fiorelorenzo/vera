@@ -1107,7 +1107,7 @@ services:
   # The timer units. A `run-service.mjs` whose service has a schedule loops: it runs the job at each tick and
   # survives a failed run (src/install/schedule.mjs, which a test keeps equal to the timer units).
   budget-guard:
-    <<: *service-worker
+    <<: *service
     container_name: vera-budget-guard
     labels:
       com.vera.inputs: ${VERA_INPUTS_BUDGET_GUARD:-none}

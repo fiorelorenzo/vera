@@ -6,16 +6,13 @@
 // restart policy decides what happens next), a scheduled job as a loop that runs the command at
 // each tick of its schedule and survives a failed run.
 //
-// It adds nothing to the service's environment beyond what `service-spec.mjs` names, except (for the
-// services that run omp themselves) the agent environment the tenant's `containerHarness.workerEnv`
-// names, read from the credential files at start.
+// It adds nothing to the service's environment beyond what `service-spec.mjs` names.
 import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
 import { clientsDir, installEnvFile, loadInstallEnv } from "../tenant/install.mjs";
-import { containerWorkerEnv } from "../agents/tenant-runner.mjs";
 import { loadTenant } from "../tenant/tenant.mjs";
 import { delayUntilNext } from "./schedule.mjs";
 import { serviceSpec, serviceValues } from "./service-spec.mjs";
@@ -38,7 +35,7 @@ export function resolveRun(name, env = process.env) {
   const tenant = loadTenant(tenantDir);
   const values = serviceValues(tenant, { clientsDir: clientsDir(env, home) });
   const spec = serviceSpec(name, values, { repo: REPO, home, node: process.execPath });
-  return { spec, tenant, env: { ...env, ...(spec.agentEnv ? containerWorkerEnv(tenant, env) : {}), ...spec.env } };
+  return { spec, tenant, env: { ...env, ...spec.env } };
 }
 
 function runOnce(command, env, signalState) {
