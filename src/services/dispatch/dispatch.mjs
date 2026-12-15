@@ -74,7 +74,6 @@ import { safeGitSync, worktreeGitSync } from "../../agents/safe-git.mjs";
 import { supervisorAlive } from "./supervisor-alive.mjs";
 import { tenantDir } from "./tenant-dir.mjs";
 import { dispatchPort, dispatchTokenFile } from "./channel.mjs";
-import { startAfterCreate } from "./start-now.mjs";
 import { repoCatalog } from "./repo-catalog.mjs";
 import { leavingRepos, repoSyncStateFile } from "./repo-sync.mjs";
 import { GATE_LINK } from "./gate-kind.mjs";
@@ -192,11 +191,8 @@ async function repoMap(identifier = "a repo", caller) {
   return new Map(listed.repos.filter((r) => canUseRepo(current, whoOf(caller), r.name, { leaving })).map((r) => [r.name, { path: r.path }]));
 }
 
-// The repo resolution `dispatch_repo_task` (kind: "task", below) and `dispatch_create_issue`
-// (`createIssue`, near `dispatchIssue`/`dispatchTask`) both need: a name or absolute path of a
-// repo this tenant offers, not free text a worktree could never be created from. One
-// implementation, so the "have:" list in the error and the name-or-path acceptance never drift
-// between the two callers.
+// The repo resolution `dispatch_repo_task` (kind: "task", below) needs: a name or absolute path of a
+// repo this tenant offers, not free text a worktree could never be created from.
 async function resolveRepo(repo, caller) {
   const repos = await repoMap("a repo", caller);
   const entry = repos.get(repo) ?? [...repos.values()].find((r) => r.path === repo);
@@ -1886,178 +1882,6 @@ export async function commentOnRunIssue(identifier, body) {
   issueRunOf(identifier);
   if (!body || !String(body).trim()) throw new Error("a comment needs a body");
   return (await runner().addIssueComment({ identifier, body: String(body) }));
-}
-
-// --- Linear label / project / milestone resolution (createIssue) ------------
-// Read fresh on every call rather than hardcoded: this workspace's `type` group, `repo` group
-// and `area:*` family all change as work gets added (verified 2026-09-22 against the live
-// personal workspace: `type` has ten members and none of them is "bug"), exactly why the
-// corpus's own `agent-linear-audit.mjs` reads the same three collections live instead of
-// keeping a copy that would drift.
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-// The team new issues are filed in is the tenant's `dispatch.linearTeamId`.
-
-// `issueCreate`'s `priority` is a plain int, not an enum (0 none, 1 Urgent, 2 High, 3 Medium,
-// 4 Low; linear.app/developers/filtering). Medium is what a caller gets by naming nothing,
-// matching what filing an issue by hand in Linear's own UI defaults to.
-const PRIORITY = { none: 0, urgent: 1, high: 2, medium: 3, low: 4 };
-
-// Every issue this tool files belongs to Vera's OWN backlog (it exists to
-// grow Vera's own product tracker from chat, not an arbitrary repo's), so the project/
-// milestone default and the repo label below come from the tenant's `dispatch.linearInitiative`
-// and `dispatch.linearRepoLabel`, regardless of which repo the resulting work actually touches.
-const veraInitiative = () => settings().linearInitiative;
-const veraRepoLabel = () => settings().linearRepoLabel;
-
-/** Resolves `type`, each entry of `areas` and the fixed `vera` repo label to their ids in
- * one read, throwing with the live option list on any miss rather than filing an issue with a
- * label that silently failed to attach. */
-async function resolveIssueLabels(type, areas) {
-  const data = await linearGraphql(`{ issueLabels(first:250){ nodes{ id name parent{ name } } } }`, {});
-  const nodes = data.issueLabels.nodes;
-  const byName = new Map(nodes.map((l) => [l.name, l]));
-  const childOf = (name, group) => byName.get(name)?.parent?.name === group;
-
-  if (!childOf(type, "type")) {
-    const options = nodes.filter((l) => l.parent?.name === "type").map((l) => l.name).sort().join(", ");
-    throw new Error(`createIssue: type "${type}" is not one of Linear's "type" label group (have: ${options})`);
-  }
-  const areaIds = areas.map((a) => {
-    const label = byName.get(a);
-    if (!label || !a.startsWith("area:")) throw new Error(`createIssue: area "${a}" is not an existing "area:*" label`);
-    return label.id;
-  });
-  if (!childOf(veraRepoLabel(), "repo")) {
-    throw new Error(`createIssue: the "${veraRepoLabel()}" repo label is missing from Linear's "repo" label group`);
-  }
-  return { typeId: byName.get(type).id, areaIds, repoId: byName.get(veraRepoLabel()).id };
-}
-
-// An explicit `project`/`milestone` argument is trusted as given, id or exact name, the same
-// as `save_issue` trusts one; only the auto-resolved default below has to prove itself.
-async function resolveProjectRef(ref) {
-  if (UUID_RE.test(ref)) return ref;
-  const data = await linearGraphql(`query($n:String!){ projects(filter:{ name:{ eqIgnoreCase:$n } }, first:5){ nodes{ id name } } }`, { n: ref });
-  const match = data.projects.nodes[0];
-  if (!match) throw new Error(`createIssue: no project named "${ref}"`);
-  return match.id;
-}
-
-async function resolveMilestoneRef(projectId, ref) {
-  if (UUID_RE.test(ref)) return ref;
-  const data = await linearGraphql(
-    `query($id:String!){ project(id:$id){ projectMilestones(first:50){ nodes{ id name } } } }`,
-    { id: projectId },
-  );
-  const match = data.project.projectMilestones.nodes.find((m) => m.name.toLowerCase() === String(ref).toLowerCase());
-  if (!match) throw new Error(`createIssue: no milestone named "${ref}" on this project`);
-  return match.id;
-}
-
-/** The "currently open release" for the `vera` initiative: skill://filing-linear-issues's
- * project-is-a-release rule expects exactly one open at a time, `backlog`, `planned` or
- * `started` (never `completed`/`canceled`/`paused`). When that is not true -- none open, or
- * more than one -- this throws rather than guess: an unresolved project is exactly the defect
- * this tool exists to make impossible, not one to leave for `agent-linear-audit.mjs` to find. */
-async function resolveOpenProjectId(project) {
-  if (project) return resolveProjectRef(project);
-  if (!veraInitiative()) throw new Error("createIssue: pass project explicitly: this tenant names no Linear initiative to default it from (dispatch.linearInitiative)");
-  const OPEN = new Set(["backlog", "planned", "started"]);
-  const data = await linearGraphql(
-    `query($name:String!){ initiatives(filter:{ name:{ eq:$name } }, first:5){ nodes{
-      projects(first:50){ nodes{ id name state } } } } }`,
-    { name: veraInitiative() },
-  );
-  const initiative = data.initiatives.nodes[0];
-  if (!initiative) throw new Error(`createIssue: no "${veraInitiative()}" initiative found; pass project explicitly`);
-  const open = initiative.projects.nodes.filter((p) => OPEN.has(p.state));
-  if (open.length !== 1) {
-    const names = open.map((p) => p.name).join(", ") || "none";
-    throw new Error(
-      `createIssue: cannot resolve the currently open release project under "${veraInitiative()}" ` +
-      `(${open.length} open: ${names}); pass project explicitly`,
-    );
-  }
-  return open[0].id;
-}
-
-/** Linear computes "next" itself: the earliest unstarted-or-overdue milestone by sort order,
- * the native equivalent of "currently active" for a milestone type with no in-progress state
- * of its own (`ProjectMilestoneStatus`: unstarted, next, overdue, done; verified 2026-09-22). */
-async function resolveOpenMilestoneId(projectId, milestone) {
-  if (milestone) return resolveMilestoneRef(projectId, milestone);
-  const data = await linearGraphql(
-    `query($id:String!){ project(id:$id){ projectMilestones(first:50){ nodes{ id name status } } } }`,
-    { id: projectId },
-  );
-  const nodes = data.project.projectMilestones.nodes;
-  const active = nodes.filter((m) => m.status === "next" || m.status === "overdue");
-  if (active.length !== 1) {
-    const seen = nodes.map((m) => `${m.name}:${m.status}`).join(", ") || "none";
-    throw new Error(
-      `createIssue: cannot resolve the currently active milestone on this project (${active.length} candidates: ${seen}); pass milestone explicitly`,
-    );
-  }
-  return active[0].id;
-}
-
-// --- public: createIssue ------------------------------------------------------
-// The gap `dispatch_issue` left is creation, not dispatch -- it can only start a
-// worker on an issue that already exists. This is the tool that lets Vera file that
-// issue itself instead of falling back to the raw Linear MCP server's `save_issue`, which
-// accepts an issue missing a project, a milestone or a priority; this one refuses to.
-//
-// `startNow` reuses `dispatchIssue` verbatim (same flock-guarded cap, same conversationId
-// capture) rather than duplicating any part of the reservation path: the new issue is just
-// another identifier to it.
-export async function createIssue({
-  repo, title, body, type, area, project, milestone, priority, startNow = false, conversationId, reason, caller,
-} = {}) {
-  if (!repo) throw new Error("createIssue: repo is required");
-  if (!title || !String(title).trim()) throw new Error("createIssue: title is required");
-  if (!body || !String(body).trim()) throw new Error("createIssue: body is required");
-  if (!type) throw new Error("createIssue: type is required");
-  const areas = Array.isArray(area) ? area : area ? [area] : [];
-  if (!areas.length) throw new Error("createIssue: area is required (one or more area:* labels)");
-  await resolveRepo(repo, caller); // proves `repo` is one this tenant offers, same rule dispatch_repo_task enforces.
-  if (!settings().linearTeamId) throw new Error("createIssue: this tenant has no Linear team configured (dispatch.linearTeamId)");
-  if (!veraRepoLabel()) throw new Error("createIssue: this tenant has no Linear repo label configured (dispatch.linearRepoLabel)");
-  let priorityValue = PRIORITY.medium;
-  if (priority != null) {
-    const key = String(priority).toLowerCase();
-    if (!(key in PRIORITY)) throw new Error(`createIssue: unknown priority "${priority}" (want one of ${Object.keys(PRIORITY).join(", ")})`);
-    priorityValue = PRIORITY[key];
-  }
-
-  const labels = await resolveIssueLabels(type, areas);
-  const projectId = await resolveOpenProjectId(project);
-  const milestoneId = await resolveOpenMilestoneId(projectId, milestone);
-
-  const labelIds = [labels.typeId, ...labels.areaIds, labels.repoId];
-
-  const created = await linearGraphql(
-    `mutation($input: IssueCreateInput!){ issueCreate(input:$input){ success issue{ id identifier url } } }`,
-    { input: {
-      teamId: settings().linearTeamId,
-      title: String(title).trim(),
-      description: String(body).trim(),
-      priority: priorityValue,
-      projectId,
-      projectMilestoneId: milestoneId,
-      labelIds,
-    } },
-  );
-  if (!created.issueCreate.success) throw new Error(`createIssue: Linear refused to create "${title}"`);
-  const issue = created.issueCreate.issue;
-
-  // Same thread convention every other dispatch surface uses: store the calling
-  // conversation on the issue so a later resume (or startNow, right below) lands in it.
-  await syncIssueThread(issue.identifier, conversationId);
-
-  const started = startAfterCreate(startNow, () => dispatchIssue({ identifier: issue.identifier, reason, conversationId, caller }));
-
-  return { identifier: issue.identifier, url: issue.url, projectId, milestoneId, priority: priorityValue, ...started };
 }
 
 // --- CLI entrypoint: internal modes plus a small `list-runs` convenience -----

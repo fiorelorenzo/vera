@@ -536,7 +536,6 @@ voices:
       - repo_task_mcp_dispatch
       - run_output_mcp_dispatch
       - answer_run_mcp_dispatch
-      - tracker_counts_mcp_dispatch
       - get_issue_mcp_linear-homebase
       - list_issues_mcp_linear-homebase
       - get_workspace_mcp_linear-homebase

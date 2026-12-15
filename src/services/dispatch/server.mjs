@@ -105,10 +105,8 @@ const LIBRECHAT_SAY_MODULE = join(dirname(fileURLToPath(import.meta.url)), "..",
 const HANDOFF_MODULE = join(dirname(fileURLToPath(import.meta.url)), "..", "escalation", "handoff.mjs");
 const PROTOCOL_VERSION = "2025-06-18";
 
-const { dispatchIssue, dispatchTask, dispatchResearch, createIssue, listTrackedRepos, listRuns, runOutput, answerRun, answerRunFromHead, clearRun, clearFinishedRuns, stopRun, messageRun, messageRunNow, subagentAction, retryRun, runChanges, askRun, postToRun, takeMessages, chatTargetOf, runUserOf, noteRunArtifact, setRunIssueStatus, commentOnRunIssue, runCounts, runEvents, startCard, warmRunIndex, githubRun, runLeases, runLibrary, runKindOf } =
+const { dispatchIssue, dispatchTask, dispatchResearch, listTrackedRepos, listRuns, runOutput, answerRun, answerRunFromHead, clearRun, clearFinishedRuns, stopRun, messageRun, messageRunNow, subagentAction, retryRun, runChanges, askRun, postToRun, takeMessages, chatTargetOf, runUserOf, noteRunArtifact, setRunIssueStatus, commentOnRunIssue, runCounts, runEvents, startCard, warmRunIndex, githubRun, runLeases, runLibrary, runKindOf } =
   await import(pathToFileURL(DISPATCH_MODULE).href);
-// Counting stays out of dispatch.mjs: it is a Linear-only query with its own CLI entrypoint.
-const { allCounts } = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), "linear-counts.mjs")).href);
 // The screen-handoff ration and its Linear-gate transport live next to the
 // escalation service that already carries a confirmation to the owner's phone; this server only
 // exposes it as a tool.
@@ -116,11 +114,6 @@ const { requestHandoff, endHandoff, reapHandoff, tenantFeature, tenantText } = a
 // A restart of this service orphans the handoff it opened (its poller died with it).
 // Close that screen link now, not at the next reaper tick of a service that may itself be down.
 reapHandoff().catch((e) => process.stderr.write(`boot handoff reap failed: ${e.message}\n`));
-
-// A retried write returns its receipt, an unknown outcome is shown, never re-run.
-const { createReceipts, withReceipts } = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), "write-receipts.mjs")).href);
-const receipts = createReceipts();
-for (const r of receipts.recover()) process.stderr.write(`write ${r.tool} started ${r.at} has an unknown outcome (the service restarted mid-call)\n`);
 
 // The chat channel, same rule: the CLI, this server and the end-of-run announcement all post
 // through one implementation.
@@ -146,7 +139,7 @@ const authorize = createAuthorizer({ tenant: currentTenant, tenantId: tenantId()
 const DISPATCH_USE = "dispatch.use";
 const BROWSER_USE = "browser.use";
 const TOOL_CAPABILITY = new Map([
-  ...["dispatch_issue", "dispatch_repo_task", "dispatch_research", "dispatch_create_issue", "list_repos", "list_runs", "run_output", "dispatch_answer_run", "dispatch_send_to_run", "dispatch_tracker_counts", "head_list_runs", "head_run_counts", "head_run_events", "head_run_output", "head_answer_run", "head_clear_run", "head_clear_finished_runs", "head_stop_run", "head_message_run", "head_subagent_message", "head_subagent_stop", "head_retry_run", "head_run_changes"].map((n) => [n, DISPATCH_USE]),
+  ...["dispatch_issue", "dispatch_repo_task", "dispatch_research", "list_repos", "list_runs", "run_output", "dispatch_answer_run", "dispatch_send_to_run", "head_list_runs", "head_run_counts", "head_run_events", "head_run_output", "head_answer_run", "head_clear_run", "head_clear_finished_runs", "head_stop_run", "head_message_run", "head_subagent_message", "head_subagent_stop", "head_retry_run", "head_run_changes"].map((n) => [n, DISPATCH_USE]),
   ...["request_handoff", "end_handoff", "head_request_handoff", "list_browser_profiles"].map((n) => [n, BROWSER_USE]),
 ]);
 const mayCall = (caller, name) => !TOOL_CAPABILITY.has(name) || can(currentTenant(), caller.email, TOOL_CAPABILITY.get(name));
@@ -251,21 +244,6 @@ const TOOLS = [
     },
   },
   {
-    // `dispatch_tracker_counts` so LibreChat's prefix strip leaves `tracker_counts`, which is
-    // what the model reads. asked how many issues sat in Todo, the chat called
-    // `list_issues` and got 156,168 characters back, truncated mid-payload with a `hasNextPage`
-    // that had survived the cut and said `false`. The count is computed server-side instead,
-    // paginated, and what crosses into the model is under a kilobyte.
-    name: "dispatch_tracker_counts",
-    description: "Count open Linear issues per workflow state, per workspace, computed server-side. Read-only. Use this for any 'how many issues' question instead of listing issues: a list is truncated long before it is complete, and a truncated list looks complete.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        workspace: { type: "string", description: "the name of one Linear workspace credential (a directory under the tenant's credentials that holds a `linear.pat`); omit for every one" },
-      },
-    },
-  },
-  {
     // Reaches the model as `send_to_run_mcp_dispatch`.
     name: "dispatch_send_to_run",
     description: "Send a note to an agent that is already working, without blocking it: a correction, something he just said, a constraint that appeared after the assignment started. The agent sees it inside its next step, whether or not it thought to check. Use `answer_run` instead when the agent is blocked on a question.",
@@ -279,29 +257,6 @@ const TOOLS = [
     },
   },
   ...HANDOFF_TOOLS,
-  {
-    // `dispatch_create_issue` -> `create_issue` once LibreChat's prefix strip runs, the same
-    // rule `dispatch_issue` -> `issue` and `dispatch_repo_task` -> `repo_task` already follow
-    // (measured against /api/mcp/tools, see the comment on `dispatch_repo_task` above).
-    name: "dispatch_create_issue",
-    description: "File a new Linear issue for Vera's own backlog with every field agent-linear-audit.mjs checks for filled in: it resolves a project and a milestone when you name neither (the currently open release under the tenant's configured initiative and that release's active milestone; refuses rather than create the issue if neither can be resolved), defaults priority to Medium, and always carries the tenant's configured repo label. Use this instead of the raw Linear server's save_issue, which enforces none of that. Pass startNow: true only when the owner explicitly asked, in this same message, to start it now: it then immediately calls dispatch_issue on the new issue.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        repo: { type: "string", description: "Repo name as `list_repos` shows it, e.g. vera, or its absolute path" },
-        title: { type: "string", description: "Issue title" },
-        body: { type: "string", description: "Issue description, in Linear-flavored markdown" },
-        type: { type: "string", description: "One member of Linear's `type` label group, e.g. feature, fix, chore, docs, test, refactor, design, security, spike, ci" },
-        area: { type: "array", items: { type: "string" }, description: "One or more existing `area:*` labels, e.g. area:dispatch" },
-        project: { type: "string", description: "Project id or exact name; omit to use the currently open release project" },
-        milestone: { type: "string", description: "Milestone id or exact name; omit to use that project's currently active milestone" },
-        priority: { type: "string", description: "urgent, high, medium or low; omit for medium" },
-        startNow: { type: "boolean", description: "Give the issue to an agent immediately after creating it. Default false: leave it in Backlog, not started." },
-        reason: { type: "string", description: "Why this issue is being given to an agent now; only used when startNow is true" },
-      },
-      required: ["repo", "title", "body", "type", "area"],
-    },
-  },
 ];
 
 // `conversationId` is the thread Vera was in when it called the tool. It arrives in
@@ -376,14 +331,6 @@ async function callTool(name, args, conversationId = null, caller) {
       return { isError: true, text: String(e.message || e) };
     }
   }
-  if (name === "dispatch_tracker_counts") {
-    try {
-      const only = args?.workspace ? [args.workspace] : undefined;
-      return { isError: false, text: JSON.stringify(await allCounts(only)) };
-    } catch (e) {
-      return { isError: true, text: String(e.message || e) };
-    }
-  }
   if (name === "dispatch_send_to_run") {
     if (!args?.identifier) return { isError: true, text: "identifier is required" };
     if (!args?.message) return { isError: true, text: "message is required" };
@@ -394,24 +341,6 @@ async function callTool(name, args, conversationId = null, caller) {
     }
   }
   if (name === "list_browser_profiles" || name === "end_handoff" || name === "request_handoff") return handoffTools.callTool(name, args, conversationId, caller);
-  if (name === "dispatch_create_issue") {
-    if (!args?.repo) return { isError: true, text: "repo is required" };
-    if (!args?.title) return { isError: true, text: "title is required" };
-    if (!args?.body) return { isError: true, text: "body is required" };
-    if (!args?.type) return { isError: true, text: "type is required" };
-    const areaOk = Array.isArray(args?.area) ? args.area.length > 0 : Boolean(String(args?.area ?? "").trim());
-    if (!areaOk) return { isError: true, text: "area is required (one or more area:* labels)" };
-    try {
-      const result = await createIssue({
-        repo: args.repo, title: args.title, body: args.body, type: args.type, area: args.area,
-        project: args?.project, milestone: args?.milestone, priority: args?.priority,
-        startNow: args?.startNow === true, reason: args?.reason, conversationId, caller,
-      });
-      return { isError: false, text: JSON.stringify(result) };
-    } catch (e) {
-      return { isError: true, text: String(e.message || e) };
-    }
-  }
   return { isError: true, text: `unknown tool: ${name}` };
 }
 
@@ -801,8 +730,6 @@ function rpcResult(id, result) {
   return { jsonrpc: "2.0", id, result };
 }
 
-const receiptedCallTool = withReceipts(callTool, receipts, { log: (m) => process.stderr.write(`${m}\n`) });
-
 async function handleMessage(msg, sessionId, run = null, handoffProfile = null, head = false, caller = null, machine = null) {
   const { id, method, params } = msg;
   const isWorker = run !== null;
@@ -841,7 +768,7 @@ async function handleMessage(msg, sessionId, run = null, handoffProfile = null, 
         ? await callHeadTool(name, args ?? {}, caller)
         : handoffProfile
           ? await callHandoffScopeTool(handoffProfile, name, args ?? {}, conversationId, caller, machine)
-          : await receiptedCallTool(name, args ?? {}, conversationId, params?._meta?.["librechat/toolCallId"], caller);
+          : await callTool(name, args ?? {}, conversationId, caller);
     return { body: rpcResult(id, { content: [{ type: "text", text }], ...(structuredContent ? { structuredContent } : {}), isError }) };
   }
   if (method === "ping") {

@@ -48,9 +48,8 @@ Where the workspace has the group, an issue carries:
   description alike. It is the language of the workspace's existing issues, not the language
   the current conversation happens to be in.
 
-Where the head mounts `dispatch_create_issue`, use it instead of the raw Linear server's
-`save_issue`: it fills project, milestone, priority and the repo label in one call and refuses
-rather than file a loose issue.
+File through the Linear server's `save_issue`, with the project, milestone, priority and
+labels set in that same call: a call that leaves one of them out files a loose issue.
 
 ## Names and bodies
 

@@ -7,7 +7,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { parseTenantText, retiredPaths } from "./tenant.mjs";
-import { dropRetired, droppedRetired } from "./retired-fields.mjs";
+import { RETIRED_FIELDS, dropRetired, droppedRetired } from "./retired-fields.mjs";
 import { checkRetiredFields } from "../cli/lib/doctor.mjs";
 import { renderEnv } from "../render/render-env.mjs";
 import { renderLibrechat } from "../render/render-librechat.mjs";
@@ -27,6 +27,7 @@ const TABLE = [
   { path: ["roles", "*", "approval"] },
   { path: ["roles", "*", "grants"], value: "dispatch.use" },
   { path: ["access", "member", "grants"], value: "repositories.add" },
+  ...RETIRED_FIELDS,
 ];
 
 /** A tenant file in the shape of the installation that runs today: repos with `owners` only, `linear*` keys, the dispatch inbox sender, `features.dispatch`, a role granting `dispatch.use`, a harness. */
@@ -63,14 +64,14 @@ test("a file with every retired field loads, each is logged once and named by th
   const text = stringifyYaml(liveShapedTenant());
   const lines = [];
   const tenant = parseTenantText(text, "tenant.yaml", { retired: TABLE, log: (l) => lines.push(l) });
-  assert.equal(lines.length, 6);
+  assert.equal(lines.length, 8);
   assert.match(lines[0], /"skillTrees\.workers" is retired and ignored; remove it/);
   assert.equal(tenant.skillTrees.workers, true, "the dropped field falls back to its default");
   assert.equal(tenant.roles[0].approval, undefined);
   assert.deepEqual(tenant.roles[0].grants, ["browser.use"]);
   assert.equal(tenant.access.member.approval, undefined);
   assert.deepEqual(tenant.access.member.grants, []);
-  assert.equal(droppedRetired(tenant).length, 6);
+  assert.equal(droppedRetired(tenant).length, 8);
   const row = checkRetiredFields(tenant);
   assert.equal(row.status, "warn");
   for (const path of ["skillTrees.workers", "skills.machine", "roles[0].grants (dispatch.use)"]) assert.ok(row.reason.includes(path), path);
@@ -81,10 +82,10 @@ test("a Settings edit refuses a retired field it adds and tolerates the ones the
   const clean = homebase();
   const base = stringifyYaml(clean);
   const present = retiredPaths(withField, TABLE);
-  assert.equal(present.length, 6);
+  assert.equal(present.length, 8);
   assert.throws(() => parseTenantText(withField, "tenant.yaml", { retired: TABLE, refuseRetired: true, tolerate: retiredPaths(base, TABLE) }), (err) => {
     assert.match(err.message, /skillTrees\.workers is retired/);
-    assert.equal(err.issues.length, 6);
+    assert.equal(err.issues.length, 8);
     return true;
   });
   const lines = [];
