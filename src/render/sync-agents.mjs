@@ -30,7 +30,7 @@
 //   node sync-agents.mjs --record      also (re)write tenants/<id>/measurements.json
 //   node sync-agents.mjs --avatars     with --write, re-upload avatar art even if unchanged
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { modelSpecCount, toolApprovalEnabled } from "./librechat-config-check.mjs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { autoEagerKeys } from "../tenant/auto-eager.mjs";
@@ -100,17 +100,13 @@ const MAX_OUTPUT = Number(process.env.VERA_MAX_OUTPUT ?? tenant.models.defaults.
 // `toolApproval` from the endpoint, not the agent), so the pause that makes a client-facing
 // write survivable holds on every voice, not on a prompt's promise.
 function enforceToolApprovalEnabled(configPath) {
-  const yaml = readFileSync(configPath, "utf8");
-  const check = spawnSync(
-    "docker",
-    [...COMPOSE_ARGS, "exec", "-T", "api", "node", "-e",
-     'const y=require("js-yaml");let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const c=y.load(s);console.log(c?.endpoints?.agents?.toolApproval?.enabled===true?"on":"off")})'],
-    { input: yaml, encoding: "utf8" },
-  );
-  if (check.status !== 0 || !["on", "off"].includes(check.stdout.trim())) {
-    throw new Error(`could not check endpoints.agents.toolApproval.enabled in ${configPath}: ${(check.stderr || check.stdout || "").split("\n").slice(0, 4).join("\n")}`);
+  let enabled;
+  try {
+    enabled = toolApprovalEnabled(readFileSync(configPath, "utf8"));
+  } catch (err) {
+    throw new Error(`could not check endpoints.agents.toolApproval.enabled in ${configPath}: ${err.message}`);
   }
-  if (check.stdout.trim() !== "on") {
+  if (!enabled) {
     throw new Error(
       `refusing to sync: endpoints.agents.toolApproval.enabled is not true in ${configPath}, but this tenant's ` +
       `own prompt (${join(TENANT_DIR, "prompts", "surfaces.md")}) drafts and calls a named write tool in the ` +
@@ -566,18 +562,12 @@ let yaml = readFileSync(CONFIG, "utf8");
 const re = new RegExp(`${START.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[\\s\\S]*?${END.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
 yaml = re.test(yaml) ? yaml.replace(re, block) : `${yaml.trimEnd()}\n\n${block}\n`;
 // A config LibreChat cannot parse is served as an empty one, so the parse has to happen here,
-// before the file is written, rather than being discovered as a missing picker. `js-yaml` is
-// already in the image; running it through the container keeps this script dependency-free.
-const check = spawnSync(
-  "docker",
-  [...COMPOSE_ARGS, "exec", "-T", "api", "node", "-e",
-   'const y=require("js-yaml");let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const c=y.load(s);const n=(c.modelSpecs?.list??[]).length;if(n<1)throw new Error("parsed, but modelSpecs.list is empty");console.log("parsed ok, "+n+" specs")})'],
-  { input: yaml, encoding: "utf8" },
-);
-if (check.status !== 0) {
-  throw new Error(`generated modelSpecs failed to parse: ${(check.stderr || check.stdout || "").split("\n").slice(0, 6).join("\n")}`);
+// before the file is written, rather than being discovered as a missing picker.
+try {
+  console.log(`parsed ok, ${modelSpecCount(yaml)} specs`);
+} catch (err) {
+  throw new Error(`generated modelSpecs failed to parse: ${err.message}`);
 }
-console.log(check.stdout.trim());
 
 writeFileSync(CONFIG, yaml);
 writeFileSync(AGENTS_STATE, `${JSON.stringify(rememberedAgents, null, 2)}\n`);
