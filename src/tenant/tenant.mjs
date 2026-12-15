@@ -1834,13 +1834,7 @@ export const DispatchSettingsSchema = z
       .describe("File holding the Linear API key runs use to read, move and comment on their issue; unset means runs have no issue tracker."),
     linearTeamId: nonEmpty()
       .optional()
-      .describe("Id of the Linear team new issues are filed in (dispatch_create_issue); unset disables that tool."),
-    linearInitiative: nonEmpty()
-      .optional()
-      .describe("Name of the Linear initiative whose open release project new issues default to (dispatch_create_issue); unset means the project must be named."),
-    linearRepoLabel: nonEmpty()
-      .optional()
-      .describe("Name of the Linear `repo` label every new issue carries (dispatch_create_issue); unset disables that tool."),
+      .describe("Id of the Linear team a run's issue lives in; unset means runs have no issue tracker."),
     port: z
       .number()
       .int()

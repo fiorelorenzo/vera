@@ -8,13 +8,17 @@
 // `*` stands for every element of an array (or every value of an object) at that step. A path that is not there is skipped.
 //
 // A field belongs here only in the change that removes its schema entry AND every reader of it: while any live code reads the field,
-// dropping it would silently turn a tenant's setting off. The list is empty until the first such removal; the mechanism, its tests
+// dropping it would silently turn a tenant's setting off. The mechanism, its tests
 // and the doctor row (`retired-fields`) already work on whatever it names.
 
 /** @typedef {{ path: string[], value?: string }} RetiredField */
 
 /** @type {readonly RetiredField[]} */
-export const RETIRED_FIELDS = Object.freeze([]);
+export const RETIRED_FIELDS = Object.freeze([
+  // `dispatch_create_issue` was their only reader; the Linear server files cards now.
+  { path: ["dispatch", "linearInitiative"] },
+  { path: ["dispatch", "linearRepoLabel"] },
+]);
 
 /** The loaded tenants' dropped paths, for `veractl doctor` (a tenant object has no room for a field the schema refuses). */
 const DROPPED = new WeakMap();

@@ -397,8 +397,6 @@ dispatch:
   agent: { models: { default: claude/claude-opus-5 }, thinking: high, memory: { enabled: true }, rules: "Keep commits small.", skills: { enabled: true, ignored: [] } }
   linearTokenFile: linear.token      # optional issue-tracker integration
   linearTeamId: ...
-  linearInitiative: ...
-  linearRepoLabel: repo
 ```
 
 Defaults are those shown where a value is given (`worktreeRoot`, `repoRoots`, `branchPrefix: dispatch`, `maxLiveRuns: 2`, `port: 8319`, `askTimeoutMinutes: 30`, `eventsMaxBytes: 8388608`, `approval.mode: yolo`). The service reads the block as each run starts, so a change applies to the next run.

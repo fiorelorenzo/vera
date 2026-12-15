@@ -1,8 +1,7 @@
 // A write tool call that is retried must not run twice, and one whose outcome nobody
 // saw must not be silently re-run. A turn that resumes after a restart, or a client that
-// re-sends a call it never got an answer to, repeats the same call; for `dispatch_create_issue`
-// that is two issues, for `dispatch_send_to_run` two messages to a worker, for `dispatch_issue`
-// two workers on one branch.
+// re-sends a call it never got an answer to, repeats the same call; for `dispatch_send_to_run`
+// that is two messages to a worker, for `dispatch_issue` two workers on one branch.
 //
 // Each write is recorded under a key with a state:
 //   pending          started, no result yet (in flight in this process)
@@ -20,7 +19,7 @@ import { mkdirSync, readFileSync, writeFileSync, renameSync, readdirSync, rmSync
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-export const WRITE_TOOLS = new Set(["dispatch_issue", "dispatch_repo_task", "dispatch_research", "dispatch_answer_run", "dispatch_send_to_run", "dispatch_create_issue"]);
+export const WRITE_TOOLS = new Set(["dispatch_issue", "dispatch_repo_task", "dispatch_research", "dispatch_answer_run", "dispatch_send_to_run"]);
 
 const DERIVED_WINDOW_MS = 5 * 60 * 1000;
 const KEEP_MS = 24 * 60 * 60 * 1000;

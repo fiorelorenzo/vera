@@ -229,7 +229,7 @@ after(() => {
 });
 
 const as = (who, aud = "dispatch") => identityHeader(who, aud);
-const DISPATCH_TOOLS = ["dispatch_issue", "dispatch_repo_task", "dispatch_create_issue", "list_repos", "list_runs", "run_output", "dispatch_answer_run", "dispatch_send_to_run", "dispatch_tracker_counts"];
+const DISPATCH_TOOLS = ["dispatch_issue", "dispatch_repo_task", "list_repos", "list_runs", "run_output", "dispatch_answer_run", "dispatch_send_to_run"];
 
 /**
  * The status of one POST on a connection of its own. Not `fetch`: its pool reuses the connection the 401 before it was answered on,

@@ -299,23 +299,21 @@ repository in Settings with where it comes from (`settings`, `lockfile` or none)
 
 **Who is offered a repository.** `dispatch.repos[].roles` lists the roles whose members are offered one added from Settings: a declared role's name, or `member`. Unset, every role. An
 administrator is offered every shared repository. A personal one (`dispatch.repos[].owners`, added by a person from Connections) is offered to its owners alone, an administrator included, and a folder the clone sync is
-removing (its `repo-sync.json` record says `removing`) is offered to nobody until it is gone: `repoMap` reads the record at each call. `list_repos`, `dispatch_repo_task` and `dispatch_create_issue` count only the repositories the caller is offered (read from the tenant file
+removing (its `repo-sync.json` record says `removing`) is offered to nobody until it is gone: `repoMap` reads the record at each call. `list_repos` and `dispatch_repo_task` count only the repositories the caller is offered (read from the tenant file
 afresh, so a change applies to the next call), and a repository nobody restricted, including one put in the repository folder by hand, is offered to everyone
 (`src/tenant/capabilities.mjs` `canUseRepo`). It is on the repository and not on the role (`roles[].repos`) because adding a repository is one change to one entry, and a role
 that lists nothing cannot be told apart from one that lists nothing yet.
 
 **Linear.** Reading the issue, moving it and commenting go through Linear's GraphQL API with the key in
 `dispatch.linearTokenFile` (the writes are made as the person who owns it; with no key a tenant's runs
-have no tracker and the status and comment writes are skipped). `dispatch_create_issue` also needs
-`dispatch.linearTeamId`. A worker moves and comments on its own card with the `set_issue_status` and
+have no tracker and the status and comment writes are skipped). A worker moves and comments on its own card with the `set_issue_status` and
 `comment_on_issue` tools of its MCP server, which act on the run's own issue only.
 
 **Nothing personal is built in.** The dispatch code reads its tenant from `VERA_TENANT_DIR`
 (or `VERA_TENANT`, an id under the tenants root) and refuses to guess one. From the tenant file it takes
 `dispatch.port` (default 8319, also what the `dispatch` service and a worker's own channel use),
 the bearer token file (`credentials.DISPATCH_API_KEY`, else `dispatch.token` in the tenant's credential
-directory), `dispatch.linearInitiative` and `dispatch.linearRepoLabel` (what `dispatch_create_issue`
-files under; unset disables the repo label part and the default project), `dispatch.commitEmail` and `dispatch.commitName` (the
+directory), `dispatch.commitEmail` and `dispatch.commitName` (the
 identity a worker commits under; unset means the repo's own, which an agent's container does not have: set both on a compose install) and the person's name and language for the
 worker prompts, whose final report is written in `locale.default`. The two answers of a worker's
 permission question come from the tenant's phrasebook (`workerGateAllow`, `workerGateDeny`).
@@ -911,15 +909,12 @@ card for the start and keep it current from the list. The text is unchanged.
 LibreChat's `toolApproval` card and its resume path live in the fork; a retried or resumed tool
 call can reach a server twice, and neither side remembered the first. What this repo can own is
 the servers it runs. `src/services/dispatch/write-receipts.mjs` records every dispatch write
-(`dispatch_issue`, `dispatch_repo_task`, `dispatch_research`, `dispatch_answer_run`, `dispatch_send_to_run`,
-`dispatch_create_issue`) under `~/.local/state/agent-receipts/` with a state: `pending`, `done`,
+(`dispatch_issue`, `dispatch_repo_task`, `dispatch_research`, `dispatch_answer_run`, `dispatch_send_to_run`) under `~/.local/state/agent-receipts/` with a state: `pending`, `done`,
 `failed`, `outcome_unknown`. A retry of a `done` write returns the original result flagged
 `alreadyDone` instead of running again; a `failed` one runs again; a write that was `pending`
 when the service died becomes `outcome_unknown` at boot and a retry is refused with that said,
 telling the model to check and ask the person, never to re-run it. A duplicate that arrives
-while the first is still running is blocked. `dispatch_create_issue` with `startNow` files the issue
-and then starts a worker; a refused start (the two-run cap) does not fail the whole call, because a retry would then file a second issue: it returns the issue with `dispatched: null` and a
-`dispatchError` (`start-now.mjs`).
+while the first is still running is blocked.
 
 The key is `_meta["librechat/toolCallId"]` plus a digest of the tool and its arguments when the id
 is sent (so a provider reusing `call_1`, or an edited approval card, is a new write), otherwise a
@@ -939,21 +934,20 @@ expired or wrong-audience one a 401, an account that holds none of what the surf
 run's own surface, bound to the URL it was handed, and takes no identity (its `open_pull_request` tool acts for the person on the run's record, never one a tool argument names; its `github-token` route answers the run's own key, not the bearer). A user id is never read from a tool argument or
 `_meta`.
 
-**What each tool needs.** `dispatch.use`: `dispatch_issue`, `dispatch_repo_task`, `dispatch_research`, `dispatch_create_issue`, `list_repos`,
-`list_runs`, `run_output`, `dispatch_answer_run`, `dispatch_send_to_run`, `dispatch_tracker_counts` and every `head_*` run
+**What each tool needs.** `dispatch.use`: `dispatch_issue`, `dispatch_repo_task`, `dispatch_research`, `list_repos`,
+`list_runs`, `run_output`, `dispatch_answer_run`, `dispatch_send_to_run` and every `head_*` run
 tool (`head_list_runs`, `head_run_counts`, `head_run_events`, `head_run_output`, `head_answer_run`). `browser.use`, and a browser mount the caller reaches
 (`servers[].owner`, `canReachServer`): `request_handoff`, `end_handoff`, `head_request_handoff`, `list_browser_profiles`. A
 profile with no mount, and another person's profile, answer "not available to this account". `tools/list` shows a caller
 only what they may call; calling one they may not is a 403.
 
-**What is stamped.** A run is stamped with `{ userId, userEmail }` (the pair the Settings service identifies the person by, for the run's GitHub calls) when it is reserved (`dispatch_issue`, `dispatch_repo_task`, `dispatch_research`, a
-`dispatch_create_issue` with `startNow`). A gate takes its run's stamp (`worker-ask --gate`, a tool call's permission
+**What is stamped.** A run is stamped with `{ userId, userEmail }` (the pair the Settings service identifies the person by, for the run's GitHub calls) when it is reserved (`dispatch_issue`, `dispatch_repo_task`, `dispatch_research`). A gate takes its run's stamp (`worker-ask --gate`, a tool call's permission
 question); a handoff gate (and its end-of-window chat line) takes the stamp of the person who asked, a worker's handoff
 its run's. `list_runs`, `run_output`, `dispatch_answer_run`, `dispatch_send_to_run`, the head's list, output and answer, and
 the gate routes read only the caller's own runs; a run that is not theirs is `no run recorded for X`, exactly as one that
 does not exist, and never shows its worktree. A duplicate identifier held by someone else's live run says only that it is
 taken. The cap stays global. What a run says on its own behalf (`tell_owner`, the milestones, the end-of-run line) is
-posted, and pushed, to the run's person (`userId: run.userId ?? null`). A write receipt is keyed by the person too.
+posted, and pushed, to the run's person (`userId: run.userId ?? null`).
 
 **Records with no person.** A run or a gate with no `userId` belongs to the installation's owner (`access.owner`) and to
 nobody else, and its pushes go to the owner's devices. The CLI and the host's housekeeping (the reaper, the vanished-gate

@@ -20,8 +20,8 @@ function setup(start = Date.parse("2026-10-05T10:00:00Z")) {
 
 test("a retried write with the same tool-call id returns the receipt and does not run again", async () => {
   const s = setup();
-  const first = await s.tool("dispatch_create_issue", { title: "A" }, "conv", "call-1");
-  const retry = await s.tool("dispatch_create_issue", { title: "A" }, "conv", "call-1");
+  const first = await s.tool("dispatch_issue", { title: "A" }, "conv", "call-1");
+  const retry = await s.tool("dispatch_issue", { title: "A" }, "conv", "call-1");
   assert.equal(s.ran.length, 1);
   assert.equal(JSON.parse(retry.text).alreadyDone, true);
   assert.equal(JSON.parse(JSON.parse(retry.text).result).created, JSON.parse(first.text).created, "the original result, not a new one");
@@ -39,24 +39,24 @@ test("a retried dispatch_research does not start a second research run", async (
 
 test("a different tool-call id with the same arguments is a new write", async () => {
   const s = setup();
-  await s.tool("dispatch_create_issue", { title: "A" }, "conv", "call-1");
-  await s.tool("dispatch_create_issue", { title: "A" }, "conv", "call-2");
+  await s.tool("dispatch_issue", { title: "A" }, "conv", "call-1");
+  await s.tool("dispatch_issue", { title: "A" }, "conv", "call-2");
   assert.equal(s.ran.length, 2);
   s.cleanup();
 });
 
 test("without a tool-call id, issue creation is deduped by content inside the window and key order does not matter", async () => {
   const s = setup();
-  await s.tool("dispatch_create_issue", { title: "A", repo: "r" }, "conv");
+  await s.tool("dispatch_issue", { title: "A", repo: "r" }, "conv");
   s.clock.t += 60_000;
-  const dup = await s.tool("dispatch_create_issue", { repo: "r", title: "A" }, "conv");
+  const dup = await s.tool("dispatch_issue", { repo: "r", title: "A" }, "conv");
   assert.equal(JSON.parse(dup.text).alreadyDone, true);
   assert.match(JSON.parse(dup.text).note, /second, distinct/);
   assert.equal(s.ran.length, 1);
   s.clock.t += 10 * 60_000;
-  await s.tool("dispatch_create_issue", { title: "A", repo: "r" }, "conv");
+  await s.tool("dispatch_issue", { title: "A", repo: "r" }, "conv");
   assert.equal(s.ran.length, 2, "deliberately repeated minutes later runs");
-  await s.tool("dispatch_create_issue", { title: "A", repo: "r" }, "other-conv");
+  await s.tool("dispatch_issue", { title: "A", repo: "r" }, "other-conv");
   assert.equal(s.ran.length, 3, "another conversation is another write");
   s.cleanup();
 });
@@ -78,8 +78,8 @@ test("answers and sends are never deduped by content: a deliberate repeat reache
 
 test("a reused tool-call id carrying a different write is a new write, not a replay", async () => {
   const s = setup();
-  await s.tool("dispatch_create_issue", { title: "A" }, "conv-1", "call_1");
-  const other = await s.tool("dispatch_create_issue", { title: "B" }, "conv-2", "call_1");
+  await s.tool("dispatch_issue", { title: "A" }, "conv-1", "call_1");
+  const other = await s.tool("dispatch_issue", { title: "B" }, "conv-2", "call_1");
   assert.equal(JSON.parse(other.text).alreadyDone, undefined);
   assert.equal(s.ran.length, 2);
   s.cleanup();
@@ -89,8 +89,8 @@ test("a failed write is retried, and reads are never receipted", async () => {
   const s = setup();
   let n = 0;
   const flaky = withReceipts(async () => (++n === 1 ? { isError: true, text: "tracker down" } : { isError: false, text: "ok" }), s.receipts);
-  assert.equal((await flaky("dispatch_create_issue", { title: "A" }, null, "c1")).text, "tracker down");
-  assert.equal((await flaky("dispatch_create_issue", { title: "A" }, null, "c1")).text, "ok");
+  assert.equal((await flaky("dispatch_issue", { title: "A" }, null, "c1")).text, "tracker down");
+  assert.equal((await flaky("dispatch_issue", { title: "A" }, null, "c1")).text, "ok");
   const reads = withReceipts(async () => ({ isError: false, text: String(++n) }), s.receipts);
   await reads("list_runs", {}, null, "c2");
   assert.notEqual((await reads("list_runs", {}, null, "c2")).text, undefined);
@@ -132,13 +132,13 @@ test("the same write by two people is two writes, and each one's retry returns i
   const s = setup();
   const alice = { userId: "u-alice" };
   const bob = { userId: "u-bob" };
-  const a = await s.tool("dispatch_create_issue", { title: "A" }, "conv", undefined, alice);
-  const b = await s.tool("dispatch_create_issue", { title: "A" }, "conv", undefined, bob);
+  const a = await s.tool("dispatch_issue", { title: "A" }, "conv", undefined, alice);
+  const b = await s.tool("dispatch_issue", { title: "A" }, "conv", undefined, bob);
   assert.equal(s.ran.length, 2, "Bob's write is not a replay of Alice's");
   assert.notEqual(JSON.parse(a.text).created, JSON.parse(b.text).created);
-  const retry = await s.tool("dispatch_create_issue", { title: "A" }, "conv", undefined, alice);
+  const retry = await s.tool("dispatch_issue", { title: "A" }, "conv", undefined, alice);
   assert.equal(JSON.parse(retry.text).alreadyDone, true);
   assert.equal(s.ran.length, 2);
-  assert.deepEqual(receiptKey({ tool: "dispatch_create_issue", args: { title: "A" }, conversationId: "c", toolCallId: undefined }), receiptKey({ tool: "dispatch_create_issue", args: { title: "A" }, conversationId: "c", toolCallId: undefined, userId: undefined }), "no person, no change to the key");
+  assert.deepEqual(receiptKey({ tool: "dispatch_issue", args: { title: "A" }, conversationId: "c", toolCallId: undefined }), receiptKey({ tool: "dispatch_issue", args: { title: "A" }, conversationId: "c", toolCallId: undefined, userId: undefined }), "no person, no change to the key");
   s.cleanup();
 });
