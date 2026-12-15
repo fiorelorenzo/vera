@@ -78,6 +78,7 @@ const UNHEALTHY_MEANS = {
   "agents-probe": "a coding agent's container cannot reach dispatch, the memory gate or the model relay (`veractl doctor` names which)",
   "hindsight-relay": "Hindsight cannot reach its model relay (the gate's model-relay.sock is not serving)",
   dispatch: "the run channel's socket is not serving, so no coding agent can reach its run",
+  "sandbox-egress": "its control socket is not serving, so a sandbox run goes without a network",
   "memory-gate": "the gate's socket for run tokens is not serving, so no coding agent can reach its memory",
 };
 

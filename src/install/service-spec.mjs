@@ -63,6 +63,14 @@ export const SERVICES = {
     env: (v, home) => ({ WORKSPACE_DIR: v.workspaceDir, WORKSPACE_TOKEN_FILE: v.workspaceTokenFile, ...TMP(v, home) }),
     docker: true,
   },
+  // The way out of a workspace run (docs/servers/workspace.md, "Network"): a proxy on a Unix socket for each person whose runs may reach the public internet, which listens on no port. It is on
+  // wherever the workspace is, and shares the directory of its sockets (`VERA_SANDBOX_SOCKETS`, compose.yml) with the workspace service and, as one bind of one person's directory, with a run. It asks
+  // the secrets broker (the service's key) for the keys a person's sandbox holds with `inject`, to add them to the requests to their hosts.
+  "sandbox-egress": {
+    image: "services",
+    script: "src/services/sandbox-egress/server.mjs",
+    env: (v, home) => ({ VERA_STATE_DIR: `${home}/.local/state/vera/${v.tenant}`, ...TMP(v, home) }),
+  },
   artifacts: {
     image: "services",
     script: "src/services/artifacts/server.mjs",
@@ -205,6 +213,8 @@ export const SERVICE_CREDENTIALS = {
   settings: () => [],
   // Not a credential of the tenant: the broker's service key is a file of the state directory (`broker.key`, made by `render`) and the keys' values are read from the whole credentials folder (compose.yml mounts it read-only).
   "secrets-broker": () => [],
+  // None: it asks the broker for a key as the person's sandbox, with the broker's service key, and never holds a value for longer than one request.
+  "sandbox-egress": () => [],
   // The header keys of the servers it probes with a real call (`doctor`'s server check, `probedServers`).
   "self-monitor": (t) => probedServers(t).map((server) => server.auth.ref),
   // It removes worktrees and asks `gh` about a merged pull request only for an issue run: no credential of its own (a run that needs one is kept, never removed on a guess).
@@ -267,6 +277,8 @@ export const TENANT_INPUTS = {
   // The caps a run is held to (`workspace.jobs`) and the image (`sandbox`) are read once, when the service and its guard start.
   workspace: ["workspace", "sandbox"],
   "docker-guard-sandbox": ["workspace", "sandbox"],
+  // The installation's own names (`domain`, `domainAliases`), which no run reaches, are read once, when it starts.
+  "sandbox-egress": ["domain", "domainAliases"],
 };
 
 /** Every compose service that carries the inputs label: the product's services and the guards. */

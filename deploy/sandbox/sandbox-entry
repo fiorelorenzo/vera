@@ -1,5 +1,5 @@
 #!/bin/sh
-# Entry of the sandbox image: points every package cache at the person's home, then runs the command.
+# Entry of the sandbox image: points every package cache at the person's home, gives the run its way out when it was given one, then runs the command.
 # The paths are read from HOME at start (a Dockerfile ENV cannot expand it), so a run that mounts the person's
 # home keeps what pip, uv, npm and pnpm downloaded for the next call. A variable already set is kept.
 : "${HOME:=/home/sandbox}"
@@ -12,4 +12,36 @@ export PNPM_HOME="${PNPM_HOME:-$HOME/.local/share/pnpm}"
 export npm_config_store_dir="${npm_config_store_dir:-$HOME/.local/share/pnpm/store}"
 export npm_config_prefix="${npm_config_prefix:-$HOME/.local}"
 export PATH="$HOME/.local/bin:$PNPM_HOME:$PATH"
+
+# The way out. The container has no network interface; when the installation runs the egress service the person's own socket is bound read-only at /run/vera/egress, and this pipes
+# 127.0.0.1:3128 to it and tells the usual tools to use that as their proxy (the proxy resolves names itself and refuses private addresses and the installation's own services).
+# Where the proxy ends TLS for a host it adds a key to, it hands out a certificate that is good for those hosts and no others: it is added to what the tools trust. No socket, or a proxy that
+# does not answer, and the run simply has no network, as before.
+EGRESS_SOCKET=/run/vera/egress/egress.sock
+if [ -S "$EGRESS_SOCKET" ]; then
+  node /usr/local/lib/vera/egress-forward.mjs "$EGRESS_SOCKET" 3128 &
+  proxy=http://127.0.0.1:3128
+  ca=/tmp/vera-egress-ca.pem
+  bundle=/tmp/vera-egress-bundle.pem
+  up=1
+  tries=0
+  until curl -s -o "$ca" -w '%{http_code}' --max-time 3 "$proxy/ca.pem" > /tmp/vera-egress-status 2>/dev/null; do
+    tries=$((tries + 1))
+    if [ "$tries" -ge 30 ]; then up=0; break; fi
+    sleep 0.1
+  done
+  if [ "$up" = 1 ]; then
+    export HTTP_PROXY="$proxy" HTTPS_PROXY="$proxy" http_proxy="$proxy" https_proxy="$proxy"
+    export NO_PROXY=127.0.0.1,localhost,::1 no_proxy=127.0.0.1,localhost,::1
+    # Node's own http, https and fetch read the variables above only when told to.
+    export NODE_USE_ENV_PROXY=1
+    if [ "$(cat /tmp/vera-egress-status)" = 200 ]; then
+      cat /etc/ssl/certs/ca-certificates.crt "$ca" > "$bundle"
+      export NODE_EXTRA_CA_CERTS="$ca"
+      export SSL_CERT_FILE="$bundle" CURL_CA_BUNDLE="$bundle" REQUESTS_CA_BUNDLE="$bundle" GIT_SSL_CAINFO="$bundle" AWS_CA_BUNDLE="$bundle" PIP_CERT="$bundle"
+    fi
+  else
+    echo "sandbox: the network is not available: the egress proxy did not answer" >&2
+  fi
+fi
 exec "$@"

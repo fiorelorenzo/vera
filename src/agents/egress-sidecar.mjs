@@ -9,9 +9,9 @@
 // It ends by itself when the run does (the channel answers 401 or 410), so a supervisor that died leaves a container for seconds, not for ever.
 import { ownNetworks, publicOutsideOf } from "../../deploy/browser-container/egress-proxy.mjs";
 import { AGENT_CHANNELS } from "../shared/agent-sockets.mjs";
-import { createRunCa } from "./egress-ca.mjs";
-import { createKeeper } from "./egress-leases.mjs";
-import { createInjectingProxy } from "./egress-proxy.mjs";
+import { createRunCa } from "../shared/egress-ca.mjs";
+import { createKeeper } from "../shared/egress-leases.mjs";
+import { createInjectingProxy } from "../shared/egress-proxy.mjs";
 import { EGRESS_PORT } from "./egress-sidecar-container.mjs";
 
 const POLL_MS = 15_000;

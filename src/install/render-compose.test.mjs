@@ -558,6 +558,9 @@ test("a real render makes what the secrets broker is mounted with, once and neve
     renderComposeProfile(tenant, where);
     const key = readFileSync(join(where.outDir, "broker.key"), "utf8");
     assert.match(key, /^[0-9a-f]{64}\n$/);
+    const egressKey = readFileSync(join(where.outDir, "sandbox-egress.key"), "utf8");
+    assert.match(egressKey, /^[0-9a-f]{64}\n$/, "the broker is mounted with the sandbox egress key too");
+    assert.notEqual(egressKey, key, "a key of its own");
     assert.equal(statSync(join(where.outDir, "broker.key")).mode & 0o777, 0o600);
     const vault = join(home, ".config", "vera");
     assert.equal(statSync(join(vault, "vault.key")).mode & 0o777, 0o600);
@@ -565,12 +568,37 @@ test("a real render makes what the secrets broker is mounted with, once and neve
     const vaultKey = readFileSync(join(vault, "vault.key"), "utf8");
     renderComposeProfile(tenant, where);
     assert.equal(readFileSync(join(where.outDir, "broker.key"), "utf8"), key, "never replaced");
+    assert.equal(readFileSync(join(where.outDir, "sandbox-egress.key"), "utf8"), egressKey, "nor the egress key");
     assert.equal(readFileSync(join(vault, "vault.key"), "utf8"), vaultKey, "the vault's key is not touched by a second render");
     // No Settings service, no broker, no keys.
     const off = composeTenant({ features: "minimal", ingress: { kind: "none" } });
     const other = join(dir, "other");
     renderComposeProfile(off, { ...where, outDir: join(other, "state"), home: join(other, "home"), env: { VERA_CONFIG_HOME: join(other, "cfg") } });
     assert.ok(!existsSync(join(other, "state", "broker.key")) && !existsSync(join(other, "cfg")));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a workspace with no Settings service still has the sandbox egress key to mount, and neither the broker's service key nor a vault: the key is made once and never replaced", () => {
+  const dir = mkdtempSync(join(tmpdir(), "render-egress-key-"));
+  try {
+    const tenant = composeTenant({ features: "standard", ingress: { kind: "none" } }, withoutMemory);
+    tenant.features.workspace = true;
+    tenant.features.settings = false;
+    const home = join(dir, "home");
+    const where = { outDir: join(dir, "state"), home, svcHome: join(dir, "services-home"), data: join(dir, "data"), pushState: join(dir, "push"), clientsDir: join(dir, "creds"), env: { VERA_CONFIG_HOME: join(home, ".config", "vera") } };
+    renderComposeProfile(tenant, { ...where, preflight: true });
+    assert.ok(!existsSync(join(where.outDir, "sandbox-egress.key")), "a preflight makes no key");
+    renderComposeProfile(tenant, where);
+    const file = join(where.outDir, "sandbox-egress.key");
+    const key = readFileSync(file, "utf8");
+    assert.match(key, /^[0-9a-f]{64}\n$/, "a file for compose to mount, not a directory it would make as root");
+    assert.equal(statSync(file).mode & 0o777, 0o600);
+    assert.ok(!existsSync(join(where.outDir, "broker.key")), "the service key is not made for a service that does not hold it");
+    assert.ok(!existsSync(join(home, ".config", "vera", "vault.key")), "no vault is made for a service that opens none");
+    renderComposeProfile(tenant, where);
+    assert.equal(readFileSync(file, "utf8"), key);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

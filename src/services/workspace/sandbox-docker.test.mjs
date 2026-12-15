@@ -30,7 +30,8 @@ const JOBS = { cpus: 1, memoryMb: 2048, timeoutSeconds: 120, outputMb: 50, homeM
 const CHAT = { userId: "uA", voice: "chat" };
 const MAIL = { userId: "uA", voice: "mail" };
 
-const leftovers = () => spawnSync("docker", ["ps", "-aq", "--filter", "label=com.vera.sandbox=true"], { encoding: "utf8" }).stdout.split("\n").filter(Boolean);
+// By this file's own tenant name: the files of a suite run side by side, and another file's run is not a leftover of this one's.
+const leftovers = () => spawnSync("docker", ["ps", "-aq", "--filter", "label=com.vera.sandbox=true", "--filter", "name=vera-sandbox-t--"], { encoding: "utf8" }).stdout.split("\n").filter(Boolean);
 
 /** A workspace, a guard on a socket of its own and a sandbox that reaches the daemon only through that guard. */
 async function rig(jobs = JOBS, timing = {}) {

@@ -30,6 +30,8 @@ export const SERVICE_FEATURE = {
   watch: "watch",
   pages: "pages",
   workspace: "workspace",
+  // The way out of a workspace run: one proxy for each person whose runs reach the public internet, on a socket of its own. It runs wherever the workspace does.
+  "sandbox-egress": "workspace",
   artifacts: "artifacts",
   "browser-live": "browserPanel",
   settings: "settings",

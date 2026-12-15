@@ -6,10 +6,11 @@ import { createBrokerServer } from "./http.mjs";
 import { DEPLOY, MACHINE, OWNER, RUN, VALUE, makeBroker } from "./broker.fixture.mjs";
 
 const KEY = `broker-key-${"k".repeat(40)}`;
+const EGRESS_KEY = `egress-key-${"e".repeat(40)}`;
 
 async function start(t) {
   const f = makeBroker();
-  const server = createBrokerServer({ broker: f.broker, key: () => KEY });
+  const server = createBrokerServer({ broker: f.broker, key: () => KEY, egressKey: () => EGRESS_KEY });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const url = `http://127.0.0.1:${server.address().port}`;
   t.after(async () => {
@@ -103,4 +104,63 @@ test("approvals and the access record are the services' alone: a job's token nei
   assert.equal((await client.approvals({ state: "active" })).approvals.length, 1);
   await client.withdraw(approval.id, { label: "settings" });
   await assert.rejects(job.issue({ secret: "ask-key", scope: "host:prod.example.com" }), (err) => err.status === 409 && err.code === "approval_required");
+});
+
+// --- the sandbox egress service's own key -----------------------------------------------------------------------------------------------------------------------------------------
+
+const SANDBOX = (over = {}) => ({ kind: "job", job: "sandbox-u1", person: OWNER, via: "egress", ...over });
+const injectedFixture = (f) => {
+  f.seal("sandbox-api", `${VALUE}-sandbox`);
+  f.edit((text) => `${text}
+  sandbox-api:
+    file: secrets/sandbox-api.secret
+    owner: ${OWNER}
+    inject: { hosts: ["api.sandbox.test"], header: Authorization }
+    grants:
+      - { person: ${OWNER}, surface: sandbox }
+`);
+};
+
+test("the sandbox egress key leases an injected key for a person's sandbox and reads it, and opens no other route and no other caller", async (t) => {
+  const { f, url } = await start(t);
+  injectedFixture(f);
+  const egress = createBrokerClient({ url, key: () => EGRESS_KEY });
+  assert.deepEqual((await egress.grants(SANDBOX())).secrets.map((s) => s.name), ["sandbox-api"]);
+  const { lease } = await egress.issue(SANDBOX(), { secret: "sandbox-api", scope: "host:api.sandbox.test" });
+  assert.equal((await egress.use(SANDBOX(), lease.id)).value, `${VALUE}-sandbox`);
+  const forbidden = (err) => err instanceof BrokerError && err.status === 403 && err.code === "forbidden";
+  // Another caller, whatever it is: a machine's, a run's, a job's.
+  await assert.rejects(egress.grants(MACHINE()), forbidden);
+  await assert.rejects(egress.issue(RUN(), { secret: "deploy-token" }), forbidden);
+  await assert.rejects(egress.issue({ kind: "job", job: "j", person: OWNER, allowed: ["deploy-token"] }, { secret: "deploy-token" }), forbidden);
+  await assert.rejects(egress.issue(MACHINE(), { secret: "deploy-token", reveal: true }), forbidden);
+  // Every other route, with the right caller too.
+  const key = (path, method = "POST", body = { caller: SANDBOX() }) => raw(url, path, { method, token: EGRESS_KEY, ...(method === "GET" ? {} : { body }) });
+  for (const [path, method, body] of [
+    ["/v1/leases", "GET"],
+    [`/v1/leases/${lease.id}/release`, "POST"],
+    ["/v1/leases/revoke", "POST", { person: OWNER }],
+    ["/v1/approvals", "POST", { person: OWNER, secret: "ask-key", kind: "standing", scope: "host:api.sandbox.test", caller: SANDBOX() }],
+    ["/v1/approvals", "GET"],
+    ["/v1/access", "GET"],
+    ["/v1/job-tokens", "POST", { person: OWNER, job: "j-9", secrets: ["deploy-token"], caller: SANDBOX() }],
+    ["/v1/job-tokens/sandbox-u1/revoke", "POST"],
+  ]) assert.equal((await key(path, method, body)).status, 403, `${method} ${path}`);
+});
+
+test("the service key cannot speak for a person's sandbox, so neither Settings nor dispatch can; and the egress key is no service key", async (t) => {
+  const { f, url, client } = await start(t);
+  injectedFixture(f);
+  const forbidden = (err) => err instanceof BrokerError && err.status === 403;
+  await assert.rejects(client.grants(SANDBOX()), forbidden);
+  await assert.rejects(client.issue(SANDBOX(), { secret: "sandbox-api", scope: "host:api.sandbox.test" }), forbidden);
+  assert.equal((await raw(url, "/v1/approvals", { method: "POST", token: KEY, body: { person: OWNER, secret: "ask-key", kind: "once", caller: SANDBOX() } })).status, 403);
+  // What the service key does for everyone else is as before, and the egress key opens none of it.
+  assert.ok((await client.grants(MACHINE())).secrets.length > 0);
+  assert.equal((await raw(url, "/v1/grants", { method: "POST", token: EGRESS_KEY, body: { caller: MACHINE() } })).status, 403);
+  // A broker started with no egress key has no such door: nothing matches an empty key.
+  const bare = createBrokerServer({ broker: f.broker, key: () => KEY });
+  await new Promise((resolve) => bare.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => bare.close(resolve)));
+  assert.equal((await raw(`http://127.0.0.1:${bare.address().port}`, "/v1/grants", { method: "POST", token: EGRESS_KEY, body: { caller: SANDBOX() } })).status, 401);
 });

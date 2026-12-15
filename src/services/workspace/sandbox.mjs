@@ -1,9 +1,9 @@
 // The run tool of the workspace service: code in a container of its own, on the calling voice's folder (docs/servers/workspace.md, "Running code").
 //
 // One container per call, from the sandbox image, started through the sandbox guard (`docker-guard.mjs`, `DOCKER_GUARD_MODE=sandbox`) and never the daemon's own socket. The voice's folder is
-// mounted read-write, the person's home for that voice beside it, and nothing else: no network (the egress socket of LOR-1206 is not in place), no capability, no privilege. What the run
-// deletes or rewrites goes to the person's trash (`run-snapshot.mjs`). Whatever the call started is gone when it ends: the container is killed on a timeout and always removed, and a container
-// left by a service that died is removed when the next one starts (`sweep`).
+// mounted read-write, the person's home for that voice beside it, and, where the installation runs the sandbox egress service, the directory of the person's own egress socket, read-only. No
+// network interface, no capability, no privilege. What the run deletes or rewrites goes to the person's trash (`run-snapshot.mjs`). Whatever the call started is gone when it ends: the container
+// is killed on a timeout and always removed, and a container left by a service that died is removed when the next one starts (`sweep`).
 //
 // Who runs comes only from the signed identity (`caller`), as for the file tools; the caps are the tenant's `workspace.jobs`, which the guard enforces too.
 import { randomBytes } from "node:crypto";
@@ -27,12 +27,14 @@ const fail = (error) => ({ ok: false, error });
  *   tenantId: string,
  *   image: string | null,
  *   hostRoot: string,
+ *   egress?: { root: string, control: { ensure: (who: { userId: string, email: string }) => Promise<{ ok: boolean, error?: string }> } } | null,
  *   jobs: { cpus: number, memoryMb: number, timeoutSeconds: number, outputMb: number, homeMb: number, concurrentPerPerson: number, totalMemoryMb: number },
  *   log?: (event: object) => void,
  *   watchMs?: number, removeRetryMs?: number, stuckRetryMs?: number,
- * }} options `hostRoot` is the workspace directory as the daemon sees it on the host (the service's own `WORKSPACE_DIR` is where this container mounts it).
+ * }} options `hostRoot` is the workspace directory as the daemon sees it on the host (the service's own `WORKSPACE_DIR` is where this container mounts it). `egress.root` is the directory of the
+ * egress sockets as the daemon sees it on the host, and `egress.control` is how the egress service is asked to have a person's socket ready; without `egress` a run has no way out at all.
  */
-export function createSandbox({ workspace, docker, tenantId, image, hostRoot, jobs, log = () => {}, watchMs = WATCH_MS, removeRetryMs = 500, stuckRetryMs = 30_000 }) {
+export function createSandbox({ workspace, docker, tenantId, image, hostRoot, egress = null, jobs, log = () => {}, watchMs = WATCH_MS, removeRetryMs = 500, stuckRetryMs = 30_000 }) {
   const caps = capsOf(jobs);
   const prefix = SANDBOX_PREFIX(tenantId);
   /** Runs going now: by person (a count), by person and voice (one at a time: two would snapshot each other's changes) and the containers to remove on shutdown. */
@@ -100,13 +102,23 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, jo
    * The container's life: created, started, waited on until it ends or the time is up (then killed), read, and removed whatever happened. While it goes the disk is measured, and the run is
    * killed when the person's files pass their quota or the home passes its limit. Fills `outcome` and sets `outcome.container` when the container could not be removed.
    */
-  async function execute({ runtime, code, voice, userId, seconds, run }, outcome) {
+  async function execute({ runtime, code, voice, userId, email, seconds, run }, outcome) {
     let container = null;
     let timer = null;
     const watch = { stopped: false, timer: null, wake: null };
     let watching = Promise.resolve();
     try {
-      container = await docker.create(`${prefix}${randomBytes(6).toString("hex")}`, sandboxCreateBody({ image, runtime, code, binds: sandboxBinds(hostRoot, userId, voice), caps }));
+      // The person's socket is made ready first: a service that does not answer, or that cannot make it, costs the run its network and nothing else, and the answer says so.
+      let egressRoot = null;
+      if (egress) {
+        const ready = await egress.control.ensure({ userId, email });
+        if (ready.ok) egressRoot = egress.root;
+        else {
+          outcome.noNetwork = ready.error;
+          log({ level: "warn", msg: "a run goes without a network", voice, error: ready.error });
+        }
+      }
+      container = await docker.create(`${prefix}${randomBytes(6).toString("hex")}`, sandboxCreateBody({ image, runtime, code, binds: sandboxBinds(hostRoot, userId, voice, egressRoot), caps }));
       live.add(container);
       await docker.start(container);
       const stopped = docker.wait(container);
@@ -184,7 +196,7 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, jo
         if (!begun.ok) return begun;
         const started = Date.now();
         const outcome = { exitCode: null, timedOut: false, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), stdoutBytes: 0, stderrBytes: 0, error: null };
-        await execute({ runtime, code, voice, userId, seconds: timeoutSeconds ?? jobs.timeoutSeconds, run: begun.run }, outcome);
+        await execute({ runtime, code, voice, userId, email: caller.email, seconds: timeoutSeconds ?? jobs.timeoutSeconds, run: begun.run }, outcome);
         if (outcome.container) {
           // It may still be running and writing: the voice stays locked, nothing is snapshotted over it, and the call fails.
           held = true;
@@ -208,6 +220,7 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, jo
           // Under the init process a daemon does not mark a process the memory limit killed as such: all there is of it is the exit code.
           ...(outcome.exitCode === 137 && !outcome.timedOut && !outcome.limit ? { hint: `exit 137: the process was killed, most likely for passing the memory limit of ${jobs.memoryMb} MiB` } : {}),
           ...(outcome.error ? { warning: `the run's output could not be read in full: ${outcome.error}` } : {}),
+          ...(outcome.noNetwork ? { network: `none for this run: ${outcome.noNetwork}` } : {}),
           files: settled.ok
             ? {
                 created: settled.created,

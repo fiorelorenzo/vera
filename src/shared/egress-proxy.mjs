@@ -13,7 +13,8 @@
 //             a blind CONNECT tunnel, or a plain-http request, to a PUBLIC address (the browser sidecar's rules, `deploy/browser-container/egress-proxy.mjs`): the name is resolved here, every answer must be
 //             public and outside this container's own networks, and the proxy connects to the address it checked. Nothing is added; nothing is read.
 //
-// A client proves it is this run's with the token it was given in its proxy address (`Proxy-Authorization: Basic`), since other runs' containers share the internal network. `GET /ca.pem` needs no token: it is
+// A client proves it is this run's with the token it was given in its proxy address (`Proxy-Authorization: Basic`), since other runs' containers share the internal network. With `token: null` the proxy asks
+// for none: the sandbox egress service (`src/services/sandbox-egress`) gives each person a socket of their own and the socket is what proves who is asking. `GET /ca.pem` needs no token: it is
 // a public certificate. The key's value is in this process's memory for the length of one request and in no variable, file or log; a log line names the host and the key, never what it holds.
 import { createServer as createHttpServer } from "node:http";
 import { request as httpsRequest } from "node:https";
@@ -30,25 +31,29 @@ export const proxyAuthorization = (token) => `Basic ${Buffer.from(`run:${token}`
 
 /**
  * @param {{
- *   token: string,
+ *   token: string | null,
  *   bindings: { secret: string, host: string, port: number, header: string, prefix: string }[],
  *   keeper: Pick<ReturnType<typeof import("./egress-leases.mjs").createKeeper>, "ensure" | "value">,
  *   ca: { certPem: string, context: (host: string) => import("node:tls").SecureContext } | null,
  *   resolve?: (host: string) => Promise<string[]>,
  *   isPublic?: (address: string) => boolean,
+ *   refuse?: (host: string, port: number) => string | null | Promise<string | null>,
+ *   logAllow?: boolean,
  *   upstreamTls?: { ca?: string | string[], rejectUnauthorized?: boolean },
  *   log?: (line: string) => void,
  *   connectTimeoutMs?: number,
  *   idleMs?: number,
- * }} options `resolve`, `isPublic` and `upstreamTls` are the seams of a test that has no public address and no public certificate; the sidecar passes none.
+ * }} options `resolve`, `isPublic` and `upstreamTls` are the seams of a test that has no public address and no public certificate; the sidecar passes none. `refuse` and `logAllow` are the proxy's
+ * own (`createEgressProxy`): they are asked and written for what a terminated host asks as well as for what is only tunnelled.
  */
-export function createInjectingProxy({ token, bindings, keeper, ca, resolve, isPublic, upstreamTls = {}, log = () => {}, connectTimeoutMs = 15_000, idleMs = 300_000 }) {
-  const wanted = Buffer.from(proxyAuthorization(token));
+export function createInjectingProxy({ token, bindings, keeper, ca, resolve, isPublic, refuse: refuseHost, logAllow, upstreamTls = {}, log = () => {}, connectTimeoutMs = 15_000, idleMs = 300_000 }) {
+  const wanted = token === null ? null : Buffer.from(proxyAuthorization(token));
   const authorized = (header) => {
+    if (wanted === null) return true;
     const given = Buffer.from(String(header ?? ""));
     return given.length === wanted.length && timingSafeEqual(given, wanted);
   };
-  const base = createEgressProxy({ mode: "public", log, connectTimeoutMs, idleMs, ...(resolve ? { resolve } : {}), ...(isPublic ? { isPublic } : {}) });
+  const base = createEgressProxy({ mode: "public", log, connectTimeoutMs, idleMs, ...(resolve ? { resolve } : {}), ...(isPublic ? { isPublic } : {}), ...(refuseHost ? { refuse: refuseHost } : {}), ...(logAllow ? { logAllow } : {}) });
   const { server, admit } = base;
   const bindingsOf = (host, port) => bindings.filter((b) => b.host === host.toLowerCase().replace(/\.$/, "") && b.port === port);
   const hostKey = (rawHost) => (/^\[.*\]$/.test(rawHost) ? rawHost.slice(1, -1) : rawHost);
@@ -59,6 +64,15 @@ export function createInjectingProxy({ token, bindings, keeper, ca, resolve, isP
   server.removeAllListeners("request");
   server.removeAllListeners("connect");
 
+  /** One connection fails alone: a handler that throws ends that request or socket and is logged, and never ends the process other people's connections are on. */
+  const guarded = (handler, end) => (...args) => Promise.resolve().then(() => handler(...args)).catch((err) => {
+    log(`error reason=${err?.code ?? err?.message ?? "unknown"}`);
+    try {
+      end(...args);
+    } catch {
+      // the socket is already gone
+    }
+  });
   const refuse = (res, status, text, extra = {}) => res.writeHead(status, { "content-type": "text/plain", ...extra }).end(`egress denied: ${text}\n`);
   const needAuth = (res) => refuse(res, 407, "this proxy answers the run it was made for", { "proxy-authenticate": 'Basic realm="vera-run-egress"' });
 
@@ -71,13 +85,14 @@ export function createInjectingProxy({ token, bindings, keeper, ca, resolve, isP
     passRequest(req, res);
   });
 
-  server.on("connect", async (req, socket, head) => {
+  server.on("connect", guarded(async (req, socket, head) => {
     if (!authorized(req.headers["proxy-authorization"])) {
       socket.on("error", () => {});
       return void socket.end('HTTP/1.1 407 Proxy Authentication Required\r\nproxy-authenticate: Basic realm="vera-run-egress"\r\ncontent-length: 0\r\nconnection: close\r\n\r\n');
     }
     const m = /^([^:\s]+|\[[^\]]+\]):(\d+)$/.exec(req.url ?? "");
-    const host = m ? hostKey(m[1]) : "";
+    // One spelling of the name for every comparison and for the certificate: `api.example.com.` is the same host to the resolver, to `bindingsOf` and to a client, and must be to `ca.context`.
+    const host = m ? hostKey(m[1]).toLowerCase().replace(/\.$/, "") : "";
     const port = m ? Number(m[2]) : 0;
     const found = host ? bindingsOf(host, port) : [];
     if (found.length === 0) return void passConnect(req, socket, head);
@@ -90,21 +105,28 @@ export function createInjectingProxy({ token, bindings, keeper, ca, resolve, isP
       log(`deny host=${host} port=${port} reason=${denied.message}`);
       return void socket.end(`HTTP/1.1 ${denied.status} ${denied.status === 403 ? "Forbidden" : denied.status === 503 ? "Service Unavailable" : "Bad Gateway"}\r\ncontent-type: text/plain\r\n${denied.retryAfter ? `retry-after: ${denied.retryAfter}\r\n` : ""}connection: close\r\n\r\negress denied: ${denied.message}\n`);
     }
+    let secureContext;
+    try {
+      secureContext = ca.context(host);
+    } catch (err) {
+      log(`deny host=${host} port=${port} reason=no certificate can be made for this name`);
+      return void socket.end("HTTP/1.1 502 Bad Gateway\r\ncontent-type: text/plain\r\nconnection: close\r\n\r\negress denied: no certificate can be made for this name\n");
+    }
     socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
     if (head?.length) socket.unshift(head);
-    const tls = new TLSSocket(socket, { isServer: true, secureContext: ca.context(host) });
+    const tls = new TLSSocket(socket, { isServer: true, secureContext });
     tls.on("error", () => {});
     tls.setTimeout(idleMs, () => tls.destroy());
     terminated.set(tls, { host, port, bindings: found });
     open.add(tls);
     tls.once("close", () => open.delete(tls));
     inner.emit("connection", tls);
-  });
+  }, (req, socket) => socket.destroy()));
 
   /** What each decrypted connection is for: the host CONNECT named and the keys that go on its requests. */
   const terminated = new WeakMap();
   const open = new Set();
-  const inner = createHttpServer(async (req, res) => {
+  const inner = createHttpServer(guarded(async (req, res) => {
     const target = terminated.get(req.socket);
     if (!target) return void refuse(res, 400, "no host");
     const { host, port, bindings: toAdd } = target;
@@ -142,7 +164,7 @@ export function createInjectingProxy({ token, bindings, keeper, ca, resolve, isP
       else res.destroy();
     });
     req.pipe(out);
-  });
+  }, (req, res) => (res.headersSent ? res.destroy() : refuse(res, 502, "the request could not be carried"))));
   // A connection upgrade is not carried: a key goes on a request, and a socket the run upgrades is no longer a request.
   inner.on("upgrade", (req, socket) => socket.destroy());
   inner.on("clientError", (err, socket) => socket.destroy());

@@ -12,6 +12,9 @@ test("every service the features enable is expected, the guard with the broker, 
   for (const name of ["dispatch", "docker-guard-agents", "escalation", "browser-broker", "docker-guard", "websearch", "proxy", "memory-gate", "hindsight"]) assert.ok(names.includes(name), name);
   assert.ok(!names.includes("tunnel"));
   assert.ok(names.includes("workspace") && names.includes("docker-guard-sandbox"), "the workspace service and the guard its runs go through");
+  assert.ok(names.includes("sandbox-egress"), "and the proxy a run reaches the internet through");
+  const noWorkspace = composeTenant({ features: "minimal" });
+  assert.ok(!expectedServices(noWorkspace, where).includes("sandbox-egress"), "nobody runs it where there is no workspace");
 });
 
 test("each expected service passes only as a running container that is not unhealthy", () => {

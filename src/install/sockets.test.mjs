@@ -26,11 +26,11 @@ const onPlan = () => composeTenant({ features: "standard" }, (t) => {
 });
 const lines = (tenant, env = {}) => composeProfileLines(tenant, { home: "/srv/vera/admin", tenantDir: "/t", clientsDir: "/c", env, values: serviceValues(tenant, WHERE) });
 
-test("compose.env names the two socket directories under the install's root, and nothing of the install's own addresses is among its lines", () => {
+test("compose.env names the three socket directories under the install's root, and nothing of the install's own addresses is among its lines", () => {
   const { lines: out } = lines(onPlan());
-  assert.ok(out.includes("VERA_AGENT_SOCKETS=/srv/vera/run/sockets/agents") && out.includes("VERA_MEMORY_SOCKETS=/srv/vera/run/sockets/memory"));
+  assert.ok(out.includes("VERA_AGENT_SOCKETS=/srv/vera/run/sockets/agents") && out.includes("VERA_MEMORY_SOCKETS=/srv/vera/run/sockets/memory") && out.includes("VERA_SANDBOX_SOCKETS=/srv/vera/run/sockets/sandbox"));
   assert.ok(lines(onPlan(), { VERA_ROOT: "/data/a" }).lines.includes("VERA_AGENT_SOCKETS=/data/a/run/sockets/agents"));
-  assert.deepEqual(socketDirsOf("/srv/vera"), { agents: "/srv/vera/run/sockets/agents", memory: "/srv/vera/run/sockets/memory" });
+  assert.deepEqual(socketDirsOf("/srv/vera"), { agents: "/srv/vera/run/sockets/agents", memory: "/srv/vera/run/sockets/memory", sandbox: "/srv/vera/run/sockets/sandbox" });
 });
 
 test("the directories are made by the installer's and `up`'s call, readable by anyone who may open them and writable by the owner alone", () => {

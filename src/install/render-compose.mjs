@@ -15,7 +15,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, wr
 import { dirname, join } from "node:path";
 import { resolveCredentialPath } from "../render/render-env.mjs";
 import { configHome, subscriptionProxyPort } from "../tenant/install.mjs";
-import { AGENT_SOCKETS_ENV, MEMORY_SOCKETS_ENV, ensureSocketDirs, socketDirsOf } from "../shared/agent-sockets.mjs";
+import { AGENT_SOCKETS_ENV, MEMORY_SOCKETS_ENV, SANDBOX_SOCKETS_ENV, ensureSocketDirs, socketDirsOf } from "../shared/agent-sockets.mjs";
 import { renderCaddyfile } from "./caddy.mjs";
 import { renderTunnelConfig, tunnelCredentialContents } from "./tunnel.mjs";
 import { HOSTED_CONTAINERS, INPUT_SERVICES, SERVICES, TENANT_INPUTS, credentialEntriesOf, enabledServices, inputsVarOf, serviceValues } from "./service-spec.mjs";
@@ -31,14 +31,14 @@ import { currentRecord } from "./update/state.mjs";
  * The image variables are in it for a second reason: `install.env` is read into a CLI process once, at its start, and an update rewrites that file in the middle of its run, so
  * a process that kept the old release's image names would have compose leave every service on it.
  */
-export const COMPOSE_OWNED = ["VERA_DB_AUTH_MODE", "VERA_DB_URI", "VERA_DB_USER", "VERA_DB_PASSWORD", "VERA_SERVICES_IMAGE", "VERA_WORKER_IMAGE", "VERA_PROXY_IMAGE", "VERA_TUNNEL_IMAGE", "VERA_SANDBOX_IMAGE", AGENT_SOCKETS_ENV, MEMORY_SOCKETS_ENV];
+export const COMPOSE_OWNED = ["VERA_DB_AUTH_MODE", "VERA_DB_URI", "VERA_DB_USER", "VERA_DB_PASSWORD", "VERA_SERVICES_IMAGE", "VERA_WORKER_IMAGE", "VERA_PROXY_IMAGE", "VERA_TUNNEL_IMAGE", "VERA_SANDBOX_IMAGE", AGENT_SOCKETS_ENV, MEMORY_SOCKETS_ENV, SANDBOX_SOCKETS_ENV];
 export function withoutOwned(env) {
   const out = { ...env };
   for (const name of COMPOSE_OWNED) delete out[name];
   return out;
 }
 import { credentialAad, loadVaultKey, readCredential, vaultRingDir, writeFileAtomic } from "../secrets/vault.mjs";
-import { ensureBrokerKey } from "../secrets/broker-key.mjs";
+import { ensureBrokerKey, ensureSandboxEgressKey } from "../secrets/broker-key.mjs";
 
 /**
  * A short digest of the Google accounts a tenant hosts: each one's name, port, address and the content of its OAuth client file. It names nothing secret (a SHA-256 cut to 16 hex characters of text
@@ -152,6 +152,7 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
     // The directories of Unix sockets the services listen in and the containers are given; the settings guard names them as bind roots, never the whole root.
     `${AGENT_SOCKETS_ENV}=${sockets.agents}`,
     `${MEMORY_SOCKETS_ENV}=${sockets.memory}`,
+    `${SANDBOX_SOCKETS_ENV}=${sockets.sandbox}`,
     `VERA_SVC_HOME=${svcHome}`,
     `VERA_CONFIG_HOME=${configHome(env, home)}`,
     `VERA_TENANT_ID=${tenant.id}`,
@@ -257,13 +258,16 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
         if (!["ENOENT", "EROFS", "EACCES"].includes(error?.code)) throw error;
       }
     }
-    // The two directories of Unix sockets the services listen in and the agents' containers and Hindsight's relay are given. A bind source the daemon finds missing is made as
+    // The directories of Unix sockets the services listen in and the agents' containers, Hindsight's relay and the sandbox egress service are given. A bind source the daemon finds missing is made as
     // root, and no service could make a socket in it. The installer and `veractl up` make them too; the Settings container, which has no root to make them in, finds them made.
     try {
       ensureSocketDirs(root);
     } catch (error) {
       if (!["ENOENT", "EROFS", "EACCES"].includes(error?.code)) throw error;
     }
+    // The sandbox egress service asks the broker for a person's injected keys with a key of its own (`sandbox-egress.key`, never the service key), which the broker is mounted with too: a file for
+    // each mount to name wherever either runs, or compose would make a directory of it as root.
+    if (tenant.features.workspace || tenant.features.settings) ensureSandboxEgressKey(outDir);
     // What the secrets broker is mounted with, which compose would otherwise make as root: its service key (`<state>/broker.key`, never replaced), and the vault's key and the
     // directory of retired keys beside it, read-only into the broker. The vault key is made here as it is at the first sealed value, so the mount has a file to name.
     if (tenant.features.settings) {

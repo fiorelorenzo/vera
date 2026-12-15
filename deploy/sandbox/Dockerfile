@@ -5,7 +5,8 @@
 #   docker build --target chrome -t vera-sandbox-chrome deploy/sandbox   # the same with headless Chrome, which an administrator turns on (`sandbox.chrome`)
 #
 # Contents: Python 3 with uv and pandas, numpy, requests and openpyxl; Node 26 with npm and pnpm; a compiler toolchain, git, curl, jq, sqlite3, pandoc, ffmpeg,
-# poppler-utils and fonts. The pip, uv and npm caches follow HOME (`sandbox-entry`), which a run mounts from the person's own home.
+# poppler-utils and fonts. The pip, uv and npm caches follow HOME (`sandbox-entry`), which a run mounts from the person's own home. A run has no network interface: where the installation runs the
+# sandbox egress service the entry pipes 127.0.0.1:3128 to the person's own socket (`egress-forward.mjs`) and sets the proxy variables, so pip, npm, curl and git reach public sites through it.
 #
 # What is pinned: the base image by digest (the same line `deploy/install/Dockerfile` carries, one pin entry in `deploy/pins/manifest.json`), pnpm and Chrome by exact
 # version, Chrome also by the sha256 of its archive, the Python libraries by version (`requirements.txt`, which holds uv too). The Debian packages float with the base image's own repository.
@@ -37,6 +38,7 @@ ENV PATH=/opt/venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1
 
 COPY sandbox-entry /usr/local/bin/sandbox-entry
+COPY egress-forward.mjs /usr/local/lib/vera/egress-forward.mjs
 RUN chmod 0755 /usr/local/bin/sandbox-entry \
     && useradd --uid 10002 --user-group --create-home --home-dir /home/sandbox --shell /bin/bash sandbox
 USER sandbox

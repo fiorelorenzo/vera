@@ -8,6 +8,8 @@
 //               job      a sandbox job: `{ kind: "job", job, person, allowed }`, built from the job's own token, which names the keys the job may ask for.
 //             A run's EGRESS PROXY is the same run asking with `via: "egress"`: a different principal, so a run cannot use or give back a lease the proxy holds, and the only one that may lease a key that
 //             says `inject` (`secret-schema.mjs`), only for one of the hosts that key names. A run asking for itself is refused such a key: it is delivered by the proxy, as a header, and never held by the run.
+//             The sandbox egress service (`src/services/sandbox-egress`) is the same thing for a person's sandbox runs: `{ kind: "job", job, person, via: "egress" }`, asserted by a service that holds the
+//             broker's key, judged as the surface `sandbox` and never as a job's token (it names no keys of its own, so what it may lease is what the grants give that person's sandbox).
 //   grant     decided by `secret-schema.mjs` (`granted`) on what the tenant file says AT EACH USE, not when the lease was made: a grant taken away ends the lease at its next use. A machine
 //             is the surface `machine:<id>`; a run is the surface `run` and the run itself; a job is the surface `sandbox`.
 //   lease     `issue` (bounded: `TTL`), `use` (the value; audited each time), `release` (the holder gives it back), `revoke` (an operator, or the end of a run, ends any), `sweep` (ends and
@@ -56,7 +58,7 @@ const SURFACE = { machine: (caller) => machineSurface(caller.machine), run: () =
 /** The caller as the engine uses it, or a 400. `job` callers are built by `jobCaller`, never from a request body. */
 function callerOf(raw, { allowJob = false } = {}) {
   const kind = raw?.kind;
-  if (kind !== "machine" && kind !== "run" && !(allowJob && kind === "job")) throw fail(400, "invalid", "caller.kind is machine or run");
+  if (kind !== "machine" && kind !== "run" && !(kind === "job" && (allowJob || raw.via === "egress"))) throw fail(400, "invalid", "caller.kind is machine or run");
   const person = normalizeEmail(raw.person);
   if (!EMAIL.test(person)) throw fail(400, "invalid", "caller.person is an email address");
   if (kind === "machine") {
@@ -69,11 +71,16 @@ function callerOf(raw, { allowJob = false } = {}) {
     if (raw.via !== undefined && raw.via !== "egress") throw fail(400, "invalid", "caller.via is egress or absent");
     return { kind, person, run: raw.run, runId: raw.runId, ...(raw.via ? { via: raw.via } : {}) };
   }
+  if (raw.via !== undefined) {
+    if (raw.via !== "egress") throw fail(400, "invalid", "caller.via is egress or absent");
+    if (typeof raw.job !== "string" || !RUN_ID.test(raw.job)) throw fail(400, "invalid", "caller.job is a job id");
+    return { kind, person, job: raw.job, allowed: [], via: "egress" };
+  }
   return { kind, person, job: raw.job, allowed: raw.allowed ?? [] };
 }
 
 const principalOf = (caller) =>
-  caller.kind === "machine" ? `machine:${caller.machine}:${caller.person}` : caller.kind === "run" ? `run:${caller.run}:${caller.runId}:${caller.person}${caller.via ? `:${caller.via}` : ""}` : `job:${caller.job}:${caller.person}`;
+  caller.kind === "machine" ? `machine:${caller.machine}:${caller.person}` : caller.kind === "run" ? `run:${caller.run}:${caller.runId}:${caller.person}${caller.via ? `:${caller.via}` : ""}` : `job:${caller.job}:${caller.person}${caller.via ? `:${caller.via}` : ""}`;
 
 /** What a lease says about who holds it: for the audit and the list, never a credential. */
 const holderOf = (caller) => ({ kind: caller.kind, person: caller.person, ...(caller.machine ? { machine: caller.machine } : {}), ...(caller.run ? { run: caller.run, runId: caller.runId } : {}), ...(caller.via ? { via: caller.via } : {}), ...(caller.job ? { job: caller.job } : {}) });
@@ -168,14 +175,14 @@ export function createBroker({ current, read, audit, ledger, now = Date.now }) {
     const entry = typedSecrets(tenant.secrets).get(name);
     const deny = (why, status, code, message) => ({ why, error: fail(status, code, message) });
     if (entry === undefined) return deny("no such secret", 404, "not_found", "there is no such key for this caller");
-    if (caller.kind === "job" && !caller.allowed.includes(name)) return deny("not named by the job's token", 404, "not_found", "there is no such key for this caller");
+    if (caller.kind === "job" && caller.via !== "egress" && !caller.allowed.includes(name)) return deny("not named by the job's token", 404, "not_found", "there is no such key for this caller");
     if (!granted(entry, contextOf(tenant, caller))) return deny("not granted", 404, "not_found", "there is no such key for this caller");
     const why = withheldReason(tenant, config, entry);
     if (why !== null) return deny("withheld", 403, "forbidden", why);
-    // An injected key is the egress proxy's: it adds the key to the run's requests to its hosts, and nothing else of the run's ever holds it.
+    // An injected key is the egress proxy's: it adds the key to the requests of a run or a sandbox to its hosts, and nothing else of theirs ever holds it.
     if (caller.via === "egress" && entry.inject === null) return deny("not an injected key", 404, "not_found", "there is no such key for this caller");
-    if (caller.kind === "run" && caller.via !== "egress" && entry.inject !== null) {
-      return deny("delivered by the egress proxy only", 403, "egress_only", `this key is added to the run's requests to ${entry.inject.hosts.map(hostText).join(", ")} by its egress proxy: the run is never given it, so call the API without it`);
+    if (caller.kind !== "machine" && caller.via !== "egress" && entry.inject !== null) {
+      return deny("delivered by the egress proxy only", 403, "egress_only", `this key is added to the ${caller.kind === "run" ? "run's" : "sandbox's"} requests to ${entry.inject.hosts.map(hostText).join(", ")} by its egress proxy: it is never given to the ${caller.kind === "run" ? "run" : "sandbox"}, so call the API without it`);
     }
     return { entry };
   }

@@ -1,0 +1,209 @@
+// The way out of a run against a real container engine, the real sandbox guard and the real image's entry: a run has no network interface, and the person's own socket, bound read-only, is
+// how `curl` reaches a public site, is refused a private address and the installation's own services, and how a key it never sees is added to a request. The proxy is this process's own
+// (`createSandboxEgress`), on the directory the container is given; the public site is a stand-in on 127.0.0.2 that the test's resolver names and the proxy's judge calls public (CI's runners may
+// have no public egress at all). Needs the daemon's socket and a sandbox image built from this tree (`VERA_TEST_SANDBOX_IMAGE`, else a local `vera-sandbox`: CI builds `deploy/sandbox`).
+import { after, before, describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createServer as createHttpServer } from "node:http";
+import { createServer as createHttpsServer } from "node:https";
+import { isIP } from "node:net";
+import { createSecureContext } from "node:tls";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { needs } from "../../../deploy/test-sandbox/prerequisites.mjs";
+import { createAuthority } from "../../shared/egress-ca.mjs";
+import { sandboxPolicyFromTenant, serve } from "../../install/docker-guard.mjs";
+import { MEMBER, OWNER, VALUE, makeBroker } from "../secrets-broker/broker.fixture.mjs";
+import { createSandboxEgress } from "../sandbox-egress/egress.mjs";
+import { dockerClient } from "./docker-api.mjs";
+import { createSandbox } from "./sandbox.mjs";
+import { createWorkspace } from "./workspace.mjs";
+
+const DAEMON = "/var/run/docker.sock";
+function localSandboxImage() {
+  if (process.env.VERA_TEST_SANDBOX_IMAGE) return process.env.VERA_TEST_SANDBOX_IMAGE;
+  for (const reference of ["*/*/vera-sandbox", "*/vera-sandbox", "vera-sandbox"]) {
+    const r = spawnSync("docker", ["image", "ls", "--filter", `reference=${reference}`, "--format", "{{.ID}}"], { encoding: "utf8" });
+    const id = r.status === 0 ? r.stdout.split("\n").find(Boolean) : null;
+    if (id) return id;
+  }
+  return null;
+}
+const IMAGE = existsSync(DAEMON) ? localSandboxImage() : null;
+/** An image from before the way out has no forwarder in it: that is the build to make, not a failure of the code. */
+const hasForwarder = () => IMAGE !== null && spawnSync("docker", ["run", "--rm", "--entrypoint", "test", IMAGE, "-f", "/usr/local/lib/vera/egress-forward.mjs"]).status === 0;
+const SKIP = needs("the container engine's socket and a sandbox image built from this tree (VERA_TEST_SANDBOX_IMAGE, or a vera-sandbox image of deploy/sandbox in the local Docker)", hasForwarder);
+
+const JOBS = { cpus: 1, memoryMb: 1024, timeoutSeconds: 120, outputMb: 50, homeMb: 5120, concurrentPerPerson: 4, totalMemoryMb: 8192 };
+const PUBLIC = "127.0.0.2";
+const OWN = "127.0.0.9";
+const NAMES = { "public.example.test": [PUBLIC], "api-a.vera.test": [PUBLIC], "private.example.test": ["10.1.2.3"], "vera.example.test": [OWN] };
+const KEY = `${VALUE}-linear`;
+const A = { userId: "uA", voice: "chat", email: OWNER };
+const B = { userId: "uB", voice: "chat", email: MEMBER };
+
+// By this file's own tenant name (`eg`): the files of a suite run side by side, and another file's run is not a leftover of this one's.
+const leftovers = () => spawnSync("docker", ["ps", "-aq", "--filter", "label=com.vera.sandbox=true", "--filter", "name=vera-sandbox-eg--"], { encoding: "utf8" }).stdout.split("\n").filter(Boolean);
+
+describe("a run's way out, in a real container", { skip: SKIP }, () => {
+  let dir;
+  let umask;
+  let guard;
+  let sandbox;
+  let egress;
+  let broker;
+  let web;
+  let api;
+  let authority;
+  const hits = { web: [], api: [] };
+  const refusals = [];
+
+  before(async () => {
+    // The container's user is uid 1000; a test run as another uid lets it into what the test makes.
+    umask = process.umask(0);
+    dir = realpathSync(mkdtempSync(join(tmpdir(), "sandbox-egress-docker-")));
+    const data = join(dir, "data");
+    const sockets = join(dir, "sockets");
+    mkdirSync(sockets, { mode: 0o777 });
+
+    web = createHttpServer((req, res) => {
+      hits.web.push({ url: req.url, host: req.headers.host });
+      res.writeHead(200).end("hello from the public site");
+    });
+    await new Promise((resolve) => web.listen(0, PUBLIC, resolve));
+    authority = createAuthority(["vera.test"], { commonName: "Test public CA" });
+    api = createHttpsServer({ SNICallback: (_name, cb) => cb(null, createSecureContext(authority.issue("api-a.vera.test"))) }, (req, res) => {
+      hits.api.push({ path: req.url, apiKey: req.headers["x-api-key"] ?? null });
+      res.writeHead(200).end("api answered");
+    });
+    await new Promise((resolve) => api.listen(0, PUBLIC, resolve));
+
+    broker = makeBroker();
+    broker.seal("linear-api", KEY);
+    broker.edit((text) => `${text}
+  linear-api:
+    file: secrets/linear-api.secret
+    owner: ${OWNER}
+    inject: { hosts: ["api-a.vera.test:${api.address().port}"], header: X-Api-Key }
+    grants:
+      - { person: ${OWNER}, surface: sandbox }
+`);
+    egress = createSandboxEgress({
+      dir: sockets,
+      logDir: join(dir, "egress-logs"),
+      broker: broker.broker,
+      ownNames: ["vera.example.test"],
+      resolve: async (host) => {
+        if (isIP(host)) return [host];
+        if (NAMES[host]) return NAMES[host];
+        throw new Error(`ENOTFOUND ${host}`);
+      },
+      isPublic: (address) => address === PUBLIC || address === OWN,
+      // The stand-ins are on ports of their own; 22 and the like stay refused, as in an installation.
+      portAllowed: (port) => port === 80 || port === 443 || port === web?.address().port || port === api?.address().port,
+      upstreamTls: { ca: authority.certPem },
+      modes: { dir: 0o755, socket: 0o666 },
+      now: broker.now,
+    });
+
+    const workspace = createWorkspace({ dir: data });
+    const policy = sandboxPolicyFromTenant({ id: "eg", workspace: { jobs: JOBS } }, { image: IMAGE, workspaceRoot: realpathSync(data), egressRoot: sockets });
+    const socket = join(dir, "guard.sock");
+    guard = serve({ policy, socket, upstream: DAEMON, log: (line) => (String(line).includes("refused") ? refusals.push(line) : undefined) });
+    await new Promise((resolve) => (guard.listening ? resolve() : guard.once("listening", resolve)));
+    sandbox = createSandbox({ workspace, docker: dockerClient({ socketPath: socket }), tenantId: "eg", image: IMAGE, hostRoot: realpathSync(data), egress: { root: sockets, control: egress }, jobs: JOBS });
+  });
+
+  after(async () => {
+    guard?.close();
+    await egress?.close();
+    await new Promise((resolve) => (web?.closeAllConnections?.(), web ? web.close(resolve) : resolve()));
+    await new Promise((resolve) => (api?.closeAllConnections?.(), api ? api.close(resolve) : resolve()));
+    broker?.cleanup();
+    rmSync(dir, { recursive: true, force: true });
+    process.umask(umask);
+  });
+
+  const run = async (caller, code) => {
+    const out = await sandbox.run(caller, { runtime: "shell", code });
+    assert.equal(out.ok, true, out.error);
+    assert.deepEqual(leftovers(), [], "no container is left after a call");
+    assert.deepEqual(refusals, [], "the guard refused nothing the service asked");
+    assert.equal(out.network, undefined, "the egress service made the socket");
+    return out;
+  };
+  const lines = (out) => out.stdout.trim().split("\n");
+
+  test("a run has no interface but loopback, and reaches a public site only through the proxy its entry set up for it", async () => {
+    const port = web.address().port;
+    const out = await run(A, [
+      "grep -c : /proc/net/dev",
+      "echo $(ls /sys/class/net)",
+      `curl -sS --max-time 10 http://public.example.test:${port}/hello`,
+      "echo",
+      // Direct to the stand-in's address, ignoring the proxy: there is no route at all.
+      `curl -sS --noproxy '*' --max-time 5 http://${PUBLIC}:${port}/ >/dev/null 2>&1 && echo direct-worked || echo direct-failed`,
+      'echo "$HTTPS_PROXY $NO_PROXY"',
+    ].join("\n"));
+    assert.deepEqual(lines(out), ["1", "lo", "hello from the public site", "direct-failed", "http://127.0.0.1:3128 127.0.0.1,localhost,::1"]);
+    assert.deepEqual(hits.web.at(-1), { url: "/hello", host: `public.example.test:${port}` });
+  });
+
+  test("a private address, a loopback address and the installation's own names are refused by the proxy, and nothing is connected", async () => {
+    const before = hits.web.length;
+    const port = web.address().port;
+    const code = (flags, url) => `curl -s -o /dev/null -w '%{http_code}\\n' --max-time 10 ${flags} ${url} || true`;
+    const through = "--noproxy '' -x http://127.0.0.1:3128";
+    const out = await run(A, [
+      code("", "http://private.example.test/"),
+      // Through the proxy explicitly, the way a tool that ignores NO_PROXY would: the proxy's own judge says no.
+      code(through, `http://127.0.0.1:${port}/`),
+      code(through, "http://169.254.169.254/latest/meta-data/"),
+      code("", `http://vera.example.test:${port}/`),
+      code(through, `http://localhost:${port}/`),
+      code("", "http://vera-api:8330/"),
+      code(`-k ${through}`, "https://host.docker.internal/"),
+      code("", "http://public.example.test:22/"),
+    ].join("\n"));
+    assert.deepEqual(lines(out).slice(0, 6), ["403", "403", "403", "403", "403", "403"]);
+    assert.match(lines(out)[6], /^(403|000)$/, "a tunnel that is refused is a failed connection to curl");
+    assert.equal(lines(out)[7], "403", "a port that is not 80 or 443 is refused, from the installation's address");
+    assert.equal(hits.web.length, before, "no request reached the stand-in");
+  });
+
+  test("a key the sandbox holds is added to the request by the proxy, the run trusts its authority for that host, and nothing of the key is in the run", async () => {
+    const port = api.address().port;
+    const out = await run(A, [
+      `curl -sS --max-time 10 -H 'X-Api-Key: forged' https://api-a.vera.test:${port}/v1/whoami`,
+      "echo",
+      `env | grep -c -F ${JSON.stringify(VALUE)} || true`,
+      `grep -rl -F ${JSON.stringify(VALUE)} /work /home/sandbox /tmp 2>/dev/null | wc -l`,
+      'echo "${NODE_EXTRA_CA_CERTS:+authority-trusted}"',
+    ].join("\n"));
+    assert.deepEqual(lines(out), ["api answered", "0", "0", "authority-trusted"], "not in its environment, its files or its temporary files");
+    assert.deepEqual(hits.api.at(-1), { path: "/v1/whoami", apiKey: KEY });
+    assert.ok(!out.stdout.includes(KEY) && !out.stderr.includes(KEY));
+  });
+
+  test("another person's run has its own socket and its own log, and neither the key nor the socket of the first", async () => {
+    const port = api.address().port;
+    const out = await run(B, [
+      "ls /run/vera/egress",
+      "find / -name '*.sock' 2>/dev/null | wc -l",
+      // B's sandbox holds no key, so the proxy has no authority for B to trust and the host is a plain tunnel: the request that reaches the site carries none.
+      'echo "${NODE_EXTRA_CA_CERTS:-no-authority}"',
+      `curl -sk --max-time 10 https://api-a.vera.test:${port}/v1/whoami`,
+      "echo",
+      `curl -s --max-time 10 http://public.example.test:${web.address().port}/b`,
+    ].join("\n"));
+    assert.deepEqual(lines(out), ["egress.sock", "1", "no-authority", "api answered", "hello from the public site"], "its own directory holds one socket, and the container sees no other");
+    assert.deepEqual(hits.api.at(-1), { path: "/v1/whoami", apiKey: null }, "the key is A's: B's request to the same host carries none");
+    const logOf = (userId) => readFileSync(join(dir, "egress-logs", `u-${userId}.log`), "utf8");
+    const deniedOf = (userId) => readFileSync(join(dir, "egress-logs", `u-${userId}.deny.log`), "utf8");
+    assert.match(logOf("uB"), /allow host=public\.example\.test port=\d+/);
+    assert.doesNotMatch(logOf("uB") + (existsSync(join(dir, "egress-logs", "u-uB.deny.log")) ? deniedOf("uB") : ""), /private\.example\.test|vera\.example\.test/);
+    assert.match(deniedOf("uA"), /deny host=private\.example\.test/);
+  });
+});

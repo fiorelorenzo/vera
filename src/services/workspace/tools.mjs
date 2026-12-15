@@ -47,7 +47,9 @@ export function createTools({ workspace, sandbox, authorize, authorizeFiles }) {
     {
       name: "workspace_run",
       description:
-        "Run code in a fresh container on your folder, which is its working directory and read-write: python (python3 -c), node (node -e) or shell (bash -c). Python, Node, git, curl, jq, pandoc, ffmpeg and the usual tools are installed; there is no network. " +
+        "Run code in a fresh container on your folder, which is its working directory and read-write: python (python3 -c), node (node -e) or shell (bash -c). Python, Node, git, curl, jq, pandoc, ffmpeg and the usual tools are installed. " +
+        "The public internet is reached through a proxy that is already set up (pip, npm, uv, git, curl and Python's requests use it without being told): a private or internal address, or this installation's own services, is refused, and when a run had no network the answer says so under `network`. " +
+        "A key the person gave your sandbox for a host is added to your requests to that host for you: call its API without a key, and never look for one. " +
         "A file the code deletes or overwrites goes to the trash, where the person restores it from. The home (~) stays between calls, so what pip (it installs into ~/.local/pypkgs) and npm install -g put there is found next time. " +
         "Anything still running when the code ends is stopped. Answers with the exit code, the end of stdout and stderr, and the files the run created, changed and removed.",
       inputSchema: {
