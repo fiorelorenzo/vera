@@ -1,0 +1,48 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "userMessage": "[det:sandbox-csv] raise every price in prices.csv by 10 percent",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_sbx_read",
+            "name": "workspace_read_mcp_sandbox",
+            "arguments": {
+              "path": "prices.csv"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:sandbox-csv] raise every price in prices.csv by 10 percent",
+        "toolResultContains": "book,10.00"
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_sbx_run",
+            "name": "workspace_run_mcp_sandbox",
+            "arguments": {
+              "runtime": "python",
+              "code": "import csv\nrows = list(csv.DictReader(open('prices.csv')))\nfor r in rows:\n    r['price'] = f\"{float(r['price']) * 1.1:.2f}\"\nw = csv.DictWriter(open('prices.csv', 'w', newline=''), fieldnames=['item', 'price'])\nw.writeheader()\nw.writerows(rows)\n"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:sandbox-csv] raise every price in prices.csv by 10 percent",
+        "toolResultContains": "files changed: prices.csv"
+      },
+      "response": {
+        "content": "I ran it in the sandbox and updated prices.csv in your workspace."
+      }
+    }
+  ]
+}

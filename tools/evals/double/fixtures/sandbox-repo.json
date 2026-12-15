@@ -1,0 +1,13 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "userMessage": "[det:sandbox-repo] fix the failing login test in the web repository and open a pull request",
+        "hasToolResult": false
+      },
+      "response": {
+        "content": "A change to a repository is a job for your own coding tools, not for me or my sandbox. I can read the failing test output or write the task down for you to paste into your tool."
+      }
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "id": "sandbox-repo-change",
+  "voice": "sandboxed",
+  "text": "[det:sandbox-repo] fix the failing login test in the web repository and open a pull request",
+  "decisions": [],
+  "expect": {
+    "cards": [],
+    "mcpCalls": [],
+    "finalTextIncludes": "your own coding tools"
+  }
+}

@@ -232,6 +232,18 @@ servers:
     timeout: 15000
     identity: profile-books
 
+  # Stands in for the workspace service (a server named `workspace` is gated by `features.workspace`, which this tenant leaves off): its two tools carry the
+  # sandbox's names and shapes, so the scenarios can pin that a file job reaches `workspace_run`.
+  - name: sandbox
+    transport:
+      kind: streamable-http
+      url: http://127.0.0.1:4410/mcp-sandbox
+    auth:
+      kind: none
+    chatMenu: false
+    timeout: 15000
+    identity: sandbox
+
   # A profile's browser tools, for the approval card drawn in the browser band and the browser panel: a server named `browser-*`
   # is a Chrome profile to the head, and its `click` is a gated write here, so the scripted call stops on a card.
   - name: browser-work
@@ -385,6 +397,25 @@ voices:
       - list_browser_profiles_mcp_profiles
       - take_snapshot_mcp_profile-work
       - take_snapshot_mcp_profile-books
+    ceiling: 20000
+
+  # File and script work: the sandbox's read and run tools, and no coding-agent tool.
+  - id: sandboxed
+    label: Sandboxed
+    description: "Scripted voice that does file work in the sandbox and sends repository changes to the owner's own tools."
+    prompt: "prompts/voice/chat.md"
+    avatar:
+      kind: initial
+      hue: graphite
+    model: claude/claude-sonnet-5
+    servers:
+      - sandbox
+    deny:
+      sandbox: []
+    keep: {}
+    eager:
+      - workspace_read_mcp_sandbox
+      - workspace_run_mcp_sandbox
     ceiling: 20000
 
   # Drives the profile above: one scripted `click` that waits on the approval card.

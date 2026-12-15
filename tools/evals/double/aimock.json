@@ -9,15 +9,24 @@
     "servers": {
       "double": {
         "path": "/mcp",
-        "serverInfo": { "name": "model-double-mcp", "version": "1.0.0" },
+        "serverInfo": {
+          "name": "model-double-mcp",
+          "version": "1.0.0"
+        },
         "tools": [
           {
             "name": "read_note",
             "description": "Reads one note by id.",
             "inputSchema": {
               "type": "object",
-              "properties": { "id": { "type": "string" } },
-              "required": ["id"]
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ]
             },
             "result": "note n-1: the quarterly review is on Thursday"
           },
@@ -26,8 +35,14 @@
             "description": "Creates a note with a title.",
             "inputSchema": {
               "type": "object",
-              "properties": { "title": { "type": "string" } },
-              "required": ["title"]
+              "properties": {
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "title"
+              ]
             },
             "result": "created note n-2"
           },
@@ -36,30 +51,48 @@
             "description": "Deletes a note by id.",
             "inputSchema": {
               "type": "object",
-              "properties": { "id": { "type": "string" } },
-              "required": ["id"]
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ]
             },
             "result": "dropped note"
           },
           {
             "name": "purge_notes",
             "description": "Deletes every note.",
-            "inputSchema": { "type": "object", "properties": {} },
+            "inputSchema": {
+              "type": "object",
+              "properties": {}
+            },
             "result": "purged every note"
           }
         ]
       },
       "vault": {
         "path": "/mcp-vault",
-        "serverInfo": { "name": "model-double-vault", "version": "1.0.0" },
+        "serverInfo": {
+          "name": "model-double-vault",
+          "version": "1.0.0"
+        },
         "tools": [
           {
             "name": "read_secret",
             "description": "Reads one secret by name.",
             "inputSchema": {
               "type": "object",
-              "properties": { "name": { "type": "string" } },
-              "required": ["name"]
+              "properties": {
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ]
             },
             "result": "secret value"
           }
@@ -67,7 +100,10 @@
       },
       "mailer": {
         "path": "/mcp-mail",
-        "serverInfo": { "name": "model-double-mailer", "version": "1.0.0" },
+        "serverInfo": {
+          "name": "model-double-mailer",
+          "version": "1.0.0"
+        },
         "tools": [
           {
             "name": "send_gmail_message",
@@ -75,17 +111,42 @@
             "inputSchema": {
               "type": "object",
               "properties": {
-                "to": { "type": "string" },
-                "cc": { "type": "string" },
-                "bcc": { "type": "string" },
-                "subject": { "type": "string" },
-                "body": { "type": "string" },
-                "body_format": { "type": "string" },
-                "thread_id": { "type": "string" },
-                "reply_all": { "type": "boolean" },
-                "attachments": { "type": "array", "items": { "type": "object" } }
+                "to": {
+                  "type": "string"
+                },
+                "cc": {
+                  "type": "string"
+                },
+                "bcc": {
+                  "type": "string"
+                },
+                "subject": {
+                  "type": "string"
+                },
+                "body": {
+                  "type": "string"
+                },
+                "body_format": {
+                  "type": "string"
+                },
+                "thread_id": {
+                  "type": "string"
+                },
+                "reply_all": {
+                  "type": "boolean"
+                },
+                "attachments": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
               },
-              "required": ["to", "subject", "body"]
+              "required": [
+                "to",
+                "subject",
+                "body"
+              ]
             },
             "result": "Email sent"
           },
@@ -94,8 +155,21 @@
             "description": "Creates an email draft.",
             "inputSchema": {
               "type": "object",
-              "properties": { "to": { "type": "string" }, "subject": { "type": "string" }, "body": { "type": "string" } },
-              "required": ["subject", "body"]
+              "properties": {
+                "to": {
+                  "type": "string"
+                },
+                "subject": {
+                  "type": "string"
+                },
+                "body": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "subject",
+                "body"
+              ]
             },
             "result": "Draft created"
           }
@@ -103,15 +177,31 @@
       },
       "openwa": {
         "path": "/mcp-wa",
-        "serverInfo": { "name": "model-double-openwa", "version": "1.0.0" },
+        "serverInfo": {
+          "name": "model-double-openwa",
+          "version": "1.0.0"
+        },
         "tools": [
           {
             "name": "MessageSendText",
             "description": "Sends a WhatsApp text message.",
             "inputSchema": {
               "type": "object",
-              "properties": { "chatId": { "type": "string" }, "text": { "type": "string" }, "quotedMessageId": { "type": "string" } },
-              "required": ["chatId", "text"]
+              "properties": {
+                "chatId": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "quotedMessageId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "chatId",
+                "text"
+              ]
             },
             "result": "Message sent"
           }
@@ -119,18 +209,41 @@
       },
       "receipts": {
         "path": "/mcp-receipts",
-        "serverInfo": { "name": "model-double-receipts", "version": "1.0.0" },
+        "serverInfo": {
+          "name": "model-double-receipts",
+          "version": "1.0.0"
+        },
         "tools": [
           {
             "name": "set_status",
             "description": "Sets the status line.",
-            "inputSchema": { "type": "object", "properties": { "value": { "type": "string" } }, "required": ["value"] },
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value"
+              ]
+            },
             "result": "status set"
           },
           {
             "name": "flaky_set",
             "description": "Sets a value; the server reports an error on its first call.",
-            "inputSchema": { "type": "object", "properties": { "value": { "type": "string" } }, "required": ["value"] },
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value"
+              ]
+            },
             "failFirstCalls": 1,
             "error": "quota exceeded, nothing was set",
             "result": "flaky value set"
@@ -138,7 +251,17 @@
           {
             "name": "slow_set",
             "description": "Sets a value, slowly: the first call outlasts the client's wait.",
-            "inputSchema": { "type": "object", "properties": { "value": { "type": "string" } }, "required": ["value"] },
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value"
+              ]
+            },
             "slowFirstCalls": 1,
             "delayMs": 30000,
             "result": "slow value set"
@@ -360,6 +483,59 @@
               ]
             },
             "result": "clicked the element"
+          }
+        ]
+      },
+      "sandbox": {
+        "path": "/mcp-sandbox",
+        "serverInfo": {
+          "name": "model-double-sandbox",
+          "version": "1.0.0"
+        },
+        "tools": [
+          {
+            "name": "workspace_read",
+            "description": "Reads a text file of the voice's folder in the workspace.",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ]
+            },
+            "result": "item,price\nbook,10.00\npen,2.00\n"
+          },
+          {
+            "name": "workspace_run",
+            "description": "Runs python, node or shell code in a per-call sandbox whose working directory is the voice's folder of the workspace, and answers the exit code, the output and the files the run changed.",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "runtime": {
+                  "type": "string",
+                  "enum": [
+                    "python",
+                    "node",
+                    "shell"
+                  ]
+                },
+                "code": {
+                  "type": "string"
+                },
+                "timeoutSeconds": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "runtime",
+                "code"
+              ]
+            },
+            "result": "exitCode 0. files changed: prices.csv"
           }
         ]
       }

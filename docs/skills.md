@@ -432,7 +432,7 @@ already understands (`<tree>/<name>/SKILL.md`, optional flat `references/*.md`):
 | Tree | Who reads it | Examples |
 | --- | --- | --- |
 | `skills/shared` | the head's voices and every dispatched worker | `using-long-term-memory`, `publishing-artifacts`, `handing-browser-to-owner`, `deciding-when-to-ask-owner`, `filing-linear-issues` |
-| `skills/head` | the head's voices only | `proposing-transcript-actions`, `researching-with-an-agent` |
+| `skills/head` | the head's voices only | `proposing-transcript-actions`, `researching-with-an-agent`, `working-in-the-sandbox` |
 | `skills/worker` | a dispatched worker only | `choosing-a-question-channel`, `opening-a-pull-request`, `ui-brief-first`, `ui-design-tokens`, `ui-visual-review`, `independent-reverification`, `moving-work-out-of-the-model`, `speeding-up-slow-ci`, `verifying-on-conflict-dedupe`, `using-leased-keys` |
 
 A skill says which tree it belongs to in its own frontmatter, and may narrow the head's voices:
