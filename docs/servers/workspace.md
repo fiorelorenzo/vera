@@ -8,12 +8,12 @@ Coding agents keep repositories that need to be written to, and long work.
 
 - One root per tenant and person. The person comes from the signed identity
   (`x-vera-identity`); no tool argument names a person or a voice.
-- The service is `src/services/workspace` (nine `workspace_*` MCP tools on loopback, audience `workspace`, port 8330, `WORKSPACE_DIR`, `WORKSPACE_QUOTA_BYTES`). The signed identity carries an optional `voice` claim; a voice's call (audience `workspace`) must carry it, and a call without it is refused. The person's view of every folder (paths start with the voice's name) is a separate audience, `workspace-files`, that only the head's Files page signs; a missing voice never widens a call to it. Quota counts live files; the trash is purged after 30 days.
+- The service is `src/services/workspace` (ten `workspace_*` MCP tools on loopback, audience `workspace`, port 8330, `WORKSPACE_DIR`, `WORKSPACE_QUOTA_BYTES`). The signed identity carries an optional `voice` claim; a voice's call (audience `workspace`) must carry it, and a call without it is refused. The person's view of every folder (paths start with the voice's name) is a separate audience, `workspace-files`, that only the head's Files page signs; a missing voice never widens a call to it. Quota counts live files; the trash is purged after 30 days.
 - One folder per voice inside the root. The voice also comes from the signed identity. A voice's
   file tools, its sandbox runs and its sandbox home see only that voice's folder.
 - The Files page acts as the person: it shows every folder and moves files between them. That
   is how bytes pass from one voice to another.
-- Tools: list, read, write, edit, move, delete, search and stat, text and capped binary, and `workspace_run` (below). Beside the MCP endpoint the service has `GET /v1/file` and `GET /v1/file/stat`, which only the head calls ("Handing a file to another tool"). A path
+- Tools: list, read, write, edit, move, delete, search and stat, text and capped binary, `workspace_import` ("Files from a hosted Google account") and `workspace_run` (below). Beside the MCP endpoint the service has `GET /v1/file` and `GET /v1/file/stat`, which only the head calls ("Handing a file to another tool"). A path
   that leaves the root (symlinks included) and a write past the quota are refused.
 - Deleting or overwriting a file moves it to a trash the person restores from.
 - Approval: `workspace_delete` is the write tool of the `workspace` server entry (`writeTools: [delete]`, the head strips the server name), so it asks the person
@@ -152,6 +152,16 @@ The bytes go from the shim to the service and never through a model. The door is
   the new file is linked into place, so two saves of one name cannot replace each other unseen.
 - **Caps.** 25 MiB, counted as the body arrives (a declared length over it is a 413 before a byte is read) and the person's quota as for any write; an empty body is refused.
 - **The answer** is `{ ok, path, size, type, sha256 }` (`type` read from the bytes, then the name's extension), and `previousVersion` when it replaced a file.
+
+## Files from a hosted Google account
+
+A hosted Google account answers `get_gmail_attachment_content` and `get_drive_file_download_url` with a temporary link, `http://localhost:<port>/attachments/<uuid>`, that only this machine reaches, and base64 through the model is cut short. `workspace_import { url, path, overwrite? }` (audience `workspace`, the signed `voice` claim like every voice tool, no card) has the service fetch that link itself and save it into the calling voice's folder; the bytes never pass through a model, and the answer is `{ path, size, type, sha256 }`.
+The service is made to issue a request only for a link that has the exact shape of such a link:
+
+- **The link.** `http` on `localhost` or `127.0.0.1`, an explicit port, the path `/attachments/<uuid>` and nothing else (no query, fragment or credentials). The fetch is built from the parsed port and uuid and goes to `127.0.0.1:<port>`, never to the text the model wrote.
+- **The server.** The port must be that of a `hosted: { kind: google-workspace }` server that the calling voice mounts and its person reaches (`canReachServer`), and the voice must be one the person uses and mount `workspace`. The tenant file is read again on each call. Any other port, path, host or scheme is refused before a request is made.
+- **The fetch.** No redirect is followed, only a 200 is accepted, 30 seconds at most, and the body is counted as it arrives against the 25 MiB cap. The name is cleaned as in "Files from a browser" and a name that is taken is refused unless `overwrite` is true.
+- **Install.** The account must not declare `fileLinks` (`docs/servers/gws.md`, "Files the server hands back"): with it the head turns the link into a file of the conversation and the model never sees the URL. A voice that saves attachments to its folder mounts the account and `workspace`, and nothing else changes.
 
 ## Handing a file to another tool
 

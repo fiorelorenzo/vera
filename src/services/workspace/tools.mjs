@@ -13,6 +13,7 @@ const ALLOWED = {
   workspace_delete: ["path"],
   workspace_search: ["query", "path"],
   workspace_stat: ["path"],
+  workspace_import: ["url", "path", "overwrite"],
   workspace_run: ["runtime", "code", "timeoutSeconds", "secrets"],
 };
 
@@ -22,7 +23,7 @@ const ALLOWED = {
  *  - `authorizeFiles` (`serviceAccess({ aud: "workspace-files" }).authorize`): the person's Files page, which only the head signs for that audience; sees every folder.
  * An identity for neither audience, or a voice call with no voice, is refused: a caller that forgets the voice gets nothing, not everything.
  */
-export function createTools({ workspace, sandbox, authorize, authorizeFiles }) {
+export function createTools({ workspace, sandbox, authorize, authorizeFiles, importLink = null }) {
   const definitions = [
     { name: "workspace_list", description: "List a folder of your workspace (name, type, size, modifiedAt). No path lists the top of your folder.", inputSchema: { type: "object", properties: { path: PATH }, additionalProperties: false } },
     {
@@ -44,6 +45,18 @@ export function createTools({ workspace, sandbox, authorize, authorizeFiles }) {
     { name: "workspace_delete", description: "Delete a file or folder: it moves to a trash the person can restore from.", inputSchema: { type: "object", properties: { path: PATH }, required: ["path"], additionalProperties: false } },
     { name: "workspace_search", description: "Find files by name and lines of text files by content (case-insensitive substring), under path or everywhere in your folder. At most 100 matches.", inputSchema: { type: "object", properties: { query: { type: "string" }, path: PATH }, required: ["query"], additionalProperties: false } },
     { name: "workspace_stat", description: "Type, size and modification time of a path.", inputSchema: { type: "object", properties: { path: PATH }, required: ["path"], additionalProperties: false } },
+    {
+      name: "workspace_import",
+      description:
+        "Save a file a Google tool of yours handed back by link (the `http://localhost:<port>/attachments/<id>` that `get_gmail_attachment_content` or `get_drive_file_download_url` answers with) into your folder, byte for byte, without its content passing through the conversation. " +
+        "Only such a link of a Google server you have is accepted, and only until it expires (an hour). A name that is taken is refused unless overwrite is true (the old file goes to the trash). Up to 25 MiB. Answers with the path, size, type and sha256, never the bytes.",
+      inputSchema: {
+        type: "object",
+        properties: { url: { type: "string", description: "The link the Google tool answered with, unchanged" }, path: PATH, overwrite: { type: "boolean" } },
+        required: ["url", "path"],
+        additionalProperties: false,
+      },
+    },
     {
       name: "workspace_run",
       description:
@@ -87,7 +100,9 @@ export function createTools({ workspace, sandbox, authorize, authorizeFiles }) {
       caller = asPerson.caller;
     }
     if (name === "workspace_run" && !sandbox) return { isError: true, text: "this workspace runs no code" };
-    const { ok, error, ...rest } = await (name === "workspace_run" ? sandbox.run(caller, args) : workspace[METHOD[name]](caller, args));
+    if (name === "workspace_import" && !caller.voice) return { isError: true, text: "a file is imported into a voice's folder: the Files page imports nothing" };
+    if (name === "workspace_import" && !importLink) return { isError: true, text: "this workspace imports no links" };
+    const { ok, error, ...rest } = await (name === "workspace_run" ? sandbox.run(caller, args) : name === "workspace_import" ? importLink(caller, args) : workspace[METHOD[name]](caller, args));
     return ok ? { isError: false, text: JSON.stringify(rest, null, 2) } : { isError: true, text: error };
   }
   return { definitions, call };
