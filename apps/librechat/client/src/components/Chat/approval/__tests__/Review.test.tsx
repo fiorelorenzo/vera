@@ -12,6 +12,7 @@ import type { Agents } from 'librechat-data-provider';
 import { ChatSettingsContext, defaultChatSettings } from '~/Providers/ChatSettingsContext';
 import ApprovalProvider from '~/components/Chat/Messages/Content/ApprovalContext';
 import { PendingToolApprovalButton, PendingToolApprovalPanel } from '../Review';
+import { drawnCardIdsFamily } from '~/components/Chat/ActionCard/drawnCards';
 import { ChatContext } from '~/Providers/ChatContext';
 
 const mockApprovalMutate = jest.fn();
@@ -249,6 +250,91 @@ describe('app composer review panel', () => {
     expect(await screen.findByText(/This changes something in gws personal\./)).toBeInTheDocument();
     expect(container.textContent).not.toContain('write action');
     mockServers = undefined;
+  });
+
+  describe('a call the card composer worded', () => {
+    /** One paused call a subagent made: the thread has no part of its own to draw the card under. */
+    const nestedCall: Agents.PendingAction = {
+      ...pendingAction,
+      card: {
+        id: 'card-1',
+        toolCallId: 'call-n',
+        status: 'composed',
+        title: 'Read the site',
+        note: '',
+        facts: [],
+        buttons: [
+          { id: 'b1', effect: 'approve', label: 'Approve' },
+          { id: 'b2', effect: 'decline', label: 'Decline' },
+        ],
+        model: 'haiku',
+      },
+      payload: {
+        type: 'tool_approval',
+        action_requests: [
+          {
+            name: 'CallWixSiteAPI_mcp_wix-site',
+            tool_call_id: 'call-n',
+            arguments: { path: '/sites/query' },
+          },
+        ],
+        review_configs: [
+          {
+            action_name: 'CallWixSiteAPI_mcp_wix-site',
+            tool_call_id: 'call-n',
+            allowed_decisions: ['approve', 'reject'],
+          },
+        ],
+      },
+    } as Agents.PendingAction;
+
+    const rendered = (drawn: string[]) => {
+      const jotaiStore = createStore();
+      jotaiStore.set(pendingApprovalActionFamily('conversation-1'), nestedCall);
+      jotaiStore.set(drawnCardIdsFamily('conversation-1'), drawn);
+      render(
+        <RecoilRoot>
+          <JotaiProvider store={jotaiStore}>
+            <ApprovalProvider pendingAction={nestedCall}>
+              <PendingToolApprovalPanel conversationId="conversation-1" />
+              <PendingToolApprovalButton conversationId="conversation-1" />
+            </ApprovalProvider>
+          </JotaiProvider>
+        </RecoilRoot>,
+      );
+      return jotaiStore;
+    };
+
+    test('is answered in the review panel when no card is on screen for it, since a pointer would have nothing to point to', async () => {
+      rendered([]);
+      expect(await screen.findByRole('region', { name: 'Review 1 action' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument();
+      expect(screen.getByTestId('pending-tool-approval-button')).toBeInTheDocument();
+      expect(screen.queryByTestId('action-card-pointer')).not.toBeInTheDocument();
+    });
+
+    test('is pointed to, with no panel and no toggle, while its card is on screen', async () => {
+      rendered(['card-1']);
+      expect(screen.getByTestId('action-card-pointer')).toBeInTheDocument();
+      expect(screen.queryByRole('region', { name: 'Review 1 action' })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('pending-tool-approval-button')).not.toBeInTheDocument();
+    });
+
+    test("another card's id holds nothing: only the card of this call does", async () => {
+      rendered(['card-of-another-call']);
+      expect(await screen.findByRole('region', { name: 'Review 1 action' })).toBeInTheDocument();
+      expect(screen.queryByTestId('action-card-pointer')).not.toBeInTheDocument();
+    });
+
+    test('goes back to the review panel the moment its card leaves the screen', async () => {
+      const jotaiStore = rendered(['card-1']);
+      expect(screen.getByTestId('action-card-pointer')).toBeInTheDocument();
+      await act(async () => {
+        jotaiStore.set(drawnCardIdsFamily('conversation-1'), []);
+      });
+      expect(await screen.findByRole('region', { name: 'Review 1 action' })).toBeInTheDocument();
+      expect(screen.queryByTestId('action-card-pointer')).not.toBeInTheDocument();
+    });
   });
 
   describe('an action a browser card answers', () => {

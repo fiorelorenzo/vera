@@ -10,8 +10,10 @@ import type { Agents } from 'librechat-data-provider';
 import ApprovalProvider from '~/components/Chat/Messages/Content/ApprovalContext';
 import { ChatContext } from '~/Providers/ChatContext';
 import { ThreadToolApproval } from '~/components/Chat/Messages/Content/ToolApproval';
+import { PendingToolApprovalPanel } from '~/components/Chat/approval/Review';
 import ApprovalPointer from '../ApprovalPointer';
 import ComposedApprovalCard from '../ComposedApprovalCard';
+import { drawnCardIdsFamily } from '../drawnCards';
 
 jest.mock('~/hooks', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -263,6 +265,93 @@ describe('the composer pointer', () => {
       'Vera is waiting for your answer',
     );
     expect(card.scrollIntoView).toHaveBeenCalled();
+  });
+});
+
+describe('the composer next to the thread', () => {
+  const renderBoth = (withThreadCard: boolean) => {
+    const store = createStore();
+    store.set(activeGenerationCreatedAtByConvoId(CONVERSATION), 1000);
+    store.set(pendingApprovalActionFamily(CONVERSATION), pending());
+    render(
+      <RecoilRoot>
+        <JotaiProvider store={store}>
+          <ChatContext.Provider value={{ conversation: { conversationId: CONVERSATION } } as never}>
+            <ApprovalProvider pendingAction={pending()}>
+              {withThreadCard && (
+                <ThreadToolApproval
+                  approval={{ actionId: 'action-1', allowed_decisions: ['approve', 'reject'] }}
+                  toolCallId="call-1"
+                  toolName="send_gmail_message_mcp_google"
+                  args={{ to: 'ada@example.com' }}
+                />
+              )}
+              <PendingToolApprovalPanel conversationId={CONVERSATION} />
+            </ApprovalProvider>
+          </ChatContext.Provider>
+        </JotaiProvider>
+      </RecoilRoot>,
+    );
+    return store;
+  };
+
+  test('points to the card the thread draws for the call, with no review panel beside it', async () => {
+    renderBoth(true);
+    await act(async () => {});
+    expect(screen.getByTestId('action-card')).toBeInTheDocument();
+    expect(screen.getByTestId('action-card-pointer')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Review 1 action' })).not.toBeInTheDocument();
+  });
+
+  test('is the review panel that answers a call whose card the thread does not draw (a subagent’s)', async () => {
+    renderBoth(false);
+    await act(async () => {});
+    expect(screen.queryByTestId('action-card')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('action-card-pointer')).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Review 1 action' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Approve$/ })).toBeInTheDocument();
+  });
+});
+
+describe('the question the composer leaves to a card', () => {
+  const setup = () => {
+    const store = createStore();
+    store.set(pendingApprovalActionFamily(CONVERSATION), pending());
+    const mountCard = () =>
+      render(
+        <RecoilRoot>
+          <JotaiProvider store={store}>
+            <ChatContext.Provider
+              value={{ conversation: { conversationId: CONVERSATION } } as never}
+            >
+              <ApprovalProvider pendingAction={pending()}>
+                <ComposedApprovalCard card={CARD} actionId="action-1" toolCallId="call-1" />
+              </ApprovalProvider>
+            </ChatContext.Provider>
+          </JotaiProvider>
+        </RecoilRoot>,
+      );
+    return { store, mountCard };
+  };
+
+  test('is held by a card for exactly as long as the card is mounted, so a card nobody can see never holds it', () => {
+    const { store, mountCard } = setup();
+    expect(store.get(drawnCardIdsFamily(CONVERSATION))).toEqual([]);
+    const view = mountCard();
+    expect(store.get(drawnCardIdsFamily(CONVERSATION))).toEqual(['card-1']);
+    view.unmount();
+    expect(store.get(drawnCardIdsFamily(CONVERSATION))).toEqual([]);
+  });
+
+  test('stays held while one of two copies of the same card is mounted', () => {
+    const { store, mountCard } = setup();
+    const first = mountCard();
+    const second = mountCard();
+    expect(store.get(drawnCardIdsFamily(CONVERSATION))).toEqual(['card-1', 'card-1']);
+    first.unmount();
+    expect(store.get(drawnCardIdsFamily(CONVERSATION))).toEqual(['card-1']);
+    second.unmount();
+    expect(store.get(drawnCardIdsFamily(CONVERSATION))).toEqual([]);
   });
 });
 

@@ -18,6 +18,7 @@ import { ArgumentsPreview } from '~/components/Chat/approval/ArgumentsPreview';
 import { approvalWording } from '~/components/Chat/approval/wording';
 import { useMCPServersQuery } from '~/data-provider';
 import ApprovalPointer from '~/components/Chat/ActionCard/ApprovalPointer';
+import { drawnCardIdsFamily } from '~/components/Chat/ActionCard/drawnCards';
 import { useLocalize } from '~/hooks';
 
 /**
@@ -36,6 +37,7 @@ export const PendingToolApprovalPanel = memo(function PendingToolApprovalPanel({
   const localize = useLocalize();
   const host = useChatApprovalHost();
   const composedCard = useAtomValue(pendingApprovalActionFamily(conversationId))?.card;
+  const drawnCards = useAtomValue(drawnCardIdsFamily(conversationId));
   const { data: mcpServers } = useMCPServersQuery();
   const renderPreview = useCallback(
     ({ request, preview, actionId }: ApprovalPreviewRenderProps) => (
@@ -70,8 +72,11 @@ export const PendingToolApprovalPanel = memo(function PendingToolApprovalPanel({
     ),
     [],
   );
-  /** A call the card composer worded is answered on its card in the thread; the composer only points to it. */
-  if (composedCard != null) {
+  /**
+   * A call the card composer worded is answered on its card where the call happened, and the composer only points to it, while that
+   * card is on screen. A call the thread does not draw (one a subagent made) has no card to point to: the review panel answers it.
+   */
+  if (composedCard != null && drawnCards.includes(composedCard.id)) {
     return <ApprovalPointer card={composedCard} />;
   }
   return (
@@ -98,7 +103,9 @@ export const PendingToolApprovalButton = memo(function PendingToolApprovalButton
   triggerRef?: RefObject<HTMLButtonElement>;
 }) {
   const localize = useLocalize();
-  const composed = useAtomValue(pendingApprovalActionFamily(conversationId))?.card != null;
+  const composedCard = useAtomValue(pendingApprovalActionFamily(conversationId))?.card;
+  const drawnCards = useAtomValue(drawnCardIdsFamily(conversationId));
+  const composed = composedCard != null && drawnCards.includes(composedCard.id);
   const renderToggle = useCallback(
     ({
       ref,
