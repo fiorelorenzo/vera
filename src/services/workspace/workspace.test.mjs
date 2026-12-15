@@ -19,14 +19,14 @@ const ALICE = id("uA", "a@example.com", undefined, "workspace-files");
 const ALICE_NO_VOICE = id("uA", "a@example.com");
 const BOB_ELIA = id("uB", "b@example.com", "elia");
 
-function start(t, opts = {}) {
+function start(t, opts = {}, sandbox) {
   const dir = mkdtempSync(join(tmpdir(), "workspace-"));
   const keyFile = join(dir, "identity.key");
   writeFileSync(keyFile, `${KEY}\n`);
   process.env[IDENTITY_KEY_FILE_ENV] = keyFile;
   const data = join(dir, "data");
   const workspace = createWorkspace({ dir: data, ...opts });
-  const tools = createTools({ workspace, authorize: serviceAccess({ aud: "workspace", tenant, tenantId: "t" }).authorize, authorizeFiles: serviceAccess({ aud: "workspace-files", tenant, tenantId: "t" }).authorize });
+  const tools = createTools({ workspace, sandbox, authorize: serviceAccess({ aud: "workspace", tenant, tenantId: "t" }).authorize, authorizeFiles: serviceAccess({ aud: "workspace-files", tenant, tenantId: "t" }).authorize });
   t.after(() => {
     delete process.env[IDENTITY_KEY_FILE_ENV];
     rmSync(dir, { recursive: true, force: true });
@@ -195,4 +195,27 @@ test("a call with no voice and no person marker is refused, and the person marke
   assert.equal((await s.call(ALICE_NO_VOICE, "workspace_read", { path: "elia/e.txt" })).isError, true);
   assert.equal((await s.call(id("uA", "a@example.com", "elia", "workspace-files"), "workspace_list")).isError, true);
   assert.equal((await s.call(ALICE, "workspace_list")).json.entries.length, 1, "the Files page identity sees the folders");
+});
+
+// `workspace_run` goes through the same two audiences: a voice's call runs on that voice's folder, the Files page runs nothing, and the caller never names a person or a voice.
+test("workspace_run runs as the signed voice and person, with no argument to name either, and the Files page runs nothing", async (t) => {
+  const seen = [];
+  const sandbox = { run: async (caller, args) => (seen.push([caller, args]), { ok: true, exitCode: 0, stdout: "hi" }) };
+  const s = start(t, {}, sandbox);
+  const r = await s.call(ALICE_ELIA, "workspace_run", { runtime: "python", code: "print('hi')", timeoutSeconds: 5 });
+  assert.deepEqual([r.isError, r.json], [false, { exitCode: 0, stdout: "hi" }]);
+  assert.deepEqual([seen[0][0].userId, seen[0][0].voice, seen[0][1]], ["uA", "elia", { runtime: "python", code: "print('hi')", timeoutSeconds: 5 }]);
+  for (const stray of [{ voice: "lucia" }, { userId: "uB" }, { path: "x" }, { image: "alpine" }, { network: "host" }, { mounts: ["/"] }]) {
+    assert.match((await s.call(ALICE_ELIA, "workspace_run", { runtime: "shell", code: "id", ...stray })).text, /unknown argument/);
+  }
+  assert.equal((await s.call(ALICE, "workspace_run", { runtime: "shell", code: "id" })).isError, false, "the tool layer lets it through...");
+  assert.equal(seen.length, 2);
+  assert.equal(seen[1][0].voice, undefined, "...with no voice, which the sandbox refuses");
+  for (const who of [{}, ALICE_NO_VOICE, id("uA", "a@example.com", "elia", "pages")]) {
+    const before = seen.length;
+    assert.equal((await s.call(who, "workspace_run", { runtime: "shell", code: "id" })).isError, true);
+    assert.equal(seen.length, before, "nothing ran");
+  }
+  const bare = start(t);
+  assert.match((await bare.call(ALICE_ELIA, "workspace_run", { runtime: "shell", code: "id" })).text, /runs no code/);
 });

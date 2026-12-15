@@ -74,3 +74,15 @@ test("doctor names the sandbox image that runs: the override, else the release's
   assert.equal(none.status, "skipped");
   assert.match(none.reason, /names no sandbox image/);
 });
+
+test("doctor warns when the workspace server gives up on a call before a run may end", async () => {
+  const { checkWorkspaceRunTimeout } = await import("./lib/doctor.mjs");
+  const tenant = (timeout, seconds = 300) => ({ features: { workspace: true }, workspace: { jobs: { timeoutSeconds: seconds } }, servers: [{ name: "workspace", timeout }] });
+  assert.equal(checkWorkspaceRunTimeout(tenant(360000)).status, "pass");
+  assert.equal(checkWorkspaceRunTimeout(tenant(330000)).status, "pass", "the limit and the margin of 30s");
+  const short = checkWorkspaceRunTimeout(tenant(60000));
+  assert.equal(short.status, "warn");
+  assert.match(short.reason, /at least 330000/);
+  assert.equal(checkWorkspaceRunTimeout(tenant(360000, 1800)).status, "warn", "an administrator who raised the limit raises the server's timeout too");
+  assert.equal(checkWorkspaceRunTimeout({ features: { workspace: false }, servers: [] }).status, "skipped");
+});

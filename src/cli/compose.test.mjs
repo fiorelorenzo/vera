@@ -213,11 +213,11 @@ test("every service of the compose profile is confined: host network on loopback
   for (const name of PROFILE_SERVICES.filter((n) => !["proxy", "tunnel"].includes(n))) assert.equal(compose.services[name].user, "1000:1000", name);
 });
 
-test("only the four guards hold the Docker socket; the broker, dispatch, the settings service and the installation's check reach Docker through a guard's socket", () => {
+test("only the five guards hold the Docker socket; the broker, dispatch, the workspace, the settings service and the installation's check reach Docker through a guard's socket", () => {
   const compose = loadCompose();
   const holders = Object.entries(compose.services).filter(([, service]) => (service.volumes ?? []).some((v) => String(v).includes("docker.sock"))).map(([name]) => name).sort();
-  assert.deepEqual(holders, ["docker-guard", "docker-guard-agents", "docker-guard-monitor", "docker-guard-settings"]);
-  for (const [name, volume] of [["browser-broker", "docker-guard-socket"], ["dispatch", "docker-guard-agents-socket"], ["settings", "docker-guard-settings-socket"], ["self-monitor", "docker-guard-monitor-socket"]]) {
+  assert.deepEqual(holders, ["docker-guard", "docker-guard-agents", "docker-guard-monitor", "docker-guard-sandbox", "docker-guard-settings"]);
+  for (const [name, volume] of [["browser-broker", "docker-guard-socket"], ["dispatch", "docker-guard-agents-socket"], ["workspace", "docker-guard-sandbox-socket"], ["settings", "docker-guard-settings-socket"], ["self-monitor", "docker-guard-monitor-socket"]]) {
     const service = compose.services[name];
     if (name !== "self-monitor") assert.equal(service.environment.DOCKER_HOST, "unix:///run/docker-guard/docker.sock", name);
     else assert.equal(service.environment.VERA_DOCKER_SOCKET, "/run/docker-guard/docker.sock", name);
@@ -228,6 +228,7 @@ test("only the four guards hold the Docker socket; the broker, dispatch, the set
   assert.equal(compose.services["docker-guard-agents"].environment.DOCKER_GUARD_MODE, "agents");
   assert.equal(compose.services["docker-guard-settings"].environment.DOCKER_GUARD_MODE, "settings");
   assert.equal(compose.services["docker-guard-monitor"].environment.DOCKER_GUARD_MODE, "monitor");
+  assert.equal(compose.services["docker-guard-sandbox"].environment.DOCKER_GUARD_MODE, "sandbox");
   assert.equal(compose.services["docker-guard-agents"].network_mode, undefined, "the agents guard is the one that creates the agents' bridge");
   assert.ok(compose.services["docker-guard-agents"].networks.agents !== undefined);
 });
@@ -474,4 +475,16 @@ test("the settings service sees the two socket directories its apply makes sure 
     assert.ok(mount, `settings mounts ${env}`);
     assert.ok(mount.endsWith(":ro"), `settings mounts ${env} read-only`);
   }
+});
+
+test("a sandbox run's mounts are named on the host: the workspace service and its guard are told the same workspace directory and image, and the guard starts with the service", () => {
+  const compose = loadCompose();
+  const [service, guard] = [compose.services.workspace, compose.services["docker-guard-sandbox"]];
+  assert.equal(service.environment.VERA_WORKSPACE_HOST_DIR, "${VERA_DATA:-/nonexistent}/workspace");
+  assert.equal(guard.environment.VERA_WORKSPACE_HOST_DIR, service.environment.VERA_WORKSPACE_HOST_DIR, "the guard allows binds under the directory the service names");
+  assert.equal(guard.environment.VERA_SANDBOX_IMAGE, service.environment.VERA_SANDBOX_IMAGE, "the guard allows the image the service runs");
+  assert.ok(service.volumes.some((v) => String(v).endsWith(":/run/vera/workspace")), "the service itself mounts it at VERA_WORKSPACE_DIR");
+  assert.deepEqual(guard.profiles, service.profiles, "no guard without the service, and no service without its guard");
+  assert.ok(guard.depends_on === undefined && service.depends_on["docker-guard-sandbox"].condition === "service_started");
+  assert.equal(guard.volumes.filter((v) => String(v).includes("workspace")).length, 0, "the guard mounts no workspace data: it judges names, it never reads files");
 });

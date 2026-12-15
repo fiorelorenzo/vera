@@ -13,15 +13,16 @@ const ALLOWED = {
   workspace_delete: ["path"],
   workspace_search: ["query", "path"],
   workspace_stat: ["path"],
+  workspace_run: ["runtime", "code", "timeoutSeconds"],
 };
 
 /**
- * `workspace` is `createWorkspace(...)`. Two audiences, two ways in, and no third:
+ * `workspace` is `createWorkspace(...)` and `sandbox` is `createSandbox(...)` (`workspace_run`; without one the tool answers that it is not available). Two audiences, two ways in, and no third:
  *  - `authorize` (`serviceAccess({ aud: "workspace" }).authorize`): a voice's call; the identity must carry the voice, and the call sees that voice's folder only.
  *  - `authorizeFiles` (`serviceAccess({ aud: "workspace-files" }).authorize`): the person's Files page, which only the head signs for that audience; sees every folder.
  * An identity for neither audience, or a voice call with no voice, is refused: a caller that forgets the voice gets nothing, not everything.
  */
-export function createTools({ workspace, authorize, authorizeFiles }) {
+export function createTools({ workspace, sandbox, authorize, authorizeFiles }) {
   const definitions = [
     { name: "workspace_list", description: "List a folder of your workspace (name, type, size, modifiedAt). No path lists the top of your folder.", inputSchema: { type: "object", properties: { path: PATH }, additionalProperties: false } },
     {
@@ -43,6 +44,23 @@ export function createTools({ workspace, authorize, authorizeFiles }) {
     { name: "workspace_delete", description: "Delete a file or folder: it moves to a trash the person can restore from.", inputSchema: { type: "object", properties: { path: PATH }, required: ["path"], additionalProperties: false } },
     { name: "workspace_search", description: "Find files by name and lines of text files by content (case-insensitive substring), under path or everywhere in your folder. At most 100 matches.", inputSchema: { type: "object", properties: { query: { type: "string" }, path: PATH }, required: ["query"], additionalProperties: false } },
     { name: "workspace_stat", description: "Type, size and modification time of a path.", inputSchema: { type: "object", properties: { path: PATH }, required: ["path"], additionalProperties: false } },
+    {
+      name: "workspace_run",
+      description:
+        "Run code in a fresh container on your folder, which is its working directory and read-write: python (python3 -c), node (node -e) or shell (bash -c). Python, Node, git, curl, jq, pandoc, ffmpeg and the usual tools are installed; there is no network. " +
+        "A file the code deletes or overwrites goes to the trash, where the person restores it from. The home (~) stays between calls, so what pip (it installs into ~/.local/pypkgs) and npm install -g put there is found next time. " +
+        "Anything still running when the code ends is stopped. Answers with the exit code, the end of stdout and stderr, and the files the run created, changed and removed.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          runtime: { type: "string", enum: ["python", "node", "shell"] },
+          code: { type: "string", description: "The script (python, node) or the command line (shell). Up to 100 KiB: a longer script goes in a file first." },
+          timeoutSeconds: { type: "integer", minimum: 1, description: "How long it may run before it is stopped. Defaults to, and may not pass, the installation's limit (five minutes unless an administrator raised it)." },
+        },
+        required: ["runtime", "code"],
+        additionalProperties: false,
+      },
+    },
   ];
   const METHOD = { workspace_list: "list", workspace_read: "read", workspace_write: "write", workspace_edit: "edit", workspace_move: "move", workspace_delete: "delete", workspace_search: "search", workspace_stat: "stat" };
 
@@ -64,7 +82,8 @@ export function createTools({ workspace, authorize, authorizeFiles }) {
       if (asPerson.caller.voice) return { isError: true, text: "a Files page identity names no voice" };
       caller = asPerson.caller;
     }
-    const { ok, error, ...rest } = await workspace[METHOD[name]](caller, args);
+    if (name === "workspace_run" && !sandbox) return { isError: true, text: "this workspace runs no code" };
+    const { ok, error, ...rest } = await (name === "workspace_run" ? sandbox.run(caller, args) : workspace[METHOD[name]](caller, args));
     return ok ? { isError: false, text: JSON.stringify(rest, null, 2) } : { isError: true, text: error };
   }
   return { definitions, call };

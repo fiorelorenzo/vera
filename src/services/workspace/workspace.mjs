@@ -9,10 +9,12 @@
 // voice. A path that leaves the folder (`..`, an absolute path) or crosses a symlink is refused, and so is a write that
 // would take the person's files past the quota. Every answer is `{ ok: true, ... }` or `{ ok: false, error }`.
 import { lstatSync, mkdirSync, realpathSync } from "node:fs";
-import { lstat, mkdir, open, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { constants as fsc } from "node:fs";
 import { dirname, join } from "node:path";
+import { settleSnapshot, takeSnapshot } from "./run-snapshot.mjs";
+import { SANDBOX_PERSON, SANDBOX_VOICE } from "./sandbox-shape.mjs";
 
 export const DEFAULTS = {
   quotaBytes: 5 * 1024 ** 3,
@@ -23,7 +25,8 @@ export const DEFAULTS = {
   searchLimit: 100,
   searchFiles: 5000,
 };
-const VOICE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const VOICE = new RegExp(`^${SANDBOX_VOICE}$`);
+const PERSON = new RegExp(`^${SANDBOX_PERSON}$`);
 const MAX_PATH = 1024;
 const MAX_DEPTH = 32;
 
@@ -125,6 +128,11 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
 
   async function purgeTrash(person) {
     const cutoff = now() - trashDays * 86_400_000;
+    // The snapshot of a run the service did not live to settle: kept as long as the trash, since it may hold what that run deleted.
+    for (const name of await readdir(join(person, "snap")).catch(() => [])) {
+      const at = (await stat(join(person, "snap", name)).catch(() => null))?.mtimeMs;
+      if (at !== undefined && at < cutoff) await rm(join(person, "snap", name), { recursive: true, force: true });
+    }
     let voices;
     try {
       voices = await readdir(join(person, "trash"));
@@ -351,6 +359,55 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
         return fsFail(error);
       }
       return { ok: true, path: shownPath(caller, voice, meta.path.split("/")) };
+    },
+
+    /**
+     * Gets a voice's folder and home ready for one sandbox run and snapshots the folder, so what the run deletes or rewrites can go to the trash (`endRun`). Refused for a call with no voice (the
+     * Files page runs nothing), for a person at their quota, and for a home still over `homeBytes` after its caches are cleared.
+     * @returns {Promise<{ ok: true, run: { files: string, home: string, voice: string, person: string, snap: string, manifest: Map<string, object> } } | { ok: false, error: string }>}
+     */
+    async beginRun(caller, { homeBytes }) {
+      if (!caller?.voice) return fail("a run belongs to a voice");
+      if (typeof caller.userId !== "string" || !PERSON.test(caller.userId)) return fail("this person has no workspace a run can use");
+      const r = await resolve(caller, "");
+      if (!r.ok) return r;
+      const home = join(r.person, "home", caller.voice);
+      for (const path of [join(r.person, "home"), home]) {
+        const st = await lstat(path).catch(() => null);
+        if (st && (st.isSymbolicLink() || !st.isDirectory())) return fail("that path crosses a symlink");
+      }
+      await mkdir(r.abs, { recursive: true });
+      await mkdir(home, { recursive: true });
+      const used = await usedBytes(join(r.person, "files"));
+      if (used >= quotaBytes) return fail(`your files are at the ${quotaBytes} byte quota (${used} used): free some space before running code`);
+      let homeUsed = await usedBytes(home);
+      if (homeUsed > homeBytes) {
+        // The caches are what a home grows with, and they come back on their own.
+        await rm(join(home, ".cache"), { recursive: true, force: true });
+        homeUsed = await usedBytes(home);
+        if (homeUsed > homeBytes) return fail(`this voice's sandbox home is ${homeUsed} bytes, over its ${homeBytes} byte limit, after its caches were cleared: delete files from it in a run`);
+      }
+      const snap = join(r.person, "snap", `${caller.voice}-${randomBytes(4).toString("hex")}`);
+      try {
+        const manifest = await takeSnapshot(r.abs, snap);
+        return { ok: true, run: { files: r.abs, home, voice: caller.voice, person: r.person, snap, manifest } };
+      } catch (error) {
+        await rm(snap, { recursive: true, force: true });
+        return fsFail(error);
+      }
+    },
+
+    /** Settles a run begun with `beginRun`: what it created, changed and removed, the removed and rewritten files in the trash, and the person's use of the quota. The snapshot is gone after it. */
+    async endRun(run) {
+      try {
+        const settled = await settleSnapshot({ live: run.files, snap: run.snap, manifest: run.manifest, trash: (path, snapPath) => toTrash(run.person, run.voice, path.split("/"), snapPath) });
+        purgeTrash(run.person).catch(() => {});
+        return { ok: true, ...settled, usedBytes: await usedBytes(join(run.person, "files")), quotaBytes };
+      } catch (error) {
+        return fsFail(error);
+      } finally {
+        await rm(run.snap, { recursive: true, force: true });
+      }
     },
 
     async usage(caller) {

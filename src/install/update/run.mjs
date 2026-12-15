@@ -128,7 +128,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
   /** A command in a container of `image`, with the installation's root and the engine's socket mounted at their own paths, as `install.sh` starts the installer. */
   const runIn = (image, argv, extraEnv = {}) => docker(containerArgs({ root: L.root, image, gid: dockerGid, env: { ...(env.VERA_REGISTRY ? { VERA_REGISTRY: env.VERA_REGISTRY } : {}), ...extraEnv }, argv }));
   const cli = (argv) => ["node", "src/cli/bin/veractl.mjs", ...argv];
-  const imageEnv = (images) => ({ ...(images.services ? { VERA_SERVICES_IMAGE: images.services } : {}), ...(images.worker ? { VERA_WORKER_IMAGE: images.worker } : {}), ...(images.head ? { VERA_HEAD_IMAGE: images.head } : {}) });
+  const imageEnv = (images) => ({ ...(images.services ? { VERA_SERVICES_IMAGE: images.services } : {}), ...(images.worker ? { VERA_WORKER_IMAGE: images.worker } : {}), ...(images.head ? { VERA_HEAD_IMAGE: images.head } : {}), ...(images.sandbox ? { VERA_SANDBOX_IMAGE_REF: images.sandbox } : {}), ...(images["sandbox-chrome"] ? { VERA_SANDBOX_CHROME_IMAGE_REF: images["sandbox-chrome"] } : {}) });
 
   const renderWith = async (images) => {
     const r = await runIn(images.services, cli(["render", "all", "--tenant", L.tenantId]), imageEnv(images));

@@ -60,7 +60,7 @@ export function guardedPs({ socket, project, timeoutMs = 10_000 }) {
 export function expectedServices(tenant, { clientsDir }) {
   const values = serviceValues(tenant, { clientsDir });
   // And the containers of the servers the tenant has the install host (the Google accounts, OpenWA, Telegram's server and its gate).
-  return [...profilesFor(tenant, values).flatMap((name) => (name === "browser-broker" ? [name, "docker-guard"] : name === "dispatch" ? [name, "docker-guard-agents", "agents-probe"] : name === "settings" ? [name, "docker-guard-settings"] : name === "self-monitor" ? [name, "docker-guard-monitor"] : [name])), ...hostedServices(tenant)];
+  return [...profilesFor(tenant, values).flatMap((name) => (name === "browser-broker" ? [name, "docker-guard"] : name === "dispatch" ? [name, "docker-guard-agents", "agents-probe"] : name === "workspace" ? [name, "docker-guard-sandbox"] : name === "settings" ? [name, "docker-guard-settings"] : name === "self-monitor" ? [name, "docker-guard-monitor"] : [name])), ...hostedServices(tenant)];
 }
 
 /**

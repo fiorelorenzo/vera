@@ -1027,6 +1027,9 @@ export const PAGES_WRITE_TOOLS = ["page_create", "page_edit", "page_delete", "pa
  * Named `delete`, like `watch`'s: the head strips the server name from a tool's own name before it builds the approval key (`delete_mcp_workspace`). */
 export const WORKSPACE_CREDENTIAL = "WORKSPACE_API_KEY";
 export const WORKSPACE_WRITE_TOOLS = ["delete"];
+/** A tool of the workspace that asks for nothing unless the tenant says so: `workspace_run` acts on the calling voice's own folder, where the trash undoes what it deletes. A tenant that wants a card names `run` in the server's `writeTools`
+ * (or `approval.ask`), which renders the key `run_mcp_workspace`. */
+export const WORKSPACE_OPTIONAL_WRITE_TOOLS = ["run"];
 
 /** The credential name of the artifacts service's bearer, and the one tool that deletes an artifact (it needs the approval card). */
 export const ARTIFACTS_CREDENTIAL = "ARTIFACTS_API_KEY";
@@ -1115,6 +1118,23 @@ const SandboxSchema = z
     chrome: z.boolean().default(false).describe("Use the sandbox image that has headless Chrome. Ignored when `image` is set."),
   })
   .strict();
+
+// The caps of the sandbox runs of the workspace service (docs/servers/workspace.md, "Running code"). The default of each is what a person gets; the bound is the ceiling an administrator can raise it to, and
+// the docker guard of the sandbox enforces the value set here, never more. `memoryMb` is for one run, `totalMemoryMb` for every run at once on the box.
+const WorkspaceJobsSchema = z
+  .object({
+    cpus: z.number().min(0.5).max(4).default(2).describe("CPUs one run may use."),
+    memoryMb: z.number().int().min(256).max(8192).default(2048).describe("Memory one run may use, in MiB. It has no swap: a run past it is stopped."),
+    timeoutSeconds: z.number().int().min(10).max(1800).default(300).describe("The longest a run may last, in seconds. A run past it is stopped."),
+    outputMb: z.number().int().min(1).max(2048).default(500).describe("What a run may print, in MiB. A run past it loses the oldest lines."),
+    homeMb: z.number().int().min(100).max(51200).default(5120).describe("The size a person's home for one voice may reach, in MiB. Over it, the caches are cleared before the next run."),
+    concurrentPerPerson: z.number().int().min(1).max(8).default(2).describe("Runs one person may have going at once."),
+    totalMemoryMb: z.number().int().min(512).max(32768).default(4096).describe("Memory, in MiB, that every run on the box may use at once. A run that would pass it is refused."),
+  })
+  .strict()
+  .refine((jobs) => jobs.memoryMb <= jobs.totalMemoryMb, { path: ["memoryMb"], message: "memoryMb is for one run and cannot be more than totalMemoryMb, the memory of all of them" });
+
+const WorkspaceSchema = z.object({ jobs: WorkspaceJobsSchema.prefault({}) }).strict();
 
 // The refill units LibreChat accepts for `balance.refillIntervalUnit`, copied from the fork's
 // own enum (`packages/data-provider/src/balance.ts:1-8` on branch `product`) rather than
@@ -1933,6 +1953,8 @@ export const TenantSchema = z
     containerBrowser: ContainerBrowserSchema.optional(),
     // The image sandbox runs execute in (deploy/sandbox/Dockerfile). Unset, the release's own image, pinned by digest.
     sandbox: SandboxSchema.prefault({}),
+    // What the workspace service's sandbox runs may use (`features.workspace`).
+    workspace: WorkspaceSchema.prefault({}),
     // The credentials the coding agents run with. Optional; see `compose-profile.mjs`.
     containerHarness: ContainerHarnessSchema.optional(),
     // How the installation is reached (`ingress`). A tenant file with no `deploy:` block parses as `{}`.

@@ -83,6 +83,7 @@ graph TD
 | `dispatch` | a coding agent | `docker run` through `docker-guard-agents`; afterwards a Unix socket per run channel |
 | a coding agent | `dispatch`, the memory gate, the model relay | Unix sockets in `<root>/run/sockets/agents/`, forwarded to the agent's own loopback (`127.0.0.1:8319`, `8333`, `8335`) |
 | a coding agent | the internet | one egress proxy per run on an internal network; nothing else has a route out |
+| `workspace` | a sandbox run | one container per `workspace_run` call through `docker-guard-sandbox`, with no network; gone when the call ends |
 | `browser-broker` | a browser container | `docker run` through `docker-guard`; afterwards loopback HTTP to the container's front with its own bearer |
 | a browser container | the internet | an egress sidecar that lets it reach only the hosts the tenant lists |
 | the head and the services | the model | the provider `models.providers` declares; an `anthropic` provider's `baseURL` is rendered as `ANTHROPIC_REVERSE_PROXY` |
@@ -117,12 +118,13 @@ The boundary the Compose installation draws (`deploy/compose/compose.yml`; the t
 
 ### What holds the Docker socket
 
-Four services reach Docker, none with the daemon's own socket where a model's code or a request could reach it. Each connects to the socket of a guard (`src/install/docker-guard.mjs`, one container per mode) that forwards to the daemon only what that service makes. The guards are the only containers of the project that mount the daemon's socket, and each logs every change with the object it names and every refusal with its reason.
+Five services reach Docker, none with the daemon's own socket where a model's code or a request could reach it. Each connects to the socket of a guard (`src/install/docker-guard.mjs`, one container per mode) that forwards to the daemon only what that service makes. The guards are the only containers of the project that mount the daemon's socket, and each logs every change with the object it names and every refusal with its reason.
 
 | Service | Guard | What the guard allows |
 | --- | --- | --- |
 | `browser-broker` | `docker-guard` | the browser containers' own calls on objects it labelled: the browser image, no privilege, no host path, every capability dropped, a read-only root, an internal network, a port published only on loopback for one of the tenant's browsers; volumes listed only by this tenant's label |
 | `dispatch` | `docker-guard-agents` | a coding agent's container, in the shape below |
+| `workspace` | `docker-guard-sandbox` | one container per `workspace_run` call, of the one sandbox image, named `vera-sandbox-<tenant>--<12 hex>` and labelled `com.vera.sandbox=true`: uid 1000, no network, no capability, Docker's default seccomp, a read-only root, exactly two binds (one voice's folder and that voice's home, of one person, under the workspace directory), memory, CPU and log held to the tenant's `workspace.jobs`, and one of `python3 -c`, `node -e` or `bash -c` as the command |
 | `settings` | `docker-guard-settings` | the browser policy; the sign-in containers; the backup containers (below); the administration of this Compose project by label, from the images the install runs, with host paths only under the install's own directories; and one updater container (below). `docker run` of an arbitrary image, a build, a pull of an image the install does not run and the rest of the API are refused |
 | `self-monitor` | `docker-guard-monitor` | one call: the list of the project's containers with state and health |
 

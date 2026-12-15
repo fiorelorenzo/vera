@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_IMAGES, composeProfileLines, profilesFor, renderComposeProfile } from "./render-compose.mjs";
+import { DEFAULT_IMAGES, composeProfileLines, profilesFor, renderComposeProfile, sandboxImageOf } from "./render-compose.mjs";
 import { credentialFilesOf, serviceSpec, serviceValues } from "./service-spec.mjs";
 import { WHERE, composeTenant } from "./fixture.mjs";
 
@@ -106,6 +106,29 @@ test("compose.env gets the box's paths, the images (from install.env or the defa
   assert.ok(lines.includes("DOCKER_GID=998"));
   const bare = composeProfileLines(tenant, { home: "/h", tenantDir: "/t", clientsDir: "/c", env: {}, values: valuesOf(tenant) });
   assert.ok(!bare.lines.some((l) => l.startsWith("DOCKER_GID")));
+});
+
+test("the sandbox image of compose.env is the tenant's own, else the release's (the Chrome variant when asked), and only where the workspace runs", () => {
+  const SANDBOX = "ghcr.io/o/vera-sandbox@sha256:" + "a".repeat(64);
+  const CHROME = "ghcr.io/o/vera-sandbox-chrome@sha256:" + "b".repeat(64);
+  const state = mkdtempSync(join(tmpdir(), "render-sandbox-"));
+  try {
+    mkdirSync(join(state, "update"), { recursive: true });
+    writeFileSync(join(state, "update", "release.json"), JSON.stringify({ version: "1.4.0", images: { sandbox: SANDBOX, "sandbox-chrome": CHROME }, overlay: null, installedAt: "" }));
+    const tenant = composeTenant({ features: "full", browserEgress: ["example.com"] });
+    assert.equal(tenant.features.workspace, true);
+    const linesFor = (t, env = {}, outDir = state) => composeProfileLines(t, { home: "/h", tenantDir: "/t", clientsDir: "/c", env, values: valuesOf(t), outDir }).lines.filter((l) => l.startsWith("VERA_SANDBOX_IMAGE="));
+    assert.deepEqual(linesFor(tenant), [`VERA_SANDBOX_IMAGE=${SANDBOX}`], "the release record names it");
+    assert.deepEqual(linesFor({ ...tenant, sandbox: { chrome: true } }), [`VERA_SANDBOX_IMAGE=${CHROME}`]);
+    assert.deepEqual(linesFor({ ...tenant, sandbox: { chrome: true, image: "mine:1" } }), ["VERA_SANDBOX_IMAGE=mine:1"], "the administrator's own wins, Chrome or not");
+    assert.deepEqual(linesFor(tenant, { VERA_SANDBOX_IMAGE_REF: "ghcr.io/o/vera-sandbox@sha256:" + "c".repeat(64) }), ["VERA_SANDBOX_IMAGE=ghcr.io/o/vera-sandbox@sha256:" + "c".repeat(64)], "an update names the release it is putting in place before the record says so");
+    assert.deepEqual(linesFor(tenant, {}, join(state, "none")), [], "a release that names none leaves it out: the workspace then refuses a run and says why");
+    const off = composeTenant({ features: "minimal" });
+    assert.deepEqual(linesFor(off), []);
+    assert.equal(sandboxImageOf(tenant, { env: {}, outDir: undefined }), "");
+  } finally {
+    rmSync(state, { recursive: true, force: true });
+  }
 });
 
 test("rendering writes the Caddyfile for acme and internal, the token file 0600 for a tunnel, and creates the head's bind sources", () => {

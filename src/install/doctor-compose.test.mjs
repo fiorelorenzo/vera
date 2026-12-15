@@ -11,6 +11,7 @@ test("every service the features enable is expected, the guard with the broker, 
   const names = expectedServices(full, where);
   for (const name of ["dispatch", "docker-guard-agents", "escalation", "browser-broker", "docker-guard", "websearch", "proxy", "memory-gate", "hindsight"]) assert.ok(names.includes(name), name);
   assert.ok(!names.includes("tunnel"));
+  assert.ok(names.includes("workspace") && names.includes("docker-guard-sandbox"), "the workspace service and the guard its runs go through");
 });
 
 test("each expected service passes only as a running container that is not unhealthy", () => {

@@ -527,6 +527,20 @@ export function checkSandboxImage(tenant, record) {
   return { name, status: "skipped", reason: record ? `the installation's release names no ${kind} image` : "no release recorded for this installation" };
 }
 
+/**
+ * The head gives up on a tool call after the server's `timeout`: a run that may last `workspace.jobs.timeoutSeconds` needs the `workspace` server to wait that long and a little more, or the
+ * run is cut off in the chat while it goes on. A warning, since the tenant file loads either way.
+ * @param {{ features: { workspace: boolean }, workspace?: { jobs: { timeoutSeconds: number } }, servers: { name: string, timeout: number }[] }} tenant
+ */
+export function checkWorkspaceRunTimeout(tenant) {
+  const name = "workspace-run-timeout";
+  const server = tenant.features.workspace ? tenant.servers.find((s) => s.name === "workspace") : null;
+  if (!server) return { name, status: "skipped", reason: "the workspace is off" };
+  const needed = ((tenant.workspace?.jobs.timeoutSeconds ?? 300) + 30) * 1000;
+  if (server.timeout >= needed) return { name, status: "pass", reason: `the workspace server waits ${server.timeout / 1000}s for a run of at most ${needed / 1000 - 30}s` };
+  return { name, status: "warn", reason: `the workspace server's timeout is ${server.timeout / 1000}s, shorter than a run may last (workspace.jobs.timeoutSeconds ${needed / 1000 - 30}s): the chat gives up on a long run while it goes on; set the server's timeout to at least ${needed}` };
+}
+
 /** The release record of the installation the tenant file belongs to, or null when there is none to read (a box that is not an install, an unreadable state directory). */
 function installedRecord(tenantId) {
   try {
@@ -580,10 +594,11 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   const subscriptionProxy = tenant.features.subscriptionProxy ? [offline ? skip("subscription-proxy") : await checkSubscriptionProxy(tenant, { compose, clientsDir })] : [];
   const installServers = checkInstallServers(tenant);
   const sandboxImage = checkSandboxImage(tenant, installedRecord(tenant.id));
+  const workspaceRunTimeout = checkWorkspaceRunTimeout(tenant);
   // The paths a host firewall cuts, each asked from inside a container, the way an agent and Hindsight reach it.
   const paths = offline ? [{ name: "paths", status: "skipped", reason: "offline" }] : await checkSocketPaths(tenant, { where });
   const anyFail = [...features, ...servers, tunnel, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, openid, awsStaticKey, sandboxImage].some((c) => c.status === "fail");
-  const report = { features, servers, tunnel: { name: tenant.domain, ...tunnel }, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, awsStaticKey, retiredFields, sandboxImage };
+  const report = { features, servers, tunnel: { name: tenant.domain, ...tunnel }, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, awsStaticKey, retiredFields, sandboxImage, workspaceRunTimeout };
   if (json) {
     log(JSON.stringify(report, null, 2));
   } else {
@@ -602,6 +617,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
     for (const p of paths) log(`${p.name}: ${p.status}${p.reason ? ` (${p.reason})` : ""}`);
     log(`openid: ${openid.status}${openid.reason ? ` (${openid.reason})` : ""}`);
     log(`sandbox-image: ${sandboxImage.status}${sandboxImage.reason ? ` (${sandboxImage.reason})` : ""}`);
+    log(`workspace-run-timeout: ${workspaceRunTimeout.status}${workspaceRunTimeout.reason ? ` (${workspaceRunTimeout.reason})` : ""}`);
     log(`aws-static-key: ${awsStaticKey.status}${awsStaticKey.reason ? ` (${awsStaticKey.reason})` : ""}`);
     log(`retired-fields: ${retiredFields.status}${retiredFields.reason ? ` (${retiredFields.reason})` : ""}`);
   }

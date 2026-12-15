@@ -154,7 +154,7 @@ export function buildTenant(answers) {
   if (features.escalation) mount(header("escalation", PORTS.escalation, { auth: { kind: "none" } }));
   if (features.watch) { need("WATCH_API_KEY"); mount(header("watch", PORTS.watch, { healthcheck: { tool: "watch_list", args: {} }, writeTools: ["create", "delete"] })); }
   if (features.pages) { need("PAGES_API_KEY"); mount(header("pages", PORTS.pages, { auth: { kind: "header", header: "Authorization", ref: "PAGES_API_KEY", scheme: "Bearer" }, healthcheck: { tool: "page_list", args: {} }, writeTools: [...PAGES_WRITE_TOOLS] })); }
-  if (features.workspace) { need(WORKSPACE_CREDENTIAL); mount(header("workspace", PORTS.workspace, { auth: { kind: "header", header: "Authorization", ref: WORKSPACE_CREDENTIAL, scheme: "Bearer" }, healthcheck: { tool: "workspace_list", args: {} }, writeTools: [...WORKSPACE_WRITE_TOOLS] })); }
+  if (features.workspace) { need(WORKSPACE_CREDENTIAL); mount(header("workspace", PORTS.workspace, { timeout: 360000, auth: { kind: "header", header: "Authorization", ref: WORKSPACE_CREDENTIAL, scheme: "Bearer" }, healthcheck: { tool: "workspace_list", args: {} }, writeTools: [...WORKSPACE_WRITE_TOOLS] })); }
   if (features.artifacts) { need(ARTIFACTS_CREDENTIAL); mount(header("artifacts", PORTS.artifacts, { auth: { kind: "header", header: "Authorization", ref: ARTIFACTS_CREDENTIAL, scheme: "Bearer" }, healthcheck: { tool: "list_artifacts", args: {} }, writeTools: [...ARTIFACTS_WRITE_TOOLS] })); }
   if (features.memory) {
     need("HINDSIGHT_API_KEY");

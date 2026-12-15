@@ -54,12 +54,14 @@ export const SERVICES = {
     args: (v) => ["--port", String(v.ports.pages)],
     env: (v, home) => ({ PAGES_TOKEN_FILE: v.pagesTokenFile, VERA_STATE_DIR: `${home}/.local/state/vera/${v.tenant}/pages`, ...TMP(v, home) }),
   },
-  // A file area per person (docs/servers/workspace.md). The directory is the data directory's `workspace` folder, mounted at the path `VERA_WORKSPACE_DIR` names (compose.yml).
+  // A file area per person (docs/servers/workspace.md). The directory is the data directory's `workspace` folder, mounted at the path `VERA_WORKSPACE_DIR` names (compose.yml); a run of its `workspace_run` tool
+  // starts a container through `docker-guard-sandbox`.
   workspace: {
     image: "services",
     script: "src/services/workspace/server.mjs",
     args: (v) => ["--port", String(v.ports.workspace)],
     env: (v, home) => ({ WORKSPACE_DIR: v.workspaceDir, WORKSPACE_TOKEN_FILE: v.workspaceTokenFile, ...TMP(v, home) }),
+    docker: true,
   },
   artifacts: {
     image: "services",
@@ -262,6 +264,9 @@ export const TENANT_INPUTS = {
   "docker-guard": ["containerBrowser"],
   "docker-guard-settings": ["containerBrowser"],
   "docker-guard-agents": ["dispatch"],
+  // The caps a run is held to (`workspace.jobs`) and the image (`sandbox`) are read once, when the service and its guard start.
+  workspace: ["workspace", "sandbox"],
+  "docker-guard-sandbox": ["workspace", "sandbox"],
 };
 
 /** Every compose service that carries the inputs label: the product's services and the guards. */
