@@ -5,7 +5,13 @@
  * `anyOf`-widened `base64_content`.
  */
 import { HumanMessage } from '@langchain/core/messages';
-import { FakeChatModel, GraphEvents, StandardGraph, createToolSearch } from '@librechat/agents';
+import {
+  FakeChatModel,
+  GraphEvents,
+  Providers,
+  StandardGraph,
+  createToolSearch,
+} from '@librechat/agents';
 import type { ToolExecuteBatchRequest, ToolExecuteResult } from '@librechat/agents';
 import { createRun } from '~/agents/run';
 import { loadToolDefinitions } from '~/tools/definitions';
@@ -201,7 +207,7 @@ async function buildChild() {
       tools,
       toolOptions,
       deferredToolsEnabled: true,
-      provider: 'anthropic',
+      provider: Providers.ANTHROPIC,
       mcpServerNames: [SERVER],
       rawServerNames: [SERVER],
       accessibleServerNames: [SERVER],
@@ -223,7 +229,7 @@ async function buildChild() {
     toolDefinitions: intent.toolDefinitions,
     toolRegistry,
     toolOptions,
-    provider: 'anthropic',
+    provider: Providers.ANTHROPIC,
     hasDeferredTools: loaded.hasDeferredTools,
   });
   registry = deferral.toolRegistry as never;
@@ -332,15 +338,16 @@ class ScriptedModel extends FakeChatModel {
 }
 
 describe('a subagent run twice in one conversation', () => {
-  const proto = StandardGraph.prototype as unknown as Record<
-    string,
-    (...args: unknown[]) => unknown
-  >;
+  type PreparedTools = (
+    this: unknown,
+    context: { agentId: string },
+  ) => Array<{ name: string }> | undefined;
+  const proto = StandardGraph.prototype as unknown as { getPreparedToolsForBinding: PreparedTools };
   const original = proto.getPreparedToolsForBinding;
 
   beforeAll(() => {
     proto.getPreparedToolsForBinding = function (this: unknown, context: { agentId: string }) {
-      const tools = original.call(this, context) as Array<{ name: string }> | undefined;
+      const tools = original.call(this, context);
       bound.push({ agentId: context.agentId, names: (tools ?? []).map((tool) => tool.name) });
       return tools;
     };

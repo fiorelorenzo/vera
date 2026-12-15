@@ -77,7 +77,7 @@ export function createDiscoveryRestore(agentInputs: readonly AgentInputs[]): Dis
   };
 
   const instrumentConfig = (config: SubagentConfigEntry): void => {
-    if (config.kind === 'graph') {
+    if ('kind' in config && config.kind === 'graph') {
       config.agents.forEach(addChild);
       return;
     }
