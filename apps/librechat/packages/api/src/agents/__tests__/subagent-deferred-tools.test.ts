@@ -1,0 +1,424 @@
+/**
+ * A subagent run twice in one conversation finds deferred tools with `tool_search` and calls them each time. The run is the real
+ * `createRun` (lazy child, real MCP catalog widened by `fileRefs`, real definition passes) executed by the real SDK graph; only the
+ * chat models and the host's tool executor are scripted. The tools are the Drive server's own: `create_drive_file` takes the
+ * `anyOf`-widened `base64_content`.
+ */
+import { HumanMessage } from '@langchain/core/messages';
+import { FakeChatModel, GraphEvents, StandardGraph, createToolSearch } from '@librechat/agents';
+import type { ToolExecuteBatchRequest, ToolExecuteResult } from '@librechat/agents';
+import { createRun } from '~/agents/run';
+import { loadToolDefinitions } from '~/tools/definitions';
+import { formatMCPServerTools } from '~/mcp/tools';
+import { applyIntentLabels } from '~/agents/intent';
+import { applyBackgroundToolCalls } from '~/agents/background';
+import { applyDeferredToolLoading } from '~/agents/deferral';
+
+const DRIVE_TOOLS = [
+  {
+    name: 'list_drive_items',
+    description:
+      'Lists files/folders or shared drive containers, supporting shared drives.\nIf `drive_id` is specified, lists items within that shared drive. `folder_id` is then relative to that drive (or use drive_id as folder_id for root).\nIf `drive_id` is not specified, lists items from user\'s "My Drive" and accessible shared drives (if `include_items_from_all_drives` is True).\nSet `resource_type` to "shared_drives" to list shared drive containers instead of folder contents.',
+    inputSchema: {
+      additionalProperties: false,
+      properties: {
+        user_google_email: {
+          type: 'string',
+          description: "The user's Google email address. Required.",
+          default: 'fiorelorenzo.fl@gmail.com',
+        },
+        folder_id: {
+          default: 'root',
+          type: 'string',
+          description:
+            "The ID of the Google Drive folder. Defaults to 'root'. For a shared drive, this can be the shared drive's ID to list its root, or a folder ID within that shared drive.",
+        },
+        page_size: {
+          default: 100,
+          type: 'integer',
+          description: 'The maximum number of items to return. Defaults to 100.',
+        },
+        page_token: {
+          anyOf: [{ type: 'string' }, { type: 'null' }],
+          default: null,
+          description:
+            "Page token from a previous response's nextPageToken to retrieve the next page of results.",
+        },
+        drive_id: {
+          anyOf: [{ type: 'string' }, { type: 'null' }],
+          default: null,
+          description: 'ID of the shared drive. If provided, the listing is scoped to this drive.',
+        },
+        include_items_from_all_drives: {
+          default: true,
+          type: 'boolean',
+          description:
+            'Whether items from all accessible shared drives should be included if `drive_id` is not set. Defaults to True.',
+        },
+        corpora: {
+          anyOf: [{ type: 'string' }, { type: 'null' }],
+          default: null,
+          description:
+            "Corpus to query ('user', 'drive', 'allDrives'). If `drive_id` is set and `corpora` is None, 'drive' is used. If None and no `drive_id`, API defaults apply.",
+        },
+        file_type: {
+          anyOf: [{ type: 'string' }, { type: 'null' }],
+          default: null,
+          description:
+            "Restrict results to a specific file type. Accepts a friendly\n                       name ('folder', 'document'/'doc', 'spreadsheet'/'sheet',\n                       'presentation'/'slides', 'form', 'drawing', 'pdf', 'shortcut',\n                       'script', 'site', 'jam'/'jamboard') or any raw MIME type\n                       string (e.g. 'application/pdf'). Defaults to None (all types).",
+        },
+        detailed: {
+          default: true,
+          type: 'boolean',
+          description:
+            'Whether to include size, modified time, and link in results. Defaults to True.',
+        },
+        order_by: {
+          anyOf: [{ type: 'string' }, { type: 'null' }],
+          default: null,
+          description:
+            "Sort order. Comma-separated list of sort keys with optional 'desc' modifier.\n                      Valid keys: 'createdTime', 'folder', 'modifiedByMeTime', 'modifiedTime',\n                      'name', 'name_natural', 'quotaBytesUsed', 'recency', 'sharedWithMeTime',\n                      'starred', 'viewedByMeTime'. Example: 'modifiedTime desc' or 'folder,modifiedTime desc,name'.\n                      Defaults to None (Drive API default ordering).",
+        },
+        resource_type: {
+          default: 'items',
+          type: 'string',
+          description:
+            'What to list. Use "items" for folder contents or\n                 "shared_drives" for shared drive containers. Defaults to "items".',
+        },
+        query: {
+          anyOf: [{ type: 'string' }, { type: 'null' }],
+          default: null,
+          description:
+            'Shared drive query used only when resource_type="shared_drives",\n                   e.g. "name contains \'Engineering\'".',
+        },
+        include_organizers: {
+          default: false,
+          type: 'boolean',
+          description:
+            'When resource_type="shared_drives", include principals\n                       with the organizer role. This costs one extra permissions.list\n                       API call per shared drive returned. Defaults to False.',
+        },
+      },
+      required: [],
+      type: 'object',
+    },
+  },
+  {
+    name: 'create_drive_file',
+    description:
+      'Creates a new file in Google Drive, supporting creation within shared drives.\nAccepts direct text content, inline base64 bytes, or a fileUrl to fetch content from.\nThis stores the supplied bytes without converting them to Google Docs, Sheets, or\nSlides. Use the matching import_to_google_* tool for Google-native conversion.',
+    inputSchema: {
+      additionalProperties: false,
+      properties: {
+        user_google_email: {
+          type: 'string',
+          description: "The user's Google email address. Required.",
+          default: 'fiorelorenzo.fl@gmail.com',
+        },
+        file_name: { type: 'string', description: 'The name for the new file.' },
+        content: {
+          anyOf: [{ type: 'string' }, { type: 'null' }],
+          default: null,
+          description: 'If provided, the content to write to the file.',
+        },
+        folder_id: {
+          default: 'root',
+          type: 'string',
+          description:
+            "The ID of the parent folder. Defaults to 'root'. For shared drives, this must be a folder ID within the shared drive.",
+        },
+        mime_type: {
+          default: 'text/plain',
+          type: 'string',
+          description: "The MIME type of the file. Defaults to 'text/plain'.",
+        },
+        fileUrl: {
+          anyOf: [{ type: 'string' }, { type: 'null' }],
+          default: null,
+          description:
+            'If provided, fetches the file content from this URL. Supports file://, http://, and https:// protocols.',
+        },
+        base64_content: {
+          anyOf: [{ type: 'string' }, { type: 'null' }],
+          default: null,
+          description: 'Standard base64-encoded file bytes.',
+        },
+        content_mime_type: {
+          anyOf: [{ type: 'string' }, { type: 'null' }],
+          default: null,
+          description: 'MIME type for base64_content uploads.',
+        },
+        base64_sha256: {
+          anyOf: [{ type: 'string' }, { type: 'null' }],
+          default: null,
+          description:
+            'Expected SHA-256 of decoded base64_content. Recommended for binary payload integrity checks.',
+        },
+      },
+      required: ['file_name'],
+      type: 'object',
+    },
+  },
+];
+const SERVER = 'google-personal-drive';
+const LIST = `list_drive_items_mcp_${SERVER}`;
+const CREATE = `create_drive_file_mcp_${SERVER}`;
+const FILE_REFS = [
+  {
+    tool: 'create_drive_file',
+    argument: 'base64_content',
+    shape: 'base64' as const,
+    sha256: 'base64_sha256',
+    mimeType: 'content_mime_type',
+  },
+];
+
+type Call = { name: string; args: Record<string, unknown>; id: string; type: 'tool_call' };
+
+const base = {
+  provider: 'openAI',
+  endpoint: 'openAI',
+  model: 'gpt-4o-mini',
+  model_parameters: { model: 'gpt-4o-mini', apiKey: 'test-key' },
+  maxContextTokens: 100_000,
+  toolContextMap: {},
+  tools: [],
+};
+
+let bound: Array<{ agentId: string; names: string[] }> = [];
+let executed: Array<{ name: string; args: unknown }> = [];
+let childRuns = 0;
+let registry: Map<string, unknown> | undefined;
+
+/** The child as `initializeAgent` leaves it: the catalog's tools deferred, `intent` and `run_in_background` injected. */
+async function buildChild() {
+  const catalog = formatMCPServerTools(SERVER, DRIVE_TOOLS as never, FILE_REFS);
+  const tools = Object.keys(catalog);
+  const toolOptions = Object.fromEntries(tools.map((name) => [name, { defer_loading: true }]));
+  const loaded = await loadToolDefinitions(
+    {
+      userId: 'user-1',
+      agentId: 'agent_worker',
+      tools,
+      toolOptions,
+      deferredToolsEnabled: true,
+      provider: 'anthropic',
+      mcpServerNames: [SERVER],
+      rawServerNames: [SERVER],
+      accessibleServerNames: [SERVER],
+    },
+    { isBuiltInTool: () => false, getOrFetchMCPServerTools: async () => catalog } as never,
+  );
+  const toolRegistry = loaded.toolRegistry;
+  const background = applyBackgroundToolCalls({
+    toolDefinitions: loaded.toolDefinitions as never[],
+    toolRegistry,
+    toolOptions: { '*': { run_in_background: true } } as never,
+  });
+  const intent = applyIntentLabels({
+    toolDefinitions: background.toolDefinitions,
+    toolRegistry,
+    toolOptions: { '*': { describe_intent: true } } as never,
+  });
+  const deferral = applyDeferredToolLoading({
+    toolDefinitions: intent.toolDefinitions,
+    toolRegistry,
+    toolOptions,
+    provider: 'anthropic',
+    hasDeferredTools: loaded.hasDeferredTools,
+  });
+  registry = deferral.toolRegistry as never;
+  return {
+    ...base,
+    id: 'agent_worker',
+    name: 'Worker',
+    instructions: 'You are the worker.',
+    toolDefinitions: deferral.toolDefinitions,
+    toolRegistry: deferral.toolRegistry,
+    hasDeferredTools: deferral.hasDeferredTools,
+    backgroundToolNames: background.backgroundToolNames,
+    intentToolNames: intent.intentToolNames,
+  };
+}
+
+/** What the host does: `tool_search` over the agent's registry, a skill that injects its body, success for any other call. */
+const toolExecuteHandler = {
+  handle: async (_event: string, data: ToolExecuteBatchRequest) => {
+    const results: ToolExecuteResult[] = [];
+    for (const call of data.toolCalls) {
+      if (call.name === 'tool_search') {
+        const search = createToolSearch({ mode: 'local', toolRegistry: registry as never });
+        const out = (await search.invoke({ ...call, type: 'tool_call' })) as unknown as {
+          content: string;
+          artifact: unknown;
+        };
+        results.push({
+          toolCallId: call.id,
+          status: 'success',
+          content: out.content,
+          artifact: out.artifact,
+        });
+      } else if (call.name === 'skill') {
+        results.push({
+          toolCallId: call.id,
+          status: 'success',
+          content: 'Skill loaded.',
+          injectedMessages: [{ role: 'user', content: 'SKILL BODY', isMeta: true }],
+        });
+      } else {
+        executed.push({ name: call.name, args: call.args });
+        results.push({ toolCallId: call.id, status: 'success', content: `ok:${call.name}` });
+      }
+    }
+    data.resolve(results);
+  },
+};
+
+const call = (name: string, args: Record<string, unknown>, id: string): Call => ({
+  name,
+  args,
+  id,
+  type: 'tool_call',
+});
+
+class ScriptedModel extends FakeChatModel {
+  constructor(
+    private role: 'parent' | 'child',
+    private skillInBatch: boolean,
+  ) {
+    super({ responses: [''] });
+  }
+
+  async *_streamResponseChunks(messages: never[], options: never, runManager: never) {
+    const results = (messages as Array<{ _getType: () => string }>).filter(
+      (m) => m._getType() === 'tool',
+    ).length;
+    let toolCalls: Call[] = [];
+    if (this.role === 'parent') {
+      if (results < 2) {
+        toolCalls = [
+          call(
+            'subagent',
+            { description: `task ${results}`, subagent_type: 'agent_worker' },
+            `p${results}`,
+          ),
+        ];
+      }
+    } else {
+      const first = this.skillInBatch ? 2 : 1;
+      if (results === 0) {
+        childRuns += 1;
+        toolCalls = [call('tool_search', { query: 'drive' }, `search_${childRuns}`)];
+        if (this.skillInBatch) {
+          toolCalls.unshift(call('skill', { skillName: 'filing' }, `skill_${childRuns}`));
+        }
+      } else if (results === first) {
+        toolCalls = [call(LIST, { folder_id: 'f1' }, `list_${childRuns}`)];
+      } else if (results === first + 1) {
+        toolCalls = [
+          call(
+            CREATE,
+            { file_name: 'a.pdf', base64_content: { workspace_path: 'inbox/a.pdf' } },
+            `create_${childRuns}`,
+          ),
+        ];
+      }
+    }
+    const inner = new FakeChatModel({
+      responses: [toolCalls.length > 0 ? '' : 'Done.'],
+      toolCalls,
+    });
+    yield* inner._streamResponseChunks(messages, options, runManager);
+  }
+}
+
+describe('a subagent run twice in one conversation', () => {
+  const proto = StandardGraph.prototype as unknown as Record<
+    string,
+    (...args: unknown[]) => unknown
+  >;
+  const original = proto.getPreparedToolsForBinding;
+
+  beforeAll(() => {
+    proto.getPreparedToolsForBinding = function (this: unknown, context: { agentId: string }) {
+      const tools = original.call(this, context) as Array<{ name: string }> | undefined;
+      bound.push({ agentId: context.agentId, names: (tools ?? []).map((tool) => tool.name) });
+      return tools;
+    };
+  });
+  afterAll(() => {
+    proto.getPreparedToolsForBinding = original;
+  });
+
+  async function runTwice(skillInBatch: boolean) {
+    bound = [];
+    executed = [];
+    childRuns = 0;
+    const parent = {
+      ...base,
+      id: 'agent_parent',
+      name: 'Parent',
+      instructions: 'You are the parent.',
+      subagents: { enabled: true, allowSelf: false, agent_ids: ['agent_worker'] },
+      lazySubagentConfigs: [
+        {
+          ...base,
+          id: 'agent_worker',
+          name: 'Worker',
+          description: 'Files invoices.',
+          configId: 'agent_worker:1',
+          resolve: buildChild,
+        },
+      ],
+    };
+    const run = await createRun({
+      agents: [parent],
+      conversationId: 'c1',
+      runId: 'run-1',
+      messages: [],
+      signal: new AbortController().signal,
+      user: { id: 'user-1' },
+      requestBody: { conversationId: 'c1' },
+      tokenCounter: (text: string) => String(text ?? '').length,
+      indexTokenCountMap: {},
+      customHandlers: { [GraphEvents.ON_TOOL_EXECUTE]: toolExecuteHandler },
+    } as never);
+    run.Graph!.overrideModel = new ScriptedModel('parent', skillInBatch);
+    run.Graph!.setSubagentModelOverride(new ScriptedModel('child', skillInBatch));
+    await run.processStream({ messages: [new HumanMessage('file the invoices')] }, {
+      runName: 'AgentRun',
+      configurable: { thread_id: 'c1', user_id: 'user-1' },
+      streamMode: 'values',
+      version: 'v2',
+    } as never);
+  }
+
+  const workerSteps = () => bound.filter((step) => step.agentId === 'agent_worker');
+
+  test('binds what a search found each run, even when a skill ran in the same step', async () => {
+    await runTwice(true);
+    expect(childRuns).toBe(2);
+    expect(executed.map((c) => c.name)).toEqual([LIST, CREATE, LIST, CREATE]);
+    expect(executed[1].args).toEqual({
+      file_name: 'a.pdf',
+      base64_content: { workspace_path: 'inbox/a.pdf' },
+    });
+    const steps = workerSteps();
+    /** Per run: the step that searched sees only `tool_search`, the three after it see the Drive tools. */
+    expect(steps).toHaveLength(8);
+    for (const run of [steps.slice(0, 4), steps.slice(4)]) {
+      expect(run[0].names).toEqual(['tool_search']);
+      for (const step of run.slice(1)) {
+        expect(step.names).toEqual(expect.arrayContaining([LIST, CREATE, 'tool_search']));
+      }
+    }
+  });
+
+  test('leaves a search without an injected message to the SDK', async () => {
+    await runTwice(false);
+    expect(executed.map((c) => c.name)).toEqual([LIST, CREATE, LIST, CREATE]);
+    for (const run of [workerSteps().slice(0, 4), workerSteps().slice(4)]) {
+      expect(run[0].names).toEqual(['tool_search']);
+      expect(run[1].names).toEqual(expect.arrayContaining([LIST, CREATE]));
+    }
+  });
+});
