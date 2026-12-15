@@ -326,9 +326,9 @@ test("the secrets broker is the one service besides settings that opens the vaul
     ].sort(),
   );
   assert.equal(compose.services["secrets-broker"].environment.VERA_VAULT_KEY_FILE, "/run/vera/vault/vault.key");
-  // The vault's own key is the broker's and settings' alone; the broker's service key is mounted read-only into the service that asks it (dispatch) and nowhere else.
+  // The vault's own key is the broker's and settings' alone; the broker's service key is mounted read-only into the services that ask it (dispatch for a run, the sandbox egress for a person's sandbox) and nowhere else.
   const has = (name, needle) => compose.services[name].volumes.map(String).some((v) => v.includes(needle));
-  assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "broker.key")).sort(), ["dispatch", "secrets-broker"]);
+  assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "broker.key")).sort(), ["dispatch", "sandbox-egress", "secrets-broker"]);
   assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "vault")).sort(), ["secrets-broker"]);
 });
 
@@ -345,6 +345,23 @@ test("only the services that push to a phone get the push key, and only the ones
   assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "browser-gate.key")).sort(), ["browser-broker", "browser-live", "dispatch", "escalation"]);
   assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "/run/vera/artifacts")).sort(), ["artifacts", "escalation"]);
   assert.ok(compose.services.escalation.volumes.map(String).some((v) => v.endsWith("/run/vera/artifacts:ro")), "escalation only reads them");
+});
+
+test("the sandbox egress service and the workspace service share one directory of sockets, and the guard names the same path: nothing is published and no run is given more than its own person's directory", () => {
+  const compose = loadCompose();
+  const sockets = "${VERA_SANDBOX_SOCKETS:-/nonexistent}";
+  for (const name of ["workspace", "sandbox-egress", "docker-guard-sandbox"]) assert.equal(compose.services[name].environment.VERA_SANDBOX_SOCKETS, sockets, `${name} names the directory of the sandbox sockets`);
+  const mounts = (name) => compose.services[name].volumes.map(String).filter((v) => v.includes("VERA_SANDBOX_SOCKETS"));
+  assert.deepEqual(mounts("sandbox-egress"), [`${sockets}:${sockets}`], "the egress service listens in it");
+  assert.deepEqual(mounts("workspace"), [`${sockets}:${sockets}:ro`], "the workspace service only connects to its control socket");
+  assert.deepEqual(mounts("docker-guard-sandbox"), [], "the guard names the directory and never mounts it");
+  assert.deepEqual(mounts("settings"), [`${sockets}:${sockets}:ro`], "`veractl up` in the Settings service finds it made");
+  assert.ok(compose.services["docker-guard-settings"].environment.DOCKER_GUARD_BIND_ROOTS.includes(sockets));
+  // No other service sees the directory: not a coding agent's, not a browser's.
+  assert.deepEqual(Object.entries(compose.services).filter(([, service]) => JSON.stringify(service.volumes ?? []).includes("VERA_SANDBOX_SOCKETS")).map(([name]) => name).sort(), ["sandbox-egress", "settings", "workspace"]);
+  assert.equal(compose.services["sandbox-egress"].ports, undefined, "it listens on no port at all");
+  assert.equal(compose.services.workspace.depends_on["docker-guard-sandbox"].condition, "service_started");
+  assert.ok(compose.services["sandbox-egress"].healthcheck.test.includes(`${sockets}/control.sock`), "the container is healthy when its control socket answers");
 });
 
 test("every service has a process limit, and the worker image's is the larger", () => {

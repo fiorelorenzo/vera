@@ -106,16 +106,23 @@ export function isAllowed(rules, host, port) {
 /**
  * `mode` is `allowlist` (the default: only the hosts of `rules`) or `public` (any host, by the address it resolves to alone). `resolve` and `isPublic` are
  * seams for a test that has no public address to connect to; `isPublic` defaults to the public ranges minus this container's own networks.
+ * `refuse`, when given, is asked first, for each request and each CONNECT, with the host (an address literal included) and the port: a string is the reason it is refused, `null` lets the
+ * request go on to the checks above (a caller's own names that are never public, a rate limit). `logAllow` writes a line for each connection let through, which an allowlist sidecar has no use for
+ * and a per-person service does.
  *
- * @param {{ rules?: ReturnType<typeof parseAllowlist>, mode?: "allowlist" | "public", resolve?: (host: string) => Promise<string[]>, isPublic?: (address: string) => boolean, log?: (l: string) => void, connectTimeoutMs?: number, idleMs?: number }} opts
+ * @param {{ rules?: ReturnType<typeof parseAllowlist>, mode?: "allowlist" | "public", resolve?: (host: string) => Promise<string[]>, isPublic?: (address: string) => boolean, refuse?: (host: string, port: number) => string | null | Promise<string | null>, logAllow?: boolean, log?: (l: string) => void, connectTimeoutMs?: number, idleMs?: number }} opts
  */
-export function createEgressProxy({ rules = [], mode = "allowlist", resolve = async (h) => (await lookup(h, { all: true })).map((a) => a.address), isPublic = publicOutsideOf(ownNetworks()), log = () => {}, connectTimeoutMs = 15_000, idleMs = 300_000, allowPeer = null }) {
+export function createEgressProxy({ rules = [], mode = "allowlist", resolve = async (h) => (await lookup(h, { all: true })).map((a) => a.address), isPublic = publicOutsideOf(ownNetworks()), refuse = null, logAllow = false, log = () => {}, connectTimeoutMs = 15_000, idleMs = 300_000, allowPeer = null }) {
   if (mode !== "allowlist" && mode !== "public") throw new Error(`egress: mode "${mode}" is neither allowlist nor public`);
   /** @returns {Promise<{ ok: true, address: string } | { ok: false, reason: string }>} */
   async function admit(rawHost, port) {
     if (!Number.isInteger(port) || port < 1 || port > 65535) return { ok: false, reason: "bad port" };
     // `[::1]` is how a URL and a CONNECT line spell an IPv6 literal.
     const host = /^\[.*\]$/.test(rawHost) ? rawHost.slice(1, -1) : rawHost;
+    if (refuse) {
+      const reason = await refuse(host, port);
+      if (reason) return { ok: false, reason };
+    }
     if (mode === "allowlist") {
       if (isIP(host)) return { ok: false, reason: "an address literal is never on the allowlist" };
       if (!isAllowed(rules, host, port)) return { ok: false, reason: "host not on this voice's allowlist" };
@@ -131,7 +138,9 @@ export function createEgressProxy({ rules = [], mode = "allowlist", resolve = as
     if (addresses.length === 0 || !addresses.every(isPublic)) return { ok: false, reason: "name resolves to a non-public address" };
     // Resolved once, checked, and connected to as the very address checked: nothing resolves again between the verdict and the socket. An IPv4 answer first,
     // since the bridge this container reaches out through has no IPv6 route on a default daemon.
-    return { ok: true, address: addresses.find((a) => isIP(a) === 4) ?? addresses[0] };
+    const address = addresses.find((a) => isIP(a) === 4) ?? addresses[0];
+    if (logAllow) log(`allow host=${host} port=${port}`);
+    return { ok: true, address };
   }
 
   const deny = (host, port, reason) => log(`deny host=${host} port=${port} reason=${reason}`);

@@ -83,7 +83,10 @@ graph TD
 | `dispatch` | a coding agent | `docker run` through `docker-guard-agents`; afterwards a Unix socket per run channel |
 | a coding agent | `dispatch`, the memory gate, the model relay | Unix sockets in `<root>/run/sockets/agents/`, forwarded to the agent's own loopback (`127.0.0.1:8319`, `8333`, `8335`) |
 | a coding agent | the internet | one egress proxy per run on an internal network; nothing else has a route out |
-| `workspace` | a sandbox run | one container per `workspace_run` call through `docker-guard-sandbox`, with no network; gone when the call ends |
+| `workspace` | a sandbox run | one container per `workspace_run` call through `docker-guard-sandbox`, with no network interface; gone when the call ends |
+| `workspace` | `sandbox-egress` | `POST /ensure` on `control.sock` in `<root>/run/sockets/sandbox/`, before a run starts: the person's socket is made and their keys are read |
+| a sandbox run | the internet | the person's own socket, bound read-only into the run: one proxy per person on `<root>/run/sockets/sandbox/u-<id>/egress.sock`, public addresses only, no DNS from the run |
+| `sandbox-egress` | `secrets-broker` | a lease, as the person's sandbox, for each key that person's sandbox is granted with `inject`, one per key and host, judged again at each request |
 | `browser-broker` | a browser container | `docker run` through `docker-guard`; afterwards loopback HTTP to the container's front with its own bearer |
 | a browser container | the internet | an egress sidecar that lets it reach only the hosts the tenant lists |
 | the head and the services | the model | the provider `models.providers` declares; an `anthropic` provider's `baseURL` is rendered as `ANTHROPIC_REVERSE_PROXY` |
@@ -124,7 +127,7 @@ Five services reach Docker, none with the daemon's own socket where a model's co
 | --- | --- | --- |
 | `browser-broker` | `docker-guard` | the browser containers' own calls on objects it labelled: the browser image, no privilege, no host path, every capability dropped, a read-only root, an internal network, a port published only on loopback for one of the tenant's browsers; volumes listed only by this tenant's label |
 | `dispatch` | `docker-guard-agents` | a coding agent's container, in the shape below |
-| `workspace` | `docker-guard-sandbox` | one container per `workspace_run` call, of the one sandbox image, named `vera-sandbox-<tenant>--<12 hex>` and labelled `com.vera.sandbox=true`: uid 1000, no network, no capability, Docker's default seccomp, a read-only root, exactly two binds (one voice's folder and that voice's home, of one person, under the workspace directory), memory, CPU and log held to the tenant's `workspace.jobs`, and one of `python3 -c`, `node -e` or `bash -c` as the command |
+| `workspace` | `docker-guard-sandbox` | one container per `workspace_run` call, of the one sandbox image, named `vera-sandbox-<tenant>--<12 hex>` and labelled `com.vera.sandbox=true`: uid 1000, no network interface, no capability, Docker's default seccomp, a read-only root, two binds (one voice's folder and that voice's home, of one person, under the workspace directory) and, where the egress service runs, a third: that same person's socket directory, read-only, under `VERA_SANDBOX_SOCKETS`; memory, CPU and log held to the tenant's `workspace.jobs`, and one of `python3 -c`, `node -e` or `bash -c` as the command |
 | `settings` | `docker-guard-settings` | the browser policy; the sign-in containers; the backup containers (below); the administration of this Compose project by label, from the images the install runs, with host paths only under the install's own directories; and one updater container (below). `docker run` of an arbitrary image, a build, a pull of an image the install does not run and the rest of the API are refused |
 | `self-monitor` | `docker-guard-monitor` | one call: the list of the project's containers with state and health |
 

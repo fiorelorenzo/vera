@@ -575,3 +575,19 @@ test("a real render makes what the secrets broker is mounted with, once and neve
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a workspace with no Settings service still has a broker key to mount into the sandbox egress service, and no vault: the egress service asks a broker that is not there and adds no key", () => {
+  const dir = mkdtempSync(join(tmpdir(), "render-egress-key-"));
+  try {
+    const tenant = composeTenant({ features: "standard", ingress: { kind: "none" } }, withoutMemory);
+    tenant.features.workspace = true;
+    tenant.features.settings = false;
+    const home = join(dir, "home");
+    const where = { outDir: join(dir, "state"), home, svcHome: join(dir, "services-home"), data: join(dir, "data"), pushState: join(dir, "push"), clientsDir: join(dir, "creds"), env: { VERA_CONFIG_HOME: join(home, ".config", "vera") } };
+    renderComposeProfile(tenant, where);
+    assert.match(readFileSync(join(where.outDir, "broker.key"), "utf8"), /^[0-9a-f]{64}\n$/, "a file for compose to mount, not a directory it would make as root");
+    assert.ok(!existsSync(join(home, ".config", "vera", "vault.key")), "no vault is made for a service that opens none");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

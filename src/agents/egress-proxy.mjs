@@ -13,7 +13,8 @@
 //             a blind CONNECT tunnel, or a plain-http request, to a PUBLIC address (the browser sidecar's rules, `deploy/browser-container/egress-proxy.mjs`): the name is resolved here, every answer must be
 //             public and outside this container's own networks, and the proxy connects to the address it checked. Nothing is added; nothing is read.
 //
-// A client proves it is this run's with the token it was given in its proxy address (`Proxy-Authorization: Basic`), since other runs' containers share the internal network. `GET /ca.pem` needs no token: it is
+// A client proves it is this run's with the token it was given in its proxy address (`Proxy-Authorization: Basic`), since other runs' containers share the internal network. With `token: null` the proxy asks
+// for none: the sandbox egress service (`src/services/sandbox-egress`) gives each person a socket of their own and the socket is what proves who is asking. `GET /ca.pem` needs no token: it is
 // a public certificate. The key's value is in this process's memory for the length of one request and in no variable, file or log; a log line names the host and the key, never what it holds.
 import { createServer as createHttpServer } from "node:http";
 import { request as httpsRequest } from "node:https";
@@ -30,25 +31,29 @@ export const proxyAuthorization = (token) => `Basic ${Buffer.from(`run:${token}`
 
 /**
  * @param {{
- *   token: string,
+ *   token: string | null,
  *   bindings: { secret: string, host: string, port: number, header: string, prefix: string }[],
  *   keeper: Pick<ReturnType<typeof import("./egress-leases.mjs").createKeeper>, "ensure" | "value">,
  *   ca: { certPem: string, context: (host: string) => import("node:tls").SecureContext } | null,
  *   resolve?: (host: string) => Promise<string[]>,
  *   isPublic?: (address: string) => boolean,
+ *   refuse?: (host: string, port: number) => string | null | Promise<string | null>,
+ *   logAllow?: boolean,
  *   upstreamTls?: { ca?: string | string[], rejectUnauthorized?: boolean },
  *   log?: (line: string) => void,
  *   connectTimeoutMs?: number,
  *   idleMs?: number,
- * }} options `resolve`, `isPublic` and `upstreamTls` are the seams of a test that has no public address and no public certificate; the sidecar passes none.
+ * }} options `resolve`, `isPublic` and `upstreamTls` are the seams of a test that has no public address and no public certificate; the sidecar passes none. `refuse` and `logAllow` are the proxy's
+ * own (`createEgressProxy`): they are asked and written for what a terminated host asks as well as for what is only tunnelled.
  */
-export function createInjectingProxy({ token, bindings, keeper, ca, resolve, isPublic, upstreamTls = {}, log = () => {}, connectTimeoutMs = 15_000, idleMs = 300_000 }) {
-  const wanted = Buffer.from(proxyAuthorization(token));
+export function createInjectingProxy({ token, bindings, keeper, ca, resolve, isPublic, refuse: refuseHost, logAllow, upstreamTls = {}, log = () => {}, connectTimeoutMs = 15_000, idleMs = 300_000 }) {
+  const wanted = token === null ? null : Buffer.from(proxyAuthorization(token));
   const authorized = (header) => {
+    if (wanted === null) return true;
     const given = Buffer.from(String(header ?? ""));
     return given.length === wanted.length && timingSafeEqual(given, wanted);
   };
-  const base = createEgressProxy({ mode: "public", log, connectTimeoutMs, idleMs, ...(resolve ? { resolve } : {}), ...(isPublic ? { isPublic } : {}) });
+  const base = createEgressProxy({ mode: "public", log, connectTimeoutMs, idleMs, ...(resolve ? { resolve } : {}), ...(isPublic ? { isPublic } : {}), ...(refuseHost ? { refuse: refuseHost } : {}), ...(logAllow ? { logAllow } : {}) });
   const { server, admit } = base;
   const bindingsOf = (host, port) => bindings.filter((b) => b.host === host.toLowerCase().replace(/\.$/, "") && b.port === port);
   const hostKey = (rawHost) => (/^\[.*\]$/.test(rawHost) ? rawHost.slice(1, -1) : rawHost);

@@ -2,8 +2,10 @@
 // guard (`src/install/docker-guard.mjs`, `DOCKER_GUARD_MODE=sandbox`) judges the same shape, so what the service asks for and what the guard allows cannot drift.
 //
 // A run is one container of the sandbox image, as uid 1000 (the service's own, so the files it writes are the person's to move and trash), with no capability, no privilege
-// gain, Docker's own seccomp profile, a read-only root, no network at all, and exactly two directories: the calling voice's folder read-write at `/work` and the person's
-// home for that voice at `/home/sandbox`. The code is the command's own argument (`python3 -c`, `node -e`, `bash -c`), so nothing is staged on the host.
+// gain, Docker's own seccomp profile, a read-only root, no network interface at all (`NetworkMode: none`), and two directories: the calling voice's folder read-write at `/work` and the person's
+// home for that voice at `/home/sandbox`. Where the installation runs the sandbox egress service (`src/services/sandbox-egress`) a third one is bound, read-only: the directory that holds the
+// person's own egress socket, at `SANDBOX_EGRESS_DIR`. The image's entry (`deploy/sandbox/sandbox-entry`) then listens on 127.0.0.1 inside the container and pipes it to that socket, which is
+// the only way out. The code is the command's own argument (`python3 -c`, `node -e`, `bash -c`), so nothing is staged on the host.
 
 export const SANDBOX_LABEL = "com.vera.sandbox";
 export const SANDBOX_PREFIX = (tenantId) => `vera-sandbox-${tenantId}--`;
@@ -13,6 +15,11 @@ export const SANDBOX_PERSON = "[A-Za-z0-9][A-Za-z0-9_-]{0,63}";
 export const SANDBOX_VOICE = "[A-Za-z0-9][A-Za-z0-9._-]{0,63}";
 export const SANDBOX_WORK = "/work";
 export const SANDBOX_HOME = "/home/sandbox";
+/** Where the directory of the person's egress socket is bound inside a run, and the socket's name in it (`<sockets>/u-<id>/egress.sock` on the host). */
+export const SANDBOX_EGRESS_DIR = "/run/vera/egress";
+export const SANDBOX_EGRESS_SOCKET = "egress.sock";
+/** The directory, in the egress sockets' root, that holds one person's socket. It is the only thing of the root a run is given. */
+export const sandboxEgressDirName = (userId) => `u-${userId}`;
 /** The interpreters a run may use and the flag that hands them the code. The image's entry (`sandbox-entry`) points the package caches at the home and then runs this. */
 export const SANDBOX_RUNTIMES = Object.freeze({ python: ["python3", "-c"], node: ["node", "-e"], shell: ["bash", "-c"] });
 /** The longest code a call may carry: Linux refuses one argument over 128 KiB. */
@@ -35,10 +42,13 @@ export const SANDBOX_ENV = Object.freeze([
   "LANG=C.UTF-8",
 ]);
 
-/** The two bind sources of a run, as the daemon sees them: `hostRoot` is the workspace directory on the host. */
-export function sandboxBinds(hostRoot, userId, voice) {
+/**
+ * The bind sources of a run, as the daemon sees them: `hostRoot` is the workspace directory on the host. With `egressRoot` (the directory of the egress sockets on the host) the person's
+ * own socket directory comes third, read-only.
+ */
+export function sandboxBinds(hostRoot, userId, voice, egressRoot = null) {
   const person = `${hostRoot}/people/u-${userId}`;
-  return [`${person}/files/${voice}:${SANDBOX_WORK}`, `${person}/home/${voice}:${SANDBOX_HOME}`];
+  return [`${person}/files/${voice}:${SANDBOX_WORK}`, `${person}/home/${voice}:${SANDBOX_HOME}`, ...(egressRoot ? [`${egressRoot}/${sandboxEgressDirName(userId)}:${SANDBOX_EGRESS_DIR}:ro`] : [])];
 }
 
 /** The caps of a tenant's `workspace.jobs` as the daemon takes them. */

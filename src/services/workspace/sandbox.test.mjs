@@ -430,3 +430,50 @@ test("a file that cannot be read for its backup refuses the run, never leaving i
   chmodSync(join(s.files(), "locked.txt"), 0o600);
   assert.equal((await s.workspace.read(CHAT, { path: "locked.txt" })).ok, true, "and the voice is not left locked");
 });
+
+// --- the way out: the person's socket, bound when the egress service has made it ----------------------------------------------------------------------------------------------
+
+const SOCKETS = "/srv/host/sockets/sandbox";
+const PEOPLE = { userId: "uA", voice: "chat", email: "a@example.com" };
+
+test("a run is given its person's egress socket directory, read-only, once the egress service has made the socket, and the guard allows exactly that", async (t) => {
+  const asked = [];
+  const control = { ensure: async (who) => (asked.push(who), { ok: true }) };
+  const s = setup(t, { egress: { root: SOCKETS, control } });
+  const r = await s.sandbox.run(PEOPLE, { runtime: "shell", code: "curl https://example.com" });
+  assert.equal(r.ok, true);
+  assert.equal(r.network, undefined, "nothing to say when it went as planned");
+  assert.deepEqual(asked, [{ userId: "uA", email: "a@example.com" }], "the person, from the signed identity, and nothing else");
+  const [, name, body] = s.docker.calls.find(([c]) => c === "create");
+  assert.deepEqual(body.HostConfig.Binds, [`${HOST}/people/u-uA/files/chat:/work`, `${HOST}/people/u-uA/home/chat:/home/sandbox`, `${SOCKETS}/u-uA:/run/vera/egress:ro`]);
+  assert.equal(body.HostConfig.NetworkMode, "none", "the container has no interface: the socket is the way out");
+  assert.deepEqual(body.Env.filter((e) => /proxy/i.test(e)), [], "the image's entry sets the proxy, not the service");
+  const policy = sandboxPolicyFromTenant({ id: "t", workspace: { jobs: JOBS } }, { image: IMAGE, workspaceRoot: HOST, egressRoot: SOCKETS });
+  assert.equal(checkSandboxCreate(policy, name, body), null);
+  // A guard that was given no egress root does not allow it: the two sides are set from the same variable, and a mismatch is a refusal, not a silent network.
+  const bare = sandboxPolicyFromTenant({ id: "t", workspace: { jobs: JOBS } }, { image: IMAGE, workspaceRoot: HOST });
+  assert.match(checkSandboxCreate(bare, name, body), /exactly two/);
+});
+
+test("when the egress service cannot make the socket the run goes without a network and the answer says why; the person is never someone else's", async (t) => {
+  const s = setup(t, { egress: { root: SOCKETS, control: { ensure: async () => ({ ok: false, error: "the egress service is not running" }) } } });
+  const r = await s.sandbox.run(PEOPLE, { runtime: "python", code: "print(1)" });
+  assert.equal(r.ok, true);
+  assert.equal(r.network, "none for this run: the egress service is not running");
+  const [, , body] = s.docker.calls.find(([c]) => c === "create");
+  assert.equal(body.HostConfig.Binds.length, 2);
+  // Another person's run asks for that person's own socket.
+  const asked = [];
+  const t2 = setup(t, { egress: { root: SOCKETS, control: { ensure: async (who) => (asked.push(who.userId), { ok: true }) } } });
+  await t2.sandbox.run({ userId: "uB", voice: "chat", email: "b@example.com" }, { runtime: "python", code: "x" });
+  const [, , second] = t2.docker.calls.find(([c]) => c === "create");
+  assert.equal(second.HostConfig.Binds[2], `${SOCKETS}/u-uB:/run/vera/egress:ro`);
+  assert.deepEqual(asked, ["uB"]);
+});
+
+test("an installation with no egress service runs as before: two binds, no question asked, nothing to report", async (t) => {
+  const s = setup(t);
+  const r = await s.sandbox.run(PEOPLE, { runtime: "python", code: "x" });
+  assert.equal(r.network, undefined);
+  assert.equal(s.docker.calls.find(([c]) => c === "create")[2].HostConfig.Binds.length, 2);
+});

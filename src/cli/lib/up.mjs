@@ -60,7 +60,7 @@ export async function runUp({ repoRoot, tenant: tenantId, compose: composeArg, d
 
   if (dryRun) {
     log(`[dry-run] render all --tenant ${tenantId} --out ${outDir}`);
-    log("[dry-run] make <root>/run/sockets/agents and <root>/run/sockets/memory (the directories the services listen in and the containers are given)");
+    log("[dry-run] make <root>/run/sockets/agents, memory and sandbox (the directories the services listen in and the containers are given)");
     log(`[dry-run] docker ${composeArgs.join(" ")}`);
     log(`[dry-run] wait for every container up -d started to be ready (up to ${SERVICES_TIMEOUT_MS / 1000}s)`);
     log(`[dry-run] wait for ${HEALTH_URL} to answer 200 (poll up to ${HEALTH_TIMEOUT_MS / 1000}s)`);

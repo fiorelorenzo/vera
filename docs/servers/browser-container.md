@@ -147,6 +147,8 @@ Nothing else changes: the browser is still on the internal network, and the side
   hex spelling of `127.0.0.1` (the resolver turns it into the address, which is then refused) are a 403 that says `non-public address`.
 - Any port. The allowlist's 80-and-443 rule is for a list; a browser that goes anywhere meets sites on other ports, and Chrome refuses its own set of unsafe ones.
 
+The same proxy in the same mode is what a sandbox run reaches the internet through (`src/services/sandbox-egress`, `docs/servers/workspace.md`, "Network"): there it listens on a Unix socket for each person instead of on a network, refuses the installation's own names too (`refuse`), writes a line for each connection it lets through (`logAllow`) and can add a leased key to a request.
+
 What `public` costs, plainly: the browser can send whatever it holds (a page it is signed in to, a file it was given) to any public host, so a page that talks the model into it is an
 exfiltration path that a list would have narrowed. Use it where the browser is the person's own and was never narrower (a person's own signed-in profile), and
 keep a list for a client voice. The value is `public` or a list, never both; any other word fails the tenant file when it loads, and a sidecar given another mode refuses to start.

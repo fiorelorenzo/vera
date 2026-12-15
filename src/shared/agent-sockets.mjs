@@ -7,8 +7,10 @@
 //   <root>/run/sockets/agents/   dispatch's run channel, the agents' model relay (dispatch) and the memory gate's run-token listener (the gate). Mounted read-only into
 //                                a coding agent's container, where `agent-entry.mjs` forwards 127.0.0.1:<port> to each socket, so the agent keeps the HTTP address it expects.
 //   <root>/run/sockets/memory/   Hindsight's model relay (the gate's process). The `hindsight-relay` service forwards a port of Hindsight's bridge to it.
+//   <root>/run/sockets/sandbox/  The sandbox egress service's control socket (the workspace service asks it for a person's socket) and one directory `u-<id>` per person with that person's
+//                                egress socket in it, the only part of this directory a sandbox run is given, read-only (`src/services/sandbox-egress`, docs/servers/workspace.md).
 //
-// Both directories belong to uid 1000, as every service does; the installer and `veractl up` make them (`ensureSocketDirs`).
+// The directories belong to uid 1000, as every service does; the installer and `veractl up` make them (`ensureSocketDirs`).
 import { chmodSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -16,6 +18,8 @@ import { join } from "node:path";
 export const AGENT_SOCKETS_ENV = "VERA_AGENT_SOCKETS";
 /** Where Hindsight's socket directory is, for the process that listens in it. */
 export const MEMORY_SOCKETS_ENV = "VERA_MEMORY_SOCKETS";
+/** Where the sandbox egress service's directory is: for it and the workspace service (at that path in their containers), and for the sandbox guard, which names the same path on the host. */
+export const SANDBOX_SOCKETS_ENV = "VERA_SANDBOX_SOCKETS";
 
 /** Where the agents' socket directory is mounted inside an agent's container (read-only). */
 export const AGENT_SOCKETS_TARGET = "/run/vera/agent-sockets";
@@ -38,12 +42,12 @@ export const HINDSIGHT_RELAY = Object.freeze({ socket: "model-relay.sock", port:
 export const agentChannelOrigin = (name) => `http://127.0.0.1:${AGENT_CHANNELS[name].port}`;
 
 /** The socket directories of an installation under `root` (`VERA_ROOT`). */
-export const socketDirsOf = (root) => ({ agents: join(root, "run", "sockets", "agents"), memory: join(root, "run", "sockets", "memory") });
+export const socketDirsOf = (root) => ({ agents: join(root, "run", "sockets", "agents"), memory: join(root, "run", "sockets", "memory"), sandbox: join(root, "run", "sockets", "sandbox") });
 
 /**
- * Makes the two socket directories under `root` (readable by anyone who may open them, writable by the owner alone: only uid 1000 listens, and a socket's own mode says who
+ * Makes the socket directories under `root` (readable by anyone who may open them, writable by the owner alone: only uid 1000 listens, and a socket's own mode says who
  * connects). A directory docker would otherwise create for a bind mount is root's, and no service could make a socket in it.
- * @returns {{ agents: string, memory: string }}
+ * @returns {{ agents: string, memory: string, sandbox: string }}
  */
 export function ensureSocketDirs(root) {
   const dirs = socketDirsOf(root);

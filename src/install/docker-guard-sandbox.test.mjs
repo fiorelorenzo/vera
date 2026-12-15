@@ -28,7 +28,8 @@ test("the container the service builds is allowed, for each runtime, through the
     assert.equal(checkSandboxCreate(policy, NAME, body), null, runtime);
     assert.deepEqual(decide(policy, { method: "POST", path: "/v1.54/containers/create", query: new URLSearchParams({ name: NAME }), body }), { allow: true });
   }
-  assert.equal(BODY.HostConfig.NetworkMode, "none", "no network: the egress socket is not part of this shape");
+  assert.equal(BODY.HostConfig.NetworkMode, "none", "no network interface: a policy with no egress root has no socket in this shape either");
+  assert.equal(BODY.HostConfig.Binds.length, 2);
 });
 
 test("a run never gets a network, a stdin, a capability, a device, a port, a host namespace or another security profile", () => {
@@ -188,4 +189,71 @@ test("the policy needs the workspace directory (absolute) and the tenant's caps"
   assert.throws(() => sandboxPolicyFromTenant(tenant(), { image: IMAGE, workspaceRoot: "srv/workspace" }), /absolute directory/);
   assert.throws(() => sandboxPolicyFromTenant(tenant(), { image: IMAGE, workspaceRoot: "/" }), /absolute directory/);
   assert.throws(() => sandboxPolicyFromTenant({ id: "vera" }, { image: IMAGE, workspaceRoot: ROOT }), /workspace\.jobs/);
+});
+
+// --- the egress socket: the one bind more, of the one person ----------------------------------------------------------------------------------------------------------------------------
+
+const SOCKETS = "/srv/vera/run/sockets/sandbox";
+const egressPolicy = sandboxPolicyFromTenant(tenant(), { image: IMAGE, workspaceRoot: ROOT, egressRoot: SOCKETS });
+const egressBody = (runtime = "python", code = "print(1)", person = PERSON) => sandboxCreateBody({ image: IMAGE, runtime, code, binds: sandboxBinds(ROOT, person, "chat", SOCKETS), caps: capsOf(JOBS) });
+const EGRESS_BODY = egressBody();
+const refusedWithEgress = (mutate) => {
+  const body = clone(EGRESS_BODY);
+  mutate(body);
+  const why = checkSandboxCreate(egressPolicy, NAME, body);
+  assert.notEqual(why, null, "the guard allowed a body it must refuse");
+  return why;
+};
+
+test("with an egress root a run may be given its own person's socket directory, read-only, and its network is still none: the container the service builds is allowed, for each runtime, through the whole verdict", () => {
+  for (const [runtime, code] of [["python", "print(1)"], ["node", "console.log(1)"], ["shell", "curl https://example.com"]]) {
+    const body = egressBody(runtime, code);
+    assert.equal(checkSandboxCreate(egressPolicy, NAME, body), null, runtime);
+    assert.deepEqual(decide(egressPolicy, { method: "POST", path: "/v1.54/containers/create", query: new URLSearchParams({ name: NAME }), body }), { allow: true });
+  }
+  assert.deepEqual(EGRESS_BODY.HostConfig.Binds, [`${ROOT}/people/u-${PERSON}/files/chat:/work`, `${ROOT}/people/u-${PERSON}/home/chat:/home/sandbox`, `${SOCKETS}/u-${PERSON}:/run/vera/egress:ro`]);
+  assert.equal(EGRESS_BODY.HostConfig.NetworkMode, "none", "the socket is the only way out: the container itself has no interface");
+  assert.equal(checkSandboxCreate(egressPolicy, NAME, BODY), null, "a run the service made no socket for (the egress service did not answer) is a run with two binds, and is allowed");
+  assert.match(refused((b) => { b.HostConfig.Binds.push(`${SOCKETS}/u-${PERSON}:/run/vera/egress:ro`); }), /exactly two/, "a guard with no egress root allows no third bind, whatever it is");
+});
+
+test("the socket a run is given is its person's and nobody else's: another person's directory, the root, the control socket, a stray path and a writable mount are refused", () => {
+  const other = "65f0a1b2c3d4e5f6a7b8c9d1";
+  const binds = (b) => b.HostConfig.Binds;
+  assert.match(refusedWithEgress((b) => { binds(b)[2] = `${SOCKETS}/u-${other}:/run/vera/egress:ro`; }), /egress socket of a run is its own person's/);
+  assert.match(refusedWithEgress((b) => { binds(b)[2] = `${SOCKETS}:/run/vera/egress:ro`; }), /one person's egress socket directory/);
+  assert.match(refusedWithEgress((b) => { binds(b)[2] = `${SOCKETS}/control.sock:/run/vera/egress:ro`; }), /one person's egress socket directory/);
+  assert.match(refusedWithEgress((b) => { binds(b)[2] = `${SOCKETS}/u-${PERSON}/egress.sock:/run/vera/egress/egress.sock:ro`; }), /once each, and nothing else/);
+  assert.match(refusedWithEgress((b) => { binds(b)[2] = `${SOCKETS}/u-${PERSON}/..:/run/vera/egress:ro`; }), /one person's egress socket directory/);
+  assert.match(refusedWithEgress((b) => { binds(b)[2] = `${SOCKETS}/u-${PERSON}/../u-${other}:/run/vera/egress:ro`; }), /one person's egress socket directory/);
+  assert.match(refusedWithEgress((b) => { binds(b)[2] = `/srv/other/u-${PERSON}:/run/vera/egress:ro`; }), /one person's egress socket directory/);
+  assert.match(refusedWithEgress((b) => { binds(b)[2] = `${ROOT}/people/u-${PERSON}/files/chat:/run/vera/egress:ro`; }), /one person's egress socket directory/);
+  assert.match(refusedWithEgress((b) => { binds(b)[2] = `${SOCKETS}/u-${PERSON}:/run/vera/egress`; }), /read-only/);
+  assert.match(refusedWithEgress((b) => { binds(b)[2] = `${SOCKETS}/u-${PERSON}:/run/vera/egress:rw`; }), /read-only/);
+  assert.match(refusedWithEgress((b) => { binds(b)[2] = `${SOCKETS}/u-${PERSON}:/etc:ro`; }), /once each, and nothing else/);
+  assert.match(refusedWithEgress((b) => { binds(b)[2] = `${SOCKETS}/u-${PERSON}:/work/net:ro`; }), /once each, and nothing else/);
+  // The person is the folder's and the home's: the socket of a person other than the run's is the one thing the service must never be able to ask for.
+  assert.match(refusedWithEgress((b) => { b.HostConfig.Binds = sandboxBinds(ROOT, PERSON, "chat", SOCKETS).slice(0, 2).concat(`${SOCKETS}/u-${other}:/run/vera/egress:ro`); }), /its own person's/);
+  assert.match(refusedWithEgress((b) => { b.HostConfig.Binds = sandboxBinds(ROOT, other, "chat", SOCKETS).slice(0, 2).concat(`${SOCKETS}/u-${PERSON}:/run/vera/egress:ro`); }), /its own person's/);
+});
+
+test("the socket is the one bind more: a fourth bind, a second socket, the Docker socket, a run with no folder and a network of any other kind are still refused", () => {
+  const binds = (b) => b.HostConfig.Binds;
+  assert.match(refusedWithEgress((b) => { binds(b).push("/var/run/docker.sock:/var/run/docker.sock"); }), /nothing else/);
+  assert.match(refusedWithEgress((b) => { binds(b).push(`${SOCKETS}/u-${PERSON}:/run/vera/egress:ro`); }), /nothing else/);
+  assert.match(refusedWithEgress((b) => { binds(b).splice(0, 1); }), /folder|once each/);
+  assert.match(refusedWithEgress((b) => { binds(b).splice(0, 2); }), /exactly|nothing else/);
+  assert.match(refusedWithEgress((b) => { b.HostConfig.NetworkMode = "bridge"; }), /no network/);
+  assert.match(refusedWithEgress((b) => { b.HostConfig.NetworkMode = "container:vera-sandbox-egress"; }), /no network/);
+  assert.match(refusedWithEgress((b) => { b.HostConfig.Mounts = [{ Type: "bind", Source: SOCKETS, Target: "/run/vera/egress" }]; }), /refused/);
+  assert.match(refusedWithEgress((b) => { b.Env.push("HTTPS_PROXY=http://127.0.0.1:3128"); }), /HTTPS_PROXY/, "the image's entry sets the proxy, the service never does");
+  assert.match(refusedWithEgress((b) => { b.HostConfig.ExtraHosts = ["host.docker.internal:host-gateway"]; }), /refused/);
+});
+
+test("the egress root is a directory of its own, apart from the workspace directory, and absolute", () => {
+  for (const egressRoot of ["run/sockets/sandbox", "/", ROOT, `${ROOT}/sockets`, "/srv/vera"]) {
+    assert.throws(() => sandboxPolicyFromTenant(tenant(), { image: IMAGE, workspaceRoot: ROOT, egressRoot }), /apart from the workspace directory/, egressRoot);
+  }
+  assert.equal(sandboxPolicyFromTenant(tenant(), { image: IMAGE, workspaceRoot: ROOT, egressRoot: `${SOCKETS}/` }).egress, SOCKETS);
+  assert.equal(sandboxPolicyFromTenant(tenant(), { image: IMAGE, workspaceRoot: ROOT }).egress, null);
 });

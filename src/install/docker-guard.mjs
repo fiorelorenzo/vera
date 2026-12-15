@@ -31,10 +31,10 @@ import { DEFAULT_IMAGE, DEFAULT_PREFIX, createdOf } from "../browsers/config.mjs
 import { CREATED_LABEL, FRONT_PORT, OWNER_LABEL, PORT_LABEL, PROFILE_LABEL, PURPOSE_LABEL, TENANT_LABEL } from "../browsers/docker.mjs";
 import { AGENT_ENTRY, AGENT_LABEL, AGENT_PREFIX, EGRESS_PROXY_ENV, NO_ROUTE_DNS, OMP_STAGED_DIR, agentSecurityOptSent } from "../agents/agent-container.mjs";
 import { EGRESS_ENV, EGRESS_LABEL, EGRESS_LIMITS, EGRESS_PORT, EGRESS_SIDECAR_FILE, EGRESS_SUFFIX } from "../agents/egress-sidecar-container.mjs";
-import { AGENT_SOCKETS_ENV, AGENT_SOCKETS_TARGET } from "../shared/agent-sockets.mjs";
+import { AGENT_SOCKETS_ENV, AGENT_SOCKETS_TARGET, SANDBOX_SOCKETS_ENV } from "../shared/agent-sockets.mjs";
 import { badBackupDir } from "./backup/sink.mjs";
 import { HELPER_LABEL, HELPER_NAME, HELPER_PREFIX, TARGET_AT, VOLUME_AT, VOLUME_READ, targetCommandOf } from "./backup/helper.mjs";
-import { SANDBOX_ENV, SANDBOX_HOME, SANDBOX_LABEL, SANDBOX_MAX_CODE_BYTES, SANDBOX_PERSON, SANDBOX_PREFIX, SANDBOX_HOST_KEYS, SANDBOX_RUNTIMES, SANDBOX_TMPFS_OPTIONS, SANDBOX_TOP_KEYS, SANDBOX_USER, SANDBOX_VOICE, SANDBOX_WORK, capsOf } from "../services/workspace/sandbox-shape.mjs";
+import { SANDBOX_EGRESS_DIR, SANDBOX_ENV, SANDBOX_HOME, SANDBOX_LABEL, SANDBOX_MAX_CODE_BYTES, SANDBOX_PERSON, SANDBOX_PREFIX, SANDBOX_HOST_KEYS, SANDBOX_RUNTIMES, SANDBOX_TMPFS_OPTIONS, SANDBOX_TOP_KEYS, SANDBOX_USER, SANDBOX_VOICE, SANDBOX_WORK, capsOf } from "../services/workspace/sandbox-shape.mjs";
 import { UPDATER_LABEL, UPDATER_NAME, UPDATER_PREFIX, updaterCreateProblem, updaterWhy } from "./update/helper.mjs";
 
 /** The deny-by-default shape of what this guard lets through, built from the tenant. */
@@ -455,7 +455,8 @@ export function decideAgents(policy, { method, path, query = new URLSearchParams
 
 // -- the sandbox policy --------------------------------------------------------------------------------
 // What the workspace service asks the daemon for to run code on a person's files (`src/services/workspace/sandbox.mjs`, docs/servers/workspace.md): one container per call, of the
-// sandbox image, with the calling voice's folder and that voice's home as its only mounts and no network. Its own mode and its own guard container, so the service that can start
+// sandbox image, with the calling voice's folder and that voice's home as its mounts, no network interface and, where the installation runs the sandbox egress service, one more mount: the directory
+// of the calling person's own egress socket, read-only. Its own mode and its own guard container, so the service that can start
 // a run cannot start a coding agent or a browser, and dispatch cannot start a run. The shape is `sandboxCreateBody` (`src/services/workspace/sandbox-shape.mjs`), which the service builds and this checks.
 
 const SANDBOX_ID = /^[0-9a-f]{12}$/;
@@ -466,38 +467,62 @@ const SANDBOX_LOG_SIZE = /^(\d{1,5})m$/;
  * `people/u-<id>/files/<voice>` read-write at `/work` and `people/u-<id>/home/<voice>` read-write at `/home/sandbox`, both of one person and one voice. Which person and voice is the service's to
  * choose, from the signed identity, and not the guard's to know: the guard confines a run to one voice's two directories of this tenant's workspace.
  *
+ * With `egressRoot` (the sandbox egress service's directory of sockets, as the daemon sees it on the host) a run may also have a third bind, and only that: `<egressRoot>/u-<id>` of the SAME
+ * person, read-only, at `/run/vera/egress`. That directory holds the one socket of that person's proxy, so a run reaches the internet only through the proxy of the person it runs for, and no
+ * run is ever given the root (another person's directory, the control socket) or a socket of its own making. Without `egressRoot` the guard allows two binds and a run has no way out.
+ *
  * @param {{ id: string, workspace?: { jobs: { cpus: number, memoryMb: number, outputMb: number } } }} tenant
- * @param {{ image?: string, workspaceRoot: string }} options `image` is the release's sandbox image or the tenant's own; without one no run is allowed.
+ * @param {{ image?: string, workspaceRoot: string, egressRoot?: string }} options `image` is the release's sandbox image or the tenant's own; without one no run is allowed.
  */
-export function sandboxPolicyFromTenant(tenant, { image, workspaceRoot }) {
+export function sandboxPolicyFromTenant(tenant, { image, workspaceRoot, egressRoot }) {
   if (!workspaceRoot) throw new Error("docker-guard: the sandbox policy needs VERA_WORKSPACE_HOST_DIR");
   if (!tenant.workspace?.jobs) throw new Error(`docker-guard: tenant ${tenant.id} has no workspace.jobs caps to hold a sandbox run to`);
   const root = normalize(workspaceRoot).replace(/\/+$/, "");
   if (!isAbsolute(root) || root === "") throw new Error(`docker-guard: ${workspaceRoot} is not an absolute directory of its own`);
+  let egress = null;
+  if (egressRoot) {
+    egress = normalize(egressRoot).replace(/\/+$/, "");
+    if (!isAbsolute(egress) || egress === "" || egress === root || egress.startsWith(`${root}/`) || root.startsWith(`${egress}/`)) {
+      throw new Error(`docker-guard: ${egressRoot} is not an absolute directory of its own, apart from the workspace directory`);
+    }
+  }
   // An installation whose release names no sandbox image still runs this guard (the workspace service waits for it): it allows no run, and says why.
-  return { kind: "sandbox", tenantId: tenant.id, image: image || null, prefix: SANDBOX_PREFIX(tenant.id), label: SANDBOX_LABEL, workspace: root, caps: capsOf(tenant.workspace.jobs), ids: new Map() };
+  return { kind: "sandbox", tenantId: tenant.id, image: image || null, prefix: SANDBOX_PREFIX(tenant.id), label: SANDBOX_LABEL, workspace: root, egress, caps: capsOf(tenant.workspace.jobs), ids: new Map() };
 }
 
-/** The reason a run's binds are refused, or `null`: exactly one person's voice folder at `/work` and that same person's and voice's home at `/home/sandbox`, both read-write. */
+/**
+ * The reason a run's binds are refused, or `null`: one person's voice folder at `/work` and that same person's and voice's home at `/home/sandbox`, both read-write, and, when the policy has an
+ * egress root, optionally that same person's socket directory at `/run/vera/egress`, read-only, and nothing else.
+ */
 function sandboxBindProblem(policy, binds) {
-  if (!Array.isArray(binds) || binds.length !== 2) return "a run is given exactly two directories: its voice's folder and its home";
+  const most = policy.egress ? 3 : 2;
+  if (!Array.isArray(binds) || binds.length < 2 || binds.length > most) return policy.egress ? "a run is given its voice's folder and its home, and may be given its own person's egress directory: nothing else" : "a run is given exactly two directories: its voice's folder and its home";
   const wanted = new Map([
     [SANDBOX_WORK, new RegExp(`^${escapeRe(policy.workspace)}/people/u-(${SANDBOX_PERSON})/files/(${SANDBOX_VOICE})$`)],
     [SANDBOX_HOME, new RegExp(`^${escapeRe(policy.workspace)}/people/u-(${SANDBOX_PERSON})/home/(${SANDBOX_VOICE})$`)],
   ]);
+  if (policy.egress) wanted.set(SANDBOX_EGRESS_DIR, new RegExp(`^${escapeRe(policy.egress)}/u-(${SANDBOX_PERSON})$`));
   const owners = new Map();
   for (const bind of binds) {
     const m = BIND.exec(String(bind));
     if (!m) return `bind ${bind} is not src:dst[:rw]`;
     const [, src, dst, mode] = m;
     const rule = wanted.get(dst);
-    if (!rule || owners.has(dst)) return `bind ${bind}: a run has ${SANDBOX_WORK} and ${SANDBOX_HOME}, once each, and nothing else`;
+    if (!rule || owners.has(dst)) return `bind ${bind}: a run has ${SANDBOX_WORK} and ${SANDBOX_HOME}${policy.egress ? ` and may have ${SANDBOX_EGRESS_DIR}` : ""}, once each, and nothing else`;
     const own = src.split("/").includes("..") || normalize(src) !== src ? null : rule.exec(src);
+    if (dst === SANDBOX_EGRESS_DIR) {
+      if (!own) return `bind ${bind}: ${dst} is one person's egress socket directory under ${policy.egress}`;
+      if (mode !== "ro") return `bind ${bind}: ${dst} is mounted read-only`;
+      owners.set(dst, own[1]);
+      continue;
+    }
     if (!own) return `bind ${bind}: ${dst} is ${dst === SANDBOX_WORK ? "one voice's folder" : "one voice's home"} of one person under ${policy.workspace}/people`;
     if ((mode ?? "rw") !== "rw") return `bind ${bind}: ${dst} is mounted read-write`;
     owners.set(dst, `${own[1]}/${own[2]}`);
   }
-  return owners.get(SANDBOX_WORK) === owners.get(SANDBOX_HOME) ? null : "the folder and the home of a run are of one person and one voice";
+  if (!owners.has(SANDBOX_WORK) || !owners.has(SANDBOX_HOME)) return "a run is given its voice's folder and its home";
+  if (owners.get(SANDBOX_WORK) !== owners.get(SANDBOX_HOME)) return "the folder and the home of a run are of one person and one voice";
+  return owners.has(SANDBOX_EGRESS_DIR) && owners.get(SANDBOX_EGRESS_DIR) !== owners.get(SANDBOX_WORK).split("/")[0] ? "the egress socket of a run is its own person's: the folder, the home and the socket directory are of one person" : null;
 }
 
 /**
@@ -1438,7 +1463,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   loadInstallEnv();
   const tenant = loadTenant(process.env.VERA_TENANT_DIR);
   const mode = process.env.DOCKER_GUARD_MODE;
-  const policy = mode === "agents" ? agentsPolicyFromTenant(tenant, { image: process.env.VERA_AGENT_IMAGE, network: process.env.VERA_AGENT_NETWORK, egressNetwork: process.env.VERA_AGENT_EGRESS_NETWORK, socketsDir: process.env[AGENT_SOCKETS_ENV] }) : mode === "sandbox" ? sandboxPolicyFromTenant(tenant, { image: process.env.VERA_SANDBOX_IMAGE, workspaceRoot: process.env.VERA_WORKSPACE_HOST_DIR }) : mode === "settings" ? settingsPolicyFromTenant(tenant, settingsOptionsFromEnv()) : mode === "monitor" ? monitorPolicyFromTenant(tenant, { project: process.env.DOCKER_GUARD_PROJECT || undefined }) : policyFromTenant(tenant);
+  const policy = mode === "agents" ? agentsPolicyFromTenant(tenant, { image: process.env.VERA_AGENT_IMAGE, network: process.env.VERA_AGENT_NETWORK, egressNetwork: process.env.VERA_AGENT_EGRESS_NETWORK, socketsDir: process.env[AGENT_SOCKETS_ENV] }) : mode === "sandbox" ? sandboxPolicyFromTenant(tenant, { image: process.env.VERA_SANDBOX_IMAGE, workspaceRoot: process.env.VERA_WORKSPACE_HOST_DIR, egressRoot: process.env[SANDBOX_SOCKETS_ENV] }) : mode === "settings" ? settingsPolicyFromTenant(tenant, settingsOptionsFromEnv()) : mode === "monitor" ? monitorPolicyFromTenant(tenant, { project: process.env.DOCKER_GUARD_PROJECT || undefined }) : policyFromTenant(tenant);
   serve({ policy, socket: process.env.DOCKER_GUARD_SOCKET ?? "/var/run/docker-guard/docker.sock", upstream: process.env.DOCKER_GUARD_UPSTREAM ?? "/var/run/docker.sock" });
 }
 
