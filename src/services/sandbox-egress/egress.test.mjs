@@ -13,7 +13,7 @@ import { connect as tlsConnect, createSecureContext } from "node:tls";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createAuthority } from "../../agents/egress-ca.mjs";
+import { createAuthority } from "../../shared/egress-ca.mjs";
 import { BrokerError } from "../../secrets/broker-client.mjs";
 import { MEMBER, OWNER, VALUE, makeBroker } from "../secrets-broker/broker.fixture.mjs";
 import { CONTROL_SOCKET, controlClient, serveControl } from "./control.mjs";

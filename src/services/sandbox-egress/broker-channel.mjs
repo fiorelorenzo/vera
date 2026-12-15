@@ -1,6 +1,6 @@
 // How one person's egress proxy asks the secrets broker for the keys it adds to that person's sandbox runs.
 //
-// A coding agent's egress proxy asks the run's channel (`/worker/<id>`, dispatch), which asks the broker as that run `via: "egress"` (`src/agents/egress-leases.mjs`, `run-lease.mjs`). Here
+// A coding agent's egress proxy asks the run's channel (`/worker/<id>`, dispatch), which asks the broker as that run `via: "egress"` (`src/shared/egress-leases.mjs`, `run-lease.mjs`). Here
 // there is no dispatch in the way: the sandbox egress service holds the broker's service key and asks it directly, as the sandbox job `{ kind: "job", job, person, via: "egress" }`
 // (`src/services/secrets-broker/leases.mjs`). The keeper of the agents' proxy is reused as it is, so a lease is made once per key and host, renewed quietly, used for EACH request (the
 // broker judges the grant and writes one `lease.use` row every time) and cut for good when the broker says the key is no longer this person's sandbox's; this file only gives it the three routes

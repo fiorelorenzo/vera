@@ -16,7 +16,7 @@
 // requires: `auto` (the default) lends the key at once, `ask` asks the person first. A key a paired machine reads has the grant
 // `{ surface: machine:<id> }`: on a personal entry the class already limits it to the owner, so the machine AND the person must match.
 //
-// Injection. A `token` may say `inject: { hosts, header, prefix? }`: it is then delivered to a run only by the run's egress proxy (`src/agents/egress-proxy.mjs`), which adds
+// Injection. A `token` may say `inject: { hosts, header, prefix? }`: it is then delivered to a run only by the run's egress proxy (`src/shared/egress-proxy.mjs`), which adds
 // `header: <prefix><value>` to the requests the run makes to those hosts and to no others, so the run uses the key without ever holding it. A run itself cannot lease such a key (the broker refuses it);
 // a paired machine's read is not changed.
 import { isIP } from "node:net";

@@ -20,9 +20,9 @@ import { lookup } from "node:dns/promises";
 import { createServer, isIP } from "node:net";
 import { join } from "node:path";
 import { ownNetworks, publicOutsideOf } from "../../../deploy/browser-container/egress-proxy.mjs";
-import { createRunCa } from "../../agents/egress-ca.mjs";
-import { createKeeper } from "../../agents/egress-leases.mjs";
-import { createInjectingProxy } from "../../agents/egress-proxy.mjs";
+import { createRunCa } from "../../shared/egress-ca.mjs";
+import { createKeeper } from "../../shared/egress-leases.mjs";
+import { createInjectingProxy } from "../../shared/egress-proxy.mjs";
 import { SANDBOX_EGRESS_SOCKET, SANDBOX_PERSON, sandboxEgressDirName } from "../workspace/sandbox-shape.mjs";
 import { CHANNEL_BASE, brokerChannel } from "./broker-channel.mjs";
 
