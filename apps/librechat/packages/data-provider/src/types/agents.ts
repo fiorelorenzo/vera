@@ -494,6 +494,20 @@ export namespace Agents {
     description?: string;
     /** Server-authored provenance. Absent for user, MCP, action, and older tool calls. */
     source?: 'librechat_code';
+    /**
+     * TENANT-ONLY. The files of the person's workspace this call hands to the tool, as the head will read them: name, type and size, never
+     * the bytes (the arguments the model wrote carry the path). An entry the head could not read has `error` instead.
+     */
+    files?: ToolApprovalFile[];
+  }
+
+  export interface ToolApprovalFile {
+    argument: string;
+    path: string;
+    name?: string;
+    type?: string;
+    sizeBytes?: number;
+    error?: string;
   }
 
   /**

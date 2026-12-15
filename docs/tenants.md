@@ -256,6 +256,7 @@ Required on every server: `name`, `transport`, `auth`, `chatMenu`, `timeout` (mi
 | `title` | the name the head shows for it (letters, digits, spaces, hyphens, apostrophes; a text or one per language) |
 | `logo` | an `.svg` file in the tenant directory, relative, shown wherever the server is listed |
 | `fileLinks` | path prefixes (`/attachments/`) under this server's own address whose links in a result are files of the conversation; `streamable-http` only; each prefix starts and ends with `/` |
+| `fileRefs` | tool and argument pairs (`{ tool, argument, shape: base64, sha256?, mimeType? }`) that take a file of the calling voice's workspace folder: the model writes `{ "workspace_path": "<path>" }` there and the head puts in the bytes, up to 25 MiB; needs `features.workspace` ([servers/workspace.md](servers/workspace.md), "Handing a file to another tool") |
 | `hosted` | marks a server the installation runs itself (Google, WhatsApp, Telegram; below) |
 
 **Write approval.** Three mechanisms put a click in front of a tool, all rendered into the head's tool-approval configuration ([write-approval-gate.md](write-approval-gate.md)). Patterns are bare tool names or globs, without the head's `_mcp_<server>` suffix.

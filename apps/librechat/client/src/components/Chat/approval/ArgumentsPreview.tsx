@@ -1064,6 +1064,51 @@ function useConversationFileNames(rows: AttachmentRow[]): Map<string, string> {
   return names;
 }
 
+/** The size of a file as a person reads it: 293 KB, 1.4 MB. */
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+  return bytes < 1024 * 1024
+    ? `${Math.max(1, Math.round(bytes / 1024))} KB`
+    : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/**
+ * The files of the person's workspace a call hands to the tool: each by its name and size, which the head read from the workspace, and
+ * never its bytes. The arguments below it carry only the path the model wrote.
+ */
+function WorkspaceFileRows({
+  files,
+  localize,
+}: {
+  files: NonNullable<Agents.ToolApprovalRequest['files']>;
+  localize: Localize;
+}) {
+  return (
+    <dl className="mb-2">
+      <Row label={localize('com_ui_workspace_file_label')} testId="workspace-files">
+        <ul className="space-y-1">
+          {files.map((file) => (
+            <li key={`${file.argument}:${file.path}`} className="min-w-0 break-words">
+              {file.error != null || file.sizeBytes == null ? (
+                <span className="text-text-warning">
+                  {localize('com_ui_workspace_file_unreadable', { 0: visible(file.path) })}
+                </span>
+              ) : (
+                localize('com_ui_workspace_file', {
+                  0: visible(file.name ?? file.path),
+                  1: formatFileSize(file.sizeBytes),
+                })
+              )}
+            </li>
+          ))}
+        </ul>
+      </Row>
+    </dl>
+  );
+}
+
 function AttachmentRows({ rows, localize }: { rows: AttachmentRow[]; localize: Localize }) {
   const [expanded, setExpanded] = useState(false);
   const listId = useId();
@@ -1590,6 +1635,9 @@ export const ArgumentsPreview = memo(function ArgumentsPreview({
         <p className="text-text-secondary mb-1 text-xs" data-testid="preview-edited">
           {localize('com_ui_preview_edited')}
         </p>
+      )}
+      {request.files != null && request.files.length > 0 && (
+        <WorkspaceFileRows files={request.files} localize={localize} />
       )}
       {model !== null ? (
         <MessagePreview model={model} raw={shown.body} rawTruncated={shown.truncated} />

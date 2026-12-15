@@ -1280,6 +1280,47 @@ test("features.workspace defaults off, needs its credential and a loopback works
   }
 });
 
+// `fileRefs` names the arguments of a server's tools that take a file of the voice's workspace folder; the schema keeps them to plain
+// tool and argument names, one entry per pair, and the workspace they read from must be on.
+test("a server's fileRefs default to empty, take the shape and companions, and are refused when malformed or without the workspace", () => {
+  const driveRef = { tool: "create_drive_file", argument: "base64_content", sha256: "base64_sha256", mimeType: "content_mime_type" };
+  const withRefs = (refs) => (t) => {
+    workspaceOn(t);
+    t.servers.find((s) => s.transport.kind === "streamable-http" && s.name !== "workspace").fileRefs = refs;
+  };
+  const plain = exampleWith(workspaceOn);
+  try {
+    assert.ok(loadTenant(plain).servers.every((s) => Array.isArray(s.fileRefs) && s.fileRefs.length === 0));
+  } finally {
+    rmSync(plain, { recursive: true, force: true });
+  }
+  const dir = exampleWith(withRefs([driveRef]));
+  try {
+    const server = loadTenant(dir).servers.find((s) => s.fileRefs.length > 0);
+    assert.deepEqual(server.fileRefs, [{ ...driveRef, shape: "base64" }]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  const cases = [
+    [withRefs([{ tool: "create_*", argument: "base64_content" }]), /tool name/],
+    [withRefs([{ tool: "create_drive_file", argument: "files[0]" }]), /identifier/],
+    [withRefs([{ tool: "create_drive_file", argument: "base64_content", shape: "hex" }]), /shape|Invalid/i],
+    [withRefs([{ tool: "t", argument: "a", sha256: "a" }]), /three different arguments/],
+    [withRefs([{ tool: "t", argument: "a", sha256: "h", mimeType: "h" }]), /three different arguments/],
+    [withRefs([{ tool: "t", argument: "a" }, { tool: "t", argument: "a", sha256: "h" }]), /twice/],
+    [withRefs([{ tool: "t", argument: "a", extra: true }]), /Unrecognized|extra/i],
+    [(t) => { withRefs([driveRef])(t); t.features.workspace = false; t.servers = t.servers.filter((s) => s.name !== "workspace"); delete t.credentials.WORKSPACE_API_KEY; }, /declares fileRefs.*features\.workspace/],
+  ];
+  for (const [mutate, pattern] of cases) {
+    const bad = exampleWith(mutate);
+    try {
+      assert.throws(() => loadTenant(bad), pattern);
+    } finally {
+      rmSync(bad, { recursive: true, force: true });
+    }
+  }
+});
+
 // The artifacts service needs its credential and a loopback `artifacts` server with the list_artifacts
 // healthcheck and close_artifact asking for approval.
 const artifactsServer = (url = "http://127.0.0.1:8327/mcp") => ({

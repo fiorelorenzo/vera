@@ -85,6 +85,7 @@ const { openWriteReceipt, WriteReceiptRefusal } = require('./mcpWriteReceipts');
 const { fileLinkPlan, absorbFileLinks } = require('./mcpFileLinks');
 const { absorbInlineFiles } = require('./mcpInlineFiles');
 const { attachConversationFiles } = require('./mcpFileAttachments');
+const { attachWorkspaceFiles, fileRefsFor } = require('./mcpWorkspaceFiles');
 const { recordApprovalOutcome, takeApprovedCall, withApprovalNote } = require('./approvalLedger');
 const { reinitMCPServer } = require('./Tools/mcp');
 const {
@@ -1437,13 +1438,33 @@ function createToolInstance({
               }),
             }
           : args;
+      /**
+       * Product patch: a server that declares `fileRefs` takes a file of the calling voice's workspace folder in the
+       * arguments it names, written `{ "workspace_path": ... }`; the bytes go in here too and nowhere else
+       * (docs/head/tool-files.md, "A workspace file handed to a tool"). A refusal is tracked as a call that did not run.
+       */
+      const workspaceRefs = fileRefsFor(capturedServerConfig, serverToolName);
+      const withWorkspaceFiles = async (args) =>
+        workspaceRefs
+          ? {
+              ...args,
+              toolArguments: await attachWorkspaceFiles({
+                toolArguments: args.toolArguments,
+                refs: workspaceRefs,
+                user: effectiveUser,
+                agentId: capturedAgentId,
+              }),
+            }
+          : args;
       const callUpstream = (args) =>
         receipt.replay != null
           ? [receipt.replay, undefined]
           : receipt.track(
-              withConversationFiles(args).then((resolved) =>
-                invokeTool(mcpManager, { ...resolved, resultObserver: receipt.observe }),
-              ),
+              withConversationFiles(args)
+                .then(withWorkspaceFiles)
+                .then((resolved) =>
+                  invokeTool(mcpManager, { ...resolved, resultObserver: receipt.observe }),
+                ),
             );
 
       /**

@@ -249,6 +249,7 @@ const {
   isAgentsEndpoint,
   isEphemeralAgentId,
   removeNullishValues,
+  normalizeServerName,
   stripLangChainTroubleshootingUrl,
   DEFAULT_MEMORY_MAX_INPUT_TOKENS,
 } = require('librechat-data-provider');
@@ -264,7 +265,8 @@ const { waitingCardFor, finishCard } = require('~/server/services/cardComposer')
 const { withoutModelOverride } = require('~/server/services/tenantModel');
 const { getAccessibleMCPServers } = require('~/server/services/MCP');
 const BaseClient = require('~/app/clients/BaseClient');
-const { getMCPManager } = require('~/config');
+const { describeApprovalFiles } = require('~/server/services/mcpWorkspaceFiles');
+const { getMCPManager, getMCPServersRegistry } = require('~/config');
 const db = require('~/models');
 
 const loadAgent = (params) =>
@@ -4557,7 +4559,7 @@ class AgentClient extends BaseClient {
       this.options.agent,
       ...(this.agentConfigs?.values() ?? []),
     ]);
-    const interruptPayload =
+    const reviewedPayload =
       interrupt.payload?.type === 'tool_approval'
         ? markToolApprovalAllowAlways(
             markNativeCodeToolApprovalRequests(interrupt.payload, reachableAgents),
@@ -4580,6 +4582,20 @@ class AgentClient extends BaseClient {
             },
           )
         : interrupt.payload;
+    /** A call that hands a workspace file to a tool names the file and its size on the card, never the bytes (docs/head/tool-files.md, "A workspace file handed to a tool"). */
+    const interruptPayload = await describeApprovalFiles({
+      payload: reviewedPayload,
+      user: this.options.req?.user,
+      agentId: this.options.agent?.id,
+      delimiter: Constants.mcp_delimiter,
+      normalizeServerName,
+      getServerConfigs: async () =>
+        getMCPServersRegistry().getAllServerConfigs(
+          this.options.req?.user?.id,
+          await resolveConfigServers(this.options.req),
+          this.options.req?.user?.role,
+        ),
+    });
     const codeExecutionBinding =
       interrupt.payload?.type === 'tool_approval' &&
       interrupt.payload.action_requests.some(

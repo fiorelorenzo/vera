@@ -887,3 +887,61 @@ describe('invisible characters', () => {
     expect(screen.getByTestId('attachment')).toHaveTextContent('re\\u200cport.pdf');
   });
 });
+
+describe('a workspace file handed to a tool', () => {
+  const DRIVE = 'create_drive_file_mcp_gws-personal';
+  const args = {
+    file_name: 'Fattura Wix.pdf',
+    base64_content: { workspace_path: 'invoices/2026-11/Fattura Wix.pdf' },
+  };
+  const renderWith = (files: Agents.ToolApprovalRequest['files']) => {
+    const request: Agents.ToolApprovalRequest = {
+      name: DRIVE,
+      tool_call_id: 'call-1',
+      arguments: args,
+      files,
+    };
+    return render(
+      <RecoilRoot>
+        <ApprovalProvider>
+          <ArgumentsPreview
+            request={request}
+            preview={buildApprovalPreview(request)}
+            actionId="action-1"
+          />
+        </ApprovalProvider>
+      </RecoilRoot>,
+    );
+  };
+
+  test('names the file and its size, and the arguments still carry the path only', () => {
+    renderWith([
+      {
+        argument: 'base64_content',
+        path: 'invoices/2026-11/Fattura Wix.pdf',
+        name: 'Fattura Wix.pdf',
+        type: 'application/pdf',
+        sizeBytes: 300 * 1024 + 20,
+      },
+    ]);
+
+    expect(screen.getByTestId('workspace-files')).toHaveTextContent(
+      'Fattura Wix.pdf (300 KB), sent from your workspace',
+    );
+    expect(document.body.textContent).toContain(
+      '"workspace_path": "invoices/2026-11/Fattura Wix.pdf"',
+    );
+  });
+
+  test('says so when the head cannot read the file, instead of a size', () => {
+    renderWith([{ argument: 'base64_content', path: 'gone.pdf', error: 'not found' }]);
+    expect(screen.getByTestId('workspace-files')).toHaveTextContent(
+      'Cannot be read from your workspace: gone.pdf',
+    );
+  });
+
+  test('draws no file row for a call that names none', () => {
+    renderWith(undefined);
+    expect(screen.queryByTestId('workspace-files')).not.toBeInTheDocument();
+  });
+});

@@ -642,6 +642,39 @@ function checkHosted(tenant, ctx) {
   }
 }
 
+/** The name of a tool argument: what an MCP tool's JSON schema calls a property. */
+const ARGUMENT_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+
+/**
+ * One argument of one tool of a server that the head fills with a file of the calling voice's workspace folder
+ * (`docs/servers/workspace.md`, "Handing a file to another tool"). The model writes `{ "workspace_path": "<path>" }` where the tool
+ * expects the bytes; right before the call leaves, the head replaces it with them in the shape the argument takes, so a file reaches
+ * the tool without passing through the model.
+ */
+const FileRefSchema = z
+  .object({
+    // The server's tool name as the server advertises it, without the head's `_mcp_<server>` suffix. No globs: each pair is an
+    // argument the tenant has read in the tool's schema.
+    tool: nonEmpty().refine((tool) => /^[A-Za-z0-9_.-]{1,128}$/.test(tool), "a tool name has letters, digits, `_`, `.` and `-` only"),
+    // The argument that takes the file, a top-level property of the tool's input.
+    argument: nonEmpty().refine((name) => ARGUMENT_NAME.test(name), "an argument name is a plain identifier"),
+    // How the argument wants the bytes. `base64`: a string of the file's bytes in standard base64.
+    shape: z.enum(["base64"]).default("base64"),
+    // Another argument of the same tool that takes the lowercase hex SHA-256 of the bytes (workspace-mcp's `base64_sha256`). The head sets it
+    // from the bytes it read, replacing a value the model wrote, so the server can check what arrived.
+    sha256: nonEmpty().refine((name) => ARGUMENT_NAME.test(name), "an argument name is a plain identifier").optional(),
+    // Another argument of the same tool that takes the file's media type (workspace-mcp's `content_mime_type`). The head sets it from the file's
+    // extension when the model wrote none; a value the model wrote stays.
+    mimeType: nonEmpty().refine((name) => ARGUMENT_NAME.test(name), "an argument name is a plain identifier").optional(),
+  })
+  .strict()
+  .superRefine((ref, ctx) => {
+    const names = [ref.argument, ref.sha256, ref.mimeType].filter((name) => name !== undefined);
+    if (new Set(names).size !== names.length) {
+      ctx.addIssue({ code: "custom", message: `fileRefs for "${ref.tool}": the argument, sha256 and mimeType must be three different arguments` });
+    }
+  });
+
 const ServerSchema = z
   .object({
     name: nonEmpty(),
@@ -731,6 +764,11 @@ const ServerSchema = z
     // Each prefix starts and ends with `/` and carries no query, fragment, backslash, `%` or `..`;
     // a stdio server has no origin to lock to, so it cannot declare any (checked below).
     fileLinks: z.array(nonEmpty()).default([]),
+    // Arguments of this server's tools that take a file of the calling voice's workspace folder (`FileRefSchema`): the model writes
+    // `{ "workspace_path": "<path>" }` there and the head swaps in the bytes right before the call leaves, read as the person from that
+    // voice's folder only, up to 25 MiB (`docs/servers/workspace.md`). Needs `features.workspace`. A model never holds the bytes: the
+    // stored message, the approval card and the receipt carry the path.
+    fileRefs: z.array(FileRefSchema).default([]),
     // This server is run by a container of the install, not by something of the box underneath. Absent: the entry names an address the
     // install does not serve (a vendor's, or a process of the host).
     hosted: HostedSchema.optional(),
@@ -789,6 +827,14 @@ const ServerSchema = z
           message: `server "${server.name}" has a fileLinks prefix "${prefix}" that is not a path starting and ending with "/" (no query, fragment, "%", backslash or "..")`,
         });
       }
+    }
+    const refPairs = new Set();
+    for (const ref of server.fileRefs) {
+      const pair = `${ref.tool}\0${ref.argument}`;
+      if (refPairs.has(pair)) {
+        ctx.addIssue({ code: "custom", path: ["fileRefs"], message: `server "${server.name}" declares fileRefs for "${ref.tool}" argument "${ref.argument}" twice` });
+      }
+      refPairs.add(pair);
     }
     if (server.fileLinks.length > 0 && server.transport.kind !== "streamable-http") {
       ctx.addIssue({
@@ -2366,6 +2412,12 @@ export const TenantSchema = z
             ctx.addIssue({ code: "custom", path: ["servers"], message: `server "artifacts" must list "${tool}" in writeTools: it deletes what the owner was shown, so it needs the approval card` });
           }
         }
+      }
+    }
+    // A server whose arguments take a workspace file needs the workspace the bytes are read from.
+    for (const [index, server] of tenant.servers.entries()) {
+      if (server.fileRefs.length > 0 && !tenant.features.workspace) {
+        ctx.addIssue({ code: "custom", path: ["servers", index, "fileRefs"], message: `server "${server.name}" declares fileRefs, which read a file of the workspace: turn on features.workspace` });
       }
     }
     // The workspace service. Its own block, like the ones above.

@@ -505,6 +505,21 @@ test("the people directory and the voice map are rendered only with the skills f
   assert.doesNotMatch(text, /\{\{(?!VERA_USER_BANK)/);
 });
 
+// The workspace: the head reads a voice's file at the service's own address for a `fileRefs` argument, and needs the voice map to sign it for the right voice
+// even where the skills feature is off.
+test("the workspace address and the voice map are rendered with features.workspace, and not without it", () => {
+  const without = fixtureTenant();
+  assert.doesNotMatch(renderEnv(without, { agentIds: { [without.voices[0].id]: "agent_x" } }), /TENANT_WORKSPACE_URL|TENANT_VOICE_AGENTS/);
+  const tenant = fixtureTenant();
+  tenant.features = { ...tenant.features, workspace: true };
+  tenant.servers = [...tenant.servers, { ...tenant.servers[0], name: "workspace", transport: { kind: "streamable-http", url: "http://127.0.0.1:8330/mcp" } }];
+  const text = renderEnv(tenant, { agentIds: { [tenant.voices[0].id]: "agent_first" } });
+  assert.match(text, /^TENANT_WORKSPACE_URL=http:\/\/127\.0\.0\.1:8330$/m);
+  assert.deepEqual(JSON.parse(text.split("\n").find((l) => l.startsWith("TENANT_VOICE_AGENTS=")).slice("TENANT_VOICE_AGENTS='".length, -1)), { agent_first: tenant.voices[0].id });
+  assert.doesNotMatch(text, /DEPLOYMENT_SKILLS_PEOPLE_DIR/, "the people directory still needs the skills feature");
+  assert.doesNotMatch(text, /\{\{(?!VERA_USER_BANK)/);
+});
+
 // The head lists dispatched runs (the tasks tray) only for a tenant that has a dispatch layer.
 test("TENANT_DISPATCH_ENABLED is rendered for a tenant with features.dispatch and for no other", () => {
   const tenant = fixtureTenant();

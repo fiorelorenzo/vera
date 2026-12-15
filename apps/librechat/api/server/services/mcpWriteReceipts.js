@@ -223,6 +223,8 @@ function provesNotRun(error) {
   return (
     /** A file of the conversation the head could not attach; nothing was sent. */
     error?.name === 'ConversationFileError' ||
+    /** A workspace file the head could not read for the call; nothing was sent. */
+    error?.name === 'WorkspaceFileError' ||
     error?.name === 'MCPAuthenticationRefreshError' ||
     error?.name === 'MCPAuthenticationRejectedError' ||
     error?.name === 'OpenIDReauthRequiredError' ||
