@@ -276,6 +276,36 @@ test("HTTP /head/gate: no identity is a 401, a member with no dispatch.use a 403
   assert.equal(readRun("task-http-a").gate.resolvedBy, "user");
 });
 
+test("HTTP /head/gate: a screen handoff is answered with browser.use alone, a plain gate with dispatch.use alone, and a member with the wrong one is refused", async () => {
+  writeRun("task-hand-dan", { userId: USERS.dan.uid });
+  const handoff = (await broker.create({ runId: "task-hand-dan", kind: "handoff", question: "Take over", options: ["I'm done"], userId: USERS.dan.uid })).gateId;
+  dispatch.attachGate("task-hand-dan", { id: handoff, kind: "handoff", question: "Take over", options: ["I'm done"] });
+  const tap = (gateId, over = {}) => ({ identifier: "task-hand-dan", gateId, optionIndex: 0, idempotencyKey: "tap-hand-0001", ...over });
+  assert.equal((await post("/head/gate", tap(handoff), { who: USERS.carol })).status, 403, "no capability at all");
+  writeRun("task-hand-erin", { userId: USERS.erin.uid });
+  const erins = (await broker.create({ runId: "task-hand-erin", kind: "handoff", question: "Take over", options: ["I'm done"], userId: USERS.erin.uid })).gateId;
+  dispatch.attachGate("task-hand-erin", { id: erins, kind: "handoff", question: "Take over", options: ["I'm done"] });
+  assert.equal((await post("/head/gate", tap(erins, { identifier: "task-hand-erin" }), { who: USERS.erin })).status, 403, "dispatch.use alone is not the browser's question");
+  assert.equal((await broker.list({ gateId: erins })).gates[0].status, "pending");
+  assert.equal((await broker.list({ gateId: handoff })).gates[0].status, "pending");
+  const done = await post("/head/gate", tap(handoff), { who: USERS.dan });
+  assert.deepEqual([done.status, done.body.ok, done.body.resolution], [200, true, "I'm done"]);
+
+  const plain = (await broker.create({ runId: "task-hand-dan", question: "Ship it?", options: ["ship", "hold"], userId: USERS.dan.uid })).gateId;
+  dispatch.attachGate("task-hand-dan", { id: plain, kind: "gate", question: "Ship it?", options: ["ship", "hold"] });
+  const refused = await post("/head/gate", tap(plain, { idempotencyKey: "tap-hand-0002" }), { who: USERS.dan });
+  assert.deepEqual([refused.status, refused.body.code], [403, "forbidden"], "browser.use alone cannot answer a run's gate");
+  assert.equal((await broker.list({ gateId: plain })).gates[0].status, "pending");
+});
+
+test("HTTP /head/ask/secret: a password request is answered with browser.use, not dispatch.use", async () => {
+  const body = { gateId: "gate-00000000-0000-4000-8000-000000000001", value: "correct horse battery" };
+  assert.equal((await post("/head/ask/secret", body, { who: USERS.carol })).status, 403, "no capability");
+  assert.equal((await post("/head/ask/secret", body, { who: USERS.erin })).status, 403, "dispatch.use alone");
+  const past = await post("/head/ask/secret", body, { who: USERS.dan });
+  assert.deepEqual([past.status, past.body.code], [404, "no-ask"], "browser.use alone passes the door and finds no such request");
+});
+
 // --- the head's question cards: /head/asks, /head/ask/gate ---------------------------------
 
 const asksOf = async (who, over = {}) => (await post("/head/asks", {}, { who, ...over }));
