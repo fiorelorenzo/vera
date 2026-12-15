@@ -13,7 +13,7 @@
 // answer back. Everything it refuses it logs, with the reason, to stderr.
 //
 // It has five modes, one container each (`deploy/compose/compose.yml`): the browser's (this policy), the coding agents' (`DOCKER_GUARD_MODE=agents`),
-// the sandbox jobs' (`DOCKER_GUARD_MODE=jobs`: a short script on a person's files), the Settings service's (`DOCKER_GUARD_MODE=settings`: the browser's calls
+// the sandbox runs' (`DOCKER_GUARD_MODE=sandbox`: code on a voice's folder, one container per call), the Settings service's (`DOCKER_GUARD_MODE=settings`: the browser's calls
 // plus the administration of the compose project) and the installation's own check's (`DOCKER_GUARD_MODE=monitor`: one list of the project's containers, read only).
 //
 // What it does not do, stated plainly: it is not a sandbox for the broker process (a compromised broker can still start
@@ -34,6 +34,7 @@ import { EGRESS_ENV, EGRESS_LABEL, EGRESS_LIMITS, EGRESS_PORT, EGRESS_SIDECAR_FI
 import { AGENT_SOCKETS_ENV, AGENT_SOCKETS_TARGET } from "../shared/agent-sockets.mjs";
 import { badBackupDir } from "./backup/sink.mjs";
 import { HELPER_LABEL, HELPER_NAME, HELPER_PREFIX, TARGET_AT, VOLUME_AT, VOLUME_READ, targetCommandOf } from "./backup/helper.mjs";
+import { SANDBOX_ENV, SANDBOX_HOME, SANDBOX_LABEL, SANDBOX_MAX_CODE_BYTES, SANDBOX_PERSON, SANDBOX_PREFIX, SANDBOX_HOST_KEYS, SANDBOX_RUNTIMES, SANDBOX_TMPFS_OPTIONS, SANDBOX_TOP_KEYS, SANDBOX_USER, SANDBOX_VOICE, SANDBOX_WORK, capsOf } from "../services/workspace/sandbox-shape.mjs";
 import { UPDATER_LABEL, UPDATER_NAME, UPDATER_PREFIX, updaterCreateProblem, updaterWhy } from "./update/helper.mjs";
 
 /** The deny-by-default shape of what this guard lets through, built from the tenant. */
@@ -452,118 +453,102 @@ export function decideAgents(policy, { method, path, query = new URLSearchParams
   return no(`${method} ${p} is not a call the agents harness makes`);
 }
 
-// -- the jobs policy ------------------------------------------------------------------------------------
-// What the workspace service asks the daemon for to run a short job on a person's files: a script the
-// chat voice wrote, in a container that has no network, one person's files read-only, one empty directory to write results into, and nothing
-// else. Its own mode and its own guard container, so the service that can start a job cannot start a coding agent and dispatch cannot start a job.
+// -- the sandbox policy --------------------------------------------------------------------------------
+// What the workspace service asks the daemon for to run code on a person's files (`src/services/workspace/sandbox.mjs`, docs/servers/workspace.md): one container per call, of the
+// sandbox image, with the calling voice's folder and that voice's home as its only mounts and no network. Its own mode and its own guard container, so the service that can start
+// a run cannot start a coding agent or a browser, and dispatch cannot start a run. The shape is `sandboxCreateBody` (`src/services/workspace/sandbox-shape.mjs`), which the service builds and this checks.
 
-/** The label every job container carries, and the prefix of its name (`vera-job-<tenant>--<12 hex>`). */
-export const JOB_LABEL = "com.vera.job";
-export const JOB_PREFIX = (tenantId) => `vera-job-${tenantId}--`;
-/** What a job may be given, whatever the service asks: the ceilings of the guard, above the service's own defaults. */
-export const JOB_CAPS = Object.freeze({ memory: 2 * 1024 ** 3, nanoCpus: 2_000_000_000, pids: 512, tmpfs: 512 * 1024 ** 2 });
-const JOB_ENV = /^(?:HOME=\/tmp|WORK=\/work|OUT=\/out|MPLBACKEND=Agg|PYTHONDONTWRITEBYTECODE=1|LANG=C\.UTF-8|TZ=[A-Za-z0-9_+\-/]{1,40})$/;
-const JOB_TMPFS = /^rw,noexec,nosuid,nodev,size=(\d{1,4})([mg])$/;
-const JOB_ID = /^[0-9a-f]{12}$/;
-/** A person's directory name: the head's user id, never a dot segment or anything with a separator. */
-const PERSON_DIR = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-const JOB_PROGRAMS = new Map([["python3", "/job/main.py"], ["bash", "/job/main.sh"]]);
+const SANDBOX_ID = /^[0-9a-f]{12}$/;
+const SANDBOX_LOG_SIZE = /^(\d{1,5})m$/;
 
 /**
- * The jobs policy (`DOCKER_GUARD_MODE=jobs`): one image (the job image), the network `none`, and exactly three binds: one person's directory of this tenant's workspaces
- * read-only at `/work`, and the job's own `out` (read-write) and `job` (read-only) directories under the jobs root, the job being the one the container's name carries.
- * Which person's directory is the service's to choose and not the guard's to know: the guard confines a job to one directory of one tenant, the service decides whose.
+ * The sandbox policy (`DOCKER_GUARD_MODE=sandbox`): one image, the network `none`, exactly two binds under the workspace directory (`workspaceRoot`, as the daemon sees it on the host):
+ * `people/u-<id>/files/<voice>` read-write at `/work` and `people/u-<id>/home/<voice>` read-write at `/home/sandbox`, both of one person and one voice. Which person and voice is the service's to
+ * choose, from the signed identity, and not the guard's to know: the guard confines a run to one voice's two directories of this tenant's workspace.
  *
- * @param {{ id: string }} tenant
- * @param {{ image: string, workspacesRoot: string, jobsRoot: string }} options absolute directories, outside one another
+ * @param {{ id: string, workspace?: { jobs: { cpus: number, memoryMb: number, outputMb: number } } }} tenant
+ * @param {{ image?: string, workspaceRoot: string }} options `image` is the release's sandbox image or the tenant's own; without one no run is allowed.
  */
-export function jobsPolicyFromTenant(tenant, { image, workspacesRoot, jobsRoot }) {
-  if (!image || !workspacesRoot || !jobsRoot) throw new Error("docker-guard: the jobs policy needs VERA_JOB_IMAGE, VERA_WORKSPACES_ROOT and VERA_JOBS_ROOT");
-  const clean = (p) => normalize(p).replace(/\/+$/, "");
-  const [workspaces, jobs] = [clean(workspacesRoot), clean(jobsRoot)];
-  for (const dir of [workspaces, jobs]) if (!isAbsolute(dir) || dir === "/") throw new Error(`docker-guard: ${dir} is not an absolute directory of its own`);
-  if (workspaces === jobs || workspaces.startsWith(`${jobs}/`) || jobs.startsWith(`${workspaces}/`)) throw new Error("docker-guard: the workspaces root and the jobs root must not hold one another: a job's output directory is never inside a person's files");
-  return { kind: "jobs", tenantId: tenant.id, image, prefix: JOB_PREFIX(tenant.id), label: JOB_LABEL, workspaces: `${workspaces}/${tenant.id}`, jobs: `${jobs}/${tenant.id}`, ids: new Map() };
+export function sandboxPolicyFromTenant(tenant, { image, workspaceRoot }) {
+  if (!workspaceRoot) throw new Error("docker-guard: the sandbox policy needs VERA_WORKSPACE_HOST_DIR");
+  if (!tenant.workspace?.jobs) throw new Error(`docker-guard: tenant ${tenant.id} has no workspace.jobs caps to hold a sandbox run to`);
+  const root = normalize(workspaceRoot).replace(/\/+$/, "");
+  if (!isAbsolute(root) || root === "") throw new Error(`docker-guard: ${workspaceRoot} is not an absolute directory of its own`);
+  // An installation whose release names no sandbox image still runs this guard (the workspace service waits for it): it allows no run, and says why.
+  return { kind: "sandbox", tenantId: tenant.id, image: image || null, prefix: SANDBOX_PREFIX(tenant.id), label: SANDBOX_LABEL, workspace: root, caps: capsOf(tenant.workspace.jobs), ids: new Map() };
 }
 
-/** The reason a job's three binds are refused, or `null`: exactly `<person>:/work:ro`, `<job>/out:/out` and `<job>/job:/job:ro`, of the job whose id the container's name carries. */
-function jobBindProblem(policy, binds, name) {
-  if (!Array.isArray(binds) || binds.length !== 3) return "a job is given exactly three directories: a person's files (read-only), its output and its script (read-only)";
-  const jobId = String(name).slice(policy.prefix.length);
+/** The reason a run's binds are refused, or `null`: exactly one person's voice folder at `/work` and that same person's and voice's home at `/home/sandbox`, both read-write. */
+function sandboxBindProblem(policy, binds) {
+  if (!Array.isArray(binds) || binds.length !== 2) return "a run is given exactly two directories: its voice's folder and its home";
   const wanted = new Map([
-    ["/work", { src: new RegExp(`^${escapeRe(policy.workspaces)}/${PERSON_DIR.source.slice(1, -1)}$`), mode: "ro" }],
-    ["/out", { src: new RegExp(`^${escapeRe(policy.jobs)}/${jobId}/out$`), mode: "rw" }],
-    ["/job", { src: new RegExp(`^${escapeRe(policy.jobs)}/${jobId}/job$`), mode: "ro" }],
+    [SANDBOX_WORK, new RegExp(`^${escapeRe(policy.workspace)}/people/u-(${SANDBOX_PERSON})/files/(${SANDBOX_VOICE})$`)],
+    [SANDBOX_HOME, new RegExp(`^${escapeRe(policy.workspace)}/people/u-(${SANDBOX_PERSON})/home/(${SANDBOX_VOICE})$`)],
   ]);
-  const seen = new Set();
+  const owners = new Map();
   for (const bind of binds) {
     const m = BIND.exec(String(bind));
-    if (!m) return `bind ${bind} is not src:dst[:ro|rw]`;
+    if (!m) return `bind ${bind} is not src:dst[:rw]`;
     const [, src, dst, mode] = m;
     const rule = wanted.get(dst);
-    if (!rule || seen.has(dst)) return `bind ${bind}: a job has /work, /out and /job, once each, and nothing else`;
-    seen.add(dst);
-    if (src.split("/").includes("..") || normalize(src) !== src || !rule.src.test(src)) return `bind ${bind}: ${dst} is ${dst === "/work" ? `one person's directory of ${policy.workspaces}` : `this job's own directory under ${policy.jobs}`}`;
-    if ((mode ?? "rw") !== rule.mode) return `bind ${bind}: ${dst} is mounted ${rule.mode === "ro" ? "read-only" : "read-write"}`;
+    if (!rule || owners.has(dst)) return `bind ${bind}: a run has ${SANDBOX_WORK} and ${SANDBOX_HOME}, once each, and nothing else`;
+    const own = src.split("/").includes("..") || normalize(src) !== src ? null : rule.exec(src);
+    if (!own) return `bind ${bind}: ${dst} is ${dst === SANDBOX_WORK ? "one voice's folder" : "one voice's home"} of one person under ${policy.workspace}/people`;
+    if ((mode ?? "rw") !== "rw") return `bind ${bind}: ${dst} is mounted read-write`;
+    owners.set(dst, `${own[1]}/${own[2]}`);
   }
-  return null;
+  return owners.get(SANDBOX_WORK) === owners.get(SANDBOX_HOME) ? null : "the folder and the home of a run are of one person and one voice";
 }
 
 /**
- * One job container-create body against the confined shape: the job image, uid 1000, no capability, no privilege gain, Docker's own seccomp profile, a read-only root with a
- * bounded tmpfs `/tmp`, no network at all, no stdin, bounded memory (no swap), processes and CPU, removed when it ends, the three binds of `jobBindProblem`, one fixed set of environment names
- * and one of two programs running one script the service staged. A model decides what the script says; it never decides any of this.
+ * One run's container-create body against the confined shape: the sandbox image, uid 1000, no capability, no privilege gain, Docker's own seccomp profile, a read-only root with a
+ * bounded tmpfs `/tmp`, no network at all, no stdin, bounded memory (no swap), processes, CPU and log, the two binds of `sandboxBindProblem`, one fixed set of environment names and one
+ * of three interpreters given the code as its argument. A model decides what the code says; it never decides any of this.
  * @returns {string | null}
  */
-export function checkJobCreate(policy, name, body) {
+export function checkSandboxCreate(policy, name, body) {
   if (!objectOrNull(body)) return "the create body is not an object";
   const folded = foldCollision(body);
   if (folded) return folded;
-  const stray = unknownKey(body, TOP_KEYS);
-  if (stray) return `field ${stray} is not spelt as one the jobs harness sets`;
-  if (body.Image !== policy.image) return `image ${JSON.stringify(body.Image)} is not the job image ${policy.image}`;
-  if (body.User !== "1000:1000") return "a job runs as 1000:1000";
+  // Exactly the keys the service builds: a stdin, a terminal, an entrypoint, a volume, a network or a path list of the daemon's own is refused whatever its value.
+  const stray = unknownKey(body, SANDBOX_TOP_KEYS);
+  if (stray) return `field ${stray} is not one a run sends (it sends ${[...SANDBOX_TOP_KEYS].join(", ")}): a stdin, a terminal, an entrypoint, a volume or a network is refused`;
+  if (!policy.image) return "this installation has no sandbox image: its release names none and the tenant file sets none";
+  if (body.Image !== policy.image) return `image ${JSON.stringify(body.Image)} is not the sandbox image ${policy.image}`;
+  if (body.User !== SANDBOX_USER) return `a run is ${SANDBOX_USER}`;
   const labels = body.Labels ?? {};
-  if (!objectOrNull(labels) || labels[policy.label] !== "true" || Object.keys(labels).length !== 1) return `a job carries the one label ${policy.label}=true`;
-  if (!zero(body.Entrypoint)) return "an entrypoint override is refused";
-  for (const key of ["AttachStdin", "OpenStdin", "StdinOnce", "Tty", "ExposedPorts", "Healthcheck", "OnBuild", "Shell", "NetworkDisabled", "MacAddress", "Hostname", "Domainname"]) if (!zero(body[key])) return `field ${key} must be empty: a job has no stdin, no terminal and no setting of its own beyond the ones below`;
-  // `zero` reads {"/data": {}} (an anonymous volume at /data) as empty, since its one value is; a job's volumes are its three binds and no key of this map.
-  if (body.Volumes !== undefined && body.Volumes !== null && (!objectOrNull(body.Volumes) || Object.keys(body.Volumes).length > 0)) return "field Volumes must be empty: a job has its three binds and no volume of its own";
-  if (body.WorkingDir !== "/work") return "a job starts in /work";
-  for (const entry of body.Env ?? []) if (!JOB_ENV.test(String(entry))) return `environment ${String(entry).split("=")[0]} is not one a job may set`;
+  if (!objectOrNull(labels) || labels[policy.label] !== "true" || Object.keys(labels).length !== 1) return `a run carries the one label ${policy.label}=true`;
+  if (body.WorkingDir !== SANDBOX_WORK) return `a run starts in ${SANDBOX_WORK}`;
+  for (const entry of body.Env ?? []) if (!SANDBOX_ENV.includes(String(entry))) return `environment ${String(entry).split("=")[0]} is not one a run may set`;
   const cmd = body.Cmd;
-  if (!Array.isArray(cmd) || cmd.length < 2 || cmd.length > 17 || !cmd.every((a) => typeof a === "string" && a.length <= 4096 && !a.includes("\0"))) return "a job runs one program with at most 15 arguments";
-  if (JOB_PROGRAMS.get(cmd[0]) !== cmd[1]) return "a job runs python3 /job/main.py or bash /job/main.sh, the script the service staged, and nothing else";
+  if (!Array.isArray(cmd) || cmd.length !== 3 || !cmd.every((a) => typeof a === "string" && !a.includes("\0"))) return "a run is an interpreter, its flag and the code";
+  if (!Object.values(SANDBOX_RUNTIMES).some(([bin, flag]) => bin === cmd[0] && flag === cmd[1])) return "a run is python3 -c, node -e or bash -c, with the code as the argument, and nothing else";
+  if (Buffer.byteLength(cmd[2]) > SANDBOX_MAX_CODE_BYTES) return `the code of a run is at most ${SANDBOX_MAX_CODE_BYTES} bytes`;
   const host = body.HostConfig ?? {};
   if (!objectOrNull(host)) return "HostConfig is not an object";
-  const strayHost = unknownKey(host, HOST_KEYS);
-  if (strayHost) return `host setting ${strayHost} is not spelt as one the jobs harness sets`;
   if (host.Privileged) return "a privileged container is refused";
-  const allowedNonZero = new Set(["Init", "CapDrop", "SecurityOpt", "ReadonlyRootfs", "Tmpfs", "PidsLimit", "Memory", "MemorySwap", "NanoCpus", "RestartPolicy", "NetworkMode", "Binds", "LogConfig", "AutoRemove"]);
-  for (const key of Object.keys(host)) if (!allowedNonZero.has(key) && !hostZero(key, host[key])) return `host setting ${key} is refused (privilege, a host namespace, a device, a port, a volume or a DNS override)`;
+  const strayHost = unknownKey(host, SANDBOX_HOST_KEYS);
+  if (strayHost) return `host setting ${strayHost} is refused: a run sets only ${[...SANDBOX_HOST_KEYS].join(", ")} (a privilege, a host namespace, a device, a port, a mount, a DNS override, a restart policy and the daemon's own masked or read-only path lists are not among them)`;
+  if (host.AutoRemove !== false) return "AutoRemove is false: the service removes its own run";
   if (host.Init !== true) return "the container must run under an init process";
-  if (host.AutoRemove !== true) return "a job's container is removed when it ends: its record is the workspace service's";
   if (JSON.stringify(host.CapDrop) !== JSON.stringify(["ALL"])) return "every Linux capability must be dropped";
-  if (!Array.isArray(host.SecurityOpt) || host.SecurityOpt.length !== 1 || host.SecurityOpt[0] !== "no-new-privileges:true") return "a job runs with no-new-privileges and Docker's own seccomp profile, nothing else (not the agents' profile, which allows user namespaces)";
+  if (!Array.isArray(host.SecurityOpt) || host.SecurityOpt.length !== 1 || host.SecurityOpt[0] !== "no-new-privileges:true") return "a run has no-new-privileges and Docker's own seccomp profile, nothing else (not the agents' profile, which allows user namespaces)";
   if (host.ReadonlyRootfs !== true) return "the root filesystem must be read-only";
   const tmpfs = Object.entries(host.Tmpfs ?? {});
-  const size = tmpfs.length === 1 && tmpfs[0][0] === "/tmp" ? JOB_TMPFS.exec(String(tmpfs[0][1])) : null;
-  if (!size) return "a job's only tmpfs is /tmp, rw,noexec,nosuid,nodev with a size";
-  if (Number(size[1]) * (size[2] === "g" ? 1024 ** 3 : 1024 ** 2) > JOB_CAPS.tmpfs) return `the tmpfs /tmp is larger than ${JOB_CAPS.tmpfs} bytes`;
-  if (host.RestartPolicy?.Name && host.RestartPolicy.Name !== "no") return "a restart policy is refused";
-  if (host.NetworkMode !== "none") return `a job has no network: NetworkMode ${JSON.stringify(host.NetworkMode)} is not "none"`;
-  const nc = body.NetworkingConfig;
-  if (nc !== undefined && nc !== null && (!objectOrNull(nc) || unknownKey(nc, new Set(["EndpointsConfig"])) || Object.keys(nc.EndpointsConfig ?? {}).length > 0)) return "a job is attached to no network";
+  if (tmpfs.length !== 1 || tmpfs[0][0] !== "/tmp" || tmpfs[0][1] !== SANDBOX_TMPFS_OPTIONS) return `a run's only tmpfs is /tmp, ${SANDBOX_TMPFS_OPTIONS}`;
+  if (host.NetworkMode !== "none") return `a run has no network: NetworkMode ${JSON.stringify(host.NetworkMode)} is not "none"`;
   const log = host.LogConfig;
-  if (log !== undefined && log !== null && (!objectOrNull(log) || unknownKey(log, new Set(["Type", "Config"])) || !["", "json-file", "local"].includes(log.Type ?? "") || !zero(log.Config ?? {}))) return "a log driver other than json-file or local, or with options, is refused";
-  if (!Number.isFinite(host.PidsLimit) || host.PidsLimit <= 0 || host.PidsLimit > JOB_CAPS.pids) return `a process limit of at most ${JOB_CAPS.pids} is required`;
-  if (!Number.isFinite(host.Memory) || host.Memory <= 0 || host.Memory > JOB_CAPS.memory || host.MemorySwap !== host.Memory) return `a memory limit of at most ${JOB_CAPS.memory} bytes, with no swap, is required`;
-  if (!Number.isFinite(host.NanoCpus) || host.NanoCpus <= 0 || host.NanoCpus > JOB_CAPS.nanoCpus) return `a CPU limit of at most ${JOB_CAPS.nanoCpus / 1e9} CPUs is required`;
-  return jobBindProblem(policy, host.Binds, name);
+  const logSize = SANDBOX_LOG_SIZE.exec(String(log?.Config?.["max-size"] ?? ""));
+  if (!objectOrNull(log) || unknownKey(log, new Set(["Type", "Config"])) || log.Type !== "json-file" || !objectOrNull(log.Config) || unknownKey(log.Config, new Set(["max-size", "max-file"])) || log.Config["max-file"] !== "1" || !logSize) return "a run's log is the json-file driver with a max-size and one file";
+  if (Number(logSize[1]) * 1024 ** 2 > policy.caps.logBytes) return `a run's log is at most ${policy.caps.logBytes} bytes`;
+  if (!Number.isFinite(host.PidsLimit) || host.PidsLimit <= 0 || host.PidsLimit > policy.caps.pids) return `a process limit of at most ${policy.caps.pids} is required`;
+  if (!Number.isFinite(host.Memory) || host.Memory <= 0 || host.Memory > policy.caps.memory || host.MemorySwap !== host.Memory) return `a memory limit of at most ${policy.caps.memory} bytes, with no swap, is required`;
+  if (!Number.isFinite(host.NanoCpus) || host.NanoCpus <= 0 || host.NanoCpus > policy.caps.nanoCpus) return `a CPU limit of at most ${policy.caps.nanoCpus / 1e9} CPUs is required`;
+  return sandboxBindProblem(policy, host.Binds);
 }
 
-/** The verdict for one request under the jobs policy: create (checked), and the verbs a run makes on a container this guard saw created. */
-export function decideJobs(policy, { method, path, query = new URLSearchParams(), body }) {
+/** The verdict for one request under the sandbox policy: create (checked), the one list the service sweeps leftovers with, and the verbs a run makes on a container this guard saw created. */
+export function decideSandbox(policy, { method, path, query = new URLSearchParams(), body }) {
   const no = (reason) => ({ allow: false, reason });
   try {
     decodeURIComponent(path);
@@ -572,27 +557,37 @@ export function decideJobs(policy, { method, path, query = new URLSearchParams()
   }
   const p = unversioned(path);
   let m;
-  const jobName = (name) => typeof name === "string" && name.startsWith(policy.prefix) && JOB_ID.test(name.slice(policy.prefix.length));
+  const runName = (name) => typeof name === "string" && name.startsWith(policy.prefix) && SANDBOX_ID.test(name.slice(policy.prefix.length));
   if ((method === "GET" || method === "HEAD") && p === "/_ping") return { allow: true };
   if (method === "GET" && p === "/version") return { allow: true };
-  if (method === "GET" && (m = p.match(/^\/images\/(.+)\/json$/))) return decodeURIComponent(m[1]) === policy.image ? { allow: true } : no("image is not the job image");
+  if (method === "GET" && (m = p.match(/^\/images\/(.+)\/json$/))) return policy.image && decodeURIComponent(m[1]) === policy.image ? { allow: true } : no("image is not the sandbox image");
+  if (method === "GET" && p === "/containers/json") {
+    // The leftovers of a run whose service died: the containers carrying the sandbox label, and no other list.
+    let filters = null;
+    try {
+      filters = JSON.parse(query.get("filters") ?? "null");
+    } catch {
+      // not JSON: refused below
+    }
+    return JSON.stringify(filters) === JSON.stringify({ label: [`${policy.label}=true`] }) ? { allow: true } : no(`the one list a sandbox run's service may ask for is the containers labelled ${policy.label}=true`);
+  }
   if (method === "POST" && p === "/containers/create") {
     const name = query.get("name");
-    if (!jobName(name)) return no(`container name ${JSON.stringify(name)} is not ${policy.prefix} and 12 hex digits`);
-    const why = checkJobCreate(policy, name, body);
+    if (!runName(name)) return no(`container name ${JSON.stringify(name)} is not ${policy.prefix} and 12 hex digits`);
+    const why = checkSandboxCreate(policy, name, body);
     return why ? no(why) : { allow: true };
   }
   if ((m = p.match(/^\/containers\/([^/]+)\/(json|logs|start|stop|kill|wait|attach|resize)$/)) || (m = p.match(/^\/containers\/([^/]+)()$/))) {
     const ref = decodeURIComponent(m[1]);
     const name = policy.ids.get(ref) ?? ref;
     const verb = m[2];
-    if (!jobName(name)) return no(`container ${ref} is not one of this harness's`);
+    if (!runName(name)) return no(`container ${ref} is not one of this harness's`);
     if (method === "GET" && (verb === "json" || verb === "logs")) return { allow: true };
     if (method === "POST" && ["wait", "attach", "resize"].includes(verb)) return { allow: true };
     if (method === "POST" && ["start", "stop", "kill"].includes(verb)) return { allow: true, owns: { kind: "container", name: ref } };
     if (method === "DELETE" && verb === "") return { allow: true, owns: { kind: "container", name: ref } };
   }
-  return no(`${method} ${p} is not a call the jobs harness makes`);
+  return no(`${method} ${p} is not a call the sandbox harness makes`);
 }
 
 // -- the backup's helpers -------------------------------------------------------------------
@@ -809,7 +804,7 @@ const EXEC_KEYS = new Set(["AttachStdin", "AttachStdout", "AttachStderr", "Tty",
  * @param {{ project?: string, images?: string[], imageRepos?: string[], bindRoots?: string[], guards?: string[], self?: string }} [options]
  *   `images` are exact references (a pinned digest, a local tag); `imageRepos` are repositories whose tag may move (the head's overlay image is retagged by a rebuild).
  */
-export function settingsPolicyFromTenant(tenant, { project = "vera", images = [], imageRepos = [], bindRoots = [], guards = ["vera-docker-guard", "vera-docker-guard-agents", "vera-docker-guard-monitor"], self = "vera-docker-guard-settings", backupImage, backupRecord, backupDefaultDir, backupKeepOut = [], updateImage, updateRoot } = {}) {
+export function settingsPolicyFromTenant(tenant, { project = "vera", images = [], imageRepos = [], bindRoots = [], guards = ["vera-docker-guard", "vera-docker-guard-agents", "vera-docker-guard-sandbox", "vera-docker-guard-monitor"], self = "vera-docker-guard-settings", backupImage, backupRecord, backupDefaultDir, backupKeepOut = [], updateImage, updateRoot } = {}) {
   if (!/^[a-z0-9][a-z0-9_-]*$/.test(project)) throw new Error(`docker-guard: ${JSON.stringify(project)} is not a compose project name`);
   const roots = bindRoots.filter((r) => typeof r === "string" && isAbsolute(r)).map((r) => normalize(r).replace(/\/+$/, "")).filter((r) => r !== "" && r !== "/");
   return {
@@ -1117,7 +1112,7 @@ function checkShape(body, { allowed, nonzero }) {
  */
 export function decide(policy, req) {
   if (policy.kind === "agents") return decideAgents(policy, req);
-  if (policy.kind === "jobs") return decideJobs(policy, req);
+  if (policy.kind === "sandbox") return decideSandbox(policy, req);
   if (policy.kind === "settings") return decideSettings(policy, req);
   if (policy.kind === "monitor") return decideMonitor(policy, req);
   return decideBrowser(policy, req);
@@ -1443,7 +1438,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   loadInstallEnv();
   const tenant = loadTenant(process.env.VERA_TENANT_DIR);
   const mode = process.env.DOCKER_GUARD_MODE;
-  const policy = mode === "agents" ? agentsPolicyFromTenant(tenant, { image: process.env.VERA_AGENT_IMAGE, network: process.env.VERA_AGENT_NETWORK, egressNetwork: process.env.VERA_AGENT_EGRESS_NETWORK, socketsDir: process.env[AGENT_SOCKETS_ENV] }) : mode === "jobs" ? jobsPolicyFromTenant(tenant, { image: process.env.VERA_JOB_IMAGE, workspacesRoot: process.env.VERA_WORKSPACES_ROOT, jobsRoot: process.env.VERA_JOBS_ROOT }) : mode === "settings" ? settingsPolicyFromTenant(tenant, settingsOptionsFromEnv()) : mode === "monitor" ? monitorPolicyFromTenant(tenant, { project: process.env.DOCKER_GUARD_PROJECT || undefined }) : policyFromTenant(tenant);
+  const policy = mode === "agents" ? agentsPolicyFromTenant(tenant, { image: process.env.VERA_AGENT_IMAGE, network: process.env.VERA_AGENT_NETWORK, egressNetwork: process.env.VERA_AGENT_EGRESS_NETWORK, socketsDir: process.env[AGENT_SOCKETS_ENV] }) : mode === "sandbox" ? sandboxPolicyFromTenant(tenant, { image: process.env.VERA_SANDBOX_IMAGE, workspaceRoot: process.env.VERA_WORKSPACE_HOST_DIR }) : mode === "settings" ? settingsPolicyFromTenant(tenant, settingsOptionsFromEnv()) : mode === "monitor" ? monitorPolicyFromTenant(tenant, { project: process.env.DOCKER_GUARD_PROJECT || undefined }) : policyFromTenant(tenant);
   serve({ policy, socket: process.env.DOCKER_GUARD_SOCKET ?? "/var/run/docker-guard/docker.sock", upstream: process.env.DOCKER_GUARD_UPSTREAM ?? "/var/run/docker.sock" });
 }
 

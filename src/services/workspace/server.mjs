@@ -8,6 +8,9 @@
 //   WORKSPACE_DIR            the root of every person's files, absolute (default: `~/.local/state/vera/workspace`)
 //   WORKSPACE_QUOTA_BYTES    files per person, default 5 GiB
 //   WORKSPACE_TOKEN_FILE     the bearer key, 0600, created on first start (default: the file the tenant's `WORKSPACE_API_KEY` credential names)
+//   VERA_WORKSPACE_HOST_DIR  WORKSPACE_DIR as the Docker daemon sees it on the host (a run's mounts are named there; compose.yml `VERA_WORKSPACE_HOST_DIR`)
+//   DOCKER_HOST              the sandbox guard's socket, `unix://...`; unset, the service runs no code (the file tools are unaffected)
+//   VERA_SANDBOX_IMAGE       the image a run executes in; none, no run
 //
 // The served tenant (VERA_TENANT_DIR, set by the unit) says who may call, and every call must carry the head's signed identity
 // naming the person: audience `workspace` with the voice claim for a voice's call, audience `workspace-files` (signed only for the Files page) for the person's view of every folder: `../../tenant/service-access.mjs`.
@@ -17,9 +20,12 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { serverTokenFile } from "../../tenant/tenant-dir.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
+import { loadTenant } from "../../tenant/tenant.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
 import { createWorkspace, DEFAULTS } from "./workspace.mjs";
 import { createTools } from "./tools.mjs";
+import { dockerClient, socketOf } from "./docker-api.mjs";
+import { createSandbox } from "./sandbox.mjs";
 
 const argv = process.argv.slice(2);
 const portArg = argv.indexOf("--port");
@@ -40,7 +46,16 @@ const log = (event) => process.stdout.write(`${JSON.stringify({ at: new Date().t
 
 const access = serviceAccess({ aud: "workspace" });
 const workspace = createWorkspace({ dir, quotaBytes });
-const tools = createTools({ workspace, authorize: access.authorize, authorizeFiles: serviceAccess({ aud: "workspace-files" }).authorize });
+const tenant = loadTenant(process.env.VERA_TENANT_DIR);
+const hostRoot = process.env.VERA_WORKSPACE_HOST_DIR ?? dir;
+if (!isAbsolute(hostRoot)) throw new Error(`VERA_WORKSPACE_HOST_DIR must be absolute, got ${hostRoot}`);
+const sandbox = process.env.DOCKER_HOST
+  ? createSandbox({ workspace, docker: dockerClient({ socketPath: socketOf(process.env.DOCKER_HOST) }), tenantId: tenant.id, image: process.env.VERA_SANDBOX_IMAGE || null, hostRoot, jobs: tenant.workspace.jobs, log })
+  : null;
+if (!sandbox) log({ level: "warn", msg: "DOCKER_HOST is not set: workspace_run is not available" });
+// A run the last service did not live to end left its container behind: it is removed first. The files do not wait for it: a daemon that is not there only costs the runs.
+sandbox?.sweep().catch((error) => log({ level: "warn", msg: "the leftover sandbox containers could not be swept", error: error.message }));
+const tools = createTools({ workspace, sandbox, authorize: access.authorize, authorizeFiles: serviceAccess({ aud: "workspace-files" }).authorize });
 
 const server = serveMcp({
   port: PORT,
@@ -55,6 +70,6 @@ const server = serveMcp({
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => {
     server.close();
-    setTimeout(() => process.exit(0), 200).unref();
+    (sandbox?.stopAll() ?? Promise.resolve()).finally(() => setTimeout(() => process.exit(0), 200).unref());
   });
 }

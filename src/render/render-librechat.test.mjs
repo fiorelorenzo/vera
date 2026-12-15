@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
-import { loadTenant } from "../tenant/tenant.mjs";
+import { WORKSPACE_OPTIONAL_WRITE_TOOLS, loadTenant } from "../tenant/tenant.mjs";
 import { useAnthropic, useBedrock, useVertex } from "../tenant/tenant-models.fixture.mjs";
 import { renderLibrechat } from "./render-librechat.mjs";
 import { agentToolKey } from "../shared/tool-cost.mjs";
@@ -132,7 +132,21 @@ test("a workspace server's writeTools match the approval key of workspace_delete
   const advertised = createWorkspaceTools({ workspace: {} }).definitions.map((t) => t.name);
   const gated = advertised.filter((name) => ask.includes(agentToolKey("workspace", name)));
   assert.deepEqual(gated, ["workspace_delete"]);
-  assert.equal(advertised.length, 8);
+  assert.equal(advertised.length, 9);
+});
+
+// `workspace_run` asks for nothing by default (it acts on the calling voice's own folder, where the trash undoes it); a tenant that lists `run` in the server's writeTools gets the card.
+test("workspace_run is approval-free unless the tenant lists run in the workspace server's writeTools", () => {
+  const gatedTools = (writeTools) => {
+    const tenant = fixtureTenant();
+    const watch = tenant.servers.find((s) => s.name === "watch");
+    tenant.features.workspace = true;
+    tenant.servers.push({ ...watch, name: "workspace", transport: { kind: "streamable-http", url: "http://127.0.0.1:8330/mcp" }, auth: { ...watch.auth, ref: "WORKSPACE_API_KEY" }, healthcheck: { tool: "workspace_list", args: {} }, writeTools });
+    const { ask } = parseYaml(renderLibrechat(tenant)).endpoints.agents.toolApproval;
+    return createWorkspaceTools({ workspace: {} }).definitions.map((t) => t.name).filter((name) => ask.includes(agentToolKey("workspace", name)));
+  };
+  assert.deepEqual(gatedTools(["delete"]), ["workspace_delete"]);
+  assert.deepEqual(gatedTools(["delete", ...WORKSPACE_OPTIONAL_WRITE_TOOLS]), ["workspace_delete", "workspace_run"]);
 });
 
 // Only close_artifact (it deletes) asks. The tool names are `*_artifact(s)`, none starting with `artifacts_`,

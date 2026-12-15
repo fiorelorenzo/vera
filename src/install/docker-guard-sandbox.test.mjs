@@ -1,0 +1,191 @@
+// What the sandbox guard lets the workspace service create: the body `sandboxCreateBody` builds (the one definition the service uses), and nothing that strays from it.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { checkSandboxCreate, decide, sandboxPolicyFromTenant } from "./docker-guard.mjs";
+import { SANDBOX_PREFIX, capsOf, sandboxBinds, sandboxCreateBody } from "../services/workspace/sandbox-shape.mjs";
+
+const clone = (x) => JSON.parse(JSON.stringify(x));
+const ROOT = "/srv/vera/data/workspace";
+const IMAGE = "ghcr.io/example/vera-sandbox@sha256:" + "a".repeat(64);
+const JOBS = { cpus: 2, memoryMb: 2048, timeoutSeconds: 300, outputMb: 500, homeMb: 5120, concurrentPerPerson: 2, totalMemoryMb: 4096 };
+const tenant = (jobs = JOBS) => ({ id: "vera", workspace: { jobs } });
+const policy = sandboxPolicyFromTenant(tenant(), { image: IMAGE, workspaceRoot: ROOT });
+const NAME = `${SANDBOX_PREFIX("vera")}0a1b2c3d4e5f`;
+const PERSON = "65f0a1b2c3d4e5f6a7b8c9d0";
+const bodyFor = (runtime = "python", code = "print(1)", jobs = JOBS) => sandboxCreateBody({ image: IMAGE, runtime, code, binds: sandboxBinds(ROOT, PERSON, "chat"), caps: capsOf(jobs) });
+const BODY = bodyFor();
+const refused = (mutate, name = NAME) => {
+  const body = clone(BODY);
+  mutate(body);
+  const why = checkSandboxCreate(policy, name, body);
+  assert.notEqual(why, null, "the guard allowed a body it must refuse");
+  return why;
+};
+
+test("the container the service builds is allowed, for each runtime, through the whole verdict", () => {
+  for (const [runtime, code] of [["python", "print(1)"], ["node", "console.log(1)"], ["shell", "ls -la | head"]]) {
+    const body = bodyFor(runtime, code);
+    assert.equal(checkSandboxCreate(policy, NAME, body), null, runtime);
+    assert.deepEqual(decide(policy, { method: "POST", path: "/v1.54/containers/create", query: new URLSearchParams({ name: NAME }), body }), { allow: true });
+  }
+  assert.equal(BODY.HostConfig.NetworkMode, "none", "no network: the egress socket is not part of this shape");
+});
+
+test("a run never gets a network, a stdin, a capability, a device, a port, a host namespace or another security profile", () => {
+  assert.match(refused((b) => { b.HostConfig.NetworkMode = "bridge"; }), /no network/);
+  assert.match(refused((b) => { b.HostConfig.NetworkMode = "vera-agents"; }), /no network/);
+  assert.match(refused((b) => { b.HostConfig.NetworkMode = "host"; }), /no network/);
+  assert.match(refused((b) => { b.NetworkingConfig = { EndpointsConfig: { bridge: {} } }; }), /not one a run sends/);
+  assert.match(refused((b) => { b.HostConfig.Dns = ["10.0.0.1"]; }), /refused/);
+  assert.match(refused((b) => { b.HostConfig.ExtraHosts = ["metadata:169.254.169.254"]; }), /refused/);
+  assert.match(refused((b) => { b.HostConfig.PortBindings = { "22/tcp": [{ HostIp: "0.0.0.0", HostPort: "22" }] }; }), /refused/);
+  assert.match(refused((b) => { b.HostConfig.Privileged = true; }), /privileged/);
+  assert.match(refused((b) => { b.HostConfig.CapAdd = ["NET_RAW"]; }), /refused/);
+  assert.match(refused((b) => { b.HostConfig.CapDrop = []; }), /capability/);
+  assert.match(refused((b) => { b.HostConfig.PidMode = "host"; }), /refused/);
+  assert.match(refused((b) => { b.HostConfig.IpcMode = "host"; }), /refused/);
+  assert.match(refused((b) => { b.HostConfig.Devices = [{ PathOnHost: "/dev/sda" }]; }), /refused/);
+  assert.match(refused((b) => { b.HostConfig.Runtime = "runc"; }), /refused/);
+  assert.match(refused((b) => { b.HostConfig.SecurityOpt = ["no-new-privileges:true", "seccomp=unconfined"]; }), /seccomp/);
+  assert.match(refused((b) => { b.HostConfig.SecurityOpt = ["no-new-privileges:true", "apparmor=unconfined"]; }), /seccomp/);
+  assert.match(refused((b) => { b.HostConfig.SecurityOpt = []; }), /no-new-privileges/);
+  assert.match(refused((b) => { b.OpenStdin = true; }), /stdin/);
+  assert.match(refused((b) => { b.Tty = true; }), /stdin/);
+});
+
+test("a run uses the sandbox image as 1000:1000, in a read-only root with one bounded tmpfs, and is removed by the service, not the daemon", () => {
+  assert.match(refused((b) => { b.Image = "alpine"; }), /sandbox image/);
+  assert.match(refused((b) => { b.Image = "vera-worker:dev"; }), /sandbox image/);
+  assert.match(refused((b) => { b.User = "0:0"; }), /1000:1000/);
+  assert.match(refused((b) => { b.User = ""; }), /1000:1000/);
+  assert.match(refused((b) => { b.Entrypoint = ["sh"]; }), /entrypoint/);
+  assert.match(refused((b) => { b.HostConfig.ReadonlyRootfs = false; }), /read-only/);
+  assert.match(refused((b) => { b.HostConfig.Tmpfs = { "/etc": "rw,nosuid,nodev,size=512m" }; }), /tmpfs/);
+  assert.match(refused((b) => { b.HostConfig.Tmpfs = { "/tmp": "rw,size=512m" }; }), /tmpfs/);
+  assert.match(refused((b) => { b.HostConfig.Tmpfs = { "/tmp": "rw,nosuid,nodev,size=8g" }; }), /tmpfs/);
+  assert.match(refused((b) => { b.HostConfig.Tmpfs = {}; }), /tmpfs/);
+  assert.match(refused((b) => { b.HostConfig.AutoRemove = true; }), /AutoRemove/);
+  assert.match(refused((b) => { b.HostConfig.Init = false; }), /init/);
+  assert.match(refused((b) => { b.HostConfig.RestartPolicy = { Name: "always", MaximumRetryCount: 0 }; }), /restart/);
+  assert.match(refused((b) => { b.HostConfig.LogConfig = { Type: "syslog", Config: { "syslog-address": "tcp://x" } }; }), /log/);
+  assert.match(refused((b) => { b.HostConfig.LogConfig = { Type: "json-file", Config: { "max-size": "100m", "max-file": "1", "labels": "x" } }; }), /log/);
+  assert.match(refused((b) => { delete b.HostConfig.LogConfig; }), /log/);
+  assert.match(refused((b) => { b.Labels["com.vera.agent"] = "true"; }), /one label/);
+  assert.match(refused((b) => { delete b.Labels["com.vera.sandbox"]; }), /one label/);
+  assert.match(refused((b) => { b.WorkingDir = "/"; }), /\/work/);
+});
+
+test("the caps are the tenant's, whatever the service asks: memory with no swap, CPU, processes, log", () => {
+  assert.match(refused((b) => { b.HostConfig.Memory += 1; b.HostConfig.MemorySwap = b.HostConfig.Memory; }), /memory limit/);
+  assert.match(refused((b) => { b.HostConfig.MemorySwap = b.HostConfig.Memory * 2; }), /no swap/);
+  assert.match(refused((b) => { b.HostConfig.Memory = 0; b.HostConfig.MemorySwap = 0; }), /memory limit/);
+  assert.match(refused((b) => { b.HostConfig.NanoCpus += 1; }), /CPU limit/);
+  assert.match(refused((b) => { b.HostConfig.NanoCpus = 0; }), /CPU limit/);
+  assert.match(refused((b) => { b.HostConfig.PidsLimit = 0; }), /process limit/);
+  assert.match(refused((b) => { b.HostConfig.PidsLimit += 1; }), /process limit/);
+  assert.match(refused((b) => { b.HostConfig.LogConfig.Config["max-size"] = "501m"; }), /log is at most/);
+  assert.match(refused((b) => { b.HostConfig.LogConfig.Config["max-file"] = "5"; }), /log/);
+  // A tenant that lowered a cap lowers what the guard allows; a service built with the default caps is then refused.
+  const lowered = { ...JOBS, memoryMb: 1024, cpus: 1, outputMb: 100 };
+  const small = sandboxPolicyFromTenant(tenant(lowered), { image: IMAGE, workspaceRoot: ROOT });
+  assert.match(checkSandboxCreate(small, NAME, { ...clone(BODY), HostConfig: { ...clone(BODY.HostConfig), LogConfig: clone(bodyFor("python", "x", lowered).HostConfig.LogConfig) } }), /memory limit/);
+  assert.match(checkSandboxCreate(small, NAME, BODY), /log is at most/);
+  assert.equal(checkSandboxCreate(small, NAME, bodyFor("python", "print(1)", lowered)), null, "the lowered caps themselves are allowed");
+});
+
+test("a run sees one voice's folder and that voice's home of one person, read-write, and nothing else", () => {
+  const binds = (b) => b.HostConfig.Binds;
+  const person = `${ROOT}/people/u-${PERSON}`;
+  assert.match(refused((b) => { binds(b)[0] = `${person}/files/chat:/work:ro`; }), /read-write/);
+  assert.match(refused((b) => { binds(b)[1] = `${person}/home/chat:/home/sandbox:ro`; }), /read-write/);
+  assert.match(refused((b) => { binds(b)[0] = `${person}/files:/work`; }), /one voice's folder/);
+  assert.match(refused((b) => { binds(b)[0] = `${ROOT}/people:/work`; }), /one voice's folder/);
+  assert.match(refused((b) => { binds(b)[0] = `${ROOT}:/work`; }), /one voice's folder/);
+  assert.match(refused((b) => { binds(b)[0] = `${person}/trash/chat:/work`; }), /one voice's folder/);
+  assert.match(refused((b) => { binds(b)[0] = `${person}/files/chat/Dati:/work`; }), /one voice's folder/);
+  assert.match(refused((b) => { binds(b)[0] = `${person}/files/..:/work`; }), /one voice's folder/);
+  assert.match(refused((b) => { binds(b)[0] = `${person}/files/.hidden:/work`; }), /one voice's folder/);
+  assert.match(refused((b) => { binds(b)[0] = `/srv/other/people/u-${PERSON}/files/chat:/work`; }), /one voice's folder/);
+  assert.match(refused((b) => { binds(b)[1] = `${person}/files/chat:/home/sandbox`; }), /one voice's home/);
+  assert.match(refused((b) => { binds(b)[1] = `${ROOT}/people/u-${PERSON}/home:/home/sandbox`; }), /one voice's home/);
+  // The folder of one voice with the home of another, or of another person, is not one run's.
+  assert.match(refused((b) => { binds(b)[1] = `${person}/home/mail:/home/sandbox`; }), /one person and one voice/);
+  assert.match(refused((b) => { binds(b)[1] = `${ROOT}/people/u-65f0a1b2c3d4e5f6a7b8c9d1/home/chat:/home/sandbox`; }), /one person and one voice/);
+  assert.match(refused((b) => { binds(b).push("/var/run/docker.sock:/var/run/docker.sock"); }), /exactly two/);
+  assert.match(refused((b) => { binds(b).pop(); }), /exactly two/);
+  assert.match(refused((b) => { binds(b)[1] = binds(b)[0]; }), /once each/);
+  assert.match(refused((b) => { binds(b)[1] = `${person}/home/chat:/etc`; }), /once each/);
+  assert.match(refused((b) => { b.HostConfig.Mounts = [{ Type: "volume", Source: "vera-agent-logins", Target: "/login" }]; }), /refused/);
+  assert.match(refused((b) => { b.HostConfig.VolumesFrom = ["vera-api"]; }), /refused/);
+  assert.match(refused((b) => { b.Volumes = { "/data": {} }; }), /not one a run sends/);
+});
+
+test("a run is one of three interpreters given code, with the environment names it is allowed and nothing else", () => {
+  assert.match(refused((b) => { b.Cmd = ["sh", "-c", "curl x"]; }), /python3 -c, node -e or bash -c/);
+  assert.match(refused((b) => { b.Cmd = ["python3", "-m", "http.server"]; }), /python3 -c, node -e or bash -c/);
+  assert.match(refused((b) => { b.Cmd = ["python3", "-e", "print(1)"]; }), /python3 -c, node -e or bash -c/);
+  assert.match(refused((b) => { b.Cmd = ["python3", "-c"]; }), /interpreter, its flag and the code/);
+  assert.match(refused((b) => { b.Cmd = ["python3", "-c", "print(1)", "extra"]; }), /interpreter, its flag and the code/);
+  assert.match(refused((b) => { b.Cmd[2] = "x".repeat(100 * 1024 + 1); }), /at most/);
+  assert.match(refused((b) => { b.Env.push("LD_PRELOAD=/x"); }), /LD_PRELOAD/);
+  assert.match(refused((b) => { b.Env.push("PATH=/tmp"); }), /PATH/);
+  assert.match(refused((b) => { b.Env.push("VERA_TENANT_DIR=/x"); }), /VERA_TENANT_DIR/);
+  assert.match(refused((b) => { b.Env.push("HTTPS_PROXY=http://10.0.0.1:3128"); }), /HTTPS_PROXY/);
+  assert.match(refused((b) => { b.Env[0] = "HOME=/"; }), /HOME/);
+});
+
+test("a run is exactly the keys the service sends: a path list of the daemon's own, a mount or a zero value of anything else is refused, set or empty", () => {
+  for (const key of ["MaskedPaths", "ReadonlyPaths"]) {
+    for (const value of [[], null, ["/proc/kcore"]]) assert.match(refused((b) => { b.HostConfig[key] = value; }), /is refused/, `${key} ${JSON.stringify(value)}`);
+    assert.equal(key in BODY.HostConfig, false, "the service sends neither, so the daemon's defaults apply");
+  }
+  for (const [key, value] of [["Mounts", []], ["Dns", []], ["CapAdd", null], ["Devices", []], ["PortBindings", {}], ["UsernsMode", ""], ["RestartPolicy", { Name: "no" }]]) {
+    assert.match(refused((b) => { b.HostConfig[key] = value; }), /is refused/, `${key} empty`);
+  }
+  for (const key of ["Entrypoint", "Volumes", "NetworkingConfig", "Hostname", "ExposedPorts", "OpenStdin"]) assert.match(refused((b) => { b[key] = null; }), /not one a run sends/, `${key} null`);
+  assert.match(refused((b) => { delete b.HostConfig.AutoRemove; }), /AutoRemove/, "what the service sends is required, not only allowed");
+});
+
+test("a key the daemon reads as another, or one the service does not send, is refused", () => {
+  assert.match(refused((b) => { b.HostConfig.capdrop = []; }), /which the daemon reads as one/);
+  assert.match(refused((b) => { b.hostconfig = {}; }), /which the daemon reads as one/);
+  assert.match(refused((b) => { b.Healthcheck = { Test: ["CMD", "true"] }; }), /not one a run sends/);
+  assert.match(refused((b) => { b.Surprise = true; }), /not one a run sends/);
+});
+
+test("the verdict names only sandbox containers: a name of another harness, a bad id, another image's inspect, the list of anything but the label, and the rest of the API are refused", () => {
+  const create = (name, body = BODY) => decide(policy, { method: "POST", path: "/v1.54/containers/create", query: new URLSearchParams(name === undefined ? {} : { name }), body });
+  for (const name of [undefined, "", "vera-agent-vera--eng-9-abc123", "vera-job-vera--0a1b2c3d4e5f", "vera-sandbox-other--0a1b2c3d4e5f", `${SANDBOX_PREFIX("vera")}0A1B2C3D4E5F`, `${SANDBOX_PREFIX("vera")}0a1b2c3d4e5`, `${SANDBOX_PREFIX("vera")}0a1b2c3d4e5f0`, `${SANDBOX_PREFIX("vera")}../x`]) assert.equal(create(name).allow, false, String(name));
+  const at = (method, path, query) => decide(policy, { method, path, query: new URLSearchParams(query) });
+  assert.equal(at("GET", `/v1.54/images/${encodeURIComponent(IMAGE)}/json`).allow, true);
+  assert.equal(at("GET", "/v1.54/images/alpine/json").allow, false);
+  assert.equal(at("GET", "/_ping").allow, true);
+  for (const verb of ["json", "logs", "wait", "attach", "resize", "start", "stop", "kill"]) {
+    const method = ["json", "logs"].includes(verb) ? "GET" : "POST";
+    assert.equal(at(method, `/v1.54/containers/${NAME}/${verb}`).allow, true, verb);
+    assert.equal(at(method, `/v1.54/containers/vera-agent-vera--eng-9-abc123/${verb}`).allow, false, `${verb} on an agent's container`);
+    assert.equal(at(method, `/v1.54/containers/vera-browser/${verb}`).allow, false, `${verb} on a browser's container`);
+  }
+  assert.equal(at("DELETE", `/v1.54/containers/${NAME}`).allow, true, "removal of a run");
+  assert.equal(at("DELETE", "/v1.54/containers/vera-librechat").allow, false);
+  const label = JSON.stringify({ label: ["com.vera.sandbox=true"] });
+  assert.equal(at("GET", "/v1.54/containers/json", { all: "1", filters: label }).allow, true, "the sweep's list");
+  assert.equal(at("GET", "/v1.54/containers/json").allow, false);
+  assert.equal(at("GET", "/v1.54/containers/json", { filters: JSON.stringify({ label: ["com.vera.agent=true"] }) }).allow, false);
+  assert.equal(at("GET", "/v1.54/containers/json", { filters: JSON.stringify({ label: ["com.vera.sandbox=true"], name: ["vera"] }) }).allow, false);
+  assert.equal(at("GET", "/v1.54/containers/json", { filters: "{" }).allow, false);
+  for (const [method, path] of [["POST", "/v1.54/containers/prune"], ["POST", `/v1.54/containers/${NAME}/exec`], ["GET", `/v1.54/containers/${NAME}/archive`], ["PUT", `/v1.54/containers/${NAME}/archive`], ["POST", `/v1.54/containers/${NAME}/update`], ["POST", "/v1.54/networks/create"], ["POST", "/v1.54/volumes/create"], ["POST", "/v1.54/images/create"], ["POST", "/v1.54/build"]]) assert.equal(at(method, path).allow, false, `${method} ${path}`);
+});
+
+test("a guard with no sandbox image starts and allows no run", () => {
+  const none = sandboxPolicyFromTenant(tenant(), { image: "", workspaceRoot: ROOT });
+  assert.match(checkSandboxCreate(none, NAME, BODY), /no sandbox image/);
+  assert.equal(decide(none, { method: "GET", path: `/v1.54/images/${encodeURIComponent(IMAGE)}/json` }).allow, false);
+});
+
+test("the policy needs the workspace directory (absolute) and the tenant's caps", () => {
+  assert.throws(() => sandboxPolicyFromTenant(tenant(), { image: IMAGE }), /VERA_WORKSPACE_HOST_DIR/);
+  assert.throws(() => sandboxPolicyFromTenant(tenant(), { image: IMAGE, workspaceRoot: "srv/workspace" }), /absolute directory/);
+  assert.throws(() => sandboxPolicyFromTenant(tenant(), { image: IMAGE, workspaceRoot: "/" }), /absolute directory/);
+  assert.throws(() => sandboxPolicyFromTenant({ id: "vera" }, { image: IMAGE, workspaceRoot: ROOT }), /workspace\.jobs/);
+});

@@ -1856,6 +1856,27 @@ test("a pinned stdio package loads, as do a commit-pinned URL and a server that 
 
 // --- sandbox -----------------------------------------------------------------
 
+test("workspace.jobs defaults to the caps of the design, takes an administrator's raise up to its ceiling, and refuses past it", () => {
+  const base = parseYaml(readFileSync(join(HERE, "tenant.example.yaml"), "utf8"));
+  const load = (workspace) => {
+    const tenant = structuredClone(base);
+    if (workspace !== undefined) tenant.workspace = workspace;
+    const dir = tenantDirWith(stringifyYaml(tenant));
+    try {
+      return loadTenant(dir).workspace.jobs;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  assert.deepEqual(load(undefined), { cpus: 2, memoryMb: 2048, timeoutSeconds: 300, outputMb: 500, homeMb: 5120, concurrentPerPerson: 2, totalMemoryMb: 4096 });
+  assert.equal(load({ jobs: { timeoutSeconds: 1800 } }).timeoutSeconds, 1800, "up to 30 minutes");
+  assert.throws(() => load({ jobs: { timeoutSeconds: 1801 } }));
+  assert.throws(() => load({ jobs: { memoryMb: 8193, totalMemoryMb: 16384 } }));
+  assert.throws(() => load({ jobs: { cpus: 8 } }));
+  assert.throws(() => load({ jobs: { memoryMb: 4096, totalMemoryMb: 2048 } }), /cannot be more than totalMemoryMb/);
+  assert.throws(() => load({ jobs: { timeout: 60 } }));
+});
+
 test("sandbox defaults to the release's image without Chrome, and takes an administrator's override", () => {
   const base = parseYaml(readFileSync(join(HERE, "tenant.example.yaml"), "utf8"));
   const load = (sandbox) => {

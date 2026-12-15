@@ -9,10 +9,12 @@
 // voice. A path that leaves the folder (`..`, an absolute path) or crosses a symlink is refused, and so is a write that
 // would take the person's files past the quota. Every answer is `{ ok: true, ... }` or `{ ok: false, error }`.
 import { lstatSync, mkdirSync, realpathSync } from "node:fs";
-import { lstat, mkdir, open, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { constants as fsc } from "node:fs";
 import { dirname, join } from "node:path";
+import { readNoFollow, settleSnapshot, takeSnapshot } from "./run-snapshot.mjs";
+import { SANDBOX_PERSON, SANDBOX_VOICE } from "./sandbox-shape.mjs";
 
 export const DEFAULTS = {
   quotaBytes: 5 * 1024 ** 3,
@@ -23,7 +25,8 @@ export const DEFAULTS = {
   searchLimit: 100,
   searchFiles: 5000,
 };
-const VOICE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const VOICE = new RegExp(`^${SANDBOX_VOICE}$`);
+const PERSON = new RegExp(`^${SANDBOX_PERSON}$`);
 const MAX_PATH = 1024;
 const MAX_DEPTH = 32;
 
@@ -56,12 +59,16 @@ const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxTextBytes = DEFAULTS.maxTextBytes, maxBinaryBytes = DEFAULTS.maxBinaryBytes, trashDays = DEFAULTS.trashDays, now = Date.now }) {
   mkdirSync(dir, { recursive: true });
   const root = realpathSync(dir);
+  // The voices (`<user id>/<voice>`) that have a sandbox run in progress: code in a container is writing their folder, and can swap a folder for a symlink between the service's check and its use of
+  // a path. Every tool that names such a folder is refused (409) until the run is settled, so no check-then-use of a path races the run.
+  const running = new Set();
+  const busy = (caller, voice) => running.has(`${caller.userId}/${voice}`);
 
   /**
    * Where `path` is for this caller, with every existing component checked not to be a symlink.
    * @returns {Promise<{ ok: true, voice: string|null, segs: string[], abs: string, person: string, st: import("node:fs").Stats|null } | { ok: false, error: string }>}
    */
-  async function resolve(caller, path, { allowEmpty = true } = {}) {
+  async function resolve(caller, path, { allowEmpty = true, duringRun = false } = {}) {
     if (typeof caller?.userId !== "string" || caller.userId === "") return fail("no person");
     if (path === undefined || path === null) path = "";
     if (typeof path !== "string") return fail("path must be a string");
@@ -89,6 +96,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       abs = join(abs, seg);
       chain.push(abs);
     }
+    if (voice && !duringRun && busy(caller, voice)) return { ok: false, status: 409, error: "409: a run of this voice is in progress and its files are in use: try again when it has ended" };
     if (!allowEmpty && segs.length === 0) return fail("that names a whole folder");
     let st = null;
     for (let i = 0; i < chain.length; i++) {
@@ -125,6 +133,11 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
 
   async function purgeTrash(person) {
     const cutoff = now() - trashDays * 86_400_000;
+    // The snapshot of a run the service did not live to settle: kept as long as the trash, since it may hold what that run deleted.
+    for (const name of await readdir(join(person, "snap")).catch(() => [])) {
+      const at = (await stat(join(person, "snap", name)).catch(() => null))?.mtimeMs;
+      if (at !== undefined && at < cutoff) await rm(join(person, "snap", name), { recursive: true, force: true });
+    }
     let voices;
     try {
       voices = await readdir(join(person, "trash"));
@@ -238,7 +251,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       if (!target.st) return fail("not found");
       if (!target.st.isFile()) return fail("that is a folder");
       if (target.st.size > maxTextBytes) return fail(`only files up to ${maxTextBytes} bytes can be edited`);
-      const text = (await readFile(target.abs).catch(() => null))?.toString("utf8");
+      const text = (await readNoFollow(target.abs))?.toString("utf8");
       if (text === undefined || text === null) return fail("not found");
       const at = text.indexOf(find);
       if (at === -1) return fail("find does not occur in the file");
@@ -297,6 +310,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
         if (st.isDirectory()) {
           for (const name of (await readdir(abs).catch(() => [])).sort()) {
             if (name.startsWith(".ws-")) continue;
+            if (voice === null && busy(caller, name)) continue;
             await walk(join(abs, name), voice ?? name, voice === null ? [] : [...segs, name]);
           }
           return;
@@ -351,6 +365,74 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
         return fsFail(error);
       }
       return { ok: true, path: shownPath(caller, voice, meta.path.split("/")) };
+    },
+
+    /**
+     * Gets a voice's folder and home ready for one sandbox run and snapshots the folder, so what the run deletes or rewrites can go to the trash (`endRun`). Refused for a call with no voice (the
+     * Files page runs nothing), for a person at their quota, and for a home still over `homeBytes` after its caches are cleared.
+     * @returns {Promise<{ ok: true, run: { files: string, home: string, voice: string, person: string, snap: string, manifest: Map<string, object> } } | { ok: false, error: string }>}
+     */
+    async beginRun(caller, { homeBytes }) {
+      if (!caller?.voice) return fail("a run belongs to a voice");
+      if (typeof caller.userId !== "string" || !PERSON.test(caller.userId)) return fail("this person has no workspace a run can use");
+      if (!VOICE.test(caller.voice)) return fail("no voice folder");
+      const key = `${caller.userId}/${caller.voice}`;
+      if (running.has(key)) return fail("a run of this voice is still going");
+      running.add(key);
+      try {
+        const r = await resolve(caller, "", { duringRun: true });
+        if (!r.ok) throw r;
+        const home = join(r.person, "home", caller.voice);
+        for (const path of [join(r.person, "home"), home]) {
+          const st = await lstat(path).catch(() => null);
+          if (st && (st.isSymbolicLink() || !st.isDirectory())) throw fail("that path crosses a symlink");
+        }
+        await mkdir(r.abs, { recursive: true });
+        await mkdir(home, { recursive: true });
+        const used = await usedBytes(join(r.person, "files"));
+        if (used >= quotaBytes) throw fail(`your files are at the ${quotaBytes} byte quota (${used} used): free some space before running code`);
+        let homeUsed = await usedBytes(home);
+        if (homeUsed > homeBytes) {
+          // The caches are what a home grows with, and they come back on their own.
+          await rm(join(home, ".cache"), { recursive: true, force: true });
+          homeUsed = await usedBytes(home);
+          if (homeUsed > homeBytes) throw fail(`this voice's sandbox home is ${homeUsed} bytes, over its ${homeBytes} byte limit, after its caches were cleared: delete files from it in a run`);
+        }
+        const snap = join(r.person, "snap", `${caller.voice}-${randomBytes(4).toString("hex")}`);
+        try {
+          const manifest = await takeSnapshot(r.abs, snap);
+          return { ok: true, run: { key, files: r.abs, home, voice: caller.voice, person: r.person, snap, manifest } };
+        } catch (error) {
+          await rm(snap, { recursive: true, force: true });
+          throw fsFail(error);
+        }
+      } catch (refusal) {
+        running.delete(key);
+        return refusal?.ok === false ? refusal : fsFail(refusal);
+      }
+    },
+
+    /** What a run in progress holds of the disk right now: the person's files (every voice) and this voice's home, in bytes. */
+    async measureRun(run) {
+      return { filesBytes: await usedBytes(join(run.person, "files")), homeBytes: await usedBytes(run.home), quotaBytes };
+    },
+
+    /**
+     * Settles a run begun with `beginRun`: what it created, changed and removed, the removed and rewritten files in the trash, and the person's use of the quota. The voice's files are open to the tools
+     * again. The snapshot is removed once it has been settled; when settling fails it stays (the earlier versions are in it) and `snapshot` says where.
+     * Only call it when the run's container is gone: while one may still be writing, the voice stays locked.
+     */
+    async endRun(run) {
+      try {
+        const settled = await settleSnapshot({ live: run.files, snap: run.snap, manifest: run.manifest, trash: (path, snapPath) => toTrash(run.person, run.voice, path.split("/"), snapPath) });
+        await rm(run.snap, { recursive: true, force: true });
+        purgeTrash(run.person).catch(() => {});
+        return { ok: true, ...settled, usedBytes: await usedBytes(join(run.person, "files")), quotaBytes };
+      } catch (error) {
+        return { ...fsFail(error), snapshot: run.snap };
+      } finally {
+        running.delete(run.key);
+      }
     },
 
     async usage(caller) {

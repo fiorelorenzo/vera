@@ -24,13 +24,14 @@ import { HINDSIGHT_ENV_FILE, HINDSIGHT_LOOPBACK, HINDSIGHT_RELAY_SERVICE, hindsi
 import { hostedAccounts, hostedOf, telegramAccounts } from "../tenant/hosted-servers.mjs";
 import { servesAgentsFromPool } from "../tenant/agent-pool.mjs";
 import { HEAD_PORT, NEXT_PORT, writeSwitch } from "./update/head-switch.mjs";
+import { currentRecord } from "./update/state.mjs";
 
 /**
  * The variables compose.env alone decides: a process that runs `docker compose` for the project drops them from its own environment, where they would outrank the file.
  * The image variables are in it for a second reason: `install.env` is read into a CLI process once, at its start, and an update rewrites that file in the middle of its run, so
  * a process that kept the old release's image names would have compose leave every service on it.
  */
-export const COMPOSE_OWNED = ["VERA_DB_AUTH_MODE", "VERA_DB_URI", "VERA_DB_USER", "VERA_DB_PASSWORD", "VERA_SERVICES_IMAGE", "VERA_WORKER_IMAGE", "VERA_PROXY_IMAGE", "VERA_TUNNEL_IMAGE", AGENT_SOCKETS_ENV, MEMORY_SOCKETS_ENV];
+export const COMPOSE_OWNED = ["VERA_DB_AUTH_MODE", "VERA_DB_URI", "VERA_DB_USER", "VERA_DB_PASSWORD", "VERA_SERVICES_IMAGE", "VERA_WORKER_IMAGE", "VERA_PROXY_IMAGE", "VERA_TUNNEL_IMAGE", "VERA_SANDBOX_IMAGE", AGENT_SOCKETS_ENV, MEMORY_SOCKETS_ENV];
 export function withoutOwned(env) {
   const out = { ...env };
   for (const name of COMPOSE_OWNED) delete out[name];
@@ -84,6 +85,19 @@ export function serviceInputsDigest(name, tenant, { clientsDir }) {
  */
 export function telegramGateDigest(tenant) {
   return createHash("sha256").update(JSON.stringify(telegramAccounts(tenant).map(({ port, tokenVar, userTokenVar }) => [port, tokenVar, userTokenVar]))).digest("hex").slice(0, 16);
+}
+
+/**
+ * The image sandbox runs execute in (`VERA_SANDBOX_IMAGE`): the tenant's own (`sandbox.image`), else the release's, the Chrome variant when `sandbox.chrome` asks for it. The release's is what an
+ * update names in the environment of its render (`VERA_SANDBOX_IMAGE_REF`, `VERA_SANDBOX_CHROME_IMAGE_REF`, as the installer's), else what the installation's release record holds. Empty when the
+ * release names none: a run is then refused and says so.
+ */
+export function sandboxImageOf(tenant, { env, outDir }) {
+  if (tenant.sandbox?.image) return tenant.sandbox.image;
+  const chrome = tenant.sandbox?.chrome === true;
+  const named = chrome ? env.VERA_SANDBOX_CHROME_IMAGE_REF : env.VERA_SANDBOX_IMAGE_REF;
+  if (named) return named;
+  return (outDir ? currentRecord({ state: outDir, installEnv: {} }).images?.[chrome ? "sandbox-chrome" : "sandbox"] : null) ?? "";
 }
 
 /** The images an install runs when `install.env` names none. A box that installed from a registry names the exact tags. */
@@ -149,6 +163,8 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
   // is root's group, which is the right answer on a box whose socket is root:root and the wrong one elsewhere: so say so
   // in the file rather than guess.
   if (env.DOCKER_GID) lines.push(`DOCKER_GID=${env.DOCKER_GID}`);
+  const sandboxImage = tenant.features.workspace ? sandboxImageOf(tenant, { env, outDir }) : "";
+  if (sandboxImage) lines.push(`VERA_SANDBOX_IMAGE=${sandboxImage}`);
   lines.push(...mongoAuthLines(tenant, { clientsDir, outDir, data }));
   const loopback = loopbackPortsOf(tenant);
   if (loopback) lines.push(`VERA_HINDSIGHT_LOOPBACK_API=${loopback.api}`, `VERA_HINDSIGHT_LOOPBACK_UI=${loopback.ui}`);

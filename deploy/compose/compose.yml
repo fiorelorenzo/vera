@@ -1069,12 +1069,48 @@ services:
       com.vera.inputs: ${VERA_INPUTS_WORKSPACE:-none}
     profiles: [workspace]
     command: ["node", "src/install/run-service.mjs", "workspace"]
+    environment:
+      <<: *service-env
+      # A run of the `workspace_run` tool is a container of the sandbox image, started through `docker-guard-sandbox`, never the daemon's own socket. The daemon resolves a bind's source on the
+      # host, so the service is told where the workspace directory is there (it mounts it below at `VERA_WORKSPACE_DIR`). With no image the tool answers that the release names none.
+      DOCKER_HOST: unix:///run/docker-guard/docker.sock
+      VERA_SANDBOX_IMAGE: ${VERA_SANDBOX_IMAGE:-}
+      VERA_WORKSPACE_HOST_DIR: ${VERA_DATA:-/nonexistent}/workspace
+    depends_on:
+      docker-guard-sandbox:
+        condition: service_started
     volumes:
       - *svc-home
       - *tenant-mount
       - ${VERA_STATE:-/nonexistent}/svc/workspace/credentials:/run/vera/credentials:ro
       - *identity-mount
       - ${VERA_DATA:-/nonexistent}/workspace:/run/vera/workspace
+      - docker-guard-sandbox-socket:/run/docker-guard:ro
+
+  # The only Docker the workspace service may call (docker-guard.mjs, `DOCKER_GUARD_MODE=sandbox`): one container per `workspace_run` call, of the sandbox image, with no network, no capability and
+  # exactly two mounts under the workspace directory (a voice's folder and that voice's home), held to the caps of the tenant's `workspace.jobs`. It starts with the service it serves.
+  docker-guard-sandbox:
+    <<: *service
+    container_name: vera-docker-guard-sandbox
+    labels:
+      com.vera.inputs: ${VERA_INPUTS_DOCKER_GUARD_SANDBOX:-none}
+    profiles: [workspace]
+    command: ["node", "src/install/docker-guard.mjs"]
+    environment:
+      <<: *service-env
+      DOCKER_GUARD_MODE: sandbox
+      DOCKER_GUARD_SOCKET: /run/docker-guard/docker.sock
+      DOCKER_GUARD_UPSTREAM: /var/run/docker.sock
+      VERA_SANDBOX_IMAGE: ${VERA_SANDBOX_IMAGE:-}
+      VERA_WORKSPACE_HOST_DIR: ${VERA_DATA:-/nonexistent}/workspace
+    group_add:
+      - "${DOCKER_GID:-0}"
+    pids_limit: 128
+    mem_limit: 256m
+    volumes:
+      - *tenant-mount
+      - /var/run/docker.sock:/var/run/docker.sock
+      - docker-guard-sandbox-socket:/run/docker-guard
 
   routine-notify:
     <<: *service
@@ -1330,6 +1366,7 @@ volumes:
   # The compose profile's: the guard's socket, and the proxy's certificates and config.
   docker-guard-socket:
   docker-guard-agents-socket:
+  docker-guard-sandbox-socket:
   docker-guard-settings-socket:
   docker-guard-monitor-socket:
   proxy-data:

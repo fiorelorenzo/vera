@@ -377,7 +377,8 @@ One Compose service per service of the product, behind a Compose profile of the 
 | `escalation` | a worker's question, a gate, a handoff, the push to the phone |
 | `browser-broker`, `docker-guard`, `browser-live` | starts a Chrome container per voice and the only Docker it may call; the live reader behind the head's browser panel |
 | `websearch` | page reading, and a search for a voice whose model cannot search the web itself |
-| `skills`, `watch`, `pages`, `routine-notify`, `artifacts`, `workspace` | the learning loop, URL and price watches, saved documents, notices of scheduled chats, the artifacts service, every person's files |
+| `skills`, `watch`, `pages`, `routine-notify`, `artifacts` | the learning loop, URL and price watches, saved documents, notices of scheduled chats, the artifacts service |
+| `workspace`, `docker-guard-sandbox` | every person's files and the code a voice runs on them, and the only Docker that service may call: one container of the sandbox image per run (`docs/servers/workspace.md`) |
 | `settings`, `docker-guard-settings`, `secrets-broker` | the Settings area's apply path and the only Docker it may call; the one reader of a machine key's value |
 | `memory-gate`, `hindsight`, `hindsight-relay` | the memory gate, Hindsight behind it, and the model relay for a plan |
 | `budget-guard` | the scheduled reading of every limit window (it never stops anything) |
