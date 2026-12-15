@@ -132,7 +132,7 @@ test("a workspace server's writeTools match the approval key of workspace_delete
   const advertised = createWorkspaceTools({ workspace: {} }).definitions.map((t) => t.name);
   const gated = advertised.filter((name) => ask.includes(agentToolKey("workspace", name)));
   assert.deepEqual(gated, ["workspace_delete"]);
-  assert.equal(advertised.length, 9);
+  assert.equal(advertised.length, 10);
 });
 
 // The renderer, not the tenant file, turns the browser mount's file tools on: a browser mount that a voice mounts together with the workspace.
