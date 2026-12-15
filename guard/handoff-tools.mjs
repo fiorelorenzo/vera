@@ -150,9 +150,12 @@ export function createHandoffClient({ env = process.env, fetchFn = fetch, now = 
  */
 export const HANDOFF_ENV = Object.freeze(["BROWSER_HANDOFF_URL", "VERA_IDENTITY_KEY", "BROWSER_USER_ID", "BROWSER_USER_EMAIL"]);
 
-/** `env` as the child of the shim gets it: a copy without the handoff variables. Everything else (the browser token, the gate key the HTTP client asks the broker with) is the child's as before. */
-export function childEnv(env = process.env) {
+/**
+ * `env` as the child of the shim gets it: a copy without the handoff variables and without `also` (the other variables only the shim itself reads: the workspace address and bearer of `workspace-tools.mjs`).
+ * Everything else (the browser token, the gate key the HTTP client asks the broker with) is the child's as before.
+ */
+export function childEnv(env = process.env, also = []) {
   const out = { ...env };
-  for (const name of HANDOFF_ENV) delete out[name];
+  for (const name of [...HANDOFF_ENV, ...also]) delete out[name];
   return out;
 }

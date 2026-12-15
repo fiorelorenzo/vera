@@ -82,7 +82,7 @@ import { guardUnattendedOAuth } from './oauth/unattended';
 import { OAuthLifecycleRelay } from './oauth/pending';
 import { getMCPAgentConnectionKey } from './utils';
 import { isOwnedAbortError } from '~/utils/errors';
-import { withTenantCall } from '~/utils/tenantPlaceholders';
+import { withTenantCall, workspaceIdentityMeta } from '~/utils/tenantPlaceholders';
 import { markMCPToolResultError } from './status';
 import { withMCPRequestSignal } from './signal';
 import { MCPConnection } from './connection';
@@ -2033,6 +2033,14 @@ Please follow these instructions when using tools from the respective MCP server
 
         const requestTool = () =>
           withTenantCall({ agentId }, async () => {
+            /**
+             * TENANT-ONLY: a browser mount started with `--workspace-tools` (a stdio server, so not in `tenantMeta`) is handed the workspace identity the head signs for this call
+             * (the person, and the voice of `agentId`), so its file tools save into that voice's folder as that person. Only that server gets it (`workspaceIdentityMeta`).
+             */
+            const identityMeta = workspaceIdentityMeta(rawConfig, user);
+            const callMeta = identityMeta
+              ? { ...tenantMeta?._meta, ...identityMeta }
+              : tenantMeta?._meta;
             if (isScheduledMCPBearer(requestScopedConnections) && directBearerRecovery) {
               if (!scheduledBearerInvocation)
                 throw new ScheduledMCPBearerError('tool_policy_denied', serverName);
@@ -2074,7 +2082,7 @@ Please follow these instructions when using tools from the respective MCP server
                     params: {
                       name: toolName,
                       arguments: toolArguments,
-                      ...tenantMeta,
+                      ...(callMeta && { _meta: callMeta }),
                     },
                   },
                   CallToolResultSchema,

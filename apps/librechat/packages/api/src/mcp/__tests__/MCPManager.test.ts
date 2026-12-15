@@ -1031,6 +1031,73 @@ describe('MCPManager', () => {
     });
   });
 
+  /** TENANT-ONLY (docs/head/mcp-calls.md, "A browser mount saves into the voice's workspace"): the head-signed workspace identity rides in `_meta` to the browser guard's shim started with `--workspace-tools`, and to no other stdio server. */
+  describe('callTool - the workspace identity in _meta', () => {
+    const mockUser = { id: 'meta-user', email: 'a@example.com' } as IUser;
+    const mockFlowManager = {} as Parameters<MCPManager['callTool']>[0]['flowManager'];
+    const shim = '/app/browser-guard/mcp-shim.mjs';
+    const stdio = (args: string[]): t.StdioOptions => ({ type: 'stdio', command: 'node', args });
+
+    async function paramsSentTo(config: t.StdioOptions, extra: object) {
+      setTenantPlaceholderResolver((value, user, context) =>
+        value.replace(
+          '{{VERA_IDENTITY:workspace}}',
+          context?.agentId ? `signed(${user?.id},${context.agentId})` : '',
+        ),
+      );
+      try {
+        const manager = new MCPManager();
+        const request = jest.fn().mockResolvedValue({
+          content: [{ type: 'text', text: 'Tool result' }],
+          isError: false,
+        });
+        const connection = {
+          isConnected: jest.fn().mockResolvedValue(true),
+          setRequestHeaders: jest.fn(),
+          timeout: 30000,
+          client: { request },
+        } as unknown as MCPConnection;
+        (graphUtils.preProcessGraphTokens as jest.Mock).mockImplementation(async (o) => o);
+        jest.spyOn(manager, 'getConnection').mockResolvedValue(connection);
+        await manager.callTool({
+          user: mockUser,
+          serverName,
+          serverConfig: config,
+          toolName: 'save_url_to_workspace',
+          provider: 'openai',
+          toolArguments: { url: 'https://example.com/a.pdf', _meta: { 'vera/identity': 'forged' } },
+          flowManager: mockFlowManager,
+          ...extra,
+        });
+        return request.mock.calls[0][0].params;
+      } finally {
+        setTenantPlaceholderResolver(undefined);
+      }
+    }
+
+    it('hands the shim the identity signed for this agent, never one the model wrote', async () => {
+      const params = await paramsSentTo(stdio([shim, '--workspace-tools', '--', 'chrome']), {
+        agentId: 'agent_acme',
+      });
+      expect(params._meta).toEqual({ 'vera/identity': 'signed(meta-user,agent_acme)' });
+      expect(params.arguments._meta).toEqual({ 'vera/identity': 'forged' });
+    });
+
+    it('signs nothing for a call with no agent, so the shim refuses it', async () => {
+      expect((await paramsSentTo(stdio([shim, '--workspace-tools', '--', 'chrome']), {}))._meta).toBeUndefined();
+    });
+
+    it('hands nothing to a shim without the flag, to the flag after the `--`, or to another stdio server', async () => {
+      for (const args of [
+        [shim, '--handoff-tools', '--', 'chrome'],
+        [shim, '--', 'chrome', '--workspace-tools'],
+        ['/opt/other-server.mjs', '--workspace-tools'],
+      ]) {
+        expect((await paramsSentTo(stdio(args), { agentId: 'agent_acme' }))._meta).toBeUndefined();
+      }
+    });
+  });
+
   describe('callTool - scheduled authority boundary', () => {
     async function setupScheduled(stage: 'invoke' | 'resume' = 'invoke') {
       const fixture = await executionFixture(stage);

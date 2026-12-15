@@ -35,7 +35,7 @@ import { DEFAULT_PERSONALITY, PERSONALITY_TRAITS_MAX } from "../render/personali
 import { DEFAULT_NEVER_PICTURE_HOSTS, DEFAULT_NEVER_PICTURE_WORDS, HOST_PATTERN } from "./browser-live.mjs";
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
 import { serviceGate } from "./service-servers.mjs";
-import { HANDOFF_TOOLS_FLAG, offersHandoff, profileOfMount } from "../services/browser-broker/profile-mount.mjs";
+import { HANDOFF_TOOLS_FLAG, WORKSPACE_TOOLS_FLAG, offersHandoff, profileOfMount, writesWorkspaceFlag } from "../services/browser-broker/profile-mount.mjs";
 import { CAPABILITIES, SECTIONS, AGENT_MODES, ALL as SCOPE_ALL } from "./capabilities.mjs";
 import { SECRET_NAME, SecretSchema, entryProblems } from "../secrets/secret-schema.mjs";
 import { APPROVAL_MODES, DEFAULT_ASK, DEFAULT_MODE, MAX_ENTRY_CHARS, MAX_FOLDERS, MAX_PATTERNS } from "./approval.mjs";
@@ -1550,6 +1550,15 @@ function checkHandoffMounts(tenant, ctx) {
   }
 }
 
+// `--workspace-tools` (`guard/workspace-tools.mjs`) is switched on by the renderer for a browser mount whose voice mounts the workspace, together with the environment it needs. A tenant file that writes it
+// itself would have the tools without that environment, so each would answer that it is not set up.
+function checkWorkspaceMounts(tenant, ctx) {
+  for (const [index, server] of tenant.servers.entries()) {
+    if (!writesWorkspaceFlag(server)) continue;
+    ctx.addIssue({ code: "custom", path: ["servers", index, "transport", "args"], message: `"${WORKSPACE_TOOLS_FLAG}" is added by the renderer to a browser mount whose voice mounts the workspace (features.workspace): remove it from "${server.name}"` });
+  }
+}
+
 // The shape of a tenant's memory servers as a set. One archive per person means exactly one personal server (the one that names the
 // person's bank) whenever the tenant has memory at all, mounted by every voice that needs it, and the installation has at most one group archive. What a
 // write is tagged with is the voice's (`voices[].client`), never a second mount of the same bank.
@@ -2129,6 +2138,7 @@ export const TenantSchema = z
     checkAccess(tenant, ctx);
     checkMemory(tenant, ctx);
     checkHandoffMounts(tenant, ctx);
+    checkWorkspaceMounts(tenant, ctx);
     for (const mount of Object.keys(tenant.browserPanel.pictures)) {
       if (!isBrowserMount(mount) || !serverNames.has(mount)) {
         ctx.addIssue({

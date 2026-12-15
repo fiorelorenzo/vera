@@ -27,6 +27,7 @@ import { loadTenant } from "../../tenant/tenant.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
 import { createWorkspace, DEFAULTS } from "./workspace.mjs";
 import { createTools } from "./tools.mjs";
+import { createSaveHandler } from "./save.mjs";
 import { dockerClient, socketOf } from "./docker-api.mjs";
 import { createSandbox } from "./sandbox.mjs";
 import { controlClient } from "../sandbox-egress/control.mjs";
@@ -64,12 +65,24 @@ if (!sandbox) log({ level: "warn", msg: "DOCKER_HOST is not set: workspace_run i
 sandbox?.sweep().catch((error) => log({ level: "warn", msg: "the leftover sandbox containers could not be swept", error: error.message }));
 const tools = createTools({ workspace, sandbox, authorize: access.authorize, authorizeFiles: serviceAccess({ aud: "workspace-files" }).authorize });
 
+// The file a browser mount saves (`POST /v1/save`, save.mjs) is judged against the tenant file as it is now, so a voice or a mount taken away stops at once; the last copy that loaded is kept while the file is mid-edit.
+let currentTenant = tenant;
+const freshTenant = () => {
+  try {
+    currentTenant = loadTenant(process.env.VERA_TENANT_DIR);
+  } catch {
+    /* the file is mid-edit: keep the last one that loaded */
+  }
+  return currentTenant;
+};
+
 const server = serveMcp({
   port: PORT,
   token,
   serverName: "workspace",
   tools: tools.definitions,
   call: tools.call,
+  http: createSaveHandler({ workspace, authorize: access.authorize, tenant: freshTenant }),
   status: () => ({ ok: true, quotaBytes }),
   onListening: (addr) => log({ level: "info", msg: "workspace MCP server listening", host: addr.address, port: addr.port, dir }),
 });

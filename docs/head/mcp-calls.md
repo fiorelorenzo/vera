@@ -59,3 +59,15 @@ The mapping lives with the gate on purpose: the head's `TENANT_VOICE_AGENTS` env
 a delay and for a client's tag would be a write stored untagged. Not covered: the Agents API routes `/v1` and `/v1/responses` (`packages/api/src/agents/openai/service.ts`) call MCP
 tools without an `agentId`, so a write through them carries no voice's tags (an API-key caller is not a voice of the picker). Spec: `src/services/memory-gate/gate.test.mjs`,
 `voice-tags.test.mjs`.
+
+## A browser mount saves into the voice's workspace
+
+The browser guard's file tools (`save_url_to_workspace`, `save_page_pdf_to_workspace`, `docs/servers/browser.md`) must act as the person and as the voice of the agent whose tool runs, and the shim is a stdio server: it has no header to carry a
+signed identity, and its process belongs to a person but to no voice (one connection serves a person's every voice, as for the memory gate above). So the head signs the call's identity for the `workspace` audience and puts it in the call's
+`params._meta` as `vera/identity`, only for a stdio server that is the browser guard's shim started with `--workspace-tools` among its own flags (`startsWorkspaceTools` in `packages/api/src/utils/tenantPlaceholders.ts`: the arguments between the shim's path and the `--`).
+
+- The value is the one the `workspace` server's own header gets (`{{VERA_IDENTITY:workspace}}`, the same resolver, `TENANT_VOICE_AGENTS` for the voice), 60 seconds. It is made inside `withTenantCall`, so it is for the agent of this call, and set from the tool's own context, never from `toolArguments`.
+- No other stdio server is handed a signed identity. The shim removes the key from the call before it forwards anything, so chrome-devtools-mcp never sees it, and the shim itself signs nothing for this (no key that signs the workspace audience reaches it).
+- An agent that is no voice, a session with no usable id and email, or a head without the key gives no value; the shim refuses the call, and the workspace service refuses a value with no voice.
+
+Marked `TENANT-ONLY` in `MCPManager.ts`. Spec: `MCPManager.test.ts`, "callTool - the workspace identity in _meta".

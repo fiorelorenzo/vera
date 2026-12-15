@@ -22,7 +22,7 @@ function mount(t) {
 
 test("the shim starts from a copy of guard alone", (t) => {
   const dir = mount(t);
-  const r = spawnSync(process.execPath, [join(dir, "mcp-shim.mjs"), "--secret-tools", "--page-frames", "--", process.execPath, "-e", "0"], { encoding: "utf8", timeout: 20_000, input: "", env: { ...process.env, BROWSER_INITIATOR: "person" } });
+  const r = spawnSync(process.execPath, [join(dir, "mcp-shim.mjs"), "--secret-tools", "--page-frames", "--workspace-tools", "--", process.execPath, "-e", "0"], { encoding: "utf8", timeout: 20_000, input: "", env: { ...process.env, BROWSER_INITIATOR: "person" } });
   assert.doesNotMatch(r.stderr, /ERR_MODULE_NOT_FOUND|Cannot find (package|module)/, r.stderr);
 });
 

@@ -21,7 +21,7 @@ import { featureOf } from "../tenant/tenant.mjs";
 import { textIn } from "./tenant-text.mjs";
 import { legalPage } from "./render-legal.mjs";
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
-import { offersHandoff, profileOfMount } from "../services/browser-broker/profile-mount.mjs";
+import { offersHandoff, profileOfMount, wantsWorkspaceTools, withShimFlag, WORKSPACE_TOOLS_FLAG } from "../services/browser-broker/profile-mount.mjs";
 import { identityPlaceholder, identityServers } from "../tenant/access-export.mjs";
 import { IDENTITY_HEADER } from "../secrets/identity.mjs";
 import { agentMode } from "../tenant/capabilities.mjs";
@@ -187,6 +187,19 @@ function buildServerEntry(server, tenant) {
         VERA_IDENTITY_KEY: "${VERA_IDENTITY_KEY}",
         BROWSER_USER_ID: "{{LIBRECHAT_USER_ID}}",
         BROWSER_USER_EMAIL: "{{LIBRECHAT_USER_EMAIL}}",
+      };
+    }
+    // A browser mount whose voice also mounts the workspace saves files from its profile into that voice's folder (`--workspace-tools`, `guard/workspace-tools.mjs`). The flag is the renderer's, not the
+    // tenant file's. The shim is told where the workspace service is, the bearer it takes (the head's own, as the `workspace` server entry presents it) and which mount it is, by its environment
+    // and never by an argument; whose files these are comes from the head's signed identity in each call, so no key that signs is added.
+    if (wantsWorkspaceTools(tenant, server)) {
+      const workspace = tenant.servers.find((s) => s.name === "workspace");
+      entry.args = withShimFlag(entry.args, WORKSPACE_TOOLS_FLAG);
+      entry.env = {
+        ...entry.env,
+        BROWSER_WORKSPACE_URL: new URL(workspace.transport.url).origin,
+        BROWSER_WORKSPACE_KEY: `\${${workspace.auth.ref}}`,
+        BROWSER_WORKSPACE_MOUNT: server.name,
       };
     }
   }

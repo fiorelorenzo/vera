@@ -38,6 +38,7 @@ import { FRAME_TOOLS, frameLine, frameProbeFn, probeText, probeHoldsPassword, pr
 import { screenshotArgs, fitScreenshotForModel } from "./model-screenshot.mjs";
 import { PAGE_MUTATING_TOOLS, SECRET_TOOL } from "./gated-tools.mjs";
 import { HANDOFF_TOOL_NAMES, handoffTools, createHandoffClient, childEnv } from "./handoff-tools.mjs";
+import { WORKSPACE_TOOL_NAMES, WORKSPACE_ENV, IDENTITY_META, workspaceTools, createWorkspaceClient } from "./workspace-tools.mjs";
 import { judgeCall, parseSnapshot, splitSnapshot, hasSnapshotLines, createLabelCache, targetFor, uidsOf } from "./gate-rules.mjs";
 import { randomBytes } from "node:crypto";
 import {
@@ -69,6 +70,9 @@ const FRAMES_ON = process.env.BROWSER_PAGE_FRAMES === "1" || SHIM_FLAGS.includes
 // the profile and the person come from the environment the head's renderer gave this process (`handoff-tools.mjs`), never from an argument of a call.
 // With it off the shim lists and answers exactly what it did before; the two names are then unknown tools of the browser server.
 const HANDOFF_ON = SHIM_FLAGS.includes("--handoff-tools");
+// `save_url_to_workspace` and `save_page_pdf_to_workspace`: files from this profile into the calling voice's workspace folder, switched on by `--workspace-tools` before the `--` (the renderer adds it to a browser
+// mount whose voice mounts the workspace, `src/render/render-librechat.mjs`). The identity they act as is the head's, in the call's `_meta`; see `workspace-tools.mjs`. With it off the shim is unchanged.
+const WORKSPACE_ON = SHIM_FLAGS.includes("--workspace-tools");
 // The shim calls the browser server on its own behalf for either feature; those answers are the shim's, never the model's.
 const INTERNAL_ON = SECRET_ON || FRAMES_ON;
 
@@ -1118,7 +1122,7 @@ const CONNECT_ERROR_ANYWHERE = /Could not connect to Chrome|Failed to fetch brow
 const CONNECT_ERROR = /^\s*(?:Error:?\s*)?(?:Could not connect to Chrome|Failed to fetch browser webSocket URL|[^\n]{0,60}\(ECONNREFUSED\))/;
 
 // The handoff client's address, bearer and identity key stay in this process: the browser server below never receives them.
-const child = spawn(childArgv[0], childArgv.slice(1), { stdio: ["pipe", "pipe", "inherit"], env: childEnv() });
+const child = spawn(childArgv[0], childArgv.slice(1), { stdio: ["pipe", "pipe", "inherit"], env: childEnv(process.env, WORKSPACE_ENV) });
 child.on("exit", (code) => process.exit(code ?? 0));
 
 // Two new_page calls at once (a client may issue them together) would both diff the tabs against the same "before", and
@@ -1139,6 +1143,7 @@ async function lockNewPage() {
 }
 const send = (msg, tool) => emit(msg, undefined, tool);
 const handoffClient = HANDOFF_ON ? createHandoffClient() : null;
+const workspaceClient = WORKSPACE_ON ? createWorkspaceClient({ cdpUrl: CDP_URL }) : null;
 const forward = (line) => child.stdin.write(`${line}\n`);
 
 // Calls currently in flight through the child, by JSON-RPC id, so a connection error can be
@@ -1172,6 +1177,7 @@ const onChildLine = (line) => {
       pageRouting = msg.result.tools.some((t) => t.name === "evaluate_script" && t.inputSchema?.properties?.pageId);
       if (SECRET_ON) msg.result.tools.push(...secretTools(pageRouting));
       if (HANDOFF_ON) msg.result.tools.push(...handoffTools());
+      if (WORKSPACE_ON) msg.result.tools.push(...workspaceTools());
     }
     send(msg, "tools/list");
     return;
@@ -1284,10 +1290,18 @@ onLines(process.stdin, (line) => {
     process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code: -32600, message: "that request id is reserved" } })}\n`);
     return;
   }
-  if ((INTERNAL_ON || HANDOFF_ON) && msg?.method === "tools/list" && msg?.id !== undefined) listIds.add(msg.id);
+  if ((INTERNAL_ON || HANDOFF_ON || WORKSPACE_ON) && msg?.method === "tools/list" && msg?.id !== undefined) listIds.add(msg.id);
   if (msg?.method !== "tools/call" || msg?.id === undefined) {
     forward(line);
     return;
+  }
+
+  // The identity the head signed for this call (the person, the voice, the workspace audience) is the workspace tools' alone: it is taken out of the call here, so the browser server never sees it.
+  let identity = null;
+  if (WORKSPACE_ON && msg.params?._meta && typeof msg.params._meta === "object" && IDENTITY_META in msg.params._meta) {
+    identity = typeof msg.params._meta[IDENTITY_META] === "string" ? msg.params._meta[IDENTITY_META] : null;
+    delete msg.params._meta[IDENTITY_META];
+    line = JSON.stringify(msg);
   }
 
   const name = msg.params?.name;
@@ -1363,6 +1377,27 @@ onLines(process.stdin, (line) => {
       unlockNewPage = await lockNewPage();
       const targets = await cdpTargets({ force: true });
       before = targets ? new Set(targets.filter(isPageTarget).map((t) => t.id)) : null;
+    }
+    // The workspace tools are answered here too: the browser server has no such tool, and the bytes never reach the model or the pipe back to it.
+    if (WORKSPACE_ON && WORKSPACE_TOOL_NAMES.includes(name)) {
+      inflight.delete(msg.id);
+      try {
+        const url = msg.params.arguments?.url;
+        if (typeof url === "string" && isServiceAddress(url)) {
+          toolText(msg.id, "Refused by the browser guard: that address is one of the browser guard's own services, not a file to fetch.", true);
+        } else if (framePasswordOpen()) {
+          toolText(msg.id, "Refused by the browser guard: a password request or a typed password is held; nothing is saved until it is done.", true);
+        } else {
+          // Only a page's picture (the copy of a page a headful Chrome cannot print) needs the screen to be nobody's: the same check a frame makes, failing closed.
+          const picture = async () => ((await frameHandoffClear()) ? null : "a person holds the screen, or the service that knows could not be asked");
+          const answer = await workspaceClient.call(name, msg.params.arguments, { identity, picture });
+          toolText(msg.id, answer.text, answer.isError);
+        }
+      } catch (err) {
+        console.error(`[browser-guard] ${name} failed: ${err.name}`);
+        toolText(msg.id, `${name} could not be completed. Say so; do not try to pass the file through the chat.`, true);
+      }
+      return;
     }
     // The two synthetic tools are answered here, never forwarded to the browser server.
     if (SECRET_ON && (name === "request_secret" || name === "fill_secret")) {

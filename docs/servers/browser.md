@@ -1314,6 +1314,35 @@ A coding agent driving a profile through the raw door meets a login wall like an
 
 Tests: `machinesRemote.handoff.spec.js` (the relay), `tenantClients.spec.js` (the wire to the escalation service), `machine-handoff.test.mjs`, `handoff-surface.test.mjs` (escalation) and `multi-user.test.mjs` (dispatch's copy), `screen-route.test.mjs` (`heldBy`), `vera.browser.test.mjs` (the command against a fake head), `handoff-attach.test.mjs` (the person's take-control attaches to the agent's handoff, and answering it ends the agent's wait), `BrowserPanel.spec.tsx` (the panel's button on a handed-over profile).
 
+### Saving a file from a profile into the person's workspace
+
+A browser mount whose voice also mounts the `workspace` server offers two more tools, `save_url_to_workspace` and `save_page_pdf_to_workspace` (`guard/workspace-tools.mjs`). They exist because a file could leave a
+profile only as base64 in an `evaluate_script` result, cut near 40 KB and through the model, and because chrome-devtools-mcp has no print to PDF; the container's own download folder is a volume no voice can read
+(`docs/servers/browser-container.md`). The principle is that **the bytes never pass through the model**: the shim reads them out of the profile, sends them to the workspace service, and the tool answers with the path,
+size, type and sha256 of what was saved.
+
+- **Switched on by the renderer**, not by the tenant file: `veractl render` adds `--workspace-tools` before the `--` of a stdio browser mount when `features.workspace` is on and at least one voice mounts both that
+  mount and `workspace`, with `BROWSER_WORKSPACE_URL` (the workspace service's origin), `BROWSER_WORKSPACE_KEY` (its bearer, by credential name, the one the `workspace` entry presents) and `BROWSER_WORKSPACE_MOUNT` (the mount's own name)
+  in the environment. A tenant file that writes the flag itself does not load. Without the flag the shim is unchanged, and the three variables never reach chrome-devtools-mcp (`childEnv`).
+- **`save_url_to_workspace({ url, path?, overwrite?, pageUrl? })`**: the browser fetches the address with the profile's own cookies (`Network.loadNetworkResource` with credentials, through a page of the profile: no CORS, and the body arrives as a stream, so size is no limit
+  but the 25 MiB cap). A response that is not 2xx is refused with its status, so a link that needs a sign-in the profile does not have fails instead of saving a login page; a login page that answers 200 is saved as it came and `type: text/html` says so.
+  The name is `path`, else the response's `Content-Disposition`, else the last part of the address. The `url` of the shim's own services is refused.
+- **`save_page_pdf_to_workspace({ path?, overwrite?, pageUrl? })`**: `Page.printToPDF` of the page. **Chrome prints only when it is headless** (chromium issue 40533923), and the container's Chrome is headful, so there it answers "not implemented" and the shim takes
+  the fallback: the page's pictures, cut to A4 proportions (`Page.captureScreenshot` with `captureBeyondViewport`, at most 30 pages), put in a PDF without a library (`guard/image-pdf.mjs`); `via` says `print` or `pictures`, and the text of the second is not selectable.
+  The picture needs the tab in front and so asks the same fail-closed question a frame does (nobody holds the screen, no typed password is held); a refusal says why and nothing is saved. With several pages open the page is named by `pageUrl`.
+- **How the shim reaches the page.** Over the page's own debugging socket, opened for the length of one call: a devbox Chrome names it in `/json/list`; a container browser's front keeps it behind its raw door (`/cdp-raw/devtools/page/<id>`, the mount's `BROWSER_TOKEN` as bearer), and the bearer goes only to the host and port the mount was started with.
+  It needs a `WebSocket` client in the head's Node (22 or later).
+- **Whose files.** The head signs the identity for the workspace audience (the person from the session, the voice of the agent whose tool this is, exactly as for the `workspace` server's own header) and, for a stdio server started with `--workspace-tools` only, puts it in the call's
+  `_meta` as `vera/identity` (`docs/head/mcp-calls.md`). The shim takes it out of the call before anything is forwarded and sends it on as `x-vera-identity`; it holds no key that signs. No argument names a profile, a voice or a person (each is an unknown argument).
+  A call with no identity saves nothing.
+- **What the workspace service checks** (`POST /v1/save`, `src/services/workspace/save.mjs`, `docs/servers/workspace.md`): the identity (audience `workspace`, with a voice), that the voice is one the person may use, mounts `workspace` and mounts this browser, and that the browser mount is one the person reaches
+  (a mount with an `owner` is that person's alone, an administrator included).
+- **Not asked.** A save writes the voice's own folder, where the trash undoes an overwrite, so it asks for no approval and is not in the shim's gated set. A name already taken is refused unless `overwrite` is set.
+- **Not built: "the next download".** A click that starts a download saves into the container's own volume, which the shim cannot read; the voice takes the link's address from the page and passes it to `save_url_to_workspace`.
+
+Spec: `guard/workspace-tools.test.mjs` (the client against a fake profile with real page sockets, a devbox's and a front's), `guard/mcp-shim-workspace.test.mjs` (a real shim, the real workspace store behind real HTTP, the head played by the test),
+`src/services/workspace/save.test.mjs`, and the fork's `MCPManager.test.ts` ("the workspace identity in _meta").
+
 ### Making a profile and importing a login from the Settings area
 
 The guided flow in the Settings area (`docs/servers/settings.md`, "Browser profiles and cookie import") lists the profiles the tenant

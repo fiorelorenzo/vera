@@ -140,6 +140,19 @@ with the signed `voice` claim, like every voice tool: the Files page runs nothin
   print or send it, which is what leasing it to code means, so a person grants a key to the sandbox knowing that. Every use is a `lease.use` row of the broker's record with the key, the person and the job, never the value.
 - Repo tasks (clone, run a test, build a PDF) are for public or read-only granted repos. A task that writes to a repo or opens a pull request is an assignment.
 
+## Files from a browser
+
+A browser mount that a voice mounts with the workspace saves a file from its Chrome profile into that voice's folder (`save_url_to_workspace`, `save_page_pdf_to_workspace`, `docs/servers/browser.md`, "Saving a file from a profile into the person's workspace").
+The bytes go from the shim to the service and never through a model. The door is `POST /v1/save?path=<relative path>&mount=<browser mount>[&overwrite=1]` on the service's own port, behind the same bearer as the MCP tools (`serveMcp`'s `http` handler, `save.mjs`), with the raw bytes as the body.
+
+- **Identity.** The same signed `x-vera-identity` as every voice call: audience `workspace`, the person, the `voice` claim. Without a voice it is a 403; another audience, a bad signature or an old one is a 401. The tenant file is read again on each request.
+- **Authorization.** The voice must exist, be one the person may use (`canUseVoice`), mount `workspace` and mount the browser mount named by `mount` (which comes from the shim's environment, never a tool argument), and that mount must be one the person reaches (`canReachServer`: a mount with an `owner` is that person's alone).
+  Each refusal writes nothing.
+- **The name.** Every segment of `path` is cleaned again here, whatever the shim did: no leading dot (so no `.ws-*` temporary name), no separator or control character, at most 200 bytes, at most seven folders; `..`, an absolute path and an empty name are refused. A name already taken is a 409 unless `overwrite=1`, and then the old file goes to the trash like any overwrite;
+  the new file is linked into place, so two saves of one name cannot replace each other unseen.
+- **Caps.** 25 MiB, counted as the body arrives (a declared length over it is a 413 before a byte is read) and the person's quota as for any write; an empty body is refused.
+- **The answer** is `{ ok, path, size, type, sha256 }` (`type` read from the bytes, then the name's extension), and `previousVersion` when it replaced a file.
+
 ## Handing a file to another tool
 
 A tool argument can be `{ "workspace_path": "<path in the voice's folder>" }`. For a server that
@@ -150,7 +163,7 @@ reaches Drive, a mail or a page without passing through the model.
 ## Boundaries
 
 - Sandbox code never drives a logged-in browser profile. Browser work stays in the gated browser
-  mount; bytes cross between browser and sandbox through the workspace.
+  mount; bytes cross between browser and sandbox through the workspace (a browser mount saves into the voice's folder, "Files from a browser").
 - LibreChat's own `execute_code` and `bash_tool` stay unequipped for voices, and its Code API is
   not used.
 - Docker, SSH and the Mac belong to the secrets project (`docs/servers/secrets-broker.md`), not
