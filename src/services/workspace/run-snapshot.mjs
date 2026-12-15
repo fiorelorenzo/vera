@@ -53,8 +53,10 @@ export async function takeSnapshot(live, snap) {
         let handle;
         try {
           handle = await open(join(live, path), constants.O_RDONLY | constants.O_NOFOLLOW);
-        } catch {
-          continue;
+        } catch (error) {
+          // A file that went or became a symlink since the listing is not one to keep; one that cannot be read is a refusal of the run, never a file left without its backup.
+          if (error.code === "ENOENT" || error.code === "ELOOP") continue;
+          throw error;
         }
         try {
           const own = await handle.stat();

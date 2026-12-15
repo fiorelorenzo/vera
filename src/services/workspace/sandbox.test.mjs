@@ -2,7 +2,7 @@
 // run, and that nothing is left when a call fails or times out. The real container, behind the real guard, is `sandbox-docker.test.mjs`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync, existsSync, readdirSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync, existsSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkSandboxCreate, sandboxPolicyFromTenant } from "../../install/docker-guard.mjs";
@@ -417,4 +417,16 @@ test("a run within its limits is measured and left alone", async (t) => {
   resolvers.forEach((resolve) => resolve(0));
   const out = await pending;
   assert.deepEqual([out.exitCode, out.stoppedBecause, docker.calls.filter(([c]) => c === "kill").length], [0, undefined, 0]);
+});
+
+test("a file that cannot be read for its backup refuses the run, never leaving it unprotected and silent", async (t) => {
+  if (process.getuid() === 0) return t.skip("root reads everything");
+  const s = setup(t);
+  await s.workspace.write(CHAT, { path: "locked.txt", content: "mine" });
+  chmodSync(join(s.files(), "locked.txt"), 0o000);
+  const r = await s.sandbox.run(CHAT, { runtime: "shell", code: "rm locked.txt" });
+  assert.deepEqual([r.ok, r.error], [false, "the filesystem refused it (EACCES)"]);
+  assert.deepEqual(s.docker.calls, [], "nothing was started");
+  chmodSync(join(s.files(), "locked.txt"), 0o600);
+  assert.equal((await s.workspace.read(CHAT, { path: "locked.txt" })).ok, true, "and the voice is not left locked");
 });

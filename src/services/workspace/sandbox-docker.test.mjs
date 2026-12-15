@@ -4,7 +4,7 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { needs } from "../../../deploy/test-sandbox/prerequisites.mjs";
@@ -44,16 +44,23 @@ async function rig(jobs = JOBS, timing = {}) {
   await new Promise((resolve) => (guard.listening ? resolve() : guard.once("listening", resolve)));
   const sandbox = createSandbox({ workspace, docker: dockerClient({ socketPath: socket }), tenantId: "t", image: IMAGE, hostRoot: realpathSync(data), jobs, ...timing });
   const files = (caller) => join(data, "people", `u-${caller.userId}`, "files", caller.voice);
-  const stop = async () => {
-    guard.close();
-    // What the container made belongs to uid 1000; a test run as another user (a CI runner's) cannot remove a folder of it, and leaves it in its own temporary directory.
-    try {
-      rmSync(dir, { recursive: true, force: true });
-    } catch {
-      // best effort
-    }
+  /** A file the service writes is the service's own (mode 0600, uid of the test); the container is uid 1000, which on a machine where the test runs as another user may not touch it. */
+  const put = async (caller, path, content) => {
+    const out = await workspace.write(caller, { path, content });
+    assert.equal(out.ok, true, out.error);
+    chmodSync(join(files(caller), path), 0o666);
   };
-  return { dir, workspace, sandbox, files, refusals, stop };
+  const stop = async () => {
+    // What the container made belongs to uid 1000 and a test run as another user cannot remove it: the container opens it up first, as the owner of it.
+    if (process.getuid() !== 1000) {
+      for (const caller of [CHAT, MAIL, { userId: "uB", voice: "chat" }]) {
+        if (existsSync(files(caller))) await sandbox.run(caller, { runtime: "shell", code: "chmod -R a+rwX /work /home/sandbox 2>/dev/null; true" }).catch(() => {});
+      }
+    }
+    guard.close();
+    rmSync(dir, { recursive: true, force: true });
+  };
+  return { dir, workspace, sandbox, files, put, refusals, stop };
 }
 
 describe("a run in a real container, through the real guard", { skip: SKIP }, () => {
@@ -137,9 +144,10 @@ describe("a run in a real container, through the real guard", { skip: SKIP }, ()
   });
 
   test("a file the code deletes comes back from the trash, and so does a file it overwrote", async () => {
-    await r.workspace.write(CHAT, { path: "letters/a.txt", content: "dear A" });
-    await r.workspace.write(CHAT, { path: "b.txt", content: "dear B" });
+    await r.put(CHAT, "letters/a.txt", "dear A");
+    await r.put(CHAT, "b.txt", "dear B");
     const out = await run(CHAT, "python", "import os, shutil\nshutil.rmtree('letters')\nopen('b.txt','w').write('changed')\n");
+    assert.equal(out.exitCode, 0, out.stderr);
     assert.deepEqual([out.files.deleted, out.files.modified], [["letters/"], ["b.txt"]]);
     const items = (await r.workspace.trash(CHAT)).items;
     assert.deepEqual(items.map((x) => x.path).sort(), ["b.txt", "letters"]);
