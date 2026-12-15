@@ -21,7 +21,7 @@
 //   audit     every issue, use, release, revoke and expiry is an entry of the broker's own keyed chain (`src/services/settings/audit.mjs`), a refusal too, and no answer is given if its entry
 //             cannot be written. An entry names the key, the caller, the lease and what happened, never the value.
 import { createHash, randomBytes } from "node:crypto";
-import { MACHINE_ID, RUN_ID, SECRET_NAME, granted, grantMode, machineSurface, typedSecrets, visible } from "../../secrets/secret-schema.mjs";
+import { MACHINE_ID, MAX_JOB_SECRETS, MAX_JOB_TTL, RUN_ID, SECRET_NAME, granted, grantMode, machineSurface, typedSecrets, visible } from "../../secrets/secret-schema.mjs";
 import { normalizeEmail, roleOf } from "../../tenant/capabilities.mjs";
 import { BrokerError } from "../../secrets/broker-client.mjs";
 import { withheldReason } from "../settings/secret-withheld.mjs";
@@ -34,10 +34,6 @@ export const TTL = Object.freeze({
 });
 /** The most leases one caller may hold at once. */
 export const MAX_ACTIVE = 32;
-/** The most keys a job token may name. */
-export const MAX_JOB_SECRETS = 16;
-/** The longest a job token lives, in seconds. */
-export const MAX_JOB_TTL = 900;
 /** How long a standing approval lasts, and how long a yes to one lease waits to be used. */
 export const STANDING_DAYS = 30;
 export const STANDING_MS = STANDING_DAYS * 24 * 60 * 60_000;

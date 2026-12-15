@@ -105,8 +105,8 @@ jobs:
           - { image: services, repo: vera-services, context: ".", file: deploy/install/Dockerfile, target: services }
           - { image: worker, repo: vera-worker, context: ".", file: deploy/install/Dockerfile, target: worker }
           - { image: browser, repo: vera-browser, context: deploy/browser-container, file: deploy/browser-container/Dockerfile, target: "" }
-          - { image: sandbox, repo: vera-sandbox, context: deploy/sandbox, file: deploy/sandbox/Dockerfile, target: sandbox }
-          - { image: sandbox-chrome, repo: vera-sandbox-chrome, context: deploy/sandbox, file: deploy/sandbox/Dockerfile, target: chrome }
+          - { image: sandbox, repo: vera-sandbox, context: ".", file: deploy/sandbox/Dockerfile, target: sandbox }
+          - { image: sandbox-chrome, repo: vera-sandbox-chrome, context: ".", file: deploy/sandbox/Dockerfile, target: chrome }
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4

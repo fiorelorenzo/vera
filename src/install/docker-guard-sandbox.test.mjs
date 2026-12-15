@@ -257,3 +257,29 @@ test("the egress root is a directory of its own, apart from the workspace direct
   assert.equal(sandboxPolicyFromTenant(tenant(), { image: IMAGE, workspaceRoot: ROOT, egressRoot: `${SOCKETS}/` }).egress, SOCKETS);
   assert.equal(sandboxPolicyFromTenant(tenant(), { image: IMAGE, workspaceRoot: ROOT }).egress, null);
 });
+
+// --- a run's lease token: the one value of the environment that is not fixed -------------------------------------------------------------------------------------------------------
+
+const TOKEN = `jt_${"ab12".repeat(16)}`;
+const tokenBody = (token = TOKEN, binds = sandboxBinds(ROOT, PERSON, "chat", SOCKETS)) => sandboxCreateBody({ image: IMAGE, runtime: "shell", code: "vera-lease list", binds, caps: capsOf(JOBS), leaseToken: token });
+
+test("a run that holds a lease token is allowed where it has its person's socket directory, with the token of the shape the broker mints, once", () => {
+  assert.equal(checkSandboxCreate(egressPolicy, NAME, tokenBody()), null);
+  assert.ok(tokenBody().Env.includes(`VERA_LEASE_TOKEN=${TOKEN}`));
+  // Without the directory the lease socket is in, a token is a credential carried for nothing: refused, with or without an egress root on the guard.
+  const noSocket = sandboxBinds(ROOT, PERSON, "chat");
+  assert.match(checkSandboxCreate(egressPolicy, NAME, tokenBody(TOKEN, noSocket)) ?? "", /VERA_LEASE_TOKEN is for a run that has/);
+  assert.match(checkSandboxCreate(policy, NAME, tokenBody(TOKEN, noSocket)) ?? "", /VERA_LEASE_TOKEN is for a run that has/);
+  // Only a token as the broker mints it: not a word, not another prefix, not a run key, not a second one, not another variable that carries one.
+  for (const bad of ["x", "jt_short", `jt_${"A".repeat(64)}`, `Bearer ${TOKEN}`, `${TOKEN} `, `${TOKEN}\n`, `jt_${"a".repeat(65)}`]) {
+    assert.match(checkSandboxCreate(egressPolicy, NAME, tokenBody(bad)) ?? "", /environment VERA_LEASE_TOKEN is not one a run may set/, JSON.stringify(bad));
+  }
+  const twice = tokenBody();
+  twice.Env.push(`VERA_LEASE_TOKEN=jt_${"cd34".repeat(16)}`);
+  assert.match(checkSandboxCreate(egressPolicy, NAME, twice) ?? "", /one VERA_LEASE_TOKEN/);
+  for (const other of [`VERA_RUN_KEY=${TOKEN}`, `VERA_RUN_CHANNEL=http://127.0.0.1:3129`, `VERA_LEASE_TOKEN2=${TOKEN}`]) {
+    const body = tokenBody();
+    body.Env.push(other);
+    assert.match(checkSandboxCreate(egressPolicy, NAME, body) ?? "", /is not one a run may set/, other);
+  }
+});

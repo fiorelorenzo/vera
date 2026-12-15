@@ -170,7 +170,7 @@ export async function installPlan(ctx, { docker, visible }) {
 
 /** The files of the admin's state directory a restore needs: what `render` does not write again. */
 export function adminStatePaths(stateDir) {
-  const wanted = ["agents.json", "browser-gate.key", "broker.key", "sandbox-egress.key", "settings", "pages", "watch", "skills"];
+  const wanted = ["agents.json", "browser-gate.key", "broker.key", "sandbox-egress.key", "sandbox-jobs.key", "settings", "pages", "watch", "skills"];
   const found = existsSync(stateDir) ? readdirSync(stateDir).filter((n) => /^routine-notify.*\.json$/.test(n)) : [];
   return [...wanted, ...found];
 }

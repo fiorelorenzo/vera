@@ -7,10 +7,11 @@ import { DEPLOY, MACHINE, OWNER, RUN, VALUE, makeBroker } from "./broker.fixture
 
 const KEY = `broker-key-${"k".repeat(40)}`;
 const EGRESS_KEY = `egress-key-${"e".repeat(40)}`;
+const JOBS_KEY = `jobs-key-${"j".repeat(40)}`;
 
 async function start(t) {
   const f = makeBroker();
-  const server = createBrokerServer({ broker: f.broker, key: () => KEY, egressKey: () => EGRESS_KEY });
+  const server = createBrokerServer({ broker: f.broker, key: () => KEY, egressKey: () => EGRESS_KEY, jobsKey: () => JOBS_KEY });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const url = `http://127.0.0.1:${server.address().port}`;
   t.after(async () => {
@@ -163,4 +164,57 @@ test("the service key cannot speak for a person's sandbox, so neither Settings n
   await new Promise((resolve) => bare.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => bare.close(resolve)));
   assert.equal((await raw(`http://127.0.0.1:${bare.address().port}`, "/v1/grants", { method: "POST", token: EGRESS_KEY, body: { caller: SANDBOX() } })).status, 401);
+});
+
+// --- the workspace service's key, and a job's own lease --------------------------------------------------------------------------------------------------------------------------
+
+test("the workspace service's key mints a job's token and ends it, and opens nothing else: it cannot lease, read, list, approve or name a caller", async (t) => {
+  const { url } = await start(t);
+  const workspace = createBrokerClient({ url, key: () => JOBS_KEY });
+  const minted = await workspace.mintJob({ person: OWNER, job: "job-ws", secrets: ["deploy-token"] }, { label: "workspace run" });
+  assert.match(minted.token, /^jt_[0-9a-f]{64}$/);
+  // The token it minted leases for the person it names, and the minting key itself reads nothing.
+  const job = createBrokerClient({ url, key: () => JOBS_KEY }).asJob(minted.token);
+  assert.equal((await job.use((await job.issue({ secret: "deploy-token" })).lease.id)).value, DEPLOY);
+  const forbidden = (err) => err instanceof BrokerError && err.status === 403 && err.code === "forbidden";
+  await assert.rejects(workspace.grants(MACHINE()), forbidden);
+  await assert.rejects(workspace.issue(MACHINE(), { secret: "deploy-token", reveal: true }), forbidden);
+  await assert.rejects(workspace.issue(RUN(), { secret: "deploy-token" }), forbidden);
+  for (const [path, method, body] of [
+    ["/v1/grants", "POST", { caller: MACHINE() }],
+    ["/v1/leases", "GET"],
+    ["/v1/leases", "POST", { secret: "deploy-token", caller: SANDBOX() }],
+    ["/v1/leases/revoke", "POST", { person: OWNER }],
+    ["/v1/approvals", "POST", { person: OWNER, secret: "ask-key", kind: "standing", scope: "host:prod.example.com" }],
+    ["/v1/approvals", "GET"],
+    ["/v1/access", "GET"],
+  ]) assert.equal((await raw(url, path, { method, token: JOBS_KEY, body })).status, 403, `${method} ${path}`);
+  // It ends what it minted, with every lease under it.
+  assert.deepEqual(await workspace.revokeJob("job-ws", { label: "workspace run ended" }), { revoked: 1 });
+  await assert.rejects(job.use((await createBrokerClient({ url, key: () => KEY }).list({ job: "job-ws" })).leases[0].id), (err) => err.status === 401);
+});
+
+test("the service key and the other narrow key mint tokens as before, a broker started with no jobs key has no such door, and a token cannot mint or revoke", async (t) => {
+  const { f, url, client } = await start(t);
+  const minted = await client.mintJob({ person: OWNER, job: "job-svc", secrets: ["deploy-token"] });
+  assert.match(minted.token, /^jt_/);
+  assert.equal((await raw(url, "/v1/job-tokens", { method: "POST", token: EGRESS_KEY, body: { person: OWNER, job: "job-eg", secrets: ["deploy-token"] } })).status, 403, "the egress key still mints nothing");
+  assert.equal((await raw(url, "/v1/job-tokens", { method: "POST", token: minted.token, body: { person: OWNER, job: "job-by-token", secrets: ["deploy-token"] } })).status, 403);
+  assert.equal((await raw(url, "/v1/job-tokens/job-svc/revoke", { method: "POST", token: minted.token, body: {} })).status, 403);
+  const bare = createBrokerServer({ broker: f.broker, key: () => KEY });
+  await new Promise((resolve) => bare.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => bare.close(resolve)));
+  assert.equal((await raw(`http://127.0.0.1:${bare.address().port}`, "/v1/job-tokens", { method: "POST", token: JOBS_KEY, body: { person: OWNER, job: "job-x", secrets: ["deploy-token"] } })).status, 401);
+});
+
+test("a job gives its own lease back and nobody else's, and the lease it gave back is over", async (t) => {
+  const { url, client } = await start(t);
+  const { token } = await client.mintJob({ person: OWNER, job: "job-3", secrets: ["deploy-token"] });
+  const other = await client.mintJob({ person: OWNER, job: "job-4", secrets: ["deploy-token"] });
+  const job = client.asJob(token);
+  const lease = (await job.issue({ secret: "deploy-token" })).lease;
+  await assert.rejects(client.asJob(other.token).release(lease.id), (err) => err.status === 404, "another job's lease is not found, though it is the same person's");
+  assert.equal((await job.release(lease.id)).lease.state, "released");
+  await assert.rejects(job.use(lease.id), (err) => err.status === 409 && err.code === "lease_ended");
+  assert.equal((await raw(url, `/v1/leases/${lease.id}/release`, { method: "POST", token: EGRESS_KEY, body: { caller: SANDBOX() } })).status, 403, "the egress key still gives nothing back");
 });

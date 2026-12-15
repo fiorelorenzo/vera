@@ -561,6 +561,9 @@ test("a real render makes what the secrets broker is mounted with, once and neve
     const egressKey = readFileSync(join(where.outDir, "sandbox-egress.key"), "utf8");
     assert.match(egressKey, /^[0-9a-f]{64}\n$/, "the broker is mounted with the sandbox egress key too");
     assert.notEqual(egressKey, key, "a key of its own");
+    const jobsKey = readFileSync(join(where.outDir, "sandbox-jobs.key"), "utf8");
+    assert.match(jobsKey, /^[0-9a-f]{64}\n$/, "and the key the workspace service mints a run's token with");
+    assert.ok(jobsKey !== key && jobsKey !== egressKey, "which is a third, of its own");
     assert.equal(statSync(join(where.outDir, "broker.key")).mode & 0o777, 0o600);
     const vault = join(home, ".config", "vera");
     assert.equal(statSync(join(vault, "vault.key")).mode & 0o777, 0o600);
@@ -569,6 +572,7 @@ test("a real render makes what the secrets broker is mounted with, once and neve
     renderComposeProfile(tenant, where);
     assert.equal(readFileSync(join(where.outDir, "broker.key"), "utf8"), key, "never replaced");
     assert.equal(readFileSync(join(where.outDir, "sandbox-egress.key"), "utf8"), egressKey, "nor the egress key");
+    assert.equal(readFileSync(join(where.outDir, "sandbox-jobs.key"), "utf8"), jobsKey, "nor the jobs key");
     assert.equal(readFileSync(join(vault, "vault.key"), "utf8"), vaultKey, "the vault's key is not touched by a second render");
     // No Settings service, no broker, no keys.
     const off = composeTenant({ features: "minimal", ingress: { kind: "none" } });
@@ -580,7 +584,7 @@ test("a real render makes what the secrets broker is mounted with, once and neve
   }
 });
 
-test("a workspace with no Settings service still has the sandbox egress key to mount, and neither the broker's service key nor a vault: the key is made once and never replaced", () => {
+test("a workspace with no Settings service still has the sandbox egress and jobs keys to mount, and neither the broker's service key nor a vault: the key is made once and never replaced", () => {
   const dir = mkdtempSync(join(tmpdir(), "render-egress-key-"));
   try {
     const tenant = composeTenant({ features: "standard", ingress: { kind: "none" } }, withoutMemory);
@@ -595,6 +599,9 @@ test("a workspace with no Settings service still has the sandbox egress key to m
     const key = readFileSync(file, "utf8");
     assert.match(key, /^[0-9a-f]{64}\n$/, "a file for compose to mount, not a directory it would make as root");
     assert.equal(statSync(file).mode & 0o777, 0o600);
+    const jobs = join(where.outDir, "sandbox-jobs.key");
+    assert.match(readFileSync(jobs, "utf8"), /^[0-9a-f]{64}\n$/, "the workspace service's own key, which it mounts wherever it runs");
+    assert.equal(statSync(jobs).mode & 0o777, 0o600);
     assert.ok(!existsSync(join(where.outDir, "broker.key")), "the service key is not made for a service that does not hold it");
     assert.ok(!existsSync(join(home, ".config", "vera", "vault.key")), "no vault is made for a service that opens none");
     renderComposeProfile(tenant, where);

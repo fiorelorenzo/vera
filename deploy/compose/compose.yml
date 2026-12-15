@@ -80,6 +80,8 @@ x-gate-key-mount: &gate-key-mount ${VERA_STATE:-/nonexistent}/browser-gate.key:/
 x-broker-key-mount: &broker-key-mount ${VERA_STATE:-/nonexistent}/broker.key:/run/vera/broker.key:ro
 # The sandbox egress service's own, narrow key to the broker (`src/secrets/broker-key.mjs`): the lease routes for a person's sandbox and nothing else. Mounted into that service and the broker, and into no one else.
 x-sandbox-egress-key-mount: &sandbox-egress-key-mount ${VERA_STATE:-/nonexistent}/sandbox-egress.key:/run/vera/sandbox-egress.key:ro
+# The workspace service's own key to the broker: it mints the token of one sandbox run and ends it, and does nothing else. Mounted into that service and the broker, and into no one else.
+x-sandbox-jobs-key-mount: &sandbox-jobs-key-mount ${VERA_STATE:-/nonexistent}/sandbox-jobs.key:/run/vera/sandbox-jobs.key:ro
 x-settings-records-mount: &settings-records-mount ${VERA_STATE:-/nonexistent}/settings:/run/vera/settings:ro
 # The two directories of Unix sockets (`src/shared/agent-sockets.mjs`, `<root>/run/sockets/{agents,memory}` in compose.env), made by the installer and `veractl up` and mounted at their own paths,
 # since the daemon resolves a bind's source on the host and the agents guard names the same path. `agents`: dispatch's run channel and model relay and the memory gate's run-token
@@ -1084,6 +1086,8 @@ services:
       VERA_WORKSPACE_HOST_DIR: ${VERA_DATA:-/nonexistent}/workspace
       # The way out of a run is the egress service's socket for the person (`sandbox-egress` below): this is where its directory is, at the same path here and on the host.
       VERA_SANDBOX_SOCKETS: ${VERA_SANDBOX_SOCKETS:-/nonexistent}
+      # A run that names keys is given a token of its own, which the broker mints for this service's key and no other: it can name a job and end it, never lease or read.
+      BROKER_KEY_FILE: /run/vera/sandbox-jobs.key
     depends_on:
       docker-guard-sandbox:
         condition: service_started
@@ -1094,6 +1098,7 @@ services:
       - *identity-mount
       - ${VERA_DATA:-/nonexistent}/workspace:/run/vera/workspace
       - docker-guard-sandbox-socket:/run/docker-guard:ro
+      - *sandbox-jobs-key-mount
       - ${VERA_SANDBOX_SOCKETS:-/nonexistent}:${VERA_SANDBOX_SOCKETS:-/nonexistent}:ro
 
   # The only Docker the workspace service may call (docker-guard.mjs, `DOCKER_GUARD_MODE=sandbox`): one container per `workspace_run` call, of the sandbox image, with no network interface, no capability and
@@ -1303,11 +1308,13 @@ services:
       <<: *service-env
       VERA_VAULT_KEY_FILE: /run/vera/vault/vault.key
       SANDBOX_EGRESS_KEY_FILE: /run/vera/sandbox-egress.key
+      SANDBOX_JOBS_KEY_FILE: /run/vera/sandbox-jobs.key
     volumes:
       - *svc-home
       - *tenant-mount
       - *broker-key-mount
       - *sandbox-egress-key-mount
+      - *sandbox-jobs-key-mount
       - ${VERA_CLIENTS_DIR:-/nonexistent}:/run/vera/credentials:ro
       - ${VERA_CONFIG_HOME:-/nonexistent}/vault.key:/run/vera/vault/vault.key:ro
       - ${VERA_CONFIG_HOME:-/nonexistent}/vault-keys:/run/vera/vault/vault-keys:ro

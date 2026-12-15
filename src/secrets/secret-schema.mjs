@@ -27,6 +27,10 @@ export const MACHINE_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 /** What a grant names as the place a read is made from: a kind, and for a machine its id. */
 export const SURFACE = /^[a-z][a-z0-9-]{0,23}(:[a-z0-9][a-z0-9-]{0,39})?$/;
 export const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+/** The most keys a sandbox job's token may name. */
+export const MAX_JOB_SECRETS = 16;
+/** The longest a job's token lives, in seconds: the longest a sandbox run may last (`workspace.jobs.timeoutSeconds`, at most 1800) and a little more, since the token ends with the run. A lease the job holds is still short (`TTL.job` of the broker). */
+export const MAX_JOB_TTL = 1830;
 
 /** What a person or the tenant file may declare. */
 export const SECRET_TYPES = Object.freeze(["token", "env", "ssh-key", "dsn", "cloud", "file"]);

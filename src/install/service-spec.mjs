@@ -65,7 +65,7 @@ export const SERVICES = {
   },
   // The way out of a workspace run (docs/servers/workspace.md, "Network"): a proxy on a Unix socket for each person whose runs may reach the public internet, which listens on no port. It is on
   // wherever the workspace is, and shares the directory of its sockets (`VERA_SANDBOX_SOCKETS`, compose.yml) with the workspace service and, as one bind of one person's directory, with a run. It asks
-  // the secrets broker (the service's key) for the keys a person's sandbox holds with `inject`, to add them to the requests to their hosts.
+  // the secrets broker (a key of its own) for the keys a person's sandbox holds with `inject`, to add them to the requests to their hosts, and carries a run's lease requests to the broker on a second socket of the person's directory (`lease-relay.mjs`).
   "sandbox-egress": {
     image: "services",
     script: "src/services/sandbox-egress/server.mjs",

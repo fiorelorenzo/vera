@@ -62,6 +62,20 @@ export function sandboxEgressKeyPathFor(env = process.env) {
   return env.VERA_STATE_DIR ? sandboxEgressKeyFile(env.VERA_STATE_DIR) : null;
 }
 
+/**
+ * The workspace service's own credential (`<state>/sandbox-jobs.key`): the third key the broker accepts, from that one service, and only to mint a sandbox job's token and to end it
+ * (`POST /v1/job-tokens`, `POST /v1/job-tokens/<job>/revoke`). It cannot lease, read or list anything, so a compromised workspace service can name a job but has no key of the broker's
+ * to read with; the job's own token (which the service hands to the container) is what leases.
+ */
+export const SANDBOX_JOBS_KEY_FILE_ENV = "SANDBOX_JOBS_KEY_FILE";
+export const sandboxJobsKeyFile = (stateDir) => join(stateDir, "sandbox-jobs.key");
+export const ensureSandboxJobsKey = (stateDir) => ensureKeyFile(stateDir, sandboxJobsKeyFile(stateDir));
+/** Where the broker reads that key: `SANDBOX_JOBS_KEY_FILE`, else `<VERA_STATE_DIR>/sandbox-jobs.key`. Null when neither is set. */
+export function sandboxJobsKeyPathFor(env = process.env) {
+  if (env[SANDBOX_JOBS_KEY_FILE_ENV]) return env[SANDBOX_JOBS_KEY_FILE_ENV];
+  return env.VERA_STATE_DIR ? sandboxJobsKeyFile(env.VERA_STATE_DIR) : null;
+}
+
 /** Whether `presented` is `expected`, in constant time (both are reduced to a digest of one length first). */
 export function brokerKeyMatches(presented, expected) {
   if (typeof presented !== "string" || typeof expected !== "string" || expected.length < 32) return false;

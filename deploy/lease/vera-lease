@@ -15,6 +15,10 @@
 //   vera-lease docker-login <registry> <key> [--username U]  makes `docker` ask `docker-credential-vera-lease` for that registry; records the key's NAME, never its value
 //   vera-lease docker-credential <get|store|erase|list>      the Docker credential helper protocol (what `docker-credential-vera-lease` runs)
 //
+// A sandbox run that named keys (`secrets` of the run tool, `docs/servers/workspace.md`) is given the same two variables by its image's entry: VERA_RUN_CHANNEL is a loopback address piped to the lease socket of
+// its person's directory, and VERA_RUN_KEY is a token minted for that one run, which ends with it. The channel there answers the same four routes; a key that asks first is refused unless the person
+// gave a standing approval for the host, since a run has no way to ask.
+//
 // A key whose grant asks first (`mode: ask`) makes the run's task panel ask the person, and a command waits here for the answer (up to ten minutes). `--host <name>` says which host a command is for, which
 // is what a standing approval ("allow this key on that host for 30 days") is tied to; git and Docker say it by themselves. Without it the run's repository is the scope.
 //

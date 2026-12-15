@@ -13,7 +13,7 @@ const ALLOWED = {
   workspace_delete: ["path"],
   workspace_search: ["query", "path"],
   workspace_stat: ["path"],
-  workspace_run: ["runtime", "code", "timeoutSeconds"],
+  workspace_run: ["runtime", "code", "timeoutSeconds", "secrets"],
 };
 
 /**
@@ -50,6 +50,7 @@ export function createTools({ workspace, sandbox, authorize, authorizeFiles }) {
         "Run code in a fresh container on your folder, which is its working directory and read-write: python (python3 -c), node (node -e) or shell (bash -c). Python, Node, git, curl, jq, pandoc, ffmpeg and the usual tools are installed. " +
         "The public internet is reached through a proxy that is already set up (pip, npm, uv, git, curl and Python's requests use it without being told): a private or internal address, or this installation's own services, is refused, and when a run had no network the answer says so under `network`. " +
         "A key the person gave your sandbox for a host is added to your requests to that host for you: call its API without a key, and never look for one. " +
+        "A key that has to be a value in the code (a file an SDK reads, a password) is named in `secrets`: it is refused unless the person granted it to your sandbox, and the code reads it with `vera-lease` for as long as the run goes (`vera-lease get <key>`, `vera-lease file <key> <path> -- <command>`, `vera-lease env <key> -- <command>`; `vera-lease list` shows what this run may lease; add `--host <host>` for a key that asks first). A key that is added to requests for you cannot be named. " +
         "A file the code deletes or overwrites goes to the trash, where the person restores it from. The home (~) stays between calls, so what pip (it installs into ~/.local/pypkgs) and npm install -g put there is found next time. " +
         "Anything still running when the code ends is stopped. Answers with the exit code, the end of stdout and stderr, and the files the run created, changed and removed.",
       inputSchema: {
@@ -58,6 +59,7 @@ export function createTools({ workspace, sandbox, authorize, authorizeFiles }) {
           runtime: { type: "string", enum: ["python", "node", "shell"] },
           code: { type: "string", description: "The script (python, node) or the command line (shell). Up to 100 KiB: a longer script goes in a file first." },
           timeoutSeconds: { type: "integer", minimum: 1, description: "How long it may run before it is stopped. Defaults to, and may not pass, the installation's limit (five minutes unless an administrator raised it)." },
+          secrets: { type: "array", items: { type: "string" }, maxItems: 16, description: "Names of the keys this run may lease with vera-lease. Each must be granted to your sandbox; the run loses them when it ends." },
         },
         required: ["runtime", "code"],
         additionalProperties: false,

@@ -18,6 +18,11 @@ export const SANDBOX_HOME = "/home/sandbox";
 /** Where the directory of the person's egress socket is bound inside a run, and the socket's name in it (`<sockets>/u-<id>/egress.sock` on the host). */
 export const SANDBOX_EGRESS_DIR = "/run/vera/egress";
 export const SANDBOX_EGRESS_SOCKET = "egress.sock";
+/** The socket beside it that a job with a lease token asks the secrets broker through (`src/services/sandbox-egress/lease-relay.mjs`), and the variable that carries the token into the run (`sandbox-entry` hands it to `vera-lease`). */
+export const SANDBOX_LEASE_SOCKET = "lease.sock";
+export const SANDBOX_LEASE_TOKEN_ENV = "VERA_LEASE_TOKEN";
+/** The shape of a job's token (`secrets-broker/leases.mjs`, `mintJob`): the one value of a run's environment that is not fixed, and only where the run has the socket. */
+export const SANDBOX_LEASE_TOKEN = /^jt_[0-9a-f]{64}$/;
 /** The directory, in the egress sockets' root, that holds one person's socket. It is the only thing of the root a run is given. */
 export const sandboxEgressDirName = (userId) => `u-${userId}`;
 /** The interpreters a run may use and the flag that hands them the code. The image's entry (`sandbox-entry`) points the package caches at the home and then runs this. */
@@ -56,14 +61,15 @@ export const capsOf = (jobs) => ({ memory: jobs.memoryMb * MIB, nanoCpus: Math.r
 
 /**
  * The create body of one run. `binds` come from `sandboxBinds`, `caps` from `capsOf`. Only the keys the guard knows are present.
- * @param {{ image: string, runtime: keyof typeof SANDBOX_RUNTIMES, code: string, binds: string[], caps: ReturnType<typeof capsOf> }} run
+ * With `leaseToken` (a job's token, `SANDBOX_LEASE_TOKEN`) the environment carries it as `SANDBOX_LEASE_TOKEN_ENV`: the run's own way to lease the keys it was given, and only with the socket bound.
+ * @param {{ image: string, runtime: keyof typeof SANDBOX_RUNTIMES, code: string, binds: string[], caps: ReturnType<typeof capsOf>, leaseToken?: string }} run
  */
-export function sandboxCreateBody({ image, runtime, code, binds, caps }) {
+export function sandboxCreateBody({ image, runtime, code, binds, caps, leaseToken }) {
   return {
     Image: image,
     User: SANDBOX_USER,
     Labels: { [SANDBOX_LABEL]: "true" },
-    Env: [...SANDBOX_ENV],
+    Env: [...SANDBOX_ENV, ...(leaseToken ? [`${SANDBOX_LEASE_TOKEN_ENV}=${leaseToken}`] : [])],
     Cmd: [...SANDBOX_RUNTIMES[runtime], code],
     WorkingDir: SANDBOX_WORK,
     HostConfig: {

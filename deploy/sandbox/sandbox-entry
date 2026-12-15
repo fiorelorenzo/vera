@@ -44,4 +44,23 @@ if [ -S "$EGRESS_SOCKET" ]; then
     echo "sandbox: the network is not available: the egress proxy did not answer" >&2
   fi
 fi
+# Keys. A run that named keys is given a token of its own (VERA_LEASE_TOKEN), good for that run alone, and the person's directory has a second socket that carries a lease request to the secrets
+# broker with it. This pipes 127.0.0.1:3129 to that socket and gives `vera-lease` its address and the token under the names it reads. The token is then in the environment of the commands
+# of the run and nowhere else, and the broker lends no more than the person's grants allow, for a run that has not ended. No token or no socket, and `vera-lease` finds no channel and leases nothing.
+LEASE_SOCKET=/run/vera/egress/lease.sock
+if [ -n "${VERA_LEASE_TOKEN:-}" ] && [ -S "$LEASE_SOCKET" ]; then
+  node /usr/local/lib/vera/egress-forward.mjs "$LEASE_SOCKET" 3129 &
+  export VERA_RUN_CHANNEL=http://127.0.0.1:3129 VERA_RUN_KEY="$VERA_LEASE_TOKEN"
+  # Any answer at all (an unsigned request is a 401) means the listener is up: the run's first command must not meet it before that.
+  tries=0
+  until curl -s -o /dev/null --max-time 2 "$VERA_RUN_CHANNEL/secrets"; do
+    tries=$((tries + 1))
+    if [ "$tries" -ge 30 ]; then
+      echo "sandbox: the keys are not available: the lease socket did not answer" >&2
+      break
+    fi
+    sleep 0.1
+  done
+fi
+unset VERA_LEASE_TOKEN
 exec "$@"

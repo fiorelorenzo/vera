@@ -25,8 +25,9 @@ import { ownNetworks, publicOutsideOf } from "../../../deploy/browser-container/
 import { createRunCa } from "../../shared/egress-ca.mjs";
 import { createKeeper } from "../../shared/egress-leases.mjs";
 import { createInjectingProxy } from "../../shared/egress-proxy.mjs";
-import { SANDBOX_EGRESS_SOCKET, SANDBOX_PERSON, sandboxEgressDirName } from "../workspace/sandbox-shape.mjs";
+import { SANDBOX_EGRESS_SOCKET, SANDBOX_LEASE_SOCKET, SANDBOX_PERSON, sandboxEgressDirName } from "../workspace/sandbox-shape.mjs";
 import { CHANNEL_BASE, brokerChannel } from "./broker-channel.mjs";
+import { serveLeaseRelay } from "./lease-relay.mjs";
 
 const PERSON_ID = new RegExp(`^${SANDBOX_PERSON}$`);
 export const LIMITS = Object.freeze({ requestsPerMinute: 600, openConnections: 64, logBytes: 4 * 1024 * 1024, denyLogBytes: 1024 * 1024 });
@@ -144,7 +145,7 @@ export function createDenyLog(write, { now = Date.now, windowMs = DENY_WINDOW_MS
  * @param {{
  *   dir: string,
  *   logDir: string,
- *   broker?: Pick<ReturnType<typeof import("../../secrets/broker-client.mjs").createBrokerClient>, "grants" | "issue" | "use"> | null,
+ *   broker?: Pick<ReturnType<typeof import("../../secrets/broker-client.mjs").createBrokerClient>, "grants" | "issue" | "use" | "asJob"> | null,
  *   ownNames?: string[],
  *   resolve?: (host: string) => Promise<string[]>,
  *   isPublic?: (address: string) => boolean,
@@ -154,7 +155,7 @@ export function createDenyLog(write, { now = Date.now, windowMs = DENY_WINDOW_MS
  *   modes?: { dir: number, socket: number },
  *   now?: () => number,
  *   log?: (line: string) => void,
- * }} options `dir` is the directory of the sockets (`VERA_SANDBOX_SOCKETS`). `broker` is how the person's keys are asked for; none, and no key is added to anything. `resolve`, `isPublic`, `portAllowed` and
+ * }} options `dir` is the directory of the sockets (`VERA_SANDBOX_SOCKETS`). `broker` is how the person's keys are asked for; none, and no key is added to anything and no lease socket is made. `resolve`, `isPublic`, `portAllowed` and
  * `upstreamTls` are the seams of a test with no public address and a stand-in site on a port of its own; the service passes none. `isPublic` stands for the public ranges and the host's own networks only: an address the installation's own
  * name answers with is refused whatever it says. `modes` are those of a person's directory and socket: only the service's user, which is the container's too (uid 1000), may open them; a test that
  * runs as another user opens them up, which a real container's single directory and socket never need.
@@ -269,7 +270,7 @@ export function createSandboxEgress({ dir, logDir, broker = null, ownNames = [],
     // What was let through (and the keys lent and cut) and what was refused go to files of their own: refused traffic is the run's to make as much of as it likes, and must not push the other out.
     const written = (line) => (String(line).startsWith("deny ") ? denied(line) : allowed(line));
     written.flush = denied.flush;
-    const person = { id, email, folder, socket, current: null, keeper: null, cas: [], checkedAt: 0, window: { startedAt: now(), count: 0 }, clients: new Set(), server: null, log: written };
+    const person = { id, email, folder, socket, current: null, keeper: null, cas: [], checkedAt: 0, window: { startedAt: now(), count: 0 }, clients: new Set(), server: null, lease: null, log: written };
     await refresh(person, email);
     person.server = createServer((client) => {
       if (person.clients.size >= caps.openConnections) {
@@ -286,6 +287,8 @@ export function createSandboxEgress({ dir, logDir, broker = null, ownNames = [],
       person.server.listen(socket, done);
     });
     chmodSync(socket, modes.socket);
+    // Beside it, the socket a job holding a token leases a key through (`lease-relay.mjs`): the same directory is what a run is given, so it is the same person's.
+    if (broker) person.lease = await serveLeaseRelay({ socket: join(folder, SANDBOX_LEASE_SOCKET), broker, mode: modes.socket });
     log(`socket ready person=${id}`);
     return person;
   }
@@ -341,6 +344,11 @@ export function createSandboxEgress({ dir, logDir, broker = null, ownNames = [],
         await new Promise((done) => person.server.close(() => done()));
         await person.current.proxy.close();
         rmSync(person.socket, { force: true });
+        if (person.lease) {
+          person.lease.closeAllConnections();
+          await new Promise((done) => person.lease.close(() => done()));
+          rmSync(join(person.folder, SANDBOX_LEASE_SOCKET), { force: true });
+        }
       }
       people.clear();
     },

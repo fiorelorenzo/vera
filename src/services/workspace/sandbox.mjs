@@ -5,8 +5,13 @@
 // network interface, no capability, no privilege. What the run deletes or rewrites goes to the person's trash (`run-snapshot.mjs`). Whatever the call started is gone when it ends: the container
 // is killed on a timeout and always removed, and a container left by a service that died is removed when the next one starts (`sweep`).
 //
+// A call may name keys (`secrets`). Each must be granted to the person's sandbox and not be one the egress proxy adds to requests (those are never given to a run): the broker then mints a token for
+// this one run that names them, the run is given it in its environment, and `vera-lease` in the image leases each key through the lease socket of the person's directory, for as long as the run
+// goes. The token and every lease under it end when the call does, whatever way it ends (`leaseKeys`).
+//
 // Who runs comes only from the signed identity (`caller`), as for the file tools; the caps are the tenant's `workspace.jobs`, which the guard enforces too.
 import { randomBytes } from "node:crypto";
+import { MAX_JOB_SECRETS, SECRET_NAME } from "../../secrets/secret-schema.mjs";
 import { SANDBOX_LABEL, SANDBOX_MAX_CODE_BYTES, SANDBOX_PREFIX, SANDBOX_RUNTIMES, capsOf, sandboxBinds, sandboxCreateBody } from "./sandbox-shape.mjs";
 
 /** What a run's answer carries of each stream: the end of it, where an error is. */
@@ -16,6 +21,8 @@ const KILL_GRACE_MS = 15_000;
 /** How often a run's use of the disk is measured (and never more often than four times the last measurement took), and how many times a container's removal is tried before the call fails. */
 const WATCH_MS = 5000;
 const REMOVE_TRIES = 4;
+/** A job's token outlives the run's time limit by this much, so it is the run's end that ends it and not the clock. */
+const KEY_GRACE_SECONDS = 30;
 const nap = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const fail = (error) => ({ ok: false, error });
@@ -28,13 +35,15 @@ const fail = (error) => ({ ok: false, error });
  *   image: string | null,
  *   hostRoot: string,
  *   egress?: { root: string, control: { ensure: (who: { userId: string, email: string }) => Promise<{ ok: boolean, error?: string }> } } | null,
+ *   leases?: Pick<ReturnType<typeof import("../../secrets/broker-client.mjs").createBrokerClient>, "mintJob" | "revokeJob" | "asJob"> | null,
  *   jobs: { cpus: number, memoryMb: number, timeoutSeconds: number, outputMb: number, homeMb: number, concurrentPerPerson: number, totalMemoryMb: number },
  *   log?: (event: object) => void,
  *   watchMs?: number, removeRetryMs?: number, stuckRetryMs?: number,
  * }} options `hostRoot` is the workspace directory as the daemon sees it on the host (the service's own `WORKSPACE_DIR` is where this container mounts it). `egress.root` is the directory of the
- * egress sockets as the daemon sees it on the host, and `egress.control` is how the egress service is asked to have a person's socket ready; without `egress` a run has no way out at all.
+ * egress sockets as the daemon sees it on the host, and `egress.control` is how the egress service is asked to have a person's socket ready; without `egress` a run has no way out at all. `leases` is how a
+ * run's keys are asked of the secrets broker (the workspace service's own key, which mints and ends a job's token and nothing else); without it a call that names keys is refused.
  */
-export function createSandbox({ workspace, docker, tenantId, image, hostRoot, egress = null, jobs, log = () => {}, watchMs = WATCH_MS, removeRetryMs = 500, stuckRetryMs = 30_000 }) {
+export function createSandbox({ workspace, docker, tenantId, image, hostRoot, egress = null, leases = null, jobs, log = () => {}, watchMs = WATCH_MS, removeRetryMs = 500, stuckRetryMs = 30_000 }) {
   const caps = capsOf(jobs);
   const prefix = SANDBOX_PREFIX(tenantId);
   /** Runs going now: by person (a count), by person and voice (one at a time: two would snapshot each other's changes) and the containers to remove on shutdown. */
@@ -88,13 +97,57 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
     stuckTimer.unref();
   }
 
-  function argsProblem({ runtime, code, timeoutSeconds }) {
+  /**
+   * The keys of one call: a token minted for this run alone, checked against what the person's sandbox may lease, with `end()` to give it all back. `{ error }` when a key is refused, and then nothing is
+   * left minted. A key that is not granted, one that does not exist and one that is another person's are the same refusal; one the egress proxy adds to requests is never given to a run, and the
+   * answer says where it goes instead.
+   */
+  async function leaseKeys({ names, email, seconds, job }) {
+    if (!leases) return { error: "this installation's sandbox has no secrets broker to lease keys from" };
+    let minted;
+    try {
+      minted = await leases.mintJob({ person: email, job, secrets: names, ttlSec: seconds + KEY_GRACE_SECONDS }, { label: "workspace run" });
+    } catch (error) {
+      return { error: `no key was leased for this run: ${error.message}` };
+    }
+    let ended = null;
+    /** Ends the token and every lease under it. Idempotent; resolves to a sentence when the broker could not be told (the token then ends by its own clock). */
+    const end = () =>
+      (ended ??= leases.revokeJob(job, { label: "workspace run ended" }).then(
+        () => null,
+        (error) => {
+          log({ level: "error", msg: "a run's keys could not be revoked", job, error: error.message });
+          return `the run's keys could not be revoked now (${error.message}): they end by themselves at ${minted.expiresAt}`;
+        },
+      ));
+    const keys = { token: minted.token, end };
+    try {
+      const granted = (await leases.asJob(minted.token).grants()).secrets;
+      for (const name of names) {
+        const found = granted.find((entry) => entry.name === name);
+        if (!found) return await refuseKeys(keys, `no key named "${name}" is granted to your sandbox`);
+        if (found.inject) return await refuseKeys(keys, `"${name}" is added by the egress proxy to your requests to ${found.inject.hosts.join(", ")}: it is never given to the code, so call the API without a key`);
+      }
+    } catch (error) {
+      return await refuseKeys(keys, `no key was leased for this run: ${error.message}`);
+    }
+    return { keys };
+  }
+  const refuseKeys = async (keys, error) => {
+    await keys.end();
+    return { error };
+  };
+
+  function argsProblem({ runtime, code, timeoutSeconds, secrets }) {
     if (typeof runtime !== "string" || !Object.hasOwn(SANDBOX_RUNTIMES, runtime)) return `runtime is one of ${Object.keys(SANDBOX_RUNTIMES).join(", ")}`;
     if (typeof code !== "string" || code.trim() === "") return "code must be a non-empty string";
     if (code.includes("\0")) return "code must not contain a NUL byte";
     if (Buffer.byteLength(code) > SANDBOX_MAX_CODE_BYTES) return `code is at most ${SANDBOX_MAX_CODE_BYTES} bytes: put a longer script in a file of your folder and run that`;
     if (timeoutSeconds !== undefined && (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 1)) return "timeoutSeconds must be a positive integer";
     if (timeoutSeconds > jobs.timeoutSeconds) return `timeoutSeconds is above this installation's limit of ${jobs.timeoutSeconds} seconds`;
+    if (secrets !== undefined) {
+      if (!Array.isArray(secrets) || secrets.length > MAX_JOB_SECRETS || secrets.some((name) => typeof name !== "string" || !SECRET_NAME.test(name))) return `secrets is a list of at most ${MAX_JOB_SECRETS} key names (lowercase letters, digits and hyphens)`;
+    }
     return null;
   }
 
@@ -102,7 +155,7 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
    * The container's life: created, started, waited on until it ends or the time is up (then killed), read, and removed whatever happened. While it goes the disk is measured, and the run is
    * killed when the person's files pass their quota or the home passes its limit. Fills `outcome` and sets `outcome.container` when the container could not be removed.
    */
-  async function execute({ runtime, code, voice, userId, email, seconds, run }, outcome) {
+  async function execute({ runtime, code, voice, userId, email, seconds, run, keys }, outcome) {
     let container = null;
     let timer = null;
     const watch = { stopped: false, timer: null, wake: null };
@@ -118,7 +171,9 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
           log({ level: "warn", msg: "a run goes without a network", voice, error: ready.error });
         }
       }
-      container = await docker.create(`${prefix}${randomBytes(6).toString("hex")}`, sandboxCreateBody({ image, runtime, code, binds: sandboxBinds(hostRoot, userId, voice, egressRoot), caps }));
+      // The lease socket is in the person's directory: a run that was given keys and not that directory could not use them, so it does not start.
+      if (keys && egressRoot === null) throw new Error(`the keys of this run are leased through the egress service's socket, which is not available${outcome.noNetwork ? `: ${outcome.noNetwork}` : ""}`);
+      container = await docker.create(`${prefix}${randomBytes(6).toString("hex")}`, sandboxCreateBody({ image, runtime, code, binds: sandboxBinds(hostRoot, userId, voice, egressRoot), caps, ...(keys ? { leaseToken: keys.token } : {}) }));
       live.add(container);
       await docker.start(container);
       const stopped = docker.wait(container);
@@ -177,9 +232,9 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
      * Runs `code` with `runtime` on the calling voice's folder and answers with what it printed, how it ended and what it did to the files.
      * @param {{ userId: string, voice?: string }} caller
      */
-    async run(caller, { runtime, code, timeoutSeconds } = {}) {
+    async run(caller, { runtime, code, timeoutSeconds, secrets } = {}) {
       if (!caller?.voice) return fail("a run belongs to a voice: the Files page runs nothing");
-      const problem = argsProblem({ runtime, code, timeoutSeconds });
+      const problem = argsProblem({ runtime, code, timeoutSeconds, secrets });
       if (problem) return fail(problem);
       if (!image) return fail("this installation has no sandbox image: its release names none and the tenant file sets none");
       const { userId, voice } = caller;
@@ -191,12 +246,22 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
       voices.add(key);
       memoryInUse += caps.memory;
       let held = false;
+      let keys = null;
       try {
+        const seconds = timeoutSeconds ?? jobs.timeoutSeconds;
+        const names = [...new Set(secrets ?? [])];
+        if (names.length > 0) {
+          const leased = await leaseKeys({ names, email: caller.email, seconds, job: `job-${randomBytes(6).toString("hex")}` });
+          if (leased.error) return fail(leased.error);
+          keys = leased.keys;
+        }
         const begun = await workspace.beginRun(caller, { homeBytes: jobs.homeMb * 1024 ** 2 });
         if (!begun.ok) return begun;
         const started = Date.now();
         const outcome = { exitCode: null, timedOut: false, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), stdoutBytes: 0, stderrBytes: 0, error: null };
-        await execute({ runtime, code, voice, userId, email: caller.email, seconds: timeoutSeconds ?? jobs.timeoutSeconds, run: begun.run }, outcome);
+        await execute({ runtime, code, voice, userId, email: caller.email, seconds, run: begun.run, keys }, outcome);
+        // The container is gone (or, below, will be kept and its voice locked): what it was given ends now, before anything else is settled.
+        const keysWarning = await keys?.end();
         if (outcome.container) {
           // It may still be running and writing: the voice stays locked, nothing is snapshotted over it, and the call fails.
           held = true;
@@ -221,6 +286,7 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
           ...(outcome.exitCode === 137 && !outcome.timedOut && !outcome.limit ? { hint: `exit 137: the process was killed, most likely for passing the memory limit of ${jobs.memoryMb} MiB` } : {}),
           ...(outcome.error ? { warning: `the run's output could not be read in full: ${outcome.error}` } : {}),
           ...(outcome.noNetwork ? { network: `none for this run: ${outcome.noNetwork}` } : {}),
+          ...(keysWarning ? { keysWarning } : {}),
           files: settled.ok
             ? {
                 created: settled.created,
@@ -235,6 +301,8 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
             : { error: `${settled.error}: the earlier versions of what the run changed are kept aside, not in the trash yet` },
         };
       } finally {
+        // Whatever way the call left (a refusal, a failure to begin, an error nobody foresaw), the run's keys end with it.
+        await keys?.end();
         if (!held) release(userId, key);
       }
     },

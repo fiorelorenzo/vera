@@ -322,6 +322,7 @@ test("the secrets broker is the one service besides settings that opens the vaul
       "${VERA_CONFIG_HOME:-/nonexistent}/vault.key:/run/vera/vault/vault.key:ro",
       "${VERA_STATE:-/nonexistent}/broker.key:/run/vera/broker.key:ro",
       "${VERA_STATE:-/nonexistent}/sandbox-egress.key:/run/vera/sandbox-egress.key:ro",
+      "${VERA_STATE:-/nonexistent}/sandbox-jobs.key:/run/vera/sandbox-jobs.key:ro",
       "${VERA_SVC_HOME:-/nonexistent}:${VERA_SVC_HOME:-/nonexistent}",
       "${VERA_TENANT_DIR:-/nonexistent}:/run/vera/tenant:ro",
     ].sort(),
@@ -334,6 +335,10 @@ test("the secrets broker is the one service besides settings that opens the vaul
   assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "sandbox-egress.key")).sort(), ["sandbox-egress", "secrets-broker"]);
   assert.equal(compose.services["sandbox-egress"].environment.BROKER_KEY_FILE, "/run/vera/sandbox-egress.key");
   assert.equal(compose.services["secrets-broker"].environment.SANDBOX_EGRESS_KEY_FILE, "/run/vera/sandbox-egress.key");
+  // The workspace service names a run's job to the broker with a key that does nothing else (it mints and ends a token); the broker is the only other holder, and nobody else holds either narrow key.
+  assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "sandbox-jobs.key")).sort(), ["secrets-broker", "workspace"]);
+  assert.equal(compose.services.workspace.environment.BROKER_KEY_FILE, "/run/vera/sandbox-jobs.key");
+  assert.equal(compose.services["secrets-broker"].environment.SANDBOX_JOBS_KEY_FILE, "/run/vera/sandbox-jobs.key");
   assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "vault")).sort(), ["secrets-broker"]);
 });
 
