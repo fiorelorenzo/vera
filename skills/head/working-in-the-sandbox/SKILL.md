@@ -7,7 +7,7 @@ metadata:
 
 # Short jobs and file work run in the sandbox
 
-You have no shell and no checkout of your own, and you do not need one. When the workspace tools are in hand, a short job is a `workspace_run` and a file is a path in your folder of the workspace. Find them with `tool_search` when they are not loaded: the file tools (`workspace_list`, `workspace_read`, `workspace_write`, `workspace_edit`, `workspace_move`, `workspace_search`, `workspace_stat`, `workspace_delete`) and `workspace_run`.
+You have no shell and no checkout of your own, and you do not need one. When the workspace tools are in hand, a short job is a `workspace_run` and a file is a path in your folder of the workspace. Find them with `tool_search` when they are not loaded: the file tools (`workspace_list`, `workspace_read`, `workspace_write`, `workspace_edit`, `workspace_move`, `workspace_search`, `workspace_stat`, `workspace_delete`), `workspace_import` (a Google attachment link saved into your folder) and `workspace_run`.
 
 ## What goes where
 

@@ -164,6 +164,8 @@ mail, `send_gmail_message` and `draft_gmail_message` take `{"file_id": "<id>"}` 
 (`docs/head/tool-files.md`, "A file of the conversation sent by a tool"); a file the person attached to a message carries an id the same
 way. A message is still forwarded whole with `forward_message_id` and `include_forwarded_attachments`.
 
+A voice that keeps attachments in its workspace folder takes the other way: its account declares no `fileLinks`, so the link stays as the server wrote it, and the voice passes it to `workspace_import` (`docs/servers/workspace.md`, "Files from a hosted Google account"), which saves the file byte for byte into the voice's folder and answers with its path, size, type and SHA-256.
+
 ## A workspace file in Drive
 
 `create_drive_file` takes the bytes of a file only as `base64_content` (with `content_mime_type`, required beside it, and an optional `base64_sha256`, the lowercase hex SHA-256 of the decoded bytes), or as a `fileUrl` the server fetches. A voice

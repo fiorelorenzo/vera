@@ -27,6 +27,7 @@ import { loadTenant } from "../../tenant/tenant.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
 import { createWorkspace, DEFAULTS } from "./workspace.mjs";
 import { createTools } from "./tools.mjs";
+import { createImporter } from "./import.mjs";
 import { createRoutes } from "./routes.mjs";
 import { dockerClient, socketOf } from "./docker-api.mjs";
 import { createSandbox } from "./sandbox.mjs";
@@ -63,9 +64,7 @@ const sandbox = process.env.DOCKER_HOST
 if (!sandbox) log({ level: "warn", msg: "DOCKER_HOST is not set: workspace_run is not available" });
 // A run the last service did not live to end left its container behind: it is removed first. The files do not wait for it: a daemon that is not there only costs the runs.
 sandbox?.sweep().catch((error) => log({ level: "warn", msg: "the leftover sandbox containers could not be swept", error: error.message }));
-const tools = createTools({ workspace, sandbox, authorize: access.authorize, authorizeFiles: serviceAccess({ aud: "workspace-files" }).authorize });
-
-// The file a browser mount saves (`POST /v1/save`, save.mjs) is judged against the tenant file as it is now, so a voice or a mount taken away stops at once; the last copy that loaded is kept while the file is mid-edit.
+// The file a browser mount saves (`POST /v1/save`, save.mjs) and a link `workspace_import` fetches are judged against the tenant file as it is now, so a voice or a mount taken away stops at once; the last copy that loaded is kept while the file is mid-edit.
 let currentTenant = tenant;
 const freshTenant = () => {
   try {
@@ -75,6 +74,7 @@ const freshTenant = () => {
   }
   return currentTenant;
 };
+const tools = createTools({ workspace, sandbox, authorize: access.authorize, authorizeFiles: serviceAccess({ aud: "workspace-files" }).authorize, importLink: createImporter({ workspace, tenant: freshTenant }) });
 
 const server = serveMcp({
   port: PORT,
