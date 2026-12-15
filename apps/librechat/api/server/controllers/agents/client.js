@@ -4586,8 +4586,9 @@ class AgentClient extends BaseClient {
     const interruptPayload = await describeApprovalFiles({
       payload: reviewedPayload,
       user: this.options.req?.user,
-      agentId: this.options.agent?.id,
+      agents: reachableAgents,
       delimiter: Constants.mcp_delimiter,
+      wholeServerPrefix: `${Constants.mcp_all}${Constants.mcp_delimiter}`,
       normalizeServerName,
       getServerConfigs: async () =>
         getMCPServersRegistry().getAllServerConfigs(

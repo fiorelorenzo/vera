@@ -27,6 +27,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { parse as parseYaml } from "yaml";
 import { enumMessage, fieldMessage, withoutShadowedIssues } from "../shared/zod-messages.mjs";
+import { toolPatternToRegex } from "../shared/tool-pattern.mjs";
 import { RETIRED_FIELDS, dropRetired, rememberDropped, retiredLine, retiredPathText } from "./retired-fields.mjs";
 import { CLIENT_LOCALES, normalizeClientLocale } from "../render/client-locales.mjs";
 import { checkTextMap, textsOf } from "../render/tenant-text.mjs";
@@ -829,6 +830,16 @@ const ServerSchema = z
       }
     }
     const refPairs = new Set();
+    // The bytes of a workspace file leave for another server, so the call must ask first: the tool is named in `writeTools` or `approval.ask`,
+    // or the server asks for every tool it does not list as a read (`gateUnclassified`, and the tool is no `readTools` entry). Anything else
+    // runs on the model's say alone.
+    const gates = (patterns, tool) => patterns.some((pattern) => toolPatternToRegex(pattern).test(tool));
+    for (const ref of server.fileRefs) {
+      const asks = gates([...server.writeTools, ...server.approval.ask], ref.tool) || (server.gateUnclassified && !gates(server.readTools, ref.tool));
+      if (!asks) {
+        ctx.addIssue({ code: "custom", path: ["fileRefs"], message: `server "${server.name}" declares fileRefs for "${ref.tool}", which does not ask first: list it in writeTools or approval.ask (or set gateUnclassified without naming it in readTools), since a workspace file's bytes leave with the call` });
+      }
+    }
     for (const ref of server.fileRefs) {
       const pair = `${ref.tool}\0${ref.argument}`;
       if (refPairs.has(pair)) {

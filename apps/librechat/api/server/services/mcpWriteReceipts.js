@@ -664,7 +664,9 @@ function createWriteReceipts({ dir = defaultDir(), now = Date.now } = {}) {
   async function open(call) {
     const { userId, conversationId, serverName, toolName, toolArguments } = call;
     const scope = JSON.stringify([String(userId), String(conversationId ?? ''), serverName]);
-    const id = sha(JSON.stringify([scope, toolName, canonical(toolArguments ?? {})]));
+    /** What the arguments only point at (a workspace file's digest) is part of the identity, so the same path with other bytes is another call. Absent, the identity is what it always was. */
+    const pointed = call.identityExtra === undefined ? [] : [canonical(call.identityExtra)];
+    const id = sha(JSON.stringify([scope, toolName, canonical(toolArguments ?? {}), ...pointed]));
     const key = keyOf(id);
     if (inflight.has(key)) {
       return { refuse: inFlightText({ tool: toolName, server: serverName }) };

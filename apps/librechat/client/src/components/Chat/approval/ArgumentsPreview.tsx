@@ -1078,6 +1078,38 @@ function formatFileSize(bytes: number): string {
  * The files of the person's workspace a call hands to the tool: each by its name and size, which the head read from the workspace, and
  * never its bytes. The arguments below it carry only the path the model wrote.
  */
+function WorkspaceFileLine({
+  file,
+  localize,
+}: {
+  file: NonNullable<Agents.ToolApprovalRequest['files']>[number];
+  localize: Localize;
+}) {
+  if (file.unverified === true) {
+    return (
+      <span className="text-text-warning">
+        {localize('com_ui_workspace_file_unverified', { 0: visible(file.path) })}
+      </span>
+    );
+  }
+  if (file.error != null || file.sizeBytes == null) {
+    return (
+      <span className="text-text-warning">
+        {localize('com_ui_workspace_file_unreadable', { 0: visible(file.path) })}
+      </span>
+    );
+  }
+  return (
+    <>
+      {localize('com_ui_workspace_file', {
+        0: visible(file.name ?? file.path),
+        1: formatFileSize(file.sizeBytes),
+        2: (file.sha256 ?? '').slice(0, 12),
+      })}
+    </>
+  );
+}
+
 function WorkspaceFileRows({
   files,
   localize,
@@ -1091,16 +1123,7 @@ function WorkspaceFileRows({
         <ul className="space-y-1">
           {files.map((file) => (
             <li key={`${file.argument}:${file.path}`} className="min-w-0 break-words">
-              {file.error != null || file.sizeBytes == null ? (
-                <span className="text-text-warning">
-                  {localize('com_ui_workspace_file_unreadable', { 0: visible(file.path) })}
-                </span>
-              ) : (
-                localize('com_ui_workspace_file', {
-                  0: visible(file.name ?? file.path),
-                  1: formatFileSize(file.sizeBytes),
-                })
-              )}
+              <WorkspaceFileLine file={file} localize={localize} />
             </li>
           ))}
         </ul>

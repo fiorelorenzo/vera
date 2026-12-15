@@ -64,7 +64,18 @@ test("a 300 KB file of the voice's folder comes back byte for byte, with its nam
   assert.equal(bytes.length, PDF.length);
   assert.equal(md5(bytes), md5(PDF));
   const stat = await (await s.get("/v1/file/stat", ELIA, "invoices/2026-11/Fattura Wix.pdf")).json();
-  assert.deepEqual(stat, { path: "invoices/2026-11/Fattura Wix.pdf", name: "Fattura Wix.pdf", type: "application/pdf", size: PDF.length });
+  const sha256 = createHash("sha256").update(PDF).digest("hex");
+  assert.deepEqual({ ...stat, modifiedAt: typeof stat.modifiedAt }, { path: "invoices/2026-11/Fattura Wix.pdf", name: "Fattura Wix.pdf", type: "application/pdf", size: PDF.length, modifiedAt: "string", sha256 });
+  assert.equal(res.headers.get("x-vera-file-sha256"), sha256);
+  assert.ok(!Number.isNaN(Date.parse(stat.modifiedAt)));
+  // The digest follows the bytes: a rewritten file of the same size has another one, which is what the head compares the card's against.
+  const changed = Buffer.from(PDF);
+  changed[100] ^= 0xff;
+  assert.equal((await s.workspace.write({ userId: "uA", voice: "elia" }, { path: "invoices/2026-11/Fattura Wix.pdf", content: changed.toString("base64"), encoding: "base64" })).ok, true);
+  const after = await (await s.get("/v1/file/stat", ELIA, "invoices/2026-11/Fattura Wix.pdf")).json();
+  assert.equal(after.size, stat.size);
+  assert.notEqual(after.sha256, sha256);
+  assert.equal(after.sha256, createHash("sha256").update(changed).digest("hex"));
 });
 
 test("a path outside the voice's folder, another voice's folder and another person's files are refused", async (t) => {

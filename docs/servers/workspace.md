@@ -157,7 +157,8 @@ servers:
         mimeType: content_mime_type      # optional: another argument, the media type, set from the extension when the model gave none
 ```
 
-It needs `features.workspace` (the schema refuses it without), and `render` writes it into `mcpServers.<name>.fileRefs` of `librechat.yaml` and `TENANT_WORKSPACE_URL` (the service's own loopback address)
+It needs `features.workspace` and a call that asks first: the schema refuses a `fileRefs` tool that is in none of the server's `writeTools` or `approval.ask`, and is not covered by `gateUnclassified` (with the tool not in
+`readTools`), since a workspace file's bytes leave with the call. And `render` writes it into `mcpServers.<name>.fileRefs` of `librechat.yaml` and `TENANT_WORKSPACE_URL` (the service's own loopback address)
 into the head's environment, beside `TENANT_VOICE_AGENTS`, which the render now writes wherever the workspace is on and not only with the skills feature.
 
 - **What the model sees.** The catalog widens each declared argument to take the string it took or `{ "workspace_path": "<path in your folder>" }`, and its description says so, so the tool's own input check
@@ -171,7 +172,11 @@ into the head's environment, beside `TENANT_VOICE_AGENTS`, which the render now 
   person refuses the call before the server sees it, with a message written for the model; the write receipt reads it as a call that did not run (`WorkspaceFileError`), so the next approval can run it.
 - **The bytes are in the request and nowhere else.** The stored message, the approval card, the write receipt and the ledger carry what the model wrote, the path. The card names the file and its size (the head asks
   the service for `GET /v1/file/stat` when the pause is built and adds `files` to the request, never to its arguments) and says so when it cannot read the file.
-- **Approval.** The tool's own approval is unchanged: a Drive write asks (`writeTools`, or `gateUnclassified`), and the person approves the call the card shows, file name and size included.
+- **Approval, and what the person approved is what leaves.** The tool's own approval is unchanged: a Drive write asks, and the person approves the call the card shows. `GET /v1/file/stat` answers `{ name, type, size, modifiedAt, sha256 }`
+  (the digest is of the bytes in the folder now, so it reads the file); the card shows the name, the size and the first 12 characters of the digest. The head reads the folder of the voice that owns the paused call: the one voice of the agents
+  of the run that hold the tool (by its key or by mounting its whole server). Where that is not one voice (two voices hold it, or none), the card says "file not verified" and looks in no folder. The digest goes with the approval to the call
+  that sends it (`takeApprovedFiles`, kept like the approval itself): if the bytes read at send time have another digest, the call is refused with that said, nothing is sent, and the model is told to ask again. The call's receipt identity
+  includes the digests of its files, so the same path with other bytes is a new send and never a replay of the first. A call that was not asked about (a remembered "always allow") has no card to hold it to, and is held only to the digest taken when the call started.
 - **A conversation's own file** (`{ "file_id": ... }` in a mail's `attachments`, `docs/head/tool-files.md`) is the other way in and is untouched; a workspace file goes into a mail's attachment through the browser or the sandbox, or
   by saving it to Drive first and sharing the Drive file.
 

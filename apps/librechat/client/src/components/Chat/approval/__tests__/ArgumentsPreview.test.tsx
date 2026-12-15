@@ -922,15 +922,24 @@ describe('a workspace file handed to a tool', () => {
         name: 'Fattura Wix.pdf',
         type: 'application/pdf',
         sizeBytes: 300 * 1024 + 20,
+        sha256: 'ab12cd34ef56a1b2c3d4e5f6',
       },
     ]);
 
     expect(screen.getByTestId('workspace-files')).toHaveTextContent(
-      'Fattura Wix.pdf (300 KB), sent from your workspace',
+      'Fattura Wix.pdf (300 KB, sha256 ab12cd34ef56), sent from your workspace',
     );
     expect(document.body.textContent).toContain(
       '"workspace_path": "invoices/2026-11/Fattura Wix.pdf"',
     );
+  });
+
+  test('says the file is not verified, with no size, when the voice that owns the call is not known', () => {
+    renderWith([{ argument: 'base64_content', path: 'a.pdf', unverified: true }]);
+    expect(screen.getByTestId('workspace-files')).toHaveTextContent(
+      'File not verified, so its size is not shown: a.pdf',
+    );
+    expect(screen.getByTestId('workspace-files')).not.toHaveTextContent('sha256');
   });
 
   test('says so when the head cannot read the file, instead of a size', () => {

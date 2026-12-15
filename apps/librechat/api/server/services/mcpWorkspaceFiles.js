@@ -171,6 +171,7 @@ async function attachWorkspaceFiles({
   refs,
   user,
   agentId,
+  expected = [],
   env = process.env,
   fetchImpl = fetch,
 }) {
@@ -212,9 +213,19 @@ async function attachWorkspaceFiles({
         `${label}: "${path}" would take the files of this call past ${formatBytes(MAX_FILE_REF_BYTES)}.`,
       );
     }
+    const digest = createHash('sha256').update(buffer).digest('hex');
+    for (const want of expected) {
+      if (want.argument === ref.argument && want.path === path && want.sha256 !== digest) {
+        throw new WorkspaceFileError(
+          want.source === 'card'
+            ? `${label}: "${path}" changed after the approval card showed it (the card showed sha256 ${want.sha256.slice(0, 12)}, the file is now ${digest.slice(0, 12)}), so nothing was sent. Ask again so the person can approve the file as it is now.`
+            : `${label}: "${path}" changed while the call was being prepared (sha256 ${want.sha256.slice(0, 12)}, then ${digest.slice(0, 12)}), so nothing was sent. Try again.`,
+        );
+      }
+    }
     next[ref.argument] = buffer.toString('base64');
     if (ref.sha256 != null) {
-      next[ref.sha256] = createHash('sha256').update(buffer).digest('hex');
+      next[ref.sha256] = digest;
     }
     if (ref.mimeType != null) {
       const given = next[ref.mimeType];
@@ -268,6 +279,8 @@ async function describeWorkspaceFiles({
         name: String(stat.name ?? checked),
         type: String(stat.type ?? ''),
         sizeBytes: Number(stat.size),
+        modifiedAt: String(stat.modifiedAt ?? ''),
+        sha256: String(stat.sha256 ?? ''),
       });
     } catch (error) {
       out.push({
@@ -281,26 +294,64 @@ async function describeWorkspaceFiles({
   return out;
 }
 
+/** Whether an agent holds a tool: it lists the key, or mounts the whole server the key belongs to, or loaded the definition (a deferred tool). */
+function holdsTool(agent, name, wholeServerKeys) {
+  const tools = Array.isArray(agent?.tools) ? agent.tools : [];
+  if (tools.includes(name) || tools.some((tool) => wholeServerKeys.has(tool))) {
+    return true;
+  }
+  if (agent?.toolRegistry instanceof Map && agent.toolRegistry.has(name)) {
+    return true;
+  }
+  return (
+    Array.isArray(agent?.toolDefinitions) && agent.toolDefinitions.some((def) => def?.name === name)
+  );
+}
+
+/**
+ * The agent that owns a paused call, as far as the tool's name tells: the agents of the run that hold it, reduced to the voices they are. One
+ * voice (whichever of its agents holds the tool) owns it; none, or several voices that all hold it, is not known, and null is returned rather than
+ * a guess, because the card would then show the file of another voice's folder.
+ *
+ * @returns {string | null} an agent id of that one voice
+ */
+function owningAgentId({ name, wholeServerKeys, agents, env }) {
+  const voices = new Map();
+  for (const agent of agents ?? []) {
+    if (typeof agent?.id !== 'string' || !holdsTool(agent, name, wholeServerKeys)) {
+      continue;
+    }
+    const voice = voiceOfAgent(agent.id, env);
+    if (voice !== undefined && !voices.has(voice)) {
+      voices.set(voice, agent.id);
+    }
+  }
+  return voices.size === 1 ? [...voices.values()][0] : null;
+}
+
 /**
  * The approval payload with, on each request that writes a workspace path where a tool takes a file, what the head will read for it:
- * `files: [{ argument, path, name, type, sizeBytes }]` (or `error` when the file cannot be read), so the card names the file and its size and
+ * `files: [{ argument, path, name, type, sizeBytes, modifiedAt, sha256 }]` (`error` when the file cannot be read, `unverified` when the voice that owns the call
+ * is not known, so no folder was looked in), so the card names the file, its size and the start of its digest, which the send is held to, and
  * never holds the bytes. The `arguments` are not touched, so what the person approves and what the receipt binds is what the model wrote. A
  * payload with no such request is returned as it was; nothing here throws.
  *
  * @param {object} params
  * @param {{ type?: string, action_requests?: Array<{ name: string, arguments: unknown }> }} params.payload
  * @param {{ id: string, email?: string }} params.user
- * @param {string} [params.agentId] the agent whose tool pauses
+ * @param {Array<{ id: string, tools?: unknown[] }>} params.agents the agents the run can reach: the voice of the one that owns each tool call is the one whose folder is read
  * @param {() => Promise<Record<string, { fileRefs?: object[] }> | undefined>} params.getServerConfigs the servers of this person, by name
+ * @param {string} params.wholeServerPrefix `${Constants.mcp_all}${Constants.mcp_delimiter}`, the start of a key that mounts a whole server
  * @param {string} params.delimiter `Constants.mcp_delimiter`, which joins a tool and its server in a key
  * @param {(name: string) => string} params.normalizeServerName how a server's name is spelled in a key
  */
 async function describeApprovalFiles({
   payload,
   user,
-  agentId,
+  agents,
   getServerConfigs,
   delimiter,
+  wholeServerPrefix,
   normalizeServerName,
   env = process.env,
   fetchImpl = fetch,
@@ -333,10 +384,21 @@ async function describeApprovalFiles({
       const args =
         typeof request.arguments === 'string' ? JSON.parse(request.arguments) : request.arguments;
       const refs = [];
+      let owner = null;
       for (const [serverName, config] of Object.entries(servers)) {
         for (const ref of config?.fileRefs ?? []) {
           if (request.name === `${ref.tool}${delimiter}${normalizeServerName(serverName)}`) {
             refs.push(ref);
+            owner ??= owningAgentId({
+              name: request.name,
+              wholeServerKeys: new Set(
+                [serverName, normalizeServerName(serverName)].map(
+                  (n) => `${wholeServerPrefix}${n}`,
+                ),
+              ),
+              agents,
+              env,
+            });
           }
         }
       }
@@ -344,14 +406,28 @@ async function describeApprovalFiles({
         requests.push(request);
         continue;
       }
-      const files = await describeWorkspaceFiles({
-        toolArguments: args,
-        refs,
-        user,
-        agentId,
-        env,
-        fetchImpl,
-      });
+      /** Whose folder the call will read is the voice of the agent that owns it; where that is not one voice, the card says it did not check. */
+      const files =
+        owner === null
+          ? refs.flatMap((ref) =>
+              isReference(args[ref.argument])
+                ? [
+                    {
+                      argument: ref.argument,
+                      path: String(args[ref.argument][WORKSPACE_PATH_KEY] ?? '').slice(0, 256),
+                      unverified: true,
+                    },
+                  ]
+                : [],
+            )
+          : await describeWorkspaceFiles({
+              toolArguments: args,
+              refs,
+              user,
+              agentId: owner,
+              env,
+              fetchImpl,
+            });
       requests.push(files.length > 0 ? { ...request, files } : request);
     }
     return { ...payload, action_requests: requests };
@@ -365,6 +441,7 @@ async function describeApprovalFiles({
 
 module.exports = {
   describeApprovalFiles,
+  owningAgentId,
   WORKSPACE_PATH_KEY,
   MAX_FILE_REF_BYTES,
   WorkspaceFileError,

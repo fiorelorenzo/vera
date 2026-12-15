@@ -260,7 +260,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
           if (bytesRead === 0) break;
           read += bytesRead;
         }
-        return { ok: true, path: shownPath(caller, r.voice, r.segs), size: read, buffer: buffer.subarray(0, read) };
+        return { ok: true, path: shownPath(caller, r.voice, r.segs), size: read, modifiedAt: st.mtime.toISOString(), buffer: buffer.subarray(0, read) };
       } finally {
         await handle.close();
       }

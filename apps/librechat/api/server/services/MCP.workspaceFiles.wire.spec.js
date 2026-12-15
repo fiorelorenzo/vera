@@ -28,9 +28,12 @@ jest.mock('@librechat/api', () => ({
   countTokens: jest.fn(async (text) => Math.ceil(text.length / 4)),
 }));
 
+const mockGetAppConfig = jest.fn(async () => ({}));
 jest.mock('./Config', () => ({
   loadCustomConfig: jest.fn(),
-  getAppConfig: jest.fn(async () => ({})),
+  get getAppConfig() {
+    return mockGetAppConfig;
+  },
 }));
 
 jest.mock('~/config', () => ({
@@ -56,6 +59,7 @@ jest.mock('./OboPolicyService', () => ({ createOboTrustChecker: jest.fn(() => je
 const { MCPManager, MCPConnection, MCPServersRegistry } = require('@librechat/api');
 const { Constants, Permissions, PermissionTypes } = require('librechat-data-provider');
 const { createMCPTool } = require('./MCP');
+const { rememberApprovedFiles } = require('./approvalLedger');
 
 const D = Constants.mcp_delimiter;
 const SERVER = 'gws-personal';
@@ -164,6 +168,8 @@ const startWorkspaceStub = async () => {
           name: file.name,
           type: file.type,
           size: file.body.length,
+          modifiedAt: '2026-12-15T10:00:00.000Z',
+          sha256: crypto.createHash('sha256').update(file.body).digest('hex'),
         }),
       );
     }
@@ -316,19 +322,17 @@ describe('a workspace file handed to another server tool, on a real MCP wire', (
     tool = await buildTool(declared(), 'agent_lucia');
     await call({ file_name: 'a.pdf', base64_content: { workspace_path: 'a.pdf' } });
 
-    expect(workspace.state.requests).toHaveLength(1);
-    const [seen] = workspace.state.requests;
-    expect(seen).toMatchObject({
-      route: '/v1/file',
-      path: 'a.pdf',
-      authorization: `Bearer ${BEARER}`,
-    });
-    expect(claimsOf(seen.identity)).toMatchObject({
-      uid: 'wire-user',
-      email: 'wire@example.com',
-      aud: 'workspace',
-      voice: 'lucia',
-    });
+    /** The digest the receipt is keyed on, then the bytes. */
+    expect(workspace.state.requests.map((r) => r.route)).toEqual(['/v1/file/stat', '/v1/file']);
+    for (const seen of workspace.state.requests) {
+      expect(seen).toMatchObject({ path: 'a.pdf', authorization: `Bearer ${BEARER}` });
+      expect(claimsOf(seen.identity)).toMatchObject({
+        uid: 'wire-user',
+        email: 'wire@example.com',
+        aud: 'workspace',
+        voice: 'lucia',
+      });
+    }
   });
 
   it('keeps a media type or a plain string the model wrote, and fetches nothing for a call with no reference', async () => {
@@ -350,7 +354,7 @@ describe('a workspace file handed to another server tool, on a real MCP wire', (
       file_name: 'b.txt',
       base64_content: Buffer.from('hello').toString('base64'),
     });
-    expect(workspace.state.requests).toHaveLength(1);
+    expect(workspace.state.requests.filter((r) => r.route === '/v1/file')).toHaveLength(1);
   });
 
   it.each([
@@ -425,6 +429,74 @@ describe('a workspace file handed to another server tool, on a real MCP wire', (
       }),
     ).rejects.toThrow(/past 25\.0 MB/);
     expect(drive.state.calls).toEqual([]);
+  });
+
+  describe('what was approved is the bytes that leave', () => {
+    const sha = (buffer) => crypto.createHash('sha256').update(buffer).digest('hex');
+    const gated = {
+      endpoints: {
+        agents: { toolApproval: { enabled: true, ask: [`${DRIVE}${D}${SERVER}`] } },
+      },
+    };
+    const send = () => call({ file_name: 'a.pdf', base64_content: { workspace_path: 'a.pdf' } });
+    const put = (body) =>
+      workspace.state.files.set('a.pdf', { name: 'a.pdf', type: 'application/pdf', body });
+    const changed = Buffer.from(PDF);
+    changed[500] ^= 0xff;
+
+    beforeEach(() => {
+      mockGetAppConfig.mockResolvedValue(gated);
+    });
+    afterEach(() => {
+      mockGetAppConfig.mockResolvedValue({});
+    });
+
+    it('refuses a file that changed after the card showed it, before the server sees the call', async () => {
+      put(changed);
+      tool = await buildTool(declared());
+      rememberApprovedFiles({
+        userId: user.id,
+        conversationId: 'conv-1',
+        toolCallId: 'toolu_1',
+        files: [{ argument: 'base64_content', path: 'a.pdf', sha256: sha(PDF) }],
+      });
+      await expect(send()).rejects.toThrow(
+        new RegExp(`changed after the approval card showed it.*${sha(PDF).slice(0, 12)}`),
+      );
+      expect(drive.state.calls).toEqual([]);
+    });
+
+    it('sends the file when it still has the digest the card showed', async () => {
+      put(PDF);
+      tool = await buildTool(declared());
+      rememberApprovedFiles({
+        userId: user.id,
+        conversationId: 'conv-1',
+        toolCallId: 'toolu_1',
+        files: [{ argument: 'base64_content', path: 'a.pdf', sha256: sha(PDF) }],
+      });
+      await send();
+      expect(md5(Buffer.from(drive.state.calls[0].base64_content, 'base64'))).toBe(md5(PDF));
+    });
+
+    it('does not drop a changed file at the same path as a replay of the first send', async () => {
+      put(PDF);
+      tool = await buildTool(declared());
+      await send();
+      put(changed);
+      await send();
+      expect(drive.state.calls).toHaveLength(2);
+      expect(md5(Buffer.from(drive.state.calls[1].base64_content, 'base64'))).toBe(md5(changed));
+    });
+
+    it('still treats the same call with the same bytes as a replay', async () => {
+      put(PDF);
+      tool = await buildTool(declared());
+      await send();
+      const again = await send();
+      expect(drive.state.calls).toHaveLength(1);
+      expect(JSON.stringify(again.content)).toMatch(/replay/i);
+    });
   });
 
   it('a server that declares no fileRefs gets the reference as the model wrote it', async () => {

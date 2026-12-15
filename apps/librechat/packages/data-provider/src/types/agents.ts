@@ -507,7 +507,12 @@ export namespace Agents {
     name?: string;
     type?: string;
     sizeBytes?: number;
+    modifiedAt?: string;
+    /** Hex SHA-256 of the bytes the card was drawn for; the send is held to it. */
+    sha256?: string;
     error?: string;
+    /** The voice that owns the call is not known, so no folder was looked in. */
+    unverified?: boolean;
   }
 
   /**
