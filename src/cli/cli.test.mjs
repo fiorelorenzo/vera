@@ -623,6 +623,16 @@ test("checkSkills: passes only when the repo pushes, is clean, every voice has a
   assert.match((await run(healthyStatus, { tokenFn: () => { throw Object.assign(new Error("x"), { code: "ENOENT" }); } })).reason, /no SKILLS_API_KEY file/);
 });
 
+test("checkSkills: a tenant with no repo reports local, and a tokenRef without a repo does not fail the row", async () => {
+  const local = await checkSkills(skillsTenant, { tokenFn: () => "t", fetchFn: statusOf(healthyStatus) });
+  assert.equal(local.status, "pass");
+  assert.match(local.reason, /^local:/);
+  const withRef = { ...skillsTenant, credentials: { ...skillsTenant.credentials, X: "x.token" }, skills: { port: 8323, tokenRef: "X" } };
+  assert.equal((await checkSkills(withRef, { tokenFn: () => "t", fetchFn: statusOf(healthyStatus), pushTokenFn: () => "" })).status, "pass");
+  const remote = await checkSkills({ ...skillsTenant, skills: { port: 8323, repo: "acme/skills" } }, { tokenFn: () => "t", fetchFn: statusOf(healthyStatus) });
+  assert.equal(remote.reason, undefined, "a tenant with a repo is reported as before");
+});
+
 test("checkSkills: a skills.tokenRef whose credential holds no value is a fail that names it when Settings' App is no fallback, and does not stop the row when it is", async () => {
   const named = { ...skillsTenant, skills: { port: 8323, repo: "acme/skills", tokenRef: "CONN_SKILLS_PUSH" }, credentials: { ...skillsTenant.credentials, CONN_SKILLS_PUSH: "skills-push.token" } };
   const calls = [];

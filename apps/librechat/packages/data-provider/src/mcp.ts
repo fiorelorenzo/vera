@@ -308,6 +308,30 @@ const BaseOptionsSchema = z.object({
     )
     .optional(),
   /**
+   * Product patch: arguments of this server's tools that take a file of the calling voice's workspace
+   * folder. The model writes `{ "workspace_path": "<path>" }` there; right before the call leaves, the head
+   * puts in the file's bytes in the argument's `shape` (`api/server/services/mcpWorkspaceFiles.js`), and the
+   * catalog the model reads says the argument also takes that object. `sha256` and `mimeType` name other
+   * arguments of the same tool the head fills in from the bytes it read.
+   */
+  fileRefs: z
+    .array(
+      z.object({
+        tool: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/),
+        argument: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/),
+        shape: z.literal('base64'),
+        sha256: z
+          .string()
+          .regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/)
+          .optional(),
+        mimeType: z
+          .string()
+          .regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/)
+          .optional(),
+      }),
+    )
+    .optional(),
+  /**
    * Product patch: calls to this server within one model step run one at a time in the
    * order the model wrote them. Unset: they run at once.
    */
@@ -610,6 +634,7 @@ const omitServerManagedFields = <T extends z.ZodObject<z.ZodRawShape>>(schema: T
     groupMemory: true,
     serverInstructions: true,
     fileLinks: true,
+    fileRefs: true,
     sequential: true,
     inlineFiles: true,
     requiresOAuth: true,

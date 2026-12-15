@@ -13,7 +13,7 @@ Coding agents keep repositories that need to be written to, and long work.
   file tools, its sandbox runs and its sandbox home see only that voice's folder.
 - The Files page acts as the person: it shows every folder and moves files between them. That
   is how bytes pass from one voice to another.
-- Tools: list, read, write, edit, move, delete, search and stat, text and capped binary, and `workspace_run` (below). A path
+- Tools: list, read, write, edit, move, delete, search and stat, text and capped binary, and `workspace_run` (below). Beside the MCP endpoint the service has `GET /v1/file` and `GET /v1/file/stat`, which only the head calls ("Handing a file to another tool"). A path
   that leaves the root (symlinks included) and a write past the quota are refused.
 - Deleting or overwriting a file moves it to a trash the person restores from.
 - Approval: `workspace_delete` is the write tool of the `workspace` server entry (`writeTools: [delete]`, the head strips the server name), so it asks the person
@@ -155,10 +155,45 @@ The bytes go from the shim to the service and never through a model. The door is
 
 ## Handing a file to another tool
 
-A tool argument can be `{ "workspace_path": "<path in the voice's folder>" }`. For a server that
-declares it (`servers[].fileRefs`, tool and argument pairs), the head replaces it with the file's
-bytes right before the call leaves, read as the person from the calling voice's folder, so a file
-reaches Drive, a mail or a page without passing through the model.
+A file reaches Drive, a mail or a page without passing through the model: the model names it by path and the head puts the bytes in. `servers[].fileRefs` of the tenant file lists, for a server,
+the tool and argument pairs that take a file's bytes:
+
+```yaml
+servers:
+  - name: gws-personal
+    # ... transport, auth, identity, fileLinks as before
+    fileRefs:
+      - tool: create_drive_file          # the tool as the server names it
+        argument: base64_content         # the argument that takes the bytes
+        shape: base64                    # standard base64 in a string (the only shape so far)
+        sha256: base64_sha256            # optional: another argument, the bytes' SHA-256 in hex, set by the head
+        mimeType: content_mime_type      # optional: another argument, the media type, set from the extension when the model gave none
+```
+
+It needs `features.workspace` and a call that asks first: the schema refuses a `fileRefs` tool that is in none of the server's `writeTools` or `approval.ask`, and is not covered by `gateUnclassified` (with the tool not in
+`readTools`), since a workspace file's bytes leave with the call. And `render` writes it into `mcpServers.<name>.fileRefs` of `librechat.yaml` and `TENANT_WORKSPACE_URL` (the service's own loopback address)
+into the head's environment, beside `TENANT_VOICE_AGENTS`, which the render now writes wherever the workspace is on and not only with the skills feature.
+
+- **What the model sees.** The catalog widens each declared argument to take the string it took or `{ "workspace_path": "<path in your folder>" }`, and its description says so, so the tool's own input check
+  accepts the object (`packages/api/src/mcp/fileRefs.ts`, applied where the tool list becomes the catalog). A tool that is not declared, or an argument the tool does not advertise, is left alone.
+- **What the head does.** Right before the call leaves (`api/server/services/mcpWorkspaceFiles.js`, inside `callUpstream` of `createToolInstance`, after the approval and with the person known), it replaces
+  the object with the file's bytes in the declared shape and sets the companions: the checksum always (a value the model wrote could only disagree), the media type when the model wrote none. It reads the file
+  from the workspace service with `GET /v1/file?path=` (`file-http.mjs`), behind the same bearer as the MCP endpoint (`WORKSPACE_API_KEY`) and with the signed identity, audience `workspace`, carrying the `voice` of
+  the agent whose tool makes the call: the folder read is that voice's, a path that leaves it or crosses a symlink is refused, a folder a run is writing is closed (409), and an identity with no voice is refused (403).
+  The service answers up to 25 MiB for a file (413 past it) and the head holds the files of one call to 25 MiB together. The route is on the service's loopback port; no port is published.
+- **Fails closed.** A path that is not `{ "workspace_path": "<path>" }` alone, an agent that is no voice, a file that is not there, over the cap or refused, an installation with no workspace or a call with no signed
+  person refuses the call before the server sees it, with a message written for the model; the write receipt reads it as a call that did not run (`WorkspaceFileError`), so the next approval can run it.
+- **The bytes are in the request and nowhere else.** The stored message, the approval card, the write receipt and the ledger carry what the model wrote, the path. The card names the file and its size (the head asks
+  the service for `GET /v1/file/stat` when the pause is built and adds `files` to the request, never to its arguments) and says so when it cannot read the file.
+- **Approval, and what the person approved is what leaves.** The tool's own approval is unchanged: a Drive write asks, and the person approves the call the card shows. `GET /v1/file/stat` answers `{ name, type, size, modifiedAt, sha256 }`
+  (the digest is of the bytes in the folder now, so it reads the file); the card shows the name, the size and the first 12 characters of the digest. The head reads the folder of the voice that owns the paused call: the one voice of the agents
+  of the run that hold the tool (by its key or by mounting its whole server). Where that is not one voice (two voices hold it, or none), the card says "file not verified" and looks in no folder. The digest goes with the approval to the call
+  that sends it (`takeApprovedFiles`, kept like the approval itself): if the bytes read at send time have another digest, the call is refused with that said, nothing is sent, and the model is told to ask again. The call's receipt identity
+  includes the digests of its files, so the same path with other bytes is a new send and never a replay of the first. A call that was not asked about (a remembered "always allow") has no card to hold it to, and is held only to the digest taken when the call started.
+- **A conversation's own file** (`{ "file_id": ... }` in a mail's `attachments`, `docs/head/tool-files.md`) is the other way in and is untouched; a workspace file goes into a mail's attachment through the browser or the sandbox, or
+  by saving it to Drive first and sharing the Drive file.
+
+The live tenant's Google accounts declare the one pair `create_drive_file`, `base64_content`, with `sha256: base64_sha256` and `mimeType: content_mime_type` (`docs/servers/gws.md`, "A workspace file in Drive").
 
 ## Boundaries
 

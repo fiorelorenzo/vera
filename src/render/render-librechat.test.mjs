@@ -200,6 +200,21 @@ test("fileLinks render under the declaring server only", () => {
   }
 });
 
+// A server's `fileRefs` render as the fork's `mcpServers.<name>.fileRefs`, with the shape written out; a server that declares
+// none carries no key at all.
+test("fileRefs render under the declaring server only, with the shape spelled out", () => {
+  const tenant = fixtureTenant();
+  tenant.servers.find((s) => s.name === "gws-personal").fileRefs = [{ tool: "create_drive_file", argument: "base64_content", shape: "base64", sha256: "base64_sha256", mimeType: "content_mime_type" }, { tool: "upload", argument: "data", shape: "base64" }];
+  const rendered = parseYaml(renderLibrechat(tenant));
+  assert.deepEqual(rendered.mcpServers["gws-personal"].fileRefs, [
+    { tool: "create_drive_file", argument: "base64_content", shape: "base64", sha256: "base64_sha256", mimeType: "content_mime_type" },
+    { tool: "upload", argument: "data", shape: "base64" },
+  ]);
+  for (const [name, entry] of Object.entries(rendered.mcpServers)) {
+    if (name !== "gws-personal") assert.ok(!("fileRefs" in entry), `${name} declares no file references`);
+  }
+});
+
 // OpenWA returns media only as base64 inside a result, so the hosted openwa kind renders `inlineFiles: true`
 // (read by the head's `mcpInlineFiles.js`); every other server carries no such key.
 test("inlineFiles render under the hosted openwa server only", () => {

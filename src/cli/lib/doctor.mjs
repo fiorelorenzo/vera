@@ -350,7 +350,7 @@ export async function checkSkills(tenant, { clientsDir = installClientsDir(), fe
   } catch (e) {
     return { name, status: "fail", reason: `no SKILLS_API_KEY file to authenticate with (${e.code ?? e.message})` };
   }
-  const pushRef = tenant.skills.tokenRef;
+  const pushRef = tenant.skills.repo ? tenant.skills.tokenRef : null;
   if (pushRef && !tenant.features.settings) {
     let value = "";
     try {
@@ -384,7 +384,7 @@ export async function checkSkills(tenant, { clientsDir = installClientsDir(), fe
   // Every person's library parses.
   const broken = body.libraries?.broken ?? [];
   if (broken.length) return { name, status: "fail", reason: `${broken.length} library skill(s) do not parse: ${broken.slice(0, 3).map((b) => `${b.key}/${b.name} (${b.error})`).join("; ")}${broken.length > 3 ? ` and ${broken.length - 3} more` : ""}` };
-  return { name, status: "pass" };
+  return tenant.skills.repo ? { name, status: "pass" } : { name, status: "pass", reason: "local: kept in a git repository on this box, not copied off it (docs/skills.md)" };
 }
 
 /** `docker compose ps <service> --format json` prints one JSON row per container, either as a

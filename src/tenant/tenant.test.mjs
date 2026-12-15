@@ -1097,6 +1097,17 @@ test("features.skills with a skills block and the credential loads, with the ser
   }
 });
 
+test("a skills block with no repo loads: the skills are kept locally", () => {
+  const dir = exampleWith((t) => { skillsOn(t); delete t.skills.repo; });
+  try {
+    const tenant = loadTenant(dir);
+    assert.equal(tenant.skills.repo, undefined);
+    assert.equal(tenant.skills.branch, "main");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("the skills feature, the skills block and the credential are each required by the others", () => {
   const cases = [
     [(t) => { skillsOn(t); delete t.skills; }, /requires a `skills` block/],
@@ -1269,6 +1280,59 @@ test("features.workspace defaults off, needs its credential and a loopback works
     [(t) => { workspaceOn(t); delete t.servers.find((s) => s.name === "workspace").healthcheck; }, /healthcheck tool workspace_list/],
     [(t) => { workspaceOn(t); t.servers.find((s) => s.name === "workspace").writeTools = []; }, /must list "delete" in writeTools/],
     [(t) => { workspaceOn(t); t.features.workspace = false; t.voices[0].servers.push("workspace"); }, /feature "workspace" is off/],
+  ];
+  for (const [mutate, pattern] of cases) {
+    const bad = exampleWith(mutate);
+    try {
+      assert.throws(() => loadTenant(bad), pattern);
+    } finally {
+      rmSync(bad, { recursive: true, force: true });
+    }
+  }
+});
+
+// `fileRefs` names the arguments of a server's tools that take a file of the voice's workspace folder; the schema keeps them to plain
+// tool and argument names, one entry per pair, and the workspace they read from must be on.
+test("a server's fileRefs default to empty, take the shape and companions, and are refused when malformed or without the workspace", () => {
+  const driveRef = { tool: "create_drive_file", argument: "base64_content", sha256: "base64_sha256", mimeType: "content_mime_type" };
+  const withRefs = (refs) => (t) => {
+    workspaceOn(t);
+    const server = t.servers.find((s) => s.transport.kind === "streamable-http" && s.name !== "workspace");
+    server.fileRefs = refs;
+    server.writeTools = [...new Set([...(server.writeTools ?? []), ...refs.map((ref) => ref.tool)])];
+  };
+  const plain = exampleWith(workspaceOn);
+  try {
+    assert.ok(loadTenant(plain).servers.every((s) => Array.isArray(s.fileRefs) && s.fileRefs.length === 0));
+  } finally {
+    rmSync(plain, { recursive: true, force: true });
+  }
+  const dir = exampleWith(withRefs([driveRef]));
+  try {
+    const server = loadTenant(dir).servers.find((s) => s.fileRefs.length > 0);
+    assert.deepEqual(server.fileRefs, [{ ...driveRef, shape: "base64" }]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  for (const gate of [(s) => { s.writeTools = []; s.approval = { ask: ["create_*"], deny: [] }; }, (s) => { s.writeTools = []; s.gateUnclassified = true; s.readTools = ["list_*"]; }]) {
+    const asking = exampleWith((t) => { withRefs([driveRef])(t); gate(t.servers.find((x) => x.fileRefs?.length)); });
+    try {
+      assert.equal(loadTenant(asking).servers.find((s) => s.fileRefs.length > 0).fileRefs[0].tool, "create_drive_file");
+    } finally {
+      rmSync(asking, { recursive: true, force: true });
+    }
+  }
+  const cases = [
+    [withRefs([{ tool: "create_*", argument: "base64_content" }]), /tool name/],
+    [withRefs([{ tool: "create_drive_file", argument: "files[0]" }]), /identifier/],
+    [withRefs([{ tool: "create_drive_file", argument: "base64_content", shape: "hex" }]), /shape|Invalid/i],
+    [withRefs([{ tool: "t", argument: "a", sha256: "a" }]), /three different arguments/],
+    [withRefs([{ tool: "t", argument: "a", sha256: "h", mimeType: "h" }]), /three different arguments/],
+    [withRefs([{ tool: "t", argument: "a" }, { tool: "t", argument: "a", sha256: "h" }]), /twice/],
+    [withRefs([{ tool: "t", argument: "a", extra: true }]), /Unrecognized|extra/i],
+    [(t) => { withRefs([driveRef])(t); const s = t.servers.find((x) => x.fileRefs?.length); s.writeTools = []; }, /does not ask first/],
+    [(t) => { withRefs([driveRef])(t); const s = t.servers.find((x) => x.fileRefs?.length); s.writeTools = []; s.gateUnclassified = true; s.readTools = ["create_*"]; }, /does not ask first/],
+    [(t) => { withRefs([driveRef])(t); t.features.workspace = false; t.servers = t.servers.filter((s) => s.name !== "workspace"); delete t.credentials.WORKSPACE_API_KEY; }, /declares fileRefs.*features\.workspace/],
   ];
   for (const [mutate, pattern] of cases) {
     const bad = exampleWith(mutate);

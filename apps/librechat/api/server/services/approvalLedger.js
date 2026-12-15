@@ -57,6 +57,43 @@ function rememberApprovedCall({ userId, conversationId, toolCallId }) {
 }
 
 /**
+ * The files a card named for a call (name, size, digest), kept with the approval for the one process that runs the call: the head puts the bytes in
+ * only if the file still has the digest the person was shown (`mcpWorkspaceFiles.js`). Same life as `approvedCalls`.
+ * @type {Map<string, { expires: number, files: Array<{ argument: string, path: string, sha256: string }> }>}
+ */
+const approvedFiles = new Map();
+
+function rememberApprovedFiles({ userId, conversationId, toolCallId, files }) {
+  const kept = (Array.isArray(files) ? files : [])
+    .filter((file) => typeof file?.sha256 === 'string' && file.sha256 !== '')
+    .map(({ argument, path, sha256 }) => ({ argument, path, sha256 }));
+  if (kept.length === 0) {
+    return;
+  }
+  const now = Date.now();
+  for (const [key, entry] of approvedFiles) {
+    if (entry.expires <= now || approvedFiles.size >= MAX_APPROVED_CALLS) {
+      approvedFiles.delete(key);
+    }
+  }
+  approvedFiles.set(approvedCallKey(userId, conversationId, toolCallId), {
+    expires: now + APPROVED_CALL_TTL_MS,
+    files: kept,
+  });
+}
+
+/** The digests a call's approval card showed, once; empty when it showed none. */
+function takeApprovedFiles({ userId, conversationId, toolCallId }) {
+  if (!userId || !conversationId || !toolCallId) {
+    return [];
+  }
+  const key = approvedCallKey(userId, conversationId, toolCallId);
+  const entry = approvedFiles.get(key);
+  approvedFiles.delete(key);
+  return entry !== undefined && entry.expires > Date.now() ? entry.files : [];
+}
+
+/**
  * Whether the person approved this tool call in a card and it has not run yet. Asking uses the
  * approval up, so the answer is yes once per decision.
  *
@@ -161,6 +198,12 @@ async function recordApprovalDecisions({
     if (named.server != null && (decision === 'approve' || decision === 'edit')) {
       /** The call is about to run: whoever runs it tells the ledger how it ended (`takeApprovedCall`). */
       rememberApprovedCall({ userId, conversationId, toolCallId: request.tool_call_id });
+      rememberApprovedFiles({
+        userId,
+        conversationId,
+        toolCallId: request.tool_call_id,
+        files: request.files,
+      });
     }
     rows.push({
       user: userId,
@@ -317,6 +360,8 @@ module.exports = {
   recordApprovalOutcome,
   listApprovalLedger,
   takeApprovedCall,
+  takeApprovedFiles,
+  rememberApprovedFiles,
   withApprovalNote,
   APPROVED_IN_CHAT_NOTE,
   splitToolName,

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The workspace service: a file area per person, a folder per voice, behind a streamable-HTTP MCP server on 127.0.0.1
-// (the eight `workspace_*` tools, docs/servers/workspace.md). No loop, no outbound traffic.
+// (the nine `workspace_*` tools, and `GET /v1/file`, which hands a voice's file to the head for another tool's call: docs/servers/workspace.md). No loop, no outbound traffic.
 // Usage: node server.mjs [--port 8330]
 //
 // Environment:
@@ -27,8 +27,7 @@ import { loadTenant } from "../../tenant/tenant.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
 import { createWorkspace, DEFAULTS } from "./workspace.mjs";
 import { createTools } from "./tools.mjs";
-import { chainHttp } from "./http-chain.mjs";
-import { createSaveHandler } from "./save.mjs";
+import { createRoutes } from "./routes.mjs";
 import { dockerClient, socketOf } from "./docker-api.mjs";
 import { createSandbox } from "./sandbox.mjs";
 import { controlClient } from "../sandbox-egress/control.mjs";
@@ -83,7 +82,7 @@ const server = serveMcp({
   serverName: "workspace",
   tools: tools.definitions,
   call: tools.call,
-  http: chainHttp(createSaveHandler({ workspace, authorize: access.authorize, tenant: freshTenant })),
+  http: createRoutes({ workspace, authorize: access.authorize, tenant: freshTenant }),
   status: () => ({ ok: true, quotaBytes }),
   onListening: (addr) => log({ level: "info", msg: "workspace MCP server listening", host: addr.address, port: addr.port, dir }),
 });

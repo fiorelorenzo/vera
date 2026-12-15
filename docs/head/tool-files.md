@@ -152,3 +152,25 @@ The pieces are `api/server/services/mcpFileAttachments.js`, one wrapper around t
   call, a server with no `fileLinks` untouched), the tool-result file case in `BaseClient.test.js` and in `ArgumentsPreview.test.tsx`.
 - **A merge of upstream must keep** `withConversationFiles` inside `callUpstream`, the `ConversationFileError` name in `provesNotRun`,
   and the files note in `addFileContextToMessage`.
+
+## A workspace file handed to a tool
+
+The gap: a file in the person's workspace reached Drive, a mail or a page only by passing through the model as base64, which a model cannot copy exactly and which fills its context. The model now names the file by
+path and the head puts the bytes in; the design and the service's side are `docs/servers/workspace.md`, "Handing a file to another tool". The pieces are `packages/api/src/mcp/fileRefs.ts` (the catalog), `api/server/services/mcpWorkspaceFiles.js`
+(the call and the approval card), one wrapper beside `withConversationFiles` in `createToolInstance._call` (`MCP.js`, `withWorkspaceFiles`), one name in `provesNotRun` (`mcpWriteReceipts.js`) and one row in the approval preview (`ArgumentsPreview.tsx`).
+
+- **The declaration.** A server's `fileRefs` (tenant file, rendered into `mcpServers.<name>.fileRefs`, `BaseOptionsSchema`, not a field of the MCP Builder): `{ tool, argument, shape: base64, sha256?, mimeType? }`.
+- **The catalog.** `formatMCPServerTools` widens each declared argument to `anyOf [<its own schema>, { workspace_path: string }]` and adds a sentence to its description, in `updateMCPServerTools` and in the sign-in catalog (`defer.ts`),
+  so the model is told and the tool's input check (the agents SDK validates arguments against the JSON schema before `_call`) accepts the object. The catalog is addressed by the config's hash, which includes `fileRefs`.
+- **The call.** In `callUpstream`, after `withConversationFiles` and on a copy of the arguments: an argument written `{ "workspace_path": "<path>" }` alone becomes the file's bytes as base64; `sha256` (always) and `mimeType` (when the model gave none) are set
+  from the bytes; the voice is `voiceOfAgent(capturedAgentId)`, the person is the user of the call, both signed into the `x-vera-identity` (audience `workspace`) the head sends with `WORKSPACE_API_KEY` to `TENANT_WORKSPACE_URL`. 25 MiB for the files of one call.
+- **Fails closed.** Any refusal is a `WorkspaceFileError` whose message the model reads; the call never reaches the server, and the receipt reads it as a call that did not run.
+- **Whose file, and which bytes.** The card's voice is resolved per request from the reachable agents that hold the tool (`owningAgentId`; ambiguous or none: `unverified`, "file not verified"). The card's digest is kept with the approval (`rememberApprovedFiles`
+  in `recordApprovalDecisions`, `takeApprovedFiles` in `_call`) and the bytes read at send time must match it (`expected` of `attachWorkspaceFiles`). The call's digests (`describeWorkspaceFiles`, a stat before the receipt opens) are the receipt's `identityExtra`,
+  so a changed file at the same path is a new send. A merge must keep `identityExtra` in `mcpWriteReceipts.js`'s identity (absent, the identity is unchanged).
+- **What the card, the receipt and the ledger see.** The arguments the model wrote (the path). `client.js` asks `describeApprovalFiles` when it builds the pause, which adds `files: [{ argument, path, name, type, sizeBytes, modifiedAt, sha256 }]` (or `error`, or `unverified`) to the
+  request, not to its arguments, so the approval panel (`ArgumentsPreview`, the thread card and the composer panel alike) names the file and its size above the arguments. A pause for a tool with no declaration, or with no path, is unchanged.
+- **Specs.** `MCP.workspaceFiles.wire.spec.js` (the real `createMCPTool` over a stub Drive server and a stub service: bytes equal by md5, checksum and type, the voice and person signed, every refusal, the model's arguments unchanged, a server with no declaration untouched),
+  `mcpWorkspaceFiles.spec.js` (the card's files), `packages/api/src/mcp/__tests__/fileRefs.spec.ts` (the widened schema through the input check), `specs/mcp.spec.ts`, `ArgumentsPreview.test.tsx`; the service's route is `src/services/workspace/file-http.test.mjs`.
+- **A merge of upstream must keep** `withWorkspaceFiles` inside `callUpstream`, the `WorkspaceFileError` name in `provesNotRun`, the `widenFileRefSchema` call in `formatMCPServerTools`, the `describeApprovalFiles` call in the interrupt handler
+  of `AgentClient`, and `fileRefs` in `BaseOptionsSchema` and in `omitServerManagedFields`.

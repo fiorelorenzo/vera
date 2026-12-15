@@ -20,6 +20,8 @@ import { STANDARD_MCP_CAPABILITY_PROFILE } from './capabilities';
 import { getMCPToolCatalogGeneration } from './toolsChanged';
 import { isMCPToolResultError } from './status';
 import { isToolHiddenFromModel } from './apps';
+import { widenFileRefSchema } from './fileRefs';
+import type { FileRefDeclaration } from './fileRefs';
 
 type DynamicStructuredToolFields = ConstructorParameters<typeof DynamicStructuredTool>[0];
 type DynamicStructuredToolFunction = DynamicStructuredToolFields['func'];
@@ -147,8 +149,15 @@ export interface MCPToolCacheService {
   ) => Promise<LCAvailableTools | null>;
 }
 
-/** Converts an MCP tools/list response into LibreChat's server-qualified catalog format. */
-export function formatMCPServerTools(serverName: string, tools: MCPToolInput[]): LCAvailableTools {
+/**
+ * Converts an MCP tools/list response into LibreChat's server-qualified catalog format. A server that declares `fileRefs` has those arguments
+ * widened to take a workspace path as well (`./fileRefs.ts`).
+ */
+export function formatMCPServerTools(
+  serverName: string,
+  tools: MCPToolInput[],
+  fileRefs?: readonly FileRefDeclaration[],
+): LCAvailableTools {
   const serverTools: LCAvailableTools = {};
   const keyServerName = normalizeServerName(serverName);
   const keyToolNames = stripServerNamePrefixes(
@@ -167,7 +176,11 @@ export function formatMCPServerTools(serverName: string, tools: MCPToolInput[]):
         name,
         description: tool.description ?? '',
         parameters: tool.inputSchema
-          ? (normalizeJsonSchema(resolveJsonSchemaRefs(tool.inputSchema)) as JsonSchemaType)
+          ? widenFileRefSchema(
+              tool.name,
+              normalizeJsonSchema(resolveJsonSchemaRefs(tool.inputSchema)) as JsonSchemaType,
+              fileRefs,
+            )
           : ({ type: 'object', properties: {} } as JsonSchemaType),
       },
     };
@@ -324,10 +337,10 @@ export function createMCPToolCacheService(deps: MCPToolCacheDeps): MCPToolCacheS
         logger.debug('[MCP Cache] No tools to update');
         return {};
       }
-      /** Cache keys are model-facing and must match runtime tool instance names. */
-      const serverTools = formatMCPServerTools(serverName, tools);
-
       const resolvedConfig = await resolveCacheConfig(userId, serverName, serverConfig);
+      /** Cache keys are model-facing and must match runtime tool instance names. */
+      const serverTools = formatMCPServerTools(serverName, tools, resolvedConfig?.fileRefs);
+
       const configGeneration = resolvedConfig
         ? getMCPToolCatalogGeneration(resolvedConfig, capabilityProfile)
         : undefined;

@@ -39,11 +39,14 @@ async function followRedirect(flags) {
     res.writeHead(200).end("page");
   });
   const dir = mkdtempSync(join(tmpdir(), "proxy-flags-"));
-  const port = 20000 + Math.floor(Math.random() * 20000);
+  // A free port, asked for and let go; Chrome binds it a moment later.
+  const probe = await listen((req, res) => res.end());
+  const port = probe.address().port;
+  await new Promise((r) => probe.close(r));
   const chrome = spawn(process.env.CHROME_BIN || "google-chrome", ["--headless=new", "--no-sandbox", "--disable-gpu", `--remote-debugging-port=${port}`, "--remote-debugging-address=127.0.0.1", `--user-data-dir=${dir}`, ...flags(`http://127.0.0.1:${proxy.address().port}`), "about:blank"], { stdio: "ignore" });
   try {
     let page;
-    for (let i = 0; i < 100 && !page; i++) {
+    for (let i = 0; i < 300 && !page; i++) {
       await new Promise((r) => setTimeout(r, 100));
       page = (await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json()).catch(() => [])).find((t) => t.type === "page");
     }

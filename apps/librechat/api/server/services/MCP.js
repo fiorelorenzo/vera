@@ -85,7 +85,17 @@ const { openWriteReceipt, WriteReceiptRefusal } = require('./mcpWriteReceipts');
 const { fileLinkPlan, absorbFileLinks } = require('./mcpFileLinks');
 const { absorbInlineFiles } = require('./mcpInlineFiles');
 const { attachConversationFiles } = require('./mcpFileAttachments');
-const { recordApprovalOutcome, takeApprovedCall, withApprovalNote } = require('./approvalLedger');
+const {
+  attachWorkspaceFiles,
+  describeWorkspaceFiles,
+  fileRefsFor,
+} = require('./mcpWorkspaceFiles');
+const {
+  recordApprovalOutcome,
+  takeApprovedCall,
+  takeApprovedFiles,
+  withApprovalNote,
+} = require('./approvalLedger');
 const { reinitMCPServer } = require('./Tools/mcp');
 const {
   getAppConfig,
@@ -1383,6 +1393,30 @@ function createToolInstance({
         conversationId: receiptConversationId,
         toolCallId: config?.toolCall?.id,
       });
+      /**
+       * Product patch (docs/head/tool-files.md, "A workspace file handed to a tool"): the files the call names are digested now, so the receipt's
+       * identity includes the bytes (a changed file at the same path is a new send, never a replay), and the send is held to the digest the card showed.
+       */
+      const workspaceRefs = fileRefsFor(capturedServerConfig, serverToolName);
+      const approvedFiles = takeApprovedFiles({
+        userId,
+        conversationId: receiptConversationId,
+        toolCallId: config?.toolCall?.id,
+      });
+      const preparedFiles = workspaceRefs
+        ? await describeWorkspaceFiles({
+            toolArguments,
+            refs: workspaceRefs,
+            user: effectiveUser,
+            agentId: capturedAgentId,
+          })
+        : [];
+      const expectedFiles = [
+        ...approvedFiles.map((file) => ({ ...file, source: 'card' })),
+        ...preparedFiles
+          .filter((file) => file.sha256)
+          .map(({ argument, path, sha256 }) => ({ argument, path, sha256, source: 'prepared' })),
+      ];
       const receipt = await openWriteReceipt({
         getPolicy: async () =>
           (await getAppConfigForUser(effectiveUser?.id, effectiveUser))?.endpoints?.[
@@ -1400,6 +1434,10 @@ function createToolInstance({
         serverName,
         toolName: serverToolName,
         toolArguments,
+        identityExtra:
+          preparedFiles.length > 0
+            ? preparedFiles.map((file) => [file.argument, file.path, file.sha256 || 'unreadable'])
+            : undefined,
         toolCallId: config?.toolCall?.id,
         /** A call approved in a card that no policy gates (a browser mount's, asked by a hook)
          * still tells the ledger how it ended. */
@@ -1437,13 +1475,33 @@ function createToolInstance({
               }),
             }
           : args;
+      /**
+       * Product patch: a server that declares `fileRefs` takes a file of the calling voice's workspace folder in the
+       * arguments it names, written `{ "workspace_path": ... }`; the bytes go in here too and nowhere else
+       * (docs/head/tool-files.md, "A workspace file handed to a tool"). A refusal is tracked as a call that did not run.
+       */
+      const withWorkspaceFiles = async (args) =>
+        workspaceRefs
+          ? {
+              ...args,
+              toolArguments: await attachWorkspaceFiles({
+                toolArguments: args.toolArguments,
+                refs: workspaceRefs,
+                user: effectiveUser,
+                agentId: capturedAgentId,
+                expected: expectedFiles,
+              }),
+            }
+          : args;
       const callUpstream = (args) =>
         receipt.replay != null
           ? [receipt.replay, undefined]
           : receipt.track(
-              withConversationFiles(args).then((resolved) =>
-                invokeTool(mcpManager, { ...resolved, resultObserver: receipt.observe }),
-              ),
+              withConversationFiles(args)
+                .then(withWorkspaceFiles)
+                .then((resolved) =>
+                  invokeTool(mcpManager, { ...resolved, resultObserver: receipt.observe }),
+                ),
             );
 
       /**
