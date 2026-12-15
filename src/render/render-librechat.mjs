@@ -397,8 +397,8 @@ function buildToolApproval(servers) {
   const policy = unclassifiedGate
     ? { enabled: true, mode: "default", deny, ask, allow: unclassifiedGate.allow }
     : { enabled: true, mode: "bypass", deny, ask };
-  // The tools of a gated server whose reads are told apart by their arguments: allowed by name above, and the head asks for any call of them that
-  // matches none of these rules (`docs/write-approval-gate.md`, "Reads told apart by their arguments").
+  // The tools of a gated server whose reads are told apart by their arguments. The head allows each by name from these rules, and asks for any call of it that
+  // matches none of them; no `allow` entry is written for them, so a head that did not load the rules asks for every call (`docs/write-approval-gate.md`, "Reads told apart by their arguments").
   const readCalls = servers.flatMap((server) => (server.gateUnclassified ? server.readCalls : []).map((rule) => ({ tool: withServerSuffix(rule.tool, server.name), when: rule.when })));
   if (readCalls.length > 0) policy.readCalls = readCalls;
   // `reason` is one endpoint-level template the card shows for every paused call; the SDK
@@ -441,7 +441,7 @@ const LIBRECHAT_OWN_TOOL_PATTERNS = [
  * grammar CAN say is the positive side: allow what is known safe and let the rest fall
  * through. That fallthrough is `mode: default` (unmatched -> ask), so the block switches mode
  * and spells out its allow list: every other server whole (`*_mcp_<name>`, exactly today's
- * bypass), this server's `readTools` by name, the tools of its `readCalls` (the head then asks for each call of them that is no listed read), and LibreChat's own tools. Anything else on a
+ * bypass), this server's `readTools` by name, and LibreChat's own tools. A tool of its `readCalls` is not in the list: the head allows it itself from the rules it loaded (so a head without them asks). Anything else on a
  * gated server, including a tool that does not exist yet, asks.
  *
  * Returns null when no server opts in, which leaves the block as `bypass` and byte-identical.
@@ -453,7 +453,6 @@ function buildUnclassifiedGate(servers) {
   for (const server of servers) {
     if (server.gateUnclassified) {
       for (const pattern of server.readTools) allow.push(withServerSuffix(pattern, server.name));
-      for (const rule of server.readCalls) allow.push(withServerSuffix(rule.tool, server.name));
     } else {
       allow.push(withServerSuffix("*", server.name));
     }

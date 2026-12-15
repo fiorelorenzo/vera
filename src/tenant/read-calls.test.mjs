@@ -39,9 +39,10 @@ function loadWith(mutate) {
   }
 }
 
-test("the render allows the tool by name and hands the head its rules under the full tool name", () => {
+test("the render hands the head its rules under the full tool name and writes no allow entry for the tool", () => {
   const rendered = parseYaml(renderLibrechat(loadWith())).endpoints.agents.toolApproval;
-  assert.ok(rendered.allow.includes("CallWixSiteAPI_mcp_gws-personal"));
+  // The head allows the tool itself from the rules it loaded: a head without them finds the tool unlisted and asks.
+  assert.ok(!rendered.allow.some((pattern) => pattern.startsWith("CallWixSiteAPI")));
   assert.ok(!rendered.ask.some((pattern) => pattern.startsWith("CallWixSiteAPI")));
   assert.deepEqual(
     rendered.readCalls.map((rule) => rule.tool),
@@ -70,7 +71,14 @@ test("an unanchored pattern is refused, naming the argument", () => {
 test("a pattern ending in an escaped dollar, one that does not compile and one that backtracks without end are refused", () => {
   assert.throws(() => loadWith((wix) => { wix.readCalls = [{ tool: "CallWixSiteAPI", when: [{ argument: "url", pattern: "^https://x/a\\$" }] }]; }), /unescaped/);
   assert.throws(() => loadWith((wix) => { wix.readCalls = [{ tool: "CallWixSiteAPI", when: [{ argument: "url", pattern: "^https://x/[a$" }] }]; }), /does not compile/);
-  assert.throws(() => loadWith((wix) => { wix.readCalls = [{ tool: "CallWixSiteAPI", when: [{ argument: "url", pattern: "^(a+)+$" }] }]; }), /nested quantifier/);
+  assert.throws(() => loadWith((wix) => { wix.readCalls = [{ tool: "CallWixSiteAPI", when: [{ argument: "url", pattern: "^(a+)+$" }] }]; }), /quantified group/);
+});
+
+test("a pattern that can backtrack without end is refused: a quantified group, an optional group holding an alternation or a group, a backreference, a lookahead", () => {
+  for (const pattern of ["^(a|a)+$", "^((a+))+$", "^(a*)*$", "^(a|b){2,}$", "^((a|b)c)?$", "^(a|b)?$", "^(a)\\1$", "^(?=a)a$", "^[]a]$"]) {
+    assert.throws(() => loadWith((wix) => { wix.readCalls = [{ tool: "CallWixSiteAPI", when: [{ argument: "url", pattern }] }]; }), /"url"/, pattern);
+  }
+  assert.doesNotThrow(() => loadWith((wix) => { wix.readCalls = [{ tool: "CallWixSiteAPI", when: [{ argument: "url", pattern: QUERY }] }]; }));
 });
 
 test("a condition sets exactly one of oneOf and pattern", () => {

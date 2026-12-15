@@ -15,7 +15,7 @@ import type {
 } from 'librechat-data-provider';
 import type { ToolPolicyConfig } from '@librechat/agents';
 import type { MCPToolAlias } from '~/tools/classification';
-import { hasReadCallRules } from './readCalls';
+import { hasReadCallRules, withReadCallAllows } from './readCalls';
 
 /**
  * Layered sources that combine into the effective tool-approval policy for a turn.
@@ -64,7 +64,8 @@ export interface ToolApprovalPolicyLayers {
  * an agent-scoped hook supplies its coding decisions. An already-enabled endpoint
  * policy remains the run-wide administrative baseline, including its unmatched-tool
  * mode. An explicit endpoint `enabled: false` remains the administrator emergency
- * override. `agent`/`skills` are accepted but not yet merged.
+ * override. `agent`/`skills` are accepted but not yet merged. A tool the endpoint policy lists in
+ * `readCalls` is allowed by name here, from the rules this head loaded (`withReadCallAllows`).
  */
 export function resolveToolApprovalPolicy(
   layers: ToolApprovalPolicyLayers,
@@ -75,12 +76,12 @@ export function resolveToolApprovalPolicy(
     layers.endpoint?.enabled !== false
   ) {
     return {
-      ...layers.endpoint,
+      ...withReadCallAllows(layers.endpoint),
       enabled: true,
       mode: 'bypass',
     };
   }
-  return layers.endpoint;
+  return withReadCallAllows(layers.endpoint);
 }
 
 /**

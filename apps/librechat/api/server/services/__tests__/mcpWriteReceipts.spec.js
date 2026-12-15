@@ -1239,8 +1239,7 @@ describe('isGatedByApprovalPolicy', () => {
     const tool = 'CallWixSiteAPI_mcp_wix';
     const policy = {
       enabled: true,
-      mode: 'default',
-      allow: [tool],
+      mode: 'bypass',
       readCalls: [{ tool, when: [{ argument: 'method', oneOf: ['GET'] }] }],
     };
     expect(isGatedByApprovalPolicy(policy, [tool], { method: 'GET', url: 'https://x/y' })).toBe(

@@ -160,7 +160,7 @@ const matches = (patterns, name) =>
  * (deny, ask, allow, then the mode's fallthrough, which asks unless bypass or dontAsk). A tool it
  * denies never reaches the call, so it is not receipted. Any of the spellings may match, since a
  * pattern can be written against the pre-strip or the current name of a tool. A tool the policy lists in `readCalls`
- * is allowed by name and paused by its arguments (`hitl/readCalls.ts`): its call is gated unless `args` are one of its reads.
+ * is paused by its arguments (`hitl/readCalls.ts`) whatever the lists say: its call is gated unless `args` are one of its reads.
  *
  * @param {{ enabled?: boolean, mode?: string, allow?: string[], deny?: string[], ask?: string[], readCalls?: { tool: string, when: object[] }[] } | undefined} policy
  * @param {string[]} names
@@ -177,11 +177,12 @@ function isGatedByApprovalPolicy(policy, names, args) {
   if (candidates.some((n) => matches(policy.ask, n))) {
     return true;
   }
+  const ruled = candidates.map((n) => readCallRules(policy, n)).filter((rules) => rules.length > 0);
+  if (ruled.length > 0) {
+    return ruled.some((rules) => !isReadCall(rules, args));
+  }
   if (candidates.some((n) => matches(policy.allow, n))) {
-    return candidates.some((n) => {
-      const rules = readCallRules(policy, n);
-      return rules.length > 0 && !isReadCall(rules, args);
-    });
+    return false;
   }
   return policy.mode !== 'bypass' && policy.mode !== 'dontAsk';
 }

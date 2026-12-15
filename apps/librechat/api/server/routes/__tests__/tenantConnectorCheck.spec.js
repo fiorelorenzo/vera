@@ -309,7 +309,6 @@ describe('POST /api/tenant/connectors/:server/check', () => {
     mockToolApproval = {
       enabled: true,
       mode: 'default',
-      allow: ['get_issue_mcp_linear'],
       readCalls: [{ tool: 'get_issue_mcp_linear', when: [{ argument: 'method', oneOf: ['GET'] }] }],
     };
     await post({ tool: 'get_issue', arguments: { method: 'DELETE' } }).expect(400);

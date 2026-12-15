@@ -2,17 +2,28 @@ import { executeHooks } from '@librechat/agents';
 import type { TToolApprovalPolicy } from 'librechat-data-provider';
 import { isToolAllowAlwaysEligible } from './allow';
 import { buildHITLRunWiring } from './runtime';
-import { healToolApprovalPolicy, isToolApprovalPauseCapable } from './policy';
-import { isReadCall, readCallRules } from './readCalls';
+import {
+  healToolApprovalPolicy,
+  isToolApprovalPauseCapable,
+  resolveToolApprovalPolicy,
+} from './policy';
+import {
+  createReadCallsHook,
+  isReadCall,
+  readCallPatternProblem,
+  readCallProblems,
+  readCallRules,
+  withReadCallAllows,
+} from './readCalls';
 
 const TOOL = 'CallWixSiteAPI_mcp_wix';
 const API = 'https://www\\.wixapis\\.com';
 
-/** What `veractl render` writes for a Wix connector that is `gateUnclassified` with a `readCalls` list. */
+/** What `veractl render` writes for a Wix connector that is `gateUnclassified` with a `readCalls` list: the rules, and no `allow` entry for the tool. */
 const policy: TToolApprovalPolicy = {
   enabled: true,
   mode: 'default',
-  allow: [TOOL, 'tool_search'],
+  allow: ['tool_search'],
   readCalls: [
     { tool: TOOL, when: [{ argument: 'method', oneOf: ['GET', 'HEAD'] }] },
     {
@@ -29,7 +40,7 @@ const policy: TToolApprovalPolicy = {
 };
 
 async function decide(toolInput: unknown, toolName = TOOL, wired: TToolApprovalPolicy = policy) {
-  const wiring = buildHITLRunWiring(wired);
+  const wiring = buildHITLRunWiring(resolveToolApprovalPolicy({ endpoint: wired }));
   const result = await executeHooks({
     registry: wiring!.hooks,
     matchQuery: toolName,
@@ -154,7 +165,7 @@ describe('readCalls: a tool that reads or writes by what the call says', () => {
   test('a rule written for one spelling of a tool reaches the other', async () => {
     const aliases = [{ name: TOOL, aliasName: 'CallWixSiteAPI_mcp_wix-site' }];
     const healed = healToolApprovalPolicy(
-      { ...policy, allow: [TOOL, 'CallWixSiteAPI_mcp_wix-site'] },
+      resolveToolApprovalPolicy({ endpoint: policy }),
       aliases,
     )!;
     const alias = 'CallWixSiteAPI_mcp_wix-site';
@@ -178,5 +189,83 @@ describe('readCalls: a tool that reads or writes by what the call says', () => {
   test('a policy with no rules registers no extra hook', () => {
     const wiring = buildHITLRunWiring({ enabled: true, mode: 'default', allow: [TOOL] });
     expect(wiring?.hooks.getMatchers('PreToolUse')).toHaveLength(1);
+  });
+
+  test.each([
+    '^(a|a)+$',
+    '^((a+))+$',
+    '^(a+)+$',
+    '^(a*)*$',
+    '^(a|b){2,}$',
+    '^((a|b)c)?$',
+    '^(a|b)?$',
+    '^(a)\\1$',
+    '^(?=a)a$',
+    '^[]a]$',
+    '^(a$',
+  ])(
+    'the pattern %s is refused and never matches, so the call asks without waiting',
+    async (pattern) => {
+      expect(readCallPatternProblem(pattern)).not.toBeNull();
+      const evil: TToolApprovalPolicy = {
+        ...policy,
+        readCalls: [{ tool: TOOL, when: [{ argument: 'url', pattern }] }],
+      };
+      const started = Date.now();
+      expect((await decide({ url: `${'a'.repeat(29)}!` }, TOOL, evil)).decision).toBe('ask');
+      expect(Date.now() - started).toBeLessThan(1000);
+      expect(readCallProblems(evil)).toHaveLength(1);
+    },
+  );
+
+  test('the shapes a real rule uses are accepted', () => {
+    for (const pattern of [
+      `^${API}/(wix-data/v2/items|blog/v3/posts)/(query|search)(\\?[^#]*)?$`,
+      '^https://x/(?:a|b)/[a-z0-9-]+/?$',
+      '^/v[0-9]{1,2}/items$',
+    ]) {
+      expect(readCallPatternProblem(pattern)).toBeNull();
+    }
+  });
+
+  test('a pattern that backtracks only polynomially still answers in linear time on the longest value', async () => {
+    const slow: TToolApprovalPolicy = {
+      ...policy,
+      readCalls: [{ tool: TOOL, when: [{ argument: 'url', pattern: '^.*.*.*.*.*x$' }] }],
+    };
+    const started = Date.now();
+    expect((await decide({ url: 'a'.repeat(4096) }, TOOL, slow)).decision).toBe('ask');
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  test('a check that throws asks, instead of running the call under the allowance', async () => {
+    const broken = {
+      ...policy,
+      readCalls: [{ tool: TOOL, when: null }],
+    } as unknown as TToolApprovalPolicy;
+    const result = await createReadCallsHook(() => broken)(
+      { toolName: TOOL, toolInput: { method: 'GET' } } as never,
+      new AbortController().signal,
+    );
+    expect(result).toMatchObject({ decision: 'ask' });
+    expect(
+      await createReadCallsHook(() => broken)(
+        { toolName: 'other_mcp_wix', toolInput: {} } as never,
+        new AbortController().signal,
+      ),
+    ).toEqual({});
+  });
+
+  test('a head that did not load the rules asks for every call: the tool is allowed only by them', async () => {
+    const stripped: TToolApprovalPolicy = {
+      enabled: true,
+      mode: 'default',
+      allow: ['tool_search'],
+    };
+    expect(withReadCallAllows(stripped)).toBe(stripped);
+    expect((await decide({ method: 'GET' }, TOOL, stripped)).decision).toBe('ask');
+    expect(withReadCallAllows(policy)?.allow).toEqual(['tool_search', TOOL]);
+    expect(withReadCallAllows({ ...policy, allow: [TOOL] })?.allow).toEqual([TOOL]);
+    expect((await decide({ method: 'GET' })).decision).not.toBe('ask');
   });
 });

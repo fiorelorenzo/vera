@@ -651,20 +651,44 @@ export const MAX_READ_CALL_RULES = 32;
 const MAX_READ_CALL_TEXT = 512;
 
 /**
- * A `pattern` of a read condition: a regular expression that is anchored (starts with `^`, ends with an unescaped `$`), compiles, and has no
- * nested quantifier, the shape that backtracks without end. The head wraps the body whole, so `^a|b$` cannot leave one side open.
+ * Why a `pattern` of a read condition is not one the head honours, or null when it is. It starts with `^` and ends with an unescaped `$`,
+ * compiles, and stays in the subset that cannot backtrack without end: no backreference, only `(...)` and `(?:...)` groups, no group followed
+ * by `+`, `*` or `{`, and no group that holds an alternation or another group followed by `?`. The head wraps the body whole, so `^a|b$`
+ * cannot leave one side open, and matches with a linear-time engine. Kept in step with `readCallPatternProblem` in the fork's
+ * `packages/api/src/agents/hitl/readCalls.ts`.
  */
 function anchoredPatternProblem(pattern) {
   if (pattern.length < 2 || !pattern.startsWith("^") || !pattern.endsWith("$")) return "must be anchored: start with ^ and end with $";
   const body = pattern.slice(1, -1);
-  const trailing = body.length - body.replace(/\\+$/, "").length;
-  if (trailing % 2 === 1) return "must end with an unescaped $";
+  if ((body.length - body.replace(/\\+$/, "").length) % 2 === 1) return "must end with an unescaped $";
   try {
     new RegExp(`^(?:${body})$`);
   } catch (err) {
     return `does not compile (${err.message})`;
   }
-  if (/\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)[+*{]/.test(body)) return "has a nested quantifier, which can backtrack without end";
+  const open = [];
+  for (let index = 0; index < body.length; index++) {
+    const char = body[index];
+    if (char === "\\") {
+      if (/[0-9k]/.test(body[index + 1] ?? "")) return "has a backreference";
+      index++;
+    } else if (char === "[") {
+      const first = body[index + 1] === "^" ? index + 2 : index + 1;
+      if (body[first] === "]") return "has an empty character class";
+      for (index = first; index < body.length && body[index] !== "]"; index++) if (body[index] === "\\") index++;
+    } else if (char === "(") {
+      if (body[index + 1] === "?" && body.slice(index, index + 3) !== "(?:") return "has a group that is not a plain or (?: group";
+      open.push({ hasAlternation: false, hasGroup: false });
+    } else if (char === "|") {
+      for (const group of open) group.hasAlternation = true;
+    } else if (char === ")") {
+      const group = open.pop();
+      const next = body[index + 1];
+      if (next === "+" || next === "*" || next === "{") return "has a quantified group, which can backtrack without end";
+      if (next === "?" && (group.hasAlternation || group.hasGroup)) return "has an optional group that holds an alternation or another group";
+      if (open.length > 0) open[open.length - 1].hasGroup = true;
+    }
+  }
   return null;
 }
 

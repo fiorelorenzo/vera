@@ -22,6 +22,7 @@ const {
   isReadCall,
   mapToolApprovalPolicy,
   readCallRules,
+  withReadCallAllows,
   normalizeServerName,
   prepareMCPAuthorizationMutation,
   MCPAuthenticationRejectedError,
@@ -61,7 +62,9 @@ const REASONS = Object.freeze({
  * @returns {(tool: string, args?: unknown) => Promise<'allow' | 'ask' | 'deny'>}
  */
 function approvalOf(policy, server) {
-  const config = isHITLEnabled(policy) ? (mapToolApprovalPolicy(policy) ?? {}) : null;
+  const config = isHITLEnabled(policy)
+    ? (mapToolApprovalPolicy(withReadCallAllows(policy)) ?? {})
+    : null;
   if (config == null) {
     return async () => 'ask';
   }
@@ -72,6 +75,19 @@ function approvalOf(policy, server) {
     const { decision } = await hook({ toolName });
     const rules = readCallRules(policy, toolName);
     return decision === 'allow' && rules.length > 0 && !isReadCall(rules, args) ? 'ask' : decision;
+  };
+}
+
+/**
+ * Whether one call of this connector is a call of a tool the policy lists in `readCalls` that is not one of its reads. A caller
+ * that cannot show an approval card (a connected machine's relay) refuses such a call: for it an `ask` would pass.
+ * @returns {(tool: string, args?: unknown) => boolean}
+ */
+function notAReadCall(policy, server) {
+  const suffix = `${Constants.mcp_delimiter}${normalizeServerName(server)}`;
+  return (tool, args) => {
+    const rules = readCallRules(policy, `${tool}${suffix}`);
+    return rules.length > 0 && !isReadCall(rules, args);
   };
 }
 
@@ -261,4 +277,12 @@ async function invokeTool({ req, server, config, tool, args, signal }) {
   return raw;
 }
 
-module.exports = { REASONS, CONNECT_TIMEOUT_MS, approvalOf, connect, invokeTool, isSignInError };
+module.exports = {
+  REASONS,
+  CONNECT_TIMEOUT_MS,
+  approvalOf,
+  notAReadCall,
+  connect,
+  invokeTool,
+  isSignInError,
+};
