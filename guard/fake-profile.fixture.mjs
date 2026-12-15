@@ -7,6 +7,7 @@
 //     `Page.getLayoutMetrics`, `Page.bringToFront` and `Page.captureScreenshot`.
 //   - what decides the design: the profile's cookie jar. `resources` maps an address to `{ body, status?, headers?, cookie? }`; a resource with `cookie: "sid=abc"` answers 403 unless the jar holds that
 //     cookie, so a byte-identical file proves the browser fetched it with the profile's session and not the shim.
+//   - `probes`: what the page's own read answers each time it is asked (`Runtime.evaluate`), over a clean page; `{ passwordFilled: true }` or a challenge's text changes one answer.
 //   - `printable: false` makes `Page.printToPDF` answer "PrintToPDF is not implemented", which is what a headful Chrome does.
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
@@ -19,14 +20,15 @@ const PART = 64 * 1024;
 export const fakeJpeg = (width, height) => Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, height >> 8, height & 255, width >> 8, width & 255, 0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01, 0xff, 0xd9]);
 
 /**
- * @param {{ pages: Array<{ id: string, url: string, title?: string }>, resources?: Record<string, { body: Buffer, status?: number, headers?: Record<string, string>, cookie?: string }>, cookies?: string[], printable?: boolean, printed?: Buffer, content?: { width: number, height: number }, front?: { token: string } | null }} options
+ * @param {{ pages: Array<{ id: string, url: string, title?: string }>, resources?: Record<string, { body: Buffer, status?: number, headers?: Record<string, string>, cookie?: string }>, cookies?: string[], printable?: boolean, printed?: Buffer, content?: { width: number, height: number }, probes?: object[], front?: { token: string } | null }} options
  */
-export async function startFakeProfile({ pages, resources = {}, cookies = [], printable = true, printed = Buffer.concat([Buffer.from("%PDF-1.7\n"), Buffer.alloc(2048, 1)]), content = { width: 800, height: 2000 }, front = null }) {
+export async function startFakeProfile({ pages, resources = {}, cookies = [], printable = true, printed = Buffer.concat([Buffer.from("%PDF-1.7\n"), Buffer.alloc(2048, 1)]), content = { width: 800, height: 2000 }, probes = [], front = null }) {
   const commands = [];
   const upgrades = [];
   const sockets = new Set();
   const streams = new Map();
   let nextStream = 1;
+  let reads = 0;
   let port = 0;
   const pageById = (id) => pages.find((p) => p.id === id);
 
@@ -74,6 +76,11 @@ export async function startFakeProfile({ pages, resources = {}, cookies = [], pr
         return {};
       case "Page.printToPDF":
         return printable ? { data: "", stream: open(printed) } : { error: "PrintToPDF is not implemented" };
+      case "Runtime.evaluate": {
+        // The page read a frame is taken under: the n-th answer is `probes[n]` over a clean page.
+        const n = reads++;
+        return { result: { type: "object", value: { title: "Receipt", text: "Total 10 EUR", extras: "", passwordFilled: false, host: "billing.example.com", ...probes[n] } } };
+      }
       case "Page.getLayoutMetrics":
         return { cssContentSize: content };
       case "Page.bringToFront":

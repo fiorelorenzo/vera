@@ -31,10 +31,10 @@ const USER_KEY_PLACEHOLDER = '{{VERA_USER_KEY}}';
 /**
  * @param {string} value a config string carrying tenant placeholders
  * @param {{ id?: string, _id?: unknown, email?: string } | undefined} user
- * @param {{ agentId?: string } | undefined} [context] the agent whose tool makes the call, when there is one
+ * @param {{ agentId?: string, identityTtlSec?: number } | undefined} [context] the agent whose tool makes the call, when there is one, and how long a call that needs longer than the default minute wants its identity to live
  */
 function resolveTenantPlaceholders(value, user, context) {
-  let filled = fillIdentity(value, user, { agentId: context?.agentId });
+  let filled = fillIdentity(value, user, { agentId: context?.agentId, ttlSec: context?.identityTtlSec });
   if (filled.includes(USER_KEY_PLACEHOLDER)) {
     const key = userKeyOf(user);
     if (key != null) {

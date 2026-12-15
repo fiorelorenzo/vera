@@ -13,6 +13,9 @@
 // gave this process; no argument names a profile, a voice or a person, and the service checks all three against the tenant file.
 //
 // Self-contained: this directory is copied alone into the head's image, so it imports `node:` modules and siblings only.
+import { refusedHost } from "./host-class.mjs";
+import { detectChallenge } from "./challenge-detect.mjs";
+import { frameProbeFn, probeHoldsPassword, probeText } from "./frames.mjs";
 import { fetchWithSession, headerOf, openCdp, pictureToPdf, printToPdf, webPages } from "./page-capture.mjs";
 
 export const WORKSPACE_TOOL_NAMES = Object.freeze(["save_url_to_workspace", "save_page_pdf_to_workspace"]);
@@ -84,7 +87,8 @@ export function nameForDownload(url, headers) {
 
 /** The name of a printed page: its title, else its host. */
 export function nameForPage(page) {
-  const title = page.title.replace(/\s+/g, " ").trim();
+  // A title is the page's to write: `/` and `\` would make folders of it.
+  const title = page.title.replace(/[\\/]/g, "_").replace(/\s+/g, " ").trim();
   let host = "page";
   try {
     host = new URL(page.url).hostname;
@@ -116,10 +120,43 @@ function choosePage(pages, pageUrl, { needsOne }) {
 }
 
 /**
+ * The pictures of a page, taken only where a picture of it is safe, and checked again before anything is kept. `gate.hold()` takes the front for the whole of it (another tab brought forward between two shots would
+ * be in the PDF) and returns its release; `gate.clear()` says why the screen is not nobody's, or null (a person holds it, a typed password is held or asked for, or the service that knows could not be asked: it
+ * fails closed). The page itself is read before the first shot and after the last, with the probe a frame is taken under: a password field with a value in it (a picture shows the bullets, or the text behind a
+ * "show password" toggle) or a bot challenge, and nothing is uploaded when anything changed meanwhile. No gate means no picture.
+ */
+async function picturesUnderGuard(conn, gate, printError) {
+  const refuse = (why) => new Refused(`the page could not be printed (${printError}) and a picture of it is not taken: ${why}`);
+  if (!gate) throw refuse("nothing says nobody holds the screen");
+  const release = await gate.hold();
+  try {
+    const judge = async () => {
+      const held = await gate.clear();
+      if (held) return held;
+      const read = await conn.send("Runtime.evaluate", { expression: `(${frameProbeFn})()`, returnByValue: true }, { timeoutMs: 5000 }).catch(() => null);
+      const answer = read?.result?.value;
+      const text = probeText(answer);
+      if (text === null) return "the page could not be read";
+      if (probeHoldsPassword(answer)) return "a password field of the page holds a value";
+      if (detectChallenge(text.slice(0, 20_000)).challenged) return "the page is a bot challenge";
+      return null;
+    };
+    const before = await judge();
+    if (before) throw refuse(before);
+    const pdf = await pictureToPdf(conn);
+    const after = await judge();
+    if (after) throw refuse(`${after} (checked again after the pictures, which are dropped)`);
+    return pdf;
+  } finally {
+    release();
+  }
+}
+
+/**
  * A client of the workspace service for one browser mount.
  * @param {{ env?: Record<string, string | undefined>, cdpUrl: string, fetchFn?: typeof fetch, WebSocketImpl?: typeof WebSocket, timeoutMs?: number }} opts `env` is the shim's own environment; `cdpUrl` the debugging address its `--browserUrl` names
- * @returns {{ call: (name: string, args: unknown, extra: { identity: string | null, picture?: () => Promise<string | null> }) => Promise<{ isError: boolean, text: string }> }}
- *   `extra.identity`: the value the head put in the call's `_meta`. `extra.picture`: asked before the page is photographed; a string is the reason not to (a person holds the screen, a password is open).
+ * @returns {{ call: (name: string, args: unknown, extra: { identity: string | null, picture?: { hold: () => Promise<() => void>, clear: () => Promise<string | null> } }) => Promise<{ isError: boolean, text: string }> }}
+ *   `extra.identity`: the value the head put in the call's `_meta`. `extra.picture`: the gate a picture of the page is taken under (`picturesUnderGuard`); without it none is taken.
  */
 export function createWorkspaceClient({ env = process.env, cdpUrl, fetchFn = fetch, WebSocketImpl = globalThis.WebSocket, timeoutMs = 180_000 }) {
   async function upload({ identity, path, bytes, overwrite }) {
@@ -165,10 +202,8 @@ export function createWorkspaceClient({ env = process.env, cdpUrl, fetchFn = fet
         bytes = await printToPdf(conn);
       } catch (err) {
         if (/over the \d+ byte cap/.test(err.message)) throw err;
-        // Chrome with a screen does not print through its debugging port: the picture of the page is the copy that can be made, if nobody holds the screen.
-        const reason = picture ? await picture() : null;
-        if (reason) throw new Refused(`the page could not be printed (${err.message}) and a picture of it is not taken now: ${reason}`);
-        bytes = await pictureToPdf(conn);
+        // Chrome with a screen does not print through its debugging port: the picture of the page is the copy that can be made, and only under the rules a frame is taken under.
+        bytes = await picturesUnderGuard(conn, picture, err.message);
         via = "pictures";
       }
       const saved = await upload({ identity, path: args.path ?? nameForPage(page), bytes, overwrite: args.overwrite === true });
@@ -201,6 +236,11 @@ export function createWorkspaceClient({ env = process.env, cdpUrl, fetchFn = fet
         }
         if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return refusal("url must be an http(s) address");
         if (parsed.username || parsed.password) return refusal("url must not carry a user name or password");
+        // The host as it parses (`http://2130706433/` is loopback): only a public name or address. A redirect cannot be judged here (Chrome follows it inside the fetch and tells nothing),
+        // so the browser must be one whose own network path refuses internal addresses: the container's, which reaches the net only through its egress proxy, loopback included.
+        const why = refusedHost(parsed.hostname);
+        if (why) return refusal(`url is ${why}, not a file to fetch.`);
+        if (!env.BROWSER_TOKEN) return refusal("this profile's Chrome is not behind the browser container's egress filter, so a redirect could not be kept off internal addresses: the file is not fetched. Tell the person and stop.");
       }
       try {
         const done = await run(name, args, { identity, picture });

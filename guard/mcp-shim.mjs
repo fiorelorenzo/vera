@@ -1388,8 +1388,11 @@ onLines(process.stdin, (line) => {
         } else if (framePasswordOpen()) {
           toolText(msg.id, "Refused by the browser guard: a password request or a typed password is held; nothing is saved until it is done.", true);
         } else {
-          // Only a page's picture (the copy of a page a headful Chrome cannot print) needs the screen to be nobody's: the same check a frame makes, failing closed.
-          const picture = async () => ((await frameHandoffClear()) ? null : "a person holds the screen, or the service that knows could not be asked");
+          // Only a page's picture (the copy of a page a headful Chrome cannot print) needs the screen to be nobody's: the front held, and the checks a frame makes, failing closed, asked again before the file is kept.
+          const picture = {
+            hold: () => takeFront(120_000),
+            clear: async () => (framePasswordOpen() ? "a password is held or being asked for" : (await frameHandoffClear()) ? null : "a person holds the screen, or the service that knows could not be asked"),
+          };
           const answer = await workspaceClient.call(name, msg.params.arguments, { identity, picture });
           toolText(msg.id, answer.text, answer.isError);
         }

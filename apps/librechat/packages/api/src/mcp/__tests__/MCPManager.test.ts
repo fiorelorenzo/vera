@@ -1042,7 +1042,7 @@ describe('MCPManager', () => {
       setTenantPlaceholderResolver((value, user, context) =>
         value.replace(
           '{{VERA_IDENTITY:workspace}}',
-          context?.agentId ? `signed(${user?.id},${context.agentId})` : '',
+          context?.agentId ? `signed(${user?.id},${context.agentId},${context.identityTtlSec})` : '',
         ),
       );
       try {
@@ -1079,7 +1079,8 @@ describe('MCPManager', () => {
       const params = await paramsSentTo(stdio([shim, '--workspace-tools', '--', 'chrome']), {
         agentId: 'agent_acme',
       });
-      expect(params._meta).toEqual({ 'vera/identity': 'signed(meta-user,agent_acme)' });
+      // Signed for the longest an identity may live: the shim fetches (minutes, cold) before it uploads.
+      expect(params._meta).toEqual({ 'vera/identity': 'signed(meta-user,agent_acme,300)' });
       expect(params.arguments._meta).toEqual({ 'vera/identity': 'forged' });
     });
 

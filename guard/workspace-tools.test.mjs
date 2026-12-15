@@ -6,6 +6,7 @@ import { createServer } from "node:http";
 import { createWorkspaceClient, nameForDownload, nameForPage, workspaceTools } from "./workspace-tools.mjs";
 import { fakeJpeg, startFakeProfile } from "./fake-profile.fixture.mjs";
 import { jpegInfo, pdfFromJpegs } from "./image-pdf.mjs";
+import { refusedHost } from "./host-class.mjs";
 
 const PAGE = { id: "AAAAAAAA11111111", url: "https://billing.example.com/invoices", title: "Invoices" };
 const INVOICE_URL = "https://billing.example.com/invoices/2026-11.pdf";
@@ -32,7 +33,7 @@ async function fakeWorkspace({ answer } = {}) {
   return { seen, url: `http://127.0.0.1:${server.address().port}`, close: () => server.close() };
 }
 
-async function setup(t, { profile = {}, workspace = {}, token } = {}) {
+async function setup(t, { profile = {}, workspace = {}, token = "front-bearer" } = {}) {
   const chrome = await startFakeProfile({ pages: [PAGE], resources: { [INVOICE_URL]: { body: INVOICE, cookie: "sid=abc" } }, cookies: ["sid=abc"], front: token ? { token } : null, ...profile });
   const ws = await fakeWorkspace(workspace);
   t.after(async () => {
@@ -74,7 +75,7 @@ test("without the profile's cookie the file is not served, and nothing is saved"
 });
 
 test("a container browser's front: the page socket is on its raw door, with the bearer", async (t) => {
-  const { client, chrome, ws } = await setup(t, { token: "front-bearer" });
+  const { client, chrome, ws } = await setup(t);
   const out = await client.call("save_url_to_workspace", { url: INVOICE_URL, path: "a.pdf" }, { identity: IDENTITY });
   assert.equal(out.isError, false, out.text);
   assert.deepEqual(chrome.upgrades.map((u) => [u.url, u.authorization]), [[`/cdp-raw/devtools/page/${PAGE.id}`, "Bearer front-bearer"]]);
@@ -100,21 +101,54 @@ test("a printed page is a PDF and is saved under the title of the page", async (
   assert.ok(!chrome.methods().includes("Page.captureScreenshot"), "Chrome printed it: no picture was taken");
 });
 
-test("a Chrome that cannot print gives pictures in a PDF, cut to pages, and only when the screen is nobody's", async (t) => {
+/** The gate the shim gives a picture: the front is held for the whole of it, and `reasons` are what `clear` answers, one per ask (then clear). */
+function gate(...reasons) {
+  const g = { held: 0, released: 0, asked: 0, hold: async () => (g.held++, () => g.released++), clear: async () => reasons[g.asked++] ?? null };
+  return g;
+}
+
+test("a Chrome that cannot print gives pictures in a PDF, cut to pages, taken with the front held and only when the screen is nobody's", async (t) => {
   const { client, ws, chrome } = await setup(t, { profile: { printable: false, content: { width: 800, height: 2500 } } });
-  const refused = await client.call("save_page_pdf_to_workspace", {}, { identity: IDENTITY, picture: async () => "a person holds the screen" });
+  const held = gate("a person holds the screen");
+  const refused = await client.call("save_page_pdf_to_workspace", {}, { identity: IDENTITY, picture: held });
   assert.equal(refused.isError, true);
   assert.match(refused.text, /not implemented.*a person holds the screen/);
+  assert.deepEqual([held.held, held.released], [1, 1], "the front is let go whatever happened");
   assert.equal(ws.seen.length, 0);
   assert.ok(!chrome.methods().includes("Page.captureScreenshot"));
+  // No gate, no picture: nothing says the screen is nobody's.
+  assert.match((await client.call("save_page_pdf_to_workspace", {}, { identity: IDENTITY })).text, /nothing says nobody holds the screen/);
 
-  const out = await client.call("save_page_pdf_to_workspace", { path: "receipt.pdf" }, { identity: IDENTITY, picture: async () => null });
+  const open = gate();
+  const out = await client.call("save_page_pdf_to_workspace", { path: "receipt.pdf" }, { identity: IDENTITY, picture: open });
   assert.equal(out.isError, false, out.text);
   const pdf = ws.seen[0].body;
   assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
   assert.match(pdf.toString("latin1"), /\/Count 3 /, "2500 px at A4 proportions (1131 px a page) is three pages");
   assert.equal(JSON.parse(out.text).via, "pictures");
   assert.ok(chrome.methods().indexOf("Page.bringToFront") < chrome.methods().indexOf("Page.captureScreenshot"));
+  assert.deepEqual([open.held, open.released, open.asked], [1, 1, 2], "asked before the first shot and again after the last");
+});
+
+test("a picture is not taken of a page whose password field holds a value or that is a bot challenge, and not kept when that, a handoff or a typed password turns up meanwhile", async (t) => {
+  const printless = { printable: false };
+  const cases = [
+    ["a password in the page before the shots", { ...printless, probes: [{ passwordFilled: true }] }, gate(), /password field of the page holds a value/, false],
+    ["a bot challenge before the shots", { ...printless, probes: [{ text: "Verify you are human. Checking your browser before accessing", title: "Just a moment..." }] }, gate(), /bot challenge/, false],
+    ["a page that cannot be read", { ...printless, probes: [{ text: undefined }] }, gate(), /could not be read/, false],
+    ["a password typed during the shots", { ...printless, probes: [{}, { passwordFilled: true }] }, gate(), /holds a value.*dropped/, true],
+    ["a handoff that opened during the shots", printless, gate(null, "a person holds the screen"), /a person holds the screen.*dropped/, true],
+    ["a typed password held during the shots", printless, gate(null, "a password is held or being asked for"), /password is held.*dropped/, true],
+  ];
+  for (const [label, profile, picture, why, shot] of cases) {
+    const { client, ws, chrome } = await setup(t, { profile });
+    const out = await client.call("save_page_pdf_to_workspace", {}, { identity: IDENTITY, picture });
+    assert.equal(out.isError, true, label);
+    assert.match(out.text, why, label);
+    assert.equal(ws.seen.length, 0, `${label}: nothing is uploaded`);
+    assert.equal(chrome.methods().includes("Page.captureScreenshot"), shot, `${label}: pictures taken only where they were checked first`);
+    assert.equal(picture.released, 1, `${label}: the front is let go`);
+  }
 });
 
 test("an existing name is the workspace's to refuse, and its reason reaches the model", async (t) => {
@@ -133,6 +167,7 @@ test("overwrite is passed on, and the name of a download comes from the response
   assert.equal(nameForDownload("https://x.test/f", { "content-disposition": "attachment; filename*=UTF-8''Fattura%20n%C2%B01.pdf" }), "Fattura n°1.pdf");
   assert.equal(nameForPage({ title: "  Receipt   #4 ", url: "https://x.test/" }), "Receipt #4.pdf");
   assert.equal(nameForPage({ title: "", url: "https://shop.example/x" }), "shop.example.pdf");
+  assert.equal(nameForPage({ title: "../../etc/Receipt \\ 4/5", url: "https://x.test/" }), ".._.._etc_Receipt _ 4_5.pdf", "a title cannot make folders");
 });
 
 test("several open pages: a PDF needs the page named, a URL does not, and an address shows without its query", async (t) => {
@@ -173,6 +208,31 @@ test("an address that is not a plain http(s) address is refused before the brows
     assert.equal(out.isError, true, url);
   }
   assert.equal(chrome.commands.length, 0);
+});
+
+test("an address on this machine or its network is refused by the host it parses to, before the browser is asked, and so is a Chrome with no egress filter", async (t) => {
+  const { client, chrome } = await setup(t);
+  for (const url of [
+    "http://127.0.0.1/a.pdf", "http://127.0.0.1:8321/browser-gate", "http://localhost/a.pdf", "http://2130706433/a.pdf", "http://0x7f.1/a.pdf", "http://[::1]/a.pdf", "http://[::ffff:127.0.0.1]/a.pdf",
+    "http://169.254.169.254/latest/meta-data/", "http://10.0.0.5/a.pdf", "http://192.168.1.1/a.pdf", "http://100.64.0.1/a.pdf", "http://[fd00::1]/a.pdf", "http://workspace/a.pdf", "http://printer.local/a.pdf", "http://db.internal/a.pdf",
+  ]) {
+    const out = await client.call("save_url_to_workspace", { url, path: "a.pdf" }, { identity: IDENTITY });
+    assert.equal(out.isError, true, url);
+    assert.match(out.text, /not a file to fetch/, url);
+  }
+  assert.equal(chrome.commands.length, 0, "the browser was asked for none of them");
+  // A devbox Chrome has no proxy to keep a redirect off internal addresses, and Chrome tells nothing of a redirect it follows.
+  const devbox = await setup(t, { token: null });
+  const out = await devbox.client.call("save_url_to_workspace", { url: INVOICE_URL, path: "a.pdf" }, { identity: IDENTITY });
+  assert.equal(out.isError, true);
+  assert.match(out.text, /not behind the browser container's egress filter/);
+  assert.equal(devbox.chrome.commands.length, 0);
+  assert.equal((await devbox.client.call("save_page_pdf_to_workspace", {}, { identity: IDENTITY })).isError, false, "printing a page needs no network");
+});
+
+test("only a public name or address is a host a file may come from", () => {
+  for (const host of ["example.com", "billing.example.com", "billing.example.com.", "8.8.8.8", "172.32.0.1", "[2606:4700::1111]", "xn--bcher-kva.example"]) assert.equal(refusedHost(host), null, host);
+  for (const host of ["127.0.0.1", "0.0.0.0", "10.1.2.3", "172.16.0.1", "172.31.255.255", "192.168.0.1", "169.254.1.1", "100.127.0.1", "224.0.0.1", "255.255.255.255", "::1", "::", "[::1]", "fe80::1", "fc00::1", "ff02::1", "::ffff:7f00:1", "::ffff:10.0.0.1", "64:ff9b::a00:1", "2002:7f00:1::1", "localhost", "a.localhost", "intranet", "x.local", "x.internal", "x.home.arpa", "svc.docker", ""]) assert.notEqual(refusedHost(host), null, host);
 });
 
 test("a file over the 25 MiB cap is refused while it is read, not saved", async (t) => {

@@ -369,6 +369,8 @@ containerBrowser:
 
 What this does not do. It does not prove a site considers the profile signed in (the import claims the cookies are in the store, nothing more). It writes a mount only when a person gives the profile voices (above). Removing a profile is Settings' `remove` (`DELETE /v1/browsers/:name`, above); `reset` empties one and keeps it.
 
+`--proxy-server` is given with `--proxy-bypass-list=<-loopback>` (`proxy-flags.mjs`): without it Chrome sends loopback addresses straight out whatever the proxy, so a page or a redirected fetch could reach the container's own loopback (the debugging port has no authentication). With it a loopback address goes to the proxy, which refuses it.
+
 ## The raw debugging door
 
 `/cdp-raw` on the front's published port is Chrome's own DevTools surface for a person's coding agents (the head's machine relay and the broker's `/raw/<profile>` reach it; nothing else is meant to):

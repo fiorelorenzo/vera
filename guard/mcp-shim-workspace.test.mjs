@@ -23,6 +23,7 @@ import { startFakeProfile } from "./fake-profile.fixture.mjs";
 const SHIM = join(dirname(fileURLToPath(import.meta.url)), "mcp-shim.mjs");
 const KEY = "k".repeat(64);
 const BEARER = "workspace-bearer-for-the-shim";
+const FRONT = "container-front-bearer";
 const INVOICE_URL = "https://ads.example.com/billing/documents/2026-11.pdf";
 // 300 KB: the page's own export, past the 40 KB that left a browser profile through the model.
 const INVOICE = Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.from(Array.from({ length: 300_000 }, (_, i) => (i * 17 + 3) % 253))]);
@@ -60,7 +61,7 @@ async function withShim(t, { mount = "browser-studio", profile = {}, flags = ["-
   const tools = createTools({ workspace, authorize: access.authorize, authorizeFiles: serviceAccess({ aud: "workspace-files", tenant, tenantId: "t" }).authorize });
   const service = serveMcp({ port: 0, token: BEARER, serverName: "workspace", tools: tools.definitions, call: tools.call, http: createSaveHandler({ workspace, authorize: access.authorize, tenant: () => tenant }) });
   await new Promise((r) => service.once("listening", r));
-  const chrome = await startFakeProfile({ pages: [PAGE], resources: { [INVOICE_URL]: { body: INVOICE, cookie: "sid=abc" } }, cookies: ["sid=abc"], ...profile });
+  const chrome = await startFakeProfile({ pages: [PAGE], resources: { [INVOICE_URL]: { body: INVOICE, cookie: "sid=abc" } }, cookies: ["sid=abc"], front: { token: FRONT }, ...profile });
   // The escalation service's two routes the shim asks: the broker (is the profile up) and the control check (does a person hold the screen).
   const gate = createServer((req, res) => {
     req.resume();
@@ -77,6 +78,7 @@ async function withShim(t, { mount = "browser-studio", profile = {}, flags = ["-
       BROWSER_WORKSPACE_URL: `http://127.0.0.1:${service.address().port}`,
       BROWSER_WORKSPACE_KEY: BEARER,
       BROWSER_WORKSPACE_MOUNT: mount,
+      BROWSER_TOKEN: FRONT,
       ...env,
     },
     stdio: ["pipe", "pipe", "ignore"],

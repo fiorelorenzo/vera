@@ -20,7 +20,11 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { IUser } from '@librechat/data-schemas';
 
 /** What a tool call adds to the placeholders it resolves: the agent whose tool it is (`MCPManager.callTool`), set by the head, never from a tool argument. */
-export type TenantCallContext = { agentId?: string };
+export type TenantCallContext = {
+  agentId?: string;
+  /** How long the identity signed for this resolution lives, when the call that holds it needs longer than the default minute (the browser guard's file tools, which upload after a fetch that can take minutes). */
+  identityTtlSec?: number;
+};
 
 /** Fills every tenant placeholder in `value` for `user` (empty for one it cannot fill, a throw for a bank it must refuse); `context` is the running tool call's, when there is one. */
 export type TenantPlaceholderResolver = (
@@ -53,15 +57,25 @@ export function setTenantPlaceholderResolver(fn?: TenantPlaceholderResolver): vo
 }
 
 /** `value` with its tenant placeholders filled for `user`; unchanged without a resolver or a placeholder. */
-export function resolveTenantPlaceholders(value: string, user?: Partial<IUser>): string {
+export function resolveTenantPlaceholders(
+  value: string,
+  user?: Partial<IUser>,
+  extra?: Pick<TenantCallContext, 'identityTtlSec'>,
+): string {
   if (resolver == null || typeof value !== 'string' || !TENANT_PLACEHOLDER_PATTERN.test(value)) {
     return value;
   }
-  return resolver(value, user, callContext.getStore());
+  return resolver(value, user, extra ? { ...callContext.getStore(), ...extra } : callContext.getStore());
 }
 
 /** The `_meta` key a stdio browser mount's call carries the head-signed workspace identity under (`vera/identity`). */
 export const WORKSPACE_IDENTITY_META = 'vera/identity';
+
+/**
+ * The shim fetches a file (up to minutes for a cold profile) before it uploads it with this identity, so the value is signed for the longest an identity may live (`MAX_TTL_SEC` of
+ * `identity.mjs`) and not the default minute. It stays in the shim's memory for one call and the service still wants its own bearer.
+ */
+export const WORKSPACE_IDENTITY_TTL_SEC = 300;
 
 /** The shim flag the renderer adds to a browser mount whose voice mounts the workspace (`guard/workspace-tools.mjs`). */
 const WORKSPACE_TOOLS_FLAG = '--workspace-tools';
@@ -96,7 +110,9 @@ export function workspaceIdentityMeta(
   if (!startsWorkspaceTools(config)) {
     return undefined;
   }
-  const signed = resolveTenantPlaceholders('{{VERA_IDENTITY:workspace}}', user);
+  const signed = resolveTenantPlaceholders('{{VERA_IDENTITY:workspace}}', user, {
+    identityTtlSec: WORKSPACE_IDENTITY_TTL_SEC,
+  });
   return signed !== '' && !signed.includes('{{') ? { [WORKSPACE_IDENTITY_META]: signed } : undefined;
 }
 

@@ -27,6 +27,7 @@ import { loadTenant } from "../../tenant/tenant.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
 import { createWorkspace, DEFAULTS } from "./workspace.mjs";
 import { createTools } from "./tools.mjs";
+import { chainHttp } from "./http-chain.mjs";
 import { createSaveHandler } from "./save.mjs";
 import { dockerClient, socketOf } from "./docker-api.mjs";
 import { createSandbox } from "./sandbox.mjs";
@@ -82,7 +83,7 @@ const server = serveMcp({
   serverName: "workspace",
   tools: tools.definitions,
   call: tools.call,
-  http: createSaveHandler({ workspace, authorize: access.authorize, tenant: freshTenant }),
+  http: chainHttp(createSaveHandler({ workspace, authorize: access.authorize, tenant: freshTenant })),
   status: () => ({ ok: true, quotaBytes }),
   onListening: (addr) => log({ level: "info", msg: "workspace MCP server listening", host: addr.address, port: addr.port, dir }),
 });

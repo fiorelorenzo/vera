@@ -189,6 +189,24 @@ describe('per-person MCP placeholders (the api half)', () => {
     }
   });
 
+  it('signs for a minute unless the call asks for longer, and never past the longest an identity may live', () => {
+    env({ VERA_IDENTITY_KEY: KEY, TENANT_VOICE_AGENTS: JSON.stringify({ agent_a: 'chat' }) });
+    try {
+      const life = (value) => {
+        const c = JSON.parse(Buffer.from(value.split('.')[1], 'base64url').toString());
+        return c.exp - c.iat;
+      };
+      const header = '{{VERA_IDENTITY:workspace}}';
+      expect(life(resolveTenantPlaceholders(header, ADA, { agentId: 'agent_a' }))).toBe(60);
+      const long = resolveTenantPlaceholders(header, ADA, { agentId: 'agent_a', identityTtlSec: 300 });
+      expect(life(long)).toBe(300);
+      expect(verifyWithCore(long, 'workspace').identity).toMatchObject({ voice: 'chat' });
+      expect(resolveTenantPlaceholders(header, ADA, { agentId: 'agent_a', identityTtlSec: 301 })).toBe('');
+    } finally {
+      env({ VERA_IDENTITY_KEY: undefined, TENANT_VOICE_AGENTS: undefined });
+    }
+  });
+
   it('registers the resolver', () => {
     registerTenantPlaceholders();
     expect(mockSetResolver).toHaveBeenCalledWith(resolveTenantPlaceholders);
