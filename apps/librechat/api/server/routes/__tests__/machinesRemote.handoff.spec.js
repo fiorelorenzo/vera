@@ -181,7 +181,7 @@ describe('POST /api/machines/remote/browser/<profile>/handoff', () => {
     expect(tenantEscalation.machineHandoff).not.toHaveBeenCalled();
   });
 
-  it("says so for a profile whose name the handoff surface does not take", async () => {
+  it('says so for a profile whose name the handoff surface does not take', async () => {
     const res = await call('post', '/Odd_Name/handoff', ADA_KEY, { reason: 'x' });
     expect([res.status, res.body.code]).toEqual([400, 'INVALID_HANDOFF']);
     expect(tenantEscalation.machineHandoff).not.toHaveBeenCalled();

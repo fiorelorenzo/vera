@@ -157,7 +157,7 @@ const answerAsk = (user, { gateId, optionIndex, text, idempotencyKey }) =>
  */
 function handoffAnswer(status, body, what) {
   if (status === 200 && body?.ok === true) {
-    const { ok, ...answer } = body;
+    const { ok: _ok, ...answer } = body;
     return answer;
   }
   if ([400, 401, 403, 409].includes(status) && typeof body?.reason === 'string') {
@@ -193,7 +193,12 @@ async function requestHandoff(user, { profile, conversationId, page }) {
  */
 async function machineHandoff(user, { profile, machine, name, args }) {
   try {
-    const { status, body } = await post(user, '/head/handoff/machine', { profile, machine, name, args });
+    const { status, body } = await post(user, '/head/handoff/machine', {
+      profile,
+      machine,
+      name,
+      args,
+    });
     return handoffAnswer(status, body, '/head/handoff/machine');
   } catch (error) {
     if (!error.toolError) {

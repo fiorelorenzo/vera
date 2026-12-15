@@ -21,6 +21,7 @@ const keyOf = (tool, server) => `${tool}_mcp_${server}`;
 
 /** @param {{ servers: Array<any>, voices: Array<any> }} tenant */
 export function aliasMovedHandoffTools(tenant) {
+  if (tenant.features?.escalation !== true) return tenant;
   const escalation = tenant.servers.find((server) => server.name === "escalation" && server.transport.kind === "streamable-http");
   if (!escalation) return tenant;
   const dispatch = tenant.servers.find((server) => server.name === "dispatch");

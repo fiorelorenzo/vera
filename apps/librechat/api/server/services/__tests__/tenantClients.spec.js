@@ -155,7 +155,11 @@ describe('TenantEscalationClient: every call carries its own user', () => {
       return json(200, { ok: true, granted: true, deadline: '2026-11-22T12:00:00Z' });
     });
     await expect(
-      requestHandoff(ada, { profile: 'work-reg', conversationId: undefined, page: 'https://a.test/' }),
+      requestHandoff(ada, {
+        profile: 'work-reg',
+        conversationId: undefined,
+        page: 'https://a.test/',
+      }),
     ).resolves.toEqual({ granted: true, deadline: '2026-11-22T12:00:00Z' });
     await expect(
       machineHandoff(bob, {
@@ -168,7 +172,10 @@ describe('TenantEscalationClient: every call carries its own user', () => {
     expect(sent[0].url).toBe('http://esc.test/head/handoff/request');
     expect(sent[0].body).toEqual({ profile: 'work-reg', page: 'https://a.test/' });
     expect(sent[0].headers['x-browser-gate-key']).toBe('gate-key');
-    expect(claimsOf(sent[0].headers['x-vera-identity'])).toMatchObject({ uid: 'user-ada', aud: 'escalation' });
+    expect(claimsOf(sent[0].headers['x-vera-identity'])).toMatchObject({
+      uid: 'user-ada',
+      aud: 'escalation',
+    });
     expect(sent[1].url).toBe('http://esc.test/head/handoff/machine');
     expect(sent[1].body).toEqual({
       profile: 'work-reg',
@@ -176,17 +183,29 @@ describe('TenantEscalationClient: every call carries its own user', () => {
       name: 'request_handoff',
       args: { reason: 'Sign in' },
     });
-    expect(claimsOf(sent[1].headers['x-vera-identity'])).toMatchObject({ uid: 'user-bob', aud: 'escalation' });
+    expect(claimsOf(sent[1].headers['x-vera-identity'])).toMatchObject({
+      uid: 'user-bob',
+      aud: 'escalation',
+    });
   });
 
   it('passes a refusal in words on as one, and a service that did not answer as a plain failure', async () => {
     const { machineHandoff, requestHandoff } = require('../TenantEscalationClient');
-    global.fetch = jest.fn(async () => json(409, { ok: false, code: 'refused', reason: 'reason is required' }));
+    global.fetch = jest.fn(async () =>
+      json(409, { ok: false, code: 'refused', reason: 'reason is required' }),
+    );
     await expect(
-      machineHandoff(ada, { profile: 'work-reg', machine: 'ada-laptop', name: 'request_handoff', args: {} }),
+      machineHandoff(ada, {
+        profile: 'work-reg',
+        machine: 'ada-laptop',
+        name: 'request_handoff',
+        args: {},
+      }),
     ).rejects.toMatchObject({ toolError: true, message: 'reason is required' });
     global.fetch = jest.fn(async () => json(502, { ok: false, code: 'broker' }));
-    await expect(requestHandoff(ada, { profile: 'work-reg' })).rejects.not.toHaveProperty('toolError');
+    await expect(requestHandoff(ada, { profile: 'work-reg' })).rejects.not.toHaveProperty(
+      'toolError',
+    );
   });
 
   it('fails closed and sends nothing for an unsignable user', async () => {

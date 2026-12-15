@@ -233,7 +233,9 @@ router.post('/handoff', requireJwtAuth, requireIdentity('escalation'), async (re
       return res.status(409).json({ granted: false, reason: String(error.message).slice(0, 300) });
     }
     logger.error(`[tenant/browser] handoff for ${profile} failed`, error);
-    return res.status(502).json({ granted: false, reason: 'the escalation service is unreachable' });
+    return res
+      .status(502)
+      .json({ granted: false, reason: 'the escalation service is unreachable' });
   }
   if (outcome?.granted === true) {
     logger.info(`[tenant/browser] handoff of ${profile} granted to user ${req.user?.id}`);
