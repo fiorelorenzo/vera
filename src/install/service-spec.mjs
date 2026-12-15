@@ -19,7 +19,6 @@ import { HINDSIGHT_LOOPBACK } from "../services/memory-gate/hindsight-compose.mj
  * @property {string} [interpreter] - what runs `script` when it is not a node script (`bash` for a shell one); `node` by default.
  * @property {(v: ReturnType<typeof mergeValues>) => string[]} [args]
  * @property {(v: ReturnType<typeof mergeValues>, home: string) => Record<string, string>} [env] - the service's own environment beyond the one every service has.
- * @property {boolean} [agentEnv] - also gets the container harness's agent environment (`containerHarness.workerEnv`): it runs omp itself.
  * @property {boolean} [docker] - needs the Docker API (through the guard socket, never the daemon's own).
  * @property {boolean} [push] - sends Web Push to the owner's devices (`pushToEveryDevice`, `pushToSubscribers`): compose.yml gives it the push directory and the VAPID key, and no other service has them.
  */
@@ -88,7 +87,7 @@ export const SERVICES = {
   "secrets-broker": { image: "services", script: "src/services/secrets-broker/service.mjs", env: (v, home) => ({ VERA_STATE_DIR: `${home}/.local/state/vera/${v.tenant}`, BROKER_PORT: String(v.ports.secretsBroker), ...TMP(v, home) }) },
   // The gate between every agent and Hindsight. It reads the real key and the head's key from the credentials it is given, never from its command line.
   "memory-gate": { image: "services", script: "src/services/memory-gate/server.mjs", args: (v) => ["--port", String(v.ports.memoryGate)] },
-  "budget-guard": { image: "worker", script: "src/services/budget-guard/budget-guard.mjs", agentEnv: true, push: true },
+  "budget-guard": { image: "services", script: "src/services/budget-guard/budget-guard.mjs", push: true },
   // The hourly pass of the worktree reaper. The worker image has git, `gh` and the product's tree; `reap.sh` is its entry, which holds the lock and the
   // time limit. It shares dispatch's process namespace (compose.yml): a run's supervisor is a process of the dispatch container, and the reaper
   // keeps a worktree whose supervisor is still alive.
@@ -308,7 +307,7 @@ export function enabledServices(values) {
  * @param {string} name
  * @param {ReturnType<typeof serviceValues>} values
  * @param {{ repo: string, home: string, node?: string }} where
- * @returns {{ image: "services"|"worker", command: string[], env: Record<string, string>, agentEnv: boolean, docker: boolean, schedule?: import("./schedule.mjs").Schedule }}
+ * @returns {{ image: "services"|"worker", command: string[], env: Record<string, string>, docker: boolean, schedule?: import("./schedule.mjs").Schedule }}
  */
 export function serviceSpec(name, values, { repo, home, node = "node" }) {
   const def = SERVICES[name];
@@ -318,7 +317,6 @@ export function serviceSpec(name, values, { repo, home, node = "node" }) {
     image: def.image,
     command: [def.interpreter ?? node, `${repo}/${def.script}`, ...(def.args?.(values) ?? [])],
     env,
-    agentEnv: def.agentEnv === true,
     docker: def.docker === true,
     push: def.push === true,
     ...(SCHEDULES[name] ? { schedule: SCHEDULES[name] } : {}),

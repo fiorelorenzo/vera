@@ -15,6 +15,7 @@ export const USERS = {
   bob: { uid: "u-bob", email: "bob@example.com" },
   carol: { uid: "u-carol", email: "carol@example.com" },
   dan: { uid: "u-dan", email: "dan@example.com" },
+  erin: { uid: "u-erin", email: "erin@example.com" },
 };
 
 /** The loopback ports the fixture's two browser voices (`personal`, `studio`) are published on, for a test that has no browser container to answer: ports nothing of a box serves, so a profile listing finds both down
@@ -58,6 +59,10 @@ roles:
     capabilities: {}
     members: [${USERS.dan.email}]
     grants: [browser.use]
+  - name: runners
+    capabilities: {}
+    members: [${USERS.erin.email}]
+    grants: [dispatch.use]
 `;
   text = text.replaceAll("9391", String(browserPorts.personal)).replaceAll("9394", String(browserPorts.studio));
   if (dispatch?.length) text = `${text.trimEnd()}\ndispatch:\n${dispatch.map((line) => `  ${line}`).join("\n")}\n`;

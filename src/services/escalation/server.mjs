@@ -595,8 +595,8 @@ const server = createServer(async (req, res) => {
   // tenant route, never by the model: the same shared key as the chat routes above, checked before
   // the body is read. The route answers with the status it decides (`head-gate-route.mjs`).
   const headRoutes = {
-    "/head/gate": [headGate, "dispatch.use"],
-    "/head/gate/link": [headGateLink, "dispatch.use"],
+    "/head/gate": [headGate, ["dispatch.use", "browser.use"]],
+    "/head/gate/link": [headGateLink, ["dispatch.use", "browser.use"]],
     "/head/gate/form": [headGateForm, "dispatch.use"],
     "/head/gate/answer": [headGateAnswer, "dispatch.use"],
     "/head/handoff/request": [handoffMcp.headRoutes.request, "browser.use"],
@@ -616,8 +616,16 @@ const server = createServer(async (req, res) => {
     if (refusedKey) return reply(refusedKey.status, { ok: false, code: refusedKey.code, reason: refusedKey.reason });
     // The person, before the body is read: the same refusal as a gate that is not there for anyone who cannot be told who they are.
     let checked;
+    let can = { dispatch: true, browser: true };
     try {
-      checked = authorizeHead(req.headers, headCapability);
+      if (Array.isArray(headCapability)) {
+        // A route that serves two kinds of card: the door lets in either capability, the route asks for the one its gate's kind needs.
+        const [dispatch, browser] = headCapability.map((cap) => authorizeHead(req.headers, cap));
+        checked = dispatch.ok ? dispatch : browser;
+        can = { dispatch: dispatch.ok, browser: browser.ok };
+      } else {
+        checked = authorizeHead(req.headers, headCapability);
+      }
     } catch (e) {
       log(`head gate: identity could not be checked: ${e.message}`);
       return reply(503, { ok: false, code: "no-identity", reason: "this service cannot tell who is asking, so it answers nobody" });
@@ -630,7 +638,7 @@ const server = createServer(async (req, res) => {
       return reply(e.status ?? 400, { ok: false, code: "invalid", reason: e.message });
     }
     try {
-      const answer = await headRoute(payload, checked.caller);
+      const answer = await headRoute(payload, checked.caller, can);
       return reply(answer.status, answer.body);
     } catch (e) {
       log(`head gate failed: ${e.message}`);
