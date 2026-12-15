@@ -5,10 +5,10 @@
 // `vera-lease` (`deploy/lease/vera-lease`) speaks the dialect of a run's channel to that address: `GET /secrets`, `POST /leases`, `POST /leases/<id>/value`, `POST /leases/<id>/release`, the
 // job's token as the bearer.
 //
-// It holds no credential of its own and decides nothing. Each request is carried to the broker with the token the job presented, as that token's job (`createBrokerClient().asJob(token)`): the
-// broker alone knows who the token is, which keys it names and what the grants of that person's sandbox allow, and answers in its own words, which are turned back into `{ error, code }`. A token the
-// broker does not know, one that ended with its run and one that never was all get the same 401. Four routes and nothing else (no reveal in one call, no list of leases, no revoke, no approvals), so
-// what a job can do here is what its token can do at the broker's own door.
+// It decides nothing. Each request is carried to the broker with the token the job presented, under the egress service's own key and with the person who owns THIS socket (`asRelayedJob`): the broker
+// honours a job token only that way, and only for the person it was minted for, so a token that came in on another person's socket, or a token used anywhere else (the service that minted it included), is
+// a 401. The broker alone knows which keys the token names and what the grants of that person's sandbox allow, and answers in its own words, which are turned back into `{ error, code }`. A token the broker
+// does not know, one that ended with its run and one that never was all get the same 401. Four routes and nothing else (no reveal in one call, no list of leases, no revoke, no approvals).
 import { chmodSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { BrokerError } from "../../secrets/broker-client.mjs";
@@ -45,10 +45,10 @@ async function readBody(req) {
 
 /**
  * Listens on `socket` and carries a job's lease requests to the broker.
- * @param {{ socket: string, broker: Pick<ReturnType<typeof import("../../secrets/broker-client.mjs").createBrokerClient>, "asJob">, mode?: number }} options `mode` is the socket's: only the service's user, which is the container's too (uid 1000), opens it; a test that runs as another user opens it up.
+ * @param {{ socket: string, person: () => string, broker: Pick<ReturnType<typeof import("../../secrets/broker-client.mjs").createBrokerClient>, "asRelayedJob">, mode?: number }} options `person` is who owns the socket (its directory is that person's alone); `mode` is the socket's: only the service's user, which is the container's too (uid 1000), opens it; a test that runs as another user opens it up.
  * @returns {Promise<import("node:http").Server>} listening
  */
-export async function serveLeaseRelay({ socket, broker, mode = 0o600 }) {
+export async function serveLeaseRelay({ socket, broker, person, mode = 0o600 }) {
   const server = createServer(async (req, res) => {
     try {
       const auth = String(req.headers.authorization ?? "");
@@ -63,7 +63,7 @@ export async function serveLeaseRelay({ socket, broker, mode = 0o600 }) {
       if (read.tooLarge) return send(res, 413, { error: "the request is too large", code: "too_large" });
       if (read.bad) return send(res, 400, { error: "the body is a JSON object", code: "invalid" });
       const asked = read.body;
-      const job = broker.asJob(token);
+      const job = broker.asRelayedJob(token, person());
       try {
         if (route === "grants") return send(res, 200, await job.grants());
         if (route === "issue") {

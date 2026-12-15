@@ -82,9 +82,13 @@ test("a sandbox job holds a token naming the keys it may ask for: it gets those 
   const f = fixture(t);
   const minted = await f.broker.mintJob({ person: OWNER, job: "job-7", secrets: ["deploy-token", "run-only"], ttlSec: 120 }, { label: "sandbox" });
   assert.match(minted.token, /^jt_[0-9a-f]{64}$/);
-  const job = f.broker.jobCaller(minted.token);
+  // What the mint says, so the minter never has to redeem the token to find out: granted names are on the token, and the rest are told apart.
+  assert.deepEqual([minted.granted, minted.refused, minted.injected, minted.secrets], [["deploy-token"], ["run-only"], [], ["deploy-token"]]);
+  const job = f.broker.jobCaller(minted.token, OWNER);
   assert.deepEqual([job.kind, job.job, job.person], ["job", "job-7", OWNER]);
-  assert.equal(f.broker.jobCaller(`${minted.token.slice(0, -1)}${minted.token.endsWith("0") ? "1" : "0"}`), null, "a token that is not the one minted is nobody");
+  assert.equal(f.broker.jobCaller(`${minted.token.slice(0, -1)}${minted.token.endsWith("0") ? "1" : "0"}`, OWNER), null, "a token that is not the one minted is nobody");
+  assert.equal(f.broker.jobCaller(minted.token, MEMBER), null, "the token of one person is nobody on another person's socket");
+  assert.equal(f.broker.jobCaller(minted.token), null, "and nobody when no person's socket vouches for it");
   assert.deepEqual((await f.broker.grants(job, { allowJob: true })).secrets.map((s) => s.name), ["deploy-token"], "named by the token and granted to the sandbox");
   const { lease } = await f.broker.issue(job, { secret: "deploy-token", allowJob: true });
   assert.equal((await f.broker.use(job, lease.id, { allowJob: true })).value, DEPLOY);
@@ -92,13 +96,13 @@ test("a sandbox job holds a token naming the keys it may ask for: it gets those 
   await assert.rejects(f.broker.issue(job, { secret: "run-only", allowJob: true }), refused(404, "not_found"), "named but granted to one run, not the sandbox");
   // The job ends: its token and its leases go.
   assert.deepEqual(await f.broker.revokeJob("job-7", { label: "job ended" }), { revoked: 1 });
-  assert.equal(f.broker.jobCaller(minted.token), null);
+  assert.equal(f.broker.jobCaller(minted.token, OWNER), null);
   await assert.rejects(f.broker.use(job, lease.id, { allowJob: true }), refused(409, "lease_ended"));
   assert.ok(!f.auditText().includes(minted.token), "the token is not in the trail");
   // A token that ran out is nobody either.
   const short = await f.broker.mintJob({ person: OWNER, job: "job-8", secrets: ["deploy-token"], ttlSec: 10 });
   f.tick(11_000);
-  assert.equal(f.broker.jobCaller(short.token), null);
+  assert.equal(f.broker.jobCaller(short.token, OWNER), null);
 });
 
 test("a job token cannot be asked for in a body: a request that says it is a job without a token is refused", async (t) => {
@@ -168,6 +172,33 @@ test("what a request says is checked: names, times and callers", async (t) => {
   const first = await f.broker.mintJob({ person: OWNER, job: "dup", secrets: ["deploy-token"] });
   assert.ok(first.token);
   await assert.rejects(f.broker.mintJob({ person: OWNER, job: "dup", secrets: ["deploy-token"] }), refused(409, "conflict"));
+  // A job id is used once: an ended token's record, or an expired one's, is not written over either, so a token cannot be re-minted under an id whose end was recorded.
+  await f.broker.revokeJob("dup", { label: "test" });
+  await assert.rejects(f.broker.mintJob({ person: OWNER, job: "dup", secrets: ["deploy-token"] }), refused(409, "conflict"));
+});
+
+test("a mint tells the injected keys and the refused ones apart from the granted, and a prefix revoke ends the live tokens under it bar the ones named", async (t) => {
+  const f = fixture(t);
+  f.seal("sandbox-api", `${VALUE}-injected`);
+  f.edit((text) => `${text}
+  sandbox-api:
+    file: secrets/sandbox-api.secret
+    owner: ${OWNER}
+    inject: { hosts: ["api.sandbox.test"], header: Authorization }
+    grants:
+      - { person: ${OWNER}, surface: sandbox }
+`);
+  const minted = await f.broker.mintJob({ person: OWNER, job: "ws-aaaaaaaaaaaa", secrets: ["deploy-token", "sandbox-api", "keeper-own", "there-is-none", "ask-key"] });
+  assert.deepEqual(minted.granted, ["ask-key", "deploy-token"]);
+  assert.deepEqual(minted.injected, [{ name: "sandbox-api", hosts: ["api.sandbox.test"] }]);
+  assert.deepEqual(minted.refused, ["keeper-own", "there-is-none"]);
+  assert.deepEqual(f.broker.jobCaller(minted.token, OWNER).allowed, ["ask-key", "deploy-token"], "the token names only what may be leased");
+  const kept = await f.broker.mintJob({ person: OWNER, job: "ws-bbbbbbbbbbbb", secrets: ["deploy-token"] });
+  const other = await f.broker.mintJob({ person: OWNER, job: "job-other", secrets: ["deploy-token"] });
+  assert.deepEqual(await f.broker.revokeJobs({ prefix: "ws-", except: ["ws-bbbbbbbbbbbb"] }, { label: "sweep" }), { revoked: 1 });
+  assert.equal(f.broker.jobCaller(minted.token, OWNER), null);
+  assert.ok(f.broker.jobCaller(kept.token, OWNER) && f.broker.jobCaller(other.token, OWNER), "the one excepted and the one with another prefix stay");
+  await assert.rejects(f.broker.revokeJobs({ prefix: "" }), refused(400, "invalid"));
 });
 
 test("every attempt is in the audit chain, refusals included, and the chain verifies without ever holding a value", async (t) => {

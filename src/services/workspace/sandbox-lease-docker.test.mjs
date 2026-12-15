@@ -119,7 +119,9 @@ describe("a run's keys, in a real container", { skip: SKIP }, () => {
   };
   const lines = (out) => out.stdout.trim().split("\n");
   const field = (out, name) => lines(out).find((line) => line.startsWith(`${name}=`))?.slice(name.length + 1);
-  const tokenIsOver = (token) => createBrokerClient({ url: `http://127.0.0.1:${server.address().port}`, key: () => "" }).asJob(token).grants().then(() => false, (err) => err.status === 401);
+  const brokerUrl = () => `http://127.0.0.1:${server.address().port}`;
+  // As the egress service's relay presents a token it was handed on the owner's socket (the one way the broker honours it).
+  const tokenIsOver = (token) => createBrokerClient({ url: brokerUrl(), key: () => EGRESS_KEY }).asRelayedJob(token, OWNER).grants().then(() => false, (err) => err.status === 401);
 
   test("a run that names a key leases it through vera-lease as a value and as a file, holds no other key, and loses the token and the lease when the call ends", async () => {
     const out = await run(
@@ -149,6 +151,9 @@ describe("a run's keys, in a real container", { skip: SKIP }, () => {
     assert.equal(field(out, "left"), "0", "the file is gone when its command ends");
     assert.equal(field(out, "on-disk"), "0", "and the value is in no file of the run");
     assert.equal(await tokenIsOver(field(out, "token")), true, "the call is over, and so is its token");
+    // The token is no credential on its own: not as the broker's bearer, not for the service that minted it.
+    const alone = await fetch(`${brokerUrl()}/v1/grants`, { method: "POST", headers: { authorization: `Bearer ${field(out, "token")}`, "content-type": "application/json" }, body: "{}" });
+    assert.equal(alone.status, 401);
     const leases = (await service.list({ secret: "deploy-token" })).leases;
     assert.equal(leases.length, 2, "one lease for the value and one for the file");
     assert.ok(leases.every((lease) => lease.state === "released" || lease.state === "revoked"), "no lease is alive");

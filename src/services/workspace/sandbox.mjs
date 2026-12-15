@@ -23,6 +23,11 @@ const WATCH_MS = 5000;
 const REMOVE_TRIES = 4;
 /** A job's token outlives the run's time limit by this much, so it is the run's end that ends it and not the clock. */
 const KEY_GRACE_SECONDS = 30;
+/** How many times ending a run's keys is tried before the answer says the token will end by its own clock, and how long the service waits for them when it stops. */
+const END_TRIES = 3;
+const STOP_KEYS_MS = 8000;
+/** The ids of the jobs this service mints (`ws-` and the 12 hex digits of its run): the broker lets its key end those and no others. */
+const JOB_PREFIX = "ws-";
 const nap = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const fail = (error) => ({ ok: false, error });
@@ -35,15 +40,15 @@ const fail = (error) => ({ ok: false, error });
  *   image: string | null,
  *   hostRoot: string,
  *   egress?: { root: string, control: { ensure: (who: { userId: string, email: string }) => Promise<{ ok: boolean, error?: string }> } } | null,
- *   leases?: Pick<ReturnType<typeof import("../../secrets/broker-client.mjs").createBrokerClient>, "mintJob" | "revokeJob" | "asJob"> | null,
+ *   leases?: Pick<ReturnType<typeof import("../../secrets/broker-client.mjs").createBrokerClient>, "mintJob" | "revokeJob" | "revokeJobs"> | null,
  *   jobs: { cpus: number, memoryMb: number, timeoutSeconds: number, outputMb: number, homeMb: number, concurrentPerPerson: number, totalMemoryMb: number },
  *   log?: (event: object) => void,
- *   watchMs?: number, removeRetryMs?: number, stuckRetryMs?: number,
+ *   watchMs?: number, removeRetryMs?: number, stuckRetryMs?: number, keysRetryMs?: number, stopKeysMs?: number,
  * }} options `hostRoot` is the workspace directory as the daemon sees it on the host (the service's own `WORKSPACE_DIR` is where this container mounts it). `egress.root` is the directory of the
  * egress sockets as the daemon sees it on the host, and `egress.control` is how the egress service is asked to have a person's socket ready; without `egress` a run has no way out at all. `leases` is how a
  * run's keys are asked of the secrets broker (the workspace service's own key, which mints and ends a job's token and nothing else); without it a call that names keys is refused.
  */
-export function createSandbox({ workspace, docker, tenantId, image, hostRoot, egress = null, leases = null, jobs, log = () => {}, watchMs = WATCH_MS, removeRetryMs = 500, stuckRetryMs = 30_000 }) {
+export function createSandbox({ workspace, docker, tenantId, image, hostRoot, egress = null, leases = null, jobs, log = () => {}, watchMs = WATCH_MS, removeRetryMs = 500, stuckRetryMs = 30_000, keysRetryMs = 200, stopKeysMs = STOP_KEYS_MS }) {
   const caps = capsOf(jobs);
   const prefix = SANDBOX_PREFIX(tenantId);
   /** Runs going now: by person (a count), by person and voice (one at a time: two would snapshot each other's changes) and the containers to remove on shutdown. */
@@ -97,10 +102,14 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
     stuckTimer.unref();
   }
 
+  /** The keys of the runs going now: what the service ends when it stops, and the job ids a sweep must leave alone. */
+  const liveKeys = new Set();
+
   /**
-   * The keys of one call: a token minted for this run alone, checked against what the person's sandbox may lease, with `end()` to give it all back. `{ error }` when a key is refused, and then nothing is
-   * left minted. A key that is not granted, one that does not exist and one that is another person's are the same refusal; one the egress proxy adds to requests is never given to a run, and the
-   * answer says where it goes instead.
+   * The keys of one call: a token minted for this run alone, with `end()` to give it all back. The broker's answer to the mint says which names the person's sandbox may lease (the token names those and no
+   * other), which are keys the egress proxy adds to requests and which are refused, so nothing is redeemed here to find out: this service holds no credential that opens a lease. `{ error }` when any
+   * name is not leasable, and then nothing is left minted. A key that is not granted, one that does not exist and one that is another person's are the same refusal; one the egress proxy adds to
+   * requests is never given to a run, and the answer says where it goes instead.
    */
   async function leaseKeys({ names, email, seconds, job }) {
     if (!leases) return { error: "this installation's sandbox has no secrets broker to lease keys from" };
@@ -110,26 +119,46 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
     } catch (error) {
       return { error: `no key was leased for this run: ${error.message}` };
     }
-    let ended = null;
-    /** Ends the token and every lease under it. Idempotent; resolves to a sentence when the broker could not be told (the token then ends by its own clock). */
-    const end = () =>
-      (ended ??= leases.revokeJob(job, { label: "workspace run ended" }).then(
-        () => null,
-        (error) => {
-          log({ level: "error", msg: "a run's keys could not be revoked", job, error: error.message });
-          return `the run's keys could not be revoked now (${error.message}): they end by themselves at ${minted.expiresAt}`;
-        },
-      ));
-    const keys = { token: minted.token, end };
-    try {
-      const granted = (await leases.asJob(minted.token).grants()).secrets;
-      for (const name of names) {
-        const found = granted.find((entry) => entry.name === name);
-        if (!found) return await refuseKeys(keys, `no key named "${name}" is granted to your sandbox`);
-        if (found.inject) return await refuseKeys(keys, `"${name}" is added by the egress proxy to your requests to ${found.inject.hosts.join(", ")}: it is never given to the code, so call the API without a key`);
-      }
-    } catch (error) {
-      return await refuseKeys(keys, `no key was leased for this run: ${error.message}`);
+    let done = false;
+    let ending = null;
+    /**
+     * Ends the token and every lease under it, trying `END_TRIES` times a short while apart. Resolves to null once the broker has it, or to a sentence when it could not be told (the token then ends by its
+     * own clock). A failure is not remembered: the next call asks again. Calls that overlap share one attempt.
+     */
+    const end = () => {
+      if (done) return Promise.resolve(null);
+      ending ??= (async () => {
+        let last = null;
+        for (let attempt = 1; attempt <= END_TRIES; attempt++) {
+          try {
+            await leases.revokeJob(job, { label: "workspace run ended" });
+            done = true;
+            liveKeys.delete(keys);
+            return null;
+          } catch (error) {
+            // A job the broker does not know has no token to end.
+            if (error.status === 404) {
+              done = true;
+              liveKeys.delete(keys);
+              return null;
+            }
+            last = error;
+            log({ level: "warn", msg: "a run's keys could not be revoked", job, attempt, error: error.message });
+            if (attempt < END_TRIES) await nap(keysRetryMs * attempt);
+          }
+        }
+        return `the run's keys could not be revoked now (${last.message}): they end by themselves at ${minted.expiresAt}`;
+      })().finally(() => {
+        ending = null;
+      });
+      return ending;
+    };
+    const keys = { job, token: minted.token, end };
+    liveKeys.add(keys);
+    for (const name of names) {
+      const injected = minted.injected?.find((entry) => entry.name === name);
+      if (injected) return await refuseKeys(keys, `"${name}" is added by the egress proxy to your requests to ${injected.hosts.join(", ")}: it is never given to the code, so call the API without a key`);
+      if (!minted.granted?.includes(name)) return await refuseKeys(keys, `no key named "${name}" is granted to your sandbox`);
     }
     return { keys };
   }
@@ -251,7 +280,7 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
         const seconds = timeoutSeconds ?? jobs.timeoutSeconds;
         const names = [...new Set(secrets ?? [])];
         if (names.length > 0) {
-          const leased = await leaseKeys({ names, email: caller.email, seconds, job: `job-${randomBytes(6).toString("hex")}` });
+          const leased = await leaseKeys({ names, email: caller.email, seconds, job: `${JOB_PREFIX}${randomBytes(6).toString("hex")}` });
           if (leased.error) return fail(leased.error);
           keys = leased.keys;
         }
@@ -323,11 +352,23 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
         }
       }
       for (const id of ids) if (!live.has(id)) await discard(id);
+      // What a service that died left running had keys: the tokens of its runs are ended too, bar those of runs this service has started since.
+      if (leases) {
+        try {
+          const ended = await leases.revokeJobs({ prefix: JOB_PREFIX, except: [...liveKeys].map((keys) => keys.job) }, { label: "workspace sweep" });
+          if (ended.revoked > 0) log({ level: "warn", msg: "the keys of runs the last service did not end were revoked", revoked: ended.revoked });
+        } catch (error) {
+          log({ level: "warn", msg: "the keys of earlier runs could not be revoked: they end by their own clocks", error: error.message });
+        }
+      }
     },
 
-    /** Removes the containers of the runs going now (the service is stopping). */
+    /** Removes the containers of the runs going now and ends their keys, waiting for the broker a few seconds at the most (the service is stopping, and a token a run left would live to its clock). */
     async stopAll() {
       await Promise.all([...live].map((id) => discard(id)));
+      let timer;
+      await Promise.race([Promise.allSettled([...liveKeys].map((keys) => keys.end())), new Promise((resolve) => (timer = setTimeout(resolve, stopKeysMs)))]);
+      clearTimeout(timer);
     },
   };
 }

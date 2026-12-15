@@ -24,10 +24,10 @@ export function createBrokerClient({ env = process.env, url = brokerUrlFor(env),
       return file ? readFileSync(file, "utf8").trim() : "";
     });
 
-  async function call(method, path, body, token) {
+  async function call(method, path, body, headers = {}) {
     let bearer;
     try {
-      bearer = token ?? keyOf();
+      bearer = keyOf();
     } catch {
       throw new BrokerError(503, "unavailable", "the broker's key cannot be read");
     }
@@ -35,7 +35,7 @@ export function createBrokerClient({ env = process.env, url = brokerUrlFor(env),
     try {
       answer = await fetchFn(`${url}${path}`, {
         method,
-        headers: { authorization: `Bearer ${bearer}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+        headers: { authorization: `Bearer ${bearer}`, ...headers, ...(body === undefined ? {} : { "content-type": "application/json" }) },
         body: body === undefined ? undefined : JSON.stringify(body),
         redirect: "error",
         signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -63,12 +63,20 @@ export function createBrokerClient({ env = process.env, url = brokerUrlFor(env),
     access: (filter = {}) => call("GET", `/v1/access${Object.keys(filter).length ? `?${new URLSearchParams(Object.entries(filter).map(([k, v]) => [k, String(v)]))}` : ""}`),
     mintJob: (job, by) => call("POST", "/v1/job-tokens", { ...job, ...(by ? { by } : {}) }),
     revokeJob: (job, by) => call("POST", `/v1/job-tokens/${encodeURIComponent(job)}/revoke`, by ? { by } : {}),
-    /** What a job does with its own token: it names no caller. */
-    asJob: (token) => ({
-      grants: () => call("POST", "/v1/grants", {}, token),
-      issue: ({ secret, ttlSec, reveal, scope } = {}) => call("POST", "/v1/leases", { secret, ...(ttlSec === undefined ? {} : { ttlSec }), ...(reveal ? { reveal: true } : {}), ...(scope === undefined ? {} : { scope }) }, token),
-      use: (id) => call("POST", `/v1/leases/${encodeURIComponent(id)}/value`, {}, token),
-      release: (id) => call("POST", `/v1/leases/${encodeURIComponent(id)}/release`, {}, token),
-    }),
+    /** Ends every live job token whose id starts with `prefix` but is not in `except`, and the leases they hold. */
+    revokeJobs: (filter, by) => call("POST", "/v1/job-tokens/revoke", { ...filter, ...(by ? { by } : {}) }),
+    /**
+     * What a job does with its token, as the sandbox egress service's relay presents it: with the service's own key (this client's), the token and the person who owns the socket it came in on.
+     * The token alone opens nothing at the broker, and a token of another person than `person` is refused. A job names no caller.
+     */
+    asRelayedJob: (token, person) => {
+      const headers = { "x-vera-job-token": token, "x-vera-person": person };
+      return {
+        grants: () => call("POST", "/v1/grants", {}, headers),
+        issue: ({ secret, ttlSec, reveal, scope } = {}) => call("POST", "/v1/leases", { secret, ...(ttlSec === undefined ? {} : { ttlSec }), ...(reveal ? { reveal: true } : {}), ...(scope === undefined ? {} : { scope }) }, headers),
+        use: (id) => call("POST", `/v1/leases/${encodeURIComponent(id)}/value`, {}, headers),
+        release: (id) => call("POST", `/v1/leases/${encodeURIComponent(id)}/release`, {}, headers),
+      };
+    },
   };
 }

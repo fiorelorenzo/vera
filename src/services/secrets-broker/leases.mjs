@@ -529,7 +529,10 @@ export function createBroker({ current, read, audit, ledger, now = Date.now }) {
 
     /**
      * A token for one sandbox job of `person`: it names the keys the job may ask for (`secrets`) and lives `ttlSec` (at most `MAX_JOB_TTL`). What the job may lease is still judged by the grants,
-     * for `surface: sandbox`; the token only narrows it. The token is returned once and kept as a hash.
+     * for `surface: sandbox`; the token only narrows it. The token is returned once and kept as a hash, and it names only the keys the person's sandbox is granted (`granted`): the rest of the
+     * names come back as `injected` (keys the egress proxy adds to requests, with their hosts, which are never leased to code) and `refused` (not granted, not the person's, not there, withheld),
+     * so the minter learns what it needs to refuse a run and never has to redeem the token to find out. A token is redeemable only through the sandbox's lease relay (`jobCaller`), never alone.
+     * A job id is minted once: an ended or expired record is not written over.
      */
     async mintJob({ person, job, secrets, ttlSec = TTL.job.default }, by = {}) {
       const who = normalizeEmail(person);
@@ -539,23 +542,48 @@ export function createBroker({ current, read, audit, ledger, now = Date.now }) {
         throw fail(400, "invalid", `secrets names 1 to ${MAX_JOB_SECRETS} keys`);
       }
       if (!Number.isInteger(ttlSec) || ttlSec < 1 || ttlSec > MAX_JOB_TTL) throw fail(400, "invalid", `ttlSec is 1 to ${MAX_JOB_TTL}`);
-      const have = ledger.job(job);
-      if (have && !have.endedAt && now() < have.expiresAt) throw fail(409, "conflict", "this job already has a token: revoke it first");
-      await load("job.mint", { email: who });
+      if (ledger.job(job)) throw fail(409, "conflict", "this job id was minted already: a job id is used once");
+      const { tenant, config } = await load("job.mint", { email: who });
+      const names = [...new Set(secrets)].sort();
+      const asked = { kind: "job", job, person: who, allowed: names };
+      const granted = [];
+      const injected = [];
+      const refused = [];
+      for (const name of names) {
+        const found = entryFor(tenant, config, asked, name);
+        if (found.error === undefined) granted.push(name);
+        else if (found.error.code === "egress_only") injected.push({ name, hosts: typedSecrets(tenant.secrets).get(name).inject.hosts.map(hostText) });
+        else refused.push(name);
+      }
       const token = `jt_${randomBytes(32).toString("hex")}`;
       const issuedAt = now();
-      const record_ = { job, person: who, secrets: [...new Set(secrets)].sort(), hash: sha256(token), issuedAt, expiresAt: issuedAt + ttlSec * 1000 };
-      record({ actor: { email: who }, action: "job.mint", target: job, outcome: "ok", detail: { job, names: record_.secrets, ttl: ttlSec, by: String(by.label ?? "service").slice(0, 64) } });
+      const record_ = { job, person: who, secrets: granted, hash: sha256(token), issuedAt, expiresAt: issuedAt + ttlSec * 1000 };
+      record({ actor: { email: who }, action: "job.mint", target: job, outcome: "ok", detail: { job, names: granted, ...(injected.length ? { injected: injected.map((i) => i.name) } : {}), ...(refused.length ? { refused } : {}), ttl: ttlSec, by: String(by.label ?? "service").slice(0, 64) } });
       ledger.putJob(record_);
-      return { token, job, expiresAt: iso(record_.expiresAt), secrets: record_.secrets };
+      return { token, job, expiresAt: iso(record_.expiresAt), secrets: granted, granted, injected, refused };
     },
 
-    /** The caller a job token stands for, or null when the token is unknown, ended or over. */
-    jobCaller(token) {
+    /**
+     * The caller a job token stands for, or null when the token is unknown, ended or over, or is the token of a person other than `person`. `person` is who owns the socket the token came in on,
+     * said by the sandbox egress service (`http.mjs`): a token is redeemed only there, and only by the person whose sandbox it was minted for.
+     */
+    jobCaller(token, person) {
       if (typeof token !== "string" || !/^jt_[0-9a-f]{64}$/.test(token)) return null;
       const job = ledger.jobByHash(sha256(token));
-      if (!job || job.endedAt || now() >= job.expiresAt) return null;
+      if (!job || job.endedAt || now() >= job.expiresAt || normalizeEmail(person) !== job.person) return null;
       return { kind: "job", job: job.job, person: job.person, allowed: job.secrets };
+    },
+
+    /** Ends every live job token whose id starts with `prefix` (but not those of `except`), and the leases they hold: what a workspace service that died leaves behind. Returns how many tokens it ended. */
+    async revokeJobs({ prefix, except = [] }, by = {}) {
+      if (typeof prefix !== "string" || prefix === "" || !Array.isArray(except)) throw fail(400, "invalid", "prefix is a job id prefix");
+      let count = 0;
+      for (const have of ledger.jobs()) {
+        if (!have.job.startsWith(prefix) || have.endedAt || except.includes(have.job)) continue;
+        await api.revokeJob(have.job, by);
+        count += 1;
+      }
+      return { revoked: count };
     },
 
     /** Ends a job's token and every lease it holds: the job finished, or an operator ended it. */

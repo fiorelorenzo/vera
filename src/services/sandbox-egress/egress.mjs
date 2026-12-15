@@ -145,7 +145,7 @@ export function createDenyLog(write, { now = Date.now, windowMs = DENY_WINDOW_MS
  * @param {{
  *   dir: string,
  *   logDir: string,
- *   broker?: Pick<ReturnType<typeof import("../../secrets/broker-client.mjs").createBrokerClient>, "grants" | "issue" | "use" | "asJob"> | null,
+ *   broker?: Pick<ReturnType<typeof import("../../secrets/broker-client.mjs").createBrokerClient>, "grants" | "issue" | "use" | "asRelayedJob"> | null,
  *   ownNames?: string[],
  *   resolve?: (host: string) => Promise<string[]>,
  *   isPublic?: (address: string) => boolean,
@@ -288,7 +288,7 @@ export function createSandboxEgress({ dir, logDir, broker = null, ownNames = [],
     });
     chmodSync(socket, modes.socket);
     // Beside it, the socket a job holding a token leases a key through (`lease-relay.mjs`): the same directory is what a run is given, so it is the same person's.
-    if (broker) person.lease = await serveLeaseRelay({ socket: join(folder, SANDBOX_LEASE_SOCKET), broker, mode: modes.socket });
+    if (broker) person.lease = await serveLeaseRelay({ socket: join(folder, SANDBOX_LEASE_SOCKET), broker, person: () => person.email, mode: modes.socket });
     log(`socket ready person=${id}`);
     return person;
   }

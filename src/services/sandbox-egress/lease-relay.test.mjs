@@ -18,6 +18,9 @@ import { serveLeaseRelay } from "./lease-relay.mjs";
 const VERA_LEASE = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "deploy", "lease", "vera-lease");
 const SERVICE_KEY = `broker-key-${"k".repeat(40)}`;
 const JOBS_KEY = `jobs-key-${"j".repeat(40)}`;
+const EGRESS_KEY = `egress-key-${"e".repeat(40)}`;
+/** A job id as the workspace service names them: `ws-` and 12 hex digits. */
+const JOB = (n) => `ws-${String(n).padStart(12, "0")}`;
 const INJECTED = `${VALUE}-injected`;
 
 /** The broker over HTTP, the relay on a socket, and a loopback port piped to it as the container's entry does: `{ run(token, args), mint(person, job, names), service }`. */
@@ -32,12 +35,14 @@ async function stack(t) {
     grants:
       - { person: ${OWNER}, surface: sandbox }
 `);
-  const server = createBrokerServer({ broker: f.broker, key: () => SERVICE_KEY, jobsKey: () => JOBS_KEY });
+  const server = createBrokerServer({ broker: f.broker, key: () => SERVICE_KEY, egressKey: () => EGRESS_KEY, jobsKey: () => JOBS_KEY });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const url = `http://127.0.0.1:${server.address().port}`;
   const dir = mkdtempSync(join(tmpdir(), "lr-"));
   const socket = join(dir, "lease.sock");
-  const relay = await serveLeaseRelay({ socket, broker: createBrokerClient({ url, key: () => "" }), mode: 0o600 });
+  // The socket of one person's directory, as the egress service makes it: it presents its own key and the person who owns the socket (`as`, which a test changes to stand for another socket).
+  const owner = { person: OWNER };
+  const relay = await serveLeaseRelay({ socket, broker: createBrokerClient({ url, key: () => EGRESS_KEY }), person: () => owner.person, mode: 0o600 });
   const pipe = createNetServer((client) => {
     const upstream = connect({ path: socket });
     client.on("error", () => upstream.destroy());
@@ -59,6 +64,7 @@ async function stack(t) {
   const jobs = createBrokerClient({ url, key: () => JOBS_KEY });
   return {
     f,
+    owner,
     dir,
     socket,
     channel,
@@ -92,11 +98,11 @@ async function stack(t) {
 
 test("a job leases a granted key through the socket with vera-lease, as a value, a file and a variable, and each lease is given back", async (t) => {
   const s = await stack(t);
-  const token = await s.mint(OWNER, "job-1", ["deploy-token", "sandbox-api"]);
+  const token = await s.mint(OWNER, JOB(1), ["deploy-token", "sandbox-api"]);
   const listed = await s.run(token, ["list"]);
   assert.equal(listed.code, 0);
   assert.match(listed.stdout, /^deploy-token\s+token/m);
-  assert.match(listed.stdout, /sandbox-api\s+token\s+added by the egress proxy to requests for api\.sandbox\.test; never given to the run/);
+  assert.doesNotMatch(listed.stdout, /sandbox-api/, "an injected key is not on the token at all: the mint said where the proxy adds it, and nothing else of it reaches the run");
   const value = await s.run(token, ["get", "deploy-token", "--show"]);
   assert.deepEqual([value.code, value.stdout.trim()], [0, DEPLOY]);
   const file = join(s.dir, "sdk", "key.txt");
@@ -108,7 +114,7 @@ test("a job leases a granted key through the socket with vera-lease, as a value,
   // Each use was its own lease, given back as soon as the value had been handed on; the audit names the key and the job, never the value.
   const leases = (await s.service.list({ secret: "deploy-token" })).leases;
   assert.deepEqual(leases.map((lease) => lease.state), ["released", "released", "released"]);
-  assert.deepEqual([...new Set(leases.map((lease) => `${lease.holder.kind}:${lease.holder.job}:${lease.holder.person}`))], [`job:job-1:${OWNER}`]);
+  assert.deepEqual([...new Set(leases.map((lease) => `${lease.holder.kind}:${lease.holder.job}:${lease.holder.person}`))], [`job:${JOB(1)}:${OWNER}`]);
   assert.equal(s.f.auditText().includes(DEPLOY), false);
   // The socket is the person's alone to open.
   assert.equal(statSync(s.socket).mode & 0o777, 0o600);
@@ -116,7 +122,7 @@ test("a job leases a granted key through the socket with vera-lease, as a value,
 
 test("a key the token does not name, one that is not granted, one the proxy adds to requests and one that asks first are not leased, and say why without a value", async (t) => {
   const s = await stack(t);
-  const token = await s.mint(OWNER, "job-2", ["deploy-token", "sandbox-api", "ask-key", "keeper-own", "run-only"]);
+  const token = await s.mint(OWNER, JOB(2), ["deploy-token", "sandbox-api", "ask-key", "keeper-own", "run-only"]);
   const refused = async (args) => {
     const out = await s.run(token, args);
     assert.equal(out.code, 1, args.join(" "));
@@ -129,7 +135,7 @@ test("a key the token does not name, one that is not granted, one the proxy adds
   assert.match(await refused(["get", "keeper-own", "--show"]), /no key named "keeper-own" is granted to this run/);
   assert.match(await refused(["get", "run-only", "--show"]), /no key named "run-only" is granted to this run/);
   assert.match(await refused(["get", "there-is-none", "--show"]), /no key named "there-is-none" is granted to this run/);
-  assert.match(await refused(["get", "sandbox-api", "--show"]), /"sandbox-api" is not leased to a run: .*api\.sandbox\.test/);
+  assert.match(await refused(["get", "sandbox-api", "--show"]), /no key named "sandbox-api" is granted to this run/);
   assert.match(await refused(["get", "ask-key", "--host", "prod.example.com", "--show"]), /"ask-key" asks the person first, and this run has no way to ask/);
   // A standing yes of the person, for that host, is what lends it: the run still asks for it the same way.
   await s.service.approve({ person: OWNER, secret: "ask-key", kind: "standing", scope: "host:prod.example.com" }, { label: "settings", email: OWNER });
@@ -141,35 +147,42 @@ test("a key the token does not name, one that is not granted, one the proxy adds
   assert.deepEqual((await s.service.list({ secret: "keeper-own" })).leases, []);
 });
 
-test("another person's token leases that person's keys only, and a token cannot reach a lease of another job of the same person", async (t) => {
+test("a token is good on its own person's socket only: another person's token, or the token of another person on this socket, is refused, and a lease id is no credential", async (t) => {
   const s = await stack(t);
-  const own = await s.mint(OWNER, "job-own", ["deploy-token", "team-ssh"]);
-  const member = await s.mint(MEMBER, "job-member", ["deploy-token", "team-ssh"]);
-  // The member names the owner's personal key: the token is the member's, the grants are the member's.
-  const stolen = await s.run(member, ["get", "deploy-token", "--show"]);
+  const own = await s.mint(OWNER, JOB(3), ["deploy-token", "team-ssh"]);
+  const member = await s.mint(MEMBER, JOB(4), ["deploy-token", "team-ssh"]);
+  // On the owner's socket the member's token is a token of somebody else's sandbox: refused, whatever it names.
+  const stolen = await s.run(member, ["get", "team-ssh", "--show"]);
   assert.equal(stolen.code, 1);
-  assert.match(stolen.stderr, /no key named "deploy-token" is granted to this run/);
-  assert.equal(stolen.stdout.includes(DEPLOY), false);
+  assert.match(stolen.stderr, /the run's key was refused/);
+  assert.equal(stolen.stdout.includes("FIXTURE KEY"), false);
+  assert.equal((await s.ask("GET", "/secrets", { token: member })).status, 401);
+  assert.deepEqual((await s.service.list({ secret: "team-ssh" })).leases, [], "nothing was leased");
+  // The owner's own works there, and holds a lease the member's token cannot read or end from the member's socket.
+  const held = await s.ask("POST", "/leases", { token: own, body: { secret: "deploy-token" } });
+  assert.equal(held.status, 201);
+  s.owner.person = MEMBER;
+  assert.equal((await s.ask("GET", "/secrets", { token: own })).status, 401, "the owner's token on the member's socket");
   const team = await s.run(member, ["get", "team-ssh", "--show"]);
   assert.equal(team.code, 0);
   assert.deepEqual((await s.service.list({ secret: "team-ssh" })).leases.map((lease) => lease.holder.person), [MEMBER]);
-  // The owner's lease, held by the owner's job, is not the member's to read or end: a lease id is not a credential.
-  const held = await s.ask("POST", "/leases", { token: own, body: { secret: "deploy-token" } });
-  assert.equal(held.status, 201);
+  const refusedNames = await s.run(member, ["get", "deploy-token", "--show"]);
+  assert.equal(refusedNames.code, 1, "the member's token does not name the owner's key even where the socket is the member's");
   for (const verb of ["value", "release"]) assert.equal((await s.ask("POST", `/leases/${held.body.lease.id}/${verb}`, { token: member, body: {} })).status, 404, verb);
+  s.owner.person = OWNER;
   // Nor another job of the owner's own.
-  const sibling = await s.mint(OWNER, "job-sibling", ["deploy-token"]);
+  const sibling = await s.mint(OWNER, JOB(5), ["deploy-token"]);
   assert.equal((await s.ask("POST", `/leases/${held.body.lease.id}/value`, { token: sibling, body: {} })).status, 404);
   assert.equal((await s.ask("POST", `/leases/${held.body.lease.id}/value`, { token: own, body: {} })).status, 200);
 });
 
 test("when the run ends its token is refused and so is every lease it made, and a token that never was gets the same answer", async (t) => {
   const s = await stack(t);
-  const token = await s.mint(OWNER, "job-end", ["deploy-token"]);
+  const token = await s.mint(OWNER, JOB(6), ["deploy-token"]);
   const kept = await s.ask("POST", "/leases", { token, body: { secret: "deploy-token", ttlSec: 600 } });
   assert.equal(kept.status, 201);
   assert.equal((await s.ask("POST", `/leases/${kept.body.lease.id}/value`, { token, body: {} })).body.value, DEPLOY);
-  assert.deepEqual(await s.jobs.revokeJob("job-end", { label: "workspace run ended" }), { revoked: 1 });
+  assert.deepEqual(await s.jobs.revokeJob(JOB(6), { label: "workspace run ended" }), { revoked: 1 });
   const after = await s.run(token, ["get", "deploy-token", "--show"]);
   assert.equal(after.code, 1);
   assert.match(after.stderr, /the run's key was refused/);
@@ -190,7 +203,7 @@ test("when the run ends its token is refused and so is every lease it made, and 
 
 test("the socket carries four routes and the job's own words, and nothing that reveals, lists, ends or approves", async (t) => {
   const s = await stack(t);
-  const token = await s.mint(OWNER, "job-door", ["deploy-token"]);
+  const token = await s.mint(OWNER, JOB(7), ["deploy-token"]);
   // No token, a body that is not JSON, one that is too large, a lease id that is not one, and a route that is not the job's.
   assert.equal((await s.ask("GET", "/secrets")).status, 401);
   assert.equal((await s.ask("GET", "/secrets", { token })).status, 200);
