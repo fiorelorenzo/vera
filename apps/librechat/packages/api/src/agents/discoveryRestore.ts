@@ -35,7 +35,10 @@ interface DiscoverableRegistries {
 }
 
 export interface DiscoveryRestore {
-  /** The tool-execute handler, restoring what a batch's `tool_search` found when an injected message would hide it. */
+  /**
+   * The tool-execute handler, restoring what a batch's `tool_search` found when an injected message would hide it. A run no agent of
+   * which can hold a deferred tool (none has one, and no subagent resolves later) gets the handler it passed, untouched.
+   */
   wrap: (handler: EventHandler) => EventHandler;
 }
 
@@ -68,6 +71,8 @@ export function createDiscoveryRestore(agentInputs: readonly AgentInputs[]): Dis
     executions: new Map(),
   };
   const visited = new WeakSet<AgentInputs>();
+  /** A lazily resolved subagent may hold deferred tools nobody can see yet. */
+  let hasLazyChildren = false;
 
   const addChild = (inputs: AgentInputs): void => {
     if (inputs.toolRegistry != null && inputs.agentId != null) {
@@ -89,6 +94,7 @@ export function createDiscoveryRestore(agentInputs: readonly AgentInputs[]): Dis
     if (resolve == null) {
       return;
     }
+    hasLazyChildren = true;
     config.resolveAgentInputs = async (context) => {
       const inputs = await resolve(context);
       if (inputs.toolRegistry != null) {
@@ -159,26 +165,35 @@ export function createDiscoveryRestore(agentInputs: readonly AgentInputs[]): Dis
     }
   };
 
+  const mayHoldDeferredTools = (): boolean =>
+    hasLazyChildren ||
+    [...registries.agents.values(), ...registries.children.values()].some((registry) =>
+      [...registry.values()].some((entry) => entry.defer_loading === true),
+    );
+
   return {
-    wrap: (handler) => ({
-      handle: (event, data, metadata, graph) => {
-        const batch = data as ToolExecuteBatchRequest;
-        if (!batch.toolCalls?.some((call) => call.name === Constants.TOOL_SEARCH)) {
-          return handler.handle(event, data, metadata, graph);
-        }
-        const request: ToolExecuteBatchRequest = {
-          ...batch,
-          resolve: (results) => {
-            try {
-              restore(batch, results);
-            } catch (error) {
-              logger.error('[discoveryRestore] Could not restore discovered tools:', error);
-            }
-            batch.resolve(results);
+    wrap: (handler) =>
+      !mayHoldDeferredTools()
+        ? handler
+        : {
+            handle: (event, data, metadata, graph) => {
+              const batch = data as ToolExecuteBatchRequest;
+              if (!batch.toolCalls?.some((call) => call.name === Constants.TOOL_SEARCH)) {
+                return handler.handle(event, data, metadata, graph);
+              }
+              const request: ToolExecuteBatchRequest = {
+                ...batch,
+                resolve: (results) => {
+                  try {
+                    restore(batch, results);
+                  } catch (error) {
+                    logger.error('[discoveryRestore] Could not restore discovered tools:', error);
+                  }
+                  batch.resolve(results);
+                },
+              };
+              return handler.handle(event, request as typeof data, metadata, graph);
+            },
           },
-        };
-        return handler.handle(event, request as typeof data, metadata, graph);
-      },
-    }),
   };
 }
