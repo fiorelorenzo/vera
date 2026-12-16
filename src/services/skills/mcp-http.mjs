@@ -20,7 +20,7 @@ function safeEqual(a, b) {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * @param {{serverName: string, tools: object[], call: (name: string, args: object, ctx: {conversationId: string|null, headers: Record<string, unknown>}) => Promise<{isError?: boolean, text: string}>}} handlers
+ * @param {{serverName: string, tools: object[], call: (name: string, args: object, ctx: {conversationId: string|null, headers: Record<string, unknown>}) => Promise<{isError?: boolean, text: string, image?: {data: string, mimeType: string}}>}} handlers
  */
 export function createRpcHandler({ serverName, tools, call }) {
   const sessions = new Set();
@@ -38,8 +38,9 @@ export function createRpcHandler({ serverName, tools, call }) {
       // shaped like its id is treated as absent rather than recorded as a target.
       const claimed = String(params?._meta?.["librechat/conversationId"] ?? "").trim();
       const conversationId = UUID.test(claimed) ? claimed : null;
-      const { isError, text } = await call(params?.name, params?.arguments ?? {}, { conversationId, headers });
-      return { body: rpcResult(id, { content: [{ type: "text", text }], isError: Boolean(isError) }) };
+      const { isError, text, image } = await call(params?.name, params?.arguments ?? {}, { conversationId, headers });
+      // `image` ({ data: base64, mimeType }) is an MCP image content item after the text, for a tool that shows the model a picture.
+      return { body: rpcResult(id, { content: [{ type: "text", text }, ...(image ? [{ type: "image", data: image.data, mimeType: image.mimeType }] : [])], isError: Boolean(isError) }) };
     }
     if (method === "ping") return { body: rpcResult(id, {}) };
     return { body: rpcError(id, -32601, `unknown method: ${method}`) };

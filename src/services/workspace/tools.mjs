@@ -7,6 +7,7 @@ const PATH = { type: "string", description: "A path inside your folder, relative
 const ALLOWED = {
   workspace_list: ["path"],
   workspace_read: ["path", "offset", "length", "encoding"],
+  workspace_view_image: ["path"],
   workspace_write: ["path", "content", "encoding"],
   workspace_edit: ["path", "find", "replace"],
   workspace_move: ["from", "to"],
@@ -30,6 +31,11 @@ export function createTools({ workspace, sandbox, authorize, authorizeFiles, imp
       name: "workspace_read",
       description: "Read a file. Text by default (up to 1 MiB per call; a binary file is refused); encoding base64 reads bytes (up to 8 MiB per call). offset and length read a part; truncated says there is more.",
       inputSchema: { type: "object", properties: { path: PATH, offset: { type: "integer", minimum: 0 }, length: { type: "integer", minimum: 1 }, encoding: { type: "string", enum: ["utf8", "base64"] } }, required: ["path"], additionalProperties: false },
+    },
+    {
+      name: "workspace_view_image",
+      description: "Look at an image in your folder (png, jpeg, webp or gif, up to 5 MiB): the picture comes back for you to see, so you can check what a run rendered. Anything else is refused; read text with workspace_read.",
+      inputSchema: { type: "object", properties: { path: PATH }, required: ["path"], additionalProperties: false },
     },
     {
       name: "workspace_write",
@@ -102,6 +108,10 @@ export function createTools({ workspace, sandbox, authorize, authorizeFiles, imp
     if (name === "workspace_run" && !sandbox) return { isError: true, text: "this workspace runs no code" };
     if (name === "workspace_import" && !caller.voice) return { isError: true, text: "a file is imported into a voice's folder: the Files page imports nothing" };
     if (name === "workspace_import" && !importLink) return { isError: true, text: "this workspace imports no links" };
+    if (name === "workspace_view_image") {
+      const r = await workspace.readImage(caller, args);
+      return r.ok ? { isError: false, text: JSON.stringify({ path: r.path, size: r.size, type: r.mimeType }), image: { data: r.buffer.toString("base64"), mimeType: r.mimeType } } : { isError: true, text: r.error };
+    }
     const { ok, error, ...rest } = await (name === "workspace_run" ? sandbox.run(caller, args) : name === "workspace_import" ? importLink(caller, args) : workspace[METHOD[name]](caller, args));
     return ok ? { isError: false, text: JSON.stringify(rest, null, 2) } : { isError: true, text: error };
   }
