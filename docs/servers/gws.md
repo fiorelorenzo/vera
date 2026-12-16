@@ -184,7 +184,7 @@ servers:
 ```
 
 then `veractl up`. The call is `create_drive_file { file_name, folder_id, base64_content: { "workspace_path": "invoices/2026-11/fattura.pdf" } }`: the head reads that file from the calling voice's folder, puts its bytes in `base64_content`, its SHA-256 in `base64_sha256`
-and its media type in `content_mime_type` (unless the model gave one), and the server checks the bytes against the checksum before it stores them. The Drive file's md5 equals the workspace file's. The call is a write and must ask: the schema refuses the declaration unless `create_drive_file` is in the account's `writeTools` or `approval.ask`, or the account's `gateUnclassified` covers it (the catalog's accounts set it and do not name the tool in `readTools`). The card names the file, its size and the start of its digest, and the send is refused if the file changed after the card.
+and its media type in `content_mime_type` (unless the model gave one), and the server checks the bytes against the checksum before it stores them. The Drive file's md5 equals the workspace file's. The call is a write, and the catalog's accounts ask first (`gateUnclassified`, with the tool not in `readTools`); the schema does not require it, so a tenant that lets this account write without a card loads, and the head reads the file at execution time either way. The card names the file, its size and the start of its digest, and the send is refused if the file changed after the card.
 `docs/servers/workspace.md`, "Handing a file to another tool", has the rules (25 MiB, one voice's folder, what is refused). The Settings catalog still recognises such an account as its own: this one declaration is the only `fileRefs` it accepts on a hosted Google account.
 
 ## Checking it

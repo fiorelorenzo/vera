@@ -1208,7 +1208,7 @@ const pagesOn = (t) => {
   t.servers.push(pagesServer());
 };
 
-test("features.pages defaults off, needs its credential and a loopback pages server with the page_list healthcheck and all four write tools, and no inbox user", () => {
+test("features.pages defaults off, needs its credential and a loopback pages server with the page_list healthcheck and no inbox user", () => {
   const off = exampleWith(() => {});
   try {
     assert.equal(loadTenant(off).features.pages, false);
@@ -1227,10 +1227,6 @@ test("features.pages defaults off, needs its credential and a loopback pages ser
     [(t) => { pagesOn(t); t.servers.find((s) => s.name === "pages").transport.url = "http://0.0.0.0:8325/mcp"; }, /127\.0\.0\.1/],
     [(t) => { pagesOn(t); t.servers.find((s) => s.name === "pages").transport.url = "https://127.0.0.1:8325/mcp"; }, /127\.0\.0\.1/],
     [(t) => { pagesOn(t); delete t.servers.find((s) => s.name === "pages").healthcheck; }, /healthcheck tool page_list/],
-    ...["page_create", "page_edit", "page_delete", "page_restore"].map((tool) => [
-      (t) => { pagesOn(t); const s = t.servers.find((x) => x.name === "pages"); s.writeTools = s.writeTools.filter((w) => w !== tool); },
-      new RegExp(`must list "${tool}" in writeTools`),
-    ]),
     [(t) => { pagesOn(t); t.features.pages = false; t.voices[0].servers.push("pages"); }, /feature "pages" is off/],
   ];
   for (const [mutate, pattern] of cases) {
@@ -1330,8 +1326,6 @@ test("a server's fileRefs default to empty, take the shape and companions, and a
     [withRefs([{ tool: "t", argument: "a", sha256: "h", mimeType: "h" }]), /three different arguments/],
     [withRefs([{ tool: "t", argument: "a" }, { tool: "t", argument: "a", sha256: "h" }]), /twice/],
     [withRefs([{ tool: "t", argument: "a", extra: true }]), /Unrecognized|extra/i],
-    [(t) => { withRefs([driveRef])(t); const s = t.servers.find((x) => x.fileRefs?.length); s.writeTools = []; }, /does not ask first/],
-    [(t) => { withRefs([driveRef])(t); const s = t.servers.find((x) => x.fileRefs?.length); s.writeTools = []; s.gateUnclassified = true; s.readTools = ["create_*"]; }, /does not ask first/],
     [(t) => { withRefs([driveRef])(t); t.features.workspace = false; t.servers = t.servers.filter((s) => s.name !== "workspace"); delete t.credentials.WORKSPACE_API_KEY; }, /declares fileRefs.*features\.workspace/],
   ];
   for (const [mutate, pattern] of cases) {
@@ -1618,8 +1612,6 @@ test("features.watch needs its credential, a loopback watch server with the watc
     [(t) => { watchOn(t); t.servers.find((s) => s.name === "watch").transport.url = "http://0.0.0.0:8324/mcp"; }, /127\.0\.0\.1/],
     [(t) => { watchOn(t); t.servers.find((s) => s.name === "watch").transport.url = "https://127.0.0.1:8324/mcp"; }, /127\.0\.0\.1/],
     [(t) => { watchOn(t); delete t.servers.find((s) => s.name === "watch").healthcheck; }, /healthcheck tool watch_list/],
-    [(t) => { watchOn(t); t.servers.find((s) => s.name === "watch").writeTools = ["delete"]; }, /must list "create" in writeTools/],
-    [(t) => { watchOn(t); t.servers.find((s) => s.name === "watch").writeTools = ["create"]; }, /must list "delete" in writeTools/],
     [(t) => { watchOn(t); delete t.inbox; }, /requires an inbox\.senders/],
     [(t) => { watchOn(t); t.features.watch = false; t.voices[0].servers.push("watch"); }, /feature "watch" is off/],
   ];
@@ -1962,4 +1954,28 @@ test("sandbox defaults to the release's image without Chrome, and takes an admin
   assert.deepEqual(load({ chrome: true, image: "registry.example/box@sha256:" + "a".repeat(64) }), { chrome: true, image: "registry.example/box@sha256:" + "a".repeat(64) });
   assert.throws(() => load({ image: "-v /:/host" }), /image reference/);
   assert.throws(() => load({ chrom: true }));
+});
+
+test("watch, pages and a fileRefs server load without writeTools or approval.ask: asking first is the tenant's choice", () => {
+  const driveRef = { tool: "create_drive_file", argument: "base64_content", sha256: "base64_sha256", mimeType: "content_mime_type" };
+  const dir = exampleWith((t) => {
+    workspaceOn(t);
+    watchOn(t);
+    pagesOn(t);
+    t.servers.find((s) => s.name === "watch").writeTools = [];
+    t.servers.find((s) => s.name === "pages").writeTools = [];
+    const drive = t.servers.find((s) => s.transport.kind === "streamable-http" && !["workspace", "watch", "pages"].includes(s.name));
+    drive.fileRefs = [driveRef];
+    drive.writeTools = [];
+    drive.approval = { ask: [], deny: [] };
+    drive.gateUnclassified = false;
+  });
+  try {
+    const tenant = loadTenant(dir);
+    assert.deepEqual(tenant.servers.find((s) => s.name === "watch").writeTools, []);
+    assert.deepEqual(tenant.servers.find((s) => s.name === "pages").writeTools, []);
+    assert.equal(tenant.servers.find((s) => s.fileRefs.length > 0).fileRefs[0].tool, "create_drive_file");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

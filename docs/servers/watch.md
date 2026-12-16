@@ -52,7 +52,7 @@ voices:
 
 The tenant file refuses to load when `features.watch` is on without the `WATCH_API_KEY` credential, without a `watch` server entry (`http://127.0.0.1:<port>/mcp`, header auth on that credential, `watch_list` healthcheck) or without any `inbox.senders` (the alert needs a sender to post as). A voice can mount `watch` only while the flag is on. `features.routineNotify` is the notifier of `docs/scheduling.md`.
 
-`writeTools` is `create` and `delete`: the head drops a leading `<server>_` from a tool name before it builds the key the approval card is matched against (`create_mcp_watch`), and `features.watch` refuses a `watch` entry whose `writeTools` lacks either one. Both tools make the box fetch, or stop fetching, URLs on a person's behalf, so both ask; the other four do not. The six tools cost about 1,570 budget tokens as deferred tools, none of them eager.
+`writeTools` is `create` and `delete`: the head drops a leading `<server>_` from a tool name before it builds the key the approval card is matched against (`create_mcp_watch`). Listing them is the tenant's choice and `features.watch` does not require it (a watch can be stopped and recreated, so neither is irreversible); when listed, both ask and the other four do not. The six tools cost about 1,570 budget tokens as deferred tools, none of them eager.
 
 Put the token in place first, because `veractl render` reads every credential file and the server only creates its own after it starts:
 
