@@ -13,7 +13,7 @@ import {
   readCallPatternProblem,
   readCallProblems,
   readCallRules,
-  withReadCallAllows,
+  withCallRuleAllows,
 } from './readCalls';
 
 const TOOL = 'CallWixSiteAPI_mcp_wix';
@@ -262,10 +262,10 @@ describe('readCalls: a tool that reads or writes by what the call says', () => {
       mode: 'default',
       allow: ['tool_search'],
     };
-    expect(withReadCallAllows(stripped)).toBe(stripped);
+    expect(withCallRuleAllows(stripped)).toBe(stripped);
     expect((await decide({ method: 'GET' }, TOOL, stripped)).decision).toBe('ask');
-    expect(withReadCallAllows(policy)?.allow).toEqual(['tool_search', TOOL]);
-    expect(withReadCallAllows({ ...policy, allow: [TOOL] })?.allow).toEqual([TOOL]);
+    expect(withCallRuleAllows(policy)?.allow).toEqual(['tool_search', TOOL]);
+    expect(withCallRuleAllows({ ...policy, allow: [TOOL] })?.allow).toEqual([TOOL]);
     expect((await decide({ method: 'GET' })).decision).not.toBe('ask');
   });
 });

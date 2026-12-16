@@ -410,6 +410,36 @@ describe('POST /connectors/<name>/mcp', () => {
     expect(mockCallTool).toHaveBeenCalledTimes(1);
   });
 
+  it('refuses, rather than asks, a call of an askCalls tool that matches one of its rules, and runs every other call', async () => {
+    mockState.policy = {
+      enabled: true,
+      mode: 'bypass',
+      askCalls: [
+        { tool: 'list_issues_mcp_linear-homebase', when: [{ argument: 'q', oneOf: ['delete'] }] },
+        {
+          tool: 'list_issues_mcp_linear-homebase',
+          when: [{ argument: 'q', pattern: '^[\\s\\S]*\\bremove\\b[\\s\\S]*$' }],
+        },
+      ],
+    };
+    /** The last two cannot be read at all: a rule cannot be evaluated on them, so they ask, and a machine is refused. */
+    for (const args of [{ q: 'delete' }, { q: 'please remove it' }, {}, undefined]) {
+      const refused = await rpc(
+        'linear-homebase',
+        call(50, 'tools/call', { name: 'list_issues', arguments: args }),
+      ).expect(200);
+      expect(refused.body.error).toMatchObject({ code: -32602 });
+      expect(refused.body.error.message).toContain('not to be taken back');
+    }
+    expect(mockCallTool).not.toHaveBeenCalled();
+    const free = await rpc(
+      'linear-homebase',
+      call(51, 'tools/call', { name: 'list_issues', arguments: { q: 'open' } }),
+    ).expect(200);
+    expect(free.body.result.content).toEqual([{ type: 'text', text: 'two issues' }]);
+    expect(mockCallTool).toHaveBeenCalledTimes(1);
+  });
+
   it('calls a tool as the person and answers the raw MCP result, never the text formatted for a model', async () => {
     const res = await rpc(
       'linear-homebase',

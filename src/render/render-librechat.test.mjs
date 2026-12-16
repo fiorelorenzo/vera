@@ -256,6 +256,7 @@ test("writeTools render the confirmation block for a one-server tenant", () => {
       timeout: 60000,
       identity: "acme-crm",
       approval: { ask: [], deny: [] },
+      askCalls: [],
       writeTools: ["update_contact", "create_note"],
     },
   ];
@@ -621,7 +622,7 @@ test("a tenant without spend renders no balance block (the homebase fixture is o
 test("an http server with `auth: none` renders requiresOAuth false, so an optional OAuth it advertises never asks anybody to sign in", () => {
   const tenant = fixtureTenant();
   tenant.servers = [
-    { name: "docs-public", transport: { kind: "streamable-http", url: "https://docs.example.com/mcp" }, auth: { kind: "none" }, chatMenu: false, timeout: 60000, identity: "public", approval: { ask: [], deny: [] }, writeTools: [] },
+    { name: "docs-public", transport: { kind: "streamable-http", url: "https://docs.example.com/mcp" }, auth: { kind: "none" }, chatMenu: false, timeout: 60000, identity: "public", approval: { ask: [], deny: [] }, writeTools: [], askCalls: [] },
   ];
   const entry = parseYaml(renderLibrechat(tenant)).mcpServers["docs-public"];
   assert.equal(entry.requiresOAuth, false);
@@ -640,6 +641,7 @@ test("an oauth-user server renders requiresOAuth with no static credential refer
       timeout: 60000,
       identity: "acme-workspace",
       approval: { ask: [], deny: [] },
+      askCalls: [],
       writeTools: [],
     },
   ];
@@ -665,6 +667,7 @@ test("an oauth-user server with a pinned scope renders only that scope", () => {
       timeout: 60000,
       identity: "acme-workspace",
       approval: { ask: [], deny: [] },
+      askCalls: [],
       writeTools: [],
     },
   ];

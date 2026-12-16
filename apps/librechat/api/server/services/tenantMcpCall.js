@@ -18,11 +18,13 @@ const { CacheKeys, Constants } = require('librechat-data-provider');
 const {
   createSafeUser,
   getUserMCPAuthMap,
+  askCallRules,
+  isAskCall,
   isHITLEnabled,
   isReadCall,
   mapToolApprovalPolicy,
   readCallRules,
-  withReadCallAllows,
+  withCallRuleAllows,
   normalizeServerName,
   prepareMCPAuthorizationMutation,
   MCPAuthenticationRejectedError,
@@ -58,12 +60,13 @@ const REASONS = Object.freeze({
 /**
  * What `endpoints.agents.toolApproval` does with a tool of this server, asked of the SDK's own policy hook with the name the
  * agent sees. Without an enabled policy nothing is known to run freely, so nothing does. A tool the policy lists in `readCalls` is free only
- * for a call whose `args` are one of its reads, so it asks when asked about without arguments.
+ * for a call whose `args` are one of its reads, so it asks when asked about without arguments; a tool it lists in `askCalls` is free
+ * unless `args` match one of its rules, and asks when asked about without arguments, which no rule can be evaluated on.
  * @returns {(tool: string, args?: unknown) => Promise<'allow' | 'ask' | 'deny'>}
  */
 function approvalOf(policy, server) {
   const config = isHITLEnabled(policy)
-    ? (mapToolApprovalPolicy(withReadCallAllows(policy)) ?? {})
+    ? (mapToolApprovalPolicy(withCallRuleAllows(policy)) ?? {})
     : null;
   if (config == null) {
     return async () => 'ask';
@@ -73,21 +76,33 @@ function approvalOf(policy, server) {
   return async (tool, args) => {
     const toolName = `${tool}${suffix}`;
     const { decision } = await hook({ toolName });
-    const rules = readCallRules(policy, toolName);
-    return decision === 'allow' && rules.length > 0 && !isReadCall(rules, args) ? 'ask' : decision;
+    if (decision !== 'allow') {
+      return decision;
+    }
+    const reads = readCallRules(policy, toolName);
+    const asks = askCallRules(policy, toolName);
+    return (reads.length > 0 && !isReadCall(reads, args)) ||
+      (asks.length > 0 && isAskCall(asks, args))
+      ? 'ask'
+      : decision;
   };
 }
 
 /**
- * Whether one call of this connector is a call of a tool the policy lists in `readCalls` that is not one of its reads. A caller
- * that cannot show an approval card (a connected machine's relay) refuses such a call: for it an `ask` would pass.
- * @returns {(tool: string, args?: unknown) => boolean}
+ * Why one call of this connector would ask for approval by its arguments, or null when it would not: `'notARead'` for a call of a tool the
+ * policy lists in `readCalls` that is not one of its reads, `'listedAsk'` for a call of a tool it lists in `askCalls` that matches one of
+ * its rules. A caller that cannot show an approval card (a connected machine's relay) refuses such a call: for it an `ask` would pass.
+ * @returns {(tool: string, args?: unknown) => 'notARead' | 'listedAsk' | null}
  */
-function notAReadCall(policy, server) {
+function askedByArguments(policy, server) {
   const suffix = `${Constants.mcp_delimiter}${normalizeServerName(server)}`;
   return (tool, args) => {
-    const rules = readCallRules(policy, `${tool}${suffix}`);
-    return rules.length > 0 && !isReadCall(rules, args);
+    const reads = readCallRules(policy, `${tool}${suffix}`);
+    if (reads.length > 0 && !isReadCall(reads, args)) {
+      return 'notARead';
+    }
+    const asks = askCallRules(policy, `${tool}${suffix}`);
+    return asks.length > 0 && isAskCall(asks, args) ? 'listedAsk' : null;
   };
 }
 
@@ -281,7 +296,7 @@ module.exports = {
   REASONS,
   CONNECT_TIMEOUT_MS,
   approvalOf,
-  notAReadCall,
+  askedByArguments,
   connect,
   invokeTool,
   isSignInError,

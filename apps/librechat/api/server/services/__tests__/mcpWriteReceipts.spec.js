@@ -1252,6 +1252,25 @@ describe('isGatedByApprovalPolicy', () => {
     expect(isGatedByApprovalPolicy(policy, [tool], undefined)).toBe(true);
   });
 
+  it('gates a call of an askCalls tool only when its arguments match one of the tool rules', () => {
+    const tool = 'CallWixSiteAPI_mcp_wix';
+    for (const mode of ['bypass', 'default']) {
+      const policy = {
+        enabled: true,
+        mode,
+        askCalls: [{ tool, when: [{ argument: 'method', oneOf: ['DELETE'] }] }],
+      };
+      expect(isGatedByApprovalPolicy(policy, [tool], { method: 'GET', url: 'https://x/y' })).toBe(
+        false,
+      );
+      expect(
+        isGatedByApprovalPolicy(policy, [tool], { method: 'DELETE', url: 'https://x/y' }),
+      ).toBe(true);
+      expect(isGatedByApprovalPolicy(policy, [tool], '{"method":"GET"}')).toBe(true);
+      expect(isGatedByApprovalPolicy(policy, [tool], undefined)).toBe(true);
+    }
+  });
+
   it('never gates a denied tool, and matches any spelling it is given', () => {
     const policy = { enabled: true, mode: 'bypass', ask, deny: ['send_gmail_message_mcp_gws-*'] };
     expect(isGatedByApprovalPolicy(policy, ['send_gmail_message_mcp_gws-personal'])).toBe(false);

@@ -1535,6 +1535,13 @@ export const toolApprovalPolicySchema = z
      * matches the call. See {@link toolApprovalReadCallSchema}.
      */
     readCalls: z.array(toolApprovalReadCallSchema).max(256).optional(),
+    /**
+     * The inverse of `readCalls`, for a tool that runs free except for some calls (a generic connector tool that takes an HTTP method and a
+     * URL, or code, and that is a delete only for some of them). Same rule shape and same matcher; each tool named here runs without a
+     * card unless a rule of its own matches the call, and a call that matches asks. A call whose arguments a rule cannot be evaluated on
+     * asks too.
+     */
+    askCalls: z.array(toolApprovalReadCallSchema).max(256).optional(),
   })
   .optional();
 

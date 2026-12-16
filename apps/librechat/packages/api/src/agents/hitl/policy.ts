@@ -15,7 +15,7 @@ import type {
 } from 'librechat-data-provider';
 import type { ToolPolicyConfig } from '@librechat/agents';
 import type { MCPToolAlias } from '~/tools/classification';
-import { hasReadCallRules, withReadCallAllows } from './readCalls';
+import { hasAskCallRules, hasReadCallRules, withCallRuleAllows } from './readCalls';
 
 /**
  * Layered sources that combine into the effective tool-approval policy for a turn.
@@ -65,7 +65,7 @@ export interface ToolApprovalPolicyLayers {
  * policy remains the run-wide administrative baseline, including its unmatched-tool
  * mode. An explicit endpoint `enabled: false` remains the administrator emergency
  * override. `agent`/`skills` are accepted but not yet merged. A tool the endpoint policy lists in
- * `readCalls` is allowed by name here, from the rules this head loaded (`withReadCallAllows`).
+ * `readCalls` or `askCalls` is allowed by name here, from the rules this head loaded (`withCallRuleAllows`).
  */
 export function resolveToolApprovalPolicy(
   layers: ToolApprovalPolicyLayers,
@@ -76,12 +76,12 @@ export function resolveToolApprovalPolicy(
     layers.endpoint?.enabled !== false
   ) {
     return {
-      ...withReadCallAllows(layers.endpoint),
+      ...withCallRuleAllows(layers.endpoint),
       enabled: true,
       mode: 'bypass',
     };
   }
-  return withReadCallAllows(layers.endpoint);
+  return withCallRuleAllows(layers.endpoint);
 }
 
 /**
@@ -136,6 +136,7 @@ export function isToolApprovalPauseCapable(
       if (
         hasProgrammaticHooks ||
         hasReadCallRules(enabledPolicy, name) ||
+        hasAskCallRules(enabledPolicy, name) ||
         matchesToolApprovalPatterns(enabledPolicy.ask, name)
       ) {
         return true;
@@ -152,7 +153,8 @@ export function isToolApprovalPauseCapable(
   if (
     hasProgrammaticHooks ||
     (policy?.ask?.length ?? 0) > 0 ||
-    (policy?.readCalls?.length ?? 0) > 0
+    (policy?.readCalls?.length ?? 0) > 0 ||
+    (policy?.askCalls?.length ?? 0) > 0
   ) {
     return true;
   }
@@ -353,7 +355,7 @@ export function healToolApprovalPolicy(
     return appended.length > 0 ? [...patterns, ...appended] : patterns;
   };
   /** A rule written for one spelling of a tool is copied to the other, or the tool would keep its allowance and lose the rule. */
-  const healReadCalls = (rules: TToolApprovalReadCall[]): TToolApprovalReadCall[] => {
+  const healCallRules = (rules: TToolApprovalReadCall[]): TToolApprovalReadCall[] => {
     if (!rules || rules.length === 0) {
       return rules;
     }
@@ -375,7 +377,8 @@ export function healToolApprovalPolicy(
     allow: healList(policy.allow, true),
     deny: healList(policy.deny),
     ask: healList(policy.ask),
-    ...(policy.readCalls ? { readCalls: healReadCalls(policy.readCalls) } : {}),
+    ...(policy.readCalls ? { readCalls: healCallRules(policy.readCalls) } : {}),
+    ...(policy.askCalls ? { askCalls: healCallRules(policy.askCalls) } : {}),
   };
 }
 

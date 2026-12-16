@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { logger } = require('@librechat/data-schemas');
-const { isReadCall, readCallRules } = require('@librechat/api');
+const { askCallRules, isAskCall, isReadCall, readCallRules } = require('@librechat/api');
 
 /**
  * A gated MCP write (a send, a post, an invite) that is repeated after its first run must not
@@ -160,9 +160,10 @@ const matches = (patterns, name) =>
  * (deny, ask, allow, then the mode's fallthrough, which asks unless bypass or dontAsk). A tool it
  * denies never reaches the call, so it is not receipted. Any of the spellings may match, since a
  * pattern can be written against the pre-strip or the current name of a tool. A tool the policy lists in `readCalls`
- * is paused by its arguments (`hitl/readCalls.ts`) whatever the lists say: its call is gated unless `args` are one of its reads.
+ * is paused by its arguments (`hitl/readCalls.ts`) whatever the lists say: its call is gated unless `args` are one of its reads. A tool
+ * it lists in `askCalls` is gated only for a call whose `args` match one of its rules.
  *
- * @param {{ enabled?: boolean, mode?: string, allow?: string[], deny?: string[], ask?: string[], readCalls?: { tool: string, when: object[] }[] } | undefined} policy
+ * @param {{ enabled?: boolean, mode?: string, allow?: string[], deny?: string[], ask?: string[], readCalls?: { tool: string, when: object[] }[], askCalls?: { tool: string, when: object[] }[] } | undefined} policy
  * @param {string[]} names
  * @param {unknown} [args] the arguments of the call
  */
@@ -180,6 +181,12 @@ function isGatedByApprovalPolicy(policy, names, args) {
   const ruled = candidates.map((n) => readCallRules(policy, n)).filter((rules) => rules.length > 0);
   if (ruled.length > 0) {
     return ruled.some((rules) => !isReadCall(rules, args));
+  }
+  const askRuled = candidates
+    .map((n) => askCallRules(policy, n))
+    .filter((rules) => rules.length > 0);
+  if (askRuled.length > 0) {
+    return askRuled.some((rules) => isAskCall(rules, args));
   }
   if (candidates.some((n) => matches(policy.allow, n))) {
     return false;
