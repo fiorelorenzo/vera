@@ -308,3 +308,10 @@ test("over a real socket: bearer required, session required, /status behind the 
     server.close();
   }
 });
+
+test("a tool result with an image goes out as an MCP image content item after its text", async () => {
+  const rpc = createRpcHandler({ serverName: "x", tools: [{ name: "t" }], call: async () => ({ text: "meta", image: { data: "AAAA", mimeType: "image/png" } }) });
+  await rpc({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+  const r = await rpc({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "t", arguments: {} } });
+  assert.deepEqual(r.body.result.content, [{ type: "text", text: "meta" }, { type: "image", data: "AAAA", mimeType: "image/png" }]);
+});

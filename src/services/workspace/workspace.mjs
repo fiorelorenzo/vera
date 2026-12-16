@@ -20,6 +20,7 @@ export const DEFAULTS = {
   quotaBytes: 5 * 1024 ** 3,
   maxTextBytes: 1024 * 1024,
   maxBinaryBytes: 8 * 1024 * 1024,
+  maxImageBytes: 5 * 1024 * 1024,
   // A file saved by the browser guard (`save`): the bytes come over HTTP from a browser mount, never through a tool result, so they are not held to the MCP caps.
   maxSaveBytes: 25 * 1024 * 1024,
   trashDays: 30,
@@ -55,10 +56,19 @@ async function usedBytes(dir) {
   return total;
 }
 
+const startsWith = (buffer, bytes, at = 0) => buffer.length >= at + bytes.length && bytes.every((b, i) => buffer[at + i] === b);
+/** The media type of an image by its magic bytes, or null. */
+function imageTypeOf(buffer) {
+  if (startsWith(buffer, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "image/png";
+  if (startsWith(buffer, [0xff, 0xd8, 0xff])) return "image/jpeg";
+  if (startsWith(buffer, [0x47, 0x49, 0x46, 0x38]) && (buffer[4] === 0x37 || buffer[4] === 0x39) && buffer[5] === 0x61) return "image/gif";
+  if (startsWith(buffer, [0x52, 0x49, 0x46, 0x46]) && startsWith(buffer, [0x57, 0x45, 0x42, 0x50], 8)) return "image/webp";
+  return null;
+}
 const looksBinary = (buffer) => buffer.includes(0);
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
-export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxTextBytes = DEFAULTS.maxTextBytes, maxBinaryBytes = DEFAULTS.maxBinaryBytes, maxSaveBytes = DEFAULTS.maxSaveBytes, trashDays = DEFAULTS.trashDays, now = Date.now }) {
+export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxTextBytes = DEFAULTS.maxTextBytes, maxBinaryBytes = DEFAULTS.maxBinaryBytes, maxImageBytes = DEFAULTS.maxImageBytes, maxSaveBytes = DEFAULTS.maxSaveBytes, trashDays = DEFAULTS.trashDays, now = Date.now }) {
   mkdirSync(dir, { recursive: true });
   const root = realpathSync(dir);
   // The voices (`<user id>/<voice>`) that have a sandbox run in progress: code in a container is writing their folder, and can swap a folder for a symlink between the service's check and its use of
@@ -274,6 +284,18 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       } finally {
         await handle.close();
       }
+    },
+
+    /**
+     * An image of the voice's folder for the model to see: png, jpeg, webp or gif by its first bytes (never the name), up to `maxImageBytes`.
+     * Read through `readFile`, so the path rules and the no-symlink open are the ones every file tool has.
+     */
+    async readImage(caller, { path } = {}) {
+      const r = await this.readFile(caller, { path, maxBytes: maxImageBytes });
+      if (!r.ok) return r.status === 413 ? fail(`that image is over ${maxImageBytes} bytes, too big to look at; make a smaller copy with workspace_run`) : r;
+      const mimeType = imageTypeOf(r.buffer);
+      if (!mimeType) return fail("that file is not a png, jpeg, webp or gif image; read text with workspace_read");
+      return { ...r, mimeType };
     },
 
     async write(caller, { path, content, encoding } = {}) {

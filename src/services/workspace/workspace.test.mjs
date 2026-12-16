@@ -223,3 +223,32 @@ test("workspace_run runs as the signed voice and person, with no argument to nam
   const bare = start(t);
   assert.match((await bare.call(ALICE_ELIA, "workspace_run", { runtime: "shell", code: "id" })).text, /runs no code/);
 });
+
+test("workspace_view_image returns a png and a jpeg as image content, and refuses what is not a folder image", async (t) => {
+  const s = start(t, { maxImageBytes: 64 });
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(20, 1)]);
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(20, 2)]);
+  await s.call(ALICE_ELIA, "workspace_write", { path: "slides/a.png", content: png.toString("base64"), encoding: "base64" });
+  await s.call(ALICE_ELIA, "workspace_write", { path: "b.dat", content: jpeg.toString("base64"), encoding: "base64" });
+  const a = await s.call(ALICE_ELIA, "workspace_view_image", { path: "slides/a.png" });
+  assert.equal(a.isError, false);
+  assert.deepEqual(a.image, { data: png.toString("base64"), mimeType: "image/png" });
+  const b = await s.call(ALICE_ELIA, "workspace_view_image", { path: "b.dat" });
+  assert.deepEqual(b.image, { data: jpeg.toString("base64"), mimeType: "image/jpeg" }, "the type is read from the bytes, not the name");
+
+  await s.call(ALICE_LUCIA, "workspace_write", { path: "secret.png", content: png.toString("base64"), encoding: "base64" });
+  const outside = join(s.data, "outside");
+  mkdirSync(outside);
+  writeFileSync(join(outside, "x.png"), png);
+  const folder = join(s.person("uA"), "files", "elia");
+  symlinkSync(join(outside, "x.png"), join(folder, "link.png"));
+  symlinkSync(outside, join(folder, "dir"));
+  await s.call(ALICE_ELIA, "workspace_write", { path: "n.txt", content: "just text" });
+  await s.call(ALICE_ELIA, "workspace_write", { path: "big.png", content: Buffer.concat([png, Buffer.alloc(100)]).toString("base64"), encoding: "base64" });
+  for (const [path, why] of [["../lucia/secret.png", /./], ["/etc/passwd", /./], ["link.png", /./], ["dir/x.png", /./], ["n.txt", /not a png, jpeg, webp or gif/], ["big.png", /over 64 bytes/], ["missing.png", /not found/], ["slides", /./]]) {
+    const r = await s.call(ALICE_ELIA, "workspace_view_image", { path });
+    assert.equal(r.isError, true, path);
+    assert.equal(r.image, undefined, path);
+    assert.match(r.text, why, path);
+  }
+});
