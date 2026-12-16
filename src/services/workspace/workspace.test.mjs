@@ -8,6 +8,7 @@ import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
 import { IDENTITY_KEY_FILE_ENV } from "../../secrets/identity-key.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { createWorkspace } from "./workspace.mjs";
+import sharp from "sharp";
 import { createTools } from "./tools.mjs";
 
 const KEY = "k".repeat(64);
@@ -225,9 +226,9 @@ test("workspace_run runs as the signed voice and person, with no argument to nam
 });
 
 test("workspace_view_image returns a png and a jpeg as image content, and refuses what is not a folder image", async (t) => {
-  const s = start(t, { maxImageBytes: 64 });
-  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(20, 1)]);
-  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(20, 2)]);
+  const png = await sharp({ create: { width: 4, height: 4, channels: 3, background: "#336699" } }).png().toBuffer();
+  const jpeg = await sharp({ create: { width: 4, height: 4, channels: 3, background: "#996633" } }).jpeg().toBuffer();
+  const s = start(t, { maxImageBytes: Math.max(png.length, jpeg.length) + 8 });
   await s.call(ALICE_ELIA, "workspace_write", { path: "slides/a.png", content: png.toString("base64"), encoding: "base64" });
   await s.call(ALICE_ELIA, "workspace_write", { path: "b.dat", content: jpeg.toString("base64"), encoding: "base64" });
   const a = await s.call(ALICE_ELIA, "workspace_view_image", { path: "slides/a.png" });
@@ -244,11 +245,46 @@ test("workspace_view_image returns a png and a jpeg as image content, and refuse
   symlinkSync(join(outside, "x.png"), join(folder, "link.png"));
   symlinkSync(outside, join(folder, "dir"));
   await s.call(ALICE_ELIA, "workspace_write", { path: "n.txt", content: "just text" });
-  await s.call(ALICE_ELIA, "workspace_write", { path: "big.png", content: Buffer.concat([png, Buffer.alloc(100)]).toString("base64"), encoding: "base64" });
-  for (const [path, why] of [["../lucia/secret.png", /./], ["/etc/passwd", /./], ["link.png", /./], ["dir/x.png", /./], ["n.txt", /not a png, jpeg, webp or gif/], ["big.png", /over 64 bytes/], ["missing.png", /not found/], ["slides", /./]]) {
+  await s.call(ALICE_ELIA, "workspace_write", { path: "fake.png", content: Buffer.concat([png.subarray(0, 8), Buffer.alloc(20, 1)]).toString("base64"), encoding: "base64" });
+  await s.call(ALICE_ELIA, "workspace_write", { path: "big.png", content: Buffer.concat([png, Buffer.alloc(jpeg.length + 100)]).toString("base64"), encoding: "base64" });
+  for (const [path, why] of [["../lucia/secret.png", /./], ["/etc/passwd", /./], ["link.png", /./], ["dir/x.png", /./], ["fake.png", /not a png, jpeg, webp or gif/], ["n.txt", /not a png, jpeg, webp or gif/], ["big.png", /over \d+ bytes/], ["missing.png", /not found/], ["slides", /./]]) {
     const r = await s.call(ALICE_ELIA, "workspace_view_image", { path });
     assert.equal(r.isError, true, path);
     assert.equal(r.image, undefined, path);
     assert.match(r.text, why, path);
   }
+});
+
+test("workspace_view_image shrinks a large picture to the longest-side cap and says what the file really was", async (t) => {
+  const s = start(t, { maxImageBytes: 32 * 1024 * 1024 });
+  // Noise does not compress, so the source is a real megabyte-scale photo stand-in.
+  const raw = Buffer.alloc(3200 * 2400 * 3);
+  for (let i = 0; i < raw.length; i++) raw[i] = (i * 2654435761) >>> 24;
+  const photo = await sharp(raw, { raw: { width: 3200, height: 2400, channels: 3 } }).jpeg({ quality: 95 }).toBuffer();
+  const alpha = await sharp({ create: { width: 2000, height: 1000, channels: 4, background: { r: 0, g: 0, b: 255, alpha: 0.5 } } }).png().toBuffer();
+  await s.call(ALICE_ELIA, "workspace_write", { path: "photo.jpg", content: photo.toString("base64"), encoding: "base64" });
+  await s.call(ALICE_ELIA, "workspace_write", { path: "cutout.png", content: alpha.toString("base64"), encoding: "base64" });
+
+  const r = await s.call(ALICE_ELIA, "workspace_view_image", { path: "photo.jpg" });
+  assert.equal(r.isError, false);
+  const out = Buffer.from(r.image.data, "base64");
+  const meta = await sharp(out).metadata();
+  assert.equal(Math.max(meta.width, meta.height), 1568);
+  assert.equal(meta.format, "jpeg");
+  assert.ok(out.length < photo.length / 2, `${out.length} against ${photo.length}`);
+  assert.equal(r.image.mimeType, "image/jpeg");
+  assert.deepEqual({ size: r.json.size, width: r.json.width, height: r.json.height }, { size: photo.length, width: 3200, height: 2400 });
+
+  const c = await s.call(ALICE_ELIA, "workspace_view_image", { path: "cutout.png" });
+  const cm = await sharp(Buffer.from(c.image.data, "base64")).metadata();
+  assert.deepEqual([c.image.mimeType, cm.format, cm.width, cm.height, cm.hasAlpha], ["image/png", "png", 1568, 784, true], "transparency is kept");
+});
+
+test("workspace_view_image leaves a picture within the cap untouched and never enlarges it", async (t) => {
+  const s = start(t);
+  const small = await sharp({ create: { width: 640, height: 480, channels: 3, background: "#ccaa00" } }).jpeg().toBuffer();
+  await s.call(ALICE_ELIA, "workspace_write", { path: "small.jpg", content: small.toString("base64"), encoding: "base64" });
+  const r = await s.call(ALICE_ELIA, "workspace_view_image", { path: "small.jpg" });
+  assert.equal(r.image.data, small.toString("base64"));
+  assert.deepEqual({ width: r.json.width, height: r.json.height, size: r.json.size, shown: r.json.shown }, { width: 640, height: 480, size: small.length, shown: undefined });
 });

@@ -1,6 +1,8 @@
 // The MCP tool surface over the workspace. Answers are JSON text. Who is calling (the person and the voice) comes only from the
 // signed identity header of the call (`authorize`, `serviceAccess`): no tool takes either as an argument, and a stray argument
 // is refused.
+import { fitForModel } from "./image.mjs";
+
 const echo = (value) => String(value).slice(0, 64);
 const PATH = { type: "string", description: "A path inside your folder, relative, no `..`" };
 
@@ -110,7 +112,13 @@ export function createTools({ workspace, sandbox, authorize, authorizeFiles, imp
     if (name === "workspace_import" && !importLink) return { isError: true, text: "this workspace imports no links" };
     if (name === "workspace_view_image") {
       const r = await workspace.readImage(caller, args);
-      return r.ok ? { isError: false, text: JSON.stringify({ path: r.path, size: r.size, type: r.mimeType }), image: { data: r.buffer.toString("base64"), mimeType: r.mimeType } } : { isError: true, text: r.error };
+      if (!r.ok) return { isError: true, text: r.error };
+      const seen = await fitForModel(r.buffer, r.mimeType);
+      if (!seen.ok) return { isError: true, text: "that file is not a png, jpeg, webp or gif image; read text with workspace_read" };
+      // `size`, `width` and `height` are the file's own; `shown` says what the picture below actually is when it was shrunk.
+      const shrunk = seen.buffer !== r.buffer;
+      const text = { path: r.path, size: r.size, type: r.mimeType, width: seen.width, height: seen.height, ...(shrunk ? { shown: { type: seen.mimeType, bytes: seen.buffer.length } } : {}) };
+      return { isError: false, text: JSON.stringify(text), image: { data: seen.buffer.toString("base64"), mimeType: seen.mimeType } };
     }
     const { ok, error, ...rest } = await (name === "workspace_run" ? sandbox.run(caller, args) : name === "workspace_import" ? importLink(caller, args) : workspace[METHOD[name]](caller, args));
     return ok ? { isError: false, text: JSON.stringify(rest, null, 2) } : { isError: true, text: error };
