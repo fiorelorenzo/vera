@@ -9,7 +9,7 @@
 // value). The result is validated by `TenantSchema` in the tests, so a schema change that this
 // file no longer satisfies fails there rather than at somebody's first install.
 import { stringify } from "yaml";
-import { ARTIFACTS_CREDENTIAL, ARTIFACTS_WRITE_TOOLS, FEATURE_KEYS, PAGES_WRITE_TOOLS, WORKSPACE_CREDENTIAL, WORKSPACE_WRITE_TOOLS } from "../tenant/tenant.mjs";
+import { ARTIFACTS_CREDENTIAL, ARTIFACTS_WRITE_TOOLS, FEATURE_KEYS, WORKSPACE_CREDENTIAL } from "../tenant/tenant.mjs";
 import { MEMORY_GATE_PORT } from "../services/memory-gate/gate-key.mjs";
 
 export const INGRESS_KINDS = ["acme", "internal", "tunnel", "none"];
@@ -152,9 +152,9 @@ export function buildTenant(answers) {
   if (features.dispatch) { need("DISPATCH_API_KEY"); mount(header("dispatch", PORTS.dispatch)); }
   // The handoff tools (`request_handoff`, `end_handoff`, `list_browser_profiles`): the escalation service's own server, reached with the head's key, so no credential is named.
   if (features.escalation) mount(header("escalation", PORTS.escalation, { auth: { kind: "none" } }));
-  if (features.watch) { need("WATCH_API_KEY"); mount(header("watch", PORTS.watch, { healthcheck: { tool: "watch_list", args: {} }, writeTools: ["create", "delete"] })); }
-  if (features.pages) { need("PAGES_API_KEY"); mount(header("pages", PORTS.pages, { auth: { kind: "header", header: "Authorization", ref: "PAGES_API_KEY", scheme: "Bearer" }, healthcheck: { tool: "page_list", args: {} }, writeTools: [...PAGES_WRITE_TOOLS] })); }
-  if (features.workspace) { need(WORKSPACE_CREDENTIAL); mount(header("workspace", PORTS.workspace, { timeout: 360000, auth: { kind: "header", header: "Authorization", ref: WORKSPACE_CREDENTIAL, scheme: "Bearer" }, healthcheck: { tool: "workspace_list", args: {} }, writeTools: [...WORKSPACE_WRITE_TOOLS] })); }
+  if (features.watch) { need("WATCH_API_KEY"); mount(header("watch", PORTS.watch, { healthcheck: { tool: "watch_list", args: {} } })); }
+  if (features.pages) { need("PAGES_API_KEY"); mount(header("pages", PORTS.pages, { auth: { kind: "header", header: "Authorization", ref: "PAGES_API_KEY", scheme: "Bearer" }, healthcheck: { tool: "page_list", args: {} } })); }
+  if (features.workspace) { need(WORKSPACE_CREDENTIAL); mount(header("workspace", PORTS.workspace, { timeout: 360000, auth: { kind: "header", header: "Authorization", ref: WORKSPACE_CREDENTIAL, scheme: "Bearer" }, healthcheck: { tool: "workspace_list", args: {} } })); }
   if (features.artifacts) { need(ARTIFACTS_CREDENTIAL); mount(header("artifacts", PORTS.artifacts, { auth: { kind: "header", header: "Authorization", ref: ARTIFACTS_CREDENTIAL, scheme: "Bearer" }, healthcheck: { tool: "list_artifacts", args: {} }, writeTools: [...ARTIFACTS_WRITE_TOOLS] })); }
   if (features.memory) {
     need("HINDSIGHT_API_KEY");

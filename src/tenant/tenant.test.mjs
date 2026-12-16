@@ -1256,7 +1256,7 @@ const workspaceOn = (t) => {
   t.servers.push(workspaceServer());
 };
 
-test("features.workspace defaults off, needs its credential and a loopback workspace server with the workspace_list healthcheck and workspace_delete asking", () => {
+test("features.workspace defaults off, needs its credential and a loopback workspace server with the workspace_list healthcheck, and loads with no tool asking", () => {
   const off = exampleWith(() => {});
   try {
     assert.equal(loadTenant(off).features.workspace, false);
@@ -1269,12 +1269,17 @@ test("features.workspace defaults off, needs its credential and a loopback works
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+  const free = exampleWith((t) => { workspaceOn(t); t.servers.find((s) => s.name === "workspace").writeTools = []; });
+  try {
+    assert.deepEqual(loadTenant(free).servers.find((s) => s.name === "workspace").writeTools, []);
+  } finally {
+    rmSync(free, { recursive: true, force: true });
+  }
   const cases = [
     [(t) => { workspaceOn(t); delete t.credentials.WORKSPACE_API_KEY; }, /WORKSPACE_API_KEY/],
     [(t) => { workspaceOn(t); t.servers = t.servers.filter((s) => s.name !== "workspace"); }, /requires a server named "workspace"/],
     [(t) => { workspaceOn(t); t.servers.find((s) => s.name === "workspace").transport.url = "http://0.0.0.0:8330/mcp"; }, /127\.0\.0\.1/],
     [(t) => { workspaceOn(t); delete t.servers.find((s) => s.name === "workspace").healthcheck; }, /healthcheck tool workspace_list/],
-    [(t) => { workspaceOn(t); t.servers.find((s) => s.name === "workspace").writeTools = []; }, /must list "delete" in writeTools/],
     [(t) => { workspaceOn(t); t.features.workspace = false; t.voices[0].servers.push("workspace"); }, /feature "workspace" is off/],
   ];
   for (const [mutate, pattern] of cases) {
