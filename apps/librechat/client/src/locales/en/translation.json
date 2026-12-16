@@ -1725,6 +1725,7 @@
   "com_ui_action_card_note_hide": "Hide the note",
   "com_ui_action_card_details_show": "Show the arguments",
   "com_ui_action_card_details_hide": "Hide the arguments",
+  "com_ui_argument_shown_below": "shown in full below",
   "com_ui_action_card_footer": "Written by {{0}}",
   "com_ui_action_card_pointer": "Vera is waiting for your answer",
   "com_ui_action_card_composing": "Preparing the question…",

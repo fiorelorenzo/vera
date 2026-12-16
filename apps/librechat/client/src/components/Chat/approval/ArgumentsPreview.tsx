@@ -1443,6 +1443,58 @@ function RawArguments({
   );
 }
 
+/** A string argument longer than this is drawn in full in a block of its own, not inside the JSON. */
+const LONG_ARGUMENT_CHARS = 200;
+
+/** The top-level string arguments too long to read inside the JSON block (a script, a query, a body). */
+export function longStringArguments(args: Record<string, unknown> | undefined): string[] {
+  if (args == null) return [];
+  return Object.keys(args).filter(
+    (key) => typeof args[key] === 'string' && (args[key] as string).length > LONG_ARGUMENT_CHARS,
+  );
+}
+
+/**
+ * Each long string argument whole, in a monospace block that scrolls inside a box of its own height,
+ * with its real line breaks. It only draws: the arguments that run are the ones of the interrupt.
+ */
+function LongArguments({
+  args,
+  keys,
+  localize,
+}: {
+  args: Record<string, unknown>;
+  keys: string[];
+  localize: Localize;
+}) {
+  return (
+    <div className="mt-2 space-y-2" data-testid="long-arguments">
+      {keys.map((key) => {
+        const { text, cut } = cutBody(args[key] as string);
+        return (
+          <div key={key}>
+            <p className="text-text-secondary mb-1 font-mono text-xs [overflow-wrap:anywhere]">
+              {visible(key)}
+            </p>
+            <pre
+              tabIndex={0}
+              data-testid={`long-argument-${key}`}
+              className="border-border-light bg-surface-tertiary text-text-primary focus-visible:ring-ring-primary max-h-72 overflow-auto rounded-lg border p-3 font-mono text-xs break-words whitespace-pre-wrap focus-visible:ring-2 focus-visible:outline-none"
+            >
+              {visibleText(text)}
+            </pre>
+            {cut && (
+              <p className="text-text-secondary mt-1 text-xs">
+                {localize('com_ui_message_body_cut', { 0: MAX_BODY_CHARS })}
+              </p>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function recipientCountLabel(count: number, localize: Localize): string {
   if (count === 0) return localize('com_ui_message_recipients_none');
   return localize('com_ui_message_recipient', { count });
@@ -1645,6 +1697,27 @@ export const ArgumentsPreview = memo(function ArgumentsPreview({
         : null,
     [effective, shown],
   );
+  const longArgs = useMemo(() => {
+    if (
+      effective.invalid ||
+      model !== null ||
+      shown.kind === 'email' ||
+      shown.kind === 'whatsapp'
+    ) {
+      return null;
+    }
+    const args = parseArguments(effective.arguments);
+    const keys = longStringArguments(args);
+    return args != null && keys.length > 0 ? { args, keys } : null;
+  }, [effective, model, shown.kind]);
+  /** The JSON block of a call with long texts names them as drawn below instead of repeating them. */
+  const jsonBody = useMemo(() => {
+    if (longArgs == null) return shown;
+    const placeholder = localize('com_ui_argument_shown_below');
+    const stripped = { ...longArgs.args };
+    for (const key of longArgs.keys) stripped[key] = placeholder;
+    return buildApprovalPreview({ ...request, arguments: stripped });
+  }, [longArgs, shown, request, localize]);
   if (effective.invalid) {
     return (
       <p className="text-text-secondary text-xs" data-testid="preview-hidden">
@@ -1672,12 +1745,15 @@ export const ArgumentsPreview = memo(function ArgumentsPreview({
             </p>
           )}
           <pre className="border-border-light bg-surface-tertiary text-text-primary max-h-52 overflow-auto rounded-lg border p-3 font-mono text-xs break-words whitespace-pre-wrap">
-            {shown.body || localize('com_ui_no_arguments')}
+            {jsonBody.body || localize('com_ui_no_arguments')}
           </pre>
-          {shown.truncated && (
+          {jsonBody.truncated && (
             <p className="text-text-secondary mt-1 text-xs">
               {localize('com_ui_preview_truncated')}
             </p>
+          )}
+          {longArgs != null && (
+            <LongArguments args={longArgs.args} keys={longArgs.keys} localize={localize} />
           )}
         </>
       )}
