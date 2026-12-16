@@ -160,8 +160,8 @@ test("a browser mount whose voice mounts the workspace gets --workspace-tools an
   assert.equal(Object.keys(off.env).some((name) => name.startsWith("BROWSER_WORKSPACE")), false);
 });
 
-// `workspace_run` asks for nothing by default (it acts on the calling voice's own folder, where the trash undoes it); a tenant that lists `run` in the server's writeTools gets the card.
-test("workspace_run is approval-free unless the tenant lists run in the workspace server's writeTools", () => {
+// No workspace tool asks by default (each acts on the calling voice's own folder, where the trash undoes it); a tenant that lists `delete` or `run` in the server's writeTools gets the card.
+test("workspace_delete and workspace_run are approval-free unless the tenant lists them in the workspace server's writeTools", () => {
   const gatedTools = (writeTools) => {
     const tenant = fixtureTenant();
     const watch = tenant.servers.find((s) => s.name === "watch");
@@ -170,8 +170,9 @@ test("workspace_run is approval-free unless the tenant lists run in the workspac
     const { ask } = parseYaml(renderLibrechat(tenant)).endpoints.agents.toolApproval;
     return createWorkspaceTools({ workspace: {} }).definitions.map((t) => t.name).filter((name) => ask.includes(agentToolKey("workspace", name)));
   };
+  assert.deepEqual(gatedTools([]), []);
   assert.deepEqual(gatedTools(["delete"]), ["workspace_delete"]);
-  assert.deepEqual(gatedTools(["delete", ...WORKSPACE_OPTIONAL_WRITE_TOOLS]), ["workspace_delete", "workspace_run"]);
+  assert.deepEqual(gatedTools(WORKSPACE_OPTIONAL_WRITE_TOOLS), ["workspace_delete", "workspace_run"]);
 });
 
 // Only close_artifact (it deletes) asks. The tool names are `*_artifact(s)`, none starting with `artifacts_`,

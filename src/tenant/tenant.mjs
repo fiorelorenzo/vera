@@ -1171,16 +1171,12 @@ export const featureOf = (server) => (server.memory ? "memory" : SERVER_FEATURE[
 // `FeaturesSchema` above is only forgotten in one place if it is never added here too.
 export const FEATURE_KEYS = Object.keys(FeaturesSchema.shape);
 
-/** The `pages` tools that change or remove a document: all four must ask for approval. */
-export const PAGES_WRITE_TOOLS = ["page_create", "page_edit", "page_delete", "page_restore"];
-
-/** The credential name of the workspace service's bearer, and the one tool that deletes (`workspace_delete`): a deleted file goes to the person's trash, but it is still the person's file, so it needs the approval card.
- * Named `delete`, like `watch`'s: the head strips the server name from a tool's own name before it builds the approval key (`delete_mcp_workspace`). */
+/** The credential name of the workspace service's bearer. */
 export const WORKSPACE_CREDENTIAL = "WORKSPACE_API_KEY";
-export const WORKSPACE_WRITE_TOOLS = ["delete"];
-/** A tool of the workspace that asks for nothing unless the tenant says so: `workspace_run` acts on the calling voice's own folder, where the trash undoes what it deletes. A tenant that wants a card names `run` in the server's `writeTools`
- * (or `approval.ask`), which renders the key `run_mcp_workspace`. */
-export const WORKSPACE_OPTIONAL_WRITE_TOOLS = ["run"];
+/** The tools of the workspace that change files and ask for nothing unless the tenant says so: `workspace_delete` and `workspace_run` act on the calling voice's own folder,
+ * where the trash undoes what they delete, and Vera asks only before what cannot be taken back (the owner's rule of 2026-12-16, docs/decisions.md). A tenant that wants a card
+ * names the tool in the server's `writeTools` (or `approval.ask`): the head strips the server name, so `delete` renders the key `delete_mcp_workspace`. */
+export const WORKSPACE_OPTIONAL_WRITE_TOOLS = ["delete", "run"];
 
 /** The credential name of the artifacts service's bearer, and the one tool that deletes an artifact (it needs the approval card). */
 export const ARTIFACTS_CREDENTIAL = "ARTIFACTS_API_KEY";
@@ -2534,12 +2530,6 @@ export const TenantSchema = z
         ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "workspace" must be streamable-http on http://127.0.0.1:<port>/mcp, the only address the service binds' });
       } else if (workspace.auth.kind !== "header" || workspace.auth.ref !== WORKSPACE_CREDENTIAL || workspace.healthcheck?.tool !== "workspace_list") {
         ctx.addIssue({ code: "custom", path: ["servers"], message: `server "workspace" must use header auth with ref ${WORKSPACE_CREDENTIAL} and healthcheck tool workspace_list, so doctor can prove it with a real call` });
-      } else {
-        for (const tool of WORKSPACE_WRITE_TOOLS) {
-          if (!workspace.writeTools.includes(tool)) {
-            ctx.addIssue({ code: "custom", path: ["servers"], message: `server "workspace" must list "${tool}" in writeTools: it removes the person's files, so it needs the approval card` });
-          }
-        }
       }
     }
     // The Settings service's bearer, the key the head sends it.
