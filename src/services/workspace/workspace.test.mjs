@@ -9,6 +9,7 @@ import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
 import { IDENTITY_KEY_FILE_ENV } from "../../secrets/identity-key.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { createWorkspace } from "./workspace.mjs";
+import { MAX_OUT_BYTES } from "./image.mjs";
 import sharp from "sharp";
 import { createTools } from "./tools.mjs";
 
@@ -270,9 +271,11 @@ test("workspace_view_image shrinks a large picture to the longest-side cap and s
   assert.equal(r.isError, false);
   const out = Buffer.from(r.image.data, "base64");
   const meta = await sharp(out).metadata();
-  assert.equal(Math.max(meta.width, meta.height), 1568);
+  // Within the side cap and the byte budget the agents SDK keeps, with the shape of the photo.
+  assert.ok(Math.max(meta.width, meta.height) <= 1568, `${meta.width}x${meta.height}`);
+  assert.equal(meta.width * 3, meta.height * 4);
   assert.equal(meta.format, "jpeg");
-  assert.ok(out.length < photo.length / 2, `${out.length} against ${photo.length}`);
+  assert.ok(out.length <= MAX_OUT_BYTES, `${out.length}`);
   assert.equal(r.image.mimeType, "image/jpeg");
   assert.deepEqual({ size: r.json.size, width: r.json.width, height: r.json.height }, { size: photo.length, width: 3200, height: 2400 });
 
@@ -281,7 +284,7 @@ test("workspace_view_image shrinks a large picture to the longest-side cap and s
   assert.deepEqual([c.image.mimeType, cm.format, cm.width, cm.height, cm.hasAlpha], ["image/png", "png", 1568, 784, true], "transparency is kept");
 });
 
-test("workspace_view_image takes a picture over 5 MiB at the default caps and never hands back more than 5 MiB, even within the side cap", async (t) => {
+test("workspace_view_image takes a picture over 5 MiB at the default caps and hands back no more than the byte budget, even within the side cap", async (t) => {
   const s = start(t);
   // Random pixels do not compress, so a 1500 px square png is about 6.8 MB: over the old 5 MiB input cap, and within 1568 px on both sides.
   const heavy = await sharp(randomBytes(1500 * 1500 * 3), { raw: { width: 1500, height: 1500, channels: 3 } }).png().toBuffer();
@@ -290,10 +293,24 @@ test("workspace_view_image takes a picture over 5 MiB at the default caps and ne
   const r = await s.call(ALICE_ELIA, "workspace_view_image", { path: "heavy.png" });
   assert.equal(r.isError, false, r.text);
   const out = Buffer.from(r.image.data, "base64");
-  assert.ok(out.length <= 5 * 1024 * 1024, `${out.length}`);
+  assert.ok(out.length <= MAX_OUT_BYTES, `${out.length}`);
   const meta = await sharp(out).metadata();
-  assert.deepEqual([r.image.mimeType, meta.format, meta.width, meta.height], ["image/jpeg", "jpeg", 1500, 1500], "re-encoded, never enlarged or cropped");
+  assert.deepEqual([r.image.mimeType, meta.format, meta.width === meta.height], ["image/jpeg", "jpeg", true], "re-encoded, never cropped");
+  assert.ok(meta.width <= 1500, "never enlarged");
   assert.deepEqual({ size: r.json.size, width: r.json.width, height: r.json.height }, { size: heavy.length, width: 1500, height: 1500 });
+});
+
+test("workspace_view_image keeps the transparency of a heavy cutout within the byte budget", async (t) => {
+  const s = start(t);
+  const noisy = await sharp(randomBytes(1200 * 800 * 4), { raw: { width: 1200, height: 800, channels: 4 } }).png().toBuffer();
+  await s.call(ALICE_ELIA, "workspace_write", { path: "noisy.png", content: noisy.toString("base64"), encoding: "base64" });
+  const r = await s.call(ALICE_ELIA, "workspace_view_image", { path: "noisy.png" });
+  assert.equal(r.isError, false, r.text);
+  const out = Buffer.from(r.image.data, "base64");
+  const meta = await sharp(out).metadata();
+  assert.ok(out.length <= MAX_OUT_BYTES, `${out.length}`);
+  assert.deepEqual([r.image.mimeType.split("/")[1], meta.hasAlpha], [meta.format, true]);
+  assert.ok(Math.abs(meta.width / meta.height - 1.5) < 0.02, `${meta.width}x${meta.height}`);
 });
 
 test("workspace_view_image leaves a picture within the cap untouched and never enlarges it", async (t) => {
