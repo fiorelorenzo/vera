@@ -1463,13 +1463,18 @@ export type TToolApprovalHookConfig = z.infer<typeof toolApprovalHookConfigSchem
 
 /**
  * One condition on an argument of a call: the argument must be a string that is one of `oneOf`, or that the
- * anchored regular expression `pattern` (`^...$`) matches whole. Exactly one of the two. A missing or
+ * anchored regular expression `pattern` (`^...$`) matches whole. `oneOf` ignores capitals and the spaces around the argument. Exactly one of the two. A missing or
  * non-string argument never satisfies it.
  */
 export const toolApprovalReadCallConditionSchema = z.object({
   argument: z.string().min(1).max(64),
   oneOf: z.array(z.string().max(512)).min(1).max(32).optional(),
   pattern: z.string().min(1).max(512).optional(),
+  /**
+   * With `pattern`: match the argument after it is percent-decoded once, with tabs and line breaks removed and the edges trimmed
+   * (what a URL parser reads). A value that does not decode is unreadable. For a URL argument; code and other text should not set it.
+   */
+  decode: z.boolean().optional(),
 });
 
 export type TToolApprovalReadCallCondition = z.infer<typeof toolApprovalReadCallConditionSchema>;

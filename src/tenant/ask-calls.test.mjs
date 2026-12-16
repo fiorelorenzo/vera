@@ -14,12 +14,12 @@ import { unclassifiedTools } from "../shared/tool-pattern.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-const REMOVE_URL = "^https://www\\.wixapis\\.com/[^?#]*/(remove|bulk/items/remove|delete|truncate)$";
-const CODE = "^[\\s\\S]*\\b([dD][eE][lL][eE][tT][eE]|[rR][eE][mM][oO][vV][eE]|[tT][rR][uU][nN][cC][aA][tT][eE]|bulk[rR]emove|bulk[dD]elete)\\b[\\s\\S]*$";
+const REMOVE_URL = "^[\\s\\S]*/([rR][eE][mM][oO][vV][eE]|[dD][eE][lL][eE][tT][eE]|[tT][rR][uU][nN][cC][aA][tT][eE])/?([?#][\\s\\S]*)?$";
+const CODE = "^[\\s\\S]*([dD][eE][lL][eE][tT][eE]|[rR][eE][mM][oO][vV][eE]|[tT][rR][uU][nN][cC][aA][tT][eE])[\\s\\S]*$";
 
 const wixAskCalls = () => [
   { tool: "CallWixSiteAPI", when: [{ argument: "method", oneOf: ["DELETE"] }] },
-  { tool: "CallWixSiteAPI", when: [{ argument: "method", oneOf: ["POST"] }, { argument: "url", pattern: REMOVE_URL }] },
+  { tool: "CallWixSiteAPI", when: [{ argument: "url", pattern: REMOVE_URL, decode: true }] },
   { tool: "ExecuteWixAPI", when: [{ argument: "code", pattern: CODE }] },
 ];
 
@@ -54,7 +54,7 @@ test("an open server renders its rules under the full tool name, with no ask ent
     ["CallWixSiteAPI_mcp_gws-personal", "CallWixSiteAPI_mcp_gws-personal", "ExecuteWixAPI_mcp_gws-personal"],
   );
   assert.deepEqual(rendered.askCalls[0].when, [{ argument: "method", oneOf: ["DELETE"] }]);
-  assert.equal(rendered.askCalls[1].when[1].pattern, REMOVE_URL);
+  assert.deepEqual(rendered.askCalls[1].when, [{ argument: "url", pattern: REMOVE_URL, decode: true }]);
   assert.equal(rendered.askCalls[2].when[0].pattern, CODE);
   assert.ok(!("readCalls" in rendered));
 });
@@ -122,4 +122,10 @@ test("a server lists at most 32 askCalls rules", () => {
   const rule = { tool: "CallWixSiteAPI", when: [{ argument: "method", oneOf: ["DELETE"] }] };
   assert.doesNotThrow(() => loadWith((wix) => { wix.askCalls = Array.from({ length: 32 }, () => rule); }));
   assert.throws(() => loadWith((wix) => { wix.askCalls = Array.from({ length: 33 }, () => rule); }));
+});
+
+test("decode applies to a pattern, for a url: a oneOf with decode is refused, and it renders to the head", () => {
+  assert.throws(() => loadWith((wix) => { wix.askCalls = [{ tool: "CallWixSiteAPI", when: [{ argument: "method", oneOf: ["DELETE"], decode: true }] }]; }), /decode without a pattern|decode/);
+  assert.throws(() => loadWith((wix) => { wix.askCalls = [{ tool: "CallWixSiteAPI", when: [{ argument: "url", pattern: REMOVE_URL, decode: "yes" }] }]; }));
+  assert.equal(toolApproval(loadWith()).askCalls[1].when[0].decode, true);
 });

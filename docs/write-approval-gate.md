@@ -121,7 +121,7 @@ servers:
             pattern: '^https://www\.wixapis\.com/(wix-data/v2/items|blog/v3/posts|site-media/v1/files)/(query|search)(\?[^#]*)?$'
 ```
 
-With that, a GET of anything and a POST to `/wix-data/v2/items/query`, `/blog/v3/posts/query` or `/site-media/v1/files/search` run with no card. An insert (a POST to `/wix-data/v2/items`), a PUT, a DELETE, a draft publish, a call on another host and a call whose arguments are missing, not a text or not an object all ask. A rule holds a list of conditions that must all hold; a condition names one argument and either `oneOf` (exact texts, capitals count) or `pattern` (a regular expression).
+With that, a GET of anything and a POST to `/wix-data/v2/items/query`, `/blog/v3/posts/query` or `/site-media/v1/files/search` run with no card. An insert (a POST to `/wix-data/v2/items`), a PUT, a DELETE, a draft publish, a call on another host and a call whose arguments are missing, not a text or not an object all ask. A rule holds a list of conditions that must all hold; a condition names one argument and either `oneOf` (texts, compared without regard to capitals or the spaces around the argument: a method is a method in any case, and `fetch` upper-cases it) or `pattern` (a regular expression).
 
 How it works, and why it fails closed:
 
@@ -149,16 +149,16 @@ servers:
           - { argument: method, oneOf: [DELETE] }
       - tool: CallWixSiteAPI
         when:
-          - { argument: method, oneOf: [POST] }
           - argument: url
-            pattern: '^https://www\.wixapis\.com/[^?#]*/(remove|bulk/items/remove|delete|truncate)$'
+            decode: true
+            pattern: '^[\s\S]*/([rR][eE][mM][oO][vV][eE]|[dD][eE][lL][eE][tT][eE]|[tT][rR][uU][nN][cC][aA][tT][eE])/?([?#][\s\S]*)?$'
       - tool: ExecuteWixAPI
         when:
           - argument: code
-            pattern: '^[\s\S]*\b([dD][eE][lL][eE][tT][eE]|[rR][eE][mM][oO][vV][eE]|[tT][rR][uU][nN][cC][aA][tT][eE]|bulk[rR]emove|bulk[dD]elete)\b[\s\S]*$'
+            pattern: '^[\s\S]*([dD][eE][lL][eE][tT][eE]|[rR][eE][mM][oO][vV][eE]|[tT][rR][uU][nN][cC][aA][tT][eE])[\s\S]*$'
 ```
 
-With that, a GET, an insert, an update and a query POST run with no card. A DELETE, a POST to a URL ending in `/remove`, `/bulk/items/remove`, `/delete` or `/truncate`, and code that names `DELETE`, `remove`, `delete` or `truncate` as a word (any capitals) ask. The code rule is the `/\b(DELETE|remove|delete|truncate)\b/i` rule written in the `readCalls` syntax: a pattern cannot carry the `i` flag, so each letter of the word is a two-letter class, and `[\s\S]*` stands for "anything, newlines included" on both sides.
+With that, a GET, an insert, an update and a query POST run with no card. Three things ask. A `DELETE`, in any case and with spaces around it (`oneOf` ignores both). A call, under any method, whose URL ends in a path segment `remove`, `delete` or `truncate` (`/bulk/items/remove` ends in `remove`), whatever its host, with or without a trailing slash, a query string or a fragment, in any capitals. And code that contains `delete`, `remove` or `truncate` anywhere, in any capitals, so `deleteContact(`, `removeItem(`, `bulk_remove(`, `bulkRemove` and `softDelete(` ask. The URL rule has no method condition because the method does not make a path a delete, and it is host-agnostic because the call's own host is not what makes it one. `decode: true` reads the URL the way a URL parser does before the pattern sees it: tabs and line breaks removed, the edges trimmed, percent-escapes decoded once (`items%2Fremove` and `rem%6Fve` are `items/remove` and `remove`); a URL that does not decode is unreadable, so it asks. The code rule is the `/(DELETE|remove|delete|truncate)/i` rule written in the `readCalls` syntax: a pattern cannot carry the `i` flag, so each letter of the word is a two-letter class, and `[\s\S]*` stands for "anything, newlines included". It has no word boundary on purpose, so a word that only contains the name (`deleted`, `removed`, in a string or a comment) asks as well: a card too many costs a click, a delete that ran costs more. Do not set `decode` on a code or plain-text argument: it would read `%` in text as an escape.
 
 How it works, and why it fails closed:
 
@@ -168,7 +168,7 @@ How it works, and why it fails closed:
 - **A pattern must be anchored and cannot backtrack without end**, exactly as for `readCalls`: `tenant.yaml` is refused otherwise, at most 32 rules a server, matched with RE2 in linear time.
 - **A connected machine is refused, not asked.** The relay of a paired machine refuses a call of an `askCalls` tool that matches a rule, as it refuses a call that is not one of a `readCalls` tool's reads (an error answer, the connector is never called), since the machine has no card to answer. A connector Check in the wizards runs such a tool only with arguments that match none of its rules.
 - **"Always allow" is never offered for such a tool**, and the write receipts treat a call that matches a rule as gated, so an approved delete is not sent twice.
-- **A head older than this change does not know the key.** It drops `askCalls` when it loads `librechat.yaml`, and an open server then runs every call free. Rebuild the head image before relying on the rules.
+- **Deploy rule: update the head before the tenant file carries `askCalls`.** A head older than this change does not know the key: it drops `askCalls` when it loads `librechat.yaml`, and an open server then runs every call free, a delete included. Build and roll the head image first, then add the rules and `veractl up`. No doctor check looks for this.
 - **A rule is as strong as its pattern, and a rule over code is a guard against a mistake.** A URL rule reads the arguments the call really sends. A rule over model-written code reads text the model chose: it catches a model that writes `wixData.remove(...)` without thinking, not a model trying to hide a delete (a string built from pieces, an encoded name, a call made through a variable). Use `askCalls` over code to catch slips; where a delete must be impossible without a person, keep the tool behind `gateUnclassified` and list its reads, or deny it.
 
 ## A retried approved write is not sent twice

@@ -17,9 +17,10 @@ import {
 
 const CALL = 'CallWixSiteAPI_mcp_wix';
 const EXECUTE = 'ExecuteWixAPI_mcp_wix';
-const API = 'https://www\\.wixapis\\.com';
+const URL_PATTERN =
+  '^[\\s\\S]*/([rR][eE][mM][oO][vV][eE]|[dD][eE][lL][eE][tT][eE]|[tT][rR][uU][nN][cC][aA][tT][eE])/?([?#][\\s\\S]*)?$';
 const CODE_PATTERN =
-  '^[\\s\\S]*\\b([dD][eE][lL][eE][tT][eE]|[rR][eE][mM][oO][vV][eE]|[tT][rR][uU][nN][cC][aA][tT][eE]|bulk[rR]emove|bulk[dD]elete)\\b[\\s\\S]*$';
+  '^[\\s\\S]*([dD][eE][lL][eE][tT][eE]|[rR][eE][mM][oO][vV][eE]|[tT][rR][uU][nN][cC][aA][tT][eE])[\\s\\S]*$';
 
 /** What `veractl render` writes for an open Wix connector (no `gateUnclassified`) with an `askCalls` list. */
 const policy: TToolApprovalPolicy = {
@@ -27,13 +28,7 @@ const policy: TToolApprovalPolicy = {
   mode: 'bypass',
   askCalls: [
     { tool: CALL, when: [{ argument: 'method', oneOf: ['DELETE'] }] },
-    {
-      tool: CALL,
-      when: [
-        { argument: 'method', oneOf: ['POST'] },
-        { argument: 'url', pattern: `^${API}/[^?#]*/(remove|bulk/items/remove|delete|truncate)$` },
-      ],
-    },
+    { tool: CALL, when: [{ argument: 'url', pattern: URL_PATTERN, decode: true }] },
     { tool: EXECUTE, when: [{ argument: 'code', pattern: CODE_PATTERN }] },
   ],
 };
@@ -82,6 +77,10 @@ describe('askCalls: a tool that runs free except for some calls', () => {
     ],
     ['a delete POST', { method: 'POST', url: 'https://www.wixapis.com/stores/v1/products/delete' }],
     [
+      'a remove under any method',
+      { method: 'PUT', url: 'https://www.wixapis.com/wix-data/v2/items/remove' },
+    ],
+    [
       'a truncate POST',
       { method: 'POST', url: 'https://www.wixapis.com/wix-data/v2/collections/c/truncate' },
     ],
@@ -92,11 +91,60 @@ describe('askCalls: a tool that runs free except for some calls', () => {
     expect(result.reason).toContain('cannot be taken back');
   });
 
-  test('a rule over code asks when the code names a delete, in any case and not as part of a longer word', async () => {
+  test.each([
+    ['a query string', 'https://www.wixapis.com/wix-data/v2/items/remove?x=1'],
+    ['a trailing slash', 'https://www.wixapis.com/wix-data/v2/items/remove/'],
+    ['a trailing slash and a query', 'https://www.wixapis.com/wix-data/v2/items/remove/?x=1&y=2'],
+    ['a fragment', 'https://www.wixapis.com/wix-data/v2/items/remove#top'],
+    ['capitals in the path', 'https://www.wixapis.com/wix-data/v2/items/REMOVE'],
+    ['an upper-case host', 'HTTPS://WWW.WIXAPIS.COM/wix-data/v2/items/remove'],
+    ['another host', 'https://example.org/anything/truncate'],
+    ['a relative path', '/wix-data/v2/collections/c/delete'],
+    ['an encoded slash', 'https://www.wixapis.com/wix-data/v2/items%2Fremove'],
+    ['an encoded letter', 'https://www.wixapis.com/wix-data/v2/items/rem%6Fve'],
+    ['spaces around it', ' https://www.wixapis.com/wix-data/v2/items/remove '],
+    ['a tab inside it', 'https://www.wixapis.com/wix-data/v2/items/rem\tove'],
+    ['an encoded query slash', 'https://www.wixapis.com/wix-data/v2/items%2Fdelete%2F%3Fx%3D1'],
+  ])('a remove path with %s asks, whatever the method', async (_name, url) => {
+    for (const method of ['POST', 'post', 'GET']) {
+      expect((await decide({ method, url })).decision).toBe('ask');
+    }
+  });
+
+  test('a url that does not decode is unreadable, so the call asks', async () => {
+    const url = 'https://www.wixapis.com/wix-data/v2/items/%E0%A4%A';
+    expect((await decide({ method: 'GET', url })).decision).toBe('ask');
+    expect(
+      (await decide({ method: 'GET', url: 'https://www.wixapis.com/x/100%25' })).decision,
+    ).not.toBe('ask');
+  });
+
+  test('a DELETE is a DELETE in any case and with spaces around it', async () => {
+    for (const method of ['delete', ' Delete ', 'DELETE\n']) {
+      expect(
+        (await decide({ method, url: 'https://www.wixapis.com/wix-data/v2/items/abc' })).decision,
+      ).toBe('ask');
+    }
+    expect(
+      (await decide({ method: 'deletes', url: 'https://www.wixapis.com/wix-data/v2/items/abc' }))
+        .decision,
+    ).not.toBe('ask');
+  });
+
+  test('a rule over code asks when the code names a delete, in any case, as the start of a longer name too', async () => {
     expect((await decide({ code: 'await items.query().find()' }, EXECUTE)).decision).not.toBe(
       'ask',
     );
-    expect((await decide({ code: 'const deleted = true;' }, EXECUTE)).decision).not.toBe('ask');
+    for (const code of [
+      'await wixData.deleteContact(id)',
+      'removeItem(id)',
+      'bulk_remove(ids)',
+      'BULK_REMOVE(ids)',
+      'const ok = softDelete(id)',
+      'await contacts.REMOVEALL()',
+    ]) {
+      expect((await decide({ code }, EXECUTE)).decision).toBe('ask');
+    }
     for (const code of [
       'await wixData.remove("Items", id)',
       'await wixData.REMOVE("Items", id)',
@@ -120,8 +168,13 @@ describe('askCalls: a tool that runs free except for some calls', () => {
     expect((await decide(args)).decision).toBe('ask');
   });
 
-  test('a call that a rule shows is not a match runs even when another argument is unreadable', async () => {
-    expect((await decide({ method: 'GET', url: 42 })).decision).not.toBe('ask');
+  test('a call that a rule shows is not a match runs, but one with no readable url asks under any method', async () => {
+    expect(
+      (await decide({ method: 'GET', url: 'https://www.wixapis.com/wix-data/v2/items/abc' }))
+        .decision,
+    ).not.toBe('ask');
+    expect((await decide({ method: 'GET', url: 42 })).decision).toBe('ask');
+    expect((await decide({ method: 'GET' })).decision).toBe('ask');
   });
 
   test('code longer than a rule reads asks, since a delete could sit past the cap', async () => {
@@ -168,7 +221,9 @@ describe('askCalls: a tool that runs free except for some calls', () => {
     ])!;
     expect(askCallRules(healed, alias)).toHaveLength(2);
     expect((await decide({ method: 'DELETE' }, alias, healed)).decision).toBe('ask');
-    expect((await decide({ method: 'GET' }, alias, healed)).decision).not.toBe('ask');
+    expect(
+      (await decide({ method: 'GET', url: 'https://www.wixapis.com/x' }, alias, healed)).decision,
+    ).not.toBe('ask');
   });
 
   test('a check that throws asks, instead of running the call', async () => {

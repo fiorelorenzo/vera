@@ -692,15 +692,20 @@ function anchoredPatternProblem(pattern) {
   return null;
 }
 
-// One condition on an argument of a call: that argument is a string that is one of `oneOf` (exact, case-sensitive), or that `pattern` matches whole.
+// One condition on an argument of a call: that argument is a string that is one of `oneOf` (capitals and the spaces around it ignored: a method is a method in any case), or that `pattern` matches whole.
+// `decode: true` (with `pattern`, for a URL argument) matches the value as a URL parser reads it: tabs and line breaks removed, edges trimmed, percent-escapes decoded once; a value that does not decode is unreadable.
 const ReadCallConditionSchema = z
   .object({
     argument: nonEmpty().refine((name) => ARGUMENT_NAME.test(name), "an argument name is a plain identifier"),
     oneOf: z.array(z.string().max(MAX_READ_CALL_TEXT)).min(1).max(32).optional(),
     pattern: z.string().min(1).max(MAX_READ_CALL_TEXT).optional(),
+    decode: z.boolean().optional(),
   })
   .strict()
   .superRefine((condition, ctx) => {
+    if (condition.decode !== undefined && condition.pattern === undefined) {
+      ctx.addIssue({ code: "custom", path: ["decode"], message: `the condition on "${condition.argument}" sets decode without a pattern: decode applies to a pattern` });
+    }
     if ((condition.oneOf === undefined) === (condition.pattern === undefined)) {
       ctx.addIssue({ code: "custom", message: `the condition on "${condition.argument}" sets exactly one of oneOf and pattern` });
     }

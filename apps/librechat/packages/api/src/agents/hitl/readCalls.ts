@@ -101,6 +101,18 @@ function anchoredMatcher(pattern: string): RE2JS | null {
 }
 
 /**
+ * What a URL parser reads of an argument: tabs and line breaks removed, the edges trimmed, and percent-escapes decoded once (`%2F` is
+ * `/`, `%252F` is `%2F`). `null` when it does not decode, which the caller counts as unreadable.
+ */
+function decodedUrl(value: string): string | null {
+  try {
+    return decodeURIComponent(value.replace(/[\t\n\r]/g, '').trim());
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Whether one condition holds on the call's arguments. `unreadable` is the answer when the condition cannot be evaluated (the
  * argument is missing, is not a text or is longer than a rule reads, the pattern is one this check does not honour, or the condition
  * sets neither or both of `oneOf` and `pattern`): `false` for a rule that lists reads, since a call that cannot be shown to be a read
@@ -118,12 +130,18 @@ function conditionHolds(
   if (typeof value !== 'string' || value.length > MAX_VALUE_LENGTH) {
     return unreadable;
   }
-  if (condition.oneOf != null && condition.pattern == null) {
-    return condition.oneOf.includes(value);
+  if (condition.oneOf != null && condition.pattern == null && condition.decode !== true) {
+    // A method is a method in any case and with spaces around it: `fetch` upper-cases it, so `get` is a GET.
+    const folded = value.trim().toLowerCase();
+    return condition.oneOf.some((text) => text.trim().toLowerCase() === folded);
   }
   if (condition.pattern != null && condition.oneOf == null) {
     const matcher = anchoredMatcher(condition.pattern);
-    return matcher == null ? unreadable : matcher.matcher(value).matches();
+    if (matcher == null) {
+      return unreadable;
+    }
+    const text = condition.decode === true ? decodedUrl(value) : value;
+    return text == null ? unreadable : matcher.matcher(text).matches();
   }
   return unreadable;
 }
