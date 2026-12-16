@@ -447,3 +447,59 @@ describe('app composer review panel', () => {
     });
   });
 });
+
+describe('a call with a long string argument', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  test('shows the whole text without edit mode, and Approve sends no changed arguments', async () => {
+    const code = Array.from({ length: 280 }, (_, i) => `await wix.items.insert("c${i}", {});`)
+      .join('\n')
+      .slice(0, 7000);
+    const pending: Agents.PendingAction = {
+      actionId: 'action-1',
+      streamId: 'stream-1',
+      conversationId: 'conversation-1',
+      createdAt: 1000,
+      payload: {
+        type: 'tool_approval',
+        action_requests: [
+          { name: 'ExecuteWixAPI_mcp_wix', tool_call_id: 'call-1', arguments: { code } },
+        ],
+        review_configs: [
+          {
+            action_name: 'ExecuteWixAPI_mcp_wix',
+            tool_call_id: 'call-1',
+            allowed_decisions: ['approve', 'reject', 'edit'],
+          },
+        ],
+      },
+    };
+    const jotaiStore = createStore();
+    jotaiStore.set(pendingApprovalActionFamily('conversation-1'), pending);
+    jotaiStore.set(activeGenerationCreatedAtByConvoId('conversation-1'), 1000);
+    render(
+      <RecoilRoot>
+        <JotaiProvider store={jotaiStore}>
+          <ChatSettingsContext.Provider value={{ ...defaultChatSettings, getEphemeralAgent }}>
+            <ChatContext.Provider value={chatContextValue}>
+              <ApprovalProvider pendingAction={pending}>
+                <PendingToolApprovalPanel conversationId="conversation-1" />
+              </ApprovalProvider>
+            </ChatContext.Provider>
+          </ChatSettingsContext.Provider>
+        </JotaiProvider>
+      </RecoilRoot>,
+    );
+
+    expect((await screen.findByTestId('long-argument-code')).textContent).toBe(code);
+    expect(screen.queryByTestId('preview-edited')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(mockApprovalMutate).toHaveBeenCalledTimes(1);
+    const [body] = mockApprovalMutate.mock.calls[0] as [
+      { decisions: Array<Record<string, unknown>> },
+    ];
+    expect(body.decisions).toEqual([{ tool_call_id: 'call-1', decision: 'approve' }]);
+  });
+});

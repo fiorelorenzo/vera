@@ -954,3 +954,29 @@ describe('a workspace file handed to a tool', () => {
     expect(screen.queryByTestId('workspace-files')).not.toBeInTheDocument();
   });
 });
+
+describe('long string arguments', () => {
+  const WIX = 'ExecuteWixAPI_mcp_wix';
+  const code = Array.from(
+    { length: 280 },
+    (_, i) => `await wix.items.insert("c${i}", { n: ${i} });`,
+  )
+    .join('\n')
+    .slice(0, 7000);
+  const args = { siteId: 's1', code };
+
+  test('draws a 7,000 character code argument whole, without entering edit mode', () => {
+    renderArguments(WIX, args);
+
+    expect(screen.getByTestId('long-argument-code').textContent).toBe(code);
+    expect(screen.queryByTestId('preview-edited')).toBeNull();
+    expect(screen.getByText('siteId', { exact: false })).toBeInTheDocument();
+    expect(document.querySelector('pre')?.textContent).not.toContain('wix.items.insert');
+  });
+
+  test('keeps short arguments in the JSON block and draws no long block for them', () => {
+    renderArguments(WIX, { siteId: 's1', code: 'return 1;' });
+    expect(screen.queryByTestId('long-arguments')).toBeNull();
+    expect(document.querySelector('pre')?.textContent).toContain('return 1;');
+  });
+});

@@ -5965,6 +5965,7 @@
   "com_ui_action_card_note_hide": "Nascondi la nota",
   "com_ui_action_card_details_show": "Mostra gli argomenti",
   "com_ui_action_card_details_hide": "Nascondi gli argomenti",
+  "com_ui_argument_shown_below": "mostrato per intero sotto",
   "com_ui_action_card_footer": "Scritta da {{0}}",
   "com_ui_action_card_pointer": "Vera aspetta la tua risposta",
   "com_ui_action_card_composing": "Preparo la domanda…",
