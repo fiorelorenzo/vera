@@ -646,7 +646,7 @@ function checkHosted(tenant, ctx) {
 /** The name of a tool argument: what an MCP tool's JSON schema calls a property. */
 const ARGUMENT_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 
-/** The most `readCalls` rules one server declares, and the longest regular expression or value a condition holds. */
+/** The most `readCalls` rules, and the most `askCalls` rules, one server declares, and the longest regular expression or value a condition holds. */
 export const MAX_READ_CALL_RULES = 32;
 const MAX_READ_CALL_TEXT = 512;
 
@@ -692,15 +692,20 @@ function anchoredPatternProblem(pattern) {
   return null;
 }
 
-// One condition on an argument of a call: that argument is a string that is one of `oneOf` (exact, case-sensitive), or that `pattern` matches whole.
+// One condition on an argument of a call: that argument is a string that is one of `oneOf` (capitals and the spaces around it ignored: a method is a method in any case), or that `pattern` matches whole.
+// `decode: true` (with `pattern`, for a URL argument) matches the value as a URL parser reads it: tabs and line breaks removed, edges trimmed, percent-escapes decoded once; a value that does not decode is unreadable.
 const ReadCallConditionSchema = z
   .object({
     argument: nonEmpty().refine((name) => ARGUMENT_NAME.test(name), "an argument name is a plain identifier"),
     oneOf: z.array(z.string().max(MAX_READ_CALL_TEXT)).min(1).max(32).optional(),
     pattern: z.string().min(1).max(MAX_READ_CALL_TEXT).optional(),
+    decode: z.boolean().optional(),
   })
   .strict()
   .superRefine((condition, ctx) => {
+    if (condition.decode !== undefined && condition.pattern === undefined) {
+      ctx.addIssue({ code: "custom", path: ["decode"], message: `the condition on "${condition.argument}" sets decode without a pattern: decode applies to a pattern` });
+    }
     if ((condition.oneOf === undefined) === (condition.pattern === undefined)) {
       ctx.addIssue({ code: "custom", message: `the condition on "${condition.argument}" sets exactly one of oneOf and pattern` });
     }
@@ -708,8 +713,8 @@ const ReadCallConditionSchema = z
     if (problem) ctx.addIssue({ code: "custom", path: ["pattern"], message: `the pattern of "${condition.argument}" ${problem}` });
   });
 
-// A call of one tool that is a read: every condition of `when` holds. Anything else of that tool asks.
-const ReadCallSchema = z
+// A call of one tool that the rule names: every condition of `when` holds. In `readCalls` the call is a read and anything else of that tool asks; in `askCalls` the call asks and anything else of that tool runs free.
+const CallRuleSchema = z
   .object({
     // The server's tool name as the server advertises it, without the head's `_mcp_<server>` suffix. No globs: the call is told apart by its arguments, so the tool is exact.
     tool: nonEmpty().refine((tool) => /^[A-Za-z0-9_.-]{1,128}$/.test(tool), "a tool name has letters, digits, `_`, `.` and `-` only"),
@@ -810,7 +815,11 @@ const ServerSchema = z
     // For a server whose one generic tool reads or writes by its arguments (an HTTP method and a URL): the calls of that tool that are reads, told apart
     // by what the call says. A call of the tool that matches none of its rules asks, and so does one whose arguments cannot be read. Needs
     // `gateUnclassified: true`, and the tool must be named in no other list (`readTools`, `writeTools`, `approval`); `docs/write-approval-gate.md`.
-    readCalls: z.array(ReadCallSchema).max(MAX_READ_CALL_RULES).default([]),
+    readCalls: z.array(CallRuleSchema).max(MAX_READ_CALL_RULES).default([]),
+    // The inverse of `readCalls`, for a server that is open by default: the calls of one generic tool that ask (an HTTP method and a URL, or code), every other call
+    // of that tool running without a card. Same rule shape and matcher. Does not need `gateUnclassified`; a tool is in `readCalls` or in `askCalls`, never both, and
+    // is named in no other list; `docs/write-approval-gate.md`, "Asking only for the calls that cannot be taken back".
+    askCalls: z.array(CallRuleSchema).max(MAX_READ_CALL_RULES).default([]),
     // Mirrors `mcpServers.<name>.serverInstructions` in `librechat.yaml`. `true` uses the
     // server's own advertised instructions, a string overrides them verbatim, and omitting
     // this (the default) sends none: most servers do not carry usage instructions worth the
@@ -875,17 +884,23 @@ const ServerSchema = z
         }
       }
     }
-    if (server.readCalls.length > 0) {
-      if (!server.gateUnclassified) {
-        ctx.addIssue({ code: "custom", path: ["readCalls"], message: `server "${server.name}" lists readCalls but does not set gateUnclassified: true, so nothing would ask for the calls they do not list` });
-      }
+    if (server.readCalls.length > 0 && !server.gateUnclassified) {
+      ctx.addIssue({ code: "custom", path: ["readCalls"], message: `server "${server.name}" lists readCalls but does not set gateUnclassified: true, so nothing would ask for the calls they do not list` });
+    }
+    for (const list of ["readCalls", "askCalls"]) {
+      const rules = server[list];
+      if (rules.length === 0) continue;
       if (server.memory !== undefined) {
-        ctx.addIssue({ code: "custom", path: ["readCalls"], message: `memory server "${server.name}" cannot list readCalls: a memory tool is read or written by its name` });
+        ctx.addIssue({ code: "custom", path: [list], message: `memory server "${server.name}" cannot list ${list}: a memory tool is read or written by its name` });
       }
       const claimed = [...server.readTools, ...server.writeTools, ...server.approval.ask, ...server.approval.deny];
-      for (const rule of server.readCalls) {
+      const other = list === "readCalls" ? server.askCalls : server.readCalls;
+      for (const rule of rules) {
         if (claimed.some((pattern) => toolPatternToRegex(pattern).test(rule.tool))) {
-          ctx.addIssue({ code: "custom", path: ["readCalls"], message: `server "${server.name}" lists readCalls for "${rule.tool}", which readTools, writeTools or approval already classify by name: leave the tool out of them` });
+          ctx.addIssue({ code: "custom", path: [list], message: `server "${server.name}" lists ${list} for "${rule.tool}", which readTools, writeTools or approval already classify by name: leave the tool out of them` });
+        }
+        if (list === "askCalls" && other.some((read) => read.tool === rule.tool)) {
+          ctx.addIssue({ code: "custom", path: [list], message: `server "${server.name}" lists "${rule.tool}" in both readCalls and askCalls: a tool either asks except for its reads or runs free except for its asks` });
         }
       }
     }

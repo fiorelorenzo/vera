@@ -13,7 +13,7 @@ import {
   readCallPatternProblem,
   readCallProblems,
   readCallRules,
-  withReadCallAllows,
+  withCallRuleAllows,
 } from './readCalls';
 
 const TOOL = 'CallWixSiteAPI_mcp_wix';
@@ -59,6 +59,8 @@ describe('readCalls: a tool that reads or writes by what the call says', () => {
   test.each([
     ['a GET of anything', { method: 'GET', url: 'https://www.wixapis.com/wix-data/v2/items/abc' }],
     ['a HEAD', { method: 'HEAD', url: 'https://www.wixapis.com/anything' }],
+    ['a method in lower case', { method: 'get', url: 'https://www.wixapis.com/x' }],
+    ['a method with spaces around it', { method: ' Get ', url: 'https://www.wixapis.com/x' }],
     [
       'a query POST on items',
       { method: 'POST', url: 'https://www.wixapis.com/wix-data/v2/items/query', body: '{}' },
@@ -94,7 +96,6 @@ describe('readCalls: a tool that reads or writes by what the call says', () => {
       'a query path with something appended',
       { method: 'POST', url: 'https://www.wixapis.com/wix-data/v2/items/query/../../items' },
     ],
-    ['a method in the wrong case', { method: 'get', url: 'https://www.wixapis.com/x' }],
   ])('%s asks, and says why', async (_name, args) => {
     const result = await decide(args);
     expect(result.decision).toBe('ask');
@@ -262,10 +263,10 @@ describe('readCalls: a tool that reads or writes by what the call says', () => {
       mode: 'default',
       allow: ['tool_search'],
     };
-    expect(withReadCallAllows(stripped)).toBe(stripped);
+    expect(withCallRuleAllows(stripped)).toBe(stripped);
     expect((await decide({ method: 'GET' }, TOOL, stripped)).decision).toBe('ask');
-    expect(withReadCallAllows(policy)?.allow).toEqual(['tool_search', TOOL]);
-    expect(withReadCallAllows({ ...policy, allow: [TOOL] })?.allow).toEqual([TOOL]);
+    expect(withCallRuleAllows(policy)?.allow).toEqual(['tool_search', TOOL]);
+    expect(withCallRuleAllows({ ...policy, allow: [TOOL] })?.allow).toEqual([TOOL]);
     expect((await decide({ method: 'GET' })).decision).not.toBe('ask');
   });
 });

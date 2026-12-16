@@ -6,7 +6,7 @@ import type { ToolApprovalHookContext } from './hooks';
 import { healToolApprovalPolicy, isHITLEnabled, matchesToolApprovalPatterns } from './policy';
 import { buildToolApprovalHooks, resolvedToolApprovalHooksCanMatch } from './hooks';
 import { isStatefulCodeEnvironmentToolName } from './byom';
-import { hasReadCallRules } from './readCalls';
+import { hasAskCallRules, hasReadCallRules } from './readCalls';
 import { getSafeErrorMetadata } from '~/utils/errors';
 
 /** Default for `toolApproval.allowAlwaysMaxTools`: remembered tools per conversation. */
@@ -68,7 +68,7 @@ export function isToolAllowAlwaysEligible(
     return false;
   }
   // Whether such a call asks depends on its arguments, so remembering the tool would let every call of it through.
-  if (hasReadCallRules(policy, toolName)) {
+  if (hasReadCallRules(policy, toolName) || hasAskCallRules(policy, toolName)) {
     return false;
   }
   return (

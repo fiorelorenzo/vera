@@ -100,24 +100,50 @@ function anchoredMatcher(pattern: string): RE2JS | null {
   return regex;
 }
 
+/**
+ * What a URL parser reads of an argument: tabs and line breaks removed, the edges trimmed, and percent-escapes decoded once (`%2F` is
+ * `/`, `%252F` is `%2F`). `null` when it does not decode, which the caller counts as unreadable.
+ */
+function decodedUrl(value: string): string | null {
+  try {
+    return decodeURIComponent(value.replace(/[\t\n\r]/g, '').trim());
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether one condition holds on the call's arguments. `unreadable` is the answer when the condition cannot be evaluated (the
+ * argument is missing, is not a text or is longer than a rule reads, the pattern is one this check does not honour, or the condition
+ * sets neither or both of `oneOf` and `pattern`): `false` for a rule that lists reads, since a call that cannot be shown to be a read
+ * is not one, and `true` for a rule that lists calls that ask, since a call that cannot be shown to be harmless asks.
+ */
 function conditionHolds(
   condition: TToolApprovalReadCallCondition,
   input: Record<string, unknown>,
+  unreadable: boolean,
 ): boolean {
   if (!Object.prototype.hasOwnProperty.call(input, condition.argument)) {
-    return false;
+    return unreadable;
   }
   const value = input[condition.argument];
   if (typeof value !== 'string' || value.length > MAX_VALUE_LENGTH) {
-    return false;
+    return unreadable;
   }
-  if (condition.oneOf != null && condition.pattern == null) {
-    return condition.oneOf.includes(value);
+  if (condition.oneOf != null && condition.pattern == null && condition.decode !== true) {
+    // A method is a method in any case and with spaces around it: `fetch` upper-cases it, so `get` is a GET.
+    const folded = value.trim().toLowerCase();
+    return condition.oneOf.some((text) => text.trim().toLowerCase() === folded);
   }
   if (condition.pattern != null && condition.oneOf == null) {
-    return anchoredMatcher(condition.pattern)?.matcher(value).matches() === true;
+    const matcher = anchoredMatcher(condition.pattern);
+    if (matcher == null) {
+      return unreadable;
+    }
+    const text = condition.decode === true ? decodedUrl(value) : value;
+    return text == null ? unreadable : matcher.matcher(text).matches();
   }
-  return false;
+  return unreadable;
 }
 
 /** The rules a policy holds for one runtime tool name, `<tool>_mcp_<server>`. */
@@ -130,6 +156,16 @@ export function readCallRules(
     : [];
 }
 
+/** The `askCalls` rules a policy holds for one runtime tool name: the calls of that tool that ask, every other call running free. */
+export function askCallRules(
+  policy: TToolApprovalPolicy | undefined,
+  toolName: string,
+): TToolApprovalReadCall[] {
+  return Array.isArray(policy?.askCalls)
+    ? policy.askCalls.filter((rule) => rule.tool === toolName)
+    : [];
+}
+
 /** Whether a call of this tool can be a read or a write by its arguments, so its approval cannot be decided by name. */
 export function hasReadCallRules(
   policy: TToolApprovalPolicy | undefined,
@@ -138,16 +174,46 @@ export function hasReadCallRules(
   return readCallRules(policy, toolName).length > 0;
 }
 
+/** Whether the tool runs free except for the calls its `askCalls` rules name, so its approval cannot be decided by name either. */
+export function hasAskCallRules(
+  policy: TToolApprovalPolicy | undefined,
+  toolName: string,
+): boolean {
+  return askCallRules(policy, toolName).length > 0;
+}
+
 /**
- * Whether the arguments of one call satisfy at least one rule. Anything that is not a plain object of
+ * The one matcher of both lists: whether the arguments of one call satisfy at least one rule. `unreadable` is what a condition
+ * that cannot be evaluated counts as (see `conditionHolds`), and the answer for arguments that are not a plain object.
+ */
+function matchesCallRules(
+  rules: readonly TToolApprovalReadCall[],
+  toolInput: unknown,
+  unreadable: boolean,
+): boolean {
+  if (toolInput == null || typeof toolInput !== 'object' || Array.isArray(toolInput)) {
+    return unreadable;
+  }
+  const input = toolInput as Record<string, unknown>;
+  return rules.some((rule) =>
+    rule.when.every((condition) => conditionHolds(condition, input, unreadable)),
+  );
+}
+
+/**
+ * Whether the arguments of one call satisfy at least one `readCalls` rule. Anything that is not a plain object of
  * arguments, or does not hold a condition's argument as a short string, is not a read.
  */
 export function isReadCall(rules: readonly TToolApprovalReadCall[], toolInput: unknown): boolean {
-  if (toolInput == null || typeof toolInput !== 'object' || Array.isArray(toolInput)) {
-    return false;
-  }
-  const input = toolInput as Record<string, unknown>;
-  return rules.some((rule) => rule.when.every((condition) => conditionHolds(condition, input)));
+  return matchesCallRules(rules, toolInput, false);
+}
+
+/**
+ * Whether one call matches at least one `askCalls` rule, so it asks. Fails closed: a call whose arguments are not a plain object, or
+ * that does not hold a condition's argument as a short string, or that meets a pattern this check does not honour, asks.
+ */
+export function isAskCall(rules: readonly TToolApprovalReadCall[], toolInput: unknown): boolean {
+  return matchesCallRules(rules, toolInput, true);
 }
 
 function quoted(value: unknown): string {
@@ -159,52 +225,74 @@ function quoted(value: unknown): string {
   );
 }
 
+/** The arguments a card quotes back: those the rules look at, as the call has them. */
+function seenArguments(rules: readonly TToolApprovalReadCall[], toolInput: unknown): string {
+  const input =
+    toolInput != null && typeof toolInput === 'object' && !Array.isArray(toolInput)
+      ? (toolInput as Record<string, unknown>)
+      : {};
+  const names = [...new Set(rules.flatMap((rule) => rule.when.map((c) => c.argument)))];
+  return names
+    .map(
+      (name) =>
+        `${name}: ${Object.prototype.hasOwnProperty.call(input, name) ? quoted(input[name]) : 'missing'}`,
+    )
+    .join(', ');
+}
+
 /** The sentence the model is told when a call of a read-by-arguments tool is not one of its reads. */
 function askReason(
   toolName: string,
   rules: readonly TToolApprovalReadCall[],
   toolInput: unknown,
 ): string {
-  const input =
-    toolInput != null && typeof toolInput === 'object' && !Array.isArray(toolInput)
-      ? (toolInput as Record<string, unknown>)
-      : {};
-  const names = [...new Set(rules.flatMap((rule) => rule.when.map((c) => c.argument)))];
-  const seen = names
-    .map(
-      (name) =>
-        `${name}: ${Object.prototype.hasOwnProperty.call(input, name) ? quoted(input[name]) : 'missing'}`,
-    )
-    .join(', ');
   return (
-    `\`${toolName}\` only runs without approval for the reads this tenant listed, and this call is not one of them (${seen}), ` +
+    `\`${toolName}\` only runs without approval for the reads this tenant listed, and this call is not one of them (${seenArguments(rules, toolInput)}), ` +
     'so it is treated as a write. It has not happened yet: approve to let it through, edit the arguments first if they are almost right, ' +
     'or reject to stop it.'
   );
 }
 
+/** The sentence the model is told when a call of a tool that runs free is one of the calls its `askCalls` rules name. */
+function askCallReason(
+  toolName: string,
+  rules: readonly TToolApprovalReadCall[],
+  toolInput: unknown,
+): string {
+  return (
+    `\`${toolName}\` runs without approval except for the calls this tenant listed as ones that cannot be taken back, and this call is one of them (${seenArguments(rules, toolInput)}). ` +
+    'It has not happened yet: approve to let it through, edit the arguments first if they are almost right, ' +
+    'or reject to stop it.'
+  );
+}
+
 /**
- * The policy with every tool that has `readCalls` rules allowed by name. The renderer writes no `allow` entry for such a tool: the
- * head grants it here, from the rules it has loaded, so a head that dropped the rules (an older image, an override that replaced
- * them) has nothing to allow and the tool asks. `createReadCallsHook` then tightens the allowance call by call.
+ * The policy with every tool that has `readCalls` or `askCalls` rules allowed by name. The renderer writes no `allow` entry for such a
+ * tool: the head grants it here, from the rules it has loaded, so a head that dropped the rules (an older image, an override that
+ * replaced them) has nothing to allow and a tool of `readCalls` asks. `createReadCallsHook` and `createAskCallsHook` then tighten
+ * the allowance call by call.
  */
-export function withReadCallAllows(
+export function withCallRuleAllows(
   policy: TToolApprovalPolicy | undefined,
 ): TToolApprovalPolicy | undefined {
-  if (!policy || !Array.isArray(policy.readCalls) || policy.readCalls.length === 0) {
+  const ruled = [...(policy?.readCalls ?? []), ...(policy?.askCalls ?? [])];
+  if (!policy || ruled.length === 0) {
     return policy;
   }
   const allow = policy.allow ?? [];
-  const tools = [...new Set(policy.readCalls.map((rule) => rule.tool))].filter(
+  const tools = [...new Set(ruled.map((rule) => rule.tool))].filter(
     (tool) => !allow.includes(tool),
   );
   return tools.length === 0 ? policy : { ...policy, allow: [...allow, ...tools] };
 }
 
-/** What is wrong with the rules a policy holds: a pattern this check cannot honour never matches, so its rule never makes a read. */
+/**
+ * What is wrong with the rules a policy holds. A pattern this check cannot honour never matches in `readCalls`, so its rule never makes
+ * a read; in `askCalls` the condition counts as met, so its rule asks for every call it could have matched.
+ */
 export function readCallProblems(policy: TToolApprovalPolicy | undefined): string[] {
   const problems: string[] = [];
-  for (const rule of Array.isArray(policy?.readCalls) ? policy.readCalls : []) {
+  for (const rule of [...(policy?.readCalls ?? []), ...(policy?.askCalls ?? [])]) {
     for (const condition of rule.when) {
       if (condition.pattern == null || anchoredMatcher(condition.pattern) != null) {
         continue;
@@ -219,7 +307,7 @@ export function readCallProblems(policy: TToolApprovalPolicy | undefined): strin
 
 /**
  * The `PreToolUse` hook that makes a call of a read-by-arguments tool ask unless it is one of the
- * policy's reads. The tool is allowed by name (`withReadCallAllows`); this hook can only tighten that allowance, so
+ * policy's reads. The tool is allowed by name (`withCallRuleAllows`); this hook can only tighten that allowance, so
  * a call it does not recognise pauses for approval, and a policy with no rules for the tool is left to
  * the static lists. The policy is read per call, so aliases discovered mid-run apply. A check that throws asks too:
  * the SDK would otherwise run the call under the allowance.
@@ -241,6 +329,44 @@ export function createReadCallsHook(
       return {
         decision: 'ask',
         reason: `\`${input.toolName}\` could not be checked, so it is treated as a write.`,
+      };
+    }
+  };
+}
+
+/**
+ * The `PreToolUse` hook that makes a call of a tool that runs free ask when it matches one of the policy's `askCalls` rules. The tool
+ * is allowed by name (`withCallRuleAllows`, or by its server's own allowance); this hook can only tighten that, so a call that
+ * matches no rule is left to the static lists. It fails closed: a tool that was guarded when the run started and has no rules now
+ * (`guardedTools`), and a check that throws, ask.
+ */
+export function createAskCallsHook(
+  getPolicy: () => TToolApprovalPolicy | undefined,
+  guardedTools: readonly string[] = [],
+): HookCallback<'PreToolUse'> {
+  const guarded = new Set(guardedTools);
+  return async (input) => {
+    try {
+      const rules = askCallRules(getPolicy(), input.toolName);
+      if (rules.length === 0) {
+        return guarded.has(input.toolName)
+          ? {
+              decision: 'ask',
+              reason: `\`${input.toolName}\` could not be checked, so it is treated as a call that cannot be taken back.`,
+            }
+          : {};
+      }
+      if (isAskCall(rules, input.toolInput)) {
+        return {
+          decision: 'ask',
+          reason: askCallReason(input.toolName, rules, input.toolInput),
+        };
+      }
+      return {};
+    } catch {
+      return {
+        decision: 'ask',
+        reason: `\`${input.toolName}\` could not be checked, so it is treated as a call that cannot be taken back.`,
       };
     }
   };

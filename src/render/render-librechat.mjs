@@ -401,6 +401,10 @@ function buildToolApproval(servers) {
   // matches none of them; no `allow` entry is written for them, so a head that did not load the rules asks for every call (`docs/write-approval-gate.md`, "Reads told apart by their arguments").
   const readCalls = servers.flatMap((server) => (server.gateUnclassified ? server.readCalls : []).map((rule) => ({ tool: withServerSuffix(rule.tool, server.name), when: rule.when })));
   if (readCalls.length > 0) policy.readCalls = readCalls;
+  // The inverse, for a tool that runs free except for some calls. It needs no `gateUnclassified`: on an open server the tool is already allowed, and on a gated one the head allows it by name from these rules, like a `readCalls` tool.
+  // The head asks for any call that matches a rule, and for any call it cannot check (`docs/write-approval-gate.md`, "Asking only for the calls that cannot be taken back").
+  const askCalls = servers.flatMap((server) => server.askCalls.map((rule) => ({ tool: withServerSuffix(rule.tool, server.name), when: rule.when })));
+  if (askCalls.length > 0) policy.askCalls = askCalls;
   // `reason` is one endpoint-level template the card shows for every paused call; the SDK
   // interpolates `{tool}` (`createToolPolicyHook.mjs:14-17`). Emitted only when some server
   // actually declares `writeTools` (or opts into `gateUnclassified`), so a tenant curated the

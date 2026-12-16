@@ -11,7 +11,7 @@ import { isHITLEnabled, mapToolApprovalPolicy } from './policy';
 import type { ToolHolder } from './unknownTool';
 import { createRunToolCatalog, createUnknownToolHook } from './unknownTool';
 import { buildToolApprovalHooks } from './hooks';
-import { createReadCallsHook } from './readCalls';
+import { createAskCallsHook, createReadCallsHook } from './readCalls';
 import { EDIT_FILE_TOOL_NAME } from '../tools';
 import { normalizeEditArgs } from '../edits';
 
@@ -132,6 +132,13 @@ export function buildHITLRunWiring(
   // A tool the policy lists in `readCalls` is allowed by name above; this hook asks for any call of it that is not one of its reads.
   if ((policy.readCalls?.length ?? 0) > 0) {
     registry.register('PreToolUse', { hooks: [createReadCallsHook(() => activePolicy)] });
+  }
+  // A tool the policy lists in `askCalls` runs free; this hook asks for the calls its rules name, and for any call it cannot check.
+  if ((policy.askCalls?.length ?? 0) > 0) {
+    const guardedTools = policy.askCalls?.map((rule) => rule.tool) ?? [];
+    registry.register('PreToolUse', {
+      hooks: [createAskCallsHook(() => activePolicy, guardedTools)],
+    });
   }
 
   const toolCatalog = toolHolders != null ? createRunToolCatalog(toolHolders) : undefined;
