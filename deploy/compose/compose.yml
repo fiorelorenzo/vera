@@ -152,6 +152,9 @@ services:
       # refused. Harmless when `SEARCH=false` (render-env.mjs): LibreChat never dials this
       # unless that flag is on.
       - MEILI_HOST=http://172.30.4.10:7700
+      # V8 sizes its old-space limit from the container's memory when it is not told, and picked 536 MiB under the old 1g limit. Set explicitly, in step with `mem_limit` below:
+      # 1280 MiB of heap leaves 768 MiB of the 2g for what is not heap (buffers, image decoding, MCP child processes).
+      - NODE_OPTIONS=--max-old-space-size=1280
     volumes:
       - ${VERA_STATE}/librechat.yaml:/app/librechat.yaml:ro
       - ${VERA_DATA:?set by veractl render}/images:/app/client/public/images
@@ -179,9 +182,10 @@ services:
     depends_on:
       mongodb:
         condition: service_healthy
-    # 1 GB is roughly 3x the measured idle RSS, which leaves room for a long conversation
-    # without letting a leak reach the swap that the whole box shares.
-    mem_limit: 1g
+    # Measured 2026-12-16 (LOR-1383): RSS is 600-710 MiB during a run, and a subagent run that opened four ~1 MB photos hit a V8 heap out-of-memory at the
+    # 536 MiB heap node derived from the old 1g limit. 2g gives that run room and the heap above is set to match; it still keeps a leak from
+    # reaching the swap that the whole box shares.
+    mem_limit: 2g
 
   # The head an update starts beside the running one (`veractl update`, docs/install.md, "Updating, rolling back and the version"). The same container as `api` (this anchor), on the next
   # port and from the next release's image, behind a profile no render turns on: only the update starts it, checks it, moves the switch to it and, once the running head's
