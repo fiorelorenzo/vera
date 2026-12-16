@@ -20,7 +20,9 @@ export const DEFAULTS = {
   quotaBytes: 5 * 1024 ** 3,
   maxTextBytes: 1024 * 1024,
   maxBinaryBytes: 8 * 1024 * 1024,
-  maxImageBytes: 5 * 1024 * 1024,
+  // The picture is shrunk before it leaves the service (`image.mjs`), so what the model receives does not grow with this cap: a phone photo is
+  // often over 5 MiB, and 25 MiB is the cap every other file path of the workspace already has.
+  maxImageBytes: 25 * 1024 * 1024,
   // A file saved by the browser guard (`save`): the bytes come over HTTP from a browser mount, never through a tool result, so they are not held to the MCP caps.
   maxSaveBytes: 25 * 1024 * 1024,
   trashDays: 30,
