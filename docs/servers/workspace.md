@@ -181,7 +181,7 @@ servers:
         mimeType: content_mime_type      # optional: another argument, the media type, set from the extension when the model gave none
 ```
 
-It needs `features.workspace` and a call that asks first: the schema refuses a `fileRefs` tool that is in none of the server's `writeTools` or `approval.ask`, and is not covered by `gateUnclassified` (with the tool not in
+It needs `features.workspace`. Whether the call asks first is the tenant's choice (`writeTools`, `approval.ask` or `gateUnclassified` with the tool not in
 `readTools`), since a workspace file's bytes leave with the call. And `render` writes it into `mcpServers.<name>.fileRefs` of `librechat.yaml` and `TENANT_WORKSPACE_URL` (the service's own loopback address)
 into the head's environment, beside `TENANT_VOICE_AGENTS`, which the render now writes wherever the workspace is on and not only with the skills feature.
 

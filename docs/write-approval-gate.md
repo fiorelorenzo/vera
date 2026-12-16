@@ -51,6 +51,8 @@ unchanged, and `draft_gmail_message` stays ungated.
 
 ## The policy
 
+Asking is the tenant's choice, not a rule of the loader: owner's decision of 2026-12-16, a card is for what cannot be taken back (a payment, an unrecoverable delete, a message sent to another person in the owner's name). The loader does not require `watch`, `pages` or a `fileRefs` tool to be in `writeTools` or `approval.ask`; a tenant may list them, and an unlisted one runs without a card.
+
 The gate uses `mode: bypass`, which auto-approves anything not denied, plus a narrow, deliberately justified `ask` list and a `deny` list of the few things that must never run unattended. `mode: default` (ask about anything not explicitly allowed) would turn every read into a click, which is the noise the gate exists to avoid. A tenant does not write this block by hand: it declares each server's mutating tools as `servers[].writeTools` (or `approval.ask` and `approval.deny`) in its `tenant.yaml`, and `src/render/render-librechat.mjs` renders them into the endpoint-level policy with a card `reason`:
 
 ```yaml

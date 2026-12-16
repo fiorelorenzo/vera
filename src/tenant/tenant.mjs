@@ -919,16 +919,6 @@ const ServerSchema = z
       }
     }
     const refPairs = new Set();
-    // The bytes of a workspace file leave for another server, so the call must ask first: the tool is named in `writeTools` or `approval.ask`,
-    // or the server asks for every tool it does not list as a read (`gateUnclassified`, and the tool is no `readTools` entry). Anything else
-    // runs on the model's say alone.
-    const gates = (patterns, tool) => patterns.some((pattern) => toolPatternToRegex(pattern).test(tool));
-    for (const ref of server.fileRefs) {
-      const asks = gates([...server.writeTools, ...server.approval.ask], ref.tool) || (server.gateUnclassified && !gates(server.readTools, ref.tool));
-      if (!asks) {
-        ctx.addIssue({ code: "custom", path: ["fileRefs"], message: `server "${server.name}" declares fileRefs for "${ref.tool}", which does not ask first: list it in writeTools or approval.ask (or set gateUnclassified without naming it in readTools), since a workspace file's bytes leave with the call` });
-      }
-    }
     for (const ref of server.fileRefs) {
       const pair = `${ref.tool}\0${ref.argument}`;
       if (refPairs.has(pair)) {
@@ -2476,12 +2466,6 @@ export const TenantSchema = z
         ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "watch" must be streamable-http on http://127.0.0.1:<port>/mcp, the only address the service binds' });
       } else if (watch.auth.kind !== "header" || watch.auth.ref !== "WATCH_API_KEY" || watch.healthcheck?.tool !== "watch_list") {
         ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "watch" must use header auth with ref WATCH_API_KEY and healthcheck tool watch_list, so doctor can prove it with a real call' });
-      } else {
-        for (const tool of ["create", "delete"]) {
-          if (!watch.writeTools.includes(tool)) {
-            ctx.addIssue({ code: "custom", path: ["servers"], message: `server "watch" must list "${tool}" in writeTools: it makes the box fetch URLs on the owner's behalf, so it needs the approval card` });
-          }
-        }
       }
     }
     if (tenant.features.pages) {
@@ -2495,14 +2479,6 @@ export const TenantSchema = z
         ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "pages" must be streamable-http on http://127.0.0.1:<port>/mcp, the only address the service binds' });
       } else if (pages.auth.kind !== "header" || pages.auth.ref !== "PAGES_API_KEY" || pages.healthcheck?.tool !== "page_list") {
         ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "pages" must use header auth with ref PAGES_API_KEY and healthcheck tool page_list, so doctor can prove it with a real call' });
-      } else {
-        // The tool names are `page_*`, which does not start with the server name `pages_`, so the
-        // head keeps them whole when it builds the approval key (`page_edit_mcp_pages`).
-        for (const tool of PAGES_WRITE_TOOLS) {
-          if (!pages.writeTools.includes(tool)) {
-            ctx.addIssue({ code: "custom", path: ["servers"], message: `server "pages" must list "${tool}" in writeTools: it changes the owner's saved documents, so it needs the approval card` });
-          }
-        }
       }
     }
     // The artifacts service. Its own block, like the two above.

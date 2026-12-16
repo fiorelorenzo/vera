@@ -132,9 +132,9 @@ voices:
       - pages
 ```
 
-The tenant file refuses to load when `features.pages` is on without the `PAGES_API_KEY` credential, without a `pages` server entry on `http://127.0.0.1:<port>/mcp` with header auth on that credential and the `page_list` healthcheck, or with a `writeTools` list that lacks any of `page_create`, `page_edit`, `page_delete`, `page_restore`. A voice can mount `pages` only while the flag is on. Unlike `watch`, pages posts nothing, so it needs no inbox user.
+The tenant file refuses to load when `features.pages` is on without the `PAGES_API_KEY` credential, without a `pages` server entry on `http://127.0.0.1:<port>/mcp` with header auth on that credential and the `page_list` healthcheck (`writeTools` is the tenant's choice: pages keep versions and `page_restore` brings an old one back, so a tenant may leave the four write tools unlisted and let them run without a card). A voice can mount `pages` only while the flag is on. Unlike `watch`, pages posts nothing, so it needs no inbox user.
 
-`writeTools` carries the full tool names: the head drops a leading `<server>_` (here `pages_`) from a tool name before it builds the approval key, and `page_edit` does not start with `pages_`, so the key is `page_edit_mcp_pages`. The four write tools ask for a click; `page_read`, `page_list` and `page_history` do not.
+`writeTools` carries the full tool names: the head drops a leading `<server>_` (here `pages_`) from a tool name before it builds the approval key, and `page_edit` does not start with `pages_`, so the key is `page_edit_mcp_pages`. The four write tools ask for a click when they are listed; `page_read`, `page_list` and `page_history` do not.
 
 Put the token in place first, because `veractl render` reads every credential file and the server only creates its own after it starts:
 
