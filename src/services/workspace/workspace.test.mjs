@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
 import { IDENTITY_KEY_FILE_ENV } from "../../secrets/identity-key.mjs";
@@ -278,6 +279,21 @@ test("workspace_view_image shrinks a large picture to the longest-side cap and s
   const c = await s.call(ALICE_ELIA, "workspace_view_image", { path: "cutout.png" });
   const cm = await sharp(Buffer.from(c.image.data, "base64")).metadata();
   assert.deepEqual([c.image.mimeType, cm.format, cm.width, cm.height, cm.hasAlpha], ["image/png", "png", 1568, 784, true], "transparency is kept");
+});
+
+test("workspace_view_image takes a picture over 5 MiB at the default caps and never hands back more than 5 MiB, even within the side cap", async (t) => {
+  const s = start(t);
+  // Random pixels do not compress, so a 1500 px square png is about 6.8 MB: over the old 5 MiB input cap, and within 1568 px on both sides.
+  const heavy = await sharp(randomBytes(1500 * 1500 * 3), { raw: { width: 1500, height: 1500, channels: 3 } }).png().toBuffer();
+  assert.ok(heavy.length > 5 * 1024 * 1024, `${heavy.length}`);
+  await s.call(ALICE_ELIA, "workspace_write", { path: "heavy.png", content: heavy.toString("base64"), encoding: "base64" });
+  const r = await s.call(ALICE_ELIA, "workspace_view_image", { path: "heavy.png" });
+  assert.equal(r.isError, false, r.text);
+  const out = Buffer.from(r.image.data, "base64");
+  assert.ok(out.length <= 5 * 1024 * 1024, `${out.length}`);
+  const meta = await sharp(out).metadata();
+  assert.deepEqual([r.image.mimeType, meta.format, meta.width, meta.height], ["image/jpeg", "jpeg", 1500, 1500], "re-encoded, never enlarged or cropped");
+  assert.deepEqual({ size: r.json.size, width: r.json.width, height: r.json.height }, { size: heavy.length, width: 1500, height: 1500 });
 });
 
 test("workspace_view_image leaves a picture within the cap untouched and never enlarges it", async (t) => {

@@ -36,7 +36,7 @@ export function createTools({ workspace, sandbox, authorize, authorizeFiles, imp
     },
     {
       name: "workspace_view_image",
-      description: "Look at an image in your folder (png, jpeg, webp or gif, up to 5 MiB): the picture comes back for you to see, so you can check what a run rendered. Anything else is refused; read text with workspace_read.",
+      description: "Look at an image in your folder (png, jpeg, webp or gif, up to 25 MiB; a large picture comes back scaled down): the picture comes back for you to see, so you can check what a run rendered. Anything else is refused; read text with workspace_read.",
       inputSchema: { type: "object", properties: { path: PATH }, required: ["path"], additionalProperties: false },
     },
     {

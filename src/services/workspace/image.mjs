@@ -4,6 +4,9 @@
 import sharp from "sharp";
 
 export const MAX_SIDE = 1568;
+// A picture within MAX_SIDE but heavier than this is re-encoded as well: with the input cap at 25 MiB, a byte-for-byte pass could otherwise reach the
+// head's own limit on an MCP image (10 MiB of base64).
+export const MAX_PASS_BYTES = 5 * 1024 * 1024;
 const JPEG_QUALITY = 85;
 
 sharp.cache(false);
@@ -17,7 +20,7 @@ export async function fitForModel(buffer, mimeType) {
   try {
     const { width, height, hasAlpha } = await sharp(buffer, { failOn: "error" }).metadata();
     if (!width || !height) return { ok: false };
-    if (Math.max(width, height) <= MAX_SIDE) {
+    if (Math.max(width, height) <= MAX_SIDE && buffer.length <= MAX_PASS_BYTES) {
       // Still decode once: bytes that only look like an image by their first bytes are refused here, not by the model's provider.
       await sharp(buffer, { failOn: "error" }).stats();
       return { ok: true, buffer, mimeType, width, height };
