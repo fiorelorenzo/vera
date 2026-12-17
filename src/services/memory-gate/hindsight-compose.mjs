@@ -98,12 +98,14 @@ export function embeddingOf(text) {
 }
 
 /**
- * How similar a new observation must be to an existing one of the same scope before Hindsight asks its model whether they state the same thing (its default is 0.97). The
- * model still decides; this only decides when it is asked. In the owner's archive the observations that do repeat each other measured 0.85 to 0.96 with the image's former
- * `bge-small` embedder (2026-11-18), so at 0.97 almost none was ever put to the model. The e5 family scores every pair higher, so with `EMBEDDINGS` more pairs reach 0.9 and more are
- * put to the model: it costs calls, never a wrong merge, and is re-measured on the archive after the switch (docs/servers/hindsight.md).
+ * How similar a new observation must be to an existing one of the same scope before Hindsight asks its model whether they state the same thing (its default is 0.97). The model
+ * still decides; this only decides when it is asked. It was 0.9 for the image's former `bge-small` embedder (2026-11-18): the observations that do repeat each other measured 0.85
+ * to 0.96 with it, and at 0.97 almost none was ever put to the model. The e5 family scores every pair higher, and a sample of 5,000 of the owner's observations measured it
+ * (2026-12-17, nearest neighbour of each observation within its own tags): the share of observations whose nearest neighbour reaches the threshold was 1.0% at 0.9 with `bge-small`
+ * and 31% at 0.9 with e5, thirty times the model calls for nothing; e5 reaches the 1.0% at 0.947 (0.9% at 0.95). So 0.95 asks the model as often as 0.9 did, about one new
+ * observation in a hundred (docs/servers/hindsight.md).
  */
-export const CONSOLIDATION_DEDUP_THRESHOLD = 0.9;
+export const CONSOLIDATION_DEDUP_THRESHOLD = 0.95;
 
 /**
  * What the consolidation is for, for every bank that sets no mission of its own: one observation per subject, across languages, with no narration of past sessions.

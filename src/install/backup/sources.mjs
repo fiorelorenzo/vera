@@ -6,8 +6,10 @@
 // A step is `{ meta, open }`: `meta` is what the manifest lists, `open()` starts producing the entry's bytes (a child process, so nothing is read
 // until it is the entry's turn). Steps are built here from what is on the machine now, and only for what exists: a feature that is off has no
 // volume and no directory, and contributes no entry.
-import { accessSync, constants, existsSync, readdirSync, statSync } from "node:fs";
+import { accessSync, constants, existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { embeddingOf } from "../../services/memory-gate/hindsight-compose.mjs";
+import { readStamp } from "../update/reembed.mjs";
 import { BROWSER_OWNER_LABEL, BROWSER_PROFILE_LABEL, BROWSER_TENANT_LABEL, HEAD_CONTAINER, HINDSIGHT_CONTAINER, OPENWA_CONTAINER, TELEGRAM_CONTAINER } from "./context.mjs";
 
 const readable = (path) => {
@@ -96,11 +98,13 @@ export function mongoStep({ container, user, password, db }, { docker }) {
 }
 
 /** A docker volume's files, with the labels it carries (a made browser profile is nothing but these). */
-export async function volumeStep({ key, volume, logical, role, image }, { docker }) {
+export async function volumeStep({ key, volume, logical, role, image, embedding }, { docker }) {
   const labels = await docker.volumeLabels(volume);
   if (labels === null) return null;
   const meta = { kind: "volume", key, volume, role, labels };
   if (logical) meta.logical = logical;
+  // Hindsight's vectors belong to the model that made them: a restore onto a release that configures another is refused (`restore.mjs`).
+  if (embedding) meta.embedding = embedding;
   return { meta, open: () => docker.tarVolumeOut(volume, image) };
 }
 
@@ -153,7 +157,8 @@ export async function installPlan(ctx, { docker, visible }) {
   for (const logical of ctx.composeVolumes) {
     const spec = own.get(logical);
     if (!spec || spec.quiesce[0] === HEAD_CONTAINER || !hostsService(ctx.tenant, spec)) continue;
-    const step = await volumeStep({ key: `compose:${logical}`, volume: `${ctx.project}_${logical}`, logical, role: "compose", image }, deps);
+    const embedding = logical === "hindsight-data" ? readStamp(ctx.stateDir) ?? embeddingOf(existsSync(join(ctx.stateDir, "hindsight.env")) ? readFileSync(join(ctx.stateDir, "hindsight.env"), "utf8") : null) : null;
+    const step = await volumeStep({ key: `compose:${logical}`, volume: `${ctx.project}_${logical}`, logical, role: "compose", image, embedding }, deps);
     if (step) groups.push({ quiesce: spec.quiesce, steps: [step] });
   }
 

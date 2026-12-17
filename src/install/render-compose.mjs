@@ -25,6 +25,7 @@ import { hostedAccounts, hostedOf, telegramAccounts } from "../tenant/hosted-ser
 import { servesAgentsFromPool } from "../tenant/agent-pool.mjs";
 import { HEAD_PORT, NEXT_PORT, writeSwitch } from "./update/head-switch.mjs";
 import { currentRecord } from "./update/state.mjs";
+import { ALLOW_MOVE, settleStamp } from "./update/reembed.mjs";
 
 /**
  * The variables compose.env alone decides: a process that runs `docker compose` for the project drops them from its own environment, where they would outrank the file.
@@ -344,7 +345,10 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
     };
     const path = hindsightEnvPath(outDir);
     mkdirSync(outDir, { recursive: true });
-    writeFileSync(path, hindsightEnv(tenant, { read }), { mode: 0o600 });
+    const next = hindsightEnv(tenant, { read });
+    // Which model the vectors in the volume belong to is written down before the file can change it, and a render that would configure another one is refused (the update's own is not).
+    settleStamp({ state: outDir, previousEnv: existsSync(path) ? readFileSync(path, "utf8") : null, nextEnv: next, allowMove: process.env[ALLOW_MOVE] === "1" });
+    writeFileSync(path, next, { mode: 0o600 });
     chmodSync(path, 0o600);
     wrote.push(path);
   } else {

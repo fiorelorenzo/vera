@@ -7,7 +7,7 @@
 //   update.log       what the updater printed
 //   build/           where the head's overlay build leaves the `image` file it writes
 //   data-copies.json the volumes an update copied aside while it runs (OpenWA's data, Hindsight's database), removed when it ends
-//   embedding-move.json  the move of Hindsight's embedding model an update is making (`{ from, to }`, `reembed.mjs`), written when it renders and removed when it ends, so a run that finds the new settings already rendered still knows the vectors have not moved
+//   hindsight-embedding.json  the embedding model the vectors in Hindsight's volume belong to (`{ model }`, `reembed.mjs`): written when Hindsight is first rendered and when an update has re-embedded them, never by a render that changes the model
 //   volume-labels.json the volumes an update made again to give them the compose project's labels, and how far each got (`volume-labels.mjs`), removed when an update that made them stays
 //
 // Every file is written whole (a temporary file and a rename), so a reader never sees half of one. This module reads and writes them and knows no Docker.
@@ -37,8 +37,8 @@ export function updatePaths(stateDir) {
     data: join(dir, "data-copies.json"),
     /** The volumes an update made again to give them the project's labels, and the phase each is in (`volume-labels.mjs`). */
     volumeLabels: join(dir, "volume-labels.json"),
-    /** The move of Hindsight's embedding model an update is making, from the render that names the new one until the update ends (`reembed.mjs`). */
-    embeddingMove: join(dir, "embedding-move.json"),
+    /** The embedding model the vectors in Hindsight's volume belong to (`reembed.mjs`). */
+    embeddingStamp: join(dir, "hindsight-embedding.json"),
   };
 }
 

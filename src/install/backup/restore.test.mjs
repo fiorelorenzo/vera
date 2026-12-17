@@ -9,6 +9,7 @@ import { ArchiveError, createArchiveWriter } from "./format.mjs";
 import { buildManifest } from "./manifest.mjs";
 import { RestoreError, freshReasons, restoreBackup, treeTarget, verifyArchive } from "./restore.mjs";
 import { treeSource } from "./sources.mjs";
+import { readStamp, renderedEmbedding } from "../update/reembed.mjs";
 
 const PASS = { passphrase: "a long enough passphrase" };
 
@@ -171,4 +172,30 @@ test("a forced restore stops the installation, replaces the credentials and the 
   assert.deepEqual(readdirSync(fx.push), ["subscriptions.json"], "the push state is replaced, not merged");
   assert.ok(docker.calls.some((c) => c.endsWith(" stop")), "the project was stopped");
   assert.deepEqual(record, ["render", "buildHead", "up"], "render once the credentials are in, the head's image, then up");
+});
+
+const memoryVolume = (embedding) => ({ meta: { kind: "volume", key: "compose:hindsight-data", volume: "vera_hindsight-data", role: "compose", logical: "hindsight-data", labels: {}, ...(embedding ? { embedding } : {}) }, bytes: Buffer.alloc(0) });
+
+test("a backup whose memory was embedded with another model than this release configures is refused before anything is stopped or written: restored, it would answer every recall with the wrong memories", async () => {
+  for (const [embedding, label] of [[undefined, "a backup from before the model was written down (the image's own)"], ["local:default", "a backup that says so"]]) {
+    const fx = installation();
+    const file = await archiveOf(fx.root, { entries: [{ meta: { kind: "tree", key: "push", paths: [], whole: true }, bytes: await tarOf([["a", "1"]]) }, memoryVolume(embedding)] });
+    const docker = fakeEngine();
+    await assert.rejects(
+      restoreBackup({ open: () => createReadStream(file), secret: PASS, stateDir: fx.state, docker, deps: deps(), sleep: async () => {} }),
+      (err) => err instanceof RestoreError && /embedded with local:default and this release configures onnx:intfloat\/multilingual-e5-small.*wrong memories.*release it was taken under/s.test(err.message),
+      label,
+    );
+    assert.ok(!docker.calls.some((c) => / stop$/.test(c) || c.startsWith("stop ")), "the installation was not stopped");
+    assert.equal(readStamp(fx.state), null, "nothing was written");
+  }
+});
+
+test("a backup of memory embedded with this release's model is restored, and the stamp of the installation says so before the render that checks it", async () => {
+  const fx = installation();
+  const file = await archiveOf(fx.root, { entries: [{ meta: { kind: "tree", key: "push", paths: [], whole: true }, bytes: await tarOf([["a", "1"]]) }, memoryVolume(renderedEmbedding())] });
+  const seen = [];
+  const result = await restoreBackup({ open: () => createReadStream(file), secret: PASS, stateDir: fx.state, docker: { ...fakeEngine(), volumeLabels: async () => ({}), createVolume: async () => {}, tarVolumeIn: async (_name, _image, stream) => { for await (const chunk of stream) void chunk; } }, deps: { ...deps(), render: async () => { seen.push(readStamp(fx.state)); } }, skipUp: true, force: true, sleep: async () => {} });
+  assert.ok(result.applied.includes("volume:compose:hindsight-data"));
+  assert.deepEqual(seen, [renderedEmbedding()]);
 });
