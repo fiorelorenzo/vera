@@ -784,6 +784,7 @@ function volumeWorld({ doctor } = {}) {
     const joined = args.join(" ");
     const out = (stdout = "", code = 0, stderr = "") => { w.calls.push(`${cmd} ${joined}`); return { code, stdout, stderr }; };
     if (args[0] === "compose" && args.includes("config") && args.includes("--services")) return out([...SERVICES, "openwa"].join("\n"));
+    if (args[0] === "run" && joined.includes("du -sk /v")) return out("1000\t/v\nFilesystem 1024-blocks Used Available Capacity Mounted on\n/dev/vda4 1 1 90000000 1% /v");
     if (args[0] === "volume" && args[1] === "inspect") {
       const name = args.at(-1);
       if (name === "vera_openwa-data.unlabelled") return engine.backup ? out("{}") : out("", 1, "Error response from daemon: get x: no such volume");
@@ -850,6 +851,20 @@ test("an update that rolls back after the volume was made again leaves it labell
     assert.equal(w.calls.slice(calls).filter((l) => /^docker (stop|volume create|volume rm vera_openwa-data$)/.test(l)).length, 0, "the second run does not make it again");
     assert.equal(w.engine.backup, false, "the copy goes when the update stays");
     assert.equal(existsSync(w.p.volumeLabels), false);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("a rollback is refused, with nothing changed, while an update stopped putting a volume back from its copy", async () => {
+  const w = world({ current: "1.1.0", previous: { record: { version: "1.0.0", images: images("a"), overlay: "vera-librechat:older", installedAt: "2026-01-01T00:00:00Z" } } });
+  try {
+    writeFileSync(w.p.volumeLabels, JSON.stringify({ volumes: { "vera_openwa-data": { key: "openwa-data", project: "vera", backup: "vera_openwa-data.unlabelled", phase: "restoring" } } }));
+    const result = await runUpdate({ layout: w.L, plan: { id: "r2", kind: "rollback", target: { version: "1.0.0", images: images("a") }, options: FAST }, io: w.io });
+    assert.equal(result.outcome, "failed");
+    assert.match(result.message, /vera_openwa-data again with the project's labels stopped while its data was put back: run `veractl update` again/);
+    assert.equal(w.calls.filter((l) => /^docker (stop|rm|volume|run|compose .* up)/.test(l)).length, 0);
+    assert.ok(existsSync(w.p.volumeLabels), "the journal is kept");
   } finally {
     w.cleanup();
   }

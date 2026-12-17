@@ -380,6 +380,9 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
       state.layout = door.stdout.trim() === SWITCH_CONTAINER ? "switch" : "direct";
       if (plan.kind === "rollback") {
         if (!existsSync(join(p.previousDir, "release.json"))) throw new UpdateError("there is no earlier release to go back to", { code: "refused" });
+        // A volume an update was putting back from its copy is not whole (or is not there): a rollback makes no volume again, and the services it starts would run on what is left of it.
+        const unfinished = Object.entries(journal.read().volumes).filter(([, entry]) => entry.phase === "restoring").map(([name]) => name);
+        if (unfinished.length) throw new UpdateError(`the update that made ${unfinished.join(", ")} again with the project's labels stopped while its data was put back: run \`veractl update\` again to finish it before going back (the copy is kept). Nothing was changed`, { code: "refused" });
         rmSync(p.rollbackSource, { recursive: true, force: true });
         cpSync(p.previousDir, p.rollbackSource, { recursive: true });
         // The compose file of the release being gone back to says whether it knows the next head and the door: one that does not is from before this existed.

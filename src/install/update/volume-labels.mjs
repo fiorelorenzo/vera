@@ -47,16 +47,42 @@ export function composeVolumes(text) {
 export const projectLabels = (project, key) => ({ [PROJECT_LABEL]: project, [VOLUME_LABEL]: key });
 const labelFlags = (labels) => Object.entries(labels).flatMap(([k, v]) => ["--label", `${k}=${v}`]);
 
-/** The shell the check runs: both volumes listed by type, mode, owner, size and checksum, and the two lists compared. */
-const COMPARE = 'list() { cd "$1" && find . -mindepth 1 -exec stat -c "%n|%F|%a|%u:%g|%s" {} + | LC_ALL=C sort && find . -type f -exec sha256sum {} + | LC_ALL=C sort; }; list /a > /tmp/a && list /b > /tmp/b && cmp /tmp/a /tmp/b';
+/** The exit status of a comparison that found a difference; any other non-zero status means the comparison itself failed. */
+export const DIFFERENT = 3;
+/**
+ * The shell the check runs: both volumes listed by type, mode, owner, size, hard links and symlink target, and by checksum, and the two lists compared. Each list is written to a
+ * file and its status looked at on its own: a pipe would hide a failing `find` behind the `sort` after it.
+ */
+const COMPARE = [
+  'list() { cd "$1" || return 2; find . -mindepth 1 -exec stat -c "%n|%F|%a|%u:%g|%s|%h|%N" {} + > "/tmp/$2.s" || return 2; find . -type f -exec sha256sum {} + > "/tmp/$2.h" || return 2; LC_ALL=C sort "/tmp/$2.s" "/tmp/$2.h" > "/tmp/$2" || return 2; }',
+  "list /a a || exit 2",
+  "list /b b || exit 2",
+  `cmp /tmp/a /tmp/b || exit ${DIFFERENT}`,
+].join("; ");
 
-/** `docker run` arguments that compare the files of two volumes, both read-only: root with the capabilities that read every file, no network. Exits 0 when they hold the same. */
+/** `docker run` arguments that compare the files of two volumes, both read-only: root with the capabilities that read every file, no network. Exits 0 when they hold the same, 3 when they differ. */
 export const compareVolumesArgs = (a, b, image) => [
   "run", "--rm", "--network", "none", "--user", "0", "--cap-drop", "ALL", "--cap-add", "DAC_READ_SEARCH",
   "--security-opt", "no-new-privileges:true", "-v", `${a}:/a:ro`, "-v", `${b}:/b:ro`, "--entrypoint", "sh", image, "-c", COMPARE,
 ];
 
+/** `docker run` arguments that read how much a volume holds and how much room is left where the engine keeps it: `du -sk` of the volume, then `df -Pk` of it. */
+export const spaceArgs = (volume, image) => [
+  "run", "--rm", "--network", "none", "--user", "0", "--cap-drop", "ALL", "--cap-add", "DAC_READ_SEARCH",
+  "--security-opt", "no-new-privileges:true", "-v", `${volume}:/v:ro`, "--entrypoint", "sh", image, "-c", "du -sk /v && df -Pk /v",
+];
+
+/** What `spaceArgs` printed, as `{ usedKb, availKb }`, or null when it is not that. */
+export function parseSpace(text) {
+  const lines = String(text).split("\n").map((l) => l.trim()).filter(Boolean);
+  const used = Number(lines[0]?.split(/\s+/)[0]);
+  const avail = Number(lines.at(-1)?.split(/\s+/)[3]);
+  return Number.isFinite(used) && Number.isFinite(avail) && lines.length >= 3 ? { usedKb: used, availKb: avail } : null;
+}
+
 const tail = (r) => (r.stderr || r.stdout || "").trim().split("\n").slice(-3).join(" | ");
+/** A container that may be writing to a volume: anything but one that was never started or has stopped (a paused or restarting one counts). */
+const writing = (state) => !["created", "exited", "dead"].includes(state);
 
 /**
  * The journal: what an update has done to the volumes it made again, by volume. `read` gives `{ volumes: { [name]: { key, backup, phase } } }`, `write` stores it whole.
@@ -91,14 +117,25 @@ function tools(docker, say) {
     const r = await must(["ps", "-a", "--filter", `volume=${name}`, "--format", `{{.Names}}\t{{.State}}\t{{.Label "${PROJECT_LABEL}"}}\t{{.Label "com.docker.compose.service"}}`], `listing the containers that mount ${name}`);
     return r.stdout.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
       const [container, state, project, service] = l.split("\t");
-      return { container, running: state === "running", project: project ?? "", service: service ?? "" };
+      return { container, running: writing(state), project: project ?? "", service: service ?? "" };
     });
   };
-  const same = async (a, b, image, what) => {
+  /** Whether the two volumes hold the same files. A comparison that could not be made is an error, never a "no". */
+  const same = async (a, b, image) => {
     const r = await docker(compareVolumesArgs(a, b, image));
-    if (r.code !== 0) throw new VolumeLabelError(`${what} does not match what it was copied from (exit ${r.code}): ${tail(r)}`);
+    if (r.code === 0) return true;
+    if (r.code === DIFFERENT) return false;
+    throw new VolumeLabelError(`comparing ${a} with ${b} failed (exit ${r.code}): ${tail(r)}`);
   };
-  return { must, labelsOf, consumersOf, same, say };
+  const mustBeSame = async (a, b, image, what) => {
+    if (!(await same(a, b, image))) throw new VolumeLabelError(`${what} does not match what it was copied from`);
+  };
+  const stop = async (consumers, seconds) => {
+    const running = consumers.filter((c) => c.running).map((c) => c.container);
+    if (running.length) await must(["stop", "-t", String(seconds), ...running], `stopping ${running.join(", ")}`);
+    return running;
+  };
+  return { must, labelsOf, consumersOf, same, mustBeSame, stop, say };
 }
 
 /**
@@ -132,15 +169,30 @@ export async function labelVolumes({ docker, project, volumes, image, restartabl
     } else if (entry.phase === "copying" || entry.phase === "copied") {
       if (labelled) throw new VolumeLabelError(`the volume ${name} carries the project's labels but the update that was making it again had not put its data back (the copy is ${backup}): look at ${backup} before anything is run again`);
       if (labels === null) throw new VolumeLabelError(`the volume ${name} is gone and the update had not made it again (its data is in ${backup})`);
-    } else if (backupLabels === null) {
-      throw new VolumeLabelError(`the update was putting the data of ${name} back, and its copy ${backup} is gone`);
     }
+    if (entry && entry.phase !== "copying" && backupLabels === null) throw new VolumeLabelError(`the update was making ${name} again and its copy ${backup} is gone: ${name} is not touched`);
     const consumers = labels === null ? [] : await t.consumersOf(name);
     for (const c of consumers) {
       if (c.project !== project) throw new VolumeLabelError(`the volume ${name} is mounted by ${c.container}, which is not a container of the project ${project}: it is not stopped or removed here`);
       if (c.running && !restartable.includes(c.service)) throw new VolumeLabelError(`the volume ${name} is mounted by ${c.container}, a running container of ${c.service || "no service"}, which this update does not start again: stop it by hand, then run the update again`);
     }
     work.push({ key, name, backup, labels, entry, consumers });
+  }
+
+  // The room the copies need, looked at before anything is stopped: every volume still to be copied is kept whole beside its original until the update stays.
+  const fresh = work.filter((w) => !w.entry || w.entry.phase === "copying");
+  if (fresh.length) {
+    let needKb = 0;
+    let availKb = Infinity;
+    for (const w of fresh) {
+      const r = await docker(spaceArgs(w.name, image));
+      const space = r.code === 0 ? parseSpace(r.stdout) : null;
+      if (!space) throw new VolumeLabelError(`reading how much ${w.name} holds and how much room is left failed (exit ${r.code}): ${tail(r)}`);
+      needKb += space.usedKb;
+      availKb = Math.min(availKb, space.availKb);
+    }
+    const mb = (kb) => Math.round(kb / 1024);
+    if (availKb < needKb * 1.1) throw new VolumeLabelError(`there is not enough room to copy ${fresh.map((w) => w.name).join(" and ")} (${mb(needKb)} MB to hold again, ${mb(availKb)} MB free where the engine keeps its volumes): nothing was stopped or changed`);
   }
 
   const repaired = [];
@@ -156,34 +208,48 @@ export async function labelVolumes({ docker, project, volumes, image, restartabl
     const { key, name, backup } = w;
     let phase = w.entry?.phase;
     const started = Date.now();
-    if (!phase || phase === "copying") {
+    /** The original is copied, with nothing writing to it, and the copy compared with it. Only ever done while the original is untouched. */
+    const copy = async (consumers) => {
       say(`${name} has no ${PROJECT_LABEL} label, so Settings could not start its services: it is made again with the labels, and its data copied to ${backup} first`);
-      const running = w.consumers.filter((c) => c.running).map((c) => c.container);
-      if (running.length) {
-        say(`${running.join(", ")} stop${running.length === 1 ? "s" : ""}: nothing may write to ${name} while it is copied`);
-        await t.must(["stop", "-t", String(timeoutSeconds), ...running], `stopping ${running.join(", ")}`);
-      }
+      const stopped = await t.stop(consumers, timeoutSeconds);
+      if (stopped.length) say(`${stopped.join(", ")} stop${stopped.length === 1 ? "s" : ""}: nothing may write to ${name} while it is copied`);
       save(name, { key, project, backup, phase: "copying" });
       try {
         if ((await t.labelsOf(backup)) !== null) await t.must(["volume", "rm", "-f", backup], `removing the half copy ${backup}`);
         await t.must(["volume", "create", "--label", `${BACKUP_LABEL}=${name}`, "--", backup], `creating the volume ${backup}`);
         await t.must(copyVolumeArgs(name, backup, image), `copying ${name} to ${backup}`);
-        await t.same(name, backup, image, `the copy ${backup}`);
+        await t.mustBeSame(name, backup, image, `the copy ${backup}`);
       } catch (err) {
         // The volume has not been touched: the half copy goes, and the update says why. Nothing is left to finish.
         await docker(["volume", "rm", "-f", backup]);
         save(name, null);
         throw err;
       }
-      phase = "copied";
-      save(name, { key, project, backup, phase });
+      save(name, { key, project, backup, phase: "copied" });
       say(`${name} copied to ${backup} and compared with it`);
+    };
+    // True when the copy was made and compared by this run, with nothing started since: the comparison is not made again before the original goes.
+    let compared = false;
+    if (!phase || phase === "copying") {
+      await copy(w.consumers);
+      phase = "copied";
+      compared = true;
     }
     if (phase === "copied") {
       phase = "restoring";
       save(name, { key, project, backup, phase });
     }
-    if (phase === "restoring") await restore(t, { docker, project, key, name, backup, image, say, removed });
+    if (phase === "restoring") {
+      const outcome = await restore(t, { docker, project, key, name, backup, image, say, removed, compared });
+      if (outcome === "stale") {
+        // The original is unlabelled, so this update never touched it, and it no longer matches the copy of an earlier run: something wrote to it since (the services were started
+        // again after that run stopped). The original is the newer, and it is kept as it is: the old copy goes and a new one is made from it.
+        say(`${name} changed after its copy ${backup} was made (the services ran on it again): the copy is made again from the volume as it is`);
+        await copy(await t.consumersOf(name));
+        save(name, { key, project, backup, phase: "restoring" });
+        if ((await restore(t, { docker, project, key, name, backup, image, say, removed, compared: true })) === "stale") throw new VolumeLabelError(`${name} changed while it was copied again: nothing was removed`);
+      }
+    }
     repaired.push(name);
     save(name, { key, project, backup, phase: "restored" });
     say(`${name} carries the labels of ${project} and holds what it held (${Math.round((Date.now() - started) / 1000)} s); ${backup} is kept until the update finishes`);
@@ -191,17 +257,22 @@ export async function labelVolumes({ docker, project, volumes, image, restartabl
   return { repaired, removed };
 }
 
-/** The last two phases: the volume made again with the labels and the copy put back in it. */
-async function restore(t, { docker, project, key, name, backup, image, say, removed }) {
+/**
+ * The last two phases: the volume made again with the labels and the copy put back in it. Whatever mounts the volume is stopped first, and the copy has to exist: a volume mounted
+ * `:ro` that is not there is made empty by the engine, and an empty copy put back would empty the volume. While the original is still there (unlabelled) it is compared with the copy
+ * before it is removed, and a difference is "stale": the original was written to after the copy was made, so the copy is not what is to be kept.
+ * @returns {Promise<"done" | "stale">}
+ */
+async function restore(t, { docker, project, key, name, backup, image, say, removed, compared = false }) {
+  if ((await t.labelsOf(backup)) === null) throw new VolumeLabelError(`the copy ${backup} of ${name} is gone: ${name} is not touched`);
   const labels = await t.labelsOf(name);
   if (labels !== null && labels[PROJECT_LABEL] === undefined) {
-    // The copy is whole (the journal says so and `copied` was only written after the comparison): the containers go, then the volume.
     const consumers = await t.consumersOf(name);
     for (const c of consumers) {
       if (c.project !== project) throw new VolumeLabelError(`the volume ${name} is mounted by ${c.container}, which is not a container of the project ${project}`);
     }
-    const running = consumers.filter((c) => c.running).map((c) => c.container);
-    if (running.length) await t.must(["stop", "-t", "120", ...running], `stopping ${running.join(", ")}`);
+    await t.stop(consumers, 120);
+    if (!compared && !(await t.same(name, backup, image))) return "stale";
     if (consumers.length) {
       say(`${consumers.map((c) => c.container).join(", ")} removed (compose makes ${consumers.length === 1 ? "it" : "them"} again from the same configuration, on the new volume)`);
       await t.must(["rm", "-f", ...consumers.map((c) => c.container)], `removing ${consumers.map((c) => c.container).join(", ")}`);
@@ -210,10 +281,15 @@ async function restore(t, { docker, project, key, name, backup, image, say, remo
     await t.must(["volume", "rm", name], `removing the volume ${name}`);
   } else if (labels !== null && labels[PROJECT_LABEL] !== project) {
     throw new VolumeLabelError(`the volume ${name} is labelled for the project ${labels[PROJECT_LABEL]}`);
+  } else if (labels !== null) {
+    // Already made again, and the copy back was not finished: whatever started on it meanwhile is stopped before the copy replaces what is there.
+    const stopped = await t.stop(await t.consumersOf(name), 120);
+    if (stopped.length) say(`${stopped.join(", ")} stopped: the copy of ${name} is put back over what is in it`);
   }
   if ((await t.labelsOf(name)) === null) await t.must(["volume", "create", ...labelFlags(projectLabels(project, key)), "--", name], `creating the volume ${name} with its labels`);
   await t.must(copyVolumeArgs(backup, name, image), `putting ${backup} back in ${name}`);
-  await t.same(backup, name, image, `${name}`);
+  await t.mustBeSame(backup, name, image, `${name}`);
+  return "done";
 }
 
 /**
@@ -227,6 +303,9 @@ export async function finishInterrupted({ docker, image, journal, say = () => {}
   const removed = [];
   for (const [name, entry] of Object.entries(record.volumes)) {
     if (entry.phase !== "restoring") continue;
+    const labels = await t.labelsOf(name);
+    // The original is still there, unlabelled: it was never touched, the release put back starts on it, and the next update decides again.
+    if (labels !== null && labels[PROJECT_LABEL] === undefined) continue;
     say(`${name}: the update stopped while its data was put back; finishing that first`);
     await restore(t, { docker, project: entry.project, key: entry.key, name, backup: entry.backup, image, say, removed });
     const next = journal.read();

@@ -11,13 +11,13 @@ const VOLUMES = [{ key: "openwa-data", name: "vera_openwa-data" }, { key: "teleg
  * An engine in memory: volumes with their labels and what they hold (a string), containers with what they mount, and every call in order. `fail(args)` returns a stderr to refuse a call with,
  * `corrupt(args)` says a copy lands wrong. A volume in use by any container, stopped or not, cannot be removed, as the engine says.
  */
-function engine({ fail = () => null, corrupt = () => false } = {}) {
+function engine({ fail = () => null, corrupt = () => false, space = { usedKb: 1000, availKb: 10_000_000 } } = {}) {
   const volumes = new Map();
   const containers = new Map();
   const calls = [];
   const journal = { volumes: {} };
   const out = (stdout = "") => ({ code: 0, stdout, stderr: "" });
-  const err = (stderr) => ({ code: 1, stdout: "", stderr });
+  const err = (stderr, code = 1) => ({ code, stdout: "", stderr });
   const docker = async (args) => {
     const line = args.join(" ");
     calls.push(line);
@@ -29,10 +29,10 @@ function engine({ fail = () => null, corrupt = () => false } = {}) {
     }
     if (args[0] === "ps") {
       const name = args[args.indexOf("--filter") + 1].replace("volume=", "");
-      return out([...containers.values()].filter((c) => c.mounts.includes(name)).map((c) => `${c.name}\t${c.running ? "running" : "exited"}\t${c.project}\t${c.service}`).join("\n"));
+      return out([...containers.values()].filter((c) => c.mounts.includes(name)).map((c) => `${c.name}\t${c.state}\t${c.project}\t${c.service}`).join("\n"));
     }
     if (args[0] === "stop") {
-      for (const n of args.slice(3)) containers.get(n).running = false;
+      for (const n of args.slice(3)) containers.get(n).state = "exited";
       return out();
     }
     if (args[0] === "rm") {
@@ -61,8 +61,9 @@ function engine({ fail = () => null, corrupt = () => false } = {}) {
     }
     if (args[0] === "run" && line.includes("cmp /tmp/a /tmp/b")) {
       const [a, b] = [...line.matchAll(/-v ([^ ]+):\/[ab]:ro/g)].map((m) => volumes.get(m[1]).data);
-      return a === b ? out() : err("/tmp/a /tmp/b differ: char 3, line 1");
+      return a === b ? out() : err("/tmp/a /tmp/b differ: char 3, line 1", 3);
     }
+    if (args[0] === "run" && line.includes("du -sk /v")) return out(`${space.usedKb}\t/v\nFilesystem 1024-blocks Used Available Capacity Mounted on\n/dev/vda4 1 1 ${space.availKb} 1% /v`);
     throw new Error(`the engine was not asked for this: ${line}`);
   };
   return {
@@ -70,7 +71,7 @@ function engine({ fail = () => null, corrupt = () => false } = {}) {
     journal: { read: () => structuredClone(journal), write: (v) => { journal.volumes = structuredClone(v.volumes); } },
     journalNow: () => journal.volumes,
     volume: (name, data, labels = null) => volumes.set(name, { labels: labels ?? {}, data }),
-    container: (name, service, mounts, { running = true, project = "vera" } = {}) => containers.set(name, { name, service, mounts, running, project }),
+    container: (name, service, mounts, { running = true, state = running ? "running" : "exited", project = "vera" } = {}) => containers.set(name, { name, service, mounts, state, project }),
   };
 }
 
@@ -235,5 +236,96 @@ test("the comparison reads both volumes read-only, as root with only the capabil
   assert.ok(a.includes("x:/a:ro") && a.includes("y:/b:ro"));
   assert.deepEqual(a.slice(a.indexOf("--cap-drop"), a.indexOf("--cap-drop") + 4), ["--cap-drop", "ALL", "--cap-add", "DAC_READ_SEARCH"]);
   assert.match(a.at(-1), /sha256sum/);
-  assert.match(a.at(-1), /cmp \/tmp\/a \/tmp\/b$/);
+  assert.match(a.at(-1), /cmp \/tmp\/a \/tmp\/b \|\| exit 3$/);
+});
+
+// ---- resuming a journal entry ---------------------------------------------------------------------------------
+const mutating = (c) => /^(stop|rm|volume create|volume rm) /.test(c) || (/^run /.test(c) && /cp -a/.test(c));
+
+test("an update that died after its copy was made, and whose services then ran on the original, makes the copy again from the original before anything is removed", async () => {
+  let dead = true;
+  const e = live({ fail: (a) => (dead && a[0] === "rm" && a.includes("vera-openwa") ? "the daemon went away" : null) });
+  await assert.rejects(() => labelVolumes(args(e, { volumes: [VOLUMES[0]] })), /removing vera-openwa failed/);
+  assert.equal(e.journalNow()["vera_openwa-data"].phase, "restoring");
+  assert.deepEqual(e.volumes.get("vera_openwa-data").labels, {}, "the original is as it was");
+  // The owner puts the services back and they write to the original.
+  dead = false;
+  e.volumes.get("vera_openwa-data").data = "whatsapp session with newer keys";
+  e.container("vera-openwa", "openwa", ["vera_openwa-data"]);
+  const before = e.calls.length;
+  await labelVolumes(args(e, { volumes: [VOLUMES[0]] }));
+  assert.deepEqual(e.volumes.get("vera_openwa-data"), { labels: PROJECT_LABELS("openwa-data"), data: "whatsapp session with newer keys" }, "what the services wrote is what the new volume holds");
+  const c = e.calls.slice(before);
+  const stopped = at(c, /^stop -t 120 vera-openwa$/);
+  const differs = at(c, /^run .*-v vera_openwa-data:\/a:ro -v vera_openwa-data\.unlabelled:\/b:ro /);
+  const copyAgain = at(c, /^run .*-v vera_openwa-data:\/from:ro -v vera_openwa-data\.unlabelled:\/to /);
+  const removeVolume = at(c, /^volume rm vera_openwa-data$/);
+  assert.ok(stopped >= 0 && stopped < differs && differs < copyAgain && copyAgain < removeVolume, "stopped, found different, copied again, and only then removed");
+});
+
+test("a copy that is gone is never put back: the volume is left as it is, on the update and on the recovery", async () => {
+  const e = live({ corrupt: (a) => a.includes("vera_openwa-data:/to") });
+  await assert.rejects(() => labelVolumes(args(e, { volumes: [VOLUMES[0]] })), /does not match/);
+  assert.equal(e.journalNow()["vera_openwa-data"].phase, "restoring");
+  e.volumes.delete("vera_openwa-data.unlabelled"); // pruned
+  const before = e.calls.length;
+  await assert.rejects(() => labelVolumes(args(e, { volumes: [VOLUMES[0]] })), /its copy vera_openwa-data\.unlabelled is gone/);
+  await assert.rejects(() => finishInterrupted({ docker: e.docker, image: IMAGE, journal: e.journal }), /the copy vera_openwa-data\.unlabelled of vera_openwa-data is gone/);
+  assert.equal(e.calls.slice(before).filter(mutating).length, 0, "no copy, no removal, no stop");
+});
+
+test("a volume put back over while services run on it stops them first, and a copy half put back is finished only with nothing mounted running", async () => {
+  let torn = true;
+  const e = live({ corrupt: (a) => torn && a.includes("vera_openwa-data:/to") });
+  await assert.rejects(() => labelVolumes(args(e, { volumes: [VOLUMES[0]] })), /does not match/);
+  // The services were made again by hand on the half volume.
+  torn = false;
+  e.container("vera-openwa", "openwa", ["vera_openwa-data"]);
+  const before = e.calls.length;
+  await finishInterrupted({ docker: e.docker, image: IMAGE, journal: e.journal });
+  const c = e.calls.slice(before);
+  const stopped = at(c, /^stop -t 120 vera-openwa$/);
+  const back = at(c, /^run .*-v vera_openwa-data\.unlabelled:\/from:ro -v vera_openwa-data:\/to /);
+  assert.ok(stopped >= 0 && stopped < back, "the container is stopped before the copy replaces what is in the volume");
+  assert.equal(e.volumes.get("vera_openwa-data").data, "whatsapp session");
+});
+
+test("a recovery leaves a volume that is still the original alone, since the release put back starts on it", async () => {
+  const e = live({ fail: (a) => (a[0] === "rm" && a.includes("vera-openwa") ? "the daemon went away" : null) });
+  await assert.rejects(() => labelVolumes(args(e, { volumes: [VOLUMES[0]] })), /removing vera-openwa failed/);
+  const before = e.calls.length;
+  await finishInterrupted({ docker: e.docker, image: IMAGE, journal: e.journal });
+  assert.equal(e.calls.slice(before).filter(mutating).length, 0);
+  assert.equal(e.volumes.get("vera_openwa-data").data, "whatsapp session");
+});
+
+test("a comparison that cannot be made is an error and not a difference: the volume is not removed", async () => {
+  const e = live({ fail: (a, line) => null });
+  const docker = e.docker;
+  e.docker = async (a) => (a[0] === "run" && a.join(" ").includes("cmp /tmp/a /tmp/b") ? { code: 2, stdout: "", stderr: "find: ./x: Permission denied" } : docker(a));
+  await assert.rejects(() => labelVolumes(args(e, { volumes: [VOLUMES[0]] })), /comparing vera_openwa-data with vera_openwa-data\.unlabelled failed \(exit 2\)/);
+  assert.equal(e.volumes.get("vera_openwa-data").data, "whatsapp session");
+  assert.equal(e.calls.some((c) => /^volume rm vera_openwa-data$/.test(c)), false);
+});
+
+test("a paused or restarting container counts as running and is stopped for the copy", async () => {
+  const e = live();
+  e.container("vera-openwa", "openwa", ["vera_openwa-data"], { state: "paused" });
+  await labelVolumes(args(e, { volumes: [VOLUMES[0]] }));
+  assert.ok(at(e.calls, /^stop -t 120 vera-openwa$/) >= 0);
+});
+
+test("a volume that does not fit twice on the disk is refused before anything is stopped", async () => {
+  const e = live({ space: { usedKb: 2_476_000, availKb: 2_000_000 } });
+  await assert.rejects(() => labelVolumes(args(e)), /not enough room to copy vera_openwa-data and vera_telegram-data \(4836 MB to hold again, 1953 MB free/);
+  assert.equal(e.calls.filter(mutating).length, 0);
+  const roomy = live({ space: { usedKb: 2_476_000, availKb: 76_000_000 } });
+  await labelVolumes(args(roomy));
+});
+
+test("what is compared is type, mode, owner, size, links and symlink targets, and a failing listing fails the comparison", () => {
+  const script = compareVolumesArgs("x", "y", "img").at(-1);
+  assert.match(script, /%F\|%a\|%u:%g\|%s\|%h\|%N/);
+  assert.equal(/ \| LC_ALL=C sort/.test(script) || /\{\} \+ \| /.test(script), false, "no pipe after a find: its status would be the sort's");
+  assert.match(script, /list \/a a \|\| exit 2; list \/b b \|\| exit 2; cmp \/tmp\/a \/tmp\/b \|\| exit 3$/);
 });
