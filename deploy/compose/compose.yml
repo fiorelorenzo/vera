@@ -130,6 +130,9 @@ services:
     # browser profiles now starting and stopping on demand, MCP children turn over more often,
     # not less. `init: true` puts docker's own init at PID 1 to reap them.
     init: true
+    # The image's `npm run backend` is `cross-env NODE_ENV=production node api/server/index.js`: three processes for one. NODE_ENV is set below, so the head starts node itself
+    # (WORKDIR /app), which keeps the fork's Dockerfile as upstream has it.
+    command: ["node", "api/server/index.js"]
     # Configuration and secrets are two rendered files in the tenant's state dir
     # (~/.local/state/vera/<tenant>/): `veractl render env` writes both, compose reads
     # both. VERA_STATE and the other variables come from compose.env next to them.
