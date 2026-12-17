@@ -108,6 +108,7 @@ async function waitForCdp() {
 
 await waitForCdp();
 const mcp = createMultiplexer({
+  idleMs: Number(env("BROWSER_MCP_IDLE_MS", String(10 * 60_000))),
   command: process.execPath,
   args: [
     env("BROWSER_MCP_BIN", "/opt/mcp/node_modules/chrome-devtools-mcp/build/src/bin/chrome-devtools-mcp.js"),

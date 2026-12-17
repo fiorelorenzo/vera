@@ -37,6 +37,7 @@ own substrate, per box, not this harness's (see `writeTools` in `docs/tenants.md
 that needs a gate of its own).
 The broker's idle sweep stops an instance after 15 idle minutes like any other profile, and its
 `up` is a `docker run`/`docker start` (a second or two).
+Inside a running instance, the front stops its `chrome-devtools-mcp` child (about 137 MiB) after 10 idle minutes (`BROWSER_MCP_IDLE_MS`, 0 keeps it) and starts it again on the next call. The new child has no snapshot, so a call that names a uid is refused with a request to run `take_snapshot` first.
 
 One broker policy does not apply: the page cap (`BROWSER_BROKER_PAGE_CAP`) and the idle sweep's
 page reaping close tabs through CDP's `GET /json/close/<id>`, which the front deliberately does not
