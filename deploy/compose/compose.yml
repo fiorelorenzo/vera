@@ -1426,7 +1426,9 @@ volumes:
   proxy-data:
   proxy-config:
   # The logins of the hosted servers. Each volume IS an account (the WhatsApp linked device, the Telegram session): whoever reads it is that person on that service.
-  # Named volumes, so a login made by hand elsewhere is carried over with one copy (docs/servers/openwa.md, docs/servers/telegram.md).
+  # Named volumes, so a login made by hand elsewhere is carried over with one copy (docs/servers/openwa.md, docs/servers/telegram.md): into the volume compose made (`docker compose
+  # up --no-start <service>` creates it), never into one made with `docker volume create`. The Settings service's Docker guard refuses a volume without compose's labels, and an
+  # update makes such a volume again with them (docs/install.md, "How an update keeps the head answering").
   openwa-data:
   telegram-data:
 

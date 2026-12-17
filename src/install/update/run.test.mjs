@@ -771,3 +771,86 @@ test("an update that leaves the images of OpenWA and Hindsight alone copies and 
     w.cleanup();
   }
 });
+
+// ---- a volume made by hand, without the labels compose gives ------------------------------------------------
+const WITH_VOLUME = `${COMPOSE}  openwa:\n    image: ghcr.io/x/openwa:0.34.0\nvolumes:\n  openwa-data:\n`;
+
+/** The world with OpenWA's login volume made by hand: the engine says it has no labels until the update makes it again, then that it has. */
+function volumeWorld({ doctor } = {}) {
+  const w = world({ composeText: WITH_VOLUME, doctor });
+  const exec = w.io.exec;
+  const engine = { labelled: false, backup: false, gone: false };
+  w.io.exec = async (cmd, args) => {
+    const joined = args.join(" ");
+    const out = (stdout = "", code = 0, stderr = "") => { w.calls.push(`${cmd} ${joined}`); return { code, stdout, stderr }; };
+    if (args[0] === "compose" && args.includes("config") && args.includes("--services")) return out([...SERVICES, "openwa"].join("\n"));
+    if (args[0] === "volume" && args[1] === "inspect") {
+      const name = args.at(-1);
+      if (name === "vera_openwa-data.unlabelled") return engine.backup ? out("{}") : out("", 1, "Error response from daemon: get x: no such volume");
+      if (engine.gone) return out("", 1, "Error response from daemon: get x: no such volume");
+      return out(engine.labelled ? JSON.stringify({ "com.docker.compose.project": "vera", "com.docker.compose.volume": "openwa-data" }) : "null");
+    }
+    if (args[0] === "ps" && args.includes("volume=vera_openwa-data")) return out(engine.gone ? "" : "vera-openwa\trunning\tvera\topenwa");
+    if (args[0] === "volume" && args[1] === "create" && args.includes("vera_openwa-data.unlabelled")) { engine.backup = true; return out(); }
+    if (args[0] === "volume" && args[1] === "rm" && args.at(-1) === "vera_openwa-data") { engine.gone = true; return out(); }
+    if (args[0] === "volume" && args[1] === "create" && args.at(-1) === "vera_openwa-data") { engine.gone = false; engine.labelled = true; return out(); }
+    if (args[0] === "volume" && args[1] === "rm" && args.at(-1) === "vera_openwa-data.unlabelled") { engine.backup = false; return out(); }
+    return exec(cmd, args);
+  };
+  w.engine = engine;
+  return w;
+}
+
+test("an update makes a volume without the project's labels again after the render and before any service is replaced, and removes its copy once it stays", async () => {
+  const w = volumeWorld();
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "v1", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "done");
+    const c = w.calls;
+    const render = indexOfCall(c, /^docker run .* render /);
+    const stop = indexOfCall(c, /^docker stop -t 120 vera-openwa$/);
+    const removeVolume = indexOfCall(c, /^docker volume rm vera_openwa-data$/);
+    const made = indexOfCall(c, /^docker volume create --label com\.docker\.compose\.project=vera --label com\.docker\.compose\.volume=openwa-data -- vera_openwa-data$/);
+    const services = indexOfCall(c, /compose .* up -d --no-deps .*escalation/);
+    const dropped = indexOfCall(c, /^docker volume rm -f vera_openwa-data\.unlabelled$/);
+    assert.ok(render < stop && stop < removeVolume && removeVolume < made && made < services && services < dropped, "render, the copy and the new volume, the services started again on it, then the copy goes");
+    assert.ok(/--no-deps .*openwa/.test(c[services]), "the container removed for it is made again with the services");
+    assert.equal(existsSync(w.p.volumeLabels), false, "nothing is left on disk once it stays");
+    assert.equal(w.engine.backup, false);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("a rollback never makes a volume again, and an update with every volume labelled stops and removes nothing", async () => {
+  const w = volumeWorld();
+  w.engine.labelled = true;
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "v2", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "done");
+    assert.equal(w.calls.filter((l) => /^docker (stop|rm|volume create|volume rm)/.test(l)).length, 0);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("an update that rolls back after the volume was made again leaves it labelled with its data, keeps the copy, and the next update that stays removes it", async () => {
+  const w = volumeWorld({ doctor: [1, 1, 1, 0] });
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "v3", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "rolled-back");
+    assert.equal(w.engine.labelled, true, "the volume keeps its labels: the release put back reads it the same");
+    assert.equal(w.engine.backup, true, "the copy stays until an update stays");
+    assert.equal(readJson(w.p.volumeLabels).volumes["vera_openwa-data"].phase, "restored");
+    const back = w.calls.findLastIndex((l) => /compose .* up -d --no-deps/.test(l));
+    assert.ok(back > indexOfCall(w.calls, /^docker volume rm vera_openwa-data$/), "the services of the previous release are made again after the volume");
+    const calls = w.calls.length;
+    const again = await runUpdate({ layout: w.L, plan: { id: "v3b", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(again.outcome, "done");
+    assert.equal(w.calls.slice(calls).filter((l) => /^docker (stop|volume create|volume rm vera_openwa-data$)/.test(l)).length, 0, "the second run does not make it again");
+    assert.equal(w.engine.backup, false, "the copy goes when the update stays");
+    assert.equal(existsSync(w.p.volumeLabels), false);
+  } finally {
+    w.cleanup();
+  }
+});

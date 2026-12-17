@@ -7,6 +7,7 @@
 //   update.log       what the updater printed
 //   build/           where the head's overlay build leaves the `image` file it writes
 //   data-copies.json the volumes an update copied aside while it runs (OpenWA's data, Hindsight's database), removed when it ends
+//   volume-labels.json the volumes an update made again to give them the compose project's labels, and how far each got (`volume-labels.mjs`), removed when an update that made them stays
 //
 // Every file is written whole (a temporary file and a rename), so a reader never sees half of one. This module reads and writes them and knows no Docker.
 import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -33,6 +34,8 @@ export function updatePaths(stateDir) {
     lock: join(dir, "lock.json"),
     /** The copies an update made of a service's data volume, by name, so that a run that did not make them can still remove them (`data.mjs`). */
     data: join(dir, "data-copies.json"),
+    /** The volumes an update made again to give them the project's labels, and the phase each is in (`volume-labels.mjs`). */
+    volumeLabels: join(dir, "volume-labels.json"),
   };
 }
 

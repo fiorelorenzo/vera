@@ -17,6 +17,7 @@ import { containerArgs } from "./container.mjs";
 import { COPY_LABEL, changedComponents, copyVolumeArgs, imageLabel, snapshotVolume } from "./data.mjs";
 import { DOOR_PORT, HEAD_CONTAINER, HEAD_PID_FILE, HEAD_PORT, NEXT_CONTAINER, NEXT_PORT, SWITCH_ADMIN, SWITCH_CONTAINER, writeSwitch } from "./head-switch.mjs";
 import { runMigrations } from "./migrations.mjs";
+import { composeVolumes, dropBackups, finishInterrupted, labelVolumes } from "./volume-labels.mjs";
 import { DOOR_SERVICE, agentServices, checkVerdict, drained, establishedOn, failureKeepsRelease, headImageServices, phaseOf, recoveryOps, replaceableServices, specAgents, stepsFor } from "./plan.mjs";
 import { updateRefusal } from "./release.mjs";
 import { appendLog, currentRecord, previousRecord, readJson, restoreSnapshot, snapshot, updatePaths, writeJson } from "./state.mjs";
@@ -254,6 +255,11 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
 
   /** The copies of services' data this run has made, kept on disk too: a run that finishes an update another one started removes them as well. */
   const saveCopies = () => writeJson(p.data, { copies: state.copies });
+  /** What an update has done to the volumes it makes again to give them the project's labels, kept on disk: a run that finishes it, or undoes it, reads it back (`volume-labels.mjs`). */
+  const journal = {
+    read: () => ({ volumes: readJson(p.volumeLabels)?.volumes ?? {} }),
+    write: (value) => (Object.keys(value.volumes).length ? writeJson(p.volumeLabels, value) : rmSync(p.volumeLabels, { force: true })),
+  };
   async function dropCopies() {
     const named = new Set([...state.copies.map((c) => c.copy), ...(readJson(p.data)?.copies ?? []).map((c) => c.copy)]);
     for (const copy of named) await docker(["volume", "rm", "-f", copy]);
@@ -462,6 +468,13 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
       }
     },
 
+    async volumes() {
+      const { project, volumes } = composeVolumes(readFileSync(compose, "utf8"));
+      if (!project || !volumes.length) return;
+      const done = await labelVolumes({ docker, project, volumes, image: target.images.services, restartable: replaceableServices(await listServices()), journal, say });
+      if (done.repaired.length) say(`volumes made again with the project's labels: ${done.repaired.join(", ")}; ${done.removed.length ? `${done.removed.join(", ")} start again with the services` : "no container had to be removed"}`);
+    },
+
     async services() {
       const all = await listServices();
       const list = replaceableServices(all);
@@ -593,6 +606,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
       rmSync(p.rollbackSource, { recursive: true, force: true });
       rmSync(p.earlier, { recursive: true, force: true });
       await dropCopies();
+      await dropBackups({ docker, journal, say });
     },
   };
 
@@ -608,6 +622,8 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
       await renderWith(before.images);
     },
     async "restore-data"() {
+      // A volume the update was putting back in its labelled copy when it failed is finished first: the services of the release put back start on it afterwards, and none may start on half of it.
+      await finishInterrupted({ docker, image: target.images.services, journal, say });
       // Only a copy that was finished, and only when the new image may have started on the volume: the service is stopped, so nothing writes while the copy goes back.
       if (!state.dataStarted) return;
       for (const c of state.copies.filter((entry) => entry.done)) {
