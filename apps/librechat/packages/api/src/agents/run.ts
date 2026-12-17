@@ -138,6 +138,7 @@ import { getAzureCredentials, constructAzureURL } from '~/utils/azure';
 import { buildEffectiveToolApprovalPolicy } from '~/agents/hitl/allow';
 import { prepareQueuedCodeFileContext } from '~/files/code/queued';
 import { createDiscoveryRestore } from '~/agents/discoveryRestore'; // TENANT-ONLY
+import { describeDeferredTools } from '~/agents/deferredToolRoster'; // TENANT-ONLY
 import { getBuiltInBaseURL } from '~/endpoints/openai/initialize';
 import { getProviderConfig } from '~/endpoints/config/providers';
 import { createSafeUser, createSafeAgent } from '~/utils/env';
@@ -2690,7 +2691,16 @@ export async function createRun({
     const toolInstructions = joinInstructionMap(agent.toolContextMap);
     const dynamicToolInstructions = joinInstructionMap(agent.dynamicToolContextMap);
 
-    const systemContent = [toolInstructions, agent.instructions ?? ''].join('\n').trim();
+    /**
+     * TENANT-ONLY: the names of the tools behind `tool_search` (`deferredToolRoster.ts`), read before a later turn marks anything
+     * discovered. The same text goes to the primary agent and to a subagent.
+     */
+    const systemContent = [
+      [toolInstructions, agent.instructions ?? ''].join('\n').trim(),
+      describeDeferredTools(agent.toolRegistry),
+    ]
+      .filter((part) => part !== '')
+      .join('\n\n');
 
     let additionalInstructions = [dynamicToolInstructions, agent.additional_instructions ?? '']
       .join('\n')

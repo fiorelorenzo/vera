@@ -190,10 +190,14 @@ const base = {
   tools: [],
 };
 
-let bound: Array<{ agentId: string; names: string[] }> = [];
+let bound: Array<{ agentId: string; names: string[]; instructions: string }> = [];
 let executed: Array<{ name: string; args: unknown }> = [];
 let childRuns = 0;
 let registry: Map<string, unknown> | undefined;
+/** The tool results the child's model had been shown at each of its steps. */
+let childViews: Array<{ toolResults: string[] }> = [];
+/** Whether the host fails the `create_drive_file` call, the way the Drive server does for arguments it cannot take. */
+let failCreate = false;
 
 /** The child as `initializeAgent` leaves it: the catalog's tools deferred, `intent` and `run_in_background` injected. */
 async function buildChild() {
@@ -270,6 +274,14 @@ const toolExecuteHandler = {
           content: 'Skill loaded.',
           injectedMessages: [{ role: 'user', content: 'SKILL BODY', isMeta: true }],
         });
+      } else if (failCreate && call.name === CREATE) {
+        executed.push({ name: call.name, args: call.args });
+        results.push({
+          toolCallId: call.id,
+          status: 'error',
+          content: '',
+          errorMessage: "'content_mime_type' is required when using 'base64_content'.",
+        });
       } else {
         executed.push({ name: call.name, args: call.args });
         results.push({ toolCallId: call.id, status: 'success', content: `ok:${call.name}` });
@@ -290,14 +302,20 @@ class ScriptedModel extends FakeChatModel {
   constructor(
     private role: 'parent' | 'child',
     private skillInBatch: boolean,
+    /** The child calls the Drive tool by name at once, without a search to show it the schema. */
+    private blind = false,
   ) {
     super({ responses: [''] });
   }
 
   async *_streamResponseChunks(messages: never[], options: never, runManager: never) {
-    const results = (messages as Array<{ _getType: () => string }>).filter(
-      (m) => m._getType() === 'tool',
-    ).length;
+    const seen = messages as Array<{ _getType: () => string; content: unknown }>;
+    const results = seen.filter((m) => m._getType() === 'tool').length;
+    if (this.role === 'child') {
+      childViews.push({
+        toolResults: seen.filter((m) => m._getType() === 'tool').map((m) => String(m.content)),
+      });
+    }
     let toolCalls: Call[] = [];
     if (this.role === 'parent') {
       if (results < 2) {
@@ -306,6 +324,17 @@ class ScriptedModel extends FakeChatModel {
             'subagent',
             { description: `task ${results}`, subagent_type: 'agent_worker' },
             `p${results}`,
+          ),
+        ];
+      }
+    } else if (this.blind) {
+      if (results === 0) {
+        childRuns += 1;
+        toolCalls = [
+          call(
+            CREATE,
+            { file_name: 'a.pdf', base64_content: '{"workspace_path": "inbox/a.pdf"}' },
+            `create_${childRuns}`,
           ),
         ];
       }
@@ -338,17 +367,28 @@ class ScriptedModel extends FakeChatModel {
 }
 
 describe('a subagent run twice in one conversation', () => {
+  /** The part of the SDK graph the spy reads: each agent's context, whose `instructions` is what its model is told. */
+  interface GraphInternals {
+    agentContexts: Map<string, { instructions?: string }>;
+  }
   type PreparedTools = (
-    this: unknown,
+    this: GraphInternals,
     context: { agentId: string },
   ) => Array<{ name: string }> | undefined;
   const proto = StandardGraph.prototype as unknown as { getPreparedToolsForBinding: PreparedTools };
   const original = proto.getPreparedToolsForBinding;
 
   beforeAll(() => {
-    proto.getPreparedToolsForBinding = function (this: unknown, context: { agentId: string }) {
+    proto.getPreparedToolsForBinding = function (
+      this: GraphInternals,
+      context: { agentId: string },
+    ) {
       const tools = original.call(this, context);
-      bound.push({ agentId: context.agentId, names: (tools ?? []).map((tool) => tool.name) });
+      bound.push({
+        agentId: context.agentId,
+        names: (tools ?? []).map((tool) => tool.name),
+        instructions: this.agentContexts.get(context.agentId)?.instructions ?? '',
+      });
       return tools;
     };
   });
@@ -356,9 +396,10 @@ describe('a subagent run twice in one conversation', () => {
     proto.getPreparedToolsForBinding = original;
   });
 
-  async function runTwice(skillInBatch: boolean) {
+  async function runTwice(skillInBatch: boolean, blind = false) {
     bound = [];
     executed = [];
+    childViews = [];
     childRuns = 0;
     const parent = {
       ...base,
@@ -390,7 +431,7 @@ describe('a subagent run twice in one conversation', () => {
       customHandlers: { [GraphEvents.ON_TOOL_EXECUTE]: toolExecuteHandler },
     } as never);
     run.Graph!.overrideModel = new ScriptedModel('parent', skillInBatch);
-    run.Graph!.setSubagentModelOverride(new ScriptedModel('child', skillInBatch));
+    run.Graph!.setSubagentModelOverride(new ScriptedModel('child', skillInBatch, blind));
     await run.processStream({ messages: [new HumanMessage('file the invoices')] }, {
       runName: 'AgentRun',
       configurable: { thread_id: 'c1', user_id: 'user-1' },
@@ -419,6 +460,64 @@ describe('a subagent run twice in one conversation', () => {
       }
     }
   });
+
+  test('tells the child, in its instructions, every tool that waits behind tool_search', async () => {
+    await runTwice(false);
+    const steps = workerSteps();
+    expect(steps.length).toBeGreaterThan(0);
+    for (const step of steps) {
+      expect(step.instructions).toMatch(/^You are the worker\.\n\n# Tools behind tool_search/);
+      expect(step.instructions).toContain(`- ${SERVER}: create_drive_file, list_drive_items`);
+    }
+    /** The primary agent holds no deferred tool, so it is told nothing about any. */
+    const parentSteps = bound.filter((step) => step.agentId === 'agent_parent');
+    expect(parentSteps.length).toBeGreaterThan(0);
+    for (const step of parentSteps) {
+      expect(step.instructions).toBe('You are the parent.');
+    }
+  });
+
+  test('loads a tool the child called by name before any search showed its schema', async () => {
+    failCreate = true;
+    try {
+      await runTwice(false, true);
+    } finally {
+      failCreate = false;
+    }
+    /** The call still reaches the host, so a call the person approved is never lost. */
+    expect(executed.map((c) => c.name)).toEqual([CREATE, CREATE]);
+    for (const run of [workerSteps().slice(0, 2), workerSteps().slice(2)]) {
+      expect(run[0].names).toEqual(['tool_search']);
+      expect(run[1].names).toEqual(expect.arrayContaining([CREATE, 'tool_search']));
+    }
+    const answered = childViews.filter((view) => view.toolResults.length > 0);
+    expect(answered).toHaveLength(2);
+    for (const view of answered) {
+      expect(view.toolResults[0]).toContain("'content_mime_type' is required");
+      expect(view.toolResults[0]).toContain(`\`${CREATE}\` was not loaded when you called it`);
+    }
+  });
+
+  test.each([false, true])(
+    'does not call a tool unloaded when a search had loaded it (skill in the step: %s)',
+    async (skillInBatch) => {
+      failCreate = true;
+      try {
+        await runTwice(skillInBatch);
+      } finally {
+        failCreate = false;
+      }
+      const created = childViews.filter(
+        (view) => view.toolResults.length === (skillInBatch ? 4 : 3),
+      );
+      expect(created).toHaveLength(2);
+      for (const view of created) {
+        const answer = view.toolResults[view.toolResults.length - 1];
+        expect(answer).toContain("'content_mime_type' is required");
+        expect(answer).not.toContain('was not loaded');
+      }
+    },
+  );
 
   test('leaves a search without an injected message to the SDK', async () => {
     await runTwice(false);
