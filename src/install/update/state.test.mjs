@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HEAD_PORT, NEXT_PORT, readActive, renderSwitchCaddyfile, switchPaths, writeSwitch } from "./head-switch.mjs";
 import { MIGRATIONS, appliedIds, pendingMigrations, runMigrations } from "./migrations.mjs";
-import { currentRecord, restoreSnapshot, snapshot, updatePaths } from "./state.mjs";
+import { currentRecord, restoreSnapshot, snapshot, updatePaths, updateRunning, writeJson, backupLockFile, backupRunning, holdBackupLock } from "./state.mjs";
 import { REGISTRY_LOGIN, readRegistryLogin, withDockerLogin } from "./login.mjs";
 
 const scratch = () => mkdtempSync(join(tmpdir(), "update-state-"));
@@ -128,6 +128,38 @@ test("the registry login is read from the credential the installer kept, and a d
     await withDockerLogin({ registry: "ghcr.io/owner", login: null, exec }, async (env) => { bare = env; });
     assert.deepEqual(bare, {}, "no login: none is made");
     await assert.rejects(withDockerLogin({ registry: "ghcr.io/owner", login: { user: "u", token: "t" }, exec: async () => ({ code: 1, stdout: "", stderr: "unauthorized" }) }, async () => {}), /refused the login of u: unauthorized/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("an updater is working when its status says it runs and its heartbeat is under two minutes old; a dead one's is not", () => {
+  const dir = mkdtempSync(join(tmpdir(), "update-running-"));
+  try {
+    const now = Date.parse("2026-12-17T12:00:00Z");
+    assert.equal(updateRunning(dir, now), false, "no status: nothing runs");
+    writeJson(updatePaths(dir).status, { outcome: "running", heartbeat: "2026-12-17T11:59:00Z" });
+    assert.equal(updateRunning(dir, now), true);
+    writeJson(updatePaths(dir).status, { outcome: "running", heartbeat: "2026-12-17T11:57:00Z" });
+    assert.equal(updateRunning(dir, now), false, "no heartbeat for three minutes: a dead updater");
+    writeJson(updatePaths(dir).status, { outcome: "done", heartbeat: "2026-12-17T11:59:59Z" });
+    assert.equal(updateRunning(dir, now), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a backup says it works with a lock kept fresh until it lets go, and a lock nobody has refreshed for two minutes is a dead backup's", () => {
+  const dir = mkdtempSync(join(tmpdir(), "backup-lock-"));
+  try {
+    assert.equal(backupRunning(dir), false);
+    const release = holdBackupLock(dir, { every: 3_600_000 });
+    assert.equal(backupRunning(dir), true);
+    assert.equal(existsSync(backupLockFile(dir)), true);
+    assert.equal(backupRunning(dir, Date.now() + 3 * 60_000), false, "three minutes without a heartbeat");
+    release();
+    assert.equal(backupRunning(dir), false);
+    assert.equal(existsSync(backupLockFile(dir)), false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

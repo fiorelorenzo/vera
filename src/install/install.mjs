@@ -23,9 +23,10 @@ import { ensureAdmin, generatePassword } from "./admin.mjs";
 import { BROWSER_MASTER_FILE, PLACEHOLDER_USER_ID, buildTenant, credentialPlan, tenantFiles } from "./scaffold.mjs";
 import { ensureCredentials, generate, vapidKeyPair, writeSecretFile } from "./secrets.mjs";
 import { ensureBanks, installBanks } from "../services/memory-gate/banks.mjs";
-import { hindsightUrlFor, runsHindsight } from "../services/memory-gate/hindsight-compose.mjs";
+import { embeddingOf, hindsightUrlFor, runsHindsight } from "../services/memory-gate/hindsight-compose.mjs";
 import { REGISTRY_LOGIN } from "./update/login.mjs";
 import { updatePaths, writeJson } from "./update/state.mjs";
+import { readStamp, renderedEmbedding } from "./update/reembed.mjs";
 
 /**
  * Where everything of a box lives, from the root and the tenant id. Two homes: `admin` is HOME of the installer and of the Settings service (the
@@ -245,6 +246,8 @@ export async function runInstall({ parsed, opts, io }) {
       images: { head: headBase, services: installEnv.VERA_SERVICES_IMAGE, worker: installEnv.VERA_WORKER_IMAGE, ...(opts.env.VERA_BROWSER_IMAGE_REF ? { browser: opts.env.VERA_BROWSER_IMAGE_REF } : {}), ...(opts.env.VERA_SANDBOX_IMAGE_REF ? { sandbox: opts.env.VERA_SANDBOX_IMAGE_REF } : {}), ...(opts.env.VERA_SANDBOX_CHROME_IMAGE_REF ? { "sandbox-chrome": opts.env.VERA_SANDBOX_CHROME_IMAGE_REF } : {}) },
       overlay: existsSync(imageFile) ? readFileSync(imageFile, "utf8").trim() : null,
       installedAt: new Date().toISOString(),
+      // The model Hindsight's vectors will belong to, for the rollback check (`update-cli.mjs`): what an earlier render of this installation said, else this release's.
+      embedding: readStamp(L.state) ?? embeddingOf(existsSync(join(L.state, "hindsight.env")) ? readFileSync(join(L.state, "hindsight.env"), "utf8") : null) ?? renderedEmbedding(),
     });
     log(`release ${opts.env.VERA_RELEASE_VERSION} recorded`);
   }

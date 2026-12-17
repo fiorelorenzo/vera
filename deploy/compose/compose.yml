@@ -922,7 +922,7 @@ services:
       start_period: 60s
 
   # Hindsight, the memory the gate above forwards to, a service of the install itself (docs/servers/hindsight.md). The full image, which carries its
-  # own Postgres and local embedders, so the only call it makes outside is the tenant's memory model; pinned by tag and digest, and a test keeps the string
+  # own Postgres; it embeds with a small ONNX model it downloads once into its volume (`EMBEDDINGS` in hindsight-compose.mjs) and ranks with no cross-encoder, so the only calls it makes outside are the tenant's memory model and that download; pinned by tag and digest, and a test keeps the string
   # equal to `HINDSIGHT_IMAGE` in src/services/memory-gate/hindsight-compose.mjs (the paths the gate and the head's memory page call are checked against 1.2.1: docs/servers/hindsight.md, "Upgrading").
   # Behind the `hindsight` profile, which `veractl render` turns on with `features.memory` on this profile, next to `memory-gate`.
   # Not on the host's network like the services above, and publishing nothing: it sits on the `memory` bridge at 172.30.6.10, the address the gate and the head's

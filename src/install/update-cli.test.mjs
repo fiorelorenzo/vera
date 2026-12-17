@@ -201,6 +201,39 @@ test("a rollback across a release that left both images as they were goes on", a
   }
 });
 
+test("a rollback across a release that re-embedded Hindsight's vectors is refused before anything is pulled or written, though no image moved", async () => {
+  const w = await rollbackFrom({ now: ["0.34.0", "1.2.1"], before: ["0.34.0", "1.2.1"] });
+  try {
+    writeFileSync(w.p.release, JSON.stringify({ ...readJson(w.p.release), reembedded: true }));
+    await assert.rejects(runStart("rollback", {}, { env: w.env, log: w.io.log, io: w.io }), (err) => err.code === "refused" && /cannot go back past release 1\.1\.0: it moved Hindsight's embedding model/.test(err.message));
+    assert.equal(w.calls.length, 0, "no image pulled, no container started");
+    assert.equal(readJson(w.p.plan), null, "no plan written");
+  } finally {
+    await w.cleanup();
+  }
+});
+
+test("a rollback is refused by the model the two records name, though the flag that says it was lost: a release that ran another model than the one before it, and a release before the model was written down ran the image's own", async () => {
+  const ONNX = "onnx:intfloat/multilingual-e5-small:onnx/model_qint8_avx512_vnni.onnx";
+  for (const [running, previous, refused, label] of [
+    [{ embedding: ONNX }, {}, true, "the record of a release from before the model was written down"],
+    [{ embedding: ONNX }, { embedding: "local:default" }, true, "an earlier release on another model"],
+    [{ embedding: ONNX }, { embedding: ONNX }, false, "the same model: nothing the older release cannot read"],
+    [{}, {}, false, "neither record knows of a model: both are from before"],
+  ]) {
+    const w = await rollbackFrom({ now: ["0.34.0", "1.2.1"], before: ["0.34.0", "1.2.1"] });
+    try {
+      writeFileSync(w.p.release, JSON.stringify({ ...readJson(w.p.release), ...running }));
+      writeFileSync(w.p.previousRelease, JSON.stringify({ ...readJson(w.p.previousRelease), ...previous }));
+      const go = runStart("rollback", {}, { env: w.env, log: w.io.log, io: w.io });
+      if (refused) await assert.rejects(go, (err) => err.code === "refused" && /it moved Hindsight's embedding model/.test(err.message), label);
+      else assert.equal(await go, 0, label);
+    } finally {
+      await w.cleanup();
+    }
+  }
+});
+
 test("a request that names its own deadline keeps it, and one that names none gets the default: the browsers step's wait is not cut to ten seconds", async () => {
   const slow = createServer((_req, res) => setTimeout(() => res.end("up"), 300));
   await new Promise((resolve) => slow.listen(0, "127.0.0.1", resolve));

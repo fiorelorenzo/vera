@@ -70,6 +70,37 @@ test("hindsight.env is written for a tenant with memory, 0600, with Hindsight's 
   }
 });
 
+test("a render refuses a model other than the one Hindsight's vectors belong to, unless it is the update's own, and a render that is refused writes nothing", () => {
+  const dir = mkdtempSync(join(tmpdir(), "render-stamp-"));
+  const saved = process.env.VERA_ALLOW_EMBEDDING_MOVE;
+  try {
+    const tenant = composeTenant({ features: "standard", ingress: { kind: "none" } });
+    const creds = join(dir, "creds", tenant.id);
+    mkdirSync(creds, { recursive: true });
+    writeFileSync(join(creds, "hindsight.token"), "hs-token-value\n");
+    writeFileSync(join(creds, "anthropic-api-key.secret"), "sk-ant-value\n");
+    const where = { outDir: join(dir, "state"), home: join(dir, "home"), data: join(dir, "data"), pushState: join(dir, "push"), clientsDir: join(dir, "creds") };
+    const stamp = join(where.outDir, "update", "hindsight-embedding.json");
+    const file = join(where.outDir, "hindsight.env");
+    delete process.env.VERA_ALLOW_EMBEDDING_MOVE;
+    renderComposeProfile(tenant, where);
+    assert.match(readFileSync(stamp, "utf8"), /"model": "onnx:intfloat\/multilingual-e5-small:onnx\/model_qint8_avx512_vnni\.onnx"/, "a first render writes down the model its vectors will be made with");
+    // An installation whose vectors are the image's own: stamp and file say so, as an installation from before this release does once it has been looked at.
+    writeFileSync(stamp, JSON.stringify({ model: "local:default" }));
+    writeFileSync(file, "HINDSIGHT_API_EMBEDDINGS_PROVIDER=local\n");
+    assert.throws(() => renderComposeProfile(tenant, where), /made by local:default and this release configures onnx.*veractl update/s);
+    assert.equal(readFileSync(file, "utf8"), "HINDSIGHT_API_EMBEDDINGS_PROVIDER=local\n", "the file the running Hindsight reads is as it was");
+    process.env.VERA_ALLOW_EMBEDDING_MOVE = "1";
+    renderComposeProfile(tenant, where);
+    assert.match(readFileSync(file, "utf8"), /EMBEDDINGS_PROVIDER=onnx/);
+    assert.match(readFileSync(stamp, "utf8"), /local:default/, "the render does not move the stamp: the re-embed does, when it has finished");
+  } finally {
+    if (saved === undefined) delete process.env.VERA_ALLOW_EMBEDDING_MOVE;
+    else process.env.VERA_ALLOW_EMBEDDING_MOVE = saved;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a preflight render makes none of the box's directories, a real one still makes the services'", () => {
   const dir = mkdtempSync(join(tmpdir(), "render-preflight-"));
   try {

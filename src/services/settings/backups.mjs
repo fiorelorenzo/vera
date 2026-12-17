@@ -18,6 +18,7 @@ import { archiveName } from "../../install/backup/manifest.mjs";
 import { writeBackup } from "../../install/backup/run.mjs";
 import { backupDirectory, badBackupDir } from "../../install/backup/sink.mjs";
 import { installPlan } from "../../install/backup/sources.mjs";
+import { holdBackupLock, updateRunning } from "../../install/update/state.mjs";
 import { checkSchedule, delayUntilNext } from "../../install/schedule.mjs";
 import { ChangeError } from "./changes.mjs";
 
@@ -151,7 +152,13 @@ export function createBackups({ stateDir, audit, tenantNow, docker = createDocke
       newKey = key.toString("hex");
     }
     const id = randomBytes(8).toString("hex");
-    current = { id, startedAt: now().toISOString(), phase: "starting" };
+    // The lock first, then the look at the updater: an update that starts at the same moment sees the lock, and each refuses the other.
+    const releaseLock = holdBackupLock(ctx.stateDir);
+    if (updateRunning(ctx.stateDir)) {
+      releaseLock();
+      throw fail("an update is running: a backup would read the volumes it is changing. Try again when it has finished", "busy", 409);
+    }
+    current = { id, startedAt: now().toISOString(), phase: "starting", releaseLock };
     audit.record({ actor: caller ?? null, action: scheduled ? "backup.scheduled" : "backup.run", target: id, outcome: "ok", detail: { dir, phase: "started" } });
     execute({ ctx, directory, dir, key, caller, scheduled }).catch((err) => log({ level: "error", msg: "backup job", error: String(err?.message ?? err).slice(0, 300) }));
     return { ok: true, id, newKey };
@@ -187,6 +194,7 @@ export function createBackups({ stateDir, audit, tenantNow, docker = createDocke
       outcome.finishedAt = now().toISOString();
       writeRecord({ ...readRecord(), last: outcome });
       audit.record({ actor: caller ?? null, action: scheduled ? "backup.scheduled" : "backup.run", target: job.id, outcome: outcome.ok ? "ok" : "failed", detail: { name: outcome.name, bytes: outcome.bytes } });
+      job.releaseLock();
       current = null;
       arm();
     }

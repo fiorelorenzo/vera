@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { COMPOSE_HINDSIGHT_URL, HINDSIGHT_IMAGE, HINDSIGHT_NETWORK, HINDSIGHT_RELAY_SERVICE, OBSERVATIONS_MISSION, extractionTarget, hindsightEnv, hindsightUrlFor, memoryPlan, runsHindsight } from "./hindsight-compose.mjs";
+import { COMPOSE_HINDSIGHT_URL, EMBEDDINGS, EMBEDDING_KEYS, HF_HOME, HINDSIGHT_IMAGE, HINDSIGHT_NETWORK, HINDSIGHT_RELAY_SERVICE, OBSERVATIONS_MISSION, embeddingOf, extractionTarget, hindsightEnv, hindsightUrlFor, memoryPlan, runsHindsight } from "./hindsight-compose.mjs";
 
 const provider = (over) => ({ id: "p", kind: "anthropic", label: "P", models: [{ id: "m1", label: "m1" }], ...over });
 const tenant = (providerOver = {}, over = {}) => ({
@@ -44,11 +44,10 @@ test("a memory model Hindsight cannot call is refused with the sentence that say
   assert.throws(() => extractionTarget(gone), /names no model of a provider/);
 });
 
-test("hindsight.env: its own key and the provider's, local embeddings, no control plane, a capped reranker, and a start that does not wait on the model", () => {
+test("hindsight.env: its own key and the provider's, no control plane, and a start that does not wait on the model", () => {
   const env = linesOf(hindsightEnv(tenant(), { read }));
   assert.equal(env.HINDSIGHT_API_TENANT_EXTENSION, "hindsight_api.extensions.builtin.tenant:ApiKeyTenantExtension", "authentication is on: upstream's default is none");
   assert.equal(env.HINDSIGHT_API_TENANT_API_KEY, "hs-key-0123");
-  assert.equal(env.HINDSIGHT_API_EMBEDDINGS_PROVIDER, "local");
   assert.equal(env.HINDSIGHT_API_LLM_PROVIDER, "anthropic");
   assert.equal(env.HINDSIGHT_API_LLM_MODEL, "m1");
   assert.equal(env.HINDSIGHT_API_LLM_API_KEY, "sk-ant-x");
@@ -57,10 +56,36 @@ test("hindsight.env: its own key and the provider's, local embeddings, no contro
   assert.equal(env.HINDSIGHT_ENABLE_CP, "false");
   assert.equal(env.HINDSIGHT_API_WORKER_ID, "hindsight");
   assert.equal(env.HINDSIGHT_API_LLM_MAX_CONCURRENT, "2");
-  assert.equal(env.HINDSIGHT_API_RERANKER_MAX_CANDIDATES, "100", "the reranker's 300-candidate default made a recall outlast the chat's memory timeout");
-  assert.equal(env.HINDSIGHT_API_CONSOLIDATION_DEDUP_THRESHOLD, "0.9", "at 0.97 the observations that repeat each other were never put to the model");
+  assert.equal(env.HINDSIGHT_API_CONSOLIDATION_DEDUP_THRESHOLD, "0.95", "e5 scores every pair higher than bge-small: 0.9 would put 31% of observations to the model where it was 1%, 0.95 puts 0.9%");
   assert.match(env.HINDSIGHT_API_OBSERVATIONS_MISSION, /^'Keep one observation per subject: .*another language.*a lesson\.'$/, "the mission reaches Hindsight whole, quoted");
   assert.ok(!OBSERVATIONS_MISSION.includes("'"), "a quote would end the quoted value early");
+});
+
+test("hindsight.env: the embeddings are a small multilingual ONNX model pinned by id, file and width, kept in the data volume, and nothing ranks with a cross-encoder", () => {
+  const env = linesOf(hindsightEnv(tenant(), { read }));
+  assert.equal(env.HINDSIGHT_API_EMBEDDINGS_PROVIDER, "onnx", "the image's `local` provider loads torch and an English-only model");
+  assert.equal(env.HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_ID, "intfloat/multilingual-e5-small");
+  assert.equal(env.HINDSIGHT_API_EMBEDDINGS_ONNX_FILE, "onnx/model_qint8_avx512_vnni.onnx", "the int8 build, 118 MB, not the 470 MB float one Hindsight defaults to");
+  assert.equal(env.HINDSIGHT_API_EMBEDDINGS_ONNX_DIMENSIONS, "384", "declared, so a model of another width is refused at start instead of written over these vectors");
+  assert.equal(env.HF_HOME, HF_HOME);
+  assert.ok(HF_HOME.startsWith("/home/hindsight/.pg0/"), "inside the one volume the service mounts, so a recreated container finds the model and a backup carries it");
+  assert.equal(env.HINDSIGHT_API_RERANKER_PROVIDER, "rrf");
+  assert.equal(env.HINDSIGHT_API_RERANKER_MAX_CANDIDATES, undefined, "a cap on what a cross-encoder scores means nothing without one");
+  assert.deepEqual(Object.keys(env).filter((k) => /EMBEDDINGS|RERANKER|^HF_/.test(k)).sort(), ["HF_HOME", "HINDSIGHT_API_EMBEDDINGS_ONNX_DIMENSIONS", "HINDSIGHT_API_EMBEDDINGS_ONNX_FILE", "HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_ID", "HINDSIGHT_API_EMBEDDINGS_PROVIDER", "HINDSIGHT_API_RERANKER_PROVIDER"]);
+  assert.equal(EMBEDDINGS.dimension, 384);
+  for (const key of ["HINDSIGHT_API_EMBEDDINGS_PROVIDER", "HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_ID", "HINDSIGHT_API_EMBEDDINGS_ONNX_FILE", "HF_HOME"]) assert.ok(EMBEDDING_KEYS.includes(key), `${key} is one the re-embed hands its container`);
+});
+
+test("which embedding model a hindsight.env makes Hindsight write vectors with: the old render's default, the new one, and a file that is none", () => {
+  const rendered = hindsightEnv(tenant(), { read });
+  const legacy = "HINDSIGHT_API_EMBEDDINGS_PROVIDER=local\nHINDSIGHT_API_RERANKER_MAX_CANDIDATES=100\n";
+  assert.equal(embeddingOf(rendered), "onnx:intfloat/multilingual-e5-small:onnx/model_qint8_avx512_vnni.onnx");
+  assert.equal(embeddingOf(legacy), "local:default");
+  assert.equal(embeddingOf("HINDSIGHT_API_LLM_MODEL=m1\n"), "local:default", "a file that names no provider is Hindsight's own default, which is what every installation ran before");
+  assert.equal(embeddingOf("HINDSIGHT_API_EMBEDDINGS_PROVIDER='onnx'\nHINDSIGHT_API_EMBEDDINGS_ONNX_FILE=onnx/model.onnx\n"), "onnx:intfloat/multilingual-e5-small:onnx/model.onnx", "the int8 file and the float file make different vectors");
+  assert.notEqual(embeddingOf(rendered), embeddingOf("HINDSIGHT_API_EMBEDDINGS_PROVIDER=onnx\nHINDSIGHT_API_EMBEDDINGS_ONNX_FILE=onnx/model.onnx\n"));
+  assert.equal(embeddingOf(null), null, "no file: no Hindsight was rendered here");
+  assert.equal(embeddingOf(hindsightEnv(tenant({ kind: "openai" }), { read })), embeddingOf(rendered), "the memory model is not what embeds");
 });
 
 test("an anthropic provider with a baseURL is reached there, with the key as the API key", () => {

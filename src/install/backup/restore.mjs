@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { openArchive, readEntry } from "./format.mjs";
 import { ContextError, installContext, MONGO_CONTAINER, BROWSER_OWNER_LABEL, BROWSER_TENANT_LABEL } from "./context.mjs";
 import { firstMismatch, validateManifest } from "./manifest.mjs";
+import { LEGACY_EMBEDDING, renderedEmbedding, writeStamp } from "../update/reembed.mjs";
 
 /** A restore that cannot go on, with the one thing to do about it. */
 export class RestoreError extends Error {
@@ -155,6 +156,13 @@ export async function restoreBackup({ open, secret, stateDir, docker, deps, forc
     }
     log("this installation is fresh");
   }
+  // Hindsight's vectors belong to the model that made them. A backup whose volume was made by another model than this release configures is refused before anything is changed: restored, it
+  // would answer every recall with the wrong memories and say nothing (a backup from before the model was written down is the image's own, `local:default`).
+  const memory = manifest.entries.find((e) => e.kind === "volume" && e.role === "compose" && e.logical === "hindsight-data");
+  const backedUp = memory ? memory.embedding ?? LEGACY_EMBEDDING : null;
+  if (backedUp !== null && backedUp !== renderedEmbedding()) {
+    throw new RestoreError(`the memory in this backup was embedded with ${backedUp} and this release configures ${renderedEmbedding()}, so every recall of the restored memory would answer with the wrong memories. Restore it onto the release it was taken under (install that release, restore, then update), or restore a backup taken since this release`);
+  }
   if (dryRun) {
     log(`[dry-run] would stop the installation, replace ${manifest.entries.map((e) => `${e.kind}:${e.key}`).join(", ")}, then start it again`);
     return { manifest, applied: [], skipped: [], bytes, dryRun: true };
@@ -165,6 +173,8 @@ export async function restoreBackup({ open, secret, stateDir, docker, deps, forc
   await docker.run([...ctx.composeArgs, "stop"]);
   const browsers = await docker.runningWithLabels({ [BROWSER_TENANT_LABEL]: ctx.tenantId });
   await docker.stop(browsers);
+  // The volume that is about to be put in is the one this model made: say so, before the render that checks it.
+  if (backedUp !== null) writeStamp(stateDir, backedUp);
 
   // 4. apply -----------------------------------------------------------------------------------------------------------------
   const applied = [];

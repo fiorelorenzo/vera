@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { layoutFor } from "../install.mjs";
 import { DEFAULTS, runUpdate, tail } from "./run.mjs";
 import { readActive } from "./head-switch.mjs";
-import { readJson, updatePaths } from "./state.mjs";
+import { backupLockFile, readJson, updatePaths } from "./state.mjs";
 
 const digest = (c) => `sha256:${c.repeat(64)}`;
 const images = (c) => ({ head: `r/librechat@${digest(c)}`, services: `r/vera-services@${digest(c)}`, worker: `r/vera-worker@${digest(c)}` });
@@ -674,13 +674,14 @@ const WITH_DATA = (openwa, hindsight) => `${COMPOSE}  openwa:\n    image: ghcr.i
 const VOLUMES = { "vera-openwa": "vera_openwa-data", "vera-hindsight": "vera_hindsight-data" };
 
 /** The world with OpenWA and Hindsight in the project, on `from` images, and a release whose compose file names `to` (the product's files are put in place by a container: the fake writes it there). */
-function dataWorld({ from = ["0.23.7", "0.9.2"], to = ["0.34.0", "1.2.1"], copyFails = null, doctor } = {}) {
-  const w = world({ composeText: WITH_DATA(...from), doctor });
+function dataWorld({ from = ["0.23.7", "0.9.2"], to = ["0.34.0", "1.2.1"], copyFails = null, doctor, runs } = {}) {
+  const w = world({ composeText: WITH_DATA(...from), doctor, runs });
   const exec = w.io.exec;
   w.io.exec = async (cmd, args) => {
     const joined = args.join(" ");
     if (joined.includes("copyProductParts")) writeFileSync(join(w.L.product, "deploy/compose/compose.yml"), WITH_DATA(...to));
     if (args[0] === "compose" && args.includes("config") && args.includes("--services")) { w.calls.push(`${cmd} ${joined}`); return { code: 0, stdout: [...SERVICES, "openwa", "hindsight"].join("\n"), stderr: "" }; }
+    if (args[0] === "run" && args.at(-2) === "-c" && /^du -sk/.test(args.at(-1))) { w.calls.push(`${cmd} ${joined}`); return { code: 0, stdout: "1048576\n83886080\n", stderr: "" }; }
     if (args[0] === "inspect" && VOLUMES[args.at(-1)]) { w.calls.push(`${cmd} ${joined}`); return { code: 0, stdout: `${VOLUMES[args.at(-1)]}\n`, stderr: "" }; }
     if (args[0] === "run" && joined.includes("cp -a /from/. /to/") && copyFails && joined.includes(copyFails)) { w.calls.push(`${cmd} ${joined}`); return { code: 1, stdout: "", stderr: "cp: no space left on device" }; }
     return exec(cmd, args);
@@ -767,6 +768,347 @@ test("an update that leaves the images of OpenWA and Hindsight alone copies and 
     assert.equal(result.outcome, "done");
     assert.equal(copies(w.calls).length, 0);
     assert.equal(w.calls.filter((l) => /^docker stop -t 60 /.test(l)).length, 0);
+  } finally {
+    w.cleanup();
+  }
+});
+
+// ---- the vectors of Hindsight, when the update moves its embedding model --------------------------------------
+const LEGACY_ENV = "HINDSIGHT_API_TENANT_API_KEY=hs-secret\nHINDSIGHT_API_EMBEDDINGS_PROVIDER=local\nHINDSIGHT_API_RERANKER_MAX_CANDIDATES=100\n";
+const ONNX_ENV = "HINDSIGHT_API_TENANT_API_KEY=hs-secret\nHINDSIGHT_API_EMBEDDINGS_PROVIDER=onnx\nHINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_ID=intfloat/multilingual-e5-small\nHINDSIGHT_API_EMBEDDINGS_ONNX_FILE=onnx/model_qint8_avx512_vnni.onnx\nHINDSIGHT_API_EMBEDDINGS_ONNX_DIMENSIONS=384\nHF_HOME=/home/hindsight/.pg0/huggingface\n";
+const ONNX = "onnx:intfloat/multilingual-e5-small:onnx/model_qint8_avx512_vnni.onnx";
+const GIB_KB = 1048576;
+
+/**
+ * The data world on one image of Hindsight (the release moves no image). The release's render writes `rendered` into `hindsight.env` (the render of the release put back writes `was`),
+ * `stamp` is what the installation says its vectors belong to, `volumeKb`/`freeKb` what the space probe answers.
+ */
+function embeddingWorld({ was = LEGACY_ENV, rendered = ONNX_ENV, stamp = "local:default", reembedFails = false, finishFails = false, renderFails = false, container = true, volumeExists = true, volumeKb = 2 * GIB_KB, freeKb = 80 * GIB_KB, doctor, runs } = {}) {
+  const w = dataWorld({ from: ["0.34.0", "1.2.1"], to: ["0.34.0", "1.2.1"], doctor, runs });
+  const envFile = join(w.L.state, "hindsight.env");
+  if (was !== null) writeFileSync(envFile, was);
+  if (stamp !== null) writeFileSync(w.p.embeddingStamp, JSON.stringify({ model: stamp }));
+  const exec = w.io.exec;
+  w.io.exec = async (cmd, args) => {
+    const line = `${cmd} ${args.join(" ")}`;
+    if (args[0] === "run" && args.includes("render")) {
+      // The release's own render writes the file, and a render that fails does so after it did.
+      const mine = args.some((a) => String(a).includes(images("b").services));
+      if (mine && renderFails) { w.calls.push(line); writeFileSync(envFile, rendered); return { code: 1, stdout: "", stderr: "Error: render failed: the vault is locked" }; }
+      writeFileSync(envFile, mine ? rendered : was ?? "");
+      if (mine) assert.ok(args.includes(`${"VERA_ALLOW_EMBEDDING_MOVE"}=1`), "the update's own render is the one that may move the model");
+      w.calls.push(line);
+      return { code: 0, stdout: "", stderr: "" };
+    }
+    if (args[0] === "run" && args.includes("--name") && args.includes("vera-hindsight-reembed")) {
+      w.calls.push(line);
+      if (reembedFails) return { code: 1, stdout: "", stderr: "RuntimeError: public: could not take the swap lock after 20 attempts; re-run" };
+      return { code: 0, stdout: "  public: swapped, 70778 rows embedded\n", stderr: "" };
+    }
+    if (args[0] === "run" && args.at(-2) === "-c" && /^du -sk/.test(args.at(-1))) { w.calls.push(line); return { code: 0, stdout: `${volumeKb}\n${freeKb}\n`, stderr: "" }; }
+    if (args[0] === "exec" && args.includes("hindsight-admin")) { w.calls.push(line); return finishFails ? { code: 1, stdout: "", stderr: "boom" } : { code: 0, stdout: "  public: finished\n", stderr: "" }; }
+    if (args[0] === "inspect" && args.at(-1) === "vera-hindsight" && !container) { w.calls.push(line); return { code: 1, stdout: "", stderr: "No such object" }; }
+    if (args[0] === "volume" && args[1] === "inspect") { w.calls.push(line); return volumeExists ? { code: 0, stdout: "[]", stderr: "" } : { code: 1, stdout: "", stderr: "No such volume" }; }
+    return exec(cmd, args);
+  };
+  return w;
+}
+const reembeds = (calls) => calls.map((l, i) => ({ l, i })).filter(({ l }) => /^docker run .*--name vera-hindsight-reembed /.test(l));
+const update = (w, id, extra = {}) => runUpdate({ layout: w.L, plan: { id, kind: "update", target: target("1.1.0"), options: FAST, ...extra }, io: w.io });
+const savedCopies = (w) => readJson(w.p.data)?.copies ?? [];
+
+test("an update that moves Hindsight's embedding model stops it, copies its volume aside, re-embeds the vectors, starts the services, and only then removes the write guard and stamps the new model", async () => {
+  const w = embeddingWorld();
+  try {
+    const result = await update(w, "e1");
+    assert.deepEqual(result, { outcome: "done", message: null });
+    const c = w.calls;
+    const made = copies(c);
+    assert.deepEqual(made.map(({ l }) => copyOf(l)), [{ from: "vera_hindsight-data", to: "vera_hindsight-data.pre-update" }], "only Hindsight's volume: the image of OpenWA did not move");
+    const [re] = reembeds(c);
+    assert.equal(reembeds(c).length, 1);
+    const stop = indexOfCall(c, /^docker stop -t 60 vera-hindsight$/);
+    const rendered = indexOfCall(c, /^docker run .* render /);
+    const services = indexOfCall(c, /compose .* up -d --no-deps .*escalation/);
+    const finish = indexOfCall(c, /^docker exec vera-hindsight hindsight-admin reembed --all-schemas --finish$/);
+    assert.ok(rendered < stop && stop < made[0].i && made[0].i < re.i && re.i < services && services < finish, "rendered, stopped, copied aside, re-embedded, the services start, and only then the write guard goes");
+    assert.match(re.l, /-v vera_hindsight-data:\/home\/hindsight\/\.pg0 .*-e HINDSIGHT_API_EMBEDDINGS_PROVIDER=onnx .*-e HF_HOME=\/home\/hindsight\/\.pg0\/huggingface .*--entrypoint sh ghcr\.io\/x\/hindsight:1\.2\.1 -c /, "in the image that made the data, with the new settings");
+    assert.ok(!/--finish/.test(re.l) && !/hs-secret/.test(re.l), "the guard stays while no server runs on the new model; the container holds no key");
+    assert.equal(readJson(w.p.release).reembedded, true, "the record says the vectors are the new model's: a rollback past it is refused");
+    assert.equal(readJson(w.p.previousRelease)?.reembedded, undefined);
+    assert.equal(readJson(w.p.embeddingStamp).model, ONNX, "the stamp changes at the end, with the update that stayed");
+    assert.ok(indexOfCall(c, /^docker volume rm -f vera_hindsight-data\.pre-update$/, finish) > finish, "the copy goes once the update stays");
+    assert.equal(existsSync(w.p.data), false);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("a re-embed that fails puts the copy of the volume back over the half-rewritten vectors, and leaves the stamp on the model of those vectors", async () => {
+  const w = embeddingWorld({ reembedFails: true });
+  try {
+    const result = await update(w, "e2");
+    assert.equal(result.outcome, "rolled-back");
+    assert.match(result.message, /re-embedding vera_hindsight-data failed \(exit 1\): RuntimeError: public: could not take the swap lock/);
+    const c = w.calls;
+    const all = copies(c);
+    assert.deepEqual(all.map(({ l }) => copyOf(l)), [
+      { from: "vera_hindsight-data", to: "vera_hindsight-data.pre-update" },
+      { from: "vera_hindsight-data.pre-update", to: "vera_hindsight-data" },
+    ], "no service ever started on the volume, and the copy still goes back: the re-embed had written into it");
+    const previousServices = c.findLastIndex((l) => /compose .* up -d --no-deps/.test(l));
+    assert.ok(all[1].i < previousServices, "back before the services of the previous release start");
+    assert.ok(indexOfCall(c, /^docker volume rm -f vera_hindsight-data\.pre-update$/, all[1].i) > all[1].i);
+    assert.equal(readJson(w.p.release).reembedded, undefined);
+    assert.equal(readJson(w.p.embeddingStamp).model, "local:default");
+    assert.equal(readFileSync(join(w.L.state, "hindsight.env"), "utf8"), LEGACY_ENV, "the settings of the release put back");
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("the write guard failing to come off after the new Hindsight answers is a failed update that puts the old data and settings back", async () => {
+  const w = embeddingWorld({ finishFails: true });
+  try {
+    const result = await update(w, "e2f");
+    assert.equal(result.outcome, "rolled-back");
+    assert.match(result.message, /removing the re-embed's write guard from Hindsight failed/);
+    assert.equal(copies(w.calls).length, 2, "the copy is put back although the services had started on the new vectors");
+    assert.equal(readJson(w.p.embeddingStamp).model, "local:default");
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("an update that renders the model the stamp names, or that finds no Hindsight at all, stops nothing and copies nothing", async () => {
+  for (const [opts, label] of [[{ was: ONNX_ENV, stamp: ONNX }, "the same model"], [{ was: null, stamp: null, volumeExists: false }, "memory was never on"]]) {
+    const w = embeddingWorld(opts);
+    try {
+      const result = await update(w, "e3");
+      assert.equal(result.outcome, "done", label);
+      assert.equal(reembeds(w.calls).length, 0, label);
+      assert.equal(copies(w.calls).length, 0, label);
+      assert.equal(w.calls.filter((l) => /^docker stop -t 60 |hindsight-admin/.test(l)).length, 0, label);
+      assert.equal(readJson(w.p.release).reembedded, undefined, label);
+    } finally {
+      w.cleanup();
+    }
+  }
+});
+
+test("an update run again after a render that failed leaves the stamp on the old model and still re-embeds: what the file says is not what the vectors are", async () => {
+  const w = embeddingWorld({ renderFails: true });
+  try {
+    const first = await update(w, "e4a");
+    assert.notEqual(first.outcome, "done");
+    assert.equal(reembeds(w.calls).length, 0, "nothing was re-embedded: the render failed first");
+    assert.equal(readJson(w.p.embeddingStamp).model, "local:default");
+    // The failure left the new settings on disk (a render that fails after it wrote the file): the second run must not take them for the model the vectors are on.
+    writeFileSync(join(w.L.state, "hindsight.env"), ONNX_ENV);
+    const io = w.io.exec;
+    w.io.exec = async (cmd, args) => (args[0] === "run" && args.includes("render") ? (writeFileSync(join(w.L.state, "hindsight.env"), ONNX_ENV), { code: 0, stdout: "", stderr: "" }) : io(cmd, args));
+    const second = await update(w, "e4b");
+    assert.equal(second.outcome, "done");
+    assert.equal(reembeds(w.calls).length, 1);
+    assert.equal(readJson(w.p.embeddingStamp).model, ONNX);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("a legacy installation whose hindsight.env is gone (memory switched off and on) but whose volume is still there is stamped as the image's own model before the render", async () => {
+  const w = embeddingWorld({ was: null, stamp: null });
+  try {
+    const result = await update(w, "e4c");
+    assert.equal(result.outcome, "done");
+    assert.equal(reembeds(w.calls).length, 1, "the volume holds vectors of the model the image made, and the render names another");
+    assert.ok(w.lines.some((l) => /taken to be local:default/.test(l)));
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("an update run again after its updater died in the re-embed keeps the one good copy, does not copy the half-rewritten volume over it, and re-embeds again", async () => {
+  const w = embeddingWorld({ was: ONNX_ENV });
+  try {
+    writeFileSync(w.p.data, JSON.stringify({ copies: [{ service: "hindsight", container: "vera-hindsight", volume: "vera_hindsight-data", copy: "vera_hindsight-data.pre-update", done: true, phase: "copied" }] }));
+    const result = await update(w, "e5");
+    assert.equal(result.outcome, "done");
+    const c = w.calls;
+    assert.equal(copies(c).length, 0, "no copy of the volume, which a killed re-embed had half rewritten");
+    assert.equal(c.filter((l) => /^docker volume (rm -f|create) vera_hindsight-data\.pre-update/.test(l)).length, 1, "the copy is removed once, when the update has stayed, never before");
+    const removed = indexOfCall(c, /^docker volume rm -f vera_hindsight-data\.pre-update$/);
+    assert.ok(removed > indexOfCall(c, /hindsight-admin reembed --all-schemas --finish/));
+    assert.equal(reembeds(c).length, 1);
+    assert.ok(indexOfCall(c, /^docker rm -f vera-hindsight-reembed$/) < reembeds(c)[0].i, "the container the killed updater left is gone first");
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("a failure on a run that found a copy of an earlier one puts that copy back", async () => {
+  const w = embeddingWorld({ was: ONNX_ENV, reembedFails: true });
+  try {
+    writeFileSync(w.p.data, JSON.stringify({ copies: [{ service: "hindsight", container: "vera-hindsight", volume: "vera_hindsight-data", copy: "vera_hindsight-data.pre-update", done: true, phase: "copied" }] }));
+    const result = await update(w, "e5b");
+    assert.equal(result.outcome, "rolled-back");
+    assert.deepEqual(copies(w.calls).map(({ l }) => copyOf(l)), [{ from: "vera_hindsight-data.pre-update", to: "vera_hindsight-data" }]);
+    const back = copies(w.calls)[0].i;
+    assert.ok(w.calls.findLastIndex((l, i) => i < back && /^docker rm -f vera-hindsight-reembed$/.test(l)) > reembeds(w.calls)[0].i, "a re-embed container still at work is removed before the copy goes back");
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("a run that finds the vectors already re-embedded does not do it again", async () => {
+  const w = embeddingWorld({ was: ONNX_ENV });
+  try {
+    writeFileSync(w.p.data, JSON.stringify({ copies: [{ service: "hindsight", container: "vera-hindsight", volume: "vera_hindsight-data", copy: "vera_hindsight-data.pre-update", done: true, phase: "reembedded" }] }));
+    const result = await update(w, "e6");
+    assert.equal(result.outcome, "done");
+    assert.equal(reembeds(w.calls).length, 0);
+    assert.equal(copies(w.calls).length, 0);
+    assert.equal(readJson(w.p.release).reembedded, true, "the release is still the one that moved the model");
+    assert.equal(readJson(w.p.embeddingStamp).model, ONNX);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("a container that is gone leaves its volume, which the project names: it is re-embedded all the same; with no volume at all the update stops before the new settings reach anything", async () => {
+  const gone = embeddingWorld({ container: false });
+  try {
+    const result = await update(gone, "e7");
+    assert.equal(result.outcome, "done");
+    assert.equal(reembeds(gone.calls).length, 1);
+    assert.ok(gone.calls.some((l) => /^docker volume inspect vera_hindsight-data$/.test(l)));
+  } finally {
+    gone.cleanup();
+  }
+  const none = embeddingWorld({ container: false, volumeExists: false });
+  try {
+    const result = await update(none, "e7b");
+    assert.equal(result.outcome, "rolled-back");
+    assert.match(result.message, /embedding model moves from local:default to onnx.*its data volume cannot be found/);
+    assert.equal(reembeds(none.calls).length, 0);
+    assert.equal(readJson(none.p.embeddingStamp).model, "local:default");
+  } finally {
+    none.cleanup();
+  }
+});
+
+test("without the room for the copy and the re-embed the update stops before Hindsight is stopped, and says how much is missing", async () => {
+  const w = embeddingWorld({ volumeKb: 2 * GIB_KB, freeKb: 4 * GIB_KB });
+  try {
+    const result = await update(w, "e8");
+    assert.notEqual(result.outcome, "done");
+    assert.match(result.message, /has 4\.0 GB free and the copy and the re-embed need 5\.0 GB.*Nothing was changed/);
+    assert.equal(w.calls.filter((l) => /^docker stop -t 60 vera-hindsight$/.test(l)).length, 0);
+    assert.equal(reembeds(w.calls).length, 0);
+    // Nothing: not the files the update puts in place, not the render, not the record of what to go back to.
+    assert.equal(w.calls.filter((l) => /^docker run .* (render|copyProductParts)|copyProductParts/.test(l)).length, 0, "the release's files were not put in place and nothing was rendered");
+    assert.equal(readFileSync(w.L.installEnv, "utf8").includes(images("b").services), false, "install.env still names the release that runs");
+    assert.equal(readFileSync(join(w.L.state, "hindsight.env"), "utf8"), LEGACY_ENV);
+    assert.equal(readJson(w.p.embeddingStamp).model, "local:default");
+    assert.equal(existsSync(w.p.previousDir), false, "no snapshot: a retry would record replaced files as what to go back to");
+  } finally {
+    w.cleanup();
+  }
+  const room = embeddingWorld({ volumeKb: 2 * GIB_KB, freeKb: 5 * GIB_KB + 1 });
+  try {
+    assert.equal((await update(room, "e8b")).outcome, "done", "twice the volume and a gigabyte is enough");
+  } finally {
+    room.cleanup();
+  }
+});
+
+test("an update that ends waiting for an agent has stamped the new model, and the run that finishes it keeps the record that says so", async () => {
+  const w = embeddingWorld({ runs: ["run-a"] });
+  try {
+    const first = await update(w, "e9a", { options: { ...FAST, agentsWaitSeconds: 30 } });
+    assert.equal(first.outcome, "waiting");
+    assert.equal(readJson(w.p.embeddingStamp).model, ONNX, "the release is the one that runs: the vectors are the new model's, and a render now must agree");
+    assert.deepEqual(readJson(w.p.release).pending, ["agents"]);
+    assert.equal(readJson(w.p.release).reembedded, true);
+    assert.equal(readJson(w.p.release).embedding, ONNX);
+    rmSync(join(w.runDir, "run-a.json"));
+    const second = await update(w, "e9b", { resume: true });
+    assert.equal(second.outcome, "done");
+    const record = readJson(w.p.release);
+    assert.equal(record.pending, undefined);
+    assert.equal(record.reembedded, true, "a rollback past the release that re-embedded is still refused");
+    assert.equal(record.embedding, ONNX);
+    assert.equal(readJson(w.p.embeddingStamp).model, ONNX);
+    assert.equal(reembeds(w.calls).length, 1, "and the next update has nothing to move");
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("the release that runs may be updated to itself when its vectors belong to another model than it renders, and that update re-embeds them; otherwise it is refused as before", async () => {
+  const w = embeddingWorld({ was: null, stamp: "local:default", rendered: ONNX_ENV, doctor: [0] });
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "e10", kind: "update", target: target("1.0.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "done", result.message);
+    assert.equal(reembeds(w.calls).length, 1);
+    assert.equal(readJson(w.p.embeddingStamp).model, ONNX);
+    const again = await runUpdate({ layout: w.L, plan: { id: "e10b", kind: "update", target: target("1.0.0"), options: FAST }, io: w.io });
+    assert.match(again.message, /already runs 1\.0\.0/, "with the vectors on the rendered model nothing allows it");
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("a run that finds the copy an earlier run finished is not refused for room the copy already uses", async () => {
+  const tight = { volumeKb: 2 * GIB_KB, freeKb: 4 * GIB_KB, was: ONNX_ENV };
+  const w = embeddingWorld(tight);
+  try {
+    const refused = await update(w, "e11a");
+    assert.match(refused.message, /need 5\.0 GB/, "without the copy the same disk is refused");
+  } finally {
+    w.cleanup();
+  }
+  const kept = embeddingWorld(tight);
+  try {
+    writeFileSync(kept.p.data, JSON.stringify({ copies: [{ service: "hindsight", container: "vera-hindsight", volume: "vera_hindsight-data", copy: "vera_hindsight-data.pre-update", done: true, phase: "copied" }] }));
+    const result = await update(kept, "e11b");
+    assert.equal(result.outcome, "done", result.message);
+    assert.equal(kept.calls.filter((l) => /^docker run .*du -sk/.test(l)).length, 0, "the disk is not even asked");
+  } finally {
+    kept.cleanup();
+  }
+});
+
+test("an update is refused while a backup works, before anything is changed, and goes on when the backup's lock is a dead one's", async () => {
+  const w = embeddingWorld({ was: ONNX_ENV, stamp: ONNX });
+  try {
+    writeFileSync(backupLockFile(w.L.state), JSON.stringify({ pid: 1, heartbeat: new Date(w.clock() - 30_000).toISOString() }));
+    const refused = await update(w, "e12a");
+    assert.equal(refused.outcome, "failed");
+    assert.match(refused.message, /a backup is running.*Nothing was changed/);
+    assert.equal(w.calls.filter((l) => /^docker (run|stop|compose)/.test(l)).length, 0);
+    assert.equal(existsSync(w.p.previousDir), false);
+    writeFileSync(backupLockFile(w.L.state), JSON.stringify({ pid: 1, heartbeat: new Date(w.clock() - 10 * 60_000).toISOString() }));
+    assert.equal((await update(w, "e12b")).outcome, "done", "a backup that died holds nothing");
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("a stamp that cannot be written when the release is kept does not hide how the update ended", async () => {
+  const w = embeddingWorld({ runs: ["run-a"] });
+  try {
+    w.setOnSleep(() => {
+      // While the update waits for the agent: the stamp becomes a directory, which a rename cannot replace.
+      if (existsSync(w.p.embeddingStamp) && !readJson(w.p.embeddingStamp)) return;
+      rmSync(w.p.embeddingStamp, { force: true });
+      mkdirSync(join(w.p.embeddingStamp, "x"), { recursive: true });
+    });
+    const result = await update(w, "e13", { options: { ...FAST, agentsWaitSeconds: 30 } });
+    assert.equal(result.outcome, "waiting");
+    assert.match(result.message, /still working.*the stamp of Hindsight's embedding model could not be written/s);
+    assert.equal(readJson(w.p.status).outcome, "waiting", "the status was written");
+    assert.deepEqual(readJson(w.p.release).pending, ["agents"]);
   } finally {
     w.cleanup();
   }

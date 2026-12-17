@@ -200,7 +200,7 @@
       "source": { "kind": "github-release", "repo": "vectorize-io/hindsight", "tagPrefix": "v" },
       "image": { "ref": "ghcr.io/vectorize-io/hindsight", "tag": "{version}" },
       "changelog": "https://github.com/vectorize-io/hindsight/compare/v{from}...v{version}",
-      "notes": "Memory's database migrates on start and starting the old image again does not undo it: take `veractl backup` first and follow docs/servers/hindsight.md, \"Upgrading\" (the environment names, the REST and MCP routes the memory gate and the head call, the model calls, the data). An update copies Hindsight's data before the new image starts and refuses a later rollback past it (docs/install.md).",
+      "notes": "Memory's database migrates on start and starting the old image again does not undo it: take `veractl backup` first and follow docs/servers/hindsight.md, \"Upgrading\" (the environment names, the REST and MCP routes the memory gate and the head call, the model calls, the data). An update copies Hindsight's data before the new image starts and refuses a later rollback past it (docs/install.md). The embedding model is not part of the image: it is `EMBEDDINGS` in `src/services/memory-gate/hindsight-compose.mjs`, and a bump that changes the image's defaults must keep that pin (the vectors in the database belong to it; changing it re-embeds in the update, docs/servers/hindsight.md, \"Embeddings and ranking\").",
       "sites": [
         { "file": "deploy/compose/compose.yml", "pattern": "vectorize-io/hindsight:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" },
         { "file": "src/services/memory-gate/hindsight-compose.mjs", "pattern": "vectorize-io/hindsight:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" }

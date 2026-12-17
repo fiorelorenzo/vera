@@ -7,6 +7,7 @@
 //   update.log       what the updater printed
 //   build/           where the head's overlay build leaves the `image` file it writes
 //   data-copies.json the volumes an update copied aside while it runs (OpenWA's data, Hindsight's database), removed when it ends
+//   hindsight-embedding.json  the embedding model the vectors in Hindsight's volume belong to (`{ model }`, `reembed.mjs`): written when Hindsight is first rendered and when an update has re-embedded them, never by a render that changes the model
 //   volume-labels.json the volumes an update made again to give them the compose project's labels, and how far each got (`volume-labels.mjs`), removed when an update that made them stays
 //
 // Every file is written whole (a temporary file and a rename), so a reader never sees half of one. This module reads and writes them and knows no Docker.
@@ -36,6 +37,8 @@ export function updatePaths(stateDir) {
     data: join(dir, "data-copies.json"),
     /** The volumes an update made again to give them the project's labels, and the phase each is in (`volume-labels.mjs`). */
     volumeLabels: join(dir, "volume-labels.json"),
+    /** The embedding model the vectors in Hindsight's volume belong to (`reembed.mjs`). */
+    embeddingStamp: join(dir, "hindsight-embedding.json"),
   };
 }
 
@@ -45,6 +48,7 @@ export function updatePaths(stateDir) {
  * @property {{ head?: string, services?: string, worker?: string, browser?: string }} images - what runs, each as the install names it (a digest reference when it came from a release)
  * @property {string | null} overlay - the head image the install built from `images.head` (what `<state>/image` holds)
  * @property {string} installedAt - ISO time
+ * @property {boolean} [reembedded] - the update that wrote this record moved Hindsight's embedding model and re-embedded its vectors: the release before it reads them no longer, so a rollback past it is refused
  * @property {string[]} [pending] - parts of the installation an update could not replace yet (`agents`: coding agents were working), to finish with `veractl update`
  */
 
@@ -86,6 +90,33 @@ export function currentRecord({ state, installEnv, browserImage = null }) {
     },
     overlay: read(join(state, "image")),
     installedAt: "",
+  };
+}
+
+/** Whether an updater is working now: its status says it runs and its heartbeat is under two minutes old (one with none for longer is a dead updater). */
+export function updateRunning(stateDir, now = Date.now()) {
+  const last = readJson(updatePaths(stateDir).status);
+  return last?.outcome === "running" && now - Date.parse(last.heartbeat ?? 0) < 120_000;
+}
+
+/** The file a running backup keeps fresh, so that an update does not start while one reads the volumes it would change (and a backup does not start while an update runs: `updateRunning`). */
+export const backupLockFile = (stateDir) => join(stateDir, "backup-running.json");
+
+/** Whether a backup is working now: its lock's heartbeat is under two minutes old (the lock of one that died is not). */
+export function backupRunning(stateDir, now = Date.now()) {
+  const lock = readJson(backupLockFile(stateDir));
+  return lock !== null && now - Date.parse(lock.heartbeat ?? 0) < 120_000;
+}
+
+/** Says a backup is working, with a heartbeat every 20 s, until the returned function is called. */
+export function holdBackupLock(stateDir, { now = () => Date.now(), every = 20_000 } = {}) {
+  const beat = () => writeJson(backupLockFile(stateDir), { pid: process.pid, heartbeat: new Date(now()).toISOString() });
+  beat();
+  const timer = setInterval(() => { try { beat(); } catch { /* the next one */ } }, every);
+  timer.unref?.();
+  return () => {
+    clearInterval(timer);
+    rmSync(backupLockFile(stateDir), { force: true });
   };
 }
 

@@ -80,3 +80,21 @@ test("every person's workspace files are a tree of their own, read without stopp
   const without = await installPlan({ ...ctx, workspaceDir: join(root, "no-such-folder") }, { docker, visible: [root] });
   assert.ok(!without.flatMap((g) => g.steps).some((s) => s.meta.key === "workspace"), "a feature that is off has no folder and no entry");
 });
+
+test("the Hindsight volume's entry says which embedding model made its vectors: the stamp, else the file that named it", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sources-embedding-"));
+  const state = join(root, "state");
+  mkdirSync(join(state, "update"), { recursive: true });
+  const ctx = {
+    tenantId: "vera", tenant: { credentials: {} }, helperImage: "none:test", tenantsRoot: join(root, "tenants"), configHome: join(root, "config"), credentialRoot: join(root, "cred"), clientsDir: join(root, "clients"),
+    skillsDir: null, svcSkillsDir: null, artifactsDir: null, pushDir: join(root, "push"), stateDir: state, svcState: join(root, "svc"), dataDir: join(root, "data"),
+    mongo: { container: "vera-mongo", db: "LibreChat" }, composeVolumes: ["hindsight-data"], project: "vera",
+  };
+  const docker = { listVolumes: async () => [], volumeLabels: async () => ({}), pathsPresent: async () => [], tarVolumeOut: () => null };
+  const modelOf = async () => (await installPlan(ctx, { docker })).flatMap((g) => g.steps).find((s) => s.meta.key === "compose:hindsight-data").meta.embedding;
+  assert.equal(await modelOf(), undefined, "nothing says: a restore takes it to be the image's own");
+  writeFileSync(join(state, "hindsight.env"), "HINDSIGHT_API_EMBEDDINGS_PROVIDER=local\n");
+  assert.equal(await modelOf(), "local:default");
+  writeFileSync(join(state, "update", "hindsight-embedding.json"), JSON.stringify({ model: "onnx:m:f" }));
+  assert.equal(await modelOf(), "onnx:m:f", "the stamp wins over the file: it is what the vectors are");
+});
