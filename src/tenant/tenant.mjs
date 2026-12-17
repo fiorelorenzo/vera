@@ -41,6 +41,7 @@ import { CAPABILITIES, SECTIONS, AGENT_MODES, ALL as SCOPE_ALL } from "./capabil
 import { SECRET_NAME, SecretSchema, entryProblems } from "../secrets/secret-schema.mjs";
 import { APPROVAL_MODES, DEFAULT_ASK, DEFAULT_MODE, MAX_ENTRY_CHARS, MAX_FOLDERS, MAX_PATTERNS } from "./approval.mjs";
 import { aliasMovedHandoffTools } from "./handoff-alias.mjs";
+import { dropRetiredAssignmentTools } from "./assignment-tools.mjs";
 import { ACCOUNT_ID, CREDENTIAL_FILE_NAME, GWS_USER_SERVER_PORT, OPENWA_PORT, TELEGRAM_PORT, hostedOf, portOf } from "./hosted-servers.mjs";
 import { unpinnedStdioPackage } from "../shared/stdio-pin.mjs";
 import { KIND_SPEC, NATIVE_SEARCH_KINDS, PROVIDER_ID_PATTERN, PROVIDER_KINDS, RESERVED_ENDPOINT_NAMES, SUBSCRIPTION_SERVICES, credentialOf, endpointOf, libreChatProviderName, rendersBuiltInAnthropic, providerOfRef, splitModelRef } from "../providers/model-providers.mjs";
@@ -2609,7 +2610,10 @@ export function parseTenantText(raw, label = "tenant.yaml", { retired = RETIRED_
   }
 
   const tenant = aliasMovedHandoffTools(result.data);
-  rememberDropped(tenant, dropped);
+  // The assignment tools the dispatch server no longer lists: a name in the file is dropped like a retired field, so an old file still loads.
+  const droppedTools = dropRetiredAssignmentTools(tenant).map((text) => ({ path: [], text }));
+  if (!refuseRetired) for (const d of droppedTools) log(retiredLine(label, d.text));
+  rememberDropped(tenant, [...dropped, ...droppedTools]);
   return tenant;
 }
 

@@ -206,6 +206,8 @@ head may be what is down). It leaves `<state>/self-monitor/state.json`, which Se
 
 ### Delegation has three entrances, one cap
 
+The dispatch server no longer lists the tools below to a voice (LOR-1258: Vera takes coding out; the service itself goes in later cards): a tenant file that still names them loads, and the loader drops each name with a logged line (`src/tenant/assignment-tools.mjs`). What follows is how the service works until it is removed.
+
 `dispatch_issue` carries a Linear issue to a PR with green CI, which a person merges: asking for it from Vera is the consent,
 and nothing on the Linear side (a label, a comment, a mention) ever starts or resumes a run
 (the `agent`-label pickup loop and the comment-reply inbox are retired). A worker writes

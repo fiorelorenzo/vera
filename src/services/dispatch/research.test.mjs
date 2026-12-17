@@ -168,43 +168,18 @@ test("(the earlier tests' records are gone)", () => {
   for (const f of readdirSync(RUNS)) rmSync(join(RUNS, f));
 });
 
-test("dispatch_research returns its text and a structured card of kind research, in the conversation it was asked in", async () => {
-  const out = await call("dispatch_research", { question: "Which heat pump brands have the lowest failure rates?", context: "Europe only." }, USERS.alice, { "librechat/conversationId": C1 });
-  assert.equal(out.isError, false, out.data);
-  const text = JSON.parse(out.data);
-  assert.equal(text.identifier, out.structured.identifier);
-  assert.equal(out.structured.kind, "research");
-  assert.deepEqual([out.structured.title, out.structured.repo, out.structured.branch, out.structured.conversationId, out.structured.state], ["Which heat pump brands have the lowest failure rates?", null, null, C1, "starting"]);
-  const mine = JSON.parse((await rpcHead("head_list_runs", { conversationId: C1 }, USERS.alice)).data);
-  assert.ok(mine.some((r) => r.identifier === text.identifier && r.kind === "research"), "it is in the conversation's list at once");
-  assert.deepEqual(JSON.parse((await rpcHead("head_list_runs", { conversationId: C1 }, USERS.bob)).data), []);
-});
-
-/** A tools/call on the head's own surface (`/head`). */
-async function rpcHead(name, args, who) {
-  const session = (await rpc("/head", "initialize", {}, { who })).session;
-  const out = await rpc("/head", "tools/call", { name, arguments: args }, { session, who });
-  return { data: out.body.result.content[0].text };
-}
-
-test("dispatch_research needs a question, and needs dispatch.use", async () => {
-  const empty = await call("dispatch_research", { question: " " }, USERS.alice);
-  assert.equal(empty.isError, true);
-  assert.match(empty.data, /question is required/);
-  // Dan holds `browser.use` alone and Carol nothing: both are turned away at the door, as for every dispatch tool.
-  assert.equal((await call("dispatch_research", { question: "A question" }, USERS.dan)).status, 403);
-  assert.equal((await rpc("/mcp", "initialize", {}, { who: USERS.carol })).status, 403);
-  assert.ok((await listTools(USERS.alice)).some((t) => t.name === "dispatch_research"));
-  assert.ok(!(await listTools(USERS.dan)).some((t) => t.name === "dispatch_research"), "it is not even listed for them");
-});
-
-test("the tool says what it is for: a broad question goes here, a quick lookup does not, and the report is the final message", async () => {
-  const tool = (await listTools(USERS.alice)).find((t) => t.name === "dispatch_research");
-  assert.match(tool.description, /broad or multi-source question/);
-  assert.match(tool.description, /`web_search` is only for a quick lookup/);
-  assert.match(tool.description, /never answer a broad question by searching inline/);
-  assert.match(tool.description, /final message is a written report with the sources/);
-  assert.deepEqual(tool.inputSchema.required, ["question"]);
+test("the model's surface lists no assignment tool, and a call to one is an unknown tool", async () => {
+  const RETIRED = ["dispatch_issue", "dispatch_repo_task", "dispatch_research", "list_repos", "list_runs", "run_output", "dispatch_answer_run", "dispatch_send_to_run"];
+  for (const who of [USERS.alice, USERS.dan]) {
+    const names = (await listTools(who)).map((t) => t.name);
+    for (const tool of RETIRED) assert.equal(names.includes(tool), false, `${who.email} is not listed ${tool}`);
+  }
+  assert.ok((await listTools(USERS.dan)).some((t) => t.name === "request_handoff"), "the handoff tools are still listed to who may use the browser");
+  for (const name of RETIRED) {
+    const out = await call(name, { question: "Q", identifier: "task-x", repo: "r", task: "t" }, USERS.dan);
+    assert.equal(out.status, 200, name);
+    assert.deepEqual([out.isError, out.data], [true, `unknown tool: ${name}`], name);
+  }
 });
 
 test("a worker never sees dispatch_research on its own surface", async () => {

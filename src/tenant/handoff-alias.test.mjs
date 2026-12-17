@@ -17,7 +17,7 @@ const ESCALATION = { name: "escalation", transport: { kind: "streamable-http", u
 function load(edit = () => {}) {
   const raw = parseYaml(readFileSync(FIXTURE, "utf8"));
   const chat = raw.voices.find((v) => v.id === "chat");
-  chat.eager.push(...MOVED_HANDOFF_TOOLS.map((tool) => `${tool}_mcp_dispatch`));
+  chat.eager.push(...MOVED_HANDOFF_TOOLS.map((tool) => `${tool}_mcp_dispatch`), "other_tool_mcp_dispatch");
   edit(raw, chat);
   return parseTenantText(stringifyYaml(raw), "fixture");
 }
@@ -41,28 +41,28 @@ test("with an escalation server, a voice that mounts dispatch mounts it too and 
     assert.ok(chat.eager.includes(`${tool}_mcp_escalation`), tool);
     assert.equal(chat.eager.includes(`${tool}_mcp_dispatch`), false, `${tool}: no key of the old server is left`);
   }
-  assert.ok(chat.eager.includes("list_runs_mcp_dispatch"), "a tool that did not move keeps its key");
+  assert.ok(chat.eager.includes("other_tool_mcp_dispatch"), "a tool that did not move keeps its key");
   assert.deepEqual([...chat.deny.dispatch].sort(), [...MOVED_HANDOFF_TOOLS].sort(), "the voice is not offered the same tools from both servers");
 });
 
 test("a voice's denials, allowlist and the dispatch server's approval rules follow the tools to the new server", () => {
   const tenant = load((raw, chat) => {
     raw.servers.push(structuredClone(ESCALATION));
-    chat.deny.dispatch = ["end_handoff", "list_runs"];
+    chat.deny.dispatch = ["end_handoff", "other_tool"];
     raw.servers.find((s) => s.name === "dispatch").approval = { ask: ["request_handoff"], deny: [] };
   });
   const chat = chatOf(tenant);
   assert.deepEqual(chat.deny.escalation, ["end_handoff"], "what the voice denied is denied on the new server");
-  assert.ok(chat.deny.dispatch.includes("list_runs") && MOVED_HANDOFF_TOOLS.every((tool) => chat.deny.dispatch.includes(tool)));
+  assert.ok(chat.deny.dispatch.includes("other_tool") && MOVED_HANDOFF_TOOLS.every((tool) => chat.deny.dispatch.includes(tool)));
   assert.deepEqual(tenant.servers.find((s) => s.name === "escalation").approval.ask, ["request_handoff"], "an approval rule on a moved tool is asked on the new server too");
 });
 
 test("an allowlist on dispatch hands the moved keys to the new server and keeps the rest", () => {
   const chat = chatOf(load((raw, voice) => {
     raw.servers.push(structuredClone(ESCALATION));
-    voice.keep.dispatch = ["request_handoff_mcp_dispatch", "list_runs_mcp_dispatch"];
+    voice.keep.dispatch = ["request_handoff_mcp_dispatch", "other_tool_mcp_dispatch"];
   }));
-  assert.deepEqual([chat.keep.dispatch, chat.keep.escalation], [["list_runs_mcp_dispatch"], ["request_handoff_mcp_escalation"]]);
+  assert.deepEqual([chat.keep.dispatch, chat.keep.escalation], [["other_tool_mcp_dispatch"], ["request_handoff_mcp_escalation"]]);
 });
 
 test("a voice with a browser mount is told its profiles by the escalation server, and the rendered file gives that server the head's key and signed identity", () => {
