@@ -321,3 +321,23 @@ test("a value under eight characters is refused whole, and the floor is the one 
   assert.equal(s.submit(o, "12345678").ok, true, "eight characters is the shortest accepted");
   assert.equal(s.store.MIN_VALUE_CHARS, 8);
 });
+
+test("the broker is told a password is asked for or held, with no value, and told it is over at every end", () => {
+  const events = [];
+  let t = 1_700_000_000_000;
+  const audit = { append: () => "row" };
+  const holds = { hold: (a) => events.push(["hold", a]), release: (a) => events.push(["release", a]) };
+  const store = createSecretStore({ audit, now: () => t, requestTtlMs: 600_000, valueTtlMs: 300_000, holds });
+  const base = { origin: ORIGIN, nonce: NONCE, fieldType: "password", label: "Portal login", reason: "log in", title: "Sign in", profile: "acme", cdpPort: 9392, uid: "3_14", initiator: "person", runId: null, claimKey: KEY };
+  const o = store.create(base);
+  assert.deepEqual(events, [["hold", { profile: "acme", key: o.id, kind: "secret", ttlMs: 600_000 }]]);
+  assert.equal(store.submit(o.id, CANARY).ok, true);
+  assert.deepEqual(events.at(-1), ["hold", { profile: "acme", key: o.id, kind: "secret", ttlMs: 300_000 }], "a held value pins for the value's own lifetime");
+  store.claim({ id: o.id, cdpPort: 9392, runId: null, claimKey: KEY, currentOrigin: ORIGIN, fieldOk: true });
+  assert.deepEqual(events.at(-1), ["release", { profile: "acme", key: o.id }]);
+  assert.equal(JSON.stringify(events).includes(CANARY), false);
+  const p = store.create({ ...base, uid: "4_1" });
+  t += 700_000;
+  store.sweep();
+  assert.deepEqual(events.at(-1), ["release", { profile: "acme", key: p.id }], "an expired request lets go");
+});
