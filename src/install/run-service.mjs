@@ -2,9 +2,10 @@
 // `run-service.mjs <name>`: the command of every compose service of the product. It
 // loads the tenant the container was given (`VERA_TENANT_DIR`, and the box's `install.env`
 // like every entry point does), asks `service-spec.mjs` what service `<name>` is for that tenant,
-// and runs it: a long-running service as one child process whose exit ends the container (compose's
-// restart policy decides what happens next), a scheduled job as a loop that runs the command at
-// each tick of its schedule and survives a failed run.
+// and runs it: a long-running service by replacing this process with it (`process.execve`, so the
+// container holds one Node process, SIGTERM from `--init` reaches the service itself and its exit ends
+// the container: compose's restart policy decides what happens next), a scheduled job as a loop that
+// runs the command at each tick of its schedule and survives a failed run.
 //
 // It adds nothing to the service's environment beyond what `service-spec.mjs` names.
 import { spawn } from "node:child_process";
@@ -47,6 +48,21 @@ function runOnce(command, env, signalState) {
   });
 }
 
+/**
+ * Starts the service of a resolved run. A service with no schedule replaces this process (`execve`
+ * keeps the pid, the stdio and the container's PID 1 child relation, and does not return on success);
+ * `execve` is injectable for the test. Returns true when the process was replaced (only a fake returns).
+ *
+ * @param {{ command: string[], schedule?: unknown }} spec
+ * @param {NodeJS.ProcessEnv} env
+ * @param {(file: string, args: string[], env: NodeJS.ProcessEnv) => void} [execve]
+ */
+export function execIfNotScheduled(spec, env, execve = process.execve?.bind(process)) {
+  if (spec.schedule || typeof execve !== "function") return false;
+  execve(spec.command[0], spec.command, env);
+  return true;
+}
+
 async function main() {
   const name = process.argv[2];
   if (!name) {
@@ -55,12 +71,14 @@ async function main() {
   }
   loadInstallEnv();
   const { spec, env } = resolveRun(name);
+  if (execIfNotScheduled(spec, env)) return;
   const state = { child: null, stopping: false };
   const stop = (signal) => { state.stopping = true; state.child?.kill(signal); state.wake?.(); };
   process.on("SIGTERM", () => stop("SIGTERM"));
   process.on("SIGINT", () => stop("SIGINT"));
 
   if (!spec.schedule) {
+    // Only reached where `process.execve` does not exist (not Linux/POSIX Node 23.11+): one child, as before.
     process.exitCode = await runOnce(spec.command, env, state);
     return;
   }

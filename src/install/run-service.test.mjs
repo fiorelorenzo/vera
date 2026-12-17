@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { buildTenant, tenantFiles } from "./scaffold.mjs";
-import { resolveRun } from "./run-service.mjs";
+import { execIfNotScheduled, resolveRun } from "./run-service.mjs";
 
 function installed(over = {}) {
   const home = mkdtempSync(join(tmpdir(), "run-service-"));
@@ -39,6 +39,25 @@ test("a container with no tenant, a service the tenant does not run, or a missin
   try {
     assert.throws(() => resolveRun("watch", { ...env, VERA_TENANT_DIR: undefined }), /was not given a tenant/);
     assert.throws(() => resolveRun("nope", env), /no service called "nope"/);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("a service with no schedule replaces the launcher with its own command and environment; a scheduled one does not", () => {
+  const { home, env } = installed();
+  try {
+    const calls = [];
+    const fake = (...a) => calls.push(a);
+    const watch = resolveRun("watch", env);
+    assert.equal(watch.spec.schedule, undefined);
+    assert.equal(execIfNotScheduled(watch.spec, watch.env, fake), true);
+    assert.deepEqual(calls, [[watch.spec.command[0], watch.spec.command, watch.env]]);
+    calls.length = 0;
+    const guard = resolveRun("budget-guard", env);
+    assert.ok(guard.spec.schedule);
+    assert.equal(execIfNotScheduled(guard.spec, guard.env, fake), false);
+    assert.equal(calls.length, 0, "a scheduled job keeps the tick loop");
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
