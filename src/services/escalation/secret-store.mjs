@@ -90,6 +90,7 @@ function clean(text, max) {
  * @param {number} [deps.keepMs] - how long a finished entry still answers a status query
  * @param {boolean} [deps.allowLoopback] - accept http on a loopback host (off in production)
  * @param {number} [deps.maxAsks] - how many requests one browser profile may make per `askWindowMs`
+ * @param {{ hold: (a: {profile: string, key: string, kind: "secret", ttlMs: number}) => unknown, release: (a: {profile: string, key: string}) => unknown }} [deps.holds] - tells the browser broker that the profile has a password asked for or held (the fact and its expiry, never the value), so it is not stopped under it
  * @param {(line: string) => void} [deps.log]
  */
 export function createSecretStore({
@@ -103,6 +104,7 @@ export function createSecretStore({
   askWindowMs = 10 * 60 * 1000,
   maxLive = 10,
   maxLivePerProfile = 3,
+  holds = { hold: () => {}, release: () => {} },
   log = () => {},
 }) {
   const entries = new Map();
@@ -119,6 +121,7 @@ export function createSecretStore({
     e.status = status;
     e.settledAt = now();
     wipe(e);
+    holds.release({ profile: e.profile, key: e.id });
     for (const fn of listeners.get(e.id) ?? []) {
       try {
         fn(status);
@@ -227,6 +230,7 @@ export function createSecretStore({
       return { ok: false, code: "auditUnavailable", reason: "the decision log could not be written, and nothing runs that cannot be recorded" };
     }
     entries.set(id, e);
+    holds.hold({ profile, key: id, kind: "secret", ttlMs: requestTtlMs });
     asks.set(cdpPort, [...recent, t]);
     return { ok: true, id, expiresAt: e.expiresAt };
   }
@@ -258,6 +262,7 @@ export function createSecretStore({
     e.length = chars;
     e.valueExpiresAt = now() + valueTtlMs;
     e.status = SECRET_STATUS.SUBMITTED;
+    holds.hold({ profile: e.profile, key: e.id, kind: "secret", ttlMs: valueTtlMs });
     e.settledAt = now();
     for (const fn of listeners.get(e.id) ?? []) fn(e.status);
     for (const wake of waiters.get(e.id) ?? []) wake();

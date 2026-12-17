@@ -327,3 +327,58 @@ test("the page cap reads and closes pages with the bearer a container browser's 
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+// A hold told to the broker (an open question, a password asked for or held) pins a profile like a human does, until it is released or lapses.
+async function upProfile({ idleMs = 1000, ...extra } = {}) {
+  const harness = fakeHarness();
+  const clock = fakeClock();
+  const broker = createBroker({ browserProfiles: harness.browserProfiles, stop: harness.stop, isPinned: harness.isPinned, listPagesFn: async () => [], closePageFn: async () => {}, readAvailableMemoryGBFn: () => 4, now: clock.now, idleMs, ...extra });
+  await broker.ensure(await broker.resolveTarget({ profile: "scratch" }));
+  return { harness, clock, broker };
+}
+
+test("a pending approval keeps an idle profile up, and answering it lets the idle clock run again", async () => {
+  const { harness, clock, broker } = await upProfile();
+  broker.hold({ profile: "scratch", key: "toolu_1", kind: "approval", ttlMs: 10 * 60_000 });
+  clock.advance(5000);
+  await broker.sweep();
+  assert.equal(harness.calls.stop, 0, "stopped under a question waiting for the owner");
+  broker.release({ profile: "scratch", key: "toolu_1" });
+  clock.advance(500);
+  await broker.sweep();
+  assert.equal(harness.calls.stop, 0, "the approved call gets a full idle window to run in");
+  clock.advance(1000);
+  await broker.sweep();
+  assert.equal(harness.calls.stop, 1, "an answered question no longer pins");
+});
+
+test("a password asked for or held pins the profile until released", async () => {
+  const { harness, clock, broker } = await upProfile();
+  broker.hold({ profile: "scratch", key: "req-1", kind: "secret", ttlMs: 5 * 60_000 });
+  clock.advance(60_000);
+  await broker.sweep();
+  assert.equal(harness.calls.stop, 0);
+  broker.release({ profile: "scratch", key: "req-1" });
+  clock.advance(2000);
+  await broker.sweep();
+  assert.equal(harness.calls.stop, 1);
+});
+
+test("a hold lapses at its expiry, and a caller cannot ask for more than the broker's cap", async () => {
+  const { harness, clock, broker } = await upProfile({ maxHoldMs: 60_000 });
+  broker.hold({ profile: "scratch", key: "forgotten", kind: "approval", ttlMs: 6 * 60 * 60_000 });
+  clock.advance(59_000);
+  await broker.sweep();
+  assert.equal(harness.calls.stop, 0);
+  clock.advance(2000);
+  await broker.sweep();
+  assert.equal(harness.calls.stop, 1, "a forgotten question kept the profile up past its bound");
+});
+
+test("a hold on one profile does not pin another", async () => {
+  const { harness, clock, broker } = await upProfile();
+  broker.hold({ profile: "other", key: "k", kind: "approval", ttlMs: 60_000 });
+  clock.advance(2000);
+  await broker.sweep();
+  assert.equal(harness.calls.stop, 1);
+});

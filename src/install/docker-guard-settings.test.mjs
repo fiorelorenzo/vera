@@ -18,9 +18,10 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
 const fixture = (label) => clone(FIXTURE.find((f) => f.label === label));
 
 const STATE = "/srv/vera/admin/.local/state/vera/vera";
+const DOOR_IMAGE = "caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d";
 const ENV = {
   DOCKER_GUARD_PROJECT: "vera",
-  DOCKER_GUARD_IMAGES: "vera-services:latest,vera-worker:latest,mongo:8.0.20",
+  DOCKER_GUARD_IMAGES: `vera-services:latest,vera-worker:latest,mongo:8.0.20,${DOOR_IMAGE}`,
   DOCKER_GUARD_HEAD_IMAGE: "vera-librechat:proof",
   DOCKER_GUARD_BIND_ROOTS: `/srv/vera/admin:/srv/vera/home:/srv/vera/product:${STATE}/data`,
 };
@@ -168,6 +169,20 @@ test("a container of another project or tenant, or one not named like the instal
   assert.match(refusal(judge({ method: "DELETE", url: "/v1.56/volumes/postgres_data" })), /not one of this project's/);
   assert.match(refusal(judge({ method: "GET", url: "/v1.56/containers/json" })), /filtered to this project's label/);
   assert.match(refusal(judge({ method: "GET", url: `/v1.56/containers/json?filters=${encodeURIComponent('{"label":["com.docker.compose.project=other"]}')}` })), /filtered to this project's label/);
+});
+
+// 2026-12-17 (LOR-1403): a render from Settings made compose 5.6 recreate the door, and the guard refused the create with "capability CAP_NET_BIND_SERVICE is refused": the daemon spells
+// the capability with the prefix, and the rule knew only the short name. The door's own create is allowed as it is sent, and nothing wider than its capability is.
+test("the door's recreate is allowed with the capability spelled as the daemon spells it, and no other capability, image or name comes with it", () => {
+  const label = "create cebc77d7eaeb_vera-head-switch (a recreate of the door: compose 5.6 sends the capability as the daemon spells it)";
+  assert.equal(created(label).allow, true);
+  assert.equal(created(label, (b) => { b.HostConfig.CapAdd = ["NET_BIND_SERVICE"]; }).allow, true, "compose 5.1's short spelling");
+  assert.match(refusal(created(label, (b) => { b.HostConfig.CapAdd = ["CAP_NET_BIND_SERVICE", "CAP_SYS_ADMIN"]; })), /capability CAP_SYS_ADMIN/);
+  assert.match(refusal(created(label, (b) => { b.HostConfig.CapAdd = ["CAP_NET_RAW"]; })), /capability CAP_NET_RAW/);
+  assert.match(refusal(created(label, (b) => { b.Image = "caddy:2.10-alpine"; })), /image .* is not one this install runs/);
+  assert.match(refusal(created(label, (b) => { b.Image = "alpine:3"; })), /image .* is not one this install runs/);
+  assert.match(refusal(created(label, (b) => { b.HostConfig.Privileged = true; })), /privileged/);
+  assert.match(refusal(created(label, (b) => { b.HostConfig.Binds = ["/etc:/etc/caddy:ro"]; })), /outside the install's own directories/);
 });
 
 test("a project container cannot be given privilege, a host namespace, a device, a host path outside the install's or the daemon's socket", () => {

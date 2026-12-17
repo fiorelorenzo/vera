@@ -210,7 +210,7 @@ services:
   # The one address everything reaches the head at (127.0.0.1:3080) on the compose profile: the services, the ingress, a proxy of your own. It forwards to whichever head
   # `head-switch/active` names (3081, or 3082 while an update checks the next head) and is moved by reloading its configuration, which opens no new connection and drops none
   # (a request in flight finishes where it started). It is Caddy, pinned by digest like the ingress: a release changes what is behind it and never replaces it, so the switch
-  # itself is never what an update restarts. Its admin API is a socket inside the container, reached only by `docker exec`. Loopback only: it is the head's own door, not the public one.
+  # itself is never what an update restarts, and nor is a render (`veractl up` brings it up by itself and recreates it only when its own configuration changed: `src/cli/lib/up.mjs`). Its admin API is a socket inside the container, reached only by `docker exec`. Loopback only: it is the head's own door, not the public one.
   head-switch:
     image: ${VERA_PROXY_IMAGE:-caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d}
     container_name: vera-head-switch

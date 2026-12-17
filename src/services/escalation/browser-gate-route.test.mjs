@@ -741,3 +741,20 @@ test("the open pages are read with the bearer of the profile that answers on the
   const broken = makeListPages({ authFor: async () => { throw new Error("no master"); }, fetchImpl });
   await assert.rejects(broken(19601), /refused: 401/);
 });
+
+test("an open question pins its profile at the broker and the answer releases it", async (t) => {
+  const calls = [];
+  const holds = { hold: async (a) => calls.push(["hold", a]), release: async (a) => calls.push(["release", a]) };
+  const route = createRoute({ classify, matchedRules, audit: tempLog(t), listPages: async () => PAGES, from: () => "Aria", holds, challengeDeps: { profileForPort: async () => "acme" } });
+  assert.equal((await route.preflight(pre())).decision, "ask");
+  await new Promise((r) => setImmediate(r));
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], "hold");
+  assert.equal(calls[0][1].profile, "acme");
+  assert.equal(calls[0][1].key, "toolu_1");
+  assert.equal(calls[0][1].kind, "approval");
+  assert.ok(calls[0][1].ttlMs > 0);
+  assert.deepEqual(route.chatDecision(answer("reject")), { ok: true });
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(calls[1], ["release", { profile: "acme", key: "toolu_1" }]);
+});
