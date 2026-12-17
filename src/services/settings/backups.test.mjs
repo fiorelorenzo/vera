@@ -237,3 +237,17 @@ test("a backup is refused while an update runs, since it would stop Hindsight an
   await assert.doesNotReject(backups.run(OWNER));
   await backups.idle();
 });
+
+test("a backup holds a lock for the update to see while it works and lets go when it ends, and one refused for a running update leaves none", async () => {
+  const fx = installation();
+  const { backups } = make(fx);
+  const lock = join(fx.state, "backup-running.json");
+  await backups.run(OWNER);
+  assert.equal(existsSync(lock), true, "an update that starts now is refused");
+  await backups.idle();
+  assert.equal(existsSync(lock), false, "released when the backup ended");
+  mkdirSync(join(fx.state, "update"), { recursive: true });
+  writeFileSync(join(fx.state, "update", "status.json"), JSON.stringify({ outcome: "running", heartbeat: new Date().toISOString() }));
+  await assert.rejects(backups.run(OWNER), /an update is running/);
+  assert.equal(existsSync(lock), false);
+});

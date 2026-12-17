@@ -196,7 +196,7 @@ The browser has a display. A person takes its screen from the head ("Take contro
 
 One command writes everything an installation holds as one encrypted file, and one command puts it back on a fresh installation:
 
-A backup is refused while an update runs, and a restore refuses a backup whose Hindsight memory was embedded with another model than the release configures: restore a backup taken before a release changed the model under the release it was taken under, then update (`docs/servers/hindsight.md`, "Embeddings and ranking").
+A backup is refused while an update runs and an update while a backup does, and a restore refuses a backup whose Hindsight memory was embedded with another model than the release configures: restore a backup taken before a release changed the model under the release it was taken under, then update (`docs/servers/hindsight.md`, "Embeddings and ranking").
 
 ```sh
 # on the machine, as a user who may use Docker (the same wrapper as the installer)

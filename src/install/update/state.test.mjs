@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HEAD_PORT, NEXT_PORT, readActive, renderSwitchCaddyfile, switchPaths, writeSwitch } from "./head-switch.mjs";
 import { MIGRATIONS, appliedIds, pendingMigrations, runMigrations } from "./migrations.mjs";
-import { currentRecord, restoreSnapshot, snapshot, updatePaths, updateRunning, writeJson } from "./state.mjs";
+import { currentRecord, restoreSnapshot, snapshot, updatePaths, updateRunning, writeJson, backupLockFile, backupRunning, holdBackupLock } from "./state.mjs";
 import { REGISTRY_LOGIN, readRegistryLogin, withDockerLogin } from "./login.mjs";
 
 const scratch = () => mkdtempSync(join(tmpdir(), "update-state-"));
@@ -144,6 +144,22 @@ test("an updater is working when its status says it runs and its heartbeat is un
     assert.equal(updateRunning(dir, now), false, "no heartbeat for three minutes: a dead updater");
     writeJson(updatePaths(dir).status, { outcome: "done", heartbeat: "2026-12-17T11:59:59Z" });
     assert.equal(updateRunning(dir, now), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a backup says it works with a lock kept fresh until it lets go, and a lock nobody has refreshed for two minutes is a dead backup's", () => {
+  const dir = mkdtempSync(join(tmpdir(), "backup-lock-"));
+  try {
+    assert.equal(backupRunning(dir), false);
+    const release = holdBackupLock(dir, { every: 3_600_000 });
+    assert.equal(backupRunning(dir), true);
+    assert.equal(existsSync(backupLockFile(dir)), true);
+    assert.equal(backupRunning(dir, Date.now() + 3 * 60_000), false, "three minutes without a heartbeat");
+    release();
+    assert.equal(backupRunning(dir), false);
+    assert.equal(existsSync(backupLockFile(dir)), false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -99,6 +99,27 @@ export function updateRunning(stateDir, now = Date.now()) {
   return last?.outcome === "running" && now - Date.parse(last.heartbeat ?? 0) < 120_000;
 }
 
+/** The file a running backup keeps fresh, so that an update does not start while one reads the volumes it would change (and a backup does not start while an update runs: `updateRunning`). */
+export const backupLockFile = (stateDir) => join(stateDir, "backup-running.json");
+
+/** Whether a backup is working now: its lock's heartbeat is under two minutes old (the lock of one that died is not). */
+export function backupRunning(stateDir, now = Date.now()) {
+  const lock = readJson(backupLockFile(stateDir));
+  return lock !== null && now - Date.parse(lock.heartbeat ?? 0) < 120_000;
+}
+
+/** Says a backup is working, with a heartbeat every 20 s, until the returned function is called. */
+export function holdBackupLock(stateDir, { now = () => Date.now(), every = 20_000 } = {}) {
+  const beat = () => writeJson(backupLockFile(stateDir), { pid: process.pid, heartbeat: new Date(now()).toISOString() });
+  beat();
+  const timer = setInterval(() => { try { beat(); } catch { /* the next one */ } }, every);
+  timer.unref?.();
+  return () => {
+    clearInterval(timer);
+    rmSync(backupLockFile(stateDir), { force: true });
+  };
+}
+
 /** The release `rollback` returns to, or null. */
 export const previousRecord = (stateDir) => readJson(updatePaths(stateDir).previousRelease);
 

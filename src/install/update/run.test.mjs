@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { layoutFor } from "../install.mjs";
 import { DEFAULTS, runUpdate, tail } from "./run.mjs";
 import { readActive } from "./head-switch.mjs";
-import { readJson, updatePaths } from "./state.mjs";
+import { backupLockFile, readJson, updatePaths } from "./state.mjs";
 
 const digest = (c) => `sha256:${c.repeat(64)}`;
 const images = (c) => ({ head: `r/librechat@${digest(c)}`, services: `r/vera-services@${digest(c)}`, worker: `r/vera-worker@${digest(c)}` });
@@ -1054,6 +1054,61 @@ test("the release that runs may be updated to itself when its vectors belong to 
     assert.equal(readJson(w.p.embeddingStamp).model, ONNX);
     const again = await runUpdate({ layout: w.L, plan: { id: "e10b", kind: "update", target: target("1.0.0"), options: FAST }, io: w.io });
     assert.match(again.message, /already runs 1\.0\.0/, "with the vectors on the rendered model nothing allows it");
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("a run that finds the copy an earlier run finished is not refused for room the copy already uses", async () => {
+  const tight = { volumeKb: 2 * GIB_KB, freeKb: 4 * GIB_KB, was: ONNX_ENV };
+  const w = embeddingWorld(tight);
+  try {
+    const refused = await update(w, "e11a");
+    assert.match(refused.message, /need 5\.0 GB/, "without the copy the same disk is refused");
+  } finally {
+    w.cleanup();
+  }
+  const kept = embeddingWorld(tight);
+  try {
+    writeFileSync(kept.p.data, JSON.stringify({ copies: [{ service: "hindsight", container: "vera-hindsight", volume: "vera_hindsight-data", copy: "vera_hindsight-data.pre-update", done: true, phase: "copied" }] }));
+    const result = await update(kept, "e11b");
+    assert.equal(result.outcome, "done", result.message);
+    assert.equal(kept.calls.filter((l) => /^docker run .*du -sk/.test(l)).length, 0, "the disk is not even asked");
+  } finally {
+    kept.cleanup();
+  }
+});
+
+test("an update is refused while a backup works, before anything is changed, and goes on when the backup's lock is a dead one's", async () => {
+  const w = embeddingWorld({ was: ONNX_ENV, stamp: ONNX });
+  try {
+    writeFileSync(backupLockFile(w.L.state), JSON.stringify({ pid: 1, heartbeat: new Date(w.clock() - 30_000).toISOString() }));
+    const refused = await update(w, "e12a");
+    assert.equal(refused.outcome, "failed");
+    assert.match(refused.message, /a backup is running.*Nothing was changed/);
+    assert.equal(w.calls.filter((l) => /^docker (run|stop|compose)/.test(l)).length, 0);
+    assert.equal(existsSync(w.p.previousDir), false);
+    writeFileSync(backupLockFile(w.L.state), JSON.stringify({ pid: 1, heartbeat: new Date(w.clock() - 10 * 60_000).toISOString() }));
+    assert.equal((await update(w, "e12b")).outcome, "done", "a backup that died holds nothing");
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("a stamp that cannot be written when the release is kept does not hide how the update ended", async () => {
+  const w = embeddingWorld({ runs: ["run-a"] });
+  try {
+    w.setOnSleep(() => {
+      // While the update waits for the agent: the stamp becomes a directory, which a rename cannot replace.
+      if (existsSync(w.p.embeddingStamp) && !readJson(w.p.embeddingStamp)) return;
+      rmSync(w.p.embeddingStamp, { force: true });
+      mkdirSync(join(w.p.embeddingStamp, "x"), { recursive: true });
+    });
+    const result = await update(w, "e13", { options: { ...FAST, agentsWaitSeconds: 30 } });
+    assert.equal(result.outcome, "waiting");
+    assert.match(result.message, /still working.*the stamp of Hindsight's embedding model could not be written/s);
+    assert.equal(readJson(w.p.status).outcome, "waiting", "the status was written");
+    assert.deepEqual(readJson(w.p.release).pending, ["agents"]);
   } finally {
     w.cleanup();
   }

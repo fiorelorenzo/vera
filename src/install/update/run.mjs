@@ -22,7 +22,7 @@ import { runMigrations } from "./migrations.mjs";
 import { composeVolumes, dropBackups, finishInterrupted, labelVolumes } from "./volume-labels.mjs";
 import { DOOR_SERVICE, agentServices, checkVerdict, drained, establishedOn, failureKeepsRelease, headImageServices, phaseOf, recoveryOps, replaceableServices, specAgents, stepsFor } from "./plan.mjs";
 import { updateRefusal } from "./release.mjs";
-import { appendLog, currentRecord, previousRecord, readJson, restoreSnapshot, snapshot, updatePaths, writeJson } from "./state.mjs";
+import { appendLog, backupRunning, currentRecord, previousRecord, readJson, restoreSnapshot, snapshot, updatePaths, writeJson } from "./state.mjs";
 
 /** The longest one request to the browser broker waits for its answer (ms), under the five minutes after which the engine's `fetch` gives up on a silent connection. */
 const ASK_MS = 240_000;
@@ -400,6 +400,8 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
    * copy and the re-embed. Read from the files and the volume as they are, with the image that runs now; nothing is stopped or written.
    */
   async function preflightRoom() {
+    // The copy an earlier run finished is already on the disk, and the `data` step uses it instead of making another.
+    if ((readJson(p.data)?.copies ?? []).some((c) => c.service === "hindsight" && c.done)) return;
     const image = composeImages(existsSync(compose) ? readFileSync(compose, "utf8") : null).hindsight;
     if (!image) return;
     const mounted = await docker(["inspect", "--format", '{{range .Mounts}}{{if eq .Destination "/home/hindsight/.pg0"}}{{.Name}}{{end}}{{end}}', "vera-hindsight"]);
@@ -421,6 +423,8 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
   // ---- the steps --------------------------------------------------------------------------------------------------------------
   const steps = {
     async resolve() {
+      // A backup stops Hindsight and the head while it reads their volumes, and an update changes them: not at the same time (the backup refuses the other way round).
+      if (!plan.resume && backupRunning(L.state, io.now())) throw new UpdateError("a backup is running: it reads the volumes this would change. Try again when it has finished. Nothing was changed", { code: "refused" });
       if (plan.kind === "update" && !plan.resume) {
         // The release that runs now may be updated to itself when its Hindsight vectors belong to another model than it renders: that update is what re-embeds them.
         const why = updateRefusal(before.version, target, { allowSame: needsReembed(L.state) });
@@ -813,12 +817,19 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     say(`${at} failed: ${message}`);
     if (failureKeepsRelease(at)) {
       // The head and the services run the release already; what is left is the agent service, which a running agent keeps from being replaced yet.
-      commitStamp();
+      let stampFailure = "";
+      try {
+        commitStamp();
+      } catch (stampErr) {
+        // The status still says how this ended. Until the stamp is written (`update/hindsight-embedding.json`, the model of the rendered `hindsight.env`) a render refuses.
+        stampFailure = `; the stamp of Hindsight's embedding model could not be written (${stampErr.message}): until it is, a render by hand is refused`;
+        say(`the stamp could not be written: ${stampErr.message}`);
+      }
       writeJson(p.release, recordOf({ pending: ["agents"] }));
       await dropCopies().catch(() => {});
       const outcome = err.code === "agents" ? "waiting" : "failed";
-      write({ outcome, message, finishedAt: finished() });
-      return { outcome, message };
+      write({ outcome, message: `${message}${stampFailure}`, finishedAt: finished() });
+      return { outcome, message: `${message}${stampFailure}` };
     }
     const wanted = recoveryOps(at, { layout: state.layout });
     if (err.code === "refused" || err.code === "busy" || !state.files) {
