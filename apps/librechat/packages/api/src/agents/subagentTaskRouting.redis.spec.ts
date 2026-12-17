@@ -32,7 +32,8 @@ const handler: SubagentTaskControlHandler = {
 const signals: NodeJS.Signals[] = ['SIGTERM', 'SIGINT', 'SIGQUIT', 'SIGHUP'];
 type SignalListener = (signal: NodeJS.Signals) => void;
 /** Per-signal listener overloads are typed with the literal signal; the string overload takes any signal. */
-const listenersOf = (signal: NodeJS.Signals): SignalListener[] => process.listeners(signal as string);
+const listenersOf = (signal: NodeJS.Signals): SignalListener[] =>
+  process.listeners(signal as string);
 
 describe('Redis task-routing lifecycle', () => {
   let server: RespServer;
