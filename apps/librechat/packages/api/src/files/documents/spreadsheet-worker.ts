@@ -51,7 +51,7 @@ async function run(filePath: string): Promise<void> {
       limited: error instanceof SpreadsheetLimitError || error instanceof ZipBombError,
     };
   }
-  process.send?.(reply, () => process.disconnect());
+  process.send?.(reply, () => process.disconnect?.());
 }
 
 void run(process.argv[2]);

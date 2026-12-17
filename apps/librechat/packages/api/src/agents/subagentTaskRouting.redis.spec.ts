@@ -30,6 +30,9 @@ const handler: SubagentTaskControlHandler = {
   cancelScope: () => 0,
 };
 const signals: NodeJS.Signals[] = ['SIGTERM', 'SIGINT', 'SIGQUIT', 'SIGHUP'];
+type SignalListener = (signal: NodeJS.Signals) => void;
+/** Per-signal listener overloads are typed with the literal signal; the string overload takes any signal. */
+const listenersOf = (signal: NodeJS.Signals): SignalListener[] => process.listeners(signal as string);
 
 describe('Redis task-routing lifecycle', () => {
   let server: RespServer;
@@ -38,10 +41,10 @@ describe('Redis task-routing lifecycle', () => {
   let subscriber: Redis;
   let transport: RedisSubagentTaskControlTransport;
   let shutdownExit: jest.SpyInstance | undefined;
-  let originalListeners: Map<NodeJS.Signals, NodeJS.SignalsListener[]>;
+  let originalListeners: Map<NodeJS.Signals, SignalListener[]>;
 
   beforeEach(async () => {
-    originalListeners = new Map(signals.map((signal) => [signal, process.listeners(signal)]));
+    originalListeners = new Map(signals.map((signal) => [signal, listenersOf(signal)]));
     __resetShutdownStateForTests();
     shutdownExit = undefined;
     server = await startRespServer();
@@ -70,7 +73,7 @@ describe('Redis task-routing lifecycle', () => {
     } finally {
       __resetShutdownStateForTests();
       for (const signal of signals) {
-        for (const listener of process.listeners(signal)) {
+        for (const listener of listenersOf(signal)) {
           if (!originalListeners.get(signal)?.includes(listener)) {
             process.removeListener(signal, listener);
           }
@@ -203,12 +206,10 @@ describe('Redis task-routing lifecycle', () => {
     );
     setupGracefulShutdown(http.createServer());
 
-    const listener = process
-      .listeners('SIGTERM')
-      .find(
-        (entry) => !originalListeners.get('SIGTERM')?.includes(entry),
-      ) as NodeJS.SignalsListener;
-    listener('SIGTERM');
+    const listener = listenersOf('SIGTERM').find(
+      (entry) => !originalListeners.get('SIGTERM')?.includes(entry),
+    );
+    listener?.('SIGTERM');
     await waitFor(() => exit.mock.calls.length === 1, 500);
 
     expect(steps).toEqual(['generation', 'task-routing', 'favorites']);

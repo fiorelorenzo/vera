@@ -1,6 +1,6 @@
 import { SYSTEM_TENANT_ID, getTenantId } from '@librechat/data-schemas';
 import { createHash, createPrivateKey, randomUUID, sign as cryptoSign } from 'crypto';
-import type { KeyObject, JsonWebKey } from 'crypto';
+import type { KeyObject, webcrypto } from 'crypto';
 import type { ServerRequest } from '~/types';
 import { isEnabled } from '~/utils';
 
@@ -127,7 +127,7 @@ function createSigningKey(rawKey: string): KeyObject {
   const isJwk = rawKey.startsWith('{');
   try {
     return isJwk
-      ? createPrivateKey({ key: JSON.parse(rawKey) as JsonWebKey, format: 'jwk' })
+      ? createPrivateKey({ key: JSON.parse(rawKey) as webcrypto.JsonWebKey, format: 'jwk' })
       : createPrivateKey(rawKey);
   } catch {
     throw new Error(
