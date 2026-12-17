@@ -235,10 +235,10 @@ test("an exec's start is an upgraded request with a body: the guard reads the bo
   const seen = [];
   const upgraded = new Set();
   const daemon = createServer();
-  daemon.on("upgrade", (req, sock) => {
+  const heads = [];
+  daemon.on("upgrade", (req, sock, head) => {
     upgraded.add(sock);
-    let body = "";
-    req.on("data", (d) => { body += d; });
+    heads.push(String(head));
     seen.push(`${req.method} ${req.url}`);
     sock.write("HTTP/1.1 101 UPGRADED\r\nContent-Type: application/vnd.docker.raw-stream\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n");
     sock.on("data", (d) => sock.write(`echo:${d}`));
@@ -248,21 +248,26 @@ test("an exec's start is an upgraded request with a body: the guard reads the bo
   const p = settingsPolicyFromTenant(tenant, settingsOptionsFromEnv(ENV));
   const known = "a".repeat(64);
   p.execs.add(known);
-  const guard = serve({ policy: p, socket: guardSocket, upstream, log: () => {} });
+  // The wait for a body is shortened so the test does not wait the default ten seconds.
+  const guard = serve({ policy: p, socket: guardSocket, upstream, log: () => {}, bodyTimeoutMs: 300 });
   await new Promise((r) => guard.once("listening", r));
   const body = JSON.stringify({ Detach: false, Tty: false });
   const headers = (id, length) => `POST /v1.56/exec/${id}/start HTTP/1.1\r\nHost: docker\r\nContent-Type: application/json\r\nConnection: Upgrade\r\nUpgrade: tcp\r\nContent-Length: ${length}\r\n\r\n`;
-  // The docker CLI writes the headers and the body together and then waits for the 101; `split` sends them apart, as a slower client would.
-  const start = (id, { split = false, payload = body } = {}) => new Promise((resolve) => {
+  // What the client sees until the guard answers 403, the daemon's echo shows, or the connection ends; the 2.5 s is only a bound for a hang. The docker CLI writes the headers and
+  // the body together and then waits for the 101; `split` sends them apart, as a slower client would; `after` is stream input that follows the body in the same write; the stream
+  // is probed with "ping" once the 101 is read.
+  const start = (id, { split = false, payload = body, after = "" } = {}) => new Promise((resolve) => {
     const sock = connect(guardSocket);
     let got = "";
-    sock.on("data", (d) => { got += d; if (got.includes("echo:ping") || got.includes("403")) { sock.destroy(); resolve(got); } });
+    let pinged = after !== "";
+    sock.on("data", (d) => {
+      got += d;
+      if (got.includes("101") && !pinged) { pinged = true; sock.write("ping"); }
+      if (got.includes("echo:") || got.includes("403")) { sock.destroy(); resolve(got); }
+    });
     sock.on("close", () => resolve(got));
-    if (split) {
-      sock.write(headers(id, payload.length));
-      setTimeout(() => sock.write(payload), 100);
-    } else sock.write(headers(id, payload.length) + payload);
-    setTimeout(() => sock.write("ping"), 300);
+    if (split) sock.write(headers(id, payload.length), () => setImmediate(() => sock.write(payload)));
+    else sock.write(headers(id, payload.length) + payload + after);
     setTimeout(() => { sock.destroy(); resolve(got); }, 2500).unref();
   });
   try {
@@ -274,7 +279,29 @@ test("an exec's start is an upgraded request with a body: the guard reads the bo
     assert.match(await start("b".repeat(64)), /403/);
     assert.match(await start(known, { payload: "{\"Detach\":false,\"Tty\":false,\"Cmd\":[\"id\"]}" }), /403/);
     assert.match(await start(known, { payload: "not json" }), /403/);
-    assert.deepEqual(seen, [`POST /v1.56/exec/${known}/start`, `POST /v1.56/exec/${known}/start`]);
+    // The most a body may carry is 1 KiB, and one byte over is refused before the daemon is asked.
+    assert.match(await start(known, { payload: `{${" ".repeat(1023)}}` }), /403/);
+    assert.equal(seen.length, 2);
+    // Bytes that follow the body in the same write are the stream's input and nothing else: they reach the daemon after its 101, never as part of a request.
+    const extra = await start(known, { after: "ping" });
+    assert.match(extra, /101 UPGRADED/);
+    assert.match(extra, /echo:ping/);
+    assert.deepEqual(heads, ["", "", ""]);
+    // A client that sends upgrade headers and then stalls in the middle of its body is refused and dropped, and one that hangs up mid-body is forgotten; the guard goes on serving.
+    const stalled = await new Promise((resolve) => {
+      const sock = connect(guardSocket);
+      let got = "";
+      sock.on("data", (d) => { got += d; });
+      sock.on("error", () => {});
+      sock.on("close", () => resolve(got));
+      sock.write(headers(known, 100) + "{}");
+      setTimeout(() => { sock.destroy(); resolve("hung"); }, 2500).unref();
+    });
+    assert.match(stalled, /403/, "a stalled body was not refused");
+    await new Promise((resolve) => { const sock = connect(guardSocket); sock.on("error", () => {}); sock.write(headers(known, 100) + "{}", () => { sock.destroy(); resolve(); }); });
+    assert.match(await start(known), /echo:ping/, "the guard stopped serving after a client stalled on its body");
+    assert.equal(seen.length, 4);
+    assert.ok(seen.every((line) => line === `POST /v1.56/exec/${known}/start`));
   } finally {
     guard.closeAllConnections(); guard.close(); daemon.closeAllConnections(); for (const s of upgraded) s.destroy(); daemon.close();
     rmSync(dir, { recursive: true, force: true });

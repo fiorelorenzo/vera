@@ -837,6 +837,8 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const PROJECT_HOST_NONZERO = new Set(["Init", "CapDrop", "CapAdd", "SecurityOpt", "ReadonlyRootfs", "Tmpfs", "PidsLimit", "Memory", "MemorySwap", "MemoryReservation", "ShmSize", "NanoCpus", "CpuShares", "CpuPeriod", "CpuQuota", "RestartPolicy", "Dns", "DnsOptions", "DnsSearch", "ExtraHosts", "GroupAdd", "PortBindings", "PublishAllPorts", "LogConfig", "Ulimits", "Annotations", "ConsoleSize", "AutoRemove", "OomScoreAdj", "CgroupnsMode", "ContainerIDFile", "PidMode", "IpcMode", "NetworkMode", "Binds", "Mounts", "CpusetCpus", "CpusetMems"]);
 // The most an exec start's body may carry: `{"Detach":false,"Tty":false}` and a console size.
 const EXEC_START_BODY_MAX = 1024;
+// How long a client may take to send it: a connection that has sent its upgrade headers is no longer under the server's own request timeout, so a stalled body would hold the socket for good.
+const EXEC_START_BODY_MS = 10_000;
 const EXEC_KEYS = new Set(["AttachStdin", "AttachStdout", "AttachStderr", "Tty", "Cmd", "Env", "WorkingDir", "User", "Privileged", "DetachKeys", "ConsoleSize"]);
 
 /**
@@ -1303,7 +1305,7 @@ function forwardStreaming(upstream, { method, path, headers, body }, res) {
 /**
  * @param {{ policy: ReturnType<typeof policyFromTenant>, socket: string, upstream: string, log?: (line: string) => void }} args
  */
-export function serve({ policy, socket, upstream, log = (line) => console.error(line) }) {
+export function serve({ policy, socket, upstream, log = (line) => console.error(line), bodyTimeoutMs = EXEC_START_BODY_MS }) {
   if (existsSync(socket)) rmSync(socket);
   const server = createServer(async (req, res) => {
     const chunks = [];
@@ -1398,6 +1400,7 @@ export function serve({ policy, socket, upstream, log = (line) => console.error(
       if (!execStart) return resolve(undefined);
       const chunks = [];
       let size = 0;
+      setTimeout(() => reject(new Error("the exec start body did not arrive")), bodyTimeoutMs).unref();
       req.on("data", (chunk) => {
         size += chunk.length;
         if (size > EXEC_START_BODY_MAX) return reject(new Error("the exec start body is too large"));
@@ -1405,9 +1408,12 @@ export function serve({ policy, socket, upstream, log = (line) => console.error(
       });
       req.on("end", () => resolve(Buffer.concat(chunks)));
       req.on("error", reject);
+      req.on("close", () => reject(new Error("the request ended before its body")));
     });
-    // Nothing of the stream's input is read until the daemon has answered 101: the socket is held until then.
+    // Nothing of the stream's input is read until the daemon has answered 101: the socket is held until then. Until then nothing else listens to it either, and an error on it
+    // (a reset, a timeout) would be uncaught and end the guard.
     client.pause();
+    client.on("error", () => client.destroy());
     const proceed = (bodyBytes) => {
       const rest = head ?? Buffer.alloc(0);
       let body;
@@ -1449,6 +1455,7 @@ export function serve({ policy, socket, upstream, log = (line) => console.error(
         client.end(`HTTP/1.1 ${res.statusCode} ${res.statusMessage || ""}\r\ncontent-type: application/json\r\nconnection: close\r\n\r\n`);
       });
       upstreamReq.on("error", () => client.destroy());
+      client.once("close", () => upstreamReq.destroy());
       upstreamReq.end(payload);
     };
     readBody().then(proceed, (err) => refuse(err.message));
