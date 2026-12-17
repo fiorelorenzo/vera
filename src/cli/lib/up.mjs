@@ -20,6 +20,8 @@ import { SERVICES_TIMEOUT_MS, listProjectServices, waitForServices } from "./com
 import { resolveTenant } from "./tenant-resolve.mjs";
 import { ensureSocketDirs } from "../../shared/agent-sockets.mjs";
 import { parseEnvFile } from "../../install/install.mjs";
+import { DOOR_SERVICE } from "../../install/update/plan.mjs";
+import { SWITCH_CONTAINER } from "../../install/update/head-switch.mjs";
 
 // `/health` answers 200 on this LibreChat; `/api/health` is a 404 (measured at the first real `up`).
 const HEALTH_URL = "http://127.0.0.1:3080/health";
@@ -29,8 +31,56 @@ const HEALTH_TIMEOUT_MS = 60000;
 // the container: the container reads librechat.env and secrets.env through the service's own
 // `env_file:` entries in compose.yml. `--project-directory` keeps relative paths anchored on the
 // state dir, and the `name:` in compose.yml keeps the project identity stable.
-function composeUpArgs(compose, outDir) {
-  return ["compose", "-f", compose, "--project-directory", outDir, "--env-file", `${outDir}/compose.env`, "up", "-d"];
+function composeProjectArgs(compose, outDir) {
+  return ["compose", "-f", compose, "--project-directory", outDir, "--env-file", `${outDir}/compose.env`];
+}
+
+const CONFIG_HASH_LABEL = "com.docker.compose.config-hash";
+
+/**
+ * The `docker compose` calls (after the project's own arguments) that bring the project up. The door (`head-switch`, the head's address on 3080) is not left to compose's own
+ * choice of what to recreate: compose also recreates a container when the image digest it recorded differs from the one the running Compose computes, and a Compose of another
+ * version (the services image's, which the Settings service runs, against the host's that made the door) computes another one for the same multi-platform image. That recreate stops the
+ * door for as long as it takes, and the Settings guard refuses it. An update leaves the door alone for the same reason (`plan.mjs`, `replaceableServices`), so the door is brought up on its
+ * own: made when it is missing, started when it is stopped, and recreated only when its configuration (`config-hash`) is not the one it was made from.
+ *
+ * @param {{ services: string[], expected: string | null, live: string | null }} state the project's enabled services, the door's configuration hash as the compose file now says it, and the one on the running door
+ * @returns {string[][]}
+ */
+export function upCalls({ services, expected, live }) {
+  if (!services.includes(DOOR_SERVICE)) return [["up", "-d"]];
+  const changed = expected != null && live != null && expected !== live;
+  const door = ["up", "-d", "--no-deps", ...(changed ? [] : ["--no-recreate"]), DOOR_SERVICE];
+  const others = services.filter((name) => name !== DOOR_SERVICE);
+  return others.length > 0 ? [door, ["up", "-d", ...others]] : [door];
+}
+
+/** What `upCalls` needs, asked of compose and the daemon. A door that does not exist yet has no hash: `up` makes it. */
+function readUpState(base, spawn) {
+  const ask = (args) => spawn("docker", args, { encoding: "utf8" });
+  const listed = ask([...base, "config", "--services"]);
+  if (listed.status !== 0) throw new CliError(`docker compose config --services failed (exit ${listed.status}): ${String(listed.stderr ?? "").trim().slice(0, 300)}`, { exitCode: 1 });
+  const services = String(listed.stdout).split("\n").map((line) => line.trim()).filter(Boolean);
+  if (!services.includes(DOOR_SERVICE)) return { services, expected: null, live: null };
+  const hash = ask([...base, "config", "--hash", DOOR_SERVICE]);
+  const live = ask(["inspect", "-f", `{{index .Config.Labels "${CONFIG_HASH_LABEL}"}}`, SWITCH_CONTAINER]);
+  return {
+    services,
+    expected: hash.status === 0 ? (String(hash.stdout).match(new RegExp(`^${DOOR_SERVICE}\\s+([0-9a-f]{64})$`, "m"))?.[1] ?? null) : null,
+    live: live.status === 0 ? String(live.stdout).trim() || null : null,
+  };
+}
+
+/** `docker compose up -d` for the project, the door by itself (`upCalls`). @returns {{ status: number | null }} the first call that failed, else the last one */
+export function composeUp({ compose, outDir, log = console.log, spawn = spawnSync }) {
+  const base = composeProjectArgs(compose, outDir);
+  let result = { status: 0 };
+  for (const call of upCalls(readUpState(base, spawn))) {
+    log(`running: docker ${[...base, ...call].join(" ")}`);
+    result = spawn("docker", [...base, ...call], { stdio: "inherit" });
+    if (result.status !== 0) break;
+  }
+  return result;
 }
 
 async function waitForHealth(url, timeoutMs) {
@@ -56,12 +106,12 @@ export async function runUp({ repoRoot, tenant: tenantId, compose: composeArg, d
   const { tenant, tenantDir } = resolveTenant(tenantId);
   const compose = composeFileFor({ repoRoot, compose: composeArg });
   const outDir = defaultOutDir(tenantId);
-  const composeArgs = composeUpArgs(compose, outDir);
+  const composeArgs = [...composeProjectArgs(compose, outDir), "up", "-d"];
 
   if (dryRun) {
     log(`[dry-run] render all --tenant ${tenantId} --out ${outDir}`);
     log("[dry-run] make <root>/run/sockets/agents, memory and sandbox (the directories the services listen in and the containers are given)");
-    log(`[dry-run] docker ${composeArgs.join(" ")}`);
+    log(`[dry-run] docker ${composeArgs.join(" ")} (the door, head-switch, by itself: recreated only when its configuration changed)`);
     log(`[dry-run] wait for every container up -d started to be ready (up to ${SERVICES_TIMEOUT_MS / 1000}s)`);
     log(`[dry-run] wait for ${HEALTH_URL} to answer 200 (poll up to ${HEALTH_TIMEOUT_MS / 1000}s)`);
     if (sync) {
@@ -79,8 +129,7 @@ export async function runUp({ repoRoot, tenant: tenantId, compose: composeArg, d
   // The directories of Unix sockets exist, owned by the administrator's uid (the services', 1000), before compose bind-mounts them: a source the daemon finds missing is made as root.
   const root = parseEnvFile(readFileSync(join(outDir, "compose.env"), "utf8")).VERA_ROOT;
   if (root) ensureSocketDirs(root);
-  log(`running: docker ${composeArgs.join(" ")}`);
-  const composeResult = spawnSync("docker", composeArgs, { stdio: "inherit" });
+  const composeResult = composeUp({ compose, outDir, log });
   if (composeResult.status !== 0) throw new CliError(`docker compose up failed (exit ${composeResult.status})`, { exitCode: 1 });
 
   // What `up -d` started has to be ready before the head connects to it and the sync asks for its tools, and the head has to run the config just rendered (the head,
@@ -112,11 +161,6 @@ function readOrNull(path) {
   } catch {
     return null;
   }
-}
-
-/** The compose arguments every call about this install's project starts with. */
-function composeProjectArgs(compose, outDir) {
-  return ["compose", "-f", compose, "--project-directory", outDir, "--env-file", `${outDir}/compose.env`];
 }
 
 /** When the head's api container last started, or null when there is none (or docker cannot say). */
