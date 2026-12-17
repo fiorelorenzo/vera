@@ -88,7 +88,7 @@ test("a dry run says what would happen and starts nothing", async () => {
     assert.equal(code, 0);
     assert.equal(w.calls.length, 0);
     assert.ok(w.logs.some((l) => /1\.0\.0 -> 1\.1\.0/.test(l)));
-    assert.ok(w.logs.some((l) => /steps: resolve, pull, snapshot, files, migrate, render, data, services, browsers, candidate, switch, check, drain-old, replace-head, switch-back, drain-next, agents, finish/.test(l)));
+    assert.ok(w.logs.some((l) => /steps: resolve, pull, snapshot, files, migrate, render, data, volumes, services, browsers, candidate, switch, check, drain-old, replace-head, switch-back, drain-next, agents, finish/.test(l)));
   } finally {
     await w.cleanup();
   }

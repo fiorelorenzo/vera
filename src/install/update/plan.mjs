@@ -9,6 +9,8 @@
 //   render      everything the installation's files say is rendered again, with the release's own code
 //   data        a service whose image migrates its own data when it starts (OpenWA, Hindsight: `data.mjs`) and that the release moves to another image is stopped and its volume
 //               is copied aside, before the new image first starts; a rollback never gets here, it is refused earlier when it would cross such a move
+//   volumes     a volume of the project that exists without the labels compose puts on one it makes (a login volume made by hand) is made again with them, its data copied through a
+//               compared copy first (`volume-labels.mjs`): Settings' Docker guard refuses a compose command on a volume that does not carry them
 //   services    every service that can be replaced without losing work is (a changed one is recreated, an unchanged one is left alone)
 //   browsers    every browser profile whose container is not on the release's browser image is brought up on it and waited for until it answers: the sync of the
 //               agents through the next head is the first thing that reads a browser's tools, and gives a browser about ten seconds
@@ -38,6 +40,7 @@ export const STEPS = Object.freeze([
   { id: "migrate", phase: "preparing" },
   { id: "render", phase: "preparing" },
   { id: "data", phase: "preparing" },
+  { id: "volumes", phase: "preparing" },
   { id: "services", phase: "services" },
   { id: "browsers", phase: "services" },
   { id: "direct-swap", phase: "head" },
@@ -59,7 +62,8 @@ export const indexOfStep = (step) => ids.indexOf(step);
 
 /**
  * The steps an update runs. A fresh update runs them all; finishing one that stopped at `agents` runs the last two; a rollback does not migrate (the release it returns to
- * runs on what the newer one left, which only added; and it takes no copy of a service's data: one that would have to be restored is refused in `resolve`). On a layout with no door yet (`direct`, an installation made before it existed) the door is put up in `switch`, and the
+ * runs on what the newer one left, which only added; and it takes no copy of a service's data: one that would have to be restored is refused in `resolve`; nor does it make a volume
+ * again: that is an update's). On a layout with no door yet (`direct`, an installation made before it existed) the door is put up in `switch`, and the
  * head that answered goes with it: the one moment of an update that is not seamless, and it happens once.
  * @param {{ kind: "update" | "rollback", resume?: boolean, direct?: boolean }} how - `direct`: the release a rollback goes back to has no door in front of its head
  */
@@ -67,7 +71,7 @@ export function stepsFor({ kind, resume = false, direct = false }) {
   if (resume) return ["agents", "finish"];
   const between = new Set(["candidate", "switch", "check", "drain-old", "replace-head", "switch-back", "drain-next"]);
   return ids.filter((id) => {
-    if (kind === "rollback" && (id === "migrate" || id === "data")) return false;
+    if (kind === "rollback" && (id === "migrate" || id === "data" || id === "volumes")) return false;
     if (id === "direct-swap") return direct;
     if (direct && between.has(id) && id !== "check") return false;
     return true;
@@ -110,7 +114,7 @@ export const headImageServices = (all) => HEAD_IMAGE_SERVICES.filter((name) => a
  * - from `files` to `render` only files changed: they are put back;
  * - from `services` the services were replaced: they are replaced again from the files put back (rendered by the release being left), the data of a service whose image
  *   migrates it put back first from the copy `data` made (`restore-data`: it does nothing for a service whose new image never started, and replaces nothing but a copy that was
- *   completed);
+ *   completed). `restore-data` also finishes a volume `volumes` was putting back when it failed, so no service is made again on a volume that is not whole;
  * - from `browsers` the profiles that were brought up on the release's image are brought up again on the one the restored files name, once the previous release's services (the broker
  *   among them) run again, so that is the last thing done;
  * - from `candidate` the candidate is removed; from `switch` the door goes back first;

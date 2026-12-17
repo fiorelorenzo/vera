@@ -43,6 +43,15 @@ test("a service's data is copied aside after the render and before the first ser
   }
 });
 
+test("a volume without the project's labels is made again after the service data was copied aside and before any service is made again on it, by an update and never by a rollback", () => {
+  const order = stepsFor({ kind: "update" });
+  assert.ok(order.indexOf("data") < order.indexOf("volumes") && order.indexOf("volumes") < order.indexOf("services"));
+  assert.ok(!stepsFor({ kind: "rollback" }).includes("volumes"));
+  assert.ok(!stepsFor({ kind: "update", resume: true }).includes("volumes"));
+  // A failure in it is undone like one in `data`: its containers are removed, so the previous release's services are made again, after the volume is whole (`restore-data` finishes it).
+  assert.deepEqual(recoveryOps("volumes"), recoveryOps("data"));
+});
+
 test("what puts the installation back depends on how far the update got, and the door goes back before the next head goes", () => {
   assert.deepEqual(recoveryOps("pull"), [], "nothing was changed");
   assert.deepEqual(recoveryOps("snapshot"), []);
