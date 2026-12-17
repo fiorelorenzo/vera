@@ -40,9 +40,9 @@
 //     call sits for up to six hours waiting for his answer (the shim's own gate timeout) and a
 //     per-call lease would have to be special-cased for exactly that. Renewal by use means a
 //     conversation in progress is never stopped under itself.
-//   - **No stopping of a profile this service did not start.** Someone at a keyboard, or
-//     another agent on the box, owns what they started. A sweeper that stopped those would be
-//     a service silently reaching outside its own blast radius.
+//   - **No stopping of a profile a human is in.** `isPinned` covers a handoff screen and an attached VNC client. Every other browser container the
+//     tenant owns is this service's to stop: the sweep walks the whole profile list, not only what it started since its own last restart, and a profile found up
+//     at first sight (after a broker restart, a backup, a `docker start`) gets a full idle window from that moment.
 //
 // This file takes the browser profiles (`list`, `up`: `src/browsers/profiles.mjs`) and the two broker-only helpers (`stop`, `isPinned`) that
 // `browserLifecycleFor(tenant)` hands it (`src/browsers/for-tenant.mjs`): the only code allowed to name Docker. The production wiring at the bottom
@@ -59,9 +59,7 @@ import { tenantDir } from "../../tenant/tenant-dir.mjs";
 const PORT = Number(process.env.BROWSER_BROKER_PORT ?? 8322);
 /** `{ authorization }` for a header value, nothing for none. */
 export const authHeaders = (value) => (value ? { authorization: value } : undefined);
-// Renewed on every `ensure`. Longer than a human pause in a conversation, short enough that a
-// forgotten profile does not sit there all night.
-const IDLE_MS = Number(process.env.BROWSER_BROKER_IDLE_MS ?? 15 * 60 * 1000);
+// The idle window is the tenant's `containerBrowser.idleMinutes` (15 by default), read where the broker starts.
 const SWEEP_MS = Number(process.env.BROWSER_BROKER_SWEEP_MS ?? 30 * 1000);
 // `MemAvailable`, never summed RSS: see the header. Same override shape as the old policy's
 // BROWSER_MEMORY_FLOOR_GB so a demonstration run can move it.
@@ -114,7 +112,7 @@ export function createBroker({
   closePageFn = closePage,
   readAvailableMemoryGBFn = readAvailableMemoryGB,
   now = Date.now,
-  idleMs = IDLE_MS,
+  idleMs = 15 * 60 * 1000,
   floorGb = FLOOR_GB,
   waitMs = WAIT_MS,
   pollMs = POLL_MS,
@@ -123,7 +121,7 @@ export function createBroker({
   authorizationForPort = null,
 }) {
   // One entry per profile this service has been asked about.
-  //   startedByUs  we may stop it; false for a profile someone else brought up
+  //   startedByUs  true once the broker started it or first saw it up; the sweep stops every profile it sees up
   //   baseline     page ids present when we started it, never reaped (someone else's tabs)
   //   opened       page id -> first time we saw it, so the oldest can be closed under the cap
   //   lastUse      last `ensure`, which is what the idle sweep reads
@@ -249,11 +247,11 @@ export function createBroker({
         e.baseline = new Set((await listPagesFn(cdpPortNum).catch(() => [])).map((p) => p.id));
         log(`start profile=${name} in=${startedMs}ms available=${room.available.toFixed(2)}GB waited=${room.waitedMs}ms`);
       } else if (e.lastUse === 0) {
-        // Up before we were ever asked: someone else's, so its pages are all baseline and we
-        // will never stop it.
+        // Up before we were ever asked (after a broker restart, say): its pages are all baseline, and the idle clock starts now.
         const cdpPortNum = Number(new URL(cdpUrl).port);
         e.baseline = new Set((await listPagesFn(cdpPortNum).catch(() => [])).map((p) => p.id));
-        log(`adopt profile=${name} startedByUs=false pages=${e.baseline.size}`);
+        e.startedByUs = true;
+        log(`adopt profile=${name} pages=${e.baseline.size}`);
       }
       e.lastUse = now();
       const cdpPortNum = Number(new URL(cdpUrl).port);
@@ -274,28 +272,32 @@ export function createBroker({
     return e.starting;
   }
 
-  // A profile nobody has asked about for idleMs, that we started, with no human in it, is
-  // reaped and stopped. Stopping Chrome under a human would be the one unforgivable failure of
-  // this service, so `isPinned` covers both pins that matter: a login/handoff marker, which
-  // exists from the instant a human is dropped into the profile, and an attached VNC client,
-  // which only exists once somebody actually connects.
+  // A profile nobody has asked about for idleMs, with no human in it, is reaped and stopped. It walks every profile the harness lists, not the ones this process started: after a
+  // restart of the broker or a backup the containers are up and the broker's own state is empty, and the first sight of one seeds its idle clock. Stopping Chrome under a human
+  // would be the one unforgivable failure of this service, so `isPinned` covers both pins that matter: a login/handoff marker, which exists from the instant a human is dropped
+  // into the profile, and an attached VNC client, which only exists once somebody actually connects.
   async function sweep() {
     const nowMs = now();
-    for (const [name, e] of state) {
-      if (!e.startedByUs || e.starting || e.sockets > 0) continue;
+    let profiles;
+    try {
+      ({ profiles } = await browserProfiles.list());
+    } catch {
+      return;
+    }
+    for (const target of profiles) {
+      const name = target.name;
+      if (!target.up) continue;
+      const e = entry(name);
+      if (e.starting || e.sockets > 0) continue;
+      if (e.lastUse === 0) {
+        const cdpPortNum = Number(new URL(target.cdpUrl).port);
+        e.baseline = new Set((await listPagesFn(cdpPortNum).catch(() => [])).map((p) => p.id));
+        e.startedByUs = true;
+        e.lastUse = nowMs;
+        log(`adopt profile=${name} pages=${e.baseline.size}`);
+        continue;
+      }
       if (nowMs - e.lastUse < idleMs) continue;
-      let target;
-      try {
-        const { profiles } = await browserProfiles.list();
-        target = profiles.find((p) => p.name === name);
-      } catch {
-        continue;
-      }
-      if (!target) continue; // removed from the registry while we held state for it
-      if (!target.up) {
-        e.startedByUs = false;
-        continue;
-      }
       const pin = await isPinned({ name });
       if (pin.pinned) {
         log(`keep profile=${name} reason=${pin.reason}`);
@@ -321,6 +323,7 @@ export function createBroker({
         continue;
       }
       e.startedByUs = false;
+      e.lastUse = 0;
       e.opened.clear();
       e.baseline = new Set();
     }
@@ -641,7 +644,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   // The compose service sets `VERA_TENANT_DIR`; a process with no tenant configured is refused, and so is a tenant with no `containerBrowser` block.
   const tenant = loadTenant(tenantDir());
   const lifecycle = browserLifecycleFor(tenant);
+  const idleMs = tenant.containerBrowser.idleMinutes * 60 * 1000;
   const broker = createBroker({
+    idleMs,
     browserProfiles: { list: lifecycle.browserProfiles.list, up: lifecycle.browserProfiles.up },
     stop: lifecycle.stop,
     isPinned: lifecycle.isPinned,
@@ -651,7 +656,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       ? {
           authorizationForPort: lifecycle.browserProfiles.authorizationForPort,
           listPagesFn: async (port) => listPages(port, { headers: authHeaders(await lifecycle.browserProfiles.authorizationForPort(port)) }),
-          closePageFn: async (port, id) => closePage(port, id, { headers: authHeaders(await lifecycle.browserProfiles.authorizationForPort(port)) }),
+          closePageFn: async (port, id) => closePage(port, id, { headers: authHeaders(await lifecycle.browserProfiles.authorizationForPort(port)), prefix: "/cdp-raw" }),
         }
       : {}),
   });
@@ -669,7 +674,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const server = createServer(createBrokerHandler(broker, log, deps));
   server.on("upgrade", createBrokerUpgrade(broker, log, deps));
 
-  server.listen(PORT, "127.0.0.1", () => log(`listening on 127.0.0.1:${PORT} floor=${FLOOR_GB}GB idle=${IDLE_MS}ms cap=${PAGE_CAP}`));
+  server.listen(PORT, "127.0.0.1", () => log(`listening on 127.0.0.1:${PORT} floor=${FLOOR_GB}GB idle=${idleMs}ms cap=${PAGE_CAP}`));
   const timer = setInterval(() => {
     broker.sweep().catch((e) => log(`sweep failed: ${e.message}`));
   }, SWEEP_MS);

@@ -35,7 +35,7 @@ The guard shim, the broker and the escalation gate are the ones already document
 Whether a mutating call's confirmation can reach the person's phone is the escalation service's
 own substrate, per box, not this harness's (see `writeTools` in `docs/tenants.md` for a tenant
 that needs a gate of its own).
-The broker's idle sweep stops an instance after 15 idle minutes like any other profile, and its
+The broker's idle sweep stops an instance after its idle period (`containerBrowser.idleMinutes`, 15 by default) like any other profile, and its
 `up` is a `docker run`/`docker start` (a second or two).
 
 One broker policy does not apply: the page cap (`BROWSER_BROKER_PAGE_CAP`) and the idle sweep's
@@ -351,7 +351,7 @@ containerBrowser:
   method is a 403, so this is not a way to the rest of the protocol. Its body may be 4 MiB (a cookie export is larger than an MCP call).
   A browser image built before this change has no such path and answers 404: `importCookies` then says to rebuild the image (`docker build`, below) and import
   again. A rebuilt image replaces a running instance on the next `up` (the spec carries the image id), volumes kept.
-- **Starting and using it.** The broker starts a made profile like a voice's, by name, and the idle sweep stops it after 15 idle minutes. For a voice to use it,
+- **Starting and using it.** The broker starts a made profile like a voice's, by name, and the idle sweep stops it after the tenant's idle period (`containerBrowser.idleMinutes`, 15 by default). For a voice to use it,
   the tenant needs a mount whose `--browserUrl` names its port (the `cdpUrl` Settings shows, `http://127.0.0.1:<port>`) and whose `BROWSER_TOKEN` names a credential file
   holding its bearer: `veractl browser token --tenant <id> --voice <profile>` writes `browser-<profile>.token`, then the `servers:` entry and the `credentials:` line
   are the ones in "tenant.yaml" above with the profile's port and token. Settings writes it too: giving a made profile its first voice (`PATCH /v1/browsers/:name` `voices`, `docs/servers/settings.md`, "Browser profiles and cookie import") generates this `servers:` entry and its `credentials:` line (`CONN_BROWSER_<PROFILE>_TOKEN`, the bearer derived as `veractl browser token` does), and the last voice letting go takes them away. The tenant file's own mounts are the operator's.

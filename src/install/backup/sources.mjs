@@ -157,13 +157,13 @@ export async function installPlan(ctx, { docker, visible }) {
     if (step) groups.push({ quiesce: spec.quiesce, steps: [step] });
   }
 
-  // A browser profile: stopped while its volume is read, the broker starts it again on the next call.
+  // A browser profile: stopped while its volume is read and left stopped: the broker wakes it on the next call, and a restart here would leave it up outside the broker's idle clock.
   for (const { volume, profile, labels } of await browserVolumes({ tenantId: ctx.tenantId }, deps)) {
     const step = await volumeStep({ key: `browser:${volume}`, volume, role: "browser", image }, deps);
     if (!step) continue;
     const containers = profile ? await docker.runningWithLabels({ [BROWSER_TENANT_LABEL]: ctx.tenantId, [BROWSER_PROFILE_LABEL]: profile }) : [];
     step.meta.labels = labels;
-    groups.push({ quiesce: containers, steps: [step] });
+    groups.push({ quiesce: containers, steps: [step], leaveStopped: true });
   }
   return groups.filter((g) => g.steps.length);
 }
