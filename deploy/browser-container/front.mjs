@@ -85,13 +85,38 @@ export function bearerMatches(header, token) {
   return m ? timingSafeEqual(sha(m[1]), sha(token)) : false;
 }
 
+const DEFAULT_IDLE_MS = 10 * 60_000;
+
+/** True when a call's arguments name a snapshot uid (`uid`, `from_uid`, `to_uid`, an `elements[].uid`...). */
+function namesUid(value) {
+  if (Array.isArray(value)) return value.some(namesUid);
+  if (value === null || typeof value !== "object") return false;
+  return Object.entries(value).some(([k, v]) => (/uid$/i.test(k) && v !== undefined) || namesUid(v));
+}
+
 /**
  * Owns the single stdio child and turns many HTTP clients into one JSON-RPC conversation.
  *
- * @param {{ command: string, args: string[], env?: NodeJS.ProcessEnv, requestTimeoutMs?: number, log?: (line: string) => void }} opts
+ * The child (about 137 MiB) is stopped after `idleMs` with no call in flight and no request, and the next call starts a new one (0 keeps it for ever).
+ * A new child has taken no snapshot, so it cannot know the uids a client holds from the last one (they restart from the same counter): until a
+ * `take_snapshot` has been answered by it, a `tools/call` that names a uid is refused with a text that says to take one.
+ *
+ * @param {{ command: string, args: string[], env?: NodeJS.ProcessEnv, requestTimeoutMs?: number, idleMs?: number, log?: (line: string) => void }} opts
  */
-export function createMultiplexer({ command, args, env, requestTimeoutMs = 300_000, log = () => {} }) {
+export function createMultiplexer({ command, args, env, requestTimeoutMs = 300_000, idleMs = DEFAULT_IDLE_MS, log = () => {} }) {
   let child = null;
+  let idleTimer = null;
+  let snapshotTaken = false; // this child has answered a take_snapshot
+  const armIdle = () => {
+    clearTimeout(idleTimer);
+    if (!child || !(idleMs > 0)) return;
+    idleTimer = setTimeout(() => {
+      if (pending.size > 0) return armIdle();
+      log(`mcp child idle for ${idleMs} ms, stopping it`);
+      child?.kill("SIGTERM");
+    }, idleMs);
+    idleTimer.unref?.();
+  };
   let nextId = 1;
   // front id -> { resolve, reject, clientId, session, timer }
   const pending = new Map();
@@ -107,8 +132,10 @@ export function createMultiplexer({ command, args, env, requestTimeoutMs = 300_0
   }
 
   function start() {
-    child = spawn(command, args, { env, stdio: ["pipe", "pipe", "inherit"] });
-    onLines(child.stdout, (line) => {
+    const mine = spawn(command, args, { env, stdio: ["pipe", "pipe", "inherit"] });
+    child = mine;
+    snapshotTaken = false;
+    onLines(mine.stdout, (line) => {
       let msg;
       try {
         msg = JSON.parse(line);
@@ -130,18 +157,21 @@ export function createMultiplexer({ command, args, env, requestTimeoutMs = 300_0
       }
       // Server notifications (progress, logging) have no stream to ride on and are dropped.
     });
-    child.on("exit", (code, signal) => {
+    mine.on("exit", (code, signal) => {
       log(`mcp child exited code=${code} signal=${signal}`);
+      if (child !== mine) return; // a newer child already took its place
+      clearTimeout(idleTimer);
       child = null;
       initialized = null;
       failAll("the browser MCP server exited; the next call starts a new one");
     });
-    child.stdin.on("error", () => {});
+    mine.stdin.on("error", () => {});
   }
 
   function send(msg) {
     if (!child) start();
     child.stdin.write(`${JSON.stringify(msg)}\n`);
+    armIdle();
   }
 
   function request(msg, session) {
@@ -200,7 +230,13 @@ export function createMultiplexer({ command, args, env, requestTimeoutMs = 300_0
         // A client that skipped the handshake (a restarted child lost it): do it now rather than fail.
         await handleInitialize({ jsonrpc: "2.0", id: 0, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "browser-front", version: "1" } } });
       }
+      const uidTool = msg.method === "tools/call" && !snapshotTaken && namesUid(msg.params?.arguments);
+      if (uidTool) {
+        return { status: 200, body: { jsonrpc: "2.0", id: msg.id, result: { isError: true, content: [{ type: "text", text: "The browser server was restarted (it stops when idle), so the element uids from before are gone. Call take_snapshot, then repeat this with a uid from it." }] } } };
+      }
       const reply = await request(msg, session);
+      if (msg.method === "tools/call" && msg.params?.name === "take_snapshot" && !reply.error && reply.result?.isError !== true) snapshotTaken = true;
+      armIdle();
       if (session && sessions.has(session)) sessions.get(session).delete(msg.id);
       return { status: 200, body: { ...reply, id: msg.id } };
     } catch (err) {
@@ -209,6 +245,7 @@ export function createMultiplexer({ command, args, env, requestTimeoutMs = 300_0
   }
 
   function close() {
+    clearTimeout(idleTimer);
     failAll("closing");
     child?.kill("SIGTERM");
   }

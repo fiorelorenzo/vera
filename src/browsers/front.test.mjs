@@ -434,3 +434,38 @@ test("/cdp-raw pipes the WebSocket both ways, without the bearer or the Origin r
     assert.equal(await new Promise((resolve) => { other.onopen = () => resolve("open"); other.onerror = () => resolve("refused"); }), "refused");
   });
 });
+
+test("an idle child is stopped, the next call starts a new one, and a uid from before the restart is refused until a snapshot is taken", async () => {
+  const m = createMultiplexer({ command: process.execPath, args: [join(dir, "child.cjs")], env: process.env, requestTimeoutMs: 3000, idleMs: 150 });
+  const call = (id, name, args) => m.handle({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } });
+  try {
+    await m.handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+    const first = await call(2, "take_snapshot", { tag: "a" });
+    assert.equal(first.body.result.echo, "a");
+    const ok = await call(3, "click", { uid: "1_1", tag: "b" });
+    assert.equal(ok.body.result.echo, "b", "a uid after a snapshot on the same child is let through");
+    await new Promise((r) => setTimeout(r, 400));
+    const refused = await call(4, "click", { uid: "1_1", tag: "c" });
+    assert.equal(refused.body.result.isError, true, "the old uid is not used blindly");
+    assert.match(refused.body.result.content[0].text, /take_snapshot/);
+    const plain = await call(5, "list_pages", { tag: "d" });
+    assert.equal(plain.body.result.echo, "d");
+    assert.equal(plain.body.result.inits, 1, "the restarted child was initialized again, once");
+    await call(6, "take_snapshot", { tag: "e" });
+    const again = await call(7, "click", { uid: "1_1", tag: "f" });
+    assert.equal(again.body.result.echo, "f");
+  } finally {
+    m.close();
+  }
+});
+
+test("a child with a call in flight is not stopped by the idle timer", async () => {
+  const m = createMultiplexer({ command: process.execPath, args: [join(dir, "child.cjs")], env: process.env, requestTimeoutMs: 3000, idleMs: 100 });
+  try {
+    await m.handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+    const slow = await m.handle({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "x", arguments: { tag: "slow", delay: 400 } } });
+    assert.equal(slow.body.result.echo, "slow");
+  } finally {
+    m.close();
+  }
+});
