@@ -50,6 +50,7 @@ export async function writeBackup({ about, groups, sink, secret, docker, log = (
         stopped = running;
         await docker.stop(running);
       }
+      if (group.leaveStopped) stopped = [];
       try {
         for (const step of group.steps) {
           const label = `${step.meta.kind}:${step.meta.key}`;

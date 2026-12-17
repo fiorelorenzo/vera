@@ -54,9 +54,10 @@ export async function listPages(cdpPort, { headers } = {}) {
   return targets.filter((t) => t.type === "page");
 }
 
-export async function closePage(cdpPort, id, { headers } = {}) {
-  const res = await fetch(`http://127.0.0.1:${cdpPort}/json/close/${id}`, { headers });
-  if (!res.ok) throw new Error(`CDP /json/close/${id} on ${cdpPort} answered ${res.status}`);
+// `prefix` is where the front serves the close: a container browser's front answers `/json/close` only under `/cdp-raw`.
+export async function closePage(cdpPort, id, { headers, prefix = "" } = {}) {
+  const res = await fetch(`http://127.0.0.1:${cdpPort}${prefix}/json/close/${id}`, { headers });
+  if (!res.ok) throw new Error(`CDP ${prefix}/json/close/${id} on ${cdpPort} answered ${res.status}`);
 }
 
 // `/json/new` needs PUT, not GET: recent Chrome answers a GET with 405 to stop a plain web

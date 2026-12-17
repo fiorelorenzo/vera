@@ -416,6 +416,7 @@ containerBrowser:                    # required with features.browser, refused w
     chat: { port: 8931, egress: [example.com, "*.example.org:443"] }    # or egress: public
   created: { egress: [], portFrom: 8940, portTo: 8960 }                 # what a profile made in Settings is given
   # image, prefix, runtime (for example runsc), memory (2g), pidsLimit (512), cpus: optional
+  # idleMinutes: minutes without a browser call before the broker stops a profile (default 15); the next call starts it again
 containerHarness:
   workerEnv: { ANTHROPIC_API_KEY: ANTHROPIC_API_KEY }   # variable name -> credential name
 ```

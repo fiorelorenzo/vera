@@ -90,6 +90,8 @@ export const ContainerBrowserSchema = z
     memory: z.string().regex(/^\d+[kKmMgG]$/, 'memory is a docker size such as "2g"').default("2g"),
     pidsLimit: z.number().int().min(16).default(512),
     cpus: z.number().positive().optional(),
+    // Minutes without a call after which the broker stops a running profile; the next call wakes it.
+    idleMinutes: z.number().int().min(1).default(15),
     voices: z.record(ident("a voice name"), VoiceBrowserSchema),
     // Optional: absent, a made profile still works, on the default ports and with nothing reachable.
     created: CreatedBrowserSchema.optional(),

@@ -10,6 +10,9 @@ test("defaults are filled and unknown keys are rejected", () => {
   const cfg = ContainerBrowserSchema.parse(base);
   assert.equal(cfg.memory, "2g");
   assert.equal(cfg.pidsLimit, 512);
+  assert.equal(cfg.idleMinutes, 15);
+  assert.equal(ContainerBrowserSchema.parse({ ...base, idleMinutes: 5 }).idleMinutes, 5);
+  assert.throws(() => ContainerBrowserSchema.parse({ ...base, idleMinutes: 0 }));
   assert.match(cfg.image, /^vera-browser:/);
   assert.throws(() => ContainerBrowserSchema.parse({ ...base, privileged: true }));
   assert.throws(() => ContainerBrowserSchema.parse({ ...base, voices: { alpha: { port: 19601, host: "0.0.0.0" } } }), "a voice cannot choose its bind address");

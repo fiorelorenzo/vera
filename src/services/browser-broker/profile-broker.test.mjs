@@ -92,9 +92,43 @@ test("ensure says how long it waited for memory before it started the profile, s
   assert.equal(harness.calls.up, 1);
 });
 
-test("a profile already up when first asked about is adopted, never stopped (startedByUs stays false)", async () => {
+test("a profile found up at first sight (broker restarted, backup) gets a full idle window, is stopped after it, and the next call wakes it", async () => {
   const harness = fakeHarness();
-  harness.registry.get("scratch").up = true; // someone else started it before the broker asked
+  harness.registry.get("scratch").up = true; // up before this broker process ever heard of it
+  const clock = fakeClock();
+  const broker = createBroker({
+    browserProfiles: harness.browserProfiles,
+    stop: harness.stop,
+    isPinned: harness.isPinned,
+    listPagesFn: async () => [],
+    closePageFn: async () => {},
+    readAvailableMemoryGBFn: () => 4,
+    now: clock.now,
+    idleMs: 15 * 60 * 1000,
+  });
+
+  await broker.sweep(); // first sight seeds the clock, stops nothing
+  assert.equal(harness.calls.stop, 0);
+  clock.advance(14 * 60 * 1000);
+  await broker.sweep();
+  assert.equal(harness.calls.stop, 0, "stopped before its idle window ran from first sight");
+  clock.advance(2 * 60 * 1000);
+  await broker.sweep();
+  assert.equal(harness.calls.stop, 1);
+  assert.equal(harness.registry.get("scratch").up, false);
+
+  const woken = await broker.ensure(await broker.resolveTarget({ profile: "scratch" }));
+  assert.equal(woken.ok, true);
+  assert.equal(harness.calls.up, 1, "the next call started the stopped profile");
+  assert.equal(harness.registry.get("scratch").up, true);
+  clock.advance(60 * 1000);
+  await broker.sweep();
+  assert.equal(harness.calls.stop, 1, "a woken profile gets its own idle window");
+});
+
+test("an ensure on a profile already up restarts nothing and the sweep still stops it once idle", async () => {
+  const harness = fakeHarness();
+  harness.registry.get("scratch").up = true;
   const clock = fakeClock();
   const broker = createBroker({
     browserProfiles: harness.browserProfiles,
@@ -108,13 +142,11 @@ test("a profile already up when first asked about is adopted, never stopped (sta
   });
 
   const result = await broker.ensure(await broker.resolveTarget({ profile: "scratch" }));
-  assert.equal(result.startedByUs, false);
   assert.equal(harness.calls.up, 0, "up() was called for a profile that was already up");
-
-  clock.advance(10_000); // well past idleMs
+  assert.equal(result.ok, true);
+  clock.advance(10_000);
   await broker.sweep();
-  assert.equal(harness.calls.stop, 0, "the sweep stopped a profile it never started");
-  assert.equal(harness.registry.get("scratch").up, true, "an adopted profile must survive the idle sweep");
+  assert.equal(harness.calls.stop, 1);
 });
 
 test("the idle sweep stops exactly a profile the broker started, once IDLE_MS has passed with no further use", async () => {
@@ -288,9 +320,9 @@ test("the page cap reads and closes pages with the bearer a container browser's 
   const port = server.address().port;
   try {
     assert.deepEqual((await listPages(port, { headers: { authorization: "Bearer ok" } })).map((p) => p.id), ["P1"]);
-    await closePage(port, "P1", { headers: { authorization: "Bearer ok" } });
+    await closePage(port, "P1", { headers: { authorization: "Bearer ok" }, prefix: "/cdp-raw" });
     await assert.rejects(listPages(port), /answered 401/);
-    assert.deepEqual(seen, ["/json/list Bearer ok", "/json/close/P1 Bearer ok", "/json/list -"]);
+    assert.deepEqual(seen, ["/json/list Bearer ok", "/cdp-raw/json/close/P1 Bearer ok", "/json/list -"]);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
