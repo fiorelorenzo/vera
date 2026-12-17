@@ -81,13 +81,27 @@ export function embeddingMove(stamp, renderedEnv) {
 /**
  * The container's own script: re-embed every schema and stop the embedded Postgres with a fast shutdown, so the container that starts next on the volume does not begin with a
  * crash recovery. `set -e` ends it at the first failing command, and the trap still stops Postgres: the exit status is the failing command's. The write guard is left in place:
- * it comes off when the new Hindsight answers (`finishArgs`). Batches of 128 and four of them at the model at once: the box is otherwise idle while Hindsight is stopped.
+ * it comes off when the new Hindsight answers (`finishArgs`). Batches of `REEMBED_BATCH` rows from the database, `REEMBED_CONCURRENCY` of them at the model at once.
+ *
+ * What bounds the memory (measured 2026-12-17 on 16,000 synthetic memories of the live archive's lengths, and on 70,778 in a throwaway volume): the process holds about 1 GB before it embeds
+ * anything (the image imports torch), and each batch at the model adds activations that grow with the batch and with the longest text in it, up to 512 tokens. Hindsight's own
+ * batch of 32 texts with four calls at once peaked at 3.3 GB and killed the first re-embed of the live archive in a 3 GB container; a batch of 8 texts and two calls at once
+ * peaked at 1.5 GB and ran faster (112 against 80 memories a second), because less of each batch is padding. The vectors are the same: the pooling masks the padding.
  */
+export const REEMBED_BATCH = 128;
+export const REEMBED_CONCURRENCY = 2;
+/** The texts the ONNX model takes in one forward pass during the re-embed (Hindsight's default is 32). */
+export const REEMBED_ONNX_BATCH = 8;
+/**
+ * The container's memory ceiling, swap included. The rehearsal on 70,778 memories and 34 mental models of up to 400,000 characters measured 1.34 GB of anonymous memory and a
+ * `memory.peak` of 2.4 to 2.7 GB with the page cache of the volume counted, which the kernel gives back before it kills anything: 3 GB is twice the anonymous peak.
+ */
+export const REEMBED_MEMORY = "3g";
 export const REEMBED_SCRIPT = [
   "set -eu",
   `stop_pg() { for ctl in ${PG0}/installation/*/bin/pg_ctl; do "$ctl" -D ${PG0}/instances/hindsight/data stop -m fast -w >/dev/null 2>&1 || true; done; }`,
   "trap stop_pg EXIT",
-  "hindsight-admin reembed --all-schemas --batch-size 128 --concurrency 4",
+  `hindsight-admin reembed --all-schemas --batch-size ${REEMBED_BATCH} --concurrency ${REEMBED_CONCURRENCY}`,
 ].join("\n");
 
 /**
@@ -101,9 +115,10 @@ export function reembedArgs({ image, volume, nextEnv }) {
     nextEnv.split("\n").filter((l) => l && !l.startsWith("#") && l.includes("=")).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]),
   );
   const env = EMBEDDING_KEYS.filter((key) => given[key] !== undefined).flatMap((key) => ["-e", `${key}=${given[key]}`]);
+  env.push("-e", `HINDSIGHT_API_EMBEDDINGS_ONNX_BATCH_SIZE=${REEMBED_ONNX_BATCH}`);
   return [
     "run", "--rm", "--init", "--name", REEMBED_CONTAINER, "--user", "1000:1000", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
-    "--memory", "3g", "--memory-swap", "3g", "--shm-size", "1g", "--pids-limit", "1024",
+    "--memory", REEMBED_MEMORY, "--memory-swap", REEMBED_MEMORY, "--shm-size", "1g", "--pids-limit", "1024",
     "-v", `${volume}:${PG0}`, ...env, "--entrypoint", "sh", image, "-c", REEMBED_SCRIPT,
   ];
 }
