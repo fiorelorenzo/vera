@@ -1,7 +1,8 @@
 // Hindsight as a service of the compose install: where the memory gate reaches it, and the environment file that configures it.
 //
-// Hindsight is a service of the install itself (`deploy/compose/compose.yml`, service `hindsight`, profile `hindsight`): the full image (its own Postgres and local
-// embedders, so the only outside call is the extraction model), its data in the named volume `hindsight-data`, no published port. It sits on a bridge of its own at a fixed address;
+// Hindsight is a service of the install itself (`deploy/compose/compose.yml`, service `hindsight`, profile `hindsight`): the full image (its own Postgres), embedding and ranking
+// in its own process (a small multilingual ONNX model, `EMBEDDINGS` below, and no cross-encoder), so the only outside calls are the extraction model and, once, the download of that
+// embedding model, which then lives in the data volume. Its data is the named volume `hindsight-data`, no published port. It sits on a bridge of its own at a fixed address;
 // the gate and the head, which share the host's network namespace, reach it there, and nothing outside the host does.
 //
 // The extraction model is not a second setting: it is the tenant's memory model (`models.routing.memoryAgent`), a model of one of the tenant's own
@@ -47,13 +48,60 @@ export const loopbackPortsOf = (tenant) => (tenant.features?.memory === true && 
 /** The file `veractl render` writes under the state directory, the container's `env_file`. */
 export const HINDSIGHT_ENV_FILE = "hindsight.env";
 
-/** How many recall candidates Hindsight's local cross-encoder reranks (its default is 300, whatever the budget): the one setting that decides how long a recall takes on a CPU. */
-export const RERANKER_MAX_CANDIDATES = 100;
+/**
+ * The embedding model, in Hindsight's own settings: the ONNX backend and the int8 build of `intfloat/multilingual-e5-small` (118 MB, 384 dimensions, 100 languages, MIT), which
+ * measured 1.0 GB of memory after a start against 1.5 GB for the image's own `local` provider (English-only `bge-small-en-v1.5` and a cross-encoder), and reads Italian. The id and the
+ * file are pinned here and the dimension is declared, so a different model never starts silently over vectors of this one: Hindsight refuses a model whose output is not 384 wide.
+ * Hindsight cannot pin a revision of the Hugging Face repository; the files were read from the revision `614241f6`.
+ *
+ * The vectors in a database belong to one model: changing anything here changes what a vector means, and an update that does so runs the re-embed (`src/install/update/reembed.mjs`)
+ * with Hindsight stopped before the new settings reach a running one.
+ */
+export const EMBEDDINGS = Object.freeze({ provider: "onnx", modelId: "intfloat/multilingual-e5-small", file: "onnx/model_qint8_avx512_vnni.onnx", dimension: 384 });
+
+/** Where Hindsight keeps the Hugging Face cache the embedding model is downloaded into: inside the data volume, so a recreated container does not download it again and a backup carries it. */
+export const HF_HOME = "/home/hindsight/.pg0/huggingface";
+
+/**
+ * The reranker. `rrf` keeps the order the vector, keyword, graph and recency searches fuse into and loads no cross-encoder: the image's `local` one (251 MB, scoring up to 300 candidates
+ * on the CPU) was nearly all of a recall's time (12 to 15 s on a quiet box, 79 s on a busy one) and a third of its memory. What the cross-encoder was worth in precision is what
+ * `tools/memory-recall-compare.mjs` measures on the owner's own queries.
+ */
+export const RERANKER_PROVIDER = "rrf";
+
+/** What Hindsight is told about its embeddings, by name: the keys the re-embed needs and a render writes. */
+export const embeddingSettings = () => ({
+  HINDSIGHT_API_EMBEDDINGS_PROVIDER: EMBEDDINGS.provider,
+  HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_ID: EMBEDDINGS.modelId,
+  HINDSIGHT_API_EMBEDDINGS_ONNX_FILE: EMBEDDINGS.file,
+  HINDSIGHT_API_EMBEDDINGS_ONNX_DIMENSIONS: String(EMBEDDINGS.dimension),
+  HF_HOME,
+});
+
+/** The names `embeddingSettings` holds, and the one the identity below reads besides them (`local`'s model). */
+export const EMBEDDING_KEYS = Object.freeze([...Object.keys(embeddingSettings()), "HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL"]);
+
+/**
+ * Which embedding model the text of a rendered `hindsight.env` makes Hindsight write vectors with, as one comparable string, or null for a text that is not one (no file: no Hindsight
+ * was rendered). A file that names no provider is Hindsight's own default, `local` with the image's own model, which is what every installation ran before `EMBEDDINGS`.
+ * @param {string | null | undefined} text
+ */
+export function embeddingOf(text) {
+  if (typeof text !== "string") return null;
+  const env = Object.fromEntries(
+    text.split("\n").filter((l) => l && !l.startsWith("#") && l.includes("=")).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1).replace(/^'(.*)'$/s, "$1")]),
+  );
+  const provider = env.HINDSIGHT_API_EMBEDDINGS_PROVIDER || "local";
+  if (provider === "onnx") return `onnx:${env.HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_ID || "intfloat/multilingual-e5-small"}:${env.HINDSIGHT_API_EMBEDDINGS_ONNX_FILE || "onnx/model.onnx"}`;
+  if (provider === "local") return `local:${env.HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL || "default"}`;
+  return provider;
+}
 
 /**
  * How similar a new observation must be to an existing one of the same scope before Hindsight asks its model whether they state the same thing (its default is 0.97). The
- * model still decides; this only decides when it is asked. In the owner's archive the observations that do repeat each other measured 0.85 to 0.96 with Hindsight's local
- * embedder, so at 0.97 almost none was ever put to the model (2026-11-18).
+ * model still decides; this only decides when it is asked. In the owner's archive the observations that do repeat each other measured 0.85 to 0.96 with the image's former
+ * `bge-small` embedder (2026-11-18), so at 0.97 almost none was ever put to the model. The e5 family scores every pair higher, so with `EMBEDDINGS` more pairs reach 0.9 and more are
+ * put to the model: it costs calls, never a wrong merge, and is re-measured on the archive after the switch (docs/servers/hindsight.md).
  */
 export const CONSOLIDATION_DEDUP_THRESHOLD = 0.9;
 
@@ -145,7 +193,8 @@ export function hindsightEnv(tenant, { read }) {
     envLine("HINDSIGHT_API_TENANT_EXTENSION", "hindsight_api.extensions.builtin.tenant:ApiKeyTenantExtension"),
     envLine("HINDSIGHT_API_TENANT_API_KEY", read("HINDSIGHT_API_KEY")),
     // Embeddings and the reranker run inside the image: no key, no per-token cost, and the model the tenant chose is the only outside call.
-    envLine("HINDSIGHT_API_EMBEDDINGS_PROVIDER", "local"),
+    ...Object.entries(embeddingSettings()).map(([key, value]) => envLine(key, value)),
+    envLine("HINDSIGHT_API_RERANKER_PROVIDER", RERANKER_PROVIDER),
     envLine("HINDSIGHT_API_LLM_PROVIDER", target.provider),
     envLine("HINDSIGHT_API_LLM_MODEL", target.model),
   ];
@@ -155,9 +204,6 @@ export function hindsightEnv(tenant, { read }) {
     // Two calls at a time: each is a process of the container, under a 3 GB ceiling, on a machine that also runs the head and the agents.
     envLine("HINDSIGHT_API_LLM_MAX_CONCURRENT", 2),
     envLine("HINDSIGHT_API_RETAIN_LLM_MAX_CONCURRENT", 2),
-    // The local cross-encoder reranks 300 candidates by default whatever the recall's budget, and that is nearly all of a recall's time on this CPU: 12 to 15 s on a quiet
-    // box and 79 s on a busy one, past the 60 s the chat gives a memory call (measured 2026-11-17). 100 costs a third of that.
-    envLine("HINDSIGHT_API_RERANKER_MAX_CANDIDATES", RERANKER_MAX_CANDIDATES),
     // A key still to be given in Settings (or a provider that is briefly down) must not keep the memory service from starting: it answers, and a retain says why it failed.
     envLine("HINDSIGHT_API_SKIP_LLM_VERIFICATION", "true"),
     // Merge related observations instead of keeping one per fact: what the consolidation is for, and when the model is asked whether two observations are one.

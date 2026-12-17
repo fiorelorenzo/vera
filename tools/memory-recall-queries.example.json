@@ -1,0 +1,8 @@
+[
+  { "id": "contract-renewal", "query": "when does the supplier contract renew", "expect": ["renew"] },
+  { "id": "contratto-scadenza", "query": "quando scade il contratto con il fornitore", "expect": ["scad"] },
+  { "id": "invoice-rule", "query": "how do we file the monthly invoices", "expect": ["invoice"] },
+  { "id": "decisione-deploy", "query": "cosa abbiamo deciso sul deploy del venerdì" },
+  { "id": "preferred-editor", "query": "which editor and shell does the owner prefer" },
+  { "id": "dove-vive-il-backup", "query": "dove viene salvato il backup notturno" }
+]

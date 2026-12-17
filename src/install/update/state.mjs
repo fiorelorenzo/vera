@@ -7,6 +7,7 @@
 //   update.log       what the updater printed
 //   build/           where the head's overlay build leaves the `image` file it writes
 //   data-copies.json the volumes an update copied aside while it runs (OpenWA's data, Hindsight's database), removed when it ends
+//   embedding-move.json  the move of Hindsight's embedding model an update is making (`{ from, to }`, `reembed.mjs`), written when it renders and removed when it ends, so a run that finds the new settings already rendered still knows the vectors have not moved
 //   volume-labels.json the volumes an update made again to give them the compose project's labels, and how far each got (`volume-labels.mjs`), removed when an update that made them stays
 //
 // Every file is written whole (a temporary file and a rename), so a reader never sees half of one. This module reads and writes them and knows no Docker.
@@ -36,6 +37,8 @@ export function updatePaths(stateDir) {
     data: join(dir, "data-copies.json"),
     /** The volumes an update made again to give them the project's labels, and the phase each is in (`volume-labels.mjs`). */
     volumeLabels: join(dir, "volume-labels.json"),
+    /** The move of Hindsight's embedding model an update is making, from the render that names the new one until the update ends (`reembed.mjs`). */
+    embeddingMove: join(dir, "embedding-move.json"),
   };
 }
 
@@ -45,6 +48,7 @@ export function updatePaths(stateDir) {
  * @property {{ head?: string, services?: string, worker?: string, browser?: string }} images - what runs, each as the install names it (a digest reference when it came from a release)
  * @property {string | null} overlay - the head image the install built from `images.head` (what `<state>/image` holds)
  * @property {string} installedAt - ISO time
+ * @property {boolean} [reembedded] - the update that wrote this record moved Hindsight's embedding model and re-embedded its vectors: the release before it reads them no longer, so a rollback past it is refused
  * @property {string[]} [pending] - parts of the installation an update could not replace yet (`agents`: coding agents were working), to finish with `veractl update`
  */
 

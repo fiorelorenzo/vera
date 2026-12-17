@@ -42,11 +42,20 @@ export function changedComponents(fromText, toText) {
 /** What a person is told about an image: the tag without the registry and digest (`openwa:0.34.0`). */
 export const imageLabel = (ref) => String(ref).replace(/@sha256:[0-9a-f]+$/, "").replace(/^.*\//, "");
 
-/** Why a rollback to the release whose compose file is `toText` is refused, or null: the release it leaves moved a component's image, and the data moved with it. */
-export function rollbackRefusal(fromText, toText, { leaving }) {
+/**
+ * Why a rollback to the release whose compose file is `toText` is refused, or null: the release it leaves moved a component's image, and the data moved with it, or it moved Hindsight's
+ * embedding model (`reembedded`, from its record) and the vectors in the database are the new model's, which the release it goes back to would query with the old one.
+ */
+export function rollbackRefusal(fromText, toText, { leaving, reembedded = false }) {
   const changed = changedComponents(toText, fromText);
-  if (!changed.length) return null;
   const release = leaving ? `release ${leaving}` : "the release that runs now";
+  if (reembedded && !changed.length) {
+    return (
+      `this cannot go back past ${release}: it moved Hindsight's embedding model and re-embedded every memory with it, and the earlier release asks the database with the old one, which would answer every recall with the wrong memories. ` +
+      "A rollback keeps the data as it is and does not restore it; restore a backup taken before that update (docs/install.md, \"Backup and restore\") to go back, or update to a newer release. Nothing was changed"
+    );
+  }
+  if (!changed.length) return null;
   const moved = changed.map((c) => `${c.service} ${imageLabel(c.from)} to ${imageLabel(c.to)}`).join(", ");
   return (
     `this cannot go back past ${release}: it moved ${moved}, and the data ${changed.length > 1 ? "they keep was" : "it keeps was"} migrated by the newer image, which the earlier one does not read. ` +

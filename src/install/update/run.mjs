@@ -14,7 +14,8 @@ import { OWNER_LABEL, PROFILE_LABEL, TENANT_LABEL } from "../../browsers/docker.
 import { installEnvText, parseEnvFile } from "../install.mjs";
 import { liveRuns } from "./agents.mjs";
 import { containerArgs } from "./container.mjs";
-import { COPY_LABEL, changedComponents, copyVolumeArgs, imageLabel, snapshotVolume } from "./data.mjs";
+import { COPY_LABEL, DATA_COMPONENTS, changedComponents, composeImages, copyVolumeArgs, imageLabel, snapshotVolume } from "./data.mjs";
+import { REEMBED_CONTAINER, embeddingMove, reembedArgs, reembedSummary } from "./reembed.mjs";
 import { DOOR_PORT, HEAD_CONTAINER, HEAD_PID_FILE, HEAD_PORT, NEXT_CONTAINER, NEXT_PORT, SWITCH_ADMIN, SWITCH_CONTAINER, writeSwitch } from "./head-switch.mjs";
 import { runMigrations } from "./migrations.mjs";
 import { composeVolumes, dropBackups, finishInterrupted, labelVolumes } from "./volume-labels.mjs";
@@ -90,7 +91,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
   mkdirSync(p.dir, { recursive: true });
   const existingEnv = existsSync(L.installEnv) ? parseEnvFile(readFileSync(L.installEnv, "utf8")) : {};
   const before = currentRecord({ state: L.state, installEnv: existingEnv });
-  const state = { layout: "switch", direct: false, candidate: false, files: false, twoBack: null, built: null, replaced: [], agentsDone: false, copies: [], dataStarted: false };
+  const state = { layout: "switch", direct: false, candidate: false, files: false, twoBack: null, built: null, replaced: [], agentsDone: false, copies: [], dataStarted: false, move: null, reembedded: false };
 
   // ---- status, log, lock ------------------------------------------------------------------------------------------------------
   const status = { id: plan.id, kind: plan.kind, to: target.version, from: before.version, startedAt, finishedAt: null, phase: "starting", step: "resolve", outcome: "running", message: null, agentsRunning: 0, heartbeat: startedAt };
@@ -440,17 +441,33 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     },
 
     async render() {
+      const envFile = join(L.state, "hindsight.env");
+      const text = () => (existsSync(envFile) ? readFileSync(envFile, "utf8") : null);
+      const was = text();
       await renderWith(target.images);
+      if (plan.kind !== "update") return;
+      // What the render changes about Hindsight's embedding model, kept on disk: a run that finds the new settings already rendered (the updater of a first try was killed) must still
+      // know the vectors in the volume were made by the model they replace.
+      state.move = readJson(p.embeddingMove) ?? embeddingMove(was, text());
+      if (state.move) {
+        writeJson(p.embeddingMove, state.move);
+        say(`Hindsight's embedding model moves from ${state.move.from} to ${state.move.to}: its vectors are re-embedded with it stopped, before the new settings reach it`);
+      }
     },
 
     async data() {
       const read = (file) => (existsSync(file) ? readFileSync(file, "utf8") : null);
       const changed = changedComponents(read(join(p.previousDir, "product/deploy/compose/compose.yml")), read(compose));
-      if (!changed.length) return;
+      // Hindsight's data is also moved when only its embedding model is: the image is the same and the vectors in the volume are not the ones the new settings read.
+      const image = composeImages(read(compose)).hindsight;
+      const moved = state.move && !changed.some((c) => c.service === "hindsight") ? DATA_COMPONENTS.filter((c) => c.service === "hindsight").map((c) => ({ ...c, from: image, to: image })) : [];
+      const components = [...changed, ...moved].filter((c) => c.from && c.to);
+      if (!components.length) return;
       await dropCopies();
       const all = await listServices();
-      for (const c of changed) {
+      for (const c of components) {
         if (!all.includes(c.service)) continue;
+        const reembed = c.service === "hindsight" && state.move !== null;
         const mounted = await docker(["inspect", "--format", `{{range .Mounts}}{{if eq .Destination "${c.mount}"}}{{.Name}}{{end}}{{end}}`, c.container]);
         const volume = mounted.code === 0 ? mounted.stdout.trim() : "";
         if (!volume) {
@@ -458,7 +475,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
           continue;
         }
         const startedAt = io.now();
-        say(`${c.service}: ${imageLabel(c.from)} to ${imageLabel(c.to)}; the new image migrates ${c.what} when it starts, so ${c.container} stops and the volume ${volume} is copied aside first`);
+        say(`${c.service}: ${c.from === c.to ? `${imageLabel(c.to)} stays, its embedding model moves` : `${imageLabel(c.from)} to ${imageLabel(c.to)}; the new image migrates ${c.what} when it starts`}, so ${c.container} stops and the volume ${volume} is copied aside first`);
         const entry = { service: c.service, container: c.container, volume, copy: snapshotVolume(volume), done: false };
         state.copies.push(entry);
         saveCopies();
@@ -468,6 +485,16 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
         entry.done = true;
         saveCopies();
         say(`${c.service}: ${volume} copied to ${entry.copy} in ${Math.round((io.now() - startedAt) / 1000)} s`);
+        if (!reembed) continue;
+        // The vectors are rewritten in place from here: a failure from now on puts the copy back (`restore-data`) even though no service has started on it. The image that made the data is the one
+        // that rewrites it: the new one has not migrated it yet.
+        state.dataStarted = true;
+        const reembedStarted = io.now();
+        say(`${c.service}: re-embedding the vectors of ${volume} with ${state.move.to} (minutes: every memory is embedded again, and the model is downloaded once, into the volume)`);
+        await docker(["rm", "-f", REEMBED_CONTAINER]);
+        const done = await must(reembedArgs({ image: c.from, volume, nextEnv: read(join(L.state, "hindsight.env")) ?? "" }), `re-embedding ${volume}`);
+        state.reembedded = true;
+        say(`${c.service}: ${reembedSummary(done.stdout)} (${Math.round((io.now() - reembedStarted) / 1000)} s)`);
       }
     },
 
@@ -609,11 +636,12 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
       rmSync(p.rollbackSource, { recursive: true, force: true });
       rmSync(p.earlier, { recursive: true, force: true });
       await dropCopies();
+      rmSync(p.embeddingMove, { force: true });
       await dropBackups({ docker, journal, say });
     },
   };
 
-  const recordOf = (extra = {}) => ({ version: target.version, images: target.images, overlay: readLine(join(L.state, "image")), installedAt: new Date(io.now()).toISOString(), ...extra });
+  const recordOf = (extra = {}) => ({ version: target.version, images: target.images, overlay: readLine(join(L.state, "image")), installedAt: new Date(io.now()).toISOString(), ...(state.reembedded ? { reembedded: true } : {}), ...extra });
 
   // ---- recovery ---------------------------------------------------------------------------------------------------------------
   const ops = {
@@ -692,6 +720,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
       // The head and the services run the release already; what is left is the agent service, which a running agent keeps from being replaced yet.
       writeJson(p.release, recordOf({ pending: ["agents"] }));
       await dropCopies().catch(() => {});
+      rmSync(p.embeddingMove, { force: true });
       const outcome = err.code === "agents" ? "waiting" : "failed";
       write({ outcome, message, finishedAt: finished() });
       return { outcome, message };
@@ -709,6 +738,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
         await ops[op]();
       }
       await dropCopies();
+      rmSync(p.embeddingMove, { force: true });
       // An update that did not stay is not one a rollback goes back before: `previous/` is what it was (or nothing, when no earlier update had stayed).
       const earlier = plan.kind === "rollback" ? p.rollbackSource : p.earlier;
       rmSync(p.previousDir, { recursive: true, force: true });

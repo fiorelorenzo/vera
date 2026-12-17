@@ -154,7 +154,7 @@ export async function runStart(kind, opts, { env, log, io = realIo(log) }) {
     // A service whose image migrates its data when it starts (OpenWA, Hindsight) is not put back on an older image over data the newer one migrated, and a rollback keeps no copy of it.
     // Said here, by the image that runs now: the rollback itself runs in the older release's image, which does not know to ask.
     const text = (file) => (existsSync(file) ? readFileSync(file, "utf8") : null);
-    const why = rollbackRefusal(text(join(L.product, "deploy/compose/compose.yml")), text(join(p.previousDir, "product/deploy/compose/compose.yml")), { leaving: info.running.version });
+    const why = rollbackRefusal(text(join(L.product, "deploy/compose/compose.yml")), text(join(p.previousDir, "product/deploy/compose/compose.yml")), { leaving: info.running.version, reembedded: info.running.reembedded === true });
     if (why) refuse(why);
     target = { version: previous.version, images: previous.images };
   } else if (info.running.pending?.includes("agents") && (!opts.to || opts.to === info.running.version)) {
