@@ -163,7 +163,7 @@ export async function startRespServer(port = 0): Promise<RespServer> {
     sockets.add(socket);
     let pending: Uint8Array = Buffer.alloc(0);
     socket.on('data', (chunk) => {
-      const { frames, rest } = parseFrames(Buffer.concat([pending, chunk]));
+      const { frames, rest } = parseFrames(Buffer.concat([pending, Buffer.from(chunk)]));
       pending = rest;
       for (const frame of frames) {
         state.commands.push(frame);
