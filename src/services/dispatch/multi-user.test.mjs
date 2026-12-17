@@ -229,7 +229,6 @@ after(() => {
 });
 
 const as = (who, aud = "dispatch") => identityHeader(who, aud);
-const DISPATCH_TOOLS = ["dispatch_issue", "dispatch_repo_task", "list_repos", "list_runs", "run_output", "dispatch_answer_run", "dispatch_send_to_run"];
 
 /**
  * The status of one POST on a connection of its own. Not `fetch`: its pool reuses the connection the 401 before it was answered on,
@@ -267,38 +266,21 @@ test("multi-user: a member with no capability is a 403 at the door; the worker's
   assert.equal(worker.status, 200, "no identity is asked of a worker's URL");
 });
 
-test("multi-user: Alice's tools are listed to her, and Bob's list_runs and run_output cannot see her work", async () => {
+test("multi-user: a person with browser.use and dispatch.use is listed the handoff tools alone, and an assignment tool is unknown", async () => {
   const names = await multi.list("/mcp", as(USERS.alice));
-  for (const tool of [...DISPATCH_TOOLS, "request_handoff", "end_handoff"]) assert.ok(names.includes(tool), tool);
-
-  const aliceRuns = JSON.parse((await multi.call("/mcp", "list_runs", {}, as(USERS.alice))).data).map((r) => r.identifier);
-  assert.ok(aliceRuns.includes(a1));
-  assert.equal(aliceRuns.includes(b1), false);
-  const bobRuns = JSON.parse((await multi.call("/mcp", "list_runs", {}, as(USERS.bob))).data).map((r) => r.identifier);
-  assert.ok(bobRuns.includes(b1));
-  assert.equal(bobRuns.includes(a1), false);
-
-  const stolen = await multi.call("/mcp", "run_output", { identifier: a1 }, as(USERS.bob));
-  assert.equal(stolen.isError, true);
-  assert.equal(stolen.data, `no assignment recorded for ${a1}`);
-  const answer = await multi.call("/mcp", "dispatch_answer_run", { identifier: a1, answer: "yes" }, as(USERS.bob));
-  assert.equal(answer.data, `no assignment recorded for ${a1}`);
-  const send = await multi.call("/mcp", "dispatch_send_to_run", { identifier: a1, message: "stop" }, as(USERS.bob));
-  assert.equal(send.data, `no assignment recorded for ${a1}`);
-  assert.equal((await multi.call("/mcp", "run_output", { identifier: a1 }, as(USERS.alice))).isError, false);
+  assert.deepEqual([...names].sort(), ["end_handoff", "list_browser_profiles", "request_handoff"]);
+  for (const tool of ["list_runs", "run_output", "dispatch_answer_run", "dispatch_send_to_run"]) {
+    const out = await multi.call("/mcp", tool, { identifier: a1, answer: "yes", message: "stop" }, as(USERS.alice));
+    assert.deepEqual([out.isError, out.data], [true, `unknown tool: ${tool}`], tool);
+  }
 });
 
-test("multi-user: a person with only browser.use is listed the handoff tools alone, and a dispatch tool is a 403", async () => {
+test("multi-user: a person with only browser.use is listed the handoff tools alone, and /head refuses a run tool", async () => {
   assert.deepEqual((await multi.list("/mcp", as(USERS.dan))).sort(), ["end_handoff", "list_browser_profiles", "request_handoff"]);
   assert.deepEqual((await multi.list("/head", as(USERS.dan))).sort(), ["head_request_handoff"]);
-  const session = await multi.open("/mcp", as(USERS.dan));
-  const refused = await multi.rpc("/mcp", "tools/call", { name: "list_runs", arguments: {} }, { session, headers: as(USERS.dan) });
-  assert.equal(refused.status, 403);
-  assert.equal(refused.body.error.message, "forbidden", "it does not say whether the tool exists");
   const headRefused = await multi.rpc("/head", "tools/call", { name: "head_list_runs", arguments: {} }, { session: await multi.open("/head", as(USERS.dan)), headers: as(USERS.dan) });
   assert.equal(headRefused.status, 403);
-  // The other way round: Alice holds dispatch.use and sees the whole list.
-  assert.ok((await multi.list("/mcp", as(USERS.alice))).includes("list_runs"));
+  assert.equal(headRefused.body.error.message, "forbidden", "it does not say whether the tool exists");
 });
 
 test("multi-user: /head shows the person their own runs and refuses to read or answer another's", async () => {

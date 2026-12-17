@@ -8,8 +8,8 @@ Dispatch is the service that gives a coding agent (omp) an assignment on a Linea
 | --- | --- |
 | Compose service | `dispatch` (container `vera-dispatch`, profile `dispatch`), on `features.dispatch`; it reaches Docker only through `docker-guard-agents` |
 | Code | `src/services/dispatch/` (`server.mjs`, `dispatch.mjs`, the run channel, the relay, the git bridge), `src/agents/` (supervisor, runner, container, guards, omp RPC client) |
-| Port | 8319 on loopback (`dispatch.port`), serving `/mcp` (the model's tools), `/head` (the head's panel), `/handoff/<profile>` (a browser mount's handoff) and `/worker/<id>` (one run's own channel); a Unix socket in the agents' socket directory serves the run's own routes to its container |
-| State | `~/.local/state/agent-pickup/` (runs, events, worktrees; `DISPATCH_STATE_DIR` moves it), receipts under `~/.local/state/agent-receipts/` |
+| Port | 8319 on loopback (`dispatch.port`), serving `/mcp` (the handoff tools only: the assignment tools `dispatch_issue`, `dispatch_repo_task`, `dispatch_research`, `list_repos`, `list_runs`, `run_output`, `dispatch_answer_run` and `dispatch_send_to_run` are no longer listed, and a tenant file that still names them loads with each name dropped and a logged line), `/head` (the head's panel), `/handoff/<profile>` (a browser mount's handoff) and `/worker/<id>` (one run's own channel); a Unix socket in the agents' socket directory serves the run's own routes to its container |
+| State | `~/.local/state/agent-pickup/` (runs, events, worktrees; `DISPATCH_STATE_DIR` moves it) |
 | Auth | a bearer from the file `DISPATCH_API_KEY` names, plus the signed identity of the person on `/mcp`, `/head` and `/handoff`; a run's own key on `/worker/<id>` |
 
 The supervisor of each run (`src/agents/worker-supervisor.mjs`) is a detached process, so restarting the dispatch service does not end a run.
@@ -904,26 +904,6 @@ stamp is the owner's on a multi-user installation.
 reservation just wrote: `title` is the issue's or the task's first line, `state` is `starting`), so the head can draw a
 card for the start and keep it current from the list. The text is unchanged.
 
-## Retrying a write: receipts
-
-LibreChat's `toolApproval` card and its resume path live in the fork; a retried or resumed tool
-call can reach a server twice, and neither side remembered the first. What this repo can own is
-the servers it runs. `src/services/dispatch/write-receipts.mjs` records every dispatch write
-(`dispatch_issue`, `dispatch_repo_task`, `dispatch_research`, `dispatch_answer_run`, `dispatch_send_to_run`) under `~/.local/state/agent-receipts/` with a state: `pending`, `done`,
-`failed`, `outcome_unknown`. A retry of a `done` write returns the original result flagged
-`alreadyDone` instead of running again; a `failed` one runs again; a write that was `pending`
-when the service died becomes `outcome_unknown` at boot and a retry is refused with that said,
-telling the model to check and ask the person, never to re-run it. A duplicate that arrives
-while the first is still running is blocked.
-
-The key is `_meta["librechat/toolCallId"]` plus a digest of the tool and its arguments when the id
-is sent (so a provider reusing `call_1`, or an edited approval card, is a new write), otherwise a
-hash of tool, arguments and conversation, honoured for 5 minutes so a deliberate repeat later
-still runs. `dispatch_answer_run` and `dispatch_send_to_run` are receipted only with a real id:
-a legitimate "yes" or "continue" repeated is indistinguishable from a retry by content, and
-dropping it would leave a worker blocked. A replay says it did not run and how to force a second
-distinct write. Where the fork does not send the call id, only the content key is live and answers and sends are not receipted. Writes to third-party servers (Gmail, Jira, Linear, WhatsApp) are not covered here: the fork records one receipt per approved call, kept in the api container, for every tool `toolApproval` asks about (`docs/head/approvals.md`, "Third-party writes: a receipt per approved call").
-
 ## Several users
 
 See `docs/multi-user.md`.
@@ -934,8 +914,7 @@ expired or wrong-audience one a 401, an account that holds none of what the surf
 run's own surface, bound to the URL it was handed, and takes no identity (its `open_pull_request` tool acts for the person on the run's record, never one a tool argument names; its `github-token` route answers the run's own key, not the bearer). A user id is never read from a tool argument or
 `_meta`.
 
-**What each tool needs.** `dispatch.use`: `dispatch_issue`, `dispatch_repo_task`, `dispatch_research`, `list_repos`,
-`list_runs`, `run_output`, `dispatch_answer_run`, `dispatch_send_to_run` and every `head_*` run
+**What each tool needs.** `dispatch.use`: every `head_*` run
 tool (`head_list_runs`, `head_run_counts`, `head_run_events`, `head_run_output`, `head_answer_run`). `browser.use`, and a browser mount the caller reaches
 (`servers[].owner`, `canReachServer`): `request_handoff`, `end_handoff`, `head_request_handoff`, `list_browser_profiles`. A
 profile with no mount, and another person's profile, answer "not available to this account". `tools/list` shows a caller
