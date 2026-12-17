@@ -74,6 +74,9 @@ const POLL_MS = 500;
 const PAGE_CAP = Number(process.env.BROWSER_BROKER_PAGE_CAP ?? 6);
 const PAGE_MIN_AGE_MS = Number(process.env.BROWSER_BROKER_PAGE_MIN_AGE_MS ?? 10 * 60 * 1000);
 
+// The longest a hold told to the broker may pin a profile, whatever the caller asks.
+const MAX_HOLD_MS = Number(process.env.BROWSER_BROKER_MAX_HOLD_MS ?? 30 * 60 * 1000);
+
 const log = (line) => process.stdout.write(`${new Date().toISOString()} ${line}\n`);
 
 /**
@@ -119,7 +122,44 @@ export function createBroker({
   pageCap = PAGE_CAP,
   pageMinAgeMs = PAGE_MIN_AGE_MS,
   authorizationForPort = null,
+  maxHoldMs = MAX_HOLD_MS,
 }) {
+  // Work in flight that a stop would break, told to us by the services that hold it: a browser call waiting for the owner's yes, a password asked for or held. profile -> (key -> expiry).
+  // Only the fact of a hold and when it lapses is kept, never what it is about. Every hold lapses by itself (`maxHoldMs` at most), so a forgotten question cannot keep a profile up.
+  const holds = new Map();
+
+  /** Pins `profile` until `ttlMs` from now (capped), under `key`; the same key again moves the expiry. */
+  function hold({ profile, key, kind, ttlMs }) {
+    const until = now() + Math.min(Math.max(Number(ttlMs) || 0, 0), maxHoldMs);
+    let m = holds.get(profile);
+    if (!m) holds.set(profile, (m = new Map()));
+    m.set(key, { kind, until });
+    return { until };
+  }
+
+  /** Lets go of one hold; the idle clock restarts so the work that was waiting gets a full window to land. */
+  function release({ profile, key }) {
+    const m = holds.get(profile);
+    if (!m?.delete(key)) return;
+    if (m.size === 0) holds.delete(profile);
+    const e = state.get(profile);
+    if (e && e.lastUse) e.lastUse = now();
+  }
+
+  /** The kind of a hold still standing on `profile`, or null. Lapsed ones are dropped. */
+  function heldKind(profile) {
+    const m = holds.get(profile);
+    if (!m) return null;
+    const t = now();
+    let kind = null;
+    for (const [k, h] of m) {
+      if (h.until <= t) m.delete(k);
+      else kind ??= h.kind;
+    }
+    if (m.size === 0) holds.delete(profile);
+    return kind;
+  }
+
   // One entry per profile this service has been asked about.
   //   startedByUs  true once the broker started it or first saw it up; the sweep stops every profile it sees up
   //   baseline     page ids present when we started it, never reaped (someone else's tabs)
@@ -298,6 +338,12 @@ export function createBroker({
         continue;
       }
       if (nowMs - e.lastUse < idleMs) continue;
+      const heldBy = heldKind(name);
+      if (heldBy) {
+        log(`keep profile=${name} reason=${heldBy}-held`);
+        e.lastUse = nowMs;
+        continue;
+      }
       const pin = await isPinned({ name });
       if (pin.pinned) {
         log(`keep profile=${name} reason=${pin.reason}`);
@@ -365,7 +411,7 @@ export function createBroker({
     return authorizationForPort(Number(new URL(target.cdpUrl).port));
   }
 
-  return { ensure, sweep, snapshot, resolveTarget, made, holdSocket, authorization };
+  return { ensure, sweep, snapshot, resolveTarget, made, holdSocket, authorization, hold, release };
 }
 
 // The broker's raw door, `/raw/<profile>/(json|devtools)/...`. A coding agent on a connected machine drives a person's profile with plain DevTools HTTP + WebSocket through it; the
@@ -597,7 +643,31 @@ export function createBrokerHandler(broker, logLine = log, { readKey = null, ide
       );
       return;
     }
-    if (req.method !== "POST" || req.url !== "/ensure") return reply(404, { error: "POST /ensure, GET /state or GET /made" });
+    if (req.method === "POST" && (req.url === "/hold" || req.url === "/release")) {
+      let raw = "";
+      req.on("data", (c) => {
+        raw += c;
+        if (raw.length > 4096) req.destroy();
+      });
+      req.on("end", () => {
+        let b;
+        try {
+          b = JSON.parse(raw);
+        } catch {
+          return reply(400, { error: "body must be JSON" });
+        }
+        const plain = (v) => typeof v === "string" && /^[a-zA-Z0-9_.:-]{1,200}$/.test(v);
+        if (!plain(b?.profile) || !plain(b?.key)) return reply(400, { error: "profile and key must be plain names" });
+        if (req.url === "/release") {
+          broker.release({ profile: b.profile, key: b.key });
+          return reply(200, { ok: true });
+        }
+        if (b.kind !== "approval" && b.kind !== "secret") return reply(400, { error: "kind is approval or secret" });
+        return reply(200, { ok: true, ...broker.hold({ profile: b.profile, key: b.key, kind: b.kind, ttlMs: b.ttlMs }) });
+      });
+      return;
+    }
+    if (req.method !== "POST" || req.url !== "/ensure") return reply(404, { error: "POST /ensure, /hold or /release, GET /state or GET /made" });
     let raw = "";
     req.on("data", (c) => {
       raw += c;

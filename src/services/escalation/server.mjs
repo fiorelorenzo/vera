@@ -27,6 +27,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { served } from "./served.mjs";
+import { brokerHolds } from "../../browsers/broker.mjs";
 import { tenantId, tenantDir } from "../../tenant/tenant-dir.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
 import { createAuthorizer } from "../../secrets/identity-service.mjs";
@@ -82,7 +83,16 @@ function currentTenant() {
   }
   return lastTenant;
 }
+// What a browser must not be stopped under (an open question, a password asked for or held) is told to the browser broker, which owns the idle stop.
+const brokerPins = brokerHolds({
+  headers: () => {
+    const key = readBrowserGateKey(process.env.BROWSER_GATE_KEY_FILE ?? browserGateKeyFile(defaultStateDir(tenantId())));
+    return key ? { [BROWSER_GATE_KEY_HEADER]: key } : {};
+  },
+  log: (line) => log(line),
+});
 const browserGate = createBrowserGateRoute({
+  holds: brokerPins,
   classify: classifyBrowserAction,
   matchedRules,
   audit: decisionLog,
@@ -95,7 +105,7 @@ const browserGate = createBrowserGateRoute({
   log: (line) => log(line),
   text: tenantText,
 });
-const secretStore = createSecretStore({ audit: decisionLog, log });
+const secretStore = createSecretStore({ audit: decisionLog, log, holds: brokerPins });
 
 // The key the head presents on the two chat routes (`browser-gate-key.mjs`). Read on each request, so a
 // render that creates it after this service started is picked up; a missing file refuses both routes.

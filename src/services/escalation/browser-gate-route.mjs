@@ -86,6 +86,7 @@ function hostFor(tool, argObject, origin) {
  * @param {number} [deps.replayMs] - how long after its answer a repeated preflight for the same ask still gets the same reply (15 min)
  * @param {number} [deps.dedupeMs] - how long an unanswered ask makes a second tool-use id for the same action wait instead of asking again (2 min); an older one is superseded
  * @param {() => ReturnType<typeof escalationText>} [deps.text] the phrasebook and owner name for the text the voice reads
+ * @param {{ hold: (a: {profile: string, key: string, kind: "approval", ttlMs: number}) => Promise<void>, release: (a: {profile: string, key: string}) => Promise<void> }} [deps.holds] - tells the browser broker that a profile has a question open, so its idle stop leaves it up until the question is answered or `askMs` lapses
  * @param {{ profileForPort: (port: number) => Promise<string|null>, recipientOf: (profile: string) => Promise<{ok: boolean, userId?: string, reason?: string}>, raiseHandoff: (a: {profile: string, reason: string, requestedBy: string, userId?: string}) => Promise<{granted: boolean, reason?: string, deadline?: string, outcome?: Promise<unknown>}> }} [deps.challengeDeps]
  */
 export function createBrowserGateRoute({
@@ -106,6 +107,7 @@ export function createBrowserGateRoute({
   replayMs = 15 * 60 * 1000,
   dedupeMs = Number(process.env.BROWSER_DEDUPE_MS ?? 2 * 60 * 1000),
   challengeDeps = lazyChallengeDeps(),
+  holds = { hold: async () => {}, release: async () => {} },
   challengeCooldownMs = Number(process.env.BROWSER_CHALLENGE_COOLDOWN_MS ?? 15 * 60 * 1000),
   text: textOf = () => escalationText("en"),
   tenant,
@@ -252,6 +254,11 @@ export function createBrowserGateRoute({
     };
   }
 
+  // The question is over (answered, or replaced by a newer ask for the same action): the profile may idle again.
+  const unpin = (e, id) => {
+    if (!e.holdProfile) return;
+    Promise.resolve(holds.release({ profile: e.holdProfile, key: id })).catch(() => {});
+  };
   // C1 `preflight`: asked by the head's PreToolUse hook before a browser tool runs. Answers what the
   // chat should do with the call: let it run (`allow`), pause and ask the person (`ask`) or refuse
   // it (`deny`). It reads the pages itself, from the profile's debugging port, so the hash it binds
@@ -350,6 +357,7 @@ export function createBrowserGateRoute({
         }
         log(`browser gate: preflight ${tool} (${hash.slice(0, 8)}) supersedes an unanswered ask under ${id.slice(0, 12)}`);
         asks.delete(id);
+        unpin(e, id);
       }
 
       const host = hostFor(tool, argObject, origin);
@@ -360,6 +368,18 @@ export function createBrowserGateRoute({
         reply, key: `${verdict.class}@${origin}`, callHash: hash, rules, conversationId, userId, server, tool, argsHash,
         class: verdict.class, host, askedAt: now(), decisionId: r.id, pages, args: argObject,
       });
+      // The browser must stay up under the open question: the approved call needs the tabs it was asked about.
+      const entryAsked = asks.get(toolUseId);
+      Promise.resolve()
+        .then(async () => {
+          const holdProfile = profile || (await challengeDeps.profileForPort(port));
+          if (!holdProfile) return;
+          entryAsked.holdProfile = holdProfile;
+          await holds.hold({ profile: holdProfile, key: toolUseId, kind: "approval", ttlMs: askMs });
+          // Answered while the broker was being told: the pin must not outlive the question.
+          if (entryAsked.answer !== undefined || asks.get(toolUseId) !== entryAsked) await holds.release({ profile: holdProfile, key: toolUseId });
+        })
+        .catch((err) => log(`browser gate: could not pin the profile for ${toolUseId.slice(0, 12)} (${err.message})`));
       const action = own(s().confirmActions, tool) ?? s().confirmDefault;
       // Not awaited: a slow push must not hold the run. The tap opens the chat, never a decision link.
       Promise.resolve()
@@ -411,6 +431,7 @@ export function createBrowserGateRoute({
     }
     e.answer = decision;
     e.answeredAt = now();
+    unpin(e, toolUseId);
     // answered in the card, so its push is off every device. Not awaited, like the push it undoes.
     Promise.resolve()
       .then(() => close([browserAskTag(toolUseId)], { userId: e.userId }))
