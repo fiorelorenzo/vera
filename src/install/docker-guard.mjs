@@ -924,7 +924,8 @@ export function checkProjectCreate(policy, name, body) {
   for (const key of Object.keys(host)) if (!PROJECT_HOST_NONZERO.has(key) && !hostZero(key, host[key])) return `host setting ${key} is refused (privilege, a host namespace or a host device)`;
   if (!["", undefined, null].includes(host.PidMode) && !/^container:[0-9a-f]{64}$/.test(host.PidMode)) return `pid mode ${JSON.stringify(host.PidMode)} is refused: a container may share another container's, never the host's`;
   if (!["", "private", "shareable", "none", undefined, null].includes(host.IpcMode)) return `ipc mode ${JSON.stringify(host.IpcMode)} is refused`;
-  for (const cap of host.CapAdd ?? []) if (cap !== "NET_BIND_SERVICE") return `capability ${cap} is refused`;
+  // The one capability a project container may add is the one a Caddy needs to bind: compose 5.6 sends it as the daemon spells it, `CAP_NET_BIND_SERVICE` (`HostConfig.CapAdd` of a created container), where compose 5.1 sent the short name.
+  for (const cap of host.CapAdd ?? []) if (!["NET_BIND_SERVICE", "CAP_NET_BIND_SERVICE"].includes(cap)) return `capability ${cap} is refused`;
   for (const opt of host.SecurityOpt ?? []) if (!/^no-new-privileges(:true)?$/.test(opt)) return `security option ${opt} is refused`;
   const net = host.NetworkMode;
   if (!["", "host", "default", "bridge", "none", undefined, null].includes(net) && !p.network.test(net)) return `network ${JSON.stringify(net)} is not one of this project's`;
