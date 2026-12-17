@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LEGACY_EMBEDDING, REEMBED_CONTAINER, REEMBED_SCRIPT, embeddingMove, finishArgs, parseSpace, readStamp, reembedArgs, reembedSummary, renderedEmbedding, settleStamp, spaceNeededKb, writeStamp } from "./reembed.mjs";
+import { LEGACY_EMBEDDING, REEMBED_BATCH, REEMBED_CONCURRENCY, REEMBED_CONTAINER, REEMBED_MEMORY, REEMBED_ONNX_BATCH, REEMBED_SCRIPT, embeddingMove, finishArgs, parseSpace, readStamp, reembedArgs, reembedSummary, renderedEmbedding, settleStamp, spaceNeededKb, writeStamp } from "./reembed.mjs";
 import { rollbackRefusal } from "./data.mjs";
 
 const LEGACY = "HINDSIGHT_API_TENANT_API_KEY=hs-secret-key\nHINDSIGHT_API_EMBEDDINGS_PROVIDER=local\nHINDSIGHT_API_RERANKER_MAX_CANDIDATES=100\n";
@@ -65,7 +65,10 @@ test("the re-embed runs the new settings over the old volume in a container of t
   assert.ok(line.includes("-v vera_hindsight-data:/home/hindsight/.pg0"), "the volume where the service mounts it");
   for (const want of ["HINDSIGHT_API_EMBEDDINGS_PROVIDER=onnx", "HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_ID=intfloat/multilingual-e5-small", "HINDSIGHT_API_EMBEDDINGS_ONNX_FILE=onnx/model_qint8_avx512_vnni.onnx", "HINDSIGHT_API_EMBEDDINGS_ONNX_DIMENSIONS=384", "HF_HOME=/home/hindsight/.pg0/huggingface"]) assert.ok(args.includes(want), want);
   assert.ok(!/secret/.test(line), "this container calls no model: it is given neither Hindsight's key nor the memory model's");
-  assert.equal(args.filter((a) => a === "-e").length, 5);
+  assert.equal(args.filter((a) => a === "-e").length, 6);
+  assert.ok(args.includes(`HINDSIGHT_API_EMBEDDINGS_ONNX_BATCH_SIZE=${REEMBED_ONNX_BATCH}`), "the model takes a few texts a pass: Hindsight's own 32, four calls at once, peaked at 3.3 GB and was killed in 3 GB");
+  const at = args.indexOf("--memory");
+  assert.deepEqual(args.slice(at, at + 4), ["--memory", REEMBED_MEMORY, "--memory-swap", REEMBED_MEMORY], "a ceiling with no swap beyond it: the container is killed rather than the box made to swap");
   assert.ok(line.includes("--user 1000:1000 --cap-drop ALL --security-opt no-new-privileges:true"), "as unprivileged as the service");
   assert.deepEqual(args.slice(-5), ["--entrypoint", "sh", "ghcr.io/x/hindsight:1.2.1@sha256:abc", "-c", REEMBED_SCRIPT], "the image the volume was made by, run on the script");
 });
@@ -76,6 +79,8 @@ test("the script re-embeds every schema and stops Postgres cleanly even when it 
   const trap = lines.findIndex((l) => l.startsWith("trap stop_pg EXIT"));
   const embed = lines.findIndex((l) => /^hindsight-admin reembed --all-schemas --batch-size \d+ --concurrency \d+$/.test(l));
   assert.ok(trap > 0 && trap < embed, "the trap is set before the work");
+  assert.ok(REEMBED_ONNX_BATCH <= 8 && REEMBED_CONCURRENCY <= 2 && REEMBED_BATCH <= 128, "the bounds the 70,778-memory rehearsal was measured with (1.34 GB anonymous, 2.4 GB with the page cache), not upstream's 32 and four");
+  assert.ok(lines[embed].includes(`--batch-size ${REEMBED_BATCH} --concurrency ${REEMBED_CONCURRENCY}`));
   assert.ok(!/--finish/.test(REEMBED_SCRIPT), "no server runs on the new model yet: the guard that refuses one that does not is still wanted");
   assert.match(lines[1], /pg_ctl.* stop -m fast -w/);
   assert.deepEqual(finishArgs(), ["exec", "vera-hindsight", "hindsight-admin", "reembed", "--all-schemas", "--finish"]);
