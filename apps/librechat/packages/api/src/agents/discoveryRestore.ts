@@ -12,6 +12,13 @@
  * tool is restored across turns (`overrideDeferLoadingForDiscoveredTools`). So when a batch holds a successful `tool_search` AND an
  * injected message, the names the search returned are restored in that agent's own registry before the batch resolves. A batch with
  * no injected message is left to the SDK, whose marking keeps a discovered tool behind the prompt-cache breakpoint of the tool list.
+ *
+ * The same registry loads a tool the model called without ever being shown its schema (LOR-1386). The host runs any tool the agent mounts
+ * by name, so a name read in a `tool_search` result, in a skill, or in the history of a child resumed after an approval (the child's
+ * discoveries are not carried over) is called with whatever arguments the model guessed, and the refusal that follows reads as "the tool
+ * cannot do that". Such a call still runs (an approved call must), the tool is loaded for the agent's next step, and a failed call says
+ * so. The SDK hands every batch the tools its own state holds as callable (`callerCapabilityProjection`): a deferred tool outside that
+ * set was called blind.
  */
 import { logger } from '@librechat/data-schemas';
 import { Constants } from '@librechat/agents';
@@ -22,6 +29,7 @@ import type {
   LCToolRegistry,
   EventHandler,
   AgentInputs,
+  LCTool,
 } from '@librechat/agents';
 
 /** The registries the SDK holds for a run's agents, by the key a tool batch names them with. */
@@ -36,10 +44,19 @@ interface DiscoverableRegistries {
 
 export interface DiscoveryRestore {
   /**
-   * The tool-execute handler, restoring what a batch's `tool_search` found when an injected message would hide it. A run no agent of
-   * which can hold a deferred tool (none has one, and no subagent resolves later) gets the handler it passed, untouched.
+   * The tool-execute handler, restoring what a batch's `tool_search` found when an injected message would hide it, and loading a deferred
+   * tool a call named before its schema was shown. A run no agent of which can hold a deferred tool (none has one, and no subagent
+   * resolves later) gets the handler it passed, untouched.
    */
   wrap: (handler: EventHandler) => EventHandler;
+}
+
+/** A tool the model reaches directly and the agent holds behind `tool_search`. */
+function isDeferredDirectTool(entry: LCTool | undefined): entry is LCTool {
+  return (
+    entry?.defer_loading === true &&
+    (entry.allowed_callers == null || entry.allowed_callers.includes('direct'))
+  );
 }
 
 interface ToolSearchArtifact {
@@ -165,6 +182,59 @@ export function createDiscoveryRestore(agentInputs: readonly AgentInputs[]): Dis
     }
   };
 
+  /**
+   * Loads, in the executing agent's registry, every deferred tool the batch calls although the SDK's own state does not hold it as
+   * callable, and returns the ids of those calls. A batch the SDK sent without its caller projection is left alone.
+   */
+  const loadUnloadedCalls = (data: ToolExecuteBatchRequest): Map<string, string> => {
+    const unloaded = new Map<string, string>();
+    const callable = data.callerCapabilityProjection?.directToolNames;
+    const registry = callable == null ? undefined : registryFor(data);
+    if (callable == null || registry == null) {
+      return unloaded;
+    }
+    const callableNames = new Set(callable);
+    for (const call of data.toolCalls) {
+      const entry = registry.get(call.name);
+      if (isDeferredDirectTool(entry) && !callableNames.has(call.name)) {
+        registry.set(call.name, { ...entry, defer_loading: false });
+        unloaded.set(call.id, call.name);
+      }
+    }
+    if (unloaded.size > 0) {
+      logger.debug(
+        `[discoveryRestore] Loaded ${unloaded.size} deferred tool(s) called before their schema was shown | Agent: ${data.agentId ?? 'unknown'} | Tools: ${[...unloaded.values()].join(', ')}`,
+      );
+    }
+    return unloaded;
+  };
+
+  /**
+   * The results, with a note on each failed call of a tool that was not loaded, so the failure is not read as the tool lacking a
+   * feature.
+   */
+  const noteUnloadedFailures = (
+    results: ToolExecuteResult[],
+    unloaded: ReadonlyMap<string, string>,
+  ): ToolExecuteResult[] =>
+    unloaded.size === 0
+      ? results
+      : results.map((result) => {
+          const toolName = unloaded.get(result.toolCallId);
+          if (toolName == null || result.status !== 'error') {
+            return result;
+          }
+          return {
+            ...result,
+            errorMessage: [
+              result.errorMessage,
+              `\`${toolName}\` was not loaded when you called it, so you had not been shown its arguments. It is loaded now: read its schema in your tool list and call it again with the arguments it declares.`,
+            ]
+              .filter((part) => part != null && part !== '')
+              .join('\n'),
+          };
+        });
+
   const mayHoldDeferredTools = (): boolean =>
     hasLazyChildren ||
     [...registries.agents.values(), ...registries.children.values()].some((registry) =>
@@ -178,7 +248,14 @@ export function createDiscoveryRestore(agentInputs: readonly AgentInputs[]): Dis
         : {
             handle: (event, data, metadata, graph) => {
               const batch = data as ToolExecuteBatchRequest;
-              if (!batch.toolCalls?.some((call) => call.name === Constants.TOOL_SEARCH)) {
+              const searches = batch.toolCalls?.some((call) => call.name === Constants.TOOL_SEARCH);
+              let unloaded: ReadonlyMap<string, string> = new Map();
+              try {
+                unloaded = loadUnloadedCalls(batch);
+              } catch (error) {
+                logger.error('[discoveryRestore] Could not load called tools:', error);
+              }
+              if (!searches && unloaded.size === 0) {
                 return handler.handle(event, data, metadata, graph);
               }
               const request: ToolExecuteBatchRequest = {
@@ -189,7 +266,7 @@ export function createDiscoveryRestore(agentInputs: readonly AgentInputs[]): Dis
                   } catch (error) {
                     logger.error('[discoveryRestore] Could not restore discovered tools:', error);
                   }
-                  batch.resolve(results);
+                  batch.resolve(noteUnloadedFailures(results, unloaded));
                 },
               };
               return handler.handle(event, request as typeof data, metadata, graph);

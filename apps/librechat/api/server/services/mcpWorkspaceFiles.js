@@ -15,6 +15,9 @@
  *    request to the server (this runs inside `callUpstream`, on a copy of the arguments).
  *  - `sha256` and `mimeType`, when the declaration names them, are other arguments of the same tool the head fills in from the bytes it read:
  *    the checksum always (a value the model wrote could only disagree), the media type when the model gave none.
+ *  - A model sometimes writes the reference as a JSON string, `"{\"workspace_path\": \"<path>\"}"`, because the argument also takes a string and
+ *    it wrote the object into that (LOR-1386). That string is read as the reference it spells, and only that: it must start with `{`, parse as
+ *    JSON, and be an object with the reference key and no other. Any other string, base64 included, is a value the model meant and is never parsed.
  */
 const { createHash } = require('node:crypto');
 const { logger } = require('@librechat/data-schemas');
@@ -43,6 +46,26 @@ function isPlainObject(value) {
 /** An argument the model filled with a workspace path rather than with bytes. */
 function isReference(value) {
   return isPlainObject(value) && Object.prototype.hasOwnProperty.call(value, WORKSPACE_PATH_KEY);
+}
+
+/**
+ * The reference an argument holds, as the object `{ "workspace_path": ... }`: the argument itself when the model wrote the object, the object a
+ * JSON string spells when the model wrote that, and null for anything else (a string that is not exactly such an object is left as it is).
+ */
+function referenceOf(value) {
+  if (isReference(value)) {
+    return value;
+  }
+  if (typeof value !== 'string' || !value.startsWith('{')) {
+    return null;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    return null;
+  }
+  return isReference(parsed) && Object.keys(parsed).length === 1 ? parsed : null;
 }
 
 function formatBytes(bytes) {
@@ -156,8 +179,8 @@ function voiceFor(agentId, label, env) {
 }
 
 /**
- * The call's arguments with every `{ "workspace_path": ... }` the declaration names replaced by the file's bytes, or the arguments untouched
- * when none of them is such a reference.
+ * The call's arguments with every `{ "workspace_path": ... }` the declaration names (written as the object or as a JSON string spelling it)
+ * replaced by the file's bytes, or the arguments untouched when none of them is such a reference.
  *
  * @param {object} params
  * @param {unknown} params.toolArguments what the model wrote
@@ -178,7 +201,7 @@ async function attachWorkspaceFiles({
   if (!refs || !isPlainObject(toolArguments)) {
     return toolArguments;
   }
-  const named = refs.filter((ref) => isReference(toolArguments[ref.argument]));
+  const named = refs.filter((ref) => referenceOf(toolArguments[ref.argument]) !== null);
   if (named.length === 0) {
     return toolArguments;
   }
@@ -189,7 +212,7 @@ async function attachWorkspaceFiles({
   let total = 0;
   for (const ref of named) {
     const label = `${ref.argument}`;
-    const path = pathOf(toolArguments[ref.argument], label);
+    const path = pathOf(referenceOf(toolArguments[ref.argument]), label);
     const voice = voiceFor(agentId, label, env);
     const response = await askWorkspace({
       what: 'file',
@@ -256,8 +279,8 @@ async function describeWorkspaceFiles({
   }
   const out = [];
   for (const ref of refs) {
-    const value = toolArguments[ref.argument];
-    if (!isReference(value)) {
+    const value = referenceOf(toolArguments[ref.argument]);
+    if (value === null) {
       continue;
     }
     const path = typeof value[WORKSPACE_PATH_KEY] === 'string' ? value[WORKSPACE_PATH_KEY] : '';
@@ -369,7 +392,9 @@ async function describeApprovalFiles({
           return false;
         }
       }
-      return isPlainObject(args) && Object.values(args).some(isReference);
+      return (
+        isPlainObject(args) && Object.values(args).some((value) => referenceOf(value) !== null)
+      );
     };
     if (!payload.action_requests.some(mentions)) {
       return payload;
@@ -409,17 +434,18 @@ async function describeApprovalFiles({
       /** Whose folder the call will read is the voice of the agent that owns it; where that is not one voice, the card says it did not check. */
       const files =
         owner === null
-          ? refs.flatMap((ref) =>
-              isReference(args[ref.argument])
-                ? [
+          ? refs.flatMap((ref) => {
+              const reference = referenceOf(args[ref.argument]);
+              return reference === null
+                ? []
+                : [
                     {
                       argument: ref.argument,
-                      path: String(args[ref.argument][WORKSPACE_PATH_KEY] ?? '').slice(0, 256),
+                      path: String(reference[WORKSPACE_PATH_KEY] ?? '').slice(0, 256),
                       unverified: true,
                     },
-                  ]
-                : [],
-            )
+                  ];
+            })
           : await describeWorkspaceFiles({
               toolArguments: args,
               refs,
