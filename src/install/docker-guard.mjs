@@ -835,6 +835,8 @@ const BARE_ID = /^(?:[0-9a-f]{64}|[0-9a-f]{12})$/;
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // A host setting of a project container that may carry a value; every other key must hold the zero the CLI sends, or is checked by name below.
 const PROJECT_HOST_NONZERO = new Set(["Init", "CapDrop", "CapAdd", "SecurityOpt", "ReadonlyRootfs", "Tmpfs", "PidsLimit", "Memory", "MemorySwap", "MemoryReservation", "ShmSize", "NanoCpus", "CpuShares", "CpuPeriod", "CpuQuota", "RestartPolicy", "Dns", "DnsOptions", "DnsSearch", "ExtraHosts", "GroupAdd", "PortBindings", "PublishAllPorts", "LogConfig", "Ulimits", "Annotations", "ConsoleSize", "AutoRemove", "OomScoreAdj", "CgroupnsMode", "ContainerIDFile", "PidMode", "IpcMode", "NetworkMode", "Binds", "Mounts", "CpusetCpus", "CpusetMems"]);
+// The most an exec start's body may carry: `{"Detach":false,"Tty":false}` and a console size.
+const EXEC_START_BODY_MAX = 1024;
 const EXEC_KEYS = new Set(["AttachStdin", "AttachStdout", "AttachStderr", "Tty", "Cmd", "Env", "WorkingDir", "User", "Privileged", "DetachKeys", "ConsoleSize"]);
 
 /**
@@ -1389,16 +1391,27 @@ export function serve({ policy, socket, upstream, log = (line) => console.error(
     const execStart = /^\/(v\d+\.\d+\/)?exec\/[0-9a-f]{64}\/start$/.test(url.pathname);
     const attach = /^\/(v\d+\.\d+\/)?containers\/[^/]+\/attach$/.test(url.pathname);
     if (req.method !== "POST" || !(attach || (execStart && policy.execs))) return refuse("only attach (and, for the settings service, an exec's start) may be upgraded");
-    // An exec's start carries a small JSON body (`Detach`, `Tty`) that the policy reads: it is the first `content-length` bytes after the headers, and what follows is the stream's input.
-    const need = execStart ? Number(req.headers["content-length"] ?? 0) : 0;
-    let buffered = head ?? Buffer.alloc(0);
-    const proceed = () => {
-      client.off("data", onData);
-      client.pause();
-      const bodyBytes = buffered.subarray(0, need);
-      const rest = buffered.subarray(need);
+    // An exec's start carries a small JSON body (`Detach`, `Tty`) that the policy reads. Node's parser reads a request's body as the request's own, so it arrives on `req`
+    // (never in `head`, which is only what follows the whole request, the hijacked stream's first input). Waiting for it on the socket instead never ends: the CLI sends the
+    // body in the same write as the headers and then waits for the 101, so every exec of the settings service hung, silently, until its caller's own timeout.
+    const readBody = () => new Promise((resolve, reject) => {
+      if (!execStart) return resolve(undefined);
+      const chunks = [];
+      let size = 0;
+      req.on("data", (chunk) => {
+        size += chunk.length;
+        if (size > EXEC_START_BODY_MAX) return reject(new Error("the exec start body is too large"));
+        chunks.push(chunk);
+      });
+      req.on("end", () => resolve(Buffer.concat(chunks)));
+      req.on("error", reject);
+    });
+    // Nothing of the stream's input is read until the daemon has answered 101: the socket is held until then.
+    client.pause();
+    const proceed = (bodyBytes) => {
+      const rest = head ?? Buffer.alloc(0);
       let body;
-      if (need) {
+      if (execStart) {
         try {
           body = JSON.parse(bodyBytes.toString("utf8"));
         } catch {
@@ -1415,7 +1428,7 @@ export function serve({ policy, socket, upstream, log = (line) => console.error(
       // The daemon is asked through an HTTP client, for the one request that was judged, at the path that was judged (URL-normalised, so a dot-segment
       // cannot walk out of it). Nothing the client sends is passed on before the daemon has answered 101: bytes that follow the request in the same write
       // (`rest`) are only ever the hijacked stream's input, never a request, because they are written after the upgrade and to its raw socket.
-      const payload = need ? Buffer.from(JSON.stringify(body)) : undefined;
+      const payload = execStart ? Buffer.from(JSON.stringify(body)) : undefined;
       const upstreamReq = request({ socketPath: upstream, method: "POST", path: `${url.pathname}${url.search}`, headers: { Connection: "Upgrade", Upgrade: "tcp", "Content-Type": req.headers["content-type"] ?? "application/vnd.docker.raw-stream", ...(payload ? { "Content-Length": String(payload.length) } : {}) } });
       upstreamReq.on("upgrade", (res, daemon, daemonHead) => {
         const lines = [`HTTP/1.1 101 ${res.statusMessage || "UPGRADED"}`];
@@ -1438,12 +1451,7 @@ export function serve({ policy, socket, upstream, log = (line) => console.error(
       upstreamReq.on("error", () => client.destroy());
       upstreamReq.end(payload);
     };
-    function onData(chunk) {
-      buffered = Buffer.concat([buffered, chunk]);
-      if (buffered.length >= need) proceed();
-    }
-    if (buffered.length >= need) proceed();
-    else client.on("data", onData);
+    readBody().then(proceed, (err) => refuse(err.message));
   });
   server.listen(socket, () => {
     chmodSync(socket, 0o660);

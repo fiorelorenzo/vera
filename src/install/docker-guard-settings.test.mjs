@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, request } from "node:http";
+import { connect } from "node:net";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -226,6 +227,58 @@ test("an exec is only on a project container, never privileged, and its start is
   p.execs.add(id);
   assert.equal(judge(start, p).allow, true);
   assert.match(refusal(judge({ ...start, body: { Detach: false, Tty: false, Cmd: ["id"] } }, p)), /exec start/);
+});
+
+test("an exec's start is an upgraded request with a body: the guard reads the body from the request, joins the sockets, and refuses a start it did not see made", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "guard-"));
+  const upstream = join(dir, "daemon.sock");
+  const seen = [];
+  const upgraded = new Set();
+  const daemon = createServer();
+  daemon.on("upgrade", (req, sock) => {
+    upgraded.add(sock);
+    let body = "";
+    req.on("data", (d) => { body += d; });
+    seen.push(`${req.method} ${req.url}`);
+    sock.write("HTTP/1.1 101 UPGRADED\r\nContent-Type: application/vnd.docker.raw-stream\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n");
+    sock.on("data", (d) => sock.write(`echo:${d}`));
+  });
+  await new Promise((r) => daemon.listen(upstream, r));
+  const guardSocket = join(dir, "guard.sock");
+  const p = settingsPolicyFromTenant(tenant, settingsOptionsFromEnv(ENV));
+  const known = "a".repeat(64);
+  p.execs.add(known);
+  const guard = serve({ policy: p, socket: guardSocket, upstream, log: () => {} });
+  await new Promise((r) => guard.once("listening", r));
+  const body = JSON.stringify({ Detach: false, Tty: false });
+  const headers = (id, length) => `POST /v1.56/exec/${id}/start HTTP/1.1\r\nHost: docker\r\nContent-Type: application/json\r\nConnection: Upgrade\r\nUpgrade: tcp\r\nContent-Length: ${length}\r\n\r\n`;
+  // The docker CLI writes the headers and the body together and then waits for the 101; `split` sends them apart, as a slower client would.
+  const start = (id, { split = false, payload = body } = {}) => new Promise((resolve) => {
+    const sock = connect(guardSocket);
+    let got = "";
+    sock.on("data", (d) => { got += d; if (got.includes("echo:ping") || got.includes("403")) { sock.destroy(); resolve(got); } });
+    sock.on("close", () => resolve(got));
+    if (split) {
+      sock.write(headers(id, payload.length));
+      setTimeout(() => sock.write(payload), 100);
+    } else sock.write(headers(id, payload.length) + payload);
+    setTimeout(() => sock.write("ping"), 300);
+    setTimeout(() => { sock.destroy(); resolve(got); }, 2500).unref();
+  });
+  try {
+    for (const split of [false, true]) {
+      const good = await start(known, { split });
+      assert.match(good, /101 UPGRADED/, `split=${split}: the daemon was never asked, the start hung`);
+      assert.match(good, /echo:ping/);
+    }
+    assert.match(await start("b".repeat(64)), /403/);
+    assert.match(await start(known, { payload: "{\"Detach\":false,\"Tty\":false,\"Cmd\":[\"id\"]}" }), /403/);
+    assert.match(await start(known, { payload: "not json" }), /403/);
+    assert.deepEqual(seen, [`POST /v1.56/exec/${known}/start`, `POST /v1.56/exec/${known}/start`]);
+  } finally {
+    guard.closeAllConnections(); guard.close(); daemon.closeAllConnections(); for (const s of upgraded) s.destroy(); daemon.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("a project network and volume are the project's: a name, a label, the bridge driver, no driver options", () => {
