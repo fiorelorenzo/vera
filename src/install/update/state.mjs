@@ -93,6 +93,12 @@ export function currentRecord({ state, installEnv, browserImage = null }) {
   };
 }
 
+/** Whether an updater is working now: its status says it runs and its heartbeat is under two minutes old (one with none for longer is a dead updater). */
+export function updateRunning(stateDir, now = Date.now()) {
+  const last = readJson(updatePaths(stateDir).status);
+  return last?.outcome === "running" && now - Date.parse(last.heartbeat ?? 0) < 120_000;
+}
+
 /** The release `rollback` returns to, or null. */
 export const previousRecord = (stateDir) => readJson(updatePaths(stateDir).previousRelease);
 

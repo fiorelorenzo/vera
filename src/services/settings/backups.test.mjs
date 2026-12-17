@@ -225,3 +225,15 @@ test("a writer step is reported as an id from the fixed set", async () => {
   assert.equal(phaseId("profile:chrome:x"), "files");
   for (const id of BACKUP_PHASES) assert.equal(phaseId(id), id);
 });
+
+test("a backup is refused while an update runs, since it would stop Hindsight and read the volumes the update is changing, and is allowed again when the updater is dead or done", async () => {
+  const fx = installation();
+  const { backups } = make(fx);
+  const status = join(fx.state, "update", "status.json");
+  mkdirSync(join(fx.state, "update"), { recursive: true });
+  writeFileSync(status, JSON.stringify({ outcome: "running", heartbeat: new Date().toISOString() }));
+  await assert.rejects(backups.run(OWNER), (err) => err.status === 409 && /an update is running/.test(err.message));
+  writeFileSync(status, JSON.stringify({ outcome: "running", heartbeat: new Date(Date.now() - 10 * 60_000).toISOString() }));
+  await assert.doesNotReject(backups.run(OWNER));
+  await backups.idle();
+});

@@ -15,7 +15,7 @@ import { installEnvText, parseEnvFile } from "../install.mjs";
 import { liveRuns } from "./agents.mjs";
 import { containerArgs } from "./container.mjs";
 import { COPY_LABEL, DATA_COMPONENTS, changedComponents, composeImages, copyVolumeArgs, imageLabel, snapshotVolume } from "./data.mjs";
-import { ALLOW_MOVE, LEGACY_EMBEDDING, REEMBED_CONTAINER, embeddingMove, finishArgs, parseSpace, probeArgs, readStamp, reembedArgs, reembedSummary, spaceNeededKb, writeStamp } from "./reembed.mjs";
+import { ALLOW_MOVE, LEGACY_EMBEDDING, REEMBED_CONTAINER, embeddingMove, finishArgs, needsReembed, parseSpace, probeArgs, readStamp, reembedArgs, reembedSummary, renderedEmbedding, spaceNeededKb, writeStamp } from "./reembed.mjs";
 import { embeddingOf } from "../../services/memory-gate/hindsight-compose.mjs";
 import { DOOR_PORT, HEAD_CONTAINER, HEAD_PID_FILE, HEAD_PORT, NEXT_CONTAINER, NEXT_PORT, SWITCH_ADMIN, SWITCH_CONTAINER, writeSwitch } from "./head-switch.mjs";
 import { runMigrations } from "./migrations.mjs";
@@ -383,23 +383,49 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
   }
 
   /** Refuses, before anything is stopped, when the disk the volume is on has not got the room for the copy and the re-embed (`spaceNeededKb`). */
-  async function roomFor(image, volume) {
+  async function roomFor(image, volume, { refuse = true } = {}) {
+    const code = refuse ? "refused" : undefined;
     const probe = await docker(probeArgs(image, volume));
     const space = probe.code === 0 ? parseSpace(probe.stdout) : null;
-    if (!space) throw new UpdateError(`could not read how much room ${volume} and its disk have (exit ${probe.code}): ${tail(probe)}. Nothing was stopped`, { code: "refused" });
+    if (!space) throw new UpdateError(`could not read how much room ${volume} and its disk have (exit ${probe.code}): ${tail(probe)}. Nothing was changed`, { code });
     const need = spaceNeededKb(space.usedKb);
     if (space.availKb < need) {
       const gb = (kb) => (kb / 1048576).toFixed(1);
-      throw new UpdateError(`the disk ${volume} is on has ${gb(space.availKb)} GB free and the copy and the re-embed need ${gb(need)} GB (twice the ${gb(space.usedKb)} GB the volume holds, and one more): free room first; a full disk stops the head's database too. Nothing was stopped`, { code: "refused" });
+      throw new UpdateError(`the disk ${volume} is on has ${gb(space.availKb)} GB free and the copy and the re-embed need ${gb(need)} GB (twice the ${gb(space.usedKb)} GB the volume holds, and one more): free room first; a full disk stops the head's database too. Nothing was changed`, { code });
     }
   }
+
+  /**
+   * Before any file is changed: when this release will move Hindsight's embedding model (what the vectors belong to against what this release renders), the disk has the room for the
+   * copy and the re-embed. Read from the files and the volume as they are, with the image that runs now; nothing is stopped or written.
+   */
+  async function preflightRoom() {
+    const image = composeImages(existsSync(compose) ? readFileSync(compose, "utf8") : null).hindsight;
+    if (!image) return;
+    const mounted = await docker(["inspect", "--format", '{{range .Mounts}}{{if eq .Destination "/home/hindsight/.pg0"}}{{.Name}}{{end}}{{end}}', "vera-hindsight"]);
+    let volume = mounted.code === 0 ? mounted.stdout.trim() : "";
+    if (!volume && hindsightVolume() && (await docker(["volume", "inspect", hindsightVolume()])).code === 0) volume = hindsightVolume();
+    if (!volume) return;
+    // No stamp and no file: a volume left by memory switched off. Whether this release renders Hindsight at all is not known before the render, and the `data` step checks again.
+    const known = readStamp(L.state) ?? embeddingOf(hindsightEnvText());
+    if (known !== null && known !== renderedEmbedding()) await roomFor(image, volume);
+  }
+
+  /** The vectors match what is rendered by the time a release is the one that runs: the stamp says so, and it is written where the release is committed, not only at the very end. */
+  const commitStamp = () => {
+    if (plan.kind !== "update") return;
+    const model = embeddingOf(hindsightEnvText());
+    if (model) writeStamp(L.state, model);
+  };
 
   // ---- the steps --------------------------------------------------------------------------------------------------------------
   const steps = {
     async resolve() {
       if (plan.kind === "update" && !plan.resume) {
-        const why = updateRefusal(before.version, target);
+        // The release that runs now may be updated to itself when its Hindsight vectors belong to another model than it renders: that update is what re-embeds them.
+        const why = updateRefusal(before.version, target, { allowSame: needsReembed(L.state) });
         if (why) throw new UpdateError(why, { code: "refused" });
+        await preflightRoom();
       }
       const door = await docker(["ps", "--filter", `name=^${SWITCH_CONTAINER}$`, "--filter", "status=running", "--format", "{{.Names}}"]);
       state.layout = door.stdout.trim() === SWITCH_CONTAINER ? "switch" : "direct";
@@ -519,9 +545,10 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
           say(`${c.service}: the copy ${entry.copy} an earlier run finished is kept (${entry.phase ?? "copied"}); ${volume} is not copied again`);
           await docker(["stop", "-t", "60", c.container]);
         } else {
-          if (reembed) await roomFor(c.from, volume);
           const startedAt = io.now();
           say(`${c.service}: ${c.from === c.to ? `${imageLabel(c.to)} stays, its embedding model moves` : `${imageLabel(c.from)} to ${imageLabel(c.to)}; the new image migrates ${c.what} when it starts`}, so ${c.container} stops and the volume ${volume} is copied aside first`);
+          // Again, for the volume the preflight could not tell was Hindsight's to move; here the files are in place, so a failure is recovered from like any other.
+          if (reembed) await roomFor(c.from, volume, { refuse: false });
           entry = { service: c.service, container: c.container, volume, copy: snapshotVolume(volume), done: false };
           state.copies.push(entry);
           saveCopies();
@@ -694,10 +721,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
 
     async finish() {
       // The stamp says the vectors are the new model's only now, and before the copy that could put the old ones back is removed and before the record that says the release stays.
-      if (plan.kind === "update" && !plan.resume) {
-        const model = embeddingOf(hindsightEnvText());
-        if (model) writeStamp(L.state, model);
-      }
+      commitStamp();
       await dropCopies();
       writeJson(p.release, recordOf());
       // The release two back is no longer one a rollback goes to: its images are removed (an image still in use stays: the engine refuses).
@@ -710,7 +734,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     },
   };
 
-  const recordOf = (extra = {}) => ({ version: target.version, images: target.images, overlay: readLine(join(L.state, "image")), installedAt: new Date(io.now()).toISOString(), ...(state.reembedded || (plan.resume && before.reembedded === true) ? { reembedded: true } : {}), ...extra });
+  const recordOf = (extra = {}) => ({ version: target.version, images: target.images, overlay: readLine(join(L.state, "image")), installedAt: new Date(io.now()).toISOString(), ...(state.reembedded || (plan.resume && before.reembedded === true) ? { reembedded: true } : {}), ...(embeddingOf(hindsightEnvText()) ? { embedding: embeddingOf(hindsightEnvText()) } : {}), ...extra });
 
   // ---- recovery ---------------------------------------------------------------------------------------------------------------
   const ops = {
@@ -789,6 +813,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     say(`${at} failed: ${message}`);
     if (failureKeepsRelease(at)) {
       // The head and the services run the release already; what is left is the agent service, which a running agent keeps from being replaced yet.
+      commitStamp();
       writeJson(p.release, recordOf({ pending: ["agents"] }));
       await dropCopies().catch(() => {});
       const outcome = err.code === "agents" ? "waiting" : "failed";

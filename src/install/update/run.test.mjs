@@ -674,13 +674,14 @@ const WITH_DATA = (openwa, hindsight) => `${COMPOSE}  openwa:\n    image: ghcr.i
 const VOLUMES = { "vera-openwa": "vera_openwa-data", "vera-hindsight": "vera_hindsight-data" };
 
 /** The world with OpenWA and Hindsight in the project, on `from` images, and a release whose compose file names `to` (the product's files are put in place by a container: the fake writes it there). */
-function dataWorld({ from = ["0.23.7", "0.9.2"], to = ["0.34.0", "1.2.1"], copyFails = null, doctor } = {}) {
-  const w = world({ composeText: WITH_DATA(...from), doctor });
+function dataWorld({ from = ["0.23.7", "0.9.2"], to = ["0.34.0", "1.2.1"], copyFails = null, doctor, runs } = {}) {
+  const w = world({ composeText: WITH_DATA(...from), doctor, runs });
   const exec = w.io.exec;
   w.io.exec = async (cmd, args) => {
     const joined = args.join(" ");
     if (joined.includes("copyProductParts")) writeFileSync(join(w.L.product, "deploy/compose/compose.yml"), WITH_DATA(...to));
     if (args[0] === "compose" && args.includes("config") && args.includes("--services")) { w.calls.push(`${cmd} ${joined}`); return { code: 0, stdout: [...SERVICES, "openwa", "hindsight"].join("\n"), stderr: "" }; }
+    if (args[0] === "run" && args.at(-2) === "-c" && /^du -sk/.test(args.at(-1))) { w.calls.push(`${cmd} ${joined}`); return { code: 0, stdout: "1048576\n83886080\n", stderr: "" }; }
     if (args[0] === "inspect" && VOLUMES[args.at(-1)]) { w.calls.push(`${cmd} ${joined}`); return { code: 0, stdout: `${VOLUMES[args.at(-1)]}\n`, stderr: "" }; }
     if (args[0] === "run" && joined.includes("cp -a /from/. /to/") && copyFails && joined.includes(copyFails)) { w.calls.push(`${cmd} ${joined}`); return { code: 1, stdout: "", stderr: "cp: no space left on device" }; }
     return exec(cmd, args);
@@ -782,8 +783,8 @@ const GIB_KB = 1048576;
  * The data world on one image of Hindsight (the release moves no image). The release's render writes `rendered` into `hindsight.env` (the render of the release put back writes `was`),
  * `stamp` is what the installation says its vectors belong to, `volumeKb`/`freeKb` what the space probe answers.
  */
-function embeddingWorld({ was = LEGACY_ENV, rendered = ONNX_ENV, stamp = "local:default", reembedFails = false, finishFails = false, renderFails = false, container = true, volumeExists = true, volumeKb = 2 * GIB_KB, freeKb = 80 * GIB_KB, doctor } = {}) {
-  const w = dataWorld({ from: ["0.34.0", "1.2.1"], to: ["0.34.0", "1.2.1"], doctor });
+function embeddingWorld({ was = LEGACY_ENV, rendered = ONNX_ENV, stamp = "local:default", reembedFails = false, finishFails = false, renderFails = false, container = true, volumeExists = true, volumeKb = 2 * GIB_KB, freeKb = 80 * GIB_KB, doctor, runs } = {}) {
+  const w = dataWorld({ from: ["0.34.0", "1.2.1"], to: ["0.34.0", "1.2.1"], doctor, runs });
   const envFile = join(w.L.state, "hindsight.env");
   if (was !== null) writeFileSync(envFile, was);
   if (stamp !== null) writeFileSync(w.p.embeddingStamp, JSON.stringify({ model: stamp }));
@@ -1001,9 +1002,15 @@ test("without the room for the copy and the re-embed the update stops before Hin
   try {
     const result = await update(w, "e8");
     assert.notEqual(result.outcome, "done");
-    assert.match(result.message, /has 4\.0 GB free and the copy and the re-embed need 5\.0 GB.*Nothing was stopped/);
+    assert.match(result.message, /has 4\.0 GB free and the copy and the re-embed need 5\.0 GB.*Nothing was changed/);
     assert.equal(w.calls.filter((l) => /^docker stop -t 60 vera-hindsight$/.test(l)).length, 0);
     assert.equal(reembeds(w.calls).length, 0);
+    // Nothing: not the files the update puts in place, not the render, not the record of what to go back to.
+    assert.equal(w.calls.filter((l) => /^docker run .* (render|copyProductParts)|copyProductParts/.test(l)).length, 0, "the release's files were not put in place and nothing was rendered");
+    assert.equal(readFileSync(w.L.installEnv, "utf8").includes(images("b").services), false, "install.env still names the release that runs");
+    assert.equal(readFileSync(join(w.L.state, "hindsight.env"), "utf8"), LEGACY_ENV);
+    assert.equal(readJson(w.p.embeddingStamp).model, "local:default");
+    assert.equal(existsSync(w.p.previousDir), false, "no snapshot: a retry would record replaced files as what to go back to");
   } finally {
     w.cleanup();
   }
@@ -1015,15 +1022,38 @@ test("without the room for the copy and the re-embed the update stops before Hin
   }
 });
 
-test("an update that finishes the agent service of one that re-embedded keeps the record that says so", async () => {
-  const w = embeddingWorld({ was: ONNX_ENV, stamp: ONNX, runs: [] });
+test("an update that ends waiting for an agent has stamped the new model, and the run that finishes it keeps the record that says so", async () => {
+  const w = embeddingWorld({ runs: ["run-a"] });
   try {
-    writeFileSync(w.p.release, JSON.stringify({ version: "1.1.0", images: images("b"), overlay: "vera-librechat:old", installedAt: "2026-01-01T00:00:00Z", pending: ["agents"], reembedded: true }));
-    const result = await update(w, "e9", { resume: true });
-    assert.equal(result.outcome, "done");
+    const first = await update(w, "e9a", { options: { ...FAST, agentsWaitSeconds: 30 } });
+    assert.equal(first.outcome, "waiting");
+    assert.equal(readJson(w.p.embeddingStamp).model, ONNX, "the release is the one that runs: the vectors are the new model's, and a render now must agree");
+    assert.deepEqual(readJson(w.p.release).pending, ["agents"]);
+    assert.equal(readJson(w.p.release).reembedded, true);
+    assert.equal(readJson(w.p.release).embedding, ONNX);
+    rmSync(join(w.runDir, "run-a.json"));
+    const second = await update(w, "e9b", { resume: true });
+    assert.equal(second.outcome, "done");
     const record = readJson(w.p.release);
     assert.equal(record.pending, undefined);
     assert.equal(record.reembedded, true, "a rollback past the release that re-embedded is still refused");
+    assert.equal(record.embedding, ONNX);
+    assert.equal(readJson(w.p.embeddingStamp).model, ONNX);
+    assert.equal(reembeds(w.calls).length, 1, "and the next update has nothing to move");
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("the release that runs may be updated to itself when its vectors belong to another model than it renders, and that update re-embeds them; otherwise it is refused as before", async () => {
+  const w = embeddingWorld({ was: null, stamp: "local:default", rendered: ONNX_ENV, doctor: [0] });
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "e10", kind: "update", target: target("1.0.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "done", result.message);
+    assert.equal(reembeds(w.calls).length, 1);
+    assert.equal(readJson(w.p.embeddingStamp).model, ONNX);
+    const again = await runUpdate({ layout: w.L, plan: { id: "e10b", kind: "update", target: target("1.0.0"), options: FAST }, io: w.io });
+    assert.match(again.message, /already runs 1\.0\.0/, "with the vectors on the rendered model nothing allows it");
   } finally {
     w.cleanup();
   }

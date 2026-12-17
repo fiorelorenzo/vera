@@ -18,6 +18,7 @@ import { archiveName } from "../../install/backup/manifest.mjs";
 import { writeBackup } from "../../install/backup/run.mjs";
 import { backupDirectory, badBackupDir } from "../../install/backup/sink.mjs";
 import { installPlan } from "../../install/backup/sources.mjs";
+import { updateRunning } from "../../install/update/state.mjs";
 import { checkSchedule, delayUntilNext } from "../../install/schedule.mjs";
 import { ChangeError } from "./changes.mjs";
 
@@ -137,6 +138,7 @@ export function createBackups({ stateDir, audit, tenantNow, docker = createDocke
     if (why) throw fail(why, "unsupported", 409);
     if (current) throw fail("a backup is already running", "busy", 409);
     const ctx = context();
+    if (updateRunning(ctx.stateDir)) throw fail("an update is running: a backup would read the volumes it is changing. Try again when it has finished", "busy", 409);
     const record = readRecord();
     const dir = dirOf(ctx, record);
     const problem = badBackupDir(dir, { keepOut: keepOut(ctx) });

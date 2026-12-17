@@ -21,6 +21,7 @@ import { DEFAULTS, UpdateError, runUpdate } from "./update/run.mjs";
 import { updateRefusal, validateRelease } from "./update/release.mjs";
 import { appendLog, previousRecord, readJson, updatePaths, writeJson } from "./update/state.mjs";
 import { rollbackRefusal } from "./update/data.mjs";
+import { LEGACY_EMBEDDING, needsReembed } from "./update/reembed.mjs";
 import { STEPS, stepsFor } from "./update/plan.mjs";
 
 export const UPDATE_USAGE = `usage: veractl version [--check] [--json] [--root <dir>] [--tenant <id>]
@@ -123,6 +124,9 @@ const EXIT = { done: 0, failed: 1, "rolled-back": 1, waiting: 3 };
  * @param {"update" | "rollback"} kind
  * @param {{ env: NodeJS.ProcessEnv, log: (line: string) => void, io?: ReturnType<typeof realIo> }} deps
  */
+/** Whether the release that runs now moved Hindsight's embedding model: it says so, or the model its record names is not the one the release before it ran (a record from before the model was written down ran the image's own). */
+const movedEmbedding = (running, previous) => running.reembedded === true || (typeof running.embedding === "string" && running.embedding !== (previous?.embedding ?? LEGACY_EMBEDDING));
+
 export async function runStart(kind, opts, { env, log, io = realIo(log) }) {
   const L = locate(opts, env);
   const p = updatePaths(L.state);
@@ -154,7 +158,7 @@ export async function runStart(kind, opts, { env, log, io = realIo(log) }) {
     // A service whose image migrates its data when it starts (OpenWA, Hindsight) is not put back on an older image over data the newer one migrated, and a rollback keeps no copy of it.
     // Said here, by the image that runs now: the rollback itself runs in the older release's image, which does not know to ask.
     const text = (file) => (existsSync(file) ? readFileSync(file, "utf8") : null);
-    const why = rollbackRefusal(text(join(L.product, "deploy/compose/compose.yml")), text(join(p.previousDir, "product/deploy/compose/compose.yml")), { leaving: info.running.version, reembedded: info.running.reembedded === true });
+    const why = rollbackRefusal(text(join(L.product, "deploy/compose/compose.yml")), text(join(p.previousDir, "product/deploy/compose/compose.yml")), { leaving: info.running.version, reembedded: movedEmbedding(info.running, previous) });
     if (why) refuse(why);
     target = { version: previous.version, images: previous.images };
   } else if (info.running.pending?.includes("agents") && (!opts.to || opts.to === info.running.version)) {
@@ -170,7 +174,7 @@ export async function runStart(kind, opts, { env, log, io = realIo(log) }) {
     }
     if (!found) refuse("no release is published in the registry yet");
     const release = validateRelease(found.release);
-    const why = updateRefusal(info.running.version, release);
+    const why = updateRefusal(info.running.version, release, { allowSame: needsReembed(L.state) });
     if (why) refuse(why);
     target = { version: release.version, images: release.images, from: release.from };
   }

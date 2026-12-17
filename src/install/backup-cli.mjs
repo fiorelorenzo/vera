@@ -18,6 +18,7 @@ import { backupDirectory, badBackupDir } from "./backup/sink.mjs";
 import { BackupError, writeBackup } from "./backup/run.mjs";
 import { ContextError, installContext, readTenantFile, tenantsUnder } from "./backup/context.mjs";
 import { installPlan } from "./backup/sources.mjs";
+import { updateRunning } from "./update/state.mjs";
 import { layoutFor, startVoiceBrowsers } from "./install.mjs";
 import { BROWSER_MASTER_FILE, credentialPlan } from "./scaffold.mjs";
 import { ensureCredentials } from "./secrets.mjs";
@@ -187,6 +188,8 @@ export async function runBackupCommand(argv, { env = process.env, log = console.
     if (problem) throw new UsageError(problem);
     // A dry run reads nothing and writes nothing, so it asks for no secret.
     const secret = opts.dryRun ? null : await resolveSecret(opts, { mode: "write", outDir, env, ask: prompt?.ask, log });
+    // An update stops Hindsight and rewrites its volume (a re-embed can take half an hour): a backup read meanwhile stops it again and holds half of one.
+    if (!opts.dryRun && updateRunning(ctx.stateDir)) throw new UsageError("an update is running (its progress is in `veractl version` and the Settings area): a backup would read the volumes it is changing. Try again when it has finished");
     const groups = await installPlan(ctx, { docker });
     if (opts.dryRun) {
       log(`[dry-run] a backup of tenant ${ctx.tenantId} would hold:`);

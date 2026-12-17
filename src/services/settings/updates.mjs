@@ -14,6 +14,7 @@ import { installSettings, installationInfo, isNewer, newestFile, newestOf, regis
 import { updaterArgs, updaterName } from "../../install/update/helper.mjs";
 import { isVersion, updateRefusal, validateRelease } from "../../install/update/release.mjs";
 import { previousRecord, readJson, updatePaths, writeJson } from "../../install/update/state.mjs";
+import { needsReembed } from "../../install/update/reembed.mjs";
 import { parseEnvFile } from "../../install/install.mjs";
 import { ChangeError } from "./changes.mjs";
 import { CAPABILITY } from "./fields.mjs";
@@ -183,7 +184,7 @@ export function createUpdates({ stateDir, audit, can, tenantNow, env = process.e
     } catch (err) {
       throw fail(String(err.message ?? err).slice(0, 300), "invalid", 400);
     }
-    const why = updateRefusal(info.running.version, validateRelease(found.release));
+    const why = updateRefusal(info.running.version, validateRelease(found.release), { allowSame: needsReembed(stateDir) });
     if (why) throw fail(why, "invalid", 400);
     return start(caller, { kind: "update", to });
   }

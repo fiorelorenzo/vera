@@ -59,11 +59,17 @@ export function settleStamp({ state, previousEnv, nextEnv, allowMove = false }) 
   if (!allowMove) {
     throw new Error(
       `render: the vectors in Hindsight's volume were made by ${from} and this release configures ${to}; a server on one over the other answers every recall with the wrong memories. ` +
-        "An update re-embeds them with Hindsight stopped (`veractl update`); a render or `up` by hand must not be what starts it",
+        "Only an update re-embeds them, with Hindsight stopped: run `veractl update` (it does so even when no newer release is published, and then only for this); a render, `up` or a switch by hand must not be what starts it",
     );
   }
   return { from, to };
 }
+
+/** Whether the vectors in the volume belong to another model than this release renders: what an update of the release that runs now is for. */
+export const needsReembed = (state) => {
+  const stamp = readStamp(state);
+  return stamp !== null && stamp !== renderedEmbedding();
+};
 
 /** The same from a stamp already written and the text of the file a render wrote: what an update has to move, or null. */
 export function embeddingMove(stamp, renderedEnv) {
