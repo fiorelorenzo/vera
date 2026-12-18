@@ -157,3 +157,24 @@ test("a tenant with features.dispatch off still reserves nothing under DISPATCH_
     forgetRun(identifier);
   }
 });
+
+test("a new assignment is refused with one sentence naming the owner's own tools, and an existing run is still listed", async () => {
+  const saved = process.env.VERA_CODING_RUNS;
+  delete process.env.VERA_CODING_RUNS;
+  const identifier = "LOR1261-TEST-LISTED";
+  try {
+    const d = await import(`./dispatch.mjs?refusal=${Date.now()}`);
+    mkdirSync(RUNS_DIR, { recursive: true });
+    const now = new Date().toISOString();
+    writeFileSync(join(RUNS_DIR, `${identifier.toLowerCase()}.json`), JSON.stringify({
+      identifier, state: "running", kind: "task", task: "x", worktree: "/nowhere", startedAt: now, updatedAt: now,
+    }));
+    assert.throws(() => d.dispatchIssue({ identifier: "LOR1261-NEW" }), (e) => e.message === d.NO_NEW_RUNS && /your own coding tools/.test(e.message));
+    assert.throws(() => d.dispatchTask({ repo: "x", task: "y" }), /no longer runs coding work/);
+    assert.throws(() => d.dispatchResearch({ question: "q" }), /no longer runs coding work/);
+    assert.ok(d.listRuns().some((r) => r.identifier === identifier));
+  } finally {
+    if (saved !== undefined) process.env.VERA_CODING_RUNS = saved;
+    forgetRun(identifier);
+  }
+});

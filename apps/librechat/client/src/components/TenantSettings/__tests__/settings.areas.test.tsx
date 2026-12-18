@@ -268,35 +268,14 @@ describe('a startup config that never arrives', () => {
 });
 
 describe('the coding agent area', () => {
-  it('is listed only where the installation delegates work', () => {
-    const before = open('/settings?area=models');
-    expect(areaNames().some((name) => name.startsWith('Coding agent'))).toBe(false);
-    before.unmount();
+  it('is never listed, even where the installation still delegates work', () => {
     mockState = {
       data: { ...admin, config: { ...config, features: { dispatch: true } } },
       isError: false,
       isSuccess: true,
     };
     open('/settings?area=models');
-    expect(areaNames().some((name) => name.startsWith('Coding agent'))).toBe(true);
-  });
-
-  it('keeps only the loader for ?area=agent until the service has answered, then draws the models', () => {
-    mockState = { data: undefined, isError: false, isSuccess: false };
-    const view = open('/settings?area=agent');
-    expect(screen.getByTestId('loading')).toBeInTheDocument();
-    expect(screen.queryByTestId('registry-section')).toBeNull();
-    mockState = {
-      data: { ...admin, config: { ...config, features: { dispatch: true } } },
-      isError: false,
-      isSuccess: true,
-    };
-    view.rerender(
-      <MemoryRouter initialEntries={['/settings?area=agent']}>
-        <SettingsView />
-      </MemoryRouter>,
-    );
-    expect(screen.getByRole('heading', { level: 2, name: 'Coding agent' })).toBeTruthy();
+    expect(areaNames().some((name) => name.startsWith('Coding agent'))).toBe(false);
   });
 });
 

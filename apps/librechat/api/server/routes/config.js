@@ -188,9 +188,9 @@ function buildPostLoginPayload(appConfig) {
     artifactsEnabled: isArtifactsConfigured(),
     /** Product patch: the tenant turned quick prompts on, so the new chat screen asks for them and Account settings offers "Clear suggestions". */
     quickPromptsEnabled: isQuickPromptsEnabled(),
-    /** Product patch: this deployment has a dispatch layer behind it, so the head lists its runs (the tasks tray and
-     * the run references) and polls `/api/tenant/runs`; a tenant without one never asks. */
-    dispatchEnabled: process.env.TENANT_DISPATCH_ENABLED === 'true',
+    /** Product patch: Vera no longer does coding work (docs/decisions.md), so the head never lists runs, shows the tasks tray or polls
+     * `/api/tenant/runs` (which answers 404, routes/codingGone.js). The one switch every run surface of the head reads. */
+    dispatchEnabled: false,
     /** Product patch: this deployment has the escalation service behind it, so the head lists and answers the person's
      * open questions (a password request, a gate no run's panel answers) in cards and polls `/api/tenant/asks`. */
     escalationEnabled: process.env.TENANT_ESCALATION_ENABLED === 'true',
@@ -457,11 +457,10 @@ router.get('/', async function (req, res) {
         ? { defaultTimezone: process.env.TENANT_TIMEZONE.trim() }
         : {}),
       /**
-       * TENANT-ONLY: the tasks tray and the browser panel are this person's only when they hold the capability behind them
-       * (`dispatch.use`, `browser.use`): without it the dispatch and live routes answer 403, so the page would poll a refusal.
+       * TENANT-ONLY: the browser panel is this person's only when they hold the capability behind it (`browser.use`): without it the
+       * live routes answer 403, so the page would poll a refusal. The tasks tray is gone for everyone (no coding work).
        */
-      dispatchEnabled:
-        process.env.TENANT_DISPATCH_ENABLED === 'true' && can(req.user, 'dispatch.use'),
+      dispatchEnabled: false,
       browserPanelEnabled:
         process.env.TENANT_BROWSER_PANEL === 'true' && can(req.user, 'browser.use'),
     };

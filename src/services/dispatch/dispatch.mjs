@@ -1260,12 +1260,17 @@ export function finishRun(identifier, { state, note } = {}) {
   return true;
 }
 
+/** The one sentence a new assignment is refused with: it names where the owner's coding work goes now. */
+export const NO_NEW_RUNS = "Vera no longer runs coding work; use your own coding tools for repository changes.";
+
 // --- reservation (locked) ----------------------------------------------------
 
 // Runs the critical section in a subprocess wrapped by the real `flock(1)`, so the OS
 // serializes it across every process on the box that calls dispatchIssue, not just
 // threads or promises within one. `flock` creates the lock file itself if missing.
 function runLocked({ identifier, reason, max, kind, repo, task, card, question, context, conversationId, plan, caller }) {
+  // Milestone M2: Vera no longer starts coding work. Runs already reserved finish and stay listed; only a new reservation is refused. `VERA_CODING_RUNS=1` turns it back on (the host test sandbox sets it).
+  if (process.env.VERA_CODING_RUNS !== "1") throw new Error(NO_NEW_RUNS);
   mkdirSync(STATE_DIR, { recursive: true });
   // The machine's state is read here, in this process, before the lock: a refusal never takes a slot.
   assertAgentReady(caller);

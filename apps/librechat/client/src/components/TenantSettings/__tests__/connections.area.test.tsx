@@ -28,10 +28,6 @@ jest.mock('../areas/Machines', () => ({
   __esModule: true,
   default: () => <p>{'machines body'}</p>,
 }));
-jest.mock('../areas/Repositories', () => ({
-  __esModule: true,
-  default: () => <p>{'repositories body'}</p>,
-}));
 jest.mock('~/components/Connections/access/AccessTab', () => ({
   AccessTab: () => <p>{'access body'}</p>,
 }));
@@ -45,8 +41,6 @@ jest.mock('../useAllMachines', () => ({ useAllMachines: () => mockMachines }));
 jest.mock('../useBrowsers', () => ({
   useBrowsers: () => ({ data: { enabled: true, profiles: [{}, {}, {}] } }),
 }));
-const mockRepos = jest.fn();
-jest.mock('../useRepos', () => ({ useRepos: (enabled: boolean) => mockRepos(enabled) }));
 
 let location = '';
 const Where = () => {
@@ -77,20 +71,13 @@ const tabNames = () =>
 
 beforeEach(() => {
   mockMachines = { isSuccess: true, isLoading: false, data: { machines: [{}, {}] } };
-  mockRepos.mockReturnValue({ data: { enabled: true, repos: [{}, {}, {}, {}] } });
   location = '';
 });
 
 describe('the administrator’s Connections area', () => {
-  it('has the person’s four tabs and the access tab in their order, each with its count, and opens on the first', () => {
+  it('has the person’s three tabs and the access tab in their order, each with its count, and opens on the first', () => {
     open('/settings?area=connections');
-    expect(tabNames()).toEqual([
-      'Connectors1',
-      'Browsers3',
-      'Machines2',
-      'Repositories4',
-      'Access3',
-    ]);
+    expect(tabNames()).toEqual(['Connectors1', 'Browsers3', 'Machines2', 'Access3']);
     expect(screen.getByRole('tablist', { name: 'What is connected' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: /Connectors/ }).getAttribute('aria-selected')).toBe(
       'true',
@@ -101,12 +88,13 @@ describe('the administrator’s Connections area', () => {
   it('opens the tab ?tab= names, and moves between tabs in the address', () => {
     open('/settings?area=connections&tab=machines');
     expect(screen.getByText('machines body')).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: /Repositories/ }));
-    expect(screen.getByText('repositories body')).toBeTruthy();
-    expect(location).toBe('/settings?area=connections&tab=repositories');
+    fireEvent.click(screen.getByRole('tab', { name: /Access/ }));
+    expect(screen.getByText('access body')).toBeTruthy();
+    expect(location).toBe('/settings?area=connections&tab=access');
+    expect(screen.queryByRole('tab', { name: /Repositories/ })).toBeNull();
   });
 
-  it.each(['connectors', 'browsers', 'machines', 'repositories', 'access'])(
+  it.each(['connectors', 'browsers', 'machines', 'access'])(
     'opens the %s tab for the old address of the area that became it, and keeps what the wizards and GitHub’s return carried',
     (old) => {
       open(`/settings?area=${old}&server=docs&github=installed`, old);
@@ -119,7 +107,7 @@ describe('the administrator’s Connections area', () => {
   it('does not offer Machines to someone the head refuses them to, and opens the first tab for it', () => {
     mockMachines = { isSuccess: false, isLoading: false };
     open('/settings?area=machines', 'machines');
-    expect(tabNames()).toEqual(['Connectors1', 'Browsers3', 'Repositories4', 'Access3']);
+    expect(tabNames()).toEqual(['Connectors1', 'Browsers3', 'Access3']);
     expect(screen.getByText('connectors body')).toBeTruthy();
   });
 
@@ -135,8 +123,9 @@ describe('the administrator’s Connections area', () => {
     expect(screen.getByText('connectors body')).toBeTruthy();
   });
 
-  it('does not read the repositories on its own while that tab is open, so that the install return can forget its cached answer first', () => {
-    open('/settings?area=connections&tab=repositories');
-    expect(mockRepos).toHaveBeenLastCalledWith(false);
+  it('has no Repositories tab: the old address opens the first tab', () => {
+    open('/settings?area=repositories&github=installed', 'repositories');
+    expect(tabNames()).not.toContain('Repositories');
+    expect(screen.getByText('connectors body')).toBeTruthy();
   });
 });

@@ -267,7 +267,7 @@ export default function SettingsView() {
   const areas = AREAS.filter(
     (a) =>
       (a.id !== 'skills' || startupConfig?.teamSkillsEnabled === true) &&
-      (a.id !== 'agent' || state.data?.config?.features?.dispatch === true) &&
+      a.id !== 'agent' &&
       (a.id !== 'backup' || backups.isSuccess) &&
       (a.id !== 'updates' || updates.isSuccess || updates.data !== undefined),
   );
@@ -303,8 +303,6 @@ export default function SettingsView() {
   const offerPending = (id: string): boolean => {
     if (startupFailed || denied || state.isError) return false;
     if (startupConfig === undefined) return true;
-    // The coding agent's area is offered where the installation delegates work, which only the service's answer says.
-    if (id === 'agent') return !state.isSuccess;
     if (id !== 'backup' && id !== 'updates') return false;
     if (!state.isSuccess) return true;
     const query = id === 'backup' ? backups : updates;

@@ -73,6 +73,8 @@ function createSandbox() {
     VERA_CONFIG_HOME: configHome,
     VERA_TENANTS_ROOT: path.join(configHome, "tenants"),
     VERA_CLIENTS_DIR: path.join(configHome, "credentials"),
+    // Vera refuses new coding runs unless this is "1" (dispatch.mjs NO_NEW_RUNS); the specs that need a run to exist keep it on, the one that pins the refusal unsets it.
+    VERA_CODING_RUNS: "1",
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_TERMINAL_PROMPT: "0",
     [DIR_VAR]: dir,

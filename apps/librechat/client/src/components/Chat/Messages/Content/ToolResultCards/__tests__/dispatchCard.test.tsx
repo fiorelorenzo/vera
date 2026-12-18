@@ -8,7 +8,7 @@ import { AuthContext } from '~/hooks/AuthContext';
 import { runsOfConversationKey } from '~/hooks/useTenantRunPanel';
 import { StructuredResultsProvider } from '~/components/Chat/Agents/StructuredResults';
 import { collectToolResultCards, hasToolResultCard, parseToolResultCard } from '../index';
-import { ToolResultCard, ToolResultCards } from '../ToolResultCard';
+import { ToolResultCard } from '../ToolResultCard';
 
 jest.mock('~/hooks', () => {
   // The real English strings, interpolated the way i18next does, so an assertion reads like the screen.
@@ -106,14 +106,10 @@ const structured = (toolCallId: string, identifier: string) => ({
 });
 
 describe('ToolResultCard with a start tool', () => {
-  it.each([ISSUE, TASK])(
-    '%s draws the launch card from the structured result of its call id',
-    (name) => {
-      mountCard(name, { callId: 'call_7', attachments: [structured('call_7', 'ENG-7')] });
-      expect(screen.getByTestId('agent-launch-card')).toBeInTheDocument();
-      expect(screen.getByTestId('agent-launch-title')).toHaveTextContent('Start of ENG-7');
-    },
-  );
+  it.each([ISSUE, TASK])('%s draws no launch card: Vera no longer starts coding runs', (name) => {
+    mountCard(name, { callId: 'call_7', attachments: [structured('call_7', 'ENG-7')] });
+    expect(screen.queryByTestId('agent-launch-card')).not.toBeInTheDocument();
+  });
 
   it('does not borrow the structured result of another call', () => {
     mountCard(ISSUE, {
@@ -122,22 +118,6 @@ describe('ToolResultCard with a start tool', () => {
       output: 'no run here',
     });
     expect(screen.queryByTestId('agent-launch-card')).not.toBeInTheDocument();
-  });
-
-  it('falls back to the text output for a message saved without structured content', () => {
-    mountCard(ISSUE, { callId: 'call_7' });
-    expect(screen.getByTestId('agent-launch-card')).toBeInTheDocument();
-    // The list has the run, so the live subject is what the card shows.
-    expect(screen.getByTestId('agent-launch-title')).toHaveTextContent('Live subject');
-  });
-
-  it('draws the card even when the tool returned no text at all', () => {
-    mountCard(ISSUE, {
-      callId: 'call_7',
-      attachments: [structured('call_7', 'ENG-1')],
-      output: undefined,
-    });
-    expect(screen.getByTestId('agent-launch-card')).toBeInTheDocument();
   });
 
   it('draws nothing for another tool, whatever its output looks like', () => {
@@ -163,25 +143,5 @@ describe('a group that hoists its cards', () => {
       call(TASK, 'call_10', ''),
     ] as never);
     expect(items).toEqual([{ key: 'call_7', name: ISSUE, output: OUTPUT }]);
-  });
-
-  it('draws the hoisted card from the structured result of that call id', () => {
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    client.setQueryData([QueryKeys.startupConfig, true, 'default'], { dispatchEnabled: true });
-    client.setQueryData(runsOfConversationKey(CONV), []);
-    render(
-      <RecoilRoot>
-        <QueryClientProvider client={client}>
-          <AuthContext.Provider value={{ token: 'tok' } as never}>
-            <ChatContext.Provider value={{ conversation: { conversationId: CONV } } as never}>
-              <StructuredResultsProvider attachments={[structured('call_7', 'ENG-7')] as never}>
-                <ToolResultCards items={[{ key: 'call_7', name: ISSUE, output: OUTPUT }]} />
-              </StructuredResultsProvider>
-            </ChatContext.Provider>
-          </AuthContext.Provider>
-        </QueryClientProvider>
-      </RecoilRoot>,
-    );
-    expect(screen.getByTestId('agent-launch-title')).toHaveTextContent('Start of ENG-7');
   });
 });
