@@ -20,14 +20,36 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * the workspace needs its way out (`sandbox-egress`) and its Docker guard up before it can run anything, and they idle out with it. `wakeEveryMs` is for a service whose own timer does work
  * nobody asks for: the artifacts service removes expired artifacts when it starts and every hour after, so it is woken once a day to do the sweep.
  *
- * @type {Record<string, { port: string, backend: number, group: string[], wakeEveryMs?: number }>}
+ * `passive` names request paths that only watch the service (`activator.mjs`, "Passive requests"): a page keeps the live browser's activity feed open for as long as it is visible, panel or not, so counting it
+ * as use kept `browser-live` running for as long as a tab was open (LOR-1406). Such a request never starts the service nor extends its idle period; `inUse` names the test of the feed's own events that
+ * does (`FEED_RULES`).
+ *
+ * @type {Record<string, { port: string, backend: number, group: string[], wakeEveryMs?: number, passive?: { path: string, inUse?: string }[] }>}
  */
 export const LAZY_SERVICES = {
   pages: { port: "pages", backend: 8341, group: ["pages"] },
   artifacts: { port: "artifacts", backend: 8342, group: ["artifacts"], wakeEveryMs: DAY_MS },
   websearch: { port: "websearch", backend: 8343, group: ["websearch"] },
-  "browser-live": { port: "live", backend: 8344, group: ["browser-live"] },
+  "browser-live": { port: "live", backend: 8344, group: ["browser-live"], passive: [{ path: "/live/activity", inUse: "browser-activity" }] },
   workspace: { port: "workspace", backend: 8345, group: ["sandbox-egress", "docker-guard-sandbox", "workspace"] },
+};
+
+/** How recently a running profile's tabs must have changed for the activity feed to say it is being driven: the page's own window (`BROWSER_BUSY_MS`) with room for a slow tool call. */
+export const FEED_BUSY_MS = 60_000;
+
+/**
+ * The tests of a passive feed's events (`passive[].inUse`). The live browser's `activity` event is `{ at, profiles: [{ running, handoff, changedAt, ... }] }`: a browser is in use while a person holds
+ * a running profile's screen, or a running profile's tabs changed within `FEED_BUSY_MS` (an agent or a worker is driving it). A profile that merely runs, untouched, is not use.
+ *
+ * @type {Record<string, (event: any) => boolean>}
+ */
+export const FEED_RULES = {
+  "browser-activity": (event) => {
+    const at = Number(event?.at);
+    return (Array.isArray(event?.profiles) ? event.profiles : []).some(
+      (profile) => profile?.running === true && (profile.handoff === true || (Number.isFinite(at) && Number.isFinite(profile.changedAt) && at - profile.changedAt < FEED_BUSY_MS)),
+    );
+  },
 };
 
 /** The compose services that are the activator itself and its guard: always on, and only in a release that has request-only services (an update to or from one that has none removes them). */
@@ -56,7 +78,7 @@ export const isLazyComposeService = (service) => LAZY_COMPOSE_SERVICES.includes(
  *
  * @param {{ ports: Record<string, number> }} values - `serviceValues` of the tenant.
  * @param {string[]} enabled - the compose services the tenant runs (`enabledServices`).
- * @returns {{ name: string, port: number, backendPort: number, services: string[], containers: string[], wakeEveryMs?: number }[]}
+ * @returns {{ name: string, port: number, backendPort: number, services: string[], containers: string[], wakeEveryMs?: number, passive?: { path: string, inUse?: string }[] }[]}
  */
 export function lazyTargets(values, enabled) {
   const wanted = Object.entries(LAZY_SERVICES).filter(([name]) => enabled.includes(name));
@@ -68,7 +90,7 @@ export function lazyTargets(values, enabled) {
     taken.set(port, name);
   }
   return wanted
-    .map(([name, row]) => ({ name, port: values.ports[row.port], backendPort: row.backend, services: row.group, containers: row.group.map(containerOf), ...(row.wakeEveryMs ? { wakeEveryMs: row.wakeEveryMs } : {}) }));
+    .map(([name, row]) => ({ name, port: values.ports[row.port], backendPort: row.backend, services: row.group, containers: row.group.map(containerOf), ...(row.wakeEveryMs ? { wakeEveryMs: row.wakeEveryMs } : {}), ...(row.passive ? { passive: row.passive } : {}) }));
 }
 
 /**

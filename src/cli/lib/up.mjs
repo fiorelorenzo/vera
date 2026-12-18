@@ -9,7 +9,7 @@
 // below is a different, routine step: `docker compose restart api` operates on the container directly.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "./errors.mjs";
 import { defaultOutDir, runRender } from "./render.mjs";
@@ -22,6 +22,7 @@ import { ensureSocketDirs } from "../../shared/agent-sockets.mjs";
 import { parseEnvFile } from "../../install/install.mjs";
 import { DOOR_SERVICE } from "../../install/update/plan.mjs";
 import { SWITCH_CONTAINER } from "../../install/update/head-switch.mjs";
+import { planRoll, rollHead } from "./head-roll.mjs";
 
 // `/health` answers 200 on this LibreChat; `/api/health` is a 404 (measured at the first real `up`).
 const HEALTH_URL = "http://127.0.0.1:3080/health";
@@ -82,6 +83,9 @@ export function composeUp({ compose, outDir, log = console.log, spawn = spawnSyn
   }
   return result;
 }
+
+/** The text of the host's `/proc/net/tcp` and `/proc/net/tcp6` (the Settings service and the updater share the host's network namespace). */
+const readProcNet = () => ["/proc/net/tcp", "/proc/net/tcp6"].map((f) => (existsSync(f) ? readFileSync(f, "utf8") : ""));
 
 async function waitForHealth(url, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
@@ -247,21 +251,31 @@ export async function settleAfterUp({ compose, outDir, startedBefore, restart, l
 /**
  * Restarts the head's api container so it reads what the sync wrote (the modelSpecs block of the rendered config) and
  * waits for it to answer. A restart is right here, unlike after an env change: `docker compose restart` operates on the
- * containers directly. Shared by
+ * containers directly. Behind the door (`head-switch`) the head is rolled the way an update replaces it, so the door answers the whole time (`head-roll.mjs`); an installation
+ * with no door, or with an update in the middle of its own switch, restarts it in place. Shared by
  * `runUp` and `veractl apply` (the Settings service's way of applying a change to agents or roles).
  *
  * @param {{ repoRoot: string, tenantId: string, compose?: string }} args
  * @param {(line: string) => void} [log]
+ * @param {{ run?: Function, wait?: Function, startedAt?: Function, io?: object }} [deps] `io` replaces what the roll asks of the machine (`fetch`, `sleep`, `now`, `procNet`)
  */
-export async function restartHead({ repoRoot, tenantId, compose: composeArg }, log = console.log, { run = spawnSync, wait = waitForHealth, startedAt = headStartedAt } = {}) {
+export async function restartHead({ repoRoot, tenantId, compose: composeArg }, log = console.log, { run = spawnSync, wait = waitForHealth, startedAt = headStartedAt, io: overrides = {} } = {}) {
   const compose = composeFileFor({ repoRoot, compose: composeArg });
   const outDir = defaultOutDir(tenantId);
-  const restartArgs = ["compose", "-f", compose, "--project-directory", outDir, "--env-file", `${outDir}/compose.env`, "restart", "api"];
-  log(`running: docker ${restartArgs.join(" ")}`);
-  const restart = run("docker", restartArgs, { stdio: "inherit" });
-  if (restart.status !== 0) throw new CliError(`docker compose restart api failed (exit ${restart.status})`, { exitCode: 1 });
-  log(`waiting for ${HEALTH_URL} ...`);
-  if (!(await wait(HEALTH_URL, HEALTH_TIMEOUT_MS))) throw new CliError(`${HEALTH_URL} never answered 200 after the restart`, { exitCode: 1 });
+  const base = composeProjectArgs(compose, outDir);
+  const io = { run, fetch, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now: Date.now, procNet: readProcNet, ...overrides };
+  const plan = await planRoll({ composeFile: compose, outDir }, io);
+  if ("plain" in plan) {
+    log(`restarting the head in place (${plan.plain})`);
+    const restartArgs = [...base, "restart", "api"];
+    log(`running: docker ${restartArgs.join(" ")}`);
+    const restart = run("docker", restartArgs, { stdio: "inherit" });
+    if (restart.status !== 0) throw new CliError(`docker compose restart api failed (exit ${restart.status})`, { exitCode: 1 });
+    log(`waiting for ${HEALTH_URL} ...`);
+    if (!(await wait(HEALTH_URL, HEALTH_TIMEOUT_MS))) throw new CliError(`${HEALTH_URL} never answered 200 after the restart`, { exitCode: 1 });
+  } else {
+    await rollHead({ base, outDir, image: plan.image, mode: plan.mode, wait, log }, io);
+  }
   // The head read the file when it started: that start and that file are what the next `up` compares with.
   writeHeadConfig(outDir, { startedAt: startedAt(compose, outDir), config: readOrNull(join(outDir, "librechat.yaml")) });
 }

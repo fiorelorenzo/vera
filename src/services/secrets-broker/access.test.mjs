@@ -3,26 +3,26 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { BrokerError } from "../../secrets/broker-client.mjs";
 import { summarize } from "../../secrets/secret-access.mjs";
-import { KEEPER, MEMBER, OWNER, RUN, VALUE, makeBroker } from "./broker.fixture.mjs";
+import { KEEPER, MEMBER, OWNER, PEER, VALUE, makeBroker } from "./broker.fixture.mjs";
 import { KEEP_ENDED_MS } from "./ledger.mjs";
 
 test("the access record says who held which key, outlives the ledger, narrows by key and by person, and holds no value", async (t) => {
   const f = makeBroker();
   t.after(() => f.cleanup());
-  const { lease } = await f.broker.issue(RUN(), { secret: "deploy-token" });
-  await f.broker.use(RUN(), lease.id);
-  await f.broker.use(RUN(), lease.id);
-  await f.broker.release(RUN(), lease.id);
+  const { lease } = await f.broker.issue(PEER(), { secret: "deploy-token" });
+  await f.broker.use(PEER(), lease.id);
+  await f.broker.use(PEER(), lease.id);
+  await f.broker.release(PEER(), lease.id);
   f.tick(1000);
   const keeper = await f.broker.issue({ kind: "machine", machine: "laptop", person: KEEPER }, { secret: "keeper-own", reveal: true });
-  await assert.rejects(f.broker.issue(RUN({ person: MEMBER }), { secret: "deploy-token" }), (err) => err instanceof BrokerError && err.status === 404);
+  await assert.rejects(f.broker.issue(PEER({ person: MEMBER }), { secret: "deploy-token" }), (err) => err instanceof BrokerError && err.status === 404);
   f.tick(1000);
-  const run2 = await f.broker.issue(RUN({ runId: "run_9" }), { secret: "deploy-token" });
+  const run2 = await f.broker.issue(PEER({ machine: "ci-2" }), { secret: "deploy-token" });
   await f.broker.revoke({ id: run2.lease.id }, { label: "settings", email: OWNER });
 
   const all = await f.broker.access();
   const mine = all.rows.find((row) => row.id === lease.id);
-  assert.deepEqual({ secret: mine.secret, uses: mine.uses, state: mine.state, run: mine.holder.run }, { secret: "deploy-token", uses: 2, state: "released", run: "ENG-1149" });
+  assert.deepEqual({ secret: mine.secret, uses: mine.uses, state: mine.state, machine: mine.holder.machine }, { secret: "deploy-token", uses: 2, state: "released", machine: "ci-1" });
   assert.equal(all.rows.find((row) => row.id === run2.lease.id).endedBy, "settings");
   assert.equal(all.rows.find((row) => row.id === keeper.lease.id).holder.machine, "laptop");
   assert.ok(all.rows.some((row) => row.refused && row.holder.person === MEMBER && row.secret === "deploy-token"), "a refused ask is a row too");
@@ -36,8 +36,8 @@ test("the access record says who held which key, outlives the ledger, narrows by
   await assert.rejects(f.broker.access({ since: "not a time" }), (err) => err.status === 400);
   // A day later the ledger forgets the lease; the chain does not.
   f.tick(KEEP_ENDED_MS + 1000);
-  await f.broker.issue(RUN({ runId: "run_10" }), { secret: "deploy-token" });
-  assert.equal((await f.broker.list({ run: "ENG-1149", runId: "run_1" })).leases.length, 0);
+  await f.broker.issue(PEER({ machine: "ci-2" }), { secret: "deploy-token" });
+  assert.equal((await f.broker.list({ machine: "ci-1" })).leases.length, 0);
   assert.equal((await f.broker.access()).rows.some((row) => row.id === lease.id), true);
   assert.equal(JSON.stringify(await f.broker.access()).includes(VALUE), false);
 });

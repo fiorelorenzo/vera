@@ -4,8 +4,7 @@
 //
 // A key is `mk_` + 32 random bytes as hex. It is stored as `<dir>/<sha256(key)>.json` (0600) holding `{ id, bank, name, prefix, createdAt }`,
 // written once and never rewritten, and its last use as `<sha256(key)>.used` (an ISO time), a separate file so that recording a use can never bring a
-// revoked key back (rewriting the key's own file could, racing its deletion). A file name is not the credential and the key itself is never written anywhere: the person sees it once, when it is made. Like a run token
-// (`run-tokens.mjs`) it is bound to one bank and adds no tags; unlike one it does not expire, it is revoked by deleting it.
+// revoked key back (rewriting the key's own file could, racing its deletion). A file name is not the credential and the key itself is never written anywhere: the person sees it once, when it is made. It is bound to one bank and adds no tags, does not expire, and is revoked by deleting it.
 import { mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import { homedir } from "node:os";

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanBank } from "./cleanup.mjs";
 import { startGate } from "./gate.mjs";
-import { issueRunToken } from "./run-tokens.mjs";
+import { createKey } from "./memory-keys.mjs";
 import { PLACE_TOOL, THEME_MERGE_TOOL, createThemeStore, entityKey, mapThemes, mapThemesOffThread, renameTheme } from "./themes.mjs";
 
 const NOW = Date.parse("2026-12-01T12:00:00Z");
@@ -282,11 +282,11 @@ function get(port, path, { method = "GET", token = HEAD_KEY } = {}) {
   });
 }
 
-test("the gate serves the catalogue to the head's key, read only: a run token, a missing key and any write are refused", async () => {
+test("the gate serves the catalogue to the head's key, read only: a memory key, a missing key and any write are refused", async () => {
   await withStore(async (store) => {
     await mapThemes({ bank: "sam", memories: archive(), callModel: memoryModelDouble().callModel, store, now: () => NOW });
-    const runsDir = mkdtempSync(join(tmpdir(), "memory-runs-"));
-    const gate = await startGate({ port: 0, hindsightUrl: "http://127.0.0.1:9", hindsightKey: KEY, headKey: HEAD_KEY, runsDir, now: () => NOW, themes: store });
+    const keysDir = mkdtempSync(join(tmpdir(), "memory-keys-"));
+    const gate = await startGate({ port: 0, hindsightUrl: "http://127.0.0.1:9", hindsightKey: KEY, headKey: HEAD_KEY, keysDir, now: () => NOW, themes: store });
     try {
       const cat = await get(gate.port, "/themes/sam");
       assert.equal(cat.status, 200);
@@ -297,13 +297,13 @@ test("the gate serves the catalogue to the head's key, read only: a run token, a
       const members = await get(gate.port, "/themes/sam/members");
       assert.equal(members.json.entities.Seaview, cat.json.themes.find((t) => t.name === "Seaview").id);
       assert.deepEqual((await get(gate.port, "/themes/other")).json.themes, [], "an archive with no catalogue has no themes");
-      const token = issueRunToken({ runsDir, runId: "r1", bank: "sam", ttlMs: 60_000, now: NOW });
+      const token = createKey({ dir: keysDir, bank: "sam", name: "agent", now: NOW }).token;
       assert.equal((await get(gate.port, "/themes/sam", { token })).status, 403, "a coding agent does not read the map");
       assert.equal((await get(gate.port, "/themes/sam", { token: null })).status, 401);
       for (const method of ["POST", "PUT", "PATCH", "DELETE"]) assert.equal((await get(gate.port, "/themes/sam", { method })).status, 405, `${method} is refused`);
     } finally {
       await gate.close();
-      rmSync(runsDir, { recursive: true, force: true });
+      rmSync(keysDir, { recursive: true, force: true });
     }
   });
 });
@@ -319,8 +319,8 @@ test("the themes step on a large archive does not stop the gate: a request is an
   }));
   const model = async (request) => ({ stopReason: "tool_use", content: [{ type: "tool_use", name: request.toolChoice, input: { placements: [], merges: [] } }] });
   await withStore(async (store) => {
-    const runsDir = mkdtempSync(join(tmpdir(), "memory-runs-"));
-    const gate = await startGate({ port: 0, hindsightUrl: "http://127.0.0.1:9", hindsightKey: KEY, headKey: HEAD_KEY, runsDir, now: () => NOW, themes: store });
+    const keysDir = mkdtempSync(join(tmpdir(), "memory-keys-"));
+    const gate = await startGate({ port: 0, hindsightUrl: "http://127.0.0.1:9", hindsightKey: KEY, headKey: HEAD_KEY, keysDir, now: () => NOW, themes: store });
     try {
       let finished = false;
       const run = mapThemesOffThread({ bank: "big", memories: big, callModel: model, store, now: () => NOW }).finally(() => {
@@ -344,7 +344,7 @@ test("the themes step on a large archive does not stop the gate: a request is an
       assert.ok(slowest < 1000, `the gate took ${Math.round(slowest)} ms to answer during the run`);
     } finally {
       await gate.close();
-      rmSync(runsDir, { recursive: true, force: true });
+      rmSync(keysDir, { recursive: true, force: true });
     }
   });
 });

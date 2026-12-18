@@ -443,7 +443,7 @@ Retired with the coding agents (LOR-1280): the `dispatch` block (repositories, `
 | `restart` | What to do | Examples |
 | --- | --- | --- |
 | `live` | nothing: read each time it is used | `servers[].healthcheck`, `domainAliases` |
-| `sync` | `veractl sync --write` (and the role sync), then restart the head's `api` container | a voice, its mounts, its prompt, its avatar |
+| `sync` | `veractl sync --write` (and the role sync), then restart the head's `api` container behind the door, which keeps answering | a voice, its mounts, its prompt, its avatar |
 | `service` | restart the named services | every `dispatch.*`, the `gates.*` lifetimes, `browserPanel.*`, `skills.limits` and `learner`, `owner` |
 | `render` | `veractl up`: re-render, recreate, sync, then restart the named services | what a renderer writes into `librechat.yaml`, `librechat.env`, `secrets.env` or the Compose environment; `features.*`; roles' members |
 | `rebuild` | build the head's image, then `veractl up` | the brand, the legal pages, the locale, the persona's name, `id` |

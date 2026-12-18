@@ -5,6 +5,13 @@
 // kept by the kernel and delivered. Every byte in either direction is activity, and a request still waiting for its answer is work in progress (a run of the workspace is silent as long as it takes). A service with neither for `idleMs` is stopped, its silent connections closed, and the next connection starts it again.
 // It is a TCP forwarder: it reads no request, adds no header and holds no credential, so a service sees exactly what its client sent.
 //
+// Passive requests (LOR-1406): a target may name request paths that only watch the service, a server-sent feed a page keeps open whether or not anybody uses what it feeds
+// (`browser-live`'s `/live/activity`). Such a request is not use of the service. It never starts it, never extends its idle period (its bytes, its opening and its closing are not
+// activity), and is not work in progress. While the service runs it is joined to it like any other; when the service is stopped the request is held open here, answered with an
+// empty event stream, and ended the moment the service starts, so its client opens it again and is joined to the real one; a service stopped for idleness ends the joined ones the same
+// way and the clients' retries are held, never a restart. A rule may name a test of the feed's own events (`inUse`): an event that says something is in use counts as activity.
+// Only the first request line of a connection is read (`GET <path>`), and only for a target that names passive paths; a connection whose first request is any other is the service's, as before.
+//
 // What it does not do: it never creates or removes a container, never reads a log, and starts nothing it was not given. A container started by something else (`docker compose up -d`, which starts
 // every service of the project) is noticed at the next tick and gets the same idle clock, so a `veractl up` leaves nothing running that nobody uses.
 //
@@ -16,6 +23,13 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 const BACKEND_HOST = "127.0.0.1";
 
+/** How long a connection may take to send its request line, and the longest line read before the request is taken for no feed (a passive target only). */
+const PEEK_MS = 5000;
+const PEEK_LIMIT = 4096;
+/** The longest feed event kept while it waits for its end; a longer one is not looked at. How often a held feed is sent a comment, so a proxy in front keeps it open. */
+const FEED_EVENT_LIMIT = 256 * 1024;
+const HELD_BEAT_MS = 20_000;
+
 /**
  * How long a request that has had no answer yet keeps its service from being stopped as idle. A run of the workspace may be silent for as long as its limit (30 minutes at most) and is still
  * work in progress; a request that hangs longer than this is not. The service is stopped for idleness only when nothing was said for the idle period and nothing is waiting for an answer.
@@ -23,12 +37,13 @@ const BACKEND_HOST = "127.0.0.1";
 export const MAX_AWAITED_MS = 2 * 60 * 60_000;
 
 /**
- * @typedef {{ name: string, port: number, backendPort: number, containers: string[], services?: string[], wakeEveryMs?: number }} Target
+ * @typedef {{ name: string, port: number, backendPort: number, containers: string[], services?: string[], wakeEveryMs?: number, passive?: { path: string, inUse?: string }[] }} Target
  *   `containers` are started in order and stopped in reverse; the last is the service that listens on `backendPort`.
  * @param {{
  *   targets: Target[],
  *   docker: Pick<ReturnType<typeof import("./docker-client.mjs").createDockerClient>, "inspect" | "start" | "stop">,
  *   idleMs: number,
+ *   inUseRules?: Record<string, (event: any) => boolean>,
  *   statusPort?: number,
  *   host?: string,
  *   tickMs?: number,
@@ -41,14 +56,23 @@ export const MAX_AWAITED_MS = 2 * 60 * 60_000;
  *   log?: (line: string) => void,
  * }} options
  */
-export function createActivator({ targets, docker, idleMs, statusPort, host = "127.0.0.1", tickMs = 30_000, startTimeoutMs = 60_000, dependencyGraceMs = 5000, pollMs = 150, listenAttempts = 60, listenRetryMs = 1000, now = Date.now, log = () => {} }) {
-  const states = new Map(targets.map((t) => [t.name, { phase: "stopped", since: now(), reason: null, lastActivity: now(), lastWake: now(), conns: new Map(), busy: null }]));
+export function createActivator({ targets, docker, idleMs, inUseRules = {}, statusPort, host = "127.0.0.1", tickMs = 30_000, startTimeoutMs = 60_000, dependencyGraceMs = 5000, pollMs = 150, listenAttempts = 60, listenRetryMs = 1000, now = Date.now, log = () => {} }) {
+  const states = new Map(targets.map((t) => [t.name, { phase: "stopped", since: now(), reason: null, lastActivity: now(), lastWake: now(), conns: new Map(), feeds: new Set(), held: new Map(), busy: null }]));
+  for (const t of targets) for (const rule of t.passive ?? []) if (rule.inUse !== undefined && typeof inUseRules[rule.inUse] !== "function") throw new Error(`${t.name}: the passive path ${rule.path} names the rule ${JSON.stringify(rule.inUse)}, which is not one this activator has`);
   const listeners = new Map();
   let statusServer = null;
   let timer = null;
 
   const touch = (s) => {
     s.lastActivity = now();
+  };
+  /** The held feeds of a target are ended: their clients open them again and are joined to the service that runs now. */
+  const endHeld = (s) => {
+    for (const [client, beat] of s.held) {
+      clearInterval(beat);
+      client.end();
+    }
+    s.held.clear();
   };
   const exitedWith = (info) => `exit code ${info.exitCode}${info.error ? `: ${info.error}` : ""}`;
 
@@ -130,6 +154,7 @@ export function createActivator({ targets, docker, idleMs, statusPort, host = "1
         s.since = now();
         s.lastActivity = now();
         s.lastWake = now();
+        endHeld(s);
         log(`${t.name}: started`);
       } catch (err) {
         s.phase = "failed";
@@ -170,13 +195,171 @@ export function createActivator({ targets, docker, idleMs, statusPort, host = "1
     client.end(`HTTP/1.1 503 Service Unavailable\r\ncontent-type: text/plain; charset=utf-8\r\ncontent-length: ${Buffer.byteLength(text)}\r\nconnection: close\r\n\r\n${text}`);
   }
 
+  /**
+   * The request line of a client that has sent nothing we have read yet, `""` when it sends none within `PEEK_MS`, closes, or sends a line longer than `PEEK_LIMIT`. What was read is put back
+   * for whoever joins the client to a service, so nothing a service receives changes.
+   */
+  const peekRequestLine = (client) =>
+    new Promise((resolve) => {
+      let buffered = Buffer.alloc(0);
+      const finish = (line) => {
+        clearTimeout(timer);
+        client.off("data", onData);
+        client.off("close", onClose);
+        if (!client.destroyed && !client.readableEnded) {
+          client.pause();
+          if (buffered.length > 0) client.unshift(buffered);
+        }
+        resolve(line);
+      };
+      const onData = (chunk) => {
+        buffered = Buffer.concat([buffered, chunk]);
+        const end = buffered.indexOf("\r\n");
+        if (end !== -1) finish(buffered.subarray(0, end).toString("latin1"));
+        else if (buffered.length >= PEEK_LIMIT) finish("");
+      };
+      const onClose = () => finish("");
+      const timer = setTimeout(() => finish(""), PEEK_MS);
+      client.on("data", onData);
+      client.once("close", onClose);
+      client.resume();
+    });
+
+  /** The passive rule a request line falls under (`GET <path>[?query] HTTP/1.x`), or `undefined`. */
+  const passiveRule = (t, line) => {
+    const asked = /^GET (\S+) HTTP\/1\.[01]$/.exec(line);
+    if (!asked) return undefined;
+    const path = asked[1].split("?")[0];
+    return (t.passive ?? []).find((rule) => rule.path === path);
+  };
+
+  /**
+   * The body of an HTTP response as it passes, whichever way it is framed: the feed's events are read from it, and the bytes themselves are never changed. A response is read up to its head,
+   * then, when the head says `transfer-encoding: chunked` (what Node does for a stream with no length), chunk by chunk; otherwise the bytes are the body.
+   * @param {(body: Buffer) => void} onBody
+   * @returns {(bytes: Buffer) => void}
+   */
+  function bodyReader(onBody) {
+    let head = Buffer.alloc(0);
+    let chunked = null;
+    let size = -1; // -1: reading a size line; otherwise the bytes of the chunk still to come (then its CRLF)
+    let line = "";
+    let skip = 0;
+    const feed = (bytes) => {
+      for (let i = 0; i < bytes.length; ) {
+        if (skip > 0) {
+          const n = Math.min(skip, bytes.length - i);
+          skip -= n;
+          i += n;
+        } else if (size === -1) {
+          const nl = bytes.indexOf(0x0a, i);
+          line += bytes.subarray(i, nl === -1 ? bytes.length : nl).toString("latin1");
+          i = nl === -1 ? bytes.length : nl + 1;
+          if (nl !== -1) {
+            const hex = line.trim().split(";")[0];
+            line = "";
+            if (hex === "") continue; // the CRLF that ends the previous chunk
+            size = Number.parseInt(hex, 16);
+            if (!Number.isFinite(size)) size = -2; // not chunked after all: nothing more is read
+            else if (size === 0) skip = Number.POSITIVE_INFINITY; // the last chunk: the trailer is not a body
+          }
+        } else if (size === -2) {
+          return;
+        } else {
+          const n = Math.min(size, bytes.length - i);
+          onBody(bytes.subarray(i, i + n));
+          size -= n;
+          i += n;
+          if (size === 0) size = -1;
+        }
+      }
+    };
+    return (bytes) => {
+      if (chunked !== null) return chunked ? feed(bytes) : onBody(bytes);
+      head = Buffer.concat([head, bytes]);
+      const end = head.indexOf("\r\n\r\n");
+      if (end === -1) {
+        if (head.length > PEEK_LIMIT * 4) chunked = false;
+        return;
+      }
+      chunked = /\r\ntransfer-encoding:\s*chunked/i.test(head.subarray(0, end).toString("latin1"));
+      const rest = head.subarray(end + 4);
+      head = Buffer.alloc(0);
+      if (rest.length > 0) (chunked ? feed : onBody)(rest);
+    };
+  }
+
+  /** The feed's own events, as they pass: one that `inUse` says is use of the service is activity. */
+  function watchFeed(s, inUse) {
+    let pending = "";
+    return bodyReader((body) => {
+      pending += body.toString("utf8");
+      let end;
+      while ((end = pending.indexOf("\n\n")) !== -1) {
+        const block = pending.slice(0, end);
+        pending = pending.slice(end + 2);
+        const data = block.split("\n").filter((line) => line.startsWith("data: ")).map((line) => line.slice(6)).join("\n");
+        if (data === "") continue;
+        try {
+          if (inUse(JSON.parse(data))) touch(s);
+        } catch {
+          // an event that is not JSON says nothing of use
+        }
+      }
+      if (pending.length > FEED_EVENT_LIMIT) pending = "";
+    });
+  }
+
+  /** A passive request while the service is not running (or is going away): answered with an empty event stream, kept open, ended when the service starts. */
+  function hold(s, client) {
+    client.on("data", () => {});
+    client.resume();
+    const beat = setInterval(() => {
+      if (!client.destroyed) client.write(": waiting for the service\n\n");
+    }, HELD_BEAT_MS);
+    beat.unref?.();
+    s.held.set(client, beat);
+    client.once("close", () => {
+      clearInterval(beat);
+      s.held.delete(client);
+    });
+    client.write("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncache-control: no-store, no-transform\r\nx-accel-buffering: no\r\nconnection: close\r\n\r\n: the service is stopped; this opens again when it starts\n\n");
+  }
+
+  async function handleFeed(t, s, client, rule) {
+    let upstream = null;
+    if (s.phase === "running" && !s.busy) upstream = await dial(t.backendPort).catch(() => null);
+    if (client.destroyed) {
+      upstream?.destroy();
+      return;
+    }
+    if (upstream === null || s.phase !== "running" || s.busy) {
+      upstream?.destroy();
+      hold(s, client);
+      return;
+    }
+    s.feeds.add(client);
+    client.once("close", () => s.feeds.delete(client));
+    const watch = rule.inUse === undefined ? null : watchFeed(s, inUseRules[rule.inUse]);
+    client.pipe(upstream);
+    upstream.pipe(client);
+    if (watch) upstream.on("data", watch);
+    upstream.on("error", () => client.destroy());
+    upstream.once("close", () => client.destroy());
+    client.once("close", () => upstream.destroy());
+  }
+
   async function handle(t, client) {
     const s = states.get(t.name);
+    client.on("error", () => client.destroy());
+    if (t.passive?.length) {
+      const rule = passiveRule(t, await peekRequestLine(client));
+      if (rule) return handleFeed(t, s, client, rule);
+    }
     // `awaitingSince`: when the client's last bytes went unanswered; null once the service has said something back.
     const meta = { awaitingSince: null };
     s.conns.set(client, meta);
     touch(s);
-    client.on("error", () => client.destroy());
     client.once("close", () => {
       s.conns.delete(client);
       touch(s);
@@ -211,7 +394,7 @@ export function createActivator({ targets, docker, idleMs, statusPort, host = "1
   function retire(t, s) {
     const promise = (async () => {
       log(`${t.name}: no request for ${Math.round((now() - s.lastActivity) / 1000)} s, stopping`);
-      for (const conn of s.conns.keys()) conn.destroy();
+      for (const conn of [...s.conns.keys(), ...s.feeds]) conn.destroy();
       try {
         for (const name of [...t.containers].reverse()) await docker.stop(name);
         s.phase = "stopped";
@@ -259,6 +442,7 @@ export function createActivator({ targets, docker, idleMs, statusPort, host = "1
       s.since = now();
       s.lastActivity = now();
       s.lastWake = now();
+      endHeld(s);
       log(`${t.name}: found running, idle clock started`);
       return;
     }
@@ -286,7 +470,7 @@ export function createActivator({ targets, docker, idleMs, statusPort, host = "1
       idleMinutes: idleMs / 60_000,
       targets: targets.map((t) => {
         const s = states.get(t.name);
-        return { name: t.name, services: t.services ?? t.containers.map((c) => c.replace(/^vera-/, "")), phase: s.phase, since: new Date(s.since).toISOString(), reason: s.reason, connections: s.conns.size };
+        return { name: t.name, services: t.services ?? t.containers.map((c) => c.replace(/^vera-/, "")), phase: s.phase, since: new Date(s.since).toISOString(), reason: s.reason, connections: s.conns.size, feeds: s.feeds.size + s.held.size, lastActivity: new Date(s.lastActivity).toISOString() };
       }),
     };
   }
@@ -338,7 +522,7 @@ export function createActivator({ targets, docker, idleMs, statusPort, host = "1
 
   async function close() {
     clearInterval(timer);
-    for (const s of states.values()) for (const conn of s.conns.keys()) conn.destroy();
+    for (const s of states.values()) for (const conn of [...s.conns.keys(), ...s.feeds, ...s.held.keys()]) conn.destroy();
     await Promise.all([...listeners.values(), statusServer].filter(Boolean).map((server) => new Promise((resolve) => server.close(resolve))));
   }
 

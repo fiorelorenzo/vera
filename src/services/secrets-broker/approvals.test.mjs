@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { BrokerError } from "../../secrets/broker-client.mjs";
-import { OWNER, RUN, VALUE, makeBroker } from "./broker.fixture.mjs";
+import { OWNER, PEER, VALUE, makeBroker } from "./broker.fixture.mjs";
 import { ONCE_MS, STANDING_MS } from "./leases.mjs";
 
 const fixture = (t) => {
@@ -16,27 +16,27 @@ const HOST = "host:prod.example.com";
 
 test("a key whose grant asks is not lent without an approval, and a key that does not ask is lent as before", async (t) => {
   const f = fixture(t);
-  await assert.rejects(f.broker.issue(RUN(), { secret: "ask-key" }), refused(409, "approval_required"));
-  assert.equal((await f.broker.issue(RUN(), { secret: "deploy-token" })).lease.state, "active");
+  await assert.rejects(f.broker.issue(PEER(), { secret: "ask-key" }), refused(409, "approval_required"));
+  assert.equal((await f.broker.issue(PEER(), { secret: "deploy-token" })).lease.state, "active");
   assert.equal(f.auditText().includes(VALUE), false);
   const entry = f.auditText().trim().split("\n").map((line) => JSON.parse(line)).find((e) => e.target === "ask-key");
   assert.equal(entry.outcome, "denied");
   assert.equal(entry.detail.reason, "asks first");
 });
 
-test("a yes to one lease is used by the caller that was asked, once, and not by another run or later than five minutes", async (t) => {
+test("a yes to one lease is used by the caller that was asked, once, and not by another machine or later than five minutes", async (t) => {
   const f = fixture(t);
-  const { approval } = await f.broker.approve({ person: OWNER, caller: RUN(), secret: "ask-key", kind: "once" }, { label: "task panel" });
+  const { approval } = await f.broker.approve({ person: OWNER, caller: PEER(), secret: "ask-key", kind: "once" }, { label: "task panel" });
   assert.equal(approval.kind, "once");
   assert.equal(Date.parse(approval.expiresAt) - f.now(), ONCE_MS);
-  await assert.rejects(f.broker.issue(RUN({ runId: "run_2" }), { secret: "ask-key" }), refused(409, "approval_required"));
-  const { lease } = await f.broker.issue(RUN(), { secret: "ask-key" });
+  await assert.rejects(f.broker.issue(PEER({ machine: "ci-2" }), { secret: "ask-key" }), refused(409, "approval_required"));
+  const { lease } = await f.broker.issue(PEER(), { secret: "ask-key" });
   assert.deepEqual(lease.approval, { kind: "once", id: approval.id });
-  assert.equal((await f.broker.use(RUN(), lease.id)).value, `${VALUE}-ask`);
-  await assert.rejects(f.broker.issue(RUN(), { secret: "ask-key" }), refused(409, "approval_required"));
-  await f.broker.approve({ person: OWNER, caller: RUN(), secret: "ask-key", kind: "once" });
+  assert.equal((await f.broker.use(PEER(), lease.id)).value, `${VALUE}-ask`);
+  await assert.rejects(f.broker.issue(PEER(), { secret: "ask-key" }), refused(409, "approval_required"));
+  await f.broker.approve({ person: OWNER, caller: PEER(), secret: "ask-key", kind: "once" });
   f.tick(ONCE_MS + 1000);
-  await assert.rejects(f.broker.issue(RUN(), { secret: "ask-key" }), refused(409, "approval_required"));
+  await assert.rejects(f.broker.issue(PEER(), { secret: "ask-key" }), refused(409, "approval_required"));
   assert.equal((await f.broker.approvals({ state: "active" })).approvals.length, 0);
 });
 
@@ -63,7 +63,7 @@ test("a standing approval for one key and one scope lets a scheduled chat lease 
 
 test("there is nothing to approve on a key that does not ask", async (t) => {
   const f = fixture(t);
-  await assert.rejects(f.broker.approve({ person: OWNER, caller: RUN(), secret: "deploy-token", kind: "once" }), refused(409, "not_asked"));
+  await assert.rejects(f.broker.approve({ person: OWNER, caller: PEER(), secret: "deploy-token", kind: "once" }), refused(409, "not_asked"));
   await assert.rejects(f.broker.approve({ person: OWNER, secret: "deploy-token", kind: "standing", scope: HOST }), refused(409, "not_asked"));
 });
 

@@ -1,6 +1,6 @@
 // The secrets broker's HTTP surface, on loopback. Two kinds of caller reach it, each with the credential that is its own:
 //
-//   the services      Settings (for a paired machine, whose key the head's relay checked) and dispatch (for a run, whose own key it checked) present the broker's service key
+//   the services      Settings (for a paired machine, whose key the head's relay checked) presents the broker's service key
 //                     (`src/secrets/broker-key.mjs`) and say WHO is asking in `caller`. They may ask for anything the grants allow that caller.
 //   the sandbox egress service   presents its own narrow key (`sandbox-egress.key`): grants, a lease and a lease's value, for the one caller `{ kind: "job", via: "egress" }` and for no other route or caller. The
 //                     service key may not name that caller, so Settings and dispatch cannot speak for a person's sandbox.
@@ -16,8 +16,8 @@
 //                                           an approval exists for it (`scope`, `host:<name>` or `repo:<owner/name>`, is what a standing approval is for)
 //   POST   /v1/leases/<id>/value            { caller } the value, while the lease lives and the grant holds
 //   POST   /v1/leases/<id>/release          { caller } the holder gives it back (a job too)
-//   POST   /v1/leases/revoke                { id | run | runId | machine | person | job | secret, by? } ends every live lease that matches (service only): { revoked }
-//   GET    /v1/leases?state=&run=&machine=&person=&job=&secret=   the leases, never a value (service only)
+//   POST   /v1/leases/revoke                { id | machine | person | job | secret, by? } ends every live lease that matches (service only): { revoked }
+//   GET    /v1/leases?state=&machine=&person=&job=&secret=   the leases, never a value (service only)
 //   POST   /v1/approvals                    { person, secret, kind: once|standing, scope?, caller? (once), by? } a person's yes to a lease (201, service only): { approval }
 //   GET    /v1/approvals?state=&person=&secret=&kind=   the approvals, never a value (service only)
 //   POST   /v1/approvals/<id>/withdraw      { by? } takes an approval back and ends the leases lent under it (service only)

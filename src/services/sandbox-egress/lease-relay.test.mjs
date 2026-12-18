@@ -214,7 +214,7 @@ test("the socket carries four routes and the job's own words, and nothing that r
     assert.equal((await s.ask(method, path, { token, ...(method === "POST" ? { body: {} } : {}) })).status, 404, `${method} ${path}`);
   }
   // `reveal` and a caller of its own are not carried: the lease comes back with no value, and it is the token's job's, whatever the body says.
-  const issued = await s.ask("POST", "/leases", { token, body: { secret: "deploy-token", reveal: true, caller: { kind: "run", run: "ENG-1149", runId: "run_1", person: OWNER } } });
+  const issued = await s.ask("POST", "/leases", { token, body: { secret: "deploy-token", reveal: true, caller: { kind: "machine", machine: "ci-1", person: OWNER } } });
   assert.equal(issued.status, 201);
   assert.equal(JSON.stringify(issued.body).includes(DEPLOY), false);
   assert.equal(issued.body.lease.holder.kind, "job");

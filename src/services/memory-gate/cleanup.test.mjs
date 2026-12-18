@@ -8,7 +8,7 @@ import { CLEANUP_LIMITS, cleanBank, normalizeFact, planFacts, planModels, planOp
 import { cleanupSettings, isDue, lastSlot, nextRun } from "./cleanup-schedule.mjs";
 import { createCleanupRunner } from "./cleanup-runner.mjs";
 import { startGate } from "./gate.mjs";
-import { issueRunToken } from "./run-tokens.mjs";
+import { createKey } from "./memory-keys.mjs";
 
 const DAY = 86_400_000;
 const NOW = Date.parse("2026-11-17T12:00:00Z");
@@ -196,13 +196,13 @@ function call(port, path, { method = "GET", token = HEAD_KEY } = {}) {
   });
 }
 
-test("the gate's /cleanup/<bank>: the head reads the status and starts one run at a time; a run token and a missing key are refused", async () => {
+test("the gate's /cleanup/<bank>: the head reads the status and starts one run at a time; a memory key and a missing key are refused", async () => {
   const fake = await fakeHindsight({ facts: [{ id: "a", fact_type: "world", text: "tiny", mentioned_at: ago(1) }] });
   const dir = mkdtempSync(join(tmpdir(), "memory-cleanup-"));
-  const runsDir = mkdtempSync(join(tmpdir(), "memory-runs-"));
+  const keysDir = mkdtempSync(join(tmpdir(), "memory-keys-"));
   let clock = NOW;
   const runner = createCleanupRunner({ hindsightUrl: fake.url, hindsightKey: KEY, dir, loadTenant: () => ({ memory: { cleanup: { schedule: "daily" } }, locale: { timezone: "Europe/Rome" } }), now: () => clock });
-  const gate = await startGate({ port: 0, hindsightUrl: fake.url, hindsightKey: KEY, headKey: HEAD_KEY, runsDir, now: () => clock, cleanup: runner });
+  const gate = await startGate({ port: 0, hindsightUrl: fake.url, hindsightKey: KEY, headKey: HEAD_KEY, keysDir, now: () => clock, cleanup: runner });
   try {
     const before = await call(gate.port, "/cleanup/sam");
     assert.equal(before.status, 200);
@@ -227,14 +227,14 @@ test("the gate's /cleanup/<bank>: the head reads the status and starts one run a
     assert.equal((await call(gate.port, "/cleanup/sam", { method: "POST" })).status, 202, "ten minutes later it starts");
     await runner.close();
 
-    const token = issueRunToken({ runsDir, runId: "r1", bank: "sam", ttlMs: 60_000, now: clock });
+    const token = createKey({ dir: keysDir, bank: "sam", name: "agent", now: clock }).token;
     assert.equal((await call(gate.port, "/cleanup/sam", { method: "POST", token })).status, 403, "a coding agent does not start a cleanup");
     assert.equal((await call(gate.port, "/cleanup/sam", { token: null })).status, 401);
   } finally {
     await gate.close();
     await close(fake.server);
     rmSync(dir, { recursive: true, force: true });
-    rmSync(runsDir, { recursive: true, force: true });
+    rmSync(keysDir, { recursive: true, force: true });
   }
 });
 

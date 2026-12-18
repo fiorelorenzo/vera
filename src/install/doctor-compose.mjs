@@ -81,7 +81,7 @@ const UNHEALTHY_MEANS = {
   "hindsight-relay": "Hindsight cannot reach its model relay (the gate's model-relay.sock is not serving)",
   dispatch: "the run channel's socket is not serving, so no coding agent can reach its run",
   "sandbox-egress": "its control socket is not serving, so a sandbox run goes without a network",
-  "memory-gate": "the gate's socket for run tokens is not serving, so no coding agent can reach its memory",
+  "memory-gate": "the gate does not answer on its loopback port, so the head and the people's own agents cannot reach their memory",
 };
 
 /**

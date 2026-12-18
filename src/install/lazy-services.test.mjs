@@ -10,7 +10,7 @@ import { freePort } from "../../guard/free-port.fixture.mjs";
 import { createActivator } from "../services/activator/activator.mjs";
 import { createDockerClient } from "../services/activator/docker-client.mjs";
 import { lazyPolicy, serve } from "./docker-guard.mjs";
-import { ACTIVATOR_PORT, LAZY_CONTAINERS, LAZY_SERVICES, RESERVED_PORTS, backendPortOf, isLazyComposeService, lazyTargets, readActivatorStatus } from "./lazy-services.mjs";
+import { ACTIVATOR_PORT, FEED_BUSY_MS, FEED_RULES, LAZY_CONTAINERS, LAZY_SERVICES, RESERVED_PORTS, backendPortOf, isLazyComposeService, lazyTargets, readActivatorStatus } from "./lazy-services.mjs";
 
 const ask = (port, path = "/") =>
   new Promise((resolve, reject) => {
@@ -141,4 +141,28 @@ test("a client address on a port the activator or a backend uses, or two service
   assert.throws(() => lazyTargets({ ports: { ...ports, artifacts: 8325 } }, all), /artifacts and pages are both on port 8325/);
   // A service the tenant does not run is not judged: its port is nobody's.
   assert.equal(lazyTargets({ ports: { ...ports, pages: 8341 } }, ["websearch"]).length, 1);
+});
+
+// LOR-1406: the live browser's activity feed is open in every visible tab. It is passive, and only an event that says a browser is in use counts as use of the service.
+test("the live browser's activity feed is the one passive path, it survives the JSON the activator is given, and every rule it names exists", () => {
+  const live = lazyTargets({ ports: { live: 8326 } }, ["browser-live"]);
+  assert.deepEqual(live[0].passive, [{ path: "/live/activity", inUse: "browser-activity" }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(live))[0].passive, live[0].passive, "targets travel to the activator as JSON: a rule is named, never a function");
+  for (const target of lazyTargets({ ports: { pages: 8325, websearch: 8320, workspace: 8330, artifacts: 8327, live: 8326 } }, Object.keys(LAZY_SERVICES))) {
+    for (const rule of target.passive ?? []) assert.equal(typeof FEED_RULES[rule.inUse], "function", `${target.name}: ${rule.path}`);
+    if (target.name !== "browser-live") assert.equal(target.passive, undefined, `${target.name} has no passive path`);
+  }
+});
+
+test("a browser is in use when a person holds a running profile's screen or a running profile's tabs changed lately; a profile that only runs, or a feed that says nothing, is not", () => {
+  const inUse = FEED_RULES["browser-activity"];
+  const at = 1_800_000_000_000;
+  const profile = (extra) => ({ name: "shop", running: true, handoff: false, changedAt: at - 3_600_000, ...extra });
+  assert.equal(inUse({ at, profiles: [profile({})] }), false, "running, untouched for an hour");
+  assert.equal(inUse({ at, profiles: [profile({ changedAt: at - 5_000 })] }), true, "its tabs moved five seconds ago");
+  assert.equal(inUse({ at, profiles: [profile({ changedAt: at - FEED_BUSY_MS })] }), false, "the window is exclusive");
+  assert.equal(inUse({ at, profiles: [profile({ handoff: true })] }), true, "a person holds the screen, however still");
+  assert.equal(inUse({ at, profiles: [profile({ running: false, handoff: true, changedAt: at })] }), false, "a profile that is off is nobody's work");
+  assert.equal(inUse({ at, profiles: [profile({ changedAt: null })] }), false, "no change time, no use");
+  for (const junk of [null, {}, { at, profiles: "x" }, { profiles: [profile({ changedAt: 1 })] }, { at: "soon", profiles: [profile({ changedAt: 1 })] }]) assert.equal(inUse(junk), false, JSON.stringify(junk));
 });

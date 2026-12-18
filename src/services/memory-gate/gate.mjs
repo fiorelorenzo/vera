@@ -5,11 +5,9 @@
 //     person); the tags its mount declares come in `X-Memory-Tags: a,b` (a group memory's author), and the voice that is calling comes with each tool call
 //     as the head's own `_meta` (`vera/agentId`, set by the head from the agent whose tool runs, which no tool argument can reach), which the gate maps to a voice and
 //     to that voice's tags (`voices[].client` -> `client:<slug>`) from the tenant file and the agent sync's map (`voice-tags.mjs`);
-//   - a dispatched worker presents a per-run token (`run-tokens.mjs`) that is bound to its person's bank and to its tags; any
-//     other bank in the URL is refused, and an `X-Memory-Tags` header is ignored;
 //   - a person's own coding agents (omp, Claude Code, Codex, on this machine or another, through the head's `/api/memory/remote`) present a memory key
-//     (`memory-keys.mjs`), bound to that person's bank and adding no tags, like a run token that does not expire; it is served on the loopback
-//     listener only. The keys are made and revoked at `/keys/<bank>`, which the gate answers itself for the head (the memory page) and nobody else.
+//     (`memory-keys.mjs`), bound to that person's bank and adding no tags; any other bank in the URL is refused, and an `X-Memory-Tags` header is ignored. The gate has one listener, the
+//     loopback one. The keys are made and revoked at `/keys/<bank>`, which the gate answers itself for the head (the memory page) and nobody else.
 // Every write is tagged: `retain` and `sync_retain` (MCP, also inside a JSON-RPC batch) and REST retain get the caller's tags
 // unioned into theirs. The destructive tools (`delete_bank`, `clear_memories`, `update_bank`) and the REST calls that do the
 // same (delete or patch a bank, clear its memories or observations, import, webhooks) are refused before anything is forwarded.
@@ -32,8 +30,6 @@ import { createServer, request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { bankExists, ensureMemoryDefense } from "./defense.mjs";
-import { listenOnSocket } from "./socket-listener.mjs";
-import { lookupRunToken } from "./run-tokens.mjs";
 import { KEY_PATTERN, KeyError, createKey, listKeys, lookupKey, revokeKey } from "./memory-keys.mjs";
 
 const TAG = /^[a-z][a-z0-9-]*:[a-z0-9][a-z0-9._-]*$/;
@@ -94,8 +90,8 @@ function route(pathname) {
   return null;
 }
 
-/** Who is calling, as `{ bank?, tags }` (`bank` set for a worker or a memory key, which may reach that bank only), or throws the refusal. */
-function principalOf(req, { headKey, keysDir, runsDir, now }) {
+/** Who is calling, as `{ bank?, tags }` (`bank` set for a memory key, which may reach that bank only), or throws the refusal. */
+function principalOf(req, { headKey, keysDir, now }) {
   const match = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? "");
   if (!match) throw new Refusal(401, "memory gate: a bearer token is required");
   const token = match[1];
@@ -111,9 +107,7 @@ function principalOf(req, { headKey, keysDir, runsDir, now }) {
     if (!key) throw new Refusal(401, "memory gate: unknown or revoked memory key");
     return { bank: key.bank, tags: [] };
   }
-  const run = lookupRunToken({ runsDir, token, now: now() });
-  if (!run) throw new Refusal(401, "memory gate: unknown, revoked or expired token");
-  return { bank: run.bank, tags: run.tags };
+  throw new Refusal(401, "memory gate: unknown or revoked token");
 }
 
 /** A JSON-RPC message list from a parsed body: the messages and whether it was a batch. */
@@ -273,30 +267,25 @@ function reply(res, status, body) {
 }
 
 /**
- * `workerSocket`, when given, is a second listener, on a Unix socket in the directory the coding agents' containers are given (the compose install: `memory.sock` of
- * `src/shared/agent-sockets.mjs`). A container there cannot reach the host's addresses (and a host firewall drops what it tries), so this is where its run token is
- * presented, through the forwarder its container starts. It serves run tokens only: the head's key is refused on it as an unknown token, so the one secret that reads
- * every person's archive never has to be a thing an agent can use. The promise rejects when the socket cannot be made.
- *
  * `cleanup`, when given, is the memory cleanup's runner (`cleanup-runner.mjs`), served at `/cleanup/<bank>` to the head's key on the loopback listener
  * only: `GET` is the bank's status, `POST` starts a run of it (202, or 409 while one runs or for ten minutes after the last). The head fills the bank from the signed-in person, as it does for `/mcp/<bank>/`.
  *
  * `themes`, when given, is the catalogue the cleanup keeps (`createThemeStore`): `/themes/<bank>` answers the themes with their names, aliases and counts and `/themes/<bank>/members` which
  * theme each entity spelling and memory belongs to, to the head's key on the loopback listener only, GET only. The gate never writes it, and it reaches nothing of Hindsight.
  *
- * `keysDir`, when given, holds the people's memory keys (`memory-keys.mjs`): a key is accepted on the loopback listener only (the head's remote path
- * forwards to it), never on the agents' socket, and `/keys/<bank>` (GET lists, POST `{ name }` makes one and answers its token once, DELETE `/keys/<bank>/<id>`
+ * `keysDir`, when given, holds the people's memory keys (`memory-keys.mjs`): a key is accepted on the loopback listener (the head's remote path
+ * forwards to it), and `/keys/<bank>` (GET lists, POST `{ name }` makes one and answers its token once, DELETE `/keys/<bank>/<id>`
  * revokes one) answers the head's key only, with the bank the head fills from the signed-in person.
  *
  * `voices`, when given, is how the gate learns whose tags a tool call of the head carries (`voice-tags.mjs`): `voices(agentId)` answers the tags of the voice that agent is (`client:<slug>`
- * for a client's, none for any other) or null for an agent that is no voice of a tenant that has client voices, whose writes are then refused. The head names the agent in each call's `_meta`; a run
- * token's and a memory key's calls carry their own tags and are never given a voice's. Without it, no voice's tags are added.
+ * for a client's, none for any other) or null for an agent that is no voice of a tenant that has client voices, whose writes are then refused. The head names the agent in each call's `_meta`; a memory
+ * key's calls carry their own tags and are never given a voice's. Without it, no voice's tags are added.
  *
- * @param {{ port?: number, workerSocket?: string, hindsightUrl: string, hindsightKey: string, headKey: string, keysDir?: string, runsDir: string, now?: () => number, voices?: (agentId: string) => string[] | null, themes?: { catalogue: (bank: string) => object, members: (bank: string) => object }, cleanup?: { start: (bank: string, trigger: string) => "started"|"running"|"recent", status: (bank: string) => object } }} options
+ * @param {{ port?: number, hindsightUrl: string, hindsightKey: string, headKey: string, keysDir?: string, now?: () => number, voices?: (agentId: string) => string[] | null, themes?: { catalogue: (bank: string) => object, members: (bank: string) => object }, cleanup?: { start: (bank: string, trigger: string) => "started"|"running"|"recent", status: (bank: string) => object } }} options
  * @returns {Promise<{ close: () => Promise<void>, port: number }>}
  */
-export async function startGate({ port = 8333, workerSocket, hindsightUrl, hindsightKey, headKey, keysDir, runsDir, now = Date.now, voices, themes, cleanup }) {
-  if (!hindsightUrl || !hindsightKey || !headKey || !runsDir) throw new Error("memory gate: hindsightUrl, hindsightKey, headKey and runsDir are required");
+export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headKey, keysDir, now = Date.now, voices, themes, cleanup }) {
+  if (!hindsightUrl || !hindsightKey || !headKey) throw new Error("memory gate: hindsightUrl, hindsightKey and headKey are required");
   if (headKey.length < 32) throw new Error("memory gate: the head key must be at least 32 characters");
   const upstream = new URL(hindsightUrl);
   const send = upstream.protocol === "https:" ? httpsRequest : httpRequest;
@@ -327,12 +316,12 @@ export async function startGate({ port = 8333, workerSocket, hindsightUrl, hinds
     return defended.get(bank);
   }
 
-  /** Who may act on a listener: the head's key and the memory keys on the loopback one, run tokens on both. */
-  const who = (req, headAllowed) => principalOf(req, { headKey: headAllowed ? headKey : null, keysDir: headAllowed ? keysDir : null, runsDir, now });
+  /** Who may act: the head's key and the memory keys. */
+  const who = (req) => principalOf(req, { headKey, keysDir, now });
 
-  /** `/cleanup/<bank>`: the head's key only, never a run token or a memory key (a coding agent does not tidy an archive). */
-  function serveCleanup(req, res, bank, headAllowed) {
-    if (who(req, headAllowed).bank !== undefined) throw new Refusal(403, "memory gate: only the head reads or starts a cleanup");
+  /** `/cleanup/<bank>`: the head's key only, never a memory key (a coding agent does not tidy an archive). */
+  function serveCleanup(req, res, bank) {
+    if (who(req).bank !== undefined) throw new Refusal(403, "memory gate: only the head reads or starts a cleanup");
     req.resume();
     if (req.method === "GET") return reply(res, 200, cleanup.status(bank));
     if (req.method !== "POST") throw new Refusal(405, "memory gate: a cleanup is read with GET and started with POST");
@@ -343,16 +332,16 @@ export async function startGate({ port = 8333, workerSocket, hindsightUrl, hinds
   }
 
   /** `/themes/<bank>[/members]`: the head's key only, and only to read. */
-  function serveThemes(req, res, bank, members, headAllowed) {
-    if (who(req, headAllowed).bank !== undefined) throw new Refusal(403, "memory gate: only the head reads the themes");
+  function serveThemes(req, res, bank, members) {
+    if (who(req).bank !== undefined) throw new Refusal(403, "memory gate: only the head reads the themes");
     req.resume();
     if (req.method !== "GET") throw new Refusal(405, "memory gate: the themes are read with GET, the cleanup keeps them");
     return reply(res, 200, members ? themes.members(bank) : themes.catalogue(bank));
   }
 
   /** `/keys/<bank>[/<id>]`: the head's key only. A memory key cannot make, list or revoke keys, so a leaked one cannot mint the next. */
-  async function serveKeys(req, res, bank, id, headAllowed) {
-    if (who(req, headAllowed).bank !== undefined) throw new Refusal(403, "memory gate: only the head manages memory keys");
+  async function serveKeys(req, res, bank, id) {
+    if (who(req).bank !== undefined) throw new Refusal(403, "memory gate: only the head manages memory keys");
     try {
       if (id === null && req.method === "GET") {
         req.resume();
@@ -380,17 +369,17 @@ export async function startGate({ port = 8333, workerSocket, hindsightUrl, hinds
     throw new Refusal(405, "memory gate: keys are listed with GET, made with POST and revoked with DELETE");
   }
 
-  async function handle(req, res, { headAllowed }) {
+  async function handle(req, res) {
     const url = new URL(req.url, "http://gate.invalid");
     const cleanupPath = url.pathname.match(/^\/cleanup\/([^/]+)\/?$/);
-    if (cleanupPath && cleanup) return serveCleanup(req, res, plainSegment(cleanupPath[1]), headAllowed);
+    if (cleanupPath && cleanup) return serveCleanup(req, res, plainSegment(cleanupPath[1]));
     const themesPath = url.pathname.match(/^\/themes\/([^/]+)(\/members)?\/?$/);
-    if (themesPath && themes) return serveThemes(req, res, plainSegment(themesPath[1]), themesPath[2] !== undefined, headAllowed);
+    if (themesPath && themes) return serveThemes(req, res, plainSegment(themesPath[1]), themesPath[2] !== undefined);
     const keysPath = url.pathname.match(/^\/keys\/([^/]+)(?:\/([^/]+))?\/?$/);
-    if (keysPath && keysDir) return serveKeys(req, res, plainSegment(keysPath[1]), keysPath[2] === undefined ? null : plainSegment(keysPath[2]), headAllowed);
+    if (keysPath && keysDir) return serveKeys(req, res, plainSegment(keysPath[1]), keysPath[2] === undefined ? null : plainSegment(keysPath[2]));
     const target = route(url.pathname);
     if (!target) throw new Refusal(404, "memory gate: nothing at this path");
-    const caller = who(req, headAllowed);
+    const caller = who(req);
     if (caller.bank !== undefined && caller.bank !== target.bank) throw new Refusal(403, "memory gate: this token reaches another bank only");
     const method = req.method ?? "GET";
     if (target.kind === "rest" && refusedRest(method, target.rest)) throw new Refusal(403, `memory gate: ${method} ${target.rest || "on a bank"} is not available through the gate`);
@@ -478,8 +467,8 @@ export async function startGate({ port = 8333, workerSocket, hindsightUrl, hinds
     out.end(body ?? undefined);
   }
 
-  const serve = (headAllowed) => createServer((req, res) => {
-    handle(req, res, { headAllowed }).catch((err) => {
+  const server = createServer((req, res) => {
+    handle(req, res).catch((err) => {
       if (res.headersSent) return res.destroy();
       if (err instanceof Refusal) {
         const payload = err.rpcId !== null ? { jsonrpc: "2.0", id: err.rpcId, error: { code: -32001, message: err.message } } : { error: err.message };
@@ -488,32 +477,19 @@ export async function startGate({ port = 8333, workerSocket, hindsightUrl, hinds
       reply(res, 500, { error: "memory gate: internal error" });
     });
   });
-  const server = serve(true);
   await new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, "127.0.0.1", resolve);
   });
   const boundPort = server.address().port;
 
-  let worker = null;
-  if (workerSocket) {
-    try {
-      worker = await listenOnSocket({ create: () => serve(false), path: workerSocket });
-    } catch (err) {
-      await new Promise((resolve) => { server.close(() => resolve()); server.closeAllConnections(); });
-      throw err;
-    }
-  }
   return {
     port: boundPort,
     close: async () => {
-      await Promise.all([
-        new Promise((resolve) => {
-          server.close(() => resolve());
-          server.closeAllConnections();
-        }),
-        worker?.close(),
-      ]);
+      await new Promise((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      });
     },
   };
 }
