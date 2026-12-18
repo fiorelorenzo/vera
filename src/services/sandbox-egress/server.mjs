@@ -9,7 +9,7 @@
 //                          (`sandbox-egress.key`, compose.yml), never the broker's service key; a broker that does not answer means no key is added
 import { isAbsolute, join } from "node:path";
 import { createBrokerClient } from "../../secrets/broker-client.mjs";
-import { SANDBOX_SOCKETS_ENV } from "../../shared/agent-sockets.mjs";
+import { SANDBOX_SOCKETS_ENV } from "../../shared/sockets.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
 import { serveControl } from "./control.mjs";
 import { createSandboxEgress } from "./egress.mjs";

@@ -15,7 +15,7 @@
 // Everything that touches the machine goes through `io` (`exec`, `fetch`, `log`), so the sequence is tested with fakes and the
 // proof against a real Docker daemon uses the same code.
 import { browserGateKeyFile, defaultStateDir, readBrowserGateKey } from "../secrets/browser-gate-key.mjs";
-import { ensureSocketDirs } from "../shared/agent-sockets.mjs";
+import { ensureSocketDirs } from "../shared/sockets.mjs";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parse as parseYaml, parseDocument } from "yaml";

@@ -16,8 +16,8 @@
 /** @type {readonly RetiredField[]} */
 export const RETIRED_FIELDS = Object.freeze([
   // Coding left Vera (LOR-1280): the delegation settings, the agents' environment, the role bounds on assignments' approval and the
-  // two capabilities that only assignments used. `features.dispatch` stays: the dispatch service, which still answers the browser
-  // handoffs, is switched on by it until it is deleted.
+  // two capabilities that only assignments used, and (LOR-1294) the switch of the dispatch service, which is deleted.
+  { path: ["features", "dispatch"] },
   { path: ["dispatch"] },
   { path: ["containerHarness"] },
   { path: ["skillTrees", "workers"] },

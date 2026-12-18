@@ -6,8 +6,7 @@
 //   2  an update to the second release, started from the Settings service as the head makes the call, while
 //        - a request loop hits the head's door every 100 ms and must see no refused or failed request,
 //        - a chat answer that takes minutes is being streamed and must reach its end, whichever head it was started on,
-//        - a coding agent (a stub that works for minutes) is running and must finish,
-//      and afterwards every container runs the second release's images, the conversation that was there is there, and the agent service was replaced only after the agent ended
+//      and afterwards every container runs the second release's images and the conversation that was there is there
 //   3  an update to a third release that is broken on purpose (one service of it never stays up): `doctor` fails, the installation goes back to the second release by itself,
 //      the loop saw no error, and the data is as it was
 //   4  `install.sh rollback`: back to the first release, the loop sees no error
@@ -39,8 +38,6 @@ const DOUBLE_PORT = 4410;
 const VERSIONS = { first: "0.1.0", second: "0.1.1", broken: "0.1.2" };
 const ALL_STEPS = ["version", "update", "broken", "rollback"];
 const WATCHDOG_MIN = 100;
-/** How long the stub agent works: longer than the update takes to reach the agent service, so the update has to wait for it. */
-const AGENT_WORK_SECONDS = 1200;
 
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
   const header = readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").filter((l, i) => i > 0 && l.startsWith("//")).map((l) => l.replace(/^\/\/ ?/, ""));
@@ -120,40 +117,21 @@ async function cleanup() {
 
 // ---- images: three releases of the product, from this checkout --------------------------------------------------------------------------
 
-const base = { services: `vera-services:${name}-base`, worker: `vera-worker:${name}-base`, tools: `vera-services:${name}-tools` };
+const base = { services: `vera-services:${name}-base`, tools: `vera-services:${name}-tools` };
 const local = (kind, version) => `vera-${kind}-proof:${name}-${version}`;
-
-const STUB_DOCKERFILE = (from, agentScript) => `FROM ${from}
-USER root
-COPY --chmod=0644 fake-omp.fixture.mjs /opt/proof-stub-agent.mjs
-COPY --chmod=0644 stub-launcher.js /opt/proof-stub-launcher.js
-RUN cp /opt/proof-stub-launcher.js /usr/local/bin/omp && chmod 755 /usr/local/bin/omp && echo "stub agent in place of /usr/local/bin/omp"
-ENV FAKE_AGENT='${agentScript}'
-USER 1000:1000
-`;
 
 async function buildImages(headBase) {
   heading("1. images: the product from this checkout, and three releases of it");
-  state.built.push(base.services, base.worker, base.tools);
+  state.built.push(base.services, base.tools);
   await docker(["build", "-f", "deploy/install/Dockerfile", "--target", "services", "-t", base.services, "."], { cwd: REPO, must: true });
   out(`built ${base.services}`);
   await docker(["tag", base.services, base.tools]);
-  await docker(["build", "-f", "deploy/install/Dockerfile", "--target", "worker", "-t", `${base.worker}-raw`, "."], { cwd: REPO, must: true });
-  state.built.push(`${base.worker}-raw`);
-  // The coding agent is a stub that works for AGENT_WORK_SECONDS and says so every half minute: a run that is still going when the update gets to the agent service.
-  const script = JSON.stringify({ scripts: [[{ msg: "working" }, ...Array.from({ length: AGENT_WORK_SECONDS / 30 }, () => [{ sleep: 30000 }, { msg: "still working" }]).flat(), { msg: "done" }]] });
-  const ctx = stageDir("stub");
-  cpSync(join(REPO, "src/agents/omp-rpc/fake-omp.fixture.mjs"), join(ctx, "fake-omp.fixture.mjs"));
-  writeFileSync(join(ctx, "stub-launcher.js"), '#!/usr/bin/env node\nimport("/opt/proof-stub-agent.mjs");\n');
-  writeFileSync(join(ctx, "Dockerfile"), STUB_DOCKERFILE(`${base.worker}-raw`, script));
-  await docker(["build", "-t", base.worker, ctx], { must: true });
-  out(`built ${base.worker} (a stub agent that works for ${AGENT_WORK_SECONDS} s)`);
   // One tiny layer per release: a label, so each release has images of its own and a running container says which release it is from. The third's `routine-notify` (a service the sync does not ask for tools) never stays up.
   const broken = stageDir("broken");
   writeFileSync(join(broken, "routine-notify.mjs"), 'console.error("the routine-notify service of this release is broken on purpose (the update proof)");\nprocess.exit(1);\n');
   for (const [key, version] of Object.entries(VERSIONS)) {
     const label = `LABEL com.vera.proof.release="${version}"`;
-    for (const [kind, from] of [["services", base.services], ["worker", base.worker], ["head", headBase]]) {
+    for (const [kind, from] of [["services", base.services], ["head", headBase]]) {
       const ref = local(kind, version);
       state.built.push(ref);
       let dockerfile = `FROM ${from}\n${label}\n`;
@@ -195,7 +173,7 @@ const load = async (...refs) => {
 async function loadImages(headBase) {
   heading("3. the images the host does not pull from the internet, the registry and the model double");
   const refs = [base.tools];
-  for (const version of Object.values(VERSIONS)) for (const kind of ["services", "worker", "head"]) refs.push(local(kind, version));
+  for (const version of Object.values(VERSIONS)) for (const kind of ["services", "head"]) refs.push(local(kind, version));
   await load(...refs);
   // What compose.yml pins by tag alone, from this machine's store when it has them; the rest (the registry, the proxy by digest) the dind pulls.
   const compose = readFileSync(join(REPO, "deploy/compose/compose.yml"), "utf8");
@@ -249,10 +227,10 @@ async function startDouble() {
 /** Publishes a release from inside the dind, with the product's own script, and then removes every local name of its images, so that what runs is what the registry gave. */
 async function publish(version) {
   const r = await dx(["docker", "run", "--rm", "--network", "host", "-v", "/var/run/docker.sock:/var/run/docker.sock", "--user", `0:${state.dockerGid}`, base.tools, "node", "deploy/install/release.mjs", "publish", "--registry", REGISTRY, "--version", version,
-    "--head", local("head", version), "--services", local("services", version), "--worker", local("worker", version)], { echo: true });
+    "--head", local("head", version), "--services", local("services", version)], { echo: true });
   assert(r.code === 0, `publishing ${version} exited ${r.code}`);
-  for (const kind of ["services", "worker", "head"]) {
-    await dx(["docker", "rmi", local(kind, version), `${REGISTRY}/${{ services: "vera-services", worker: "vera-worker", head: "librechat" }[kind]}:${version}`]);
+  for (const kind of ["services", "head"]) {
+    await dx(["docker", "rmi", local(kind, version), `${REGISTRY}/${{ services: "vera-services", head: "librechat" }[kind]}:${version}`]);
   }
   out(`published release ${version}; no image of it is left in the dind: what runs will be pulled from the registry by digest`);
 }
@@ -396,11 +374,6 @@ function judgeLoop(loop, { gapAllowed }) {
 async function stepUpdate() {
   if (opts.legacy) await legacyLayout();
   await startLoop("a");
-  await detached("task", ["task-start"]);
-  const task = (await finished("task", 600_000)).result;
-  out(`the stub agent's assignment ${task.identifier} is running`);
-  const runs = await dx(["sh", "-c", `cat ${ROOT}/home/.local/state/agent-pickup/runs/*.json | head -c 1500; echo; docker ps --format '{{.Names}} {{.Image}}' | grep -v "vera-" `]);
-  out(`its record and the containers that are not the installation's:\n${runs.stdout}`);
   await detached("driver", ["settings", "update", "--to", VERSIONS.second]);
   // The slow chat answer starts once the services are being replaced: it is in flight when the door moves. Not on an installation with no door: there the head that
   // answers stops to give up its port, which ends an answer it is streaming, and that is the one gap of the first update (docs/install.md, "Updating, rolling back and the version"), not a failure to prove.
@@ -436,11 +409,6 @@ async function stepUpdate() {
     assert(stream.complete && stream.chars > 1000, `the slow answer did not reach its end: ${JSON.stringify(stream)}`);
     assert(stream.startedAt < switching && stream.endedAt > switching, "the slow answer was not in flight when the door moved: the proof did not test what it says");
   } else out(`no slow answer on an installation with no door; the door was put up at ${new Date(switching).toISOString()}`);
-  const agent = resultOf(await steps_("task-wait", ["--id", task.identifier], { echo: false }));
-  out(`the stub agent's assignment ended ${agent.state}`);
-  assert(agent.state === "finished" || agent.state === "done" || agent.state === "completed", `the agent's assignment ended ${agent.state}, not finished`);
-  const finalLog = (await dxMust(["cat", `${ROOT}/admin/.local/state/vera/${TENANT}/update/update.log`])).stdout;
-  assert(/coding agent run\(s\) are working/.test(finalLog), "the update did not wait for the running agent: the proof did not test what it says");
   const loop = await stopLoop("a");
   judgeLoop(loop, { gapAllowed: opts.legacy });
   await assertRuns(VERSIONS.second);
@@ -494,7 +462,7 @@ async function main() {
   await loadImages(headBase);
   await publish(VERSIONS.first);
   await installFirst(headBase);
-  const table = { version: ["version, a newer release shown by the CLI and by Settings", stepVersion], update: [`update to ${VERSIONS.second} from Settings: no failed request, a streamed answer and an agent survive`, stepUpdate],
+  const table = { version: ["version, a newer release shown by the CLI and by Settings", stepVersion], update: [`update to ${VERSIONS.second} from Settings: no failed request, a streamed answer survives`, stepUpdate],
     broken: [`update to ${VERSIONS.broken}, broken on purpose: it fails its check and the installation goes back by itself`, stepBroken], rollback: [`rollback to ${VERSIONS.first}`, stepRollback] };
   for (const s of steps) await check(table[s][0], table[s][1]);
 }
@@ -507,8 +475,6 @@ async function diagnostics() {
   heading("diagnostics");
   const ps = await dx(["docker", "ps", "-a", "--format", "{{.Names}}\t{{.Status}}"]);
   out(`containers in the dind:\n${ps.stdout}`);
-  const runs = await dx(["sh", "-c", `cd ${ROOT}/home/.local/state/agent-pickup/runs 2>/dev/null && for f in *.json; do echo "--- $f"; head -c 1500 "$f"; done; for f in *.events.jsonl; do echo "--- $f"; tail -n 25 "$f" | cut -c1-300; done`]);
-  out(`the coding agent's run records:\n${runs.stdout}`);
   for (const f of ["update.log", "status.json"]) out(`--- ${f}\n${(await dx(["cat", `${ROOT}/admin/.local/state/vera/${TENANT}/update/${f}`])).stdout.split("\n").slice(-60).join("\n")}`);
 }
 async function finish(error) {

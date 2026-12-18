@@ -1,18 +1,16 @@
 // How a pending gate reaches the owner's phone. The question goes out as a Web Push to
 // every subscribed device and a tap opens the installed app on the question, inside the head, where it is
-// answered by the signed-in session (`head-gate-route.mjs`, `head-ask-route.mjs`). Nothing here mints a link,
+// answered by the signed-in session (`head-ask-route.mjs`). Nothing here mints a link,
 // a token or an address of another origin: the push carries a path of the app (`push-path.mjs`), so there is
 // no credential in it to leak or to revoke, and nothing is answered outside the app.
 //
 // Where the tap lands:
-//   - a dispatched run's gate the head's task panel can answer: `/c/<conversation>?task=<run>`
-//     (`/c/new?task=<run>` when the run has no conversation);
 //   - a password request: `/c/new?browser=<profile>&ask=<gateId>`, the browser panel on the request;
 //   - a screen handoff: whatever `handoffPath` says (the browser panel with its screen control open);
-//   - any other gate (no run, one the run's record does not hold, or a choice or a question of a run with no conversation): `/c/new?ask=<gateId>`, the question card.
+//   - any other gate: `/c/new?ask=<gateId>`, the question card.
 import { plainPreview } from "../../render/chat-strings.mjs";
 import { appPath } from "../../shared/push-path.mjs";
-import { gateTag, runTag } from "../../shared/push-tags.mjs";
+import { gateTag } from "../../shared/push-tags.mjs";
 
 /** The question as a notification line: its first paragraph (the details below it are for the card),
  * as plain text, with every address removed. */
@@ -30,22 +28,20 @@ export const HANDOFF_LINK_GRACE_MS = 30_000;
 
 /**
  * @param {object} deps
- * @param {(gate: object) => Promise<{ kind: string, run: string|null, conversationId: string|null, headAnswerable?: boolean }>} deps.route - `gate-routing.mjs`
  * @param {(payload: object, opts?: { userId: string }) => Promise<{ sent: number, failed?: string[], reason?: string }>} deps.push - `pushToEveryDevice`; given `{ userId }` it reaches that person's devices only
  * @param {() => string} deps.from - the push title (the persona's name)
- * @param {(run: string, gate: object) => void} [deps.recordGate] - puts the gate on its dispatch run's record (`dispatch.mjs`'s `attachGate`)
  * @param {(gate: object) => { profile: string }|null} [deps.askOf] - the password request a gate stands for: the profile it is about
  * @param {() => boolean} [deps.browserPanel] - `features.browserPanel`: with no panel, a password request opens the question card instead (`?ask=` alone)
  * @param {(gate: object, reason: string) => Promise<void>} [deps.expire] - closes a gate that can never be answered (a password request this service no longer remembers, a screen handoff that is not open)
  * @param {(gate: object) => string|null} [deps.handoffPath] - the path a screen handoff's push opens (`handoff.mjs`)
  * @param {() => number} [deps.now]
  */
-export function createGateDelivery({ route, push, from, recordGate = () => {}, askOf = () => null, handoffPath = () => null, browserPanel = () => true, expire = async () => {}, now = Date.now }) {
+export function createGateDelivery({ push, from, askOf = () => null, handoffPath = () => null, browserPanel = () => true, expire = async () => {}, now = Date.now }) {
   // A push goes to the person the gate is for and to nobody else. Without one (an unstamped gate) the call
   // has no recipient argument and the transport picks the owner.
   const pushFor = (userId, payload) => (userId ? push(payload, { userId }) : push(payload));
 
-  /** The path the tap opens and the tag the notification lives under, for a gate that is not a run's to answer. */
+  /** The path the tap opens and the tag the notification lives under, for a gate that is not a screen handoff. */
   function standalone(gate) {
     if (gate.kind === "password") {
       const ask = askOf(gate);
@@ -61,30 +57,14 @@ export function createGateDelivery({ route, push, from, recordGate = () => {}, a
    * when it could not be delivered, so the caller records it as stuck.
    */
   return async function deliver(gate) {
-    const routed = await route(gate);
-    const userId = routed.userId ?? gate.userId ?? null;
+    const userId = gate.userId ?? null;
     // A gate the person is looking at already (a screen they took from the panel) is recorded as delivered and pushes nothing.
-    if (gate.silent === true) return { delivered: true, decisionId: HEAD_DELIVERY, kind: routed.kind, run: routed.run, silent: true, ...(userId ? { userId } : {}) };
-    // The run keeps the gate (its id, options and kind) from the moment the service sees it, even when the push
-    // below cannot be sent: the head's task panel reads it from the run. The panel can only answer a gate
-    // the run's record holds, so the run's path below needs this to have worked (a run that already holds another
-    // open gate, or one whose record is gone, gets the question card instead).
-    let held = false;
-    if (routed.kind === "dispatch") {
-      try {
-        held = recordGate(routed.run, gate)?.id === gate.id;
-      } catch {
-        held = false;
-      }
-    }
-    // The tap opens the chat on the run, whose panel (`?task=<run>`) answers it. The tag is the run's, so one
-    // run's questions replace each other on the lock screen.
-    const runTarget = held && routed.headAnswerable ? { path: appPath({ conversationId: routed.conversationId, task: routed.run }), tag: runTag(routed.run), conversationId: routed.conversationId } : null;
+    if (gate.silent === true) return { delivered: true, decisionId: HEAD_DELIVERY, silent: true, ...(userId ? { userId } : {}) };
     let target;
     if (gate.kind === "handoff") {
-      // A screen handoff opens the browser panel on the profile it hands over (`handoffPath`); with no profile to name, the run's panel.
+      // A screen handoff opens the browser panel on the profile it hands over (`handoffPath`).
       const path = handoffPath(gate);
-      target = path ? { path, tag: gateTag(gate.id) } : runTarget;
+      target = path ? { path, tag: gateTag(gate.id) } : null;
       if (!target) {
         // `handoff.mjs` creates the gate a moment before its record names it, so a young one is retried on the next poll. An older
         // one belongs to no open handoff (it ended, or it never named a profile) and nobody can ever take that screen.
@@ -93,15 +73,15 @@ export function createGateDelivery({ route, push, from, recordGate = () => {}, a
         target = { gone: true, why: "the screen it hands over is not open" };
       }
     } else {
-      target = runTarget ?? standalone(gate);
+      target = standalone(gate);
     }
     if (target.gone) {
       await expire(gate, target.why ?? "the request is gone");
-      return { delivered: true, decisionId: HEAD_DELIVERY, kind: routed.kind, run: routed.run, tag: gateTag(gate.id), expired: true, ...(userId ? { userId } : {}) };
+      return { delivered: true, decisionId: HEAD_DELIVERY, tag: gateTag(gate.id), expired: true, ...(userId ? { userId } : {}) };
     }
     let sent;
     try {
-      sent = await pushFor(userId, { from: from(), text: previewOf(gate.question), path: target.path, tag: target.tag, ...(target.conversationId ? { conversationId: target.conversationId } : {}) });
+      sent = await pushFor(userId, { from: from(), text: previewOf(gate.question), path: target.path, tag: target.tag });
     } catch (err) {
       throw new Error(`push failed (${err.message})`);
     }
@@ -109,6 +89,6 @@ export function createGateDelivery({ route, push, from, recordGate = () => {}, a
       const why = sent?.reason ?? (sent?.failed?.length ? `every device refused (${sent.failed.join("; ")})` : "no device was reached");
       throw new Error(`no device took the push (${why})`);
     }
-    return { delivered: true, decisionId: HEAD_DELIVERY, kind: routed.kind, run: routed.run, tag: target.tag, ...(userId ? { userId } : {}) };
+    return { delivered: true, decisionId: HEAD_DELIVERY, tag: target.tag, ...(userId ? { userId } : {}) };
   };
 }

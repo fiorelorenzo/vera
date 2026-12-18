@@ -45,7 +45,7 @@ test("a service outside the allowlist, an unknown class or an unknown step is re
     assert.match(res.output, /refused/);
   }
   assert.equal(r.calls.length, 0);
-  assert.ok(allowedServices().has("dispatch"));
+  assert.ok(allowedServices().has("escalation"));
   assert.ok(!allowedServices().has("settings"), "the service never restarts itself");
 });
 

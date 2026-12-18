@@ -1068,7 +1068,6 @@ const BrowserPanelSchema = z
 
 const FeaturesSchema = z
   .object({
-    dispatch: z.boolean(),
     escalation: z.boolean(),
     browser: z.boolean(),
     memory: z.boolean(),
@@ -1153,7 +1152,6 @@ const QuickPromptsSchema = z
 // feature-gated at all: its presence is entirely the tenant's own `servers:` list. A memory server is gated by
 // `features.memory` whatever its name: use `featureOf(server)`, which knows both.
 export const SERVER_FEATURE = {
-  dispatch: "dispatch",
   escalation: "escalation",
   browser: "browser",
   skills: "skills",

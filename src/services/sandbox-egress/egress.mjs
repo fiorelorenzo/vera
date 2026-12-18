@@ -4,7 +4,7 @@
 // `<root>/u-<id>` that holds THIS person's socket, and the image's entry pipes 127.0.0.1:3128 inside the container to it. So a run's only way out is a file it was given, and the file is its
 // own person's: another person's socket is in a directory no run of this one is ever given.
 //
-// What the proxy behind a socket is (the browser sidecar's, `deploy/browser-container/egress-proxy.mjs`, in public mode, with the agents' key injection on top, `src/agents/egress-proxy.mjs`):
+// What the proxy behind a socket is (the browser sidecar's, `deploy/browser-container/egress-proxy.mjs`, in public mode, with the key injection of `src/shared/egress-proxy.mjs` on top):
 //   - the name is resolved HERE, by the proxy, once for each connection (a run has no DNS of its own), every answer must be public, outside this host's own networks and outside the addresses of
 //     the installation's own name, and the proxy connects to the address it checked;
 //   - the installation's own services are refused by name before anything resolves (a single-label name, `localhost`, the internal and local suffixes, the installation's own domain and its

@@ -1,19 +1,18 @@
 #!/usr/bin/env node
 // The relay between the gates the gate broker keeps and Vera's own
-// web push. The gate store is this service's own (`src/services/escalation/gate-store.mjs`): a worker's
-// question or permission request, a screen handoff and a password request are all files in it.
+// web push. The gate store is this service's own (`src/services/escalation/gate-store.mjs`): a screen
+// handoff and a password request are files in it.
 //
 // Two directions:
 //
-//   Gate created (a worker or this service is blocked on a decision) -> a push on his phone.
-//     A background poller lists the pending gates, routes each to its dispatch run or to this service
-//     (`gate-routing.mjs`) and sends it as a Web Push to every subscribed device (`gate-delivery.mjs`,
+//   Gate created (this service is blocked on a decision) -> a push on his phone.
+//     A background poller lists the pending gates and sends each as a Web Push to every subscribed device (`gate-delivery.mjs`,
 //     `pushToEveryDevice`). The push carries a path of the head's own app (`push-path.mjs`), never an
 //     address or a link: a tap opens the installed app on the question. This box's own push channel is
 //     the only transport: nothing is written to Linear, and no reply is read from it.
 //
-//   The question card in the head (his answer) -> the gate is resolved, unblocking the worker.
-//     The head's tenant routes call `/head/gate` (a run's gate) and `/head/asks`, `/head/ask/*` (a password
+//   The question card in the head (his answer) -> the gate is resolved.
+//     The head's tenant routes call `/head/asks`, `/head/ask/*` (a password
 //     request, a gate no run's panel answers) with the key it shares with this service and the signed identity
 //     of the signed-in person. The answer is claimed once (`approval-decisions.mjs`) and resolved through the
 //     gate broker with the chosen option or the typed text, outside the model.
@@ -32,10 +31,8 @@ import { tenantId, tenantDir } from "../../tenant/tenant-dir.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
 import { createAuthorizer } from "../../secrets/identity-service.mjs";
 import { ownerUserIdOf } from "../../tenant/scope.mjs";
-// The push transport and the record of which runs Vera started live in the dispatch
-// package; escalation reaches them by path, the way `dispatch-mcp/worker-handoff.mjs` reaches here.
+// The push transport.
 import { pushToEveryDevice, pushToSubscribers, closeNotifications, drainClosures, subscriberIds } from "../notify/librechat-say.mjs";
-import { listRuns as listDispatchRuns, chatTargetOf, runUserOf, attachGate, readRunGate, settleGate, openQuestionsSignature } from "../dispatch/dispatch.mjs";
 import { createStuckGates } from "./stuck-gates.mjs";
 // The classifier and the gate itself live next door, so the `/browser-gate` route
 // below is only a transport for them.
@@ -58,9 +55,7 @@ import { createSecretStore } from "./secret-store.mjs";
 import { createSecretRoute } from "./secret-route.mjs";
 import { profileRecipient } from "./profile-recipient.mjs";
 import { createGateNotifier } from "./secret-notify.mjs";
-import { createGateRouting } from "./gate-routing.mjs";
 import { createGateDelivery } from "./gate-delivery.mjs";
-import { createHeadGateRoute, createHeadGateLink, createHeadGateForm, createHeadGateAnswer } from "./head-gate-route.mjs";
 import { createHeadAsks } from "./head-ask-route.mjs";
 import { createAsksFeed, dirSignature } from "./asks-feed.mjs";
 import { appPath } from "../../shared/push-path.mjs";
@@ -194,15 +189,10 @@ async function lookupGate({ gateId }) {
 // One answer per gate. The in-flight set is memory only: a claim that outlived a crash would leave the gate unanswerable.
 // Shared by every head answer (a run's panel and the question cards), so two taps cannot both resolve.
 const answerClaims = new Set();
-const gateRouting = createGateRouting({ dispatchRuns: listDispatchRuns, chatTargetOf, userOf: runUserOf });
 
 const deliverGate = createGateDelivery({
-  route: gateRouting,
   push: pushToEveryDevice,
   from: tenantPushTitle,
-  // `kind` is the gate's own, set by whoever created it (never read from the question's text: a
-  // worker writes its own). Returns the run's gate record.
-  recordGate: (run, gate) => attachGate(run, { id: gate.id, kind: gate.kind, question: gate.question, options: gate.options }),
   // A password request is announced under its gate: the profile it is about is the service's own fact (`secret-store.mjs`).
   askOf: (gate) => secretStore.byGate(gate.id),
   browserPanel: () => tenantFeature("browserPanel"),
@@ -211,18 +201,7 @@ const deliverGate = createGateDelivery({
   handoffPath: handoffPathFor,
 });
 
-// The head's own answer to a run's gate (`/head/gate`). Every head answer shares the claim set above.
-const headGate = createHeadGateRoute({
-  runGate: (identifier, caller) => readRunGate(identifier, { caller }),
-  lookupGate,
-  resolveGate: gateResolve,
-  settle: settleGate,
-  state,
-  claims: answerClaims,
-  save: saveState,
-  log,
-});
-// The questions the head answers in its own cards: a password request, and a gate no run's panel answers.
+// The questions the head answers in its own cards: a password request, and a gate of the store.
 const headAsks = createHeadAsks({
   tenant: currentTenant,
   secrets: secretStore,
@@ -232,9 +211,7 @@ const headAsks = createHeadAsks({
   getGate: async (gateId) => {
     return (await gateBroker.list({ gateId })).gates[0] ?? null;
   },
-  route: gateRouting,
   resolveGate: gateResolve,
-  settle: settleGate,
   state,
   claims: answerClaims,
   save: saveState,
@@ -245,30 +222,14 @@ const headAsks = createHeadAsks({
 const asksFeed = createAsksFeed({
   signature: async () => {
     const requests = secretStore.list().map((e) => `${e.gateId}:${e.status}`).join("\n");
-    // A run's plain question lives in its record, not in the gate store: it is the third part of the signature.
-    const asked = openQuestionsSignature();
-    if (typeof gateBroker.dir === "function") return `${requests}\n--\n${dirSignature(gateBroker.dir)()}\n--\n${asked}`;
+    if (typeof gateBroker.dir === "function") return `${requests}\n--\n${dirSignature(gateBroker.dir)()}`;
     const listed = await gateBroker.list({});
-    return `${requests}\n--\n${listed.gates.map((g) => `${g.id}:${g.status}`).join("\n")}\n--\n${asked}`;
+    return `${requests}\n--\n${listed.gates.map((g) => `${g.id}:${g.status}`).join("\n")}`;
   },
   watchDir: () => (typeof gateBroker.dir === "function" ? gateBroker.dir() : null),
   pollMs: 500,
 });
-// The profile a worker's handoff opens the panel on (the screen itself is `screenRoute`, below).
-const headGateLink = createHeadGateLink({ runGate: (identifier, caller) => readRunGate(identifier, { caller }), lookupGate, handoffOfGate: openHandoffOfGate });
-// The agent's plan and its own question, shown and answered in the run's task panel (`kind: "plan"` and `"ask"` of the gate store).
-const headGateForm = createHeadGateForm({ runGate: (identifier, caller) => readRunGate(identifier, { caller }), lookupGate });
-const headGateAnswer = createHeadGateAnswer({
-  runGate: (identifier, caller) => readRunGate(identifier, { caller }),
-  lookupGate,
-  resolveGate: gateResolve,
-  settle: settleGate,
-  state,
-  claims: answerClaims,
-  save: saveState,
-  log,
-});
-// Who is asking. The head signs the person into the request; the run is theirs or the gate is not there.
+// Who is asking. The head signs the person into the request.
 const authorizeHead = createAuthorizer({ // aud "escalation": the head's gate routes and its browser-question routes
   tenant: currentTenant,
   tenantId: tenantId(),
@@ -312,15 +273,13 @@ const screenRoute = createScreenRoute({
     const posted = (state.postedGates[record.gateId] ??= { runId: record.runId ?? null, postedAt: new Date().toISOString() });
     const outcome = await decideGate({ gateId: record.gateId, record: posted, claims: answerClaims, resolve: () => gateResolve(record.gateId, resolution), save: saveState });
     if (outcome === "resolved") {
-      if (record.runId) settleGate(record.runId, record.gateId, { by: "user" });
       closeGateNotifications([[record.gateId, posted]]).catch((e) => log("closing the answered gate's notification failed:", e.message));
     }
     return outcome;
   },
   log,
 });
-// The tools a voice, a browser mount, the panel and a connected machine's relay hand a screen over with (`handoff-mcp.mjs`): the same code the dispatch service
-// answers its own copy of them with, built here from this service's served tenant.
+// The tools a voice, a browser mount, the panel and a connected machine's relay hand a screen over with (`handoff-mcp.mjs`): built here from this service's served tenant.
 const handoffTools = createHandoffTools({
   tenant: () => currentTenant() ?? servedTenant(),
   browserProfiles: () => browserProfiles,
@@ -351,32 +310,6 @@ async function pollGates() {
     await pollGatesOnce();
   } finally {
     polling = false;
-  }
-}
-
-// A run's gate that is no longer pending anywhere (answered in
-// the head, closed by the worker, expired) stops being something the run waits on. A gate the
-// run recorded moments ago may simply not have been in this pass's listing yet, so only one older
-// than two polls is judged.
-function settleVanishedGates(seen) {
-  for (const run of listDispatchRuns()) {
-    const gate = readRunGate(run.identifier);
-    if (!gate || gate.resolvedAt) continue;
-    if (run.state !== "starting" && run.state !== "running") {
-      // The worker is gone: nobody is listening for this gate any more, so it must not stay
-      // answerable in the head either. Only a plain gate: a handoff or a password request
-      // closes through its own owner (`handoff.mjs`, `secret-route.mjs`).
-      settleGate(run.identifier, gate.id, { by: "expired" });
-      if (gate.kind === "gate" && seen.has(gate.id)) {
-        Promise.resolve(gateBroker.resolve({ gateId: gate.id, resolution: "expired: the worker is gone" })).catch((e) => {
-          if (e?.code !== "ALREADY_RESOLVED") log(`could not close the gate ${gate.id} of the finished run ${run.identifier}:`, e.message);
-        });
-      }
-      continue;
-    }
-    if (seen.has(gate.id)) continue;
-    const createdAt = Date.parse(gate.createdAt ?? "");
-    if (Number.isFinite(createdAt) && Date.now() - createdAt > 2 * POLL_INTERVAL_MS) settleGate(run.identifier, gate.id, { by: "gone" });
   }
 }
 
@@ -418,7 +351,7 @@ async function pollGatesOnce() {
     try {
       const outcome = await deliverGate(gate);
       // Read again after the await: a head answer that landed while this was delivering keeps its receipt.
-      state.postedGates[gate.id] = { ...state.postedGates[gate.id], runId: gate.runId, decisionId: outcome.decisionId, postedAt: new Date().toISOString(), ...(outcome.tag ? { tag: outcome.tag } : {}), ...(outcome.silent ? { silent: true } : {}), ...(outcome.userId ? { userId: outcome.userId } : {}) };
+      state.postedGates[gate.id] = { ...state.postedGates[gate.id], runId: gate.runId ?? null, decisionId: outcome.decisionId, postedAt: new Date().toISOString(), ...(outcome.tag ? { tag: outcome.tag } : {}), ...(outcome.silent ? { silent: true } : {}), ...(outcome.userId ? { userId: outcome.userId } : {}) };
       saveState();
       stuckGates.cleared(gate.id);
       log(`gate ${gate.id} -> push sent (${outcome.kind}${outcome.run ? ` ${outcome.run}` : ""})`);
@@ -428,7 +361,6 @@ async function pollGatesOnce() {
     }
   }
   stuckGates.prune(seen);
-  settleVanishedGates(seen);
   await closeHandledGates(seen);
 }
 
@@ -600,15 +532,10 @@ const server = createServer(async (req, res) => {
     return;
   }
 
-  // The head resolves a gate a dispatched worker is blocked on (or opens the screen a
-  // handoff points at), for the signed-in person who tapped in the task panel. Called by the head's
+  // The head hands a screen over and takes it back, for the signed-in person. Called by the head's
   // tenant route, never by the model: the same shared key as the chat routes above, checked before
-  // the body is read. The route answers with the status it decides (`head-gate-route.mjs`).
+  // the body is read.
   const headRoutes = {
-    "/head/gate": [headGate, ["settings.write", "browser.use"]],
-    "/head/gate/link": [headGateLink, ["settings.write", "browser.use"]],
-    "/head/gate/form": [headGateForm, "settings.write"],
-    "/head/gate/answer": [headGateAnswer, "settings.write"],
     "/head/handoff/request": [handoffMcp.headRoutes.request, "browser.use"],
     "/head/handoff/machine": [handoffMcp.headRoutes.machine, "browser.use"],
     "/head/screen/status": [screenRoute.status, "browser.use"],
@@ -626,16 +553,8 @@ const server = createServer(async (req, res) => {
     if (refusedKey) return reply(refusedKey.status, { ok: false, code: refusedKey.code, reason: refusedKey.reason });
     // The person, before the body is read: the same refusal as a gate that is not there for anyone who cannot be told who they are.
     let checked;
-    let can = { dispatch: true, browser: true };
     try {
-      if (Array.isArray(headCapability)) {
-        // A route that serves two kinds of card: the door lets in either capability, the route asks for the one its gate's kind needs.
-        const [dispatch, browser] = headCapability.map((cap) => authorizeHead(req.headers, cap));
-        checked = dispatch.ok ? dispatch : browser;
-        can = { dispatch: dispatch.ok, browser: browser.ok };
-      } else {
-        checked = authorizeHead(req.headers, headCapability);
-      }
+      checked = authorizeHead(req.headers, headCapability);
     } catch (e) {
       log(`head gate: identity could not be checked: ${e.message}`);
       return reply(503, { ok: false, code: "no-identity", reason: "this service cannot tell who is asking, so it answers nobody" });
@@ -648,7 +567,7 @@ const server = createServer(async (req, res) => {
       return reply(e.status ?? 400, { ok: false, code: "invalid", reason: e.message });
     }
     try {
-      const answer = await headRoute(payload, checked.caller, can);
+      const answer = await headRoute(payload, checked.caller);
       return reply(answer.status, answer.body);
     } catch (e) {
       log(`head gate failed: ${e.message}`);

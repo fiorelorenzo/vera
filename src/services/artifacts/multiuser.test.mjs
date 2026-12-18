@@ -11,7 +11,7 @@ import { IDENTITY_KEY_FILE_ENV } from "../../secrets/identity-key.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { createArtifactStore } from "./store.mjs";
 import { createArtifactsServer } from "./http.mjs";
-import { writeTenant } from "../dispatch/multi-user.fixture.mjs";
+import { writeTenant } from "../../shared/multi-user.fixture.mjs";
 import { createArtifactsWatch } from "../escalation/artifacts-watch.mjs";
 
 const BEARER = "b".repeat(40);

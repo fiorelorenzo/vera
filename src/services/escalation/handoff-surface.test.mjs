@@ -7,7 +7,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { KEY, USERS, writeBrowserSecret, writeTenant, identityHeader } from "../dispatch/multi-user.fixture.mjs";
+import { KEY, USERS, writeBrowserSecret, writeTenant, identityHeader } from "../../shared/multi-user.fixture.mjs";
 import { startFakeFront } from "./fake-front.fixture.mjs";
 import { BROWSER_GATE_KEY_HEADER } from "../../secrets/browser-gate-key.mjs";
 import { startListeningServer } from "../../shared/listening-server.fixture.mjs";

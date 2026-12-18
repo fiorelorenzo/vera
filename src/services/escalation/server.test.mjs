@@ -8,7 +8,7 @@ import { mkdtempSync, writeFileSync, mkdirSync, rmSync, readdirSync } from "node
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { writeTenant } from "../dispatch/multi-user.fixture.mjs";
+import { writeTenant } from "../../shared/multi-user.fixture.mjs";
 import { startListeningServer } from "../../shared/listening-server.fixture.mjs";
 
 // The handshake nonce from RFC 6455's own example, encoded here so no key-shaped literal is committed.

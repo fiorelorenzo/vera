@@ -199,8 +199,8 @@ servers:
     timeout: 15000
     identity: stripe-demo
 
-  # The person's browser profiles: `profiles` answers `list_browser_profiles` as the dispatch server does (the
-  # list a voice is told; a server named `dispatch` would need `features.dispatch`), and two profile servers stand in for the person's two Chrome profiles. They are not named
+  # The person's browser profiles: `profiles` answers `list_browser_profiles` as the escalation server does (the
+  # list a voice is told; a server named `dispatch` is a retired one), and two profile servers stand in for the person's two Chrome profiles. They are not named
   # `browser-<x>`: that name makes the render add the browser approval hook, whose module this tier's base image does not carry.
   - name: profiles
     transport:
@@ -438,7 +438,6 @@ voices:
 
 
 features:
-  dispatch: false
   escalation: false
   browser: false
   memory: false

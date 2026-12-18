@@ -1,18 +1,17 @@
-// A gate belongs to the person whose run (or whose request) raised it. Two accounts, Alice and Bob, on one
-// installation: a gate made for Alice's run is invisible to Bob through the broker's own filter and through
-// `/head/gate` (answered exactly like a gate that does not exist), answerable by Alice, and its push, its single-use
-// path and its close go to Alice's devices only. An unauthenticated request is a 401 and a member with no
-// `dispatch.use` a 403. A handoff Alice opened is Alice's: Bob is told the slot is busy and nothing of it, and cannot
-// close it.
+// A gate belongs to the person whose request raised it. Two accounts, Alice and Bob, on one installation: a gate made for
+// Alice is invisible to Bob through the broker's own filter and through `/head/ask/gate` (answered exactly like a gate that
+// does not exist), answerable by Alice, and its push and its close go to Alice's devices only. An unauthenticated request is
+// a 401 and a member with no capability a 403. A handoff Alice opened is Alice's: Bob is told the slot is busy and nothing of
+// it, and cannot close it.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { createServer as createHttpServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { KEY, USERS, writeBrowserSecret, writeTenant, identityHeader } from "../dispatch/multi-user.fixture.mjs";
+import { KEY, USERS, writeBrowserSecret, writeTenant, identityHeader } from "../../shared/multi-user.fixture.mjs";
 import { startFakeFront } from "./fake-front.fixture.mjs";
 import { createGateBroker } from "./gate-store.mjs";
 import { BROWSER_GATE_KEY_HEADER } from "../../secrets/browser-gate-key.mjs";
@@ -21,8 +20,6 @@ import { startListeningServer } from "../../shared/listening-server.fixture.mjs"
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const home = mkdtempSync(join(tmpdir(), "escalation-multi-"));
-const RUNS = join(home, ".local/state/agent-pickup/runs");
-mkdirSync(RUNS, { recursive: true });
 const tenantDir = join(home, "tenant");
 writeTenant(tenantDir);
 const gatesDir = join(home, "gates");
@@ -32,9 +29,6 @@ const GATE_KEY = "g".repeat(48);
 writeFileSync(keyFile, `${KEY}\n`);
 writeFileSync(gateKeyFile, `${GATE_KEY}\n`);
 Object.assign(process.env, { HOME: home, VERA_TENANT_DIR: tenantDir, ESCALATION_GATES_DIR: gatesDir, VERA_IDENTITY_KEY_FILE: keyFile });
-const dispatch = await import("../dispatch/dispatch.mjs");
-const { createHeadGateRoute, createHeadGateLink } = await import("./head-gate-route.mjs");
-const { createGateRouting } = await import("./gate-routing.mjs");
 const { createGateDelivery } = await import("./gate-delivery.mjs");
 const { closeGates } = await import("./gate-close.mjs");
 
@@ -42,8 +36,6 @@ const caller = (who, isOwner = false) => ({ userId: who.uid, email: who.email, i
 const alice = caller(USERS.alice);
 const bob = caller(USERS.bob);
 const broker = createGateBroker({ dir: () => gatesDir });
-const writeRun = (identifier, extra = {}) => writeFileSync(join(RUNS, `${identifier.toLowerCase()}.json`), JSON.stringify({ identifier, kind: "task", state: "running", startedAt: "2026-10-15T10:00:00.000Z", conversationId: "5e8e4a39-5a3b-4a39-9d37-2f6f0f4b9a10", ...extra }));
-const readRun = (identifier) => JSON.parse(readFileSync(join(RUNS, `${identifier.toLowerCase()}.json`), "utf8"));
 
 after(() => rmSync(home, { recursive: true, force: true }));
 
@@ -73,93 +65,31 @@ test("broker: a gate made with no user is written exactly as before, with no use
   await assert.rejects(() => broker.create({ question: "x", userId: "  " }), /userId/);
 });
 
-// --- /head/gate, in the route ------------------------------------------------------------------------------
-
-function headRoutes() {
-  const state = { postedGates: {} };
-  const deps = {
-    enabled: () => true,
-    runGate: (identifier, who) => dispatch.readRunGate(identifier, { caller: who }),
-    lookupGate: async ({ gateId }) => {
-      const gate = (await broker.list({ gateId })).gates[0];
-      return gate ? { status: gate.status, question: gate.question, options: gate.options } : null;
-    },
-    resolveGate: (gateId, resolution) => broker.resolve({ gateId, resolution }),
-    settle: (identifier, gateId, opts) => dispatch.settleGate(identifier, gateId, opts),
-    state,
-    claims: new Set(),
-    save: () => {},
-  };
-  return { route: createHeadGateRoute(deps), link: createHeadGateLink({ ...deps, base: () => null }) };
-}
-
-test("/head/gate: a gate made for Alice's run is a 404 for Bob (the answer of a gate that does not exist), and Alice can answer it", async () => {
-  writeRun("task-gated-a", { userId: USERS.alice.uid });
-  const { gateId } = await broker.create({ runId: "task-gated-a", question: "Ship it?", options: ["ship", "hold"], userId: USERS.alice.uid });
-  dispatch.attachGate("task-gated-a", { id: gateId, kind: "gate", question: "Ship it?", options: ["ship", "hold"] });
-  const { route, link } = headRoutes();
-  const ask = (over = {}) => ({ identifier: "task-gated-a", gateId, optionIndex: 0, idempotencyKey: "tap-0001-aaaa", ...over });
-
-  const refused = await route(ask(), bob);
-  const nothing = await route(ask({ identifier: "task-nothing-here" }), bob);
-  assert.deepEqual([refused.status, refused.body.code], [404, "no-gate"]);
-  assert.deepEqual([nothing.status, nothing.body.code], [404, "no-gate"]);
-  assert.equal(refused.body.reason.replace("task-gated-a", "X"), nothing.body.reason.replace("task-nothing-here", "X"), "the same words: nothing tells Bob the run exists");
-  assert.equal((await link({ identifier: "task-gated-a", gateId }, bob)).status, 404);
-  assert.equal((await broker.list({ gateId })).gates[0].status, "pending", "Bob's tap resolved nothing");
-
-  const done = await route(ask(), alice);
-  assert.deepEqual([done.status, done.body.ok, done.body.resolution], [200, true, "ship"]);
-  assert.equal((await broker.list({ gateId })).gates[0].resolution, "ship");
-});
-
-test("/head/gate: an unstamped run's gate is the owner's, and not Alice's or Bob's", async () => {
-  writeRun("task-gated-old");
-  const { gateId } = await broker.create({ runId: "task-gated-old", question: "Old?", options: ["yes", "no"] });
-  dispatch.attachGate("task-gated-old", { id: gateId, kind: "gate", question: "Old?", options: ["yes", "no"] });
-  const { route } = headRoutes();
-  const ask = { identifier: "task-gated-old", gateId, optionIndex: 1, idempotencyKey: "tap-0002-aaaa" };
-  assert.equal((await route(ask, alice)).status, 404);
-  assert.equal((await route(ask, bob)).status, 404);
-  assert.equal((await route(ask, caller(USERS.owner, true))).status, 200);
-});
-
 // --- delivery: whose devices ------------------------------------------------------------------------------
 
-function delivery({ runs, users }) {
+function delivery() {
   const pushes = [];
   const deliver = createGateDelivery({
-    route: createGateRouting({ dispatchRuns: () => runs, chatTargetOf: () => "5e8e4a39-5a3b-4a39-9d37-2f6f0f4b9a10", userOf: (id) => users[id] ?? null }),
     push: async (...args) => { pushes.push(args); return { sent: 1 }; },
     from: () => "Vera",
-    recordGate: (run, gate) => ({ id: gate.id }),
     askOf: () => ({ profile: "main" }),
     handoffPath: (gate) => `/c/5e8e4a39-5a3b-4a39-9d37-2f6f0f4b9a10?browser=outpost&control=1&gate=${gate.id}`,
   });
   return { deliver, pushes };
 }
-const gateOf = (extra = {}) => ({ id: "gate-1", runId: "task-a", kind: "gate", question: "Ship it?", options: ["ship", "hold"], ...extra });
+const gateOf = (extra = {}) => ({ id: "gate-1", runId: null, kind: "gate", question: "Ship it?", options: ["ship", "hold"], ...extra });
 
-test("delivery: a gate of Alice's run is pushed to Alice's devices only, by the run's panel path and by the handoff path", async () => {
-  const runs = [{ identifier: "task-a", waitingOn: null }];
-  const head = delivery({ runs, users: { "task-a": USERS.alice.uid } });
-  const outcome = await head.deliver(gateOf());
+test("delivery: a gate is pushed to the devices of the person it is for only, and the result says who", async () => {
+  const head = delivery();
+  const outcome = await head.deliver(gateOf({ userId: USERS.alice.uid }));
   assert.equal(head.pushes.length, 1);
   assert.deepEqual(head.pushes[0][1], { userId: USERS.alice.uid });
   assert.equal(outcome.userId, USERS.alice.uid, "the poller records the recipient to close the notification there");
-
-  // No run: the handoff's path goes to the devices of the person the gate is for, and nobody else's.
-  const page = delivery({ runs: [], users: {} });
-  await page.deliver(gateOf({ runId: null, kind: "handoff", userId: USERS.bob.uid }));
-  assert.equal(page.pushes.length, 1);
-  assert.match(page.pushes[0][0].path, /^\/c\/.*browser=outpost&control=1/);
-  assert.equal("url" in page.pushes[0][0], false);
-  assert.deepEqual(page.pushes[0][1], { userId: USERS.bob.uid }, "the push goes only to the person the gate is for");
 });
 
 test("delivery: a screen handoff is pushed as a head path (no link), to the person it is for only", async () => {
-  const hand = delivery({ runs: [], users: {} });
-  const outcome = await hand.deliver(gateOf({ runId: null, kind: "handoff", userId: USERS.bob.uid }));
+  const hand = delivery();
+  const outcome = await hand.deliver(gateOf({ kind: "handoff", userId: USERS.bob.uid }));
   assert.equal(hand.pushes.length, 1);
   assert.match(hand.pushes[0][0].path, /^\/c\/.*browser=outpost&control=1/);
   assert.equal(hand.pushes[0][0].url, undefined, "no link, no decision page");
@@ -168,19 +98,12 @@ test("delivery: a screen handoff is pushed as a head path (no link), to the pers
 });
 
 test("delivery: an unstamped gate is pushed with no recipient argument", async () => {
-  const solo = delivery({ runs: [{ identifier: "task-a", waitingOn: null }], users: {} });
+  const solo = delivery();
   await solo.deliver(gateOf());
   assert.equal(solo.pushes[0].length, 1);
-  const none = delivery({ runs: [], users: {} });
-  await none.deliver(gateOf({ runId: null, kind: "password" }));
+  const none = delivery();
+  await none.deliver(gateOf({ kind: "password" }));
   assert.equal(none.pushes[0].length, 1);
-});
-
-test("routing: the route carries the person only when there is one, and a run's person beats the gate's", async () => {
-  const route = createGateRouting({ dispatchRuns: () => [{ identifier: "task-a", waitingOn: null }], chatTargetOf: () => null, userOf: () => USERS.alice.uid });
-  assert.equal((await route(gateOf({ userId: USERS.bob.uid }))).userId, USERS.alice.uid);
-  const plain = await createGateRouting({ dispatchRuns: () => [], chatTargetOf: () => null })(gateOf({ runId: null }));
-  assert.equal("userId" in plain, false);
 });
 
 test("closing: each person's answered gates are closed on that person's devices", async () => {
@@ -258,50 +181,10 @@ const post = async (path, body, { who, aud = "escalation", key = GATE_KEY } = {}
   return { status: res.status, body: await res.json() };
 };
 
-test("HTTP /head/gate: no identity is a 401, a member with no dispatch.use a 403, another person's gate a 404, the owner of the run 200", async () => {
-  writeRun("task-http-a", { userId: USERS.alice.uid });
-  const gateIdHttp = (await broker.create({ runId: "task-http-a", question: "Ship it?", options: ["ship", "hold"], userId: USERS.alice.uid })).gateId;
-  dispatch.attachGate("task-http-a", { id: gateIdHttp, kind: "gate", question: "Ship it?", options: ["ship", "hold"] });
-  const tap = () => ({ identifier: "task-http-a", gateId: gateIdHttp, optionIndex: 1, idempotencyKey: "tap-http-0001" });
-  assert.equal((await post("/head/gate", tap())).status, 401, "the shared key alone is not a person");
-  assert.equal((await post("/head/gate", tap(), { who: USERS.alice, aud: "dispatch" })).status, 401, "an identity signed for another service");
-  assert.equal((await post("/head/gate", tap(), { who: USERS.alice, key: "w".repeat(48) })).status, 403, "the key is still checked first");
-  assert.equal((await post("/head/gate", tap(), { who: USERS.carol })).status, 403);
-  const refused = await post("/head/gate", tap(), { who: USERS.bob });
-  assert.deepEqual([refused.status, refused.body.code], [404, "no-gate"]);
-  assert.equal((await post("/head/gate/link", tap(), { who: USERS.bob })).status, 404);
-  assert.equal((await broker.list({ gateId: gateIdHttp })).gates[0].status, "pending");
-  const done = await post("/head/gate", tap(), { who: USERS.alice });
-  assert.deepEqual([done.status, done.body.ok, done.body.resolution], [200, true, "hold"]);
-  assert.equal(readRun("task-http-a").gate.resolvedBy, "user");
-});
-
-test("HTTP /head/gate: a screen handoff is answered with browser.use alone, a plain gate with dispatch.use alone, and a member with the wrong one is refused", async () => {
-  writeRun("task-hand-dan", { userId: USERS.dan.uid });
-  const handoff = (await broker.create({ runId: "task-hand-dan", kind: "handoff", question: "Take over", options: ["I'm done"], userId: USERS.dan.uid })).gateId;
-  dispatch.attachGate("task-hand-dan", { id: handoff, kind: "handoff", question: "Take over", options: ["I'm done"] });
-  const tap = (gateId, over = {}) => ({ identifier: "task-hand-dan", gateId, optionIndex: 0, idempotencyKey: "tap-hand-0001", ...over });
-  assert.equal((await post("/head/gate", tap(handoff), { who: USERS.carol })).status, 403, "no capability at all");
-  writeRun("task-hand-erin", { userId: USERS.erin.uid });
-  const erins = (await broker.create({ runId: "task-hand-erin", kind: "handoff", question: "Take over", options: ["I'm done"], userId: USERS.erin.uid })).gateId;
-  dispatch.attachGate("task-hand-erin", { id: erins, kind: "handoff", question: "Take over", options: ["I'm done"] });
-  assert.equal((await post("/head/gate", tap(erins, { identifier: "task-hand-erin" }), { who: USERS.erin })).status, 403, "dispatch.use alone is not the browser's question");
-  assert.equal((await broker.list({ gateId: erins })).gates[0].status, "pending");
-  assert.equal((await broker.list({ gateId: handoff })).gates[0].status, "pending");
-  const done = await post("/head/gate", tap(handoff), { who: USERS.dan });
-  assert.deepEqual([done.status, done.body.ok, done.body.resolution], [200, true, "I'm done"]);
-
-  const plain = (await broker.create({ runId: "task-hand-dan", question: "Ship it?", options: ["ship", "hold"], userId: USERS.dan.uid })).gateId;
-  dispatch.attachGate("task-hand-dan", { id: plain, kind: "gate", question: "Ship it?", options: ["ship", "hold"] });
-  const refused = await post("/head/gate", tap(plain, { idempotencyKey: "tap-hand-0002" }), { who: USERS.dan });
-  assert.deepEqual([refused.status, refused.body.code], [403, "forbidden"], "browser.use alone cannot answer a run's gate");
-  assert.equal((await broker.list({ gateId: plain })).gates[0].status, "pending");
-});
-
-test("HTTP /head/ask/secret: a password request is answered with browser.use, not dispatch.use", async () => {
+test("HTTP /head/ask/secret: a password request is answered with browser.use, not settings.write", async () => {
   const body = { gateId: "gate-00000000-0000-4000-8000-000000000001", value: "correct horse battery" };
   assert.equal((await post("/head/ask/secret", body, { who: USERS.carol })).status, 403, "no capability");
-  assert.equal((await post("/head/ask/secret", body, { who: USERS.erin })).status, 403, "dispatch.use alone");
+  assert.equal((await post("/head/ask/secret", body, { who: USERS.erin })).status, 403, "settings.write alone");
   const past = await post("/head/ask/secret", body, { who: USERS.dan });
   assert.deepEqual([past.status, past.body.code], [404, "no-ask"], "browser.use alone passes the door and finds no such request");
 });
@@ -410,47 +293,19 @@ test("HTTP /head/asks/stream: the key, then a person who can have questions", as
   dan.close();
 });
 
-test("HTTP /head/asks/stream: a question a worker raises with worker-ask --gate reaches the open stream in under a second, and the run it waits on says so", async () => {
+test("HTTP /head/asks/stream: a question another process puts in the gate store reaches the open stream in under a second", async () => {
   mkdirSync(gatesDir, { recursive: true, mode: 0o700 });
-  writeRun("task-stream-1", { userId: USERS.alice.uid });
   const stream = await openAsksStream({ who: USERS.alice });
   assert.equal(stream.status, 200);
-  // The service takes its baseline a moment after the stream opens.
-  await new Promise((r) => setTimeout(r, 150));
-  assert.equal(stream.events.length, 0, "nothing changed yet: nothing is sent");
-
-  const before = new Set(readdirSync(gatesDir));
-  const worker = spawn(process.execPath, [join(HERE, "..", "dispatch", "worker-ask.mjs"), "--run", "task-stream-1", "--gate", "--options", "wait,switch", "--poll-ms", "100", "--timeout-min", "1", "Which host?"], { env: { ...process.env, NODE_TEST_CONTEXT: "" }, stdio: ["ignore", "ignore", "pipe"] });
-  let stderr = "";
-  worker.stderr.on("data", (c) => (stderr += c));
   try {
-    // The moment the worker's own gate is a file in the store is the moment it has asked; the clock starts there. Only that gate counts: the
-    // service still writes into the shared store for what earlier tests left (an answer, a temp file on its way to one).
-    const ownGate = (name) => {
-      if (before.has(name) || !/^[^.]+\.json$/.test(name)) return false;
-      try {
-        return JSON.parse(readFileSync(join(gatesDir, name), "utf8")).runId === "task-stream-1";
-      } catch {
-        return false; // not readable yet: the next look decides
-      }
-    };
-    let created = null;
-    const waited = Date.now();
-    while (created === null && Date.now() - waited < 8000) {
-      if (readdirSync(gatesDir).some(ownGate)) created = Date.now();
-      else await new Promise((r) => setTimeout(r, 2));
-    }
-    assert.ok(created !== null, `worker-ask opened no gate: ${stderr}`);
+    // The service takes its baseline a moment after the stream opens.
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(stream.events.length, 0, "nothing changed yet: nothing is sent");
+    const created = Date.now();
+    await broker.create({ runId: null, question: "Which host?", options: ["wait", "switch"], userId: USERS.alice.uid });
     assert.equal(await stream.waitFor(1, 1000), true, "the stream said nothing within a second of the gate");
     assert.ok(Date.now() - created < 1000, `took ${Date.now() - created} ms`);
-    const run = readRun("task-stream-1");
-    // worker-ask records the question before it opens the gate, so a record without it here is a lost write: the message carries the record.
-    assert.equal(run.question?.text, "Which host?", `the run the head's panel reads already waits on it: ${JSON.stringify(run)}`);
   } finally {
-    // The worker ends with the test, so it writes nothing into later tests' runs.
-    const exited = worker.exitCode !== null || worker.signalCode !== null ? Promise.resolve() : new Promise((r) => worker.once("exit", r));
-    worker.kill("SIGTERM");
-    await exited;
     stream.close();
   }
 });

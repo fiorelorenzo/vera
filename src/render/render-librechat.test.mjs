@@ -543,7 +543,6 @@ test("every flag false drops dispatch/escalation/browser/memory from mcpServers,
   // renderLibrechat never consults `voices[].servers` to decide what to mount, so this alone
   // exercises the filter without needing a tenant that also drops the now-invalid mounts.
   tenant.features = {
-    dispatch: false,
     escalation: false,
     browser: false,
     memory: false,

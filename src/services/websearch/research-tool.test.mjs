@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { Readable } from "node:stream";
 import { ANTHROPIC, CLAUDE_PLAN, serviceTenant } from "../../tenant/tenant-service-models.fixture.mjs";
-import { PoolRouteError } from "../dispatch/pool-route.mjs";
+import { PoolRouteError } from "./pool-route.mjs";
 import { MAX_CONCURRENT_RUNS, createForwardedRoute, createWebResearch, personSubscription } from "./research-tool.mjs";
 
 // What the head signed into the call for this service: this service never reads it, it forwards it as it came.

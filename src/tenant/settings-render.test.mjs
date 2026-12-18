@@ -35,11 +35,11 @@ test("the feature needs its key credential, and the block is checked", () => {
 
 test("a validation failure carries its issues field by field", () => {
   try {
-    parseTenantText(FIXTURE.replace(/^  dispatch: true$/m, "  dispatch: sideways"));
+    parseTenantText(FIXTURE.replace(/^  escalation: true$/m, "  escalation: sideways"));
     assert.fail("should not load");
   } catch (err) {
     assert.ok(Array.isArray(err.issues));
-    assert.deepEqual(err.issues[0].path, ["features", "dispatch"]);
+    assert.deepEqual(err.issues[0].path, ["features", "escalation"]);
   }
 });
 

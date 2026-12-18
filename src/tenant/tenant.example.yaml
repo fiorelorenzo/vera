@@ -362,7 +362,6 @@ voices:
 
 features:
   # Starting a real, costed coding-agent worker.
-  dispatch: false
   # The structural approval gate in front of a mutating browser/tool call.
   escalation: false
   # An MCP server that drives a real browser profile.

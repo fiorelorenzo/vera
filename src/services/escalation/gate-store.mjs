@@ -123,7 +123,7 @@ function readJsonOrDamaged(path) {
  * @property {string} question - the text shown to whoever resolves the gate.
  * @property {string[]} [options] - the named choices a resolution is usually one of (a typed reply is allowed too).
  * @property {"gate"|"handoff"|"password"|"plan"|"ask"} [kind] - what kind of answer it asks for; `gate` by default. A `plan` is the agent's plan waiting for approval and an `ask` is the agent's own form
- *   waiting for the person's answers: both are answered in the run's task panel only, with a structured resolution (a JSON text, `src/tenant/gate-form.mjs` says which), never by a tapped option.
+ *   waiting for the person's answers: both were answered in a run's task panel only, with a structured resolution (a JSON text), never by a tapped option. Nothing makes them any more; the store still reads them.
  * @property {object|null} [form] - for a `plan` or an `ask` (or `{ lease }` on a `gate`, the key a lease's question is about): what the panel draws (`{ title, plan }` or `{ html }`), kept in the gate's file so it survives a restart of any service.
  * @property {string|null} [userId] - the user the gate is for: the stamp of the run it blocks, or of the
  *   person who asked for a handoff or a password. Null or absent is an unstamped gate (the owner's).

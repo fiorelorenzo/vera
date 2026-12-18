@@ -11,7 +11,7 @@ import { createTools } from "./tools.mjs";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
 import { IDENTITY_KEY_FILE_ENV } from "../../secrets/identity-key.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
-import { writeTenant } from "../dispatch/multi-user.fixture.mjs";
+import { writeTenant } from "../../shared/multi-user.fixture.mjs";
 
 const TOKEN = "test-token";
 

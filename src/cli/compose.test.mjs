@@ -264,11 +264,8 @@ test("the coding agents' services are not in the file: no dispatch, reaper, agen
   assert.equal(compose.networks["agent-runs"], undefined);
   assert.equal(compose.volumes["docker-guard-agents-socket"], undefined);
   assert.ok(!/vera-agent-runs|vera-agents\b|VERA_AGENT_NETWORK|VERA_AGENT_EGRESS_NETWORK|VERA_AGENT_IMAGE|VERA_AGENT_PATHS|docker-guard-agents|agents-probe/.test(JSON.stringify(compose)), "nothing names them either");
-  // Nothing listens in the agents' directory of sockets any more; the Settings service still finds it made (read-only) until the code that makes it goes.
-  const sockets = "${VERA_AGENT_SOCKETS:-/nonexistent}";
-  assert.equal(compose.services["memory-gate"].environment.VERA_AGENT_SOCKETS, undefined);
-  assert.deepEqual(Object.entries(compose.services).filter(([, svc]) => JSON.stringify(svc.volumes ?? []).includes("VERA_AGENT_SOCKETS")).map(([n]) => n), ["settings"]);
-  assert.ok(compose.services.settings.volumes.includes(`${sockets}:${sockets}:ro`));
+  // Nothing makes or mounts an agents' directory of sockets any more.
+  assert.ok(!JSON.stringify(compose).includes("VERA_AGENT_SOCKETS"));
   assert.ok(!/DISPATCH_WORKER_ADDR|MEMORY_GATE_WORKER_ADDR|172\.30\.[56]\.1\b/.test(JSON.stringify(compose.services)), "no listener on a bridge gateway");
 });
 
@@ -476,7 +473,7 @@ test("the settings guard is told the one image and the one root an updater conta
 
 test("the settings service sees the two socket directories its apply makes sure of, read-only, so it can never listen in them", () => {
   const volumes = loadCompose().services.settings.volumes.map(String);
-  for (const env of ["VERA_AGENT_SOCKETS", "VERA_MEMORY_SOCKETS"]) {
+  for (const env of ["VERA_MEMORY_SOCKETS", "VERA_SANDBOX_SOCKETS"]) {
     const mount = volumes.find((v) => v.startsWith(`\${${env}:`));
     assert.ok(mount, `settings mounts ${env}`);
     assert.ok(mount.endsWith(":ro"), `settings mounts ${env} read-only`);

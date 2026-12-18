@@ -83,12 +83,10 @@ x-sandbox-egress-key-mount: &sandbox-egress-key-mount ${VERA_STATE:-/nonexistent
 # The workspace service's own key to the broker: it mints the token of one sandbox run and ends it, and does nothing else. Mounted into that service and the broker, and into no one else.
 x-sandbox-jobs-key-mount: &sandbox-jobs-key-mount ${VERA_STATE:-/nonexistent}/sandbox-jobs.key:/run/vera/sandbox-jobs.key:ro
 x-settings-records-mount: &settings-records-mount ${VERA_STATE:-/nonexistent}/settings:/run/vera/settings:ro
-# The two directories of Unix sockets (`src/shared/agent-sockets.mjs`, `<root>/run/sockets/{agents,memory}` in compose.env), made by the installer and `veractl up` and mounted at their own paths,
-# since the daemon resolves a bind's source on the host and a guard names the same path. `agents`: nothing listens there any more (the agent services and the memory gate's run-token
-# listener are gone); the Settings service still finds it made. `memory`: Hindsight's model relay, which `hindsight-relay` puts on a port of Hindsight's bridge.
-x-agent-sockets-mount: &agent-sockets-mount ${VERA_AGENT_SOCKETS:-/nonexistent}:${VERA_AGENT_SOCKETS:-/nonexistent}
+# The directories of Unix sockets (`src/shared/sockets.mjs`, `<root>/run/sockets/{memory,sandbox}` in compose.env), made by the installer and `veractl up` and mounted at their own paths,
+# since the daemon resolves a bind's source on the host and a guard names the same path. `memory`: Hindsight's model relay, which `hindsight-relay` puts on a port of Hindsight's bridge.
 x-memory-sockets-mount: &memory-sockets-mount ${VERA_MEMORY_SOCKETS:-/nonexistent}:${VERA_MEMORY_SOCKETS:-/nonexistent}
-# The third directory (`sandbox`): the sandbox egress service's control socket and one directory per person with that person's egress socket in it. The egress service listens in it; the workspace
+# The second directory (`sandbox`): the sandbox egress service's control socket and one directory per person with that person's egress socket in it. The egress service listens in it; the workspace
 # service asks it for a person's socket and so mounts it read-only (a connect needs no write on the directory); the sandbox guard names the same path as the one bind a run may have, one person's directory
 # of it, read-only.
 x-sandbox-sockets-mount: &sandbox-sockets-mount ${VERA_SANDBOX_SOCKETS:-/nonexistent}:${VERA_SANDBOX_SOCKETS:-/nonexistent}
@@ -1200,10 +1198,9 @@ services:
       # Read-only, the services' home, so "Back up now" copies their state (the agents' pickup state, the skills' working copy) itself, and never through a container that mounts a host path.
       - ${VERA_SVC_HOME:-/nonexistent}:${VERA_SVC_HOME:-/nonexistent}:ro
       - docker-guard-settings-socket:/run/docker-guard:ro
-      # The three socket directories, at their own paths and read-only: the apply this service runs is `veractl up`, which makes sure they exist
+      # The socket directories, at their own paths and read-only: the apply this service runs is `veractl up`, which makes sure they exist
       # before compose bind-mounts them (a recursive mkdir of a directory that exists writes nothing), and without them here every apply of the render class
       # failed at that step. Read-only, so this service can never listen in the agents' channel.
-      - ${VERA_AGENT_SOCKETS:-/nonexistent}:${VERA_AGENT_SOCKETS:-/nonexistent}:ro
       - ${VERA_MEMORY_SOCKETS:-/nonexistent}:${VERA_MEMORY_SOCKETS:-/nonexistent}:ro
       - ${VERA_SANDBOX_SOCKETS:-/nonexistent}:${VERA_SANDBOX_SOCKETS:-/nonexistent}:ro
 
@@ -1254,7 +1251,7 @@ services:
       DOCKER_GUARD_IMAGES: ${VERA_SERVICES_IMAGE:-vera-services:latest},mongo:8.0.20,getmeili/meilisearch:v1.35.1,ghcr.io/taylorwilsdon/google_workspace_mcp:1.28.0@sha256:56f120ec6d04bcf70176ebd2515572cffd00f3359955d2b0a5ef7437fc0c8856,eceasy/cli-proxy-api:v8.0.40@sha256:0a0ed62b20fa48ad9a5321cef1fbe98a6c02237827b04ee30ecceb8fb39b36e0,ghcr.io/vectorize-io/hindsight:1.2.1@sha256:d2bc230a714e933affd63753e181a0579328fdcbbc021800a76e0bc7b6e76b31,ghcr.io/rmyndharis/openwa:0.34.0@sha256:8b236650c35cbd5bbfc373914c07a13f63388e18cf6b7fd4a76ede36a48c1fa3,${VERA_TELEGRAM_IMAGE:-telegram-mcp:3.3.1-43e4eb3},${VERA_PROXY_IMAGE:-caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d},${VERA_TUNNEL_IMAGE:-cloudflare/cloudflared:2025.9.1@sha256:4604b477520dc8322af5427da68b44f0bf814938e9d2e4814f2249ee4b03ffdf}
       DOCKER_GUARD_HEAD_IMAGE: ${LIBRECHAT_IMAGE:-vera-librechat:tenant}
       # The host directories a container of the project mounts: the same variables the services above mount them from.
-      DOCKER_GUARD_BIND_ROOTS: ${VERA_HOME:-/nonexistent}:${VERA_SVC_HOME:-/nonexistent}:${VERA_STATE:-/nonexistent}:${VERA_DATA:-/nonexistent}:${VERA_REPO:-/nonexistent}:${VERA_CONFIG_HOME:-/nonexistent}:${VERA_TENANT_DIR:-/nonexistent}:${VERA_CLIENTS_DIR:-/nonexistent}:${VERA_PUSH_STATE:-/nonexistent}:${VERA_SKILLS:-/nonexistent}:${VERA_SKILLS_PRODUCT:-/nonexistent}:${VERA_ARTIFACTS:-/nonexistent}:${VERA_AGENT_SOCKETS:-/nonexistent}:${VERA_MEMORY_SOCKETS:-/nonexistent}:${VERA_SANDBOX_SOCKETS:-/nonexistent}
+      DOCKER_GUARD_BIND_ROOTS: ${VERA_HOME:-/nonexistent}:${VERA_SVC_HOME:-/nonexistent}:${VERA_STATE:-/nonexistent}:${VERA_DATA:-/nonexistent}:${VERA_REPO:-/nonexistent}:${VERA_CONFIG_HOME:-/nonexistent}:${VERA_TENANT_DIR:-/nonexistent}:${VERA_CLIENTS_DIR:-/nonexistent}:${VERA_PUSH_STATE:-/nonexistent}:${VERA_SKILLS:-/nonexistent}:${VERA_SKILLS_PRODUCT:-/nonexistent}:${VERA_ARTIFACTS:-/nonexistent}:${VERA_MEMORY_SOCKETS:-/nonexistent}:${VERA_SANDBOX_SOCKETS:-/nonexistent}
       # What the settings guard allows "Back up now" to start: throwaway containers of the services image (a volume read, read-only; one command on the owner's backup directory,
       # read-write, the only host bind), the owner's directory as Settings records it (mounted below, read-only), the directory used before the owner names one, and the directories
       # that hold the install's keys, where a copy is never written.
