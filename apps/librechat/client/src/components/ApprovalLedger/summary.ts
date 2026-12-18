@@ -1,10 +1,58 @@
 import type { TranslationKeys } from '~/hooks';
-import type { LedgerRow } from './types';
+import type { LedgerFacts, LedgerRow } from './types';
+import { formatFileSize } from '~/utils/files';
 
 export type LedgerSummary = {
   main: TranslationKeys;
   note?: { key: TranslationKeys; values?: Record<string, string> };
 };
+
+export type FactLine = { key: TranslationKeys; values: Record<string, string | number> };
+
+/** The tool's name as a title: `send_gmail_message` and `createJiraIssue` read `Send gmail message` and `Create jira issue`. */
+export function toolTitle(tool: string): string {
+  const words = tool
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[_\-.]+/g, ' ')
+    .trim()
+    .toLowerCase();
+  return words === '' ? tool : words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** What the call did, one line per fact the ledger kept (`approvalSummary.ts` in the api package): never a message or document text. */
+export function factLines(facts: LedgerFacts | null | undefined): FactLine[] {
+  const lines: FactLine[] = [];
+  if (facts == null) {
+    return lines;
+  }
+  const { recipients, amount, host, file } = facts;
+  if (recipients != null && recipients.count > 0) {
+    const domains = recipients.domains.join(', ');
+    const one = recipients.count === 1;
+    const kind = domains === '' ? 'recipients' : 'recipients_at';
+    lines.push({
+      key: `com_ledger_fact_${kind}_${one ? 'one' : 'other'}` as TranslationKeys,
+      values: { count: recipients.count, domains },
+    });
+  }
+  if (amount) {
+    lines.push({ key: 'com_ledger_fact_amount', values: { amount } });
+  }
+  if (host) {
+    lines.push({ key: 'com_ledger_fact_page', values: { host } });
+  }
+  if (file) {
+    lines.push(
+      file.sizeBytes == null
+        ? { key: 'com_ledger_fact_file', values: { name: file.name } }
+        : {
+            key: 'com_ledger_fact_file_sized',
+            values: { name: file.name, size: formatFileSize(file.sizeBytes) },
+          },
+    );
+  }
+  return lines;
+}
 
 /**
  * The summary cell, from the tool and the fields the ledger holds. The arguments are not stored,

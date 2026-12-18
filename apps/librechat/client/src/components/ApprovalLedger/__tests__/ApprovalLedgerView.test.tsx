@@ -193,6 +193,24 @@ describe('ApprovalLedgerView', () => {
     expect(screen.getByTestId('ledger-filter-edited').textContent).toBe('Modificata1');
   });
 
+  it('shows the tool title and the stored summary, and still renders a row without one', () => {
+    const withSummary = row({
+      summary: { recipients: { count: 3, domains: ['acme.com', 'gmail.com'] }, amount: '120 EUR' },
+    });
+    mockUseApprovalLedger.mockReturnValue(
+      query({ data: { pages: [page({ rows: [withSummary, ROWS[1]] })] } }),
+    );
+    renderView();
+
+    const [first, second] = screen.getAllByTestId('ledger-row');
+    expect(first.textContent).toContain('Send gmail message');
+    expect(within(first).getByTestId('ledger-facts').textContent).toBe(
+      '3 recipients at acme.com, gmail.com · Amount 120 EUR',
+    );
+    expect(within(second).queryByTestId('ledger-facts')).toBeNull();
+    expect(second.textContent).toContain('Refund charge');
+  });
+
   it('names who decided, in which voice, and quotes a reject reason', () => {
     renderView();
 

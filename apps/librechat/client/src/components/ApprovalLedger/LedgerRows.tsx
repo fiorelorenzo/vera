@@ -6,7 +6,7 @@ import type { StatusTone } from '@librechat/client';
 import { LOOK } from '~/components/Status/vocabulary';
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
-import { summarize } from './summary';
+import { factLines, summarize, toolTitle } from './summary';
 import type { LedgerRow, LedgerState } from './types';
 import { formatWhen } from '~/utils';
 import { useRecoilValue } from 'recoil';
@@ -49,7 +49,9 @@ export function DecisionChip({ state }: { state: LedgerState }) {
 function ToolName({ row }: { row: LedgerRow }) {
   return (
     <>
-      <code className="text-text-primary block font-mono text-xs break-all">{row.tool}</code>
+      <span className="text-text-primary block text-sm font-semibold break-words">
+        {toolTitle(row.tool)}
+      </span>
       {row.server ? (
         <span className="text-text-secondary block text-xs break-all">{row.server}</span>
       ) : null}
@@ -60,9 +62,23 @@ function ToolName({ row }: { row: LedgerRow }) {
 function Summary({ row }: { row: LedgerRow }) {
   const localize = useLocalize();
   const { main, note } = summarize(row);
+  const facts = factLines(row.summary);
   return (
     <>
-      <span className="text-text-primary block text-sm font-semibold">{localize(main)}</span>
+      {facts.length > 0 ? (
+        <span data-testid="ledger-facts" className="text-text-primary block text-sm break-words">
+          {facts.map((line) => localize(line.key, line.values)).join(' · ')}
+        </span>
+      ) : null}
+      <span
+        className={
+          facts.length > 0
+            ? 'text-text-secondary block text-xs'
+            : 'text-text-primary block text-sm font-semibold'
+        }
+      >
+        {localize(main)}
+      </span>
       {note ? (
         <span className="text-text-secondary mt-0.5 line-clamp-2 block text-xs break-words">
           {localize(note.key, note.values)}

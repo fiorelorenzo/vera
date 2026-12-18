@@ -9,6 +9,13 @@ export const LEDGER_STATES: readonly LedgerState[] = [
   'pending',
 ];
 
+export type LedgerFacts = {
+  recipients?: { count: number; domains: string[] };
+  amount?: string;
+  host?: string;
+  file?: { name: string; sizeBytes?: number };
+};
+
 export type LedgerRow = {
   id: string;
   decidedAt: string;
@@ -25,6 +32,8 @@ export type LedgerRow = {
   withheld: 'replay' | 'refused' | null;
   /** The reason typed with a reject. */
   reason: string | null;
+  /** What the call did, from its facts; null on rows recorded before summaries and on calls with no fact. Never a message or document text. */
+  summary?: LedgerFacts | null;
   who: { name: string | null; own: boolean };
   voice: string | null;
   /** Only on the viewer's own rows; `exists` is false once the conversation was deleted. */
