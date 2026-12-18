@@ -63,7 +63,7 @@ test("an unlisted tool on an opted-in server asks; declared reads, other servers
   // A tool already named in approval.ask keeps asking, and a declared read cannot talk it open.
   assert.equal(decide(policy, "send_gmail_message_mcp_gws-personal"), "ask");
   // Every other server behaves as under bypass, including a tool no list names.
-  assert.equal(decide(policy, "anything_new_mcp_dispatch"), "allow");
+  assert.equal(decide(policy, "anything_new_mcp_linear-homebase"), "allow");
   assert.equal(decide(policy, "anything_new_mcp_meetings"), "allow");
   // The existing deny list still wins.
   for (const denied of tenant.servers.flatMap((s) => s.approval.deny.map((p) => `${p}_mcp_${s.name}`))) {

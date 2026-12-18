@@ -1,3 +1,4 @@
+import { liveServers } from "../tenant/assignment-tools.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
@@ -273,7 +274,7 @@ test("writeTools render the confirmation block for a one-server tenant", () => {
 
 test("every server gets a one-line doc comment pointing at docs/servers/<name>.md, and a memory server at docs/servers/hindsight.md whatever its name", () => {
   const text = renderLibrechat(fixtureTenant());
-  for (const server of fixtureTenant().servers) {
+  for (const server of liveServers(fixtureTenant())) {
     assert.match(text, new RegExp(`# see docs/servers/${server.memory ? "hindsight" : server.name}\\.md`), `server "${server.name}"`);
   }
 });
@@ -562,11 +563,12 @@ test("every flag false drops dispatch/escalation/browser/memory from mcpServers,
   assert.ok(!rendered.mcpSettings.allowedAddresses.includes("127.0.0.1:8888"), "hindsight's loopback address must not survive");
 });
 
-test("every flag true (the homebase fixture) keeps every feature-gated server", () => {
+test("every flag true (the homebase fixture) keeps every feature-gated server, but the dispatch one: its service is retired", () => {
   const rendered = parseYaml(renderLibrechat(fixtureTenant()));
-  for (const name of ["dispatch", "browser", "memory"]) {
+  for (const name of ["browser", "memory"]) {
     assert.ok(name in rendered.mcpServers, `mcpServers should carry "${name}"`);
   }
+  assert.ok(!("dispatch" in rendered.mcpServers));
 });
 
 // --- retention -----------------------------------------------------------------

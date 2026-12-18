@@ -15,44 +15,25 @@ function scratch() {
   const dir = mkdtempSync(join(tmpdir(), "doctor-access-"));
   writeFileSync(join(dir, "identity.key"), `${KEY}\n`, { mode: 0o600 });
   mkdirSync(join(dir, "clients", "t"), { recursive: true });
-  writeFileSync(join(dir, "clients", "t", "dispatch.token"), "bearer\n");
   return { dir, keyFile: join(dir, "identity.key"), clientsDir: join(dir, "clients") };
 }
 const tenant = (extra = {}) => ({ id: "t", access: { owner: "owner@example.com" }, features: { dispatch: true }, credentials: {}, deploy: {}, ...extra });
 
-/** A dispatch server that behaves: 401 with no identity, 200 for a value the key signed. */
-const fakeDispatch = (log = []) => async (url, init) => {
-  log.push({ url, headers: init.headers });
-  const header = init.headers[IDENTITY_HEADER];
-  const ok = header !== undefined && verifyIdentity(header, KEY, { aud: "dispatch" }).ok;
-  return { status: ok ? 200 : 401 };
-};
-
-test("several users: passes when the key is private and the server refuses a call that names no one and accepts the owner's signed one", async () => {
+test("the access row passes when the identity key is private, and says nothing of a dispatch server any more", () => {
   const s = scratch();
   try {
-    const log = [];
-    const result = await checkAccess(tenant(), { clientsDir: s.clientsDir, keyFile: s.keyFile, fetchFn: fakeDispatch(log), port: 8319 });
-    assert.equal(result.status, "pass", result.reason);
-    assert.equal(log.length, 2);
-    assert.equal(log[0].url, "http://127.0.0.1:8319/head");
-    assert.equal(log[0].headers[IDENTITY_HEADER], undefined);
+    assert.deepEqual(checkAccess(tenant(), { keyFile: s.keyFile }), { name: "access", status: "pass" });
   } finally {
     rmSync(s.dir, { recursive: true, force: true });
   }
 });
 
-test("several users: a server that answers a call naming no one, a missing key and a key others can read each fail", async () => {
+test("a missing key and a key others can read each fail", () => {
   const s = scratch();
   try {
-    const open = async () => ({ status: 200 });
-    assert.match((await checkAccess(tenant(), { clientsDir: s.clientsDir, keyFile: s.keyFile, fetchFn: open })).reason, /names no user/);
-    assert.match((await checkAccess(tenant(), { clientsDir: s.clientsDir, keyFile: join(s.dir, "missing.key"), fetchFn: open })).reason, /no identity key/);
+    assert.match(checkAccess(tenant(), { keyFile: join(s.dir, "missing.key") }).reason, /no identity key/);
     chmodSync(s.keyFile, 0o644);
-    assert.match((await checkAccess(tenant(), { clientsDir: s.clientsDir, keyFile: s.keyFile, fetchFn: open })).reason, /readable by other users/);
-    chmodSync(s.keyFile, 0o600);
-    const deaf = async () => ({ status: 401 });
-    assert.match((await checkAccess(tenant(), { clientsDir: s.clientsDir, keyFile: s.keyFile, fetchFn: deaf })).reason, /does not hold the key/);
+    assert.match(checkAccess(tenant(), { keyFile: s.keyFile }).reason, /readable by other users/);
   } finally {
     rmSync(s.dir, { recursive: true, force: true });
   }

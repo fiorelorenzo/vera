@@ -65,6 +65,7 @@ import { currentRecord } from "../../install/update/state.mjs";
 import { defaultStateDir } from "../../secrets/browser-gate-key.mjs";
 import { installEnvFile } from "../../tenant/install.mjs";
 import { checkInstallReach } from "../../tenant/install-reach.mjs";
+import { liveServers } from "../../tenant/assignment-tools.mjs";
 
 /**
  * The compose file a command asks about: the one passed with `--compose`, else the product's own `deploy/compose/compose.yml` (under
@@ -204,7 +205,7 @@ export async function checkServer({ server, tenant, clientsDir, compose, checkEn
     return { name: server.name, status: "fail", reason: `credential file unreadable (${err.code ?? err.message})` };
   }
 
-  // With several users the servers that keep a person's records (dispatch, watch, pages, workspace, artifacts) refuse a call that names
+  // With several users the servers that keep a person's records (watch, pages, workspace, artifacts) refuse a call that names
   // none: the probe is made as the owner, the operator of this host, with the identity the key it holds signs.
   const audience = identityServers(tenant)[server.name];
   // The workspace keeps each voice to its own folder and refuses a call that names none: the probe goes through the first voice that mounts it.
@@ -241,7 +242,7 @@ export async function checkServer({ server, tenant, clientsDir, compose, checkEn
  * @param {{ tenant: object, clientsDir: string, compose: string, checkEnvVarFn?: Function, probeTimeoutMs?: number }} args
  */
 export function checkServers({ tenant, clientsDir, compose, checkEnvVarFn = makeEnvVarCheck({ compose, tenantId: tenant.id }), probeTimeoutMs }) {
-  return Promise.all(tenant.servers.map((server) => checkServer({ server, tenant, clientsDir, compose, checkEnvVarFn, probeTimeoutMs })));
+  return Promise.all(liveServers(tenant).map((server) => checkServer({ server, tenant, clientsDir, compose, checkEnvVarFn, probeTimeoutMs })));
 }
 
 export async function checkTunnel(domain, timeoutMs = TUNNEL_TIMEOUT_MS, fetchFn = fetch) {
@@ -566,7 +567,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
 
   const features = planFeatureChecks(tenant);
   const servers = offline
-    ? tenant.servers.map((server) => skip(server.name))
+    ? liveServers(tenant).map((server) => skip(server.name))
     : await checkServers({ tenant, clientsDir, compose });
   // The public door is the proxy (or a tunnel container) and the services are containers.
   const where = { compose, repoRoot, tenantDir: resolvedTenantDir, clientsDir, installEnv: installEnvFile() };
@@ -580,8 +581,8 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
     : checkComposeServices(tenant, { ...where, lazy: await readActivatorStatus() });
   const gates = offline ? skip("escalation-gates") : await checkEscalationGates(tenant);
   const handoffs = offline ? skip("open-handoffs") : await checkOpenHandoffs(tenant);
-  // The identity key, and the dispatch server refusing a call that names no one.
-  const access = [offline ? skip("access") : await checkAccess(tenant, { clientsDir })];
+  // The identity key the head signs with.
+  const access = [offline ? skip("access") : checkAccess(tenant)];
   // Its own key, like `search`: the service being active proves nothing about whether
   // its repo pushes or whether every voice's agent carries a skill scope.
   const skills = tenant.features.skills ? [offline ? skip("skills") : await checkSkills(tenant, { clientsDir })] : [];
@@ -598,7 +599,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   const sandboxImage = checkSandboxImage(tenant, installedRecord(tenant.id));
   const workspaceRunTimeout = checkWorkspaceRunTimeout(tenant);
   // The paths a host firewall cuts, each asked from inside a container, the way an agent and Hindsight reach it.
-  const paths = offline ? [{ name: "paths", status: "skipped", reason: "offline" }] : await checkSocketPaths(tenant, { where });
+  const paths = offline ? [{ name: "paths", status: "skipped", reason: "offline" }] : await checkSocketPaths(tenant);
   const anyFail = [...features, ...servers, tunnel, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, openid, awsStaticKey, sandboxImage].some((c) => c.status === "fail");
   const report = { features, servers, tunnel: { name: tenant.domain, ...tunnel }, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, awsStaticKey, retiredFields, sandboxImage, workspaceRunTimeout };
   if (json) {

@@ -25,18 +25,17 @@ import { LEGACY_EMBEDDING, needsReembed } from "./update/reembed.mjs";
 import { STEPS, stepsFor } from "./update/plan.mjs";
 
 export const UPDATE_USAGE = `usage: veractl version [--check] [--json] [--root <dir>] [--tenant <id>]
-       veractl update [--to <version>] [--dry-run] [--drain <seconds>] [--wait-agents <seconds>] [--root <dir>] [--tenant <id>]
+       veractl update [--to <version>] [--dry-run] [--drain <seconds>] [--root <dir>] [--tenant <id>]
        veractl rollback [--allow-downtime] [--dry-run] [--root <dir>] [--tenant <id>]
 
   version     what this installation runs; with --check, the newest release the registry offers
   update      put the newest release (or --to <version>) in place: the head keeps answering the whole time, and the installation goes back by itself when its own check fails
   rollback    go back to the release the last update replaced (the same way: nothing is lost, the head keeps answering)
-  --drain <seconds>        how long the head that was running may finish what it was asked before it stops (default ${DEFAULTS.drainSeconds})
-  --wait-agents <seconds>  how long the agent service waits for working coding agents before it is replaced (default ${DEFAULTS.agentsWaitSeconds})`;
+  --drain <seconds>        how long the head that was running may finish what it was asked before it stops (default ${DEFAULTS.drainSeconds})`;
 
 export class UsageError extends Error {}
 
-const VALUE = { "--to": "to", "--root": "root", "--tenant": "tenant", "--drain": "drain", "--wait-agents": "waitAgents" };
+const VALUE = { "--to": "to", "--root": "root", "--tenant": "tenant", "--drain": "drain" };
 const SWITCH = { "--check": "check", "--json": "json", "--dry-run": "dryRun", "--allow-downtime": "allowDowntime", "--apply": "apply", "--from-settings": "fromSettings", "--help": "help", "-h": "help" };
 
 /** @param {string} command - `version`, `update` or `rollback` @param {string[]} argv */
@@ -52,7 +51,7 @@ export function parseUpdateArgs(command, argv) {
     } else if (SWITCH[arg]) opts[SWITCH[arg]] = true;
     else throw new UsageError(`unknown option ${arg}`);
   }
-  for (const key of ["drain", "waitAgents"]) if (opts[key] !== undefined && !/^\d+$/.test(opts[key])) throw new UsageError(`--${key === "drain" ? "drain" : "wait-agents"} is a number of seconds`);
+  if (opts.drain !== undefined && !/^\d+$/.test(opts.drain)) throw new UsageError("--drain is a number of seconds");
   if (opts.to !== undefined && command !== "update") throw new UsageError(`${command} does not take --to`);
   if (opts.allowDowntime && command !== "rollback") throw new UsageError("--allow-downtime belongs to rollback");
   if (opts.check && command !== "version") throw new UsageError("--check belongs to version");
@@ -92,7 +91,6 @@ export async function runVersion(opts, { env, log }) {
   }
   log(`Running ${sentence(info.running)}${info.running.installedAt ? `, since ${info.running.installedAt}` : ""}`);
   for (const [kind, ref] of Object.entries(info.running.images ?? {})) log(`  ${kind.padEnd(9)} ${ref}`);
-  if (info.running.pending?.length) log(`  not replaced yet: ${info.running.pending.join(", ")} (run \`veractl update --to ${info.running.version}\` again when the coding agents have finished)`);
   if (info.previous) log(`A rollback returns to ${sentence(info.previous)}.`);
   if (info.status) log(`The last ${info.status.kind}${info.status.to ? ` to ${info.status.to}` : ""}: ${info.status.outcome}${info.status.message ? ` (${info.status.message})` : ""}.`);
   if (newest?.error) log(`Could not look for a newer release: ${newest.error}`);
@@ -149,7 +147,6 @@ export async function runStart(kind, opts, { env, log, io = realIo(log) }) {
   // A status the Settings service wrote while it starts this process (`launching`) is this very run, not another.
   if (last?.outcome === "running" && last.launching !== true && Date.now() - Date.parse(last.heartbeat ?? 0) < 120_000) throw new UpdateError("an update is already running (its progress is in the Settings area, or in `veractl version`)", { code: "busy" });
 
-  let resume = false;
   let target;
   const registry = registryOf({ installEnv, credentialDir: L.credentialDir, env });
   if (kind === "rollback") {
@@ -161,9 +158,6 @@ export async function runStart(kind, opts, { env, log, io = realIo(log) }) {
     const why = rollbackRefusal(text(join(L.product, "deploy/compose/compose.yml")), text(join(p.previousDir, "product/deploy/compose/compose.yml")), { leaving: info.running.version, reembedded: movedEmbedding(info.running, previous) });
     if (why) refuse(why);
     target = { version: previous.version, images: previous.images };
-  } else if (info.running.pending?.includes("agents") && (!opts.to || opts.to === info.running.version)) {
-    resume = true;
-    target = { version: info.running.version, images: info.running.images };
   } else {
     if (!registry) refuse("this installation names no registry to read releases from (VERA_REGISTRY in install.env): `install.sh update` takes --registry");
     let found;
@@ -179,10 +173,10 @@ export async function runStart(kind, opts, { env, log, io = realIo(log) }) {
     target = { version: release.version, images: release.images, from: release.from };
   }
 
-  const options = { ...(opts.drain ? { drainSeconds: Number(opts.drain) } : {}), ...(opts.waitAgents ? { agentsWaitSeconds: Number(opts.waitAgents) } : {}), ...(opts.allowDowntime ? { allowDowntime: true } : {}) };
-  const order = stepsFor({ kind, resume });
+  const options = { ...(opts.drain ? { drainSeconds: Number(opts.drain) } : {}), ...(opts.allowDowntime ? { allowDowntime: true } : {}) };
+  const order = stepsFor({ kind });
   if (opts.dryRun) {
-    say(`[dry-run] ${kind}${resume ? " (finishing the agent service)" : ""} ${sentence(info.running)} -> ${target.version ?? "the earlier release"}`);
+    say(`[dry-run] ${kind} ${sentence(info.running)} -> ${target.version ?? "the earlier release"}`);
     for (const [name, ref] of Object.entries(target.images)) say(`[dry-run] ${name}: ${ref}`);
     say(`[dry-run] steps: ${order.join(", ")}`);
     say(`[dry-run] phases: ${[...new Set(order.map((s) => STEPS.find((x) => x.id === s).phase))].join(", ")}`);
@@ -209,7 +203,7 @@ export async function runStart(kind, opts, { env, log, io = realIo(log) }) {
     throw err;
   }
 
-  writeJson(p.plan, { id, kind, resume, target, options });
+  writeJson(p.plan, { id, kind, target, options });
   say(`${kind === "rollback" ? "going back to" : "updating to"} ${target.version ?? "the earlier release"}: the release's own image runs the rest`);
   const args = containerArgs({ root: L.root, image: target.images.services, gid: dockerGidOf(env), env: installEnv.VERA_REGISTRY ? { VERA_REGISTRY: installEnv.VERA_REGISTRY } : {}, argv: ["node", "src/cli/bin/veractl.mjs", "update", "--apply", "--root", L.root, "--tenant", L.tenantId] });
   const result = await io.exec("docker", args, { inherit: true });

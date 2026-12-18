@@ -6,7 +6,6 @@ const digest = (c) => `sha256:${c.repeat(64)}`;
 const images = (c) => ({
   head: `ghcr.io/owner/librechat@${digest(c)}`,
   services: `ghcr.io/owner/vera-services@${digest(c)}`,
-  worker: `ghcr.io/owner/vera-worker@${digest(c)}`,
   browser: `ghcr.io/owner/vera-browser@${digest(c)}`,
 });
 const release = (version, c = "a", extra = {}) => ({ version, images: images(c), ...extra });
@@ -24,8 +23,8 @@ test("versions order as semver does, a pre-release before its release, and tags 
 test("a release names its images by digest: a tag where a digest belongs is refused", () => {
   assert.doesNotThrow(() => validateRelease(release("1.0.0")));
   const tagged = release("1.0.0");
-  tagged.images.worker = "ghcr.io/owner/vera-worker:latest";
-  assert.throws(() => validateRelease(tagged), /worker image .* not pinned by digest/);
+  tagged.images.services = "ghcr.io/owner/vera-services:latest";
+  assert.throws(() => validateRelease(tagged), /services image .* not pinned by digest/);
   assert.equal(isDigestRef(`127.0.0.1:5000/vera/vera-services@${digest("b")}`), true, "a registry with a port");
   assert.equal(isDigestRef(`vera-services:1.0.0@${digest("b")}`), true, "a tag kept for the reader beside the digest");
   assert.equal(isDigestRef(`x@sha256:${"b".repeat(63)}`), false);
@@ -34,12 +33,24 @@ test("a release names its images by digest: a tag where a digest belongs is refu
 test("an install may have no browser, and nothing else may be missing or unknown", () => {
   const noBrowser = release("1.0.0");
   delete noBrowser.images.browser;
-  assert.deepEqual(Object.keys(validateRelease(noBrowser).images), ["head", "services", "worker"]);
-  const noWorker = release("1.0.0");
-  delete noWorker.images.worker;
-  assert.throws(() => validateRelease(noWorker), /no worker image/);
+  assert.deepEqual(Object.keys(validateRelease(noBrowser).images), ["head", "services"]);
+  const noServices = release("1.0.0");
+  delete noServices.images.services;
+  assert.throws(() => validateRelease(noServices), /no services image/);
   assert.throws(() => validateRelease({ ...release("1.0.0"), images: { ...images("a"), extra: `x@${digest("a")}` } }), /unknown image kind "extra"/);
   assert.throws(() => validateRelease(release("latest")), /no valid version/);
+});
+
+test("a manifest made while the coding agents existed still parses with its worker image, which is not required of a release made now", () => {
+  const old = release("1.0.0", "a", { images: { ...images("a"), worker: `ghcr.io/owner/vera-worker@${digest("a")}` } });
+  assert.equal(validateRelease(old).images.worker, `ghcr.io/owner/vera-worker@${digest("a")}`);
+  assert.equal(releaseFromLabels(releaseLabels(old)).images.worker, old.images.worker, "and it reads back from the labels of the manifest image");
+  const tagged = { ...old, images: { ...old.images, worker: "ghcr.io/owner/vera-worker:latest" } };
+  assert.throws(() => validateRelease(tagged), /worker image .* not pinned by digest/, "what it names is still held to a digest");
+  const now = release("2.0.0");
+  assert.equal("worker" in validateRelease(now).images, false, "the code reads a manifest with no worker label (the workflow still sets one, a placeholder, for installations that require it)");
+  assert.equal(Object.keys(releaseLabels(now)).some((k) => k.endsWith(".worker")), false);
+  assert.equal(releaseDockerfile(now).includes("worker"), false);
 });
 
 test("the labels a release is published as read back as the same release", () => {

@@ -54,7 +54,7 @@ graph TD
 
 **Voices** are the agents in the picker, declared in `tenant.yaml` (`voices[]`). Each voice names the servers it mounts and nothing else: a tool that is not mounted on a voice is not there for the model to find, so a voice for one identity (a mailbox, a client's tracker) cannot reach another identity's tools. A tenant's `servers[]` are MCP servers the head calls over streamable HTTP, or commands it runs (`stdio`).
 
-**The installation's own services** are containers of one image, `vera-services` (the coding agents' container uses `vera-worker`). Each is one directory under `src/services/` and is described in `docs/servers/`:
+**The installation's own services** are containers of one image, `vera-services`. Each is one directory under `src/services/` and is described in `docs/servers/`:
 
 | Service | Job |
 | --- | --- |

@@ -69,7 +69,7 @@ test("what the project runs is the digest of what was pulled", { skip: SKIP_NO_S
   const { dir, log } = run({ FAKE_DIGEST: "beef" });
   try {
     assert.match(log, /VERA_SERVICES_IMAGE=r\.example\/team\/vera-services@sha256:beef/);
-    assert.match(log, /VERA_WORKER_IMAGE=r\.example\/team\/vera-services@sha256:beef/);
+    assert.doesNotMatch(log, /WORKER|vera-worker/, "no worker image is pulled or pinned");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

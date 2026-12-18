@@ -25,10 +25,10 @@ function tenantDirWith(content) {
 const EXPECTED_VOICE_OF = {
   // The one personal memory server is mounted by the chat voice and by the client voice, which says it works for `acme`.
   memory: ["chat", "acme"],
+  dispatch: ["chat"],
   "team-memory": ["chat"],
   "gws-personal": ["chat"],
   meetings: ["chat"],
-  dispatch: ["chat"],
   "linear-homebase": ["chat"],
   "linear-studio": ["chat"],
   browser: ["chat"],

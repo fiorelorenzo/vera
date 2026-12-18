@@ -2,25 +2,22 @@
 #
 # Build from the repo root (the build context is the repository, trimmed by .dockerignore):
 #   docker build -f deploy/install/Dockerfile --target services -t vera-services:dev .
-#   docker build -f deploy/install/Dockerfile --target worker   -t vera-worker:dev .
 #
-# Two targets, one lockfile:
+# One target, one lockfile:
 #   services  every host service of the product (dispatch, escalation, the browser broker and live
 #             reader, skills, watch, pages, routine-notify, artifacts, websearch, budget guard,
 #             settings, the installer CLI) plus the tools they shell out to: git, flock, curl, the
 #             docker CLI and its compose v2 and buildx plugins. No coding agent.
-#   worker    services plus omp, the one coding agent a dispatched run starts (over its RPC protocol), and the
-#             tools those runs use: gh, ripgrep, ssh, pnpm, python3 (the kit's pr_lint).
 #
 # What is pinned, and why each pin is the kind it is:
 #   - the base image by digest (node 26 as .nvmrc), so a moved `node:26-trixie-slim` tag changes nothing here;
 #   - every npm dependency by pnpm-lock.yaml: `pnpm install --frozen-lockfile` fails on any drift, and
 #     pnpm 9.15.9 itself (package.json `packageManager`) is fetched once and checked against the
 #     registry's sha512 of that tarball before it runs;
-#   - the docker CLI, the compose and buildx plugins, gh and omp by exact version AND the sha256 of the file
+#   - the docker CLI and the compose and buildx plugins by exact version AND the sha256 of the file
 #     fetched; bumping a version without its digest fails the build instead of installing an unchecked
 #     file. The docker CLI archive digest is the one this file's author measured on download.docker.com
-#     (that site publishes none); the compose, buildx, gh and omp digests are the ones the projects' releases
+#     (that site publishes none); the compose and buildx digests are the ones the projects' releases
 #     list (omp's was checked against the release asset).
 # The Debian packages (git, curl, ripgrep, openssh-client, util-linux) float with the base image's own
 # repository, which is the one thing here that is not byte-pinned (git is checked to be 2.40 or newer, below).
@@ -121,54 +118,3 @@ WORKDIR /opt/vera
 ENV VERA_REPO_ROOT=/opt/vera
 USER 1000:1000
 CMD ["node", "src/cli/bin/veractl.mjs", "--help"]
-
-# ---------------------------------------------------------------------------------------------
-FROM services AS worker
-ARG TARGETARCH
-ARG OMP_VERSION=19.4.1
-ARG OMP_SHA256_AMD64=475506912c5973958ceafb8ccfb1a52ef0208a46eb37daf74b726d7faad0a9cc
-ARG OMP_SHA256_ARM64=6bedfa2586156e7afdea5885c994b4f46e9b60369cb044c67d7bdca8e36af320
-ARG GH_VERSION=2.102.0
-ARG GH_SHA256_AMD64=bb766f710eef8ede859c18578c72c327597cd4c8a85b06001b1f3843c6019386
-ARG GH_SHA256_ARM64=7862c86c72f43df3a2d93ddde6f473285b4e2af61b494849846827e513ef6484
-
-USER root
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends openssh-client python3 ripgrep \
-    && rm -rf /var/lib/apt/lists/*
-
-# gh from the release tarball (the apt repository serves only the newest build, which no digest can pin), installed under /usr/lib/vera: the `gh` on PATH is the wrapper below.
-# omp, the one coding agent, a binary, below.
-RUN set -eu; \
-    case "${TARGETARCH}" in \
-      amd64) omp_arch=x64;   omp_sha="${OMP_SHA256_AMD64}"; gh_arch=amd64; gh_sha="${GH_SHA256_AMD64}" ;; \
-      arm64) omp_arch=arm64; omp_sha="${OMP_SHA256_ARM64}"; gh_arch=arm64; gh_sha="${GH_SHA256_ARM64}" ;; \
-      *) echo "unsupported architecture: ${TARGETARCH}" >&2; exit 1 ;; \
-    esac; \
-    curl -fsSL -o /tmp/gh.tgz "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_${gh_arch}.tar.gz"; \
-    echo "${gh_sha}  /tmp/gh.tgz" | sha256sum -c -; \
-    mkdir -p /usr/lib/vera; \
-    tar -xzf /tmp/gh.tgz --strip-components=2 -C /usr/lib/vera "gh_${GH_VERSION}_linux_${gh_arch}/bin/gh"; \
-    rm /tmp/gh.tgz; \
-    curl -fsSL -o /usr/local/bin/omp "https://github.com/can1357/oh-my-pi/releases/download/v${OMP_VERSION}/omp-linux-${omp_arch}"; \
-    echo "${omp_sha}  /usr/local/bin/omp" | sha256sum -c -; \
-    chmod 755 /usr/local/bin/omp
-
-# A run on a repository the GitHub App covers is given no token to keep, only its channel's address and a key (VERA_RUN_CHANNEL, VERA_RUN_KEY). The git credential
-# helper answers `git push` and `git fetch` by asking that channel for a fresh installation token (git's system configuration, so the agent's own home, a tmpfs, holds nothing of
-# it), and the `gh` wrapper, which is the `gh` on PATH (the real binary is /usr/lib/vera/gh), does the same before it runs `gh`. Both use curl, which the services image has.
-RUN install -m 0755 /opt/vera/deploy/install/git-credential-vera-github /usr/local/bin/git-credential-vera-github \
-    && install -m 0755 /opt/vera/deploy/install/gh /usr/local/bin/gh \
-    && git config --system credential.helper vera-github
-
-# `vera-lease`, the way a run uses a key it holds a grant on: it asks the same channel for a short LEASE and turns it into a git credential, an AWS `credential_process`, a Docker
-# login, a variable or a file for one command (`docs/servers/secrets-broker.md`, "Using a leased key from a run"). Nothing is configured system-wide: a run says which key serves which tool.
-# A node script of one file (`deploy/lease`, which the sandbox image carries too): the image's node runs it.
-RUN install -m 0755 /opt/vera/deploy/lease/vera-lease /usr/local/bin/vera-lease \
-    && install -m 0755 /opt/vera/deploy/lease/docker-credential-vera-lease /usr/local/bin/docker-credential-vera-lease
-
-# pnpm for a repo's `setupCommands`.
-COPY --from=pnpm /usr/local/lib/node_modules/pnpm /usr/local/lib/node_modules/pnpm
-RUN ln -s ../lib/node_modules/pnpm/bin/pnpm.cjs /usr/local/bin/pnpm
-
-USER 1000:1000

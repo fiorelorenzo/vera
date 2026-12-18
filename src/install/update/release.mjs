@@ -2,7 +2,7 @@
 //
 //   head      the head's base image (`<registry>/librechat@sha256:...`), which the install stamps its tenant's brand onto
 //   services  the image every service of the install runs from (`<registry>/vera-services@sha256:...`)
-//   worker    the image of the coding agents and of the services that run them (`<registry>/vera-worker@sha256:...`)
+//   worker    the image of the coding agents, named only by releases made while they existed (`<registry>/vera-worker@sha256:...`): a manifest that has it still parses, and a release made now has none
 //   browser   the browser's image (`<registry>/vera-browser@sha256:...`), when the install has a browser
 //   sandbox, sandbox-chrome   the image sandbox runs execute in (`<registry>/vera-sandbox@sha256:...`) and its variant with headless Chrome (`vera-sandbox-chrome`)
 //
@@ -24,7 +24,7 @@ export const IMAGE_REPOS = Object.freeze({ head: "librechat", services: "vera-se
 export const KINDS = Object.freeze(["head", "services", "worker", "browser", "sandbox", "sandbox-chrome"]);
 
 /** The kinds a release may leave out. */
-export const OPTIONAL_KINDS = Object.freeze(["browser", "sandbox", "sandbox-chrome"]);
+export const OPTIONAL_KINDS = Object.freeze(["worker", "browser", "sandbox", "sandbox-chrome"]);
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
 const DIGEST_REF = /^[a-z0-9][a-z0-9._:\/-]*@sha256:[0-9a-f]{64}$/;
@@ -72,7 +72,7 @@ export const isDigestRef = (ref) => typeof ref === "string" && DIGEST_REF.test(r
 /**
  * @typedef {Object} Release
  * @property {string} version
- * @property {{ head: string, services: string, worker: string, browser?: string, sandbox?: string, "sandbox-chrome"?: string }} images - each `<name>@sha256:<64 hex>`
+ * @property {{ head: string, services: string, worker?: string, browser?: string, sandbox?: string, "sandbox-chrome"?: string }} images - each `<name>@sha256:<64 hex>`
  * @property {string} [from] - the oldest release that may update straight to this one (it holds a step that removes what that release added)
  * @property {string} [created]
  */

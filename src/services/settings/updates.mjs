@@ -167,8 +167,6 @@ export function createUpdates({ stateDir, audit, can, tenantNow, env = process.e
     if (asked !== undefined && !isVersion(asked)) throw fail(`"${asked}" is not a release version (1.4.0)`, "invalid", 400);
     const installEnv = installSettings(w.installEnvFile, env);
     const info = installationInfo({ state: stateDir, installEnv });
-    // Resume: an update that stopped at the agent service is finished by asking again, whichever release is newest.
-    if (info.running.pending?.includes("agents") && (asked === undefined || asked === info.running.version)) return start(caller, { kind: "update", to: info.running.version });
     let to = asked;
     if (to === undefined) {
       const seen = cached() ?? (await look(w));

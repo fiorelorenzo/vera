@@ -23,15 +23,16 @@ function homebase(mutate) {
   }
 }
 
-test("the dispatch and watch mounts carry the identity placeholder the head fills per request, and no other mount does", () => {
+test("the watch mount carries the identity placeholder the head fills per request, and no other mount does", () => {
   const tenant = homebase();
   const servers = parseYaml(renderLibrechat(tenant)).mcpServers;
   const signed = identityServers(tenant);
-  assert.deepEqual({ dispatch: signed.dispatch, watch: signed.watch }, { dispatch: "dispatch", watch: "watch" });
+  assert.equal(signed.watch, "watch");
+  assert.equal(servers.dispatch, undefined, "the dispatch server is retired: the head is not given a mount nobody serves");
   for (const [name, entry] of Object.entries(servers)) {
     assert.equal(entry.headers?.["x-vera-identity"], signed[name] ? `{{VERA_IDENTITY:${signed[name]}}}` : undefined, name);
   }
-  assert.match(servers.dispatch.headers.Authorization, /DISPATCH_API_KEY/, "the bearer is still there beside it");
+  assert.match(servers.watch.headers.Authorization, /WATCH_API_KEY/, "the bearer is still there beside it");
 });
 
 test("the pages and artifacts mounts carry the placeholder for their own audience", () => {

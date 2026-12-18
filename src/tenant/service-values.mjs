@@ -16,15 +16,12 @@ import { workspaceDirFor } from "./workspace-dir.mjs";
  * the service. `null` is a service no flag gates: web search runs whatever else is on. `src/install/service-spec.mjs` holds what each one runs.
  */
 export const SERVICE_FEATURE = {
-  dispatch: "dispatch",
   escalation: "escalation",
   "browser-broker": "browser",
   websearch: null,
   // The address of every request-only service (`src/install/lazy-services.mjs`): web search is always on, so this is too, and it holds the address of whichever of the others the tenant runs.
   activator: null,
   "budget-guard": "budgetGuard",
-  // The hourly reap of finished runs' worktrees, which runs wherever dispatch does.
-  reap: "dispatch",
   // The installation's own check: it pushes the owner when something stops working and when it works again.
   "self-monitor": "selfMonitor",
   skills: "skills",
@@ -59,10 +56,10 @@ export function defaultValues() {
     // 8324 and 8325 are the watch and pages servers' own defaults (`src/services/watch/server.mjs`,
     // `src/services/pages/server.mjs`); a tenant's `watch` / `pages` server entry overrides them
     // in `mergeValues`.
-    ports: { dispatch: 8319, escalation: 8321, broker: 8322, websearch: 8320, skills: 8323, watch: 8324, pages: 8325, workspace: 8330, live: BROWSER_LIVE_PORT, artifacts: DEFAULT_ARTIFACTS_PORT, settings: DEFAULT_SETTINGS_PORT, secretsBroker: DEFAULT_BROKER_PORT, memoryGate: MEMORY_GATE_PORT },
+    ports: { escalation: 8321, broker: 8322, websearch: 8320, skills: 8323, watch: 8324, pages: 8325, workspace: 8330, live: BROWSER_LIVE_PORT, artifacts: DEFAULT_ARTIFACTS_PORT, settings: DEFAULT_SETTINGS_PORT, secretsBroker: DEFAULT_BROKER_PORT, memoryGate: MEMORY_GATE_PORT },
     // routineNotify and watch default off even here: their services need an inbox user a bare
     // values object does not carry, so a caller that forces them on must pass a tenant.
-    features: { dispatch: true, escalation: true, browser: true, budgetGuard: true, selfMonitor: false, skills: true, routineNotify: false, watch: false, pages: false, workspace: false, artifacts: false, browserPanel: false, settings: false, memory: false },
+    features: { escalation: true, browser: true, budgetGuard: true, selfMonitor: false, skills: true, routineNotify: false, watch: false, pages: false, workspace: false, artifacts: false, browserPanel: false, settings: false, memory: false },
   };
 }
 
@@ -137,7 +134,7 @@ export function mergeValues(overrides = {}, tenant) {
   if (!tenantId) throw new Error("service-values: no tenant: pass a loaded tenant or values.tenant");
   return {
     tenant: tenantId,
-    ports: { ...base.ports, ...(tenant?.dispatch?.port ? { dispatch: tenant.dispatch.port } : {}), ...(tenant?.skills?.port ? { skills: tenant.skills.port } : {}), ...(tenant?.settings?.port ? { settings: tenant.settings.port } : {}), ...(posting.watchPort ? { watch: posting.watchPort } : {}), ...(pages.pagesPort ? { pages: pages.pagesPort } : {}), ...(workspace.workspacePort ? { workspace: workspace.workspacePort } : {}), ...(artifacts.artifactsPort ? { artifacts: artifacts.artifactsPort } : {}), ...overrides.ports },
+    ports: { ...base.ports, ...(tenant?.skills?.port ? { skills: tenant.skills.port } : {}), ...(tenant?.settings?.port ? { settings: tenant.settings.port } : {}), ...(posting.watchPort ? { watch: posting.watchPort } : {}), ...(pages.pagesPort ? { pages: pages.pagesPort } : {}), ...(workspace.workspacePort ? { workspace: workspace.workspacePort } : {}), ...(artifacts.artifactsPort ? { artifacts: artifacts.artifactsPort } : {}), ...overrides.ports },
     features,
     ownerUserId: overrides.ownerUserId ?? posting.ownerUserId,
     inboxTokenFile: overrides.inboxTokenFile ?? posting.inboxTokenFile,

@@ -261,10 +261,20 @@ function buildSkillPrimedIdsByName(manualSkillPrimes, alwaysApplySkillPrimes) {
  * @returns {object}
  */
 function agentForToolLoading(agent, config) {
-  const settled = config?.provider;
-  return typeof settled === 'string' && settled !== '' && settled !== agent?.provider
-    ? { ...agent, provider: settled }
-    : agent;
+  const provider = config?.provider;
+  const endpoint = config?.endpoint;
+  const providerChanged =
+    typeof provider === 'string' && provider !== '' && provider !== agent?.provider;
+  const endpointChanged =
+    typeof endpoint === 'string' && endpoint !== '' && endpoint !== agent?.endpoint;
+  if (!providerChanged && !endpointChanged) {
+    return agent;
+  }
+  return {
+    ...agent,
+    ...(providerChanged ? { provider } : {}),
+    ...(endpointChanged ? { endpoint } : {}),
+  };
 }
 
 /**

@@ -61,7 +61,7 @@ export function guardedPs({ socket, project, timeoutMs = 10_000 }) {
 export function expectedServices(tenant, { clientsDir }) {
   const values = serviceValues(tenant, { clientsDir });
   // And the containers of the servers the tenant has the install host (the Google accounts, OpenWA, Telegram's server and its gate).
-  return [...profilesFor(tenant, values).flatMap((name) => (name === "browser-broker" ? [name, "docker-guard"] : name === "dispatch" ? [name, "docker-guard-agents", "agents-probe"] : name === "workspace" ? [name, "docker-guard-sandbox"] : name === "activator" ? [name, "docker-guard-lazy"] : name === "settings" ? [name, "docker-guard-settings"] : name === "self-monitor" ? [name, "docker-guard-monitor"] : [name])), ...hostedServices(tenant)];
+  return [...profilesFor(tenant, values).flatMap((name) => (name === "browser-broker" ? [name, "docker-guard"] : name === "workspace" ? [name, "docker-guard-sandbox"] : name === "activator" ? [name, "docker-guard-lazy"] : name === "settings" ? [name, "docker-guard-settings"] : name === "self-monitor" ? [name, "docker-guard-monitor"] : [name])), ...hostedServices(tenant)];
 }
 
 /**
@@ -77,9 +77,7 @@ export function checkComposeServices(tenant, { compose, outDir, home = homedir()
 
 /** What an unhealthy container of the project means for a person: these are the containers whose health is a path a host firewall used to cut. */
 const UNHEALTHY_MEANS = {
-  "agents-probe": "a coding agent's container cannot reach dispatch, the memory gate or the model relay (`veractl doctor` names which)",
   "hindsight-relay": "Hindsight cannot reach its model relay (the gate's model-relay.sock is not serving)",
-  dispatch: "the run channel's socket is not serving, so no coding agent can reach its run",
   "sandbox-egress": "its control socket is not serving, so a sandbox run goes without a network",
   "memory-gate": "the gate does not answer on its loopback port, so the head and the people's own agents cannot reach their memory",
 };

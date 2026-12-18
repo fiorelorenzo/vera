@@ -78,12 +78,10 @@ test("each socket is made by the service that listens on it, in the directory it
   const dir = "${VERA_AGENT_SOCKETS:-/nonexistent}";
   const mem = "${VERA_MEMORY_SOCKETS:-/nonexistent}";
   assert.deepEqual(Object.values(AGENT_CHANNELS).map((c) => c.socket), ["run.sock", "memory.sock", "relay.sock"]);
-  const dispatch = compose.services.dispatch;
+  assert.equal(compose.services.dispatch, undefined, "dispatch no longer listens in the agents' directory");
   const gate = compose.services["memory-gate"];
-  assert.ok(dispatch.volumes.includes(`${dir}:${dir}`) && gate.volumes.includes(`${mem}:${mem}`));
+  assert.ok(gate.volumes.includes(`${mem}:${mem}`));
   assert.ok(!gate.volumes.includes(`${dir}:${dir}`) && gate.environment.VERA_AGENT_SOCKETS === undefined, "the gate has no listener in the agents' directory");
-  assert.ok(!dispatch.volumes.some((v) => String(v).includes("VERA_MEMORY_SOCKETS")), "dispatch never sees Hindsight's directory");
-  assert.ok(dispatch.healthcheck.test.includes(`${dir}/run.sock`));
   assert.ok(gate.healthcheck.test.join(" ").includes("8333"), "the gate's health is its loopback port");
   // The settings guard knows the two directories as bind roots, and not the install's whole root.
   const roots = String(compose.services["docker-guard-settings"].environment.DOCKER_GUARD_BIND_ROOTS);

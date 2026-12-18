@@ -124,6 +124,16 @@ describe('skillDeps buildAgentToolContext', () => {
     expect(storedAgent.provider).toBe('claude');
   });
 
+  it('carries the endpoint the run settled, which the spend ledger reads from the context', () => {
+    const context = buildAgentToolContext({
+      agent: storedAgent,
+      config: { id: 'agent_vera', provider: 'anthropic', endpoint: 'claude' },
+    });
+
+    expect(context.agent.endpoint).toBe('claude');
+    expect(storedAgent.endpoint).toBeUndefined();
+  });
+
   it('keeps the stored provider when the run settled none', () => {
     const context = buildAgentToolContext({ agent: storedAgent, config: {} });
 

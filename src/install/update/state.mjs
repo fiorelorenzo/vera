@@ -49,7 +49,6 @@ export function updatePaths(stateDir) {
  * @property {string | null} overlay - the head image the install built from `images.head` (what `<state>/image` holds)
  * @property {string} installedAt - ISO time
  * @property {boolean} [reembedded] - the update that wrote this record moved Hindsight's embedding model and re-embedded its vectors: the release before it reads them no longer, so a rollback past it is refused
- * @property {string[]} [pending] - parts of the installation an update could not replace yet (`agents`: coding agents were working), to finish with `veractl update`
  */
 
 export function readJson(file) {

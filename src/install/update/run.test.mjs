@@ -10,14 +10,22 @@ import { backupLockFile, readJson, updatePaths } from "./state.mjs";
 
 const digest = (c) => `sha256:${c.repeat(64)}`;
 const images = (c) => ({ head: `r/librechat@${digest(c)}`, services: `r/vera-services@${digest(c)}`, worker: `r/vera-worker@${digest(c)}` });
+// What the previous release left of the coding agents' services: compose does not remove them, so the update looks for them by their labels and networks.
+const LEFTOVER = () => ({
+  containers: [["c1", "vera-dispatch", "dispatch"], ["c2", "vera-reap", "reap"], ["c3", "vera-docker-guard-agents", "docker-guard-agents"], ["c4", "vera-agents-probe", "agents-probe"]],
+  // dispatch and reap are on the host's network (`network_mode: host`): only the guard, the probe and a run's own container sit on the two networks.
+  attached: [["c3", "vera-docker-guard-agents"], ["c4", "vera-agents-probe"], ["c5", "vera-agent-run-x"]],
+  networks: ["vera-agents", "vera-agent-runs", "vera-memory"],
+  volumes: ["vera_docker-guard-agents-socket", "vera_librechat-data"],
+});
 const COMPOSE = "name: vera\nservices:\n  api:\n    image: x\n  api-next:\n    image: x\n";
-const SERVICES = ["api", "api-next", "head-switch", "mongodb", "escalation", "settings", "docker-guard-settings", "dispatch", "reap", "docker-guard-agents", "activator", "docker-guard-lazy"];
+const SERVICES = ["api", "api-next", "head-switch", "mongodb", "escalation", "settings", "docker-guard-settings", "activator", "docker-guard-lazy"];
 
 /**
  * An installation on disk (a root, its state and install.env, a tenant with no browser) and an engine that answers from a script: every `docker` call is recorded in order,
  * the door is the file the switch writes, and a head answers on the port a test has up.
  */
-function world({ current = "1.0.0", doctor = [0], layoutDoor = true, health = {}, procNet = () => "", runs = [], previous = null, composeText = COMPOSE, candidateUp = true, signal = "ok", onSync = null, services = SERVICES } = {}) {
+function world({ current = "1.0.0", doctor = [0], layoutDoor = true, health = {}, procNet = () => "", runs = [], previous = null, composeText = COMPOSE, candidateUp = true, signal = "ok", onSync = null, services = SERVICES, leftover = null, listFails = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), "update-run-"));
   const L = { ...layoutFor(root, "t"), tenantId: "t" };
   for (const dir of [L.state, L.configHome, join(L.tenantDir), join(L.product, "deploy/compose"), L.svcHome]) mkdirSync(dir, { recursive: true });
@@ -47,6 +55,8 @@ function world({ current = "1.0.0", doctor = [0], layoutDoor = true, health = {}
     mkdirSync(runDir, { recursive: true });
     writeFileSync(join(runDir, `${r}.json`), JSON.stringify({ identifier: r, state: "running", worktree: null }));
   }
+  const left = leftover ? structuredClone(leftover) : { containers: [], attached: [], networks: [], volumes: [] };
+  const socketsDir = join(root, "run", "sockets", "agents");
   const lines = [];
   const io = {
     log: (line) => lines.push(line),
@@ -76,6 +86,28 @@ function world({ current = "1.0.0", doctor = [0], layoutDoor = true, health = {}
         if (signal === "throw") throw new Error("docker is gone");
         return signal === "fail" ? { code: 1, stdout: "", stderr: "cat: can't open '/tmp/librechat-head.pid': No such file or directory" } : out();
       }
+      // The engine ANDs repeated filters, so a query that names two services finds nothing.
+      const filters = args.flatMap((a, i) => (args[i - 1] === "--filter" ? [String(a)] : []));
+      if (args[0] === "ps" && args.some((a) => String(a).startsWith("{{.ID}}"))) {
+        if (listFails) return { code: 1, stdout: "", stderr: "Cannot connect to the Docker daemon" };
+        const labelsOf = ([, , service]) => ({ "com.docker.compose.project": "vera", "com.docker.compose.service": service });
+        const wanted = filters.filter((f) => f.startsWith("label=")).map((f) => f.slice(6).split("="));
+        return out(left.containers.filter((c) => wanted.every(([k, v]) => labelsOf(c)[k] === v)).map(([id, name, service]) => `${id} ${name} ${service}`).join("\n"));
+      }
+      if (args[0] === "ps" && args.includes("-aq") && filters.some((f) => f.startsWith("network="))) {
+        const nets = filters.filter((f) => f.startsWith("network=")).map((f) => f.slice(8));
+        return out(nets.every((n) => left.networks.includes(n)) ? left.attached.map(([id]) => id).join("\n") : "");
+      }
+      if (args[0] === "volume" && args[1] === "ls") return out(left.volumes.join("\n"));
+      if (args[0] === "volume" && args[1] === "rm") { left.volumes = left.volumes.filter((v) => v !== args[2]); return out(); }
+      if (args[0] === "network" && args[1] === "ls") return out(left.networks.join("\n"));
+      if (args[0] === "network" && args[1] === "rm") { left.networks = left.networks.filter((n) => n !== args[2]); return out(); }
+      if (args[0] === "rm" && args[1] === "-f" && args.slice(2).some((id) => left.containers.some(([c]) => c === id) || left.attached.some(([c]) => c === id))) {
+        const gone = new Set(args.slice(2));
+        left.containers = left.containers.filter(([id]) => !gone.has(id));
+        left.attached = left.attached.filter(([id]) => !gone.has(id));
+        return out();
+      }
       if (args[0] === "ps") return out(layoutDoor ? "vera-head-switch\n" : "");
       if (args[0] === "image" && args[1] === "inspect") return out();
       if (args[0] === "images") return out("");
@@ -95,7 +127,7 @@ function world({ current = "1.0.0", doctor = [0], layoutDoor = true, health = {}
   };
   const sleeps = [];
   let onSleep = null;
-  return { L, io, calls, lines, p, up, sleeps, doorPort, setOnSleep: (fn) => { onSleep = fn; }, clock: () => now, runDir, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+  return { L, io, calls, lines, p, up, sleeps, left, socketsDir, doorPort, setOnSleep: (fn) => { onSleep = fn; }, clock: () => now, runDir, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
 
 const target = (version, c = "b") => ({ version, images: images(c) });
@@ -216,42 +248,131 @@ test("the old head is stopped only when nothing is connected to it: connections 
   }
 });
 
-test("the agent service is replaced only once no coding agent is working, and the rest of the release is in place before it waits", async () => {
-  const w = world({ runs: ["run-a"] });
+const callsOf = (w, re) => w.calls.filter((l) => re.test(l));
+const retired = (w) => callsOf(w, /^docker (rm -f|network rm) /);
+
+test("what the previous release left of the coding agents' services is removed once the new release answers, after the working run ends", async () => {
+  const w = world({ runs: ["run-a"], leftover: LEFTOVER() });
+  mkdirSync(w.socketsDir, { recursive: true });
+  for (const name of ["dispatch", "reap"]) mkdirSync(join(w.L.state, "svc", name, "credentials"), { recursive: true });
+  for (const name of ["run.sock", "relay.sock", "memory.sock"]) writeFileSync(join(w.socketsDir, name), "");
   try {
     let wakes = 0;
     w.setOnSleep(() => {
       // The run ends after the update has waited for it for a while.
       if (w.calls.some((l) => /compose .* up -d --no-deps api$/.test(l)) && ++wakes === 4) rmSync(join(w.runDir, "run-a.json"));
+      if (existsSync(join(w.runDir, "run-a.json"))) assert.ok(existsSync(join(w.L.state, "svc", "dispatch", "credentials")), "the credentials dispatch has mounted stay while it waits for a run");
     });
     const result = await runUpdate({ layout: w.L, plan: { id: "u6", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
     assert.equal(result.outcome, "done");
     const replaceHead = indexOfCall(w.calls, /compose .* up -d --no-deps api$/);
-    const agents = indexOfCall(w.calls, /compose .* up -d --no-deps docker-guard-agents dispatch reap/);
-    assert.ok(replaceHead > 0 && agents > replaceHead, "the head is in place before the agent service is touched");
+    const removal = indexOfCall(w.calls, /^docker rm -f c1 c2 c3 c4 c5$/);
+    assert.ok(replaceHead > 0 && removal > replaceHead, "the head is in place before anything is removed");
     assert.ok(wakes >= 4, "it waited for the run");
-    assert.ok(!w.calls.slice(0, agents).some((l) => /up -d --no-deps.*\bdispatch\b/.test(l)), "dispatch was not recreated while a run was working");
-    const during = w.calls.slice(0, agents).find((l) => /compose .* up -d --no-deps .*escalation/.test(l));
-    assert.ok(during && !/dispatch|reap|docker-guard-agents/.test(during), "the other services are replaced without waiting");
+    assert.ok(w.calls.indexOf("docker network rm vera-agents") > removal && w.calls.includes("docker network rm vera-agent-runs"), "then the two networks");
+    assert.equal(w.calls.includes("docker network rm vera-memory"), false, "no other network is touched");
+    assert.deepEqual(w.left, { containers: [], attached: [], networks: ["vera-memory"], volumes: ["vera_librechat-data"] });
+    assert.ok(w.calls.includes("docker volume rm vera_docker-guard-agents-socket"), "the guard's engine volume goes too");
+    assert.equal(existsSync(join(w.L.state, "svc", "dispatch")) || existsSync(join(w.L.state, "svc", "reap")), false, "their credential copies go after the wait, not at the render");
+    assert.equal(existsSync(join(w.socketsDir, "run.sock")) || existsSync(join(w.socketsDir, "relay.sock")), false, "dispatch's sockets are gone");
+    assert.equal(existsSync(join(w.socketsDir, "memory.sock")), false, "nor the old run-token listener of the memory gate");
+    assert.equal(existsSync(w.socketsDir), true, "the directory stays: the Settings service mounts it");
+    assert.ok(w.lines.some((l) => /coding agent services are retired|coding agents' services are retired/.test(l)));
+    assert.ok(!w.calls.slice(0, removal).some((l) => /up -d --no-deps.*\b(dispatch|reap|docker-guard-agents|agents-probe)\b/.test(l)), "the release's compose names none of them, so none is made again");
   } finally {
     w.cleanup();
   }
 });
 
-test("an agent that outlasts the wait leaves the release in place, says what is left, and a second run finishes it", async () => {
-  const w = world({ runs: ["run-a"] });
+test("a run that outlasts the bounded wait is said and cut short with the service, and the release is in place either way", async () => {
+  const w = world({ runs: ["run-a"], leftover: LEFTOVER() });
   try {
-    const first = await runUpdate({ layout: w.L, plan: { id: "u7", kind: "update", target: target("1.1.0"), options: { ...FAST, agentsWaitSeconds: 30 } }, io: w.io });
-    assert.equal(first.outcome, "waiting");
-    assert.match(first.message, /still working/);
+    const result = await runUpdate({ layout: w.L, plan: { id: "u7", kind: "update", target: target("1.1.0"), options: { ...FAST, retireWaitSeconds: 30 } }, io: w.io });
+    assert.deepEqual(result, { outcome: "done", message: null });
+    assert.ok(w.lines.some((l) => /1 coding agent run\(s\) are still working after 30 s/.test(l)));
+    assert.equal(readJson(w.p.release).version, "1.1.0");
+    assert.equal(w.left.containers.length, 0, "the containers went all the same");
+    assert.ok(existsSync(join(w.runDir, "run-a.json")), "what the run recorded stays on disk");
+    assert.equal(w.doorPort(), 3081);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("an update from a release whose manifest names a worker image to one that names none works, and what runs after it names none", async () => {
+  const w = world();
+  try {
+    assert.ok(readJson(w.p.release).images.worker, "the installation runs a release made while the worker image existed");
+    const { worker: _gone, ...noWorker } = images("b");
+    const result = await runUpdate({ layout: w.L, plan: { id: "u-nw", kind: "update", target: { version: "1.1.0", images: noWorker }, options: FAST }, io: w.io });
+    assert.deepEqual(result, { outcome: "done", message: null });
     const record = readJson(w.p.release);
     assert.equal(record.version, "1.1.0");
-    assert.deepEqual(record.pending, ["agents"]);
-    assert.equal(w.doorPort(), 3081, "the head had been replaced and the door was back on it");
-    rmSync(join(w.runDir, "run-a.json"));
-    const second = await runUpdate({ layout: w.L, plan: { id: "u8", kind: "update", resume: true, target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal("worker" in record.images, false);
+    assert.equal(w.calls.filter((l) => /^docker run /.test(l)).some((l) => /VERA_WORKER_IMAGE/.test(l) && l.includes(images("b").services)), false, "the release's own render is not given a worker image");
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("a listing the engine refuses is said and is not read as nothing to retire; a removal it refuses prints the commands to finish by hand", async () => {
+  const w = world({ leftover: LEFTOVER(), listFails: true });
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "u-lf", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "done");
+    assert.ok(w.lines.some((l) => /could not list the project's containers: Cannot connect to the Docker daemon/.test(l)));
+    assert.ok(w.lines.some((l) => /could not finish retiring.*docker ps -a --filter label=com\.docker\.compose\.project=vera/.test(l)));
+  } finally {
+    w.cleanup();
+  }
+  const v = world({ leftover: LEFTOVER() });
+  const exec = v.io.exec;
+  v.io.exec = async (cmd, args) => (args[0] === "network" && args[1] === "rm" && args[2] === "vera-agents" ? { code: 1, stdout: "", stderr: "network vera-agents has active endpoints" } : exec(cmd, args));
+  try {
+    const result = await runUpdate({ layout: v.L, plan: { id: "u-nf", kind: "update", target: target("1.1.0"), options: FAST }, io: v.io });
+    assert.equal(result.outcome, "done");
+    assert.ok(v.lines.some((l) => /to finish now, run by hand: docker network rm vera-agents/.test(l)), v.lines.join("\n"));
+    assert.ok(v.left.networks.includes("vera-agents") && !v.left.networks.includes("vera-agent-runs"), "the other network went");
+  } finally {
+    v.cleanup();
+  }
+});
+
+test("a second update changes nothing of it: no container, network or wait, though a stale run record is still on disk", async () => {
+  const w = world({ runs: ["run-a"], leftover: LEFTOVER() });
+  try {
+    const first = await runUpdate({ layout: w.L, plan: { id: "u7a", kind: "update", target: target("1.1.0"), options: { ...FAST, retireWaitSeconds: 30 } }, io: w.io });
+    assert.equal(first.outcome, "done");
+    assert.ok(retired(w).length > 0);
+    const before = w.calls.length;
+    const slept = w.sleeps.length;
+    const second = await runUpdate({ layout: w.L, plan: { id: "u7b", kind: "update", target: target("1.2.0", "c"), options: FAST }, io: w.io });
     assert.equal(second.outcome, "done");
-    assert.equal(readJson(w.p.release).pending, undefined);
+    const after = w.calls.slice(before);
+    assert.deepEqual(after.filter((l) => /^docker (rm -f|network rm) /.test(l)), [], "nothing is removed");
+    assert.equal(after.some((l) => /^docker ps -a .*\{\{\.ID\}\}/.test(l)), true, "it did look");
+    assert.equal(w.lines.filter((l) => /agents' services are retired/.test(l)).length, 1, "and said nothing the second time");
+    assert.equal(w.sleeps.slice(slept).includes(5000), false, "it did not wait for the record of a run that has no service");
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("an installation that never ran the agents' services is asked the same questions and removes nothing", async () => {
+  const w = world();
+  try {
+    assert.equal((await runUpdate({ layout: w.L, plan: { id: "u7c", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io })).outcome, "done");
+    assert.deepEqual(retired(w), []);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("a rollback leaves the agents' services alone: the release it goes back to runs them", async () => {
+  const w = world({ current: "1.1.0", leftover: LEFTOVER(), previous: { record: { version: "1.0.0", images: images("a"), overlay: "vera-librechat:older", installedAt: "2026-01-01T00:00:00Z" } } });
+  try {
+    assert.equal((await runUpdate({ layout: w.L, plan: { id: "r3", kind: "rollback", target: { version: "1.0.0", images: images("a") }, options: FAST }, io: w.io })).outcome, "done");
+    assert.deepEqual(retired(w), []);
   } finally {
     w.cleanup();
   }
@@ -361,7 +482,7 @@ test("a rollback to a release with no activator removes the activator and its gu
   try {
     const result = await runUpdate({ layout: w.L, plan: { id: "r2", kind: "rollback", target: { version: "1.0.0", images: images("a") }, options: FAST }, io: w.io });
     assert.equal(result.outcome, "done");
-    const replaced = indexOfCall(w.calls, /compose .* up -d --no-deps .*dispatch/);
+    const replaced = indexOfCall(w.calls, /compose .* up -d --no-deps .*escalation/);
     assert.ok(replaced > 0);
     for (const name of ["activator", "docker-guard-lazy"]) {
       const looked = indexOfCall(w.calls, new RegExp(`^docker ps -aq --filter label=com.docker.compose.project=vera --filter label=com.docker.compose.service=${name}$`));
@@ -424,9 +545,9 @@ test("a second updater is refused while one runs, and a dead one's lock does not
   }
 });
 
-test("the defaults wait long enough for a streamed answer and for an agent, and not forever", () => {
+test("the defaults wait long enough for a streamed answer and for a working agent, and not forever", () => {
   assert.ok(DEFAULTS.drainSeconds >= 300 && DEFAULTS.drainSeconds <= 3600);
-  assert.ok(DEFAULTS.agentsWaitSeconds >= 3600);
+  assert.ok(DEFAULTS.retireWaitSeconds >= 600 && DEFAULTS.retireWaitSeconds <= 6 * 3600);
 });
 
 test("a command that died on an uncaught error is reported by its error, not by its stack", () => {
@@ -480,15 +601,12 @@ test("the next head is asked for the tools only once the replaced services are h
   }
 });
 
-test("with no coding agent working the agent service is replaced with the others, before the next head is checked, and only once", async () => {
+test("no service of the coding agents is brought up with the others: the release's compose does not name them", async () => {
   const w = world();
   try {
     const result = await runUpdate({ layout: w.L, plan: { id: "u-a", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
     assert.equal(result.outcome, "done");
-    const ups = w.calls.filter((l) => /compose .* up -d --no-deps .*\bdispatch\b/.test(l));
-    assert.equal(ups.length, 1, "the agent group is made once");
-    assert.match(ups[0], /docker-guard-agents dispatch reap .*escalation/, "the guard first, then dispatch, with the other services");
-    assert.ok(w.calls.indexOf(ups[0]) < indexOfCall(w.calls, /run .* doctor /), "doctor sees the agent service of the release");
+    assert.deepEqual(callsOf(w, /compose .* up -d --no-deps .*\b(dispatch|reap|docker-guard-agents|agents-probe)\b/), []);
   } finally {
     w.cleanup();
   }
@@ -703,8 +821,8 @@ const WITH_DATA = (openwa, hindsight) => `${COMPOSE}  openwa:\n    image: ghcr.i
 const VOLUMES = { "vera-openwa": "vera_openwa-data", "vera-hindsight": "vera_hindsight-data" };
 
 /** The world with OpenWA and Hindsight in the project, on `from` images, and a release whose compose file names `to` (the product's files are put in place by a container: the fake writes it there). */
-function dataWorld({ from = ["0.23.7", "0.9.2"], to = ["0.34.0", "1.2.1"], copyFails = null, doctor, runs } = {}) {
-  const w = world({ composeText: WITH_DATA(...from), doctor, runs });
+function dataWorld({ from = ["0.23.7", "0.9.2"], to = ["0.34.0", "1.2.1"], copyFails = null, doctor, runs, leftover } = {}) {
+  const w = world({ composeText: WITH_DATA(...from), doctor, runs, leftover });
   const exec = w.io.exec;
   w.io.exec = async (cmd, args) => {
     const joined = args.join(" ");
@@ -812,8 +930,8 @@ const GIB_KB = 1048576;
  * The data world on one image of Hindsight (the release moves no image). The release's render writes `rendered` into `hindsight.env` (the render of the release put back writes `was`),
  * `stamp` is what the installation says its vectors belong to, `volumeKb`/`freeKb` what the space probe answers.
  */
-function embeddingWorld({ was = LEGACY_ENV, rendered = ONNX_ENV, stamp = "local:default", reembedFails = false, finishFails = false, renderFails = false, container = true, volumeExists = true, volumeKb = 2 * GIB_KB, freeKb = 80 * GIB_KB, doctor, runs } = {}) {
-  const w = dataWorld({ from: ["0.34.0", "1.2.1"], to: ["0.34.0", "1.2.1"], doctor, runs });
+function embeddingWorld({ was = LEGACY_ENV, rendered = ONNX_ENV, stamp = "local:default", reembedFails = false, finishFails = false, renderFails = false, container = true, volumeExists = true, volumeKb = 2 * GIB_KB, freeKb = 80 * GIB_KB, doctor, runs, leftover } = {}) {
+  const w = dataWorld({ from: ["0.34.0", "1.2.1"], to: ["0.34.0", "1.2.1"], doctor, runs, leftover });
   const envFile = join(w.L.state, "hindsight.env");
   if (was !== null) writeFileSync(envFile, was);
   if (stamp !== null) writeFileSync(w.p.embeddingStamp, JSON.stringify({ model: stamp }));
@@ -1051,24 +1169,29 @@ test("without the room for the copy and the re-embed the update stops before Hin
   }
 });
 
-test("an update that ends waiting for an agent has stamped the new model, and the run that finishes it keeps the record that says so", async () => {
-  const w = embeddingWorld({ runs: ["run-a"] });
+/** An engine that loses the removal of what the previous release left of the agents' services: the last step fails once the release is in place. */
+const failingRetirement = (w) => {
+  const exec = w.io.exec;
+  w.io.exec = async (cmd, args) => {
+    if (args[0] === "rm" && args[1] === "-f" && args.includes("c1")) { w.calls.push(`${cmd} ${args.join(" ")}`); throw new Error("the engine went away"); }
+    return exec(cmd, args);
+  };
+};
+
+test("an update whose last step fails once the release is in place has stamped the new model and keeps the record that says so", async () => {
+  const w = embeddingWorld({ leftover: LEFTOVER() });
+  failingRetirement(w);
   try {
-    const first = await update(w, "e9a", { options: { ...FAST, agentsWaitSeconds: 30 } });
-    assert.equal(first.outcome, "waiting");
+    const first = await update(w, "e9a");
+    assert.equal(first.outcome, "failed");
+    assert.match(first.message, /the engine went away/);
     assert.equal(readJson(w.p.embeddingStamp).model, ONNX, "the release is the one that runs: the vectors are the new model's, and a render now must agree");
-    assert.deepEqual(readJson(w.p.release).pending, ["agents"]);
-    assert.equal(readJson(w.p.release).reembedded, true);
-    assert.equal(readJson(w.p.release).embedding, ONNX);
-    rmSync(join(w.runDir, "run-a.json"));
-    const second = await update(w, "e9b", { resume: true });
-    assert.equal(second.outcome, "done");
     const record = readJson(w.p.release);
-    assert.equal(record.pending, undefined);
+    assert.equal(record.version, "1.1.0");
+    assert.equal(record.pending, undefined, "nothing is left to finish: the next update looks again");
     assert.equal(record.reembedded, true, "a rollback past the release that re-embedded is still refused");
     assert.equal(record.embedding, ONNX);
-    assert.equal(readJson(w.p.embeddingStamp).model, ONNX);
-    assert.equal(reembeds(w.calls).length, 1, "and the next update has nothing to move");
+    assert.equal(reembeds(w.calls).length, 1);
   } finally {
     w.cleanup();
   }
@@ -1125,19 +1248,22 @@ test("an update is refused while a backup works, before anything is changed, and
 });
 
 test("a stamp that cannot be written when the release is kept does not hide how the update ended", async () => {
-  const w = embeddingWorld({ runs: ["run-a"] });
-  try {
-    w.setOnSleep(() => {
-      // While the update waits for the agent: the stamp becomes a directory, which a rename cannot replace.
-      if (existsSync(w.p.embeddingStamp) && !readJson(w.p.embeddingStamp)) return;
+  const w = embeddingWorld({ leftover: LEFTOVER() });
+  const exec = w.io.exec;
+  w.io.exec = async (cmd, args) => {
+    if (args[0] === "rm" && args[1] === "-f" && args.includes("c1")) {
+      // While the last step runs: the stamp becomes a directory, which a rename cannot replace, and the step fails.
       rmSync(w.p.embeddingStamp, { force: true });
       mkdirSync(join(w.p.embeddingStamp, "x"), { recursive: true });
-    });
-    const result = await update(w, "e13", { options: { ...FAST, agentsWaitSeconds: 30 } });
-    assert.equal(result.outcome, "waiting");
-    assert.match(result.message, /still working.*the stamp of Hindsight's embedding model could not be written/s);
-    assert.equal(readJson(w.p.status).outcome, "waiting", "the status was written");
-    assert.deepEqual(readJson(w.p.release).pending, ["agents"]);
+      throw new Error("the engine went away");
+    }
+    return exec(cmd, args);
+  };
+  try {
+    const result = await update(w, "e13");
+    assert.equal(result.outcome, "failed");
+    assert.match(result.message, /the engine went away.*the stamp of Hindsight's embedding model could not be written/s);
+    assert.equal(readJson(w.p.status).outcome, "failed", "the status was written");
   } finally {
     w.cleanup();
   }
