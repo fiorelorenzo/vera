@@ -1,5 +1,8 @@
 """The container healthcheck of `gws-accounts`: every configured account answers `/health` on its own port.
 
+An account nobody has called has no process: its port is the supervisor's, which answers the check itself (200) without starting anything, so the container is healthy with every account idle.
+A running account answers with its own process's health.
+
 Exit 0 when all do, 1 with the failing accounts named on stderr. The image's own check probes one port (`PORT`, default 8000), which is
 nothing this container listens on.
 """

@@ -1,7 +1,9 @@
-"""The `telegram-mcp` container's healthcheck: every account that is signed in answers on its port.
+"""The `telegram-mcp` container's healthcheck: every account that is signed in accepts a connection on its port.
 
-An account that is not signed in has no process and is not looked at (a fresh install, or a person who has not linked Telegram yet, is healthy); one whose session exists and whose process
-does not answer (the session was ended on the phone, the process keeps dying) makes the container unhealthy, which is what `doctor` and the installation's own check report.
+An account that is not signed in has no listener and is not looked at (a fresh install, or a person who has not linked Telegram yet, is healthy). The port of a signed-in account is the supervisor's
+(`accounts.py`), which accepts connections with the account's process not running, so a connection that sends nothing, as here, wakes nothing: the container is healthy with every account idle. One
+whose listener is gone (the supervisor failed to bind it) makes the container unhealthy, which is what `doctor` and the installation's own check report; whether a person's process can be started is
+seen by the real call the Connections page makes.
 """
 
 import json

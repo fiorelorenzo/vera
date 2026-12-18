@@ -410,7 +410,8 @@ services:
   # They publish loopback and nothing else, and the files each reads are rendered under the state directory (`src/install/render-hosted.mjs`, 0600).
   # ---------------------------------------------------------------------------------------------
   gws-accounts:
-    # The Google accounts of the tenant, each its own process on its own loopback port and pinned to one Google account (docs/servers/gws.md, "Several accounts"). The same image as `gws`
+    # The Google accounts of the tenant, each its own process pinned to one Google account (docs/servers/gws.md, "Several accounts"), started on the account's first call and stopped when it is idle
+    # (`GWS_ACCOUNT_IDLE_SECONDS`): the supervisor itself listens on each account's loopback port. The same image as `gws`
     # (a test keeps both pins equal); what differs is how it runs: `gws` is a per-user OAuth 2.1 authorization server, this is the single-account mode behind a guard that refuses a
     # call for any other address. The supervisor and the guard are `sidecars/gws/`, mounted from the product's copy; the accounts are the rendered `gws-accounts.json`.
     image: ghcr.io/taylorwilsdon/google_workspace_mcp:1.28.0@sha256:56f120ec6d04bcf70176ebd2515572cffd00f3359955d2b0a5ef7437fc0c8856
@@ -438,6 +439,8 @@ services:
       - PYTHONDONTWRITEBYTECODE=1
       - PYTHONUNBUFFERED=1
       - WORKSPACE_MCP_HOST=127.0.0.1
+      # How long an account's process stays up with no connection and no traffic (seconds; 0 never stops it). Set `VERA_GWS_ACCOUNT_IDLE_SECONDS` in the environment `veractl up` runs in.
+      - GWS_ACCOUNT_IDLE_SECONDS=${VERA_GWS_ACCOUNT_IDLE_SECONDS:-600}
       # uvicorn's access log prints each request line, and the Google sign-in's redirect (`/oauth2callback?state=...&code=...`) carries the single-use authorization code: WARNING keeps
       # request lines out of `docker logs` (FastMCP hands this level to uvicorn; the workspace server's own lines follow WORKSPACE_MCP_LOG_LEVEL and are unchanged).
       - FASTMCP_LOG_LEVEL=WARNING
@@ -510,8 +513,8 @@ services:
     # telegram-mcp (Apache-2.0) v3.3.1, Telethon over MTProto: each person's own Telegram account, a user session and not a bot (docs/servers/telegram.md). Upstream publishes no image, so
     # compose builds it from the exact commit of that tag the first time it is needed (never a branch: this container holds Telegram logins) and tags it; `VERA_TELEGRAM_IMAGE`
     # names one built elsewhere. `TELEGRAM_EXPOSED_TOOLS` in the rendered env keeps every tool upstream marks destructive unregistered. One process per person: the supervisor
-    # (`sidecars/telegram/accounts.py`, mounted from the product's copy) starts upstream's `main.py` for each account of the rendered `telegram/accounts.json` that is signed in, on a port of its own
-    # and with its own directory of the volume (`/app/data/<account>/`); the gate routes each person's bearer to their own process.
+    # (`sidecars/telegram/accounts.py`, mounted from the product's copy) listens on a port of its own for each account of the rendered `telegram/accounts.json` and starts upstream's `main.py` for
+    # one that is signed in on its first call, with its own directory of the volume (`/app/data/<account>/`), and stops it when it is idle (`TELEGRAM_ACCOUNT_IDLE_SECONDS`); the gate routes each person's bearer to their own port.
     build:
       context: https://github.com/chigwell/telegram-mcp.git#43e4eb3fee73f53ec491c71aef4fb878c0c57b35
       target: production
@@ -527,6 +530,8 @@ services:
     environment:
       - HOME=/tmp
       - PYTHONUNBUFFERED=1
+      # How long a person's process stays up with no connection and no traffic (seconds; 0 never stops it). Set `VERA_TELEGRAM_ACCOUNT_IDLE_SECONDS` in the environment `veractl up` runs in.
+      - TELEGRAM_ACCOUNT_IDLE_SECONDS=${VERA_TELEGRAM_ACCOUNT_IDLE_SECONDS:-600}
     security_opt:
       - "no-new-privileges:true"
     cap_drop:
