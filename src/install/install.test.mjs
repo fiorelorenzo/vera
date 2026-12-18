@@ -126,7 +126,7 @@ test("a full install, in order: layout, tenant, credentials, image, head, first 
     assert.equal(statSync(join(L.configHome, "audit", "vera.key")).mode & 0o777, 0o600);
     assert.match(readFileSync(join(L.configHome, "audit", "vera.key"), "utf8").trim(), /^[0-9a-f]{64}$/);
     // The services' home exists and holds no configuration or state of the administrator.
-    assert.ok(existsSync(join(L.svcHome, "projects")) && existsSync(join(L.svcHome, ".cache/tmp")));
+    assert.ok(existsSync(join(L.svcHome, ".cache/tmp")) && !existsSync(join(L.svcHome, "projects")));
     assert.ok(!existsSync(join(L.svcHome, ".config")) && !existsSync(join(L.svcHome, ".local/state/vera")));
     // The tenant loads with the real schema, and the admin's id is in its inbox.
     const tenant = loadTenant(L.tenantDir);

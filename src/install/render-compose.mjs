@@ -251,7 +251,7 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
     }
     // The services' home is the installer's to make (`veractl install` does), and the Settings container, which runs this render for a change that needs one, has
     // the administrator's home and not that one: the path is not there to make. It is made on the host by the installer, and the daemon mounts it from there.
-    for (const dir of [join(svcHome, ".cache", "tmp"), join(svcHome, ".local", "state"), join(svcHome, "projects")]) {
+    for (const dir of [join(svcHome, ".cache", "tmp"), join(svcHome, ".local", "state")]) {
       try {
         mkdirSync(dir, { recursive: true });
       } catch (error) {

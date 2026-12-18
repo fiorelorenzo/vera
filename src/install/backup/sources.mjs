@@ -14,6 +14,7 @@ import { embeddingOf } from "../../services/memory-gate/hindsight-compose.mjs";
 import { readStamp } from "../update/reembed.mjs";
 import { BROWSER_OWNER_LABEL, BROWSER_TENANT_LABEL, HINDSIGHT_CONTAINER } from "./context.mjs";
 import { dumpArgs } from "./hindsight-db.mjs";
+import { BACKUP_LEFT_OUT } from "../coding-data.mjs";
 
 const readable = (path) => {
   try {
@@ -177,8 +178,9 @@ export async function installPlan(ctx, { docker, visible }) {
   // Every person's workspace files. The service writes them live, like the artifacts, so they are read without stopping anything.
   add(await treeStep({ key: "workspace", base: ctx.workspaceDir, whole: true }, deps));
   add(await treeStep({ key: "push", base: ctx.pushDir, whole: true }, deps));
-  add(await treeStep({ key: "state", base: ctx.stateDir, paths: adminStatePaths(ctx.stateDir) }, deps));
-  add(await treeStep({ key: "svc-state", base: ctx.svcState, whole: true, excludes: ["./agent-pickup/worktrees"] }, deps));
+  add(await treeStep({ key: "state", base: ctx.stateDir, paths: adminStatePaths(ctx.stateDir), excludes: [...BACKUP_LEFT_OUT.state] }, deps));
+  // The run records of the coding work earlier releases did are not carried (`veractl coding-data` exports and removes them).
+  add(await treeStep({ key: "svc-state", base: ctx.svcState, whole: true, excludes: [...BACKUP_LEFT_OUT["svc-state"]] }, deps));
 
   // The head's files and its database, read while the head runs: the database is dumped by its own server, the files are copied as they are.
   add(await treeStep({ key: "data", base: ctx.dataDir, paths: ["images", "uploads", "gws", "gws-accounts", "subscription-proxy"] }, deps));

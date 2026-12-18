@@ -7,6 +7,8 @@ import { join } from "node:path";
 import { installPlan, treeStep } from "./sources.mjs";
 import { Writable } from "node:stream";
 import { writeBackup } from "./run.mjs";
+import { createDocker } from "./docker.mjs";
+import { execFileSync } from "node:child_process";
 
 const HINDSIGHT = "ghcr.io/vectorize-io/hindsight:1.2.1@sha256:abc";
 const never = new Proxy({}, { get: () => () => { throw new Error("the engine was asked to read a directory through a container"); } });
@@ -219,4 +221,38 @@ test("a tar that exits 1 on a tree or a volume read while its service runs is re
   exit = 0;
   for (const step of steps.filter((s) => s.meta.kind === "volume")) for await (const _ of step.open((text) => said.push(text))) void _;
   assert.deepEqual(said, []);
+});
+
+test("a backup carries neither the coding work's run records nor the sealed GitHub App records, and everything else of the same folders", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sources-coding-"));
+  const state = join(root, "state");
+  const svc = join(root, "svc");
+  mkdirSync(join(svc, "agent-pickup/runs"), { recursive: true });
+  mkdirSync(join(svc, "agent-pickup/worktrees"), { recursive: true });
+  mkdirSync(join(svc, "agent-escalation/gates"), { recursive: true });
+  writeFileSync(join(svc, "agent-pickup/runs/eng-1.json"), "{}");
+  writeFileSync(join(svc, "agent-escalation/gates/g.json"), "{}");
+  mkdirSync(join(state, "settings/github"), { recursive: true });
+  writeFileSync(join(state, "settings/github/app.json"), "{}");
+  writeFileSync(join(state, "settings/audit.jsonl"), "{}");
+  const ctx = {
+    tenantId: "vera", tenant: { credentials: {} }, helperImage: "none:test", tenantsRoot: join(root, "tenants"), configHome: join(root, "config"), credentialRoot: join(root, "cred"), clientsDir: join(root, "clients"),
+    skillsDir: null, svcSkillsDir: null, artifactsDir: null, pushDir: join(root, "push"), stateDir: state, svcState: svc, dataDir: join(root, "data"),
+    mongo: { container: "vera-mongo", db: "LibreChat" }, composeVolumes: [], project: "vera",
+  };
+  const docker = { ...createDocker(), listVolumes: async () => [], volumeLabels: async () => null, pathsPresent: async () => [] };
+  const steps = await installPlan(ctx, { docker });
+  const listing = async (key) => {
+    const chunks = [];
+    for await (const c of steps.find((s) => s.meta.key === key).open()) chunks.push(c);
+    const file = join(root, `${key}.tar`);
+    writeFileSync(file, Buffer.concat(chunks));
+    return execFileSync("tar", ["-tf", file], { encoding: "utf8" });
+  };
+  const svcList = await listing("svc-state");
+  assert.match(svcList, /agent-escalation\/gates\/g\.json/, "the other services' state is carried");
+  assert.doesNotMatch(svcList, /agent-pickup/, "the run records, transcripts and worktrees are not");
+  const stateList = await listing("state");
+  assert.match(stateList, /settings\/audit\.jsonl/, "the Settings service's other files are carried");
+  assert.doesNotMatch(stateList, /settings\/github/, "the sealed GitHub App records are not");
 });

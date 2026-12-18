@@ -148,7 +148,7 @@ export async function runInstall({ parsed, opts, io }) {
   }
 
   // 1. directories and the product copy ------------------------------------------------------------
-  for (const dir of [L.home, L.svcHome, L.configHome, L.tenantsRoot, L.state, join(L.home, ".cache", "tmp"), join(L.svcHome, ".cache", "tmp"), join(L.svcHome, "projects")]) mkdirSync(dir, { recursive: true });
+  for (const dir of [L.home, L.svcHome, L.configHome, L.tenantsRoot, L.state, join(L.home, ".cache", "tmp"), join(L.svcHome, ".cache", "tmp")]) mkdirSync(dir, { recursive: true });
   mkdirSync(L.clientsDir, { recursive: true, mode: 0o700 });
   ensureSocketDirs(L.root);
   copyProductParts(opts.imageRepo, L.product);

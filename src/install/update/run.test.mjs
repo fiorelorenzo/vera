@@ -278,6 +278,8 @@ test("what the previous release left of the coding agents' services is removed o
     assert.equal(existsSync(join(w.socketsDir, "memory.sock")), false, "nor the old run-token listener of the memory gate");
     assert.equal(existsSync(w.socketsDir), true, "the directory stays: the Settings service mounts it");
     assert.ok(w.lines.some((l) => /coding agent services are retired|coding agents' services are retired/.test(l)));
+    assert.ok(w.lines.some((l) => /coding-data remove/.test(l) && /Nothing removes it by itself/.test(l)), "the run records are still on disk, and the update says which command removes them");
+    assert.equal(existsSync(join(w.L.svcHome, ".local/state/agent-pickup/runs")), true, "and it removed none of them");
     assert.ok(!w.calls.slice(0, removal).some((l) => /up -d --no-deps.*\b(dispatch|reap|docker-guard-agents|agents-probe)\b/.test(l)), "the release's compose names none of them, so none is made again");
   } finally {
     w.cleanup();

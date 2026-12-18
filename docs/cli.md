@@ -2,13 +2,13 @@
 
 `veractl` is the one binary that operates a Vera deployment. It installs a machine, renders a tenant's configuration, syncs the agents into the head, checks that the whole thing works, backs it up and updates it.
 
-It has no framework dependency. Most commands take a tenant (`--tenant <id>`, see [tenants.md](tenants.md)) and are parsed in `src/cli/lib/args.mjs`; `install`, `backup`, `restore`, `vault`, `version`, `update` and `rollback` parse their own arguments, because their options are answers and secrets that must never be arguments. The decisions (what a tenant looks like, how to render it, what "healthy" means) live in `src/tenant`, `src/render` and `src/install`; the CLI resolves the tenant, calls them and reports.
+It has no framework dependency. Most commands take a tenant (`--tenant <id>`, see [tenants.md](tenants.md)) and are parsed in `src/cli/lib/args.mjs`; `install`, `backup`, `restore`, `vault`, `coding-data`, `version`, `update` and `rollback` parse their own arguments, because their options are answers and secrets that must never be arguments. The decisions (what a tenant looks like, how to render it, what "healthy" means) live in `src/tenant`, `src/render` and `src/install`; the CLI resolves the tenant, calls them and reports.
 
 ## Running it
 
 | Where | How |
 | --- | --- |
-| On a machine with only Docker | `deploy/install/install.sh` runs `install`, `backup`, `restore`, `version`, `update` and `rollback` for you, in the installation's own container ([install.md](install.md)). |
+| On a machine with only Docker | `deploy/install/install.sh` runs `install`, `backup`, `restore`, `coding-data`, `version`, `update` and `rollback` for you, in the installation's own container ([install.md](install.md)). |
 | From a checkout of this repository | `pnpm veractl <command> ...` or `node src/cli/bin/veractl.mjs <command> ...`. |
 | Any other command on an installation | Run it in the installation's services image, with the root and the Docker socket mounted the way `install.sh` mounts them (see the last `docker run` in `deploy/install/install.sh`), or from the Settings area, which runs `apply` and `doctor` for you. |
 
@@ -26,6 +26,7 @@ veractl vault drop-old-keys --tenant <id>
 veractl install [options]      (veractl install --help)
 veractl backup|restore ...     (veractl backup --help)
 veractl version|update|rollback ...   (veractl update --help)
+veractl coding-data [list | remove [--export <file.tar.gz> | --no-export] [--yes]] [--tenant <id>] [--root <dir>]
 ```
 
 An unknown flag, an unknown command or a missing `--tenant` is an error that prints the usage. Exit codes: 0 done, 1 something failed, 2 a refusal before anything started (a tenant that cannot be found, bad arguments).
@@ -152,6 +153,21 @@ veractl restore <archive> [--tenant <id>] [--root <dir>] [--passphrase-file <f> 
 ```
 
 These name an installation by its root (`--root`, `$VERA_ROOT`, default `/srv/vera`), not through the tenants root. The tenant is optional when the root holds exactly one. The passphrase can also come from `VERA_BACKUP_PASSPHRASE` or a prompt; it is never an argument. On a machine with only Docker, run them as `install.sh backup ...` and `install.sh restore ...`. What a copy holds and what restore refuses is in [install.md](install.md#backup-and-restore).
+
+## `coding-data`
+
+```
+veractl coding-data [list] [--tenant <id>] [--root <dir>]
+veractl coding-data remove [--tenant <id>] [--root <dir>] [--export <file.tar.gz> | --no-export] [--yes]
+```
+
+Vera no longer does coding work, but the releases that did left files on the machine, and an update never deletes them: the run records are the only account of past assignments. This command is the one way to remove them. It names the installation by its root like `backup` does (`--root`, `$VERA_ROOT`, default `/srv/vera`; the tenant is optional when the root holds one), and on a machine with only Docker it is `install.sh coding-data ...`.
+
+- `list` (the default) shows the three places that exist, each with its size and number of files, and changes nothing: the run records, transcripts and git worktrees (`<services' home>/.local/state/agent-pickup`), the repository clones (`<services' home>/projects`) and the sealed GitHub App records (`<state>/settings/github`).
+- `remove` writes the run records to a `tar.gz` first, then deletes the three places. On a terminal it asks whether to write the export and where (the default is `<admin home>/backups/coding-runs-<tenant>-<stamp>.tar.gz`, beside the backups), writes it, and deletes only when you type `delete`. `--export <file>` names the archive (an absolute path ending in `.tar.gz`, outside the three places; an existing file is never replaced), `--no-export` skips it. The export holds `agent-pickup` without its worktrees, is read back to its end before anything is deleted, and is private to the user (0600); a failed export stops the command with nothing deleted.
+- `--yes` is the answer to the confirmation, for a run with no terminal: it writes the export to the default place (unless `--export` or `--no-export`) and deletes. Without `--yes` and without a terminal `remove` refuses (exit 2) before it writes anything.
+
+Exit codes: 0 done (or nothing left), 1 the export or a deletion failed, or the confirmation was not given, 2 a refusal before anything started. A path that could not be deleted (a file owned by another user) is named with the `rm -rf` to run by hand. Backups do not carry these places, and a restore of an older copy that has them reads past them; `veractl update` says in its log that the command exists for as long as any of the three is on disk.
 
 ## `version`, `update` and `rollback`
 

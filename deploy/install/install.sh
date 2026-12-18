@@ -5,6 +5,7 @@
 #   ./install.sh --source <checkout of this repository> --head-image <ref> [installer options]
 #   ./install.sh [--root <dir>] backup  [--out <dir>] [--passphrase-file <f> | --key-file <f> | --new-key-file <f>]   (docs/install.md)
 #   ./install.sh [--root <dir>] restore <archive> [--passphrase-file <f> | --key-file <f>] [--force]
+#   ./install.sh [--root <dir>] coding-data [list | remove [--export <file.tar.gz> | --no-export] [--yes]]   (what the coding work of earlier releases left on disk, and its removal after an export)
 #   ./install.sh --registry <prefix> --release <version> [installer options]                       (a release: images pinned by digest)
 #   ./install.sh [--root <dir>] version [--check]                                                    (what runs, and the newest release)
 #   ./install.sh [--root <dir>] update [--to <version>] [--dry-run]                                  (no downtime, goes back by itself when its own check fails)
@@ -61,10 +62,10 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-# `backup`, `restore`, `version`, `update` and `rollback` run the same container as the installer, with the same mounts, and the command of that name instead of `install`.
+# `backup`, `restore`, `coding-data`, `version`, `update` and `rollback` run the same container as the installer, with the same mounts, and the command of that name instead of `install`.
 SUB="install"
 case "${1:-}" in
-  backup|restore|version|update|rollback) SUB="$1"; shift ;;
+  backup|restore|coding-data|version|update|rollback) SUB="$1"; shift ;;
 esac
 [ -z "$RELEASE" ] || [ "$SUB" = "install" ] || die "--release is for an installation (an update names its release with --to)"
 [ -z "$RELEASE" ] || [ -z "$SOURCE" ] || die "--release and --source name two different sources of the images"
@@ -101,7 +102,7 @@ SANDBOX_REF=""
 SANDBOX_CHROME_REF=""
 INSTALL_ENV="$ROOT/admin/.config/vera/install.env"
 case "$SUB" in
-  version|update|rollback)
+  version|update|rollback|coding-data)
     # An installation that exists runs these in its own services image (`veractl update` pulls the release's images itself, with the login the installer kept).
     [ -f "$INSTALL_ENV" ] || die "$SUB: no installation under $ROOT (no $INSTALL_ENV)"
     SERVICES_IMAGE="$(sed -n 's/^VERA_SERVICES_IMAGE=//p' "$INSTALL_ENV" | tail -n 1)"
@@ -185,8 +186,8 @@ while [ "$count" -gt 0 ]; do
       n=$((n + 1))
       MOUNTS="$MOUNTS -v $(cd "$(dirname "$arg")" && pwd)/$(basename "$arg"):/run/install-secrets/$n:ro"
       set -- "$@" "/run/install-secrets/$n" ;;
-    --new-key-file)
-      # A key that does not exist yet: its directory is mounted at its own path, so the file lands where the person named it (never beside the backup: the command refuses that).
+    --new-key-file|--export)
+      # A file that does not exist yet (a new key, the export of `coding-data`): its directory is mounted at its own path, so the file lands where the person named it (never beside the backup: the command refuses that).
       case "$arg" in /*) ;; *) arg="$(pwd)/$arg" ;; esac
       make_dir "$(dirname "$arg")"
       dir="$(cd "$(dirname "$arg")" && pwd)"
