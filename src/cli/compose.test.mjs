@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { SERVICES } from "../install/service-spec.mjs";
+import { LAZY_COMPOSE_SERVICES, LAZY_CONTAINERS, containerOf } from "../install/lazy-services.mjs";
 import { COMPOSE_HINDSIGHT_URL, HINDSIGHT_IMAGE, HINDSIGHT_NETWORK } from "../services/memory-gate/hindsight-compose.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -213,13 +214,13 @@ test("every service of the compose profile is confined: host network on loopback
   for (const name of PROFILE_SERVICES.filter((n) => !["proxy", "tunnel"].includes(n))) assert.equal(compose.services[name].user, "1000:1000", name);
 });
 
-test("only the five guards hold the Docker socket; the broker, dispatch, the workspace, the settings service and the installation's check reach Docker through a guard's socket", () => {
+test("only the six guards hold the Docker socket; the broker, dispatch, the workspace, the settings service, the installation's check and the activator reach Docker through a guard's socket", () => {
   const compose = loadCompose();
   const holders = Object.entries(compose.services).filter(([, service]) => (service.volumes ?? []).some((v) => String(v).includes("docker.sock"))).map(([name]) => name).sort();
-  assert.deepEqual(holders, ["docker-guard", "docker-guard-agents", "docker-guard-monitor", "docker-guard-sandbox", "docker-guard-settings"]);
-  for (const [name, volume] of [["browser-broker", "docker-guard-socket"], ["dispatch", "docker-guard-agents-socket"], ["workspace", "docker-guard-sandbox-socket"], ["settings", "docker-guard-settings-socket"], ["self-monitor", "docker-guard-monitor-socket"]]) {
+  assert.deepEqual(holders, ["docker-guard", "docker-guard-agents", "docker-guard-lazy", "docker-guard-monitor", "docker-guard-sandbox", "docker-guard-settings"]);
+  for (const [name, volume] of [["browser-broker", "docker-guard-socket"], ["dispatch", "docker-guard-agents-socket"], ["workspace", "docker-guard-sandbox-socket"], ["settings", "docker-guard-settings-socket"], ["self-monitor", "docker-guard-monitor-socket"], ["activator", "docker-guard-lazy-socket"]]) {
     const service = compose.services[name];
-    if (name !== "self-monitor") assert.equal(service.environment.DOCKER_HOST, "unix:///run/docker-guard/docker.sock", name);
+    if (name !== "self-monitor" && name !== "activator") assert.equal(service.environment.DOCKER_HOST, "unix:///run/docker-guard/docker.sock", name);
     else assert.equal(service.environment.VERA_DOCKER_SOCKET, "/run/docker-guard/docker.sock", name);
     assert.ok(service.volumes.some((v) => String(v) === `${volume}:/run/docker-guard:ro`), `${name} mounts the guard's socket directory read-only`);
     assert.ok(!JSON.stringify(service).includes("/var/run/docker.sock:"), `${name} never holds the daemon's own`);
@@ -228,6 +229,7 @@ test("only the five guards hold the Docker socket; the broker, dispatch, the wor
   assert.equal(compose.services["docker-guard-agents"].environment.DOCKER_GUARD_MODE, "agents");
   assert.equal(compose.services["docker-guard-settings"].environment.DOCKER_GUARD_MODE, "settings");
   assert.equal(compose.services["docker-guard-monitor"].environment.DOCKER_GUARD_MODE, "monitor");
+  assert.equal(compose.services["docker-guard-lazy"].environment.DOCKER_GUARD_MODE, "lazy");
   assert.equal(compose.services["docker-guard-sandbox"].environment.DOCKER_GUARD_MODE, "sandbox");
   assert.equal(compose.services["docker-guard-agents"].network_mode, undefined, "the agents guard is the one that creates the agents' bridge");
   assert.ok(compose.services["docker-guard-agents"].networks.agents !== undefined);
@@ -514,4 +516,20 @@ test("a sandbox run's mounts are named on the host: the workspace service and it
   assert.deepEqual(guard.profiles, service.profiles, "no guard without the service, and no service without its guard");
   assert.ok(guard.depends_on === undefined && service.depends_on["docker-guard-sandbox"].condition === "service_started");
   assert.equal(guard.volumes.filter((v) => String(v).includes("workspace")).length, 0, "the guard mounts no workspace data: it judges names, it never reads files");
+});
+
+// --- the request-only services and the activator that starts them (LOR-1399) ----------------------------------------
+
+test("the lazy guard may start and stop exactly the containers of the request-only services, and the activator holds their addresses and starts nothing else", () => {
+  const compose = loadCompose();
+  const named = String(compose.services["docker-guard-lazy"].environment.DOCKER_GUARD_LAZY_CONTAINERS).split(",").sort();
+  assert.deepEqual(named, [...LAZY_CONTAINERS].sort(), "compose.yml and the table name the same containers");
+  for (const service of LAZY_COMPOSE_SERVICES) assert.equal(compose.services[service].container_name, containerOf(service), `${service}: the name the guard allows`);
+  // The guard is the activator's alone, rides its profile, and the activator is a loopback service that publishes nothing and holds no credential of its own.
+  assert.deepEqual(compose.services["docker-guard-lazy"].profiles, ["activator"]);
+  assert.equal(compose.services.activator.depends_on["docker-guard-lazy"].condition, "service_started");
+  assert.equal(compose.services.activator.ports, undefined);
+  assert.equal(compose.services.activator.environment.VERA_LAZY_IDLE_MINUTES, "${VERA_LAZY_IDLE_MINUTES:-15}", "fifteen minutes unless the install says otherwise");
+  assert.ok(!compose.services["docker-guard-lazy"].volumes.map(String).some((v) => v.includes("tenant") || v.includes("credentials")), "the guard serves no tenant and holds no credential");
+  assert.deepEqual(Object.entries(compose.services).filter(([, service]) => (service.volumes ?? []).some((v) => String(v).startsWith("docker-guard-lazy-socket"))).map(([name]) => name).sort(), ["activator", "docker-guard-lazy"]);
 });

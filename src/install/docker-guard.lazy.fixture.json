@@ -1,0 +1,17 @@
+[
+ {
+  "label": "inspect",
+  "method": "GET",
+  "url": "/containers/vera-pages/json"
+ },
+ {
+  "label": "start",
+  "method": "POST",
+  "url": "/containers/vera-pages/start"
+ },
+ {
+  "label": "stop",
+  "method": "POST",
+  "url": "/containers/vera-pages/stop?t=10"
+ }
+]

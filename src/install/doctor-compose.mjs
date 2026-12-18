@@ -14,6 +14,7 @@ import { request as httpRequest } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { hostedServices } from "../tenant/hosted-servers.mjs";
+import { isLazyComposeService } from "./lazy-services.mjs";
 import { profilesFor } from "./render-compose.mjs";
 import { serviceValues } from "./service-spec.mjs";
 
@@ -60,17 +61,18 @@ export function guardedPs({ socket, project, timeoutMs = 10_000 }) {
 export function expectedServices(tenant, { clientsDir }) {
   const values = serviceValues(tenant, { clientsDir });
   // And the containers of the servers the tenant has the install host (the Google accounts, OpenWA, Telegram's server and its gate).
-  return [...profilesFor(tenant, values).flatMap((name) => (name === "browser-broker" ? [name, "docker-guard"] : name === "dispatch" ? [name, "docker-guard-agents", "agents-probe"] : name === "workspace" ? [name, "docker-guard-sandbox"] : name === "settings" ? [name, "docker-guard-settings"] : name === "self-monitor" ? [name, "docker-guard-monitor"] : [name])), ...hostedServices(tenant)];
+  return [...profilesFor(tenant, values).flatMap((name) => (name === "browser-broker" ? [name, "docker-guard"] : name === "dispatch" ? [name, "docker-guard-agents", "agents-probe"] : name === "workspace" ? [name, "docker-guard-sandbox"] : name === "activator" ? [name, "docker-guard-lazy"] : name === "settings" ? [name, "docker-guard-settings"] : name === "self-monitor" ? [name, "docker-guard-monitor"] : [name])), ...hostedServices(tenant)];
 }
 
 /**
  * @param {import("../tenant/tenant.mjs").Tenant} tenant
- * @param {{ compose: string, outDir?: string, home?: string, clientsDir: string, psFn?: typeof defaultPs }} args
+ * @param {{ compose: string, outDir?: string, home?: string, clientsDir: string, psFn?: typeof defaultPs, lazy?: Map<string, { phase: string, reason: string | null }> | null }} args
+ *   `lazy` is what the activator says (`readActivatorStatus`): without it a stopped request-only service is a failure like any other.
  * @returns {{ name: string, status: "pass" | "fail", reason?: string }[]}
  */
-export function checkComposeServices(tenant, { compose, outDir, home = homedir(), clientsDir, psFn = defaultPs }) {
+export function checkComposeServices(tenant, { compose, outDir, home = homedir(), clientsDir, psFn = defaultPs, lazy }) {
   const state = outDir ?? join(home, ".local", "state", "vera", tenant.id);
-  return judgeComposeServices(tenant, psFn({ compose, outDir: state }), { clientsDir });
+  return judgeComposeServices(tenant, psFn({ compose, outDir: state }), { clientsDir, lazy });
 }
 
 /** What an unhealthy container of the project means for a person: these are the containers whose health is a path a host firewall used to cut. */
@@ -82,8 +84,28 @@ const UNHEALTHY_MEANS = {
   "memory-gate": "the gate's socket for run tokens is not serving, so no coding agent can reach its memory",
 };
 
-/** The verdicts, given what `ps` saw (`null` when compose could not be asked). */
-export function judgeComposeServices(tenant, seen, { clientsDir }) {
+/**
+ * A request-only service that is not running is not broken: it starts on its first request (`lazy-services.mjs`). It is healthy when the activator, which would start it, says it is idle, and broken when
+ * the activator says its last start did not work, or does not answer at all (nothing then starts it). `null` for a container this does not decide: a service that always runs, a container in another
+ * state than stopped, or no word from the activator asked for (`lazy` undefined).
+ *
+ * @param {string} name - the compose service.
+ * @param {{ state: string }} row
+ * @param {Map<string, { phase: string, reason: string | null }> | null | undefined} lazy
+ */
+function idleVerdict(name, row, lazy) {
+  if (lazy === undefined || !isLazyComposeService(name) || (row.state !== "exited" && row.state !== "created")) return null;
+  const label = `vera-${name}`;
+  if (lazy === null) return { name: label, status: "fail", reason: `container is ${row.state}, and the activator that starts it on a request does not answer` };
+  const said = lazy.get(name);
+  if (!said) return { name: label, status: "fail", reason: `container is ${row.state}, and the activator does not list it` };
+  if (said.phase === "failed") return { name: label, status: "fail", reason: `container is ${row.state}: it did not start on its last request (${said.reason ?? "no reason given"})` };
+  if (said.phase === "running") return null;
+  return { name: label, status: "pass", reason: "stopped while idle: it starts on its first request" };
+}
+
+/** The verdicts, given what `ps` saw (`null` when compose could not be asked) and what the activator says of the request-only services (`lazy`). */
+export function judgeComposeServices(tenant, seen, { clientsDir, lazy }) {
   // The door the head is reached at is there on an installation that has had its first update or was made with one, and not on an older one: a door that exists must be running,
   // and a head nobody can reach because its door is gone fails the ingress check, which asks for the head where a person does.
   const wanted = [...expectedServices(tenant, { clientsDir }), ...(seen?.has("head-switch") ? ["head-switch"] : [])];
@@ -92,7 +114,7 @@ export function judgeComposeServices(tenant, seen, { clientsDir }) {
     const row = seen.get(name);
     const label = `vera-${name}`;
     if (!row) return { name: label, status: "fail", reason: "container not created" };
-    if (row.state !== "running") return { name: label, status: "fail", reason: `container is ${row.state}` };
+    if (row.state !== "running") return idleVerdict(name, row, lazy) ?? { name: label, status: "fail", reason: `container is ${row.state}` };
     if (row.health === "unhealthy") return { name: label, status: "fail", reason: `container health is unhealthy${UNHEALTHY_MEANS[name] ? `: ${UNHEALTHY_MEANS[name]}` : ""}` };
     return { name: label, status: "pass" };
   });

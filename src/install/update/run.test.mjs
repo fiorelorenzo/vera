@@ -11,13 +11,13 @@ import { backupLockFile, readJson, updatePaths } from "./state.mjs";
 const digest = (c) => `sha256:${c.repeat(64)}`;
 const images = (c) => ({ head: `r/librechat@${digest(c)}`, services: `r/vera-services@${digest(c)}`, worker: `r/vera-worker@${digest(c)}` });
 const COMPOSE = "name: vera\nservices:\n  api:\n    image: x\n  api-next:\n    image: x\n";
-const SERVICES = ["api", "api-next", "head-switch", "mongodb", "escalation", "settings", "docker-guard-settings", "dispatch", "reap", "docker-guard-agents"];
+const SERVICES = ["api", "api-next", "head-switch", "mongodb", "escalation", "settings", "docker-guard-settings", "dispatch", "reap", "docker-guard-agents", "activator", "docker-guard-lazy"];
 
 /**
  * An installation on disk (a root, its state and install.env, a tenant with no browser) and an engine that answers from a script: every `docker` call is recorded in order,
  * the door is the file the switch writes, and a head answers on the port a test has up.
  */
-function world({ current = "1.0.0", doctor = [0], layoutDoor = true, health = {}, procNet = () => "", runs = [], previous = null, composeText = COMPOSE, candidateUp = true, signal = "ok", onSync = null } = {}) {
+function world({ current = "1.0.0", doctor = [0], layoutDoor = true, health = {}, procNet = () => "", runs = [], previous = null, composeText = COMPOSE, candidateUp = true, signal = "ok", onSync = null, services = SERVICES } = {}) {
   const root = mkdtempSync(join(tmpdir(), "update-run-"));
   const L = { ...layoutFor(root, "t"), tenantId: "t" };
   for (const dir of [L.state, L.configHome, join(L.tenantDir), join(L.product, "deploy/compose"), L.svcHome]) mkdirSync(dir, { recursive: true });
@@ -79,7 +79,7 @@ function world({ current = "1.0.0", doctor = [0], layoutDoor = true, health = {}
       if (args[0] === "ps") return out(layoutDoor ? "vera-head-switch\n" : "");
       if (args[0] === "image" && args[1] === "inspect") return out();
       if (args[0] === "images") return out("");
-      if (args[0] === "compose" && args.includes("config")) return out(SERVICES.join("\n"));
+      if (args[0] === "compose" && args.includes("config")) return out(services.join("\n"));
       if (args[0] === "run" && args.includes("doctor")) return out("", doctorCodes.length > 1 ? doctorCodes.shift() : doctorCodes[0]);
       if (args[0] === "run" && args.includes("build.mjs")) return out();
       if (args[0] === "run" && args.includes("render")) return out();
@@ -350,6 +350,35 @@ test("a rollback is an update to the release it replaced: the same dance, no mig
     assert.equal(readJson(w.p.release).version, "1.0.0");
     assert.equal(readJson(w.p.previousRelease).version, "1.1.0", "the newer release is what a second rollback returns to");
     assert.ok(w.calls.some((l) => /--profile head-next .* up -d --no-deps api-next/.test(l)), "it moves the head the way an update does");
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("a rollback to a release with no activator removes the activator and its guard before that release's services start, which would otherwise find their addresses held", async () => {
+  const before = SERVICES.filter((name) => name !== "activator" && name !== "docker-guard-lazy");
+  const w = world({ current: "1.1.0", services: before, previous: { record: { version: "1.0.0", images: images("a"), overlay: "vera-librechat:older", installedAt: "2026-01-01T00:00:00Z" } } });
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "r2", kind: "rollback", target: { version: "1.0.0", images: images("a") }, options: FAST }, io: w.io });
+    assert.equal(result.outcome, "done");
+    const replaced = indexOfCall(w.calls, /compose .* up -d --no-deps .*dispatch/);
+    assert.ok(replaced > 0);
+    for (const name of ["activator", "docker-guard-lazy"]) {
+      const looked = indexOfCall(w.calls, new RegExp(`^docker ps -aq --filter label=com.docker.compose.project=vera --filter label=com.docker.compose.service=${name}$`));
+      assert.ok(looked > 0 && looked < replaced, `${name}'s containers are looked for and removed before the services are replaced`);
+      assert.ok(w.calls.slice(looked, replaced).some((l) => /^docker rm -f /.test(l)), `${name}`);
+    }
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("an update to a release that has the activator leaves it alone: nothing is looked for by its label", async () => {
+  const w = world();
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "u9", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "done");
+    assert.equal(w.calls.filter((l) => /label=com.docker.compose.service=(activator|docker-guard-lazy)/.test(l)).length, 0);
   } finally {
     w.cleanup();
   }

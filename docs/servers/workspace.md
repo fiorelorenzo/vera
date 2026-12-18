@@ -25,7 +25,7 @@ Coding agents keep repositories that need to be written to, and long work.
 
 - `features.workspace` turns it on; it needs a `workspace` server on `http://127.0.0.1:<port>/mcp` (the scaffold uses 8330),
   header auth on the credential `WORKSPACE_API_KEY` and the healthcheck tool `workspace_list`. It is a compose service
-  (`vera-workspace`, loopback only, no published port) and the `full` preset turns it on.
+  (`vera-workspace`, loopback only, no published port) and the `full` preset turns it on. It, `docker-guard-sandbox` and `sandbox-egress` start on the first request and stop after an idle period (`docs/install.md`, "Services that start on their first request"): a run waiting for its answer is never cut by it.
 - Runs add the `docker-guard-sandbox` compose service (same profile, the only Docker this service may call), `VERA_SANDBOX_IMAGE` and `VERA_WORKSPACE_HOST_DIR` in both containers'
   environment, and a `timeout` on the `workspace` server entry longer than a run may last (the scaffold writes 360000 for the default five minutes; `veractl doctor` warns when
   `workspace.jobs.timeoutSeconds` plus 30 seconds is more than the entry's timeout). `doctor` also expects both containers to be running.

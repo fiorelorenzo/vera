@@ -26,12 +26,11 @@ after(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-test("a session id the server does not know is 404, a missing one 400, and a new initialize works again", async () => {
-  const stale = await post("tools/list", "stale-123");
-  assert.equal(stale.status, 404);
-  assert.deepEqual((await stale.json()).error, { code: -32001, message: "Session not found" });
-  assert.equal((await post("tools/list")).status, 400);
+test("the endpoint is stateless: no session id is issued, a missing or stale one is ignored, and a standing stream is a 405", async () => {
+  for (const session of [undefined, "stale-123"]) assert.equal((await post("tools/list", session)).status, 200, `session ${session}`);
   const init = await post("initialize");
   assert.equal(init.status, 200);
-  assert.equal((await post("tools/list", init.headers.get("mcp-session-id"))).status, 200);
+  assert.equal(init.headers.get("mcp-session-id"), null);
+  assert.equal((await fetch(`${base}/mcp`, { headers: { authorization: `Bearer ${TOKEN}` } })).status, 405);
+  assert.equal((await fetch(`${base}/mcp`, { method: "DELETE", headers: { authorization: `Bearer ${TOKEN}` } })).status, 405);
 });

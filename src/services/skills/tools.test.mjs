@@ -274,18 +274,18 @@ test("with the service's real authorizer: a head-signed identity for the audienc
   }
 });
 
-test("the JSON-RPC handler needs a session, passes LibreChat's conversation id and the request's headers through, and ignores a malformed id", async () => {
+test("the JSON-RPC handler holds no session, passes LibreChat's conversation id and the request's headers through, and ignores a malformed id", async () => {
   const seen = [];
   const rpc = createRpcHandler({ serverName: "skills", tools: [{ name: "t" }], call: async (name, args, c) => (seen.push([c.conversationId, c.headers[IDENTITY_HEADER]]), { text: "ok" }) });
   const init = await rpc({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
-  assert.ok(rpc.hasSession(init.sessionId));
-  assert.equal(rpc.hasSession("nope"), false);
+  assert.equal(init.sessionId, undefined, "stateless: nothing to remember between requests");
+  assert.equal(rpc.hasSession, undefined);
   await rpc({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "t", arguments: {}, _meta: { "librechat/conversationId": CONV_A } } }, { [IDENTITY_HEADER]: "signed-value" });
   await rpc({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "t", arguments: {}, _meta: { "librechat/conversationId": "not-a-uuid" } } });
   assert.deepEqual(seen, [[CONV_A, "signed-value"], [null, undefined]]);
 });
 
-test("over a real socket: bearer required, session required, /status behind the same token", async () => {
+test("over a real socket: bearer required, no session needed, /status behind the same token", async () => {
   const server = serveMcp({ port: 0, token: "secret-token", serverName: "skills", tools: [{ name: "t" }], call: async () => ({ text: "ok" }), status: async () => ({ up: true }) });
   await new Promise((resolve) => server.once("listening", resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -294,13 +294,14 @@ test("over a real socket: bearer required, session required, /status behind the 
     assert.equal((await post({ jsonrpc: "2.0", id: 1, method: "initialize" }, { authorization: "Bearer wrong" })).status, 401);
     const init = await post({ jsonrpc: "2.0", id: 1, method: "initialize" });
     assert.equal(init.status, 200);
-    const sid = init.headers.get("mcp-session-id");
-    assert.equal((await post({ jsonrpc: "2.0", id: 2, method: "tools/list" })).status, 400);
-    const stale = await post({ jsonrpc: "2.0", id: 2, method: "tools/list" }, { "mcp-session-id": "stale-123" });
-    assert.equal(stale.status, 404, "a session the server does not know is 404, which makes the client initialize again");
-    assert.deepEqual((await stale.json()).error, { code: -32001, message: "Session not found" });
-    const listed = await (await post({ jsonrpc: "2.0", id: 2, method: "tools/list" }, { "mcp-session-id": sid })).json();
-    assert.deepEqual(listed.result.tools, [{ name: "t" }]);
+    assert.equal(init.headers.get("mcp-session-id"), null, "no session id is issued");
+    // With no session id, or one of a process that no longer exists, the call is answered.
+    for (const headers of [{}, { "mcp-session-id": "stale-123" }]) {
+      const listed = await (await post({ jsonrpc: "2.0", id: 2, method: "tools/list" }, headers)).json();
+      assert.deepEqual(listed.result.tools, [{ name: "t" }]);
+    }
+    assert.equal((await fetch(`${base}/mcp`, { headers: { authorization: "Bearer secret-token" } })).status, 405, "no standing stream");
+    assert.equal((await fetch(`${base}/mcp`, { method: "DELETE", headers: { authorization: "Bearer secret-token" } })).status, 405);
     assert.equal((await fetch(`${base}/status`)).status, 401);
     assert.deepEqual(await (await fetch(`${base}/status`, { headers: { authorization: "Bearer secret-token" } })).json(), { up: true });
     assert.equal((await fetch(`${base}/elsewhere`, { headers: { authorization: "Bearer secret-token" } })).status, 404);

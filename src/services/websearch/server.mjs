@@ -25,14 +25,13 @@
 // traffic anyway. The bearer token is the only thing standing between "on this box" and "can spend a provider call", which is why it
 // lives outside this repo, at 0600, generated on first start and never printed.
 //
-// Wire protocol: MCP's streamable HTTP transport, the same shape dispatch-mcp/server.mjs speaks (`initialize` hands back an
-// `mcp-session-id` header every later request must carry back, or the server answers `400 Missing session ID`; an id it does not
-// know is `404 Session not found`). Responses are single
+// Wire protocol: MCP's streamable HTTP transport, STATELESS (`initialize` issues no `mcp-session-id` and no request needs one, a standing GET stream is a 405), so the
+// process may be stopped and started again between two calls of a client that never reconnects (the activator does, `src/install/lazy-services.mjs`). Responses are single
 // JSON objects, not SSE: nothing here needs a multi-message stream. Trimmed down from that file's copy on purpose: no worker surface, no
 // second path, no session-scoped extras beyond what MCP's own handshake needs.
 
 import { createServer } from "node:http";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync, existsSync, mkdirSync, chmodSync } from "node:fs";
 import { dirname } from "node:path";
 import { NO_TENANT_MESSAGE, serverTokenFile, tenantDir } from "../../tenant/tenant-dir.mjs";
@@ -137,10 +136,6 @@ async function callTool(name, args, headers) {
   return { isError: true, text: `unknown tool: ${name}` };
 }
 
-// --- session bookkeeping -------------------------------------------------------------------
-
-const sessions = new Map(); // sessionId -> { createdAt }
-
 // --- JSON-RPC plumbing ---------------------------------------------------------------------
 
 function rpcError(id, code, message) {
@@ -153,15 +148,12 @@ function rpcResult(id, result) {
 async function handleMessage(msg, headers) {
   const { id, method, params } = msg;
   if (method === "initialize") {
-    const newSessionId = randomUUID();
-    sessions.set(newSessionId, { createdAt: Date.now() });
     return {
       body: rpcResult(id, {
         protocolVersion: PROTOCOL_VERSION,
         capabilities: { tools: {} },
         serverInfo: { name: "websearch", version: "1.0.0" },
       }),
-      sessionId: newSessionId,
     };
   }
   if (method === "notifications/initialized") {
@@ -208,13 +200,6 @@ const server = createServer(async (req, res) => {
     return;
   }
 
-  if (req.method === "DELETE") {
-    const sid = req.headers["mcp-session-id"];
-    if (sid) sessions.delete(sid);
-    res.writeHead(204).end();
-    return;
-  }
-
   if (req.method !== "POST") {
     res.writeHead(405, { "content-type": "application/json" });
     res.end(JSON.stringify(rpcError(null, -32000, "method not allowed; this server does not support server-initiated streams")));
@@ -227,20 +212,6 @@ const server = createServer(async (req, res) => {
   } catch {
     res.writeHead(400, { "content-type": "application/json" });
     res.end(JSON.stringify(rpcError(null, -32700, "parse error")));
-    return;
-  }
-
-  const isInitialize = msg?.method === "initialize";
-  const sessionId = req.headers["mcp-session-id"];
-  if (!isInitialize && !sessionId) {
-    res.writeHead(400, { "content-type": "application/json" });
-    res.end(JSON.stringify(rpcError(msg?.id ?? null, -32600, "Missing session ID")));
-    return;
-  }
-  // A session the server no longer holds (expired, or the server restarted): 404 is what makes an MCP client start a new one.
-  if (!isInitialize && !sessions.has(sessionId)) {
-    res.writeHead(404, { "content-type": "application/json" });
-    res.end(JSON.stringify(rpcError(msg?.id ?? null, -32001, "Session not found")));
     return;
   }
 
@@ -258,9 +229,7 @@ const server = createServer(async (req, res) => {
     return;
   }
 
-  const headers = { "content-type": "application/json" };
-  if (outcome.sessionId) headers["mcp-session-id"] = outcome.sessionId;
-  res.writeHead(200, headers);
+  res.writeHead(200, { "content-type": "application/json" });
   res.end(JSON.stringify(outcome.body));
 });
 

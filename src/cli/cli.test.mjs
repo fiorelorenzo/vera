@@ -1069,6 +1069,16 @@ function pagesTenantDir(port = 8325) {
   return dir;
 }
 
+test("the tenant file refuses a request-only service on a port the activator or a backend uses, and two of them on one port", () => {
+  assert.doesNotThrow(() => loadTenant(pagesTenantDir(8325)));
+  for (const port of [8340, 8343, 8345]) assert.throws(() => loadTenant(pagesTenantDir(port)), new RegExp(`server "pages" is on port ${port}, which the activator and the request-only services' backends use \\(8340 to 8345\\)`), String(port));
+  const dir = pagesTenantDir(8325);
+  const file = join(dir, "tenant.yaml");
+  const artifacts = ["  - name: artifacts", "    transport:", "      kind: streamable-http", "      url: http://127.0.0.1:8325/mcp", "    auth:", "      kind: header", "      header: Authorization", "      ref: ARTIFACTS_API_KEY", "      scheme: Bearer", "    healthcheck:", "      tool: list_artifacts", "      args: {}", "    chatMenu: false", "    timeout: 60000", "    identity: sam", "    writeTools: [close_artifact]"].join("\n");
+  writeFileSync(file, readFileSync(file, "utf8").replace(/^  artifacts: false$/m, "  artifacts: true").replace(/^credentials:$/m, "credentials:\n  ARTIFACTS_API_KEY: artifacts.token").replace(/^servers:$/m, `servers:\n${artifacts}`));
+  assert.throws(() => loadTenant(dir), /servers "pages" and "artifacts" are both on port 8325|servers "artifacts" and "pages" are both on port 8325/);
+});
+
 test("checkServer: a pages entry passes a real page_list call with the right bearer and fails with another", async () => {
   const stateDir = tempDir("cli-test-pages-");
   const clientsDir = fixtureClientsDir();

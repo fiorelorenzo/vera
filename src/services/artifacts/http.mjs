@@ -183,11 +183,7 @@ export function createArtifactsServer({ store, key, operatorKey = () => null, ma
   }
 
   async function mcp(req, res, via) {
-    if (req.method === "DELETE") {
-      const sid = req.headers["mcp-session-id"];
-      if (sid) rpc.dropSession(sid);
-      return res.writeHead(204).end();
-    }
+    // Stateless: no session id is issued and none is asked for (`mcp-http.mjs`), and a standing GET stream, like a DELETE of a session, is a 405.
     if (req.method !== "POST") {
       await drain(req, drainLimit);
       return send(res, 405, rpcError(null, -32000, "method not allowed"));
@@ -198,12 +194,6 @@ export function createArtifactsServer({ store, key, operatorKey = () => null, ma
     } catch (error) {
       return error instanceof TooLarge ? send(res, 413, rpcError(null, -32600, "request too large"), { connection: "close" }) : send(res, 400, rpcError(null, -32700, "parse error"));
     }
-    const sessionId = req.headers["mcp-session-id"];
-    if (msg?.method !== "initialize") {
-      if (!sessionId) return send(res, 400, rpcError(msg?.id, -32600, "Missing session ID"));
-      // A session the server no longer holds (expired, or the server restarted): 404 is what makes an MCP client start a new one.
-      if (!rpc.hasSession(sessionId)) return send(res, 404, rpcError(msg?.id, -32001, "Session not found"));
-    }
     let outcome;
     try {
       outcome = await rpc(msg, { ...req.headers, [VIA]: via });
@@ -211,7 +201,7 @@ export function createArtifactsServer({ store, key, operatorKey = () => null, ma
       return send(res, 500, rpcError(msg?.id, -32000, String(error?.message ?? error)));
     }
     if (outcome.notification) return res.writeHead(202).end();
-    return send(res, 200, outcome.body, outcome.sessionId ? { "mcp-session-id": outcome.sessionId } : {});
+    return send(res, 200, outcome.body);
   }
 
   async function rest(req, res, url, caller) {

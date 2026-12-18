@@ -9,6 +9,7 @@ import { buildTenant, tenantFiles } from "./scaffold.mjs";
 import { MANAGEMENT_KEY_FILE } from "../providers/subscription-proxy.mjs";
 import { SERVICES, credentialEntriesOf, enabledServices, serviceSpec, serviceValues } from "./service-spec.mjs";
 import { SCHEDULES } from "./schedule.mjs";
+import { ACTIVATOR_PORT, LAZY_CONTAINERS, LAZY_SERVICES, backendPortOf, lazyTargets } from "./lazy-services.mjs";
 
 const HOME = "/srv/vera/home";
 const REPO = "/opt/vera";
@@ -57,9 +58,9 @@ test("the budget guard is given the proxy's management key as a credential file,
   assert.ok(!credentialEntriesOf("budget-guard", on).some((e) => e.file === MANAGEMENT_KEY_FILE));
 });
 
-test("a tenant that turns features off runs only what is left: the always-on websearch, and the timers it kept", () => {
+test("a tenant that turns features off runs only what is left: the always-on websearch and the activator that holds its address, and the timers it kept", () => {
   const minimal = fullTenant({ features: "minimal" });
-  assert.deepEqual(enabledServices(serviceValues(minimal, WHERE)), ["websearch"]);
+  assert.deepEqual(enabledServices(serviceValues(minimal, WHERE)), ["websearch", "activator"]);
 });
 
 test("the budget guard runs from the services image", () => {
@@ -213,12 +214,12 @@ test("the skills service holds its own bearer and not the Settings key, which wo
   assert.ok(!files.includes(tenant.credentials.SETTINGS_API_KEY));
 });
 
-test("the workspace service binds the tenant server's port, reads its own bearer and keeps every person's files in the mounted data folder, loopback only", () => {
+test("the workspace service binds its backend port (the tenant server's port is the activator's), reads its own bearer and keeps every person's files in the mounted data folder, loopback only", () => {
   const tenant = fullTenant();
   const values = serviceValues(tenant, WHERE);
   assert.ok(enabledServices(values).includes("workspace"));
   const spec = serviceSpec("workspace", values, { repo: REPO, home: HOME, node: "/usr/local/bin/node" });
-  assert.deepEqual(spec.command, ["/usr/local/bin/node", `${REPO}/src/services/workspace/server.mjs`, "--port", "8330"]);
+  assert.deepEqual(spec.command, ["/usr/local/bin/node", `${REPO}/src/services/workspace/server.mjs`, "--port", "8345"]);
   assert.equal(spec.env.WORKSPACE_TOKEN_FILE, `${WHERE.clientsDir}/${tenant.id}/workspace.token`);
   assert.equal(spec.image, "services");
   assert.deepEqual(credentialFilesOf("workspace", tenant), ["workspace.token"], "its own bearer and nothing else");
@@ -235,4 +236,40 @@ test("the skills service is given the credential skills.tokenRef names, its copy
   tenant.skills.tokenRef = "CONN_SKILLS_PUSH";
   assert.ok(credentialFilesOf("skills", tenant).includes("skills-push.token"));
   for (const name of Object.keys(SERVICE_CREDENTIALS).filter((n) => n !== "skills")) assert.ok(!credentialFilesOf(name, tenant).includes("skills-push.token"), name);
+});
+
+test("a request-only service listens on its backend port and its clients' address is the activator's: no lazy service binds the port its clients use, and no two share a port", () => {
+  const tenant = fullTenant();
+  const values = serviceValues(tenant, WHERE);
+  const listensOn = (name) => {
+    const spec = serviceSpec(name, values, { repo: REPO, home: HOME });
+    const flag = spec.command.indexOf("--port");
+    return Number(flag === -1 ? spec.env.WEBSEARCH_PORT ?? spec.env.BROWSER_LIVE_LISTEN_PORT : spec.command[flag + 1]);
+  };
+  const seen = new Set([ACTIVATOR_PORT, ...Object.values(values.ports)]);
+  for (const [name, row] of Object.entries(LAZY_SERVICES)) {
+    assert.ok(enabledServices(values).includes(name), name);
+    assert.equal(listensOn(name), row.backend, `${name} listens on its backend port`);
+    assert.notEqual(row.backend, values.ports[row.port], `${name}: the clients' port is not the backend's`);
+    assert.ok(!seen.has(row.backend), `${name}: backend port ${row.backend} is no other service's port`);
+    seen.add(row.backend);
+  }
+  assert.equal(serviceSpec("browser-live", values, { repo: REPO, home: HOME }).env.BROWSER_LIVE_PORT, String(values.ports.live), "the panel's service still checks the Host header against the address its clients use");
+});
+
+test("the activator is told, for each request-only service the tenant runs, the address its clients use, the backend port and the containers to start, the service last", () => {
+  const tenant = fullTenant();
+  const values = serviceValues(tenant, WHERE);
+  const spec = serviceSpec("activator", values, { repo: REPO, home: HOME });
+  const targets = JSON.parse(spec.env.VERA_LAZY_TARGETS);
+  assert.deepEqual(targets.map((t) => t.name), ["websearch", "browser-live", "pages", "workspace", "artifacts"].sort((a, b) => Object.keys(LAZY_SERVICES).indexOf(a) - Object.keys(LAZY_SERVICES).indexOf(b)));
+  const workspace = targets.find((t) => t.name === "workspace");
+  assert.deepEqual(workspace, { name: "workspace", port: values.ports.workspace, backendPort: backendPortOf("workspace"), services: ["sandbox-egress", "docker-guard-sandbox", "workspace"], containers: ["vera-sandbox-egress", "vera-docker-guard-sandbox", "vera-workspace"] });
+  assert.equal(targets.find((t) => t.name === "artifacts").wakeEveryMs, 24 * 60 * 60 * 1000, "the artifacts service is woken to sweep expired artifacts");
+  assert.equal(targets.find((t) => t.name === "pages").port, values.ports.pages);
+  // A tenant that runs none of the others still has web search, which is lazy too; a service the tenant does not run has no target.
+  const minimal = fullTenant({ features: "minimal" });
+  assert.deepEqual(lazyTargets(serviceValues(minimal, WHERE), enabledServices(serviceValues(minimal, WHERE))).map((t) => t.name), ["websearch"]);
+  assert.deepEqual(credentialFilesOf("activator", tenant), [], "it holds no credential: it forwards bytes");
+  assert.deepEqual(LAZY_CONTAINERS.length, new Set(LAZY_CONTAINERS).size);
 });

@@ -23,6 +23,7 @@ import { healthPath } from "../../shared/push-path.mjs";
 import { healthTag } from "../../shared/push-tags.mjs";
 import { ownerUserIdOf } from "../../tenant/scope.mjs";
 import { defaultPs, guardedPs, judgeComposeServices, checkIngress } from "../../install/doctor-compose.mjs";
+import { readActivatorStatus } from "../../install/lazy-services.mjs";
 import { probedServers } from "../../install/service-spec.mjs";
 import { CliError } from "../../cli/lib/errors.mjs";
 import { composeFileFor, checkServer, checkTunnel } from "../../cli/lib/doctor.mjs";
@@ -172,7 +173,7 @@ const DOCKER = "docker";
  *
  * @returns {Promise<{ results: object[], ran: string[], serversRan: boolean }>}
  */
-export async function collectChecks({ tenant, where, ps, ingress, server, serversDue }) {
+export async function collectChecks({ tenant, where, ps, ingress, server, serversDue, lazy = async () => undefined }) {
   const results = [];
   const ran = ["ingress"];
   const seen = await ps();
@@ -181,7 +182,8 @@ export async function collectChecks({ tenant, where, ps, ingress, server, server
   } else {
     results.push({ name: DOCKER, group: "docker", status: "pass" });
     ran.push("containers");
-    for (const row of judgeComposeServices(tenant, seen, where)) results.push({ ...row, group: "containers" });
+    // A request-only service that is idle is stopped on purpose; the activator says whether it is, or whether it failed to start on its last request.
+    for (const row of judgeComposeServices(tenant, seen, { ...where, lazy: await lazy() })) results.push({ ...row, group: "containers" });
   }
   ran.push("docker");
   const door = await ingress();
@@ -215,10 +217,11 @@ export async function runSelfMonitor({ repoRoot, tenant: tenantId, compose: comp
   const ps = deps.ps ?? (socket ? () => guardedPs({ socket, project: env.VERA_COMPOSE_PROJECT || "vera" }) : async () => defaultPs({ compose, outDir: defaultOutDir(tenant.id) }));
   const ingress = deps.ingress ?? (() => checkIngress(tenant, { publicFn: checkTunnel }));
   const server = deps.server ?? ((entry) => checkServer({ server: entry, tenant, clientsDir, compose, checkEnvVarFn: () => ({ present: true }) }));
+  const lazy = deps.lazy ?? (() => readActivatorStatus());
 
   let state = readState(dir);
   const serversDue = state.serversAt === null || at.getTime() - Date.parse(state.serversAt) >= SERVERS_EVERY_MS;
-  const { results, ran, serversRan } = await collectChecks({ tenant, where, ps, ingress, server, serversDue });
+  const { results, ran, serversRan } = await collectChecks({ tenant, where, ps, ingress, server, serversDue, lazy });
   state = step(state, results, { now, ran });
   if (serversRan) state = { ...state, serversAt: now };
 

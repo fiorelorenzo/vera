@@ -28,6 +28,7 @@ import { z } from "zod";
 import { parse as parseYaml } from "yaml";
 import { enumMessage, fieldMessage, withoutShadowedIssues } from "../shared/zod-messages.mjs";
 import { toolPatternToRegex } from "../shared/tool-pattern.mjs";
+import { RESERVED_PORTS } from "../install/lazy-services.mjs";
 import { RETIRED_FIELDS, dropRetired, rememberDropped, retiredLine, retiredPathText } from "./retired-fields.mjs";
 import { CLIENT_LOCALES, normalizeClientLocale } from "../render/client-locales.mjs";
 import { checkTextMap, textsOf } from "../render/tenant-text.mjs";
@@ -2532,6 +2533,20 @@ export const TenantSchema = z
       } else if (workspace.auth.kind !== "header" || workspace.auth.ref !== WORKSPACE_CREDENTIAL || workspace.healthcheck?.tool !== "workspace_list") {
         ctx.addIssue({ code: "custom", path: ["servers"], message: `server "workspace" must use header auth with ref ${WORKSPACE_CREDENTIAL} and healthcheck tool workspace_list, so doctor can prove it with a real call` });
       }
+    }
+    // The request-only services' addresses are held by the activator, which listens on the ports of these servers and keeps 8340 to 8345 for itself and for the services' own backends
+    // (`src/install/lazy-services.mjs`): a server on one of those, or two on the same port, cannot be served.
+    const lazyPorts = new Map();
+    for (const [index, server] of tenant.servers.entries()) {
+      if (!["pages", "artifacts", "workspace"].includes(server.name) || !tenant.features[server.name]) continue;
+      const port = loopbackServerPort(server);
+      if (!port) continue;
+      if (RESERVED_PORTS.includes(port)) {
+        ctx.addIssue({ code: "custom", path: ["servers", index, "transport", "url"], message: `server "${server.name}" is on port ${port}, which the activator and the request-only services' backends use (${RESERVED_PORTS[0]} to ${RESERVED_PORTS.at(-1)}): choose another port` });
+      } else if (lazyPorts.has(port)) {
+        ctx.addIssue({ code: "custom", path: ["servers", index, "transport", "url"], message: `servers "${lazyPorts.get(port)}" and "${server.name}" are both on port ${port}: each service needs a port of its own` });
+      }
+      lazyPorts.set(port, server.name);
     }
     // The Settings service's bearer, the key the head sends it.
     if (tenant.features.settings && !credentialRefs.has(SETTINGS_CREDENTIAL)) {

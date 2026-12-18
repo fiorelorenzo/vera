@@ -10,6 +10,7 @@ import { servesAgentsFromPool } from "../tenant/agent-pool.mjs";
 import { MEMORY_GATE_KEY_FILE } from "../services/memory-gate/gate-key.mjs";
 import { GWS_IMAGE, HOSTED_PROFILES, OPENWA_IMAGE, OPENWA_PORT, TELEGRAM_IMAGE, TELEGRAM_PORT, hostedOf } from "../tenant/hosted-servers.mjs";
 import { SCHEDULES } from "./schedule.mjs";
+import { backendPortOf, lazyTargets } from "./lazy-services.mjs";
 import { HINDSIGHT_LOOPBACK } from "../services/memory-gate/hindsight-compose.mjs";
 
 /**
@@ -36,9 +37,11 @@ export const SERVICES = {
   dispatch: { image: "worker", script: "src/services/dispatch/server.mjs", push: true },
   escalation: { image: "services", script: "src/services/escalation/server.mjs", push: true },
   "browser-broker": { image: "services", script: "src/services/browser-broker/profile-broker.mjs", env: (v) => ({ VERA_TENANT: v.tenant }), docker: true },
-  "browser-live": { image: "services", script: "src/services/browser-live/live-server.mjs", env: (v) => ({ VERA_TENANT: v.tenant, BROWSER_LIVE_PORT: String(v.ports.live) }) },
+  // The request-only services listen on a backend port of their own (`lazy-services.mjs`): the address their clients use is the activator's, which starts them on the first request. The panel's service
+  // checks the Host header of every request against the address its clients use (`BROWSER_LIVE_PORT`), so it is told that one and where to listen.
+  "browser-live": { image: "services", script: "src/services/browser-live/live-server.mjs", env: (v) => ({ VERA_TENANT: v.tenant, BROWSER_LIVE_PORT: String(v.ports.live), BROWSER_LIVE_LISTEN_PORT: String(backendPortOf("browser-live")) }) },
   // Runs no omp: a page reader and a call to the research model's provider, so it needs no coding agent and no agent environment.
-  websearch: { image: "services", script: "src/services/websearch/server.mjs" },
+  websearch: { image: "services", script: "src/services/websearch/server.mjs", env: () => ({ WEBSEARCH_PORT: String(backendPortOf("websearch")) }) },
   skills: { image: "services", script: "src/services/skills/server.mjs", args: (v) => ["--tenant", v.tenant], env: (v, home) => ({ ...mongoEnv(v), ...TMP(v, home) }) },
   "routine-notify": { image: "services", script: "src/services/routine-notify/server.mjs", args: (v) => ["--tenant", v.tenant], env: (v, home) => ({ ROUTINE_NOTIFY_USER_ID: v.ownerUserId, ...mongoEnv(v), ...TMP(v, home) }), push: true },
   watch: {
@@ -51,7 +54,7 @@ export const SERVICES = {
   pages: {
     image: "services",
     script: "src/services/pages/server.mjs",
-    args: (v) => ["--port", String(v.ports.pages)],
+    args: () => ["--port", String(backendPortOf("pages"))],
     env: (v, home) => ({ PAGES_TOKEN_FILE: v.pagesTokenFile, VERA_STATE_DIR: `${home}/.local/state/vera/${v.tenant}/pages`, ...TMP(v, home) }),
   },
   // A file area per person (docs/servers/workspace.md). The directory is the data directory's `workspace` folder, mounted at the path `VERA_WORKSPACE_DIR` names (compose.yml); a run of its `workspace_run` tool
@@ -59,7 +62,7 @@ export const SERVICES = {
   workspace: {
     image: "services",
     script: "src/services/workspace/server.mjs",
-    args: (v) => ["--port", String(v.ports.workspace)],
+    args: () => ["--port", String(backendPortOf("workspace"))],
     env: (v, home) => ({ WORKSPACE_DIR: v.workspaceDir, WORKSPACE_TOKEN_FILE: v.workspaceTokenFile, ...TMP(v, home) }),
     docker: true,
   },
@@ -74,7 +77,7 @@ export const SERVICES = {
   artifacts: {
     image: "services",
     script: "src/services/artifacts/server.mjs",
-    args: (v) => ["--port", String(v.ports.artifacts)],
+    args: () => ["--port", String(backendPortOf("artifacts"))],
     env: (v, home) => ({
       ARTIFACTS_DIR: v.artifactsDir,
       ARTIFACTS_TOKEN_FILE: v.artifactsTokenFile,
@@ -84,6 +87,9 @@ export const SERVICES = {
       ...TMP(v, home),
     }),
   },
+  // The address of every request-only service (`lazy-services.mjs`): it starts one on its first request through the lazy guard's socket and stops it after an idle period. It is told its targets, as computed
+  // from the tenant here, so a port set in the tenant file reaches it like any other service's; how long a service may idle is `VERA_LAZY_IDLE_MINUTES` (compose.yml).
+  activator: { image: "services", script: "src/services/activator/server.mjs", env: (v) => ({ VERA_LAZY_TARGETS: JSON.stringify(lazyTargets(v, enabledServices(v))) }) },
   // The Settings area's apply path. It listens on loopback like every service; the compose service block gives it the daemon's
   // socket and the product's host copy (docs/architecture.md, "What holds the Docker socket").
   settings: {
@@ -215,6 +221,8 @@ export const SERVICE_CREDENTIALS = {
   "secrets-broker": () => [],
   // None: it asks the broker for a key as the person's sandbox, with the broker's service key, and never holds a value for longer than one request.
   "sandbox-egress": () => [],
+  // None: it forwards bytes and asks the guard to start and stop containers.
+  activator: () => [],
   // The header keys of the servers it probes with a real call (`doctor`'s server check, `probedServers`).
   "self-monitor": (t) => probedServers(t).map((server) => server.auth.ref),
   // It removes worktrees and asks `gh` about a merged pull request only for an issue run: no credential of its own (a run that needs one is kept, never removed on a guess).
@@ -279,6 +287,8 @@ export const TENANT_INPUTS = {
   "docker-guard-sandbox": ["workspace", "sandbox"],
   // The installation's own names (`domain`, `domainAliases`), which no run reaches, are read once, when it starts.
   "sandbox-egress": ["domain", "domainAliases"],
+  // Its targets: which request-only services the tenant runs (`features`) and the address of each (the `servers` entries, the `artifacts` block).
+  activator: ["features", "servers", "artifacts"],
 };
 
 /** Every compose service that carries the inputs label: the product's services and the guards. */

@@ -863,6 +863,53 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - docker-guard-monitor-socket:/run/docker-guard
 
+  # The request-only services start on their first request and stop after an idle period (LOR-1399, src/install/lazy-services.mjs): web search, pages, artifacts, the browser panel's service and the
+  # workspace with its way out (`sandbox-egress`) and its Docker guard. Each keeps the loopback address its clients use, which the activator holds: it accepts the connection, starts the container
+  # through `docker-guard-lazy`, and hands the connection over to the service, which listens on a backend port of its own on the same loopback (service-spec.mjs). It publishes nothing and listens on the host's loopback only.
+  # `VERA_LAZY_IDLE_MINUTES` is how long a service may go without a request before it is stopped (install.env; 0 never stops one).
+  activator:
+    <<: *service
+    container_name: vera-activator
+    labels:
+      com.vera.inputs: ${VERA_INPUTS_ACTIVATOR:-none}
+    profiles: [activator]
+    command: ["node", "src/install/run-service.mjs", "activator"]
+    environment:
+      <<: *service-env
+      VERA_DOCKER_SOCKET: /run/docker-guard/docker.sock
+      VERA_LAZY_IDLE_MINUTES: ${VERA_LAZY_IDLE_MINUTES:-15}
+    depends_on:
+      docker-guard-lazy:
+        condition: service_started
+    pids_limit: 128
+    mem_limit: 128m
+    volumes:
+      - *svc-home
+      - *tenant-mount
+      - ${VERA_STATE:-/nonexistent}/svc/activator/credentials:/run/vera/credentials:ro
+      - docker-guard-lazy-socket:/run/docker-guard:ro
+
+  # The only Docker the activator may call (docker-guard.mjs, `DOCKER_GUARD_MODE=lazy`): the state of, and a start or a stop of, the containers named here (the request-only services and what the workspace needs),
+  # and nothing else: no create, no exec, no log, no other name. The names are `LAZY_CONTAINERS` of src/install/lazy-services.mjs, which a test keeps equal to this list.
+  docker-guard-lazy:
+    <<: *service
+    container_name: vera-docker-guard-lazy
+    profiles: [activator]
+    command: ["node", "src/install/docker-guard.mjs"]
+    environment:
+      <<: *service-env
+      DOCKER_GUARD_MODE: lazy
+      DOCKER_GUARD_LAZY_CONTAINERS: vera-sandbox-egress,vera-docker-guard-sandbox,vera-workspace,vera-pages,vera-artifacts,vera-websearch,vera-browser-live
+      DOCKER_GUARD_SOCKET: /run/docker-guard/docker.sock
+      DOCKER_GUARD_UPSTREAM: /var/run/docker.sock
+    group_add:
+      - "${DOCKER_GID:-0}"
+    pids_limit: 128
+    mem_limit: 128m
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - docker-guard-lazy-socket:/run/docker-guard
+
   browser-live:
     <<: *service
     container_name: vera-browser-live
@@ -1168,6 +1215,8 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
+      # Healthy within a second or two of a start: the activator starts this container for the first request after an idle period and waits for it (`start_interval` is the check's pace during `start_period`).
+      start_interval: 1s
 
   routine-notify:
     <<: *service
@@ -1431,6 +1480,7 @@ volumes:
   docker-guard-sandbox-socket:
   docker-guard-settings-socket:
   docker-guard-monitor-socket:
+  docker-guard-lazy-socket:
   proxy-data:
   proxy-config:
   # The logins of the hosted servers. Each volume IS an account (the WhatsApp linked device, the Telegram session): whoever reads it is that person on that service.

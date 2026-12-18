@@ -59,6 +59,7 @@ import { checkAccess, operatorIdentity } from "./doctor-access.mjs";
 import { identityServers } from "../../tenant/access-export.mjs";
 import { IDENTITY_HEADER } from "../../secrets/identity.mjs";
 import { checkComposeServices, checkIngress, expectedServices } from "../../install/doctor-compose.mjs";
+import { readActivatorStatus } from "../../install/lazy-services.mjs";
 import { checkSocketPaths } from "../../install/doctor-sockets.mjs";
 import { currentRecord } from "../../install/update/state.mjs";
 import { defaultStateDir } from "../../secrets/browser-gate-key.mjs";
@@ -573,9 +574,11 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   const tunnel = offline
     ? { status: "skipped", reason: "offline" }
     : await checkIngress(tenant, { publicFn: checkTunnel });
+  // The request-only services start on a request (`src/install/lazy-services.mjs`): the server checks above have just asked for the ones the tenant file names, and a service that is idle,
+  // stopped, is healthy when the activator says so and broken when it says its last start failed.
   const services = offline
     ? expectedServices(tenant, where).map((name) => skip(`vera-${name}`))
-    : checkComposeServices(tenant, where);
+    : checkComposeServices(tenant, { ...where, lazy: await readActivatorStatus() });
   const gates = offline ? skip("escalation-gates") : await checkEscalationGates(tenant);
   const handoffs = offline ? skip("open-handoffs") : await checkOpenHandoffs(tenant);
   // The identity key, and the dispatch server refusing a call that names no one.
