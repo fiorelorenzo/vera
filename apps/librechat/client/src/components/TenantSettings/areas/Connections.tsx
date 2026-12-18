@@ -10,14 +10,12 @@ import { useBrowsers } from '../useBrowsers';
 import Browsers from './Browsers';
 import Connectors from './Connectors';
 import Machines from './Machines';
-import Repositories from './Repositories';
 import type { AreaProps } from './types';
 
 const BODY: Record<ConnectionsTab, (props: AreaProps) => JSX.Element | null> = {
   connectors: Connectors,
   browsers: Browsers,
   machines: Machines,
-  repositories: Repositories,
   access: ({ lang }) => <AccessTab mine={false} lang={lang} />,
 };
 
@@ -37,7 +35,6 @@ export default function Connections(props: AreaProps) {
   // The Repositories tab (and with it the GitHub connection) is gone: Vera no longer does coding work.
   const offered = TABS.filter(
     (tab) =>
-      tab !== 'repositories' &&
       (tab !== 'machines' || machines.isSuccess || (machines.isLoading && asked === tab)),
   );
   const tab = tabFrom(asked, offered);

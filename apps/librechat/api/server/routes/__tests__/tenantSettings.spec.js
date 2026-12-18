@@ -468,60 +468,6 @@ describe('/api/tenant/settings', () => {
     ]);
   });
 
-  it('forwards the repository routes by method, with a repository name in the delete path', async () => {
-    await request(app).get('/api/tenant/settings/repos').expect(200);
-    await request(app)
-      .post('/api/tenant/settings/repos')
-      .send({
-        url: 'https://github.com/acme/web-app',
-        roles: ['reviewer'],
-        expectedRevision: 'rev-1',
-      })
-      .expect(200);
-    await request(app).delete('/api/tenant/settings/repos/web-app.v2_x').expect(200);
-    expect(upstream.seen.map((s) => `${s.method} ${s.url}`)).toEqual([
-      'GET /v1/repos',
-      'POST /v1/repos',
-      'DELETE /v1/repos/web-app.v2_x',
-    ]);
-    expect(JSON.parse(upstream.seen[1].body)).toEqual({
-      url: 'https://github.com/acme/web-app',
-      roles: ['reviewer'],
-      expectedRevision: 'rev-1',
-    });
-    expect(upstream.seen[2].body).toBeFalsy();
-  });
-
-  it("forwards the GitHub app's read, its removal and a person's disconnect, and the roles of a repository", async () => {
-    await request(app).get('/api/tenant/settings/github').expect(200);
-    await request(app).post('/api/tenant/settings/github/recheck').expect(200);
-    await request(app).delete('/api/tenant/settings/github/app').expect(200);
-    await request(app).delete('/api/tenant/settings/github/user').expect(200);
-    await request(app)
-      .put('/api/tenant/settings/repos/web-app.v2_x')
-      .send({ roles: ['reviewer'] })
-      .expect(200);
-    expect(upstream.seen.map((s) => `${s.method} ${s.url}`)).toEqual([
-      'GET /v1/github',
-      'POST /v1/github/recheck',
-      'DELETE /v1/github/app',
-      'DELETE /v1/github/user',
-      'PUT /v1/repos/web-app.v2_x',
-    ]);
-    expect(JSON.parse(upstream.seen[4].body)).toEqual({ roles: ['reviewer'] });
-  });
-
-  it("forwards the picker's list of repositories the person can reach, with its fresh flag and no other query", async () => {
-    await request(app).get('/api/tenant/settings/github/repositories').expect(200);
-    await request(app).get('/api/tenant/settings/github/repositories?fresh=1&x=1').expect(200);
-    await request(app).post('/api/tenant/settings/github/repositories').expect(404);
-    await request(app).get('/api/tenant/settings/github/repositories/extra').expect(404);
-    expect(upstream.seen.map((s) => `${s.method} ${s.url}`)).toEqual([
-      'GET /v1/github/repositories',
-      'GET /v1/github/repositories?fresh=1',
-    ]);
-  });
-
   it('does not forward the token form of the old connection, the round trips through GitHub, or what only the dispatch service calls', async () => {
     for (const [method, path] of [
       ['put', '/github'],

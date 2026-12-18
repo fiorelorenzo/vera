@@ -15,7 +15,7 @@
  *
  * What is proxied (the exact shapes are `ROUTES` below; `docs/servers/settings.md`, "API", has what each does): the state, schema,
  * tools, a prompt or legal file and a brand image (reads); changes, undo, history, the audit trail and jobs (with a job's retry);
- * credentials (set, remove); the browser profiles and their cookie import; the repositories and the GitHub app (its state, forgetting it, a person's disconnect); the connector and model
+ * credentials (set, remove); the browser profiles and their cookie import; the connector and model
  * tests, the model refresh, plan list and catalog; the connector wizards' catalog of supported connectors, probe by address, default proposal for a
  * connector's tools and classification of a custom connector's tools; the owner's
  * backups; the linked accounts: the list, the Telegram key, and a link's start, read, answer and cancel; and the Google accounts
@@ -45,8 +45,6 @@ const REF = '([A-Za-z][A-Za-z0-9_.-]{0,63})';
 /** A connector's name in a path (`SERVER_NAME` below, as a capture). */
 const SERVER = '([A-Za-z0-9][A-Za-z0-9._-]{0,63})';
 const PROFILE = '([a-z][a-z0-9-]{1,31})';
-/** A repository's folder name: its own name on the host (`src/tenant/repo-url.mjs`). */
-const REPO = '([A-Za-z0-9_][A-Za-z0-9._-]{0,99})';
 const FLOW = '([0-9a-f]{24})';
 const SERVER_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const PROFILE_NAME = /^[a-z][a-z0-9-]{1,31}$/;
@@ -98,19 +96,6 @@ const ROUTES = [
   ['POST', /^\/models\/refresh$/],
   ['POST', /^\/models\/plan$/],
   ['POST', /^\/models\/catalog$/],
-  // The repositories the coding agents work on.
-  ['GET', /^\/repos$/],
-  ['POST', /^\/repos$/],
-  ['DELETE', new RegExp(`^/repos/${REPO}$`)],
-  ['PUT', new RegExp(`^/repos/${REPO}$`)],
-  // The installation's one GitHub app and each person's own connection to it. The read; the app's removal (administrators) and a person's disconnect.
-  // The round trips through github.com (the manifest, the sign-in, their callbacks) are `tenantGithub.js`, never this proxy.
-  ['GET', /^\/github$/],
-  // The repositories the person's own GitHub can push to among those the app is installed on (`?fresh=1` asks GitHub again).
-  ['GET', /^\/github\/repositories$/],
-  ['POST', /^\/github\/recheck$/],
-  ['DELETE', /^\/github\/app$/],
-  ['DELETE', /^\/github\/user$/],
   // Who held which key and when (the Access views), and the standing approvals a person gave for a key that asks first, with the one to take one back. The service decides whose rows
   // and approvals the person sees (their own, and every key they may see for whoever reads settings); a value is nowhere in them.
   ['GET', /^\/access$/],

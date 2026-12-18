@@ -50,7 +50,6 @@ import type { ConnectionsTab } from './tabs';
 import { LIST_REFRESH_MS, useMachines } from './machines/api';
 import { MachineWizardHost } from './machines/ConnectMachineWizard';
 import { MachinesTab } from './machines/MachinesTab';
-import { RepositoriesTab } from './repos/RepositoriesTab';
 import { AccessTab } from './access/AccessTab';
 import { useAccess } from './access/api';
 import type { Flag } from './machines/model';
@@ -427,7 +426,6 @@ function ConnectionsBody({ state, lang, onJob }: BodyProps) {
           </Block>
         ) : null}
 
-        {tab === 'repositories' ? <RepositoriesTab onJob={onJob} /> : null}
         {tab === 'access' ? <AccessTab mine lang={lang} /> : null}
 
         {tab === 'machines' ? (
@@ -477,7 +475,7 @@ function ConnectionsBody({ state, lang, onJob }: BodyProps) {
 /**
  * The Connections section of a person's Impostazioni: what a person connects to the assistant for themselves.
  * Their own connectors (added with the Settings wizards, owned by them), the installation's connectors they sign in to with their own account, their own
- * browsers, the machines they pair and the repositories their coding agents work on. The service answers for what they hold (`GET /connections`); an
+ * browsers and the machines they pair. The service answers for what they hold (`GET /connections`); an
  * administrator's view of the same installation is the Connections area of the Amministrazione group.
  */
 export default function ConnectionsSection() {
