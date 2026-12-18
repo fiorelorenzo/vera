@@ -306,7 +306,7 @@ Every file a hosted server names is a name under the credential root, never a pa
 voices:
   - id: chat
     label: Vera
-    description: "The everyday register: asks instead of assuming, remembers, delegates work."
+    description: "The everyday register: asks instead of assuming, remembers, gets things done."
     softDefault: true                  # a new conversation opens here; at most one voice
     prompt: prompts/voice/chat.md
     avatar: { kind: logo, logo: brand/logo.svg, hue: graphite }   # glyph | logo | initial

@@ -316,7 +316,7 @@ voices:
   - id: chat
     label: Vera
     description: "The everyday register: asks instead of assuming, remembers,
-      delegates work."
+      gets things done."
     # Which voice a new conversation opens on. At most one voice should set this true.
     softDefault: true
     # Relative path (from this tenant's own directory) to the voice's own prompt file.
