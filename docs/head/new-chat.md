@@ -28,7 +28,7 @@ whose composer restores the draft; any other card sets the form's `text` and foc
 added, so nothing shared is rebuilt. It is deleted with the person (`UserController.deleteUserController`) and never backed up: it is rebuilt.
 
 **Reading** (`GET /api/tenant/quick-prompts`, `services/quickPrompts/read.js`). One document read. A set is shown unmarked up to 7 days after `computedAt` and dropped
-after; a prompt about a run that is no longer open (dispatch's own list for the person, 1.5 s bound, kept when dispatch does not answer) or a schedule that is gone is
+after; a prompt about a schedule that is gone is
 left out, and so is a follow-up whose conversation is gone or was updated after `computedAt` (the person already took it further); a prompt of a source this version does
 not draw (`recent` and `again`, written by an earlier version) is left out until the job writes the next set; never more than `max`. A follow-up carries `origin` (the conversation's
 title) and `conversationId`. A person with no conversation at all gets the tenant's `fallback`; a person with history and no set gets none.
@@ -46,8 +46,7 @@ and logs it.
 when it last moved (`ref` and `at`, which the model is not shown). The newest 8 of the last 14 days also carry where they stand : the
 person's first request in that conversation (`asked`, 240 characters) and the end of Vera's last reply that is not an error (`ended`, its last 400
 characters, the text parts of an agent's `content` only, never its thinking or tool calls), two indexed reads of `messages` per conversation, each with the person's
-id; no other message is read, and a text carrying `[REDACTED:...]` is left out whole. At most 5 open runs (dispatch, the person's signed identity);
-at most 5 schedules that failed, stopped or are due within a day; at most 20 items of the person's own memory bank (`memoryBrowser.listMemoryForDigest`: the same
+id; no other message is read, and a text carrying `[REDACTED:...]` is left out whole. At most 5 schedules that failed, stopped or are due within a day; at most 20 items of the person's own memory bank (`memoryBrowser.listMemoryForDigest`: the same
 read-only bank reader as the memory page; an item tagged `client:<x>`, an invalidated one and one carrying `[REDACTED:...]` are skipped). Every query carries the
 person's id. The digest is never logged (the log keeps the id, the model, the token counts and the outcome). Its hash includes `max`, the model and each topic's
 last activity and where it stands, so a changed setting or new activity in a conversation recomputes and an unchanged digest stops before the model (`inputsHash`).

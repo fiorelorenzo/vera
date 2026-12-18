@@ -175,7 +175,7 @@ How it works, and why it fails closed:
 
 ## A retried approved write is not sent twice
 
-The card cannot tell a retry from a new request: after a lost response, a model that re-issues the call, or a resume delivered twice, a second card for the same send is a normal-looking question, and approving it sent twice. The dispatch service keeps its own receipts for the writes it owns; the mail, WhatsApp and Slack servers are third-party and keep none.
+The card cannot tell a retry from a new request: after a lost response, a model that re-issues the call, or a resume delivered twice, a second card for the same send is a normal-looking question, and approving it sent twice. The mail, WhatsApp and Slack servers are third-party and keep none.
 
 What the person and the model see:
 

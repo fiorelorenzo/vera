@@ -26,7 +26,6 @@ A machine that keeps these elsewhere sets them once in `<config home>/install.en
 | `VERA_DATA`, `VERA_PUSH_STATE` | the head's data and Web Push directories (default `<state dir>/data` and `<state dir>/push`); the head and a service that pushes must agree on the latter |
 | `VERA_REGISTRY` | the registry prefix releases are read from and an overlay image is pushed under |
 | `VERA_SUBSCRIPTION_PROXY_PORT` | the subscription proxy's loopback port (default 8331) |
-| `VERA_PROJECT_UPDATE_COMMAND` | an executable a coding agent runs for a project's closing update; unset, the agent is told this installation has none |
 | `VERA_NEUTRALITY_TERMS` | extra comma-separated names the product skills must not carry (`node src/services/skills/lint-trees.mjs` also reads every tenant under the tenants root) |
 
 There is no default tenant id anywhere: a process with neither `VERA_TENANT_DIR` nor `--tenant <id>` fails and says so.
@@ -216,7 +215,7 @@ A `subscription` provider needs `features.subscriptionProxy` and spends the Clau
 
 | Service | Does | Left out |
 | --- | --- | --- |
-| `translation` | translates a coding agent's narration and final reports into the tenant's language | the original text is posted |
+| `translation` | translates a service's text into the tenant's language (`ModelGateway.translate`) | the original text is posted |
 | `skills` | the skills learner's reflection and review | the learner does not run |
 | `research` | the websearch service's `web_search`, for a voice whose model cannot search itself; needs a model on `anthropic`, `openai`, `google` or a plan | no voice is offered `web_search` |
 | `titles` | names conversations; a cheap, fast model, since it runs on every message | each provider titles with the model the conversation runs on |
@@ -273,7 +272,7 @@ Required on every server: `name`, `transport`, `auth`, `chatMenu`, `timeout` (mi
 
 - `--page-frames` keeps a picture of the page each page-changing call leaves, for the head to draw as a card under the call (kept in the head's container for 15 minutes; [servers/browser.md](servers/browser.md)). Leave it off a client's browser mount unless its owner decides otherwise.
 - `--workspace-tools` is not written in the tenant file (a file that writes it does not load): `veractl render` adds it to a mount that a voice mounts together with the `workspace` server, with the environment it needs, and the mount then offers `save_url_to_workspace` and `save_page_pdf_to_workspace`, which save a file from its profile into that voice's workspace folder ([servers/browser.md](servers/browser.md#saving-a-file-from-a-profile-into-the-persons-workspace)).
-- `--handoff-tools` makes the mount offer `request_handoff` and `end_handoff`, the tools a voice uses to hand its own Chrome's screen to the person (a login wall, a one-time code). The mount asks the escalation service (`features.escalation`, no server entry needed), and its `identity` must be a profile name (lowercase letters, digits, hyphens, up to 32). A voice that already mounts the `escalation` server (or `dispatch`, which still serves them) has the same two tools from it and must not add the flag ([servers/handoff.md](servers/handoff.md)).
+- `--handoff-tools` makes the mount offer `request_handoff` and `end_handoff`, the tools a voice uses to hand its own Chrome's screen to the person (a login wall, a one-time code). The mount asks the escalation service (`features.escalation`, no server entry needed), and its `identity` must be a profile name (lowercase letters, digits, hyphens, up to 32). A voice that already mounts the `escalation` server has the same two tools from it and must not add the flag ([servers/handoff.md](servers/handoff.md)).
 
 **Memory servers.** A tenant with `features.memory` has exactly one personal memory server (`memory: personal`) and at most one group server (`memory: group`).
 
@@ -298,7 +297,7 @@ A personal server must be `scope: user` and mount one bank, not a multi-bank end
 
 Every file a hosted server names is a name under the credential root, never a path. A tenant with no `hosted` server starts none of these containers ([install.md](install.md#servers-the-install-hosts)).
 
-**Rules that tie servers to the rest.** A server named `dispatch`, `escalation`, `browser`, `skills`, `watch`, `pages`, `workspace` or `artifacts`, or a memory server, is the face of a feature: a voice that mounts it while the feature is off fails to load, naming the voice, the server and the feature. `watch`, `pages`, `workspace` and `artifacts` must be `streamable-http` on `http://127.0.0.1:<port>/mcp` (the only address the service binds), with header auth on `WATCH_API_KEY`, `PAGES_API_KEY`, `WORKSPACE_API_KEY` or `ARTIFACTS_API_KEY` and the healthcheck tool `watch_list`, `page_list`, `workspace_list` or `list_artifacts`, and `workspace` and `artifacts` must list their write tools (`delete` for `workspace`; `close_artifact` for `artifacts`) in `writeTools`. `watch` and `pages` may list theirs (`create`, `delete`; `page_create`, `page_edit`, `page_delete`, `page_restore`) or leave them out: asking first is the tenant's choice.
+**Rules that tie servers to the rest.** A server named `escalation`, `browser`, `skills`, `watch`, `pages`, `workspace` or `artifacts`, or a memory server, is the face of a feature: a voice that mounts it while the feature is off fails to load, naming the voice, the server and the feature. `watch`, `pages`, `workspace` and `artifacts` must be `streamable-http` on `http://127.0.0.1:<port>/mcp` (the only address the service binds), with header auth on `WATCH_API_KEY`, `PAGES_API_KEY`, `WORKSPACE_API_KEY` or `ARTIFACTS_API_KEY` and the healthcheck tool `watch_list`, `page_list`, `workspace_list` or `list_artifacts`, and `workspace` and `artifacts` must list their write tools (`delete` for `workspace`; `close_artifact` for `artifacts`) in `writeTools`. `watch` and `pages` may list theirs (`create`, `delete`; `page_create`, `page_edit`, `page_delete`, `page_restore`) or leave them out: asking first is the tenant's choice.
 
 ### `voices`
 
@@ -333,7 +332,6 @@ One switch per optional part. A flag turns on a Compose service, a server mount,
 
 | Flag | Runs | Also needs |
 | --- | --- | --- |
-| `dispatch` | `dispatch` and `reap`: delegation to coding agents | a `dispatch` server on the voices that use it |
 | `escalation` | `escalation`: questions, gates, handoffs, the push | |
 | `browser` | `browser-broker` and one Chrome container per voice | a `containerBrowser` block (required with the flag, refused without it) |
 | `memory` | `memory-gate` and `hindsight` | exactly one personal memory server |
@@ -392,7 +390,7 @@ containerBrowser:                    # required with features.browser, refused w
   # idleMinutes: minutes without a browser call before the broker stops a profile (default 15); the next call starts it again
 ```
 
-`containerBrowser.voices` has one entry per browser, named after a voice id or the profile a browser mount drives (its `identity`); the mount names the same port. `egress` lists the only hosts the browser may reach (`host`, `*.suffix`, optionally `:port`) or `public` for any host on the public internet, never a private or loopback address. `containerHarness` is refused without `features.dispatch`; it gives every coding agent its environment. A variable that changes where code is loaded from, and a credential that is a browser's bearer, are refused.
+`containerBrowser.voices` has one entry per browser, named after a voice id or the profile a browser mount drives (its `identity`); the mount names the same port. `egress` lists the only hosts the browser may reach (`host`, `*.suffix`, optionally `:port`) or `public` for any host on the public internet, never a private or loopback address.
 
 ### `secrets`
 
@@ -427,7 +425,7 @@ A grant names a person, a role, a surface (`machine:<id>`) or one run, and a rea
 
 A field the product stops reading is listed in `src/tenant/retired-fields.mjs`. A file that still carries one loads: the loader drops the field before validation and logs one line naming it (`tenant.yaml: <file> "<path>" is retired and ignored; remove it`), and `veractl doctor` shows a `retired-fields` warning listing each so it can be removed from the tenants repository. A change made from Settings that adds one back is refused.
 
-Retired with the coding agents (LOR-1280): the `dispatch` block (repositories, `repoHost`, approval defaults, the agent's models and memory, the issue-tracker keys, the port), `containerHarness`, `skillTrees.workers`, `skills.machine`, a role's and `access.member`'s `approval`, and the grants `dispatch.use` and `repositories.add` (dropped from a role's `grants`). `features.dispatch` stays while the dispatch service does: it still answers the browser handoffs. An inbox sender keeps whatever name and `tokenRef` it has; a new install names its sender `inbox`.
+Retired when coding left Vera (LOR-1280, LOR-1294): `features.dispatch` and the `dispatch` block (repositories, `repoHost`, approval defaults, the agent's models and memory, the issue-tracker keys, the port), `containerHarness`, `skillTrees.workers`, `skills.machine`, a role's and `access.member`'s `approval`, and the grants `dispatch.use` and `repositories.add` (dropped from a role's `grants`). A voice's `eager` entries `<tool>_mcp_dispatch` and a `dispatch` server entry are read as the escalation server's for the handoff tools (`src/tenant/handoff-alias.mjs`), and the assignment tools they may still name are dropped with a logged line (`src/tenant/assignment-tools.mjs`); both aliases go in a later release. An inbox sender keeps whatever name and `tokenRef` it has; a new install names its sender `inbox`.
 
 ## The settings schema
 
@@ -436,7 +434,7 @@ Retired with the coding agents (LOR-1280): the `dispatch` block (repositories, `
 | Key | Meaning |
 | --- | --- |
 | `label`, `help` | `{ en, it }`: the name on a form and a sentence or two on what it does |
-| `group` | the area of a settings screen: `identity`, `brand`, `locale`, `auth`, `access`, `models`, `voices`, `servers`, `credentials`, `features`, `dispatch`, `browser`, `gates`, `skills`, `memory`, `artifacts`, `deploy` |
+| `group` | the area of a settings screen: `identity`, `brand`, `locale`, `auth`, `access`, `models`, `voices`, `servers`, `credentials`, `features`, `browser`, `gates`, `skills`, `memory`, `artifacts`, `deploy` |
 | `restart` | what a change takes to take effect, one of the classes below |
 | `services` | the Compose services to restart once the class has run |
 
@@ -444,7 +442,7 @@ Retired with the coding agents (LOR-1280): the `dispatch` block (repositories, `
 | --- | --- | --- |
 | `live` | nothing: read each time it is used | `servers[].healthcheck`, `domainAliases` |
 | `sync` | `veractl sync --write` (and the role sync), then restart the head's `api` container behind the door, which keeps answering | a voice, its mounts, its prompt, its avatar |
-| `service` | restart the named services | every `dispatch.*`, the `gates.*` lifetimes, `browserPanel.*`, `skills.limits` and `learner`, `owner` |
+| `service` | restart the named services | the `gates.*` lifetimes, `browserPanel.*`, `skills.limits` and `learner`, `owner` |
 | `render` | `veractl up`: re-render, recreate, sync, then restart the named services | what a renderer writes into `librechat.yaml`, `librechat.env`, `secrets.env` or the Compose environment; `features.*`; roles' members |
 | `rebuild` | build the head's image, then `veractl up` | the brand, the legal pages, the locale, the persona's name, `id` |
 

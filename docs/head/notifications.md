@@ -4,7 +4,7 @@
 
 The channel is four files plus one line in each of five upstream ones:
 
-- `api/server/routes/tenant.js`, `POST /api/tenant/inbox` writes a message into a conversation as Vera. The bearer token is checked in constant time against a `tokens -> userId` map (`TENANT_INBOX_TOKENS`, rendered from `tenant.inbox.senders`: the fork's own `docs/tenants.md` names the mechanism), one row per sender rather than the single fixed token/user pair this route used to carry, so a deployment with several senders (a client tenant) tells them apart. `GET /api/tenant/inbox/stream` is the SSE fan-out to every open tab, and `/api/tenant/push/{key,subscribe}` records a browser's Web Push subscription. The routes `/api/tenant/notifications/{seen,handled}`, which leave a close request for the host. `POST /api/tenant/resume` is also served, with the same sender token: it starts a conversation's next turn when the person hands a browser back (a `continue` delivery of the agent trigger service, `api/server/services/tenantResume.js`), and the stream's `resume` event tells the open tabs to listen for the run (`docs/servers/browser.md`, "Confirming a browser action in the chat"); `MessageRender` (`packages/chat/src/components/messages/MessageRender.tsx`) draws that turn's input as a system line through the host's `renderBrowserReturned` (`Providers/hostSlots.tsx`, `Content/BrowserReturned.tsx`). `api/server/services/tenantInboxTurn.js`).** The route picks the thread's leaf as the new message's parent, and during a turn the leaf is the person's own message, because the answer is saved when the turn ends: dispatch's "task started", posted from inside the turn that started the task, was saved 8 and 15 seconds before Vera's answer with the same parent, so the answer showed "2 / 2" and the announcement hid behind "1 / 2". Now the route looks up the conversation's generation job (its stream id is the conversation id): a job of the same user that is `running` or `requires_action` whose response message is not stored yet holds the post. The sender is answered at once with `202 { messageId, conversationId, deferred: true }`, the id the message will have (the turn can be waiting on the very call that posted, so the route never waits in the request), and the message is written once the answer is saved, plus one second for the open tab, whose own final handler rewrites its copy of the thread from the stream's last event. Posts of one conversation also run one after the other, so two held together follow one another instead of becoming siblings. A turn that never saves its answer releases the post after 30 minutes, under the leaf it finds; a job lookup that fails holds nothing. The held post is memory: an api restart in between loses the line (the push the sender sent for it already reached the phone). Tests: `routes/__tests__/tenantInboxTurn.spec.js`, `services/__tests__/tenantInboxTurn.spec.js`.
+- `api/server/routes/tenant.js`, `POST /api/tenant/inbox` writes a message into a conversation as Vera. The bearer token is checked in constant time against a `tokens -> userId` map (`TENANT_INBOX_TOKENS`, rendered from `tenant.inbox.senders`: the fork's own `docs/tenants.md` names the mechanism), one row per sender rather than the single fixed token/user pair this route used to carry, so a deployment with several senders (a client tenant) tells them apart. `GET /api/tenant/inbox/stream` is the SSE fan-out to every open tab, and `/api/tenant/push/{key,subscribe}` records a browser's Web Push subscription. The routes `/api/tenant/notifications/{seen,handled}`, which leave a close request for the host. `POST /api/tenant/resume` is also served, with the same sender token: it starts a conversation's next turn when the person hands a browser back (a `continue` delivery of the agent trigger service, `api/server/services/tenantResume.js`), and the stream's `resume` event tells the open tabs to listen for the run (`docs/servers/browser.md`, "Confirming a browser action in the chat"); `MessageRender` (`packages/chat/src/components/messages/MessageRender.tsx`) draws that turn's input as a system line through the host's `renderBrowserReturned` (`Providers/hostSlots.tsx`, `Content/BrowserReturned.tsx`). `api/server/services/tenantInboxTurn.js`).** The route picks the thread's leaf as the new message's parent, and during a turn the leaf is the person's own message, because the answer is saved when the turn ends: a service's note posted from inside the turn that started it (the first one was a coding task's "task started", since removed) was saved 8 and 15 seconds before Vera's answer with the same parent, so the answer showed "2 / 2" and the announcement hid behind "1 / 2". Now the route looks up the conversation's generation job (its stream id is the conversation id): a job of the same user that is `running` or `requires_action` whose response message is not stored yet holds the post. The sender is answered at once with `202 { messageId, conversationId, deferred: true }`, the id the message will have (the turn can be waiting on the very call that posted, so the route never waits in the request), and the message is written once the answer is saved, plus one second for the open tab, whose own final handler rewrites its copy of the thread from the stream's last event. Posts of one conversation also run one after the other, so two held together follow one another instead of becoming siblings. A turn that never saves its answer releases the post after 30 minutes, under the leaf it finds; a job lookup that fails holds nothing. The held post is memory: an api restart in between loses the line (the push the sender sent for it already reached the phone). Tests: `routes/__tests__/tenantInboxTurn.spec.js`, `services/__tests__/tenantInboxTurn.spec.js`.
 - `client/src/hooks/useTenantInbox.ts`, renders it live, toasts it (from the sender's
   plain-text `preview`, never raw markdown) when it lands in another thread, registers the push
   subscription, and posts the page's presence (`POST /api/tenant/presence`, focused and touched
@@ -13,7 +13,7 @@ The channel is four files plus one line in each of five upstream ones:
   on every device.
 - `client/sw/tenant-push.js`, the service worker half: the one system notification the chat
   raises, always shown under the sender's `tag`, and focuses or opens the right conversation on
-  click (on the task a push names, `?task=`). A push carrying a `url` (a gate's one-time
+  click. A push carrying a `url` (a gate's one-time
   decision link from the escalation service) opens that link in a window of its own
   instead and stays on screen until handled. A `{ type: "close" }` push closes what it names; a
   click reports its tag to `POST /api/tenant/notifications/handled` (below).
@@ -65,8 +65,8 @@ on load, and subscribes as soon as the permission is granted.
 
 **Why not `POST /api/agents/v1/events`**, which is upstream's own asynchronous entry point: that
 endpoint exists to make the agent *do* work, and it spends a model call writing its own words.
-Here the words already exist (a worker's note, a run's outcome) and have to arrive verbatim, at
-no cost, with the run's identity on them. It is a write plus a fan-out, not a generation.
+Here the words already exist (a service's note, a watch's alert) and have to arrive verbatim, at
+no cost. It is a write plus a fan-out, not a generation.
 
 **Why the client had to change at all.** Upstream tells a tab about work it did not start only through `/api/agents/chat/active`, and that poll switches itself off while nothing is listed (`getActiveJobsRefetchInterval` returns `false` once the grace window passes). So there is no server-only way to make an open tab notice this.
 
@@ -82,7 +82,6 @@ notification once it has left (`src/shared/push-tags.mjs`, thrown on by `pushToS
 | Push | `tag` | Sent by |
 |---|---|---|
 | a chat message (`say`, routines, watches, a handoff's end) | `chat-<conversationId>`: one per conversation, the newest replaces the older | `librechat-say.mjs` |
-| a dispatch run's own words (its start, `tell_owner`, its trace, its end) | `run-<identifier>` | `say({ run })` from `dispatch.mjs`, `server.mjs`, `dispatch-observer.mjs` |
 | a gate's decision link | `gate-<gateId>` | `gate-delivery.mjs` (it returns the tag; `server.mjs` keeps it in `postedGates`) |
 | a browser action waiting for the person's yes in the chat | `browser-ask-<toolUseId>` | `browser-gate-route.mjs` |
 
@@ -105,9 +104,9 @@ is invisible), except the device that reported a click, which closed its own not
    (JWT) with the open conversation when the tab is visible and focused: when the page comes back into
    view, when the route changes to a conversation, and, forced, when a message lands in the open one.
    Debounced 1.5 s; a repeat for the same conversation inside 15 s is not sent. The close names the
-   conversation's chat tag, and the worker also closes the conversation's run notes and browser
+   conversation's chat tag, and the worker also closes the conversation's browser
    questions (their `data.conversationId`), but never a gate's link.
-3. *A question is answered.* A gate on the decision page (or in the head, or ended with its run):
+3. *A question is answered.* A gate on the decision page (or in the head):
    `src/services/escalation/server.mjs` closes `gate-<id>` when `decideGate` resolves and again from the
    poll for every pushed gate that is no longer pending (`gate-close.mjs`, once per gate, `closedAt` in
    the state). A browser question: `chatDecision` in `browser-gate-route.mjs` closes
@@ -137,7 +136,7 @@ when something it names is there, only to the devices that took that tag (a phon
 back from, or that refused it, is not sent one), and then clears the entry, so looking at the desktop
 chat ten times sends one close, not ten. A second push under a tag, the delayed wave included, adds
 its devices and never replaces a newer entry's time. It is one file per tag because the writers (the
-escalation service, dispatch's children, routine-notify, watch-mcp, the detached delayed waves) share
+escalation service, routine-notify, watch-mcp, the detached delayed waves) share
 no lock, and one shared file lost a writer's entry; a gate's close is also forced to every device, so
 a lost entry cannot leave an answered question on a phone. `closed-tags.json` holds the close times the
 delayed second wave reads (capped at 500, never dated after the host's clock): `escalate` skips a

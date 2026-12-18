@@ -12,7 +12,7 @@ Artifacts are the place where an assistant puts something for a person to look a
 | Store | the directory `artifacts.dir` (default `~/.local/state/agent-artifacts`), which the head mounts read-only and the escalation service watches |
 | Auth | a bearer in the file the `ARTIFACTS_API_KEY` credential names, plus the signed identity of the person; a second bearer for the box's own tools ("The operator key") |
 
-An HTTP API and an MCP endpoint run over one store. Clients are the head's Artifacts page, the `chat` voice, coding-agent sessions (omp, Claude Code) and a command-line client of the API that an operator keeps on the box. It needs no outside network: it listens on loopback and every client is on the same box or reaches it through the head.
+An HTTP API and an MCP endpoint run over one store. Clients are the head's Artifacts page, the `chat` voice, sessions of the owner's own tools (Claude Code, omp) and a command-line client of the API that an operator keeps on the box. It needs no outside network: it listens on loopback and every client is on the same box or reaches it through the head.
 
 ## What it is given, and what it never sees
 
@@ -110,7 +110,7 @@ claude mcp add --transport http --scope user artifacts http://127.0.0.1:8327/mcp
 ```
 
 A command-line client and any `curl` use the same file: `-H "Authorization: Bearer $(cat <clients dir>/<tenant>/artifacts-operator.token)"`. The
-key's file is a credential like the others: a worker's permission policy asks before reading under the config home.
+key's file is a credential like the others.
 
 ## Configuration in `tenant.yaml`
 
@@ -155,7 +155,7 @@ missing, never printed, read again on every request. Everyone who calls the serv
 mount, an operator's command-line client, `doctor`, and the head. The head holds it because `veractl render` writes every credential
 the tenant declares into `secrets.env`, which the api container loads, and that is also how every header-auth MCP
 server's bearer reaches LibreChat; a second, "narrower" key for the head would sit next to this one in the same
-file and limit nothing. The boundary is loopback plus the key file's mode, the same as for dispatch and pages.
+file and limit nothing. The boundary is loopback plus the key file's mode, the same as for pages.
 
 `TENANT_ARTIFACTS_URL` (`librechat.env`) tells the head where the service is. The api container runs on the host
 network, so that is the host's loopback.
@@ -328,9 +328,9 @@ required. **An artifact with only a `question` has no questions** (`total` 0): t
 - **The agent reads them back.** `get_artifact` returns `questions` with each `optional` flag and `answer.value` (no `answer` on a skipped optional one), `complete` and `allAnswered`. The agent calls it
   before it acts, and the message posted into its conversation (below) names the artifact's id so it knows which to read.
 - **The conversation.** Where the answers go is `conversationId` in the manifest, recorded at publish time. The service takes it from
-  the MCP call's `_meta` (`librechat/conversationId`, which the head adds to a call to a loopback server: the same carrier dispatch
-  uses, never an argument the model could set), and otherwise from an explicit `conversationId` in the publish body or arguments (a
-  command line, or a dispatched run publishing into its own conversation). With neither the artifact has no conversation and the page
+  the MCP call's `_meta` (`librechat/conversationId`, which the head adds to a call to a loopback server: the same carrier the escalation service reads,
+  never an argument the model could set), and otherwise from an explicit `conversationId` in the publish body or arguments (a
+  command line). With neither the artifact has no conversation and the page
   offers the answers as a message instead.
 - **The post-back, once.** The answer that makes every question answered is posted by the head by itself; when every required
   question is answered but an optional one is empty, the page shows a "Send answers" button that posts what is there (the head's

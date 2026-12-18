@@ -86,10 +86,9 @@ nothing.
 | `connectors.add_supported` | add a connector the catalog lists: the catalog, its logos and the test of an entry; not an edit of anything that exists, not a connector by address |
 | `connectors.add_custom` | add a connector by its address: the probe, the default proposal and the test of an address, and classify the tools of one just added; likewise |
 | `browsers.add` | make a new, empty browser profile: `POST /v1/browsers`, and `canCreate` in the list |
-| `repositories.add` | add a repository of one's own: `POST /v1/repos` without `roles`; held by `dispatch.use`; leaving one is the owner's, whatever they hold |
 
-`settings.write` holds the three additions, `browser.use` holds `browsers.add` and `dispatch.use` holds `repositories.add` (`IMPLIED`, `src/tenant/capabilities.mjs`), so what a role could do
-before it can still do. The capabilities a person holds among `settings.*`, `credentials.write`, the three additions and `repositories.add` are in `GET /v1/state`'s
+`settings.write` holds the three additions and `browser.use` holds `browsers.add` (`IMPLIED`, `src/tenant/capabilities.mjs`), so what a role could do
+before it can still do. The capabilities a person holds among `settings.*`, `credentials.write` and the three additions are in `GET /v1/state`'s
 `capabilities`, which is what the head draws its doors from.
 
 `settings.write` also lets a person see and manage every browser profile of the tenant and test a connector's address (every door of the connector wizards, "The connector wizards" below). The whole
@@ -107,11 +106,11 @@ capability:
 
 | The head may change | Needs |
 | --- | --- |
-| `features.*` (not `features.settings`), `persona.{name,pronoun,description}`, `owner`, `welcome`, `footer`, `helpUrl`, `locale`, `brand`, `legal`, `voices`, `servers`, `models` (the providers, their model lists and prices, the routing, the defaults, the title model), `spend.alerts` (the shares of a limit window at which the administrators are told), `dispatch.repos` (the repositories the coding agents work on, and the roles each is offered to), `dispatch.agent` (what the coding agent does in an assignment, below), `dispatch.github` (the GitHub connection; saving or removing its token is `credentials.write` as well) | `settings.write` |
+| `features.*` (not `features.settings`), `persona.{name,pronoun,description}`, `owner`, `welcome`, `footer`, `helpUrl`, `locale`, `brand`, `legal`, `voices`, `servers`, `models` (the providers, their model lists and prices, the routing, the defaults, the title model), `spend.alerts` (the shares of a limit window at which the administrators are told) | `settings.write` |
 | `credentials` (the names and file names, and the values through the vault) | `credentials.write` |
 | `roles`, `access` | `users.manage` |
 
-The operator's: `id`, `domain`, `domainAliases`, `auth`, `deploy`, `containerBrowser`, `gates`, `dispatch` (but `dispatch.repos` and `dispatch.agent`; `dispatch.repoHost`, the one host besides GitHub they may come from, is the operator's),
+The operator's: `id`, `domain`, `domainAliases`, `auth`, `deploy`, `containerBrowser`, `gates`,
 `skills`, `skillTrees`, `artifacts`, `inbox`, `retention`, `spend` (but `spend.alerts`), `settings`, `features.settings`. They decide where
 and as whom the deployment runs, who may sign in, what is spent, or name paths and commands of the host. Rules beyond the
 allowlist, each a refusal with the reason:
@@ -122,7 +121,7 @@ allowlist, each a refusal with the reason:
   link-local, unique-local and loopback IPv6 form is out, and the IPv4 special ranges), and a name must resolve, at the time of the
   change, to public addresses only. No user name or password in the URL. **Re-pointing** an existing connector to another host would
   send its stored key there, so it is refused unless the key is typed again in the same change (or the host is the same). A server that starts a process on
-  the machine (`stdio`), a server the installation runs (`dispatch`, `escalation`, a memory server, `skills`, `watch`, `pages`,
+  the machine (`stdio`), a server the installation runs (`escalation`, a memory server, `skills`, `watch`, `pages`,
   `artifacts`, `websearch`, a browser mount) and a local address are the operator's. The address is resolved when the change
   is made, not on every call. The same goes for a sign-in address (`authorizationUrl`, `tokenUrl`, `redirectUri`): the token
   endpoint is where a client secret is sent.
@@ -220,12 +219,12 @@ are typed again** (nothing else breaks); back it up beside `install.env`.
 
 ### The vault, the index and rekey
 
-**One index of every secret.** Five stores held secrets and nothing listed them: the credential files, the machine keys' sealed files, the GitHub App's records, the hosted accounts' files and
+**One index of every secret.** Five stores held secrets and nothing listed them: the credential files, the machine keys' sealed files, the GitHub App's records (earlier releases made them), the hosted accounts' files and
 sign-ins, and the containers' own volumes. `<state>/settings/secret-index.sealed` is the one list (`src/secrets/secret-index.mjs`, found by `src/services/settings/secret-census.mjs`): a record per
 secret with its **type** and **class** (the words of the typed schema above, `github-app`, `github-token` and `hosted-account` being the types the installation holds for itself), its owner or
 roles, what found it, and **where its value is and how to open it** (a `sealed-file`, a `sealed-field` of a JSON record, an `alias`, or a `container`'s own file). The records are: every credential of the
 tenant (`credential/<ref>`, a person's own connector key being that person's), every machine key (`machine-key/<name>`; one that is a credential is an alias and has no value of its own), a sealed
-file under `secrets/` that no key names (`orphan/<name>`, so a rekey still moves it), the GitHub App and each person's tokens (`github/app`, `github/user/<hash>`), and for each hosted account its Google
+file under `secrets/` that no key names (`orphan/<name>`, so a rekey still moves it), the GitHub App and each person's tokens an earlier release left (`github/app`, `github/user/<hash>`), and for each hosted account its Google
 client file, the key files its container is started with, and its sign-in or session (`hosted/<server>/...`; these last are the containers' own, listed and never touched).
 
 The index holds **no value and no envelope**, so nothing is stored twice: a value is in the store its record names, once. It holds nothing a write changes either (the version of an envelope, the key it
@@ -442,26 +441,12 @@ every `/v1` call.
 | `GET /v1/accounts/choices[?person=]` | `{ person, role, proxy, groups }`: the model picker of the caller, one group per account or key they may use; an administrator may name a `person` (email) to read theirs exactly as they get it, anyone else is 403 |
 | `GET /v1/accounts/next?service=` | `{ service, accountId, accountLabel, reason, windows }`: the account the caller's next turn on the service tries first |
 | `GET /v1/accounts/route?service=&model=&account=` | the head's read before each request of a turn: `{ service, autoSwitch, accounts: [{ id, prefix }] }` in the order to try, only the accounts that grant `model` (no `model`: any grant), the one named by `account` first and alone when the person turned the switch off. With no usable account it also carries `unavailable: [{ id, label, state, resetsAt }]`, the accounts the person holds for that model that the proxy does not report as working (`expired`, `disabled`, `error`) and the reset of a used-up window when one is cached (else `null`), so a refusal names the account instead of saying none is given; `[]` when none is held. The websearch service's own bearer (`WEBSEARCH_API_KEY`) opens this route too and no other, with the identity the head signed for the audience `websearch` forwarded unchanged (verified here; `account` is ignored under it): `web_research` spends the accounts of the person who asked |
-| `GET /v1/approvals` | for a person who holds `dispatch.use`: `{ settings, set, defaults, cap, limited, effective, modes }`: the caller's own approval settings for their assignments (`mode`, `ask`, `allow`, `restrictedFolders`, omp's own, `src/tenant/approval.mjs`) over the installation's default, which of the four they set themself, what their role leaves of it (`cap: { maxMode, allowPatterns }`), whether the cap cuts their choice (`limited`) and what a run of theirs is started with (`effective`). The dispatch service asks the same route as the person a run is for |
-| `PUT /v1/approvals` | `{ mode?, ask?, allow?, restrictedFolders? }`, each a value or `null` (back to the default): changes the caller's own and answers the same shape; 422 `capped` with the reason for a mode looser than the role allows or a list of commands that never ask where the role takes it away; nobody sets another person's, an administrator included |
 | `GET /v1/accounts/preferences` | `{ preferences: { claude, codex } }`, each `{ autoSwitch, account }`: the caller's own switch between their accounts; nobody reads another person's |
 | `PUT /v1/accounts/preferences` | `{ service, autoSwitch?: boolean, account?: string \| null }` sets the caller's own: `{ service, autoSwitch, account }`. An account the caller does not hold of that service is 404 (nobody learns it exists) |
 | `GET /v1/backups`, `POST /v1/backups/run`, `PUT /v1/backups/settings`, `GET /v1/backups/key` | the owner's backup (see "Backup"): state, start (202, with the key once on the first), directory and schedule, the key again; the installation's owner only, 403 for anyone else |
 | `GET /v1/updates`, `POST /v1/updates/check`, `POST /v1/updates/run`, `POST /v1/updates/rollback` | the Updates area (see "Updates"): what runs, the newest release and whether it is newer, the last update's progress (`update.phase`, `outcome`, `agentsRunning`), a fresh look at the registry, an update to the newest or `{ to }` (202), a rollback (202); `settings.write`, 403 for anyone else; 409 `busy`/`unsupported`, 400 for a release that cannot be reached from here |
 | `GET /v1/logos/connector/:name` | the picture of a connector (bytes, `image/*`, served with `nosniff` and a policy that loads nothing): the icon its server declares in `serverInfo.icons`, else its host's favicon; 404 when there is none (see "Logos") |
 | `GET /v1/logos/site/:profile/:host` | the favicon of one of the sites a browser profile is signed in to (a `host` of `accounts[]` in `GET /v1/browsers`), for whoever manages the profile; 404 for any other host |
-| `GET /v1/repos` | `{ enabled, reason?, revision, canAdd, canShare, host, extraHost?, githubApp, roles: [{ name }], statusKnown, repos: [{ name, url, installed, use: { allowed, code, message }, setup, roles, owners?, mine, state, error?, fetchedAt }] }` (`settings.read`, or `repositories.add`: then only the rows offered to the caller): the repositories the coding agents work on, how each stands, whether the GitHub App is installed on it and what THE CALLER could do on it (see "Repositories"). Another person's personal repository is `{ name, owners, personal: true, mine: false }` to a `settings.read` holder and absent for anyone else |
-| `POST /v1/repos` | `{ url, roles?, shared?, expectedRevision? }` or `{ urls: string[] }` (at most 20, one change): with `shared: true` (`settings.write`; `roles` optional, none is every role) a repository shared with roles or everyone; `roles` without it is a 422; otherwise (`repositories.add`) the caller's own, see "Repositories"; 201 `{ repo, job, revision }` (`{ repos, ... }` for `urls`); 422 for an address that breaks the rule, 409 `conflict` for a folder name already in the list (shared add), `already` for one already offered to the caller, `shared` for one an administrator shares with roles the caller does not hold |
-| `PUT /v1/repos/:name` | `{ roles: string[] \| null }` changes who is offered it (`null`: every role; naming every role is the same): `{ repo: { name, roles }, job, revision }`; 422 for a name that is not a role, or for a personal repository (it has owners, not roles) |
-| `DELETE /v1/repos/:name` | removes a shared repository (`settings.write`), or takes the caller out of a personal one's owners, the entry going with the last: `{ removed, job, revision }`; 403 for another person's personal repository, whoever asks |
-| `GET /v1/github` | `{ enabled, revision, host, hosts, canManageApp, canConnect, app: null \| { state, error?, name, slug, htmlUrl, installUrl, ownerLogin, createdAt, installations }, me: { state, login, connectedAt } }` (`dispatch.use` or `settings.read`): the installation's GitHub App and whether it works right now, where it is installed, and the caller's own GitHub; never a secret or a token (see "The GitHub App") |
-| `GET /v1/github/repositories[?fresh=1]` | `{ checkedAt, repositories: [{ name, fullName, url, private, mark }] }` (`repositories.add`): the repositories the app is installed on that the caller's own GitHub can push to (`GET /user/installations`, then `GET /user/installations/{id}/repositories`, both paginated at 100, the person's user token, `permissions.push` only), sorted by full name. `mark` is `added` (the caller's own already), `shared` (an administrator shares it and the caller is offered it) or `available` (everything else, which adding refuses in words when it is shared with roles the caller does not hold); the marks are read from the list on every call. What GitHub said is reused a minute per person (`ACCESS_TTL_MS`); `fresh=1` and `POST /v1/github/recheck` ask again. 409 `no_app` when the installation has no app, `not_connected` or `expired` when the caller's GitHub is not usable; 502 `unreachable` when GitHub cannot be reached (not remembered). The head forwards it with `fresh` only |
-| `POST /v1/github/recheck` | `{ rechecked: true }` (`dispatch.use` or `settings.read`): forgets what was cached of the app's own state, where it is installed (a "not installed" answer too) and what each person may do, so the next read asks GitHub again |
-| `POST /v1/github/app/start`, `DELETE /v1/github/app` | an administrator (`settings.write` and `credentials.write`) starts making the app (`{ org?, name?, host? }` -> the manifest, the form's address, a single-use `state` and `binding`) or forgets it and every person's tokens |
-| `POST /v1/github/callbacks/app`, `POST /v1/github/callbacks/user` | the head's callbacks after GitHub made the app or a person authorised it (`{ code, state, binding }`): the key alone, **no signed identity**, the person is the one the state names |
-| `POST /v1/github/user/start`, `DELETE /v1/github/user` | the caller's own connection: GitHub's authorize address (`{ returnTo? }`, `connections` or `settings`, -> `{ url, state, binding }`), or disconnect (the token is revoked at GitHub) |
-| `POST /v1/github/skills-token` | for the skills service alone, with ITS OWN bearer (`SKILLS_API_KEY`, read from the tenant's credentials and compared in constant time) and no identity: `contents` write on the tenant's own `skills.repo` (404 `no_skills_repo` without one), so the service pushes the learned skills through the GitHub App when `skills.tokenRef` gives it no token of its own (`docs/skills.md`, "Running it"). That bearer opens this route and no other (every other route answers it 401), and the Settings key does not open this one |
-| `POST /v1/github/access`, `run-token`, `clone-token`, `pull-request` | for the dispatch service, as the person a run is for (`dispatch.use`): may the person have a run on the repository, an installation token narrowed to that one repository (read-only, or write for the push bridge), the clone's read-only one, a pull request opened with the person's own token (see "The GitHub App") |
 | `POST /v1/connectors/test` | `{ url, key? }` (`connectors.add_custom`), `{ catalog, key? }` (`connectors.add_supported`) or `{ server }` (`settings.write` or the capability of its kind; its outcome is its last check) does the address (a catalog entry's, or a saved connector with its saved key) answer like an MCP server: `{ ok, status?, tools?, code?, reason? }` |
 | `GET /v1/connectors/catalog` | `{ entries[{ id, name, summary, access, url, host, auth, readTools, voices, check: { tool, arguments, noun }, added[] }] }` (`connectors.add_supported`): the products the catalog supports (see "The connector wizards") |
 | `POST /api/tenant/connectors/postgres/test` (the head's, not this service's: `docs/fork.md`) | `{ connection, readOnly? }` proves a PostgreSQL connection through the real database server before the connector is saved; it asks this service for the catalog (`connectors.add_supported`) as the person before it runs anything |
@@ -478,10 +463,6 @@ every `/v1` call.
 Errors are `{ ok: false, code, message, problems[] }` with the status that fits (400 shape, 401 key or identity, 403
 capability or policy, 404, 409 conflict or stale, 413 size, 422 invalid or would not render). An unexpected error is `500` and
 a fixed message; the detail goes to the service log.
-
-## Approval of assignments
-
-How a person's coding-agent assignments ask them for approval is theirs to set, inside what their role allows. It is omp's own choices: the approval mode (`always-ask-cached`, `always-ask`, `write`, `yolo`), the shell commands that always ask or never ask (`bash.patterns`) and the folders that always ask (`tools.restrictedFolders`). The service keeps only what a person set, per person (the signed identity's user id, never a field of a request), in `<state>/settings/approval-preferences.json` (0600, written by temp file and rename); a field they did not set reads the installation's default (`dispatch.approval` in the tenant file). Each entry is tidied the way omp reads it (trimmed, spaces collapsed, no duplicates; at most 40 commands and 20 folders of 300 characters). The role bounds it with `roles[].approval` and `access.member.approval` (`maxMode`, `allowPatterns`; refused on the admin role, `docs/multi-user.md`): a change above the cap is refused at saving (422 `capped`), and a choice saved before the cap was lowered is cut when an assignment starts (`effective`), so a lowered cap applies to the next assignment with nobody saving anything. Whoever manages users cannot free a role more than their own role is free (a 403, as for a capability). The head's `/api/tenant/approvals` proxies the two routes for the signed-in person (Settings, "Approval of assignments"). What no choice changes is `docs/servers/dispatch.md`, "A worker's tools are its run's, and its pushes are checked".
 
 ## Accounts (the subscription proxy)
 
@@ -561,7 +542,7 @@ reads as "these people, every model". A person may hold several
 accounts per service and an account may have several holders, each with their own models. The list for an administrator carries `grants[]` and `name` on each account, `people[]` (the owner and
 every role's members) and `roles[]` to pick from; a person's list has `name` and `given` (it is given to them) and never `grants`.
 
-**Models per account.** `route` is asked for the model of the turn (`model`, the unprefixed id the head or a coding agent's run is about to send): it returns only accounts whose
+**Models per account.** `route` is asked for the model of the turn (`model`, the unprefixed id the head is about to send): it returns only accounts whose
 grants for the caller (their email, or the role they hold) include that model, so two people on one account use different models and a model nobody grants the caller is refused with the
 usual no-account answer; an administrator spends a plan account only if it is given to them. `account` is the plan account the person picked with the model (the stored reference `<provider>/<model>#<account>`):
 it goes first, and alone when the switch is off; one that does not grant the model is ignored. `choices` is the same rule drawn as the picker: `modelChoicesFor` (`src/providers/model-access.mjs`) lists, in provider order, one group per
@@ -617,10 +598,6 @@ Each person's own WhatsApp and Telegram are added, linked and removed from the C
 **Telegram** signs in with `sidecars/telegram/pair.py`, run with `docker exec -i vera-telegram-login python -u -c <script>` (the install's idle container on `telegram-mcp`'s image, user, volume and API id and hash; the settings guard already allows an exec into a container of the project and nothing else). The script's stdin and stdout are the whole interface (one JSON object per line), and what is typed, the number, the code and the two-step password, goes to that stdin and is dropped: it is in no view, log, audit entry, job, argument list or query. The steps are number, code, password (only when the account has two-step verification) and check (a real count of the account's conversations, capped at 500). The login is made under a session name of its own and moved over the real one only after Telegram accepted it (and the account is the one `hosted.expectedUsername` names, when it names one), so a login that is refused, abandoned or for the wrong account never touches the session a process runs on, on the person's own session (`docker exec -e TELEGRAM_SESSION_NAME=/app/data/<account>/telegram`); the account's own process then starts on it by itself and the flow ends only when `get_me` answers. A refused number, code or password keeps the step open (`errorCode` on the flow); a wait Telegram imposes ends the flow with `errorCode: "wait"` and its seconds.
 
 **The API id and hash.** With none held (the two files `hosted.apiIdFile` and `hosted.apiHashFile` name, under the credential root), the wizard begins with a step of four lines on my.telegram.org and two fields, the person's own values (the product ships none). They are written there by `PUT /v1/linked-accounts/telegram/key` (0600, never returned, logged or audited) and the install is rendered and started with them, without the closing doctor, which would fail on the one thing that is not there yet.
-
-## Coding agents' sign-in
-
-There is none. omp is the only coding agent and it has no sign-in in Settings: on a compose install it spends the accounts of the pool the person is given (Models and accounts).
 
 ## Internal services: "Servizi interni"
 
@@ -917,7 +894,7 @@ for this service and for the live browser service (`docs/servers/browser.md`, "L
 - **Source order.** A connector: the official mark of the service it is (`connector-catalog/marks.mjs`), the first of: the catalog entry it exactly is
   (`catalog.match(server)`; a custom connector that merely carries an entry's name does not get it); the known service at the host of its https address (a
   whole domain or a subdomain of it, `mcp.slack.com`, `acme.mcp.eu.chargebee.com`; never a host that only contains a name); a browser mount (`isBrowserMount`) wears Chrome's mark; a local process bridging to an https address is judged by that address, one started from a service's package (`wix-mcp-remote`, `@sveltejs/mcp`) by the package; its hosted kind (`google-workspace`,
-  `openwa`, `telegram`: an installation's own container wears its kind's mark though its address is a loopback). Vera's own tools (memory, dispatch, pages, skills, artifacts, watch, escalation, websearch) have no mark: the page draws an icon of its own icon set for them (`components/Logo/ownTools.ts`), chosen by the server's `memory` field or its required name. A connector called Jira at Atlassian's address
+  `openwa`, `telegram`: an installation's own container wears its kind's mark though its address is a loopback). Vera's own tools (memory, pages, skills, artifacts, watch, escalation, websearch) have no mark: the page draws an icon of its own icon set for them (`components/Logo/ownTools.ts`), chosen by the server's `memory` field or its required name. A connector called Jira at Atlassian's address
   wears Jira's mark, another at that address Atlassian's. None of this makes a request. Only when no service is recognised: the icon its server declares in `serverInfo.icons` (one `initialize` with the saved key, to that connector's own
   address, `icons: true` of `createConnectorTest`: the answer stays inside the service, no route returns it), else its host's favicon, else the favicon of its registrable domain and then that domain's `www.` (`mcp.linear.app` has none of its own, `linear.app` does). A connector
   each person signs in to, or one with no key saved, is not asked for a handshake from here: its host's favicon is all there is. A site: the icon
@@ -984,7 +961,7 @@ every model under each person's prefix; the prefix is stripped, the union over p
 (`anthropic` = a Claude plan, `openai` = a ChatGPT plan) and image models are left out (`listProxyModels`, `subscription-proxy.mjs`). A person's
 prefix is never stored, returned or shown. `bedrock` and `vertex` have no list the service can reach (their access is the head's): their models stay hand-typed and the catalog says so. LibreChat's own `models.fetch` is never switched on for any endpoint
 (`fetch: false` on every custom one, an explicit `ANTHROPIC_MODELS` list for the anthropic one): a fetch from the head would list through the
-proxy's client key outside the person's prefix and outside the assignment.
+proxy's client key outside the person's prefix.
 
 **When.** At service start and then hourly when a provider was not read within a day (`scheduleModelRefresh`; a provider added in the middle of
 the day is read within the hour), and on demand with `POST /v1/models/refresh { provider? }` (`settings.write`). A run that found something
@@ -1047,86 +1024,6 @@ credited to `--as`; a shell is the operator, so an import is bound by the schema
 
 `veractl doctor` shows `service vera-settings` (running, healthy).
 
-## The coding agent
-
-What the coding agent does in an assignment is `dispatch.agent` of the tenant file, and Settings, **Coding agent** (an administrator's area, offered where `features.dispatch` is on) shows and saves it: the model of each of omp's roles
-(`default`, `smol`, `slow`, `plan`, `commit`, `task`, `vision`), picked from the installation's own providers and never typed, how hard it thinks, its memory, the installation's standing instructions and the skills it may not use. It is an ordinary change
-(`POST /v1/changes`, `settings.write`, the review, the history, the undo, the audit trail), `live` (`restart: live`: nothing to restart; the dispatch service reads the file as each run starts, so the next assignment is configured from what was just saved and one already running keeps what it started with).
-The area offers only the models of the providers a worker can reach (an Anthropic, OpenAI or Google key, a Claude or a ChatGPT plan: `ompProviderOf`); the service refuses the rest, whoever asks: a model the providers do not list, a provider omp has no way into (Bedrock, Vertex,
-an OpenAI-compatible endpoint), a role omp has no setting for, a thinking level omp does not know. A change that takes a model away from a provider's list while a role of the agent uses it is refused with the role named, as for a voice (`modelProblems`). How the file becomes a run's `config.yml`, what is left out for a person without the plan, and the proof against the real omp are in
-`docs/servers/dispatch.md`, "What it is given, and what it never sees". The approval settings of a person (`tools.approvalMode`, the permission rules) are not part of it.
-
-## Repositories
-
-Repositories are each person's own, like connectors, and an administrator can still share one with everyone or with roles. A person adds the repositories they work on from Connections, and an administrator adds shared ones from the Repositories area; either adds by the repository's address, and removes one in one action.
-Nothing in this service clones: adding or removing is a change to `dispatch.repos` in the tenant file, made by `POST /v1/repos` through the same
-path as every other change (the schema and the policy rules, the capabilities, the history with an undo, the audit trail and the apply plan), and the
-dispatch service, which owns the installation's repository folder, reads the list and does the difference (`docs/servers/settings.md`, "Repositories"). A person's own CLI login is never used.
-
-- **The address.** `https://<host>/<owner>/<repository>`, `.git` optional, and nothing else: `<host>` is `github.com` or the one host the operator set
-  in `dispatch.repoHost` (a GitHub Enterprise server). Another scheme, a user name or password in the address, a port, a query, a fragment, a page inside
-  the repository or another host is a 422 with the reason. The one parser, `src/tenant/repo-url.mjs`, is also the tenant schema's rule, so a hand
-  edit of the file is held to it.
-- **No key of its own.** A repository has no credential of its own any more: the installation's GitHub App is what reads it and what a run pushes with. A tenant file that
-  still names `dispatch.repos[].credential` does not load, and says so (docs/tenants.md). Adding or removing a repository restarts nothing (`live`).
-- **What the area says of each.** `installed` (the app is installed on it, or `null` when GitHub could not be asked) and `use`, what the person asking could do on it right now:
-  `{ allowed, code, message }` with `code` `ok`, `no_app`, `not_connected`, `expired`, `not_installed`, `no_push` or `unreachable`, and `message` the words that say what to do, in English, for the agents and the logs: the area does not draw it, it words each refusal from the `code`, the
-  repository and the app's install address in the person's language (`com_tenant_settings_repos_use_*`). One read of GitHub per repository, four at a time; where the app is installed is reused five minutes and
-  what a person may do a minute, until `POST /v1/github/recheck` forgets both (the area calls it on coming back from GitHub's install page and on "Check again"); when GitHub cannot be asked it says so and never refuses.
-- **Personal repositories.** `dispatch.repos[].owners` (emails; never together with `roles`, the schema refuses the file) makes an entry personal: only its owners are offered it (`canUseRepo`: `list_repos`, `dispatch_repo_task`, the reservation), an administrator included, and a folder the dispatch service is removing (its `repo-sync.json` record says `removing`) is offered to nobody. `POST /v1/repos` without `roles` (`repositories.add`) adds the caller's own in ONE change: a new name is appended with `owners: [caller]`; an entry someone else made personal gets the caller appended to its `owners` (never told who else owns it); a shared entry is refused (409 `shared`, "An administrator shares this repository with some roles; ask them for access", or `already` when the caller is offered it). The change is a person's own (`personalVerdict`, `repoVerdict` in `src/services/settings/personal.mjs`): it may add an entry owned by the caller, add the caller to the owners of an entry that has none of `roles`, or take the caller out of them (the entry goes with its last owner), and nothing else; `foreignProblems` refuses every other touch of a personal entry from Settings, an administrator's included, and the administrator reads one by its name and owners only (`withoutPersonal`, `GET /v1/repos`).
-- **Who is offered it.** `roles` on `POST /v1/repos` (and `PUT /v1/repos/:name` later) names the roles whose members `list_repos` shows it to; none, or every role, is everyone; an
-  administrator always sees all. The roles to choose from come with the list: the built-in `member` and each declared role that is not the administrators'. Roles keep working on top of
-  the GitHub check: a person must be offered a repository AND be able to push to it.
-- **Its setup command.** `setup: { command, source }`, read from the clone by the dispatch service from the source a run uses (`dispatch.setupCommands`, else the lockfile), `null`
-  until it is cloned.
-- **How each stands.** `GET /v1/repos` asks the dispatch service (`GET /repos` on its loopback port, the bearer and the person's signed identity,
-  `settings.read`, or `repositories.add` with only the repositories offered to the person): `pending`, `cloning`, `ready`, `failed` with an `error.code` (`auth`, `not_found`, `network`, `app`, `conflict`), or `removing` while an
-  assignment is still working in it. When the dispatch service cannot be asked, `statusKnown` is false and each repository is `unknown`: the area says it
-  does not know, never that something failed.
-
-## The GitHub App
-
-One GitHub App per installation, public so that an organisation can install it, made from the Repositories area, and each person's own GitHub account connected to it. What a run is given, who
-opens the pull request and why, and how a run longer than the token's hour keeps working are in `docs/servers/settings.md`, "The GitHub App"; this is the service's half
-(`src/services/settings/github.mjs`, the pure parts in `src/tenant/github-app.mjs`).
-
-- **Making the app.** `POST /v1/github/app/start` (`settings.write` and `credentials.write`) answers the manifest (name, `public: true`, `default_permissions` contents write, pull
-  requests write, metadata read, no webhook, and three addresses on the installation's own domain: `redirect_url` `https://<domain>/api/tenant/github/app/callback`, `callback_urls` the user
-  callback, `setup_url` `/api/tenant/github/installed`), the address to post it to (`https://<host>/settings/apps/new`, or `/organizations/<org>/settings/apps/new` when the administrator
-  names an organisation; the host is `github.com` or the operator's `dispatch.repoHost`), a random `state` and a random `binding`. The head keeps the binding in an HttpOnly cookie of the
-  administrator's browser; GitHub sends the browser back with a one-time `code`; the head hands `{ code, state, binding }` to `POST /v1/github/callbacks/app`, which converts the code
-  (`POST /app-manifests/{code}/conversions`) into the app and seals what came back. One app per installation (a second start is a 409 `app_exists`); `DELETE /v1/github/app` forgets it
-  and every person's tokens (the app itself stays on GitHub, where its owner deletes it).
-- **The two callbacks take no signed identity.** When GitHub sends a browser back to the head there is no signed-in person to sign one for. The bearer says the caller is the head; the
-  person is the one the **state** names, recorded when they started, and judged again against the tenant file when the code arrives (a person who lost the right in the meantime
-  completes nothing). A state is random (24 bytes), single use (spent by the first callback that names it, whatever it does next), lives ten minutes, and carries a second random value, the
-  binding, which only the browser that started the flow holds (the cookie): a link opened in another browser, another person's state with one's own binding, a replay and an expired start are
-  all the same 400 `bad_state`. At most five starts are open per person.
-- **What is sealed, and where.** `<state>/settings/github/app.json` holds the app's public facts (host, id, slug, name, client id, owner) and one blob sealed by the vault (client secret and
-  private key); `users/<hash of the person's id>.json` holds a person's login and one sealed blob (access token, refresh token and their expiry). They are the service's own files, not
-  `credentials:` entries and not in the tenant file or its history, so connecting a person or renewing a token is no change of the configuration and restarts nothing; the backup
-  carries them with the rest of `<state>/settings`. No secret, token, state or binding is in an answer, the audit trail or a log; the audit trail records that an app was made or removed, a person
-  connected or disconnected, a token was made for a repository and a pull request was opened, with the repository and the outcome.
-- **A person's own GitHub.** `POST /v1/github/user/start` answers GitHub's authorize address (the app's client id, `redirect_uri` the user callback, the state); the callback exchanges the
-  code for an access token (it runs out in eight hours) and a refresh token, reads `GET /user` for the login and seals both. A token that runs out within a minute is renewed before it is used,
-  one renewal at a time per person (a refresh token is single use at GitHub, so the new pair is written before it is used); a refresh token GitHub no longer accepts ends the connection
-  (`me.state` `expired`: the person connects again). `DELETE /v1/github/user` revokes the token at GitHub and forgets it. A person connects with `dispatch.use` or `settings.read`.
-- **Public and not covered: read only (`code: "read_only"`).** Where the answer would be `no_app` or `not_installed` (or `not_connected`/`expired` on a repository the app is not installed on), the service asks the host once, unauthenticated, whether
-  the repository is public (`GET /repos/{o}/{r}` answering 200 with `private: false`, reused five minutes). If so `access` answers `allowed: false, code: "read_only"` with words that say agents can read it and work on it but cannot push or open
-  a pull request until the app is installed on it (and the person has connected), and `run-token` and `pull-request` refuse it with that code, so no token is ever made. The area shows it as "Read only for agents until the app is installed". A private
-  repository keeps `no_app`/`not_installed`.
-- **Whether a person may have a run on a repository** (`POST /v1/github/access`, and the first step of every other call below): the app is installed on it (`GET /repos/{o}/{r}/installation` with
-  the app's signed token) AND the person's own token reads `GET /repos/{o}/{r}` with `permissions.push` (a user token reaches only repositories the app is installed on). The refusal is a code and a
-  sentence that says what to do: connect GitHub in Settings, Account; ask an owner of the organisation to install the app (the install address in it); ask for write access. Reused a minute.
-- **The tokens a run gets.** `POST /v1/github/run-token` makes an installation access token narrowed to exactly one repository (`repositories: [name]`) with `access` `read` (the default: `contents` and `pull_requests` read, the one an agent can reach) or `write` (`contents` and `pull_requests` write, asked for only by the dispatch service's push bridge; the audit entry names the access); a
-  token GitHub made for more than the one repository is refused, never handed on. `clone-token` is the same with `contents` read, for the installation's own clone and fetch, with no person asked. `skills-token` is the same with `contents` write, on the tenant's `skills.repo` (no body: the repository is the tenant's, never the caller's), for the skills service's
-  push and pull, asked with that service's own bearer and no identity, so the service holds no key that signs a person; refused with the `no_app` or `not_installed` words (an administrator installs the app on that repository), audited like `run-token` (a refusal repeated within five minutes once).
-  Never the person's user token.
-- **The pull request.** `POST /v1/github/pull-request` opens it with the PERSON's user token, so GitHub shows the person as its author. The branch, the title and the description are text judged
-  here (a plain branch name, a title of at most 256 characters); a refusal from GitHub becomes one sentence.
-- **Capabilities.** `dispatch.use` or `settings.read` to see the connection and connect one's own GitHub; `settings.write` and `credentials.write` to make or remove the app; `dispatch.use` for the four
-  routes the dispatch service calls (it holds the Settings key and signs the person's identity for each call); the skills service holds only its own bearer, good for `skills-token` alone.
-
 ## Connectors and browsers of one's own: the Connections page
 
 A connector a person adds is theirs. The head's Connections section of Impostazioni (`/settings?area=my-connections`, behind the `connections` section; `/connections` redirects there) lists the
@@ -1185,7 +1082,6 @@ the operator's. Using a profile is `browser.use`, as before (`browsers.add` alon
 
 ## Not covered
 
-- A webhook for the GitHub App: the installations are read from GitHub when the area is opened, and a run asks for its own token when it starts, so nothing needs to be told.
 - The cookie import does not prove a site is signed in, and does not keep a transplanted session alive (see "Browser profiles and
   cookie import"). It does not make a profile on the container harness, remove or rename a profile, or sign anyone out.
 - Accounts: the one-sign-in-per-service rule lives in this service's memory and ends with a restart, and a sign-in made in the proxy

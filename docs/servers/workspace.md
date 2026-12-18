@@ -1,8 +1,7 @@
 # Workspace: files per person, code in a per-call sandbox
 
 The workspace service gives each person a private file area and lets a voice run commands and
-code on it without a coding agent. Decision: `docs/decisions.md`, "A per-person file workspace".
-Coding agents keep repositories that need to be written to, and long work.
+code on it. It runs files and scripts, never repository changes: those are done with the owner's own tools, outside Vera. Decision: `docs/decisions.md`, "A per-person file workspace".
 
 ## Files
 
@@ -130,7 +129,7 @@ with the signed `voice` claim, like every voice tool: the Files page runs nothin
   for which hosts) is refused with the run not started, the token ended; so is a call on an installation with no broker or no lease socket (the egress service not running), since a run
   that cannot lease would only carry a token for nothing. Otherwise the container's environment holds `VERA_LEASE_TOKEN` (the one value of it that is not fixed, which the guard allows once, of the shape the broker mints, and only
   on a run that has the person's socket directory); the image's entry (`sandbox-entry`) pipes `127.0.0.1:3129` to `lease.sock`, gives `vera-lease` its address and the token as `VERA_RUN_CHANNEL` and `VERA_RUN_KEY` and removes the
-  first from the environment. `vera-lease` (`deploy/lease/vera-lease`, also in the worker image; `docs/servers/secrets-broker.md`, "Using a leased key from a run") then leases each use for a minute at most (`get`, `file`, `env`,
+  first from the environment. `vera-lease` (`deploy/lease/vera-lease`, in the sandbox image; `docs/servers/secrets-broker.md`, "Using a leased key from a run") then leases each use for a minute at most (`get`, `file`, `env`,
   `git-credential`; `list` says what the token names), as a job of that person's sandbox. `lease.sock` is made by the egress service beside the proxy's socket (`src/services/sandbox-egress/lease-relay.mjs`): it carries four
   routes and presents the token to the broker with the egress service's own key and the person who owns the socket, which is the only way the broker honours a token (a token that came in on another person's socket, or anywhere else, is a 401),
   and lets nothing through that reveals, lists, ends or approves; the broker alone knows who the token is. The broker judges the grants of the person's
@@ -139,7 +138,7 @@ with the signed `voice` claim, like every voice tool: the Files page runs nothin
   every lease it holds (`job.revoke` in the broker's record), before the files are settled; the end is tried three times a moment apart, and a failure is not remembered, so the call's last step asks again. A token whose end the broker still did not hear ends by its own clock, at the time the answer's `keysWarning` says, which is the run's time limit
   and 30 seconds. **When the service stops** it ends the keys of the runs going before it exits (waiting for the broker a few seconds at the most), and **at start** its sweep ends every live token of a `ws-` job that it has not started itself, which is what a service that died mid-run left behind. A leased value is in the memory of `vera-lease` and in the environment or the 0600 file of the command it runs, which is removed when that command ends; the code that was given the key can of course
   print or send it, which is what leasing it to code means, so a person grants a key to the sandbox knowing that. Every use is a `lease.use` row of the broker's record with the key, the person and the job, never the value.
-- Repo tasks (clone, run a test, build a PDF) are for public or read-only granted repos. A task that writes to a repo or opens a pull request is an assignment.
+- The sandbox runs files and scripts, never repository changes: a change to a repository is done with the owner's own tools, outside Vera (`docs/decisions.md`, "Vera does no coding").
 
 ## Files from a browser
 

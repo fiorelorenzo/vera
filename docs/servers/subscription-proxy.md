@@ -95,7 +95,7 @@ and taking one away stops its use on the next request. How, and why this way (`d
   may turn that switch off per plan (Settings, Models and accounts): `route` then answers exactly one account, the one they chose
   (else the earliest-added usable one they hold), even when it is at its limit, so the turn fails with that account's own limit message
   instead of moving to another; it answers `[]` when that account is not usable or no longer theirs. Every caller tries only what `route`
-  returns, so the head and the coding agents' relay honour it without a rule of their own.
+  returns, so the head and any other caller honour it without a rule of their own.
 - **Isolation.** A person's turn only ever carries the prefix of an account given to them, since the head takes prefixes from that answer
   and from nowhere else; the proxy would serve any account to a request that named its prefix, but no person can learn a prefix (the head's
   `route` is not forwarded to a browser) or compute one (the identity key is the head's and the host services').
@@ -139,36 +139,6 @@ and the accounts that name it are the only ones that pay for a retain's extracti
 - **No account given** is a 503 whose message is the service sentence (`no Claude account is given to the "memory" service: give it one in Settings, Models and accounts, or choose a model on an API key`),
   never a fallback to another account or provider; a retain says why it failed and the next one tries again.
 - **Not here.** `bedrock` and `vertex` stay refused by the render (`docs/install.md`, "Memory: Hindsight inside the installation").
-
-## The agents spend the pool
-
-On the compose install a coding agent (Claude Code, Codex, omp) runs in a container on the agents' bridge, where the host's loopback is not, and it spends the accounts of the person whose run it is: the
-same pool, the same route and the same order as the chat, so an account given to a person, taken from them, or put first by their own choice applies to their agents' next request. Gemini keeps its Settings
-sign-in. How a run is wired is `docs/servers/dispatch.md` ("What a worker sees: a container of its own"); the relay in the middle is this section.
-
-```
-agent --(the run's token, the model `claude-opus-5-5`)--> relay --(the proxy's client key, `<prefix>/claude-opus-5-5`)--> proxy
-```
-
-- **Where.** `src/services/dispatch/agent-relay.mjs`, in the dispatch service's process, on a Unix socket, `relay.sock` in the agents' directory of sockets (`<root>/run/sockets/agents/`); the agent's container mounts that directory read-only and a forwarder it starts reaches the socket at `http://127.0.0.1:8335` inside the container (`docs/servers/dispatch.md`, "What a worker sees: a container of its own"). It starts with the
-  dispatch service when the install serves its agents from the pool (`servesAgentsFromPool`: `features.dispatch`, `features.subscriptionProxy`, `features.settings`; `relay` is then one of `VERA_AGENT_PATHS`) and stops with a sentence naming the path when it cannot make its socket.
-  The dispatch service is given copies of the proxy's client key and the Settings key for it, and never the management key (`SERVICE_CREDENTIALS`).
-- **Paths.** The plans' own: `POST /v1/messages` and `/v1/messages/count_tokens` for Claude, `/v1/responses` and `/v1/chat/completions` for ChatGPT; the path decides the plan. Nothing of the proxy's management
-  API, no model list, no other verb: a 404.
-- **Who.** Each request carries the run's token (a bearer, or `x-api-key`, which is how an API key is sent). The token is a file `<state>/agent-relay-runs/<sha256>.json` holding the run, the person's user id and
-  email and an expiry (`relay-tokens.mjs`); dispatch writes it when the run starts and removes it when the run ends. An unknown, expired or revoked token is a 401 before anything is asked. The relay then asks
-  the Settings service for the accounts of that person on the path's plan (`GET /v1/accounts/route`, the signed identity built from the token's record with the installation's identity key, audience `settings`,
-  30 seconds): the identity header, query and body the agent sends are never read, so a token of person A cannot route as person B.
-- **How.** The first account's prefix goes in front of the model and the request is sent to the proxy with the proxy's client key (`x-api-key` for Messages, a bearer otherwise); a 401, 403 or 429 tries the next
-  account in the order the route gave, anything else is the answer, and with none left the agent gets the last account's own answer, so it says what the plan said. The body is the agent's own apart from the
-  model (a web search tool, thinking, its tool list reach the proxy as sent; a compressed body is decoded first), the agent's headers go on except its token, an identity header and the framing, and the answer
-  comes back byte for byte, streams included. The agent going away ends the proxy's request.
-- **No account (any more)** is a 403 `permission_error` that says so and where to get one ("No Claude account is given to you (any more), so this agent has nothing to spend. Ask an administrator to give you one under
-  Settings, Models and accounts."); a Settings service that does not answer is a 503 the agent retries. Nothing falls back to another account, another plan or a key.
-- **What an agent sends**, as observed with the pinned agents against a stand-in proxy: Claude Code (claude-agent-acp 0.93.0) sends `Authorization: Bearer <token>` to `<base>/v1/messages?beta=true`,
-  thinking blocks and `WebSearch`'s own request (with Anthropic's server-side search tool) included, and a small first request with no tools; Codex (codex-acp 2.2.2, codex 0.160.1) sends the Responses wire with the
-  token as a bearer (models from `gpt-5.6` on put their tools in an `additional_tools` input item, which the relay passes as it is); omp (18.12.2 and 18.16.0) sends Messages with both `x-api-key` and a bearer for a Claude account; for a ChatGPT account its bundled OpenAI provider ignores `OPENAI_BASE_URL` (it sent the token to api.openai.com), so omp is given a custom `pool-chatgpt` provider (`models.yml`) that sends Responses to the relay.
-- **Not here.** An install without the proxy or Settings, and Hindsight's extraction (the memory role's own relay, above).
 
 ## Moving an installation onto the pool
 

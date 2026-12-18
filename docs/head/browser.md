@@ -114,8 +114,8 @@ column beside the artifacts slot on a desktop (the artifacts slot is untouched) 
 the chat header that carries a live dot and the number of open tabs. The panel is fed by one authenticated Server-Sent Events stream that
 `api/server/routes/tenantBrowser.js` proxies from the host's live service (`TENANT_BROWSER_LIVE_URL`, with `BROWSER_GATE_KEY` as
 `x-browser-gate-key`), so the page never talks to the service and never holds its key. The route also proxies a tab's picture (JPEG only,
-`no-store`) and starts "take control" through dispatch's `head_request_handoff` (`TenantDispatchClient.requestHandoff`: a refusal of the
-handoff service answers 409 with its reason, an unreachable dispatch 502). All three routes are behind `requireJwtAuth` and answer 404
+`no-store`) and starts "take control" through the escalation service's `/head/handoff/request` (`TenantEscalationClient.requestHandoff`: a refusal of the
+handoff service answers 409 with its reason, an unreachable escalation service 502). All three routes are behind `requireJwtAuth` and answer 404
 unless the flag is on, read per request. `/api/config` carries `browserPanelEnabled`. The stream is opened only while the panel is open and the page
 visible (`pictures=1` with it), so a closed panel or a hidden page connects nothing and the host reads no browser for nobody; the header
 button therefore has no live count while the panel is closed. A tab the service withholds or denies (the closed list, `docs/servers/browser.md`)

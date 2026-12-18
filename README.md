@@ -1,6 +1,6 @@
 # Vera
 
-Vera is a self-hosted AI assistant for a person or a small team. You talk to it in a chat on the web or on your phone, it remembers what matters, it can hand real work to coding agents, and every action that changes something outside the chat waits for your approval.
+Vera is a self-hosted AI assistant for a person or a small team. You talk to it in a chat on the web or on your phone, it remembers what matters, it can run scripts on files in a sandbox and drive a browser for you, and every action that changes something outside the chat waits for your approval.
 
 It runs on your own server, from one Docker command, and it keeps its tools, its credentials and its memory behind gates that the model cannot talk its way past.
 
@@ -10,7 +10,7 @@ It runs on your own server, from one Docker command, and it keeps its tools, its
 
 - **Voices.** An installation has one or more voices: agents in the chat's picker, each with its own prompt, its own picture and its own tools, and nothing else. A voice for one identity (your mail, a client's tracker) cannot reach another identity's tools, because they are never mounted on it.
 - **Memory.** Each person has a long-term archive (Hindsight, self-hosted), and the installation has one for the group. Every agent reaches memory through one gate that binds it to its person's archive, so nobody holds the memory key. A write to the group's archive shows an approval card first.
-- **Dispatch to coding agents.** Ask for an assignment in the chat, from a Linear issue or from one sentence about a repository, and a coding agent does it in its own git worktree, inside a hardened container, and opens a pull request. A research question gets a report written from the web. The agent can ask you back, and you answer in the chat or from the phone.
+- **A sandbox.** A voice has a file area of its own and can run a script in a container that is thrown away after each call, with the keys you granted that call and no more. It runs files and scripts, never repository changes: those are done with your own tools. A broad question gets a researched answer from the web.
 - **A browser, with approvals.** A voice can drive a real Chrome in a container that reaches only the hosts you list. Anything that changes something on a page asks you in the chat first, and a password is typed into a page by the guard, never read by the model.
 - **A secrets broker.** A key your machines need (an API key, a whole `.env`) is stored sealed on the server and handed only to a machine you named, for the person you named, with every read audited.
 - **Approvals everywhere.** A write tool (send a mail, post a message, delete) pauses outside the model until you press approve. Which tools ask is set in the tenant's file, and a tenant can make every tool it has not classified ask too.
@@ -51,14 +51,13 @@ src/                 the product's own code: plain Node ES modules, no build ste
   providers/         model providers, the subscription proxy client, usage windows
   install/           the installer, backup and restore, update and rollback, the Docker guards
   cli/               veractl, the admin command line
-  agents/            what runs coding agents: worker runner, supervisor, gates, egress proxy
   browsers/          browser profiles in containers
-  services/<name>/   one directory per service of the installation (dispatch, escalation, settings, ...)
+  services/<name>/   one directory per service of the installation (escalation, settings, workspace, ...)
   shared/            small helpers several areas use
 guard/               the browser guard that sits in front of a browser's tools
 connect/             `vera`, the client that keeps a person's own machine in step with Vera
 sidecars/            the small programs that run beside third-party images (Google, WhatsApp, Telegram)
-skills/              the product's own skills: shared, head, worker
+skills/              the product's own skills: shared, head
 apps/librechat/      the head: a fork of LibreChat
 deploy/              compose file, installer, overlay build, fork sync, pins, browser image
 examples/tenants/    a complete invented tenant to copy
@@ -76,7 +75,7 @@ docs/                this documentation
 - [docs/usage.md](docs/usage.md) and [docs/scheduling.md](docs/scheduling.md): the spend ledger and the limit windows, and scheduled chats.
 - [docs/skills.md](docs/skills.md): the skills Vera uses and the loop that learns new ones.
 - [docs/write-approval-gate.md](docs/write-approval-gate.md), [docs/servers/browser.md](docs/servers/browser.md), [docs/servers/hindsight.md](docs/servers/hindsight.md) and [docs/servers/settings.md](docs/servers/settings.md): the approval gate, the browser guard, the memory gate and the Settings service.
-- [docs/servers/dispatch.md](docs/servers/dispatch.md): how an assignment runs and how a coding agent asks back.
+- [docs/servers/workspace.md](docs/servers/workspace.md): the file area and the sandbox a voice runs scripts in.
 - [docs/fork.md](docs/fork.md): the LibreChat fork and how upstream comes in, and [docs/head/](docs/head/) for the head's features.
 - [docs/decisions.md](docs/decisions.md): the design decisions, grouped by surface, each with its reason.
 - [AGENTS.md](AGENTS.md): orientation for coding agents and for anyone who works in this repository.
