@@ -9,13 +9,9 @@ import { credentialRootFor } from "../../render/render-env.mjs";
 import { parseEnvFile } from "../install.mjs";
 
 export const MONGO_CONTAINER = "vera-mongo";
-export const HEAD_CONTAINER = "vera-librechat";
 export const HINDSIGHT_CONTAINER = "vera-hindsight";
-export const OPENWA_CONTAINER = "vera-openwa";
-export const TELEGRAM_CONTAINER = "vera-telegram-mcp";
 export const BROWSER_OWNER_LABEL = "com.vera.browser";
 export const BROWSER_TENANT_LABEL = "com.vera.browser.tenant";
-export const BROWSER_PROFILE_LABEL = "com.vera.browser.profile";
 
 /** An installation this product cannot back up, in words that say what to do. */
 export class ContextError extends Error {
@@ -41,7 +37,8 @@ export function mongoAddress(uri) {
 export function composeVolumes(composeFile) {
   const doc = parseYaml(readFileSync(composeFile, "utf8"));
   const image = String(doc.services?.mongodb?.image ?? "");
-  return { project: String(doc.name ?? "vera"), volumes: Object.keys(doc.volumes ?? {}), mongoImage: image.startsWith("mongo:") ? image : null };
+  const hindsight = doc.services?.hindsight?.image;
+  return { project: String(doc.name ?? "vera"), volumes: Object.keys(doc.volumes ?? {}), mongoImage: image.startsWith("mongo:") ? image : null, hindsightImage: typeof hindsight === "string" ? hindsight : null };
 }
 
 /** Raw tenant file fields this module needs, from the tenant's own directory. */
@@ -89,6 +86,8 @@ export function installContext({ stateDir }) {
     project: compose.project,
     composeVolumes: compose.volumes,
     mongoImage: compose.mongoImage,
+    // The Hindsight this installation's release runs: the only one a dump of Hindsight's database is loaded into (`restore.mjs`).
+    hindsightImage: compose.hindsightImage,
     helperImage: env.VERA_SERVICES_IMAGE || compose.mongoImage,
     home: env.VERA_HOME,
     svcHome,

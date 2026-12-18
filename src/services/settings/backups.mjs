@@ -42,10 +42,10 @@ const fail = (message, code, status) => new ChangeError(message, { code, status 
 /** The steps a copy goes through, as ids the page words in the person's language (never a step name of the writer). */
 export const BACKUP_PHASES = Object.freeze(["starting", "database", "files", "closing", "pruning"]);
 
-/** `starting`, `closing` and `pruning` pass through; a writer step is `<kind>:<key>`: a database or else files. */
+/** `starting`, `closing` and `pruning` pass through; a writer step is `<kind>:<key>`: a database (the head's, Hindsight's) or else files. */
 export function phaseId(step) {
   if (BACKUP_PHASES.includes(step)) return step;
-  return String(step).startsWith("mongo:") ? "database" : "files";
+  return /^(mongo|postgres):/.test(String(step)) ? "database" : "files";
 }
 
 export function createBackups({ stateDir, audit, tenantNow, docker = createDocker(), now = () => new Date(), log = () => {} }) {
@@ -171,20 +171,21 @@ export function createBackups({ stateDir, audit, tenantNow, docker = createDocke
     let sink = null;
     try {
       // This service has the administrator's home and the services' home (read-only) mounted, and a Docker guard that starts no container mounting any other host path.
-      const groups = await installPlan(ctx, { docker, visible: [ctx.home, ctx.svcHome] });
+      const steps = await installPlan(ctx, { docker, visible: [ctx.home, ctx.svcHome] });
       sink = directory.open(name);
-      await writeBackup({
+      const written = await writeBackup({
         about: { tenantId: ctx.tenantId },
-        groups,
+        steps,
         sink: sink.stream,
         secret: { key },
-        docker,
         phase: (p) => { job.phase = phaseId(p); },
         log: (line) => log({ level: "info", msg: "backup", line }),
       });
       const { bytes } = await sink.finish();
       sink = null;
       outcome = { ...outcome, ok: true, name, bytes };
+      // What a step said while it ran that the copy is not a snapshot of (files of a running service that changed as they were read): the copy is whole and restorable, the owner is told.
+      if (written.warnings.length) outcome.warnings = written.warnings.slice(0, 10).map((w) => `${w.entry}: ${w.text}`);
       job.phase = "pruning";
       await prune(directory, scheduleOf(readRecord()).keep);
     } catch (err) {
@@ -193,7 +194,7 @@ export function createBackups({ stateDir, audit, tenantNow, docker = createDocke
     } finally {
       outcome.finishedAt = now().toISOString();
       writeRecord({ ...readRecord(), last: outcome });
-      audit.record({ actor: caller ?? null, action: scheduled ? "backup.scheduled" : "backup.run", target: job.id, outcome: outcome.ok ? "ok" : "failed", detail: { name: outcome.name, bytes: outcome.bytes } });
+      audit.record({ actor: caller ?? null, action: scheduled ? "backup.scheduled" : "backup.run", target: job.id, outcome: outcome.ok ? "ok" : "failed", detail: { name: outcome.name, bytes: outcome.bytes, warnings: outcome.warnings?.length ?? 0 } });
       job.releaseLock();
       current = null;
       arm();

@@ -64,3 +64,29 @@ test("a source that was read to its end is not killed while its process is still
   }
   assert.deepEqual(kills, ["SIGTERM"], "a reader that stops early ends the process");
 });
+
+test("a container's health is what its check says, and `none` for one with no check or no such container", async () => {
+  assert.equal(await createDocker({ spawn: fakeSpawn({ code: 0, stdout: "healthy\n" }) }).healthOf("vera-hindsight"), "healthy");
+  assert.equal(await createDocker({ spawn: fakeSpawn({ code: 0, stdout: "none\n" }) }).healthOf("vera-hindsight"), "none");
+  assert.equal(await createDocker({ spawn: fakeSpawn({ code: 1, stderr: "Error: No such container" }) }).healthOf("vera-hindsight"), "none");
+});
+
+test("the state of a container is its status and the image it was created from; a missing one is null, and a refusal or a dead engine is an error and not a missing container", async () => {
+  assert.deepEqual(await createDocker({ spawn: fakeSpawn({ code: 0, stdout: "exited\tghcr.io/x/hindsight:1.2.1@sha256:abc\n" }) }).stateOf("vera-hindsight"), { status: "exited", image: "ghcr.io/x/hindsight:1.2.1@sha256:abc" });
+  assert.equal(await createDocker({ spawn: fakeSpawn({ code: 1, stderr: "Error: No such container: vera-hindsight" }) }).stateOf("vera-hindsight"), null);
+  await assert.rejects(createDocker({ spawn: fakeSpawn({ code: 1, stderr: "Error response from daemon: docker-guard: container vera-hindsight is not one this service reads" }) }).stateOf("vera-hindsight"), /reading the state of vera-hindsight failed.*docker-guard/);
+  await assert.rejects(createDocker({ spawn: fakeSpawn({ code: 1, stderr: "Cannot connect to the Docker daemon" }) }).stateOf("vera-hindsight"), /failed/);
+});
+
+test("a tar that exits 1 (a file changed while it was read) is accepted and tells the reader; one that exits 2 fails", async () => {
+  const codes = [];
+  const read = async (code) => {
+    const docker = createDocker({ spawn: fakeSpawn({ code, stdout: "tar bytes" }) });
+    for await (const _ of docker.tarVolumeOut("vera_openwa-data", "services:test", { onExit: (c) => codes.push(c) })) void _;
+  };
+  await read(0);
+  await read(1);
+  assert.deepEqual(codes, [0, 1]);
+  await assert.rejects(read(2), /reading the volume vera_openwa-data failed \(exit 2\)/);
+  assert.deepEqual(codes, [0, 1], "a failure is thrown, not reported as a warning");
+});

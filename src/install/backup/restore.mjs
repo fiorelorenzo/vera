@@ -8,7 +8,8 @@
 //   3  the installation stops (the project and the tenant's browsers)
 //   4  the entries are applied in the order they were written: the tenant (its history first), the keys and the credentials, then a render with
 //      them, then every other directory, the database (its data directory emptied so it starts again with the restored password, then
-//      `mongorestore`), and the volumes (emptied, then unpacked with their owners and labels)
+//      `mongorestore`), Hindsight's (its volume emptied so it starts and migrates again, then `pg_restore`; a copy from before Hindsight was dumped carries its volume's files instead), and the
+//      volumes (emptied, then unpacked with their owners and labels)
 //   5  the head's image is built again from the restored brand, and `up` starts everything and runs `doctor`
 //
 // Everything that touches the machine goes through `docker` (`docker.mjs`) and the injected `deps`, so the sequence is tested with fakes and
@@ -16,7 +17,8 @@
 import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { openArchive, readEntry } from "./format.mjs";
-import { ContextError, installContext, MONGO_CONTAINER, BROWSER_OWNER_LABEL, BROWSER_TENANT_LABEL } from "./context.mjs";
+import { ContextError, installContext, HINDSIGHT_CONTAINER, MONGO_CONTAINER, BROWSER_OWNER_LABEL, BROWSER_TENANT_LABEL } from "./context.mjs";
+import { resetArgs, restoreArgs } from "./hindsight-db.mjs";
 import { firstMismatch, validateManifest } from "./manifest.mjs";
 import { LEGACY_EMBEDDING, renderedEmbedding, writeStamp } from "../update/reembed.mjs";
 
@@ -158,10 +160,16 @@ export async function restoreBackup({ open, secret, stateDir, docker, deps, forc
   }
   // Hindsight's vectors belong to the model that made them. A backup whose volume was made by another model than this release configures is refused before anything is changed: restored, it
   // would answer every recall with the wrong memories and say nothing (a backup from before the model was written down is the image's own, `local:default`).
-  const memory = manifest.entries.find((e) => e.kind === "volume" && e.role === "compose" && e.logical === "hindsight-data");
+  const memory = manifest.entries.find((e) => e.kind === "postgres" || (e.kind === "volume" && e.role === "compose" && e.logical === "hindsight-data"));
   const backedUp = memory ? memory.embedding ?? LEGACY_EMBEDDING : null;
   if (backedUp !== null && backedUp !== renderedEmbedding()) {
     throw new RestoreError(`the memory in this backup was embedded with ${backedUp} and this release configures ${renderedEmbedding()}, so every recall of the restored memory would answer with the wrong memories. Restore it onto the release it was taken under (install that release, restore, then update), or restore a backup taken since this release`);
+  }
+  // The same for the Hindsight that made a dump: its migrations built the schema in the dump, and a Hindsight of another release migrates an empty database to another one. The dump is loaded
+  // only into the release that made it; to go to a newer one, install the old, restore, then update (the update migrates the data).
+  const dumped = manifest.entries.find((e) => e.kind === "postgres");
+  if (dumped && dumped.hindsightImage !== ctx.hindsightImage) {
+    throw new RestoreError(`the memory in this backup was dumped from ${dumped.hindsightImage ?? "a Hindsight the backup does not name"} and this release runs ${ctx.hindsightImage ?? "no Hindsight"}, which would migrate a new database to another schema than the dump's. Restore it onto the release it was taken under (install that release, restore, then update)`);
   }
   if (dryRun) {
     log(`[dry-run] would stop the installation, replace ${manifest.entries.map((e) => `${e.kind}:${e.key}`).join(", ")}, then start it again`);
@@ -259,6 +267,10 @@ async function applyEntry(entry, state, { docker, log, sleep }) {
       await restoreMongo(entry, ctx, docker, { log, sleep });
       return null;
     }
+    case "postgres": {
+      await restorePostgres(entry, ctx, docker, { log, sleep });
+      return null;
+    }
     case "volume": {
       await restoreVolume(entry, ctx, docker);
       return null;
@@ -323,6 +335,26 @@ async function restoreMongo(entry, ctx, docker, { log, sleep }) {
   const script = 'exec mongorestore --quiet --archive --gzip --drop --host 127.0.0.1 --port 27017 --nsInclude "$MDB.*" ${MUSER:+--username "$MUSER" --password "$MPASS" --authenticationDatabase admin}';
   await docker.sink(["exec", "-i", ...MONGO_ENV_FLAGS, MONGO_CONTAINER, "sh", "-c", script], "loading the head's database", entry.stream, { env: mongoEnv(ctx, { MDB: entry.meta.db ?? ctx.mongo.db }) });
   await docker.stop([MONGO_CONTAINER]);
+}
+
+/**
+ * Hindsight's volume is emptied and Hindsight started on it, so that it makes its database and migrates it as it does on a first start; once it answers (a migration is over), that database
+ * is emptied and the dump is loaded into it (`hindsight-db.mjs`). A dump that does not load fails the restore. Hindsight is stopped again: the `up` that ends the restore starts it, on the
+ * restored data. The embedding model it downloads on that first start is not in the copy.
+ */
+async function restorePostgres(entry, ctx, docker, { log, sleep }) {
+  const volume = `${ctx.project}_hindsight-data`;
+  if ((await docker.volumeLabels(volume)) !== null) {
+    await docker.removeContainers([HINDSIGHT_CONTAINER]);
+    await docker.emptyVolume(volume, ctx.helperImage);
+  }
+  await docker.must([...ctx.composeArgs, "up", "-d", "hindsight"], "starting Hindsight");
+  log("waiting for Hindsight to make its database (it downloads its embedding model the first time) ...");
+  await waitFor(() => docker.healthOf(HINDSIGHT_CONTAINER).then((h) => h === "healthy"), "Hindsight", 900_000, sleep);
+  log("loading Hindsight's database ...");
+  await docker.must(resetArgs(), "emptying the database Hindsight migrated");
+  await docker.sink(restoreArgs(), "loading Hindsight's database", entry.stream);
+  await docker.stop([HINDSIGHT_CONTAINER]);
 }
 
 async function restoreVolume(entry, ctx, docker) {

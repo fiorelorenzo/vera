@@ -183,13 +183,13 @@ A fresh machine loses all of this unless it is restored. The paths below are on 
 
 | Part | Lost for good without it |
 | --- | --- |
-| the head's database (dumped as one archive) | conversations, messages, accounts and their password hashes, agents, stored connector tokens: a new, empty head with no one able to sign in |
+| the head's database (dumped as one archive, while the head runs) | conversations, messages, accounts and their password hashes, agents, stored connector tokens: a new, empty head with no one able to sign in |
 | `credentials/<id>/` and the files a `path:` ref names | every credential |
 | `vault.key` and `vault-keys/` | the credentials typed in Settings |
 | `identity/<id>.key`, `audit/<id>.key` | everyone is signed out of every service; the audit trail fails its check |
-| the Hindsight volume | memory |
-| the OpenWA and Telegram volumes (`openwa-data`, `telegram-data`, only when the tenant hosts those servers) | every linked WhatsApp account and signed-in Telegram account, and the OpenWA keys: each person links and signs in again |
-| the browser profile volumes | the logins; a made profile |
+| Hindsight's database (a `pg_dump`, taken while it runs; its volume's files only when it is not running) | memory |
+| the OpenWA and Telegram volumes (`openwa-data`, `telegram-data`, copied while they run, only when the tenant hosts those servers) | every linked WhatsApp account and signed-in Telegram account, and the OpenWA keys: each person links and signs in again |
+| the browser profile volumes (copied as they are, running or stopped) | the logins; a made profile |
 | the tenant directory and its history | the tenant, and undo |
 | the Settings state (`settings/`, `agents.json`, `browser-gate.key`, `broker.key`, `sandbox-egress.key`, `sandbox-jobs.key`) | the audit trail and jobs; the record of made profiles; the sealed index of every secret (made again at the next start, it holds no value); a lost `agents.json` makes the next sync duplicate agents |
 | artifacts, the skills working copy, `push/`, `librechat-vapid.json` | artifacts and learned skills; push subscriptions and the key pair |

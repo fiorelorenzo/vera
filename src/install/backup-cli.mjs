@@ -189,14 +189,15 @@ export async function runBackupCommand(argv, { env = process.env, log = console.
     if (problem) throw new UsageError(problem);
     // A dry run reads nothing and writes nothing, so it asks for no secret.
     const secret = opts.dryRun ? null : await resolveSecret(opts, { mode: "write", outDir, env, ask: prompt?.ask, log });
-    // An update stops Hindsight and rewrites its volume (a re-embed can take half an hour): a backup read meanwhile stops it again and holds half of one.
+    // An update stops Hindsight and rewrites its volume (a re-embed can take half an hour): a backup read meanwhile would hold half of one.
     // The lock first, then the look at the updater: an update that starts at the same moment sees the lock, and each refuses the other.
     if (!opts.dryRun) releaseLock = holdBackupLock(ctx.stateDir);
     if (!opts.dryRun && updateRunning(ctx.stateDir)) throw new UsageError("an update is running (its progress is in `veractl version` and the Settings area): a backup would read the volumes it is changing. Try again when it has finished");
-    const groups = await installPlan(ctx, { docker });
+    const steps = await installPlan(ctx, { docker });
     if (opts.dryRun) {
       log(`[dry-run] a backup of tenant ${ctx.tenantId} would hold:`);
-      for (const g of groups) for (const s of g.steps) log(`  ${s.meta.kind}:${s.meta.key}${g.quiesce.length ? `   (${g.quiesce.join(", ")} must be stopped while it is read)` : ""}`);
+      for (const s of steps) log(`  ${s.meta.kind}:${s.meta.key}`);
+      log("nothing is stopped while it is copied.");
       return 0;
     }
     const name = archiveName(ctx.tenantId);
@@ -204,7 +205,7 @@ export async function runBackupCommand(argv, { env = process.env, log = console.
     const sink = dir.open(name);
     let result;
     try {
-      result = await writeBackup({ about: { tenantId: ctx.tenantId }, groups, sink: sink.stream, secret, docker, log });
+      result = await writeBackup({ about: { tenantId: ctx.tenantId }, steps, sink: sink.stream, secret, log });
     } catch (err) {
       await sink.abort();
       throw err;
@@ -212,6 +213,7 @@ export async function runBackupCommand(argv, { env = process.env, log = console.
     const { bytes } = await sink.finish();
     log("");
     log(`Backup written: ${join(outDir, name)} (${(bytes / 1024 / 1024).toFixed(1)} MiB, ${result.manifest.entries.length} entries).`);
+    if (result.warnings.length) log(`${result.warnings.length} part${result.warnings.length === 1 ? "" : "s"} changed while ${result.warnings.length === 1 ? "it was" : "they were"} read, since the services kept running (${result.warnings.map((w) => w.entry).join(", ")}): the copy is whole, but a file written at that moment can be torn. Take another when nobody is using them if that matters.`);
     log(secret.key ? `It is opened with the key file (fingerprint ${keyFingerprint(secret.key)}), which is not stored anywhere by this command.` : "It is opened with the passphrase you gave, which is not stored anywhere.");
     log("Keep that secret somewhere that is not this machine: without it the copy cannot be opened, and nothing can recover it.");
     return 0;

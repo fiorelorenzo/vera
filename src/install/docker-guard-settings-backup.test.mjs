@@ -1,8 +1,9 @@
-// "Back up now" in Settings (`src/services/settings/backups.mjs` -> `src/install/backup`) lists containers, stops and starts the head, Hindsight and
-// the browsers, reads volumes and writes the copy into the owner's directory, all through throwaway containers of the services image. The service holds no daemon
+// "Back up now" in Settings (`src/services/settings/backups.mjs` -> `src/install/backup`) reads the state of Hindsight's container, dumps the head's and Hindsight's databases with an exec in their
+// own containers (`mongodump`, `pg_dump`), reads volumes and writes the copy into the owner's directory, through throwaway containers of the services image. It stops and starts nothing:
+// the fixture has no stop and no start of a project container, and a test below says so. The service holds no daemon
 // socket of its own, so every call goes through the settings guard. The calls in the fixture are the ones the real docker CLI (29.5.3, API 1.54) sent to a recording proxy
-// in front of a real daemon for the code of `backup/docker.mjs` and `backup/sink.mjs` (a volume read, a probe, a write, a rename, a discard, a listing, a prune, the
-// container list, stop and start, an exec): the bodies are the CLI's, the names and paths are replaced.
+// in front of a real daemon for the code of `backup/docker.mjs`, `backup/hindsight-db.mjs` and `backup/sink.mjs` (a state read, a volume read, a probe, a write, a rename, a discard, a listing,
+// a prune, the two database execs): the bodies are the CLI's, the names and paths are replaced. An exec's start is a hijacked connection the proxy answered itself, so its stream is not recorded.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, request } from "node:http";
@@ -209,8 +210,16 @@ test("what a prior backup sent without a name or a label (a bind read of another
   assert.match(refusal(judge(bound)), /one volume at \/vol/, "even named and labelled, a read-only bind of a host directory is not a volume read");
 });
 
-test("the container list a backup makes is this tenant's browsers, by the harness's labels; the project's own list is unchanged and a list of everything is refused", () => {
-  const list = FIXTURE.find((f) => f.label === "running with labels");
+test("a backup stops and starts nothing: no stop, start, restart or kill of a project container is among the calls it made", () => {
+  const verbs = FIXTURE.filter((f) => !f.refusedByGuard).map((f) => new URL(f.url, "http://docker").pathname).filter((p) => /\/containers\/(?!create$)[^/]+\/(stop|restart|kill|pause)$/.test(p) || /\/containers\/vera-[a-z-]+\/start$/.test(p));
+  assert.deepEqual(verbs, []);
+  const execs = FIXTURE.filter((f) => /\/containers\/vera-[a-z-]+\/exec$/.test(f.url)).map((f) => `${f.url.split("/")[3]} ${f.body.Cmd[0] === "python3" ? f.body.Cmd[3] : f.body.Cmd[2].slice(0, 14)}`);
+  assert.deepEqual(execs.sort(), ["vera-hindsight pg_dump", "vera-mongo exec mongodump"], "the two database dumps are execs in their own containers");
+  assert.ok(FIXTURE.some((f) => f.label === "container state" && f.url.endsWith("/containers/vera-hindsight/json")), "the state of Hindsight is read");
+});
+
+test("the container list the guard answers is this tenant's browsers, by the harness's labels; the project's own list is unchanged and a list of everything is refused", () => {
+  const list = { method: "GET", url: `/v1.54/containers/json?filters=${encodeURIComponent(JSON.stringify({ label: { "com.vera.browser.profile=chat": true, "com.vera.browser.tenant=vera": true } }))}` };
   assert.equal(judge(list).allow, true);
   const filters = (obj) => ({ method: "GET", url: `/v1.54/containers/json?filters=${encodeURIComponent(JSON.stringify({ label: obj }))}` });
   assert.equal(judge(filters({ "com.docker.compose.project=vera": true })).allow, true);

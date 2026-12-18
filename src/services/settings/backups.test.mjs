@@ -36,7 +36,7 @@ const OWNER = { email: "owner@example.test" };
 const ADMIN = { email: "admin@example.test" };
 
 /** The real `tar`/`git` children, a scripted engine: no container runs, the database dump is a few bytes, or fails when asked to. */
-function engine({ failDump = false } = {}) {
+function engine({ failDump = false, changed = false } = {}) {
   const real = createDocker();
   return {
     ...real,
@@ -54,7 +54,10 @@ function engine({ failDump = false } = {}) {
           yield Buffer.from("mongo dump bytes");
         })();
       }
-      return real.source(args, what, opts);
+      // A tar that saw a file change under it (exit 1) tells whoever asked to hear of it, as the real one does.
+      const stream = real.source(args, what, opts);
+      if (!changed || opts?.cmd !== "tar") return stream;
+      return (async function* changedWhileRead() { yield* stream; opts.onExit?.(1); })();
     },
   };
 }
@@ -128,6 +131,21 @@ test("a backup that fails leaves no file that looks like a copy, says why, and t
   assert.equal(state.running, null);
   await assert.doesNotReject(backups.run(OWNER));
   await backups.idle();
+});
+
+test("files that changed while a running service's directory was read are on the record of the copy, which is still written whole and opens", async () => {
+  const fx = installation();
+  const { backups, audited } = make(fx, engine({ changed: true }));
+  await backups.run(OWNER);
+  await backups.idle();
+  const { last } = await backups.state(OWNER);
+  assert.equal(last.ok, true, last.error);
+  assert.ok(last.warnings.length > 0 && last.warnings.every((w) => /^tree:\S+: files of .* changed while they were read, so its copy is not a snapshot/.test(w)), JSON.stringify(last.warnings));
+  assert.equal(audited.at(-1).detail.warnings, last.warnings.length);
+  const clean = make(installation(), engine());
+  await clean.backups.run(OWNER);
+  await clean.backups.idle();
+  assert.equal((await clean.backups.state(OWNER)).last.warnings, undefined, "a copy that read nothing changing has no warnings");
 });
 
 test("a directory that is a system directory, or that holds the installation's keys, is refused; a schedule needs the key to exist first; keep is bounded", async () => {
@@ -223,10 +241,11 @@ test("a writer step is reported as an id from the fixed set", async () => {
   assert.equal(phaseId("mongo:head"), "database");
   assert.equal(phaseId("tree:state"), "files");
   assert.equal(phaseId("profile:chrome:x"), "files");
+  assert.equal(phaseId("postgres:hindsight"), "database", "Hindsight's dump is a database step, as the head's is");
   for (const id of BACKUP_PHASES) assert.equal(phaseId(id), id);
 });
 
-test("a backup is refused while an update runs, since it would stop Hindsight and read the volumes the update is changing, and is allowed again when the updater is dead or done", async () => {
+test("a backup is refused while an update runs, since the update stops Hindsight and rewrites its volume, which a backup read meanwhile would hold half of, and is allowed again when the updater is dead or done", async () => {
   const fx = installation();
   const { backups } = make(fx);
   const status = join(fx.state, "update", "status.json");

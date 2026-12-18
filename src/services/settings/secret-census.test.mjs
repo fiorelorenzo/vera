@@ -324,11 +324,11 @@ test("a backup and a restore keep every entry: the index, the keys of the ring a
     const ringAtBackup = [...loadKeyRing({ env: source.env }).keys()].sort();
 
     const docker = engine();
-    const groups = await installPlan(installContext({ stateDir: source.state }), { docker });
-    const config = groups.flatMap((g) => g.steps).find((s) => s.meta.key === "config");
+    const steps = await installPlan(installContext({ stateDir: source.state }), { docker });
+    const config = steps.find((s) => s.meta.key === "config");
     assert.ok(rekeyed ? config.meta.paths.includes("vault-keys") : !config.meta.paths.includes("vault-keys"), "the ring of retired keys is in the copy once there is one");
     const file = join(source.root, "backup.asbk");
-    await writeBackup({ about: { tenantId: ID, source: { kind: "install" } }, groups, sink: createWriteStream(file), secret: PASS, docker });
+    await writeBackup({ about: { tenantId: ID, source: { kind: "install" } }, steps, sink: createWriteStream(file), secret: PASS });
 
     // A fresh installation of the same tenant: the installer's own state, and a key of its own that the restore replaces.
     const target = realInstall();
