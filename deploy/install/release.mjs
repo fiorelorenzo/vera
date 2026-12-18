@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // publishes a release of Vera (docs/install.md, "Installing a published release").
 //
-//   node deploy/install/release.mjs publish --registry <prefix> --version <1.4.0> --services <image> --worker <image> --head <image> [--browser <image>] [--sandbox <image>] [--sandbox-chrome <image>] [--from <version>] [--source <repository url>]
+//   node deploy/install/release.mjs publish --registry <prefix> --version <1.4.0> --services <image> --head <image> [--browser <image>] [--sandbox <image>] [--sandbox-chrome <image>] [--from <version>] [--source <repository url>]
 //
 // Each image is pushed under `<prefix>/<name>:<version>`, its digest is read from the registry's own answer, and `<prefix>/vera-release:<version>`, a manifest of labels built
 // from nothing, is pushed last. An image already given as `<name>@sha256:<digest>` is not pushed again. `--from` is the oldest release that may update straight to this one, for a
@@ -25,14 +25,14 @@ function exec(cmd, args, { input } = {}) {
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { registry: { type: "string", default: process.env.VERA_REGISTRY }, version: { type: "string" }, head: { type: "string" }, services: { type: "string" }, worker: { type: "string" }, browser: { type: "string" }, sandbox: { type: "string" }, "sandbox-chrome": { type: "string" }, from: { type: "string" }, source: { type: "string" } },
+  options: { registry: { type: "string", default: process.env.VERA_REGISTRY }, version: { type: "string" }, head: { type: "string" }, services: { type: "string" }, browser: { type: "string" }, sandbox: { type: "string" }, "sandbox-chrome": { type: "string" }, from: { type: "string" }, source: { type: "string" } },
 });
 if (positionals[0] !== "publish" || !values.version || !values.registry) {
-  console.error("usage: node deploy/install/release.mjs publish --registry <prefix> --version <1.4.0> --head <image> --services <image> --worker <image> [--browser <image>] [--sandbox <image>] [--sandbox-chrome <image>] [--from <version>] [--source <repository url>]");
+  console.error("usage: node deploy/install/release.mjs publish --registry <prefix> --version <1.4.0> --head <image> --services <image> [--browser <image>] [--sandbox <image>] [--sandbox-chrome <image>] [--from <version>] [--source <repository url>]");
   process.exit(2);
 }
 try {
-  const { release, digest, ref } = await publishRelease({ registry: values.registry, version: values.version, from: values.from, source: values.source, images: { head: values.head, services: values.services, worker: values.worker, browser: values.browser, sandbox: values.sandbox, "sandbox-chrome": values["sandbox-chrome"] }, exec, log: (l) => console.log(l) });
+  const { release, digest, ref } = await publishRelease({ registry: values.registry, version: values.version, from: values.from, source: values.source, images: { head: values.head, services: values.services, browser: values.browser, sandbox: values.sandbox, "sandbox-chrome": values["sandbox-chrome"] }, exec, log: (l) => console.log(l) });
   console.log(`published ${ref}@${digest}`);
   for (const [kind, image] of Object.entries(release.images)) console.log(`  ${kind.padEnd(9)} ${image}`);
 } catch (err) {

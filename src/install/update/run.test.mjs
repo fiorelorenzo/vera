@@ -281,6 +281,22 @@ test("a run that outlasts the bounded wait is said and cut short with the servic
   }
 });
 
+test("an update from a release whose manifest names a worker image to one that names none works, and what runs after it names none", async () => {
+  const w = world();
+  try {
+    assert.ok(readJson(w.p.release).images.worker, "the installation runs a release made while the worker image existed");
+    const { worker: _gone, ...noWorker } = images("b");
+    const result = await runUpdate({ layout: w.L, plan: { id: "u-nw", kind: "update", target: { version: "1.1.0", images: noWorker }, options: FAST }, io: w.io });
+    assert.deepEqual(result, { outcome: "done", message: null });
+    const record = readJson(w.p.release);
+    assert.equal(record.version, "1.1.0");
+    assert.equal("worker" in record.images, false);
+    assert.equal(w.calls.filter((l) => /^docker run /.test(l)).some((l) => /VERA_WORKER_IMAGE/.test(l) && l.includes(images("b").services)), false, "the release's own render is not given a worker image");
+  } finally {
+    w.cleanup();
+  }
+});
+
 test("a second update changes nothing of it: no container, network or wait, though a stale run record is still on disk", async () => {
   const w = world({ runs: ["run-a"], leftover: LEFTOVER() });
   try {
